@@ -335,6 +335,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `PATCH /support/${ID}`,
     'PUT /service/(saved-replies|faq)',
     `POST /forms/inbox/${ID}(/reply)?`,
+    `POST /inbox/held/${ID}/let-in`,   // sales item 202: letting in an email that didn't land is answering the Inbox, like a reply
     'POST /approve/send',
     'POST /bookings/types',
     `PATCH /bookings/types/${ID}`,

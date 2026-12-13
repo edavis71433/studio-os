@@ -576,7 +576,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // message events, agency links). Predicates unchanged — a reviewer never
   // fires the studio-only reads. Only genuinely dependent stages (bridge
   // links → unread reads, projects → clients → contacts) stay sequential.
-  const [shares, momQ, pubQ, infraQ, writeQ, noticeQ, fileQ, enqQ, bridgeQ, supR, evR, agencyLinksQ, feedbackQ, marksQ] = await Promise.all([
+  const [shares, momQ, pubQ, infraQ, writeQ, noticeQ, fileQ, enqQ, bridgeQ, supR, evR, agencyLinksQ, feedbackQ, marksQ, heldQ] = await Promise.all([
     loadShares(site.id),
     svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&select=id,headline,summary,moment_type,created_at&order=created_at.desc&limit=10`),
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at,completed_at&order=created_at.desc&limit=1`),
@@ -630,6 +630,9 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     // powers the Inbox's real unread dots. NULL on a pre-0113 database (deploy-order
     // tolerance): every unread flag below then falls back to the needs-reply heuristic.
     seesFull ? loadThreadMarks(site.id, String(principal.userId || principal.email || 'anon')).catch(() => null) : Promise.resolve(null),
+    // sales item 202: how many emails didn't land in the last 30 days (the Inbox's "Didn't land" line).
+    // One HEAD count beside the rest; null before 0520 or on any failure, so the line stays away.
+    seesFull ? svcCount(`presence_inbound_held?site_id=eq.${site.id}&status=eq.held&created_at=gte.${encodeURIComponent(new Date(Date.now() - 30 * 86_400_000).toISOString())}`).catch(() => null) : Promise.resolve(null),
   ]);
   const marks = (marksQ as Record<string, string> | null) || null;
   const markFor = (key: string) => (marks ? (marks[key] ?? null) : null);
@@ -897,7 +900,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
         : undefined;
     } catch { enquiries = undefined; /* best-effort — the feed still works without the rows */ }
   }
-  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more };
+  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, ...(typeof heldQ === 'number' ? { held: heldQ } : {}) };   // held: sales item 202
   // studio level = an agency member on their own site, not drilled in
   if (seesFull && !principal.scope) {
     const member = await resolveAgencyMember(jwt).catch(() => null);

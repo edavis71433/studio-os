@@ -62,6 +62,24 @@
   a.lsend{display:inline-flex;align-items:center;font-size:13.5px;font-weight:500;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);padding:var(--dds-s2,8px) var(--dds-s4,16px);text-decoration:none;white-space:nowrap}
   a.lsend:hover{border-color:var(--p);color:var(--p)}
   .lnotice{margin-top:6px;font-size:12.5px;color:var(--warn);background:var(--warn-soft);border-radius:var(--dds-r,8px);padding:6px var(--dds-s2,8px)}
+  /* sales item 202: email that didn't land, kept 30 days, and the sheet that lets it in */
+  .lheld{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:6px;font-size:12.5px;color:var(--ink);background:var(--warn-soft);border-radius:var(--dds-r,8px);padding:6px var(--dds-s2,8px)}
+  .lheld[hidden]{display:none}
+  .lheld button{font-size:12.5px;font-weight:600;padding:3px 10px;border-color:transparent;background:var(--card)}
+  @media (pointer:coarse){.lheld button{min-height:44px}}
+  .held{background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r-lg,12px);padding:var(--dds-s3,12px) var(--dds-s4,16px);display:flex;flex-direction:column;gap:6px}
+  .held .hwho{font-weight:600;font-size:14px;overflow-wrap:anywhere}.held .hwho span{font-weight:400;color:var(--soft)}
+  .held .hsub{font-size:14px}.held .hwhy{font-size:12.5px;color:var(--warn)}
+  .held .hbody{font-size:13.5px;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere;max-height:9.5em;overflow:hidden}
+  .held .hbody.all{max-height:none}
+  .held .hpick{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+  .held .hpick label{font-size:12.5px;font-weight:600;color:var(--faint)}
+  .held .hpick input{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) var(--dds-s3,12px)}
+  .held .hfound{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
+  .held .hfound button,.held .hchosen{font-size:13px;padding:5px 12px;border-radius:999px}
+  .held .hchosen{display:inline-flex;align-items:center;gap:6px;background:var(--p-soft);color:var(--p);font-weight:600}
+  .held .hgo{align-self:flex-start;margin-top:4px}
+  @media (pointer:coarse){.held .hfound button,.held .hgo,.held .hmore{min-height:44px}}
   /* ── C2 search under the list-pane header — the rosters' .search anatomy ── */
   .lhead .search{width:100%;margin-top:var(--dds-s2,8px);font-family:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:var(--dds-s2,8px) var(--dds-s3,12px);outline:none}
   .lhead .search:focus{border-color:var(--p)}
@@ -763,7 +781,7 @@ function renderConsole(){
     <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">${esc(pageName())}</h1></div>
       <p class="dds-ph-line" id="lmeta"></p></div>
     <div class="dds-ph-acts"><button type="button" class="dds-ph-dots" popovertarget="phMore" aria-label="More actions" title="More actions">⋯</button>
-      <div class="dds-ph-more" id="phMore" popover><a class="lsend" id="sendUpdate" href="/broadcasts.html" title="Send an update to many customers at once">Send an update</a><button type="button" id="ovfSaved">Saved replies</button><button type="button" id="ovfFaq">Customer FAQ</button><button type="button" class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻<span class="dds-ph-say" aria-hidden="true">Refresh</span></button></div></div>
+      <div class="dds-ph-more" id="phMore" popover><a class="lsend" id="sendUpdate" href="/broadcasts.html" title="Send an update to many customers at once">Send an update</a><button type="button" id="ovfSaved">Saved replies</button><button type="button" id="ovfFaq">Customer FAQ</button><button type="button" id="ovfHeld">Didn’t land</button><button type="button" class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻<span class="dds-ph-say" aria-hidden="true">Refresh</span></button></div></div>
   </div></header>
   <div class="console${COLLAPSED?' collapsed':''}" id="console">
     <aside class="lpane" aria-label="Conversation list">
@@ -774,6 +792,7 @@ function renderConsole(){
         ${VIEW==='enquiries'?enqToolbar():''}
         ${VIEW==='support'?'<div class="supown" id="supOwn" hidden></div>':''}
         <div class="lnotice" id="lnotice" role="status" hidden></div>
+        <div class="lheld" id="lheld" hidden></div>
       </div>
       <ul id="rows" role="listbox" aria-label="Conversations" tabindex="0"></ul>
     </aside>
@@ -785,6 +804,7 @@ function renderConsole(){
   const more=$('phMore'),shut=()=>{try{if(more&&more.matches(':popover-open'))more.hidePopover();}catch(_){/* no popover support: nothing to put away */}};
   $('ovfSaved').addEventListener('click',()=>{shut();openSaved();});
   $('ovfFaq').addEventListener('click',()=>{shut();openFaq();});
+  $('ovfHeld').addEventListener('click',()=>{shut();openHeld();});   // sales item 202
   $('sendUpdate').setAttribute('href',scoped('/broadcasts.html'));
   $('refreshBtn').addEventListener('click',()=>refresh());
   // C2 search — debounced, list-only re-render: the input node is never rebuilt
@@ -1079,6 +1099,7 @@ function renderList(){
     $('lmeta').textContent=`${convs.length} conversation${convs.length===1?'':'s'}${sysN?` and ${sysN} thing${sysN===1?'':'s'} worth a look`:''} · ${need} waiting for a reply${oldN?`, ${oldN} over a month old`:''} · Sorted by newest${cut.length?` · Showing your newest ${cut.join(' and ')} only`:''}`;
   }
   paintVchips();   // the counts follow the data and the lens
+  paintHeld();     // sales item 202
   // partial-failure honesty: one of the two reads failed (loadData renders the
   // surviving half) — say so instead of presenting a quietly complete inbox
   const ln=$('lnotice');
@@ -2109,6 +2130,73 @@ function sheetUnread(msg,retry){
 }
 function mvCells(i,n){return `<div class="mv"><button type="button" data-mv="up" ${i===0?'disabled':''} aria-label="Move up">↑</button><button type="button" data-mv="down" ${i===n-1?'disabled':''} aria-label="Move down">↓</button></div>`;}
 function focusNewRow(){const rows=$('sheet-list').querySelectorAll('[data-row]');const last=rows[rows.length-1];if(last){const f=last.querySelector('input,textarea');if(f)f.focus();}}
+
+// ── Sales item 202: email that didn't land ─────────────────────────────────────
+// An email from an address nobody here has on file (a client writing from a personal address), or one
+// that failed the check that it's really from who it says, was dropped where nobody saw it. It is kept
+// 30 days now: the feed counts them (FEED.held), a line under the chips says so, and this sheet lists
+// who, the subject and why, with one button: "This is [name], let it in". That lands it where it would
+// have gone and puts the address on the person's record, so their next email lands by itself.
+function paintHeld(){
+  const host=$('lheld');if(!host)return;
+  const n=Number(FEED&&FEED.held)||0;
+  host.hidden=!n;
+  host.innerHTML=n?`<span>${n} email${n===1?'':'s'} didn’t land in the last 30 days.</span><button type="button" id="heldOpen">See ${n===1?'it':'them'}</button>`:'';
+  const b=$('heldOpen');if(b)b.addEventListener('click',openHeld);
+}
+let HELD=[];
+async function openHeld(){
+  mountSheet(`<div class="sheet-back"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t"><div class="sheet-head"><h3 id="sh-t">Didn’t land</h3><button type="button" class="x" data-x aria-label="Close">×</button></div>
+    <p class="sheet-intro">Email to your Inbox from an address nobody here has on file, or that failed the check that it’s really from who it says. Each one stays 30 days. Let one in, and it joins that person’s messages and their address goes on their record.</p>
+    <div id="heldList" class="sheet-list"><div class="spin" role="status" aria-label="Loading"></div></div></div></div>`);
+  const r=await api('/inbox/held');
+  const host=$('heldList');if(!host)return;
+  if(!r.ok){host.innerHTML=`<p class="muted empty">${esc((r.body&&r.body.message)||'What didn’t land couldn’t load just now.')}</p><button type="button" class="addbtn" id="heldRetry">Try again</button>`;$('heldRetry').onclick=openHeld;return;}
+  HELD=(r.body.data&&r.body.data.held)||[];
+  drawHeld();
+}
+const PERSON_KIND={contact:'Contact',client:'Customer'};
+function drawHeld(){
+  const host=$('heldList');if(!host)return;
+  if(!HELD.length){host.innerHTML='<p class="muted empty">Nothing in the last 30 days. Every email reached someone’s messages.</p>';return;}
+  host.innerHTML=HELD.map((h)=>{const g=h.chosen||h.guess||null;return `<article class="held" data-held="${esc(h.id)}" aria-label="${esc((h.name||h.email)+(h.subject?': '+h.subject:''))}">
+    <div class="hwho">${esc(h.name||h.email)}${h.name?` <span>${esc(h.email)}</span>`:''} <span>· ${esc(when(h.at))}</span></div>
+    ${h.subject?`<div class="hsub"><b>${esc(h.subject)}</b></div>`:''}
+    <div class="hwhy">${esc(h.why)}</div>
+    ${h.body?`<div class="hbody" id="hbody-${esc(h.id)}">${esc(h.body)}</div>${h.body.length>400?`<button type="button" class="hmore btnlink" data-hmore="${esc(h.id)}" aria-expanded="false" aria-controls="hbody-${esc(h.id)}">Show all of it</button>`:''}`:'<div class="hbody muted">No words, just the subject.</div>'}
+    <div class="hpick"><label for="hq-${esc(h.id)}">Who is this?</label>
+      ${g?`<div><span class="hchosen">${esc(g.name||g.email)} · ${esc(PERSON_KIND[g.kind]||'')}</span> <button type="button" class="btnlink" data-hchange="${esc(h.id)}">Someone else</button></div>`:''}
+      <input id="hq-${esc(h.id)}" type="search" autocomplete="off" placeholder="Search your contacts and customers" data-hq="${esc(h.id)}"${g?' hidden':''}>
+      <ul class="hfound" id="hfound-${esc(h.id)}" aria-label="People found"></ul></div>
+    <button type="button" class="primary hgo" data-hgo="${esc(h.id)}"${g?'':' disabled'}>${g?`This is ${esc(firstOf(g.name)||g.name||g.email)}, let it in`:'Pick who this is first'}</button>
+  </article>`;}).join('');
+  host.querySelectorAll('[data-hmore]').forEach((b)=>b.addEventListener('click',()=>{const el=$('hbody-'+b.getAttribute('data-hmore'));if(!el)return;const all=el.classList.toggle('all');b.textContent=all?'Show less':'Show all of it';b.setAttribute('aria-expanded',all?'true':'false');}));
+  host.querySelectorAll('[data-hchange]').forEach((b)=>b.addEventListener('click',()=>{const h=HELD.find((x)=>x.id===b.getAttribute('data-hchange'));if(!h)return;h.chosen=null;h.guess=null;drawHeld();const q=$('hq-'+h.id);if(q)q.focus();}));
+  host.querySelectorAll('[data-hq]').forEach((inp)=>inp.addEventListener('input',debounce(()=>heldSearch(inp.getAttribute('data-hq'),inp.value),250)));
+  host.querySelectorAll('[data-hgo]').forEach((b)=>b.addEventListener('click',()=>letHeldIn(b.getAttribute('data-hgo'),b)));
+}
+async function heldSearch(id,term){
+  const list=$('hfound-'+id);if(!list)return;
+  const t=String(term||'').trim();
+  if(t.length<2){list.innerHTML='';return;}
+  const r=await api('/inbox/held/people?q='+encodeURIComponent(t));
+  const cur=$('hq-'+id);if(!cur||cur.value.trim()!==t)return;   // a newer search owns the list
+  const found=(r.ok&&Array.isArray(r.body.data))?r.body.data:[];
+  list.innerHTML=found.length?found.map((p,i)=>`<li><button type="button" data-hpick="${i}">${esc(p.name||p.email)}${p.email&&p.name?' · '+esc(p.email):''} · ${esc(PERSON_KIND[p.kind]||'')}</button></li>`).join(''):'<li class="muted" style="font-size:12.5px">Nobody by that name or address. Add them in Contacts first.</li>';
+  list.querySelectorAll('[data-hpick]').forEach((b)=>b.addEventListener('click',()=>{const h=HELD.find((x)=>x.id===id);if(!h)return;h.chosen=found[Number(b.getAttribute('data-hpick'))];drawHeld();const go=document.querySelector(`[data-hgo="${CSS.escape(id)}"]`);if(go)go.focus();}));
+}
+async function letHeldIn(id,btn){
+  const h=HELD.find((x)=>x.id===id);const p=h&&(h.chosen||h.guess);if(!h||!p)return;
+  btn.disabled=true;btn.textContent='Letting it in…';
+  const r=await api('/inbox/held/'+encodeURIComponent(id)+'/let-in','POST',{kind:p.kind,id:p.id});
+  if(!r.ok){btn.disabled=false;btn.textContent=`This is ${firstOf(p.name)||p.name||p.email}, let it in`;toast((r.body&&r.body.message)||'That didn’t go through. It’s still here.','err');return;}
+  HELD=HELD.filter((x)=>x.id!==id);
+  if(FEED)FEED.held=Math.max(0,(Number(FEED.held)||0)-1);
+  toast((r.body.data&&r.body.data.message)||'Let in.');
+  drawHeld();paintHeld();
+  const next=document.querySelector('#heldList [data-hgo]:not([disabled]), #heldList input[data-hq]');if(next)next.focus();else{const x=document.querySelector('#sheet-host .x');if(x)x.focus();}
+  refresh();   // it shows in their conversation now
+}
 
 // ── Saved replies ───────────────────────────────────────────────────────────
 let SR=[];

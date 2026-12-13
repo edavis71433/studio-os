@@ -31,6 +31,7 @@ import { notifyStudioOfClientAction } from '../lib/service_bridge.ts';
 import { logTokenIn } from '../lib/email_log.ts';
 import { handleLoggedEmail } from './email_log.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { holdInbound, personOfAddress, type HeldReason } from '../lib/inbound_held.ts';   // sales item 202
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_BODY = 256 * 1024;   // 256KB — an inbound email above this isn't a real client reply
@@ -167,7 +168,7 @@ async function insertDeduped(table: string, row: Record<string, unknown>, extern
   return { ok: false };
 }
 
-interface SiteIdentity { kind: 'client' | 'contact'; id: string; contactId: string | null; emails: string[]; candidates: number; projectId: string | null; name: string }
+export interface SiteIdentity { kind: 'client' | 'contact'; id: string; contactId: string | null; emails: string[]; candidates: number; projectId: string | null; name: string }
 
 /** Resolve the inbound sender to a KNOWN identity ON THIS SITE. `clients` is
  *  matched by email (ilike, then an EXACT in-memory recheck — ilike only ever
@@ -177,7 +178,7 @@ interface SiteIdentity { kind: 'client' | 'contact'; id: string; contactId: stri
  *  contact) is matched the same way. No 500-row roster pulls — bounded, exact.
  *  null = an unknown sender (the spam surface: we NEVER open a thread from a
  *  stranger's email). */
-async function matchSiteIdentity(siteId: string, fromEmail: string): Promise<SiteIdentity | null> {
+export async function matchSiteIdentity(siteId: string, fromEmail: string): Promise<SiteIdentity | null> {
   const enc = encodeURIComponent(fromEmail.toLowerCase());
   // 1) clients matched by email OR contact_email (ilike over-matches → exact recheck).
   //    SB1: okRows — a non-ok clients read 502s (see okRows), it is NOT read as "no
@@ -204,6 +205,23 @@ async function matchSiteIdentity(siteId: string, fromEmail: string): Promise<Sit
   if (contactRows.length) {
     const c = contactRows[0];
     return { kind: 'contact', id: String(c.id), contactId: null, emails: [c.email].filter((e) => e && String(e).trim()).map(String), candidates: contactRows.length, projectId: null, name: String(c.name || '').trim() };
+  }
+  // 3) sales item 202: another address of theirs, added on this site by the Inbox's "This is [name],
+  //    let it in" (presence_person_emails). The same gates as above: a contact on this site, or a
+  //    customer with an active link to this studio. The address itself is kept in `emails` (so the
+  //    thread's requester key stays theirs on later mail from it).
+  const other = await personOfAddress(siteId, fromEmail);
+  if (other?.contact_id && UUID_RE.test(other.contact_id)) {
+    const c = okRows(await svc(`presence_contacts?id=eq.${other.contact_id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email&limit=1`))[0];
+    if (c) return { kind: 'contact', id: String(c.id), contactId: null, emails: [c.email, fromEmail].filter((e) => e && String(e).trim()).map(String), candidates: 1, projectId: null, name: String(c.name || '').trim() };
+  }
+  if (other?.client_id && UUID_RE.test(other.client_id)) {
+    const k = okRows(await svc(`clients?id=eq.${other.client_id}&deleted_at=is.null&select=id,name,email,contact_email,contact_id&limit=1`))[0];
+    const links = k ? okRows(await svc(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&customer_client_id=eq.${other.client_id}&select=customer_client_id,project_id,created_at&order=created_at.desc&limit=1`)) : [];
+    if (k && links.length) {
+      const projectId = links[0]?.project_id && UUID_RE.test(String(links[0].project_id)) ? String(links[0].project_id) : null;
+      return { kind: 'client', id: String(k.id), contactId: k.contact_id ? String(k.contact_id) : null, emails: [k.email, k.contact_email, fromEmail].filter((e) => e && String(e).trim()).map(String), candidates: 1, projectId, name: String(k.name || '').trim() };
+    }
   }
   return null;
 }
@@ -363,9 +381,29 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
   // (7) auto-responder → never land, never ack↔autoreply loop
   if (autoResponderSignal(data.headers)) return dropAck('auto_responder', from_email);
 
+  // Sales item 202: the two drops a real person can be behind (a failed sender check, an address on
+  // nobody's record) are kept for HELD_DAYS in the Inbox's "Didn't land" list instead of vanishing.
+  // Never landed and never answered: the studio decides (lib/inbound_held.ts). Mail to no known site,
+  // from the studio's own address or carrying filter grammar is dropped as before.
+  const keep = async (reason: HeldReason, verdictWord: string, dropWhy: string, knownSite?: string): Promise<Response> => {
+    let sid = knownSite || '';
+    if (!sid) {
+      if (isSelfSender(from_email, [PLATFORM_REPLY_TO, emailFromAddr], inboundDomain) || filterSafe(from_email) === null) return dropAck(dropWhy, from_email);
+      sid = to_emails.map((t) => siteIdFromAddress(t)).filter((x): x is string => !!x)[0] || '';
+      if (!sid) return dropAck(dropWhy, from_email);
+      try { if (!okRows(await svc(`presence_sites?id=eq.${sid}&select=id&limit=1`))[0]) return dropAck(dropWhy, from_email); }
+      catch (e) { if (e instanceof InfraRead) return readFailed(); throw e; }
+      if (!(await rateAllow(`inbound_held:${sid}`, 30, 600))) return dropAck(dropWhy, from_email);
+    }
+    const kept = await holdInbound(sid, { from_email, from_name, subject, body: text || '', reason, verdict: verdictWord,
+      external_id: (message_id || `svix:${svixId}`).slice(0, 300), refs: referenceIds(data.headers).filter((x) => filterSafe(x) !== null) });
+    if (kept === 'failed') return json({ error: 'hold_failed' }, 502);   // a retry can still keep it
+    return dropAck(kept === 'kept' ? `${dropWhy} (kept in Didn’t land)` : dropWhy, from_email);
+  };
+
   // (8) sender authentication — fail closed; the verdict is named in the warn (S1)
   const verdict = senderAuthVerdict(parseAuthResults(data), from_email);
-  if (!verdict.ok) return dropAck(`sender_auth:${verdict.verdict}`, from_email);
+  if (!verdict.ok) return keep('sender_auth', String(verdict.verdict || ''), `sender_auth:${verdict.verdict}`);
 
   // (9) our own outbound identity or any @inbound-domain address → drop (S5b)
   if (isSelfSender(from_email, [PLATFORM_REPLY_TO, emailFromAddr], inboundDomain)) return dropAck('self_sender', from_email);
@@ -399,9 +437,26 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
   let match: SiteIdentity | null;
   try { match = await matchSiteIdentity(siteId, from_email); }
   catch (e) { if (e instanceof InfraRead) return readFailed(); throw e; }
-  if (!match) return dropAck('unknown_sender', from_email);
+  if (!match) return keep('unknown_sender', '', 'unknown_sender', siteId);   // sales item 202: kept, not lost
   if (match.candidates > 1) console.warn(`[inbound] ${match.candidates} identity candidates for ${maskEmail(from_email)} — using the first (I2)`);
 
+  // (15)-(19): land it (sales item 202: one function, which the Inbox's "let it in" uses too)
+  const landed = await landInbound({ siteId, match, from_email, from_name, subject, text, said, externalId, refs: referenceIds(data.headers) }, { notify: true, ack: true });
+  if (landed.outcome === 'landed') return ack();
+  if (landed.outcome === 'duplicate' || landed.outcome === 'unsafe') return dropAck(landed.why, from_email);
+  if (landed.outcome === 'read_failed') return readFailed();
+  return json({ error: 'write_failed' }, 502);   // landable + infra failure → Resend retries
+}
+
+/** Sales item 202: one email, from a sender already matched to a person on this site, landed where
+ *  the webhook lands it (steps 15 to 19 below: its own support thread by reference, the client's
+ *  live project, an open thread with the same subject, else a new request). The webhook and the
+ *  Inbox's "This is [name], let it in" both come here; the second sends no acknowledgement and tells
+ *  nobody (the studio just let it in itself). */
+export interface InboundToLand { siteId: string; match: SiteIdentity; from_email: string; from_name: string; subject: string; text: string; said: string; externalId: string; refs: string[] }
+export type LandOutcome = { outcome: 'landed'; landed: { kind: 'support' | 'project'; id: string; project_id: string | null } } | { outcome: 'duplicate' | 'unsafe'; why: string } | { outcome: 'read_failed' | 'write_failed' };
+export async function landInbound(m: InboundToLand, opts: { notify: boolean; ack: boolean }): Promise<LandOutcome> {
+  const { siteId, match, from_email, from_name, subject, text, said, externalId } = m;
   // (15) requester key (I1) + filter-safe aliases. Prefer the portal readerKey
   //      (the auth user id) so a studio reply + the customer's portal + this inbound
   //      path all resolve to ONE requester. The auth id comes from the linked
@@ -416,7 +471,7 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
   if (!authId) authId = await authUserIdByEmail(from_email);   // I1: mirror the portal's email-login uid
   const storedEmail = matchedStoredEmail(from_email, match.emails) || from_email;
   const requesterKey = deriveRequesterKey(authId, storedEmail);
-  if (filterSafe(requesterKey) === null) return dropAck('unsafe_requester', from_email);
+  if (filterSafe(requesterKey) === null) return { outcome: 'unsafe', why: 'unsafe_requester' };
   const aliases: string[] = [];
   for (const a of identityAliases([authId, ...match.emails, from_email])) {
     if (filterSafe(a) === null) { console.warn('[inbound] skipping grammar-bearing identity alias'); continue; }
@@ -428,11 +483,11 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
   //      the reply to ITS OWN support thread — regardless of subject or
   //      open-status. Appending to a resolved/closed thread REOPENS it (the
   //      client answered; a closed ticket must not silently swallow the reply).
-  const refs = referenceIds(data.headers).filter((x) => filterSafe(x) !== null);
+  const refs = (m.refs || []).filter((x) => filterSafe(x) !== null);
   let refTarget: any = null;
   if (refs.length) {
     try { refTarget = await findThreadByReferences(siteId, refs); }
-    catch (e) { if (e instanceof InfraRead) return readFailed(); throw e; }
+    catch (e) { if (e instanceof InfraRead) return { outcome: 'read_failed' }; throw e; }
   }
   // R1 (security): the referenced thread must BELONG to the matched sender.
   // findThreadByReferences matches external_id SITE-WIDE, and References ids
@@ -453,11 +508,11 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
     }
   }
   if (refTarget) {
-    if (await alreadyLanded(siteId, externalId)) return dropAck('already_landed_race', from_email);
+    if (await alreadyLanded(siteId, externalId)) return { outcome: 'duplicate', why: 'already_landed_race' };
     const ins = await insertDeduped('presence_support_messages',
       { site_id: siteId, request_id: refTarget.id, body: text || subject || '(no content)', author: refTarget.requester, author_kind: 'client' }, externalId);
-    if (!ins.ok) return json({ error: 'write_failed' }, 502);
-    if (ins.duplicate) return dropAck('duplicate_message', from_email);
+    if (!ins.ok) return { outcome: 'write_failed' };
+    if (ins.duplicate) return { outcome: 'duplicate', why: 'duplicate_message' };
     // L1 bump — and the reopen: a reply onto a resolved/closed thread flips it
     // back to open (resolved_at cleared) so the studio's queue surfaces it again.
     const reopen = refTarget.status === 'resolved' || refTarget.status === 'closed';
@@ -470,13 +525,13 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
     // An EMAILED-IN reply is the same event as a portal reply — the operator
     // must hear about it identically. Same thread key + 15-minute bucket as the
     // portal path, so a client replying in both places sends ONE email.
-    await notifyStudioOfClientAction({
+    if (opts.notify) await notifyStudioOfClientAction({
       agencySiteId: siteId, kind: 'client_request', threadKey: `req:${refTarget.id}`,
       customerClientId: match.kind === 'client' ? match.id : null, actorName: match.name || from_name || from_email, projectId: refTarget.project_id || null,
       subject: String(refTarget.subject || subject || '').slice(0, 200), excerpt: said || subject, viaEmail: true,
       href: refTarget.project_id ? `/crm.html?project=${refTarget.project_id}&tab=messages` : `/projects.html?support=${refTarget.id}`,
     }).catch(() => {});
-    return ack();
+    return { outcome: 'landed', landed: { kind: 'support', id: String(refTarget.id), project_id: refTarget.project_id || null } };
   }
 
   // (17) PROJECT LANDING (F1): a bridged CLIENT with a live delivery project →
@@ -488,7 +543,7 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
   if (match.kind === 'client' && match.projectId) {
     let proj: any = null;
     try { proj = okRows(await svc(`presence_projects?id=eq.${match.projectId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,status,client_visible&limit=1`))[0]; }
-    catch (e) { if (e instanceof InfraRead) return readFailed(); throw e; }
+    catch (e) { if (e instanceof InfraRead) return { outcome: 'read_failed' }; throw e; }
     // R3: only a LIVE (status=active), CLIENT-VISIBLE project may receive the
     // email as a project message — matching the portal composer's semantics and
     // the client read gate (project_comms 404s a client on client_visible=false;
@@ -497,11 +552,11 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
     // support spine below is the fallback.
     if (proj && (proj.status !== 'active' || proj.client_visible !== true)) proj = null;
     if (proj) {
-      if (await alreadyLanded(siteId, externalId)) return dropAck('already_landed_race', from_email);
+      if (await alreadyLanded(siteId, externalId)) return { outcome: 'duplicate', why: 'already_landed_race' };
       const ins = await insertDeduped('presence_project_messages',
         { site_id: siteId, project_id: match.projectId, audience: 'client', body: text || subject || '(no content)', author: requesterKey, author_kind: 'client' }, externalId);
-      if (!ins.ok) return json({ error: 'write_failed' }, 502);   // landable + infra failure → Resend retries
-      if (ins.duplicate) return dropAck('duplicate_message', from_email);
+      if (!ins.ok) return { outcome: 'write_failed' };   // landable + infra failure → Resend retries
+      if (ins.duplicate) return { outcome: 'duplicate', why: 'duplicate_message' };
       // the ONE activity log — same event the portal client door writes, so the
       // studio bell/feed/Inbox treat an emailed message exactly like a portal one.
       // (Mirrors the portal path: a client→studio message emails no one.)
@@ -510,13 +565,13 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
       // An emailed-in project message notifies the operator exactly like a
       // portal one — SAME thread key (`proj:<id>`), so the 15-minute bucket is
       // shared across both doors and a client who emails AND posts sends one.
-      await notifyStudioOfClientAction({
+      if (opts.notify) await notifyStudioOfClientAction({
         agencySiteId: siteId, kind: 'client_message', threadKey: `proj:${match.projectId}`,
         customerClientId: match.kind === 'client' ? match.id : null, actorName: match.name || from_name || from_email, projectId: match.projectId,
         subject: String(subject || '').slice(0, 200), excerpt: said || subject, viaEmail: true,
         href: `/crm.html?project=${match.projectId}&tab=messages`,
       }).catch(() => {});
-      return ack();
+      return { outcome: 'landed', landed: { kind: 'project', id: String(match.projectId), project_id: String(match.projectId) } };
     }
   }
 
@@ -529,7 +584,7 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
     openThreads = aliases.length
       ? okRows(await svc(`presence_support_requests?site_id=eq.${siteId}&status=in.(open,in_progress)&deleted_at=is.null&requester=in.(${aliases.map((a) => filterKey(a)).join(',')})&select=id,subject,requester,project_id,created_at&order=created_at.desc&limit=50`))
       : [];
-  } catch (e) { if (e instanceof InfraRead) return readFailed(); throw e; }
+  } catch (e) { if (e instanceof InfraRead) return { outcome: 'read_failed' }; throw e; }
 
   // append to the newest subject-matching open thread, else (19) open a new one
   const target = selectAppendTarget(openThreads, subject);
@@ -538,11 +593,11 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
     // this narrows but cannot fully close a sub-second window between the landing
     // tables' external_id keys — the per-table unique index catches a same-table
     // retry; a genuine cross-table collision in that window is the residual gap.
-    if (await alreadyLanded(siteId, externalId)) return dropAck('already_landed_race', from_email);
+    if (await alreadyLanded(siteId, externalId)) return { outcome: 'duplicate', why: 'already_landed_race' };
     const ins = await insertDeduped('presence_support_messages',
       { site_id: siteId, request_id: target.id, body: text || subject || '(no content)', author: target.requester, author_kind: 'client' }, externalId);
-    if (!ins.ok) return json({ error: 'write_failed' }, 502);   // landable + infra failure → Resend retries
-    if (ins.duplicate) return dropAck('duplicate_message', from_email);
+    if (!ins.ok) return { outcome: 'write_failed' };   // landable + infra failure → Resend retries
+    if (ins.duplicate) return { outcome: 'duplicate', why: 'duplicate_message' };
     // L1: bump the request's updated_at — the studio bell/feed windows are updated_at-
     // keyed and a bare message INSERT never bumps it. Best-effort PATCH.
     // The studio's own reply door (service_intake handleSupportMessage) now does
@@ -559,13 +614,13 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
     }
     // Notify OUTSIDE the project guard — a project-less support thread is the
     // common shape for emailed-in clients and contacts alike.
-    await notifyStudioOfClientAction({
+    if (opts.notify) await notifyStudioOfClientAction({
       agencySiteId: siteId, kind: 'client_request', threadKey: `req:${target.id}`,
       customerClientId: match.kind === 'client' ? match.id : null, actorName: match.name || from_name || from_email, projectId: target.project_id || null,
       subject: String(target.subject || subject || '').slice(0, 200), excerpt: said || subject, viaEmail: true,
       href: target.project_id ? `/crm.html?project=${target.project_id}&tab=messages` : `/projects.html?support=${target.id}`,
     }).catch(() => {});
-    return ack();
+    return { outcome: 'landed', landed: { kind: 'support', id: String(target.id), project_id: target.project_id || null } };
   }
 
   // (19) a new support request, in the handleClientSupport shape — stamped with
@@ -576,15 +631,15 @@ export async function handleInboundEmail(req: Request): Promise<Response> {
   const newReq = await insertDeduped('presence_support_requests',
     { site_id: siteId, project_id: null, subject: subject || `Email from ${from_name || from_email}`, body: text || subject || '', status: 'open', priority: 'normal', requester: requesterKey, requester_kind: 'client',
       ...(match.kind === 'client' ? { client_id: match.id } : {}) }, externalId, match.kind === 'client' ? ['client_id'] : []);
-  if (!newReq.ok) return json({ error: 'write_failed' }, 502);
-  if (newReq.duplicate) return dropAck('duplicate_request', from_email);
+  if (!newReq.ok) return { outcome: 'write_failed' };
+  if (newReq.duplicate) return { outcome: 'duplicate', why: 'duplicate_request' };
   // A brand-new emailed-in request — the operator hears about it like a portal one.
-  await notifyStudioOfClientAction({
+  if (opts.notify) await notifyStudioOfClientAction({
     agencySiteId: siteId, kind: 'client_request', threadKey: `req:${newReq.row?.id || externalId}`,
     customerClientId: match.kind === 'client' ? match.id : null, actorName: match.name || from_name || from_email, projectId: null,
     subject: String(subject || `Email from ${from_name || from_email}`).slice(0, 200), excerpt: said || subject, viaEmail: true,
     href: newReq.row?.id ? `/projects.html?support=${newReq.row.id}` : '/inbox.html',
   }).catch(() => {});
-  await ackSender(siteId, from_email);
-  return ack();
+  if (opts.ack) await ackSender(siteId, from_email);
+  return { outcome: 'landed', landed: { kind: 'support', id: String(newReq.row?.id || ''), project_id: null } };
 }
