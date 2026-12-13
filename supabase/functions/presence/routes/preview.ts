@@ -22,7 +22,6 @@ import { withSampleWords } from '../lib/sample_words.ts';
 import type { Snapshot } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
-import { heldPublish } from '../lib/held_publish.ts';   // review Dec 13 (01 #2)
 
 
 async function loadSnapshotFor(site: SiteRow, version: string, publishId: string | null, launchId: string | null, scheduledId: string | null = null):
@@ -31,6 +30,7 @@ async function loadSnapshotFor(site: SiteRow, version: string, publishId: string
   if (scheduledId && UUID_RE.test(scheduledId)) {
     // review Dec 13 (01 #2): a publish set for later is drawn as it will go out: the copy kept when
     // it was set, on its own day's clock, with the blog posts live today (lib/held_publish.ts)
+    const { heldPublish } = await import('../lib/held_publish.ts');   // loaded when first asked, not at every wake
     const held = await heldPublish(site.id, scheduledId);
     if (!held.ok) return { error: held.error, message: held.message, status: held.status };
     if (!snapshotContentUsable(held.snapshot.content)) return { error: 'not_restorable', message: 'That version predates the current site format and can’t be shown.', status: 410 };

@@ -61,8 +61,6 @@ import { hostOutOfCredits, OUT_OF_CREDITS_STUDIO, OUT_OF_CREDITS_CLIENT } from '
 import { rootIconFiles, withTouchIcon } from '../lib/icon_files.ts';   // builder item 528
 import { SITE_COLS } from '../lib/site.ts';
 import { publicBase } from '../../_shared/public_base.ts';
-import { heldPublish } from '../lib/held_publish.ts';   // review Dec 13 (01 #2): a publish set for later, as it goes out
-import { studioZone as siteZone } from '../lib/studio_clock.ts';   // review Dec 13 (L14 #6): the site's own day
 import { SITE_DEFAULT_TZ } from '../lib/visits.ts';
 import { dayEndIn } from '../lib/content_window.ts';
 
@@ -538,12 +536,16 @@ export async function handlePublish(req: Request | null, site: SiteRow, principa
   return runPipeline(site, principal, 'publish', { snapshot, mediaManifest, draftSettings }, summary, cors, idemKey ?? undefined, { changeCount });
 }
 
-/** Review Dec 13 (L14 #6): a day Versions names is the site's own day, not London's. A version
- *  published at 5:30 PM in Burbank on Dec 12 was "Dec 13" in the restore lines and Timewarp. A zone
- *  the clock doesn't know is the default zone. Pure. */
+/** Review Dec 13 (L14 #6): a day Versions names is the site's own, not London's. Pure. */
 export function siteDay(iso: string, tz: string | null | undefined, o: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }): string {
   try { return new Date(iso).toLocaleDateString('en-US', { ...o, timeZone: tz || SITE_DEFAULT_TZ }); }
   catch { return new Date(iso).toLocaleDateString('en-US', { ...o, timeZone: SITE_DEFAULT_TZ }); }
+}
+/** Review Dec 13 (L14 #6): the site's own time zone ('' when it has none or the read fails: a day's name
+ *  then uses the default zone). Read fresh: Versions and a restore are rare, and a zone just changed counts. */
+export async function siteZone(siteId: string): Promise<string> {
+  const r = await svc(`presence_locations?site_id=eq.${siteId}&select=timezone&limit=1`).catch(() => null);
+  return r && r.ok && Array.isArray(r.json) ? String(r.json[0]?.timezone || '') : '';
 }
 /** Item 214: Versions keeps a version published again as what it is, by its name when it has one,
  *  else by its day, the site's own (review Dec 13, L14 #6). Pure. */
@@ -737,6 +739,7 @@ async function loadVersionContent(site: SiteRow, ref: string):
   if (ref.startsWith('scheduled:')) {
     const id = ref.slice('scheduled:'.length);
     if (!UUID_RE.test(id)) return { error: 'bad_request', message: 'Pick two versions to compare.', status: 400 };
+    const { heldPublish } = await import('../lib/held_publish.ts');   // loaded when first asked, not at every wake
     const held = await heldPublish(site.id, id);
     if (!held.ok) return { error: held.error, message: held.message, status: held.status };
     if (!snapshotContentUsable(held.snapshot.content)) return { error: 'not_comparable', message: 'That version predates the current site format, so it can’t be compared.', status: 410 };
@@ -840,12 +843,9 @@ export function savedAutomatically(cp: { id: string }, autoIds: unknown): boolea
 export function withAutoCheckpoint(current: unknown, id: string): { ids: string[] } {
   return toggleStar(current, id, true);
 }
-/** Review Dec 13 (01 #4): Bring back to draft promised "Today's draft is kept as a safety copy", and
- *  nothing could open it: the copy was a bare snapshot, outside Versions, and a restore empties
- *  Undo. Now the copy is kept as a checkpoint saved automatically, named for what it held, so it
- *  sits in Versions with Look, Compare and Bring back, and the cleanup keeps it as it keeps every
- *  checkpoint. Not being able to list it never undoes the restore: the answer still names the copy
- *  for "Put my draft back". The checkpoint's id, or '' when it couldn't be listed. */
+/** Review Dec 13 (01 #4): a restore's safety copy had no door. It is kept as a checkpoint saved
+ *  automatically, so it sits in Versions and the cleanup keeps it. The checkpoint's id, or '' (the restore
+ *  still stands, and the answer still names the copy for Put my draft back). */
 export async function keepSafetyCopy(site: SiteRow, principal: Principal, snapshotId: string | undefined, name: string): Promise<string> {
   if (!snapshotId || !UUID_RE.test(snapshotId)) return '';
   try {

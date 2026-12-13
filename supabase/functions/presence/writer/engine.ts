@@ -243,13 +243,9 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
 
 export interface AcceptResult { ok: boolean; applied_summary: string; error?: string }
 
-// Review Dec 13 (report L16 #7): Accept read the draft ("proposed"), wrote the site's draft for several
-// seconds, and only then marked it accepted, so two presses, or a retry after a slow answer, both
-// passed the read: questions, a post and services went in twice. An accept now claims the draft first,
-// in one guarded write (resolved_at taken while it is still proposed and unclaimed, or claimed over two
-// minutes ago by an accept that never finished); a second press finds it taken. The claim is let go
-// if the accept doesn't land, so Accept can be pressed again. No new status: the table's check allows
-// only proposed, accepted, discarded and expired.
+// Review Dec 13 (L16 #7): two presses both passed the "proposed" read and added everything twice. An
+// accept claims the draft first (resolved_at, set while unclaimed or claimed over two minutes ago), and lets
+// go if it doesn't land. No new status: the table's check allows only the four it has.
 export const ACCEPT_CLAIM_MS = 120_000;
 async function claimDraft(siteId: string, draftId: string): Promise<boolean> {
   const stale = new Date(Date.now() - ACCEPT_CLAIM_MS).toISOString();

@@ -1,6 +1,10 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, ALL_FEATURES, settled } from './helpers/app';
 import { mountCanvas, editHome, blocksIn, BLOCKS } from './helpers/editor';
+import { pinClock } from './helpers/clock';
+
+// the fixtures hold calendar dates: every test's page opens on a clock held still (timers still run)
+test.beforeEach(async ({ page }) => { await pinClock(page, '2026-12-13T18:00:00Z'); });
 
 // ── The editor's fixes from the sixth full review (Dec 13 2026), round eight ──
 // Each test failed on main 6a7cfd84 and passes with its fix. Hermetic: the pretend server answers

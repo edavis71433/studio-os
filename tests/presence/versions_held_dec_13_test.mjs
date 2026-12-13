@@ -14,6 +14,9 @@
 // tests/e2e/editor-fixes-dec-13.spec.ts.
 //   deno run --allow-read --allow-env --allow-net tests/presence/versions_held_dec_13_test.mjs
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+// the fixtures hold calendar dates (an evening publish in Burbank on Dec 12): the clock is held still
+const restoreClock = pinClock('2026-12-13T12:00:00Z');
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const hex = (k, i) => `${k}${i.toString(16).padStart(7, '0')}-0000-4000-8000-000000000000`;
 const SITE = uuid('a'), OTHER = uuid('b'), U = uuid('3');
@@ -193,5 +196,6 @@ async function goLive(at) {
   ok('…and says the day it was live, the site’s own', tw.body?.data?.message === 'Here’s your website as it looked on December 12, 2026.', tw.body?.data?.message);
 }
 
+restoreClock();
 console.log(`\nversions_held_dec_13_test: ${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

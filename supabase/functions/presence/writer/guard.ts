@@ -14,13 +14,9 @@ import type { FactSheet } from './facts.ts';
 
 const PLACEHOLDER_RE = /\[(?:your |the )?[a-z0-9 '&-]{2,40}\]/gi;
 
-// Review Dec 13 (report L16 #2, report 25 #2): each claim was refused whenever the draft held it, though
-// the owner had said it: "Licensed and insured, established 1998" in their own answers threw the first
-// draft away, and Improve on words already live too. A claim is now the owner's to repeat when the same
-// words are in what they gave (the fact sheet, their answers, their instructions, the words being
-// improved): claimOwned below. A year in business is theirs when they gave that year. "since 1998",
-// "founded in 1998" and "opened in 1998" count as history too, since a plain year no longer counts as
-// a number on its own ("our 2027 spring looks" is no claim).
+// Review Dec 13 (L16 #2, 25 #2): a claim the owner made themselves (facts, answers, instructions, the words
+// being improved) is theirs to repeat (claimOwned). "since/founded/opened 1998" count as history, as a plain
+// year is no longer a number on its own.
 const CLAIM_DENYLIST: Array<[RegExp, string]> = [
   [/\b(award[- ]winning|prize[- ]winning|winner of)\b/i, 'claims an award'],
   [/\b(licensed|certified|accredited|insured and bonded)\b/i, 'claims a license/certification'],
@@ -75,8 +71,7 @@ export function factGuard(payload: WriterPayload, facts: FactSheet, extraAllowed
   for (const m of clean.match(/\d{1,3}\s?%/g) || []) {
     if (!allowed.includes(m.replace(/\s/g, ''))) violations.push(`invents a percentage: "${m}"`);
   }
-  // "off" is an offer only beside an amount ("20% off", "$10 off", "half off"): "drop off your keys"
-  // and "we take Mondays off" were refused as invented discounts
+  // "off" is an offer only beside an amount ("20% off"), never "drop off your keys"
   if (/(?:\d{1,3}\s?%|\d+\s?percent|\$\s?\d[\d.,]*|\bhalf)\s+off\b|\bdiscount(?:s|ed)?\b/i.test(clean) && !/\b(off|discount(?:s|ed)?)\b/i.test(allowed)) {   // a whole word: "offerings" on the sheet is no offer
     violations.push('invents an offer/discount');
   }
@@ -101,11 +96,9 @@ export function factGuard(payload: WriterPayload, facts: FactSheet, extraAllowed
   return { ok: violations.length === 0, violations: [...new Set(violations)], placeholders: [...new Set(placeholders)] };
 }
 
-/** Review Dec 13 (report 25 #2, report 11 #2): a first draft is one option, so one sentence the guard
- *  couldn't check threw the whole draft away, and the new owner read "set aside" at the product's
- *  opening moment. Here each sentence the guard refuses is taken out of the words it sits in, and a
- *  field left with nothing goes (a question with no answer, a post with no words, a line under the
- *  name). Never adds or changes a word. The caller checks what's left whole again. Pure. */
+/** Review Dec 13 (25 #2, 11 #2): a first draft is one option, so one sentence the guard can't check threw
+ *  it all away. Each refused sentence is taken out, and a field left empty goes. Never adds a word; the
+ *  caller checks what's left whole again. Pure. */
 export function withoutUncheckable(payload: WriterPayload, facts: FactSheet, extraAllowed = ''): WriterPayload {
   const passes = (s: string) => factGuard({ identity: { description: s } } as WriterPayload, facts, extraAllowed).ok;
   const scrub = (v: string | undefined): string => {

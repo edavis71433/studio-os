@@ -35,8 +35,7 @@ import { copiedBlockerFor } from '../lib/copied_record.ts';
 import { pageLockBlockers, lockIdsIn } from '../lib/page_access.ts';
 import { pageLocksFound } from './page_locks.ts';
 import { SITE_DEFAULT_TZ } from '../lib/visits.ts';
-import { siteDay, keepSafetyCopy, setAsideAnswer } from './publish.ts';   // review Dec 13 (01 #4, L14 #6)
-import { studioZone as siteZone } from '../lib/studio_clock.ts';
+import { siteDay, keepSafetyCopy, setAsideAnswer, siteZone } from './publish.ts';   // review Dec 13 (01 #4, L14 #6)
 
 
 interface RoomState {
