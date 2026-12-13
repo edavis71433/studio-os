@@ -8221,7 +8221,21 @@ function verLayout() {
   panes.classList.toggle("narrow", narrow);
   if (!verPhone()) verCloseSheet(true);
 }
-try { new ResizeObserver(() => verFit()).observe($("verFrame")); new ResizeObserver(() => verLayout()).observe($("verPanes")); } catch (_) { window.addEventListener("resize", () => { verLayout(); verFit(); }); }
+// each watcher answers a new width only, on the next frame: what it changes moves the box's height,
+// and answering that at once tripped the browser's "ResizeObserver loop" error (an iPad, Dec 2026)
+function verOnWidth(node, fn) {
+  let w = -1, queued = 0;
+  try {
+    new ResizeObserver((entries) => {
+      const now = Math.round(entries[entries.length - 1].contentRect.width);
+      if (now === w) return;
+      w = now;
+      if (!queued) queued = requestAnimationFrame(() => { queued = 0; fn(); });
+    }).observe(node);
+  } catch (_) { window.addEventListener("resize", fn); }
+}
+verOnWidth($("verFrame"), verFit);
+verOnWidth($("verPanes"), verLayout);
 
 // ── the four buttons ──
 $("verLook").addEventListener("click", () => {
