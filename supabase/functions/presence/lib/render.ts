@@ -359,7 +359,9 @@ export function injectCsp(fileMap: FileMap): FileMap {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${PUBLISHED_CSP}">`;
   const out: FileMap = {};
   for (const [path, contents] of Object.entries(fileMap)) {
-    if (typeof contents === 'string' && path.endsWith('.html') && !contents.includes('Content-Security-Policy')) {
+    // builder item 759 (review L08 #14h): look for the rule's own tag, not the words anywhere in the page (a
+    // page about "Content-Security-Policy" went out with no rule)
+    if (typeof contents === 'string' && path.endsWith('.html') && !/<meta[^>]+http-equiv=["']?content-security-policy/i.test(contents)) {
       out[path] = contents.includes('<head>')
         ? contents.replace('<head>', () => `<head>${meta}`)
         : (contents.includes('</head>') ? contents.replace('</head>', () => `${meta}</head>`) : `${meta}${contents}`);

@@ -107,6 +107,21 @@ jobs:
         id: target
         run: echo "ref=${{ secrets.SUPABASE_PROJECT_REF_PROD }}" >> "$GITHUB_OUTPUT"
 
+      # Builder item 754 (review 07 #10, 24 #14e): an undo stamps the server with the commit it puts
+      # back, as a release does (item 564), so /status and every crash row name that version, not
+      # "dev". A commit from before the stamp file has none, and the run says so.
+      - name: Stamp the server with the commit put back
+        run: |
+          f=supabase/functions/presence/lib/build_stamp.ts
+          sha=$(git rev-parse HEAD)
+          if [ ! -f "$f" ] || ! grep -q "^export const BUILD = 'dev';$" "$f"; then
+            echo "::warning title=Build stamp::$f isn't as a release leaves it at this commit, so the server will say dev."
+          else
+            sed -i "s/^export const BUILD = 'dev';$/export const BUILD = '${sha:0:8}';/" "$f"
+            grep -q "^export const BUILD = '${sha:0:8}';$" "$f" || { echo "::error title=Build stamp::The commit wasn't written into $f."; exit 1; }
+            echo "The server is stamped as ${sha:0:8}."
+          fi
+
       # Every function deploy.yml deploys. Until Nov 8 2026 this put back three of the
       # eight and left the Free Tools at the version being rolled back from.
       # tests/workflows/deploy_gate_test.mjs fails when a function is missing here.

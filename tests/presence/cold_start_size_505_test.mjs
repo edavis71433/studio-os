@@ -16,7 +16,10 @@
 // Dec 13, round eight: the sites fixes (PR 699) add about 14 kB at every wake (the booking routes' checks and
 // paging, the one Call rule, each photo at its real width, the page sender's photo upload and retry, words that
 // end at a sentence): 5.314 MB beside the money fixes (PR 696), against main's 5.300. The figure is 5.33 MB.
-const MAX_COLD_START_BYTES = 5_330_000;
+// Dec 13, round nine (tests-db-r9): main at db350e9e loads 5.230 MB at every wake (382 files), round
+// eight's fixes having taken some out, so 5.33 left 100 kB that only invited growth. The figure is
+// main's and 20 kB: 5.25 MB. A raise names what grew, by how much, and what would bring it back.
+const MAX_COLD_START_BYTES = 5_250_000;
 const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
 
 const results = [];

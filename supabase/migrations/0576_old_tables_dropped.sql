@@ -47,3 +47,5 @@ drop table if exists
   public.studio_documents,
   public.studio_tasks,
   public.sync_log;
+
+select public.presence_ledger_note(576, 'old_tables_dropped');

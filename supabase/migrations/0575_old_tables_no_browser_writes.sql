@@ -62,3 +62,5 @@ create policy growth_tasks_all_read on public.growth_tasks for select to authent
 -- 3. Signed-out and signed-in people lose every write grant on them. Reads stay; the server's
 --    own key (service_role) is untouched.
 revoke insert, update, delete, truncate on public.activity_log, public.approvals, public.client_growth_tasks, public.client_onboarding, public.clients, public.dp_events, public.dp_feedback, public.email_templates, public.files, public.growth_messages, public.growth_quotes, public.growth_tasks, public.intake_forms, public.messages, public.notifications, public.recommendations from anon, authenticated;
+
+select public.presence_ledger_note(575, 'old_tables_no_browser_writes');

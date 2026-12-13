@@ -28,7 +28,9 @@ import { raiseNotice } from '../lib/notice.ts';
 import { asItGoesOut, isResend, newerVersionLiveSince, sameSiteBesidesPosts } from '../lib/held_publish.ts';   // review Dec 13 (01 #2): the held copy as it goes, one rule
 
 const DEFAULT_LIMIT = 40;               // sites per invocation — cron cadence covers the rest
-const OPS_ALERT_EMAIL = Deno.env.get('OPS_ALERT_EMAIL') || 'eric@davisdigitalstudio.com';
+// builder item 759 (review L11 #18k): no personal address in the public code; the other alerts read the
+// same setting and send nothing when it is unset (commerce/lifecycle.ts, monitor/heartbeat.ts)
+const OPS_ALERT_EMAIL = (Deno.env.get('OPS_ALERT_EMAIL') || '').trim();
 
 export interface SiteRunResult { site_id: string; ok: boolean; steps: Record<string, boolean>; error?: string; }
 export interface CycleResult {
@@ -379,6 +381,7 @@ export async function retryFailedRuns(limit = 20): Promise<CycleResult> {
 // "your scheduled jobs are failing" with no signal anywhere. It still respects a
 // bounce/complaint (account.ts:112-116) — a dead address stays dead.
 async function alertFailures(runType: string, failures: number, total: number, failed: SiteRunResult[]): Promise<void> {
+  if (!OPS_ALERT_EMAIL) { console.warn('[scheduler] OPS_ALERT_EMAIL is not set, so no failure alert went out; the runs are in presence_scheduled_runs'); return; }
   const lines = failed.slice(0, 20).map((f) => `• ${f.site_id}: ${f.error || Object.entries(f.steps).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'failed'}`).join('<br>');
   await sendEmail(OPS_ALERT_EMAIL, `Studio OS — ${failures}/${total} scheduled ${runType} runs failed`,
     `<p>The scheduled ${runType} had ${failures} failure(s) of ${total}. They're recorded in presence_scheduled_runs and eligible for automatic retry.</p><p>${lines}</p>`,

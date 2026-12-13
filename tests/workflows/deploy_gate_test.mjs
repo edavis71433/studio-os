@@ -396,6 +396,12 @@ const freeTools = (wf) => wf.match(/- name: Smoke test — Free Tools functions 
 ok('rollback smoke-tests the Free Tools exactly as a deploy does', !!freeTools(ROLLBACK) && freeTools(ROLLBACK) === freeTools(DEPLOY.slice(DEPLOY.indexOf('  deploy-production:'))));
 ok('rollback checks presence still refuses a signed-out caller', ROLLBACK.includes('"$base/presence/connections"'));
 
+// ── Builder item 754: an undo stamps the server with the commit it puts back, before redeploying it ──
+ok('rollback stamps the server with the commit it put back, before it redeploys (was: the server said "dev")',
+  ROLLBACK.indexOf('- name: Stamp the server with the commit put back') > ROLLBACK.indexOf('uses: actions/checkout')
+  && ROLLBACK.indexOf('- name: Stamp the server with the commit put back') < ROLLBACK.indexOf('- name: Redeploy functions at the target ref')
+  && ROLLBACK.includes(`sed -i "s/^export const BUILD = 'dev';$/export const BUILD = '\${sha:0:8}';/" "$f"`));
+
 // ── Builder item 756: after a release and an undo, the Stripe webhook and the report unlock ──
 // are asked too: a read answers 405, an unsigned post to the webhook 400, a post naming no report
 // 404. The step runs here with a stand-in curl, for each way the functions could answer.
