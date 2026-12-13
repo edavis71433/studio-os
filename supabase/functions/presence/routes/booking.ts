@@ -128,17 +128,32 @@ async function loadActiveTypes(siteId: string): Promise<AppointmentType[] | null
   if (!r.ok) return null;
   return rows(r).map((t) => { const n = normalizeAppointmentType(t); return n.ok ? n.type : null; }).filter(Boolean) as AppointmentType[];
 }
-/** Booked local ranges on ONE local date (to subtract from open slots). `except` leaves
- *  out the booking a customer is moving, so its own time doesn't block the times beside it. */
-async function bookedOnDate(siteId: string, date: string, except = ''): Promise<Array<{ start: string; end: string }>> {
-  const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN})&slot_start_local=like.${date}T*&select=id,slot_start_local,duration_min&limit=200`);
-  const out: Array<{ start: string; end: string }> = [];
-  for (const a of rows(r)) {
-    const start = String(a.slot_start_local || '');
-    if (start && a.id !== except) out.push({ start, end: slotEndLocal(start, Number(a.duration_min) || 30) });
+/** Review Dec 13, 22 #1 and #6: the taken bookings a filter picks, in order, or null when they
+ *  couldn't all be read. A read that fails must never look like a free diary (every time was once
+ *  offered as open), and the database gives at most 1,000 rows a read, so a long reach is read a
+ *  page at a time. Past 20 pages it says so (null) rather than guess. */
+const TAKEN_PAGE = 1000, TAKEN_PAGES_MAX = 20;
+async function takenRows(siteId: string, filter: string): Promise<any[] | null> {
+  const got: any[] = [];
+  for (let page = 0; page < TAKEN_PAGES_MAX; page++) {
+    const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN})&${filter}&select=id,slot_start_local,duration_min&order=slot_start_local.asc,id.asc&limit=${TAKEN_PAGE}&offset=${page * TAKEN_PAGE}`).catch(() => null);
+    if (!r || !r.ok || !Array.isArray(r.json)) return null;
+    got.push(...r.json);
+    if (r.json.length < TAKEN_PAGE) return got;
   }
-  return out;
+  return null;
 }
+const takenRange = (a: any) => { const start = String(a.slot_start_local || ''); return { start, end: slotEndLocal(start, Number(a.duration_min) || 30) }; };
+/** Booked local ranges on ONE local date (to subtract from open slots), or null when they couldn't
+ *  be read. `except` leaves out the booking a customer is moving, so its own time doesn't block the
+ *  times beside it. */
+async function bookedOnDate(siteId: string, date: string, except = ''): Promise<Array<{ start: string; end: string }> | null> {
+  const got = await takenRows(siteId, `slot_start_local=like.${date}T*`);
+  return got && got.filter((a) => a.slot_start_local && a.id !== except).map(takenRange);
+}
+/** Review Dec 13, 22 #1: what's taken couldn't be read, so no time is offered, booked or moved just now. */
+const CANT_CHECK = 'We couldn’t check the open times just now. Please try again in a minute.';
+const cantCheck = (cors: Record<string, string>, message = CANT_CHECK) => json({ error: 'unavailable', message }, 503, cors);
 
 // ═════════ builder list item 149: the owner's own calendar's busy times ═════════
 // The private address lives in the options row (lib/booking_links.ts bookingOptions);
@@ -233,13 +248,13 @@ async function calendarStatus(siteId: string, opts: BookingOptions): Promise<Rec
   };
 }
 
-/** Booked and busy times on one day, for the slot engine. */
-async function takenOn(siteId: string, date: string, cfg: BookingConfig, except = ''): Promise<Array<{ start: string; end: string }>> {
+/** Booked and busy times on one day, for the slot engine; null when the bookings couldn't be read. */
+async function takenOn(siteId: string, date: string, cfg: BookingConfig, except = ''): Promise<Array<{ start: string; end: string }> | null> {
   const [booked, busy] = await Promise.all([
     bookedOnDate(siteId, date, except),
     bookingOptions(siteId).then((o) => busyFor(siteId, o, cfg)).catch(() => [] as BusyRange[]),
   ]);
-  return [...booked, ...busyOnDate(busy, date, cfg.timezone)];
+  return booked && [...booked, ...busyOnDate(busy, date, cfg.timezone)];
 }
 
 async function hashIp(req: Request): Promise<string> {
@@ -299,6 +314,7 @@ export async function handleBookingSlots(req: Request, siteId: string, cors: Rec
   if (!tn || !tn.ok) return json({ data: { slots: [] } }, 200, cors);
 
   const booked = await takenOn(siteId, date, settings.config);   // item 149: the owner's own busy times too
+  if (!booked) return cantCheck(cors);
   const slots = generateSlots({
     date, config: settings.config, duration_min: tn.type.duration_min,
     now_local: nowLocal(settings.config.timezone), booked,
@@ -306,14 +322,17 @@ export async function handleBookingSlots(req: Request, siteId: string, cors: Rec
   return json({ data: { date, duration_min: tn.type.duration_min, slots } }, 200, cors);
 }
 
-/** Booked times from one local date to another (inclusive), by date. */
-async function bookedBetween(siteId: string, from: string, to: string): Promise<Map<string, Array<{ start: string; end: string }>>> {
-  const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN})&slot_start_local=gte.${from}T00:00&slot_start_local=lte.${to}T23:59&select=slot_start_local,duration_min&order=slot_start_local.asc&limit=2000`);
+/** Booked times from one local date to another (inclusive), by date; null when they couldn't all be
+ *  read. A year of a busy diary is more than one read's 1,000 rows (review Dec 13, 22 #6): it once
+ *  showed the later months open. */
+async function bookedBetween(siteId: string, from: string, to: string): Promise<Map<string, Array<{ start: string; end: string }>> | null> {
+  const got = await takenRows(siteId, `slot_start_local=gte.${from}T00:00&slot_start_local=lte.${to}T23:59`);
+  if (!got) return null;
   const out = new Map<string, Array<{ start: string; end: string }>>();
-  for (const a of rows(r)) {
-    const start = String(a.slot_start_local || ''); if (!start) continue;
-    const d = start.slice(0, 10);
-    out.set(d, [...(out.get(d) || []), { start, end: slotEndLocal(start, Number(a.duration_min) || 30) }]);
+  for (const a of got) {
+    if (!a.slot_start_local) continue;
+    const r = takenRange(a), d = r.start.slice(0, 10);
+    out.set(d, [...(out.get(d) || []), r]);
   }
   return out;
 }
@@ -339,6 +358,7 @@ export async function handleBookingDays(req: Request, siteId: string, cors: Reco
     bookedBetween(siteId, today, addDays(today, cfg.max_days_ahead)),
     bookingOptions(siteId).then((o) => busyFor(siteId, o, cfg)).catch(() => [] as BusyRange[]),
   ]);
+  if (!booked) return cantCheck(cors);   // the widget then offers the date box, whose times say the same
   const r = openDays({ from, to: to < addDays(from, DAYS_SPAN_MAX - 1) ? to : addDays(from, DAYS_SPAN_MAX - 1), config: cfg, duration_min: tn.type.duration_min, now_local: now,
     taken: (d) => [...(booked.get(d) || []), ...busyOnDate(busy, d, cfg.timezone)] });
   return json({ data: { today: r.today, last: r.last, open: r.open, next: r.next } }, 200, cors);
@@ -403,6 +423,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   // client). This closes the window between the slots call and the booking.
   const dateOfSlot = v.booking.slot_start.split('T')[0];
   const booked = await takenOn(siteId, dateOfSlot, settings.config);
+  if (!booked) return cantCheck(cors, 'We couldn’t check that time just now, so nothing is booked yet. Please try again in a minute.');
   const open = generateSlots({ date: dateOfSlot, config: settings.config, duration_min: type.duration_min, now_local: nowLocal(settings.config.timezone), booked });
   if (!open.includes(v.booking.slot_start)) {
     const mine = await sameBookingAgain(siteId, v.booking);
@@ -481,8 +502,12 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   // Item 391: past the site's day of automatic replies the booking still lands, and the owner is told no confirmation went.
   const verdict = appt.customer_email ? await autoReplyVerdict('booking', siteId, String(appt.customer_email), { failOpen: true }) : 'unchecked';
   const mailed = !!appt.customer_email && verdict === 'send';
-  if (mailed) notifyCustomer(siteId, appt, status).catch(() => {});
-  notifyOwnerOfBooking(siteId, appt, status, verdict === 'site_ceiling').catch(() => {});
+  // Review Dec 13, 02 #4: handed to the runtime, which finishes them after the answer; started bare,
+  // the worker could wind down first, and the owner never heard of a booked visit
+  runAfterResponse(Promise.all([
+    mailed ? notifyCustomer(siteId, appt, status).catch(() => {}) : null,
+    notifyOwnerOfBooking(siteId, appt, status, verdict === 'site_ceiling').catch(() => {}),
+  ]));
 
   const when = humanSlot(v.booking.slot_start) || v.booking.slot_start;
   return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url, v.booking), { status, when, service: type.name, links: await linksForPage(appt), pay: payFor(type, status) });
@@ -858,9 +883,12 @@ export async function handleBookingConfirm(site: SiteRow, id: string, _principal
   if (!up.ok) return unavailable(cors);
   const appt = rows(up)[0];
   if (!appt) return json({ error: 'not_found', message: 'That booking can’t be confirmed (it may already be handled).' }, 404, cors);
-  notifyCustomer(site.id, appt, 'confirmed').catch(() => {});
-  // clear the "new booking" nudge for this appointment (owner acted on it)
-  svc(`presence_plan_notices?site_id=eq.${site.id}&kind=eq.new_booking&period=eq.${encodeURIComponent(`appt:${id}`)}&status=eq.active`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => {});
+  // review Dec 13, 22 #3: the customer's email and the cleared nudge are finished by the runtime
+  runAfterResponse(Promise.all([
+    notifyCustomer(site.id, appt, 'confirmed').catch(() => {}),
+    // clear the "new booking" nudge for this appointment (owner acted on it)
+    svc(`presence_plan_notices?site_id=eq.${site.id}&kind=eq.new_booking&period=eq.${encodeURIComponent(`appt:${id}`)}&status=eq.active`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => {}),
+  ]));
   return json({ data: { ok: true, status: 'confirmed' } }, 200, cors);
 }
 
@@ -884,8 +912,10 @@ export async function handleBookingCancel(req: Request, site: SiteRow, id: strin
   if (!appt) return json({ error: 'not_found', message: 'That booking is no longer active.' }, 404, cors);
   // item 312: the business cancelling gives the whole deposit back
   const deposit = await depositOnCancel(appt, true);
-  notifyCustomerCanceled(site.id, appt, String(b?.reason || ''), false, deposit).catch(() => {});
-  clearBookingNotices(site.id, id).catch(() => {});
+  runAfterResponse(Promise.all([   // review Dec 13, 22 #3
+    notifyCustomerCanceled(site.id, appt, String(b?.reason || ''), false, deposit).catch(() => {}),
+    clearBookingNotices(site.id, id).catch(() => {}),
+  ]));
   const d = priceText(appt.deposit_cents);
   const message = deposit === 'refunded' ? `Canceled. The customer was emailed, and their ${d} deposit was refunded.`
     : deposit === 'refund_failed' ? `Canceled, and the customer was emailed. Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : undefined;
@@ -922,7 +952,7 @@ export async function handleBookingMark(site: SiteRow, id: string, action: 'comp
   if (!rows(up)[0]) return json({ error: 'not_found', message: 'That booking can’t be updated (it may already be handled).' }, 404, cors);
   if (status === 'no_show') await keepDeposit(id);   // item 312: a no-show keeps the deposit
   // The owner acted → dismiss the "mark it done / no-show" nudge (and any stale new-booking alert).
-  clearBookingNotices(site.id, id).catch(() => {});
+  runAfterResponse(clearBookingNotices(site.id, id).catch(() => {}));
   return json({ data: { ok: true, status } }, 200, cors);
 }
 
@@ -1047,7 +1077,9 @@ export async function handleManageSlots(req: Request, cors: Record<string, strin
   const date = String(u.searchParams.get('date') || '').trim();
   if (m.state !== 'open' || !m.settings?.enabled || !DATE_RE.test(date)) return json({ data: { date, slots: [] } }, 200, cors);
   const cfg = m.settings.config;
-  const slots = generateSlots({ date, config: cfg, duration_min: Number(m.appt.duration_min) || 30, now_local: nowLocal(cfg.timezone), booked: await takenOn(String(m.appt.site_id), date, cfg, String(m.appt.id)) });
+  const taken = await takenOn(String(m.appt.site_id), date, cfg, String(m.appt.id));
+  if (!taken) return cantCheck(cors);
+  const slots = generateSlots({ date, config: cfg, duration_min: Number(m.appt.duration_min) || 30, now_local: nowLocal(cfg.timezone), booked: taken });
   return json({ data: { date, slots: slots.filter((x) => x !== m.appt.slot_start_local) } }, 200, cors);
 }
 
@@ -1104,7 +1136,9 @@ async function moveByCustomer(m: Managed, slot: string, cors: Record<string, str
   if (slot === a.slot_start_local) return json({ error: 'same_slot', message: 'That’s the time you have already.' }, 400, cors);
   const cfg = m.settings.config, dur = Number(a.duration_min) || 30, date = slot.slice(0, 10);
   // never trust the page: the time must be open right now, this booking's own time aside
-  const open = generateSlots({ date, config: cfg, duration_min: dur, now_local: nowLocal(cfg.timezone), booked: await takenOn(siteId, date, cfg, String(a.id)) });
+  const busy = await takenOn(siteId, date, cfg, String(a.id));
+  if (!busy) return cantCheck(cors, 'We couldn’t check that time just now, so your booking hasn’t moved. Please try again in a minute.');
+  const open = generateSlots({ date, config: cfg, duration_min: dur, now_local: nowLocal(cfg.timezone), booked: busy });
   const taken = () => json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
   if (!open.includes(slot)) return taken();
   // a moved booking follows the owner's rule for new ones: confirmed at once, or waiting for their OK
@@ -1202,8 +1236,13 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
   const cfg = settings.config, tz = cfg.timezone;
   const typeId = String(b?.type_id || '').trim().toLowerCase();
   if (!UUID_RE.test(typeId)) return json({ error: 'bad_type', message: 'Choose a service.' }, 400, cors);
-  const type = rows(await svc(`presence_appointment_types?id=eq.${typeId}&site_id=eq.${site.id}&select=*&limit=1`))[0];
-  if (!type) return json({ error: 'bad_type', message: 'That service isn’t on this site any more. Choose another.' }, 404, cors);
+  const stored = rows(await svc(`presence_appointment_types?id=eq.${typeId}&site_id=eq.${site.id}&select=*&limit=1`))[0];
+  if (!stored) return json({ error: 'bad_type', message: 'That service isn’t on this site any more. Choose another.' }, 404, cors);
+  // Review Dec 13, L11 #2: builder item 555's rule holds on every road that makes a booking. On a health
+  // practice's site the booking is the visit by its length, with no treatment, price or note, so no
+  // email, reminder or calendar file made from it ties a treatment to a patient (as the website's does)
+  const health = await healthSite(site.id);
+  const type = health ? { ...stored, name: visitName(stored.duration_min), price_cents: null } : stored;
   const slot = String(b?.slot || '').trim();
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
   if (passed(slot, tz)) return past(cors);
@@ -1212,15 +1251,18 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
   const email = normEmail(b?.email).slice(0, 254);
   if (email && !OWNER_EMAIL_RE.test(email)) return json({ error: 'bad_email', message: 'That email doesn’t look right. Check it, or leave it empty.' }, 400, cors);
   const phone = String(b?.phone || '').replace(/[^\d+()\-.\s]/g, '').trim().slice(0, 40);
-  const note = String(b?.note || '').trim().slice(0, 1000);
+  const note = health ? '' : String(b?.note || '').trim().slice(0, 1000);
   const dur = Number(type.duration_min) || 30, endLocal = slotEndLocal(slot, dur);
-  if (overlapsAny(slot, endLocal, await takenOn(site.id, slot.slice(0, 10), cfg))) return clash(cors);
+  const taken = await takenOn(site.id, slot.slice(0, 10), cfg);
+  if (!taken) return cantCheck(cors, 'We couldn’t check the diary just now, so nothing was added. Please try again in a minute.');
+  if (overlapsAny(slot, endLocal, taken)) return clash(cors);
   let contactId: string | null = null;
   try {
     if (email) {
       const existing = rows(await svc(`presence_contacts?site_id=eq.${site.id}&${emailMatch(email)}&deleted_at=is.null&select=id&limit=1`))[0];   // one person, whatever the capitals (item 110)
       if (existing) contactId = existing.id;
-      else contactId = rows(await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, name, email, phone: phone || null }) }))[0]?.id || null;
+      // review Dec 13, 23 #4: the phone is NOT NULL ('' for none); a null refused the whole contact
+      else contactId = rows(await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, name, email, phone }) }))[0]?.id || null;
     }
   } catch { /* the contact is best-effort: the booking never waits on it */ }
   const ins = await svc('presence_appointments', {
@@ -1257,7 +1299,9 @@ export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: st
   if (slot === a.slot_start_local) return json({ error: 'same_slot', message: 'That’s the time it has already.' }, 400, cors);
   const dur = Number(a.duration_min) || 30, tz = String(a.timezone || cfg.timezone), endLocal = slotEndLocal(slot, dur);
   if (passed(slot, tz)) return past(cors);
-  if (overlapsAny(slot, endLocal, await takenOn(site.id, slot.slice(0, 10), cfg, String(a.id)))) return clash(cors);
+  const taken = await takenOn(site.id, slot.slice(0, 10), cfg, String(a.id));
+  if (!taken) return cantCheck(cors, 'We couldn’t check the diary just now, so the booking hasn’t moved. Please try again in a minute.');
+  if (overlapsAny(slot, endLocal, taken)) return clash(cors);
   // the booking keeps its status: a confirmed one stays confirmed
   const up = await svc(asRead(a), {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
