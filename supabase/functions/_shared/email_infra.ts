@@ -109,13 +109,21 @@ export async function unsubscribePageUrl(email: string, scope: string = SCOPE_PL
 }
 
 export interface Suppression { reason: string; since: string | null; scope: string }
+/** Round eight, review L01 #10: a row that says yes to one business after an unsubscribe from
+ *  everyone (migration 0556). It stops nothing; it lets that business's mail through the 'all'
+ *  unsubscribe, and only that business's. */
+export const OPT_IN = 'opt_in';
 /** Of an address's rows, the one that decides for a send in `scope` (item 532): a bounce or a
  *  spam report on any row (the address is dead or said "spam", whoever sent it), else an
- *  unsubscribe for this scope or for everyone. Null: nothing stops it. Pure. */
+ *  unsubscribe for this scope or for everyone, unless they said yes to this business since an
+ *  unsubscribe from everyone (OPT_IN). Null: nothing stops it. Pure. */
 export function suppressionFor(rows: unknown, scope: string): Suppression | null {
   const want = scope === SCOPE_ALL ? SCOPE_ALL : scopeOf(scope);
   const list = (Array.isArray(rows) ? rows : []).map((r: any) => ({ reason: String(r?.reason || 'opt_out'), since: r?.created_at ? String(r.created_at) : null, scope: rowScope(r?.scope) }));
-  return list.find((r) => r.reason !== 'opt_out') || list.find((r) => r.scope === SCOPE_ALL || r.scope === want) || null;
+  const hard = list.find((r) => r.reason !== 'opt_out' && r.reason !== OPT_IN);
+  if (hard) return hard;
+  if (want !== SCOPE_ALL && list.some((r) => r.reason === OPT_IN && r.scope === want)) return null;
+  return list.find((r) => r.reason === 'opt_out' && (r.scope === SCOPE_ALL || r.scope === want)) || null;
 }
 /** Every row the store holds for an address. `*`, so a store from before 0331 (no scope column)
  *  still answers, and its rows read as stopping everything. Null on a store hiccup. */
@@ -157,6 +165,12 @@ export async function suppress(email: string, reason: string, source: string, sc
   const write = (path: string, body: Record<string, unknown>, merge: boolean) => fetch(`${SB_URL}/rest/v1/${path}`, {
     method: 'POST', headers: { ...svcHeaders, Prefer: `resolution=${merge ? 'merge' : 'ignore'}-duplicates,return=minimal` }, body: JSON.stringify(body),
   }).then((r) => r.ok, () => false);
+  // round eight, review L01 #10: an unsubscribe takes back the yes it overrides: from everyone, every
+  // business's; from one business, that one's (the yes sits on the same key, so it would block the write)
+  if (!hard) {
+    const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(e)}&reason=eq.${OPT_IN}${s === SCOPE_ALL ? '' : `&scope=eq.${s}`}`, { method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' } }).then((r) => r.ok, () => false);
+    if (!yes) return false;
+  }
   if (await write('suppressed_emails?on_conflict=email,scope', { email: e, reason, source, scope: s, ...(hard ? { created_at: new Date().toISOString() } : {}) }, hard)) return true;
   // before APPLY-0331 the store has no scope column: the old row stops every business, never fewer
   return await write('suppressed_emails?on_conflict=email', { email: e, reason, source }, false);
@@ -164,16 +178,28 @@ export async function suppress(email: string, reason: string, source: string, sc
 
 /** Sales item 74, "Start emails again": take back an UNSUBSCRIBE, and only that. A bounce or a
  *  spam complaint stays (the address is dead or the person said "spam"; mailing it again only
- *  hurts every sender on the domain). Item 532: only the scope the link is for, and an
- *  unsubscribe from everyone, which stops this business too. True when the store answered. */
+ *  hurts every sender on the domain). Item 532: only the scope the link is for; an unsubscribe
+ *  from everyone stays, and this business gets a yes through it (round eight). True when it saved. */
 export async function resubscribe(email: string, scope: string = SCOPE_ALL): Promise<boolean> {
+  const e = email.trim().toLowerCase();
   const s = scope === SCOPE_ALL ? SCOPE_ALL : scopeOf(scope);
-  const scopes = s === SCOPE_ALL ? SCOPE_ALL : `${SCOPE_ALL},${s}`;
   try {
-    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&reason=eq.opt_out&scope=in.(${scopes})`, {
+    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(e)}&reason=eq.opt_out&scope=eq.${s}`, {
       method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' },
     });
-    return r.ok;
+    if (!r.ok) return false;
+    if (s === SCOPE_ALL) return true;
+    // Round eight, review L01 #10: an unsubscribe from everyone stays for every other business. It
+    // used to be lifted here too, so a yes to one business let them all write again. This business
+    // gets a yes of its own, which lets its mail through that unsubscribe.
+    const rows = await rowsOf(e);
+    if (!rows) return false;
+    if (!suppressionFor(rows, s)) return true;
+    const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?on_conflict=email,scope`, {
+      method: 'POST', headers: { ...svcHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ email: e, reason: OPT_IN, source: 'start_again', scope: s, created_at: new Date().toISOString() }),
+    });
+    return yes.ok;
   } catch { return false; }
 }
 
