@@ -227,6 +227,9 @@ const plan = () => [part(2, '2026-12-01'), part(3, '2026-12-15'), part(4, '2027-
   const mixed = await pg('https://db.test/rest/v1/presence_invoices', { method: 'POST', headers: { apikey: 'svc-key', Authorization: 'Bearer svc-key', 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify([{ site_id: SITE, title: 'A', amount_cents: 1 }, { site_id: SITE, title: 'B', amount_cents: 1, send_on_due: true }]) });
   const said = await mixed.json();
   ok('238: the database refuses a many-row insert whose rows don’t share their keys (PGRST102), writing none', mixed.status === 400 && said.code === 'PGRST102' && said.message === 'All object keys must match' && db.tables.presence_invoices.length === 0, JSON.stringify(said));
+  // …but one that names its columns is taken, as PostgREST takes it (Contacts' import sends its rows that way)
+  const named = await pg('https://db.test/rest/v1/presence_invoices?columns=site_id,title,amount_cents,send_on_due', { method: 'POST', headers: { apikey: 'svc-key', Authorization: 'Bearer svc-key', 'Content-Type': 'application/json', Prefer: 'return=representation,missing=default' }, body: JSON.stringify([{ site_id: SITE, title: 'A', amount_cents: 1 }, { site_id: SITE, title: 'B', amount_cents: 1, send_on_due: true }]) });
+  ok('238: …while one that names its columns (?columns=) is taken, as PostgREST takes it', named.status === 201 && db.tables.presence_invoices.length === 2, String(named.status));
   // the switch off: every part waits for Send, and the rows still share their keys
   seed();
   let r = await plan({});
@@ -262,6 +265,42 @@ const plan = () => [part(2, '2026-12-01'), part(3, '2026-12-15'), part(4, '2027-
   inv(2).send_on_due = true;
   const list = await (await IL.handleSalesInvoicesList(new Request('https://fn.test/sales/invoices?today=2026-11-20'), site, {})).json();
   ok('238: the Invoices list says which parts go by themselves', list.data.items.find((x) => x.id === PART(2)).send_on_due === true && list.data.items.find((x) => x.id === PART(3)).send_on_due === false);
+}
+
+// ═══ Sales item 322 (Dec 7 live check, #0011): a Change to a draft nobody sent is no send ═══
+// Changing a never-sent draft's amount raised its link count; the 15-minute cycle's link net then made it
+// a live pay link, it read as due, and its next Change offered to email the corrected copy.
+{
+  const edit = async (n, b) => { const r = await quiet(() => C.handleInvoiceEdit(new Request(`https://fn.test/sales/invoices/${PART(n)}?today=2026-11-20`, { method: 'PATCH', body: JSON.stringify(b) }), site, owner, PART(n), {})); return { status: r.status, body: await r.json() }; };
+  moveTo(morning('2026-11-20'));
+  seed({ invoices: [part(2, '2026-12-10', { send_on_due: false })] });
+  let r = await edit(2, { amount_cents: 70000 });
+  ok('322: a Change to a draft nobody sent changes the amount and nothing else: no link, its count unraised', r.status === 200 && inv(2).amount_cents === 70000 && !inv(2).stripe_url && Number(inv(2).link_gen || 0) === 0 && !inv(2).first_sent_at, JSON.stringify(inv(2)));
+  await run();
+  ok('322: …so the reminder sweep makes it no pay link and emails nobody', world.links.length === 0 && !inv(2).stripe_url && world.mail.length === 0, JSON.stringify({ links: world.links.length, mail: world.mail.length }));
+  const listed = (await (await IL.handleSalesInvoicesList(new Request('https://fn.test/sales/invoices?today=2026-11-20'), site, {})).json()).data.items.find((x) => x.id === PART(2));
+  ok('322: …and the Invoices list still says it was never sent', listed?.not_sent === true && listed.went_out === false && listed.has_link === false, JSON.stringify(listed));
+  // a draft an earlier Change had already counted up (link_gen 1, never sent): the net leaves it alone too
+  seed({ invoices: [part(2, '2026-12-10', { send_on_due: false, link_gen: 1 })] });
+  await run();
+  ok('322: the sweep makes no link for a draft an earlier Change counted up, either', world.links.length === 0 && !inv(2).stripe_url, JSON.stringify(inv(2)));
+  // one that went out: a fresh link under a new count, and the corrected copy goes to them
+  seed({ invoices: [part(2, '2026-12-10', { send_on_due: false, stripe_url: 'https://pay.example/old', first_sent_at: '2026-11-10T18:00:00Z' })] });
+  r = await edit(2, { amount_cents: 70000 });
+  ok('322: one that went out still gets a fresh link under a new count, and the corrected copy', r.status === 200 && Number(inv(2).link_gen) === 1 && !!inv(2).stripe_url && inv(2).stripe_url !== 'https://pay.example/old' && r.body.resent === true, JSON.stringify({ gen: inv(2).link_gen, url: inv(2).stripe_url, resent: r.body.resent }));
+  // with 238: a part set to go by itself, its amount changed before its day, still goes by itself, once
+  seed({ invoices: [part(2, '2026-12-03')] });
+  await edit(2, { amount_cents: 70000 });
+  moveTo(morning('2026-11-30'));
+  await quiet(() => LC.runPlanPartsByThemselves(nowMs(), 2));
+  await quiet(() => LC.runPlanPartsByThemselves(nowMs(), 2));
+  ok('322 with 238: a part changed before its day still goes by itself on it, once, for the new amount', mailsFor(2).length === 1 && inv(2).amount_cents === 70000 && !!inv(2).stripe_url && world.links.length === 1, JSON.stringify({ mail: mailsFor(2).length, links: world.links.length }));
+  // the plan's own choice: "Email the first payment now" off keeps part one to send later
+  moveTo(morning('2026-11-20'));
+  seed();
+  const made = await quiet(() => S.handleSalesSchedule(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ total_cents: 120000, stages: [{ label: 'Payment 1 of 2', amount_cents: 60000, due_date: null }, { label: 'Payment 2 of 2', amount_cents: 60000, due_date: '2026-12-28' }], send_first: false }) }), site, owner, DEAL, {}));
+  const said = (await made.json()).data;
+  ok('322: a plan set up with its first payment kept back sends nothing and makes no link', made.status === 201 && said.emailed === false && said.linked === false && world.mail.length === 0 && world.links.length === 0 && db.tables.presence_invoices.every((x) => !x.stripe_url && !x.first_sent_at), JSON.stringify(said));
 }
 
 restore();

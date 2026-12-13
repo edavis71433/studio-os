@@ -418,7 +418,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(card.locator('.sname a')).toHaveCount(0);
     await expect(page.locator('.scard[data-site="s3"] .sacts a')).toHaveCount(0);   // not live yet: nothing to view
     await card.locator('[data-menu]').click();
-    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'View live site']);
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'View live site', 'Don’t count my visits on this device']);   // builder item 377
     await page.keyboard.press('Escape');
     await headerAction(page, '#dispTable');
     await expect(page.locator('#tableHost tr[data-row]')).toHaveCount(0);           // rows don't open a client either
@@ -722,7 +722,7 @@ test.describe('Sites: the pages travel (item 145)', () => {
     await expect(page.locator('#rowMenuHost [role="menuitem"]')).not.toContainText(['Save as a template']);   // a site we only watch has no pages of ours
     await page.keyboard.press('Escape');
     await page.locator('.scard[data-site="s1"] [data-menu]').click();
-    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'View live site', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // builder item 534 adds Client is leaving
+    await expect(page.locator('#rowMenuHost [role="menuitem"]')).toHaveText(['Pin to top', 'Duplicate site', 'Save as a template', 'View live site', 'Don’t count my visits on this device', 'Ask for their content', 'Hand-over kit', 'Open record', 'Client is leaving', 'Move to trash']);   // builder item 534 adds Client is leaving
     await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Save as a template' }).click();
     const dlg = page.locator('#tplDlg');
     await expect(dlg).toBeVisible();

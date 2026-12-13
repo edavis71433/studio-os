@@ -74,6 +74,12 @@ eq('Accept says the total, then what follows', [PP.acceptWords(page, once, 29000
   const pdf = new TextDecoder().decode(proposalPdf(p, brand, null));
   ok('the PDF too', pdf.includes('Then: Monthly care') && / a month/.test(pdf));
 }
+// sales item 317: a monthly-only pick is a choice; nothing to pay now means no parts of $0
+{
+  const card = PP.cardInner(allMonthly, {}, { package: 'p1', addons: [] }, {});
+  ok('a monthly-only pick leads the card, with its price a month, and no Nothing chosen yet', /Basic care/.test(card) && /\$99 a month/.test(card) && !/Nothing chosen yet/.test(card) && !/data-pp-recur/.test(card), card.slice(0, 240));
+  ok('nothing to pay now: no parts of $0', PP.partsFor({ schedule: [{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }] }, 0) === null && Array.isArray(PP.partsFor({ schedule: [{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }] }, 1000)));
+}
 eq('a page saved before this reads as one time', normalizePage(raw([{ id: 'p1', name: 'Website', cents: 240000 }])).page.price.packages[0].every, 'once');
 eq('…and its starting choice is unchanged', defaultChoice(page), { package: 'p1', addons: [] });
 

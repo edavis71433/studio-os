@@ -194,6 +194,8 @@ const { mailHealth, domainHistory } = await import(`${P}/agency/sites.ts`);
 }
 {
   ok('mail: none, protected, or what is missing', mailHealth([], [], []).words === 'No email runs on this domain.' && mailHealth(['10 mx.example'], ['v=spf1 include:mx.example ~all'], ['v=DMARC1; p=none']).words === 'Email runs here and is protected: SPF and DMARC are both set.' && mailHealth(['10 mx.example'], ['v=spf1 -all'], []).words === 'Email runs here but isn’t fully protected: no DMARC record.' && mailHealth(['10 mx.example'], ['google-site-verification=x'], []).words === 'Email runs here but isn’t fully protected: no SPF record and no DMARC record.');
+  // builder item 363, live Dec 7: example.com's only mail record is the null one, and the line said "Email runs here and is protected"
+  ok('363: a null mail record is no email, not protected email', mailHealth(['0 '], ['v=spf1 -all'], ['v=DMARC1; p=reject']).words === 'No email runs on this domain.' && mailHealth(['0 '], [], []).has_mail === false && mailHealth(['0 ', '10 mx.example'], [], []).has_mail === true);
   ok('mail: a near miss is not an SPF record', mailHealth(['10 mx.example'], ['v=spf10 nope'], ['v=DMARC1']).spf === false);
   const ev = [{ action: 'create', summary: 'Attached domain bistro.example', actor_kind: 'operator', created_at: '2026-10-01T09:00:00Z' }, { action: 'delete', summary: 'Removed domain old.example', actor_kind: 'client', created_at: '2026-09-01T09:00:00Z' }, { summary: 'Something', actor_kind: 'system', created_at: '2026-08-01T09:00:00Z' }];
   const nt = [{ period: 'exp:bistro.example:2026-11-18:30', created_at: '2026-10-19T00:00:00Z' }, { period: 'exp:bistro.example:2026-11-18:weird', created_at: '2026-10-20T00:00:00Z' }];

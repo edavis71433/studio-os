@@ -33,7 +33,7 @@ import type {
   BlockLook,
 } from './render_types.ts';
 import { renderMarkdown } from './markdown.ts';
-import { normalizeFormDefinition, renderForm, type FormDefinition } from './forms.ts';
+import { normalizeFormDefinition, renderForm, type FormDefinition, withServiceChoices } from './forms.ts';
 import { brandTint } from './palettes.ts';
 import { hasSampleWords } from './sample_words_check.ts';
 import { parseWindow, isVisibleNow } from './content_window.ts';
@@ -1308,6 +1308,8 @@ export interface BlockRenderCtx {
   safeHref: (s: string) => string | null;
   /** Phase FB: the public submit endpoint for custom form blocks (site.formEndpoint). */
   formEndpoint?: string;
+  /** Builder item 589: the site's services, for a quote form's "What do you need?" (lib/forms.ts withServiceChoices). */
+  services?: string[];
   /** Phase BK: the public native-booking API base (site.bookEndpoint = …/book/:siteId).
    *  The booking block's first-party enhancer calls /types, /slots, and POSTs here. */
   bookEndpoint?: string;
@@ -1729,7 +1731,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         return `<div class="${cls('stk-video')}"${at}><a class="v-link" href="${attr(href)}" rel="noopener" aria-label="${attr('Watch: ' + label)}">${inner}</a>${it.caption ? `<p class="v-cap"${dds(f + 'caption')}>${esc(it.caption)}</p>` : ''}</div>`;
       }
       case 'form':
-        return it.form ? `<div class="${cls('stk-form')}"${at}>${renderForm(it.form, { esc, attr, safeHref, formEndpoint: ctx.formEndpoint })}</div>` : '';
+        return it.form ? `<div class="${cls('stk-form')}"${at}>${renderForm(withServiceChoices(it.form, ctx.services || []), { esc, attr, safeHref, formEndpoint: ctx.formEndpoint })}</div>` : '';
       case 'spacer':
         return `<div class="${cls(`stk-space stk-space-${it.size || 'm'}`)}"${at} aria-hidden="true"></div>`;
       case 'divider':
@@ -2106,7 +2108,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         break;
       }
       case 'form': {   // custom form builder — typed fields → accessible, XSS-safe form
-        const inner = renderForm(b, { esc, attr, safeHref, formEndpoint: ctx.formEndpoint });
+        const inner = renderForm(withServiceChoices(b, ctx.services || []), { esc, attr, safeHref, formEndpoint: ctx.formEndpoint });
         html = `<section class="block wrap block-form">${b.title ? h2(b.title, '', 'title') : ''}${inner}</section>`;
         break;
       }

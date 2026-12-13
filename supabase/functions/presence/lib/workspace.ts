@@ -8,7 +8,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { svc } from './db.ts';
 import { authUser, orValue, provenEmail } from '../../_shared/auth.ts';
 import type { SiteRole } from './site_roles.ts';
-import { isSiteRole, seesSite, SEAT_WORDS, publishWords } from './site_roles.ts';
+import { isSiteRole, seesSite, SEAT_WORDS, publishWords, websiteOnly } from './site_roles.ts';
 import { SITE_COLS, type SiteRow } from './site.ts';
 import type { Surface, ShareOverride } from './visibility.ts';
 import type { EmailBrand } from './email_brand.ts';
@@ -229,12 +229,13 @@ async function sendSiteInvite(email: string, siteId: string, role: SiteRole, can
   const safe = name.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));   // the name is the owner's own text, and this is HTML
   // Nov 10 review (G10): "help run" is wrong for a reviewer, who can only look and
   // approve, and an invitation that oversells reads as a mistake or a scam.
-  // builder item 220: a Designer is invited to work on the website, not to help run the business
+  // builder item 220: a Designer is invited to work on the website, not to help run the business;
+  // builder item 495: so is a Developer
   const named = SEAT_WORDS[role]?.name || 'a member';
   const words = role === 'client_reviewer'
     ? { subject: `${name} has shared work for you to review`, intro: `<strong>${safe}</strong> has shared work for you to look over and approve.` }
-    : role === 'designer'
-      ? { subject: `You’re invited to work on ${name}’s website`, intro: `You’ve been invited to work on <strong>${safe}</strong>’s website as a Designer.` }
+    : websiteOnly(role)
+      ? { subject: `You’re invited to work on ${name}’s website`, intro: `You’ve been invited to work on <strong>${safe}</strong>’s website as a ${named}.` }
       : { subject: `You’ve been invited to help run ${name}`, intro: `You’ve been invited to help run <strong>${safe}</strong> as ${named}.` };
   const box = SEAT_WORDS[role] ? { title: `What ${role === 'client_reviewer' ? 'you' : 'a ' + named} can see`, lines: [SEAT_WORDS[role].you, publishWords({ role, can_publish: canPublish })] } : undefined;
   // builder item 339: a client's own account (a site a studio looks after) adds its people as
@@ -309,8 +310,8 @@ export async function addSiteMember(siteId: string, email: string, role: SiteRol
   const seat = (ex.json as SeatRow[])[0];
   if (seat && seat.status !== 'revoked') return { ok: false, error: 'already_member', member: seat };
   if (seat && !opts.restore) return { ok: false, error: 'was_removed', member: seat };
-  // builder item 220: only a Designer's seat carries the publish switch; every other seat stores it off
-  const canPublish = role === 'designer' && opts.canPublish === true;
+  // builder item 220: only a Designer's seat carries the publish switch (item 495: and a Developer's); every other seat stores it off
+  const canPublish = websiteOnly(role) && opts.canPublish === true;
   const r = seat
     ? await svc(`presence_site_members?id=eq.${seat.id}&site_id=eq.${siteId}&status=eq.revoked&select=id,email,role,status,can_publish`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ role, status: 'active', invited_by: invitedBy, can_publish: canPublish }) })
     : await svc('presence_site_members', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, email: clean, role, status: 'active', invited_by: invitedBy, can_publish: canPublish }) });
@@ -340,8 +341,8 @@ export async function changeSiteMemberRole(siteId: string, memberId: string, rol
   if (developerRefused(role, opts.allowDeveloper)) return { ok: false, error: 'role_paused' };
   const refused = await reviewerRefusal(siteId, role);
   if (refused) return { ok: false, error: refused };
-  // builder item 220: the publish switch belongs to a Designer's seat; any other role turns it off
-  const r = await svc(`presence_site_members?id=eq.${memberId}&site_id=eq.${siteId}&status=neq.revoked&select=id,email,role,status,can_publish`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ role, can_publish: role === 'designer' && opts.canPublish === true }) });
+  // builder item 220: the publish switch belongs to a Designer's seat (item 495: and a Developer's); any other role turns it off
+  const r = await svc(`presence_site_members?id=eq.${memberId}&site_id=eq.${siteId}&status=neq.revoked&select=id,email,role,status,can_publish`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ role, can_publish: websiteOnly(role) && opts.canPublish === true }) });
   if (!r.ok) return { ok: false, error: 'write_failed' };
   const row = Array.isArray(r.json) ? (r.json as SeatRow[])[0] : undefined;
   return row ? { ok: true, member: row } : { ok: false, error: 'not_found' };

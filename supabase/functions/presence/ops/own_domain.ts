@@ -9,7 +9,7 @@
 // Never throws; before 0435 it does nothing.
 import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
 import { rdapLookupDetailed, expiryRung, expiryWords } from '../lib/rdap.ts';
-import { dnsRecords, dnsRecordsSure, guessRegistered } from '../lib/domain_health.ts';
+import { dnsRecords, dnsRecordsSure, guessRegistered, mailHosts } from '../lib/domain_health.ts';
 import { appBase } from '../../_shared/app_url.ts';
 
 export interface OwnDomain {
@@ -33,8 +33,9 @@ export function ownDomainName(base: string): string | null {
 export function mailWords(mx: string[], txt: string[], dmarcTxt: string[]): { has: boolean; spf: boolean; dmarc: boolean; words: string } {
   const spf = txt.some((v) => /^v=spf1\b/i.test(v)), dmarc = dmarcTxt.some((v) => /^v=dmarc1\b/i.test(v));
   const missing = [!spf && 'no SPF record, which says who may send its email', !dmarc && 'no DMARC record, which tells inboxes what to do with fakes'].filter(Boolean) as string[];
-  return { has: mx.length > 0, spf, dmarc,
-    words: !mx.length ? 'No email runs on this domain.' : !missing.length ? 'Email runs here and is protected: SPF and DMARC are both set.' : `Email runs here, but it has ${missing.join(', and ')}.` };
+  const takes = mailHosts(mx).length > 0;   // a null mail record says the domain takes no email
+  return { has: takes, spf, dmarc,
+    words: !takes ? 'No email runs on this domain.' : !missing.length ? 'Email runs here and is protected: SPF and DMARC are both set.' : `Email runs here, but it has ${missing.join(', and ')}.` };
 }
 
 /** Health's line for it: when it renews, or the reminder's own words inside 30 days. Pure. */

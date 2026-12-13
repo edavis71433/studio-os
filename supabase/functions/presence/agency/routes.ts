@@ -38,6 +38,7 @@ import { handleUpdateTemplates } from './update_templates.ts';   // builder list
 import { handleClientTools } from './client_tools.ts';
 import { handleSiteNumbers } from './site_numbers.ts';
 import { handleUsage } from './usage.ts';
+import { studioZone } from '../lib/studio_clock.ts';   // builder item 647
 import { netlifyConfigured } from '../lib/netlify.ts';   // builder item 358: the hosting account on platform staff's list
 import { readHostCredits, type HostCredits } from '../lib/host_credits.ts';   // builder item 448: its credits used, counted at the host
 import { handleAgencyChangeLog } from '../routes/change_log.ts';
@@ -546,7 +547,9 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   // ── builder list item 210: what each client uses (publishes and their cost, storage, visits) ──
   // builder item 551: and the sites on the studio's plan, which the platform's owner may change
   {
-    const r = await handleUsage(req, route, method, member, cors, now, principal.kind === 'staff');
+    // builder item 647: counted on the studio's own clock, its own site's zone
+    const zoneOf = async () => { const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal); return own ? await studioZone(own.id) : ''; };
+    const r = await handleUsage(req, route, method, member, cors, now, principal.kind === 'staff', zoneOf);
     if (r) return r;
   }
 
