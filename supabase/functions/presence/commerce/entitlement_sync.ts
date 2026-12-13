@@ -12,9 +12,20 @@ import { sendEmail } from './account.ts';
 import { stripeConfigured, retrieveSubscription } from './stripe.ts';
 import { entitlementPatchFromSubscription } from './subscriptions.ts';
 import type { EntitlementPatch } from './subscriptions.ts';
-import { isTrashPause } from '../lib/plan_pause.ts';   // builder item 534: Stripe never wakes a plan the Trash paused
+import { isTrashPause, stripeCollection, stripeStillCollecting, clearTrashBillingLine } from '../lib/plan_pause.ts';   // builder item 534: Stripe never wakes a plan the Trash paused; L07 #2: and it stops charging
 
 const enc = encodeURIComponent;
+
+/** Dec 13 2026 review, L03 #2: a plan the sweep lapsed because its 14 days of grace ran out stays
+ *  lapsed while Stripe still says past due. Stripe's past due maps to active (with a grace date), so
+ *  the billing check set it back to active a few minutes after each lapse, welcomed the client back,
+ *  and the sweep lapsed it again: back and forth until Stripe cancelled. It comes back when Stripe
+ *  says it is paid (no grace date), as before. Pure. */
+export function graceRanOutHold(prior: { status?: unknown; grace_until?: unknown }, patch: { status?: unknown; grace_until?: unknown }, nowMs: number): boolean {
+  if (String(prior.status || '') !== 'lapsed' || patch.status !== 'active' || !patch.grace_until) return false;
+  const anchor = Date.parse(String(prior.grace_until || ''));
+  return Number.isFinite(anchor) && anchor <= nowMs;
+}
 
 /** PATCH only the defined keys of a patch onto an existing entitlement row.
  *  Detects lapsed/paused → active reactivation and fires a one-per-month
@@ -33,7 +44,9 @@ export async function applyEntitlementPatch(clientId: string, patch: Entitlement
   // builder item 534: a plan the Trash paused stays paused while its collection is paused at Stripe
   // (Stripe still calls the subscription active); only Restore resumes it (lib/plan_pause.ts)
   const trashHeld = priorStatus === 'paused' && isTrashPause(priorNote) && patch.status === 'active';
-  const body: Record<string, unknown> = { status: trashHeld ? 'paused' : patch.status };
+  // L03 #2: unpaid past its grace stays lapsed until Stripe says it is paid
+  const graceHeld = graceRanOutHold({ status: priorStatus, grace_until: priorGrace }, patch, Date.now());
+  const body: Record<string, unknown> = { status: trashHeld ? 'paused' : graceHeld ? 'lapsed' : patch.status };
   const carry: (keyof EntitlementPatch)[] = [
     'plan', 'term', 'founder', 'trial_ends_at', 'stripe_customer_id', 'stripe_subscription_id',
     'current_period_end', 'cancel_at_period_end', 'canceled_at', 'grace_until',
@@ -47,11 +60,18 @@ export async function applyEntitlementPatch(clientId: string, patch: Entitlement
   if (patch.grace_until && priorGrace && Date.parse(priorGrace) < Date.parse(patch.grace_until)) {
     body['grace_until'] = priorGrace;
   }
-  const r = await svc(`presence_entitlements?client_id=eq.${enc(clientId)}&product=eq.presence`, {
-    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body),
+  // L03 #2: the day it lapsed is written once, when it lapses (0550), and cleared when it comes back,
+  // so the 60 days count from the lapse and not from the last time anything touched the row
+  const willBe = String(body.status);
+  if (willBe === 'lapsed' && priorStatus && priorStatus !== 'lapsed') body.lapsed_at = new Date().toISOString();
+  else if (willBe !== 'lapsed' && priorStatus === 'lapsed') body.lapsed_at = null;
+  const write = (b: Record<string, unknown>) => svc(`presence_entitlements?client_id=eq.${enc(clientId)}&product=eq.presence`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(b),
   });
+  let r = await write(body);
+  if (!r.ok && 'lapsed_at' in body) { const { lapsed_at: _gone, ...before0550 } = body; r = await write(before0550); }   // before 0550 the column isn't there
   const applied = r.ok && Array.isArray(r.json) && r.json.length > 0;
-  if (applied && !trashHeld && patch.status === 'active' && (priorStatus === 'lapsed' || priorStatus === 'paused')) {
+  if (applied && !trashHeld && !graceHeld && patch.status === 'active' && (priorStatus === 'lapsed' || priorStatus === 'paused')) {
     try {
       const [siteQ, clQ] = await Promise.all([
         svc(`presence_sites?client_id=eq.${enc(clientId)}&select=id&limit=1`),
@@ -117,7 +137,28 @@ export async function runBillingReconcile(limit = 40): Promise<ReconcileResult> 
   for (const row of rows) {
     const subId = String(row.stripe_subscription_id || '');
     if (!subId) continue;
-    if (row.status === 'paused' && isTrashPause(row.note)) continue;   // builder item 534: paused by the Trash, not drift
+    if (row.status === 'paused' && isTrashPause(row.note)) {
+      // builder item 534: paused by the Trash, not drift. Dec 13 2026 review, L07 #2: but Stripe must be
+      // pausing its payments too. A pause Stripe refused when the site went to the Trash used to be
+      // forgotten while the card kept being charged; it is sent again here until Stripe takes it.
+      checked++;
+      try {
+        const sub = await retrieveSubscription(subId);
+        if (!sub || sub.error || !sub.id || !stripeStillCollecting(sub)) continue;
+        if (await stripeCollection(subId, true).catch(() => false)) {
+          corrected++;
+          await clearTrashBillingLine(String(row.client_id));
+          console.log(`[reconcile] paused Stripe payments for client ${row.client_id} (${subId}): its site is in the Trash`);
+        } else {
+          errors++;
+          console.error(`[reconcile] Stripe still charging client ${row.client_id} (${subId}) whose site is in the Trash; will try again`);
+        }
+      } catch (e) {
+        errors++;
+        console.error(`[reconcile] error re-pausing client ${row.client_id} (${subId}): ${String((e as Error)?.message || e)}`);
+      }
+      continue;
+    }
     checked++;
     try {
       const sub = await retrieveSubscription(subId);
@@ -126,6 +167,8 @@ export async function runBillingReconcile(limit = 40): Promise<ReconcileResult> 
         continue;
       }
       const patch = entitlementPatchFromSubscription(sub, now);
+      // L03 #2: lapsed after its unpaid grace, and Stripe still past due: that is no drift
+      if (graceRanOutHold(row, patch, now.getTime())) continue;
       const diffs = driftsFrom(row, patch);
       if (diffs.length) {
         const ok = await applyEntitlementPatch(String(row.client_id), patch);

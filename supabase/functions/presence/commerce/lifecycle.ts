@@ -68,9 +68,24 @@ export interface EntitlementView {
   stripe_subscription_id?: string | null;
   updated_at?: string | null;
   grace_until?: string | null;          // L4: past-due grace anchor; enforced when it passes
+  lapsed_at?: string | null;            // Dec 13 2026 review, L03 #2: when it lapsed (0550); see lapsedAtOf
 }
 
 export const WIND_DOWN_DAYS = 60;       // the written policy: site stays live this long after lapse
+
+/** When the plan lapsed, in milliseconds (Dec 13 2026 review, L03 #2). The 60-day clock counted
+ *  from updated_at, but this sweep stamps last_swept_at on every row every hour (0091) and the
+ *  billing check stamps last_synced_at every 15 minutes, and the touch trigger moves updated_at
+ *  with each: the count was always about zero. So "Your subscription has ended" went out every
+ *  month for good, the win-back and the "two weeks left" never did, and the hosting never came
+ *  down. Now the lapse has its own date, written once when the plan lapses. A row read before
+ *  0550 (no lapsed_at at all) still counts from updated_at; a lapsed row with no date yet counts
+ *  as lapsed now (the sweep writes the date down), so its site is never taken down early. Pure. */
+export function lapsedAtOf(e: EntitlementView, nowMs: number): number {
+  const at = 'lapsed_at' in e ? e.lapsed_at : e.updated_at;
+  const t = at ? Date.parse(String(at)) : NaN;
+  return Number.isFinite(t) ? t : nowMs;
+}
 
 /** 'YYYY-MM' month bucket — matches the notices table's period semantics. */
 export const periodOf = (iso: string): string => iso.slice(0, 7);
@@ -92,8 +107,7 @@ export function lifecycleEventsFor(e: EntitlementView, nowIso: string): Lifecycl
   if (shouldExpireTrial(e, nowIso)) out.push('trial_ended');
   if (e.status === 'paused' && !isTrashPause(e.note)) out.push('payment_trouble');   // builder item 534: the Trash's pause is not payment trouble
   if (e.status === 'lapsed') {
-    const lapsedAt = e.updated_at ? Date.parse(e.updated_at) : NaN;
-    const days = Number.isFinite(lapsedAt) ? (now - lapsedAt) / 86400_000 : 0;
+    const days = (now - lapsedAtOf(e, now)) / 86400_000;
     // L5 — the monthly lapse notice is BOUNDED, not forever. It rides the
     // wind-down window (month 0 + month 1); after the site comes down at
     // WIND_DOWN_DAYS the customer has had the full sequence (lapse → win-back →
@@ -190,8 +204,15 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   // consideration, so trial-expiry/grace/wind-down reach EVERY entitlement at
   // any scale (the unordered fetch depended on row order beyond limit*4).
   const ECOLS = 'client_id,status,trial_ends_at,stripe_subscription_id,updated_at,grace_until,note';   // note: builder item 534
-  let ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&order=last_swept_at.asc.nullsfirst&limit=${limit * 4}`);
+  // L03 #2: lapsed_at (0550); before that change the read without it, and the old clock
+  let ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS},lapsed_at&order=last_swept_at.asc.nullsfirst&limit=${limit * 4}`);
+  const hasLapsedAt = ents.ok;
+  if (!ents.ok) ents = await svc(`presence_entitlements?product=eq.presence&status=in.(active,paused,lapsed)&select=${ECOLS}&order=last_swept_at.asc.nullsfirst&limit=${limit * 4}`);
   const rows: EntitlementView[] = Array.isArray(ents.json) ? ents.json : [];
+  // a plan lapsing writes down when (L03 #2), once; before 0550 the status alone, as before
+  const lapse = (e: EntitlementView) => svc(`presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active`, {
+    method: 'PATCH', body: JSON.stringify(hasLapsedAt ? { status: 'lapsed', lapsed_at: nowIso } : { status: 'lapsed' }),
+  });
   {
     const { stampCursor } = await import('../ops/scheduler.ts');
     await stampCursor('presence_entitlements', 'client_id', rows.map((r) => String(r.client_id)), { last_swept_at: nowIso }, '&product=eq.presence');
@@ -200,10 +221,8 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   for (const e of rows.slice(0, limit * 4)) {
     // enforce trial expiry first (the revenue bug: nothing else ever flips it)
     if (shouldExpireTrial(e, nowIso)) {
-      const up = await svc(`presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active`, {
-        method: 'PATCH', body: JSON.stringify({ status: 'lapsed' }),
-      });
-      if (up.ok) { expired++; e.status = 'lapsed'; }
+      const up = await lapse(e);
+      if (up.ok) { expired++; e.status = 'lapsed'; if (hasLapsedAt) e.lapsed_at = nowIso; }
     }
     // L4 — ENFORCE the grace clock. A past-due account stays full+live during the
     // 14-day grace (banner, not lockout), but when the anchored grace_until passes
@@ -211,14 +230,20 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
     // forever. Reconcile runs earlier in the tick, so a recovered customer has
     // already had grace_until cleared; only the genuinely-delinquent remain.
     if (e.status === 'active' && e.grace_until && Date.parse(e.grace_until) < Date.parse(nowIso)) {
-      const up = await svc(`presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active`, {
-        method: 'PATCH', body: JSON.stringify({ status: 'lapsed' }),
-      });
-      if (up.ok) { grace_lapsed++; e.status = 'lapsed'; }
+      const up = await lapse(e);
+      if (up.ok) { grace_lapsed++; e.status = 'lapsed'; if (hasLapsedAt) e.lapsed_at = nowIso; }
+    }
+    // L03 #2: a lapsed plan with no date (lapsed by a path that didn't write one) gets today's, once
+    if (hasLapsedAt && e.status === 'lapsed' && !e.lapsed_at) {
+      const up = await svc(`presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.lapsed&lapsed_at=is.null`, { method: 'PATCH', body: JSON.stringify({ lapsed_at: nowIso }) }).catch(() => ({ ok: false }));
+      if ((up as { ok?: boolean }).ok) e.lapsed_at = nowIso;
     }
     const events = lifecycleEventsFor({ ...e, status: e.status }, nowIso)
       .filter((k) => k !== 'trial_ended' || expired > 0 || e.status === 'lapsed'); // trial_ended notice rides the flip
-    if (!events.length && e.status !== 'active') continue;   // active rows continue for the SD search-nudge check
+    // L03 #2: past its 60 days a lapsed plan has no notice due, and skipping it here meant the
+    // wind-down below never ran even with a true clock; it goes on to take the hosting down
+    const windingDown = e.status === 'lapsed' && (Date.parse(nowIso) - lapsedAtOf(e, Date.parse(nowIso))) / 86400_000 >= WIND_DOWN_DAYS;
+    if (!events.length && e.status !== 'active' && !windingDown) continue;   // active rows continue for the SD search-nudge check
 
     // site + client for the notice row and the email — skip quietly if missing
     const siteQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id&limit=1`);
@@ -234,8 +259,7 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
     // republish both still work. Idempotent: the status filter (only live/paused/
     // ready sites) means an already-archived site is never touched again.
     if (e.status === 'lapsed') {
-      const lapsedAt = e.updated_at ? Date.parse(e.updated_at) : NaN;
-      const lapsedDays = Number.isFinite(lapsedAt) ? (Date.parse(nowIso) - lapsedAt) / 86400_000 : 0;
+      const lapsedDays = (Date.parse(nowIso) - lapsedAtOf(e, Date.parse(nowIso))) / 86400_000;   // L03 #2: from the lapse, not the last stamp
       if (lapsedDays >= WIND_DOWN_DAYS) {
         const hosted = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&status=in.(live,paused,ready)&select=id,netlify_site_id,custom_domain,domain_serving,domain_registered_name&limit=5`);
         for (const site of (Array.isArray(hosted.json) ? hosted.json : [])) {
