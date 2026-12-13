@@ -154,14 +154,16 @@ export async function svcCount(path: string): Promise<number | null> {
 /** Fetch ALL rows of a query, paged — PostgREST's max-rows cap silently
  *  truncates large unbounded selects (a NONDETERMINISTIC subset without an
  *  order), which is a correctness cliff, not a perf issue. Deterministic order
- *  required. Hard-bounded by maxPages; logs if the bound is hit so saturation
- *  is never silent. */
+ *  required (a column that isn't unique needs `,id` after it: `created_at.asc,id`).
+ *  Hard-bounded by maxPages; logs if the bound is hit so saturation is never
+ *  silent. Round eight (Dec 13 review, report 22 #19): a page that fails stops
+ *  the read with ReadFailed; it returned the pages before it as if they were all. */
 export async function svcAll(path: string, orderCol: string, pageSize = 1000, maxPages = 10): Promise<any[]> {
   const out: any[] = [];
   for (let p = 0; p < maxPages; p++) {
     const sep = path.includes('?') ? '&' : '?';
     const r = await svc(`${path}${sep}order=${orderCol}.asc&limit=${pageSize}&offset=${p * pageSize}`);
-    if (!r.ok) { console.error(`[db] svcAll page ${p} failed for ${path.split('?')[0]} — returning PARTIAL result (${out.length} rows)`); return out; }
+    if (!r.ok) { console.error(`[db] svcAll page ${p} failed for ${path.split('?')[0]} after ${out.length} rows: stopping`); throw new ReadFailed(path.split('?')[0], r.status); }
     const rows = Array.isArray(r.json) ? r.json : [];
     out.push(...rows);
     if (rows.length < pageSize) return out;

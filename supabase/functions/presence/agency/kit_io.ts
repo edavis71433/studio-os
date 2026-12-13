@@ -131,8 +131,11 @@ export async function applyLayoutTo(layout: SiteLayout, siteId: string, principa
   for (const c of LAYOUT_COLUMNS) if (c in layout.settings) patch[c] = swapName(swapIds(c === 'nav' ? layout.settings[c] : formsForCopy(layout.settings[c]), map), layout.from_name, toName);
   const w = await svc('presence_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, ...patch }) });
   if (!w.ok) {
-    // nothing half-made lingers: the copies go back out
+    // nothing half-made lingers: the copies go back out, the saved sections too (round eight, report L01
+    // #14: they stayed, and a second try added a second set)
     if (photos.length) await svc(`presence_media?site_id=eq.${siteId}&id=in.(${photos.join(',')})`, { method: 'PATCH', body: JSON.stringify({ deleted_at: new Date().toISOString() }) }).catch(() => null);
+    const madeSections = (layout.library || []).map((it) => map[String(it.id).toLowerCase()]).filter((x): x is string => !!x && UUIDISH.test(x));
+    if (madeSections.length) await svc(`presence_content_library?site_id=eq.${siteId}&id=in.(${madeSections.join(',')})`, { method: 'DELETE' }).catch(() => null);
     return { applied: false as const, skipped: 'pages and sections (that didn’t save)' };
   }
   // the look's own CSS, only onto a site that has none

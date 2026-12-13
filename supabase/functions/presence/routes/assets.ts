@@ -22,7 +22,7 @@
 //   POST  /assets/:id/put-back    — take a file out of the Trash
 //   DELETE /assets/:id/forever    — delete a file in the Trash for good (not while the live site shows it)
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount } from '../lib/db.ts';
+import { svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage } from '../lib/media.ts';
 import { trashRow, trashedBy, putBack, putBackRefusal, deleteFromTrash, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
@@ -130,7 +130,8 @@ async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
     svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS},icon_media_id&limit=1`).then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS}&limit=1`))),
     svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=not.is.null&select=media_id,name,is_visible`),
     svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=hero_media_id,title,status`),
-    svc(`presence_deliverables?site_id=eq.${site.id}&deleted_at=is.null&select=media_id,title&limit=${DELIVERABLE_CAP}`),
+    // round eight (report L11 #17): every project file, a page at a time; the read asked for 2,000 and the database gives 1,000
+    svcPages(`presence_deliverables?site_id=eq.${site.id}&deleted_at=is.null&select=media_id,title`, 'created_at.asc,id').then((g) => (g && !g.truncated ? { ok: true, json: g.rows } : { ok: false, json: null })),
     svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
   ]);
   const settings = (arr(settingsR)[0] as Record<string, unknown> | undefined) || null;
@@ -976,9 +977,14 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
 
   // Item 115: a project file stays the version that was delivered. Retiring it here
   // broke the project's download at once (project_delivery.ts reads live rows only),
-  // and storage cleanup removed the file itself a week later.
-  const refInfo = await referencedRefs(site);
-  if ((refInfo.map.get(id) || []).some((r) => r.surface === 'project')) {
+  // and storage cleanup removed the file itself a week later. Round eight (L11 #17):
+  // asked about this one file too, and a check that can't be read stops the replace.
+  const [refInfo, deliveredQ] = await Promise.all([
+    referencedRefs(site),
+    svc(`presence_deliverables?site_id=eq.${site.id}&media_id=eq.${id}&deleted_at=is.null&select=id&limit=1`),
+  ]);
+  if (!refInfo.complete || !deliveredQ.ok || !Array.isArray(deliveredQ.json)) return json({ error: 'usage_unknown', message: 'We couldn’t check where this file is used just now, so nothing was replaced. Try again in a moment.' }, 503, cors);
+  if (deliveredQ.json.length || (refInfo.map.get(id) || []).some((r) => r.surface === 'project')) {
     return json({ error: 'in_project', message: 'This file was delivered in a project, so it stays as it is. Upload the new version to the project instead.' }, 409, cors);
   }
   // ── DAM-2: does this replacement need approval before it can go live? ──

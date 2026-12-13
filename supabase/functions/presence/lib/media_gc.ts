@@ -22,6 +22,7 @@
 
 import { svc } from './db.ts';
 import { BUCKET } from './media.ts';
+import { deleteStoredFile } from './media_trash.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -54,11 +55,6 @@ async function objectMissing(storagePath: string): Promise<boolean> {
   } catch { return false; } // couldn't verify → treat as present (do not reap)
 }
 
-async function deleteObject(storagePath: string): Promise<void> {
-  await fetch(`${SB_URL}/storage/v1/object/${BUCKET}/${objectPathOf(storagePath)}`, {
-    method: 'DELETE', headers: { Authorization: `Bearer ${SB_SERVICE}`, apikey: SB_SERVICE },
-  }).catch(() => {});
-}
 
 export interface MediaGcResult {
   ok: true; run_type: 'media_gc';
@@ -91,7 +87,10 @@ export async function reapMedia(limit = 100, opts: { orphans?: boolean } = {}): 
   for (const m of softRows) {
     if (!agedPast(m.deleted_at, now, gcRetentionMs())) continue; // belt-and-suspenders vs the SQL filter
     try {
-      if (m.storage_path) await deleteObject(m.storage_path); // best-effort (often already gone)
+      // round eight (report L07, small finding 16a): the row goes only once the stored file is gone
+      // (already gone counts). A storage delete that failed was swallowed and the row deleted anyway,
+      // so the file stayed in storage for good with nothing left pointing at it.
+      if (m.storage_path && !(await deleteStoredFile(m.storage_path))) continue;
       const del = await svc(`presence_media?id=eq.${m.id}&deleted_at=not.is.null&trashed_at=is.null`, { method: 'DELETE' });
       if (del.ok) res.soft_reaped += 1;
     } catch { /* isolated: skip this row */ }
