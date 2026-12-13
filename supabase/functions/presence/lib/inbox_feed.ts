@@ -176,6 +176,10 @@ export interface BellInput {
   clientEvents: Array<{ created_at?: unknown; detail?: unknown }>;
   /** presence_activity_reads.last_seen_at for this reader (null = never read) */
   lastSeenAt: string | null;
+  /** Sales item 206: when this reader last opened the conversation an event belongs to
+   *  (presence_thread_reads), or null. Opening the Inbox no longer marks every event seen;
+   *  opening the conversation does. */
+  threadMarkAt?: ((e: { created_at?: unknown; project_id?: unknown; detail?: unknown }) => string | null) | null;
 }
 
 /** One lead must never stack two signals. The lead-followup cron raises a
@@ -206,6 +210,9 @@ export function studioBellCount(i: BellInput): number {
   // (both 'client'), and the studio's own actions must never ring its own bell.
   const unseenClient = (i.clientEvents || []).filter((e) => {
     if (i.lastSeenAt && String(e?.created_at ?? '') <= String(i.lastSeenAt)) return false;
+    // sales item 206: its conversation was opened since it happened
+    const mark = i.threadMarkAt ? i.threadMarkAt(e) : null;
+    if (mark && String(e?.created_at ?? '') <= String(mark)) return false;
     return ((e?.detail || {}) as Record<string, unknown>).from === 'client';
   }).length;
   return countedNotices + (i.proposedPlans || 0) + (i.proposedWrites || 0)

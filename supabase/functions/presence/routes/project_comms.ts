@@ -9,7 +9,7 @@ import { isStudioSide, loadProject, projectEvent } from './projects.ts';
 import { clampLimit, clampOffset } from '../lib/service_delivery.ts';
 import { isAudience, notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { emailBridgedCustomer, healUnstampedSupport } from '../lib/service_bridge.ts';
-import { cleanThreadKey, markThreadRead } from '../lib/thread_reads.ts';
+import { cleanThreadKey, cleanThreadKeys, markThreadRead, markThreadsRead } from '../lib/thread_reads.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -178,6 +178,13 @@ export async function handleNotificationsRead(req: Request, _jwt: string, site: 
 // 200 { ok:true } — the Inbox keeps its heuristic dots until the table lands.
 export async function handleThreadRead(req: Request, _jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  // sales item 206: { thread_keys: [...] } marks several at once (the notices scrolled past together)
+  if (b && b.thread_keys !== undefined) {
+    const keys = cleanThreadKeys(b.thread_keys);
+    if (!keys) return json({ error: 'validation', message: 'Those aren’t conversation keys.' }, 422, cors);
+    await markThreadsRead(site.id, readerKey(principal), keys);   // best-effort by contract
+    return json({ data: { ok: true, marked: keys.length } }, 200, cors);
+  }
   const key = cleanThreadKey(b.thread_key);
   if (!key) return json({ error: 'validation', message: 'That isn’t a conversation key.' }, 422, cors);
   await markThreadRead(site.id, readerKey(principal), key);   // best-effort by contract

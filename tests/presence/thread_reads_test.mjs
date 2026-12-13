@@ -41,7 +41,8 @@ const UUID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
   ok(`over the ${THREAD_KEY_MAX}-char cap → null`, cleanThreadKey('client:' + 'a'.repeat(THREAD_KEY_MAX)) === null);
   ok('PostgREST filter grammar cannot ride in (parens/commas/quotes/stars)', ['client:a,b', 'client:a)b', 'client:a"b', 'client:a*b', 'client:a b'].every((k) => cleanThreadKey(k) === null));
   ok('path/traversal characters are rejected', cleanThreadKey('client:../etc') === null && cleanThreadKey('client:a/b') === null);
-  ok('the exported prefix allowlist is exactly client:/support:/lead:', THREAD_KEY_PREFIXES.length === 3 && ['client:', 'support:', 'lead:'].every((p) => THREAD_KEY_PREFIXES.includes(p)));
+  // sales item 206: notice:<id> joined, so a "Worth a look" notice is read when it's opened or scrolled past
+  ok('the exported prefix allowlist is exactly client:/support:/lead:/notice:', THREAD_KEY_PREFIXES.length === 4 && ['client:', 'support:', 'lead:', 'notice:'].every((p) => THREAD_KEY_PREFIXES.includes(p)));
 }
 
 // ═══ 3. threadUnread — the unread rule ═══

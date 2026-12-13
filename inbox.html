@@ -481,11 +481,15 @@ const initialsOf=(name)=>esc((name||'?').trim().split(/\s+/).map(w=>Array.from(w
 function scoped(href){const c=new URLSearchParams(location.search).get('client');if(!c||!href||href.charAt(0)!=='/')return href;const h=href.split('#');return h[0]+(h[0].indexOf('?')>=0?'&':'?')+'client='+encodeURIComponent(c)+(h[1]?'#'+h[1]:'');}
 
 // ── state ─────────────────────────────────────────────────────────────────────
-let FEED={},LEADS=[],NOTIFS=[],ITEMS=[],SYSROWS=[],TOTAL=0;
+let FEED={},LEADS=[],ITEMS=[],SYSROWS=[],TOTAL=0;   // sales item 206: the bell's /notifications read is gone (nothing here used it)
 let SITE_ROWS=[];   // builder item 517: the client sites' waiting enquiries and bookings (Home's list, client_sites)
 // builder item 562: every enquiry on the client sites, whatever its state (/agency/site-enquiries), or null when
 // it wasn't read (a client's own Messages, or a failed read: then the waiting ones from SITE_ROWS, as before)
 let SITE_ENQ=null,SITE_ENQ_MORE=false;
+// Sales item 206: the client sites' rows (Home's list and every enquiry on those sites) are read beside the rest, but the
+// list no longer waits for them: it draws when the feed and the enquiries are in, and these join when they land.
+// SITE_WAIT is true while they are on their way, so an empty list doesn't say "all caught up" before they're in.
+let SITE_WAIT=false;
 // an enquiry waits for a reply until someone replies or files it as not a fit; reading it is not an answer
 const siteEnqWaits=(l)=>l&&l.waits!=null?!!l.waits:['new','read'].indexOf(String((l&&l.status)||'new'))>=0;
 let FEED_FAILED=false,LEADS_FAILED=false;   // exactly-one-failed → the honest partial notice (both → the boot error)
@@ -578,10 +582,38 @@ function setView(v){
 // what the Everything view counts — the queue's rows are the Enquiries view's own
 const inboxCount=()=>ITEMS.filter(x=>!x.queue).length+SYSROWS.length;
 
+// builder item 517: what waits on the client sites the studio looks after, from Home's own list
+// (/agency/needs-you, client_sites): each enquiry and booking with the customer's name, counted as
+// waiting here as Home counts it. It opens where it is answered: that client's own Inbox or Bookings.
+// Builder item 562: the enquiries come from the enquiries themselves (SITE_ENQ), each one whatever its state,
+// so Done on Home, which marks one read, no longer takes it out of here; it waits for a reply until someone
+// replies. Only when that read is missing do they come from Home's list, the waiting ones, as before.
+// Sales item 206: their own builder, so they can join a list already drawn when their reads land.
+const isSiteItem=(x)=>!!x&&(x.kind==='site_enquiry'||x.kind==='site_booking');
+function siteItems(){
+  const items=[];
+  for(const r of (SITE_ROWS||[])){
+    const enq=r.kind==='enquiry';
+    if(enq&&SITE_ENQ)continue;
+    items.push({kind:enq?'site_enquiry':'site_booking',id:'site:'+String(r.key||''),name:String(r.name||'A customer'),who:String(r.name||''),when:String(r.at||''),
+      preview:capFirst(String(r.what||'')),chip:enq?'Enquiry':'Booking',chipCls:'lead',unread:true,needs:true,
+      client_id:String(r.client_id||''),site_id:String(r.site_id||''),href:String(r.href||''),siteRow:r,projects:[]});
+  }
+  for(const l of (SITE_ENQ||[])){
+    const who=String(l.name||l.email||l.phone||'Someone'),customer=String(l.customer_name||'A customer');
+    items.push({kind:'site_enquiry',id:'site:enquiry:'+String(l.id||''),lead_id:String(l.id||''),name:who+' · '+customer,who,customer,when:String(l.created_at||''),
+      preview:String(l.message||'')||'They left their details',chip:KIND[l.form_kind]||'Message',chipCls:'lead',
+      unread:String(l.status||'new')==='new',needs:siteEnqWaits(l),lead:l,
+      client_id:String(l.client_id||''),site_id:String(l.site_id||''),href:'/inbox.html?client='+encodeURIComponent(String(l.site_id||''))+'#enquiries?sel=lead:'+encodeURIComponent(String(l.id||'')),projects:[]});
+  }
+  return items;
+}
+// newest first; undated items (approvals) stay on top, as they're waiting
+function byWhen(items){return items.sort((a,b)=>{if(!a.when&&!b.when)return 0;if(!a.when)return -1;if(!b.when)return 1;return b.when.localeCompare(a.when);});}
 // ── build the conversation items from the ONE feed (+ enquiry fallback) ──────
 // Messages from your clients — feed.client_messages, grouped ONE row per client
 // (#181 heritage): the row's thread_key carries the per-thread unread state.
-function buildItems(feed,leads,notifs){
+function buildItems(feed,leads){
   const items=[];
   const clientMsgs=(feed.client_messages||[]);
   // project NAME → id, harvested from the rows that carry both. Deploy-order
@@ -653,26 +685,7 @@ function buildItems(feed,leads,notifs){
     cur.count++;
     if(String(l.created_at||'')>String(cur.lead.created_at||''))cur.lead=l;   // the newest fronts the row
   }
-  // builder item 517: what waits on the client sites the studio looks after, from Home's own list
-  // (/agency/needs-you, client_sites): each enquiry and booking with the customer's name, counted as
-  // waiting here as Home counts it. It opens where it is answered: that client's own Inbox or Bookings.
-  // Builder item 562: the enquiries come from the enquiries themselves (SITE_ENQ), each one whatever its state,
-  // so Done on Home, which marks one read, no longer takes it out of here; it waits for a reply until someone
-  // replies. Only when that read is missing do they come from Home's list, the waiting ones, as before.
-  for(const r of (SITE_ROWS||[])){
-    const enq=r.kind==='enquiry';
-    if(enq&&SITE_ENQ)continue;
-    items.push({kind:enq?'site_enquiry':'site_booking',id:'site:'+String(r.key||''),name:String(r.name||'A customer'),who:String(r.name||''),when:String(r.at||''),
-      preview:capFirst(String(r.what||'')),chip:enq?'Enquiry':'Booking',chipCls:'lead',unread:true,needs:true,
-      client_id:String(r.client_id||''),site_id:String(r.site_id||''),href:String(r.href||''),siteRow:r,projects:[]});
-  }
-  for(const l of (SITE_ENQ||[])){
-    const who=String(l.name||l.email||l.phone||'Someone'),customer=String(l.customer_name||'A customer');
-    items.push({kind:'site_enquiry',id:'site:enquiry:'+String(l.id||''),lead_id:String(l.id||''),name:who+' · '+customer,who,customer,when:String(l.created_at||''),
-      preview:String(l.message||'')||'They left their details',chip:KIND[l.form_kind]||'Message',chipCls:'lead',
-      unread:String(l.status||'new')==='new',needs:siteEnqWaits(l),lead:l,
-      client_id:String(l.client_id||''),site_id:String(l.site_id||''),href:'/inbox.html?client='+encodeURIComponent(String(l.site_id||''))+'#enquiries?sel=lead:'+encodeURIComponent(String(l.id||'')),projects:[]});
-  }
+  items.push(...siteItems());
   for(const {lead:l,count} of byPerson.values()){
     items.push({kind:'lead',id:'lead:'+l.id,lead_id:String(l.id||''),thread_key:l.thread_key||('lead:'+l.id),
       name:(l.name||l.email||'Someone')+(count>1?` · ${count} messages`:''),who:l.name||l.email||'Someone',when:String(l.created_at||''),preview:l.message||'A new enquiry from your website',
@@ -686,12 +699,11 @@ function buildItems(feed,leads,notifs){
       chip:KIND[l.form_kind]||'Message',chipCls:'lead',unread:l.unread!=null?!!l.unread:String(l.status||'new')==='new',needs:true,lead:l});
   }
   // sorted by newest first; undated items (approvals) stay on top — they're waiting
-  items.sort((a,b)=>{if(!a.when&&!b.when)return 0;if(!a.when)return -1;if(!b.when)return 1;return b.when.localeCompare(a.when);});
-  return items;
+  return byWhen(items);
 }
 // The old sections 5–6 (Project activity + Worth a look) fold into `Everything`
 // as dimmed, read-only system rows — clicking deep-links exactly as before.
-function buildSystem(feed,notifs){
+function buildSystem(feed){
   const rows=[];
   // The feed carries a synthetic 'website_enquiry' aggregate row for the BELL;
   // the Inbox lists each lead as its own row, so drop the aggregate here to
@@ -708,9 +720,11 @@ function buildSystem(feed,notifs){
   const isPaid=(n)=>n.kind==='invoice_paid'&&/^paid:/.test(String(n.period||''));
   const notices=(feed.notices||[]).filter(n=>!DUP_NUDGES.has(n.kind)).filter(n=>!isPaid(n));
   const moments=(feed.moments||[]);
-  for(const n of notices)rows.push({sys:true,notice:true,id:'sys:not:'+n.id,icon:si('eye'),label:n.headline||'Something needs a look',tag:'Worth a look',when:'',read:false,href:scoped(n.href||'/today.html')});
-  const money=moneyThisWeek((feed.notices||[]).filter(isPaid),Date.now());
-  if(money)rows.push({sys:true,notice:true,money:true,id:'sys:money:week',icon:si('coin'),label:money.label,tag:'Money',when:money.at,read:false,href:scoped('/invoices.html')});
+  // sales item 206: a stored notice is read once it's opened or scrolled past here (noticeKeys); one the feed adds
+  // itself (a live count, with no id of its own) has no read state, and neither does one from an older server
+  for(const n of notices)rows.push({sys:true,notice:true,id:'sys:not:'+n.id,icon:si('eye'),label:n.headline||'Something needs a look',tag:'Worth a look',when:'',read:n.unread===false||noticeDone([n]),keys:noticeKeys([n]),href:scoped(n.href||'/today.html')});
+  const paid=(feed.notices||[]).filter(isPaid),money=moneyThisWeek(paid,Date.now());
+  if(money){const wk=paid.filter(n=>{const t=Date.parse(String(n.created_at||''));return !isFinite(t)||t>=Date.now()-7*86400000;});rows.push({sys:true,notice:true,money:true,id:'sys:money:week',icon:si('coin'),label:money.label,tag:'Money',when:money.at,read:wk.length>0&&(wk.every(n=>n.unread===false)||noticeDone(wk)),keys:noticeKeys(wk),href:scoped('/invoices.html')});}
   // moments render ACTIVE (undimmed, no ✓) — the feed only carries the still-open
   // ones, and the old page listed them as live items; they stay counted in TOTAL.
   for(const m of moments)rows.push({sys:true,id:'sys:mom:'+m.id,icon:si('sparkles'),label:m.headline||'A moment',tag:'Worth a look',when:String(m.created_at||''),read:false,href:scoped('/today.html')});
@@ -990,7 +1004,51 @@ function paintActive(){
   if(ACTIVE>=0&&vis[ACTIVE]){rows.setAttribute('aria-activedescendant','row-'+cssId(vis[ACTIVE].id));const el=rows.querySelector('.row.kfocus');if(el)el.scrollIntoView({block:'nearest'});}
 }
 const cssId=(s)=>String(s).replace(/[^a-zA-Z0-9_-]/g,'_');
-function activateRow(it){if(it.sys){location.href=it.href||'/today.html';return;}openItem(it.id);}
+function activateRow(it){if(it.sys){markNotices(it,true);location.href=it.href||'/today.html';return;}openItem(it.id);}
+
+// ── Sales item 206: a notice is read when it is opened or scrolled past ───────
+// Opening the Inbox marked every notice read (POST /notifications/read as the page opened), so nothing the
+// person never looked at stayed new. Now each "Worth a look" row is read when it's opened (a click, which also
+// leaves for its page, so the mark goes with keepalive) or scrolled past: seen at least half in view, then
+// gone off the top of the list. The marks are this person's own (presence_thread_reads, notice:<id>), sent
+// together a moment later, and a read row dims with a tick as before.
+const noticeKeys=(list)=>list.filter(n=>n&&n.unread!==undefined&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(n.id||''))).map(n=>'notice:'+n.id);
+let NOTICE_Q=[],NOTICE_T=0,NOTICE_IO=null;
+const NOTICE_SEEN=new Set(),NOTICE_DONE=new Set();   // seen half in view; marked here (a refresh before the mark lands keeps it read)
+const noticeDone=(list)=>{const k=noticeKeys(list);return k.length>0&&k.every(x=>NOTICE_DONE.has(x));};
+function markNotices(it,leaving){
+  if(!it||it.read||!Array.isArray(it.keys)||!it.keys.length)return;
+  it.read=true;
+  for(const k of it.keys){NOTICE_DONE.add(k);if(NOTICE_Q.indexOf(k)<0)NOTICE_Q.push(k);}
+  const el=document.getElementById('row-'+cssId(it.id));
+  if(el&&!leaving){el.classList.add('isread');el.setAttribute('aria-label','Read — '+it.label+' — '+it.tag+', opens in its own page');const n=el.querySelector('.rname');if(n&&n.textContent.indexOf('✓ ')!==0)n.textContent='✓ '+n.textContent;}
+  clearTimeout(NOTICE_T);
+  if(leaving)flushNotices(true);else NOTICE_T=setTimeout(()=>flushNotices(false),700);
+}
+function flushNotices(keepalive){
+  clearTimeout(NOTICE_T);
+  while(NOTICE_Q.length){
+    const keys=NOTICE_Q.splice(0,50);
+    ddsApi('/threads/read',{method:'POST',body:{thread_keys:keys},scope:new URLSearchParams(location.search).get('client')||'',keepalive:!!keepalive}).catch(()=>{});
+  }
+}
+window.addEventListener('pagehide',()=>flushNotices(true));
+// the list scrolls in its own box on a computer, and with the page on a phone or an upright tablet
+function listTop(){const r=$('rows');if(!r)return 0;const st=getComputedStyle(r);return (st.overflowY==='auto'||st.overflowY==='scroll')?r.getBoundingClientRect().top:0;}
+function watchNotices(){
+  if(NOTICE_IO)NOTICE_IO.disconnect();
+  if(!('IntersectionObserver' in window))return;
+  NOTICE_IO=new IntersectionObserver((entries)=>{
+    for(const e of entries){
+      const id=e.target.getAttribute('data-id'),it=SYSROWS.find(x=>x.id===id);
+      if(!it||it.read)continue;
+      if(e.intersectionRatio>=0.5){NOTICE_SEEN.add(id);continue;}
+      // scrolled past: it was seen, and now it has gone off the top
+      if(!e.isIntersecting&&NOTICE_SEEN.has(id)&&e.boundingClientRect.bottom<=listTop()+1)markNotices(it,false);
+    }
+  },{threshold:[0,0.5]});
+  document.querySelectorAll('#rows .row.sysrow').forEach((el)=>{const it=SYSROWS.find(x=>x.id===el.getAttribute('data-id'));if(it&&!it.read&&it.keys&&it.keys.length)NOTICE_IO.observe(el);});
+}
 
 // ── the list pane rows (two-line, unread dot, channel chip) ──────────────────
 function renderList(){
@@ -1044,7 +1102,7 @@ function renderList(){
     }
     rows.innerHTML=`<li class="lempty" role="presentation">${bits.length
       ?`Nothing here matches ${joinBits(bits)}.<div class="lclear"><button type="button" data-clear>${clearLabel(bits.length)}</button></div>`
-      :VIEW==='everything'&&!TOTAL?((FEED_FAILED||LEADS_FAILED)?'Nothing we could load just now.':'✓ You’re all caught up.'):'Nothing here — this view is all clear.'}</li>`;
+      :VIEW==='everything'&&!TOTAL?((FEED_FAILED||LEADS_FAILED)?'Nothing we could load just now.':SITE_WAIT?'Looking at your customers’ websites too…':'✓ You’re all caught up.'):'Nothing here — this view is all clear.'}</li>`;
     renderPane();return;
   }
   let h='',lastTag='';
@@ -1069,6 +1127,7 @@ function renderList(){
       </span></li>`;
   }
   rows.innerHTML=h;
+  watchNotices();   // sales item 206
   rows.querySelectorAll('.row').forEach((el,i)=>el.addEventListener('click',()=>{ACTIVE=i;rows.classList.remove('kbd');const it=vis[i];activateRow(it);}));
 }
 
@@ -1801,7 +1860,7 @@ function leadMarked(it,status){
 function clearLeadNudge(leadId){
   const id=String(leadId||'');if(!id)return;
   const mine=(n)=>!!n&&n.kind==='lead_followup'&&(String(n.period||'')==='lead:'+id||String(n.href||'').indexOf('lead:'+id)>=0);
-  if((FEED.notices||[]).some(mine)){FEED.notices=FEED.notices.filter(n=>!mine(n));SYSROWS=buildSystem(FEED,NOTIFS);TOTAL=inboxCount();renderList();}   // the list only — the pane keeps the reply it just showed
+  if((FEED.notices||[]).some(mine)){FEED.notices=FEED.notices.filter(n=>!mine(n));SYSROWS=buildSystem(FEED);TOTAL=inboxCount();renderList();}   // the list only — the pane keeps the reply it just showed
   try{const k='dds-replied-leads';const m=JSON.parse(localStorage.getItem(k)||'{}')||{};m[id]=Date.now();localStorage.setItem(k,JSON.stringify(m));}catch(_){}
   bumpBell();
 }
@@ -1957,29 +2016,40 @@ async function loadData(){
   const seq=++REQ_SEQ;
   // builder item 517: at studio level, Home's own list says what waits on the client sites (a seat
   // that isn't a studio's, or a client's own Inbox, reads nothing more)
-  const studioLevel=!new URLSearchParams(location.search).get('client')&&!!(window.ddsScopeInfo?!window.ddsScopeInfo():true);
+  const studioLevel=!inClient()&&!new URLSearchParams(location.search).get('client');
   const isStudioP=window.ddsContext?window.ddsContext().then(d=>!!(d&&d.is_agency)).catch(()=>true):Promise.resolve(true);
   const needsP=studioLevel?isStudioP.then(yes=>yes?(bellFromHere(),api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset())):{ok:false,body:{}}).catch(()=>({ok:false,body:{}})):Promise.resolve({ok:false,body:{}});
   // the Nov 30 speed test: this list is the bell's too, so the bell takes its number from it (one read, not two)
   if(studioLevel)needsP.then(n=>{if(!BELL_HERE)return;try{if(n&&n.ok&&n.body&&n.body.data&&typeof n.body.data.total==='number'){if(window.ddsBellSet)window.ddsBellSet(n.body.data.total);}else{window.__ddsEarly.bell=false;if(window.ddsBellRefresh)window.ddsBellRefresh();}}catch(_){}});   // a failed read gives the bell back its own
   // builder item 562: and every enquiry on those sites, whatever its state
   const siteEnqP=studioLevel?isStudioP.then(yes=>yes?api('/agency/site-enquiries'):{ok:false,body:{}}).catch(()=>({ok:false,body:{}})):Promise.resolve({ok:false,body:{}});
-  const [feed,leads,notifs,needs,siteEnq]=await Promise.all([api('/portal/feed'),api('/forms/inbox'),api('/notifications?limit=25').catch(()=>({ok:false,body:{}})),needsP,siteEnqP]);
+  // Sales item 206: the list draws once the feed and the enquiries are in; the client sites' rows join when they land
+  // (they were the slowest two of the five reads the page waited for, 0.7 to 1.1 s on Dec 12). The bell's own
+  // /notifications read is gone: nothing here used its answer.
+  SITE_WAIT=studioLevel;
+  Promise.all([needsP,siteEnqP]).then(([needs,siteEnq])=>{
+    if(seq!==REQ_SEQ)return;   // a newer load owns the page
+    useSiteRows(needs,siteEnq);SITE_WAIT=false;
+    if(!DRAWN)return;          // the first draw builds them in
+    ITEMS=byWhen(ITEMS.filter(x=>!isSiteItem(x)).concat(siteItems()));
+    TOTAL=inboxCount();
+    if(!$('rows'))return;
+    const ae=document.activeElement,lens=ae&&(ae.id==='fClient'||ae.id==='fProject')?ae.id:'';
+    renderLenses();renderList();   // the client filter offers their customers too
+    if(lens&&$(lens))$(lens).focus();
+  });
+  const [feed,leads]=await Promise.all([api('/portal/feed'),api('/forms/inbox')]);
   if(seq!==REQ_SEQ)return 'stale';
-  SITE_ROWS=(needs&&needs.ok&&needs.body&&needs.body.data&&Array.isArray(needs.body.data.client_sites))?needs.body.data.client_sites:[];
-  const se=siteEnq&&siteEnq.ok&&siteEnq.body&&siteEnq.body.data;
-  SITE_ENQ=se&&Array.isArray(se.enquiries)?se.enquiries:null;SITE_ENQ_MORE=!!(se&&se.more);
   if(!feed.ok&&!leads.ok)return false;
   // exactly one of feed/leads failing still renders the surviving half — but
   // WITH a notice (renderList), never as a quietly complete inbox
   FEED_FAILED=!feed.ok;LEADS_FAILED=!leads.ok;
   FEED=(feed.ok&&feed.body.data)||{};
   LEADS=(leads.ok&&leads.body.data&&leads.body.data.submissions)||[];
-  NOTIFS=(notifs.ok&&Array.isArray(notifs.body.data))?notifs.body.data:[];
-  CUT={queue:(leads.ok&&leads.body.data&&leads.body.data.more)?LEADS.length:0,enq:FEED.enquiries_more?(FEED.enquiries||[]).length:0,convs:FEED.client_messages_more?(FEED.client_messages||[]).length:0,site:SITE_ENQ_MORE&&SITE_ENQ?SITE_ENQ.length:0};
-  ITEMS=buildItems(FEED,LEADS,NOTIFS);
+  CUT={queue:(leads.ok&&leads.body.data&&leads.body.data.more)?LEADS.length:0,enq:FEED.enquiries_more?(FEED.enquiries||[]).length:0,convs:FEED.client_messages_more?(FEED.client_messages||[]).length:0,site:CUT.site||0};
+  ITEMS=buildItems(FEED,LEADS);   // the client sites' rows as last read (a refresh keeps them until the new ones land)
   if(SPAM)ITEMS=ITEMS.concat(SPAM);   // item 140: the Spam chip's rows survive a refresh
-  SYSROWS=buildSystem(FEED,NOTIFS);
+  SYSROWS=buildSystem(FEED);
   if(!TEAM&&ITEMS.some(x=>x.kind==='support'))loadTeam().then(()=>{if(seq===REQ_SEQ)renderList();});   // items 34 + 37: each request's owner, and Mine
   // the meta line's honesty: TOTAL counts what the Everything view actually
   // RENDERS (conversation items + system rows) — never raw feed rows, which
@@ -1987,6 +2057,15 @@ async function loadData(){
   TOTAL=inboxCount();
   return true;
 }
+// Sales item 206: the client sites' two reads, kept for the list (builder items 517, 562)
+function useSiteRows(needs,siteEnq){
+  SITE_ROWS=(needs&&needs.ok&&needs.body&&needs.body.data&&Array.isArray(needs.body.data.client_sites))?needs.body.data.client_sites:[];
+  const se=siteEnq&&siteEnq.ok&&siteEnq.body&&siteEnq.body.data;
+  SITE_ENQ=se&&Array.isArray(se.enquiries)?se.enquiries:null;SITE_ENQ_MORE=!!(se&&se.more);
+  CUT.site=SITE_ENQ_MORE&&SITE_ENQ?SITE_ENQ.length:0;
+}
+// builder item 83 (team roles): "inside a client" is the context's word, never ?client= alone (contacts.html's rule)
+const inClient=()=>!!(window.ddsScopeInfo&&window.ddsScopeInfo());
 async function refresh(){
   let ok=false;
   try{ok=await loadData();}catch(_){ok=false;}   // a network-level reject must still fire the toast
@@ -2103,14 +2182,16 @@ async function saveFaq(){
 function signedOut(){$('main').innerHTML=`<div class="center"><h2>Sign in to see your inbox.</h2><p style="margin-top:18px"><a class="link" href="/studio.html">Sign in →</a></p></div>`;}
 function trouble(){$('main').innerHTML=`<div class="center"><h2>We couldn’t load your inbox just now.</h2><p class="muted">A brief hiccup — try again in a moment.</p><p><button type="button" class="btnlink primary" id="retryLoad">Try again</button></p></div>`;const b=$('retryLoad');if(b)b.addEventListener('click',()=>{b.disabled=true;load();});}
 const capFirst=(s)=>{s=String(s||'');return s.charAt(0).toUpperCase()+s.slice(1);};
+let DRAWN=false;   // sales item 206: the list is on the page (late client-site rows join it then)
 async function load(){
   readFiltersFromUrl();   // a linked ?client_id=/?project= view lands already narrowed
   const ok=await loadData();
   if(ok==='stale')return;
   if(!ok){trouble();return;}
-  renderConsole();renderList();renderPane();
+  renderConsole();renderList();renderPane();DRAWN=true;
   openLinkedRow();
-  api('/notifications/read','POST',{}).catch(()=>{});   // opening the Inbox marks activity seen (clears the bell)
+  // Sales item 206: opening the Inbox no longer marks every notice read (it posted /notifications/read here).
+  // A notice is read when it is opened, or scrolled past in the list (watchNotices).
 }
 // the deep-linked row (?sel=lead:<id>, or a row id): opened exactly as a click
 // would — selected, its dot cleared, the pane in (and slid in on phones). A row
