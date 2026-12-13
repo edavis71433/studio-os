@@ -226,6 +226,12 @@ test.describe('333: the late fee can be $0', () => {
     await expect.poll(() => puts.length, PATIENT).toBe(1);
     expect(puts[0]).toMatchObject({ late_fee_mode: 'flat', late_fee_value: 0 });
     await expect(page.locator('#fs-f-latevalue')).not.toContainText('Enter the fee amount');
+    await expect(value).toHaveValue('0.00');   // the 0 just saved stays in the box, not an empty one
+    // an empty box is still not a fee: it says so and saves nothing
+    await value.fill('');
+    await value.press('Tab');
+    await expect(page.locator('#fs-f-latevalue')).toContainText('Enter the fee amount', PATIENT);
+    expect(puts.length).toBe(1);
   });
 });
 
