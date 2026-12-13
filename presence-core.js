@@ -9788,19 +9788,19 @@ function openSiteImport() {
     go.addEventListener("click", async () => {
       const urls = picked(), step = PLAN.batch || 3;
       go.disabled = true; list.querySelectorAll("input").forEach((c) => { c.disabled = true; });
-      const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0 };
+      const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0 };
       for (let i = 0; i < urls.length; i += step) {
         prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
         try {
           const res = (await api("POST", "/import/old-site/bring", { from: PLAN.host, urls: urls.slice(i, i + step) })).data || {};
-          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
+          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; if (x.cut) t.cut++; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
           t.forwards += res.forwards || 0;
         } catch (err) { toast(nice(err), true); break; }
       }
       // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
       const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
       const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""} ${wentWhere(t)}`;
+      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut at 19,000 characters; add the rest by hand.` : ""} ${wentWhere(t)}`;
       if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
     });
   }
