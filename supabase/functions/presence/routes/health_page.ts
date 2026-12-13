@@ -24,6 +24,7 @@ import { sslStatus } from '../lib/netlify.ts';
 import { buildHealthMemory, healthPdf, type HealthMemory } from '../lib/health_memory.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { publishedOnce } from '../lib/site_live.ts';
+import { newestScore } from '../lib/speed_score.ts';   // builder item 380
 
 const PROVIDER_LABEL: Record<string, string> = Object.fromEntries(CONNECTED_PROVIDERS.map((p: any) => [p.key, p.name]));
 const arr = (r: { json: unknown }): any[] => (Array.isArray(r.json) ? r.json : []);
@@ -104,7 +105,7 @@ async function websiteHealthData(site: SiteRow) {
   // the already-collected first-party visits (for the plain-English "what this
   // means" projection — no new tracking, reuses loadVisitAgg).
   const monthAgo = new Date(nowMs - 30 * 86_400_000).toISOString();
-  const [tree, launch, connQ, formQ, snapQ, visits, upQ, sslQ, daysQ, speedQ, firstQ, identQ, locQ, setQ, mem] = await Promise.all([
+  const [tree, launch, connQ, formQ, snapQ, visits, upQ, sslQ, daysQ, speedQ, firstQ, identQ, locQ, setQ, mem, scoreQ] = await Promise.all([
     siteContentTree(site),
     siteLaunchChecklist(site),
     svc(`presence_connections?site_id=eq.${site.id}&select=provider_key,status,health`),
@@ -129,6 +130,9 @@ async function websiteHealthData(site: SiteRow) {
     svc(`presence_settings?site_id=eq.${site.id}&select=og_media_id,cover_media_id&limit=1`).catch(() => ({ ok: false, json: null as any })),
     // item 183: the kept days and today's problems, best-effort
     loadHealthMemory(site, now).catch(() => ({ memory: null, ready: true })),
+    // builder item 380: the newest score from Google's speed test, best-effort (before 0530 the read
+    // fails and the card leaves it out)
+    svc(`presence_speed_scores?site_id=eq.${site.id}&or=(phones.not.is.null,computers.not.is.null)&select=phones,computers,measured_at,reason&order=measured_at.desc&limit=1`).catch(() => ({ ok: false, json: null as any })),
   ]);
   if (!tree) return null;
   const upRow = (upQ && (upQ as any).ok) ? arr(upQ)[0] : null;
@@ -170,6 +174,7 @@ async function websiteHealthData(site: SiteRow) {
     uptime_30d: uptimeOf(daysQ),
     speed: speedFor(speedQ),
     speed_check_href: siteOrigin(site) ? `${TOOLS_BASE_URL}/site-review?url=${encodeURIComponent(siteOrigin(site))}` : null,
+    google_speed: ok(scoreQ) ? newestScore(arr(scoreQ)) : null,   // builder item 380
     golive: {
       first_published_at: ok(firstQ) ? (arr(firstQ)[0]?.created_at ?? null) : null,
       has_phone: !!(ok(identQ) && String(arr(identQ)[0]?.phone || '').trim()) || !!(ok(locQ) && String(arr(locQ)[0]?.phone || '').trim()),

@@ -33,6 +33,7 @@ export const CHORE_CADENCE: Readonly<Record<string, Cadence>> = {
   reconcile: 'tick', heartbeat: 'tick', email_outbox: 'tick', reconcile_billing: 'tick', stripe_check: 'tick',
   domains: 'tick', apex_drift: 'tick', traffic_spikes: 'tick', leads: 'tick', retainer_changes: 'tick',
   deposit_holds: 'tick', booking_reminders: 'tick', broadcasts: 'tick', media_gc: 'tick',
+  speed_scores: 'tick',   // builder item 380: a site published a few minutes ago is tested within the quarter hour
   // once an hour
   lifecycle: 'hour', deletion: 'hour', digest: 'hour', hosting_watch: 'hour', limits_watch: 'hour',
   outside_reads: 'hour', monthly_reports: 'hour', rank_grids: 'hour', deal_nudges: 'hour', invoice_nudges: 'hour',
