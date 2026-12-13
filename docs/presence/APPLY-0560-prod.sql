@@ -10,8 +10,8 @@
 --  that overlap: a 60-minute booking at 10:00 and another at 10:30, made a second or two apart,
 --  both saved, because the database refused only a second booking at the very same start.
 --  Now the database refuses any two waiting, confirmed or held bookings of one site that share
---  a minute, and every booking route already answers such a refusal with "that time was just
---  taken".
+--  a minute (its API answers 400 with code 23P01), and every booking route answers such a refusal
+--  with "that time was just taken".
 --
 --  If bookings already overlap: step 1 stops with an error that lists up to ten pairs (the site,
 --  and each booking's id and start, no names) and changes nothing. Cancel, move or mark done one
@@ -51,7 +51,7 @@ alter table public.presence_appointments
   exclude using gist (site_id with =, tstzrange(slot_start, slot_end, '[)') with &&)
   where (status in ('pending', 'confirmed', 'held'));
 comment on constraint presence_appointments_no_overlap on public.presence_appointments is
-  'Review Dec 13 2026 (22 #1): no two waiting, confirmed or held bookings of one site share a minute. A refused save is 409 to the booking routes, "that time was just taken".';
+  'Review Dec 13 2026 (22 #1): no two waiting, confirmed or held bookings of one site share a minute. A refused save is 400 with code 23P01 to the booking routes, which say "that time was just taken".';
 
 notify pgrst, 'reload schema';
 

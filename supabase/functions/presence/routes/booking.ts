@@ -73,6 +73,10 @@ const DAY = 86_400_000;
  *  (builder item 312) one held while its deposit is paid. The no-double-book index counts the
  *  same three (migration 0383). */
 const TAKEN = 'pending,confirmed,held';
+/** A save the database refused because the time is taken: the same start (the unique index, 409) or,
+ *  since migration 0560, an overlap (the exclusion rule, which PostgREST answers 400 with code 23P01).
+ *  Review of PR 699: read as 409 alone, the very race 0560 closes said "That didn't go through". */
+const takenNow = (r: { status: number; json?: unknown }): boolean => r.status === 409 || (r.json as { code?: unknown } | null)?.code === '23P01';
 
 // ═════════ timezone bridge (lib/zoned_time.ts does the zone rules) ═════════
 /** Business-local "YYYY-MM-DDTHH:MM" now in `tz`. */
@@ -476,9 +480,9 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
     const { customer_address, ...rest } = row;
     ins = await svc('presence_appointments', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...rest, note: [rest.note, `Address for the visit: ${customer_address}`].filter(Boolean).join('\n').slice(0, 1000) }) });
   }
-  // The atomic no-double-book guard: a concurrent identical slot hits the unique
-  // index (presence_appointments_slot_uq) → 409, turned into a calm message.
-  if (ins.status === 409) {
+  // The atomic no-double-book guard: a concurrent identical slot hits the unique index (409), and
+  // since 0560 an overlapping one the exclusion rule (400, 23P01): either is turned into a calm message.
+  if (takenNow(ins)) {
     const mine = await sameBookingAgain(siteId, v.booking);
     if (mine) return againAnswer(mine, type, v.booking.slot_start, tz, calmOk, cors);
     return json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
@@ -1150,7 +1154,7 @@ async function moveByCustomer(m: Managed, slot: string, cors: Record<string, str
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ slot_start: localToUtcIso(slot, cfg.timezone), slot_end: localToUtcIso(slotEndLocal(slot, dur), cfg.timezone), slot_start_local: slot, timezone: cfg.timezone, status, updated_at: new Date().toISOString() }),
   });
-  if (up.status === 409) return taken();                    // the no-double-book index: someone took it a moment ago
+  if (takenNow(up)) return taken();                    // the no-double-book rules: someone took it a moment ago
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t go through — please try again.' }, 502, cors);
   const row = rows(up)[0];
   if (!row) return changedMeanwhile(cors);
@@ -1280,7 +1284,7 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
       status: 'confirmed', source: 'owner',
     }),
   });
-  if (ins.status === 409) return clash(cors);   // the no-double-book index: taken a moment ago
+  if (takenNow(ins)) return clash(cors);   // the no-double-book rules: taken a moment ago
   const row = rows(ins)[0];
   if (!ins.ok || !row) return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);
   const tell = b?.tell !== false && !!email;
@@ -1310,7 +1314,7 @@ export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: st
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ slot_start: localToUtcIso(slot, tz), slot_end: localToUtcIso(endLocal, tz), slot_start_local: slot, updated_at: new Date().toISOString() }),
   });
-  if (up.status === 409) return clash(cors);
+  if (takenNow(up)) return clash(cors);
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);
   const row = rows(up)[0];
   if (!row) return changedMeanwhile(cors);

@@ -187,7 +187,7 @@ export function installFakePostgrest(opts = {}) {
           if (prefer.includes('merge-duplicates') && rows.includes(clash)) { Object.assign(clash, rec0); out.push(clash); continue; }
           return reply({ code: '23505', message: 'duplicate key value violates unique constraint' }, 409);
         }
-        if (excludedBy(table, pool, rec)) return reply(EXCLUDED, 409);
+        if (excludedBy(table, pool, rec)) return reply(EXCLUDED, 400);
         pending.push(rec); out.push(rec);
       }
       rows.push(...pending);
@@ -197,7 +197,7 @@ export function installFakePostgrest(opts = {}) {
       const no = refusal(table, body || {});
       if (no) return reply(no, 400);
       const hit = filterRows(rows, params);
-      if (hit.some((r) => excludedBy(table, rows, { ...r, ...body }, r))) return reply(EXCLUDED, 409);
+      if (hit.some((r) => excludedBy(table, rows, { ...r, ...body }, r))) return reply(EXCLUDED, 400);
       for (const r of hit) { Object.assign(r, body); if ('updated_at' in r) r.updated_at = tick(); }
       return rep ? reply(hit.map((r) => ({ ...r }))) : reply(null, 204);
     }

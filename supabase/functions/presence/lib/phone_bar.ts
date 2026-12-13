@@ -48,14 +48,16 @@ export function phoneBarOf(raw: unknown): 'light' | 'dark' | null {
 // at 15. Fewer than 7 digits is no number. Pure.
 const KEYPAD = 'ABC2DEF3GHI4JKL5MNO6PQRS7TUV8WXYZ9'.match(/[A-Z]+\d/g)!.reduce((m, g) => { for (const ch of g.slice(0, -1)) m[ch] = g.slice(-1); return m; }, {} as Record<string, string>);
 export function dialNumber(raw: unknown): string {
-  const s = String(raw ?? '').slice(0, 100);
+  // every dash a phone box may hold (en and em dashes, the non-breaking hyphen, a minus sign) is a hyphen
+  const s = String(raw ?? '').slice(0, 100).replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-');
   const at = s.search(/[+\d]/);
   if (at < 0) return '';
   const plus = s[at] === '+';
-  // the first number only: cut at a second one, an extension, or a mark that starts something else
-  const one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|[,;\/|#]|\b(?:ext|extn|extension)\b|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
+  // the first number only: cut at a second one, an extension, or a mark that starts something else; a
+  // slash cuts only with a space beside it ("818-555-0147 / 818-555-0199"), as "818/555-0147" is one number
+  const one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#]|\b(?:ext|extn|extension)\b|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
   let d = '';
-  for (const part of one.split(/[\s().\-]+/).filter(Boolean)) {
+  for (const part of one.split(/[\s().\-\/]+/).filter(Boolean)) {
     const max = plus || d.startsWith('0') ? 15 : d.startsWith('1') ? 11 : 10;
     if (/^\d+$/.test(part)) d += part;
     else if (/^[A-Z\d]+$/.test(part) && d.length >= 3) d += [...part].map((ch) => KEYPAD[ch] || ch).join('');   // 1-800-GO-PLUMB

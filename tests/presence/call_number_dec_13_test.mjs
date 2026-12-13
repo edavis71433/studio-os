@@ -31,6 +31,12 @@ const CASES = [
   ['818-555-0147 Main office', '8185550147', 'words after it are left out'],
   ['+44 20 7946 0958', '+442079460958', 'a number with a + keeps it, at the start'],
   ['555-0147', '5550147', 'a local number of 7 digits dials'],
+  ['818/555-0147', '8185550147', 'a slash inside a number is part of it'],
+  ['818-555-0147 / 818-555-0199', '8185550147', '…while a slash with a space beside it starts a second one'],
+  ['(818) 555\u20130147', '8185550147', 'an en dash is a hyphen'],
+  ['818\u2014555\u20140147', '8185550147', '…and an em dash'],
+  ['818\u2011555\u20110147', '8185550147', '…and a non-breaking hyphen'],
+  ['818\u2212555\u22120147', '8185550147', '…and a minus sign'],
   ['1800', '', 'fewer than 7 digits is no number'],
   ['call us', '', 'words alone are no number'],
 ];

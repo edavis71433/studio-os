@@ -15,8 +15,8 @@
 --   owner, confirmed, or held while their deposit is paid (the three that take a time, as 0383's
 --   index counts them) may share a minute. Times are [start, end): a booking ending at 11:00 and one
 --   starting at 11:00 don't meet. A cancelled, finished or no-show booking holds nothing. A save the
---   rule refuses is answered 409 by the database's API, which every booking route already reads as
---   "that time was just taken" (a visitor's booking, the customer's own move, the owner's Add a
+--   rule refuses is answered 400 with code 23P01 by the database's API, which every booking route reads as
+--   "that time was just taken", as it reads the same-start index's 409 (a visitor's booking, the customer's own move, the owner's Add a
 --   booking and Move).
 --   btree_gist lets one rule hold the site (=) and the time range (&&) together; Supabase ships it,
 --   in its extensions schema.
@@ -48,7 +48,7 @@ alter table public.presence_appointments
   exclude using gist (site_id with =, tstzrange(slot_start, slot_end, '[)') with &&)
   where (status in ('pending', 'confirmed', 'held'));
 comment on constraint presence_appointments_no_overlap on public.presence_appointments is
-  'Review Dec 13 2026 (22 #1): no two waiting, confirmed or held bookings of one site share a minute. A refused save is 409 to the booking routes, "that time was just taken".';
+  'Review Dec 13 2026 (22 #1): no two waiting, confirmed or held bookings of one site share a minute. A refused save is 400 with code 23P01 to the booking routes, which say "that time was just taken".';
 
 -- the API server learns of the new rule now, not at its next reload
 notify pgrst, 'reload schema';
