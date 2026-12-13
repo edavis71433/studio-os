@@ -19,7 +19,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc } from '../lib/db.ts';
 import { stripeMetaOf, stripeSubscriptionIdOf, subscriptionPeriodEnd, invoicePaidCents, invoicePaidAt, subscriptionAmount } from './stripe_shape.ts';
-import { stripeConfigured, retrieveSubscription } from './stripe.ts';
+import { stripeConfigured, retrieveSubscription, cancelSubscription } from './stripe.ts';
 
 export const RETAINER_PURPOSE = 'service_retainer';
 
@@ -316,10 +316,12 @@ export function agreementRenewalWindow(termEnd: string | null | undefined, nowIs
   return null;
 }
 
-/** The send-once key: one per term-end per window, so the 30-day and 7-day notes
- *  each fire exactly once (and a re-dated agreement gets a fresh sequence). Pure. */
-export function agreementRenewalPeriod(termEnd: string, window: 7 | 30): string {
-  return `${String(termEnd).slice(0, 10)}:${window}`;
+/** The send-once key: one per agreement, per term-end, per window, so the 30-day and 7-day notes
+ *  each fire exactly once (and a re-dated agreement gets a fresh sequence). Dec 13 2026 review, L03 #4:
+ *  the key held no agreement, so two clients' agreements ending the same day (year-end and month-end
+ *  are the common case) got one reminder between them; the second found the key taken. Pure. */
+export function agreementRenewalPeriod(termEnd: string, window: 7 | 30, contractId?: string): string {
+  return contractId ? `agree:${contractId}:${String(termEnd).slice(0, 10)}:${window}` : `${String(termEnd).slice(0, 10)}:${window}`;
 }
 
 /** Calm, owner-facing copy — the agreement, the date, and the explicit promise
@@ -467,7 +469,7 @@ async function emailChargeReceipt(siteId: string, dealId: string, eventId: strin
   const day = dayLabel(String(row.created_at || new Date().toISOString()));
   return await sendEmail(email, `Receipt: ${amount} ${per} retainer payment, thank you`,
     emailBand('Receipt · Retainer', 'Payment received. Thank you.') + `<p>${first ? `Hi ${esc(first)},` : 'Hi there,'}</p><p>Your ${per} retainer payment to ${studio} went through${day ? ' on ' + esc(day) : ''}.</p>` +
-    emailFacts([['Retainer', esc(String(deal?.title || 'Retainer'))], ['Amount paid', amount]], { big: true, tone: 'good' }) +
+    emailFacts([['Retainer', esc(await import('../lib/client_words.ts').then((m) => m.clientWorkName(siteId, dealId)).catch(() => '') || 'Retainer')], ['Amount paid', amount]], { big: true, tone: 'good' }) +   // L15 #6: the client's name for the work, not the deal's title
     `<p>Nothing else is needed from you. ${pdf ? 'Your receipt is attached as a PDF.' : ''}${link ? ` <a href="${link}" style="color:${brand.accentDark}">View it online →</a>` : ''}</p><p style="color:#666;font-size:.9rem">You can stop the retainer any time from your portal. Have a question? Just reply to this email.</p>`,
     brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(pdf ? { attachments: [{ filename: pdfFileName('charge', doc), content: pdf }] } : {}) });
 }
@@ -484,7 +486,65 @@ async function emailChargeReceipt(siteId: string, dealId: string, eventId: strin
 // retainer itself, or a charge), so billing-sync answers 502 and Stripe sends it
 // again. Every step is safe to run twice. A notice or an email that fails never
 // asks for a retry: the state is what matters, and Stripe would re-send forever.
-export async function applyRetainerSync(type: string, obj: any, opts: { live?: any } = {}): Promise<{ synced: boolean; reason?: string; retry?: boolean }> {
+
+/** Dec 13 2026 review, L03 #10: the retainer is one block on the deal, and this sync used to
+ *  read it, ask Stripe (a second or two), then write the whole block back. Anything saved in
+ *  between was lost: a new amount waiting for its day, "ends at the period's end", an extra
+ *  approval, or another of the three or four messages Stripe sends within a second when a
+ *  retainer starts. A write now lands only while the deal is as it was read (its updated_at,
+ *  kept by the touch trigger); 'moved' means read it again and redo the change on what is
+ *  there now. A row read with no updated_at (none on the real table) is written as before. */
+export async function writeRetainerIfUnchanged(dealId: string, siteId: string, readAt: unknown, next: unknown): Promise<'ok' | 'moved' | 'failed'> {
+  const guard = readAt ? `&updated_at=eq.${encodeURIComponent(String(readAt))}` : '';
+  const up = await svc(`presence_deals?id=eq.${encodeURIComponent(dealId)}&site_id=eq.${encodeURIComponent(siteId)}${guard}&select=id`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ retainer: next }),
+  }).catch(() => ({ ok: false, json: null as unknown }));
+  if ((up as { ok?: boolean }).ok !== true) return 'failed';
+  const rows = (up as { json?: unknown }).json;
+  return Array.isArray(rows) && rows.length === 0 ? 'moved' : 'ok';
+}
+/** How many times a sync redoes its change on a fresh read before asking Stripe to send again. */
+const RETAINER_WRITE_TRIES = 3;
+
+/** Saves a change to a deal's retainer on the retainer as it is NOW (L03 #10): `change` turns the
+ *  stored retainer into the one to save, or null for nothing to save. When the deal was saved
+ *  between the read and the write, it is read again and `change` runs on what is there. `first`
+ *  is a read the caller already made. 'gone': no such deal, or no retainer on it. */
+export async function updateRetainer(dealId: string, siteId: string, change: (cur: Record<string, any>) => Record<string, unknown> | null, first?: { retainer?: unknown; updated_at?: unknown } | null): Promise<{ ok: true; retainer: Record<string, unknown> | null } | { ok: false; reason: 'failed' | 'gone' | 'busy' }> {
+  let row = first || null;
+  for (let i = 0; i < RETAINER_WRITE_TRIES; i++) {
+    if (!row) {
+      const r = await svc(`presence_deals?id=eq.${encodeURIComponent(dealId)}&site_id=eq.${encodeURIComponent(siteId)}&deleted_at=is.null&select=retainer,updated_at&limit=1`).catch(() => null);
+      if (!r || !r.ok || !Array.isArray(r.json)) return { ok: false, reason: 'failed' };
+      row = r.json[0] || null;
+      if (!row) return { ok: false, reason: 'gone' };
+    }
+    const cur = row.retainer && typeof row.retainer === 'object' ? row.retainer as Record<string, any> : null;
+    if (!cur) return { ok: false, reason: 'gone' };
+    const next = change(cur);
+    if (!next) return { ok: true, retainer: null };
+    const wrote = await writeRetainerIfUnchanged(dealId, siteId, row.updated_at, next);
+    if (wrote === 'ok') return { ok: true, retainer: next };
+    if (wrote === 'failed') return { ok: false, reason: 'failed' };
+    row = null;   // moved: read it again
+  }
+  return { ok: false, reason: 'busy' };
+}
+
+/** Stops each of a retainer's subscriptions at Stripe and says which stopped and which didn't
+ *  (Dec 13 2026 review, L12 #4). A retainer approved twice has two; the answers for the extra
+ *  ones were not looked at, and the deal was saved with the extras emptied, so one Stripe
+ *  refused kept charging the client with no id left to stop it. Never throws. */
+export async function cancelRetainerSubscriptions(ids: string[], cancel: (id: string) => Promise<{ ok: boolean; error?: string }> = cancelSubscription): Promise<{ stopped: string[]; failed: string[] }> {
+  const stopped: string[] = [], failed: string[] = [];
+  for (const id of ids) {
+    const r = await cancel(id).catch((e) => ({ ok: false, error: String((e as Error)?.message || e) }));
+    (r.ok ? stopped : failed).push(id);
+  }
+  return { stopped, failed };
+}
+
+export async function applyRetainerSync(type: string, obj: any, opts: { live?: any; attempt?: number } = {}): Promise<{ synced: boolean; reason?: string; retry?: boolean }> {
   const nowIso = new Date().toISOString();
   const md = stripeMetaOf(obj);
   let dealId = String(md.deal_id || '');
@@ -500,7 +560,7 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
   }
   if (!dealId || !siteId) return { synced: false, reason: 'no_deal' };
 
-  const dr = await svc(`presence_deals?id=eq.${encodeURIComponent(dealId)}&site_id=eq.${encodeURIComponent(siteId)}&deleted_at=is.null&select=id,title,retainer&limit=1`).catch(() => ({ ok: false, json: [] as any[] }));
+  const dr = await svc(`presence_deals?id=eq.${encodeURIComponent(dealId)}&site_id=eq.${encodeURIComponent(siteId)}&deleted_at=is.null&select=id,title,retainer,updated_at&limit=1`).catch(() => ({ ok: false, json: [] as any[] }));
   if (!dr.ok) return { synced: false, reason: 'read_failed', retry: true };
   const deal = Array.isArray(dr.json) ? dr.json[0] : null;
   const prior: Partial<RetainerState> | null = (deal && deal.retainer && typeof deal.retainer === 'object') ? deal.retainer : null;
@@ -509,7 +569,14 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
   // A second approval never becomes the retainer (sales item 117): see isExtraSubscription.
   // Sales item 140: nor does an approval through an old link, or one that lands after a cancel.
   const oldLink = type === 'checkout.session.completed' && !!subId && approvedThroughOldLink(prior, obj);
-  if (oldLink || isExtraSubscription(prior, subId)) return await syncExtraSubscription(type, obj, { dealId, siteId, title: String((deal as { title?: string }).title || ''), prior, subId, nowIso, oldLink });
+  const attempt = Math.max(0, Number(opts.attempt) || 0);
+  // L03 #10: the deal moved between the read and the write; redo it all on the deal as it is now
+  const again = async (live: any): Promise<{ synced: boolean; reason?: string; retry?: boolean }> =>
+    attempt + 1 < RETAINER_WRITE_TRIES ? await applyRetainerSync(type, obj, { ...opts, live: live ?? opts.live, attempt: attempt + 1 }) : { synced: false, reason: 'busy', retry: true };
+  if (oldLink || isExtraSubscription(prior, subId)) {
+    const ex = await syncExtraSubscription(type, obj, { dealId, siteId, title: String((deal as { title?: string }).title || ''), prior, subId, nowIso, oldLink, readAt: (deal as { updated_at?: unknown }).updated_at });
+    return ex === 'moved' ? await again(null) : ex;
+  }
 
   // Sales item 130: the subscription as Stripe has it now decides, whatever order the
   // messages came in (retainerStatusNow). The daily check hands over the one it just read.
@@ -539,11 +606,11 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
   if (charging && (charging.amount_cents !== Number(prior.amount_cents) || charging.interval !== prior.interval)) { patch.amount_cents = charging.amount_cents; patch.interval = charging.interval; }
 
   const next = mergeRetainerState(prior, patch, nowIso);
-  const up = await svc(`presence_deals?id=eq.${encodeURIComponent(dealId)}&site_id=eq.${encodeURIComponent(siteId)}`, {
-    method: 'PATCH', body: JSON.stringify({ retainer: next }),
-  }).catch(() => ({ ok: false }));
+  const wrote = await writeRetainerIfUnchanged(dealId, siteId, (deal as { updated_at?: unknown }).updated_at, next);
   // The retainer didn't save: nothing below may speak for a state we don't hold.
-  if ((up as { ok?: boolean }).ok !== true) return { synced: false, reason: 'write_failed', retry: true };
+  if (wrote === 'failed') return { synced: false, reason: 'write_failed', retry: true };
+  // someone saved the deal meanwhile: their change stays, and this one is made on top of it
+  if (wrote === 'moved') return await again(live);
 
   // ── APPROVED (sales item 128) — the studio hears it, on the Updates tier ────
   // Best-effort: once per retainer set-up (the notice's unique key), the email on
@@ -559,7 +626,7 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
           const { emailOperator } = await import('../lib/service_bridge.ts');
           const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
           const base = appBase();
-          emailOperator(siteId, copy.headline, `<p>${esc(copy.body)}</p>`, 'retainer_approved', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}&dtab=billing` }).catch(() => {});
+          await emailOperator(siteId, copy.headline, `<p>${esc(copy.body)}</p>`, 'retainer_approved', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}&dtab=billing` }).catch(() => false);   // L03 #3: waited for
         }
       }
     } catch { /* the retainer is live either way */ }
@@ -598,7 +665,7 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
             const { emailOperator } = await import('../lib/service_bridge.ts');
             // the fix is on the deal now (Email the card link, or set it up again), not in Stripe
             const href = `${appBase()}/pipeline.html?deal=${dealId}&dtab=billing`;
-            emailOperator(siteId, copy.subject, copy.html, 'retainer_status', { label: 'Open the deal', href }).catch(() => {});
+            await emailOperator(siteId, copy.subject, copy.html, 'retainer_status', { label: 'Open the deal', href }).catch(() => false);   // L03 #3: waited for, inside Stripe's message (the line already holds its send-once key)
           }
         }
       }
@@ -619,14 +686,16 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
 /** A subscription that is NOT the retainer's own (a second approval). It is
  *  remembered on the deal, the studio is told once, and its ending takes it off
  *  again. The retainer's own status, subscription and dates are never touched by it. */
-async function syncExtraSubscription(type: string, obj: any, x: { dealId: string; siteId: string; title: string; prior: Partial<RetainerState>; subId: string; nowIso: string; oldLink?: boolean }): Promise<{ synced: boolean; reason?: string; retry?: boolean }> {
+async function syncExtraSubscription(type: string, obj: any, x: { dealId: string; siteId: string; title: string; prior: Partial<RetainerState>; subId: string; nowIso: string; oldLink?: boolean; readAt?: unknown }): Promise<{ synced: boolean; reason?: string; retry?: boolean } | 'moved'> {
   const had = (x.prior.extra_subscription_ids || []).map(String);
   const ended = type === 'customer.subscription.deleted' || (type.startsWith('customer.subscription.') && retainerStatusFromStripe(String(obj?.status || '')) === 'canceled');
   const extras = ended ? had.filter((id) => id !== x.subId) : (had.includes(x.subId) ? had : [...had, x.subId]);
   let ok = true;
   if (extras.length !== had.length) {
-    const up = await svc(`presence_deals?id=eq.${encodeURIComponent(x.dealId)}&site_id=eq.${encodeURIComponent(x.siteId)}`, { method: 'PATCH', body: JSON.stringify({ retainer: { ...x.prior, extra_subscription_ids: extras, updated_at: x.nowIso } }) }).catch(() => ({ ok: false }));
-    ok = (up as { ok?: boolean }).ok === true;
+    // L03 #10: only on the block as it was read; a deal saved meanwhile is read again (the caller redoes it)
+    const wrote = await writeRetainerIfUnchanged(x.dealId, x.siteId, x.readAt, { ...x.prior, extra_subscription_ids: extras, updated_at: x.nowIso });
+    if (wrote === 'moved') return 'moved';
+    ok = wrote === 'ok';
   }
   if (!ok) return { synced: false, reason: 'second_approval', retry: true };
   if (!ended) {
@@ -639,7 +708,7 @@ async function syncExtraSubscription(type: string, obj: any, x: { dealId: string
         const fresh = await raiseNotice({ siteId: x.siteId, clientId, kind: 'retainer_status', period: retainerTwicePeriod(x.dealId, x.subId), headline: copy.headline, body: copy.body });
         if (fresh) {
           const { emailOperator } = await import('../lib/service_bridge.ts');
-          emailOperator(x.siteId, copy.headline, `<p>${copy.body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))}</p>`, 'retainer_status', { label: 'Open it in Stripe', href: `https://dashboard.stripe.com/subscriptions/${x.subId}` }).catch(() => {});
+          await emailOperator(x.siteId, copy.headline, `<p>${copy.body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))}</p>`, 'retainer_status', { label: 'Open it in Stripe', href: `https://dashboard.stripe.com/subscriptions/${x.subId}` }).catch(() => false);   // L03 #3: waited for
         }
       }
     } catch { /* the extra is remembered either way */ }

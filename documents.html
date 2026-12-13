@@ -170,14 +170,26 @@ function actsHtml(d){
 }
 // sales item 241: what is out with clients and its value, the oldest one waiting, what was opened, this
 // month's yeses and what runs out this week, as the Invoices page's band says what is owed
+// 04 #8: a proposal with a plan says it: "$150 a month", or "$500, then $150 a month"
+function amountWords(d){
+  const p=d.plan&&Number(d.plan.cents)>0?d.plan:null;
+  if(!p)return money(d.amount_cents);
+  const per=money(p.cents)+(p.every==='year'?' a year':' a month');
+  return Number(d.amount_cents)>0?money(d.amount_cents)+', then '+per:per;
+}
 function wallHtml(all){
   const now=Date.now(),month=ymd().slice(0,7);
   const out=all.filter(d=>d.state==='out'||d.state==='opened');
-  const value=out.reduce((n,d)=>n+(Number(d.amount_cents)||0),0);
+  // Dec 13 2026 review, 04 #8: an agreement's amount is its deal's proposal price, so a $4,800 proposal and
+  // its agreement out together read $9,600. A deal counts once: its agreement only when no proposal of it is out.
+  // A plan priced by the month counts its first year, as the deal's value does (value_cents)
+  const propDeals=new Set(out.filter(d=>d.kind==='proposal'&&d.deal_id).map(d=>String(d.deal_id)));
+  const worth=d=>Number(d.value_cents!=null?d.value_cents:d.amount_cents)||0;
+  const value=out.filter(d=>!(d.kind==='contract'&&propDeals.has(String(d.deal_id)))).reduce((n,d)=>n+worth(d),0);
   const oldest=out.filter(d=>d.sent_at).sort((a,b)=>String(a.sent_at).localeCompare(String(b.sent_at)))[0];
   const days=oldest?Math.max(0,Math.floor((now-Date.parse(oldest.sent_at))/86400000)):0;
   const yes=all.filter(d=>(d.state==='accepted'||d.state==='signed')&&d.decided_at&&ddsDate.ymd(Date.parse(d.decided_at)).slice(0,7)===month);
-  const yesCents=yes.filter(d=>d.kind!=='contract').reduce((n,d)=>n+(Number(d.amount_cents)||0),0);
+  const yesCents=yes.filter(d=>d.kind!=='contract').reduce((n,d)=>n+worth(d),0);
   const soon=out.filter(d=>d.expires_at&&Date.parse(d.expires_at)>now&&Date.parse(d.expires_at)-now<=7*86400000);
   const opened=out.filter(d=>d.state==='opened').length;
   const tot=(l,v,s,cls)=>`<div class="tot${cls?' '+cls:''}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
@@ -204,9 +216,9 @@ function render(){
     const what=(d)=>`<span class="kind">${KIND[d.kind]}</span><a class="ttl" href="${esc(dealHref(d))}" title="Open its deal">${esc(nameOf(d))}</a>${d.version>1?` <span class="ver">v${d.version}</span>`:''}`;
     const st=(d)=>{const [w,tone,when]=stateOf(d);return `<span class="st ${tone}">${esc(w)}</span>${when?`<span class="when">${esc(when)}</span>`:''}`;};
     h+=`<div class="list"><table aria-label="Documents"><thead><tr><th scope="col">Document</th><th scope="col">Customer</th><th scope="col" class="num">Amount</th><th scope="col">Where it stands</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>`
-      +list.map(d=>`<tr data-doc="${esc(d.id)}"><td>${what(d)}</td><td>${who(d)}</td><td class="num amt">${esc(money(d.amount_cents))}</td><td>${st(d)}</td><td><div class="acts">${actsHtml(d)}</div></td></tr>`).join('')
+      +list.map(d=>`<tr data-doc="${esc(d.id)}"><td>${what(d)}</td><td>${who(d)}</td><td class="num amt">${esc(amountWords(d))}</td><td>${st(d)}</td><td><div class="acts">${actsHtml(d)}</div></td></tr>`).join('')
       +`</tbody></table><div class="cards">`
-      +list.map(d=>`<div class="card" data-doc="${esc(d.id)}"><div class="top"><div>${what(d)}</div><span class="amt">${esc(money(d.amount_cents))}</span></div><div class="who">${esc(d.business||d.person||d.deal_title||'Customer')}${d.business&&d.person?' · '+esc(d.person):''}</div><div class="bot"><div>${st(d)}</div><div class="acts">${actsHtml(d)}</div></div></div>`).join('')
+      +list.map(d=>`<div class="card" data-doc="${esc(d.id)}"><div class="top"><div>${what(d)}</div><span class="amt">${esc(amountWords(d))}</span></div><div class="who">${esc(d.business||d.person||d.deal_title||'Customer')}${d.business&&d.person?' · '+esc(d.person):''}</div><div class="bot"><div>${st(d)}</div><div class="acts">${actsHtml(d)}</div></div></div>`).join('')
       +`</div>`+(olds.length?`<div class="fold" id="oldDrafts"><span>${SHOW_OLD?'Showing':''} ${olds.length===1?'1 old draft':olds.length+' old drafts'}, never sent and untouched for over ${OLD_DAYS} days${SHOW_OLD?'.':', folded away: they count nowhere.'}</span><button type="button" id="oldToggle" aria-expanded="${SHOW_OLD}">${SHOW_OLD?'Fold them away':'Show them'}</button></div>`:'')+`</div>`;
   }
   $('main').innerHTML=h;
