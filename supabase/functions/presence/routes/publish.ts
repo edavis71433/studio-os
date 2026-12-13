@@ -61,6 +61,10 @@ import { hostOutOfCredits, OUT_OF_CREDITS_STUDIO, OUT_OF_CREDITS_CLIENT } from '
 import { rootIconFiles, withTouchIcon } from '../lib/icon_files.ts';   // builder item 528
 import { SITE_COLS } from '../lib/site.ts';
 import { publicBase } from '../../_shared/public_base.ts';
+import { heldPublish } from '../lib/held_publish.ts';   // review Dec 13 (01 #2): a publish set for later, as it goes out
+import { studioZone as siteZone } from '../lib/studio_clock.ts';   // review Dec 13 (L14 #6): the site's own day
+import { SITE_DEFAULT_TZ } from '../lib/visits.ts';
+import { dayEndIn } from '../lib/content_window.ts';
 
 
 export const CALM = 'We hit a snag updating your site and we’re on it — nothing changed on your live site.';
@@ -534,6 +538,26 @@ export async function handlePublish(req: Request | null, site: SiteRow, principa
   return runPipeline(site, principal, 'publish', { snapshot, mediaManifest, draftSettings }, summary, cors, idemKey ?? undefined, { changeCount });
 }
 
+/** Review Dec 13 (L14 #6): a day Versions names is the site's own day, not London's. A version
+ *  published at 5:30 PM in Burbank on Dec 12 was "Dec 13" in the restore lines and Timewarp. A zone
+ *  the clock doesn't know is the default zone. Pure. */
+export function siteDay(iso: string, tz: string | null | undefined, o: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }): string {
+  try { return new Date(iso).toLocaleDateString('en-US', { ...o, timeZone: tz || SITE_DEFAULT_TZ }); }
+  catch { return new Date(iso).toLocaleDateString('en-US', { ...o, timeZone: SITE_DEFAULT_TZ }); }
+}
+/** Item 214: Versions keeps a version published again as what it is, by its name when it has one,
+ *  else by its day, the site's own (review Dec 13, L14 #6). Pure. */
+export function publishedAgainSummary(row: { version_label?: string | null; created_at: string }, tz: string | null | undefined): string {
+  return `Published again: ${row.version_label ? `“${row.version_label}”` : `the version from ${siteDay(row.created_at, tz)}`}`;
+}
+/** Review Dec 13 (L14 #6): the instant a picked day ends in the site's zone, for "as it looked on"
+ *  that day; anything but a real YYYY-MM-DD is passed on as it came. Pure. */
+export function dayEndForTimewarp(raw: string, tz: string | null | undefined): string {
+  const day = String(raw || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day + 'T00:00:00Z'))) return normalizeTimewarpDate(day);
+  return new Date(Date.parse(dayEndIn(day, tz || SITE_DEFAULT_TZ)) - 1).toISOString();
+}
+
 export async function handleRestore(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const refused = publishRefusal(site.status, principal.kind);   // item 196: it goes live, so Publish's rules
   if (refused) return json(refused, 409, cors);
@@ -555,7 +579,7 @@ export async function handleRestore(req: Request, site: SiteRow, principal: Prin
 
   const snapshot: Snapshot = { content: s.content, content_contract_version: s.content_contract_version, template_slug: s.template_slug, template_version: s.template_version, created_at: s.created_at, dev_customization: s.dev_customization ?? null };
   // item 214: Versions keeps it as what it is, by its name when it has one
-  const summary = `Published again: ${row.version_label ? `“${row.version_label}”` : `the version from ${new Date(row.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}`;
+  const summary = publishedAgainSummary(row, await siteZone(site.id));   // review Dec 13 (L14 #6)
   return runPipeline(site, principal, 'restore', { snapshot, snapshotId: row.snapshot_id, mediaManifest: s.media_manifest || [] }, summary, cors);
 }
 
@@ -709,6 +733,15 @@ async function loadVersionContent(site: SiteRow, ref: string):
     const { snapshot } = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now: new Date().toISOString() });
     return { content: snapshot.content as SnapshotContent, label: 'Your working draft', at: null };
   }
+  // review Dec 13 (01 #2): a publish set for later compares as it will go out, not as today's draft
+  if (ref.startsWith('scheduled:')) {
+    const id = ref.slice('scheduled:'.length);
+    if (!UUID_RE.test(id)) return { error: 'bad_request', message: 'Pick two versions to compare.', status: 400 };
+    const held = await heldPublish(site.id, id);
+    if (!held.ok) return { error: held.error, message: held.message, status: held.status };
+    if (!snapshotContentUsable(held.snapshot.content)) return { error: 'not_comparable', message: 'That version predates the current site format, so it can’t be compared.', status: 410 };
+    return { content: held.snapshot.content as SnapshotContent, label: '', at: held.scheduled_for };
+  }
   let snapId: string | null = null, at: string | null = null, label = '';
   if (ref === 'live') {
     const p = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=snapshot_id,created_at,completed_at,version_label&order=created_at.desc&limit=1`);
@@ -774,8 +807,10 @@ export async function handleTimewarp(req: Request, site: SiteRow, cors: Record<s
   const r = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&snapshot_id=not.is.null&select=id,created_at,completed_at,version_label&order=created_at.desc&limit=60`);
   const rows: any[] = Array.isArray(r.json) ? r.json : [];
   const versions: TimewarpVersion[] = rows.map((p) => ({ publish_id: p.id, effective_at: p.completed_at || p.created_at, label: p.version_label || '' }));
-  const res = resolveTimewarpTarget(versions, normalizeTimewarpDate(date));
-  const friendly = (iso?: string) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '';
+  // review Dec 13 (L14 #6): the picked day ends at midnight where the business is, and is named in its zone
+  const zone = await siteZone(site.id);
+  const res = resolveTimewarpTarget(versions, dayEndForTimewarp(date, zone));
+  const friendly = (iso?: string) => iso ? siteDay(iso, zone, { month: 'long', day: 'numeric', year: 'numeric' }) : '';
   if (!res.ok) {
     const msg = res.reason === 'bad_date' ? 'Pick a date to travel back to.'
       : res.reason === 'no_versions' ? 'Your website has no saved versions yet — publish first, then you can look back in time.'
@@ -804,6 +839,33 @@ export function savedAutomatically(cp: { id: string }, autoIds: unknown): boolea
 /** The kept list with one more id at its head. Pure. */
 export function withAutoCheckpoint(current: unknown, id: string): { ids: string[] } {
   return toggleStar(current, id, true);
+}
+/** Review Dec 13 (01 #4): Bring back to draft promised "Today's draft is kept as a safety copy", and
+ *  nothing could open it: the copy was a bare snapshot, outside Versions, and a restore empties
+ *  Undo. Now the copy is kept as a checkpoint saved automatically, named for what it held, so it
+ *  sits in Versions with Look, Compare and Bring back, and the cleanup keeps it as it keeps every
+ *  checkpoint. Not being able to list it never undoes the restore: the answer still names the copy
+ *  for "Put my draft back". The checkpoint's id, or '' when it couldn't be listed. */
+export async function keepSafetyCopy(site: SiteRow, principal: Principal, snapshotId: string | undefined, name: string): Promise<string> {
+  if (!snapshotId || !UUID_RE.test(snapshotId)) return '';
+  try {
+    const ins = await svc('presence_launches', {
+      method: 'POST', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ site_id: site.id, name: cleanCheckpointName(name), status: CHECKPOINT_STATUS, snapshot_id: snapshotId, created_by: principal.userId }),
+    });
+    const id = ins.ok && Array.isArray(ins.json) ? String(ins.json[0]?.id || '') : '';
+    if (!id) return '';
+    await updateReservedJson(site.id, RESERVED_NAMES.autoCheckpoints, (cur) => withAutoCheckpoint(cur, id), principal.email || principal.userId || 'member').catch(() => null);
+    return id;
+  } catch { return ''; }
+}
+/** The words and ids a restore's answer carries about the draft it set aside (01 #4). */
+export function setAsideAnswer(snapshotId: string | undefined, checkpointId: string): { set_aside: string; safety_snapshot_id?: string; safety_checkpoint_id?: string; put_back?: string } {
+  if (!snapshotId) return { set_aside: '' };
+  return {
+    set_aside: checkpointId ? 'Your draft from before is kept as a safety copy in Versions, under Saved automatically.' : 'Your previous draft was set aside as a safety copy. Nothing was lost.',
+    safety_snapshot_id: snapshotId, ...(checkpointId ? { safety_checkpoint_id: checkpointId } : {}), put_back: 'Put my draft back',
+  };
 }
 
 /** GET /publishes/checkpoints — the site's saved draft checkpoints, 30 at a time (item 321). */
@@ -853,7 +915,8 @@ export async function handleCheckpointRestore(req: Request, site: SiteRow, princ
   const res = await applySnapshotToDraft(site, snap, principal, `Returned to checkpoint “${row.name}”`, await draftAsFound(req), { settings: true });
   if (res.error === 'section_locked') return json({ error: 'section_locked', message: lockedRestoreMessage(res.locked || [], 'that checkpoint'), sections: res.locked }, 403, cors);
   if (!res.ok) return json(restoreFailedBody(res), 502, cors);   // builder item 254: honest about a part-way stop
-  return json({ data: { ok: true, message: `Checkpoint “${row.name}” is now in your draft.${leftOffSentence(res.applied?.dropped_media ?? 0, 'that checkpoint')} Your previous draft was set aside as a safety copy — nothing was lost.`, applied: res.applied } }, 200, cors);
+  const kept = await keepSafetyCopy(site, principal, res.safety_snapshot_id, `Your draft before returning to “${row.name}”`);   // review Dec 13 (01 #4)
+  return json({ data: { ok: true, message: `Checkpoint “${row.name}” is now in your draft.${leftOffSentence(res.applied?.dropped_media ?? 0, 'that checkpoint')}`, ...setAsideAnswer(res.safety_snapshot_id, kept), applied: res.applied } }, 200, cors);
 }
 
 // ── G10 · Unpublish / take offline — the reversible veil ─────────────────────

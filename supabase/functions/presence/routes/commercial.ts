@@ -14,6 +14,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { insertSnapshot } from '../lib/draft_settings.ts';
+import { isResend, newerVersionLiveSince } from '../lib/held_publish.ts';   // review Dec 13 (01 #2, #3)
 import { sendEmail, platformSenderName } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
@@ -96,9 +97,22 @@ export async function handleScheduleCreate(req: Request, site: SiteRow, principa
   return json({ data: { ok: true, id: row.json[0].id, scheduled_for: when.iso, kind, message: `Scheduled for ${new Date(when.iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.` } }, 200, cors);
 }
 
+// Review Dec 13 (01 #2, #3): each publish waiting says whether it will still go. One the scheduler
+// will set aside at its time, because a newer version went live after it was set, says
+// set_aside: true; a read that fails says nothing either way rather than guess. The timed-section
+// sweep's own re-send is marked resend. A list that can't be read is an error, never "nothing
+// is waiting". The kept copy's id stays on the server: the picture asks for it by the row's id.
 export async function handleScheduleList(site: SiteRow, cors: Record<string, string>) {
-  const r = await svc(`presence_scheduled_publishes?site_id=eq.${site.id}&status=eq.pending&select=id,kind,scheduled_for,summary,created_at&order=scheduled_for.asc&limit=50`);
-  return json({ data: { scheduled: Array.isArray(r.json) ? r.json : [] } }, 200, cors);
+  const r = await svc(`presence_scheduled_publishes?site_id=eq.${site.id}&status=eq.pending&select=id,kind,scheduled_for,summary,created_at,created_by,snapshot_id&order=scheduled_for.asc&limit=50`);
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'What’s waiting to publish couldn’t be read just now. Try again in a moment.' }, 502, cors);
+  const scheduled = await Promise.all((r.json as Array<Record<string, unknown>>).map(async (row) => {
+    const out = { id: row.id, kind: row.kind, scheduled_for: row.scheduled_for, summary: row.summary, created_at: row.created_at };
+    if (isResend(row.created_by)) return { ...out, resend: true };
+    if (row.kind !== 'publish' || !row.snapshot_id) return out;
+    try { return { ...out, set_aside: await newerVersionLiveSince(site.id, String(row.created_at || ''), String(row.snapshot_id), { strict: true }) }; }
+    catch { return out; }   // can't tell: nothing is said
+  }));
+  return json({ data: { scheduled } }, 200, cors);
 }
 
 export async function handleScheduleCancel(site: SiteRow, id: string, principal: Principal, cors: Record<string, string>) {

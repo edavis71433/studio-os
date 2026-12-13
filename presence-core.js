@@ -6721,7 +6721,7 @@ const lsGet = (k) => { try { return localStorage.getItem(k); } catch (_) { retur
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* private window: the full welcome just shows again */ } };
 
 /* ── the proofing desk (identical /preview calls) ── */
-const PV = { ver: "draft", dev: "desktop", page: "/", publishId: null, template: "", launchId: null };
+const PV = { ver: "draft", dev: "desktop", page: "/", publishId: null, template: "", launchId: null, scheduledId: null };
 // ── Phase CP-1 (FD-T8): try another look — preview-only until "Use this look" ──
 let LOOKS = null;   // { current: {slug}, templates: [{slug,name,version}] }
 // Trying a template on starts from the gallery in Styles. The preview only says so and
@@ -6738,7 +6738,7 @@ function paintStageTemplate() {
 }
 async function openPreview(ver, opts) {
   if (ver) PV.ver = ver;
-  PV.publishId = null; PV.launchId = null;
+  PV.publishId = null; PV.launchId = null; PV.scheduledId = null;
   PV.template = (opts && opts.template) || "";
   if (PV.template) PV.ver = "draft";
   paintStageTemplate();
@@ -6749,13 +6749,20 @@ async function openPreview(ver, opts) {
   await loadPreview();
 }
 async function openLaunchPreview(launchId) {   // FD-T7: preview a staged launch
-  PV.launchId = launchId; PV.publishId = null; PV.template = ""; paintStageTemplate();
+  PV.launchId = launchId; PV.publishId = null; PV.scheduledId = null; PV.template = ""; paintStageTemplate();
   $("verSeg").style.display = "none";
   openStage();
   await loadPreview();
 }
 async function openPublishPreview(publishId) {
-  PV.publishId = publishId; PV.launchId = null; PV.template = ""; paintStageTemplate();
+  PV.publishId = publishId; PV.launchId = null; PV.scheduledId = null; PV.template = ""; paintStageTemplate();
+  $("verSeg").style.display = "none";
+  openStage();
+  await loadPreview();
+}
+// Review Dec 13 (01 #2): a publish set for later, as it goes out: the copy kept when it was set
+async function openScheduledPreview(scheduledId) {
+  PV.scheduledId = scheduledId; PV.publishId = null; PV.launchId = null; PV.template = ""; paintStageTemplate();
   $("verSeg").style.display = "none";
   openStage();
   await loadPreview();
@@ -6864,9 +6871,9 @@ let PV_SEQ = 0;
 function pvWrite(doc) { PV_FRAME.write(doc); }
 async function loadPreview() {
   const seq = ++PV_SEQ;
-  pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
+  pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
   try {
-    const q = (PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
+    const q = (PV.scheduledId ? `scheduled_id=${PV.scheduledId}&page=${encodeURIComponent(PV.page)}` : PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
     let html = await apiHtml(`/preview?${q}`);
     if (seq !== PV_SEQ) return;
     html = html.replace("</body>", `<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split("#")[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";parent.postMessage({presenceNav:p},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
@@ -7341,13 +7348,14 @@ async function runPublish(btn, firstPublish) {
 // wanted the box gone lost their scheduled publish; and "Update it" cancelled first, so a schedule
 // that then failed left nothing waiting. Now there are three answers, Escape (or closing the box)
 // is "Leave it", and the old row is cancelled only once the new one is in.
-function askWaitingPublish(when) {
+function askWaitingPublish(when, setAside) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog"); d.className = "dds-dlg ask-yes"; d.id = "waitPubDlg";
     d.setAttribute("aria-labelledby", "waitPubT"); d.setAttribute("aria-describedby", "waitPubD");
     d.innerHTML = `<form method="dialog"><div class="ask-msg"><h2 class="dlg-t" id="waitPubT"></h2><p class="dlg-d" id="waitPubD"></p></div><div class="dlg-row"><button type="button" class="ask-cancel" data-a="leave">Leave it</button><button type="button" class="ask-cancel" data-a="cancel">Cancel it</button><button type="submit" class="ask-ok" data-a="update">Update it</button></div></form>`;
     d.querySelector("#waitPubT").textContent = "A publish is still waiting for " + when;
-    d.querySelector("#waitPubD").textContent = "It holds your site as it was when you scheduled it, which is older than what just went live. Update it to today’s version, cancel it, or leave it as it is.";
+    // review Dec 13 (01 #3): a publish held from before a newer one went live is set aside at its time
+    d.querySelector("#waitPubD").textContent = "It holds your site as it was when you scheduled it. A newer version just went live, so at that time it " + (setAside ? "will" : "may") + " be set aside, not published. Update it to today’s version to keep it, or cancel it.";
     const back = document.activeElement;
     let done = false;
     const finish = (a) => {
@@ -7364,24 +7372,39 @@ function askWaitingPublish(when) {
     try { d.querySelector('[data-a="update"]').focus(); } catch (_) { /* no focus to move */ }
   });
 }
+// Review Dec 13 (01 #3): "Leave it" said the waiting publish still went out, but the scheduler sets
+// aside a publish that a newer version went live over. The server now says which ones it will set
+// aside (GET /schedule's set_aside), the box asks only about those (and any it couldn't tell), and
+// every answer says what is true. One the server knows still goes (the publish by hand only moved
+// blog posts) isn't asked about. Update it is shared with Versions (updateWaitingPublish).
 async function warnWaitingPublish() {
   let waiting = [];
-  try { waiting = (((await api("GET", "/schedule")).data || {}).scheduled || []).filter((s) => s.kind === "publish"); } catch (_) { return; }
+  try { waiting = (((await api("GET", "/schedule")).data || {}).scheduled || []).filter((s) => s.kind === "publish" && !s.resend && s.set_aside !== false); } catch (_) { return; }
   for (const s of waiting) {
     const when = new Date(s.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-    const answer = await askWaitingPublish(when);
-    if (answer === "leave") { toast("Left as it is. It still publishes at " + when + ", unless something newer goes live first."); continue; }
+    const answer = await askWaitingPublish(when, s.set_aside === true);
+    if (answer === "leave") {
+      toast((s.set_aside === true ? "Left waiting. At " + when + " it will be set aside, because a newer version is live." : "Left waiting. If a newer version is live at " + when + ", it will be set aside then.") + " To keep it, update it under Waiting to publish in Versions.");
+      continue;
+    }
     if (answer === "cancel") {
-      try { await api("POST", `/schedule/${s.id}/cancel`); toast("Canceled — nothing will happen at that time."); }
+      try { await api("POST", `/schedule/${s.id}/cancel`); toast("Canceled. Nothing will happen at that time."); }
       catch (err) { toast(nice(err), true); }
       continue;
     }
-    try { await api("POST", "/schedule", { scheduled_for: s.scheduled_for, kind: "publish", note: s.summary && s.summary !== "Scheduled publish" ? s.summary : "" }); }
-    catch (err) { toast(nice(err) + " The publish already waiting is unchanged.", true); continue; }   // the old one stays
-    const cancel = () => api("POST", `/schedule/${s.id}/cancel`);
-    try { await cancel().catch(() => cancel()); toast("Updated — today’s version publishes at " + when + "."); }
-    catch (_) { toast("Today’s version is scheduled for " + when + ", but the older one couldn’t be canceled. Cancel it under “Scheduled” when you open Publish.", true); }
+    await updateWaitingPublish(s);
   }
+}
+// Today's draft in the place of a publish set for later, for the same time and with the same note.
+// The old one is called off only once the new one is in. True when the new one is in.
+async function updateWaitingPublish(s) {
+  const when = new Date(s.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+  try { await api("POST", "/schedule", { scheduled_for: s.scheduled_for, kind: "publish", note: s.summary && s.summary !== "Scheduled publish" ? s.summary : "" }); }
+  catch (err) { toast(nice(err) + " The publish already waiting is unchanged.", true); return false; }   // the old one stays
+  const cancel = () => api("POST", `/schedule/${s.id}/cancel`);
+  try { await cancel().catch(() => cancel()); toast("Updated. Today’s version publishes at " + when + "."); }
+  catch (_) { toast("Today’s version is scheduled for " + when + ", but the older one couldn’t be canceled. Cancel it under “Scheduled” when you open Publish.", true); }
+  return true;
 }
 async function pollPublish(n, firstPublish) {
   if (n > 30) { $("ritSub").textContent = "This is taking longer than usual — it’s still working, and Versions will show how it ends. You can safely step away."; return; }
@@ -7496,9 +7519,11 @@ async function renderRitualSchedule(host, publishable, toSchedule) {
     box.appendChild(Object.assign(el("div", null, "Scheduled — will happen on its own"), { style: "font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2,#666);margin-bottom:6px" }));
     pending.forEach((s) => {
       const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;border:1px solid var(--line,#e5e5e5);border-radius:10px;padding:8px 12px;margin-top:6px";
-      const kindWord = s.kind === "offline" ? "Take the site offline" : s.kind === "revert" ? "Return to an earlier version" : "Publish";
+      const kindWord = s.kind === "offline" ? "Take the site offline" : s.kind === "revert" ? "Return to an earlier version" : s.resend ? "Send the live site again, for a timed section" : "Publish";
       const t = el("div"); t.style.cssText = "flex:1;font-size:12.5px";
-      t.innerHTML = `<strong>${esc(kindWord)}</strong> · ${esc(new Date(s.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }))}${s.summary ? `<br><span style="color:var(--ink-2,#666)">${esc(s.summary)}</span>` : ""}`;
+      // review Dec 13 (01 #3): one a newer version went live over won't happen on its own: it is set aside then
+      const aside = s.kind === "publish" && s.set_aside ? `<br><span class="rit-set-aside">A newer version is live, so at that time this will be set aside, not published. To keep it, update it under Waiting to publish in Versions.</span>` : "";
+      t.innerHTML = `<strong>${esc(kindWord)}</strong> · ${esc(new Date(s.scheduled_for).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }))}${s.summary ? `<br><span style="color:var(--ink-2,#666)">${esc(s.summary)}</span>` : ""}${aside}`;
       row.appendChild(t);
       const x = el("button", null, "Cancel"); x.type = "button";
       x.style.cssText = "font:inherit;font-size:12px;padding:4px 12px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
@@ -7914,6 +7939,7 @@ function versionOptionLabel(p) {
 }
 function fromToWord(side) {
   if (side.ref === "draft") return "your working draft";
+  if (String(side.ref || "").indexOf("scheduled:") === 0) return "what goes live " + (side.at ? "on " + new Date(side.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "then");   // review Dec 13 (01 #2)
   if (side.label) return "“" + side.label + "”";
   if (side.at) return new Date(side.at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return "that version";
@@ -7928,7 +7954,7 @@ function fromToWord(side) {
 // of each kept list (both used to stop at 30); Go to a date finds the version that was live on a
 // day. On a phone the list comes first, and a moment opens full screen with the buttons at its foot.
 const VERSIONS_SHOWN = 10;   // the editor dock's own short list (item 322) reads this
-const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], read: false, err: "", show: "all", sel: "", older: false, olderP: null, pics: new Map(), seq: 0, opener: null };
+const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], waitErr: "", read: false, err: "", show: "all", sel: "", older: false, olderP: null, pics: new Map(), seq: 0, opener: null };
 const verKey = (kind, id) => kind + ":" + id;
 const verWhen = (at) => { const d = new Date(at); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };   // the editor dock's list (item 322)
 const verClock = (at) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -7955,9 +7981,12 @@ function versionWho(p) {
 }
 // What waits to go live: a publish set for later (the publish card's own list), and a staged
 // launch that hasn't gone yet. A launch's own scheduled publish is the launch, so it shows once.
+// Review Dec 13 (01 #2, #3): a publish set for later is the draft as it was when it was set, and
+// the server says whether it will still go: one a newer version has gone live over is set aside at
+// its time (set_aside), and the timed-section sweep's own re-send of the live site is marked resend.
 function verWaitingFrom(sched, launches) {
   const out = [];
-  for (const s of sched || []) if (s && s.kind === "publish") out.push({ id: s.id, src: "schedule", at: s.scheduled_for, title: s.summary && s.summary !== "Scheduled publish" ? s.summary : "Your draft goes live", meta: "Set for " + verLong(s.scheduled_for), raw: s });
+  for (const s of sched || []) if (s && s.kind === "publish") out.push({ id: s.id, src: "schedule", at: s.scheduled_for, title: s.resend ? "Your live site, sent again for a timed section" : s.summary && s.summary !== "Scheduled publish" ? s.summary : "Your changes go live", meta: "Set for " + verLong(s.scheduled_for) + (s.set_aside ? " · will be set aside" : ""), raw: s });
   for (const l of launches || []) if (l && ["draft", "approved", "scheduled"].includes(l.status)) out.push({ id: l.id, src: "launch", at: l.scheduled_for || l.created_at, title: "“" + l.name + "”", meta: "A staged launch · " + (l.status_label || l.status) + (l.scheduled_for ? ", " + verLong(l.scheduled_for) : ""), raw: l });
   return out;
 }
@@ -8008,9 +8037,21 @@ function verCan(m) {
     return { look: true, compare: true, bring: true, again: !locked, againLabel: "Publish again", why: locked ? LOCKED : "" };
   }
   if (m.kind === "save" || m.kind === "auto") return { look: true, compare: true, bring: true, again: false, againLabel: "Publish again", why: "Saved, never live. Bring it back to your draft, then publish." };
-  if (r.src === "schedule") return { look: true, compare: true, bring: false, again: !locked, againLabel: "Publish now", why: locked ? LOCKED : "It goes live from your draft as it is at that time, so it is your draft already." };
+  if (r.src === "schedule") return verScheduleCan(r.raw, locked, LOCKED);
   const ready = r.raw.status === "approved" || r.raw.status === "scheduled";
   return { look: true, compare: true, bring: false, again: ready && !locked, againLabel: "Publish now", why: !ready ? "A staged launch stays apart from your draft. Approve it, then it can go live." : locked ? LOCKED : "A staged launch stays apart from your draft." };
+}
+// Review Dec 13 (01 #2, #3): what a publish set for later really does. It goes live as the draft was
+// when it was set (the server kept a copy then), not as the draft is at that time; once a newer
+// version has gone live over it, it is set aside then, not published. Its picture, Look and
+// Compare show that kept copy; Update it puts today's draft in its place for the same time; the
+// fourth button publishes today's draft now and says so.
+const verSetDay = (at) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+function verScheduleCan(s, locked, LOCKED) {
+  if (s.resend) return { look: true, compare: true, bring: false, again: false, againLabel: "Publish my draft now", why: "Your live site goes out again at that time, for a section with its own dates. Nothing from your draft goes with it." };
+  const held = "It goes live as your draft was when you set it" + (s.created_at ? ", on " + verSetDay(s.created_at) : "") + ". Changes you made since then are not in it.";
+  const why = s.set_aside ? "A newer version went live after it was set, so at that time it will be set aside, not published. Update it to today’s draft to keep it." : held;
+  return { look: true, compare: true, bring: false, again: !locked, againLabel: "Publish my draft now", why: locked ? LOCKED + " " + why : why };
 }
 function verPaneMoment() { return verMoments().find((m) => m.key === VER.sel) || null; }
 
@@ -8050,6 +8091,7 @@ function renderMoments() {
   list.textContent = "";
   if (!VER.read) { list.innerHTML = `<div class="loadline"><div class="lq">Loading versions…</div><div class="shimmer"></div></div>`; return; }
   if (VER.err) list.insertAdjacentHTML("beforeend", `<div class="estate"><div class="eq">Your versions couldn’t load just now.</div><div class="eh">${esc(VER.err)}</div></div>`);
+  if (VER.waitErr) list.appendChild(el("p", "hint ver-wait-err", VER.waitErr));
   const all = verMoments();
   if (!all.length) {
     if (!VER.err) list.innerHTML = `<div class="estate"><div class="eq">No versions yet.</div><div class="eh">Each time you publish, a version is saved here. You can look at any of them or bring one back.</div></div>`;
@@ -8121,7 +8163,7 @@ function renderVerPane() {
   verBtn("verCompare", "Compare", "compare", can.compare);
   verBtn("verBring", "Bring back to draft", "restore", can.bring);
   verBtn("verAgain", can.againLabel, "publish", can.again);
-  $("verAgain").classList.toggle("now", can.againLabel === "Publish now");
+  $("verAgain").classList.toggle("now", can.againLabel !== "Publish again");
   $("verWhy").textContent = can.why; $("verWhy").hidden = !can.why;
   if (m.kind === "wait") verWaitExtras(m);
   verDraw(m);
@@ -8181,6 +8223,8 @@ function verWaitExtras(m) {
   const mk = (label, fn, needs) => { const b = el("button", "pillbtn sm ghost", label); b.type = "button"; if (needs) b.dataset.needs = needs; b.addEventListener("click", fn); box.appendChild(b); return b; };
   const after = async (call, okMsg) => { try { await call(); toast(okMsg); await verReloadWaiting(); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } };
   if (r.src === "schedule") {
+    // review Dec 13 (01 #2): today's draft in its place, for the same time
+    if (!l.resend) mk("Update it to today’s draft", async () => { if (await updateWaitingPublish(l)) await verReloadWaiting(); }, "publish");
     mk("Call it off", () => after(() => api("POST", `/schedule/${l.id}/cancel`), "Called off. Nothing will happen at that time."), "publish");   // the server asks for publish rights to call one off
     return;
   }
@@ -8213,7 +8257,7 @@ const VER_FRAME = frameWriter($("verFrameDoc"));
 function verDoor(m) {
   if (m.kind === "pub") return m.raw.restorable ? "publish_id=" + m.id : "";
   if (m.kind === "save" || m.kind === "auto") return "launch_id=" + m.id;
-  if (m.kind === "wait") return m.raw.src === "launch" ? "launch_id=" + m.id : "version=draft";
+  if (m.kind === "wait") return m.raw.src === "launch" ? "launch_id=" + m.id : "scheduled_id=" + m.id;   // review Dec 13 (01 #2): the copy that goes, not today's draft
   return "";
 }
 function verFrameNote(text) { const n = $("verFrameNote"); if (!n) return; n.textContent = text || ""; n.hidden = !text; }
@@ -8227,7 +8271,7 @@ async function verDraw(m) {
     box.classList.add("loading");
     try { html = await apiHtml(`/preview?${door}&page=${encodeURIComponent("/")}`); }
     catch (err) { if (seq !== VER.seq) return; box.classList.remove("loading"); box.classList.add("none"); VER_FRAME.write(""); verFrameNote(err && err.notHtml ? "We couldn’t draw this one just now." : nice(err)); return; }
-    if (door !== "version=draft") { VER.pics.set(door, html); if (VER.pics.size > 12) VER.pics.delete(VER.pics.keys().next().value); }   // a kept version never changes; the draft does
+    if (door !== "version=draft" && door.indexOf("scheduled_id=") !== 0) { VER.pics.set(door, html); if (VER.pics.size > 12) VER.pics.delete(VER.pics.keys().next().value); }   // a kept version never changes; the draft does, and a waiting publish takes today's blog posts
   }
   if (seq !== VER.seq) return;
   VER_FRAME.write(frameWall(html));
@@ -8266,7 +8310,7 @@ verOnWidth($("verPanes"), verLayout);
 $("verLook").addEventListener("click", () => {
   const m = verPaneMoment(); if (!m) return;
   if (m.kind === "pub") openPublishPreview(m.id);
-  else if (m.kind === "wait" && m.raw.src === "schedule") openPreview("draft");
+  else if (m.kind === "wait" && m.raw.src === "schedule") openScheduledPreview(m.id);   // review Dec 13 (01 #2)
   else openLaunchPreview(m.id);
 });
 $("verCompare").addEventListener("click", () => {
@@ -8275,7 +8319,7 @@ $("verCompare").addEventListener("click", () => {
   if (!box.hidden) { box.hidden = true; b.setAttribute("aria-expanded", "false"); return; }
   box.hidden = false; b.setAttribute("aria-expanded", "true"); box.textContent = "";
   // a kept moment compares with your draft by default; what waits shows what it would change on your live site
-  const waiting = m.kind === "wait", self = waiting ? (m.raw.src === "schedule" ? "draft" : m.id) : m.id;
+  const waiting = m.kind === "wait", self = waiting ? (m.raw.src === "schedule" ? "scheduled:" + m.id : m.id) : m.id;   // review Dec 13 (01 #2)
   const row = el("div", "ver-cmp-row"), lab = el("label", null, waiting ? "What changes on your live site" : "Compare this with"), sel = el("select");
   lab.htmlFor = sel.id = "verCmpWith";
   const opts = waiting ? [["live", "Your live site"]] : [["draft", "Your working draft"], ...(verMoments().some((x) => x.live && x.key !== m.key) ? [["live", "Your live site"]] : [])];
@@ -8297,7 +8341,7 @@ $("verAgain").addEventListener("click", async () => {
   const m = verPaneMoment(); if (!m) return;
   if (m.kind === "pub") { openPublishAgain(m.raw); return; }
   if (m.kind !== "wait") return;
-  if (m.raw.src === "schedule") { openRitual(); return; }
+  if (m.raw.src === "schedule") { if (!m.raw.raw.resend) openRitual(); return; }   // Publish my draft now: today's draft, through Publish
   const l = m.raw.raw;
   if (!(await askYes("Launch “" + l.name + "” now? It replaces your live site with the staged version.", { ok: "Launch it" }))) return;
   try { await api("POST", `/launches/${l.id}/promote`, {}); toast("Launching. This usually takes under a minute."); await verReloadWaiting(); loadHistory(); scheduleChangesRefresh(); }
@@ -8338,9 +8382,14 @@ async function verReadCps(before) {
 function verDated(rows) {
   return (Array.isArray(rows) ? rows : []).map((r) => (r && !r.at && r.created_at ? { ...r, at: r.created_at } : r)).filter((r) => r && !Number.isNaN(+new Date(r.at)));
 }
+// Review Dec 13: a waiting list that couldn't be read says so, rather than showing nothing waiting
+function verTakeWaiting(s, l) {
+  VER.waiting = verWaitingFrom(s.status === "fulfilled" ? ((s.value.data || {}).scheduled || []) : [], l.status === "fulfilled" && Array.isArray(l.value.data) ? l.value.data : []);
+  VER.waitErr = s.status === "rejected" || l.status === "rejected" ? "What’s waiting to publish couldn’t all be read just now, so some may not show. Open Versions again in a moment." : "";
+}
 async function verReloadWaiting() {
   const [s, l] = await Promise.allSettled([api("GET", "/schedule"), api("GET", "/launches")]);
-  VER.waiting = verWaitingFrom(s.status === "fulfilled" ? ((s.value.data || {}).scheduled || []) : [], l.status === "fulfilled" && Array.isArray(l.value.data) ? l.value.data : []);
+  verTakeWaiting(s, l);
   renderMoments();
 }
 async function loadHistory() {
@@ -8357,7 +8406,7 @@ async function loadHistory() {
   if (p.status === "fulfilled") { VER.pubs = p.value.rows; VER.pubMore = p.value.more; S.stars = new Set(p.value.stars || []); }
   else { VER.pubs = []; VER.pubMore = false; VER.err = nice(p.reason); }
   if (c.status === "fulfilled") { VER.cps = c.value.rows; VER.cpMore = c.value.more; } else { VER.cps = []; VER.cpMore = false; }
-  VER.waiting = verWaitingFrom(s.status === "fulfilled" ? ((s.value.data || {}).scheduled || []) : [], l.status === "fulfilled" && Array.isArray(l.value.data) ? l.value.data : []);
+  verTakeWaiting(s, l);
   S.publishes = VER.pubs; S.checkpoints = VER.cps;
   VER.read = true;
   renderMoments();
@@ -8547,7 +8596,7 @@ $("btnRestoreGo").addEventListener("click", async () => {
     if (!(await dcSavePendingEdits())) { btn.disabled = false; btn.textContent = "Bring back to my draft"; return; }
     const r = p.saved ? await api("POST", `/publishes/checkpoints/${p.id}/restore`, {}) : await api("POST", "/restore-to-draft", { publish_id: p.id });
     closeSheet("restoreScrim");
-    toast(r.data.message);
+    restoredToast(r.data);
     btn.disabled = false; btn.textContent = "Bring back to my draft";
     await refreshAll();
     workFromRestored();
@@ -8559,15 +8608,27 @@ $("btnRestoreGo").addEventListener("click", async () => {
     const b = err && err.body;
     if (b && b.error === "restore_partial" && b.safety_snapshot_id) {
       closeSheet("restoreScrim");
-      toastAction(nice(err), b.put_back || "Put my draft back", async () => {
-        try { const r = await api("POST", "/restore-to-draft", { snapshot_id: b.safety_snapshot_id }); toast(r.data.message); await refreshAll(); workFromRestored(); }
-        catch (e2) { toast(nice(e2), true); }
-      }, 60000);
+      toastAction(nice(err), b.put_back || "Put my draft back", () => putDraftBack(b.safety_snapshot_id), 60000);
       return;
     }
     toast(nice(err), true);
   }
 });
+// Review Dec 13 (01 #4): "Today's draft is kept as a safety copy" had no door: Undo is emptied by a
+// restore, and the copy wasn't in Versions. The server now keeps it there, saved automatically, and
+// names it, so the message says where it is and offers to put the draft back in one press.
+function restoredToast(d) {
+  const words = [d && d.message, d && d.set_aside].filter(Boolean).join(" ");
+  if (d && d.safety_snapshot_id) toastAction(words, d.put_back || "Put my draft back", () => putDraftBack(d.safety_snapshot_id), 60000);
+  else toast(words);
+}
+async function putDraftBack(snapshotId) {
+  try {
+    if (!(await dcSavePendingEdits())) return;   // an edit still waiting would land over what comes back
+    const r = await api("POST", "/restore-to-draft", { snapshot_id: snapshotId });
+    restoredToast(r.data); await refreshAll(); workFromRestored();
+  } catch (e2) { toast(nice(e2), true); }
+}
 
 // Builder item 559: the editor's read left out the story, the short description and the emergency
 // line, so those boxes opened empty while their words stayed saved, and typing in one replaced

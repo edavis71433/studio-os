@@ -25,6 +25,7 @@ import { checkAgainInAnHour, checkDueBefore } from '../lib/check_soon.ts';
 import { lockStop } from '../lib/publish_lock.ts';
 import { schedulerPrincipal } from '../lib/actor_kind.ts';
 import { raiseNotice } from '../lib/notice.ts';
+import { asItGoesOut, isResend, newerVersionLiveSince, sameSiteBesidesPosts } from '../lib/held_publish.ts';   // review Dec 13 (01 #2): the held copy as it goes, one rule
 
 const DEFAULT_LIMIT = 40;               // sites per invocation — cron cadence covers the rest
 const OPS_ALERT_EMAIL = Deno.env.get('OPS_ALERT_EMAIL') || 'eric@davisdigitalstudio.com';
@@ -103,48 +104,11 @@ async function markedOffline(siteId: string): Promise<boolean> {
 // A due row loads its frozen snapshot and runs runPipeline (publish or restore),
 // exactly as a manual publish would — no second publish path. Each row's outcome
 // is recorded; one failure never stops the others.
-/** Builder item 249: did a version other than this row's go live after the row was made?
- *  Builder item 444: a version that only put a blog post on or off the live site (a post going out
- *  by itself, or Publish on a post), or sent the live site again for a timed section, isn't a newer
- *  site: it put the same site back live with only its posts or its clock moved. Counting it set the
- *  owner's scheduled publish aside, so Friday's new prices never went live. */
+/** Builder item 249: what a publish set for later records when a newer version went live first. */
 export const SKIPPED_NEWER_LIVE = 'skipped: a newer version went live after this was scheduled';
-export async function newerVersionLiveSince(siteId: string, since: string, snapshotId: string): Promise<boolean> {
-  if (!since) return false;
-  const r = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&created_at=gt.${encodeURIComponent(since)}&snapshot_id=neq.${snapshotId}&select=id,snapshot_id,created_at&order=created_at.asc&limit=20`);
-  const rows = r.ok && Array.isArray(r.json) ? r.json as Array<{ snapshot_id: string | null; created_at: string }> : [];
-  for (const p of rows) if (!(await onlyPostsOrClock(siteId, p))) return true;
-  return false;
-}
-/** Is the live version `p` the one before it with only its blog posts, or its clock, moved? */
-async function onlyPostsOrClock(siteId: string, p: { snapshot_id: string | null; created_at: string }): Promise<boolean> {
-  if (!p.snapshot_id) return false;
-  const prev = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&created_at=lt.${encodeURIComponent(p.created_at)}&snapshot_id=not.is.null&select=snapshot_id&order=created_at.desc&limit=1`);
-  const before = prev.ok && Array.isArray(prev.json) ? prev.json[0]?.snapshot_id : null;
-  if (!before) return false;                     // the first version live is a site of its own
-  if (before === p.snapshot_id) return true;     // the same version sent again: a timed section's re-send
-  const q = await svc(`presence_snapshots?site_id=eq.${siteId}&id=in.(${p.snapshot_id},${before})&select=id,content`);
-  const by = new Map((q.ok && Array.isArray(q.json) ? q.json : []).map((x: { id: string; content: unknown }) => [x.id, x.content]));
-  if (!by.has(p.snapshot_id) || !by.has(before)) return false;   // can't tell: it counts, as before
-  return sameSiteBesidesPosts(by.get(p.snapshot_id), by.get(before));
-}
-/** Two versions' content with the blog posts left out, compared key by key. Pure. */
-export function sameSiteBesidesPosts(a: unknown, b: unknown): boolean {
-  const canon = (v: unknown): unknown => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as Record<string, unknown>).sort().map((k) => [k, canon((v as Record<string, unknown>)[k])])) : v;
-  const strip = (c: unknown) => { const { posts: _p, ...rest } = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>; return JSON.stringify(canon(rest)); };
-  return strip(a) === strip(b);
-}
-/** Builder item 444: the blog posts live now, and the photos they show, for a held publish to go
- *  out with. Null when nothing is live (the held copy's own posts go). */
-async function livePostsNow(siteId: string): Promise<{ posts: unknown[]; manifest: Array<{ media_id?: string }> } | null> {
-  const pub = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id&order=created_at.desc&limit=1`);
-  const id = pub.ok && Array.isArray(pub.json) ? pub.json[0]?.snapshot_id : null;
-  if (!id) return null;
-  const q = await svc(`presence_snapshots?id=eq.${id}&site_id=eq.${siteId}&select=content,media_manifest&limit=1`);
-  const row = q.ok && Array.isArray(q.json) ? q.json[0] : null;
-  if (!row?.content) return null;
-  return { posts: Array.isArray(row.content.posts) ? row.content.posts : [], manifest: Array.isArray(row.media_manifest) ? row.media_manifest : [] };
-}
+// Builder items 249 and 444: newerVersionLiveSince and sameSiteBesidesPosts live in lib/held_publish.ts
+// since the review of Dec 13, so Versions can ask without loading this file; named here as before.
+export { newerVersionLiveSince, sameSiteBesidesPosts };
 /** How far ahead a waiting publish holds a timed section's re-send: it goes within the next tick,
  *  drawn on its own clock, and carries the flip itself. */
 export const HOLD_RESEND_MS = 15 * 60_000;
@@ -206,7 +170,7 @@ export async function runDuePublishes(limit = 25): Promise<CycleResult> {
       // live snapshot but with its render clock set to the FIRE time, so the pure
       // window filter re-evaluates and ONLY the time-gated sections flip — every other
       // byte is frozen in that snapshot (no unrelated draft edit can ride along).
-      const isRewindow = String(row.created_by || '').startsWith('scheduler:rewindow');
+      const isRewindow = isResend(row.created_by);
       // Builder item 249: a publish set for later holds the draft as it was when it was
       // scheduled. If a newer version went live since (a publish by hand, or another scheduled
       // one), sending it now would put the older site back over it. The row is set aside, and
@@ -227,15 +191,7 @@ export async function runDuePublishes(limit = 25): Promise<CycleResult> {
         // live today (a post that went out while it waited stays up). With posts changed, what goes
         // live is a version of its own, so Versions keeps exactly that.
         let content = snap.content, manifest = snap.media_manifest || [], ownSnapshot = false;
-        if (row.kind === 'publish' && !isRewindow) {
-          const today = await livePostsNow(String(row.site_id));
-          if (today && JSON.stringify(today.posts) !== JSON.stringify(content?.posts || [])) {
-            content = { ...content, posts: today.posts };
-            const ids = new Set(manifest.map((m: { media_id?: string }) => String(m?.media_id || '').toLowerCase()));
-            manifest = [...manifest, ...today.manifest.filter((m) => m && m.media_id && !ids.has(String(m.media_id).toLowerCase()))];
-            ownSnapshot = true;
-          }
-        }
+        if (row.kind === 'publish' && !isRewindow) ({ content, manifest, changed: ownSnapshot } = await asItGoesOut(String(row.site_id), content, manifest));
         const snapshot = { content, content_contract_version: snap.content_contract_version, template_slug: snap.template_slug, template_version: snap.template_version, created_at: nowIso, dev_customization: snap.dev_customization ?? null };
         const res = await runPipeline(site as SiteRow, sysPrincipal, row.kind === 'revert' ? 'restore' : 'publish', { snapshot, ...(ownSnapshot ? {} : { snapshotId: row.snapshot_id }), mediaManifest: manifest, ...(ownSnapshot && snap.draft_settings ? { draftSettings: snap.draft_settings } : {}) }, row.summary || 'Scheduled change', {});
         ok = res.status === 200;

@@ -35,6 +35,8 @@ import { copiedBlockerFor } from '../lib/copied_record.ts';
 import { pageLockBlockers, lockIdsIn } from '../lib/page_access.ts';
 import { pageLocksFound } from './page_locks.ts';
 import { SITE_DEFAULT_TZ } from '../lib/visits.ts';
+import { siteDay, keepSafetyCopy, setAsideAnswer } from './publish.ts';   // review Dec 13 (01 #4, L14 #6)
+import { studioZone as siteZone } from '../lib/studio_clock.ts';
 
 
 interface RoomState {
@@ -278,16 +280,19 @@ export async function handleRestoreToDraft(req: Request, site: SiteRow, principa
   if (!snap) return json({ error: 'not_restorable', message: safetyId ? 'That safety copy isn’t here.' : 'That version is no longer restorable.' }, 410, cors);
   if (!snapshotContentUsable(snap.content)) return json({ error: 'not_restorable', message: 'That version predates the current site format and can’t be restored.' }, 410, cors);
 
-  const when = safetyId ? 'the safety copy' : new Date(rec.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const when = safetyId ? 'the safety copy' : siteDay(rec.created_at, await siteZone(site.id));   // review Dec 13 (L14 #6): the site's own day
   const res = await applySnapshotToDraft(site, snap, principal, safetyId ? 'Put the draft back from the safety copy' : `Brought the version from ${when} into the draft`, await draftAsFound(req), { settings: true });
   if (res.error === 'section_locked') return json({ error: 'section_locked', message: lockedRestoreMessage(res.locked || [], 'that version'), sections: res.locked }, 403, cors);
   if (!res.ok) return json(restoreFailedBody(res), 502, cors);   // builder item 254: honest about a part-way stop
 
+  // review Dec 13 (01 #4): the draft set aside is kept in Versions, saved automatically, and the
+  // answer names it, so the page can offer Put my draft back
+  const kept = await keepSafetyCopy(site, principal, res.safety_snapshot_id, safetyId ? 'Your draft before it was put back' : `Your draft before bringing back the version from ${when}`);
   return json({
     data: {
       ok: true,
       message: (safetyId ? 'Your draft is back as it was before the restore.' : `The version from ${when} is now in your draft. Look it over, then publish when you’re happy.`) + leftOffSentence(res.applied?.dropped_media ?? 0, safetyId ? 'that copy' : 'that version'),
-      set_aside: 'Your previous draft was set aside as a safety copy — nothing was lost.',
+      ...setAsideAnswer(res.safety_snapshot_id, kept),
       applied: res.applied,
     },
   }, 200, cors);
