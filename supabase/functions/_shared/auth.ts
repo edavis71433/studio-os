@@ -228,6 +228,10 @@ export interface Principal {
    *  is set by memberWriteGate for a write their role allows on this request.
    *  `can_publish` is the seat's own publish switch (builder item 220: a Designer's). */
   member?: { site_id: string; role: string; cleared?: boolean; can_publish?: boolean } | null;
+  /** Review Dec 13 (01 #7): the editor tab that sent this, from x-dds-tab, stamped by presence/index.ts
+   *  when it is a short plain name. Kept with each draft change (lib/provenance.ts), so the editor can
+   *  tell its own late save from the same person's change in another tab. Never a credential. */
+  tab?: string | null;
 }
 
 // Decode the iat (issued-at) claim from a JWT payload WITHOUT signature

@@ -54,7 +54,8 @@ export async function writeChangeEvent(opts: {
       actor_user_id: opts.principal.userId,
       actor_kind: byKind,
       provenance: opts.provenance ?? 'human',
-      detail: opts.fields && opts.fields.length ? { fields: opts.fields } : {},
+      // review Dec 13 (01 #7): the editor tab that made it, so its own late save is told from another tab's change
+      detail: { ...(opts.fields && opts.fields.length ? { fields: opts.fields } : {}), ...(opts.principal.tab ? { tab: opts.principal.tab } : {}) },
     }),
   }).catch((e) => ({ ok: false, status: 0, json: null, text: String((e as Error)?.message || e) }));
   let r = await write(actorKind);

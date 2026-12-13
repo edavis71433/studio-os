@@ -33,7 +33,9 @@ export const PREFLIGHT_MAX_AGE = '86400';
 // check was deleted) are no longer on the list. No page sends them, and only a browser asks
 // this list: the watchdog and the jobs call server to server, so a browser that holds either
 // secret now can't use it from a page.
-const ALLOWED_HEADERS = 'authorization, x-client-info, apikey, content-type, x-dds-user-jwt, x-dds-scope-site, if-match, x-region, x-dds-preview';   // builder list item 232: a studio's preview of a client's portal (read-only, refused writes)
+// Review Dec 13 (01 #7): x-dds-tab, the editor tab's own name on what it sends, so "your own late save"
+// means this tab's, not anything this person did on another device. A name, never a credential.
+const ALLOWED_HEADERS = 'authorization, x-client-info, apikey, content-type, x-dds-user-jwt, x-dds-scope-site, if-match, x-dds-tab, x-region, x-dds-preview';   // builder list item 232: a studio's preview of a client's portal (read-only, refused writes)
 
 export function corsFor(req: Request) {
   const origin = req.headers.get('origin') || '';

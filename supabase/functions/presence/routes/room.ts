@@ -163,12 +163,18 @@ export async function handleHealth(site: SiteRow, cors: Record<string, string>) 
 
 /** Builder item 445: the newest change to the draft, and whether the caller made it. Read only
  *  when the editor asks (`?who=1`): after it stopped a save at its time limit, that save may
- *  still have landed, and its version is the caller's own to take. Never anyone's name or id. */
-export async function newestDraftChange(siteId: string, userId: string | null): Promise<{ mine: boolean; actor_kind: string; at: string } | null> {
-  const r = await svc(`presence_change_events?site_id=eq.${siteId}&${draftChangesOnly()}&select=actor_user_id,actor_kind,created_at&order=created_at.desc&limit=1`).catch(() => null);
+ *  still have landed, and its version is the caller's own to take. Never anyone's name or id.
+ *  Review Dec 13 (01 #7): "made it" meant the same person, so a laptop took the same person's
+ *  change on a phone for its own late save, and its next save wrote over it. An editor tab that
+ *  names itself (x-dds-tab) is answered for that tab: a change made with another tab's name, or
+ *  none, isn't its own. A caller that names no tab (a page from before) is answered as before. */
+export async function newestDraftChange(siteId: string, userId: string | null, tab: string | null = null): Promise<{ mine: boolean; actor_kind: string; at: string } | null> {
+  const r = await svc(`presence_change_events?site_id=eq.${siteId}&${draftChangesOnly()}&select=actor_user_id,actor_kind,created_at,detail&order=created_at.desc&limit=1`).catch(() => null);
   const row = r?.ok && Array.isArray(r.json) ? r.json[0] : null;
   if (!row) return null;
-  return { mine: !!userId && String(row.actor_user_id || '') === String(userId), actor_kind: String(row.actor_kind || ''), at: String(row.created_at || '') };
+  const sameUser = !!userId && String(row.actor_user_id || '') === String(userId);
+  const sameTab = !tab || String((row.detail && typeof row.detail === 'object' ? (row.detail as { tab?: unknown }).tab : '') || '') === tab;
+  return { mine: sameUser && sameTab, actor_kind: String(row.actor_kind || ''), at: String(row.created_at || '') };
 }
 
 /** Builder item 523: a domain change the live pages don't carry yet. Every page names its address
@@ -189,7 +195,7 @@ export async function addressWaiting(site: SiteRow): Promise<Change | null> {
 }
 
 export async function handleChanges(site: SiteRow, cors: Record<string, string>, opts: { principal?: Principal; who?: boolean } = {}) {
-  const [st, last, addr] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId) : Promise.resolve(null), addressWaiting(site).catch(() => null)]);
+  const [st, last, addr] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId, opts.principal.tab || null) : Promise.resolve(null), addressWaiting(site).catch(() => null)]);
   if (!st) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
   return json({
     data: {
@@ -202,6 +208,7 @@ export async function handleChanges(site: SiteRow, cors: Record<string, string>,
       warning_list: st.warningList,   // item 275: what can publish but deserves a look (sample words), each in plain words
       draft_hash: st.draftHash,   // M9: review these changes, then publish with If-Match this hash
       ...(last ? { last_change: last } : {}),
+      tabs: true,   // review Dec 13 (01 #7): this server reads x-dds-tab, so the editor may send it
     },
   }, 200, cors);
 }

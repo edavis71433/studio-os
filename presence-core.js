@@ -482,15 +482,52 @@ let WRITES_ANSWERED = 0;   // readChanges: has a write been answered since this 
 // save), it's theirs to take. Anyone else's change still refuses the write, as it should. A server
 // from before this says nothing about whose it is, and nothing is taken.
 let SAVE_TIMED_OUT = false;
+// Review Dec 13 (01 #7): "mine" meant the same person, not the same tab, so with the editor open on
+// a laptop and a phone, the laptop took the phone's change for its own late save and its next save
+// wrote its whole page list over it. Each tab now names itself on what it sends (x-dds-tab), and the
+// server answers "this tab's" (routes/room.ts newestDraftChange). A page newer than its server must
+// never send a header the server's door refuses, so the name goes only once a /changes answer has
+// said the server reads it (tabs: true); until then, nothing is taken as this tab's own.
+const TAB_ID = (() => { try { return [...crypto.getRandomValues(new Uint32Array(2))].map((n) => n.toString(36)).join("").slice(0, 12); } catch (_) { return Math.random().toString(36).slice(2, 12); } })();
+let TAB_OK = false, LAST_TIMEOUT_AT = 0;
+const tabHeard = (d) => { if (d && d.tabs === true) TAB_OK = true; };
+// The newest change to the draft, when it is this tab's own (a save that landed after it was
+// stopped at the time limit): its version becomes the one the next write names. True when taken.
+async function takeOwnLateSave() {
+  const j = await apiSend("GET", "/changes?who=1");
+  const d = (j && j.data) || {}, lc = d.last_change;
+  tabHeard(d);
+  if (!TAB_OK || !d.draft_hash || !lc || lc.mine !== true) return false;
+  if (d.draft_hash !== S.draftHash) { S.draftHash = d.draft_hash; DRAFT_SEED = false; }
+  return true;
+}
 async function readAfterTimeout(named) {
   if (!SAVE_TIMED_OUT || named !== undefined) return;   // /publish names the version it reviewed
   SAVE_TIMED_OUT = false;
-  try {
-    const j = await apiSend("GET", "/changes?who=1");
-    const d = (j && j.data) || {}, lc = d.last_change;
-    if (d.draft_hash && d.draft_hash !== S.draftHash && lc && lc.mine === true) { S.draftHash = d.draft_hash; DRAFT_SEED = false; }
-  } catch (_) { SAVE_TIMED_OUT = true; }   // couldn't read: once more before the next write
+  try { await takeOwnLateSave(); }
+  catch (_) { SAVE_TIMED_OUT = true; }   // couldn't read: once more before the next write
 }
+// Review Dec 13 (01 #5): "it'll be tried again" was said of a save stopped at the time limit, and
+// nothing tried: what failed went again only when the connection or the sign-in came back, or on a
+// press of Not saved · Try again. A save that failed without being refused (stopped at the limit,
+// dropped on the way, the server stumbling) now goes again by itself, about 15 seconds later and
+// then less often while it keeps failing, and as soon as the tab is looked at again. A refusal (a
+// change by someone else, a box that needs a second look) waits for the person, as before.
+const AUTO_RETRY = { t: 0, wait: 0 };
+function autoRetrySoon() {
+  if (AUTO_RETRY.t) return;
+  const first = Number(window.DDS_AUTO_RETRY_MS) || 15000;   // window.DDS_AUTO_RETRY_MS: tests
+  AUTO_RETRY.wait = AUTO_RETRY.wait ? Math.min(AUTO_RETRY.wait * 2, 300000) : first;
+  AUTO_RETRY.t = setTimeout(autoRetryNow, AUTO_RETRY.wait);
+}
+function autoRetryNow() {
+  clearTimeout(AUTO_RETRY.t); AUTO_RETRY.t = 0;
+  if (!navigator.onLine) return;   // the connection coming back sends it
+  if (DRAFT_WRITES_OUT || SETTINGS_TURNS || BLOCKS_SAVING) { autoRetrySoon(); return; }   // a save is out: look again after it
+  if (!unsavedLeft()) { AUTO_RETRY.wait = 0; return; }
+  retryFailedSaves({ quiet: true });
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && AUTO_RETRY.t) autoRetryNow(); });
 const READS_BY_POST = /^\/preview\/section$/;   // sent by POST for its body, but moves nothing
 let DRAFT_SEED = false;    // readChanges: the state was just loaded whole, so take the version with it
 let REVIEWED = null;       // the version Publish's review read, which /publish names
@@ -509,7 +546,7 @@ async function api(method, route, body, named) {
   DRAFT_LINE = turn.catch(() => {});
   return turn;
 }
-async function apiSend(method, route, body, undoRec, named) {
+async function apiSend(method, route, body, undoRec, named, lateLooked) {
   const { data } = await sb.auth.getSession();
   const jwt = data?.session?.access_token;
   // Builder item 271: a sign-in that lapsed mid-edit used to swap the editor for "Please sign in",
@@ -534,18 +571,26 @@ async function apiSend(method, route, body, undoRec, named) {
   const r = await fetch(FN + route, {
     method,
     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": jwt, "x-dds-scope-site": (new URLSearchParams(location.search).get('client')||''),
-      ...REGION_HEADER, ...(mut && version ? { "If-Match": version } : {}) },
+      ...REGION_HEADER, ...(mut && version ? { "If-Match": version } : {}), ...(TAB_OK ? { "x-dds-tab": TAB_ID } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(timed ? { signal: timed.signal } : {}),
   }).catch((err) => {
-    if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; const e = new Error("That save took too long, so it was stopped. Nothing was lost — it’ll be tried again."); e.timeout = true; throw e; }
+    if (timed && timed.signal.aborted) { SAVE_TIMED_OUT = true; LAST_TIMEOUT_AT = Date.now(); autoRetrySoon(); const e = new Error("That save took too long, so it was stopped. Nothing was lost, and it will be tried again in a moment."); e.timeout = true; throw e; }
     // builder item 635: a dropped request said the browser's own words ("Failed to fetch", Safari's "Load failed")
-    if (err && err.name === "TypeError") { const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
+    if (err && err.name === "TypeError") { if (mut) autoRetrySoon(); const e = new Error(mut ? "This change didn’t reach Studio OS, so it isn’t saved yet. Check your connection and try again." : "Studio OS didn’t answer just now. Check your connection and try again."); e.dropped = true; throw e; }
     throw err;
   }).finally(() => { clearTimeout(limitT); if (mut) WRITES_ANSWERED++; });
   const text = await r.text();
   let j = null; try { j = JSON.parse(text); } catch {}
   if (!r.ok) {
+    // review Dec 13 (01 #7): a save stopped at the time limit can land after the read that followed
+    // it, and then this write was refused as someone else's change, on the person's own laptop. When
+    // a save timed out lately, the newest change is read once more: this tab's own, it's sent again.
+    if (r.status === 409 && j && j.error === "stale_draft" && mut && !lateLooked && named === undefined && Date.now() - LAST_TIMEOUT_AT < 120000) {
+      let own = false; try { own = await takeOwnLateSave(); } catch (_) { own = false; }
+      if (own) return apiSend(method, route, body, undoRec, named, true);
+    }
+    if (mut && (r.status >= 500 || r.status === 429)) autoRetrySoon();   // 01 #5: the server stumbled; it goes again by itself
     if (r.status === 409 && j && j.error === "stale_draft") {
       // someone else (or another tab) changed this site — say WHO when the server
       // knows (G7: the newest provenance event rides the 409), and let the user
@@ -573,6 +618,7 @@ async function apiSend(method, route, body, undoRec, named) {
   // the version alone. The stashed 409 provenance is stale too: OUR write is now the
   // newest edit, so the "Last edit" line must not keep attributing the draft to someone else.
   if (mut) {
+    AUTO_RETRY.wait = 0;   // 01 #5: a save landed; a later failure starts its wait afresh
     const left = r.headers.get("X-Draft-Version");
     if (left) { S.draftHash = left; DRAFT_SEED = false; }
     else if (DRAFT_WRITE.test(route)) S.draftHash = null;
@@ -663,8 +709,9 @@ try { sb.auth.onAuthStateChange((_evt, session) => { if (session && session.acce
 // sign-in is back, or when the "Not saved · Try again" line is pressed. Each kind of save keeps
 // its own "still waiting" state, so this only has to ask each to go now.
 let RETRY_RUN = Promise.resolve();   // the last pass of retryFailedSaves, settled once everything it sent has answered
-function retryFailedSaves() {
-  if (!navigator.onLine) { toast("Still offline — it’ll go when the connection returns.", true); whisper("topWhisper", "failed"); return 0; }
+function retryFailedSaves(o) {
+  const quiet = !!(o && o.quiet === true);   // 01 #5: a retry the page started by itself says nothing when there's nothing to send
+  if (!navigator.onLine) { if (!quiet) toast("Still offline — it’ll go when the connection returns.", true); whisper("topWhisper", "failed"); return 0; }
   const out = [];
   const go = (fn) => { try { out.push(Promise.resolve(fn()).catch(() => {})); } catch (_) {} };
   // business details, the hours and the closed note (a failed one is put back in the waiting list)
@@ -680,7 +727,7 @@ function retryFailedSaves() {
   // Nothing was waiting (a photo that didn't upload, a look that didn't change): the bar said
   // "Saving…" for good. It says what's true, and how to get it saved. The same when what was
   // asked turned out to have nothing in it (the forms card's timer with no change behind it).
-  const nothing = () => { whisper("topWhisper", "notsent"); toast("Nothing is waiting to send. Make that change again and it saves.", true); };
+  const nothing = () => { if (quiet) return; whisper("topWhisper", "notsent"); toast("Nothing is waiting to send. Make that change again and it saves.", true); };
   if (!out.length) nothing();
   else RETRY_RUN.then(() => {
     // Edit mode's line (dcWhisper) or the page's (topWhisper), whichever was pressed
@@ -6669,6 +6716,7 @@ function renderPublishButton() {
 async function readChanges() {
   const answered = WRITES_ANSWERED;
   const c = await api("GET", "/changes");
+  tabHeard(c && c.data);   // 01 #7
   if (c.data && c.data.draft_hash && (DRAFT_SEED || !S.draftHash)) {
     if (answered === WRITES_ANSWERED && !DRAFT_WRITES_OUT) { S.draftHash = c.data.draft_hash; DRAFT_SEED = false; }
     else scheduleChangesRefresh();
@@ -10959,10 +11007,15 @@ function updateUndoButtons() {
   if (u2) { u2.hidden = !any; u2.disabled = !can; }
   if (r2) { r2.hidden = !any; r2.disabled = !DC_REDO.length; }
 }
+// Review Dec 13 (01 #6): Undo set the "last saved" mark to the list it put back before its save
+// went, so when that save failed (no connection, the time limit, the server) the page held the
+// undone list, the server the other, and nothing knew: Try again found nothing to send and the
+// close-tab warning was quiet. The mark moves only when the save lands, as for any edit; the list
+// put back is the start of the next step (DC_STEP_BASE), so it isn't taken for a new edit.
 function dcApplyHistory(snapJson) {
   dcSoloEnd();
   let arr; try { arr = JSON.parse(snapJson); } catch (_) { return; }
-  BLOCKS_WORK = arr; DC_HIST_LAST = snapJson; DC_STEP_BASE = null; DC_STEP_WORD = null;
+  BLOCKS_WORK = arr; DC_STEP_BASE = snapJson; DC_STEP_WORD = null;
   DC_HIST_SILENT = true;
   dcCaptureScroll(); renderBlocksCard();
   Promise.resolve(saveBlocks()).finally(() => {
@@ -11197,7 +11250,8 @@ function undoOnItsPage(rec, again, word) {
 }
 function dcUndo() {
   // an edit still waiting for its save, or for the next step to start, is the newest step: the one to take back
-  if (blocksDirty() || dcStepPending()) { clearTimeout(BLOCKS_SAVE_T); BLOCKS_SAVE_T = null; dcStepCut(null); dcHistoryCommit(); }
+  // (01 #6: cut as a step, never marked as saved: the undo's own save says when the server has the list)
+  if (blocksDirty() || dcStepPending()) { clearTimeout(BLOCKS_SAVE_T); BLOCKS_SAVE_T = null; dcStepCut(null); }
   if (!DC_UNDO.length) { toast("Nothing to undo"); return; }
   const top = DC_UNDO[DC_UNDO.length - 1];
   if (undoOnItsPage(top, dcUndo, "undo")) return;
@@ -11207,11 +11261,12 @@ function dcUndo() {
     undoRun(top, "undo").then((ok) => { if (ok) toast(undoSays("Undone", top)); else { DC_REDO.pop(); DC_UNDO.push(top); updateUndoButtons(); } });
     return;
   }
-  DC_REDO.push({ ...undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()), word: top.word });
+  DC_REDO.push({ ...undoSectionsRec(histSnap()), word: top.word });   // 01 #6: the list as it is now, saved or not
   dcApplyHistory(top.snap); toast(undoSays("Undone", top));   // builder item 443: it says what it took back
 }
 function dcRedo() {
-  if (blocksDirty() || dcStepPending() || !DC_REDO.length) { toast("Nothing to redo"); return; }   // a new edit outranks the redo list
+  // a new edit outranks the redo list; an undo whose save hasn't landed isn't one (01 #6)
+  if (dcStepPending() || !DC_REDO.length) { toast("Nothing to redo"); return; }
   const top = DC_REDO[DC_REDO.length - 1];
   if (undoOnItsPage(top, dcRedo, "redo")) return;
   DC_REDO.pop();
@@ -11220,7 +11275,7 @@ function dcRedo() {
     undoRun(top, "redo").then((ok) => { if (ok) toast(undoSays("Redone", top)); else { DC_UNDO.pop(); DC_REDO.push(top); updateUndoButtons(); } });
     return;
   }
-  DC_UNDO.push({ ...undoSectionsRec(DC_HIST_LAST != null ? DC_HIST_LAST : histSnap()), word: top.word });
+  DC_UNDO.push({ ...undoSectionsRec(histSnap()), word: top.word });
   dcApplyHistory(top.snap); toast(undoSays("Redone", top));
 }
 // ── One save rule: every section edit saves itself ──────────────────────────

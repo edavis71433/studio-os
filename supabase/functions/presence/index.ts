@@ -539,6 +539,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (seat.scope) principal.scope = { ...seat.scope };
   // the seat as its row states it; `cleared` is this request's own (memberWriteGate)
   if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };
+  // review Dec 13 (01 #7): the editor tab's own name, kept with the draft changes it makes
+  { const tab = req.headers.get('x-dds-tab') || ''; if (/^[a-z0-9]{6,16}$/.test(tab)) principal.tab = tab; }
   seedEntitlement(principal, site.client_id, seat.ent);
   seedSiteRole(principal, site.id, seat.siteRole);
 
