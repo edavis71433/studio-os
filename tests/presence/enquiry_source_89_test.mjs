@@ -56,11 +56,13 @@ const view = (ms, ref_host = '', path = '/', utm = {}) => ({ ts: iso(ms), path, 
 
 // ═══ the note, after the form is sent ═══
 const IP = '203.0.113.7', UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
-const sentReq = (headers = {}) => new Request(`https://fn.test/functions/v1/presence/forms/${SITE}/submit`, { method: 'POST', headers: { 'x-forwarded-for': IP, 'user-agent': UA, ...headers } });
+const sentReq = (headers = {}) => new Request(`https://fn.test/functions/v1/presence/forms/${SITE}/submit`, { method: 'POST', headers: { 'cf-connecting-ip': IP, 'user-agent': UA, ...headers } });
 const now = Date.now(), dayOf = (ms) => iso(ms).slice(0, 10);
 const me = await visitorDayHash(IP, UA, SITE, dayOf(now), VISITS_SALT), meYesterday = await visitorDayHash(IP, UA, SITE, dayOf(now - 86_400_000), VISITS_SALT);
 const stranger = await visitorDayHash('198.51.100.9', UA, SITE, dayOf(now), VISITS_SALT);
 const ipHash = await hashIp(sentReq());
+// builder item 639: the address an enquiry keeps is the one the host reports, as the limits' is
+ok('a written x-forwarded-for changes nothing: the same visitor, the same address, and alone it is no address', ipHash !== '' && (await hashIp(sentReq({ 'x-forwarded-for': '198.51.100.250' }))) === ipHash && (await hashIp(new Request('https://fn.test/x', { method: 'POST', headers: { 'x-forwarded-for': IP } }))) === '');
 const visit = (ms, hash, ref_host, path, extra = {}) => ({ id: Math.floor(ms / 1000) % 1e9, site_id: SITE, ts: iso(ms), kind: 'pageview', path, ref_host, utm_source: '', utm_medium: '', utm_campaign: '', visitor_hash: hash, ...extra });
 const submission = (id, extra = {}) => ({ id, site_id: SITE, form_kind: 'contact', name: 'Lena Ortiz', email: 'lena@example.com', phone: '', message: 'Do you redo dental sites?', source_page: '/contact', status: 'new', spam: false, fields: { service: 'Website' }, ip_hash: ipHash, created_at: iso(now + 200), ...extra });
 {
@@ -85,7 +87,7 @@ const submission = (id, extra = {}) => ({ id, site_id: SITE, form_kind: 'contact
 {
   db.reset({ presence_form_submissions: [submission(SUB)], presence_visits: [visit(now - 3 * MIN, me, 'google.com', '/')] });
   ok('Do Not Track: nothing is noted', (await noteVisitSource(sentReq({ dnt: '1' }), SITE, now)) === false && !db.tables.presence_form_submissions[0].fields.__visit);
-  ok('no page views from this visitor: nothing is noted', (await noteVisitSource(new Request('https://fn.test/x', { method: 'POST', headers: { 'x-forwarded-for': IP, 'user-agent': 'Other browser' } }), SITE, now)) === false && !db.tables.presence_form_submissions[0].fields.__visit);
+  ok('no page views from this visitor: nothing is noted', (await noteVisitSource(new Request('https://fn.test/x', { method: 'POST', headers: { 'cf-connecting-ip': IP, 'user-agent': 'Other browser' } }), SITE, now)) === false && !db.tables.presence_form_submissions[0].fields.__visit);
   ok('an enquiry from an earlier minute is not this one', (await noteVisitSource(sentReq(), SITE, now + 10 * MIN)) === false && !db.tables.presence_form_submissions[0].fields.__visit);
 }
 {
@@ -118,6 +120,28 @@ ok('the form route notes the visit after answering the visitor', /const sentAt =
 ok('Inbox: the enquiry shows where the visit began and its first page', /const came=v\.from&&v\.from!=='straight to the site'\?'Came from '\+v\.from:'Came straight to the site';/.test(inbox) && /<span class="pchip src">\$\{esc\(came\)\}<\/span><span class="muted">first page: /.test(inbox) && /\$\{visitHtml\(l\)\}/.test(inbox));
 ok('Inbox: "How did they find you?" starts from the visit, until settled', /const foundOf=\(l\)=>l\.found_pick!==undefined\?l\.found_pick:/.test(inbox) && /\$\{foundHtml\(l,settled\)\}/.test(inbox) && /filled in from their visit/.test(inbox));
 ok('Inbox: Make it a deal and Make customer carry it to the person and the deal', (inbox.match(/const fv=foundOf\(l\),found=fv\?\{found_via:fv\}:\{\};/g) || []).length === 2 && (inbox.match(/source_submission_id:id,\.\.\.found\}/g) || []).length === 2 && (inbox.match(/phone:l\.phone\|\|'',\.\.\.found\}/g) || []).length === 2);
+
+// ═══ builder item 503: the Inbox asks for its follow-up settings beside the enquiries ═══
+// They need nothing read before them; they were asked for last, after the enquiries, their deals and
+// their customers. Here the enquiries' read is held back 80 ms: the settings are asked for before it answers.
+{
+  db.reset({ presence_form_submissions: [submission(SUB)], presence_visits: [] });
+  const inner = globalThis.fetch;
+  const marks = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/presence_form_submissions?')) { await new Promise((r) => setTimeout(r, 80)); const res = await inner(url, init); marks.push('enquiries answered'); return res; }
+    if (u.includes('/rest/v1/presence_settings?')) marks.push('settings asked');
+    return inner(url, init);
+  };
+  try {
+    const out = await (await handleFormInbox({ id: SITE }, {})).json();
+    ok('item 503: the Inbox asks for its follow-up settings while the enquiries are still being read', marks.indexOf('settings asked') >= 0 && marks.indexOf('settings asked') < marks.indexOf('enquiries answered'), JSON.stringify(marks));
+    ok('item 503: …and answers as before', Array.isArray(out.data?.submissions) && out.data.submissions.length === 1 && typeof out.data.followups_on === 'boolean');
+  } finally {
+    globalThis.fetch = inner;
+  }
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { console.log('Failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

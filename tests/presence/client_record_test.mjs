@@ -342,6 +342,25 @@ const route = async (jwt, method, path) => res(await send(new Request(`http://st
 //   guard on the combined send and its convert message in embed mode; projects.html ?embed=1; the shell hidden in
 //   pipeline.html's embed mode; the customers roster's own "Open record"; a stray convert message changes nothing.
 
+// ═══ builder item 503: a customer's first person is read once a record, id and email together ═══
+// It was read up to three times: for the record's person, for the header's address when the customer
+// has none, and for the "Good to know" note's person when there was none to find. Juniper Floral is a
+// customer by a won deal that names no person, so the record looks for their first person itself.
+{
+  const JO = 'c0000009-0000-4000-8000-000000000000';
+  const firstReads = (from) => db.log.slice(from).filter((c) => c.method === 'GET' && c.url.startsWith('/rest/v1/presence_contacts?') && c.url.includes(`client_id=eq.${CUST3}`) && c.url.includes('order=created_at.asc')).length;
+  for (const [label, withPerson] of [['with a person', true], ['with no person yet', false]]) {
+    const w = world();
+    w.clients = w.clients.map((c) => (c.id === CUST3 ? { ...c, email: null } : c));   // no address on the customer: the header asks the person
+    if (withPerson) w.presence_contacts = [...w.presence_contacts, { id: JO, site_id: SITE_S, name: 'Jo Park', email: 'jo@juniper.example', phone: '', company: 'Juniper Floral', found_via: null, client_id: CUST3, deleted_at: null, created_at: '2026-05-01T00:00:00Z', updated_at: '2026-05-01T00:00:00Z' }];
+    db.reset(w);
+    const from = db.log.length;
+    const r = await studio(`?client_id=${CUST3}`);
+    ok(`item 503: a customer's record ${label} reads their first person once (it was ${withPerson ? 'twice' : 'three times'})`, r.status === 200 && firstReads(from) === 1, `${r.status} reads ${firstReads(from)}`);
+    if (withPerson) ok('item 503: …the record is that person\'s, and the header takes their address', r.body?.data?.identity?.contact_id === JO && r.body?.data?.header?.email === 'jo@juniper.example', JSON.stringify({ id: r.body?.data?.identity, h: r.body?.data?.header }).slice(0, 300));
+  }
+}
+
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ UNIFIED CLIENT RECORD: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 Deno.exit(passed === results.length ? 0 : 1);
