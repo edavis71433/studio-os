@@ -128,7 +128,9 @@ export function svgSafe(text: string): boolean {
   // comments can't hide anything: the rules below look through them too
   if (/<\s*script\b/i.test(t)) return false;
   if (/<\s*foreignObject\b/i.test(t)) return false;
-  if (/\son[a-z]+\s*=/i.test(t)) return false;
+  // builder item 682 (review L05 #11): a browser also takes a slash or a quote before the handler
+  // ("<svg/onload=…>", "<svg x='1'onload=…>"), not only a space
+  if (/[\s/"']on[a-z]+\s*=/i.test(t)) return false;
   // a javascript: address, however it is spelled: numeric entities decoded, spaces and
   // control characters taken out (a browser tolerates both inside the scheme)
   const plain = t.replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/&#(\d+);?/g, (_, d) => String.fromCharCode(Number(d))).replace(/[\s\u0000-\u001f]/g, '');

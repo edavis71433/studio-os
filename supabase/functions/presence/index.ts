@@ -256,6 +256,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     return json(team ? { role: principal.role, isTeam: true, email: principal.email } : { role: null, isTeam: false }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
   if (route === '/survey' && method === 'POST') return (await import('./routes/project_survey.ts')).handleSurveyResponse(req, cors);
+  if (route === '/survey/studio' && method === 'GET') return (await import('./routes/project_survey.ts')).handleSurveyStudio(req, cors);   // builder item 710
   // ── Phase BK: PUBLIC native booking — a website visitor lists services, reads
   //    open slots, and books an appointment. No session; authorized by the site id
   //    itself (like the form submit + analytics collector). Honeypot + rate-limit +
@@ -472,7 +473,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   const calFeed = route.match(/^\/calendar\/feed\/([0-9a-f]{40})\.ics$/);
   if (calFeed && (method === 'GET' || method === 'HEAD')) {
     const { handleCalendarFeed } = await import('./routes/calendar.ts');
-    const res = await handleCalendarFeed(calFeed[1]);
+    const res = await handleCalendarFeed(calFeed[1], req);   // builder item 690: with its limit
     return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
   }
 

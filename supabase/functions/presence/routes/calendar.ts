@@ -51,8 +51,15 @@ export async function handleCalendarLink(req: Request, site: SiteRow, principal:
 
 const plain = (status: number, body: string) => new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 
-export async function handleCalendarFeed(token: string): Promise<Response> {
+/** Builder item 690 (review L12 #16a): every other public door has a limit. A calendar app reads a
+ *  feed every few minutes at most; a caller trying tokens is held back before the text search runs. */
+export const FEED_READS_PER_HOUR = { token: 120, address: 600 };
+export async function handleCalendarFeed(token: string, req?: Request): Promise<Response> {
   if (!FEED_TOKEN_RE.test(token)) return plain(404, 'This calendar link isn’t valid.');
+  const { rateAllow, clientIp } = await import('../lib/ratelimit.ts');
+  if (!(await rateAllow(`cal:feed:tok:${token}`, FEED_READS_PER_HOUR.token, 3600)) || (req && !(await rateAllow(`cal:feed:ip:${clientIp(req)}`, FEED_READS_PER_HOUR.address, 3600)))) {
+    return new Response('Too many calendar reads just now. Your calendar app tries again by itself.', { status: 429, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '600', 'X-Robots-Tag': 'noindex' } });
+  }
   // the token is hex-only (checked above), so it is safe inside the filter
   const found = await svc(`presence_sales_templates?kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.calendarFeed)}&deleted_at=is.null&body=like.*${token}*&select=site_id,body&limit=2`);
   if (!found.ok) return plain(503, 'The calendar is unavailable just now.');

@@ -10,6 +10,7 @@ import {
   resolvePrincipal, ROLE_RANK, type Principal,
 } from '../_shared/auth.ts';
 import { appBase } from '../_shared/app_url.ts';
+import { greetingName } from '../_shared/tools/email.ts';   // builder item 690: the free tools' safe greeting
 
 const RESEND_KEY = Deno.env.get('RESEND_KEY') || '';
 const ERIC = 'eric@davisdigitalstudio.com';
@@ -165,6 +166,29 @@ async function durableRateCheck(bucketKey: string): Promise<'allowed' | 'limited
   } catch (_) {
     return 'error';
   }
+}
+
+// ── Builder item 690 (review 22 #10, L01 #7): the main site's contact form ──
+// It emailed "Thanks for reaching out, <any 200 typed characters>" from Eric's own address to any
+// address typed, with no person check and no daily ceiling. Now: a hidden trap field, ten sends a
+// day from one address, fifty thank-you emails a day in all, the greeting is a first name only
+// (letters, 30 at most, as the free tools greet), and a failed save never hands back the
+// database's own words (the page falls back to Formspree on any answer that isn't ok).
+export const LEAD_LIMITS = { perAddressDay: 10, acksPerDay: 50 };
+export function leadAckHeading(name: unknown): string {
+  const first = greetingName(name);
+  return `Thanks for reaching out${first ? `, ${first}` : ''}`;
+}
+/** One more against a daily ceiling (the rate_hit table, the UTC day as its window). Allowed when
+ *  the count can't be read: the minute limiter still stands. */
+async function dayCeiling(bucket: string, max: number): Promise<boolean> {
+  try {
+    if (!SB_SERVICE) return true;
+    const day = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000).toISOString();
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/rate_hit`, { method: 'POST', headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_bucket: bucket, p_window: day, p_max: max }), signal: AbortSignal.timeout(2500) });
+    if (!r.ok) return true;
+    return (await r.json()) !== false;
+  } catch { return true; }
 }
 
 // json() moved to ../_shared/http.ts — M1 extraction.
@@ -504,6 +528,9 @@ serveWithRequestCors(async (req) => {
       };
 
       if (!SB_SERVICE) return json({ error: 'no service key' }, 500, reqCors);
+      // builder item 690: a filled trap field is a script, answered as a success with nothing written
+      if (String(body._hp || '').trim()) return json({ ok: true }, 200, reqCors);
+      if (!(await dayCeiling(`lead:day:${clientIp(req)}`, LEAD_LIMITS.perAddressDay))) return json({ error: 'rate_limited', message: 'That’s a lot of messages from here today. Please email instead.' }, 429, reqCors);
       const lname    = String(body.name || '').slice(0, 200) || null;
       const lemail   = String(body.email || '').slice(0, 200) || null;
       const lphone   = String(body.phone || '').slice(0, 60) || null;
@@ -519,7 +546,7 @@ serveWithRequestCors(async (req) => {
         last_actor: 'them',
       };
       const created = await leadDb('leads', 'POST', row);
-      if (!created.ok) return json({ error: 'lead_create_failed', detail: created.detail }, 200, reqCors);
+      if (!created.ok) { console.warn('[lead_intake] leads insert failed', JSON.stringify(created.detail ?? null).slice(0, 300)); return json({ error: 'lead_create_failed', message: 'That didn’t send just now. Please try again in a minute.' }, 502, reqCors); }   // builder item 690: never the database's words
       const lead = Array.isArray(created.data) ? created.data[0] : created.data;
 
       if (lead && lead.id && (lmessage || lsubject)) {
@@ -567,10 +594,10 @@ serveWithRequestCors(async (req) => {
       // CLIENT_OPTS (from Eric, real Reply-To — replying continues the thread).
       // Best-effort: the lead is already recorded and Eric already notified.
       let ackEmailed = false;
-      if (lemail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lemail)) {
+      if (lemail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lemail) && await dayCeiling('lead:acks:day', LEAD_LIMITS.acksPerDay)) {
         try {
           ackEmailed = await emailOk(lemail, `Thanks for reaching out to Davis Digital Studio`,
-            notifyShell(`Thanks for reaching out${lname ? `, ${lname}` : ''}`, [
+            notifyShell(leadAckHeading(lname), [
               `I got your message and I'll get back to you personally, usually within one business day.`,
               `In the meantime, feel free to reply to this email with anything else you'd like me to know.`,
               `— Eric Davis, Davis Digital Studio`,

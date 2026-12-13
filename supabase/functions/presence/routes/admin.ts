@@ -453,10 +453,17 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
     if (fresh instanceof Response) return fresh;
     const removed = await setCustomDomain(site.netlify_site_id, null);
     if (!removed.ok) { console.warn(`[domain] remove failed for site ${site.id}: ${removed.error || 'unknown'}`); return json({ error: 'domain_failed', message: 'The domain couldn’t be removed just now. Try again in a minute.' }, 502, cors); }
+    // builder item 671 (review 22 #14): the site must forget the domain too, before anything else
+    // goes, or the app shows a domain the host no longer serves. A save that didn't go puts the
+    // host back as it was, and says so; the hosting name and the forwards stay as they were.
+    const forgot = await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: null }) }).catch(() => null);
+    if (!forgot || !forgot.ok) {
+      await setCustomDomain(site.netlify_site_id, site.custom_domain).catch(() => null);
+      return json({ error: 'not_saved', message: 'The domain couldn’t be removed just now, so it is still connected. Please try again in a moment.' }, 502, cors);
+    }
     // builder item 550: the site's hosting name goes with the domain, its record first (it stays held if that fails)
     await releaseHostingName(site, principal.email || 'studio').catch(() => false);
     if ((removed.site?.domain_aliases || []).length) await setDomainAliases(site.netlify_site_id, []).catch(() => null);   // nothing left to send them on to
-    await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: null }) });
     await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'delete', summary: `Removed domain ${site.custom_domain}`, principal, provenance: 'human' });
     await afterResponse(republishSoon(site.id, principal));   // builder item 523: the pages give the built-in address again
     await afterResponse(tellOwnerAndStudio({ id: site.id, client_id: (site as { client_id?: string | null }).client_id || null },
