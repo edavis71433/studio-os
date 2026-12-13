@@ -123,13 +123,13 @@ test.describe('item 486 — the words about the website', () => {
     await expect(page.locator(`[data-pstatus="${PID}"]`)).toHaveText('In progress');
   });
 
-  test('item 489 — hosted elsewhere: the studio looks after it from here, at the address on file, never the host’s own', async ({ page }) => {
+  test('item 489 — hosted elsewhere: the studio keeps an eye on it (builder item 657), at the address on file, never the host’s own', async ({ page }) => {
     await home(page, { data: { published: true, elsewhere: true, month: null, search: null, site: { url: 'https://bakery.example', last_published_at: null } } });
     await expect(page.locator('#hero-site .hkick')).toHaveText('Your website · bakery.example');
     await expect(page.locator('#hero-site .hline')).toHaveText('Your website is live.');
-    await expect(page.locator('#hero-site .hsub')).toHaveText('Marlow & Co looks after it from here.');
+    await expect(page.locator('#hero-site .hsub')).toHaveText('It’s hosted elsewhere; Marlow & Co keeps an eye on it.');   // builder item 657: it watches it, it doesn't look after it
     await expect(page.locator('#home-website h3')).toHaveText('Your website is live at bakery.example.');
-    await expect(page.locator('#home-website .wslead')).toHaveText('Marlow & Co looks after it from here. Its visits aren’t counted in your portal.');
+    await expect(page.locator('#home-website .wslead')).toHaveText('It’s hosted elsewhere; Marlow & Co keeps an eye on it. Its visits aren’t counted in your portal.');
     await expect(page.locator('#main')).not.toContainText('own host');
     // builder item 646: its project says what Home and Customers say, never that "we're still finishing" it
     await expect(page.locator(`[data-pstatus="${PID}"]`)).toHaveText('Hosted elsewhere');

@@ -133,7 +133,8 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
   }
 
   // last publish
-  const publish: Fact = watched ? { state: 'off', words: 'On their own host' }
+  // builder item 657: a watched site says "Hosted elsewhere", the one live rule's word (lib/site_live.ts), as every other page does
+  const publish: Fact = watched ? { state: 'off', words: 'Hosted elsewhere' }
     : x.failedPublishAt && (!s.last_published_at || Date.parse(x.failedPublishAt) > Date.parse(s.last_published_at)) ? { state: 'attention', words: `A publish failed ${shortDate(x.failedPublishAt)}`, href: '/sites.html' }
     : s.last_published_at ? { state: 'ok', words: shortDate(s.last_published_at) }
     : { state: 'ok', words: 'Published' };

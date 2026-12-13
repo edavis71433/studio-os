@@ -122,7 +122,7 @@ test.describe('item 258 — a website hosted elsewhere', () => {
     await installApp(page, { api: CLIENT_API({ '/client/website-stats': { data: { published: true, elsewhere: true, month: null, search: null, site: { url: 'https://bacchus.example', last_published_at: null } } } }) });
     await page.goto('/client.html');
     // builder item 489: the studio looks after it, in words a client knows (never "its own host")
-    await expect(page.locator('#home-website').getByText('Marlow & Co looks after it from here. Its visits aren’t counted in your portal.')).toBeVisible();
+    await expect(page.locator('#home-website').getByText('It’s hosted elsewhere; Marlow & Co keeps an eye on it. Its visits aren’t counted in your portal.')).toBeVisible();
   });
 });
 

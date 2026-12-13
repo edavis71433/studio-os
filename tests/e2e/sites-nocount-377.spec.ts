@@ -26,6 +26,14 @@ test('377: a hosted site’s menu offers to stop counting this device’s visits
   const item = page.getByRole('menuitem', { name: 'Don’t count my visits on this device' });
   await expect(item).toHaveAttribute('href', 'https://bistro.example/?dds-nocount=1');
   await expect(item).toHaveAttribute('target', '_blank');
+  // builder item 657 (Dec 12 live check): a click fired by a script opened no tab, as a browser opens a
+  // new tab only from a person's own press. A real press opens the site once, at the address that keeps
+  // the note (the site is answered here, so nothing leaves this machine).
+  await page.context().route('https://bistro.example/**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html lang="en"><head><title>Bistro Nine</title></head><body></body></html>' }));
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), item.click()]);
+  await tab.waitForLoadState('domcontentloaded');
+  expect(tab.url()).toBe('https://bistro.example/?dds-nocount=1');
+  await tab.close();
   await page.keyboard.press('Escape');
   await page.locator('.scard[data-site="s2"] [data-menu="s2"]').click();
   await expect(page.getByRole('menuitem', { name: 'Don’t count my visits on this device' })).toHaveCount(0);

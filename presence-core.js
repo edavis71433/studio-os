@@ -3909,7 +3909,9 @@ function renderBookings(wrap, appts) {
   // builder item 581: a booking with only a phone is never emailed, so the card doesn't promise it
   const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way.");
   const alist = el("div"); alist.style.cssText = "display:grid;gap:10px";
-  if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. Once your site is live and a service is set up, bookings appear here."));
+  // builder item 657: it said "once your site is live and a service is set up" on a live site with a service
+  const bkLive = siteIsLive(), bkServices = BK.types.length > 0;
+  if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. " + (bkLive && bkServices ? "Bookings customers make on your site appear here." : bkServices ? "Once your site is live, bookings appear here." : bkLive ? "Once a service is set up, bookings appear here." : "Once your site is live and a service is set up, bookings appear here.")));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
   if (BK.types.length) c4.appendChild(bkAddBooking());   // builder item 544: a booking taken by phone
   c4.appendChild(alist);
@@ -4012,7 +4014,7 @@ let HOWTOS_JS = null;
 function loadHowtos() {
   if (window.DDSHowtos) return Promise.resolve(window.DDSHowtos);
   if (!HOWTOS_JS) HOWTOS_JS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/howtos.js?v=02debcae";
+    const s = document.createElement("script"); s.src = "/howtos.js?v=ed6a5ef7";
     s.onload = () => window.DDSHowtos ? res(window.DDSHowtos) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);

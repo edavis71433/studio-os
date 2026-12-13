@@ -8,7 +8,7 @@
 // saw on the ops row (migration 0435, presence_ops_state.own_domain) for Health to show.
 // Never throws; before 0435 it does nothing.
 import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
-import { rdapLookupDetailed, expiryRung, expiryWords } from '../lib/rdap.ts';
+import { rdapLookupDetailed, expiryRung, expiryWords, withStop } from '../lib/rdap.ts';
 import { dnsRecords, dnsRecordsSure, guessRegistered, mailHosts } from '../lib/domain_health.ts';
 import { appBase } from '../../_shared/app_url.ts';
 
@@ -43,9 +43,9 @@ export function ownDomainLine(d: OwnDomain | null | undefined, nowIso: string): 
   if (!d || !d.domain) return null;
   if (!d.expires_at) return { words: `${d.domain}, the studio’s own: ${d.lookup === 'failed' ? 'its registry didn’t answer at the last check' : 'its renewal date isn’t public'}.`, soon: false };
   const days = Math.floor((Date.parse(d.expires_at) - Date.parse(nowIso)) / DAY);
-  if (days <= 30) return { words: `${d.domain}, the studio’s own, ${expiryWords(d.domain, days, d.registrar).when}${d.registrar ? ' at ' + d.registrar : ''}.`, soon: true };
+  if (days <= 30) return { words: withStop(`${d.domain}, the studio’s own, ${expiryWords(d.domain, days, d.registrar).when}${d.registrar ? ' at ' + d.registrar : ''}`), soon: true };
   const on = new Date(d.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  return { words: `${d.domain}, the studio’s own, renews ${on}${d.registrar ? ' at ' + d.registrar : ''}.`, soon: false };
+  return { words: withStop(`${d.domain}, the studio’s own, renews ${on}${d.registrar ? ' at ' + d.registrar : ''}`), soon: false };   // builder item 657: "NameCheap, Inc.." had two stops
 }
 
 /** Once a day: read it, remind once per rung, keep what was seen. How many reminders went. */

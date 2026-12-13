@@ -61,7 +61,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
 
   const w = { id: uuid('b'), name: 'Cedar Dental', edition: 'monitor', status: 'ready', last_published_at: null, custom_domain: 'cedar-dental.example', uptime_ok: true, uptime_fail_streak: 0, uptime_checked_at: '2026-12-06T17:50:00Z' };
   const wr = HS.healthSiteRow(w, NONE, NOW, 'November');
-  ok('a watched site: answering, padlock answers securely, publish is their host’s', wr.watched && wr.online.words === 'Answering, checked 10 minutes ago' && wr.padlock.state === 'ok' && wr.publish.words === 'On their own host' && wr.publish.state === 'off');
+  ok('a watched site: answering, padlock answers securely, publish is their host’s', wr.watched && wr.online.words === 'Answering, checked 10 minutes ago' && wr.padlock.state === 'ok' && wr.publish.words === 'Hosted elsewhere' && wr.publish.state === 'off');   // builder item 657: the one live rule's word
   const noAddr = HS.healthSiteRow({ ...w, custom_domain: null }, NONE, NOW, 'November');
   ok('…with no address yet, it says to add it on its Sites card', noAddr.domain.state === 'attention' && noAddr.domain.href === '/sites.html' && noAddr.online.state === 'off');
 
@@ -106,7 +106,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   ok('…speed from real visits, and last month’s 42 clicks from Google', pine.speed.words === 'Fast for most visitors' && pine.google.words === '42 clicks from Google search in November', JSON.stringify([pine.speed, pine.google]));
   ok('…a failure a month ago doesn’t count against today’s site', pine.publish.state === 'ok' && body.data.month_label === 'November' && body.data.partial === false);
   const oak = rows.find((r) => r.name === 'Oak & Iron');
-  ok('…the watched one is on its own host, at the address the studio gave it', oak.watched === true && oak.address === 'https://oak-and-iron.example/' && oak.publish.words === 'On their own host');
+  ok('…the watched one is on its own host, at the address the studio gave it', oak.watched === true && oak.address === 'https://oak-and-iron.example/' && oak.publish.words === 'Hosted elsewhere');
   ok('reads only: nothing was written', !db.log.some((l) => l.method !== 'GET'));
 
   db.fail.add('presence_visits');
