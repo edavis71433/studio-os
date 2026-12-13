@@ -491,7 +491,7 @@ const stateOf = (n) => moneyState(inv(n), TODAY);
   const again = await stripeEvent('charge.dispute.created', stripe.disputes.du_test1aaaa, { id: 'evt_dec13_d' });
   const ln = lines(/^dispute:/)[0];
   ok('L02 #2: Stripe’s repeat puts "Disputed, answer by" on the studio’s list (was told to nobody, the deadline lost)', again.status === 200 && !!ln && ln.status === 'active', JSON.stringify(notices().map((x) => x.period)));
-  ok('L02 #3: the deadline says the studio’s day and the time: "Answer by Nov 30, 3:59 PM" (was "Nov 30", the evening already too late)', !!ln && /Answer by Nov 30, 3:59 PM$/.test(ln.headline), ln?.headline);
+  ok('L02 #3: the deadline says the studio’s day and the time: "Answer by Nov 30, 3:59 PM" (was "Nov 30", the evening already too late)', !!ln && /Answer by Nov 30(, 2026)?, 3:59 PM$/.test(ln.headline), ln?.headline);   // the year shows once it isn't this one (the time-travel run)
   ok('L02 #3: a deadline early in a UTC day reads the day before in Burbank, with its time', CR.dueDay('2026-12-01T05:00:00Z', '2026-11-16T00:00:00Z', 'America/Los_Angeles') === 'Nov 30, 9:00 PM' && CR.dueDay('2026-12-01T05:00:00Z', '2026-11-16T00:00:00Z') === 'Dec 1');
 }
 
