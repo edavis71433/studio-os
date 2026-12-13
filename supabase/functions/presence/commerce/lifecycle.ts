@@ -29,7 +29,7 @@ import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
 import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, dnsRecords, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
 import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
-import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
+import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, FORWARDS_PER_ROUND, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
 import { caaMemo, caaBlock, caaWords, type CaaLookup } from '../lib/caa.ts';   // builder item 553
 import { studioWantsEmail } from '../lib/site_notify.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
@@ -622,7 +622,9 @@ type SslNow = Awaited<ReturnType<typeof sslStatus>>;
  *  record that keeps it off when one does. At most FORWARDS_PER_ROUND of them a site a day. A
  *  lookup that fails keeps yesterday's dates, as the main domain's does (lookupPatch). */
 async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl: SslNow | null, nowIso: string, caa: CaaLookup): Promise<{ checks: ForwardCheck[]; registered: Map<string, string> }> {
-  const groups = forwardGroups(forwardsOf(nfSite.domain_aliases || [], site.custom_domain));
+  // builder item 747: past FORWARDS_PER_ROUND, the window moves along a day at a time
+  const names = forwardsOf(nfSite.domain_aliases || [], site.custom_domain);
+  const groups = forwardGroups(names, FORWARDS_PER_ROUND, Math.floor(Date.parse(nowIso) / 86_400_000) * FORWARDS_PER_ROUND);
   const registered = new Map<string, string>();
   if (!groups.length) return { checks: [], registered };
   const target = nfSite.default_domain.toLowerCase();
@@ -646,6 +648,10 @@ async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl
       padlock: pad.padlock, pending_since: pad.pending_since, blocked_by: blocked, checked_at: nowIso,
     });
   }
+  // item 747: the forwards not watched today keep their last check, so the Domains page lists them all
+  const today = new Set(checks.map((c) => c.domain));
+  for (const g of forwardGroups(names, Infinity)) { const prev = before.get(g.domain); if (!today.has(g.domain) && prev) checks.push(prev); }
+  checks.sort((a, b) => a.domain.localeCompare(b.domain));
   return { checks, registered };
 }
 

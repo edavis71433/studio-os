@@ -70,7 +70,7 @@ function popupFiles(p: PopupSettings, files: string[], offeringPath: string): Se
   return new Set(p.picked.map((k) => (k.startsWith('page:') ? `${k.slice(5)}/index.html` : key[k])).filter(Boolean));
 }
 
-interface PopupContent { settings?: { popup?: unknown; industry?: string; blocks?: unknown[]; pages?: Array<{ slug?: string; blocks?: unknown[] }> }; offerings?: Array<{ name?: string; sort_order?: number }> }
+interface PopupContent { settings?: { popup?: unknown; industry?: string; blocks?: unknown[]; pages?: Array<{ slug?: string; blocks?: unknown[] }> }; offerings?: Array<{ name?: string; sort_order?: number }>; locations?: Array<{ timezone?: string | null; sort_order?: number }> }
 /** Item 148: the pop-up on its pages, and a dialog for each form a "#form-<id>" link on
  *  a page asks for. Runs before injectSender, so these forms get the page's sender too. */
 export function injectPopup(fileMap: FileMap, content: PopupContent | null | undefined, site: { formEndpoint?: string }): FileMap {
@@ -83,7 +83,9 @@ export function injectPopup(fileMap: FileMap, content: PopupContent | null | und
   const pages = Object.keys(fileMap).filter((k) => k.endsWith('.html') && !NEVER.has(k) && typeof fileMap[k] === 'string' && !(fileMap[k] as string).includes('http-equiv="refresh"'));
   const onPop = p ? popupFiles(p, pages, vocabFor(content?.settings?.industry).offeringPath) : new Set<string>();
   if (!onPop.size && !forms.size) return fileMap;
-  const pop = p ? popupTags(p, site.formEndpoint) : '';
+  // builder item 747 (review Dec 13, L09 #14): the pop-up's first and last days are the business's
+  const tz = [...(content?.locations || [])].sort((a, b) => (a?.sort_order ?? 0) - (b?.sort_order ?? 0))[0]?.timezone || 'America/Los_Angeles';
+  const pop = p ? popupTags(p, site.formEndpoint, tz) : '';
   const out: FileMap = { ...fileMap };
   for (const k of pages) {
     let html = fileMap[k] as string;

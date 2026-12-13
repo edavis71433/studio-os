@@ -47,7 +47,7 @@ export function normalizeFooterColumns(raw: unknown): FooterColumn[] {
       if (label && href) links.push({ label, href });
     }
     const title = words(x.title, TITLE_MAX);
-    if (links.length) out.push({ title, links });
+    if (links.length || title) out.push({ title, links });   // item 747: a title with no links is kept, as said above
   }
   return out;
 }

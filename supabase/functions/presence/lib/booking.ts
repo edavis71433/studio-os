@@ -371,9 +371,17 @@ export function generateSlots(input: SlotGenInput): string[] {
     .filter((b): b is { a: number; z: number } => b.a != null && b.z != null);
 
   const out: string[] = [];
+  // builder item 747 (review Dec 13, L04 #9): hours that overlap (9 to 12 and 11 to 2) offered 11:00
+  // twice; the day's ranges are sorted and overlapping ones joined first
+  const ranges: Array<[number, number]> = [];
   for (const range of config.date_hours?.[date] || config.weekly[dow] || []) {   // item 291: a holiday's own hours first
     const rs = hhmmToMin(range.start), re = hhmmToMin(range.end);
-    if (rs == null || re == null) continue;
+    if (rs != null && re != null && re > rs) ranges.push([rs, re]);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const joined: Array<[number, number]> = [];
+  for (const r of ranges) { const last = joined[joined.length - 1]; if (last && r[0] < last[1]) last[1] = Math.max(last[1], r[1]); else joined.push([r[0], r[1]]); }
+  for (const [rs, re] of joined) {
     for (let m = rs; m + dur <= re; m += config.slot_interval_min) {
       const startAbs = dateMin(date, m);
       if (startAbs == null) continue;

@@ -21,7 +21,7 @@ export interface ValidationResult {
 }
 
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const TIME_RE = /^([01]\d|2[0-4]):[0-5]\d$/;
+const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;   // builder item 747: 24:00 is midnight; 24:59 is no time
 
 export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest): ValidationResult {
   const b: ValidationResult['blockers'] = [];

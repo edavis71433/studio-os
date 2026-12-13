@@ -126,6 +126,8 @@ const CAP = { title: 120, label: 200, help: 300, placeholder: 100, choice: 120, 
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Builder item 747 (review Dec 13, L06 #14): a day that exists ("2026-02-31" and "2026-99-99" passed). */
+const realDate = (v: string): boolean => { if (!ISO_DATE_RE.test(v)) return false; const t = Date.parse(`${v}T00:00:00Z`); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v; };
 const s = (x: unknown, n: number): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const slug = (x: unknown, n: number): string =>
   String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, n);
@@ -167,7 +169,8 @@ export function normalizeFormDefinition(raw: unknown):
     const type = rawType as FormFieldType;
 
     let key = slug(f.key, CAP.id) || slug(label, CAP.id) || `field_${i + 1}`;
-    while (seen.has(key)) key = `${key}_${i}`;
+    // item 747: a repeated key stays within 40 characters, so a rule can name it
+    for (let n = i; seen.has(key); n++) key = `${key.slice(0, CAP.id - String(n).length - 1)}_${n}`;
     seen.add(key);
 
     const field: FormField = { key, label, type };
@@ -361,7 +364,7 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
         out[field.key] = String(n); break;
       }
       case 'date':
-        if (!ISO_DATE_RE.test(val)) return { ok: false, error: `Please pick a valid date for ${field.label}.`, field: field.key };
+        if (!realDate(val)) return { ok: false, error: `Please pick a valid date for ${field.label}.`, field: field.key };
         if (typeof field.min === 'string' && val < field.min) return { ok: false, error: `${field.label} is too early.`, field: field.key };
         if (typeof field.max === 'string' && val > field.max) return { ok: false, error: `${field.label} is too late.`, field: field.key };
         out[field.key] = val; break;
@@ -383,8 +386,16 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
   // derive contact/message so the lead still reaches the inbox + CRM unchanged.
   const firstOf = (types: FormFieldType[]) => def.fields.find((f) => types.includes(f.type) && visible.has(f.key) && out[f.key]);
   const emailF = firstOf(['email']); const phoneF = firstOf(['phone']);
-  const nameF = def.fields.find((f) => f.type === 'text' && /name/i.test(f.key + f.label) && out[f.key])
-    || def.fields.find((f) => f.type === 'text' && visible.has(f.key) && out[f.key]);
+  // item 747 (L06 #14): the person's own name box, not the first with "name" in it ("Business name",
+  // "Pet's name" came first on some forms and became the contact's name)
+  const isText = (f: FormField) => f.type === 'text' && visible.has(f.key) && !!out[f.key];
+  const said = (f: FormField) => `${f.key.replace(/_/g, ' ')} ${f.label}`.toLowerCase();
+  const OTHER_NAME = /\b(?:business|company|organi[sz]ation|shop|store|brand|pet|dog|cat|horse|child|kid|baby|son|daughter|student|patient|event|team|school|venue|project|domain|site|website|street|user)\b/;
+  const nameF = def.fields.find((f) => isText(f) && /^(?:your |full |first |contact |customer )?name\b/.test(f.label.trim().toLowerCase()))
+    || def.fields.find((f) => isText(f) && /\bname\b/.test(said(f)) && !OTHER_NAME.test(said(f)))
+    || def.fields.find((f) => isText(f) && /name/.test(said(f)) && !OTHER_NAME.test(said(f)))
+    || def.fields.find((f) => isText(f) && !/name/.test(said(f)))
+    || def.fields.find((f) => isText(f));
   const msgF = firstOf(['textarea']);
   const email = emailF ? out[emailF.key] : '';
   const phone = phoneF ? out[phoneF.key] : '';

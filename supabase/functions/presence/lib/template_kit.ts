@@ -1236,13 +1236,19 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Multi-page: the owner's own pages, each rendered with the SAME shell/nav/footer
     // and the shared block engine — so a custom page is a first-class page of the site.
     // (Their slugs never take a built-in page's: lib/page_ops.ts RESERVED_PAGE_SLUGS.)
+    // builder item 747 (review Dec 13, 25 #20i): a reviews wall on a page of its own (the ready-made
+    // Reviews page) told Google nothing, since only the home page's was read. With none on the home
+    // page, the first own page with one carries the business with its reviews.
+    let reviewsShown = !!rSchema;
     for (const cp of (c.settings?.pages || [])) {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
       const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place });
+      const cpReviews = reviewsShown ? null : reviewsSchema(cp.blocks, snapshot.created_at);
+      if (cpReviews) reviewsShown = true;
       page(`/${cp.slug}/`, {
         ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(ownWords(cp.blocks)) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),
         ogImage: firstPhoto(cp.blocks),
-        ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
+        ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...(cpReviews ? [{ ...ldBiz, ...cpReviews }] : []), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
         active: `page:${cp.slug}`,
         body: `${band(look, `<h1>${esc(cp.title)}</h1>`)}${cblocks.map((b, k) => (k ? b.html : onceNamed(b.html, cp.title))).join('')}`,
       });

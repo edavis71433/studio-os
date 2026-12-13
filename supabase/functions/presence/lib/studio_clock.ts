@@ -15,14 +15,15 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as
 
 /** One site's time zone ('' when it has none: localClock then uses the default). */
 export async function studioZone(siteId: string): Promise<string> {
-  try { return String(rows(await svc(`presence_locations?site_id=eq.${siteId}&select=timezone&limit=1`))[0]?.timezone || ''); } catch { return ''; }
+  // builder item 747 (review Dec 13, L09 #13): the main location's, so two zones never take turns
+  try { return String(rows(await svc(`presence_locations?site_id=eq.${siteId}&select=timezone&order=sort_order.asc&limit=1`))[0]?.timezone || ''); } catch { return ''; }
 }
 /** Several sites' zones in one read: site id → zone ('' for none). */
 export async function studioZones(siteIds: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const ids = [...new Set(siteIds.filter(Boolean))];
   if (!ids.length) return out;
-  try { for (const r of rows(await svc(`presence_locations?site_id=in.(${ids.join(',')})&select=site_id,timezone`))) out.set(String(r.site_id), String(r.timezone || '')); } catch { /* the default zone */ }
+  try { for (const r of rows(await svc(`presence_locations?site_id=in.(${ids.join(',')})&select=site_id,timezone&order=sort_order.asc`))) if (!out.has(String(r.site_id))) out.set(String(r.site_id), String(r.timezone || '')); } catch { /* the default zone */ }
   return out;
 }
 

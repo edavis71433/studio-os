@@ -17,7 +17,7 @@ import { tableMissing } from './table_missing.ts';
 import { isImageMime } from './media.ts';
 import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDevLayer, SiteBlock } from './render_types.ts';
 import { validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from './devmode.ts';
-import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, type BlockResolveExtras } from './site_blocks.ts';
+import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, type BlockResolveExtras, type MediaRefFn } from './site_blocks.ts';
 import { esc, attr, safeHref } from './markdown.ts';
 import { linkedRefIds, resolveLinkedBlocksTracked } from './linked_sections.ts';
 import { RESERVED_PAGE_SLUGS } from './page_ops.ts';
@@ -69,7 +69,7 @@ export interface MediaManifestEntry {
   variants: Array<{ name: string; width: number; format: VariantFormat; output_path: string }>;
 }
 
-function manifestEntry(m: MediaRow, manifest: TemplateManifest): MediaManifestEntry {
+function manifestEntry(m: MediaRow, manifest: TemplateManifest, withOriginal = false): MediaManifestEntry {
   // DL-FILES: a NON-image file (a PDF Download) is deployed as its ORIGINAL, byte
   // for byte — NEVER image-transformed (that would fail the deploy). Images keep
   // the exact same variant manifest as before, so their output is byte-identical.
@@ -83,10 +83,12 @@ function manifestEntry(m: MediaRow, manifest: TemplateManifest): MediaManifestEn
     media_id: m.id, storage_path: m.storage_path,
     // Emit BOTH formats at every width: WebP (universal) + AVIF (smaller, modern).
     // The render offers both via <picture>; fetchVariants generates both files.
-    variants: Object.entries(manifest.image_variants).flatMap(([name, v]) => ([
+    variants: [...Object.entries(manifest.image_variants).flatMap(([name, v]) => ([
       { name, width: v.width, format: 'webp' as VariantFormat, output_path: variantPath(m.storage_path, v.width, 'webp') },
       { name: `${name}_avif`, width: v.width, format: 'avif' as VariantFormat, output_path: variantPath(m.storage_path, v.width, 'avif') },
     ])),
+    // builder item 760: a photo a Download section offers goes up as uploaded too
+    ...(withOriginal ? [{ name: 'original', width: 0, format: 'original' as VariantFormat, output_path: originalPath(m.storage_path, String(m.mime ?? '')) }] : [])],
   };
 }
 
@@ -94,7 +96,7 @@ function manifestEntry(m: MediaRow, manifest: TemplateManifest): MediaManifestEn
 const setNumber = (v: unknown) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 const hasFocal = (m: MediaRow) => setNumber(m.focal_x) && setNumber(m.focal_y);
 
-function toRef(m: MediaRow | undefined, manifest: TemplateManifest): MediaRef | null {
+function toRef(m: MediaRow | undefined, manifest: TemplateManifest, withOriginal = false): MediaRef | null {
   if (!m) return null;
   // DL-FILES: a NON-image file (a PDF document) has no image transform — it carries
   // no `variants` and instead points at its ORIGINAL, deployed verbatim. Images are
@@ -106,7 +108,7 @@ function toRef(m: MediaRow | undefined, manifest: TemplateManifest): MediaRef | 
   if (isImg) for (const [name, v] of Object.entries(manifest.image_variants)) variants[name] = variantPath(m.storage_path, v.width);
   return {
     alt: m.alt_text, variants, width: m.width ?? undefined, height: m.height ?? undefined,
-    ...(isImg ? {} : { original: originalPath(m.storage_path, String(m.mime ?? '')) }),
+    ...(isImg && !withOriginal ? {} : { original: originalPath(m.storage_path, String(m.mime ?? '')) }),   // item 760: a Download's photo too
     // Phase CP-2: focal point (0-100 %) — consumed wherever a template crops. Only when the
     // owner set one: a column never set is null, and Number(null) is 0, which cropped every
     // such photo from its top-left corner (Dec 13 review, 02 #2). None means the middle.
@@ -118,13 +120,13 @@ function toRef(m: MediaRow | undefined, manifest: TemplateManifest): MediaRef | 
  *  buildSnapshot makes. For a post published on its own (lib/post_publish.ts). Pure. */
 export function mediaResolver(media: MediaRow[], manifest: TemplateManifest): { ref: (id: string | null | undefined) => MediaRef | null; used: () => MediaManifestEntry[] } {
   const byId = new Map<string, MediaRow>(media.map((m) => [String(m.id).toLowerCase(), m]));
-  const seen = new Set<string>();
-  const ref = (id: string | null | undefined): MediaRef | null => {
+  const seen = new Set<string>(), originals = new Set<string>();
+  const ref = (id: string | null | undefined, opts?: { original?: boolean }): MediaRef | null => {
     const m = id ? byId.get(String(id).toLowerCase()) : undefined;
-    if (m) seen.add(String(m.id).toLowerCase());
-    return toRef(m, manifest);
+    if (m) { seen.add(String(m.id).toLowerCase()); if (opts?.original) originals.add(String(m.id).toLowerCase()); }
+    return toRef(m, manifest, !!opts?.original);
   };
-  return { ref, used: () => [...seen].sort().map((id) => manifestEntry(byId.get(id)!, manifest)) };
+  return { ref, used: () => [...seen].sort().map((id) => manifestEntry(byId.get(id)!, manifest, originals.has(id))) };
 }
 
 /** Build the sanitized dev layer from the raw row, or null when there's nothing
@@ -151,7 +153,7 @@ export function buildDevLayer(row: { theme_tokens?: unknown; custom_css?: unknow
 export function composeBlocks(
   raw: unknown[],
   lookup: (id: string) => unknown,
-  ref: (id: string) => MediaRef | null,
+  ref: MediaRefFn,
   extras?: BlockResolveExtras,
   keepEmpty = false,
 ): { blocks: SiteBlock[]; src: number[] } {
@@ -386,12 +388,12 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   const googleWall = Array.isArray(rows.presence_google_reviews) && rows.presence_google_reviews.length > 0;   // builder item 545
 
   const mediaById = new Map<string, MediaRow>((media as MediaRow[]).map((m) => [m.id, m]));
-  const usedMedia = new Set<string>();
-  const ref = (id: string | null | undefined): MediaRef | null => {
+  const usedMedia = new Set<string>(), originals = new Set<string>();   // item 760: a Download's photos
+  const ref = (id: string | null | undefined, opts?: { original?: boolean }): MediaRef | null => {
     if (!id) return null;
     const m = mediaById.get(id);
-    if (m) usedMedia.add(m.id);
-    return toRef(m, manifest);
+    if (m) { usedMedia.add(m.id); if (opts?.original) originals.add(m.id); }
+    return toRef(m, manifest, !!opts?.original);
   };
 
   const ident = identArr[0] || {};
@@ -556,7 +558,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
     redirects: redirects.map((r: any) => ({ from_path: r.from_path, to_path: r.to_path })),
   };
 
-  const mediaManifest: MediaManifestEntry[] = [...usedMedia].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest));
+  const mediaManifest: MediaManifestEntry[] = [...usedMedia].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest, originals.has(id)));
 
   // Phase B1: the Developer-Mode layer rides in the snapshot as a sibling of
   // content. Re-sanitize here so the snapshot always carries inert values even
@@ -599,8 +601,8 @@ export async function draftSectionHtml(siteId: string, manifest: TemplateManifes
     text.includes('"reviews_wall"') ? q(`presence_google_reviews?site_id=eq.${siteId}&select=id&limit=1`) : Promise.resolve([]),   // builder item 545
   ]);
   const mediaById = new Map<string, MediaRow>((media as MediaRow[]).map((m) => [m.id, m]));
-  const used = new Set<string>();
-  const ref = (id: string | null | undefined): MediaRef | null => { const m = id ? mediaById.get(id) : undefined; if (m) used.add(m.id); return toRef(m, manifest); };
+  const used = new Set<string>(), originals = new Set<string>();
+  const ref = (id: string | null | undefined, opts?: { original?: boolean }): MediaRef | null => { const m = id ? mediaById.get(id) : undefined; if (m) { used.add(m.id); if (opts?.original) originals.add(m.id); } return toRef(m, manifest, !!opts?.original); };
   const approved = reviewsArr as any[];
   const extras = { ...(approved.length ? { reviewsWall: { items: shapeReviewsForDisplay(approved, 24), aggregate: aggregateApproved(approved) } } : {}), ...((googleRows as unknown[]).length ? { googleWall: true } : {}), ...(text.includes('"tool"') ? { tools: normalizeTools((toolRows as Array<{ outside_tools?: unknown }>)[0]?.outside_tools) } : {}) };
   const composed = composeBlocks(rawBlocks, (id) => lib.get(id) ?? null, ref, extras, true);   // item 259: the canvas shows an empty section as a placeholder
@@ -608,7 +610,7 @@ export async function draftSectionHtml(siteId: string, manifest: TemplateManifes
   const hit = rendered.find((r) => r.html.includes(` data-dds-src="${index}"`));
   const html = hit ? hit.html : '';
   // only the photos this section shows: each one's preview address costs a signing call
-  const shown = [...used].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest))
+  const shown = [...used].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest, originals.has(id)))
     .filter((e) => e.variants.some((v) => html.includes(v.output_path)));
   return { html, mediaManifest: shown };
 }

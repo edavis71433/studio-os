@@ -110,6 +110,19 @@ const SINGLETON = new Set<string>(['toc', 'reviews_wall']);
 const NOT_IN_CELL = new Set<string>(['columns', 'cards', 'form', 'toc', 'freeform', 'stack']);
 
 const s = (x: unknown, max: number): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+/** Builder item 747 (review Dec 13, 25 #20b): a link as an owner types it in a banner's link box.
+ *  "contact" is this site's Contact page, "www.partner.com" or "partner.com/menu" a website over
+ *  https, "http://" becomes "https://". The banner's button was dropped without a word for each of
+ *  these. Anything else stays as typed, for the drawing to judge. Pure. */
+export function typedLink(raw: string): string {
+  const u = String(raw || '').trim();
+  if (!u) return '';
+  if (/^http:\/\//i.test(u)) return 'https://' + u.slice(7);
+  if (/^(?:https:|mailto:|tel:|#|\/)/i.test(u)) return u;
+  if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(u)) return `/${u.toLowerCase()}/`;
+  if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}(?:[/?#]\S*)?$/i.test(u) && !/\.(?:pdf|jpe?g|png|gif|webp|docx?|xlsx?|txt)$/i.test(u)) return 'https://' + u;
+  return u;
+}
 // Review Dec 13, 25 #3: words past a section's limit were cut wherever the limit fell, mid-word
 // ("…what you se"). Words that must be cut now end at the last full sentence (or line) in the last
 // two fifths of the limit, else at the last word, with "…"; one long word is cut with "…". Pure.
@@ -503,7 +516,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'cta': {
         const text = sw((b as any).text, 160);
-        if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: s((b as any).url, 300) || undefined } as SiteBlockCtaBanner;
+        if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: typedLink(s((b as any).url, 300)) || undefined } as SiteBlockCtaBanner;
         break;
       }
       case 'gallery': {
@@ -956,7 +969,7 @@ const bigNumber = (b: { number?: unknown; number_label?: unknown }) => ({
 // Item 292: the photo behind a section rides the look. Resolved here like any other photo
 // (through the one ref(), so it lands in the media manifest); gone from the library, the
 // section falls back to its template's own band.
-function lookPhotoIn(b: StoredBlock, ref: (id: string) => MediaRef | null): StoredBlock {
+function lookPhotoIn(b: StoredBlock, ref: MediaRefFn): StoredBlock {
   const look = b.look as BlockLook | undefined;
   if (!look || look.background !== 'photo') return b;
   const { photo_id, ...rest } = look;
@@ -973,7 +986,9 @@ function lookPhotoOut(b: any, idOf: (m: MediaRef) => string | null): any {
   if (!id) { const { background: _bg, veil: _v, ...plain } = rest; return { ...b, look: Object.keys(plain).length ? plain : undefined }; }
   return { ...b, look: { ...rest, photo_id: id } };
 }
-export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => MediaRef | null, extras?: BlockResolveExtras): SiteBlock[] {
+/** The publish's photo resolver: `original` asks for the uploaded file too (a Download section's). */
+export type MediaRefFn = (id: string, opts?: { original?: boolean }) => MediaRef | null;
+export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras?: BlockResolveExtras): SiteBlock[] {
   const out: SiteBlock[] = [];
   for (const raw of blocks) {
     const b = lookPhotoIn(raw, ref);
@@ -1060,7 +1075,9 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
         out.push({ type: 'cards', id: b.id, title: b.title, cards: b.cards.map((c) => ({ heading: c.heading, text: c.text, image: c.image_id ? ref(c.image_id) : null, link: c.link })), ...lk(b) });
         break;
       case 'download': {   // a download with no resolvable file is nothing to offer — drop it
-        const file = b.file_id ? ref(b.file_id) : null;
+        // builder item 760 (review Dec 13, 25 #16): a photo picked here downloads as the file that was
+        // uploaded, not its 1,600 px web copy; the publish ships that file (lib/serializer.ts)
+        const file = b.file_id ? ref(b.file_id, { original: true }) : null;
         if (file) out.push({ type: 'download', title: b.title, file, label: b.label, ...lk(b) });
         break;
       }
@@ -1116,7 +1133,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
  *  recording which input survived. G13: lets the render stamp each block's true
  *  stored index so the canvas never re-derives it from a post-resolve sid.
  *  `blocks` is byte-identical to resolveBlockMedia(blocks, ref, extras). */
-export function resolveBlockMediaTracked(blocks: StoredBlock[], ref: (id: string) => MediaRef | null, extras?: BlockResolveExtras): { blocks: SiteBlock[]; src: number[] } {
+export function resolveBlockMediaTracked(blocks: StoredBlock[], ref: MediaRefFn, extras?: BlockResolveExtras): { blocks: SiteBlock[]; src: number[] } {
   const out: SiteBlock[] = [];
   const src: number[] = [];
   for (let i = 0; i < blocks.length; i++) {
@@ -1359,6 +1376,8 @@ export interface BlockRenderCtx {
   src?: number[];
   /** Item 299: the business's name and address, the place an event has unless it names its own. */
   place?: { name: string; address: string };
+  /** Builder item 747 (internal): the page's name counters, carried into a column's nested section. */
+  seq?: { tabs: number; zoom: number; signup: number };
 }
 
 // G13: a rendered block's ROOT tag — the applyStyle idiom widened one character
@@ -1595,6 +1614,9 @@ function fullBand(html: string): string {
 function applyLook(html: string, look?: BlockLook): string {
   const cls = lookClasses(look);
   if (!cls || !html) return html;
+  // builder item 747 (review Dec 13, 25 #20g): the space divider's root is class="block-divider …",
+  // with no section box, so its look (hide on phones above all) was saved and never drawn
+  if (!html.includes('class="block ') && /^<div[^>]*class="block-divider /.test(html)) return html.replace('class="block-divider ', () => `class="block-divider ${cls} `);
   return html.replace('class="block ', () => `class="block ${cls} `);
 }
 /** Item 292: the photo behind a section, as the section's first child (after fullBand, so it
@@ -1702,15 +1724,12 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
   const dds = (path: string, md?: boolean): string =>
     ctx.noDds ? '' : ` data-dds-field="${attr(path)}"${md ? ' data-dds-md="1"' : ''}`;
   const h2 = (t: string | undefined, fallback: string, f?: string) => `<h2${f ? dds(f) : ''}>${esc(t || fallback)}</h2>`;
-  let tabsSeq = 0;   // per-page counter → each tabs block gets a unique radio-group name
-  // Wave-2 G18: per-page counter → each ZOOM gallery gets its own lightbox id
-  // namespace (lb-0, lb-1, …). Same per-call posture as tabsSeq: deterministic for
-  // a given page's block list. (Known shared limit with tabs: a zoom gallery nested
-  // inside a columns cell re-enters renderSiteBlocks and restarts the counter, so a
-  // page mixing a TOP-LEVEL zoom gallery with a NESTED one could collide ids.)
-  let zoomSeq = 0;
-  // item 146: per-page counter → each "Join our list" box gets its own field ids
-  let signupSeq = 0;
+  // Per-page counters: each tabs block gets a unique radio-group name, each ZOOM gallery its own
+  // lightbox ids (lb-0, lb-1, …; wave-2 G18), each "Join our list" box its own field ids (item 146).
+  // Builder item 747 (review Dec 13, 25 #20e): a section inside a column re-enters this function, and
+  // restarted the counters, so a nested tabs set or zoom gallery shared its names with one on the
+  // page; the nested call now carries the page's counters (ctx.seq).
+  const seq = ctx.seq || { tabs: 0, zoom: 0, signup: 0 };
   // Item 146: the box posts to the site's form address with form_kind=signup, so the page's
   // sender (lib/site_send.ts) sends it in the page with its time ticket, and a plain post
   // works with scripts off. Without the address (the builder's canvas) it has no action.
@@ -1898,7 +1917,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         const capOf = (_m: MediaRef, i: number) => caps[i] || '';
         const nameOf = (m: MediaRef, i: number) => caps[i] || m.alt || '';
         if ((b as { zoom?: true }).zoom) {
-          const gid = `lb-${zoomSeq++}`;
+          const gid = `lb-${seq.zoom++}`;
           const n = b.images.length;
           const thumbs = b.images.map((m, i) => {
             const cap = capOf(m, i), nm = nameOf(m, i);
@@ -1943,7 +1962,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         break;
       }
       case 'newsletter': {   // item 146: the "Join our list" box, else the calm ESP link-out
-        if (b.collect) { html = signupHtml(b, ++signupSeq); break; }
+        if (b.collect) { html = signupHtml(b, ++seq.signup); break; }
         const href = safeHref(b.url || '');
         html = href ? `<section class="block wrap block-newsletter">${h2(b.title, 'Get updates from us', 'title')}${b.text ? `<p class="nl-text"${dds('text')}>${esc(b.text)}</p>` : ''}<p class="nl-cta"><a class="btn" href="${attr(href)}" rel="noopener"${dds('button')}>${esc(b.button || 'Sign up')}</a></p></section>` : '';
         break;
@@ -2091,8 +2110,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       }
       case 'tabs': {   // tabbed panels — ZERO JS (CSS radio pattern): keyboard-operable,
         // stacks on phones, no external anything. One tabs section per page (nm fixed).
-        const nm = 'site-tabs' + (tabsSeq ? '-' + tabsSeq : '');   // first keeps 'site-tabs' (byte-identical); duplicates get their own group
-        tabsSeq++;
+        const nm = 'site-tabs' + (seq.tabs ? '-' + seq.tabs : '');   // first keeps 'site-tabs' (byte-identical); duplicates get their own group
+        seq.tabs++;
         const radios = b.tabs.map((_t, i) => `<input type="radio" name="${nm}" id="${nm}-${i}" class="tab-radio"${i === 0 ? ' checked' : ''}>`).join('');
         const strip = b.tabs.map((t, i) => `<label class="tab-label" for="${nm}-${i}"${dds(`tabs.${i}.label`)}>${esc(t.label)}</label>`).join('');
         const panels = b.tabs.map((t, i) => {
@@ -2224,7 +2243,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           // classic body/image/button stack when there's no nested block.
           // G13: the re-entry suppresses stamps (noDds) — a nested cell block is not
           // a page section; its fields need a ctx path prefix (a later slice, §4).
-          if (c.block) { const nested = renderSiteBlocks([c.block], { ...ctx, noDds: true }); if (nested[0] && nested[0].html) return { inner: `<div class="col-block">${nested[0].html}</div>`, span: c.span }; }
+          if (c.block) { const nested = renderSiteBlocks([c.block], { ...ctx, noDds: true, seq }); if (nested[0] && nested[0].html) return { inner: `<div class="col-block">${nested[0].html}</div>`, span: c.span }; }
           const prose = c.body ? renderMarkdown(c.body) : '';
           // review of PR 699: a Full width section's columns share the page's width, so each photo asks for its share
           const img = c.image ? `<div class="col-media">${blockImg(c.image, esc, attr, fullWidth(b) ? `(max-width:620px) 100vw, ${Math.round(100 / Math.max(1, b.columns.length))}vw` : '(max-width:620px) 100vw, 320px')}</div>` : '';

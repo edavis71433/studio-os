@@ -14,6 +14,7 @@ const moveClock = (iso) => { restore(); restore = pinClock(iso); };
 Deno.env.set('LINK_SECRET', 'test-link-root-0123456789abcdef');
 Deno.env.set('RESEND_KEY', 're_test');
 Deno.env.set('APP_URL', 'https://app.studio.example');
+Deno.env.set('PUBLIC_API_BASE', 'https://api.studio.example');   // builder item 760: the review link names the server's public address
 const db = installFakePostgrest({});
 const sent = [];
 let monthUsed = new Set(), failOpenRead = false;
@@ -58,6 +59,7 @@ const now = Date.parse(ASK_AT);
   const r = await B.runBookingReviewAsks(20, now);
   const to = sent.map((m) => m.to).sort();
   ok('L04 #2: the run asks the Complete and the unmarked booking, not the No-show', r.asked === 2 && to.join() === 'c1@customer.example,c3@customer.example', JSON.stringify({ r, to }));
+  ok('L04 #14 (item 760): the review link names the server’s public address, not the database’s', sent.every((m) => m.html.includes('https://api.studio.example/functions/v1/presence/review-ask?t=')), (/href="([^"]*review-ask[^"]*)"/.exec(sent[0]?.html || '') || [])[1]);
 }
 
 // ═══ L04 #3: a reminder only when the ask really went ═══

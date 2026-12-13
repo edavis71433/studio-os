@@ -54,7 +54,7 @@ export async function leavingRoute(req: Request, method: string, siteId: string,
 
   // the client's email: the day, the pack in their portal, and their domain
   let pack_sent = false, pack_to: string | null = null;
-  const to = String(client?.contact_email || client?.email || '').trim();
+  const to = String(client?.email || client?.contact_email || '').trim();   // builder item 760: the one rule (lib/client_reach.ts pickClientEmail), as the kit email uses
   if (b.pack !== false && to && own) {
     const [brand, studioName] = await Promise.all([
       loadEmailBrand(own.id).catch(() => undefined),

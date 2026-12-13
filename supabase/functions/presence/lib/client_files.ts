@@ -116,7 +116,9 @@ export function isPlainText(b: Uint8Array): boolean {
 
 /** True when the text is an SVG document (an <svg element, after any prolog). */
 export function looksLikeSvg(text: string): boolean {
-  return /<svg[\s>\/]/i.test(text.slice(0, 64 * 1024));
+  // builder item 747 (review Dec 13, L05 #15f): a drawing starts with <svg, after an optional XML
+  // line, notes and doctype; notes that mention "<svg " further down are a text file
+  return /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>\/]/i.test(text.slice(0, 64 * 1024).replace(/^\uFEFF/, ''));
 }
 
 /** Nothing that can run: no script, no on* handler, no javascript: address, no foreignObject.

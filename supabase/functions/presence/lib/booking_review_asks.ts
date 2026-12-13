@@ -24,6 +24,7 @@ import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { RESERVED_NAMES } from './reserved_store.ts';
 import { todayIn } from './special_dates.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 export const REMIND_AFTER_DAYS = 3, REMIND_UNTIL_DAYS = 10;
 const DAY = 86_400_000;
@@ -72,7 +73,7 @@ export async function readAskToken(token: unknown, key = signingKey()): Promise<
   if (!m || !key || !UUID.test(m[1])) return null;
   return (await signedWithAny('booking', key, async (k) => timingSafeEqual(m[2], (await hmacHex(k, `review-ask|${m[1]}`)).slice(0, 32)))) ? m[1] : null;
 }
-const FN = () => `${(Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '')}/functions/v1/presence`;
+const FN = () => `${publicBase()}/functions/v1/presence`;   // builder item 760 (review Dec 13, L04 #14): the server's public address (item 549)
 
 /** GET /review-ask?t=<token>: note the open, then go on to the review. Public; the token is the key. */
 export async function handleReviewAskOpen(req: Request, cors: Record<string, string>): Promise<Response> {

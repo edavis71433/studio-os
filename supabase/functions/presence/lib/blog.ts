@@ -56,8 +56,10 @@ export function normalizeCategories(v: unknown): PostCategory[] {
     const name = plain(o.name, CATEGORY_NAME_MAX);
     if (!name) continue;
     const given = String(o.id ?? '');
-    const id = ID_RE.test(given) && given.length <= 40 ? given : slugId(name);
-    if (!id || seen.has(id)) continue;
+    let id = ID_RE.test(given) && given.length <= 40 ? given : slugId(name);
+    if (!id) continue;
+    // builder item 747: "Events" and "Events!" are two categories, as two authors of one name are
+    for (let n = 2; seen.has(id); n++) id = `${slugId(name, 36) || 'category'}-${n}`;
     seen.add(id);
     out.push({ id, name });
   }
