@@ -792,14 +792,14 @@ export async function handleTimewarp(req: Request, site: SiteRow, cors: Record<s
 
 const CHECKPOINT_STATUS = 'checkpoint';   // an off-workflow status on the shared named-snapshot table; never enters the launch state machine
 
-// Builder list item 321: a checkpoint the editor saves by itself (before it removes a page) is
-// "saved automatically" in Versions, apart from the ones a person names. The editor says so when
-// it saves one, and the ids are kept per site as reserved JSON (no migration), newest first, at
-// most 200, like the stars. Ones saved before that are known by the editor's own words for them.
-const EDITOR_SAVED = /^Before (removing|deleting) “/;
+// Builder list item 321: a checkpoint the editor saves by itself (before it deletes or removes a
+// page) is "saved automatically" in Versions, apart from the ones a person names. The editor says
+// so when it saves one, and the ids are kept per site as reserved JSON (no migration), newest
+// first, at most 200, like the stars. Only that note counts, never the name: a person may name a
+// checkpoint "Before deleting …" too. Ones saved before the note began are listed as saved by you.
 /** Whether a kept checkpoint was saved by the editor rather than named by a person. Pure. */
-export function savedAutomatically(cp: { id: string; name?: string | null }, autoIds: unknown): boolean {
-  return normalizeStars(autoIds).includes(String(cp.id).toLowerCase()) || EDITOR_SAVED.test(String(cp.name || ''));
+export function savedAutomatically(cp: { id: string }, autoIds: unknown): boolean {
+  return normalizeStars(autoIds).includes(String(cp.id).toLowerCase());
 }
 /** The kept list with one more id at its head. Pure. */
 export function withAutoCheckpoint(current: unknown, id: string): { ids: string[] } {

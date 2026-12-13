@@ -27,6 +27,7 @@ const CPS = [
   { id: 'cp1', name: 'Before the new photos', at: '2026-12-10T10:31:00Z', auto: false },
   { id: 'cp-auto', name: 'Before removing “Spring offer”', at: '2026-12-12T15:12:00Z', auto: true },
 ];
+const CPS_OLD = [{ id: 'cp-old', name: 'Before the autumn menu', at: '2026-10-20T10:00:00Z', auto: false }];
 const SCHED = [{ id: 'sch1', kind: 'publish', scheduled_for: '2026-12-15T16:00:00Z', summary: 'Spring prices go live', created_at: '2026-12-11T10:00:00Z' }];
 const LAUNCHES = [
   { id: 'l-ok', name: 'Summer look', status: 'approved', status_label: 'Approved, ready to launch', scheduled_for: null, created_at: '2026-12-09T10:00:00Z' },
@@ -38,7 +39,7 @@ const ctx = (studio: boolean) => ({ data: {
   is_agency: studio, is_operator: false, scope: studio ? { site_id: 's1', name: 'Greenway Landscaping' } : null,
   sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'delete', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null,
 } });
-type Opts = { studio?: boolean; locked?: boolean; morePubs?: boolean };
+type Opts = { studio?: boolean; locked?: boolean; morePubs?: boolean; moreCps?: boolean };
 async function mount(page: Page, o: Opts = {}) {
   await pinClock(page, NOW);
   await installApp(page, { api: {
@@ -65,7 +66,7 @@ async function mount(page: Page, o: Opts = {}) {
         const body = before ? { data: PUBS2, stars: ['p-old'], more: false } : { data: PUBS1, stars: ['p-old'], more: o.morePubs !== false };
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
       }
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: before ? [] : CPS, more: false }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(before ? { data: o.moreCps ? CPS_OLD : [], more: false } : { data: CPS, more: !!o.moreCps }) });
     }
     if (req.method() === 'GET') return route.fallback();
     const body = req.postData() ? req.postDataJSON() : null;
@@ -168,6 +169,13 @@ test.describe('the picture beside the list', () => {
     if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Spring prices go live');
     expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft (off)', 'Publish now']);
+    // calling a scheduled publish off needs publish rights on the server, so a seat without them never sees it
+    const callOff = page.locator('#verExtra').getByRole('button', { name: 'Call it off' });
+    await expect(callOff).toHaveAttribute('data-needs', 'publish');
+    await page.evaluate(() => document.documentElement.setAttribute('data-dds-lacks', 'owner delete configure publish'));
+    await expect(callOff).toBeHidden();
+    await page.evaluate(() => document.documentElement.removeAttribute('data-dds-lacks'));
+    await expect(callOff).toBeVisible();
     if (listFirst()) await pressButton(page.locator('#verPicBack'));
     await open(page, 'Holiday hours');
     expect(await four()).toEqual(['Look', 'Compare', 'Bring back to draft (off)', 'Publish now (off)']);
@@ -263,6 +271,43 @@ test.describe('older moments', () => {
     await expect(page.getByRole('button', { name: 'Show older moments' })).toHaveCount(0);
     await expect(page.locator('#pubList .ver-end')).toHaveText('That’s every version we keep.');
     await expect(moment(page, 'Changed a service')).toContainText('on schedule');
+  });
+
+  test('a checkpoint saved after Show older keeps the older moments it brought', async ({ page }) => {
+    const { reads, writes } = await mount(page, { moreCps: true });
+    // both lists hold more: Show older brings the checkpoints' next page, then the publishes'
+    await pressButton(page.getByRole('button', { name: 'Show older moments' }));
+    await pressButton(page.getByRole('button', { name: 'Show older moments' }));
+    await expect(moment(page, 'Before the autumn menu')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show older moments' })).toHaveCount(0);
+    const held = await moments(page).count();
+    await pressButton(page.getByRole('button', { name: 'Save a checkpoint' }));
+    const ask = page.locator('dialog.dds-ask[open]');
+    await ask.getByRole('textbox').fill('Before the winter menu');
+    await pressButton(ask.getByRole('button', { name: 'Save' }));
+    await expect.poll(() => writes.filter((w) => w.method === 'POST' && w.path === '/publishes/checkpoints').length).toBe(1);
+    await expect.poll(() => reads.filter((r) => r === '/publishes/checkpoints').length).toBeGreaterThanOrEqual(2);   // the newest page, read again
+    await expect(moment(page, 'Before the autumn menu')).toBeVisible();   // what Show older brought stays in view
+    await expect(moments(page)).toHaveCount(held);
+    await expect(page.getByRole('button', { name: 'Show older moments' })).toHaveCount(0);
+  });
+
+  test('Go to a date pressed while Show older is loading waits for that load, then opens the day', async ({ page }) => {
+    const { reads } = await mount(page);
+    let release!: () => void;
+    const slow = new Promise<void>((r) => { release = r; });
+    await page.route('**/functions/v1/presence/publishes?before=**', async (route: Route) => { await slow; await route.fallback(); });
+    await pressButton(page.getByRole('button', { name: 'Show older moments' }));
+    await expect(page.getByRole('button', { name: 'Loading older moments…' })).toBeDisabled();
+    await pressButton(page.getByRole('button', { name: 'Go to a date' }));
+    await page.locator('#verGotoDate').fill('2026-11-20');
+    await pressButton(page.locator('#btnGoToDateGo'));
+    await page.waitForTimeout(400);   // it waits: no answer yet, and nothing said about how far back versions go
+    await expect(page.locator('.dds-toast', { hasText: 'far back' })).toHaveCount(0);
+    release();
+    await expect(page.locator('#verPicTitle')).toHaveText('Changed a service, and more');
+    expect(reads.filter((r) => r.startsWith('/publishes?before='))).toHaveLength(1);   // the one load, waited for, not a second of its own
+    await expect(page.locator('.dds-toast', { hasText: 'far back' })).toHaveCount(0);
   });
 
   test('Go to a date reads back until it reaches that day, then opens the version live then', async ({ page }) => {

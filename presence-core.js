@@ -7842,8 +7842,18 @@ async function renderDeletedPages() {
 // Saved checkpoints: named copies of the draft that were never live. Item 125 put them in the
 // Versions list with the publishes; item 321 reads them 30 at a time. The studio's Save a
 // checkpoint and Stage a launch sit above the list (a client's list just shows them).
-async function renderCheckpoints() {
-  try { const c = await verReadCps(); VER.cps = c.rows; VER.cpMore = c.more; } catch (_) { VER.cps = []; VER.cpMore = false; }
+// After a save or a removal the newest page is read again, and what Show older already brought
+// stays; a removed one goes at once, wherever it was. A failed read keeps what the page holds.
+async function renderCheckpoints(o = {}) {
+  let first = null;
+  try { first = await verReadCps(); } catch (_) { /* keep what the page holds */ }
+  const gone = (c) => !!o.drop && c.id === o.drop;
+  if (first) {
+    const edge = first.rows.length ? +new Date(first.rows[first.rows.length - 1].at) : -Infinity;
+    const tail = VER.cps.filter((c) => !gone(c) && !first.rows.some((x) => x.id === c.id) && +new Date(c.at) < edge);
+    VER.cps = first.rows.concat(tail);
+    VER.cpMore = tail.length ? VER.cpMore : first.more;
+  } else VER.cps = VER.cps.filter((c) => !gone(c));
   S.checkpoints = VER.cps;
   if (VER.read) renderMoments();
 }
@@ -7903,7 +7913,7 @@ function fromToWord(side) {
 // of each kept list (both used to stop at 30); Go to a date finds the version that was live on a
 // day. On a phone the list comes first, and a moment opens full screen with the buttons at its foot.
 const VERSIONS_SHOWN = 10;   // the editor dock's own short list (item 322) reads this
-const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], read: false, err: "", show: "all", sel: "", older: false, pics: new Map(), seq: 0, opener: null };
+const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], read: false, err: "", show: "all", sel: "", older: false, olderP: null, pics: new Map(), seq: 0, opener: null };
 const verKey = (kind, id) => kind + ":" + id;
 const verWhen = (at) => { const d = new Date(at); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };   // the editor dock's list (item 322)
 const verClock = (at) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -8145,7 +8155,7 @@ function verRemoveBtn(c) {
   const b = el("button", "ver-star", "Remove"); b.type = "button"; b.dataset.needs = "delete";
   b.addEventListener("click", async () => {
     if (!(await askYes("Remove the checkpoint “" + c.name + "”? This can’t be undone.", { ok: "Remove", danger: true }))) return;
-    try { await api("DELETE", `/publishes/checkpoints/${c.id}`); toast("Checkpoint removed"); VER.sel = ""; renderCheckpoints(); }
+    try { await api("DELETE", `/publishes/checkpoints/${c.id}`); toast("Checkpoint removed"); VER.sel = ""; renderCheckpoints({ drop: c.id }); }
     catch (err) { toast(nice(err), true); }
   });
   return b;
@@ -8156,7 +8166,7 @@ function verWaitExtras(m) {
   const mk = (label, fn, needs) => { const b = el("button", "pillbtn sm ghost", label); b.type = "button"; if (needs) b.dataset.needs = needs; b.addEventListener("click", fn); box.appendChild(b); return b; };
   const after = async (call, okMsg) => { try { await call(); toast(okMsg); await verReloadWaiting(); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } };
   if (r.src === "schedule") {
-    mk("Call it off", () => after(() => api("POST", `/schedule/${l.id}/cancel`), "Called off. Nothing will happen at that time."));
+    mk("Call it off", () => after(() => api("POST", `/schedule/${l.id}/cancel`), "Called off. Nothing will happen at that time."), "publish");   // the server asks for publish rights to call one off
     return;
   }
   if (l.status === "draft") { const yes = mk("Approve", () => after(() => api("POST", `/launches/${l.id}/decide`, { decision: "approve" }), "Approved")); yes.dataset.needs = "approve"; }   // builder item 220
@@ -8337,10 +8347,15 @@ async function loadHistory() {
   VER.read = true;
   renderMoments();
 }
-// Show older: the next 30 of whichever kept list the merged order is waiting on.
-async function verLoadOlder() {
-  if (VER.older) return;
+// Show older: the next 30 of whichever kept list the merged order is waiting on. While one load
+// runs, a second press or Go to a date waits for it rather than starting its own. True once loaded.
+function verLoadOlder() {
+  if (!VER.olderP) VER.olderP = verLoadOlderNow().finally(() => { VER.olderP = null; });
+  return VER.olderP;
+}
+async function verLoadOlderNow() {
   VER.older = true; renderMoments();
+  let loaded = true;
   const lastAt = (list) => list[list.length - 1].at;
   const pubEdge = VER.pubMore && VER.pubs.length ? +new Date(lastAt(VER.pubs)) : -Infinity, cpEdge = VER.cpMore && VER.cps.length ? +new Date(lastAt(VER.cps)) : -Infinity;
   try {
@@ -8348,10 +8363,11 @@ async function verLoadOlder() {
     if (p) { VER.pubs = VER.pubs.concat(p.rows.filter((x) => !VER.pubs.some((y) => y.id === x.id))); VER.pubMore = p.more && p.rows.length > 0; }
     if (c) { VER.cps = VER.cps.concat(c.rows.filter((x) => !VER.cps.some((y) => y.id === x.id))); VER.cpMore = c.more && c.rows.length > 0; }
     S.publishes = VER.pubs; S.checkpoints = VER.cps;
-  } catch (err) { toast(nice(err), true); }
+  } catch (err) { loaded = false; toast(nice(err), true); }
   VER.older = false;
   renderMoments();
   const b = $("verOlder"); if (b) b.focus(); else { const last = [...$("pubList").querySelectorAll(".ver-moment")].pop(); if (last) last.focus(); }
+  return loaded;
 }
 // Go to a date: the version that was live at the end of that day, reading older moments until
 // the list reaches it.
@@ -8360,7 +8376,9 @@ async function verGoToDate(value) {
   const end = new Date(+m[1], +m[2] - 1, +m[3], 23, 59, 59, 999).getTime();
   const reached = () => { const ms = verMoments().filter((x) => x.kind !== "wait"); return ms.length && +new Date(ms[ms.length - 1].at) <= end; };
   let guard = 0;
-  while (!reached() && (VER.pubMore || VER.cpMore) && guard++ < 40) { await verLoadOlder(); }
+  while (!reached() && (VER.pubMore || VER.cpMore) && guard++ < 40) {
+    if (!(await verLoadOlder())) return;   // the load has said what went wrong; nothing is claimed about how far back versions go
+  }
   const hit = verMoments().find((x) => x.kind === "pub" && x.raw.status === "live" && +new Date(x.at) <= end);
   if (!hit) {
     const kept = VER.pubs.filter((p) => p.status === "live");

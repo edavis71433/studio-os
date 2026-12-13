@@ -74,7 +74,7 @@ const reserved = (siteId, name, value) => ({ id: hex(5, Math.floor(Math.random()
 // ═══ 4. GET /publishes/checkpoints: 30 at a time, the automatic ones marked ═══
 {
   const cps = Array.from({ length: 31 }, (_, i) => cpRow(i, 'Checkpoint ' + i));
-  cps[1].name = 'Before removing “About”';    // the editor's own words, from before it said so
+  cps[1].name = 'Before removing “About”';    // the editor's own words, but a person may type them too
   cps[2].name = 'Before deleting “Prices and plans”';
   db.reset({ presence_launches: [...cps, cpRow(4, 'Someone else’s', OTHER), { ...cpRow(40, 'A launch'), status: 'approved' }], presence_sales_templates: [reserved(SITE, RESERVED_NAMES.autoCheckpoints, { ids: [cps[5].id] })] });
   const one = await res(await P.handleCheckpointList(site, cors, get('/publishes/checkpoints')));
@@ -82,10 +82,10 @@ const reserved = (siteId, name, value) => ({ id: hex(5, Math.floor(Math.random()
   ok('first page: the newest 30 checkpoints, only this site’s, and no launches', rows.length === 30 && rows[0].id === cps[0].id && rows.every((c) => c.id.startsWith('3') && Number.parseInt(c.id.slice(1, 8), 16) < 500), JSON.stringify(rows.slice(0, 2)));
   ok('first page: says one more is kept', one.body?.more === true);
   const auto = rows.filter((c) => c.auto).map((c) => c.id);
-  ok('saved automatically: the ones the editor noted, and the ones in its own words from before', JSON.stringify(auto) === JSON.stringify([cps[1].id, cps[2].id, cps[5].id]), JSON.stringify(auto));
+  ok('saved automatically: only the ones the editor noted as it saved them, never by their words', JSON.stringify(auto) === JSON.stringify([cps[5].id]), JSON.stringify(auto));
   const two = await res(await P.handleCheckpointList(site, cors, get('/publishes/checkpoints?before=' + encodeURIComponent(rows[29].at))));
   ok('Show older: the last one, and nothing more', (two.body?.data || []).map((c) => c.id).join() === cps[30].id && two.body?.more === false);
-  ok('a person’s own name is never taken for the editor’s', P.savedAutomatically({ id: cps[0].id, name: 'Before the spring menu' }, null) === false && P.savedAutomatically({ id: cps[0].id, name: 'Removing the old page' }, { ids: [] }) === false);
+  ok('a person’s own name is never taken for the editor’s, even in the editor’s words', P.savedAutomatically({ id: cps[0].id, name: 'Before the spring menu' }, null) === false && P.savedAutomatically({ id: cps[0].id, name: 'Before deleting “Prices and plans”' }, { ids: [] }) === false && P.savedAutomatically({ id: cps[0].id, name: 'Before removing “About”' }, { ids: [cps[5].id] }) === false);
 }
 
 // ═══ 5. saving: the editor's own copy says so, a person's doesn't ═══
