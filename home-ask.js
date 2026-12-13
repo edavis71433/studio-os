@@ -49,9 +49,15 @@
     const won = has(/ (won|win|wins|winning|closed|sold|sell|sales) /);
     if (has(/ (deals?|pipeline|opportunity|opportunities) /)) return { kind: won ? 'won' : 'deals' };
     if (won) return { kind: 'won' };
-    if (has(/ (paid me|paid us|got paid|been paid|money in|came in|come in|coming in|payments?|received|income|revenue|earned|earnings|takings) /)
+    // enquiries, leads and photos come in too: "came in", "come in", "coming in" and "received" are
+    // money only beside a money word, or as "how much came in" (the PR 693 review)
+    const arrived = has(/ (came|come|coming) in /) || has(/ received /);
+    if (has(/ (paid me|paid us|got paid|been paid|money in|payments?|income|revenue|earned|earnings|takings) /)
+      || (arrived && (has(/ (money|paid|payments?|dollars?|invoices?|income|revenue) /) || has(/ how much (has |have )?(came|come|coming) in /)))
       || (has(/ how much /) && has(/ (make|made|earn|bring|brought|billed) /))) return { kind: 'paid' };
-    if (has(/ (customers?|clients?) /) && has(/ (how many|number of|count|list|who are|which|all my|do i have|have i got) /)) return { kind: 'customers' };
+    // customers who visit the site, or see a page, are the website helper's to answer
+    if (has(/ (customers?|clients?) /) && has(/ (how many|number of|count|list|who are|which|all my|do i have|have i got) /)
+      && !has(/ (visit|visits|visited|visiting|visitors?|site|sites|website|websites|page|pages|traffic) /)) return { kind: 'customers' };
     return null;
   }
 

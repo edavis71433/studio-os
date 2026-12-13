@@ -126,6 +126,23 @@ const call = async (fn, path, body) => {
   ok('248: a lone person\'s draft reads their own note, as before', a.status === 200 && anaAsked.includes('Prefers texts.') && !anaAsked.includes('Closed on Mondays') && /your note on Ana$/.test(a.body?.data?.from || ''), a.body?.data?.from);
 }
 
+// ═══ 3b. the notes are private (the PR 693 review) ═══
+// A draft goes to one person and a proposal is a page the client reads, and both now read every
+// person's note at the customer, so both prompts say the notes are background only.
+{
+  claude.calls.length = 0;
+  const d = await call(AI.handleAiDraft, '/sales/ai/draft', { kind: 'record', deal: DEAL, subject: 'The menu page' });
+  const draftAsked = claude.calls[0]?.body || {};
+  claude.calls.length = 0;
+  claude.replies.push(text(JSON.stringify({ title: 'A menu page for Harbor Cafe', asked_quote: 'A page for our menu.', asked_who: '', do: [{ title: 'Write the menu', text: 'Every dish in plain words.' }, { title: 'Photos', text: 'Your best plates.' }, { title: 'Hours', text: 'When you are open.' }], when: [{ title: 'Week 1', text: 'Words' }, { title: 'Week 2', text: 'Photos' }, { title: 'Week 3', text: 'Build' }, { title: 'Week 4', text: 'Live' }], letter: '' })));
+  const p = await call(AI.handleAiDraft, '/sales/ai/draft', { kind: 'proposal', deal: DEAL, today: '2026-11-22' });
+  const propAsked = claude.calls[0]?.body || {};
+  const line = String(L.PRIVATE_NOTES || '');
+  ok('248: the private line: background only, never quoted, never passed on, never in a proposal', /only as background/.test(line) && /Never quote them/.test(line) && /never repeat one person's note to anyone else/.test(line) && /never put them in a proposal/.test(line), line);
+  ok('248: a draft that reads every note tells the AI they are private', d.status === 200 && String(draftAsked.messages?.[0]?.content || '').includes('Mia Harbor: Closed on Mondays.') && !!line && String(draftAsked.system || '').includes(line), String(draftAsked.system || '').slice(-600));
+  ok('248: a proposal\'s words that read every note tell the AI too', p.status === 200 && String(propAsked.messages?.[0]?.content || '').includes('Sam Rivera: Pays by check') && !!line && String(propAsked.system || '').includes(line), JSON.stringify(p.body).slice(0, 300) + String(propAsked.system || '').slice(-600));
+}
+
 // ═══ 4. the main search looks in the notes ═══
 const search = async (q) => { const r = await C.handleCrmSearch(new Request(`https://fn.test/functions/v1/presence/crm/search?q=${encodeURIComponent(q)}`), 'jwt-owner', studio, owner, cors); return (await r.json().catch(() => null))?.data?.results || []; };
 {

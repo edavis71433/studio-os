@@ -85,7 +85,7 @@ test.describe('Tidy my notes in + Create’s Log a call (sales item 250)', () =>
     await expect(nextChips(page).last()).toHaveAttribute('aria-pressed', 'true');
     await expect(dlg(page).locator('.ai-band')).toContainText('Tidied by AI from your notes, with a suggested to-do. Read it and change anything. Nothing is saved until you press Log call.');
     expect(writes(calls)).toEqual(['POST /sales/ai/draft']);   // only the ask: no call, no next step
-    expect(calls[calls.length - 1].body).toEqual({ who: 'Jane Doe', what: 'call', deal: D1, kind: 'notes', notes: ROUGH, today: '2026-12-12', tzo: 0 });
+    expect(calls[calls.length - 1].body).toEqual({ who: 'Jane Doe', what: 'call', deal: D1, kind: 'notes', notes: ROUGH, today: '2026-12-12' });
     // Undo: the rough notes, the empty next step and the Tomorrow chip come back
     await dlg(page).locator('.ai-band').getByRole('button', { name: 'Undo' }).click();
     await expect(notes).toHaveValue(ROUGH);

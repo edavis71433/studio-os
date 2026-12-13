@@ -29,15 +29,21 @@ eq('249: the money and sales questions an owner asks are known, in their own wor
   'Which proposals are still out?', 'what estimates are waiting', 'Are any quotes out?', 'Which agreements haven’t been signed?', 'proposals and estimates out?', 'Which proposals were accepted this month?',
   'What’s in my pipeline?', 'How many open deals do I have?', 'How many deals did I win this month?', 'What did I sell this month?', 'How are sales?',
   'How much money came in this month?', 'How much did I make this month?', 'Who paid me this week?', 'What’s my income this month?',
+  'How much came in this month?', 'What payments came in this week?', 'Have I received the money from Harbor?', 'How many dollars came in?',
   'How many customers do I have?', 'List my clients',
 ].map(kind), ['owed', 'owed', 'owed', 'owed', 'owed', 'owed', 'owed:late', 'owed:late',
   'out:proposal', 'out:estimate', 'out:estimate', 'out:contract', 'out', 'yes:proposal',
   'deals', 'deals', 'won', 'won', 'won',
   'paid', 'paid', 'paid', 'paid',
+  'paid', 'paid', 'paid', 'paid',
   'customers', 'customers']);
+// the PR 693 review: "came in", "come in" and "coming in", and "received", are money only with a money word
+// (or "how much came in"); a question about customers and visits or the site is the website's
 eq('249: everything else still goes to the website\'s helper', [
   'what should I do first?', 'How is my website doing?', 'Which pages get the most visits?', 'Is my site paid for?', 'Do my customers find the contact page?', 'Where do I start?', '',
-].map(kind), [null, null, null, null, null, null, null]);
+  'How many enquiries came in this week?', 'How many leads came in this month?', 'Did my new photos come in?', 'How many customers visited my site?',
+  'How many enquiries have I received?', 'Are more visitors coming in from Google?', 'How much traffic came in from Google?', 'How many clients saw my new page?',
+].map(kind), [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]);
 
 // ═══ 2. the answers, from the reads' own rows ═══
 const x = { today: '2026-12-12', dayOf: (iso) => String(iso || '').slice(0, 10) };

@@ -154,7 +154,7 @@
       busy(true);
       show(bandHtml('', CLOCK, 'Tidying your notes…', '<button type="button" data-ai="cancel">Cancel</button>'));
       let r;
-      try { r = await o.req('/sales/ai/draft', 'POST', Object.assign({}, o.payload ? o.payload() : {}, { kind: 'notes', notes: rough, today: new Date().toLocaleDateString('en-CA'), tzo: new Date().getTimezoneOffset() })); } catch (_) { r = { ok: false, status: 0, body: {} }; }
+      try { r = await o.req('/sales/ai/draft', 'POST', Object.assign({}, o.payload ? o.payload() : {}, { kind: 'notes', notes: rough, today: new Date().toLocaleDateString('en-CA') })); } catch (_) { r = { ok: false, status: 0, body: {} }; }
       if (mine !== seq || !o.ta.isConnected) return;   // cancelled, or the form was closed
       busy(false);
       const d = r && r.ok && r.body && r.body.data;
