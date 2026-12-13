@@ -116,7 +116,7 @@ export function mapConversationItem(m: any, viewer = ''): ActivityItem | null {
         note: { type: 'note', title: `${who} added a note`, meta: 'Note' },
       };
       // item 80: an email sent from Studio OS is sent, not logged, and names its subject
-      if (ak === 'email' && str(m.via) === 'app') map.email = { type: 'email', title: `${who} sent an email${m.subject ? ` — ${str(m.subject)}` : ''}`, meta: 'Email' };
+      if (ak === 'email' && str(m.via) === 'app') map.email = { type: 'email', title: `${who} sent an email${m.subject ? ` — ${str(m.subject)}` : ''}`, meta: sentEmailMeta(m) };
       const t = map[ak] || { type: 'note' as ActivityType, title: `${who} logged an activity`, meta: 'Activity' };
       const edited = str(m.edited_at) || null;
       const log = map[ak] && str(m.id) ? { log: { id: str(m.id), kind: ak, body: str(m.body), at, mine: isViewer(m.actor, viewer) && !writtenByStudioOs(m), edited_at: edited } } : {};
@@ -125,6 +125,17 @@ export function mapConversationItem(m: any, viewer = ''): ActivityItem | null {
     default:
       return null;
   }
+}
+
+/** Sales item 203: an email sent from Studio OS says whether it was opened (the update open counter) and
+ *  how many files it carried: "Email · Opened Dec 12, 3:41 PM", "Email · 2 files". Pure. */
+export function sentEmailMeta(m: { opened_at?: unknown; files?: unknown }): string {
+  const bits = ['Email'];
+  const files = Array.isArray(m.files) ? m.files.length : 0;
+  if (files) bits.push(files === 1 ? '1 file' : `${files} files`);
+  const t = Date.parse(String(m.opened_at || ''));
+  if (isFinite(t)) bits.push(`Opened ${new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' })}`);
+  return bits.join(' · ');
 }
 
 // ── site-ops timeline items (/crm/timeline shape) → ActivityItems ────────────

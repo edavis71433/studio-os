@@ -533,7 +533,27 @@
 
   window.ddsTheirVoice = theirVoice;
   window.ddsAskReminders = askReminders;
+  // ── Sales item 203: {first name} and {business} in a saved reply, filled in for the person it goes to ──
+  //   ddsFillIn('Hi {first name}, thanks for choosing {business}.', { name: 'Sam Lee', business: 'Corner Café' })
+  //     → 'Hi Sam, thanks for choosing Corner Café.'
+  // The first name is the one to call them by (ddsCallName). With no name, the token goes with the space
+  // before it ("Hi {first name}," reads "Hi,"), and one that starts a line takes its comma with it. With
+  // no business, it reads "your business". Nothing else in the words changes.
+  var FIRST_RE = /\{\s*first\s*name\s*\}/gi, BIZ_RE = /\{\s*business\s*\}/gi;
+  function fillIn(text, who) {
+    var t = String(text == null ? '' : text), w = who || {};
+    var first = String(w.first || (w.name ? callName(w.name) : '') || '').trim();
+    var biz = String(w.business || '').trim();
+    if (first) t = t.replace(FIRST_RE, first);
+    else {
+      t = t.replace(/^[ \t]*\{\s*first\s*name\s*\}[ \t]*,?[ \t]*(\S?)/gim, function (_m, c) { return c ? c.toUpperCase() : ''; });
+      t = t.replace(/[ \t]*\{\s*first\s*name\s*\}/gi, '');
+    }
+    return t.replace(BIZ_RE, biz || 'your business');
+  }
+
   window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice };
+  window.ddsFillIn = fillIn;   // sales item 203
   window.ddsApi = api;
   window.ddsToast = toast;
   window.ddsConfirm = confirmBox;

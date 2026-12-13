@@ -25,6 +25,8 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { leadReplyHtml } from './commercial.ts';
 import { customerOfThisStudio } from './crm.ts';
 import { loggedEmailBody } from '../lib/email_log.ts';
+import { pickRecordFiles, recordFileUrl, filesBlock, RECORD_FILES_MAX } from '../lib/record_files.ts';   // sales item 203
+import { openPixelTag, openPixelUrl } from '../lib/email_engagement.ts';   // sales item 203: the open counter updates use
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 const clean = (s: unknown, max = 500) => String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
@@ -32,26 +34,26 @@ const EMAIL_RE = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]{2,}$/;
 export const RECORD_EMAIL_MAX = 8000;
 
 /** Who the email goes to, from what the studio has on file. */
-export async function recipientFor(siteId: string, b: any): Promise<{ email: string; name: string; deal_id: string | null; contact_id: string | null; client_id: string | null } | { status: number; error: string; message: string }> {
+export async function recipientFor(siteId: string, b: any): Promise<{ email: string; name: string; business?: string; deal_id: string | null; contact_id: string | null; client_id: string | null } | { status: number; error: string; message: string }> {
   const id = (k: string) => (UUID_RE.test(String(b?.[k] || '')) ? String(b[k]) : null);
   const dealId = id('deal_id'), contactId = id('contact_id'), clientId = id('client_id');
   if (dealId) {
     const d = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,contact_id,converted_client_id&limit=1`))[0];
     if (!d) return { status: 404, error: 'not_found', message: 'That deal is no longer here.' };
-    const c = d.contact_id ? rows(await svc(`presence_contacts?id=eq.${d.contact_id}&site_id=eq.${siteId}&select=id,name,email&limit=1`))[0] : null;
-    let email = String((c && c.email) || '').trim(), name = String((c && c.name) || '');
-    if (!email && d.converted_client_id) { const k = rows(await svc(`clients?id=eq.${d.converted_client_id}&select=name,email,contact_email&limit=1`))[0]; email = String((k && (k.contact_email || k.email)) || '').trim(); name = name || String((k && k.name) || ''); }
-    return { email, name, deal_id: dealId, contact_id: c ? String(c.id) : null, client_id: d.converted_client_id ? String(d.converted_client_id) : null };
+    const c = d.contact_id ? rows(await svc(`presence_contacts?id=eq.${d.contact_id}&site_id=eq.${siteId}&select=id,name,email,company&limit=1`))[0] : null;
+    let email = String((c && c.email) || '').trim(), name = String((c && c.name) || ''), business = String((c && c.company) || '').trim();
+    if (!email && d.converted_client_id) { const k = rows(await svc(`clients?id=eq.${d.converted_client_id}&select=name,email,contact_email&limit=1`))[0]; email = String((k && (k.contact_email || k.email)) || '').trim(); name = name || String((k && k.name) || ''); business = business || String((k && k.name) || '').trim(); }
+    return { email, name, business, deal_id: dealId, contact_id: c ? String(c.id) : null, client_id: d.converted_client_id ? String(d.converted_client_id) : null };
   }
   if (contactId) {
-    const c = rows(await svc(`presence_contacts?id=eq.${contactId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email,client_id&limit=1`))[0];
+    const c = rows(await svc(`presence_contacts?id=eq.${contactId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email,client_id,company&limit=1`))[0];
     if (!c) return { status: 404, error: 'not_found', message: 'That person isn’t in this workspace.' };
-    return { email: String(c.email || '').trim(), name: String(c.name || ''), deal_id: null, contact_id: contactId, client_id: c.client_id ? String(c.client_id) : null };
+    return { email: String(c.email || '').trim(), name: String(c.name || ''), business: String(c.company || '').trim(), deal_id: null, contact_id: contactId, client_id: c.client_id ? String(c.client_id) : null };
   }
   if (clientId) {
     if (!(await customerOfThisStudio(siteId, clientId)).ok) return { status: 404, error: 'not_found', message: 'That customer isn’t one of yours.' };
     const k = rows(await svc(`clients?id=eq.${clientId}&select=name,email,contact_email&limit=1`))[0];
-    return { email: String((k && (k.contact_email || k.email)) || '').trim(), name: String((k && k.name) || ''), deal_id: null, contact_id: null, client_id: clientId };
+    return { email: String((k && (k.contact_email || k.email)) || '').trim(), name: String((k && k.name) || ''), business: String((k && k.name) || '').trim(), deal_id: null, contact_id: null, client_id: clientId };
   }
   return { status: 422, error: 'validation', message: 'Who is it to? Open their record and write it there.' };
 }
@@ -70,6 +72,8 @@ export async function handleRecordEmailInfo(req: Request, site: SiteRow, cors: R
   const replyTo = replyToFor({ siteId: site.id });
   return json({ data: {
     to: { name: to.name, email: has ? to.email : '' },
+    business: to.business || '',   // sales item 203: {business} in a saved reply
+    files_max: RECORD_FILES_MAX,   // sales item 203: files from Files or the computer, as links
     // what the send refuses (a bounce or a spam report); an unsubscribe still lets one written email through
     stopped: sup && sup.reason !== 'opt_out' ? String(sup.reason) : null,
     unsubscribed: !!(sup && sup.reason === 'opt_out'),
@@ -95,25 +99,42 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
   if (sup && sup.reason !== 'opt_out') return json({ error: 'stopped', message: sup.reason === 'complaint' ? 'They marked an earlier email as spam, so no more email goes to them from here.' : 'Email to that address bounced, so it can’t be sent there. Check the address on their details.' }, 409, cors);
   // a studio writes a handful a day; this only stops a runaway loop
   if (!(await rateAllow(`record-email:${site.id}`, 60, 3600))) return json({ error: 'rate_limited', message: 'That’s a lot of emails in an hour. Try again in a little while.' }, 429, cors);
+  // sales item 203: the files it carries (as links), checked before anything is kept or sent
+  const picked = await pickRecordFiles(site.id, b.files);
+  if ('error' in picked) return json({ error: 'bad_files', message: picked.error }, 422, cors);
   const brand = await loadEmailBrand(site.id);
-  const sent = await sendEmail(to.email, subject, leadReplyHtml(body, ''), brand, { critical: true, asBusiness: true, siteId: site.id });
-  if (!sent) return json({ error: 'not_sent', message: 'We couldn’t send that just now. Nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
+  // sales item 203: one row for this email first, so it can carry its files' links and the open counter
+  // updates use (lib/email_engagement.ts). Before APPLY-0521 there is no table: an email with no files
+  // still goes as before (no opened mark); one with files waits for the update.
+  const keep = await svc('presence_sent_emails', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
+    site_id: site.id, deal_id: to.deal_id, contact_id: to.contact_id, client_id: to.client_id, to_email: to.email, subject, files: picked.files, created_at: new Date().toISOString(),
+  }) }).catch(() => null);
+  const sentId = keep && keep.ok && rows(keep)[0]?.id ? String(rows(keep)[0].id) : '';
+  if (!sentId && picked.files.length) return json({ error: 'needs_update', message: 'Files in an email arrive with an update that’s on its way. Send it without them, or try again later.' }, 409, cors);
+  const links = sentId ? await Promise.all(picked.files.map(async (f, i) => ({ ...f, url: await recordFileUrl(sentId, i) }))) : [];
+  const pixel = sentId ? openPixelTag(await openPixelUrl(sentId)) : '';
+  const sent = await sendEmail(to.email, subject, leadReplyHtml(body, '') + filesBlock(links) + pixel, brand, { critical: true, asBusiness: true, siteId: site.id });
+  if (!sent) {
+    if (sentId) await svc(`presence_sent_emails?id=eq.${sentId}&site_id=eq.${site.id}`, { method: 'DELETE' }).catch(() => {});   // nothing went out: nothing to count
+    return json({ error: 'not_sent', message: 'We couldn’t send that just now. Nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
+  }
   const at = new Date().toISOString();
+  if (sentId) await svc(`presence_sent_emails?id=eq.${sentId}&site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ sent_at: at }) }).catch(() => {});
   const actor = principal.email || principal.userId || 'system';
   let logged = false;
   if (to.deal_id) {
     const ins = await svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
       deal_id: to.deal_id, site_id: site.id, kind: 'note', actor, actor_kind: principal.kind,
-      detail: { activity_kind: 'email', body: loggedEmailBody(subject, body), occurred_at: at, via: 'app', subject },
+      detail: { activity_kind: 'email', body: loggedEmailBody(subject, body), occurred_at: at, via: 'app', subject, ...(sentId ? { sent_id: sentId } : {}), ...(picked.files.length ? { files: picked.files.map((f) => f.name) } : {}) },   // sales item 203: its row (files, opened)
     }) }).catch(() => null);
     logged = !!(ins && ins.ok);
     await svc(`presence_deals?id=eq.${to.deal_id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: at }) }).catch(() => {});
   } else {
     const ins = await svc('presence_person_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
       site_id: site.id, contact_id: to.contact_id, client_id: to.client_id, kind: 'email', body: body.slice(0, 2000), subject, occurred_at: at, via: 'app',
-      actor, actor_kind: principal.kind,
+      actor, actor_kind: principal.kind, ...(sentId ? { sent_id: sentId } : {}),   // sales item 203: its row (files, opened)
     }) }).catch(() => null);
     logged = !!(ins && ins.ok);
   }
-  return json({ data: { sent: true, at, to: to.email, name: to.name, logged, ...(logged ? {} : { message: 'Sent. It couldn’t be kept on their timeline just now.' }) } }, 200, cors);
+  return json({ data: { sent: true, at, to: to.email, name: to.name, logged, sent_id: sentId || null, files: picked.files.map((f) => f.name), ...(logged ? {} : { message: 'Sent. It couldn’t be kept on their timeline just now.' }) } }, 200, cors);
 }

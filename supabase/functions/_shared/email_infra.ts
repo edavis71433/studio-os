@@ -77,6 +77,16 @@ export async function imageTokenOk(mediaId: string, token: string): Promise<bool
   return await signedAs('email_image', `img:${mediaId.trim().toLowerCase()}`, token);
 }
 
+/** Sales item 203: token for file `n` of an email sent from a record (presence lib/record_files.ts).
+ *  The photo key, with a message of its own, so neither kind of link can stand for the other. */
+export async function fileToken(sentId: string, n: number): Promise<string> {
+  return await hmacB64url(`file:${sentId.trim().toLowerCase()}:${n}`, linkKey('email_image'));
+}
+/** Is this a good signature for file `n` of this sent email? */
+export async function fileTokenOk(sentId: string, n: number, token: string): Promise<boolean> {
+  return await signedAs('email_image', `file:${sentId.trim().toLowerCase()}:${n}`, token);
+}
+
 /** The absolute one-click unsubscribe URL for a recipient: the List-Unsubscribe header's
  *  target, which mail clients POST to (RFC 8058). Not for a link a person clicks. `scope`
  *  (item 532): whose mail it stops, the business's site id or the platform's own. */

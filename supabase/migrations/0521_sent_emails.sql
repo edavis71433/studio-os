@@ -1,0 +1,39 @@
+-- ── An email from a record: its files and whether it was opened (sales item 203) ──
+-- APPLY BEFORE THE RELEASE THAT SHIPS SALES ITEM 203 (the release refuses to go out until
+-- production's change ledger has this number).
+--
+-- WHY (Salesforce review, item 203)
+--   An email written on a person's record or deal couldn't carry a file and never said whether it
+--   was opened. Updates already count opens with a 1x1 image (lib/email_engagement.ts).
+--
+-- WHAT CHANGES
+--   presence_sent_emails: one row per email sent from a record or a deal: to whom, the subject, the
+--   files it links to (from Files), when it went and when it was first opened (the same open counter
+--   updates use). presence_person_events.sent_id: a person's timeline line points at its row, as a
+--   deal's line does in its detail. The server alone reads and writes the table.
+
+create table if not exists public.presence_sent_emails (
+  id uuid primary key default gen_random_uuid(),
+  site_id uuid not null references public.presence_sites(id) on delete cascade,
+  deal_id uuid,
+  contact_id uuid,
+  client_id uuid,
+  to_email text not null,
+  subject text not null default '',
+  files jsonb not null default '[]'::jsonb,
+  sent_at timestamptz,
+  opened_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists presence_sent_emails_site_idx on public.presence_sent_emails (site_id, created_at desc);
+alter table public.presence_sent_emails enable row level security;
+revoke all on table public.presence_sent_emails from anon, authenticated;
+comment on table public.presence_sent_emails is
+  'Sales item 203: an email sent from a record or a deal, the files it links to and when it was first opened (the update open counter). Server only.';
+
+alter table public.presence_person_events add column if not exists sent_id uuid;
+comment on column public.presence_person_events.sent_id is
+  'Sales item 203: the presence_sent_emails row of an email sent from this person''s record (its files and opened mark).';
+
+select public.presence_ledger_note(521, 'sent_emails');
+-- rollback: drop table if exists public.presence_sent_emails; alter table public.presence_person_events drop column if exists sent_id;

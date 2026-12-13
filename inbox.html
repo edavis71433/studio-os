@@ -1382,7 +1382,8 @@ window.addEventListener('pagehide',keepDrafts);   // an AI draft or a saved repl
 // customer-scoped record). Both are defensible; which one wins is Eric's
 // call (punchlist). Do not "align" either side without that decision. ──
 let SR_FETCH=null;
-function insertSavedReplies(taId){
+// sales item 203: who it goes to, for {first name} and {business} (shell-kit.js ddsFillIn)
+function insertSavedReplies(taId,who){
   const ta=$(taId);if(!ta)return;
   if(!SR_FETCH)SR_FETCH=api('/service/saved-replies').then(r=>(r.ok&&r.body.data&&r.body.data.replies)||[]).catch(()=>[]);
   SR_FETCH.then((replies)=>{
@@ -1394,7 +1395,7 @@ function insertSavedReplies(taId){
     sel.className='sr-pick';sel.setAttribute('aria-label','Insert a saved reply');
     sel.style.cssText='display:block;margin-bottom:6px;max-width:100%';
     sel.innerHTML='<option value="">Insert a saved reply…</option>'+replies.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('');
-    sel.onchange=()=>{const b=map[sel.value];if(b){const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;ta.focus();}sel.value='';};
+    sel.onchange=()=>{let b=map[sel.value];if(b){if(window.ddsFillIn)b=window.ddsFillIn(b,who||{});const v=ta.value;ta.value=v?(v.replace(/\s*$/,'')+'\n\n'+b):b;ta.focus();}sel.value='';};
     const row=ta.previousElementSibling&&ta.previousElementSibling.classList.contains('ai-row')?ta.previousElementSibling:null;
     if(row){sel.style.cssText='max-width:100%';row.insertBefore(sel,row.firstChild);}else ta.parentNode.insertBefore(sel,ta);   // sales item 94: beside Draft a reply
   });
@@ -1473,7 +1474,7 @@ async function paneMessage(host,it){
       if(rr.ok){ta.value='';dropDraft(it,'msgBody');toast('Sent.');repliedTo(it,'You replied — waiting on them');paneMessage(host,it);}
       else{toast((rr.body&&rr.body.message)||'Couldn’t send.','err');btn.disabled=false;}
     };
-    insertSavedReplies('msgBody');   // C3: the saved-reply picker, when any exist
+    insertSavedReplies('msgBody',{name:it.name,business:it.name});   // C3: the saved-reply picker, when any exist (sales item 203: filled in for them)
   }else{
     pc.innerHTML='<p class="muted" style="font-size:13px">Replies open once this client has a project or an open support thread.</p>';
   }
@@ -1692,7 +1693,7 @@ async function paneSupport(host,it){
   };
   $('supForm').onsubmit=(e)=>{e.preventDefault();sendReply(false);};
   const rr2=$('supReplyResolve');if(rr2)rr2.addEventListener('click',()=>sendReply(true));
-  insertSavedReplies('supBody');   // C3: the saved-reply picker, when any exist
+  insertSavedReplies('supBody',{name:it.name&&it.name!=='Support request'?it.name:'',business:it.client_id?it.name:''});   // C3 (sales item 203: filled in for them)
   restoreComposer(it);   // a refresh() mid-draft puts the reply (and focus) back
 }
 
@@ -1836,7 +1837,7 @@ function paneLead(host,it){
     // the reply goes first; the deal follows only once it has (createDeal then opens it)
     const sd=$('leadSendDeal');
     if(sd)sd.addEventListener('click',async()=>{if(await sendLeadReply(sd,'Reply & make it a deal'))createDeal(it,sd);});
-    insertSavedReplies('leadBody');   // C3: the saved-reply picker, when any exist
+    insertSavedReplies('leadBody',{name:l.name||''});   // C3: the saved-reply picker, when any exist (sales item 203: filled in for them)
     aiDraftInto('leadBody','leadDraft',{hint:'AI help · about 1¢ a draft · reads this enquiry and your services',sendLabel:'Send reply',payload:()=>({kind:'enquiry',id:it.lead_id}),writing:()=>`Writing a draft from ${firstOf(l.name)?firstOf(l.name)+'’s':'their'} enquiry and your services…`});   // sales item 94
   }
   restoreComposer(it);   // item 65: also for an enquiry with no email (its note is a composer field too)
@@ -2201,7 +2202,7 @@ async function letHeldIn(id,btn){
 // ── Saved replies ───────────────────────────────────────────────────────────
 let SR=[];
 async function openSaved(){
-  mountSheet(sheetShell('Saved replies','These are canned answers you can reuse when you reply to an enquiry. Nothing sends automatically — you choose when to use them.','Add a saved reply'));
+  mountSheet(sheetShell('Saved replies','These are canned answers you can reuse when you reply to an enquiry. Nothing sends automatically — you choose when to use them. Write {first name} or {business} and it’s filled in for the person you’re writing to.','Add a saved reply'));
   $('sheet-list').innerHTML='<div class="spin" role="status" aria-label="Loading"></div>';
   const r=await api('/service/saved-replies');
   if(!r.ok)return void sheetUnread((r.body&&r.body.message)||'Your saved replies couldn’t load just now.',openSaved);
