@@ -85,7 +85,8 @@ function seed() {
 }
 const member = { agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} };
 const PRINCIPAL = { kind: 'client', userId: '99999999-0000-4000-8000-000000000009', email: 'eric@studio.example' };
-async function draft(body = { services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Burbank, CA', tone: 'friendly' }, site = SITE) {
+// builder item 482: the blog ticked, so the draft brings its welcome post (A3 counts one, never two)
+async function draft(body = { services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Burbank, CA', tone: 'friendly', blog: true }, site = SITE) {
   const route = `/agency/sites/${site}/first-draft`;
   const req = new Request('http://stub.local/functions/v1/presence' + route, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
   const res = await handleAgency(req, route, 'POST', member, PRINCIPAL, {});

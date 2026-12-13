@@ -122,7 +122,7 @@ export async function generateDraft(site: SiteRow, req: WriterRequest, model: Mo
 
   // starter facts provided by the CUSTOMER are facts too
   const starterFacts = req.kind === 'starter_site' && req.starter
-    ? `\nCUSTOMER-PROVIDED SERVICES (verbatim facts): ${JSON.stringify(req.starter.services || [])}\nGOALS: ${String(req.starter.goals || '').slice(0, 300)}`
+    ? `\nCUSTOMER-PROVIDED SERVICES (verbatim facts): ${JSON.stringify(req.starter.services || [])}\nGOALS: ${String(req.starter.goals || '').slice(0, 500)}`   // builder item 481: room for their own words and the town
     : '';
 
   const system = WRITER_SYSTEM_BASE +
@@ -197,7 +197,18 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
     merged.offerings = (merged.offerings || []).map((o) => byId.has(o.id) ? { ...o, description: byId.get(o.id)! } : o);
   }
   if (p.offerings_new?.length) {
-    merged.offerings = [...(merged.offerings || []), ...p.offerings_new.map((o, i) => ({
+    // builder item 481: + New site puts the owner's services on the site when it is made, so a first draft's
+    // service with the same name is the same service: it gets the line written for it (and a price, when it
+    // had none), never a second copy
+    const byName = new Map((merged.offerings || []).map((o, i) => [String(o.name || '').trim().toLowerCase(), i]));
+    const fresh = p.offerings_new.filter((o) => {
+      const at = byName.get(String(o.name || '').trim().toLowerCase());
+      if (at === undefined) return true;
+      const had = merged.offerings[at];
+      merged.offerings[at] = { ...had, ...(!String(had.description || '').trim() && o.description ? { description: o.description } : {}), ...(!String(had.price_text || '').trim() && o.price_text ? { price_text: o.price_text } : {}) };
+      return false;
+    });
+    merged.offerings = [...(merged.offerings || []), ...fresh.map((o, i) => ({
       id: crypto.randomUUID(), name: o.name, category: o.category,
       description: o.description, price_text: o.price_text,
       sort_order: (merged.offerings || []).length + i + 1,
@@ -241,15 +252,18 @@ export async function acceptDraft(site: SiteRow, draftId: string, optionIndex: n
     const { snapshot, mediaManifest } = cur;
     const merged = composeMerged(snapshot.content, opt.payload, edits);
     const parts: string[] = [];
-    if (opt.payload.identity || edits?.identity) parts.push('business copy');
-    const nFaq = (edits?.faqs || opt.payload.faqs || []).length; if (nFaq) parts.push(`${nFaq} answered question${nFaq > 1 ? 's' : ''}`);
-    const nOff = (edits?.offering_descriptions || opt.payload.offering_descriptions || []).length; if (nOff) parts.push(`${nOff} item description${nOff > 1 ? 's' : ''}`);
+    // what landed: the edits whole when there are some, as composeMerged lands them (builder item 482: a post the
+    // edits took out isn't named as added)
+    const landed = edits && Object.keys(edits).length ? edits : opt.payload;
+    if (landed.identity) parts.push('business copy');
+    const nFaq = (landed.faqs || []).length; if (nFaq) parts.push(`${nFaq} answered question${nFaq > 1 ? 's' : ''}`);
+    const nOff = (landed.offering_descriptions || []).length; if (nOff) parts.push(`${nOff} item description${nOff > 1 ? 's' : ''}`);
     // builder item 464: in the trade's words ("3 services"), the ones the site is drawn with
     const tw = tradeWords(siteVocab((snapshot.content.settings as { industry?: string } | undefined)?.industry, site.template_slug));
-    const nNew = (edits?.offerings_new || opt.payload.offerings_new || []).length; if (nNew) parts.push(`${nNew} ${nNew > 1 ? tw.many : tw.one}`);
-    if (edits?.post || opt.payload.post) parts.push('an update');
-    const nFqE = (edits?.faqs_edit || opt.payload.faqs_edit || []).length; if (nFqE) parts.push(`${nFqE} improved answer${nFqE > 1 ? 's' : ''}`);
-    const nPoE = (edits?.posts_edit || opt.payload.posts_edit || []).length; if (nPoE) parts.push(`${nPoE} improved update${nPoE > 1 ? 's' : ''}`);
+    const nNew = (landed.offerings_new || []).length; if (nNew) parts.push(`${nNew} ${nNew > 1 ? tw.many : tw.one}`);
+    if (landed.post) parts.push('an update');
+    const nFqE = (landed.faqs_edit || []).length; if (nFqE) parts.push(`${nFqE} improved answer${nFqE > 1 ? 's' : ''}`);
+    const nPoE = (landed.posts_edit || []).length; if (nPoE) parts.push(`${nPoE} improved update${nPoE > 1 ? 's' : ''}`);
     summary = `Accepted a drafted proposal: ${parts.join(', ') || row.prompt_summary}`;
     // the draft's own colours, fonts and custom code go through as they are: the gate writes
     // the style layer it's handed (REPLACE), so leaving it out cleared them

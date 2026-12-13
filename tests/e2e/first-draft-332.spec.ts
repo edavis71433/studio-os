@@ -47,24 +47,28 @@ async function openSheet(page: Page, drafts: Array<{ status: number; body: unkno
 }
 
 test.describe('+ New site: the first draft (builder item 332)', () => {
-  test('the step is there, off; on, it asks three services filled in for the kind, the town and a tone', async ({ page }) => {
+  // builder item 481: the questions sit outside the step now, and what is typed goes on the site as it is, so the
+  // kind's usual three are examples in grey, never values a site gets without anyone typing them
+  test('the questions are there before any tick, the kind’s three as examples; the step adds how it should sound', async ({ page }) => {
     const { dlg } = await openSheet(page);
     await expect(dlg.locator('#new-draft-wrap')).toBeVisible();
     await expect(dlg.locator('#new-draft')).not.toBeChecked();
     await expect(dlg.locator('#new-draft-fields')).toBeHidden();
     await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
+    await expect(dlg.locator('#new-about-wrap')).toBeVisible();
+    for (const [i, hint] of [[0, 'e.g. Repairs'], [1, 'e.g. Installations'], [2, 'e.g. Maintenance']] as const) {
+      await expect(dlg.locator(`#new-svc-${i}`)).toHaveValue('');
+      await expect(dlg.locator(`#new-svc-${i}`)).toHaveAttribute('placeholder', hint);
+    }
     await dlg.locator('label.ndraft-on').click();
     await expect(dlg.locator('#new-draft-fields')).toBeVisible();
-    await expect(dlg.locator('#new-svc-0')).not.toBeFocused();   // focus stays on the box: no keyboard over filled-in fields
-    await expect(dlg.locator('#new-svc-0')).toHaveValue('Repairs');
-    await expect(dlg.locator('#new-svc-1')).toHaveValue('Installations');
-    await expect(dlg.locator('#new-svc-2')).toHaveValue('Maintenance');
+    await expect(dlg.locator('#new-svc-0')).not.toBeFocused();   // focus stays on the box
     // item 439: the five voices of Business details' How you sound, where the one picked is kept
     await expect(dlg.locator('#new-tones .ntone')).toHaveText(['Warm and friendly', 'Calm and professional', 'Upbeat and fun', 'Simple and to the point', 'Polished and upscale']);
     await expect(dlg.locator('#new-tones input:checked')).toHaveValue('friendly');
-    // another kind changes the three, until the studio types its own
+    // another kind changes the examples, never what the studio typed
     await dlg.locator('#new-kinds .kind', { hasText: 'Salon or spa' }).click();
-    await expect(dlg.locator('#new-svc-0')).toHaveValue('Haircuts and styling');
+    await expect(dlg.locator('#new-svc-0')).toHaveAttribute('placeholder', 'e.g. Haircuts and styling');
     await dlg.locator('#new-svc-0').fill('Balayage');
     await dlg.locator('#new-kinds .kind', { hasText: 'Fitness' }).click();
     await expect(dlg.locator('#new-svc-0')).toHaveValue('Balayage');
@@ -83,7 +87,9 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     // item 454: the photo it opens with is said on the card's own line, not again here
     await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Services and Contact, with 3 services and 3 questions answered. Every word is yours to change in the editor. Nothing is published.');
     expect(made).toHaveLength(1);
-    expect(Object.keys(made[0]).sort()).toEqual(['business_name', 'industry_key', 'template_slug']);   // the site is made exactly as before
+    // the site is made as before, and builder item 481: what was typed goes with it, to land as it is
+    expect(Object.keys(made[0]).sort()).toEqual(['about', 'business_name', 'industry_key', 'template_slug']);
+    expect(made[0].about).toEqual({ services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Burbank, CA', different: '' });
     expect(asked).toEqual([{ services: ['Drain cleaning', 'Water heaters', 'Leaks'], town: 'Burbank, CA', tone: 'upbeat' }]);
   });
 
@@ -91,6 +97,7 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     const { dlg } = await openSheet(page, [{ status: 200, body: { data: { written: true, services: 3, questions: 2, photos: 'stock', from_record: ['phone', 'email'], voice: 'Upbeat and fun' } } }]);
     await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
     await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-svc-0').fill('Drain cleaning');   // builder item 481: the services are typed, not filled in
     await expect(dlg.locator('#new-draft-note')).toContainText('The voice picked is kept in Business details, under How you sound, for every later draft.');
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Services and Contact, with 3 services and 2 questions answered. Each service has a stock photo too. Their phone and email from their record are in Business details. It sounds upbeat and fun, kept as How you sound for later drafts. Every word is yours to change in the editor. Nothing is published.');
@@ -101,6 +108,7 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     const { dlg, asked } = await openSheet(page, ['drop', { status: 200, body: already }]);
     await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
     await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-svc-0').fill('Drain cleaning');   // builder item 481: the services are typed, not filled in
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-draft-line')).toContainText('We lost the connection while the first draft was being written. It may still land: Try again checks first, so it is never written twice.');
     await expect(dlg.locator('#new-draft-line')).not.toContainText('Check your connection');
@@ -113,6 +121,7 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     const { dlg } = await openSheet(page, [{ status: 409, body: { error: 'still_writing', message: 'The first draft is still being written. Give it half a minute, then press Try again to see it.' } }, { status: 200, body: DONE }]);
     await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
     await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-svc-0').fill('Drain cleaning');   // builder item 481: the services are typed, not filled in
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-draft-line')).toContainText('The first draft is still being written. Give it half a minute, then press Try again to see it.');
     await dlg.locator('#new-draft-again').click();
@@ -162,6 +171,7 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     const { dlg, asked } = await openSheet(page, [{ status: 502, body: { error: 'generate_failed', message: 'The first draft didn’t come through. Nothing was changed; the site is ready with sample words. Try again in a moment.' } }, { status: 200, body: DONE }]);
     await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
     await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-svc-0').fill('Drain cleaning');   // builder item 481: the services are typed, not filled in
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-draft-line')).toContainText('The first draft didn’t come through.');
     await dlg.locator('#new-draft-again').click();
@@ -173,6 +183,7 @@ test.describe('+ New site: the first draft (builder item 332)', () => {
     const { dlg } = await openSheet(page, [{ status: 503, body: { error: 'writer_unavailable', message: 'Writing the first draft isn’t switched on right now. The site is ready, with sample words to change by hand.' } }]);
     await dlg.locator('#new-kinds .kind', { hasText: 'Home services' }).click();
     await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-svc-0').fill('Drain cleaning');   // builder item 481: the services are typed, not filled in
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-draft-line')).toHaveText('Writing the first draft isn’t switched on right now. The site is ready, with sample words to change by hand.');
     await expect(dlg.locator('#new-draft-again')).toHaveCount(0);

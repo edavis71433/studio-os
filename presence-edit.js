@@ -1897,7 +1897,9 @@ async function dcAddPage() {
   let slug = base, n = 1; while (taken.has(slug) || DC_PAGE_RESERVED.has(slug)) slug = base + "-" + (++n);
   if (pick.kind === "saved") return dcAddSavedPage(pick.saved, title, slug);
   if (!(await dcSavePendingEdits())) return;
-  const blocks = JSON.parse(JSON.stringify(pick.blocks || [])).map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  const raw = JSON.parse(JSON.stringify(pick.blocks || []));
+  await dcFillBookable(raw);   // builder item 482: what can be booked is the site's own, not "A service, Another service, One more"
+  const blocks = raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
   try {
     await settingsPut(() => {
       const body = { pages: [...dcPagesArr(), { slug, title, blocks }] };
@@ -1909,6 +1911,26 @@ async function dcAddPage() {
     renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
     toast("Page “" + title + "” created. Change its words, then publish.");
   } catch (err) { toast(nice(err), true); }
+}
+// ── Builder item 482: a ready-made page's "What you can book" filled from the site itself ──
+// Book a visit arrived saying "A service, Another service, One more" while a real booking service existed. Its cards
+// are now the site's booking services, each with its length and price; with none yet, the services the site lists,
+// whose length is left for the owner to confirm (the card keeps the layout's own line, which the publish check names).
+function bkLength(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
+  return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
+}
+async function dcFillBookable(blocks) {
+  const card = (blocks || []).find((b) => b && b.type === "cards" && b.id === "bookable");
+  if (!card) return;
+  let types = Array.isArray(BK && BK.types) && BK.types.length ? BK.types : null;
+  if (!types) { try { const t = await api("GET", "/bookings/types"); types = (t && t.data && Array.isArray(t.data.types)) ? t.data.types : []; } catch (_) { types = []; } }
+  const money = (c) => (c == null || c === "" ? "" : "$" + (Number(c) / 100).toFixed(Number(c) % 100 ? 2 : 0));
+  const live = types.filter((t) => t && t.active !== false && String(t.name || "").trim());
+  if (live.length) { card.cards = live.slice(0, 12).map((t) => ({ heading: String(t.name).trim().slice(0, 120), text: [bkLength(t.duration_min), money(t.price_cents)].filter(Boolean).join(" · ") })); return; }
+  const offs = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim());
+  const line = (card.cards && card.cards[0] && card.cards[0].text) || "How long it takes, and the price.";
+  if (offs.length) card.cards = offs.slice(0, 12).map((o) => ({ heading: String(o.name).trim().slice(0, 120), text: line }));
 }
 // A page saved to the studio lands here: the server copies its photos and saved sections into
 // this site and rewrites the page list from what it has stored, so this takes a turn too.
@@ -7271,6 +7293,11 @@ function dcPasteAt(gap) {
 }
 const DCK_ARIA = { "⌘": "Meta", Ctrl: "Control", "⌥": "Alt", Alt: "Alt", "⇧": "Shift", Shift: "Shift", "⌫": "Backspace", Delete: "Delete", "↑": "ArrowUp", "↓": "ArrowDown" };
 const dcKeysAria = (keys) => keys.map((k) => DCK_ARIA[k] || k).join("+");
+// builder item 484: is this the home page's opening, showing a photo? Only then does "Change photo" change what is seen
+// (an opening drawn as words only shows no photo, whatever is picked).
+function dcOpeningPhoto(sec) {
+  return !!(sec && sec.getAttribute && sec.getAttribute("data-dds-core") === "hero" && sec.querySelector("img"));
+}
 function dcSectionActions(el2) {
   const c = eeClassify(el2), out = [];
   if (!c) return out;
@@ -7299,6 +7326,7 @@ function dcSectionActions(el2) {
   } else {   // a built-in section: the same few things its tools offer
     const keys = el2.parentElement ? dcCoreKeys(el2.parentElement) : [], at = c.key ? keys.indexOf(c.key) : -1;
     out.push({ id: "edit", label: "Edit section", icon: "pencil", keys: ["Enter"], run: () => eeEditCore(c.view) });
+    if (dcOpeningPhoto(el2)) out.push({ id: "photo", label: "Change photo", icon: "image", run: () => chooseCoverPhoto() });   // builder item 484
     if (at >= 0) {
       out.push(null);
       out.push({ id: "up", label: "Move up", icon: "up", keys: [DCK.alt, "↑"], off: at <= 0, run: () => dcMoveCore(c.key, -1) });
@@ -9381,6 +9409,9 @@ function dcInjectCanvas(doc, main, live) {
       const bp = dcBuiltinPage(), cv = dcCoreView(c);   // item 314: on a built-in page, its own words
       chipName = heading || DC_CORE_NAME[cv] || "Section"; chipType = bp && !c.key ? "Built-in page" : "Built-in section";
       bar.appendChild(mkBtn("Edit", "Edit this section", () => eeEditCore(cv), { icon: "pencil" }));
+      // builder item 484: the home page's opening photo is changed on the opening itself (it took about eight presses
+      // through Files > a photo's menu > Set as hero image); the same chooser as the #cover door (item 454)
+      if (dcOpeningPhoto(el2)) { const cp = mkBtn("Change photo", "Change the photo your home page opens with", () => chooseCoverPhoto(), { cls: "dc-addblk", icon: "image" }); cp.lastChild.className = "dc-addblk-l"; bar.appendChild(cp); }
       if (bp && !c.key) bar.appendChild(mkBtn("Page settings", "This page’s settings: its name in the menu and how it shows on Google", () => pgOpenSettings({ href: bp.path }), { icon: "cog" }));
       const keys = dcCoreKeys(main), at = c.key ? keys.indexOf(c.key) : -1;
       if (at >= 0) {

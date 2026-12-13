@@ -205,6 +205,9 @@ function defaults(): Record<string, Json> {
 }
 
 const SAVES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+// POSTs that save nothing: builder item 481's draft drawing beside + New site's questions is a POST only so the typed
+// answers ride in the body, out of the address and the function logs. Unplanned, it answers as an unplanned read does.
+const READ_POSTS: readonly RegExp[] = [/^\/agency\/designs\/[a-z0-9-]+\/draft$/];
 const pathOf = (key: string) => key.slice(key.indexOf('/'));
 const under = (path: string, key: string) => path === key || path.startsWith(key + '/');
 
@@ -323,6 +326,7 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     }
+    if (method === 'POST' && READ_POSTS.some((re) => re.test(path))) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {} }) });
     if (SAVES.has(method)) {
       const save = `${method} ${path}`;
       try {

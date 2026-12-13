@@ -28,10 +28,11 @@ import { DRAFT_TONES, OLD_TONES } from '../lib/design_gallery.ts';
 import { ensureCoverPhoto, kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import type { CoverOutcome } from '../lib/cover_photo.ts';
 import type { WriterRequest } from '../writer/contract.ts';
+import { ownWordsPlace } from '../lib/new_site_answers.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
-export interface FirstDraftAsk { services: string[]; town: string; tone: string }
+export interface FirstDraftAsk { services: string[]; town: string; tone: string; different?: string; blog?: boolean }
 /** Builder item 584: a town as typed on the new-site sheet, split for the City and State boxes: "Burbank, CA" is
  *  Burbank in CA, "Austin" a city alone. Pure. */
 export function townParts(town: unknown): { city: string; region: string } {
@@ -42,15 +43,17 @@ const line = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001
 
 /** The three answers, made safe: up to three services of 80 characters, a town of 80, one of
  *  the five tones (friendly when none). Something to draft from is needed: a service or a
- *  town. Pure. */
+ *  town. Builder item 481: what makes them different, in their words (300 at most), and
+ *  item 482: whether the blog was ticked, so the draft writes a post only then. Pure. */
 export function cleanAsk(b: unknown): FirstDraftAsk | { error: string; message: string } {
   const o = (b && typeof b === 'object' ? b : {}) as Record<string, unknown>;
   const services = (Array.isArray(o.services) ? o.services : []).map((s) => line(s, 80)).filter(Boolean).slice(0, 3);
   const town = line(o.town, 80);
   const asked = typeof o.tone === 'string' ? (OLD_TONES[o.tone] || o.tone) : '';
   const tone = DRAFT_TONES.some((t) => t.key === asked) ? asked : 'friendly';
-  if (!services.length && !town) return { error: 'nothing_to_draft', message: 'Add one thing they offer, or the town, so there’s something to write from.' };
-  return { services, town, tone };
+  const different = line(o.different, 300);
+  if (!services.length && !town && !different) return { error: 'nothing_to_draft', message: 'Add one thing they offer, or the town, so there’s something to write from.' };
+  return { services, town, tone, ...(different ? { different } : {}), ...(o.blog === true ? { blog: true } : {}) };
 }
 
 /** The kind of business in words ("Hair salon"): lib/cover_photo.ts, where a new site's photo is searched by it. */
@@ -60,12 +63,30 @@ export { kindWords };
  *  the tone is the one direction it writes in. Pure. */
 export function starterRequest(ask: FirstDraftAsk, kind: string, name: string): WriterRequest {
   const tone = DRAFT_TONES.find((t) => t.key === ask.tone) || DRAFT_TONES[0];
+  // builder item 481: what makes them different is their own words, a fact the writer may use and keeps as said
+  const own = ask.different ? `What makes them different, in their own words: “${ask.different}”.` : '';
   return {
     kind: 'starter_site',
     tones: [tone.words],
-    instructions: `A ${kind} called ${name}${ask.town ? ` in ${ask.town}` : ''}. Write the words for the Home, About, Services and Contact pages, ${tone.words}. Say only what the facts say.`.slice(0, 600),
-    starter: { services: ask.services.map((s) => ({ name: s })), goals: ask.town ? `Based in ${ask.town}.` : '' },
+    instructions: `A ${kind} called ${name}${ask.town ? ` in ${ask.town}` : ''}. Write the words for the Home, About, Services and Contact pages, ${tone.words}. Say only what the facts say.${own ? ' Use their own words for what makes them different, as they said them.' : ''}${ask.blog !== true ? ' Write no update post.' : ''}`.slice(0, 600),
+    starter: { services: ask.services.map((s) => ({ name: s })), goals: [own, ask.town ? `Based in ${ask.town}.` : ''].filter(Boolean).join(' ') },
   };
+}
+
+/** Builder items 481 and 482: what the draft lands with, from what the writer gave. Its line under the name stays
+ *  the owner's own words when they gave some, and its update post goes only when the blog was ticked. Null when
+ *  nothing needs changing (the writer's words land as written). Pure. */
+export function draftEdits(payload: Record<string, unknown> | null | undefined, ask: FirstDraftAsk): Record<string, unknown> | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const out: Record<string, unknown> = structuredClone(payload);
+  let changed = false;
+  const ident = out.identity && typeof out.identity === 'object' ? out.identity as Record<string, unknown> : null;
+  // their words fit the line under the name (140) only when short; longer ones sit whole in the opening's second line,
+  // put there at Create, and the writer's line under the name stays
+  const own = ownWordsPlace(ask.different);
+  if (own.tagline && ident && 'tagline' in ident && ident.tagline !== own.tagline) { ident.tagline = own.tagline; changed = true; }
+  if (ask.blog !== true && out.post) { delete out.post; changed = true; }
+  return changed ? out : null;
 }
 
 /* ── builder item 439: the facts the draft had but didn't use ──
@@ -238,7 +259,10 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
         : 'The first draft didn’t come through. Nothing was changed; the site is ready with sample words. Try again in a moment.';
       return json({ error: 'generate_failed', message: msg }, 502, cors);
     }
-    const acc = await acceptDraft(site, gen.draft_id, 0, null, principal);
+    // builder items 481 and 482: their own words stay their own, and a post only with the blog ticked
+    const opt = await svc(`presence_ai_drafts?id=eq.${gen.draft_id}&site_id=eq.${site.id}&select=options&limit=1`).catch(() => null);
+    const edits = draftEdits(((one<{ options?: Array<{ payload?: Record<string, unknown> }> }>(opt)?.options || [])[0] || {}).payload, ask);
+    const acc = await acceptDraft(site, gen.draft_id, 0, edits, principal);
     if (!acc.ok) console.warn('[first-draft] the accept didn’t land:', acc.error);
     if (!acc.ok) return json({ error: 'apply_failed', message: 'The draft was written but didn’t land in the site. Nothing was changed; try again in a moment.' }, 502, cors);
     raiseCapacityNoticeIfNeeded(site, plan).catch(() => {});
