@@ -9,7 +9,7 @@
 const P = '../../supabase/functions/presence';
 const { renderSnapshot, listTemplates } = await import(`${P}/lib/render.ts`);
 const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
-const { validateBlocks, renderSiteBlocks } = await import(`${P}/lib/site_blocks.ts`);
+const { validateBlocks, renderSiteBlocks, resolveBlockMedia } = await import(`${P}/lib/site_blocks.ts`);
 const { fullFixture } = await import('./full_fixture.mjs');
 
 const results = [];
@@ -81,6 +81,13 @@ const draw = (blocks) => renderSiteBlocks(validateBlocks(blocks), { esc, attr, s
   }
   ok('#8: on every template the words of a Full width section are at least as wide as a Normal one’s', !narrower.length, narrower.join(' | '));
   ok('#8: and its columns, gallery, cards and tables reach nearly to the page’s edges', !notWide.length, notWide.join(', '));
+}
+
+// ═══ #10 · a Before and after section with no title ═══
+{
+  const pic = () => ({ alt: 'A kitchen', variants: { w400: '/img/k-400.webp', w800: '/img/k-800.webp' }, width: 800, height: 600 });
+  const ba = renderSiteBlocks(resolveBlockMedia(validateBlocks([{ type: 'before_after', items: [{ before_id: '00000000-0000-4000-8000-000000001310', after_id: '00000000-0000-4000-8000-000000001311' }] }]), pic), { esc, attr, safeHref })[0]?.html || '';
+  ok('#10: a Before and after section with no title is headed "Before & after", escaped once', ba.includes('>Before &amp; after</h2>') && !ba.includes('&amp;amp;'), (/<h2[^>]*>[^<]*<\/h2>/.exec(ba) || [''])[0]);
 }
 
 const fails = results.filter((r) => !r.p);

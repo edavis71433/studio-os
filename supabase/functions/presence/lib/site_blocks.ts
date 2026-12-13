@@ -1919,8 +1919,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         if (follow && html) html = html.replace(/<\/section>$/, () => `<p class="gal-follow"><a class="btn" href="${attr(follow)}" rel="noopener">${esc(followWords(follow))}</a></p></section>`);   // a function: a "$&" in the address stays (review Dec 13)
         break;
       }
-      case 'before_after':
-        html = `<section class="block alt block-ba"><div class="wrap">${h2(b.title, 'Before &amp; after', 'title')}${b.items.map((it, i) =>
+      case 'before_after':   // review Dec 13, 25 #10: h2() escapes, so its fallback is plain words ("Before &amp;amp; after" once)
+        html = `<section class="block alt block-ba"><div class="wrap">${h2(b.title, 'Before & after', 'title')}${b.items.map((it, i) =>
           `<div class="ba-pair">${['Before', 'After'].map((lab, k) => { const m = k ? it.after : it.before; return `<figure class="ba-fig"><span class="ba-lab">${lab}</span>${blockImg(m, esc, attr, '(max-width:640px) 100vw, 340px')}</figure>`; }).join('')}${it.caption ? `<p class="ba-cap"${dds(`items.${i}.caption`)}>${esc(it.caption)}</p>` : ''}</div>`).join('')}</div></section>`;
         break;
       case 'video': {
