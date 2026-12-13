@@ -18,6 +18,7 @@
 import { svc } from './db.ts';
 import { openToken, openTokenOk } from '../../_shared/email_infra.ts';
 import { UUID_RE } from './uuid.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 
 /** The classic 43-byte transparent GIF. */
@@ -30,7 +31,7 @@ export const OPEN_PIXEL = new Uint8Array([
 /** The open counter's link for one send row ('' for anything that isn't a row id). */
 export async function openPixelUrl(sendId: string): Promise<string> {
   if (!UUID_RE.test(String(sendId || ''))) return '';
-  const base = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const base = publicBase();   // builder item 549
   if (!base) return '';
   return `${base}/functions/v1/presence/email/open/${sendId.toLowerCase()}.${await openToken(sendId)}.gif`;
 }

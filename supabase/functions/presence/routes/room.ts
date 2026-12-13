@@ -1,3 +1,4 @@
+import { vocabFor, tradeWords } from '../lib/industry_vocab.ts';   // builder item 583
 // ── The Client Room's read model + restore-to-draft (M7) ────────────────────
 //   GET  /health           — health sentence + tri-state + the four facts
 //   GET  /changes          — the diff engine's sentences (publish sheet + pill)
@@ -307,7 +308,7 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
   // updates and the cover, so a gallery or Image section's photo wasn't marked "On your site" in
   // the editor's Photos panel while Files marked it. The sections, the logo, the share images and
   // the saved sections a page shows are read the way Files reads them (lib/dam.ts settingsMediaUses).
-  const SETTINGS_COLS = 'cover_media_id,logo_media_id,og_media_id,blocks,pages,page_seo';
+  const SETTINGS_COLS = 'cover_media_id,logo_media_id,og_media_id,blocks,pages,page_seo,industry_key';   // builder item 583: industry_key for the trade's own word
   const [media, offerings, posts, settings, library] = await Promise.all([
     mediaRead,
     svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=not.is.null&select=media_id,name,is_visible`),
@@ -316,9 +317,11 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
     svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_COLS},icon_media_id&limit=1`).then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_COLS}&limit=1`))),
     svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
   ]);
+  // builder item 583: in the trade's own word ("service “Lawn care”"), not "menu item" on every site
+  const one = tradeWords(vocabFor(String(settings.json?.[0]?.industry_key || 'generic'))).one;
   const uses = new Map<string, string[]>();
   const add = (id: string | null, label: string) => { if (!id) return; const a = uses.get(id) || []; a.push(label); uses.set(id, a); };
-  for (const o of offerings.json ?? []) add(o.media_id, `menu item “${o.name}”`);
+  for (const o of offerings.json ?? []) add(o.media_id, `${one} “${o.name}”`);
   for (const pRow of posts.json ?? []) add(pRow.hero_media_id, `update “${pRow.title}”`);
 
   // the cover, the logo, the share images and every section on every page, each place once

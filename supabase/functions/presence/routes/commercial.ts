@@ -7,6 +7,7 @@ import { appBase as linkBase } from '../../_shared/app_url.ts';   // builder ite
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
+import { hostIp } from '../lib/host_ip.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin as siteAddress } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -400,6 +401,11 @@ async function alreadyArrived(siteId: string, sub: { email: string; phone: strin
 export const FORM_INBOX_PAGE = 100;
 export async function handleFormInbox(site: SiteRow, cors: Record<string, string>, req?: Request) {
   if (req && new URL(req.url).searchParams.get('spam') === '1') return handleSpamList(site, cors);
+  // item 87: the follow-ups' switch and timing (lazy: lifecycle pulls in the whole sweep). Builder item
+  // 503: they need nothing read before them, so they are asked for beside the enquiries, not after the
+  // enquiries, their deals and their customers; a failure is raised where it was, never left unheard
+  const fcfgP = import('../commerce/lifecycle.ts').then(({ automationSettingsFor, followupSettingsOf }) => automationSettingsFor(site.id).then(followupSettingsOf))
+    .then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
   // one past the page, so the queue can say when it stops short of every enquiry
   const r = await svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.false&select=id,form_kind,name,email,phone,message,source_page,status,created_at,fields&order=created_at.desc&limit=${FORM_INBOX_PAGE + 1}`);
   const all = Array.isArray(r.json) ? r.json : [];
@@ -422,9 +428,10 @@ export async function handleFormInbox(site: SiteRow, cors: Record<string, string
   const visits = new Map(rows.map((s: any) => [String(s.id), leadVisit(s.fields)]));
   // `fields` is read only for the studio's replies (fields.__studio_replies) — the raw
   // form values stay server-side as before; each row carries `replies` instead.
-  // item 87: the follow-ups each enquiry got, and when the next one goes (the site's switch)
-  const { automationSettingsFor, followupSettingsOf } = await import('../commerce/lifecycle.ts');   // lazy: lifecycle pulls in the whole sweep
-  const fcfg = followupSettingsOf(await automationSettingsFor(site.id));
+  // item 87: the follow-ups each enquiry got, and when the next one goes (the site's switch, read above)
+  const fcfgR = await fcfgP;
+  if (!fcfgR.ok) throw fcfgR.e;
+  const fcfg = fcfgR.v;
   const submissions = rows.map(({ fields, ...s }: any) => {
     const dealId = dealMap.get(String(s.id)) || null;
     // item 147: its files (names, never where they're kept) and the form it came from
@@ -689,7 +696,7 @@ export async function handleFormDelete(site: SiteRow, id: string, cors: Record<s
 
 // the IP hash an enquiry keeps; routes/visit_source.ts finds the enquiry a visitor just sent by it (item 89)
 export async function hashIp(req: Request): Promise<string> {
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '';
+  const ip = hostIp(req);   // builder item 639: the address the host reports, never a line the caller can write
   if (!ip) return '';
   // the salt is a key of its own (builder item 394), never a guessable literal: a plain
   // one would make every IPv4 address's hash easy to work back

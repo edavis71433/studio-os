@@ -1621,6 +1621,29 @@ $("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwi
 // away (kept, unshown, so switching back brings it straight back) and Where you work moves
 // into this card, where the address was. The switch shows only once the database has the
 // column (migration 0255): /site says so in location_fields, and before it a save would fail.
+// Builder item 472: Set hours, By appointment, Open 24 hours. Shown once the database has the choice (0441):
+// by appointment the site shows no hours and no "Open now", and says to call to book; open 24 hours shows that
+// instead of the week. The week stays saved either way, and special dates still show.
+const hoursModeKnown = () => !!(S.location && "hours_mode" in S.location);
+function renderHoursMode() {
+  const box = $("hoursMode"); if (!box) return;
+  box.hidden = !hoursModeKnown();
+  const mode = (S.location && S.location.hours_mode) || "";
+  box.querySelectorAll("input").forEach((i) => { i.checked = i.value === mode; });
+  $("hoursGrid").hidden = !!mode;
+  const hint = $("hoursModeHint"); hint.hidden = !mode;
+  hint.textContent = mode === "appointment" ? "Your site shows no opening hours and no “Open now”. It says “By appointment” with your phone number to call. Your weekly hours stay saved here." : mode === "always" ? "Your site says “Open 24 hours, every day” and shows “Open now” all day. Special dates below still close a day." : "";
+}
+async function saveHoursMode(mode) {
+  const was = (S.location && S.location.hours_mode) || "";
+  if (mode === was) return;
+  UNDO_BEFORE = { hours_mode: was };
+  S.location = { ...(S.location || {}), hours_mode: mode }; renderHoursMode();
+  whisper("save-hours", "saving"); whisper("topWhisper", "saving");
+  try { await api("PUT", "/location", { hours_mode: mode }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+  catch (err) { S.location = { ...(S.location || {}), hours_mode: was }; renderHoursMode(); whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); }
+}
+$("hoursMode").addEventListener("change", (e) => { if (e.target && e.target.name === "hoursMode") saveHoursMode(e.target.value); });
 const goesKnown = () => (S.locationFields || []).includes("goes_to_customers") || !!(S.location && "goes_to_customers" in S.location);
 const goesOn = () => goesKnown() && !!(S.location && S.location.goes_to_customers === true);
 function renderGoesSwitch() {
@@ -4050,9 +4073,9 @@ function bkServiceRow(t) {
   row.append(info, edit, del); return row;
 }
 // builder item 631: `onCancel(box)` closes the form without saving; every way in has one
-function bkServiceForm(t, onCancel) {
+function bkServiceForm(t, onCancel) {   // builder item 583: the name's example is "Consultation", not a salon's "Haircut" on every site
   const box = el("div"); box.className = "bk-sform"; box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
-  const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Haircut)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
+  const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Consultation)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
   const desc = el("input"); desc.type = "text"; desc.placeholder = "Short description (optional)"; desc.value = (t && t.description) || ""; desc.style.cssText = BK_ICSS;
@@ -8343,6 +8366,7 @@ function fillSingles() {
     .forEach(([id, k]) => { $(id).value = l[k] || ""; });
   renderGoesSwitch();
   renderHours();
+  renderHoursMode();   // builder item 472
   renderSpecialDates();   // item 432
   PLACE2 = undoClone(l.second_location) || null;
   renderPlace2();

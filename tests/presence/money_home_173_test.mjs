@@ -85,11 +85,24 @@ const TODAY = '2026-11-18';
   r = await res(await R.handleMoneyHome(req(`/sales/money-home?today=${TODAY}`), site, staff, cors));
   const s = r.body.data.stripe;
   ok('the platform’s own studio gets Stripe’s side, read with the two allowed calls', r.status === 200 && s && s.paid_online_cents === 180000 && s.fee_cents === 5520 && s.reached_bank_cents === 139500 && s.next_payout.cents === 35000 && world.stripe.every((p) => p === 'balance_transactions' || p === 'payouts'), JSON.stringify(r.body.data));
+  // builder item 503: Stripe's side is kept ten minutes, so a second open within them asks Stripe nothing
+  const asked0 = world.stripe.length;
+  const again = await res(await R.handleMoneyHome(req(`/sales/money-home?today=${TODAY}`), site, staff, cors));
+  ok('item 503: a second open within ten minutes shows the same strip and asks Stripe nothing', world.stripe.length === asked0 && JSON.stringify(again.body.data.stripe) === JSON.stringify(s), `${world.stripe.length - asked0} calls`);
+  {
+    const later = pinClock(Date.now() + R.STRIPE_STRIP_KEEP_MS + 60_000, { ticking: true });
+    try {
+      await res(await R.handleMoneyHome(req(`/sales/money-home?today=${TODAY}`), site, staff, cors));
+      ok('item 503: …and after ten minutes it asks again', world.stripe.length > asked0, `${world.stripe.length - asked0} calls`);
+    } finally { later(); }
+  }
+  R.forgetStripeStrip();   // Stripe's answer changes below: each open reads it
   world.down = true;
   r = await res(await R.handleMoneyHome(req(`/sales/money-home?today=${TODAY}`), site, staff, cors));
   ok('a Stripe that can’t be read says so, and the months still come', r.status === 200 && r.body.data.stripe === null && r.body.data.stripe_failed === true && r.body.data.months.length === 12);
   world.down = false;
   world.refuse = true;
+  R.forgetStripeStrip();
   const logged = [], warn0 = console.warn;
   console.warn = (...a) => logged.push(a.map(String).join(' '));
   r = await res(await R.handleMoneyHome(req(`/sales/money-home?today=${TODAY}`), site, staff, cors));

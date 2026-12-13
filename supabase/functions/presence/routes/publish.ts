@@ -59,6 +59,7 @@ import { lockStop } from '../lib/publish_lock.ts';
 import { hostOutOfCredits, OUT_OF_CREDITS_STUDIO, OUT_OF_CREDITS_CLIENT } from '../lib/host_credits.ts';   // builder item 358
 import { rootIconFiles, withTouchIcon } from '../lib/icon_files.ts';   // builder item 528
 import { SITE_COLS } from '../lib/site.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 
 export const CALM = 'We hit a snag updating your site and we’re on it — nothing changed on your live site.';
@@ -229,7 +230,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   if (!t) return await fail('render', `unknown template ${snapshotArg.snapshot.template_slug}@${snapshotArg.snapshot.template_version}`);
   // Phase F FD-2: activate the site's contact form — the template renders a real
   // <form> posting to the public capture endpoint (was a mailto CTA when absent).
-  const fnBase = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const fnBase = publicBase();   // builder item 549: a published site's forms and booking name the server's public address
   const siteCfg = {
     baseUrl: siteOrigin(site),
     siteId: site.id,   // AN-2: baked into the injected first-party analytics tracker
@@ -923,7 +924,7 @@ export async function handleComingSoon(req: Request, site: SiteRow, principal: P
     loadEmailBrand(site.id),
   ]);
   const id0 = ident.json?.[0] || {};
-  const fnBase = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const fnBase = publicBase();   // builder item 549: a published site's forms and booking name the server's public address
   const html = renderComingSoonPage({
     businessName: id0.business_name, accent: brand.accent, line: cs.line,
     phone: cs.phone ? id0.phone : '', email: cs.email ? id0.email : '',

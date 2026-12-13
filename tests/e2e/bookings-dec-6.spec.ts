@@ -40,7 +40,7 @@ test.describe('Bookings, Dec 6 (builder items 631, 581)', () => {
     await page.goto('/presence.html#bookings');
     await services(page).getByRole('button', { name: 'Edit' }).click();
     const form = page.locator('#view-bookings .bk-sform');
-    await form.getByPlaceholder('Service name (e.g. Haircut)').fill('Something else');
+    await form.getByPlaceholder('Service name (e.g. Consultation)').fill('Something else');
     await expect(form.getByRole('button', { name: 'Save' })).toBeVisible();
     await form.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.locator('#view-bookings .bk-sform')).toHaveCount(0);

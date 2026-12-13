@@ -24,6 +24,13 @@ import type { Principal } from '../../_shared/auth.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 const DAY = 86400;
+// Builder item 503: Stripe's side of the month is kept ten minutes per worker. Every open of Invoices
+// asked Stripe for its lists again, and a slow Stripe held the money wall for up to 20 seconds. A read
+// that failed is never kept, so the next open asks again.
+export const STRIPE_STRIP_KEEP_MS = 10 * 60_000;
+const stripKept = new Map<string, { at: number; strip: ReturnType<typeof stripeStrip> }>();
+/** Forgets the kept strip (a test changes what Stripe answers). */
+export function forgetStripeStrip(): void { stripKept.clear(); }
 
 export async function handleMoneyHome(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const nowIso = new Date().toISOString();
@@ -48,9 +55,13 @@ export async function handleMoneyHome(req: Request, site: SiteRow, principal: Pr
     const month = local.ymd.slice(0, 7);
     const start = Math.floor(Date.parse(month + '-01T00:00:00Z') / 1000) - 12 * 3600;   // the studio's month, with a day's grace at its edges
     const nowSec = Math.floor(Date.now() / 1000);
-    try {
+    const kept = stripKept.get(month);
+    if (kept && Date.now() - kept.at < STRIPE_STRIP_KEEP_MS) stripe = kept.strip;
+    else try {
       const [bts, pos] = await Promise.all([listPaymentBalanceTransactions(start, nowSec + DAY, 10), listPayouts(start, nowSec + 45 * DAY, 3)]);
       stripe = stripeStrip(month, bts.data, pos.data, nowSec, bts.more || pos.more);
+      if (stripKept.size > 24) stripKept.clear();
+      stripKept.set(month, { at: Date.now(), strip: stripe });
     } catch (e) {
       stripeFailed = true;
       stripeError = e instanceof StripeError ? e.code : 'no_answer';   // e.g. more_permissions_required; stripeReq logged Stripe's words
