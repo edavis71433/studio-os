@@ -9,6 +9,11 @@ name: Database copy (daily, encrypted)
 # (restore-drill.yml) loads it into a new project without reading production, so the same
 # steps work on the day production is lost.
 #
+# Builder item 545: one table's rows are left out, the copies of Google reviews an owner ticked to
+# show on their site. Google lets those be kept 30 days at most, and a copy here is kept 35, so the
+# dump never reads them (--exclude) and awk drops any that come anyway. The table's structure is
+# copied, so a restore brings it back empty, and owners tick their Google reviews again.
+#
 # This repository is public: anyone signed in to GitHub can download a run's artifacts and
 # read its logs. So the rows are encrypted as they are read: the dump streams straight into
 # openssl, and no readable copy is ever written, not even on the runner. The log carries
@@ -67,20 +72,24 @@ jobs:
           # them. awk passes every line on and counts each table's rows, then ends the stream
           # with that list as SQL comments, so a restore can check that every table came back.
           # gzip and openssl take it from there: no readable row is written down, here or anywhere.
-          if ! { dump --role-only && dump && echo 'SET session_replication_role = replica;' && dump --data-only --use-copy; } \
-            | awk -v made="$(date -u '+%Y-%m-%dT%H:%M:%SZ')" -v totals="$totals" '
+          # Builder item 545: the rows of the Google review copies are left out. The pinned command
+          # line turns --exclude into pg_dump's --exclude-table, so they are never read; any that
+          # come anyway are dropped by awk, and that table's list line says 0.
+          if ! { dump --role-only && dump && echo 'SET session_replication_role = replica;' && dump --data-only --use-copy --exclude public.presence_google_reviews; } \
+            | awk -v made="$(date -u '+%Y-%m-%dT%H:%M:%SZ')" -v totals="$totals" -v leave='"public"."presence_google_reviews"' '
+                inside && skip && $0 != "\\." { dropped++; next }
                 { print }
-                inside { if ($0 == "\\.") { inside = 0; list[++t] = name "\t" n; all += n } else n++; next }
+                inside { if ($0 == "\\.") { inside = 0; skip = 0; list[++t] = name "\t" n; all += n } else n++; next }
                 /^COPY .* FROM stdin;$/ {
                   if (!match($0, /^COPY "([^"]|"")+"\."([^"]|"")+"/)) bad = 1
-                  name = substr($0, 6, RLENGTH - 5); n = 0; inside = 1
+                  name = substr($0, 6, RLENGTH - 5); n = 0; inside = 1; skip = (name == leave)
                 }
                 END {
                   if (inside || bad) exit 3
                   print "-- Studio OS database copy, made " made
                   for (i = 1; i <= t; i++) print "-- rows\t" list[i]
                   print "-- end of the copy: " t " tables, " all " rows"
-                  print t, all > totals
+                  print t, all, dropped + 0 > totals
                 }' \
             | gzip -n \
             | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -salt -pass env:BACKUP_PASSPHRASE -out "$out"; then
@@ -88,7 +97,10 @@ jobs:
             echo "::error title=Database copy::The copy stopped part-way, so nothing was uploaded. The lines above say where."
             exit 1
           fi
-          read -r tables rows < "$totals" || true
+          read -r tables rows dropped < "$totals" || true
+          if [ "${dropped:-0}" -gt 0 ]; then
+            echo "::warning title=Database copy::The dump sent $dropped rows of Google reviews even though they are left out. They were dropped, not copied. The Supabase command line's --exclude needs a look."
+          fi
           if [ "${tables:-0}" -eq 0 ] || [ "${rows:-0}" -eq 0 ]; then
             rm -f "$out"
             echo "::error title=Database copy::The copy holds no rows at all, so it was refused. Nothing was uploaded."
@@ -115,7 +127,7 @@ jobs:
           size=$(wc -c < "$out" | tr -d ' ')
           line="Copied $tables tables, $rows rows, with the structure and the roles, into one encrypted file of $size bytes on $day."
           echo "$line"
-          echo "$line Kept 35 days. To open it: docs/RUN-SHEET.md, \"Backups\"." >> "$GITHUB_STEP_SUMMARY"
+          echo "$line Kept 35 days. Left out on purpose: the copies of Google reviews, which Google lets us keep 30 days at most. To open it: docs/RUN-SHEET.md, \"Backups\"." >> "$GITHUB_STEP_SUMMARY"
           echo "file=$out" >> "$GITHUB_OUTPUT"
 
       - name: Keep the encrypted copy for 35 days (download it from this run's page)
