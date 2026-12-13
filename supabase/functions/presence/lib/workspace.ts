@@ -391,10 +391,12 @@ export async function revokeSiteMember(siteId: string, memberId: string): Promis
   return r.ok && Array.isArray(r.json) && r.json.length > 0;
 }
 
-/** All share overrides for a site, indexed by `${surface}:${item_id|'*'}`. */
+/** All share overrides for a site, indexed by `${surface}:${item_id|'*'}`. Builder 691: oldest first, so
+ *  the newest row of a switch is the one kept (before migration 0580 a whole-surface switch could hold
+ *  several rows, item_id null and '*'). */
 export async function loadShares(siteId: string, surface?: string): Promise<Map<string, boolean>> {
   const filter = surface ? `&surface=eq.${encodeURIComponent(surface)}` : '';
-  const r = await svc(`presence_item_shares?site_id=eq.${siteId}${filter}&select=surface,item_id,shared`);
+  const r = await svc(`presence_item_shares?site_id=eq.${siteId}${filter}&select=surface,item_id,shared,updated_at&order=updated_at.asc,created_at.asc`);
   const m = new Map<string, boolean>();
   if (r.ok && Array.isArray(r.json)) for (const s of r.json) m.set(`${s.surface}:${s.item_id ?? '*'}`, !!s.shared);
   return m;
@@ -407,10 +409,16 @@ export function overrideFor(shares: Map<string, boolean>, surface: Surface, item
   return {};
 }
 
+/** Builder 691 (review L10 #4): a whole-surface switch is stored as item_id '*', which the unique rule
+ *  (site_id, surface, item_id) matches, so each press replaces its one row. Stored as null, every press
+ *  added a row (two nulls never clash), and which one counted was luck. The older null rows of the same
+ *  switch go once the new one is saved. */
 export async function setShare(siteId: string, surface: string, itemId: string | null, shared: boolean, by: string): Promise<boolean> {
+  const item = itemId == null || itemId === '' ? '*' : String(itemId);
   const r = await svc('presence_item_shares?on_conflict=site_id,surface,item_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ site_id: siteId, surface, item_id: itemId, shared, shared_by: by }),
+    body: JSON.stringify({ site_id: siteId, surface, item_id: item, shared, shared_by: by, updated_at: new Date().toISOString() }),
   });
+  if (r.ok && item === '*') await svc(`presence_item_shares?site_id=eq.${siteId}&surface=eq.${encodeURIComponent(surface)}&item_id=is.null`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
   return r.ok;
 }
