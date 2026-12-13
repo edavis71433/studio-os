@@ -108,7 +108,7 @@ const MAIN = { address_line1: '12 Main St', address_line2: '', city: 'Burbank', 
     && said(base, { ...base, locations: [MAIN, second] }).some((s) => /second location comes off/.test(s)));
   ok('D3: nothing changed, nothing said', said({ ...base, locations: [MAIN, second] }, { ...base, locations: [MAIN, second] }).length === 0);
   const dw = read('supabase/functions/presence/lib/draft_writer.ts');
-  ok('D4: a restore brings the short description back, and steps down before 0182', /short_description: i\.short_description \|\| ''/.test(dw) && /const \{ short_description: _s, \.\.\.old \} = identBody;/.test(dw));
+  ok('D4: a restore brings the short description back, and steps down before 0182', /short_description: i\.short_description \|\| ''/.test(dw) && /\['opening_more', 'booking_label', 'emergency_line', 'short_description'\]/.test(dw));
   ok('D5: …and the second location, or takes it off when the version had none', /const l2 = c\.locations\?\.\[1\];/.test(dw) && /second_location: l2 \? \{/.test(dw) && /const \{ second_location: _s, \.\.\.old \} = fields;/.test(dw));
   ok('D6: the llms.txt draft leads with the short description', /description: ident\.short_description \|\| ident\.seo_description/.test(read('supabase/functions/presence/routes/search_tab.ts')));
   for (const [name, sql] of [['migration', read('supabase/migrations/0182_short_description_second_location.sql')], ['pack', read('docs/presence/APPLY-0182-prod.sql')]]) {

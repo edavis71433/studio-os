@@ -11,7 +11,7 @@
 //     pages, the menu, the header and footer choices (lib/draft_settings.ts).
 //   • The client's restore keeps the sections their studio locked (item 155): it is
 //     refused, before anything is written, when it would remove or change one.
-import { svc, svcAll } from './db.ts';
+import { svc, svcPages, mustRows } from './db.ts';
 import { publishActorKind } from './actor_kind.ts';
 import { serializeDraft, variantPath, readMediaByIds } from './serializer.ts';
 import { putBackUsed } from './media_trash.ts';
@@ -84,7 +84,8 @@ export async function snapshotForRestore(siteId: string, snapshotId: string): Pr
   const read = (more: string) => svc(`presence_snapshots?id=eq.${snapshotId}&site_id=eq.${siteId}&select=content,media_manifest,content_contract_version,template_slug,template_version,dev_customization${more}&limit=1`);
   let s = await read(',draft_settings');
   if (noDraftSettingsColumn(s)) s = await read('');
-  return s.json?.[0] ?? null;
+  // round eight (Dec 13 review): a read that failed is not "that version is gone"; it stops with "try again"
+  return mustRows<KeptSnapshot>(s, 'that version')[0] ?? null;
 }
 
 export async function applySnapshotToDraft(
@@ -116,9 +117,15 @@ export async function applySnapshotToDraft(
   // Item 218: a photo the version kept that has since gone in the Trash comes back out of it,
   // so the restored draft keeps it instead of leaving it off
   if (keptIds.length) await putBackUsed(site.id, keptIds, principal, 'the version brought back to the draft uses it');
-  const mediaRows: Array<{ id: string; storage_path: string; alt_text?: string | null }> = keptIds.length
-    ? await readMediaByIds(site.id, keptIds, 'id,storage_path,alt_text')
-    : await svcAll(`presence_media?site_id=eq.${site.id}&deleted_at=is.null&select=id,storage_path,alt_text`, 'id');
+  // Round eight (Dec 13 review, L05 #4): a read that fails stops the restore here, before anything is
+  // written (readMediaByIds throws); every page of the library or none, never "these photos are gone"
+  let mediaRows: Array<{ id: string; storage_path: string; alt_text?: string | null }>;
+  if (keptIds.length) mediaRows = await readMediaByIds(site.id, keptIds, 'id,storage_path,alt_text');
+  else {
+    const all = await svcPages(`presence_media?site_id=eq.${site.id}&deleted_at=is.null&select=id,storage_path,alt_text`, 'id');
+    if (!all || all.truncated) return { ok: false, error: 'media: the library couldn’t be read' };
+    mediaRows = all.rows;
+  }
   const resolve = mediaResolver(snapshot.media_manifest || [], mediaRows, gone);
   let back: DraftSettings = { category_order: c.settings?.category_order || [] };
   if (opts.settings && snapshot.draft_settings && typeof snapshot.draft_settings === 'object') {
@@ -174,25 +181,36 @@ export async function applySnapshotToDraft(
 
   // 3. identity (singleton upsert)
   const i = c.identity || ({} as SnapshotContent['identity']);
-  const identBody = {
+  const identBody: Record<string, unknown> = {
     site_id: site.id, business_name: i.business_name || '', description: i.description || '',
     phone: i.phone || '', email: i.email || '', tagline: i.tagline || '', story: i.story || '',
     service_area: i.service_area || '', booking_url: i.booking_url || '', ordering_url: i.ordering_url || '',
     social: i.social || {}, seo_title: i.seo_title || '', seo_description: i.seo_description || '',
     short_description: i.short_description || '',   // builder list item 127 (0182)
+    // Round eight (Dec 13 review, L05 #4): the three the serializer carries since items 469 (0312) and
+    // 619 (0400). Left out, a restore kept today's words for them; a version without them clears them.
+    emergency_line: i.emergency_line || '', opening_more: i.opening_more || '', booking_label: i.booking_label || '',
   };
   const putIdent = (body: Record<string, unknown>) => svc('presence_identity?on_conflict=site_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(body),
   });
+  // a database without a newer column answers 400: step down past each, newest first, as before 0182
+  const without = (body: Record<string, unknown>, cols: string[]) => Object.fromEntries(Object.entries(body).filter(([k]) => !cols.includes(k)));
   let identRes = await putIdent(identBody);
-  if (!identRes.ok && identRes.status === 400) { const { short_description: _s, ...old } = identBody; identRes = await putIdent(old); }   // before 0182
+  for (const cols of [['opening_more', 'booking_label'], ['opening_more', 'booking_label', 'emergency_line'], ['opening_more', 'booking_label', 'emergency_line', 'short_description']]) {
+    if (identRes.ok || identRes.status !== 400) break;
+    identRes = await putIdent(without(identBody, cols));
+  }
   if (!identRes.ok) return partWay(`identity: ${identRes.status}`);
   entities++;
 
   // 4. location (v1 singleton; unique site_id)
   const l = c.locations?.[0];
   if (l) {
-    const existing = (await svc(`presence_locations?site_id=eq.${site.id}&select=id&limit=1`)).json?.[0];
+    // round eight: a read that failed is not "no address yet" (a second row would be tried)
+    const locQ = await svc(`presence_locations?site_id=eq.${site.id}&select=id&limit=1`);
+    if (!locQ.ok || !Array.isArray(locQ.json)) return partWay(`location: ${locQ.status}`);
+    const existing = locQ.json[0];
     // builder list item 127: the version's second location comes back too, or goes if it had none
     const l2 = c.locations?.[1];
     const fields: Record<string, unknown> = {
@@ -217,7 +235,7 @@ export async function applySnapshotToDraft(
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ site_id: site.id, ...back }),
   });
-  if (opts.settings && !setRes.ok) return partWay(`settings: ${setRes.status}`);
+  if (!setRes.ok) return partWay(`settings: ${setRes.status}`);   // round eight: the section order too, not only a full restore's settings
   if (opts.settings) entities++;
 
   // 6. collection sync — upsert by original id; hide what the snapshot lacks
@@ -233,10 +251,12 @@ export async function applySnapshotToDraft(
       if (!r.ok) throw new Error(`${table}: ${r.status} ${r.text?.slice(0, 120)}`);
       entities++;
     }
-    const current = (await svc(`${table}?site_id=eq.${site.id}&deleted_at=is.null&is_visible=is.true&select=id`)).json ?? [];
-    const toHide = current.filter((x: { id: string }) => !snapIds.has(x.id)).map((x: { id: string }) => x.id);
+    // round eight: what is showing has to be read, and the hide has to land; either failing is a part-way stop
+    const current = mustRows<{ id: string }>(await svc(`${table}?site_id=eq.${site.id}&deleted_at=is.null&is_visible=is.true&select=id`), `${table}: what is showing`);
+    const toHide = current.filter((x) => !snapIds.has(x.id)).map((x) => x.id);
     if (toHide.length) {
-      await svc(`${table}?id=in.(${toHide.join(',')})`, { method: 'PATCH', body: JSON.stringify({ is_visible: false }) });
+      const h = await svc(`${table}?site_id=eq.${site.id}&id=in.(${toHide.join(',')})`, { method: 'PATCH', body: JSON.stringify({ is_visible: false }) });
+      if (!h.ok) throw new Error(`${table}: hiding ${h.status}`);
       hidden += toHide.length;
     }
   };
@@ -252,7 +272,10 @@ export async function applySnapshotToDraft(
     return partWay(String(e).slice(0, 200));
   }
 
-  // 7. posts: snapshot posts return to published; published drafts not in the snapshot step back to draft
+  // 7. posts: snapshot posts return to published; published drafts not in the snapshot step back to draft.
+  // Round eight (Dec 13 review, L05 #4): a post that fails to write is a part-way stop, before any newer
+  // post is stepped back: skipped, the newer post holding its address went to draft and the Updates
+  // page lost both.
   for (const p of c.posts) {
     const r = await svc('presence_posts?on_conflict=id', {
       method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
@@ -260,13 +283,16 @@ export async function applySnapshotToDraft(
       body: JSON.stringify({ id: p.id, site_id: site.id, title: p.title, slug: p.slug, body_md: p.body_md, excerpt: p.excerpt || '', hero_media_id: resolve(p.hero), status: 'published', published_at: p.published_at, deleted_at: null,
         ...(p.category ? { category: p.category.id } : {}), ...(p.author ? { author: p.author.id } : {}) }),
     });
-    if (r.ok) entities++;
+    if (!r.ok) return partWay(`post “${String(p.title || p.slug).slice(0, 60)}”: ${r.status}`);
+    entities++;
   }
   const snapPostIds = new Set(c.posts.map((p) => p.id));
-  const pubPosts = (await svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&status=eq.published&select=id`)).json ?? [];
-  const demote = pubPosts.filter((x: { id: string }) => !snapPostIds.has(x.id)).map((x: { id: string }) => x.id);
+  const pubQ = await svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&status=eq.published&select=id`);
+  if (!pubQ.ok || !Array.isArray(pubQ.json)) return partWay(`posts: ${pubQ.status}`);
+  const demote = (pubQ.json as Array<{ id: string }>).filter((x) => !snapPostIds.has(x.id)).map((x) => x.id);
   if (demote.length) {
-    await svc(`presence_posts?id=in.(${demote.join(',')})`, { method: 'PATCH', body: JSON.stringify({ status: 'draft' }) });
+    const d = await svc(`presence_posts?site_id=eq.${site.id}&id=in.(${demote.join(',')})`, { method: 'PATCH', body: JSON.stringify({ status: 'draft' }) });
+    if (!d.ok) return partWay(`posts: stepping back ${d.status}`);
     hidden += demote.length;
   }
 
@@ -275,7 +301,7 @@ export async function applySnapshotToDraft(
   // none) — the draft matches the restored snapshot completely.
   {
     const d = snapshot.dev_customization || null;
-    await svc('presence_dev_customizations?on_conflict=site_id', {
+    const dw = await svc('presence_dev_customizations?on_conflict=site_id', {
       method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify({
         site_id: site.id,
@@ -286,6 +312,7 @@ export async function applySnapshotToDraft(
         updated_at: new Date().toISOString(),
       }),
     });
+    if (!dw.ok) return partWay(`style: ${dw.status}`);   // round eight: checked like every step before it
   }
 
   // 8. provenance — one event, names only

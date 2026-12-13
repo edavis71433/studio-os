@@ -248,7 +248,7 @@ const restore = (publishId) => quiet(async () => answer(await handleRestore(new 
 // ═══ 7. restore to the draft reads only the photos that version kept ═══
 {
   const src = read('supabase/functions/presence/lib/draft_writer.ts');
-  ok('restore to draft: reads the version’s photos by id, every file a page at a time only without a list', /readMediaByIds\(site\.id, keptIds/.test(src) && /svcAll\(`presence_media\?site_id=eq\.\$\{site\.id\}&deleted_at=is\.null&select=id,storage_path,alt_text`, 'id'\)/.test(src) && !/\(await svc\(`presence_media\?site_id=eq\.\$\{site\.id\}&deleted_at=is\.null&select=id,storage_path,alt_text`\)\)/.test(src));
+  ok('restore to draft: reads the version’s photos by id, every file a page at a time only without a list', /readMediaByIds\(site\.id, keptIds/.test(src) && /svcPages\(`presence_media\?site_id=eq\.\$\{site\.id\}&deleted_at=is\.null&select=id,storage_path,alt_text`, 'id'\)/.test(src) && !/\(await svc\(`presence_media\?site_id=eq\.\$\{site\.id\}&deleted_at=is\.null&select=id,storage_path,alt_text`\)\)/.test(src));
 }
 
 // ═══ 8. migration 0205 and its pack say the same ═══
