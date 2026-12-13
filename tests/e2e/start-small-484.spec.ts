@@ -70,7 +70,8 @@ const ctx = { data: {
   is_agency: false, is_operator: false, scope: null, sees_full_workspace: true,
   capabilities: ['edit', 'publish', 'invite', 'configure', 'delete', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null,
 } };
-const page_ = (withPhoto: boolean) => '<!doctype html><html><head><title>Copper Line</title></head><body><main id="main">'
+// sections with room to point at, as on a real page (a short one sits under the opening's toolbar on a phone)
+const page_ = (withPhoto: boolean) => '<!doctype html><html><head><title>Copper Line</title><style>main>section{padding:48px 24px;min-height:360px}</style></head><body><main id="main">'
   + `<section class="hero" data-dds-core="hero" data-dds-movable>${withPhoto ? `<img src="${TINY}" alt="" width="1200" height="700">` : ''}<h1 data-pr="identity.business_name">Copper Line</h1><p class="tagline" data-pr="identity.tagline">Same-day repairs</p></section>`
   + '<section class="about" data-dds-core="about" data-dds-movable><h2>About us</h2><p>Words.</p></section>'
   + '</main></body></html>';
