@@ -83,8 +83,10 @@ const sends = () => db.log.filter((c) => c.method === 'POST' && c.url === '/emai
   db.reset(world({ presence_broadcasts: [
     { id: 'b0000000-0000-4000-8000-000000000001', site_id: SITE, status: 'sent', sent_at: hoursAgo(2), sent_count: 3 },
     { id: 'b0000000-0000-4000-8000-000000000002', site_id: SITE, status: 'sent', sent_at: hoursAgo(30), sent_count: 50 },
-    { id: 'b0000000-0000-4000-8000-000000000003', site_id: SITE, status: 'sending', recipient_count: 4 },
-    { id: BC, site_id: SITE, status: 'sending', recipient_count: 9 },
+    { id: 'b0000000-0000-4000-8000-000000000003', site_id: SITE, status: 'sending', recipient_count: 4, updated_at: hoursAgo(1) },
+    { id: BC, site_id: SITE, status: 'sending', recipient_count: 9, updated_at: hoursAgo(1) },
+    // builder item 738: one left "sending" two days ago (a send cut off) no longer counts against today
+    { id: 'b0000000-0000-4000-8000-000000000005', site_id: SITE, status: 'sending', recipient_count: 500, updated_at: hoursAgo(50) },
     { id: 'b0000000-0000-4000-8000-000000000004', site_id: '99999999-9999-4999-8999-999999999999', status: 'sent', sent_at: hoursAgo(1), sent_count: 1000 },
   ] }));
   ok('sentInLastDay: this studio, last 24 hours, plus what is still going out, minus the one being sent', (await L.sentInLastDay(SITE, Date.now(), BC)) === 7);

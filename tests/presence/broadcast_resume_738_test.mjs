@@ -1,0 +1,143 @@
+// ── Sales item 353 and builder item 738: Send an update reaches the right people, once ──
+//   deno run --allow-read --allow-env --allow-net tests/presence/broadcast_resume_738_test.mjs
+// 353: the audience was read 5,000 at a time from a database that answers 1,000 at most, so past the
+//      first 1,000 people were left out without a word; a big imported list crowded the studio's real
+//      contacts out of "All contacts"; a picked list dropped real people past the first 1,000
+//      contacts as strangers; an edit to a list removed since answered 200 and kept the old audience.
+// 738: an update cut off part way stayed "sending" for good (no send, cancel or edit; the people not
+//      reached never got it; it counted against every later day's limit); one waiting for a mailing
+//      address was tried every 15 minutes for ever without a word to the owner; Send now mailed up to
+//      300 people one after another inside the request.
+// The database is the in-memory PostgREST with the real 1,000-row cut; the mail service is a fake.
+// Made-up people only.
+import { installFakePostgrest } from './fake_pgrst.mjs';
+
+Deno.env.set('RESEND_KEY', 'test-resend-key');
+Deno.env.set('EMAIL_FROM', 'Example Studio <hello@example.com>');
+Deno.env.set('APP_URL', 'https://app.example');
+const db = installFakePostgrest({ maxRows: 1000, unique: { presence_broadcast_sends: [['broadcast_id', 'email']], presence_plan_notices: [['client_id', 'kind', 'period']] } });
+
+let pass = 0, fail = 0;
+const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
+const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
+
+const inner = globalThis.fetch;
+const mail = [];
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url);
+  if (u.startsWith('https://api.resend.com/emails')) { const b = JSON.parse(String(init.body)); mail.push(String(Array.isArray(b.to) ? b.to[0] : b.to).toLowerCase()); return new Response(JSON.stringify({ id: `e${mail.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+  if (u.startsWith('https://api.resend.com/')) return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  if (u.includes('/rest/v1/rpc/')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return inner(url, init);
+};
+
+const P = '../../supabase/functions/presence';
+const B = await import(`${P}/lib/broadcast.ts`);
+const R = await import(`${P}/routes/broadcasts.ts`);
+const M = await import(`${P}/lib/mailing_address.ts`);
+
+const SITE = '73800000-0000-4000-8000-0000000000aa', OWNER = '73800000-0000-4000-8000-0000000000bb';
+const BC = '73800000-0000-4000-8000-0000000000c1';
+const site = { id: SITE, client_id: OWNER, status: 'live', edition: 'presence' };
+const owner = { kind: 'client', userId: 'u1', email: 'owner@studio.example', jwt: 'jwt', requestId: 't' };
+const pad = (n) => String(n).padStart(12, '0');
+const person = (i, over = {}) => ({ id: `73800000-0000-4000-8000-${pad(i)}`, site_id: SITE, email: `person${i}@example.test`, name: `Person ${i}`, deleted_at: null, created_at: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(), came_in: null, client_id: null, ...over });
+const base = (over = {}) => ({
+  presence_sites: [{ id: SITE, client_id: OWNER }],
+  presence_identity: [{ site_id: SITE, business_name: 'Corner Bakery' }],
+  presence_settings: [{ site_id: SITE, mailing_address: 'PO Box 100, Testville, CA 90000' }],
+  presence_contacts: [], presence_form_submissions: [], presence_service_links: [], clients: [],
+  presence_broadcasts: [], presence_broadcast_sends: [], presence_plan_notices: [],
+  presence_deals: [], presence_appointments: [], presence_support_requests: [],
+  suppressed_emails: [], presence_email_months: [], presence_reserved_json: [], presence_agency_clients: [],
+  ...over,
+});
+const reset = (over) => { db.reset(base(over)); mail.length = 0; M.forgetMailing?.(); };
+const req = (method, body) => new Request('https://fn.test/functions/v1/presence/broadcasts/x', { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+// ═══ 353 · the whole audience, past the first 1,000 ═══
+{
+  reset({ presence_contacts: Array.from({ length: 1500 }, (_, i) => person(i + 1)) });
+  const all = await B.allContactsAudience(SITE, { strict: true });
+  ok('All contacts: 1,500 contacts are 1,500 people (was the first 1,000)', B.normalizeRecipients(all.rows).length === 1500, String(all.rows.length));
+  ok('the audience count says 1,500 too', (await B.audienceCount(SITE, 'contacts', { strict: true })) === 1500);
+  // an imported cold list of 1,200 read first, then the studio's 10 real contacts
+  reset({ presence_contacts: [...Array.from({ length: 1200 }, (_, i) => person(i + 1, { came_in: 'import' })), ...Array.from({ length: 10 }, (_, i) => person(2000 + i))] });
+  const warm = await B.allContactsAudience(SITE, { strict: true });
+  const emails = new Set(B.normalizeRecipients(warm.rows).map((r) => r.email));
+  ok('a big cold import never crowds out the real contacts: all 10 are in (was: some or none)', Array.from({ length: 10 }, (_, i) => `person${2000 + i}@example.test`).every((e) => emails.has(e)), `${emails.size} in`);
+  ok('…and the 1,200 cold ones stay out, counted', warm.left_out === 1200 && emails.size === 10, `${warm.left_out} left out, ${emails.size} in`);
+  // a picked list: someone past the first 1,000 contacts is still one of the studio's own people
+  reset({ presence_contacts: Array.from({ length: 1300 }, (_, i) => person(i + 1)) });
+  const known = await B.knownEmails(SITE);
+  ok('a picked list keeps real people past the first 1,000 contacts (they were dropped as strangers)', known.has('person1250@example.test') && known.size >= 1300, String(known.size));
+  reset({ presence_form_submissions: Array.from({ length: 1100 }, (_, i) => ({ id: `73800000-0000-4000-8001-${pad(i)}`, site_id: SITE, spam: false, email: `asker${i}@example.test`, name: 'Asker', created_at: new Date(Date.UTC(2026, 5, 1) + i * 1000).toISOString() })) });
+  ok('All website enquiries: 1,100 enquiries are 1,100 people', (await B.audienceCount(SITE, 'enquiries', { strict: true })) === 1100);
+}
+
+// ═══ 353 · an edit to a list removed since is refused ═══
+{
+  reset({ presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'draft' }] });
+  const r = await quiet(() => R.handleBroadcastUpdate(req('PATCH', { audience: 'list:73800000-0000-4000-8000-00000000ffff' }), site, BC, {}));
+  ok('editing to a list that isn’t here answers 422 with the create route’s words (was 200, old audience kept)', r.status === 422 && /isn’t here any more/.test((await r.json()).message || ''), String(r.status));
+  ok('…and the draft keeps its audience, untouched', db.tables.presence_broadcasts[0].audience === 'contacts');
+}
+
+// ═══ 738 · an update cut off part way is finished, once ═══
+{
+  const people = Array.from({ length: 8 }, (_, i) => person(i + 1));
+  const stuckAt = new Date(Date.now() - 20 * 60_000).toISOString();
+  reset({
+    presence_contacts: people,
+    presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'sending', updated_at: stuckAt, created_at: stuckAt, recipient_count: 8 }],
+    // the run that was cut off had reached the first three
+    presence_broadcast_sends: people.slice(0, 3).map((p, i) => ({ id: `73800000-0000-4000-8002-${pad(i)}`, broadcast_id: BC, site_id: SITE, email: p.email, status: 'sent' })),
+  });
+  ok('a stuck update no longer counts against today’s limit for good', (await B.sentInLastDay(SITE, Date.now() + 2 * 86_400_000)) === 0);
+  const tick = await quiet(() => B.runScheduledBroadcasts(5));
+  const row = db.tables.presence_broadcasts[0];
+  ok('the next run picks up an update left "sending" 20 minutes ago (was: nothing ever looked for it)', row.status === 'sent', JSON.stringify({ status: row.status, tick }));
+  ok('…the five not reached get it, and the three reached don’t get it twice', mail.length === 5 && people.slice(3).every((p) => mail.includes(p.email)) && !people.slice(0, 3).some((p) => mail.includes(p.email)), JSON.stringify(mail));
+  ok('…and its figures are the whole update’s: 8 sent', row.sent_count === 8 && row.recipient_count === 8, JSON.stringify({ sent: row.sent_count, of: row.recipient_count }));
+  // a fresh one still "sending" (a run going right now) is left alone
+  reset({ presence_contacts: people, presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'sending', updated_at: new Date().toISOString() }] });
+  await quiet(() => B.runScheduledBroadcasts(5));
+  ok('one still going out (moved a minute ago) is left alone', db.tables.presence_broadcasts[0].status === 'sending' && mail.length === 0);
+}
+
+// ═══ 738 · a big list goes in runs, and the rest is picked up ═══
+{
+  const people = Array.from({ length: 6 }, (_, i) => person(i + 1));
+  reset({ presence_contacts: people, presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'sending', updated_at: new Date().toISOString() }] });
+  let sends = 0;
+  const run = await quiet(() => B.runClaimedBroadcast({ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts' }, { sendFn: async (to) => { sends++; mail.push(to); if (sends === 2) await new Promise((r) => setTimeout(r, 30)); return true; }, deadlineMs: Date.now() + 15 }));
+  const row = db.tables.presence_broadcasts[0];
+  ok('a run that reaches its time stops and puts the update back in the queue, due now', run.outcome === 'more' && row.status === 'scheduled' && !!row.scheduled_at && Date.parse(row.scheduled_at) <= Date.now() && mail.length < 6, JSON.stringify({ run, status: row.status, mailed: mail.length }));
+  await quiet(() => B.runScheduledBroadcasts(5));
+  ok('the next run finishes it: everyone once', db.tables.presence_broadcasts[0].status === 'sent' && mail.length === 6 && new Set(mail).size === 6 && db.tables.presence_broadcasts[0].sent_count === 6, JSON.stringify({ status: db.tables.presence_broadcasts[0].status, mail }));
+}
+
+// ═══ 738 · waiting for a mailing address: back to drafts, and the owner is told once ═══
+{
+  reset({ presence_settings: [{ site_id: SITE, mailing_address: '' }], presence_contacts: [person(1)],
+    presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'scheduled', scheduled_at: '2026-11-01T10:00:00Z' }] });
+  Deno.env.delete('PLATFORM_POSTAL_ADDRESS');
+  const tick = await quiet(() => B.runScheduledBroadcasts(5));
+  const row = db.tables.presence_broadcasts[0];
+  const told = db.tables.presence_plan_notices.filter((n) => n.kind === 'update_held');
+  ok('no mailing address: back to drafts, not tried every 15 minutes for ever', row.status === 'draft' && tick.failures === 0 && mail.length === 0, JSON.stringify({ status: row.status, tick }));
+  ok('…and the owner is told why, once', told.length === 1 && /Spring hours/.test(told[0].headline) && /mailing address/.test(told[0].body), JSON.stringify(told));
+}
+
+// ═══ 738 · Send now: a list past 50 goes out after the answer, never inside it ═══
+{
+  const people = Array.from({ length: 60 }, (_, i) => person(i + 1));
+  reset({ presence_contacts: people, presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'draft' }] });
+  const r = await quiet(() => R.handleBroadcastSend(req('POST', {}), site, owner, BC, {}));
+  const body = await r.json();
+  ok('Send now to 60: answered as going out (a list that size went one by one inside the request)', r.status === 200 && body.data?.status === 'queued', JSON.stringify(body).slice(0, 200));
+  ok('…and it goes out at once, everyone once, marked sent (was: left for the next scheduled run)', db.tables.presence_broadcasts[0].status === 'sent' && mail.length === 60 && new Set(mail).size === 60, JSON.stringify({ status: db.tables.presence_broadcasts[0].status, mailed: mail.length }));
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) Deno.exit(1);

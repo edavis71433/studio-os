@@ -163,7 +163,9 @@ const seed = (over = {}) => {
   ok('the send itself checks too: no address, nothing goes', threw instanceof NoMailingError);
   seed({ presence_broadcasts: [{ ...draft(ALONE), status: 'scheduled', scheduled_at: '2026-11-01T10:00:00Z' }] });
   const tick = await runScheduledBroadcasts(5);
-  ok('a scheduled update with no address waits for one, and doesn’t count as a failure', tick.failures === 0 && tick.dispatched === 0 && db.tables.presence_broadcasts[0].status === 'scheduled' && mail.length === 0, JSON.stringify(tick));
+  // builder item 738: it goes back to drafts (the owner is told; see broadcast_resume_738_test), so it isn't
+  // tried every 15 minutes for ever
+  ok('a scheduled update with no address goes back to drafts, and doesn’t count as a failure', tick.failures === 0 && tick.dispatched === 0 && db.tables.presence_broadcasts[0].status === 'draft' && mail.length === 0, JSON.stringify(tick));
 }
 
 // ═══ F · the database change (its text is the contract) ═══
