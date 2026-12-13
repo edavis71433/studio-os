@@ -63,12 +63,21 @@ const review = (id, over = {}) => ({
   ok('reply state: in plain words', L.replyStateWords('PENDING') === 'Waiting for Google’s check' && L.replyStateWords('REJECTED') === 'Google didn’t accept this reply' && L.replyStateWords('APPROVED') === '');
   const now = Date.parse('2026-12-12T20:00:00Z');
   const rows = [
-    { reviewer: 'Old Copy', rating: 5, comment: 'x', written_at: '2026-12-01T00:00:00Z', read_at: '2026-11-13T00:00:00Z' },   // 29 days since Google gave it
+    { reviewer: 'Old Copy', rating: 5, comment: 'x', written_at: '2026-12-01T00:00:00Z', read_at: '2026-11-20T00:00:00Z' },   // 22 days since Google gave it
     { reviewer: 'Sam', rating: 4, comment: 'Good', written_at: '2026-10-01T00:00:00Z', read_at: '2026-12-12T08:00:00Z', reply: 'Thanks Sam' },
     { reviewer: 'Hidden Name', anonymous: true, rating: 5, comment: 'Great', written_at: '2026-11-01T00:00:00Z', read_at: '2026-12-12T08:00:00Z' },
   ];
   const wall = L.wallReviews(rows, now);
-  ok('wall: a copy older than 28 days is never shown', !wall.some((x) => x.author === 'Old Copy') && wall.length === 2);
+  ok('wall: a copy older than 21 days is never shown', !wall.some((x) => x.author === 'Old Copy') && wall.length === 2);
+  ok('limit: 21 days, so with Supabase\'s own backups kept 7 days no copy outlives Google\'s 30', L.GOOGLE_COPY_DAYS === 21 && L.GOOGLE_COPY_DAYS + 7 < 30);
+  const withReply = (comment, state) => ({ reply: comment === null ? null : { comment, changed_at: null, state } });
+  ok('published reply: one Google approved shows', L.publishedReply(withReply('Thanks!', 'APPROVED')) === 'Thanks!');
+  ok('published reply: one waiting for Google\'s check, turned down, or in a state Google adds later shows nothing, even if shown before', ['PENDING', 'REJECTED', 'SOMETHING_NEW'].every((st) => L.publishedReply(withReply('Thanks!', st), 'Thanks!') === ''));
+  ok('published reply: a read that gives no state keeps a reply already shown only while its words are the same', L.publishedReply(withReply('Thanks!', ''), 'Thanks!') === 'Thanks!' && L.publishedReply(withReply('Thanks!', 'REVIEW_REPLY_STATE_UNSPECIFIED'), 'Thanks!') === 'Thanks!'
+    && L.publishedReply(withReply('Thanks again!', ''), 'Thanks!') === '' && L.publishedReply(withReply('Thanks!', '')) === '' && L.publishedReply(withReply(null, 'APPROVED'), 'Thanks!') === '');
+  const g2 = L.parseGoogleReview(review('Kept0001', { reviewReply: { comment: 'Waiting words', reviewReplyState: 'PENDING' } }), 'accounts/456', 'locations/1');
+  ok('kept row: Google\'s words, and the reply only once published', L.keptRow(SITE, g2, '2026-12-12T20:00:00Z').reply === '' && L.keptRow(SITE, g2, '2026-12-12T20:00:00Z').comment === 'Lovely work on our porch.\nWould hire again.'
+    && L.keptRow(SITE, { ...g2, reply: { ...g2.reply, state: 'APPROVED' } }, '2026-12-12T20:00:00Z').reply === 'Waiting words');
   ok('wall: newest written first; the name Google gives, or "A Google user" when anonymous; the reply under it', wall[0].author === 'A Google user' && wall[1].author === 'Sam' && wall[1].reply === 'Thanks Sam' && wall[1].date === '2026-10-01');
   ok('wall: at most 24', L.wallReviews(Array.from({ length: 30 }, (_, i) => ({ reviewer: 'R' + i, rating: 5, comment: 'c', written_at: `2026-11-${String(i % 28 + 1).padStart(2, '0')}T00:00:00Z`, read_at: '2026-12-12T00:00:00Z' })), now).length === 24);
 }
@@ -154,11 +163,16 @@ gbpReviewDeps.fetch = async (url, init = {}) => {
   const reply = (status, body) => new Response(JSON.stringify(body ?? {}), { status, headers: { 'Content-Type': 'application/json' } });
   if (u.host !== 'mybusiness.googleapis.com') return reply(404, { error: 'not a documented host' });
   if (google.status !== 200) return reply(google.status, { error: { code: google.status, message: 'nope' } });
-  if (method === 'GET' && /^\/v4\/accounts\/456\/locations\/1\/reviews$/.test(u.pathname)) return reply(200, { reviews: google.list, averageRating: 4.8, totalReviewCount: google.list.length, ...(google.next ? { nextPageToken: google.next } : {}) });
+  if (method === 'GET' && /^\/v4\/accounts\/456\/locations\/1\/reviews$/.test(u.pathname)) {
+    // google.pages: pages of 50 served by their tokens (P1, P2, ...); else the one list, offering google.next
+    if (google.pages) { const i = Number((u.searchParams.get('pageToken') || 'P0').slice(1)) || 0; return reply(200, { reviews: google.pages[i] || [], ...(i + 1 < google.pages.length ? { nextPageToken: `P${i + 1}` } : {}) }); }
+    return reply(200, { reviews: google.list, averageRating: 4.8, totalReviewCount: google.list.length, ...(google.next ? { nextPageToken: google.next } : {}) });
+  }
   let m = /^\/v4\/accounts\/456\/locations\/1\/reviews\/([A-Za-z0-9_-]+)$/.exec(u.pathname);
-  if (method === 'GET' && m) return google.have.has(m[1]) ? reply(200, google.have.get(m[1])) : reply(404, { error: { code: 404 } });
+  // the one-review read leaves the reply's state out, as Google's guide says it does today
+  if (method === 'GET' && m) { if (!google.have.has(m[1])) return reply(404, { error: { code: 404 } }); const r = structuredClone(google.have.get(m[1])); if (r.reviewReply) { delete r.reviewReply.reviewReplyState; delete r.reviewReply.policyViolation; } return reply(200, r); }
   m = /^\/v4\/accounts\/456\/locations\/1\/reviews\/([A-Za-z0-9_-]+)\/reply$/.exec(u.pathname);
-  if (method === 'PUT' && m) return google.have.has(m[1]) ? reply(200, { comment: JSON.parse(String(init.body)).comment, updateTime: '2026-12-12T20:01:00Z' }) : reply(404, {});
+  if (method === 'PUT' && m) return google.have.has(m[1]) ? reply(200, { comment: JSON.parse(String(init.body)).comment, updateTime: '2026-12-12T20:01:00Z', reviewReplyState: google.replyState ?? 'PENDING' }) : reply(404, {});
   return reply(404, { error: 'not a documented path' });
 };
 const world = async (over = {}) => {
@@ -168,6 +182,7 @@ const world = async (over = {}) => {
     presence_connection_secrets: [await token()],
     presence_connected_data: [{ site_id: SITE, provider_key: 'google_business_profile', data: { listing_maps_uri: 'https://maps.google.com/?cid=77' } }],
     presence_google_reviews: [],
+    presence_agency_clients: [],
     ...over,
   });
   const a = review('AbCdEfGh123'), b = review('ZzYyXx987', { reviewer: { displayName: 'Sam Lee' }, starRating: 'FOUR', comment: 'Good, a little late.', createTime: '2026-11-10T00:00:00Z', reviewReply: { comment: 'Sorry for the wait!', updateTime: '2026-11-11T00:00:00Z', reviewReplyState: 'APPROVED' } });
@@ -212,10 +227,25 @@ const googleWrites = () => calls.filter((c) => c.method !== 'GET');
 {
   await world();
   const r = await show('AbCdEfGh123', true);
-  ok('tick: shown, and the copy kept is Google\'s own words, read from Google this moment', r.status === 200 && r.body.data.shown === true && kept().length === 1 && kept()[0].comment === 'Lovely work on our porch.\nWould hire again.' && kept()[0].reviewer === 'Pat Example' && calls.some((c) => c.method === 'GET' && c.path.endsWith('/reviews/AbCdEfGh123')));
+  ok('tick: shown, and the copy kept is Google\'s own words, read from Google this moment (the list read, which has it)', r.status === 200 && r.body.data.shown === true && kept().length === 1 && kept()[0].comment === 'Lovely work on our porch.\nWould hire again.' && kept()[0].reviewer === 'Pat Example' && calls.length === 1 && calls[0].method === 'GET' && calls[0].path === '/v4/accounts/456/locations/1/reviews');
   ok('tick: the list now marks it', (await list()).reviews.find((x) => x.id === 'AbCdEfGh123').shown === true);
   ok('tick: again is no second copy', (await show('AbCdEfGh123', true)).status === 200 && kept().length === 1);
-  google.have.delete('ZzYyXx987');
+  await show('ZzYyXx987', true);
+  ok('tick: a reply Google has published shows under it on the wall', kept().find((k) => k.review_id === 'ZzYyXx987')?.reply === 'Sorry for the wait!');
+  const pend = review('Pend0001', { reviewReply: { comment: 'Waiting for Google', updateTime: '2026-12-12T00:00:00Z', reviewReplyState: 'PENDING' } });
+  const rej = review('Rej00001', { reviewReply: { comment: 'Turned down', updateTime: '2026-12-12T00:00:00Z', reviewReplyState: 'REJECTED', policyViolation: 'OFFENSIVE' } });
+  google.list.push(pend, rej); google.have.set('Pend0001', pend); google.have.set('Rej00001', rej);
+  await show('Pend0001', true); await show('Rej00001', true);
+  ok('tick: a reply waiting for Google\'s check, or one Google turned down, never shows on the wall', kept().find((k) => k.review_id === 'Pend0001')?.reply === '' && kept().find((k) => k.review_id === 'Rej00001')?.reply === '' && kept().find((k) => k.review_id === 'Pend0001')?.comment === 'Lovely work on our porch.\nWould hire again.');
+  // a review past the newest pages: read on its own, which leaves the reply's state out
+  const deep = review('Deep0001', { reviewReply: { comment: 'Old thanks', updateTime: '2026-01-02T00:00:00Z', reviewReplyState: 'APPROVED' } });
+  google.have.set('Deep0001', deep); google.pages = [[google.list[0]], [google.list[1]], [deep]];
+  calls = [];
+  await show('Deep0001', true);
+  ok('tick: one past the list\'s first two pages is read on its own, and its reply waits for the daily read', calls.length === 3 && calls[2].path.endsWith('/reviews/Deep0001') && calls.slice(0, 2).every((c) => c.path.endsWith('/reviews')) && kept().find((k) => k.review_id === 'Deep0001')?.reply === '' && kept().find((k) => k.review_id === 'Deep0001')?.comment === 'Lovely work on our porch.\nWould hire again.');
+  delete google.pages;
+  db.tables.presence_google_reviews = db.tables.presence_google_reviews.filter((k) => k.review_id === 'AbCdEfGh123');
+  google.have.delete('ZzYyXx987'); google.list = google.list.filter((x) => x.reviewId !== 'ZzYyXx987');
   const gone = await show('ZzYyXx987', true);
   ok('tick: a review Google took down is refused, nothing kept', gone.status === 404 && /no longer has that review/.test(gone.body.message) && kept().length === 1);
   ok('tick: an id that isn\'t Google\'s never reaches Google', (await show('../../etc', true)).status === 404);
@@ -244,13 +274,20 @@ const googleWrites = () => calls.filter((c) => c.method !== 'GET');
   ok('reply: Send by the owner is one PUT to the review\'s reply, with only the words', r.status === 200 && put.length === 1 && put[0].method === 'PUT' && put[0].path === '/v4/accounts/456/locations/1/reviews/AbCdEfGh123/reply' && JSON.stringify(put[0].body) === JSON.stringify({ comment: 'Thank you, Pat!\nSee you in spring.' }));
   ok('reply: the page hears Google checks it first', r.body.data.reply.state === 'PENDING' && r.body.data.reply.state_words === 'Waiting for Google’s check');
   const ev = db.tables.presence_connection_events || [];
-  ok('reply: a record of the public write, who sent it and its length, never its words', ev.length === 1 && ev[0].action === 'review_reply' && ev[0].actor_kind === 'customer' && !ev[0].detail.includes('Pat') && /\(34 characters\)/.test(ev[0].detail));
+  ok('reply: a record of the public write: who sent it, by their email, and its length, never its words', ev.length === 1 && ev[0].action === 'review_reply' && ev[0].actor_kind === 'customer' && !ev[0].detail.includes('Pat') && !ev[0].detail.includes('spring')
+    && ev[0].detail === 'replied to a Google review (34 characters), sent by owner@example.com', ev[0]?.detail);
   r = await replyTo('AbCdEfGh123', { comment: 'Thanks from your studio, on your behalf.', on_behalf: true }, studio);
-  ok('reply: with the tick, the studio\'s reply goes, recorded as the studio\'s', r.status === 200 && googleWrites().length === 2 && (db.tables.presence_connection_events || []).at(-1).actor_kind === 'operator');
-  // a shown review carries the new reply at once
+  const sev = (db.tables.presence_connection_events || []).at(-1);
+  ok('reply: with the tick, the studio\'s reply goes, recorded as the studio\'s, with the member who sent it', r.status === 200 && googleWrites().length === 2 && sev.actor_kind === 'operator' && sev.detail === 'replied to a Google review (40 characters), sent by studio@example.com for the business, with its go-ahead', sev?.detail);
+  // a shown review: the new reply shows once Google has published it, and none while Google checks it
   await show('AbCdEfGh123', true);
+  db.tables.presence_google_reviews[0].reply = 'Earlier thanks, published.';
   await replyTo('AbCdEfGh123', { comment: 'Updated thanks.' });
-  ok('reply: a review shown on the site carries the new reply at once', kept()[0].reply === 'Updated thanks.');
+  ok('reply: while Google checks a new reply, the wall shows none (the old one is replaced on Google)', kept()[0].reply === '');
+  google.replyState = 'APPROVED';
+  r = await replyTo('AbCdEfGh123', { comment: 'Updated thanks, again.' });
+  ok('reply: one Google says is published shows on the wall at once, and the page hears so', kept()[0].reply === 'Updated thanks, again.' && r.body.data.reply.state === 'APPROVED' && r.body.data.reply.state_words === '');
+  delete google.replyState;
   google.have.delete('AbCdEfGh123');
   r = await replyTo('AbCdEfGh123', { comment: 'Hello?' });
   ok('reply: to a review Google took down, refused with nothing posted', r.status === 404 && /Nothing was posted/.test(r.body.message));
@@ -271,10 +308,29 @@ const googleWrites = () => calls.filter((c) => c.method !== 'GET');
     { site_id: SITE, review_id: 'Stale0001', review_name: 'x', reviewer: 'Old', anonymous: false, rating: 5, comment: 'Old words', reply: '', written_at: '2026-11-25T00:00:00Z', read_at: new Date(now - 29 * 86_400_000).toISOString() },
   ];
   const r = await res(await R.handleGoogleReviewsPublic(req('GET', `/google-reviews/${SITE}`), SITE));
-  ok('public: the wall gets only copies read within 28 days, as Google wrote them', r.status === 200 && r.body.data.reviews.length === 1 && r.body.data.reviews[0].text === 'Fresh words' && r.body.data.reviews[0].author === 'Pat Example');
+  ok('public: the wall gets only copies read within 21 days, as Google wrote them', r.status === 200 && r.body.data.reviews.length === 1 && r.body.data.reviews[0].text === 'Fresh words' && r.body.data.reviews[0].author === 'Pat Example');
   ok('public: and the listing\'s page, to read every review on Google', r.body.data.listing_url === 'https://maps.google.com/?cid=77');
   ok('public: any site\'s page may ask; browsers keep it ten minutes', r.headers.get('Access-Control-Allow-Origin') === '*' && /max-age=600/.test(r.headers.get('Cache-Control')));
   ok('public: never asks Google', calls.length === 0);
+  const live = db.tables.presence_sites[0];
+  for (const [label, over] of [['taken offline', { offline_at: '2026-12-10T00:00:00Z' }], ['paused', { status: 'paused' }], ['archived', { status: 'archived' }], ['being deleted', { status: 'deleting' }]]) {
+    db.tables.presence_sites = [{ ...live, ...over }];
+    const x = await res(await R.handleGoogleReviewsPublic(req('GET', `/google-reviews/${SITE}`), SITE));
+    ok(`public: a site ${label} is not found, and its Google reviews aren't given`, x.status === 404 && !JSON.stringify(x.body).includes('Fresh words'), JSON.stringify(x.body));
+  }
+  db.tables.presence_sites = [live];
+  db.tables.presence_agency_clients = [{ site_id: SITE, agency_id: 'ag-1', status: 'trashed' }];
+  const binned = await res(await R.handleGoogleReviewsPublic(req('GET', `/google-reviews/${SITE}`), SITE));
+  ok('public: a site in a studio\'s Trash is not found either', binned.status === 404 && !JSON.stringify(binned.body).includes('Fresh words'));
+  db.tables.presence_agency_clients = [{ site_id: SITE, agency_id: 'ag-1', status: 'active' }];
+  ok('public: on a studio\'s list and live, it answers', (await res(await R.handleGoogleReviewsPublic(req('GET', `/google-reviews/${SITE}`), SITE))).body.data.reviews.length === 1);
+  db.tables.presence_sites = [];
+  ok('public: a site that isn\'t there is not found', (await R.handleGoogleReviewsPublic(req('GET', `/google-reviews/${SITE}`), SITE)).status === 404);
+  db.tables.presence_sites = [live];
+  db.failMethod.set('presence_sites', 'GET');
+  const blip = await res(await R.handleGoogleReviewsPublic(req('GET', `/google-reviews/${SITE}`), SITE));
+  db.failMethod.delete('presence_sites');
+  ok('public: a read that failed is a moment\'s trouble, never kept by browsers, and gives no reviews', blip.status === 503 && blip.headers.get('Cache-Control') === 'no-store' && !JSON.stringify(blip.body).includes('Fresh words'));
   db.tables.presence_google_reviews = [];
   const none = await res(await R.handleGoogleReviewsPublic(req('GET', `/google-reviews/${SITE}`), SITE));
   ok('public: a site showing none gets none, and no link', none.body.data.reviews.length === 0 && none.body.data.listing_url === null);
@@ -286,20 +342,36 @@ const googleWrites = () => calls.filter((c) => c.method !== 'GET');
   await world();
   const now = Date.now();
   const copy = (id, hours, words = 'Old words') => ({ site_id: SITE, review_id: id, review_name: `accounts/456/locations/1/reviews/${id}`, reviewer: 'Pat Example', anonymous: false, rating: 5, comment: words, reply: '', written_at: '2026-11-20T00:00:00Z', read_at: new Date(now - hours * 3_600_000).toISOString() });
-  db.tables.presence_google_reviews = [copy('AbCdEfGh123', 26), copy('ZzYyXx987', 2), copy('GoneGone01', 30), copy('Ancient001', 29 * 24)];
+  db.tables.presence_google_reviews = [copy('AbCdEfGh123', 26), copy('ZzYyXx987', 2), copy('GoneGone01', 30), copy('Ancient001', 22 * 24)];
   google.have.get('AbCdEfGh123').comment = 'Edited on Google: even better.';
   const r = await runGoogleReviewsRefresh(10, now);
   const ids = kept().map((k) => k.review_id).sort();
-  ok('daily: a copy 29 days old is deleted (Google\'s limit is 30)', !ids.includes('Ancient001'));
+  ok('daily: a copy 22 days old is deleted (21 days: Google\'s 30, less the 7 Supabase keeps its backups)', !ids.includes('Ancient001'));
+  ok('daily: the list read comes first, and gives each reply with its state: a published one shows', calls[0]?.path === '/v4/accounts/456/locations/1/reviews' && kept().find((k) => k.review_id === 'ZzYyXx987').reply === 'Sorry for the wait!');
   ok('daily: a review edited on Google shows its new words', kept().find((k) => k.review_id === 'AbCdEfGh123').comment === 'Edited on Google: even better.');
   ok('daily: one Google took down goes', !ids.includes('GoneGone01'));
   ok('daily: only GETs reach Google', googleWrites().length === 0 && calls.length > 0);
   ok('daily: the counts, and no failure of ours', r.sites === 1 && r.refreshed >= 2 && r.removed === 1 && !r.failed, JSON.stringify(r));
+  const again = () => { db.tables.presence_google_reviews.forEach((k) => { k.read_at = new Date(now - 25 * 3_600_000).toISOString(); }); return runGoogleReviewsRefresh(10, now); };
+  google.have.get('ZzYyXx987').reviewReply = { comment: 'Sorry for the wait! We have changed our hours.', updateTime: '2026-12-12T00:00:00Z', reviewReplyState: 'PENDING' };
+  await again();
+  ok('daily: a reply changed on Google and waiting for its check comes off the wall', kept().find((k) => k.review_id === 'ZzYyXx987').reply === '');
+  google.have.get('ZzYyXx987').reviewReply.reviewReplyState = 'APPROVED';
+  await again();
+  ok('daily: once Google publishes it, it shows', kept().find((k) => k.review_id === 'ZzYyXx987').reply === 'Sorry for the wait! We have changed our hours.');
+  // a ticked review past the list's ten pages is read on its own, which gives no state
+  google.pages = [...Array.from({ length: 10 }, () => []), [google.have.get('ZzYyXx987')]];
+  calls = [];
+  await again();
+  ok('daily: past the list\'s ten pages, a review is read on its own, and its published reply stays while its words are the same', calls.filter((c) => c.path.endsWith('/reviews')).length === 10 && calls.some((c) => c.path.endsWith('/reviews/ZzYyXx987')) && kept().find((k) => k.review_id === 'ZzYyXx987').reply === 'Sorry for the wait! We have changed our hours.');
+  google.have.get('ZzYyXx987').reviewReply = { comment: 'New words nobody has checked.', updateTime: '2026-12-12T00:00:00Z', reviewReplyState: 'PENDING' };
+  await again();
+  ok('daily: …and comes off once the words change, as nothing says the new ones are published', kept().find((k) => k.review_id === 'ZzYyXx987').reply === '');
+  delete google.pages;
   calls = [];
   google.status = 401;
-  db.tables.presence_google_reviews.forEach((k) => { k.read_at = new Date(now - 25 * 3_600_000).toISOString(); });
-  const lapsed = await runGoogleReviewsRefresh(10, now);
-  ok('daily: a lapsed permission stops the read, marks the connection, keeps the copies until their 28 days', lapsed.waiting === 1 && !lapsed.failed && db.tables.presence_connections[0].status === 'expired' && kept().length === 2);
+  const lapsed = await again();
+  ok('daily: a lapsed permission stops the read, marks the connection, keeps the copies until their 21 days', lapsed.waiting === 1 && !lapsed.failed && db.tables.presence_connections[0].status === 'expired' && kept().length === 2 && calls.length === 1);
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => (String(url).includes('/rest/v1/presence_google_reviews') ? new Response(JSON.stringify({ code: 'PGRST205' }), { status: 404 }) : realFetch(url, init));
   const early = await runGoogleReviewsRefresh(10, now);

@@ -9,17 +9,28 @@
 // read Dec 12 2026) shape every rule here:
 //   • what the connection hands back may be kept only for a short while, 30 calendar days at most,
 //     kept safe, and never changed or combined: only the ticked reviews are kept, exactly as
-//     written, read again daily, and a copy not read again for GOOGLE_COPY_DAYS is deleted;
+//     written, read again daily, and a copy not read again for GOOGLE_COPY_DAYS is deleted. The
+//     daily copy of the database leaves them out (.github/workflows/database-copy.yml), and
+//     GOOGLE_COPY_DAYS leaves room for Supabase's own backups;
 //   • a reply goes only with the owner's own express go-ahead (the Send button), and a studio
 //     replying for a business needs the business's say-so first (the page asks for that tick);
-//   • replies follow Google's content rules, and Google checks each before it shows.
+//   • replies follow Google's content rules, and Google checks each before it shows: the live wall
+//     shows a reply only once Google has published it (publishedReply).
 // The review shape is the v4 Review (developers.google.com/my-business/reference/rest/v4/
 // accounts.locations.reviews): reviewId, name, reviewer.displayName, reviewer.isAnonymous,
 // starRating ONE to FIVE, comment, createTime, updateTime, reviewReply.comment / updateTime /
-// reviewReplyState. A reply's comment is at most 4096 bytes.
+// reviewReplyState (PENDING, REJECTED or APPROVED). Only the list read and a reply's own answer
+// carry that state: the one-review read leaves it out (developers.google.com/my-business/content/
+// review-data). A reply's comment is at most 4096 bytes.
 
-/** A kept copy is deleted once this many days pass without Google giving it again (their limit is 30). */
-export const GOOGLE_COPY_DAYS = 28;
+/** A kept copy is deleted once this many days pass without Google giving it again. Google's limit
+ *  is 30, and Supabase keeps its own daily backups 7 days (Pro plan, docs/RUN-SHEET.md "Backups"),
+ *  so no copy anywhere outlives 28 days. If point-in-time recovery is ever kept longer, lower this. */
+export const GOOGLE_COPY_DAYS = 21;
+/** How many pages of 50 the list read goes through to find ticked reviews and their replies' state:
+ *  the daily read, and a tick (which shows the review's reply at once when it is among the newest). */
+export const LIST_PAGES_DAILY = 10;
+export const LIST_PAGES_TICK = 2;
 /** The daily refresh reads a ticked review again once its copy is this old. */
 export const GOOGLE_REFRESH_MS = 20 * 3_600_000;
 /** How many Google reviews one site may show. */
@@ -91,18 +102,31 @@ export function replyStateWords(state: string | null | undefined): string {
   return '';
 }
 
-/** The row kept for a ticked review. Pure. */
-export function keptRow(siteId: string, g: GoogleReview, nowIso: string): Record<string, unknown> {
+/** The reply the live wall may show under a review: only one Google has published. Google checks
+ *  each reply before it shows (PENDING, then APPROVED or REJECTED), and only some reads say which.
+ *  A read that says APPROVED shows it; a read that says nothing (the one-review read) keeps a reply
+ *  the wall already shows, `shownBefore`, only while its words are the same; anything else shows
+ *  none. The kept copy's `reply` only ever holds what this returns. Pure. */
+export function publishedReply(g: Pick<GoogleReview, 'reply'>, shownBefore = ''): string {
+  const r = g.reply;
+  if (!r || !r.comment) return '';
+  if (r.state === 'APPROVED') return r.comment;
+  if (!r.state || r.state === 'REVIEW_REPLY_STATE_UNSPECIFIED') return shownBefore && r.comment === shownBefore ? r.comment : '';
+  return '';
+}
+
+/** The row kept for a ticked review: Google's words, and its reply only once published. Pure. */
+export function keptRow(siteId: string, g: GoogleReview, nowIso: string, shownBefore = ''): Record<string, unknown> {
   return {
     site_id: siteId, review_id: g.review_id, review_name: g.review_name, reviewer: g.reviewer, anonymous: g.anonymous,
-    rating: g.rating, comment: g.comment, reply: g.reply ? g.reply.comment : '', written_at: g.written_at, changed_at: g.changed_at, read_at: nowIso,
+    rating: g.rating, comment: g.comment, reply: publishedReply(g, shownBefore), written_at: g.written_at, changed_at: g.changed_at, read_at: nowIso,
   };
 }
 
 export interface KeptRow { reviewer?: unknown; anonymous?: unknown; rating?: unknown; comment?: unknown; reply?: unknown; written_at?: unknown; read_at?: unknown }
 export interface WallReview { author: string; rating: number | null; text: string; date: string | null; reply?: string }
 /** What the live wall is given: the kept copies read from Google within GOOGLE_COPY_DAYS, newest
- *  written first, at most SHOW_MAX, each as Google gave it. Pure. */
+ *  written first, at most SHOW_MAX, each as Google gave it, with its reply once Google published it. Pure. */
 export function wallReviews(rows: ReadonlyArray<KeptRow> | null | undefined, nowMs: number): WallReview[] {
   const since = nowMs - GOOGLE_COPY_DAYS * 86_400_000;
   return (rows || [])

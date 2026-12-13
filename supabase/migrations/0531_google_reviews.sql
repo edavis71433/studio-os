@@ -13,10 +13,13 @@
 --   The Business Profile APIs policies let what the listing connection hands back be kept only for
 --   a short while (30 calendar days at most), kept safe, and never changed or combined. So this
 --   table holds only the reviews an owner ticked to show, as Google last gave them: the reviewer's
---   name, the stars, the words and the owner's public reply, each exactly as written, and when
---   Google last gave it (read_at). The daily refresh (ops/google_reviews.ts) reads each one again;
---   one Google no longer has is deleted; one not read again for 28 days is deleted; disconnecting
---   the listing deletes them all. Unticking deletes the row. Nothing else of Google's is kept here.
+--   name, the stars, the words and the owner's public reply once Google has published it, each
+--   exactly as written, and when Google last gave it (read_at). The daily refresh
+--   (ops/google_reviews.ts) reads each one again; one Google no longer has is deleted; one not read
+--   again for 21 days is deleted, so with Supabase's own backups kept 7 days no copy outlives 28;
+--   disconnecting the listing deletes them all. Unticking deletes the row. The daily copy of the
+--   database (.github/workflows/database-copy.yml) leaves these rows out: it is kept 35 days.
+--   Nothing else of Google's is kept here.
 --   Read and written by the server only: row level security on, with no policy.
 
 create table if not exists public.presence_google_reviews (
@@ -39,7 +42,7 @@ create index if not exists presence_google_reviews_read_idx on public.presence_g
 alter table public.presence_google_reviews enable row level security;
 revoke all on table public.presence_google_reviews from anon, authenticated;
 comment on table public.presence_google_reviews is
-  'Builder item 545: only the Google reviews an owner ticked to show on their reviews wall, as Google last gave them; read again daily, deleted after 28 days without a fresh read and when the listing is disconnected (Google''s 30-day limit); the server reads and writes it, nobody else.';
+  'Builder item 545: only the Google reviews an owner ticked to show on their reviews wall, as Google last gave them; read again daily, deleted after 21 days without a fresh read and when the listing is disconnected (Google''s 30-day limit, with room for backups), and left out of the daily database copy; the server reads and writes it, nobody else.';
 
 -- the API server learns of the new table now, not at its next reload
 notify pgrst, 'reload schema';

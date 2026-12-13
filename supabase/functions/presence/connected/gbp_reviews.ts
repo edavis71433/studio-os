@@ -6,13 +6,15 @@
 //   list    GET  https://mybusiness.googleapis.com/v4/{accounts/*/locations/*}/reviews?pageSize=50
 //   get     GET  https://mybusiness.googleapis.com/v4/{accounts/*/locations/*/reviews/*}
 //   reply   PUT  https://mybusiness.googleapis.com/v4/{accounts/*/locations/*/reviews/*}/reply  { comment }
-// A reply PUT makes the reply, or replaces the one there. Tokens never leave this file except in the
-// Authorization header to Google.
+// A reply PUT makes the reply, or replaces the one there. The list read and the reply's answer carry
+// the reply's state (Google checks a reply before it shows); the one-review read leaves it out, so
+// the copies are read from the list first (findInList) and from the one-review read only past it.
+// Tokens never leave this file except in the Authorization header to Google.
 import { svc } from '../lib/db.ts';
 import { loadTokens, saveTokens, getConnection, getConnectionConfig, markStatus } from './store.ts';
 import { refreshTokens, isOAuth, oauthConfigured } from './auth.ts';
 import { gbpAccountPath, gbpLocationPath } from '../lib/gbp.ts';
-import { GOOGLE_COPY_DAYS, keptRow, parseGoogleReview, reviewPath, type GoogleReview } from '../lib/google_reviews.ts';
+import { GOOGLE_COPY_DAYS, LIST_PAGES_DAILY, keptRow, parseGoogleReview, reviewPath, type GoogleReview } from '../lib/google_reviews.ts';
 
 const KEY = 'google_business_profile';
 const API = 'https://mybusiness.googleapis.com/v4';
@@ -61,7 +63,24 @@ export async function listGoogleReviews(a: Extract<GbpAccess, { ok: true }>, pag
   return { ...r, reviews: rows.map((x) => parseGoogleReview(x, a.account, a.location)).filter(Boolean) as GoogleReview[], next };
 }
 
-/** One review as Google has it now; 404 when it is gone. */
+/** The reviews wanted, as the list read gives them, each reply with its state: pages of 50, newest
+ *  first, until every one is found, Google has no more, or `maxPages` were read. `ok` and `status`
+ *  are Google's answer to the last page asked for. */
+export async function findInList(a: Extract<GbpAccess, { ok: true }>, wanted: ReadonlySet<string>, maxPages: number): Promise<{ ok: boolean; status: number; json: any; found: Map<string, GoogleReview> }> {
+  const found = new Map<string, GoogleReview>();
+  let page = '', last = { ok: true, status: 200, json: null as any };
+  for (let i = 0; i < maxPages && found.size < wanted.size; i++) {
+    const l = await listGoogleReviews(a, page);
+    last = { ok: l.ok, status: l.status, json: l.json };
+    if (!l.ok) break;
+    for (const g of l.reviews) if (wanted.has(g.review_id)) found.set(g.review_id, g);
+    if (!l.next) break;
+    page = l.next;
+  }
+  return { ...last, found };
+}
+
+/** One review as Google has it now; 404 when it is gone. Its reply comes without its state. */
 export async function getGoogleReview(a: Extract<GbpAccess, { ok: true }>, reviewId: string): Promise<{ ok: boolean; status: number; json: any; review: GoogleReview | null }> {
   const path = reviewPath(a.account, a.location, reviewId);
   if (!path) return { ok: false, status: 400, json: null, review: null };
@@ -83,27 +102,32 @@ const rowsOf = (r: unknown): any[] => (r && (r as { ok?: boolean }).ok && Array.
 /** Before migration 0531 the table isn't there: PostgREST says 404 (PGRST205). */
 export const tableMissing = (r: { ok?: boolean; status?: number; text?: string } | null | undefined) => !!r && !r.ok && (r.status === 404 || /PGRST20[25]|42P01/.test(String(r.text || '')));
 
-/** Keep (or refresh) the copy of one ticked review. */
-export async function keepCopy(siteId: string, g: GoogleReview, nowIso: string): Promise<{ ok: boolean; missing: boolean }> {
-  const w = await svc('presence_google_reviews?on_conflict=site_id,review_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(keptRow(siteId, g, nowIso)) }).catch(() => null);
+/** Keep (or refresh) the copy of one ticked review. `shownBefore` is the reply its copy shows now. */
+export async function keepCopy(siteId: string, g: GoogleReview, nowIso: string, shownBefore = ''): Promise<{ ok: boolean; missing: boolean }> {
+  const w = await svc('presence_google_reviews?on_conflict=site_id,review_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(keptRow(siteId, g, nowIso, shownBefore)) }).catch(() => null);
   return { ok: !!w?.ok, missing: tableMissing(w as never) };
 }
 
 /** Read every ticked review of one site again: a review Google still has is refreshed, one it no
  *  longer has is deleted, and a connection that needs a reconnect stops the read (the copies stay
- *  until GOOGLE_COPY_DAYS has passed, then go). Never throws. */
+ *  until GOOGLE_COPY_DAYS has passed, then go). The list read comes first, as it says whether each
+ *  reply is published; a review past its pages is read on its own, and keeps a reply the wall shows
+ *  only while its words are the same (lib/google_reviews.ts publishedReply). Never throws. */
 export async function refreshCopies(siteId: string, nowMs: number): Promise<{ refreshed: number; removed: number; stopped?: string; failed: number }> {
   const out = { refreshed: 0, removed: 0, failed: 0 } as { refreshed: number; removed: number; stopped?: string; failed: number };
-  const q = await svc(`presence_google_reviews?site_id=eq.${siteId}&select=review_id&order=read_at.asc&limit=50`).catch(() => null);
+  const q = await svc(`presence_google_reviews?site_id=eq.${siteId}&select=review_id,reply&order=read_at.asc&limit=50`).catch(() => null);
   if (!q || !q.ok) { out.failed++; return out; }
-  const ids = rowsOf(q).map((r) => String(r.review_id));
-  if (!ids.length) return out;
+  const shown = new Map(rowsOf(q).map((r) => [String(r.review_id), String(r.reply || '')]));
+  if (!shown.size) return out;
   const a = await gbpAccess(siteId);
   if (!a.ok) { out.stopped = a.reason; return out; }
   const nowIso = new Date(nowMs).toISOString();
-  for (const id of ids) {
-    const g = await getGoogleReview(a, id);
-    if (g.ok && g.review) { const k = await keepCopy(siteId, g.review, nowIso); if (k.ok) out.refreshed++; else out.failed++; continue; }
+  const listed = await findInList(a, new Set(shown.keys()), LIST_PAGES_DAILY);
+  if (listed.status === 401) { await markStatus(siteId, KEY, 'expired', 'attention', 'needs a quick reconnect').catch(() => {}); out.stopped = 'needs_reconnect'; return out; }
+  for (const [id, before] of shown) {
+    const inList = listed.found.get(id);
+    const g = inList ? { ok: true, status: 200, review: inList } : await getGoogleReview(a, id);
+    if (g.ok && g.review) { const k = await keepCopy(siteId, g.review, nowIso, before); if (k.ok) out.refreshed++; else out.failed++; continue; }
     if (g.status === 404) {
       const d = await svc(`presence_google_reviews?site_id=eq.${siteId}&review_id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null);
       if (d?.ok) out.removed++; else out.failed++;

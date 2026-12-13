@@ -11,7 +11,9 @@
 //                                           ({ comment }); a studio replying for a business also
 //                                           sends on_behalf: true, its tick that the business asked
 //   • GET  /google-reviews/:siteId         PUBLIC: the ticked reviews the live wall shows, from
-//                                           copies read from Google within 28 days
+//                                           copies read from Google within 21 days (GOOGLE_COPY_DAYS),
+//                                           each reply only once Google published it; nothing for a
+//                                           site visitors can't see (offline, paused, in the Trash)
 // Owner routes are site-scoped by index.ts: a reviewer seat never reaches them, a Designer is refused
 // (not on its list), and a member needs 'edit' (lib/site_roles.ts), as approving and replying to the
 // site's own reviews does.
@@ -26,8 +28,8 @@ import { connectionActorKind } from '../lib/actor_kind.ts';
 import { gbpProblem } from '../lib/gbp.ts';
 import { markStatus } from '../connected/store.ts';
 import { auditWrite } from '../connected/writestore.ts';
-import { cleanReply, replyStateWords, wallReviews, REVIEW_ID_RE, SHOW_MAX, ANONYMOUS_REVIEWER, GOOGLE_COPY_DAYS, type GoogleReview } from '../lib/google_reviews.ts';
-import { gbpAccess, getGoogleReview, keepCopy, listGoogleReviews, putGoogleReply, tableMissing, type GbpAccess } from '../connected/gbp_reviews.ts';
+import { cleanReply, publishedReply, replyStateWords, wallReviews, REVIEW_ID_RE, SHOW_MAX, ANONYMOUS_REVIEWER, GOOGLE_COPY_DAYS, LIST_PAGES_TICK, type GoogleReview } from '../lib/google_reviews.ts';
+import { findInList, gbpAccess, getGoogleReview, keepCopy, listGoogleReviews, putGoogleReply, tableMissing, type GbpAccess } from '../connected/gbp_reviews.ts';
 
 const KEY = 'google_business_profile';
 const rowsOf = (r: unknown): any[] => (r && (r as { ok?: boolean }).ok && Array.isArray((r as { json?: unknown }).json) ? (r as { json: any[] }).json : []);
@@ -89,19 +91,27 @@ export async function handleGoogleReviewShow(req: Request, site: SiteRow, review
     if (!d || !d.ok) return json({ error: 'unavailable', message: 'That didn’t save. Try again in a moment.' }, 503, cors);
     return json({ data: { ok: true, shown: false } }, 200, cors);
   }
-  const kept = await svc(`presence_google_reviews?site_id=eq.${site.id}&select=review_id&limit=${SHOW_MAX + 1}`).catch(() => null);
+  const kept = await svc(`presence_google_reviews?site_id=eq.${site.id}&select=review_id,reply&limit=${SHOW_MAX + 1}`).catch(() => null);
   if (tableMissing(kept as never)) return json({ error: 'unavailable', message: 'Showing Google reviews needs a one-time database update first. Nothing was changed.' }, 503, cors);
-  const ids = rowsOf(kept).map((r) => String(r.review_id));
+  const keptRows = rowsOf(kept);
+  const ids = keptRows.map((r) => String(r.review_id));
+  const shownBefore = String(keptRows.find((r) => String(r.review_id) === reviewId)?.reply || '');
   if (!ids.includes(reviewId) && ids.length >= SHOW_MAX) return json({ error: 'too_many', message: `Your site shows ${SHOW_MAX} Google reviews at most. Untick one first.` }, 409, cors);
   const a = await gbpAccess(site.id);
   if (!a.ok) return json({ error: a.reason, message: NOT_READY[a.reason] }, 409, cors);
-  // the copy kept is the review as Google has it this moment, never the one the page drew earlier
-  const g = await getGoogleReview(a, reviewId);
+  // the copy kept is the review as Google has it this moment, never the one the page drew earlier:
+  // from the list read when it is among the newest, as only that read says whether its reply is
+  // published; past those pages, from its own read, and its reply waits for the daily read
+  const listed = await findInList(a, new Set([reviewId]), LIST_PAGES_TICK);
+  const inList = listed.found.get(reviewId);
+  const g = inList ? { ok: true, status: 200, json: null, review: inList }
+    : listed.status === 401 ? { ok: false, status: 401, json: listed.json, review: null }
+    : await getGoogleReview(a, reviewId);
   if (!g.ok || !g.review) {
     if (g.status === 401) await markStatus(site.id, KEY, 'expired', 'attention', 'needs a quick reconnect').catch(() => {});
     return json({ error: g.status === 404 ? 'gone' : 'google_error', message: googleSaid(g.status, g.json, 'show') }, g.status === 404 ? 404 : 502, cors);
   }
-  const k = await keepCopy(site.id, g.review, new Date().toISOString());
+  const k = await keepCopy(site.id, g.review, new Date().toISOString(), shownBefore);
   if (!k.ok) return json({ error: 'unavailable', message: k.missing ? 'Showing Google reviews needs a one-time database update first. Nothing was changed.' : 'That didn’t save. Try again in a moment.' }, 503, cors);
   return json({ data: { ok: true, shown: true, shown_count: ids.includes(reviewId) ? ids.length : ids.length + 1 } }, 200, cors);
 }
@@ -124,17 +134,29 @@ export async function handleGoogleReviewReply(req: Request, site: SiteRow, revie
     return json({ error: r.status === 404 ? 'gone' : 'google_error', message: googleSaid(r.status, r.json, 'reply') }, r.status === 404 ? 404 : 502, cors);
   }
   const at = typeof r.json?.updateTime === 'string' ? r.json.updateTime : new Date().toISOString();
-  // a review shown on the site carries the new reply at once; the daily read keeps it current after
-  await svc(`presence_google_reviews?site_id=eq.${site.id}&review_id=eq.${encodeURIComponent(reviewId)}`, { method: 'PATCH', body: JSON.stringify({ reply: c.text }) }).catch(() => null);
-  // the record of a public write made through the connection: who sent it and how long, never its words
-  await auditWrite(site.id, KEY, 'review_reply', `replied to a Google review (${c.text.length} characters)${actor === 'operator' ? ', for the business, with its go-ahead' : ''}`, actor).catch(() => {});
-  return json({ data: { ok: true, reply: { text: c.text, at, state: 'PENDING', state_words: replyStateWords('PENDING') } } }, 200, cors);
+  // Google checks a reply before it shows, and its answer says where that stands. A review shown on
+  // the site carries the new reply once Google says it is published, and none until then (the old
+  // reply is replaced on Google); the daily read puts it there when the check passes.
+  const state = typeof r.json?.reviewReplyState === 'string' ? r.json.reviewReplyState : '';
+  await svc(`presence_google_reviews?site_id=eq.${site.id}&review_id=eq.${encodeURIComponent(reviewId)}`, { method: 'PATCH', body: JSON.stringify({ reply: publishedReply({ reply: { comment: c.text, changed_at: at, state } }) }) }).catch(() => null);
+  // the record of a public write made through the connection: who sent it (the member's email), for
+  // whom, and how long, never its words
+  const who = String(principal.email || '').trim().slice(0, 120) || (actor === 'operator' ? 'the studio' : 'the business');
+  await auditWrite(site.id, KEY, 'review_reply', `replied to a Google review (${c.text.length} characters), sent by ${who}${actor === 'operator' ? ' for the business, with its go-ahead' : ''}`, actor).catch(() => {});
+  const shownState = state && state !== 'REVIEW_REPLY_STATE_UNSPECIFIED' ? state : 'PENDING';
+  return json({ data: { ok: true, reply: { text: c.text, at, state: shownState, state_words: replyStateWords(shownState) } } }, 200, cors);
 }
 
+/** Sites whose visitors see no wall: paused, archived or being deleted (the one live rule's count,
+ *  routes/system.ts, leaves the same out), besides one taken offline or in a studio's Trash. */
+const CLOSED = new Set(['paused', 'archived', 'deleting']);
+
 /** GET /google-reviews/:siteId: PUBLIC. The ticked reviews a site's live reviews wall shows, as
- *  read from Google within 28 days, and the listing's own page for "Read all our reviews on Google".
- *  Any site may ask (a site's own pages, from their own address), so it answers every origin, is
- *  kept by browsers ten minutes, and says nothing of a site that shows none. */
+ *  read from Google within GOOGLE_COPY_DAYS, and the listing's own page for "Read all our reviews on
+ *  Google". Any site may ask (a site's own pages, from their own address), so it answers every
+ *  origin, is kept by browsers ten minutes, and says nothing of a site that shows none. A site taken
+ *  offline, paused, in a studio's Trash or on its way out is not found, as the review page says of a
+ *  site that's gone; a read that failed is a moment's trouble. */
 export async function handleGoogleReviewsPublic(req: Request, siteId: string): Promise<Response> {
   const headers = { ...visitorCors(), 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'X-Robots-Tag': 'noindex' };
   const answer = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers });
@@ -142,10 +164,15 @@ export async function handleGoogleReviewsPublic(req: Request, siteId: string): P
   if (!(await rateAllow(`gwall:ip:${clientIp(req)}`, 120, 60))) return new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { ...headers, 'Cache-Control': 'no-store', 'Retry-After': '60' } });
   const nowMs = Date.now();
   const since = new Date(nowMs - GOOGLE_COPY_DAYS * 86_400_000).toISOString();
-  const [q, listing] = await Promise.all([
+  const [siteQ, trashQ, q, listing] = await Promise.all([
+    svc(`presence_sites?id=eq.${siteId}&select=status,offline_at&limit=1`).catch(() => null),
+    svc(`presence_agency_clients?site_id=eq.${siteId}&status=eq.trashed&select=site_id&limit=1`).catch(() => null),
     svc(`presence_google_reviews?site_id=eq.${siteId}&read_at=gte.${encodeURIComponent(since)}&select=reviewer,anonymous,rating,comment,reply,written_at,read_at&order=written_at.desc&limit=${SHOW_MAX}`).catch(() => null),
     svc(`presence_connected_data?site_id=eq.${siteId}&provider_key=eq.${KEY}&select=data&limit=1`).catch(() => null),
   ]);
+  if (!siteQ?.ok || !trashQ?.ok) return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { ...headers, 'Cache-Control': 'no-store' } });
+  const s = rowsOf(siteQ)[0] as { status?: string; offline_at?: string | null } | undefined;
+  if (!s || s.offline_at || CLOSED.has(String(s.status)) || rowsOf(trashQ).length) return answer({ error: 'not_found' }, 404);
   const reviews = wallReviews(rowsOf(q), nowMs);
   const maps = String(rowsOf(listing)[0]?.data?.listing_maps_uri || '');
   const listingUrl = reviews.length && /^https:\/\/[^\s"'<>]+$/.test(maps) ? maps.slice(0, 500) : null;

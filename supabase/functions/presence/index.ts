@@ -280,7 +280,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleReviewSubmit(req, m[1], cors);
   }
   // Builder item 545: PUBLIC, the ticked Google reviews a site's live reviews wall shows, read from
-  // Google within 28 days (routes/google_reviews.ts). Authorized by the site id, like the review page.
+  // Google within 21 days (routes/google_reviews.ts). Authorized by the site id, like the review page.
   {
     const m = route.match(/^\/google-reviews\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') return handleGoogleReviewsPublic(req, m[1]);

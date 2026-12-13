@@ -9,10 +9,12 @@
 --  Why: builder item 545. An owner ticks which of their Google reviews show on their site's
 --  reviews wall, marked From Google, as plain text read again from Google every day.
 --
---  What it holds: only the ticked reviews, as Google last gave them. Google's terms for the
---  listing connection allow a short-lived copy (30 days at most), so a copy not read again for 28
---  days is deleted, one Google no longer has is deleted, and disconnecting the listing deletes
---  them all. Who can read it: the server alone (row level security on, no policy).
+--  What it holds: only the ticked reviews, as Google last gave them, each reply once Google has
+--  published it. Google's terms for the listing connection allow a short-lived copy (30 days at
+--  most), so a copy not read again for 21 days is deleted (Supabase's own backups keep 7 days
+--  more), one Google no longer has is deleted, and disconnecting the listing deletes them all.
+--  The daily copy of the database leaves its rows out. Who can read it: the server alone (row
+--  level security on, no policy).
 --
 --  If the deploy went first: ticking a review would answer that it isn't switched on yet, and the
 --  daily refresh would skip. The release gate stops that order.
@@ -43,7 +45,7 @@ create index if not exists presence_google_reviews_read_idx on public.presence_g
 alter table public.presence_google_reviews enable row level security;
 revoke all on table public.presence_google_reviews from anon, authenticated;
 comment on table public.presence_google_reviews is
-  'Builder item 545: only the Google reviews an owner ticked to show on their reviews wall, as Google last gave them; read again daily, deleted after 28 days without a fresh read and when the listing is disconnected (Google''s 30-day limit); the server reads and writes it, nobody else.';
+  'Builder item 545: only the Google reviews an owner ticked to show on their reviews wall, as Google last gave them; read again daily, deleted after 21 days without a fresh read and when the listing is disconnected (Google''s 30-day limit, with room for backups), and left out of the daily database copy; the server reads and writes it, nobody else.';
 
 notify pgrst, 'reload schema';
 
