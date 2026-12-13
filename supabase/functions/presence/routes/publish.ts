@@ -18,6 +18,7 @@ import { serializeDraft } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { fetchVariants } from '../lib/media.ts';
 import { eagerFirstPhoto, withoutAvif } from '../lib/photo_files.ts';
+import { withBookingData } from '../lib/site_send.ts';   // builder item 602
 import { putBackUsed, putBackWhatTheDraftUses } from '../lib/media_trash.ts';
 import { deployFileMap, netlifyConfigured, setSitePassword, getSite, digestFiles, sameFiles, listDeploys } from '../lib/netlify.ts';
 import type { DeployFile, NetlifySiteInfo } from '../lib/netlify.ts';
@@ -59,6 +60,7 @@ import { lockStop } from '../lib/publish_lock.ts';
 import { hostOutOfCredits, OUT_OF_CREDITS_STUDIO, OUT_OF_CREDITS_CLIENT } from '../lib/host_credits.ts';   // builder item 358
 import { rootIconFiles, withTouchIcon } from '../lib/icon_files.ts';   // builder item 528
 import { SITE_COLS } from '../lib/site.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 
 export const CALM = 'We hit a snag updating your site and we’re on it — nothing changed on your live site.';
@@ -229,7 +231,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   if (!t) return await fail('render', `unknown template ${snapshotArg.snapshot.template_slug}@${snapshotArg.snapshot.template_version}`);
   // Phase F FD-2: activate the site's contact form — the template renders a real
   // <form> posting to the public capture endpoint (was a mailto CTA when absent).
-  const fnBase = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const fnBase = publicBase();   // builder item 549: a published site's forms and booking name the server's public address
   const siteCfg = {
     baseUrl: siteOrigin(site),
     siteId: site.id,   // AN-2: baked into the injected first-party analytics tracker
@@ -262,6 +264,12 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   if (failed.length) return await fail('images', `variant generation failed for: ${failed.join('; ')}`);
   // and each page asks for its first photo at once, by itself (item 308, the same test's bug 4)
   fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? eagerFirstPhoto(withoutAvif(v, noAvif)) : v]));
+  // builder item 602: a page with the booking form carries what it offers, so a view asks the server for nothing
+  // until the visitor touches the form (a read that fails leaves the pages asking, as before)
+  if (Object.entries(fileMap).some(([k, v]) => typeof v === 'string' && k.endsWith('.html') && v.includes('<div class="booking-widget" data-book='))) {
+    const offer = await (await import('./booking.ts')).bookingTypesData(site.id).catch(() => null);
+    if (offer) fileMap = Object.fromEntries(Object.entries(fileMap).map(([k, v]) => [k, typeof v === 'string' && k.endsWith('.html') ? withBookingData(v, offer) : v]));
+  }
   try {
     const drawn = fileMap;   // item 144: a sealed page's scripts run once it is opened, so they are named from here
     fileMap = await lockPages(fileMap, sealed.map((p) => ({ ...p, ...locks.get(p.lock)! })));
@@ -923,7 +931,7 @@ export async function handleComingSoon(req: Request, site: SiteRow, principal: P
     loadEmailBrand(site.id),
   ]);
   const id0 = ident.json?.[0] || {};
-  const fnBase = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+  const fnBase = publicBase();   // builder item 549: a published site's forms and booking name the server's public address
   const html = renderComingSoonPage({
     businessName: id0.business_name, accent: brand.accent, line: cs.line,
     phone: cs.phone ? id0.phone : '', email: cs.email ? id0.email : '',

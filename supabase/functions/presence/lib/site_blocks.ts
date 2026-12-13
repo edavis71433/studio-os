@@ -40,7 +40,7 @@ import { parseWindow, isVisibleNow } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
-import { bookingScript, signupForm } from './site_send.ts';
+import { bookingScript, signupForm, BOOKING_JS } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
 import { capAtTwice } from './photo_files.ts';
 import { toolUrl, openWords, toolNote } from './outside_tools.ts';   // builder item 554
@@ -1989,9 +1989,10 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         if (b.image) {
           // builder item 587: a portrait photo was drawn two screens tall at full width; a tall one keeps
           // to most of a screen, and the owner can choose a small or medium width
+          // builder item 585: the words typed in the section's "Describe the image" win over the file's own, as a stacked item's do
           const tall = !!(b.image.width && b.image.height && b.image.height > b.image.width);
           const figCls = `img-fig${b.size === 's' || b.size === 'm' ? ` img-${b.size}` : ''}${tall ? ' img-tall' : ''}`;
-          const fig = `<figure class="${figCls}">${blockImg(b.image, esc, attr, '(max-width:900px) 100vw, 820px', b.decorative ? { decorative: true } : undefined)}${b.caption ? `<figcaption${dds('caption')}>${esc(b.caption)}</figcaption>` : ''}</figure>`;
+          const fig = `<figure class="${figCls}">${blockImg(String(b.alt || '').trim() ? { ...b.image, alt: String(b.alt).trim() } : b.image, esc, attr, '(max-width:900px) 100vw, 820px', b.decorative ? { decorative: true } : undefined)}${b.caption ? `<figcaption${dds('caption')}>${esc(b.caption)}</figcaption>` : ''}</figure>`;
           const href = b.link ? safeHref(b.link) : null;
           const inner = href ? `<a class="img-link" href="${attr(href)}" rel="noopener">${fig}</a>` : fig;
           html = `<section class="block wrap block-image">${b.title ? h2(b.title, '', 'title') : ''}${inner}</section>`;
@@ -2120,7 +2121,10 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         // dynamic UI via createElement + textContent (owner data never interpolated
         // into HTML). Without a bookEndpoint (unpublished/preview) it shows a placeholder.
         const endpoint = ctx.bookEndpoint || '';
-        const intro = b.intro ? `<p class="bk-intro"${dds('intro')}>${esc(b.intro)}</p>` : '';
+        // builder item 471: the layout's own line promised "We confirm by email", though a phone does too; a page still
+        // carrying those exact words says the line without the promise
+        const said = b.intro === 'Pick a service, then a time. We confirm by email.' ? 'Pick a service, then a time.' : b.intro;
+        const intro = said ? `<p class="bk-intro"${dds('intro')}>${esc(said)}</p>` : '';
         const inner = endpoint
           ? `<div class="booking-widget" data-book="${attr(endpoint)}">${intro}<div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading available times…</p><noscript><p class="bk-msg">Online booking needs JavaScript turned on. Please enable it, or use the contact details on this page to book with us directly.</p></noscript></div></div>`
           : `${intro}<p class="bk-msg">Your booking widget will appear here once your site is published.</p>`;
@@ -2667,6 +2671,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{fo
 .bk-field{display:flex;flex-direction:column;gap:4px;font-weight:600}
 .bk-field input,.bk-field textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit);font:inherit}
 .bk-field textarea{min-height:80px}
+.bk-hint{font-size:.88rem;color:var(--soft,#555);margin:0}
 .bk-hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
 .bk-summary{background:var(--wash,#f5f5f5);border-radius:10px;padding:10px 14px;font-weight:600;margin:0}
 .bk-submit{justify-self:start}
@@ -3153,5 +3158,8 @@ export function sectionStyles(classes: ReadonlySet<string>): string {
 export function pageClasses(html: string, into: Set<string> = new Set()): Set<string> {
   for (const m of html.matchAll(/\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) for (const c of (m[1] ?? m[2]).split(/\s+/)) if (c) into.add(c);
   for (const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) for (const w of m[1].match(/[\w-]+/g) || []) into.add(w);
+  // builder item 471: the booking widget's script is a file of its own, loaded near its section; the classes
+  // it gives the steps count here as an inline script's did, so their rules stay in the site's stylesheet
+  if (html.includes('<div class="booking-widget" data-book=')) for (const w of BOOKING_JS.match(/[\w-]+/g) || []) into.add(w);
   return into;
 }

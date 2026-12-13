@@ -29,7 +29,7 @@ import { dialable } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
-import { BOOKING_MONTH_JS, BOOKING_MONTH_PATH } from './site_send.ts';
+import { BOOKING_FILES } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
 import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
@@ -232,7 +232,9 @@ function hoursData(c: SnapshotContent): string {
   const loc = loc0(c)!;
   const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
   const days: Record<string, { closed: boolean; iv: number[][] }> = {};
-  for (const d of loc.hours) days[d.day] = { closed: !!d.closed, iv: (d.intervals || []).map((i) => [toMin(i.open), toMin(i.close)]) };
+  // builder item 472: open 24 hours is open all of every day (a closed special date still closes one)
+  if (loc.hours_mode === 'always') for (const k of ORDER) days[k] = { closed: false, iv: [[0, 1440]] };
+  else for (const d of loc.hours) days[d.day] = { closed: !!d.closed, iv: (d.intervals || []).map((i) => [toMin(i.open), toMin(i.close)]) };
   const ex: Record<string, { closed: boolean; iv: number[][] }> = {};
   for (const e of loc.holiday_exceptions || []) ex[e.date] = { closed: !!e.closed, iv: (e.intervals || []).map((i) => [toMin(i.open), toMin(i.close)]) };
   return JSON.stringify({ tz: loc.timezone, days, ex });
@@ -264,7 +266,13 @@ function hoursTable(c: SnapshotContent, caption: string): string {
     const val = e.closed || !(e.intervals || []).length ? 'Closed' : (e.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
     return `<li><time datetime="${attr(e.date)}">${esc(dayDate(e.date))}</time>: ${esc(val)}${e.label ? `<br>${esc(e.label)}` : ''}</li>`;
   }).join('');
-  return `<table class="hours"${pr('location.hours')}><caption>${esc(caption)}</caption><tbody>${rows}</tbody></table>` +
+  // builder item 472: by appointment, or open 24 hours, the week is one line in place of the table
+  const phone = (loc.phone || c.identity.phone || '').trim();
+  const call = phone ? ` Call <a href="tel:${attr(phone.replace(/[^\d+]/g, ''))}">${esc(phone)}</a> to book.` : '';
+  const table = loc.hours_mode === 'appointment' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>By appointment.${call}</p></div>`
+    : loc.hours_mode === 'always' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>Open 24 hours, every day.</p></div>`
+    : `<table class="hours"${pr('location.hours')}><caption>${esc(caption)}</caption><tbody>${rows}</tbody></table>`;
+  return table +
     (special ? `<div class="holiday" data-tz="${attr(loc.timezone || 'America/Los_Angeles')}"><strong>Special hours</strong><ul>${special}</ul></div>` : '');
 }
 // Item 432: a special date on a page published before it was over goes away once the day is over in
@@ -285,6 +293,14 @@ function contactBits(c: SnapshotContent): { addr: string; tel: string; mail: str
   const mail = i.email ? `<a href="mailto:${attr(i.email)}">${esc(i.email)}</a>` : '';
   return { addr, tel, mail };
 }
+
+/** Builder item 472: whether the site has hours to say "Open now" about: a week with an open day, or
+ *  open 24 hours; never by appointment. Pure. */
+export const hasOpenHours = (c: SnapshotContent): boolean => {
+  const l = loc0(c);
+  if (!l || l.hours_mode === 'appointment') return false;
+  return l.hours_mode === 'always' || (l.hours || []).some((d) => !d.closed && (d.intervals || []).length > 0);
+};
 
 /** Builder item 469: a trade's emergency line for the strip beside Open now ("Burst pipe? Call
  *  (818) 555-0199, day or night"), each phone number in it a tap to call; '' when there's none. Pure. */
@@ -342,10 +358,18 @@ export function priceRange(c: SnapshotContent): string | undefined {
   return lo.n === hi.n ? `${lo.sign}${lo.t}` : `${lo.sign}${lo.t}-${hi.sign}${hi.t}`;
 }
 
+/** Builder item 584: the places a business serves, as Google wants them: "Serving Burbank, CA" (the words the
+ *  opening's small line says) is "Burbank, CA". Pure. */
+export function areaServedOf(area: unknown): string {
+  return String(area ?? '').replace(/\s+/g, ' ').trim().replace(/^(?:proudly\s+)?(?:serving|we\s+serve|we\s+work\s+in|covering)\s+(?:the\s+)?/i, '').trim();
+}
 function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, reservations: boolean, picture = ''): object {
   const l = loc0(c);   // may be null on a brand-new/empty draft — must not crash the render
-  const spec = (l?.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
-    d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], opens: i.open, closes: i.close })));
+  // builder item 472: open 24 hours is every day from 00:00 to 23:59, as Google reads it; by appointment, no hours
+  const spec = l?.hours_mode === 'always' ? ORDER.map((k) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[k], opens: '00:00', closes: '23:59' }))
+    : l?.hours_mode === 'appointment' ? []
+    : (l?.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
+      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], opens: i.open, closes: i.close })));
   // item 447: one entry for each opening of a special date (9 to 12 and 2 to 5 is two), so Google
   // doesn't read the first as the whole day; a date closed, or with no time left, is 00:00 to 00:00
   const special = (l?.holiday_exceptions || []).flatMap((e) => e.closed || !(e.intervals || []).length
@@ -362,7 +386,7 @@ function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, rese
     geo: mapPoint(c),
     priceRange: priceRange(c),
     openingHoursSpecification: spec, specialOpeningHoursSpecification: special.length ? special : undefined,
-    areaServed: reservations ? undefined : c.identity.service_area || undefined,
+    areaServed: reservations ? undefined : areaServedOf(c.identity.service_area) || undefined,   // builder item 584: the places alone
     menu: v.isMenu ? `${site.baseUrl}${v.offeringPath}` : undefined,
     acceptsReservations: reservations ? c.identity.booking_url || undefined : undefined,
     sameAs: Object.values(c.identity.social || {}).filter(Boolean),
@@ -651,11 +675,12 @@ function bookWords(c: SnapshotContent, v: IndustryVocab): string {
  *  (lib/hero_cards.ts TODAY_JS); '' for a site with no opening hours. */
 function todayHours(c: SnapshotContent): string {
   const l = loc0(c);
-  if (!l || !(l.hours || []).some((d) => !d.closed && (d.intervals || []).length > 0)) return '';
+  if (!l || !hasOpenHours(c)) return '';   // builder item 472: not by appointment
   const span = (iv: Array<{ open: string; close: string }> | undefined) => (iv || []).map((i) => `${fmtTime(i.open)} to ${fmtTime(i.close)}`).join(' and ');
   const byDay = new Map(l.hours.map((d) => [d.day, d]));
   const days = ORDER.map((k) => {
     const d = byDay.get(k) as HoursDay | undefined;
+    if (l.hours_mode === 'always') return `<p class="hc-when" data-day="${k}" hidden>Open 24 hours</p>`;
     return `<p class="hc-when" data-day="${k}" hidden>${!d || d.closed || !d.intervals?.length ? 'Closed today' : `Open ${esc(span(d.intervals))}`}</p>`;
   }).join('');
   // item 432: the day's state first, then the owner's note ("Closed for Thanksgiving") on its own line
@@ -760,7 +785,7 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   ].join('')}</div>`;
   // today's open-or-closed line: only for a site with opening hours, and only in one place on the page.
   // Builder item 620: a site can keep its hours to the footer (the style setting open_now: off).
-  const hours = openNowShown && !!l && (l.hours || []).some((d) => !d.closed && (d.intervals || []).length > 0);
+  const hours = openNowShown && hasOpenHours(c);   // builder item 472: never by appointment
   const openNow = '<span id="open-now" class="open-now" aria-live="polite"></span>';
   // the reviews: only when the home page shows its reviews wall, the honest average and count of the approved ones
   const wall = blocks.find((b) => b.type === 'reviews_wall');
@@ -862,7 +887,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   // the welcome section removed it keeps its old place at the top.
   const showMail = panel && !!mail;
   const strip = (loc0(c) || tel || maps || showMail) ? `<div class="strip"><div class="wrap">
-  ${openNowShown ? '<span id="open-now" class="open-now" aria-live="polite"></span>' : ''}${emergencyLine(c)}
+  ${openNowShown && (!loc0(c) || loc0(c)!.hours_mode !== 'appointment') ? '<span id="open-now" class="open-now" aria-live="polite"></span>' : ''}${emergencyLine(c)}
   ${loc0(c) && !goesOut(c) ? `<span${pr('location.address')}>${esc(loc0(c)!.address_line1)}, ${esc(loc0(c)!.city)}</span>` : ''}${goesOut(c) && plain && i.service_area ? `<span${pr('identity.service_area')}>${esc(i.service_area)}</span>` : ''}
   ${tel ? `<span>${tel}</span>` : ''}${panel ? `
   ${mail ? `<span>${mail}</span>` : ''}` : ''}
@@ -909,6 +934,14 @@ ${heroStrip}`,
 }
 
 // ═════════ the other pages ═════════
+
+/** Builder item 471: a page whose first section is headed with the page's own name says it once, in the
+ *  page's heading: the "Book a visit" page said BOOK A VISIT twice, and on a phone its form began at the foot
+ *  of the first screen. The section keeps everything else (its line under the heading too). Pure. */
+export function onceNamed(html: string, title: string): string {
+  const name = esc(title).trim().toLowerCase();
+  return name ? html.replace(/<h2\b[^>]*>([^<]*)<\/h2>/, (h2, words: string) => (words.trim().toLowerCase() === name ? '' : h2)) : html;
+}
 
 /** Builder item 474: the site's main action where a reader is done reading (the end of a post and of the
  *  services list), as the top of Home has it: the booking or ordering link; else the site's own page that
@@ -986,7 +1019,7 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
     : (mail ? `<p style="margin-top:18px"><a class="btn" href="mailto:${attr(i.email)}">Email us</a></p>` : '');
   return `<section class="block wrap built"><h1>Contact &amp; hours</h1>
 <div class="cards"${inline ? '' : ' style="margin-top:8px"'}>
-  <div class="card"><h2>${esc(words.reach)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, words.where)}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${maps ? `<p><a href="${attr(maps)}" rel="noopener">Get directions</a></p>` : ''}</div>
+  <div class="card"><h2>${esc(words.reach)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, words.where)}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${emergencyLine(c) ? `<p class="em-contact">${emergencyLine(c)}</p>` : ''}${maps ? `<p><a href="${attr(maps)}" rel="noopener">Get directions</a></p>` : ''}</div>
   <div class="card">${loc0(c) ? hoursTable(c, 'Hours') : ''}</div>${contactPlace(c, hoursTable)}
 </div>${form}</section>`;
 }
@@ -1205,7 +1238,7 @@ export function makeRender(look: TemplateLook): RenderFn {
         ogImage: firstPhoto(cp.blocks),
         ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
         active: `page:${cp.slug}`,
-        body: `${band(look, `<h1>${esc(cp.title)}</h1>`)}${cblocks.map((b) => b.html).join('')}`,
+        body: `${band(look, `<h1>${esc(cp.title)}</h1>`)}${cblocks.map((b, k) => (k ? b.html : onceNamed(b.html, cp.title))).join('')}`,
       });
       if (noidx.has(`page:${cp.slug}`)) markNoindex(`${cp.slug}/index.html`);
     }
@@ -1224,7 +1257,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     }, extras);
 
     // Item 291: a site that takes bookings ships the month its widget loads at the "pick a day" step
-    if (Object.values(files).some((h) => typeof h === 'string' && h.includes('<div class="booking-widget" data-book='))) files[BOOKING_MONTH_PATH.slice(1)] = BOOKING_MONTH_JS;
+    if (Object.values(files).some((h) => typeof h === 'string' && h.includes('<div class="booking-widget" data-book='))) for (const [path, js] of Object.entries(BOOKING_FILES)) files[path.slice(1)] = js;   // builder item 471: the widget's script and its month file
 
     const initial = classic?.files.initial || 'B';
     const letter = (i.business_name || initial).trim()[0]?.toUpperCase() || initial;

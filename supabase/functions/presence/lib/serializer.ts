@@ -444,6 +444,8 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       temporarily_closed: !!loc.temporarily_closed, temporarily_closed_note: loc.temporarily_closed_note || '',
       // builder list item 334 (0255): only when on, so a business with a shopfront is unchanged
       ...(loc.goes_to_customers === true ? { goes_to_customers: true as const } : {}),
+      // builder item 472 (0441): only when one is picked, so a site with weekly hours is unchanged
+      ...(loc.hours_mode === 'appointment' || loc.hours_mode === 'always' ? { hours_mode: loc.hours_mode as 'appointment' | 'always' } : {}),
     })), locArr as any[]),
     settings: {
       category_order: Array.isArray(settings.category_order) ? settings.category_order : [],
