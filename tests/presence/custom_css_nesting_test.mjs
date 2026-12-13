@@ -38,6 +38,18 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
   ok('an @import between `<` and `/` can\'t join them', !/<\//.test(sanitizeCustomCss('.a{}<@import x;/style><script>x()<@import y;/script>')));
   ok('a `-->` between `<` and `/` can\'t join them', !/<\//.test(sanitizeCustomCss('.a{}<-->/style>')));
   ok('the review\'s @im@import x;port, cleaned once, leaves no @import', !/@import/i.test(sanitizeCustomCss('@im@import x;port "https://evil.example/x.css";')));
+  // the review of PR 697, second look: each cleaning stopped after 64 passes of one layer each, so a page
+  // (cleaned at save, read and draw) held what about 195 layers rebuilt; a removal now leaves a space
+  const deep = (n, inner, wrap) => { let x = inner; for (let i = 1; i < n; i++) x = wrap(x); return x; };
+  const cleanings = (css) => { const a = sanitizeCustomCss(css), b = sanitizeCustomCss(a); return [a, b, sanitizeCustomCss(b)]; };
+  for (const n of [65, 130, 195, 1000]) {
+    const imp = '@im'.repeat(n) + '@import a;' + 'port b;'.repeat(n - 1) + 'port "https://evil.example/deep.css"; .a{color:red}';
+    ok(`${n} nested layers of @im…port leave no @import, cleaned once, twice or three times`, cleanings(imp).every((x) => !/@import/i.test(x)));
+    const cdc = `.a{background:u${deep(n, '-->', (x) => '--' + x + '>')}rl(https://evil.example/deep.png)}`;
+    ok(`${n} nested layers of --> can't rebuild url( after the url() check, however often cleaned`, cleanings(cdc).every((x) => !/url\(\s*["']?https?:/i.test(x)));
+    const tag = `.a{}${'<'.repeat(n)}${'/'.repeat(n)}style>`;
+    ok(`${n} nested layers of </ can't rebuild </style>, however often cleaned`, cleanings(tag).every((x) => !/<\//.test(x)));
+  }
   ok('cleaning is settled after one pass (cleaning again changes nothing)', ['<<<<////style>', '<<!--/style>', '@im@import x;port "y";', '<@import x;/style>', '.a{}'].every((s) => sanitizeCustomCss(sanitizeCustomCss(s)) === sanitizeCustomCss(s)));
 }
 
@@ -128,7 +140,8 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
   // next character (or up to six hex digits), which is part of a name; a name that reads "url", escapes
   // and all, straight before "(" is read to its ")" or the end, escapes read; the address with every
   // character at or below a space dropped, as a browser's address reader does
-  const browserFetches = (css) => {
+  const browserFetches = (raw) => {
+    const css = raw.replace(/\r\n?|\f/g, '\n').replace(/\0/g, '\ufffd');   // read as a browser reads it first
     const found = []; let i = 0;
     const isEsc = (k) => css[k] === '\\' && !/[\n\r\f]/.test(css[k + 1] ?? '\n');
     const nameCh = (k) => isEsc(k) || /[\w-]/.test(css[k] || '') || (css.charCodeAt(k) >= 0x80);
@@ -180,6 +193,8 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
     '…a slash then an escaped star (/\\*)': `html{b:/\\*; background:\\75 rl(https://${EV}/p23.png); c:*/}`,
     '…an escaped slash before a star (\\/*)': `html{b:\\/*; background:\\75 rl(https://${EV}/p24.png); c:*/}`,
     'an escaped star in a comment ends it where a browser does (a comment holds no escapes)': `/* \\*/ html{background:\\75 rl(https://${EV}/p25.png)} /* */`,
+    'a backslash before a CR LF carries a string on, as a browser reads it, so the string can\'t hide the url( after it': `a{b:'x\\\r\n'; background:url(https://${EV}/p26.png); c:'}`,
+    '…in double quotes too': `a{b:"x\\\r\n"; background:url(https://${EV}/p27.png); c:"}`,
   };
   for (const [name, css] of Object.entries(cases)) {
     const out = thrice(css);
@@ -187,6 +202,7 @@ const breaksOut = (css) => /<\/style[\s/>]/i.test(css);
   }
   ok('url(): our own address still loads, quoted or not, after a comment', sanitizeCustomCss('a{/* hero */background:url("/img/hero.webp")} b{background:url(/img/b.png)}') === 'a{/* hero */background:url("/img/hero.webp")} b{background:url(/img/b.png)}');
   ok('url(): everyday escapes are kept as written (.w-1\\/2, .md\\:flex, content:"\\201C")', ['.w-1\\/2{width:50%}', '.md\\:flex{display:flex}', 'blockquote::before{content:"\\201C"}', '.a\\\'b{color:red}'].every((c) => sanitizeCustomCss(c) === c));
+  ok('url(): CSS saved with CR LF line ends keeps its rules, each line ending in LF', sanitizeCustomCss('.a{color:red}\r\n.b{color:blue}\r.c{color:green}') === '.a{color:red}\n.b{color:blue}\n.c{color:green}');
   // 40 kB of hand-written-looking CSS, a backslash in it, cleaned in well under a second
   const big = ('.card-image-holder{background-color:#fafafa;border:1px solid #eee}' .repeat(700)).slice(0, 39_900) + '\\';
   const t0 = performance.now(); sanitizeCustomCss(big); const ms = performance.now() - t0;

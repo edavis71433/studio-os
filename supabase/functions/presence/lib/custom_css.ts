@@ -147,7 +147,7 @@ function gateUrls(s: string): string {
  *  passes can be repeated until nothing changes. */
 function cleanOnce(s: string): string {
   // 3) no external stylesheet pull
-  s = s.replace(/@import[^;]*;?/gi, '');
+  s = s.replace(/@import[^;]*;?/gi, ' ');   // a space, as for every removal here: what is left either side can't join
   // 4) legacy script vectors (dead in modern engines — belt-and-suspenders for old
   //    ones). Word-boundary lookbehind so we never clip a legitimate property such
   //    as `scroll-behavior:` or an author class/name containing these substrings.
@@ -158,8 +158,9 @@ function cleanOnce(s: string): string {
   s = s.replace(/(?:image-set|image|src)\(/gi, '(');   // no [\w-]* before it: that read 40 kB in about a second
   // 6) url() origin gate — blank anything that could reach a third party or execute.
   s = gateUrls(s);
-  // 2) no `</` survives, so the <style> can't be closed early; last, so nothing removed above joins `<` and `/`
-  s = s.replace(/<\//g, '').replace(/<!--/g, '').replace(/-->/g, '');
+  // 2) no `</` survives, so the <style> can't be closed early. Each removal leaves a space: removed to nothing,
+  //    65 nested layers outlasted the passes and rebuilt @import or url( (review of PR 697)
+  s = s.replace(/<\//g, ' ').replace(/<!--/g, ' ').replace(/-->/g, ' ');
   return s;
 }
 
@@ -195,7 +196,9 @@ function cleanToRest(s: string): string {
  * Returns clean CSS (empty string for empty input). Cleaning it again changes nothing.
  */
 export function sanitizeCustomCss(raw: string): string {
-  let s = String(raw ?? '');
+  // line ends and NUL as a browser reads them before anything else: after "\" a CR LF is one line end,
+  // which carries a string on, so read as two it hid the url( after it (review of PR 697)
+  let s = String(raw ?? '').replace(/\r\n?|\f/g, '\n').replace(/\u0000/g, '�');
   if (!s) return '';
   // 1) length cap
   if (s.length > MAX) s = s.slice(0, MAX);
