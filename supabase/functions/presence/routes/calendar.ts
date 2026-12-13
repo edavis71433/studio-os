@@ -15,10 +15,11 @@ import { RESERVED_NAMES, readReservedJson, writeReservedJson } from '../lib/rese
 import { siteCan, isSiteRole } from '../lib/site_roles.ts';
 import { FEED_TOKEN_RE, newFeedToken, buildIcs, bookingEvent, taskEvent } from '../lib/calendar_feed.ts';
 import { loadMyTasks } from './sales.ts';
+import { publicBase } from '../../_shared/public_base.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const APP = () => (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
-const FEED_BASE = () => `${(Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '')}/functions/v1/presence/calendar/feed/`;
+const FEED_BASE = () => `${publicBase()}/functions/v1/presence/calendar/feed/`;   // builder item 549
 const feedUrl = (token: string) => `${FEED_BASE()}${token}.ics`;
 
 /** Owners (no seat), studio staff and seats that hold 'configure' manage the link. */

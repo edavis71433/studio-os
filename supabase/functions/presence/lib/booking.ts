@@ -126,7 +126,7 @@ export function withSpecialDates(config: BookingConfig, holidays: unknown): Book
 const MAX_TYPES = 30;
 const MAX_RANGES_PER_DAY = 6;
 const MAX_CLOSED_DATES = 120;
-const CAP = { name: 80, desc: 400, note: 1000, person: 120, email: 200, phone: 40 };
+const CAP = { name: 80, desc: 400, note: 1000, person: 120, email: 200, phone: 40, address: 300 };
 const DUR_MIN = 5, DUR_MAX = 8 * 60;               // 5 min … 8 hours
 const INTERVAL_CHOICES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -418,6 +418,8 @@ export function openDays(input: { from: string; to: string; config: BookingConfi
 // double-book — this only shapes + sanitizes the request. Honeypot stays in the route.
 export interface CleanBooking {
   type_id: string; slot_start: string; name: string; email: string; phone: string; note: string;
+  /** Builder item 471: where to come, for a business that goes to its customers ('' otherwise). */
+  address: string;
 }
 export function validateBookingInput(body: any):
   { ok: true; booking: CleanBooking } | { ok: false; error: string } {
@@ -429,10 +431,11 @@ export function validateBookingInput(body: any):
   const email = s(body?.email, CAP.email).toLowerCase();
   const phone = s(body?.phone, CAP.phone);
   const note = s(body?.note ?? body?.message, CAP.note);
+  const address = s(body?.address, CAP.address);   // builder item 471: where to come (required by the route when the business goes out)
   if (!name) return { ok: false, error: 'need_name' };
   if (!email && !phone) return { ok: false, error: 'need_contact' };
   if (email && !EMAIL_RE.test(email)) return { ok: false, error: 'bad_email' };
-  return { ok: true, booking: { type_id, slot_start, name, email, phone, note } };
+  return { ok: true, booking: { type_id, slot_start, name, email, phone, note, address } };
 }
 
 // ── display helpers (used by the confirmation copy + owner list; pure) ──────────

@@ -1955,6 +1955,23 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
 // Capped at one-ever per document via the notices dedupe; respects nothing older
 // than 21 days (a dead deal shouldn't get a ghost nudge). An estimate (item 47)
 // gets the same one reminder with its own link and words, unless it has expired.
+/** Builder item 503: the sent documents this sweep already reminded (the ledger's `remind:<id>`), read in
+ *  one call, so a reminded document costs nothing on the runs left in its window: it cost four or five
+ *  reads a run, every 15 minutes for 18 days, to send its one email. A failed read skips nothing; the
+ *  ledger's own once-only gate (raiseNotice) still decides every send. */
+async function docsReminded(ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  const ok = ids.filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+  if (!ok.length) return out;
+  const periods = ok.map((id) => `"remind:${id}"`).join(',');
+  const r = await svc(`presence_plan_notices?kind=eq.deal_followup&period=in.(${periods})&select=period&limit=${ok.length}`).catch(() => null);
+  for (const row of (r && r.ok && Array.isArray(r.json) ? r.json : []) as Array<{ period?: string }>) {
+    const m = /^remind:([0-9a-f-]{36})$/i.exec(String(row.period || ''));
+    if (m) out.add(m[1].toLowerCase());
+  }
+  return out;
+}
+
 export async function runSalesDocReminders(limit = 20): Promise<{ reminded: number; expiry: number }> {
   // Sales item 87 rides this registered step: the week-before-it-runs-out note
   const expiry = (await runQuoteExpiryReminders(limit).catch(() => ({ reminded: 0 }))).reminded;
@@ -1969,7 +1986,10 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
     const table = kind === 'contract' ? 'presence_contracts' : kind === 'estimate' ? 'presence_estimates' : 'presence_proposals';
     // before APPLY-0145 the estimates read fails and that kind simply has nothing to remind
     const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&sent_at=gte.${encodeURIComponent(from)}&sent_at=lte.${encodeURIComponent(to)}&select=id,site_id,deal_id,title${kind === 'estimate' ? ',expires_at' : ''}&order=sent_at.asc&limit=${limit}`);
-    for (const doc of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string; title?: string; expires_at?: string | null }>) {
+    const docs = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string; title?: string; expires_at?: string | null }>;
+    const alreadyReminded = await docsReminded(docs.map((d) => String(d.id || '')));   // builder item 503: one read for the batch
+    for (const doc of docs) {
+      if (alreadyReminded.has(String(doc.id).toLowerCase())) continue;   // reminded already: nothing left to read for it
       if (kind === 'estimate' && doc.expires_at && String(doc.expires_at) < new Date().toISOString()) continue;   // it can't be approved any more
       // sales item 218: not one the studio reminded by hand, nor one a newer or a signed one replaced
       if (!(await (await import('../routes/documents_list.ts')).autoRemindOk(kind, doc))) continue;

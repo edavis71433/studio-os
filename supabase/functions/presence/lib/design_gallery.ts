@@ -88,6 +88,18 @@ export const FAMILY_BADGE: Record<Family, string> = {
 /** Item 332: + New site's optional first draft. Three things each kind of business usually
  *  offers, filled in for the studio to change, and how the words can sound: each tone's name
  *  on its chip, and what the writer is told. */
+/** Builder item 583: three things a kind of business picked more exactly usually offers, where its family's
+ *  three don't fit it (a landscaper's first draft said Repairs, Installations, Maintenance). */
+export const STARTER_BY_KIND: Readonly<Record<string, readonly string[]>> = {
+  landscaping: ['Lawn care and mowing', 'Planting and garden design', 'Yard clean-ups'],
+  cleaning: ['Regular home cleaning', 'Deep cleaning', 'Move-in and move-out cleaning'],
+  pest_control: ['Pest inspections', 'Treatments', 'Prevention plans'],
+  moving: ['Local moves', 'Packing', 'Storage'],
+  electrician: ['Repairs', 'Lighting and fixtures', 'Panel upgrades'],
+  hvac: ['Heating repair', 'Air conditioning', 'Seasonal tune-ups'],
+  roofing: ['Roof repairs', 'New roofs', 'Inspections'],
+  plumber: ['Repairs', 'Installations', 'Drain cleaning'],
+};
 export const STARTER_SERVICES: Record<Family, readonly string[]> = {
   food: ['Dinner', 'Lunch', 'Catering'],
   beauty: ['Haircuts and styling', 'Color', 'Treatments'],
@@ -154,7 +166,8 @@ export function galleryPayload(templates: ReadonlyArray<{ slug: string; name: st
     designs: templates.map((t) => ({ slug: t.slug, name: t.name, line: DESIGN_WORDS[t.slug]?.line || '', good_for: DESIGN_WORDS[t.slug]?.good_for || '', picture: `/thumbs/templates/${t.slug}.jpg`,
       pictures: Object.fromEntries(FAMILIES.map((f) => [f, `/thumbs/templates/${t.slug}/${f}.jpg`])), family: DESIGN_FAMILY[t.slug] || 'other' })),
     sample_nouns: SAMPLE_NOUN,
-    kinds: BUSINESS_KINDS.map((k) => ({ key: k.key, label: k.label, hint: k.hint, family: k.family, exact: k.exact, services: STARTER_SERVICES[k.family] })),
+    // builder item 583: a kind picked more exactly brings its own three (a landscaper isn't Repairs, Installations, Maintenance)
+    kinds: BUSINESS_KINDS.map((k) => ({ key: k.key, label: k.label, hint: k.hint, family: k.family, exact: k.exact.map((e) => (STARTER_BY_KIND[e.key] ? { ...e, services: STARTER_BY_KIND[e.key] } : e)), services: STARTER_SERVICES[k.family] })),
     tones: DRAFT_TONES.map((t) => ({ key: t.key, label: t.label })),
     suggested: SUGGESTED,
     // a kind's openings show before the designs in + New site, the first one picked

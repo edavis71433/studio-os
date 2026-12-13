@@ -85,6 +85,7 @@ import { liveImport, importUpdate, noteImportRow } from './contacts_more.ts';   
 import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, importIncoming } from '../lib/contact_row.ts';   // item 122: one cleaning for the add form and a whole-file import
 import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
+import { publicBase } from '../../_shared/public_base.ts';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -110,7 +111,7 @@ export { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const actorOf = (p: Principal) => ({ actor: p.email || p.userId || 'system', actor_kind: p.kind });
 const siteUrl = () => appBase();
-export const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
+export const fnBase = publicBase;   // builder item 549: a document's links name the server's public address
 /** Where a Document of Record OPENS: the doc.html viewer on OUR origin — never
  *  the raw edge-function URL. Supabase's default *.supabase.co domain rewrites
  *  GET text/html responses to text/plain, so a direct link to the server-
@@ -544,6 +545,9 @@ export function contactSearchFilter(q: string): string {
   const run = digits ? encodeURIComponent(digits.split('').join('[^0-9]*')) : '';
   return `&or=(name.${like},email.${like},company.${like},job_title.${like},address->>city.${like}${tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : ''}${run ? `,phone.match.${run},phone2.match.${run}` : ''})`;
 }
+/** Builder item 503: the page size a picker's read (fields=pick: ids and names only) may ask for. */
+export const PICK_PAGE = 1000;
+
 export async function handleSalesContacts(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (req.method === 'GET') {
     const u = new URL(req.url);
@@ -588,6 +592,15 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
     const order = contactsOrder(u.searchParams.get('sort'), u.searchParams.get('dir'));
     // item 66: id breaks ties in the order, so offset pages never repeat or skip a person
     const mkPath = (cols: string) => `presence_contacts?site_id=eq.${site.id}${more}&select=${cols}${withDeleted ? ',deleted_at' : ''}&order=${order}&limit=${limit}&offset=${offset}`;
+    // builder item 503: the to-do picker's people in one call: id, name and email, up to PICK_PAGE a page
+    // (it read 100 at a time, one page after another, up to fifty). The roster's filters and order; the
+    // answer says its page size, so a page reading an older server keeps paging by 100.
+    if (u.searchParams.get('fields') === 'pick' && !computed) {
+      const pickLimit = Math.min(PICK_PAGE, Math.max(1, Math.trunc(Number(u.searchParams.get('limit'))) || PICK_PAGE));
+      const pr = await svc(`presence_contacts?site_id=eq.${site.id}${more}&select=id,name,email&order=${order}&limit=${pickLimit}&offset=${offset}`);
+      if (!pr.ok) return json({ error: 'read_failed', message: 'People couldn’t load just now.' }, 502, cors);
+      return json({ data: rows(pr), limit: pickLimit, offset }, 200, cors);
+    }
     // item 90: with a worked-out filter, the page is the people kept, read by id in their order
     let pageIds: string[] | null = null, keptTotal: number | null = null, partial = false;
     if (computed) {
@@ -1456,6 +1469,14 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
     // id breaks ties in the order, so offset pages never repeat or skip a deal (item 66's rule for contacts)
     const order = 'updated_at.desc,id.desc';
     // item 105: found_via (APPLY-0143) rides along for the list's "Where they came from" chart, then the same read without it.
+    // builder item 503: the to-do picker's deals in one call (id, title, stage), up to PICK_PAGE a page, with
+    // the list's own filters (open=1 is the open stages, not yet a customer); the answer says its page size
+    if (u.searchParams.get('fields') === 'pick') {
+      const pickLimit = Math.min(PICK_PAGE, Math.max(1, Math.trunc(Number(u.searchParams.get('limit'))) || PICK_PAGE));
+      const pr = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,title,stage,converted_client_id&order=${order}&limit=${pickLimit}&offset=${offset}${filters}`);
+      if (!pr.ok) return json({ error: 'read_failed', message: 'Deals couldn’t load just now.' }, 502, cors);
+      return json({ data: rows(pr), limit: pickLimit, offset }, 200, cors);
+    }
     let r = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=${baseCols},next_step,next_step_at,found_via&order=${order}&limit=${limit}&offset=${offset}${filters}`);
     if (!r.ok) r = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=${baseCols},next_step,next_step_at&order=${order}&limit=${limit}&offset=${offset}${filters}`);
     if (!r.ok) r = await svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=${baseCols}&order=${order}&limit=${limit}&offset=${offset}${filters}`);
@@ -1465,48 +1486,58 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
     // (kind='note') for the page's deals, folded to the latest occurred_at each.
     // The thing an owner most wants at a glance, without an N+1.
     if (deals.length) {
-      try {
-        const ids = deals.map((d: any) => d.id).filter(Boolean);
-        const acts = rows(await svc(`presence_deal_events?site_id=eq.${site.id}&kind=eq.note&deal_id=in.(${ids.join(',')})&select=deal_id,detail,created_at&order=created_at.desc&limit=1000`));
-        const latest: Record<string, string> = {};
-        for (const a of acts) {
-          const d = a && typeof a.detail === 'object' ? a.detail : null;
-          if (!d || !isDealActivityKind(d.activity_kind)) continue;   // manual activities only, not future note kinds
-          const at = (typeof d.occurred_at === 'string' && d.occurred_at) || String(a.created_at || '');
-          if (at && (!latest[a.deal_id] || at > latest[a.deal_id])) latest[a.deal_id] = at;
-        }
-        for (const d of deals) d.last_contacted_at = latest[d.id] || null;
-      } catch { /* the list still loads without the last-contacted hint */ }
-      // Agreement-signed flag per card — ONE query for signed contracts among the
-      // page's deals, so a signed deal reads "Agreement signed ✓" instead of the
-      // stale "Agreement out" (the drawer already knew; the list badge didn't).
-      try {
-        const ids = deals.map((d: any) => d.id).filter(Boolean);
-        const signed = new Set(rows(await svc(`presence_contracts?site_id=eq.${site.id}&status=eq.signed&deal_id=in.(${ids.join(',')})&deleted_at=is.null&select=deal_id`)).map((c: any) => c.deal_id));
-        for (const d of deals) d.agreement_signed = signed.has(d.id);
-      } catch { /* badge falls back to the plain stage label */ }
-      // item 90: what each deal is still owed (open invoices, not a payment already on its way),
-      // for the list's "Owes you money" filter. null = couldn't tell (the filter then says so)
-      try {
-        const ids = deals.map((d: any) => d.id).filter(Boolean);
-        let ir = await svc(`presence_invoices?site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&deal_id=in.(${ids.join(',')})&select=deal_id,amount_cents,status,processing_since&limit=1000`);   // sales item 141: sent ones only
-        if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&deal_id=in.(${ids.join(',')})&select=deal_id,amount_cents,status,processing_since&limit=1000`);
-        if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&deal_id=in.(${ids.join(',')})&select=deal_id,amount_cents,status&limit=1000`);
-        if (!ir.ok) throw new Error('invoices');
-        const owed: Record<string, number> = {};
-        for (const i of rows(ir)) if (!i.processing_since) owed[i.deal_id] = (owed[i.deal_id] || 0) + (Number(i.amount_cents) || 0);
-        for (const d of deals) d.owes_cents = owed[d.id] || 0;
-      } catch { for (const d of deals) d.owes_cents = null; }
-      // sales item 298: Home names each deal by the person it's with (with=names), not by its title with
-      // the title's initials; one read for the page's people. Pipeline reads its contacts itself.
-      if (u.searchParams.get('with') === 'names') {
-        try {
-          const cids = [...new Set(deals.map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
-          const people = cids.length ? rows(await svc(`presence_contacts?site_id=eq.${site.id}&id=in.(${cids.join(',')})&select=id,name,company,email&limit=1000`)) : [];
-          const byId = new Map(people.map((c: any) => [String(c.id), c]));
-          for (const d of deals) { const c: any = byId.get(String(d.contact_id || '')); d.contact_name = c ? (String(c.name || '').trim() || String(c.company || '').trim() || String(c.email || '').trim() || null) : null; }
-        } catch { /* Home falls back to the deal's title */ }
-      }
+      // builder item 503: the four reads below need only the page's deals, so they go out side by side
+      // (they waited one after another: notes, agreements, open invoices, names); each keeps its own fallback
+      await Promise.all([
+        (async () => {
+          try {
+            const ids = deals.map((d: any) => d.id).filter(Boolean);
+            const acts = rows(await svc(`presence_deal_events?site_id=eq.${site.id}&kind=eq.note&deal_id=in.(${ids.join(',')})&select=deal_id,detail,created_at&order=created_at.desc&limit=1000`));
+            const latest: Record<string, string> = {};
+            for (const a of acts) {
+              const d = a && typeof a.detail === 'object' ? a.detail : null;
+              if (!d || !isDealActivityKind(d.activity_kind)) continue;   // manual activities only, not future note kinds
+              const at = (typeof d.occurred_at === 'string' && d.occurred_at) || String(a.created_at || '');
+              if (at && (!latest[a.deal_id] || at > latest[a.deal_id])) latest[a.deal_id] = at;
+            }
+            for (const d of deals) d.last_contacted_at = latest[d.id] || null;
+          } catch { /* the list still loads without the last-contacted hint */ }
+        })(),
+        (async () => {
+          // Agreement-signed flag per card — ONE query for signed contracts among the
+          // page's deals, so a signed deal reads "Agreement signed ✓" instead of the
+          // stale "Agreement out" (the drawer already knew; the list badge didn't).
+          try {
+            const ids = deals.map((d: any) => d.id).filter(Boolean);
+            const signed = new Set(rows(await svc(`presence_contracts?site_id=eq.${site.id}&status=eq.signed&deal_id=in.(${ids.join(',')})&deleted_at=is.null&select=deal_id`)).map((c: any) => c.deal_id));
+            for (const d of deals) d.agreement_signed = signed.has(d.id);
+          } catch { /* badge falls back to the plain stage label */ }
+        })(),
+        (async () => {
+          // item 90: what each deal is still owed (open invoices, not a payment already on its way),
+          // for the list's "Owes you money" filter. null = couldn't tell (the filter then says so)
+          try {
+            const ids = deals.map((d: any) => d.id).filter(Boolean);
+            let ir = await svc(`presence_invoices?site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&deal_id=in.(${ids.join(',')})&select=deal_id,amount_cents,status,processing_since&limit=1000`);   // sales item 141: sent ones only
+            if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&deal_id=in.(${ids.join(',')})&select=deal_id,amount_cents,status,processing_since&limit=1000`);
+            if (!ir.ok) ir = await svc(`presence_invoices?site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&deal_id=in.(${ids.join(',')})&select=deal_id,amount_cents,status&limit=1000`);
+            if (!ir.ok) throw new Error('invoices');
+            const owed: Record<string, number> = {};
+            for (const i of rows(ir)) if (!i.processing_since) owed[i.deal_id] = (owed[i.deal_id] || 0) + (Number(i.amount_cents) || 0);
+            for (const d of deals) d.owes_cents = owed[d.id] || 0;
+          } catch { for (const d of deals) d.owes_cents = null; }
+        })(),
+        // sales item 298: Home names each deal by the person it's with (with=names), not by its title with
+        // the title's initials; one read for the page's people. Pipeline reads its contacts itself.
+        u.searchParams.get('with') === 'names' ? (async () => {
+          try {
+            const cids = [...new Set(deals.map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
+            const people = cids.length ? rows(await svc(`presence_contacts?site_id=eq.${site.id}&id=in.(${cids.join(',')})&select=id,name,company,email&limit=1000`)) : [];
+            const byId = new Map(people.map((c: any) => [String(c.id), c]));
+            for (const d of deals) { const c: any = byId.get(String(d.contact_id || '')); d.contact_name = c ? (String(c.name || '').trim() || String(c.company || '').trim() || String(c.email || '').trim() || null) : null; }
+          } catch { /* Home falls back to the deal's title */ }
+        })() : Promise.resolve(),
+      ]);
     }
     // Sales review B4: a closed deal whose next step names work that is behind
     // it ("Sign Contract" on a Won deal) read as overdue in red. The page hides
