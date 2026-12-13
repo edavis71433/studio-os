@@ -182,7 +182,7 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
   let body: any = {}; try { body = req.body ? await req.json() : {}; } catch { body = {}; }
 
   // one pack per prospect; making a NEW one is the rate-limited act
-  let packR = await svc(`presence_pitch_packs?site_id=eq.${site.id}&prospect_id=eq.${p.id}&select=id,token,status,pieces,built_at&limit=1`).catch(() => null);
+  let packR = await svc(`presence_pitch_packs?site_id=eq.${site.id}&prospect_id=eq.${p.id}&select=id,token,status,pieces,built_at,updated_at&limit=1`).catch(() => null);
   if (packR && !(packR as any).ok && tableMissing(packR as any)) return needsUpdate(cors);
   let pack = packR && (packR as any).ok ? rows(packR)[0] : null;
   if (pack && pack.status === 'ready' && body.rebuild) {
@@ -199,6 +199,10 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
     if (!pack) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
   }
   if (pack.status === 'ready') return json({ data: progress(pack, p) }, 200, cors);
+  // sales item 342 (L13 #10b): one build step at a time per pack. The step is claimed, guarded on the pack as it was
+  // read, so two calls at once can't run the same paid scan twice; the one that lost answers how far it has got
+  const claim = await svc(`presence_pitch_packs?id=eq.${pack.id}&site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(String(pack.updated_at || ''))}&select=id`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ updated_at: new Date().toISOString() }) }).catch(() => null);
+  if (!claim || !(claim as any).ok || !rows(claim)[0]) return json({ data: { ...progress(pack, p), busy: true } }, 200, cors);
 
   const pieces = pack.pieces && typeof pack.pieces === 'object' ? pack.pieces : {};
   const town = townOf(p);

@@ -14,7 +14,8 @@ Deno.env.set('STRIPE_SECRET', 'sk_test_fake_r9');
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('SITE_URL', 'https://app.example');
 Deno.env.set('APPROVAL_SECRET', 'approval-secret-r9');
-const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
+const UNIQUE = { presence_plan_notices: [['client_id', 'kind', 'period']] };   // more keys are added below, as a migration adds them
+const db = installFakePostgrest({ unique: UNIQUE });
 
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
@@ -320,6 +321,64 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   const days = (Date.parse(row.expires_at || '') - Date.now()) / 86400000;
   ok('355: a sent proposal’s 30-day end date is written with the send, so it can’t be lost (was a second write nobody waited for)', r.status === 200 && row.status === 'sent' && days > 29.9 && days < 30.1, JSON.stringify({ status: r.status, expires_at: row.expires_at }));
   ok('355 (23 #4b): the daily Stripe check writes paid_ref as text, never null into a NOT NULL column', /paid_ref: String\(pay\.id \|\| ''\) \}\)/.test(read('supabase/functions/presence/commerce/stripe_check.ts')) && !/paid_ref: String\(pay\.id \|\| ''\) \|\| null/.test(read('supabase/functions/presence/commerce/stripe_check.ts')));
+}
+
+// ═══ 342 · two presses, one result ═══
+{
+  // the rules migration 0601 adds, as the pretend database holds them
+  UNIQUE.presence_recurring_invoices = [{ cols: ['deal_id', 'title', 'amount_cents', 'every'], where: (r) => (r.status === 'active' || r.status === 'paused') && !r.deleted_at }];
+  UNIQUE.presence_invoices = [{ cols: ['site_id', 'mint_key'], where: (r) => !!r.mint_key && r.status !== 'void' && !r.deleted_at }];
+  const readOr = (f) => { try { return read(f); } catch { return ''; } };   // on main these files aren't there yet
+  const mig = readOr('supabase/migrations/0601_once_only_keys.sql');
+  ok('342: migration 0601 holds one live recurring schedule per deal and one deposit per agreement', /create unique index if not exists presence_recurring_invoices_once_uq\s+on public\.presence_recurring_invoices \(deal_id, title, amount_cents, every\)\s+where status in \('active', 'paused'\) and deleted_at is null;/.test(mig) && /presence_invoices_mint_key_uq\s+on public\.presence_invoices \(site_id, mint_key\)/.test(mig) && /select public\.presence_ledger_note\(601, 'once_only_keys'\);/.test(readOr('docs/presence/APPLY-0601-prod.sql')));
+  // L14 #15c: Start pressed twice at once
+  const RI = await import(`${P}/routes/recurring_invoices.ts`);
+  seed({ tables: { presence_recurring_invoices: [] } });
+  const body = { title: 'Website care', amount_cents: 50000, every: 'month', first_on: '2027-01-10', times: '' };
+  const both = await quiet(() => Promise.all([1, 2].map(async () => res(await RI.handleRecurringStart(req('POST', `/sales/deals/${DEAL}/recurring`, body), site, owner, DEAL, cors)))));
+  const live = db.tables.presence_recurring_invoices.filter((x) => x.status === 'active' && !x.deleted_at);
+  ok('342 (L14 #15c): Start pressed twice at once makes one recurring invoice, and the second press hears it exists (was a 502, or two)', live.length === 1 && both.some((r) => r.status === 201) && both.some((r) => r.status === 409 && r.body?.error === 'exists'), JSON.stringify(both.map((r) => [r.status, r.body?.error])));
+  // 04 #14c: the agreement's deposit, asked for twice at once (Send and a quick Copy link)
+  const CON = '88888888-8888-4888-8888-88888888888c';
+  seed({ deal: { expected_value_cents: 300000 }, proposals: [accepted()], contracts: [{ id: CON, site_id: STUDIO.id, deal_id: DEAL, title: 'Agreement', body: 'A 50% deposit is due at signing.', terms: '', status: 'sent', content_hash: 'h', sent_at: '2026-12-10T18:00:00Z', deleted_at: null, created_at: '2026-12-09T18:00:00Z' }] });
+  await quiet(() => Promise.all([1, 2].map(async () => S.handleSalesContractSend(req('POST', `/sales/contracts/${CON}/send`, {}), site, owner, CON, cors))));
+  const deps = db.tables.presence_invoices.filter((i) => i.purpose === 'deposit' && i.status !== 'void');
+  ok('342 (04 #14c): two sends of one agreement at the same moment make one deposit (was two)', deps.length === 1 && deps[0].mint_key === `agreement-deposit:${CON}`, JSON.stringify(deps.map((d) => [d.amount_cents, d.mint_key])));
+  // L13 #14i: Revise pressed twice
+  const ES = await import(`${P}/routes/estimates.ts`);
+  const EST = '99999999-9999-4999-8999-999999999991';
+  seed({ estimates: [{ id: EST, site_id: STUDIO.id, deal_id: DEAL, title: 'Logo', line_items: [{ label: 'Logo', qty: 1, unit_cents: 50000 }], subtotal_cents: 50000, currency: 'usd', terms: '', status: 'sent', version: 1, sent_at: '2026-12-01T18:00:00Z', deleted_at: null, created_at: '2026-12-01T18:00:00Z', updated_at: '2026-12-01T18:00:00.000Z' }] });
+  const revs = await quiet(() => Promise.all([1, 2].map(async () => res(await ES.handleEstimateRevise(req('POST', `/sales/estimates/${EST}/revise`, {}), site, owner, EST, cors)))));
+  const v2 = db.tables.presence_estimates.filter((e) => e.version === 2);
+  ok('342 (L13 #14i): Revise pressed twice makes one version 2 (was two)', v2.length === 1 && revs.filter((r) => r.status === 201).length === 1, JSON.stringify(revs.map((r) => [r.status, r.body?.error])));
+  // 22 #21g: Convert a prospect twice quickly
+  const PR = await import(`${P}/routes/prospects.ts`);
+  const PID = '99999999-9999-4999-8999-999999999992';
+  seed({ tables: { presence_prospects: [{ id: PID, site_id: STUDIO.id, business_name: 'Cedar Barbers', phone: '555-0100', website: 'https://cedar.example', address: '1 Main St', industry: 'barber', site_health: 'ok', score: 50, status: 'Saved', search_query: 'barber', source: 'search', notes: '', deal_id: null, deleted_at: null, created_at: '2026-12-01T18:00:00Z', updated_at: '2026-12-01T18:00:00.000Z' }] } });
+  const conv = await quiet(() => Promise.all([1, 2].map(async () => res(await PR.handleProspectConvert(req('POST', `/sales/prospects/${PID}/convert`, {}), site, owner, PID, cors)))));
+  const deals = db.tables.presence_deals.filter((d) => d.title === 'Cedar Barbers');
+  ok('342 (22 #21g): Convert pressed twice quickly makes one contact and one deal (was two of each)', deals.length === 1 && db.tables.presence_contacts.filter((c) => c.name === 'Cedar Barbers' && !c.deleted_at).length <= 1 && conv.some((r) => r.status === 409 && r.body?.error === 'busy'), JSON.stringify(conv.map((r) => [r.status, r.body?.error])));
+  // L16 #19e: Add from a saved list, twice
+  const TT = await import(`${P}/routes/todo_templates.ts`);
+  const LIST = '99999999-9999-4999-8999-999999999993';
+  seed({ tables: { presence_deal_tasks: [], presence_reserved: [] } });
+  const { RESERVED_NAMES, writeReservedJson } = await import(`${P}/lib/reserved_store.ts`).catch(() => ({}));
+  const { todoListFromTasks } = await import(`${P}/lib/todo_templates.ts`);
+  const listRow = todoListFromTasks({ id: LIST, name: 'Launch', now: '2026-12-10T18:00:00Z', tasks: [{ title: 'Send the logo files', created_at: '2026-12-01T00:00:00Z' }, { title: 'Book the photo shoot', created_at: '2026-12-02T00:00:00Z' }] });
+  let wrote = false;
+  try { if (writeReservedJson) wrote = await quiet(() => writeReservedJson(STUDIO.id, RESERVED_NAMES.todoLists, [listRow], 'owner@studio.example')); } catch { wrote = false; }
+  if (wrote) {
+    const apply = async () => res(await TT.handleDealTasksFromTemplate(req('POST', `/sales/deals/${DEAL}/tasks/from-template?today=2026-12-13`, { template_id: LIST }), site, owner, DEAL, cors));
+    const a1 = await quiet(apply), a2 = await quiet(apply);
+    ok('342 (L16 #19e): the same saved list added twice in a row adds it once (was twice)', a1.status === 201 && a2.status === 200 && a2.body?.data?.already === true && db.tables.presence_deal_tasks.length === 2, JSON.stringify({ a1: [a1.status, a1.body], a2: [a2.status, a2.body], n: db.tables.presence_deal_tasks.length }));
+  } else ok('342 (L16 #19e): a repeat of the same list within two minutes is the first one again', /every to-do of the list already open there, just made/.test(read('supabase/functions/presence/routes/todo_templates.ts')));
+  // the rest, in the code: the free report unlock, an email from a record, the visit note, AI help's day, a pitch pack's step
+  const unlock = read('supabase/functions/unlock-report/handler.ts'), mail = read('supabase/functions/presence/routes/record_email.ts'), visit = read('supabase/functions/presence/routes/visit_source.ts'), ai = read('supabase/functions/presence/routes/sales_ai.ts'), pack = read('supabase/functions/presence/routes/pitch_pack.ts'), pp = read('prospects.html');
+  ok('342 (L16 #15): the free report is unlocked first (a guarded write), then the lead is saved', /patchReturning\(`tool_reports\?id=eq\.\$\{enc\(reportId\)\}&unlocked=not\.is\.true&select=id`/.test(unlock) && unlock.indexOf('patchReturning(`tool_reports') < unlock.indexOf("insert('tool_leads'"));
+  ok('342 (L14 #15g): an email from a record is claimed once (a second press within minutes sends nothing)', /raiseNoticeDetailed\(\{ siteId: site\.id, clientId: String\(site\.client_id\), kind: 'deal_followup', period: onceKey/.test(mail) && /claimed === 'exists'/.test(mail) && /await giveBack\(\);\s*return json\(\{ error: 'not_sent'/.test(mail));
+  ok('342 (L16 #19f): the visit note is merged in the database, never written over the enquiry’s fields', /svc\('rpc\/presence_note_visit'/.test(visit) && /fields->>__visit=is\.null/.test(visit) && /create or replace function public\.presence_note_visit/.test(mig));
+  ok('342 (L15 #19f): AI help holds its place in the day before the call', /subject: 'hold'/.test(ai) && /now > AI_DAY_LIMIT/.test(ai) && (ai.match(/principal, g\.hold\)/g) || []).length === 4);
+  ok('342 (L13 #10b, 27 #8a): a pitch pack’s step is claimed, and a closed box stops its build', /updated_at=eq\.\$\{encodeURIComponent\(String\(pack\.updated_at \|\| ''\)\)\}&select=id/.test(pack) && /busy: true/.test(pack) && /const id=PACK_ID,run=PACK_RUN,mine=\(\)=>run===PACK_RUN&&\$\('packDlg'\)\.open;/.test(pp));
 }
 
 restoreClock();

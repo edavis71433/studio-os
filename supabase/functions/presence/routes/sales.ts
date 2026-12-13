@@ -3277,8 +3277,12 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
     const deal = planned.deal, deposit_cents = Number(planned.amount_cents) || 0;
     const first = planned.label && planned.label !== 'Deposit' ? { label: planned.label } : null;
     const description = withWork(first ? first.label : 'Deposit', await clientWorkName(site.id, deal.id));   // sales item 273
-    const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title: first ? first.label : 'Deposit', description, amount_cents: deposit_cents, currency: 'usd', purpose: 'deposit', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' }) });
+    // sales item 342 (04 #14c): "at most once" was a read, then a write, so Send and a quick Copy link at the same
+    // moment could make two deposits. The deposit carries its agreement's once-only key (0601): a second one clashes
+    const row: Record<string, unknown> = { site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title: first ? first.label : 'Deposit', description, amount_cents: deposit_cents, currency: 'usd', purpose: 'deposit', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system', mint_key: `agreement-deposit:${String(contract?.id || '')}` };
+    let ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+    if (!ins.ok && (ins.status === 409 || String((ins.json as any)?.code || '') === '23505')) return { minted: false };   // the other press made it
+    if (!ins.ok && missingInsertColumns(ins.json, ins.text, ['mint_key']).length) { delete row.mint_key; ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }); }   // before 0601
     const inv = rows(ins)[0];
     if (!inv) return { minted: false };
     try {

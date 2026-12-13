@@ -41,7 +41,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&
 const usd = (cents: number) => '$' + (Math.round(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const totalOf = (e: { line_items?: unknown }) => proposalTotals(e?.line_items).total_cents;
 // sales items 182, 183 (APPLY-0290): the version, the typed name on a yes, and when it was withdrawn
-const EST_COLS = 'id,deal_id,title,line_items,subtotal_cents,currency,terms,status,sent_at,expires_at,first_viewed_at,decided_at,decided_note,proposal_id,invoice_id,created_at,version,decided_name,withdrawn_at,number';   // number: 0421, sales item 296
+const EST_COLS = 'id,deal_id,title,line_items,subtotal_cents,currency,terms,status,sent_at,expires_at,first_viewed_at,decided_at,decided_note,proposal_id,invoice_id,created_at,version,decided_name,withdrawn_at,number,updated_at';   // number: 0421, sales item 296; updated_at: Revise claims the old one (sales item 342)
 
 import { tableMissing } from '../lib/table_missing.ts';   // builder item 505: its own small file, re-exported for the routes that ask it here
 export { tableMissing };
@@ -258,13 +258,20 @@ export async function handleEstimateRevise(req: Request, site: SiteRow, principa
   const m = normalizeProposalMeta(b);
   const meta: ProposalMeta = { discount: b.discount !== undefined ? (m.discount ?? null) : (prior.meta.discount ?? null), tax_pct: b.tax_pct !== undefined ? (m.tax_pct ?? null) : (prior.meta.tax_pct ?? null), revised_from: id };
   const version = (Math.trunc(Number(e.version)) || 1) + 1;
+  // sales item 342 (L13 #14i): the old one is claimed first, guarded on what was read, so two presses can't make
+  // two version 2s; the claim marks it replaced at once, and comes off again if the new version doesn't save
+  const claim = await svc(`presence_estimates?id=eq.${id}&site_id=eq.${site.id}&${e.updated_at ? `updated_at=eq.${encodeURIComponent(String(e.updated_at))}` : 'updated_at=is.null'}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ line_items: packLineItems(prior.items, { ...prior.meta, superseded_by: 'pending' }) }) });
+  if (!claim.ok || !rows(claim)[0]) return json({ error: 'already_revised', message: 'This estimate is being revised already. Reload to see the newest version.' }, 409, cors);
   const ins = await svc('presence_estimates', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, deal_id: e.deal_id, title: b.title !== undefined ? (clean(b.title, 200) || ESTIMATE_DEFAULT_TITLE) : (String(e.title || '') || ESTIMATE_DEFAULT_TITLE),
       line_items: packLineItems(norm.items, meta), subtotal_cents: norm.subtotal_cents, currency: e.currency || 'usd',
       terms: b.terms !== undefined ? clean(b.terms, 5000) : String(e.terms || ''), status: 'draft', version, created_by: principal.email || principal.userId || '' }) });
   const row = rows(ins)[0];
-  if (!ins.ok || !row) return json({ error: 'write_failed', message: 'The new version didn’t save. Please try again.' }, 502, cors);
-  // mark the old one replaced (in its own meta, keeping its lines); the approve step also checks
+  if (!ins.ok || !row) {
+    await svc(`presence_estimates?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ line_items: packLineItems(prior.items, prior.meta) }) }).catch(() => {});   // the claim comes off
+    return json({ error: 'write_failed', message: 'The new version didn’t save. Please try again.' }, 502, cors);
+  }
+  // mark the old one replaced by the new one (in its own meta, keeping its lines); the approve step also checks
   // the new one's trail, so a missed mark can't let the old link be approved
   await svc(`presence_estimates?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ line_items: packLineItems(prior.items, { ...prior.meta, superseded_by: row.id }) }) }).catch(() => {});
   return json({ data: { ...row, total_cents: totalOf(row) }, revised_from: id, version }, 201, cors);
