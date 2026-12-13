@@ -15,6 +15,11 @@ import type { Page } from '@playwright/test';
 /** The moment dated specs use unless they need another: a Sunday afternoon, Pacific. */
 export const PINNED_NOW = '2026-11-22T18:00:00Z';
 
+/** Builder item 736: 7:30 pm on Monday Nov 30 in Burbank, already Tuesday Dec 1 in London. A spec
+ *  that draws a day or a month for the studio pins here too, so London's day can't pass for the
+ *  studio's. The tablet's browser runs on Pacific time (playwright.config.ts) for the same reason. */
+export const PINNED_EVENING = '2026-12-01T03:30:00Z';
+
 export async function pinClock(page: Page, at: string | number | Date = PINNED_NOW, opts: { ticking?: boolean } = {}): Promise<void> {
   const when = new Date(at);
   if (Number.isNaN(when.getTime())) throw new Error(`pinClock: "${String(at)}" isn't a moment`);

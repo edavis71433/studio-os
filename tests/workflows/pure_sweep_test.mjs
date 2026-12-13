@@ -8,6 +8,7 @@
 //   · a suite that passes, one that exits 1, and one whose pure checks pass before an
 //     "integration tiers skipped" note are counted as they always were.
 // Then it holds the 19 suites to their own last line, so none can print FAIL and exit 0 again.
+// Builder item 736: it runs the evening run's rule on stand-ins too (PINNED_AT=evening and a list).
 // ci.yml runs this file on every pull request and push to main (tests/workflows/ci_scope_test.mjs
 // holds that), and the release runs ci.yml as its first gate.
 
@@ -22,12 +23,15 @@ const text = new TextDecoder();
 
 // A folder with tests/presence/ holding the suites given, and the sweep run from it as ci.yml runs
 // it from the repository's root.
-async function sweep(suites) {
+// The real tests/presence/clock.mjs goes beside them, for the evening run's cases (builder item 736).
+async function sweep(suites, { env = {}, list = null } = {}) {
   const dir = await Deno.makeTempDir({ prefix: 'pure-sweep-' });
   try {
     await Deno.mkdir(`${dir}/tests/presence`, { recursive: true });
+    await Deno.copyFile(path('tests/presence/clock.mjs'), `${dir}/tests/presence/clock.mjs`);
     for (const [name, body] of Object.entries(suites)) await Deno.writeTextFile(`${dir}/tests/presence/${name}_test.mjs`, body);
-    const out = await new Deno.Command('bash', { args: [SWEEP], cwd: dir, env: { DENO, TIME_TRAVEL_DAYS: '' }, stdout: 'piped', stderr: 'piped' }).output();
+    if (list) await Deno.writeTextFile(`${dir}/list.txt`, list);
+    const out = await new Deno.Command('bash', { args: [SWEEP], cwd: dir, env: { DENO, TIME_TRAVEL_DAYS: '', PINNED_AT: '', PURE_LIST: list ? `${dir}/list.txt` : '', ...env }, stdout: 'piped', stderr: 'piped' }).output();
     return { code: out.code, log: text.decode(out.stdout) + text.decode(out.stderr) };
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -66,6 +70,35 @@ const PURE_THEN_NOTE = `console.log('PASS  one'); console.log('\\n(integration t
   const r = await sweep({ f_needs_live: `console.error('need SB, SR_KEY, ANON'); Deno.exit(1);` });
   ok('a suite that exits 1 asking for live credentials is a failure, not a skip', line(r.log, 'FAIL', 'f_needs_live') && r.code === 1);
 }
+
+// Builder item 736: the evening run. A suite pinned at 10 am Pacific on Nov 22 that takes the UTC
+// date for "today" passes in the morning, when London and Burbank share a day, and fails at 7:30 pm,
+// when London is on Nov 23. One that asks for the studio's own day passes at both.
+const LONDON_DAY = `import { pinClock } from './clock.mjs'; pinClock('2026-11-22T18:00:00Z');
+const today = new Date().toISOString().slice(0, 10);
+console.log((today === '2026-11-22' ? 'PASS' : 'FAIL') + '  the studio day is Nov 22 (' + today + ')');`;
+const STUDIO_DAY = `import { pinClock } from './clock.mjs'; pinClock('2026-11-22T18:00:00Z');
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+const later = (pinClock(Date.parse('2026-11-22T18:01:00Z')), new Date().getTime() - Date.parse('2026-11-23T03:30:00Z'));
+console.log((today === '2026-11-22' ? 'PASS' : 'FAIL') + '  the studio day is Nov 22 (' + today + ')');
+console.log(((Deno.env.get('PINNED_AT') === 'evening' ? later === 60000 : true) ? 'PASS' : 'FAIL') + '  a later pin keeps its gap (' + later + ')');`;
+{
+  const morning = await sweep({ g_london_day: LONDON_DAY, h_studio_day: STUDIO_DAY });
+  ok('at 10 am Pacific, a suite that takes London\'s day for the studio\'s passes, as it did unseen', morning.code === 0 && line(morning.log, 'PASS', 'g_london_day'));
+  const list = '# the evening list\ng_london_day_test.mjs\nh_studio_day_test.mjs\n';
+  const evening = await sweep({ g_london_day: LONDON_DAY, h_studio_day: STUDIO_DAY }, { env: { PINNED_AT: 'evening' }, list });
+  ok('at 7:30 pm Pacific (PINNED_AT=evening) the same suite fails, and is named', evening.code === 1 && line(evening.log, 'FAIL', 'g_london_day') && /2026-11-23/.test(evening.log));
+  ok('…while one that asks for the studio\'s day passes, its later pin a minute on as written', line(evening.log, 'PASS', 'h_studio_day'));
+  ok('…and the run says what an evening-only failure means', /7:30 pm Pacific, when London is already on the next day/.test(evening.log));
+  const missing = await sweep({ h_studio_day: STUDIO_DAY }, { list: 'h_studio_day_test.mjs\nnot_there_test.mjs\n' });
+  ok('a list naming a suite that isn\'t there fails the run, so the list can\'t lose a suite quietly', missing.code === 1 && /^FAIL  tests\/presence\/not_there_test\.mjs \(named in/m.test(missing.log));
+}
+const EVENING_LIST = Deno.readTextFileSync(path('scripts/evening-suites.txt')).split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
+const notThere = EVENING_LIST.filter((n) => { try { Deno.statSync(path(`tests/presence/${n}`)); return false; } catch { return true; } });
+ok('scripts/evening-suites.txt names suites that exist, money, reminders, bookings and publishing among them', EVENING_LIST.length >= 30 && notThere.length === 0
+  && ['money_slips_236_test.mjs', 'sales_reminders_222_test.mjs', 'booking_fixes_dec_13_test.mjs', 'scheduled_publish_588_test.mjs'].every((n) => EVENING_LIST.includes(n)), notThere.join(', '));
+const CI = Deno.readTextFileSync(path('.github/workflows/ci.yml'));
+ok('ci.yml runs the evening list at 7:30 pm Pacific on every pull request', /PINNED_AT: evening\n\s+PURE_LIST: scripts\/evening-suites\.txt\n\s+run: bash scripts\/ci-pure-tests\.sh/.test(CI));
 
 // The 19 suites the review found, each held to its own last line: a failed check exits 1.
 const NINETEEN = ['agency_orchestration', 'commerce', 'concierge_conversation', 'concierge_optimization',

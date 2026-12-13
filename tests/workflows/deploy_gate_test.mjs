@@ -396,6 +396,43 @@ const freeTools = (wf) => wf.match(/- name: Smoke test — Free Tools functions 
 ok('rollback smoke-tests the Free Tools exactly as a deploy does', !!freeTools(ROLLBACK) && freeTools(ROLLBACK) === freeTools(DEPLOY.slice(DEPLOY.indexOf('  deploy-production:'))));
 ok('rollback checks presence still refuses a signed-out caller', ROLLBACK.includes('"$base/presence/connections"'));
 
+// ── Builder item 756: after a release and an undo, the Stripe webhook and the report unlock ──
+// are asked too: a read answers 405, an unsigned post to the webhook 400, a post naming no report
+// 404. The step runs here with a stand-in curl, for each way the functions could answer.
+const payStep = (wf) => wf.match(/- name: Smoke test — the Stripe webhook and the report unlock answer and refuse\n {8}env:\n {10}PROJECT_REF: .*\n {8}run: \|\n((?: {10}.*\n)+)/)?.[1];
+ok('deploy and rollback both ask the Stripe webhook and the report unlock, line for line', !!payStep(DEPLOY) && payStep(DEPLOY) === payStep(ROLLBACK));
+ok('…after the Free Tools check in each', DEPLOY.indexOf('report unlock answer and refuse') > DEPLOY.indexOf('Free Tools smoke passed') && ROLLBACK.indexOf('report unlock answer and refuse') > ROLLBACK.indexOf('Free Tools smoke passed'));
+{
+  const pdir = await Deno.makeTempDir({ prefix: 'pay-smoke-test-' });
+  await Deno.writeTextFile(`${pdir}/step.sh`, (payStep(DEPLOY) || 'exit 9').replace(/^ {10}/gm, ''));
+  // the stand-in answers by address and method from ${pdir}/answers: "<method> <function> <code>"
+  await Deno.writeTextFile(`${pdir}/curl`, `#!/bin/bash
+m=GET; url=""
+while [ $# -gt 0 ]; do case "$1" in -X) m="$2"; shift ;; -o|-w|--max-time|-H|-d) shift ;; -*) ;; *) url="$1" ;; esac; shift; done
+fn=\${url##*/}; echo "$m $fn" >> "${pdir}/calls"
+code=$(awk -v m="$m" -v f="$fn" '$1==m && $2==f {print $3}' "${pdir}/answers")
+[ "$code" = DOWN ] && exit 7
+printf '%s' "\${code:-500}"
+`);
+  await Deno.chmod(`${pdir}/curl`, 0o755);
+  const run = async (answers) => {
+    await Deno.writeTextFile(`${pdir}/answers`, answers.join('\n') + '\n');
+    await Deno.remove(`${pdir}/calls`).catch(() => {});
+    const { code, stdout } = await new Deno.Command('bash', { args: ['-e', `${pdir}/step.sh`], stdout: 'piped', stderr: 'null', clearEnv: true, env: { PATH: `${pdir}:${Deno.env.get('PATH')}`, PROJECT_REF: 'prodref' } }).output();
+    return { code, log: new TextDecoder().decode(stdout), calls: (await Deno.readTextFile(`${pdir}/calls`).catch(() => '')).trim().split('\n').filter(Boolean) };
+  };
+  const UP = ['GET stripe-webhook 405', 'POST stripe-webhook 400', 'GET unlock-report 405', 'POST unlock-report 404'];
+  let r = await run(UP);
+  ok('both up and refusing as they should: passed, four calls', r.code === 0 && r.calls.length === 4 && r.log.includes('report unlock smoke passed'), r.log.trim());
+  r = await run(['GET stripe-webhook 503', ...UP.slice(1)]);
+  ok('a webhook that didn\'t start (503) fails the release, and says which', r.code === 1 && /stripe-webhook expected 405 for a read, got 503/.test(r.log));
+  r = await run(['GET stripe-webhook 405', 'POST stripe-webhook 200', ...UP.slice(2)]);
+  ok('a webhook that takes an unsigned post fails the release', r.code === 1 && /expected 400 for a post with no Stripe signature, got 200/.test(r.log));
+  r = await run([...UP.slice(0, 2), 'GET unlock-report DOWN', UP[3]]);
+  ok('an unlock that doesn\'t answer at all fails the release (got 000)', r.code === 1 && /unlock-report expected 405 for a read, got 000/.test(r.log));
+  await Deno.remove(pdir, { recursive: true });
+}
+
 // ── The free tools' pages after a release: each address gets 7 tries over 90 seconds ──
 // Nov 23 2026, 10:41 UTC: the first release that published its own pages went red here, the
 // report page still answering from the old copy at Netlify's edge; by hand it passed minutes

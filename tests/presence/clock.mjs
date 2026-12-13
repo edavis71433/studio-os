@@ -19,15 +19,46 @@
 /** The moment dated suites use unless they need another: a Sunday afternoon, Pacific. */
 export const PINNED_NOW = '2026-11-22T18:00:00Z';
 
+/** Builder item 736 (Dec 13): the evening moment. 7:30 pm on Monday Nov 30 in Burbank, when it is
+ *  already Tuesday Dec 1 in London: the studio's day and London's differ, and a month ends between
+ *  them. PINNED_NOW stands at 10 am Pacific, the same calendar day as London, so no suite pinned
+ *  there could catch a "London's day" bug (the quiet-deal nudge, "Stripe this month", blog dates). */
+export const PINNED_EVENING = '2026-12-01T03:30:00Z';
+
+/** The studio's zone in the fixtures: Burbank. */
+export const STUDIO_ZONE = 'America/Los_Angeles';
+
 const RealDate = globalThis.Date;
 let pins = 0;
+
+// PINNED_AT=evening (builder item 736): the suite's first pinned moment moves to 7:30 pm Pacific on
+// its own Pacific day, and every later pin moves by the same amount, so the gaps between them stay
+// as written ("a minute later", "the next day"). The suite's fixtures still stand on the same studio
+// day, so a suite that passes at 10 am must pass at 7:30 pm, when London has moved on to the next
+// day; if it fails only here, code read London's day where it meant the studio's. ci.yml runs the
+// money, nudge, booking and blog suites this way (scripts/evening-suites.txt) beside the sweep.
+const EVENING = (globalThis.Deno?.env.get('PINNED_AT') || '') === 'evening';
+let eveningShift = null;
+
+/** The moment 7:30 pm Pacific on the Pacific day of `ms` (standard or summer time). */
+export function pacificEvening(ms) {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: STUDIO_ZONE }).format(new RealDate(ms));
+  const at = new Intl.DateTimeFormat('en-CA', { timeZone: STUDIO_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  for (const offset of [8, 7]) {
+    const t = RealDate.parse(`${day}T19:30:00Z`) + offset * 3_600_000;
+    if (at.format(new RealDate(t)).replace(',', '') === `${day} 19:30`) return t;
+  }
+  throw new Error(`pacificEvening: no 7:30 pm on ${day}`);
+}
 
 /** Pins "now" at `at` (an ISO string, a Date or milliseconds). Returns the undo.
  *  With { ticking: true } "now" starts at `at` and moves on with the real clock: for a suite
  *  that waits on Date.now(), where a clock standing still would turn a missed wait into a hang. */
 export function pinClock(at = PINNED_NOW, { ticking = false } = {}) {
-  const ms = at instanceof RealDate ? at.getTime() : typeof at === 'number' ? at : RealDate.parse(at);
-  if (!Number.isFinite(ms)) throw new Error(`pinClock: "${at}" isn't a moment`);
+  const given = at instanceof RealDate ? at.getTime() : typeof at === 'number' ? at : RealDate.parse(at);
+  if (!Number.isFinite(given)) throw new Error(`pinClock: "${at}" isn't a moment`);
+  if (EVENING && eveningShift === null) eveningShift = pacificEvening(given) - given;
+  const ms = EVENING ? given + eveningShift : given;
   const started = RealDate.now();
   const now = () => (ticking ? ms + (RealDate.now() - started) : ms);
   const Previous = globalThis.Date;

@@ -19,8 +19,23 @@ DENO="${DENO:-deno}"
 # (tests/presence/time_travel.mjs), as .github/workflows/time-travel.yml does.
 pre=""; [ -n "${TIME_TRAVEL_DAYS:-}" ] && pre="--preload=tests/presence/time_travel.mjs"
 
+# Builder item 736: PURE_LIST=<file> runs only the suites the file names (one a line, # for
+# notes), as ci.yml's evening run does with PINNED_AT=evening and scripts/evening-suites.txt.
+suites=()
+if [ -n "${PURE_LIST:-}" ]; then
+  while IFS= read -r name; do
+    name="${name%%#*}"; name="$(printf '%s' "$name" | tr -d '[:space:]')"
+    [ -n "$name" ] && suites+=("tests/presence/$name")
+  done < "$PURE_LIST"
+else
+  suites=(tests/presence/*_test.mjs)
+fi
+
 pass=0; fail=0; skip=0; failed=""
-for f in tests/presence/*_test.mjs; do
+for f in "${suites[@]}"; do
+  if [ ! -f "$f" ]; then
+    fail=$((fail+1)); failed="$failed\n  $f"; echo "FAIL  $f (named in ${PURE_LIST:-the list}, but there is no such suite)"; continue
+  fi
   out=$("$DENO" run $pre --allow-read --allow-env --allow-net "$f" 2>&1); rc=$?
   # Builder item 753 (Dec 13): the exit code alone can't decide. 19 suites printed
   # "FAIL" and then ended normally, so a broken check passed here. A suite now passes
@@ -50,4 +65,6 @@ done
 echo ""
 echo "════ CI pure sweep: $pass passed, $fail failed, $skip skipped ════"
 [ -n "$pre" ] && echo "Every suite ran with the clock ${TIME_TRAVEL_DAYS} days ahead. One that fails only here holds dates that meet code reading the real clock: pin its clock (pinClock in tests/presence/clock.mjs)."
+[ "${PINNED_AT:-}" = evening ] && echo "Every suite ran at 7:30 pm Pacific, when London is already on the next day (builder item 736). One that fails only here read London's day where it meant the studio's: use todayIn from supabase/functions/presence/lib/special_dates.ts."
+
 if [ "$fail" -ne 0 ]; then printf "Failed suites:%b\n" "$failed"; exit 1; fi

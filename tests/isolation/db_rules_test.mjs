@@ -7,6 +7,8 @@
 // Finding 2: the change log's no-change trigger fired on the cascade when a site was deleted, so a
 // site, or a customer record that owns one, could never be deleted. Migration 0546 lets a site's
 // log go with it, and still refuses an update or delete aimed at the log itself.
+// Builder item 693 (round nine): the old portal tables refuse a browser's writes (0575), tried with a
+// real sign-in from the seed.
 // The pretend database in tests/presence holds no rules, so only a real one can show these.
 
 const API = Deno.env.get('SCRATCH_API');
@@ -87,6 +89,46 @@ for (const [kind, name] of [
   ok('a website can be deleted on its own, its change log with it (was: refused)', gone.ok && await count('presence_change_events', `site_id=eq.${two.site.id}`) === 0, `${gone.status} ${gone.text.slice(0, 200)}`);
   ok('…and the customer record stays', await count('clients', `id=eq.${two.client.id}`) === 1);
   await rest(`clients?id=eq.${two.client.id}`, 'DELETE');
+}
+
+// ═══ 3. builder item 693 (0575): the old portal tables take no writes from a browser ═══
+// A studio owner's own sign-in (the seed's studio one) asks the database directly, as a page or a
+// script in a browser could. Every write is refused for want of a grant (42501), and their own
+// reads still answer as before. Signed out, the same.
+{
+  const JWT = Deno.env.get('SALES_E2E_JWT'), ANON = Deno.env.get('SALES_E2E_ANON');
+  if (!JWT || !ANON) ok('old tables: the seed gave a studio owner\'s sign-in to try them with', false, 'no SALES_E2E_JWT / SALES_E2E_ANON');
+  else {
+    const as = async (token, path, method = 'GET', body) => {
+      const r = await fetch(`${API}/rest/v1/${path}`, { method, headers: { apikey: ANON, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await r.text();
+      return { status: r.status, text };
+    };
+    const uid = JSON.parse(atob(JWT.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
+    const refused = (r) => (r.status === 401 || r.status === 403) && /42501|permission denied/.test(r.text);
+    const tries = [
+      ['clients', 'POST', { name: `Old door ${RUN}`, tenant_id: TENANT }],
+      ['files', 'POST', { name: `old-door-${RUN}.pdf` }],
+      ['messages', 'POST', { body: 'hello', from_who: 'client' }],
+      ['notifications', 'POST', { title: 'hello' }],
+      ['activity_log', 'POST', { action: 'old door' }],
+      ['dp_events', 'POST', { user_id: uid, name: 'old door' }],
+      ['dp_feedback', 'POST', { user_id: uid, rating: 5 }],
+      ['intake_forms', 'POST', { title: 'old door' }],
+      ['recommendations', 'PATCH', { title: 'old door' }, 'title=eq.nothing-here'],
+      ['approvals', 'PATCH', { status: 'approved' }, 'status=eq.nothing-here'],
+    ];
+    const open = [];
+    for (const [table, method, body, filter] of tries) {
+      for (const [who, token] of [['signed in', JWT], ['signed out', ANON]]) {
+        const r = await as(token, `${table}${filter ? '?' + filter : ''}`, method, body);
+        if (!refused(r)) open.push(`${who} ${method} ${table}: ${r.status} ${r.text.slice(0, 80)}`);
+      }
+    }
+    ok('old tables: every browser write to the sixteen old portal tables is refused, signed in or out (was: allowed)', open.length === 0, open.slice(0, 6).join(' | '));
+    const own = await as(JWT, 'clients?select=id&limit=1');
+    ok('old tables: …and a signed-in read still answers as before (the read rules stay)', own.status === 200 && /^\[/.test(own.text), `${own.status} ${own.text.slice(0, 120)}`);
+  }
 }
 
 const failed = results.filter((r) => !r.p);

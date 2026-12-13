@@ -137,7 +137,12 @@ async function call(jwt, method, route, body) {
   // (tests/presence/router_samples.mjs, the designer suite's sampler) and every way of changing one.
   // Each answers "held" or has no such route; none reaches its handler. A route added later is walked too.
   const { routerSamples } = await import('./router_samples.mjs');
-  const domainRoutes = routerSamples('const stop = await clientHoldStop(').filter((p) => /^\/(domains|foundations\/(domain|records)|dns|hosting)/.test(p));
+  // Builder item 680 (round nine): the people routes too, the other power a studio holds by address
+  const domainRoutes = routerSamples('const stop = await clientHoldStop(').filter((p) => /^\/(domains|foundations\/(domain|records)|dns|hosting|portal\/members)/.test(p));
+  const peopleRoutes = domainRoutes.filter((p) => p.startsWith('/portal/members'));
+  // a real seat under the sampler's id, an editor: removing a Co-owner (or nobody) is the client's
+  // own call by design (item 438), so the walk asks about a seat the studio holds
+  T().presence_site_members = [...(T().presence_site_members || []), { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', site_id: SITE, email: 'helper@studio.example', role: 'editor', status: 'active' }];
   const reached = [];
   for (const p of domainRoutes) for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) {
     const x = await call('jwt-owner', m, p, {});
@@ -145,7 +150,7 @@ async function call(jwt, method, route, body) {
     const noRoute = (x.status === 404 && /^(No route|No such page)/.test(String(x.json?.message || ''))) || x.status === 405;   // the router's own "no such route" answers
     if (!held && !noRoute) reached.push(`${m} ${p} ${x.status} ${x.json?.error || ''}`);
   }
-  ok(`walking the real router: every domain route (${domainRoutes.length} sampled, 4 ways each) is held from the client or isn't there`, domainRoutes.length >= 15 && reached.length === 0 && W.calls.length === 0, reached.slice(0, 8).join(' | '));
+  ok(`walking the real router: every domain and people route (${domainRoutes.length} sampled, ${peopleRoutes.length} of them people, 4 ways each) is held from the client or isn't there`, domainRoutes.length >= 15 && peopleRoutes.length >= 3 && reached.length === 0 && W.calls.length === 0, reached.slice(0, 8).join(' | '));
 }
 
 // ═══ 2. 06 #9: buy — the price seen, a price that can be read, the client's limit ═══

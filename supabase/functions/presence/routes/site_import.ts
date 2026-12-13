@@ -34,6 +34,7 @@ import { getTemplate } from '../lib/render.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
+import { SITE_OWN_PAGES } from '../lib/site_pages.ts';
 
 const UA = 'Mozilla/5.0 (compatible; StudioOS-Import/1.0; +https://davisdigitalstudio.com)';
 const PLAN_MAX = 300, PHOTO_BYTES = 10 * 1024 * 1024;
@@ -222,6 +223,12 @@ async function addDraftPage(siteId: string, slugFrom: string, oldPath: string, t
   return null;
 }
 
+/** Builder item 680: the addresses a forward may not come from, the built-in pages (the one list,
+ *  lib/site_pages.ts; this kept six of the thirteen) and the site's own pages. Pure. */
+export function importOwnPages(pages: Array<{ slug?: string }>): Set<string> {
+  return new Set([...SITE_OWN_PAGES, ...pages.filter((p) => p && p.slug).map((p) => `/${p.slug}/`)]);
+}
+
 /** The old addresses' forwards, by the forwards' own rules (no chains, no page hidden, 500 at most). */
 async function addForwards(site: SiteRow, lines: string[]): Promise<number> {
   const [exQ, setQ] = await Promise.all([
@@ -229,7 +236,7 @@ async function addForwards(site: SiteRow, lines: string[]): Promise<number> {
     svc(`presence_settings?site_id=eq.${site.id}&select=pages&limit=1`).catch(() => null),
   ]);
   if (!exQ || !exQ.ok) return 0;
-  const own = new Set(['/', '/about/', '/contact/', '/updates/', '/privacy/', '/accessibility/', ...((rows(setQ)[0]?.pages || []) as Array<{ slug?: string }>).map((p) => `/${p.slug}/`)]);
+  const own = importOwnPages((rows(setQ)[0]?.pages || []) as Array<{ slug?: string }>);
   const plan = planImport({ ...parseRedirectList(lines.join('\n')), existing: rows(exQ), ownPages: own });
   const save = plan.rows.filter((r) => r.verdict === 'add').map((r) => ({ site_id: site.id, from_path: r.from, to_path: r.to, source: 'import' }));
   if (!save.length) return 0;

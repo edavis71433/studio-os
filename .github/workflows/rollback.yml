@@ -155,6 +155,25 @@ jobs:
           [ "$code" = "403" ] || { echo "ai-visibility expected 403 without a Turnstile token, got $code"; exit 1; }
           echo "Free Tools smoke passed (tool-report 404, send-lead-alert 401, site-review and ai-visibility 403 without Turnstile)."
 
+      # Builder item 756 (Dec 13): two functions the smoke tests never asked. A Stripe webhook that
+      # failed to start would leave payments unrecorded until Stripe's retries and the daily check
+      # noticed, hours later. Each must answer a read with 405 and refuse what it should: an unsigned
+      # post (the webhook) and a post naming no report (the unlock, before any limit or write).
+      - name: Smoke test — the Stripe webhook and the report unlock answer and refuse
+        env:
+          PROJECT_REF: ${{ steps.target.outputs.ref }}
+        run: |
+          base="https://$PROJECT_REF.supabase.co/functions/v1"
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$base/stripe-webhook") || code=000
+          [ "$code" = "405" ] || { echo "stripe-webhook expected 405 for a read, got $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 -X POST "$base/stripe-webhook" -H "Content-Type: application/json" -d '{}') || code=000
+          [ "$code" = "400" ] || { echo "stripe-webhook expected 400 for a post with no Stripe signature, got $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$base/unlock-report") || code=000
+          [ "$code" = "405" ] || { echo "unlock-report expected 405 for a read, got $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 -X POST "$base/unlock-report" -H "Content-Type: application/json" -d '{}') || code=000
+          [ "$code" = "404" ] || { echo "unlock-report expected 404 for a post naming no report, got $code"; exit 1; }
+          echo "Stripe webhook and report unlock smoke passed (405 for a read, 400 unsigned, 404 for no report; nothing written)."
+
       # Builder item 400: the pages go back too, once the release publishes them
       # (scripts/pages-go-live.txt says "release"). The scripts come from main, since an older
       # commit may not have them; the pages are built from the commit being put back.
