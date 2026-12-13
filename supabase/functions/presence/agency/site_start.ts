@@ -78,7 +78,6 @@ export async function startSite(o: {
 }): Promise<StartOutcome> {
   const out: StartOutcome = { services: 0, area: false, line: false, description: false, from_record: [], booking: null, blog: null, photos: 0, cover_theirs: false };
   const { siteId, ask, principal } = o;
-  const event = (summary: string, entityType: string, fields: string[]) => writeChangeEvent({ siteId, entityType, entityId: null, action: 'update', summary, principal, provenance: 'human', fields }).catch(() => {});
   try {
     // their photos first, so the opening and the services can carry them
     const photos = o.clientId && o.ownSiteId ? await copyTheirPhotos(siteId, o.ownSiteId, o.clientId, ask.photos, o.name).catch(() => []) : [];
@@ -86,7 +85,7 @@ export async function startSite(o: {
     if (photos[0]) {
       const w = await svc('presence_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, cover_media_id: photos[0] }) }).catch(() => null);
       out.cover_theirs = !!w?.ok;
-      if (w?.ok) await event('Opened the home page with one of their own photos', 'settings', ['cover_media_id']);
+      if (w?.ok) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'update', summary: 'Opened the home page with one of their own photos', principal, provenance: 'human', fields: ['cover_media_id'] }).catch(() => {});
     }
     // the identity: their line, where they work, a description from their own words, their phone and email
     const identR = await svc(`presence_identity?site_id=eq.${siteId}&select=tagline,description,service_area,phone,email&limit=1`).catch(() => null);
@@ -109,7 +108,7 @@ export async function startSite(o: {
         out.line = 'tagline' in fill; out.area = 'service_area' in fill; out.description = 'description' in fill;
         out.from_record = (['phone', 'email'] as const).filter((k) => k in fill);
         const said = [out.line ? 'their own words under the name' : '', out.area ? 'where they work' : '', out.description ? 'a line on what they offer' : '', ...out.from_record.map((k) => `their ${k} from their record`)].filter(Boolean);
-        await event(`Added ${listWords(said)} from the new-site questions`, 'identity', Object.keys(fill));
+        await writeChangeEvent({ siteId, entityType: 'identity', entityId: null, action: 'update', summary: `Added ${listWords(said)} from the new-site questions`, principal, provenance: 'human', fields: Object.keys(fill) }).catch(() => {});
       }
     }
     // builder item 584: the town is the City (and State) box too, as the first draft does, when they're empty
@@ -133,7 +132,7 @@ export async function startSite(o: {
       }))) }).catch(() => null);
       const made = rowsOf<{ id: string; name: string; media_id?: string | null }>(ins);
       out.services = made.length;
-      if (out.services) await event(`Added ${out.services} ${out.services === 1 ? 'service' : 'services'} from the new-site questions`, 'offering', ['name']);
+      if (out.services) await writeChangeEvent({ siteId, entityType: 'offering', entityId: null, action: 'create', summary: `Added ${out.services} ${out.services === 1 ? 'service' : 'services'} from the new-site questions`, principal, provenance: 'human', fields: ['name'] }).catch(() => {});
       // a photo on each, as the draft beside the questions showed: their own first (above), else a stock photo of the
       // service when the library answers, the same one the first draft would fetch (it skips a service with a photo)
       const kind = kindWords(o.industry);
@@ -166,7 +165,7 @@ export async function startSite(o: {
           site_id: siteId, pages: [...pages, { slug: 'book-a-visit', title: 'Book a visit', blocks: bookingPageBlocks(bookable) }], ...(nav ? { nav } : {}),
         }) }).catch(() => null);
         page = !!w?.ok;
-        if (page) await event(`Added the Book a visit page${made ? `, with ${made} ${made === 1 ? 'service' : 'services'} to book at an hour each` : ''}`, 'settings', nav ? ['pages', 'nav'] : ['pages']);
+        if (page) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'create', summary: `Added the Book a visit page${made ? `, with ${made} ${made === 1 ? 'service' : 'services'} to book at an hour each` : ''}`, principal, provenance: 'human', fields: nav ? ['pages', 'nav'] : ['pages'] }).catch(() => {});
       }
       out.booking = { page, types: made };
     }
@@ -180,7 +179,7 @@ export async function startSite(o: {
           const w = await svc('presence_posts', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
             site_id: siteId, ...post, status: 'published', published_at: new Date().toISOString(), noindex: false,
           }) }).catch(() => null);
-          if (w?.ok) { out.blog = 'post'; await event('Added a first post to the blog from the new-site questions', 'post', ['title', 'body_md']); }
+          if (w?.ok) { out.blog = 'post'; await writeChangeEvent({ siteId, entityType: 'post', entityId: null, action: 'create', summary: 'Added a first post to the blog from the new-site questions', principal, provenance: 'human', fields: ['title', 'body_md'] }).catch(() => {}); }
         }
       }
     }

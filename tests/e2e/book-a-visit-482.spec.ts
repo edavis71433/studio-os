@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 import { listReadyPages } from '../../supabase/functions/presence/lib/page_layouts.ts';
 
 // Builder item 482, the editor's half: Add a page > Book a visit arrived saying "A service, Another service, One more"
@@ -67,6 +68,7 @@ async function mount(page: Page, opts: { studio?: boolean; saved?: unknown[]; pa
   await page.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML }));
   await page.route('**/thumbs/**', (route: Route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="440" height="460"><rect width="440" height="460" fill="#ddd"/></svg>' }));
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1 })); } catch { /* storage may be denied */ } });
+  await pinClock(page);   // the saved pages carry the days they were saved
   await page.goto('/presence.html#design');
   await expect(page.locator('html')).toHaveClass(/dc-edit/);
   await expect(page.frameLocator('#designPreview').locator('#dds-dc-bar')).toBeAttached();

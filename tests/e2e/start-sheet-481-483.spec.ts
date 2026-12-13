@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 import { galleryPayload } from '../../supabase/functions/presence/lib/design_gallery.ts';
 import { openingsPayload } from '../../supabase/functions/presence/lib/kind_openings.ts';
 
@@ -57,6 +58,7 @@ async function openSheet(page: Page, opts: { customer?: boolean; answers?: Recor
     return route.fulfill(json({ data: { site_id: 's-made', client_id: 'c-made', name: String(body.business_name), kit: null, look: null, industry: null, photo: 'stock', for_customer: !!body.client_id, ...(opts.made || {}) } }, 201));
   });
   await page.route(/\/functions\/v1\/presence\/agency\/sites\/s-made\/first-draft$/, (route: Route) => { drafts.push(route.request().postDataJSON()); return route.fulfill(json({ data: { written: true, services: 3, questions: 3, photos: 'stock' } })); });
+  await pinClock(page);   // the answers carry the day they came
   if (opts.customer) {
     await page.goto(`/sites.html?for=${CID}`);
   } else {
@@ -223,6 +225,7 @@ test.describe('the ready New website questionnaire on a project (builder item 48
       if (path === `/projects/${PROJ}`) return route.fulfill(json({ data: { project: { id: PROJ, name: 'Website build', status: 'active', client_visible: true, client_id: null, description: '' }, milestones: [], deliverables: [], approvals: [], tasks: [], is_studio_view: true } }));
       return route.fulfill(json({ data: [] }));
     });
+    await pinClock(page);
     await page.goto(`/projects.html?project=${PROJ}`);
     const ready = page.getByRole('button', { name: '+ New website questionnaire' });
     await expect(ready).toBeVisible();
