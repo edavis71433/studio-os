@@ -39,6 +39,17 @@ function ownerSaid(re: RegExp, owned: string): boolean {
   }
   return false;
 }
+// Review of PR 698 (coordinator, Dec 13): a "free" offer is an offer, like a discount: "is free", "free <thing>",
+// "free of charge", "buy one get one", "complimentary", "at no cost". Not "feel free", "toll-free", "hands-free".
+const FREE_OFFER_SRC = String.raw`(?<![\w-])(?<!\b(?:feel|toll|duty|tax|interest|risk|stress|worry|hassle|care|fee)\s)(?:(?:is|are|it['’]s|comes?|for)\s+free\b(?!-)|free\s+of\s+charge|free(?!\s+(?:to|time|up|of|from|will|rein|hand|range|style|lance|way|speech)\b)\s+[a-z][a-z-]*|buy\s+one,?\s+get\s+one|\bbogo\b|complimentary\b|at\s+no\s+(?:extra\s+)?(?:cost|charge))`;
+const freeOffers = () => new RegExp(FREE_OFFER_SRC, 'gi');
+/** The owner makes this free offer in their own positive words: "free estimates" for "a free estimate"; for "is
+ *  free", "complimentary" and the like, any free offer of theirs. */
+function freeOwned(found: string, owned: string): boolean {
+  const m = /^free\s+(?!of\b)([a-z][a-z-]*)$/i.exec(found.trim());
+  if (m) { const w = m[1].toLowerCase().replace(/s$/, ''); return ownerSaid(new RegExp(`(?<![\\w-])free\\s+${escRe(w)}s?(?![\\w-])`, 'gi'), owned); }
+  return ownerSaid(freeOffers(), owned);
+}
 const wholeWords = (phrase: string) => new RegExp(`(?<![\\w-])${escRe(phrase.trim()).replace(/\s+/g, '\\s+')}(?![\\w-])`, 'gi');
 /** A claim is the owner's when they said the same words; a year in business only when they gave a
  *  year in business ("since", "established", "founded" or "opened" and that year); a named person
@@ -92,6 +103,7 @@ export function factGuard(payload: WriterPayload, facts: FactSheet, extraAllowed
   if (/(?:\d{1,3}\s?%|\d+\s?percent|\$\s?\d[\d.,]*|\b(?:half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?:[\s-](?:percent|dollars?|bucks|pounds?|euros?))?)\s+off\b|\bdiscount(?:s|ed)?\b/i.test(clean) && !/\b(off|discount(?:s|ed)?)\b/i.test(allowed)) {   // a whole word: "offerings" on the sheet is no offer
     violations.push('invents an offer/discount');
   }
+  for (const m of clean.matchAll(freeOffers())) { if (!freeOwned(m[0], owned)) { violations.push('invents a free offer'); break; } }
   // hour-like claims when the sheet has no hours
   if (!facts.hours_text && /\b(open (?:daily|from|until)|\d{1,2}\s?(?:am|pm)\s?[-–]\s?\d{1,2}\s?(?:am|pm))\b/i.test(clean)) {
     violations.push('states hours the business has not provided');

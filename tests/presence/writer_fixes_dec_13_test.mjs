@@ -69,6 +69,13 @@ const passes = (words, extra = '') => guard(words, extra).ok;
   ok('refused: "since 2019" from an address of 2019 Main St', !as({ description: 'Find us at 2019 Main St.' }, 'Serving Burbank since 2019.'));
   ok('refused: a year far from today used as a number', !as({}, 'Over 2000 happy customers.'));
   ok('refused: an offer in words', !as({}, 'Take twenty percent off this week.') && !as({}, 'Get ten dollars off your first visit.'));
+  // review of PR 698 (coordinator): a "free" offer is an offer
+  for (const w of ['Your second visit is free.', 'We offer free estimates.', 'Free consultation for new clients.', 'Book a free first visit.', 'Buy one get one on all trims.', 'A complimentary drink with every cut.', 'Gutter checks at no cost.'])
+    ok(`refused: a free offer nobody made: "${w}"`, !as({}, w), JSON.stringify(G.factGuard({ identity: { description: w } }, shop).violations));
+  ok('refused: free estimates when the owner said they don’t give them', !as({ description: 'We don’t offer free estimates.' }, 'We give free estimates.'));
+  for (const w of ['Feel free to call us any time.', 'Call our toll-free number.', 'Hands-free payment at the desk.', 'Our salon is a fragrance-free space.'])
+    ok(`still passes, an everyday "free": "${w}"`, as({}, w), JSON.stringify(G.factGuard({ identity: { description: w } }, shop).violations));
+  ok('still passes: an owner who gives free estimates', as({ description: 'Free estimates on every job.' }, 'We give a free estimate on every job.') && as({ description: 'Free estimates on every job.' }, 'Every estimate is free.'));
   ok('refused: "$12." when the sheet has $120', !G.factGuard({ identity: { description: 'A visit is $12.' } }, { ...shop, offerings: [{ id: 'o1', name: 'Visit', category: 'Services', price_text: '$120', description: '', visible: true }] }).ok);
   // Improve on words already live: the words being improved are allowed truth, and so is what the owner asked
   ok('Improve keeps the claims in the words it improves', ED.editGuard({ identity: { description: 'Licensed, insured and here since 1998: every job guaranteed.' } }, shop, { description: 'Licensed and insured, established 1998. Every job guaranteed' }).ok);
