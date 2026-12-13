@@ -11,6 +11,9 @@
 // The change lives on the deal's retainer (presence_deals.retainer jsonb), as every retainer
 // fact does: no table. Pure rules and words up top; the impure step below.
 import { svc } from '../lib/db.ts';
+import { todayIn } from '../lib/special_dates.ts';
+import { studioZones } from '../lib/studio_clock.ts';
+import { writeRetainerIfUnchanged } from './retainers.ts';
 import type { RetainerState } from './retainers.ts';
 
 /** The client hears this many days before the new amount starts. */
@@ -117,37 +120,67 @@ async function applyAtStripe(r: RetainerWithChange, c: RetainerChange, dealId: s
   return await changeSubscriptionPrice(String(r.stripe_subscription_id), { amountCents: c.amount_cents, interval: r.interval === 'year' ? 'year' : 'month', idem: `retainer-amount:${dealId}:${c.starts_on}:${c.amount_cents}` });
 }
 
+/** The same change: what was asked for, and when. A change taken back or replaced while the
+ *  client was being told is not this one. Pure. */
+export function sameChange(a: RetainerChange | null | undefined, b: RetainerChange | null | undefined): boolean {
+  return !!a && !!b && a.starts_on === b.starts_on && Number(a.amount_cents) === Number(b.amount_cents) && String(a.asked_at || '') === String(b.asked_at || '');
+}
+
 /** Sales item 260: each running retainer with a change waiting: tell the client when its day comes,
  *  and change Stripe's price on the day it starts. A failure is tried again the next day and kept
- *  on the change (`last_error`), so the deal can say so. */
+ *  on the change (`last_error`), so the deal can say so.
+ *  Dec 13 2026 review, L03 #10: "the day" is the studio's own day (lib/special_dates.ts todayIn).
+ *  On the UTC day the new price reached Stripe at 4 PM Pacific the day before the day the client
+ *  was promised, so an evening charge was already at the new amount. And what the step did is
+ *  written onto the retainer as the deal holds it now: when the deal was saved while the client
+ *  was emailed, the "told" mark used to be dropped, and the client was emailed again the next day. */
 export async function runRetainerChanges(nowIso = new Date().toISOString(), deps: ChangeDeps = {}): Promise<{ told: number; applied: number; failed: number }> {
-  const today = nowIso.slice(0, 10);
-  const q = await svc(`presence_deals?deleted_at=is.null&retainer->>status=eq.active&select=id,site_id,title,contact_id,retainer,updated_at&limit=500`);
+  // only retainers with a change waiting (usually none), not every running retainer every run
+  const q = await svc(`presence_deals?deleted_at=is.null&retainer->>status=eq.active&retainer->>change=not.is.null&select=id,site_id,title,contact_id,retainer,updated_at&limit=500`);
   if (!q.ok) return { told: 0, applied: 0, failed: 0 };
+  const deals = rowsOf(q);
+  const zones = await studioZones(deals.map((d) => String(d.site_id || '')));
   let told = 0, applied = 0, failed = 0;
-  for (const deal of rowsOf(q)) {
+  for (const deal of deals) {
+    const today = todayIn(nowIso, zones.get(String(deal.site_id)) || '');
     const r = deal.retainer as RetainerWithChange;
     const c = r?.change;
     const step = changeStep(c, today);
     if (!c || !step) continue;
-    let next: RetainerWithChange;
+    // what happened, as a change to the retainer: applied to whatever the deal holds when it is written
+    let finish: (cur: RetainerWithChange) => RetainerWithChange | null;
     if (step === 'tell') {
       const ok = await (deps.tell || tellClient)(deal, r, c, today).catch(() => false);
       // no address to tell, or the email didn't go: try again tomorrow (the change still starts on its day once told)
-      if (!ok) { failed++; next = { ...r, change: { ...c, tries: (c.tries || 0) + 1, last_error: 'The email to the client didn’t go out.' } }; }
-      else { told++; next = { ...r, change: { ...c, told_at: nowIso, last_error: null } }; }
+      if (!ok) failed++; else told++;
+      finish = (cur) => sameChange(cur?.change, c) ? { ...cur, change: ok ? { ...cur.change!, told_at: nowIso, last_error: null } : { ...cur.change!, tries: (cur.change!.tries || 0) + 1, last_error: 'The email to the client didn’t go out.' } } : null;
     } else {
       const res = await (deps.apply || applyAtStripe)(r, c, deal.id).catch((e) => ({ ok: false, error: String((e as Error)?.message || e) }));
-      if (!res.ok) { failed++; next = { ...r, change: { ...c, tries: (c.tries || 0) + 1, last_error: `Stripe didn’t take the new amount: ${String(res.error || 'no answer').slice(0, 160)}` } }; }
-      else {
+      if (!res.ok) {
+        failed++;
+        finish = (cur) => sameChange(cur?.change, c) ? { ...cur, change: { ...cur.change!, tries: (cur.change!.tries || 0) + 1, last_error: `Stripe didn’t take the new amount: ${String(res.error || 'no answer').slice(0, 160)}` } } : null;
+      } else {
         applied++;
-        const line: RetainerAmountLine = { at: nowIso, was_cents: Number(r.amount_cents) || 0, now_cents: c.amount_cents, starts_on: c.starts_on };
-        next = { ...r, amount_cents: c.amount_cents, change: null, amount_history: [...(r.amount_history || []), line].slice(-24), updated_at: nowIso };
+        // Stripe has the new price now, whatever happened to the deal meanwhile: the deal says so
+        finish = (cur) => {
+          if (!cur || typeof cur !== 'object') return null;
+          const line: RetainerAmountLine = { at: nowIso, was_cents: Number(cur.amount_cents) || 0, now_cents: c.amount_cents, starts_on: c.starts_on };
+          return { ...cur, amount_cents: c.amount_cents, change: sameChange(cur.change, c) ? null : (cur.change ?? null), amount_history: [...(cur.amount_history || []), line].slice(-24), updated_at: nowIso };
+        };
       }
     }
-    // only while the deal is as it was read (the studio may have taken the change back meanwhile); a
-    // write that misses is done again tomorrow, and Stripe's own key keeps a repeat from changing twice
-    await svc(`presence_deals?id=eq.${deal.id}&updated_at=eq.${encodeURIComponent(String(deal.updated_at || ''))}`, { method: 'PATCH', body: JSON.stringify({ retainer: next }) }).catch(() => {});
+    // only while the deal is as it was read; if it was saved meanwhile (the studio, or a Stripe
+    // message), read it again and put the outcome on what is there now. A write that fails is done
+    // again tomorrow, and Stripe's own key keeps a repeat from changing the price twice.
+    let at = deal.updated_at, cur: RetainerWithChange | null = r;
+    for (let i = 0; i < 3; i++) {
+      const next = cur ? finish(cur) : null;
+      if (!next) break;   // the change was taken back or replaced while this ran: nothing to record on it
+      if (await writeRetainerIfUnchanged(deal.id, deal.site_id, at, next) !== 'moved') break;
+      const fresh = rowsOf(await svc(`presence_deals?id=eq.${deal.id}&site_id=eq.${deal.site_id}&deleted_at=is.null&select=retainer,updated_at&limit=1`).catch(() => null))[0];
+      if (!fresh) break;
+      at = fresh.updated_at; cur = fresh.retainer as RetainerWithChange | null;
+    }
   }
   return { told, applied, failed };
 }
