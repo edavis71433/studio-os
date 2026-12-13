@@ -28,6 +28,7 @@
 import { linkKey } from '../../_shared/link_keys.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
+import { runAfterResponse } from '../lib/after_response.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
@@ -159,8 +160,9 @@ export async function handleReviewSubmit(req: Request, siteId: string, cors: Rec
   if (!ins.ok || !rows(ins)[0]) return json({ error: 'unavailable', message: 'Reviews need a quick database update before they can be received. Please try again shortly.' }, 503, cors);
   const review = rows(ins)[0];
 
-  // Owner alert (best-effort, non-blocking): the ONE notice model (→ bell + push).
-  notifyOwnerOfReview(siteId, review).catch(() => {});
+  // Owner alert (best-effort): the ONE notice model (→ bell + push). Round eight (review 22 #3): the
+  // edge runtime is told to finish it after the answer goes, so it isn't cut off
+  runAfterResponse(notifyOwnerOfReview(siteId, review).catch(() => {}));
   return calmOk('Thank you — your review was received. It’ll appear once the owner approves it.');
 }
 

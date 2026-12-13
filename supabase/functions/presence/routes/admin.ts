@@ -391,14 +391,24 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
     const set = await setCustomDomain(site.netlify_site_id, domain);
     // item 164 (review domains finding 18): the hosting company's own words stay in the log, not on the client's screen
     if (!set.ok) { console.warn(`[domain] attach refused for site ${site.id}: ${set.error || 'unknown'}`); return json({ error: 'domain_failed', message: 'That domain couldn’t be connected. It may still be connected to a website somewhere else: remove it there first, or ask your studio.' }, 502, cors); }
-    if (old || (set.site?.domain_aliases || []).length) {
-      const before = (set.site?.domain_aliases || []).map((a) => a.toLowerCase());
+    const aliasesBefore = (set.site?.domain_aliases || []).map((a) => a.toLowerCase());
+    let aliasesChanged = false;
+    if (old || aliasesBefore.length) {
+      const before = aliasesBefore;
       const isNew = new Set(names);   // the new name (and its www. twin) is the main one now, never also an extra
       const kept = before.filter((a) => !isNew.has(a));
       const next = keepOld ? [...new Set([...kept, old!, ...(twinName(old!, null) ? [twinName(old!, null)!] : [])])] : kept;
-      if (next.join('|') !== before.join('|')) await setDomainAliases(site.netlify_site_id, next).catch(() => null);
+      if (next.join('|') !== before.join('|')) aliasesChanged = (await setDomainAliases(site.netlify_site_id, next).catch(() => ({ ok: false }))).ok;
     }
-    await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: domain }) });
+    // Round eight, review 06 #10: the site must remember its domain, or every clean-up believes
+    // nothing points here (lib/hosting_guard.ts) and may delete the hosting under it. A save that
+    // didn't go puts the host back as it was, and says so.
+    const remembered = await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: domain }) }).catch(() => null);
+    if (!remembered || !remembered.ok) {
+      await setCustomDomain(site.netlify_site_id, site.custom_domain || null).catch(() => null);
+      if (aliasesChanged) await setDomainAliases(site.netlify_site_id, aliasesBefore).catch(() => null);
+      return json({ error: 'not_saved', message: 'The domain couldn’t be saved on the site just now, so it isn’t connected. Please try again in a moment.' }, 502, cors);
+    }
     await provisionSsl(site.netlify_site_id); // kick cert issuance; DNS may still be pending — safe to repeat
     // builder item 550: the site's name on the studio's domain is held on its host and its record written
     // before the client is told to point anything at it; if it can't be, they get today's records

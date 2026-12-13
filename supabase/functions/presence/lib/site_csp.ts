@@ -30,6 +30,16 @@ const isJs = (attrs: string) => {
 // and `<a onmouseover=…>` in a comment did the same. So the scan reads each page without it.
 const DEV_STYLE_RE = /<style id="presence-dev">[\s\S]*?(?:<\/style(?=[\s/>])|$)/gi;
 const withoutDevStyle = (html: string) => html.replace(DEV_STYLE_RE, '');
+/** Does any tag carry an on…= attribute? Each tag is read with its quoted values taken out. Pure. */
+export function hasInlineHandler(html: string): boolean {
+  for (const m of html.matchAll(/<[a-z][a-z0-9-]*\b[^>]*>/gi)) {
+    if (/\son[a-z]+\s*=/i.test(m[0].replace(/"[^"]*"|'[^']*'/g, '""'))) return true;
+  }
+  return false;
+}
+/** Round eight, review L09 #15: did this site get the loose rule (its pages need outside code)?
+ *  For Website health to say so. Pure. */
+export const cspIsLoose = (csp: string): boolean => csp === PUBLISHED_CSP_RESPONSE;
 async function sha256(text: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   let s = ''; for (const b of d) s += String.fromCharCode(b);
@@ -49,8 +59,10 @@ export async function publishedCspFor(maps: FileMap[], server: string, homes: st
     for (const [path, drawn] of Object.entries(map)) {
       if (typeof drawn !== 'string' || !path.endsWith('.html')) continue;
       const contents = withoutDevStyle(drawn);
-      // an inline handler (onclick=…) or a javascript: address can't be named by a hash
-      if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(contents) || /\b(href|src|action)\s*=\s*["']?\s*javascript:/i.test(contents)) return PUBLISHED_CSP_RESPONSE;
+      // an inline handler (onclick=…) or a javascript: address can't be named by a hash. Round eight,
+      // review L09 #15: looked for in each tag with its quoted values taken out, so words in a value
+      // (alt="Buy one = get one") don't read as a handler and loosen the whole site's rule
+      if (hasInlineHandler(contents) || /\b(href|src|action)\s*=\s*["']?\s*javascript:/i.test(contents)) return PUBLISHED_CSP_RESPONSE;
       for (const m of contents.matchAll(SCRIPT_RE)) {
         if (!isJs(m[1])) continue;   // JSON-LD and data blocks never run
         if (/\bsrc\s*=/i.test(m[1])) {

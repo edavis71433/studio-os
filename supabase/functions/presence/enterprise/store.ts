@@ -22,11 +22,20 @@ export async function getConfig(orgId: string, level: ConfigLevel, refId: string
   const r = await svc(`presence_org_config?org_id=eq.${encodeURIComponent(orgId)}&level=eq.${level}&ref_id=eq.${encodeURIComponent(refId)}&select=config&limit=1`);
   return (r.ok && Array.isArray(r.json) && r.json[0]) ? (r.json[0].config || {}) : {};
 }
-export async function saveConfig(orgId: string, level: ConfigLevel, refId: string, config: OrgConfigLayer): Promise<void> {
-  await svc('presence_org_config?on_conflict=org_id,level,ref_id', {
+/** Round eight, review L04 #10: the same read, but null when it failed, for a caller that writes
+ *  back what it read (a failed read merged into "nothing" and saved over the real config). */
+export async function getConfigOrNull(orgId: string, level: ConfigLevel, refId: string): Promise<OrgConfigLayer | null> {
+  const r = await svc(`presence_org_config?org_id=eq.${encodeURIComponent(orgId)}&level=eq.${level}&ref_id=eq.${encodeURIComponent(refId)}&select=config&limit=1`).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return null;
+  return r.json[0] ? (r.json[0].config || {}) : {};
+}
+/** True when it saved (round eight: callers used to answer "done" whatever happened). */
+export async function saveConfig(orgId: string, level: ConfigLevel, refId: string, config: OrgConfigLayer): Promise<boolean> {
+  const r = await svc('presence_org_config?on_conflict=org_id,level,ref_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ org_id: orgId, level, ref_id: refId, config }),
-  });
+  }).catch(() => null);
+  return !!r && r.ok;
 }
 
 /** Resolve a location's effective config from its org → region → location chain. */
@@ -88,7 +97,7 @@ export async function markOrgOperationOutcome(id: string, status: 'executed' | '
 /** Apply an approved rollout: merge its patch into the ORG-level config layer.
  *  Locations inherit it automatically; overriding locations keep their own. */
 export async function applyOrgOperation(orgId: string, patch: OrgConfigLayer): Promise<{ ok: boolean }> {
-  const current = await getConfig(orgId, 'org', orgId);
-  await saveConfig(orgId, 'org', orgId, mergeLayer(current, patch));
-  return { ok: true };
+  const current = await getConfigOrNull(orgId, 'org', orgId);
+  if (current === null) return { ok: false };   // round eight, review L04 #10: never merged into a read that failed
+  return { ok: await saveConfig(orgId, 'org', orgId, mergeLayer(current, patch)) };
 }

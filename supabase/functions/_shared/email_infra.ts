@@ -15,6 +15,8 @@ const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 
 const svcHeaders = { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json' };
+/** Round eight, review 22 #4: each call to the store waits 10 seconds at most. */
+const STORE_WAIT_MS = 10_000;
 
 export const b64url = (b: ArrayBuffer | Uint8Array): string => {
   const u = b instanceof Uint8Array ? b : new Uint8Array(b);
@@ -129,7 +131,7 @@ export function suppressionFor(rows: unknown, scope: string): Suppression | null
  *  still answers, and its rows read as stopping everything. Null on a store hiccup. */
 async function rowsOf(email: string): Promise<unknown[] | null> {
   try {
-    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&select=*&limit=200`, { headers: svcHeaders });
+    const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&select=*&limit=200`, { headers: svcHeaders, signal: AbortSignal.timeout(STORE_WAIT_MS) });
     if (!r.ok) return null;
     const rows = await r.json();
     return Array.isArray(rows) ? rows : null;
@@ -163,12 +165,12 @@ export async function suppress(email: string, reason: string, source: string, sc
   const hard = reason !== 'opt_out';
   const s = hard || scope === SCOPE_ALL ? SCOPE_ALL : scopeOf(scope);
   const write = (path: string, body: Record<string, unknown>, merge: boolean) => fetch(`${SB_URL}/rest/v1/${path}`, {
-    method: 'POST', headers: { ...svcHeaders, Prefer: `resolution=${merge ? 'merge' : 'ignore'}-duplicates,return=minimal` }, body: JSON.stringify(body),
+    method: 'POST', headers: { ...svcHeaders, Prefer: `resolution=${merge ? 'merge' : 'ignore'}-duplicates,return=minimal` }, body: JSON.stringify(body), signal: AbortSignal.timeout(STORE_WAIT_MS),
   }).then((r) => r.ok, () => false);
   // round eight, review L01 #10: an unsubscribe takes back the yes it overrides: from everyone, every
   // business's; from one business, that one's (the yes sits on the same key, so it would block the write)
   if (!hard) {
-    const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(e)}&reason=eq.${OPT_IN}${s === SCOPE_ALL ? '' : `&scope=eq.${s}`}`, { method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' } }).then((r) => r.ok, () => false);
+    const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(e)}&reason=eq.${OPT_IN}${s === SCOPE_ALL ? '' : `&scope=eq.${s}`}`, { method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' }, signal: AbortSignal.timeout(STORE_WAIT_MS) }).then((r) => r.ok, () => false);
     if (!yes) return false;
   }
   if (await write('suppressed_emails?on_conflict=email,scope', { email: e, reason, source, scope: s, ...(hard ? { created_at: new Date().toISOString() } : {}) }, hard)) return true;
@@ -185,7 +187,7 @@ export async function resubscribe(email: string, scope: string = SCOPE_ALL): Pro
   const s = scope === SCOPE_ALL ? SCOPE_ALL : scopeOf(scope);
   try {
     const r = await fetch(`${SB_URL}/rest/v1/suppressed_emails?email=eq.${encodeURIComponent(e)}&reason=eq.opt_out&scope=eq.${s}`, {
-      method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' },
+      method: 'DELETE', headers: { ...svcHeaders, Prefer: 'return=minimal' }, signal: AbortSignal.timeout(STORE_WAIT_MS),
     });
     if (!r.ok) return false;
     if (s === SCOPE_ALL) return true;
@@ -197,7 +199,7 @@ export async function resubscribe(email: string, scope: string = SCOPE_ALL): Pro
     if (!suppressionFor(rows, s)) return true;
     const yes = await fetch(`${SB_URL}/rest/v1/suppressed_emails?on_conflict=email,scope`, {
       method: 'POST', headers: { ...svcHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ email: e, reason: OPT_IN, source: 'start_again', scope: s, created_at: new Date().toISOString() }),
+      body: JSON.stringify({ email: e, reason: OPT_IN, source: 'start_again', scope: s, created_at: new Date().toISOString() }), signal: AbortSignal.timeout(STORE_WAIT_MS),
     });
     return yes.ok;
   } catch { return false; }

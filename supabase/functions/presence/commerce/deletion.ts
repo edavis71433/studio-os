@@ -216,7 +216,7 @@ export async function runDeletionSweep(limit = 25): Promise<{ due: number; compl
       // irreversible, so this is the one notice that must never be lost to a
       // marketing opt-out (critical:true; a bounce/complaint still suppresses it).
       const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
-      if (ops) sendEmail(ops, `[Studio OS ops] Account deletion completed: ${d.client_id}`, `<p>Deletion executed for client ${d.client_id}: access, hosting, the sign-in, and the business's customers' details and files are gone. Financial records retained for tax/audit.</p>`, undefined, { critical: true }).catch(() => {});
+      if (ops) await sendEmail(ops, `[Studio OS ops] Account deletion completed: ${d.client_id}`, `<p>Deletion executed for client ${d.client_id}: access, hosting, the sign-in, and the business's customers' details and files are gone. Financial records retained for tax/audit.</p>`, undefined, { critical: true }).catch(() => {});   // round eight (review L02 #19): waited for, so the run's end doesn't cut it off
     } else if (res.held) {
       // builder item 534: done but for hosting kept under a domain that points at it: not a failure,
       // and looked at again tomorrow rather than every run

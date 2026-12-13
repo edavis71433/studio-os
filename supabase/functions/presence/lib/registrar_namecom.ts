@@ -90,7 +90,8 @@ export function ownerContact(raw: unknown): { contact: NcContact; missing: strin
   const s = (k: string, n = 120) => String(r[k] ?? '').trim().slice(0, n);
   const contact: NcContact = {
     firstName: s('firstName', 60), lastName: s('lastName', 60), address1: s('address1'), city: s('city', 80), state: s('state', 60),
-    zip: s('zip', 20), country: (s('country', 2) || 'US').toUpperCase(), email: s('email', 160).toLowerCase(), phone: e164(r.phone),
+    // round eight, review L08 #14: the whole of what was typed; "United States" cut to "UN" passed as a country
+    zip: s('zip', 20), country: (s('country', 60) || 'US').toUpperCase(), email: s('email', 160).toLowerCase(), phone: e164(r.phone),
   };
   const company = s('companyName'), address2 = s('address2');
   if (company) contact.companyName = company;
