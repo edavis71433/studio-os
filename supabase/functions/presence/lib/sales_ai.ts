@@ -109,13 +109,13 @@ export function goalProgress(goalCents: number | null, wonCents: number, expecte
 }
 
 const clip = (s: unknown, n: number) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
-const day = (iso: unknown) => { const t = Date.parse(String(iso || '')); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''; };
 const usd = (c: unknown) => '$' + (Math.round(Number(c) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 export const firstName = (name: unknown) => clip(String(name ?? '').split(/[\s@]/)[0], 40);
 
 /** What a press reads: the business, the person, the deal, the money and to-dos, the
  *  conversation being answered and the rest of the record's history. */
 export interface SalesFacts {
+  zone?: string | null;   // sales item 345: the studio's time zone, so every date in the facts is the studio's day
   business: string;
   services: Array<{ name: string; price_cents?: number | null }>;
   person: { name?: string | null; company?: string | null; email?: string | null } | null;
@@ -147,6 +147,9 @@ export function cleanOffer(v: unknown): ProposalOffer | null {
  *  money and to-dos first, then the conversation (newest kept when it is long), then
  *  the older history while it fits. Everything is data for the model. Pure. */
 export function factsText(f: SalesFacts, budget = AI_CONTEXT_CHARS): string {
+  // sales item 345: dates on the studio's clock (on London's, after 4 PM in Burbank a proposal named tomorrow)
+  // a bare day (a due date, YYYY-MM-DD) is that day wherever the studio is; a moment is turned into the studio's day
+  const day = (iso: unknown) => { const t = Date.parse(String(iso || '')); if (!Number.isFinite(t)) return ''; const bare = /^\d{4}-\d{2}-\d{2}$/.test(String(iso)); try { return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: bare ? 'UTC' : (f.zone || 'UTC') }); } catch { return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); } };
   const out: string[] = [];
   out.push(`The business: ${clip(f.business, 120) || 'a small business'}.`);
   // sales item 276: a proposal's own offer is what the words are about; the services list stays out of it

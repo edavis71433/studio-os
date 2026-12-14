@@ -225,7 +225,8 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
     // Sales item 106: or one of the studio's own saved templates, by its id, dated from the start.
     let tmpl: ProjectTemplate | SavedProjectTemplate | null = templateByKey(clean(b.template, 40));
     if (!tmpl && UUID_RE.test(String(b.template || ''))) tmpl = savedTemplates(await readReservedJsonOrThrow(site.id, RESERVED_NAMES.projectTemplates).catch(() => null)).find((t) => t.id === b.template) || null;
-    if (tmpl) await applyTemplate(site.id, project.id, tmpl, sd.v || new Date().toISOString().slice(0, 10));
+    // sales item 345: dated from the studio's day (after 4 PM in Burbank it was tomorrow, on London's)
+    if (tmpl) await applyTemplate(site.id, project.id, tmpl, sd.v || (await import('../lib/special_dates.ts')).todayIn(new Date().toISOString(), await (await import('../lib/studio_clock.ts')).studioZone(site.id).catch(() => null)));
 
     return json({ data: project, templated: !!tmpl, bridged: !!customerClientId }, 201, cors);
   }

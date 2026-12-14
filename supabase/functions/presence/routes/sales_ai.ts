@@ -275,6 +275,7 @@ async function recordFacts(jwt: string, site: SiteRow, principal: Principal, pay
   const dealId = rec.identity?.deal_id;
   const dealTitle = dealId && Array.isArray(rec.related_deals) ? (rec.related_deals.find((d: any) => d && d.id === dealId)?.title || '') : '';
   const facts: SalesFacts = {
+    zone: await (await import('../lib/studio_clock.ts')).studioZone(site.id).catch(() => null),   // sales item 345
     ...biz,
     person: { name: h.person || h.name || '', company: h.company || '', email: h.email || '' },
     deal: dealId ? { title: dealTitle, stage: hl.stage ? (DEFAULT_STAGE_LABEL as Record<string, string>)[hl.stage] || hl.stage : '', value_cents: Number(hl.value_cents) || null, next_step: hl.next_step || '' } : null,

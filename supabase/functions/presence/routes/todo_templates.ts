@@ -37,7 +37,8 @@ export async function handleTodoTemplates(req: Request, site: SiteRow, principal
     if (!(await dealHere(site.id, dealId))) return json({ error: 'not_found', message: 'That deal isn’t here.' }, 404, cors);
     const t = await svc(`presence_deal_tasks?site_id=eq.${site.id}&deal_id=eq.${dealId}&deleted_at=is.null&select=title,due_date,created_at&order=created_at.asc&limit=200`);
     if (!t.ok) return json({ error: 'read_failed', message: 'That deal’s to-dos couldn’t be read just now.' }, 502, cors);
-    const list = todoListFromTasks({ id: crypto.randomUUID(), name, now: new Date().toISOString(), tasks: rows(t) });
+    const zone = await (await import('../lib/studio_clock.ts')).studioZone(site.id).catch(() => null);   // sales item 345
+    const list = todoListFromTasks({ id: crypto.randomUUID(), name, now: new Date().toISOString(), zone, tasks: rows(t) });
     if (!list.items.length) return json({ error: 'empty', message: 'This deal has no to-dos to save yet.' }, 422, cors);
     let full = false;
     const next = await updateReservedJson(site.id, RESERVED_NAMES.todoLists, (cur) => {

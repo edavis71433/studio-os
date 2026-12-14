@@ -6,6 +6,7 @@
 // "email, restore, to-dos and views" work owns: the same columns its POST /sales/tasks
 // writes, so a list keeps working before and after its 0173. Pure.
 
+import { todayIn } from './special_dates.ts';   // sales item 345: the studio's day
 export const MAX_TODO_LISTS = 20;
 export const MAX_TODO_LIST_ITEMS = 25;
 export interface TodoListItem { title: string; days: number | null }
@@ -20,14 +21,16 @@ const cleanDays = (v: unknown): number | null => (Number.isInteger(v) && (v as n
 /** A deal's to-dos as a list, in the order they were added: each title, and how many
  *  days after it was added it was due (none when it had no date). Removed ones and
  *  blank titles are left out. Pure. */
-export function todoListFromTasks(o: { id: string; name: string; now: string; tasks: Array<{ title?: unknown; due_date?: unknown; created_at?: unknown; deleted_at?: unknown }> }): TodoList {
+export function todoListFromTasks(o: { id: string; name: string; now: string; zone?: string | null; tasks: Array<{ title?: unknown; due_date?: unknown; created_at?: unknown; deleted_at?: unknown }> }): TodoList {
   const items: TodoListItem[] = [];
   const tasks = [...o.tasks].sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')));
   for (const t of tasks) {
     if (t.deleted_at) continue;
     const title = cleanTitle(t.title);
     if (!title) continue;
-    const due = String(t.due_date ?? ''), made = String(t.created_at ?? '').slice(0, 10);
+    // sales item 345: the day it was made on the studio's clock (a to-do added after 4 PM in Burbank was a day
+    // short, made "tomorrow" on London's day)
+    const due = String(t.due_date ?? ''), made = o.zone ? todayIn(String(t.created_at ?? ''), o.zone) : String(t.created_at ?? '').slice(0, 10);
     const days = YMD.test(due) && YMD.test(made) ? Math.max(0, Math.min(365, dayNumber(due) - dayNumber(made))) : null;
     items.push({ title, days });
     if (items.length >= MAX_TODO_LIST_ITEMS) break;

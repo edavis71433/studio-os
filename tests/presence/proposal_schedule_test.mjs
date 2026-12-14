@@ -96,7 +96,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   ok('a step\'s due date from the start', dueFromStart('2026-11-20', 14) === '2026-12-04' && dueFromStart('', 3) === null && dueFromStart('2026-11-20', undefined) === null);
   ok('kept as one reserved list, out of the proposal template list', RESERVED_NAMES.projectTemplates === '__project_templates__' && /Object\.values\(RESERVED_NAMES\)/.test(read('supabase/functions/presence/routes/sales.ts')));
   const proj = read('supabase/functions/presence/routes/projects.ts');
-  ok('routes: list, save from a project, remove; a new project starts from one, dated from its start', /export async function handleProjectTemplates\(/.test(proj) && /templateFromProject\(\{ id: crypto\.randomUUID\(\)/.test(proj) && /if \(tmpl\) await applyTemplate\(site\.id, project\.id, tmpl, sd\.v \|\| new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\);/.test(proj));
+  ok('routes: list, save from a project, remove; a new project starts from one, dated from its start', /export async function handleProjectTemplates\(/.test(proj) && /templateFromProject\(\{ id: crypto\.randomUUID\(\)/.test(proj) && /if \(tmpl\) await applyTemplate\(site\.id, project\.id, tmpl, sd\.v \|\| \(await import\('\.\.\/lib\/special_dates\.ts'\)\)\.todayIn\(/.test(proj));
   const roles = read('supabase/functions/presence/lib/site_roles.ts');
   ok('roles: saving is edit, removing is delete', roles.includes("'POST /projects/templates',") && roles.includes('`DELETE /projects/templates/${ID}`,'));
   const page = read('projects.html');
