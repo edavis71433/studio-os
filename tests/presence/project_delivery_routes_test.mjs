@@ -28,7 +28,9 @@ ok('perms: approval decide gate — client_visible OR a studio role (B4: interna
 // ── version integrity: decision bound to the exact version ──
 ok('integrity: decide guards status=pending AND content_hash in the WHERE', /status=eq\.pending&content_hash=eq\.\$\{a\.content_hash\}/.test(pd));
 ok('integrity: a presented hash that differs is refused (version_mismatch)', /presented !== a\.content_hash\) return json\(\{ error: 'version_mismatch'/.test(pd));
-ok('integrity: a new request supersedes a prior PENDING one for the same subject', /status=eq\.pending`, \{ method: 'PATCH'[\s\S]{0,40}status: 'superseded'/.test(pd));
+// builder item 675: only once the new one has saved (id=neq.<new>), so a failed save leaves the old ask waiting
+ok('integrity: a new request supersedes a prior PENDING one for the same subject', /status=eq\.pending&id=neq\.\$\{a\.id\}\$\{older\}`, \{ method: 'PATCH'[\s\S]{0,40}status: 'superseded'/.test(pd)
+  && pd.indexOf("const a = rows(ins)[0];") < pd.indexOf('&id=neq.${a.id}'));
 ok('integrity: content_hash comes from the SUBJECT version (deliverable media+path / row updated_at)', /approvalHash\('deliverable', subjectId, `\$\{d\.media_id\}:/.test(pd) && /approvalHash\(subjectType, subjectId, String\(row\.updated_at/.test(pd));
 
 // ── idempotency ──

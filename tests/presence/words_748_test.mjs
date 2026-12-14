@@ -84,7 +84,14 @@ ok('…7 questions still cost what they cost', costWords(7) === 'About 42 cents 
     if (q.includes('presence_evidence?')) return reply([{ type: 'trust.contact_missing', human: 'There is no phone number or email on the site.', resource: 'contact' }]);
     if (q.includes('presence_growth_opportunities')) {
       if (m === 'PATCH') { superseded.push(q); return reply(null, 204); }
-      if (m === 'POST') { inserted.push(...JSON.parse(init.body)); return reply(null, 201); }
+      // as the database answers a save: asked for the new rows back (return=representation), one row
+      // per row saved; otherwise nothing. Since PR 706 the coach saves first and reads the new ids back.
+      if (m === 'POST') {
+        const rows = JSON.parse(init.body);
+        inserted.push(...rows);
+        if (!/return=representation/.test(new Headers(init.headers).get('Prefer') || '')) return reply(null, 201);
+        return reply(rows.map(() => ({ id: crypto.randomUUID(), created_at: new Date().toISOString() })), 201);
+      }
       if (memFail) return reply({ message: 'timeout' }, 503);
       // as the database answers: the filter it was given, newest first, cut at the limit
       const st = u.searchParams.get('status');

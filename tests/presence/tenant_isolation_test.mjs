@@ -24,7 +24,8 @@ const BOUNDARY = [
   ['routes/preview.ts', 'preview: launch lookup', /presence_launches\?id=eq\.\$\{launchId\}&site_id=eq\.\$\{site\.id\}/],
   ['routes/preview.ts', 'preview: publish lookup', /presence_publishes\?id=eq\.\$\{publishId\}&site_id=eq\.\$\{site\.id\}/],
   ['routes/preview.ts', 'preview: snapshot fetch (M2 hardened)', /presence_snapshots\?id=eq\.\$\{snapId\}&site_id=eq\.\$\{site\.id\}/],
-  ['routes/publish.ts', 'restore: publish lookup', /presence_publishes\?id=eq\.\$\{encodeURIComponent\(publishId\)\}&site_id=eq\.\$\{site\.id\}/],
+  // builder item 733: the id is checked as a uuid before the lookup, which stays scoped to the caller's site
+  ['routes/publish.ts', 'restore: publish lookup', /presence_publishes\?id=eq\.\$\{publishId\}&site_id=eq\.\$\{site\.id\}/],
   ['routes/publish.ts', 'restore: snapshot fetch (M2 hardened)', /presence_snapshots\?id=eq\.\$\{row\.snapshot_id\}&site_id=eq\.\$\{site\.id\}/],
   ['routes/room.ts', 'restore-to-draft: publish lookup', /presence_publishes\?id=eq\.\$\{publishId\}&site_id=eq\.\$\{site\.id\}/],
   // item 187: both restores read the kept snapshot through one helper, which is scoped to the site it's handed

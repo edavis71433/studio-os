@@ -13,6 +13,10 @@ export const DEPLOY_POLL_MS = Number(Deno.env.get('DEPLOY_POLL_MS')) || 30_000; 
 export const DEFAULT_DEPLOY_CEILING = 8;                                          // global simultaneous Netlify deploys
 export const RECONCILE_STALE_MS = 90_000;      // in-flight this long past creation → reconcile it (past the 30s poll)
 export const ABANDON_MS = 15 * 60_000;         // in-flight with NO deploy id this long → interrupted before deploy → fail
+/** Builder item 733 (review Dec 13, L05 #9): a deploy the host never finishes (or a host that can't be asked)
+ *  held the site's one-publish-at-a-time gate for good: "A publish is already in progress", with no way out.
+ *  After an hour it is failed, whatever the host says, and the site can publish again. */
+export const HOST_GIVE_UP_MS = 60 * 60_000;
 
 // ── pure decision helpers (unit-testable) ──
 export function deployCeiling(): number {
@@ -71,6 +75,10 @@ export async function reconcileOnePublish(p: InflightPublish, nowMs: number): Pr
     }).catch(() => false);
   } else if (outcome === 'failed') {
     await svc(`presence_publishes?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'failed', error_text: 'deploy: netlify reported error (reconciled)', completed_at: nowIso }) });
+  } else if (ageMs(p.created_at, nowMs) >= HOST_GIVE_UP_MS) {
+    // builder item 733: still "building" (or unreadable) an hour on; only a row still in flight is failed
+    await svc(`presence_publishes?id=eq.${p.id}&status=in.(queued,deploying)`, { method: 'PATCH', body: JSON.stringify({ status: 'failed', error_text: 'deploy: the host never finished it within an hour (reconciled)', completed_at: nowIso }) });
+    return 'abandoned';
   }
   return outcome;
 }

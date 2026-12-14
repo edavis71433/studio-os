@@ -166,11 +166,6 @@ export async function handleApprovalsCreate(req: Request, jwt: string, site: Sit
   // a deliverable approval defaults its title to the file's (the studio rarely has a better name for it)
   const title = clean(b.title, 200) || ver.title || '';
   if (!title) return json({ error: 'validation', message: 'An approval request needs a title.' }, 422, cors);
-  // supersede any prior PENDING approval for the same subject → only the latest is decidable
-  if (subjectId) await svc(`presence_approvals?site_id=eq.${site.id}&subject_type=eq.${b.subject_type}&subject_id=eq.${subjectId}&status=eq.pending`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
-  // a website draft has a new snapshot every time, so the ask before it on this
-  // project is superseded by project: one draft waits for the client at a time
-  if (website) await svc(`presence_approvals?site_id=eq.${site.id}&project_id=eq.${projectId}&subject_type=eq.website&status=eq.pending`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
   const { by, kind } = actor(principal);
   const row: Record<string, unknown> = { site_id: site.id, project_id: projectId, subject_type: b.subject_type, subject_id: subjectId,
       title, summary: clean(b.summary, 2000), content_hash: ver.hash, status: 'pending',
@@ -186,6 +181,14 @@ export async function handleApprovalsCreate(req: Request, jwt: string, site: Sit
   if (!ins.ok && website && /subject_type/.test(ins.text || '')) return json({ error: 'not_ready', message: 'Sending the website draft for an OK isn’t switched on yet.' }, 503, cors);
   if (!ins.ok || !rows(ins)[0]) return json({ error: 'write_failed', message: 'That request didn’t save — please try again.' }, 502, cors);
   const a = rows(ins)[0];
+  // Builder item 675 (review Dec 13, L14 #9): the older asks are set aside only once the new one has saved,
+  // so a save that fails leaves the old ask waiting for the client rather than nothing. Only the latest is
+  // decidable: any prior PENDING approval for the same subject, and, as a website draft has a new snapshot
+  // every time, the website ask before it on this project (one draft waits for the client at a time).
+  // Review of PR 706: only asks older than this one, so two presses that interleave can't set each other aside
+  const older = a.created_at ? `&created_at=lt.${encodeURIComponent(String(a.created_at))}` : '';
+  if (subjectId) await svc(`presence_approvals?site_id=eq.${site.id}&subject_type=eq.${b.subject_type}&subject_id=eq.${subjectId}&status=eq.pending&id=neq.${a.id}${older}`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
+  if (website) await svc(`presence_approvals?site_id=eq.${site.id}&project_id=eq.${projectId}&subject_type=eq.website&status=eq.pending&id=neq.${a.id}${older}`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
   await projectEvent(site.id, projectId, 'approval_requested', principal, a.client_visible, { approval_id: a.id, title });
   // An approval that waits on the CLIENT must reach their email — otherwise it
   // can sit unseen until they happen to open the portal. Best-effort.
