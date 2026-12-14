@@ -104,16 +104,15 @@ for (const [kind, name] of [
       const text = await r.text();
       return { status: r.status, text };
     };
-    const uid = JSON.parse(atob(JWT.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
     const refused = (r) => (r.status === 401 || r.status === 403) && /42501|permission denied/.test(r.text);
     const tries = [
-      ['clients', 'POST', { name: `Old door ${RUN}`, tenant_id: TENANT }],
-      ['files', 'POST', { name: `old-door-${RUN}.pdf` }],
-      ['messages', 'POST', {}],   // no columns: the grant is checked before any default is filled
-      ['notifications', 'POST', { title: 'hello' }],
-      ['dp_events', 'POST', { user_id: uid, name: 'old door' }],
-      ['dp_feedback', 'POST', { user_id: uid, rating: 5 }],
-      ['growth_tasks', 'POST', { title: 'old door' }],
+      ['clients', 'POST', {}],
+      ['files', 'POST', {}],
+      ['messages', 'POST', {}],   // no columns (a column the table lacks answers "no such column" first): the grant is checked before any default is filled
+      ['notifications', 'POST', {}],
+      ['dp_events', 'POST', {}],
+      ['dp_feedback', 'POST', {}],
+      ['growth_tasks', 'POST', {}],
       ['recommendations', 'PATCH', { title: 'old door' }, 'title=eq.nothing-here'],
       ['approvals', 'PATCH', { status: 'approved' }, 'status=eq.nothing-here'],
     ];

@@ -47,7 +47,8 @@ for f in "${suites[@]}"; do
   # that is not a skip of the whole suite.
   fails=$(printf '%s\n' "$out" | grep -cE '^FAIL' || true)
   if [ "$rc" -eq 0 ] && [ "$fails" -eq 0 ]; then
-    if printf '%s\n' "$out" | head -1 | grep -qE '^need .*\(skipped\)$'; then
+    first="${out%%$'\n'*}"   # the first line, without a pipe that could break under pipefail
+    if [[ "$first" =~ ^need\ .*\(skipped\)$ ]]; then
       skip=$((skip+1)); echo "SKIP  $f (ran nothing: it needs a real database)"
     else
       pass=$((pass+1)); echo "PASS  $f"
