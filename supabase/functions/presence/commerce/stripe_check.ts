@@ -135,7 +135,7 @@ async function settleFoundPayment(inv: any, pay: any, nowMs: number): Promise<'p
   const at = new Date((Number(pay?.created) > 0 ? Number(pay.created) * 1000 : nowMs)).toISOString();
   const flip = await svc(`presence_invoices?id=eq.${enc(inv.id)}&status=eq.open`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ status: 'paid', paid_at: at, updated_at: new Date(nowMs).toISOString(), processing_since: null, paid_ref: String(pay.id || '') || null }),
+    body: JSON.stringify({ status: 'paid', paid_at: at, updated_at: new Date(nowMs).toISOString(), processing_since: null, paid_ref: String(pay.id || '') }),   // sales item 355 (23 #4b): paid_ref is NOT NULL, so a missing id is '', never null (which turned "found the payment" into an error)
   }).catch(() => ({ ok: false, json: null }));
   if (!flip.ok) return 'error';
   const flipped = rowsOf(flip)[0];

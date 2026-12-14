@@ -8,7 +8,7 @@
 // this does nothing.
 import { svc } from '../lib/db.ts';
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';
-import { leavingStep, leavingStudioEmail, dayOf, type LeavingTold } from '../lib/client_leaving.ts';
+import { leavingStep, leavingStudioEmail, studioToday, type LeavingTold } from '../lib/client_leaving.ts';
 import { studioSiteFor } from '../lib/client_reach.ts';
 import { emailOperator } from '../lib/service_bridge.ts';
 
@@ -26,7 +26,10 @@ export async function runLeavingWatch(nowIso = new Date().toISOString(), limit =
   // failed read is a failed run the watchdog sees, never a quiet skip
   if (!q || !q.ok) return /42703|PGRST204|leaving_until/.test(String(q?.text || '')) ? { skipped_unmigrated: true } : { failures: 1 };
   const rows = rowsOf<{ site_id: string; agency_id: string; leaving_until: string; leaving_told?: (LeavingTold & { looked_at?: string | null }) | null }>(q);
-  const today = dayOf(nowIso), now = Date.parse(nowIso);
+  const now = Date.parse(nowIso);
+  // builder 668: each studio's own day, read once per studio
+  const days = new Map<string, string>();
+  const dayFor = async (studio: string | null) => { const k = studio || ''; if (!days.has(k)) days.set(k, await studioToday(nowIso, studio)); return days.get(k)!; };
   let looked = 0, told = 0, failures = 0;
   for (const r of rows) {
     try {
@@ -41,10 +44,10 @@ export async function runLeavingWatch(nowIso = new Date().toISOString(), limit =
       const hasDomain = !!String(site.custom_domain || '').trim();
       const hold = hasDomain ? await domainStillPointsHere(site) : { held: false };
       const until = String(r.leaving_until).slice(0, 10);
-      const step = leavingStep({ until, today, held: hold.held, hasDomain, told: was });
+      const studio = await studioSiteFor(site.id).catch(() => null);
+      const step = leavingStep({ until, today: await dayFor(studio), held: hold.held, hasDomain, told: was });
       const next: LeavingTold & { looked_at: string } = { ...was, looked_at: nowIso };
       if (step) {
-        const studio = await studioSiteFor(site.id).catch(() => null);
         const client = rowsOf<{ name?: string | null }>(site.client_id ? await svc(`clients?id=eq.${site.client_id}&select=name&limit=1`).catch(() => null) : null)[0];
         const m = leavingStudioEmail(step, { client: String(client?.name || '').trim() || 'A client', until, domain: hasDomain ? String(site.custom_domain) : null });
         const sent = studio ? await emailOperator(studio, m.subject, m.html, 'client-leaving').catch(() => false) : false;

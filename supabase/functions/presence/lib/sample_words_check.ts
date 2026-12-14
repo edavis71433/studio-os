@@ -27,37 +27,72 @@ export const SAMPLE_LINES: readonly string[] = [
   'Your area', 'A nearby town',
   'What makes you great', 'Say it in a clear line.', 'A second strength', 'Keep it specific.', 'A third reason', 'Something true about you.',
   'The easy first step.', 'What happens next.', 'The outcome.',
-  "What's included", 'A second line', 'The best value', 'Key benefits',
+  'A second line', 'The best value', 'Key benefits',
   'Your state',
   'An upcoming event', 'Add the details.',
   'A useful link', 'Another link',
+  // builder item 703 (review Dec 13, 25 #12): the Columns, Table and Tabs seeds, and the Contact
+  // layout's promise nobody made (a warning, so an owner who does reply within a day can keep it)
+  'Column one', 'Column two', 'Column A', 'Column B', 'Tab one', 'Tab two',
+  'We usually reply within a day.',
 ];
+/** Builder item 703: seeds that are sample words only where the editor puts them. "What's included"
+ *  is a plan's first line in a new Pricing section and a fair heading of the owner's own anywhere
+ *  else; "Row 1" and "Detail" are a new Table's cells. Keyed by the field that holds them. */
+const KEYED_LINES: Readonly<Record<string, readonly string[]>> = {
+  features: ["What's included"],
+  rows: ['Row 1', 'Row 2', 'Detail'],
+};
+/** The editor's own made-up figures in a new Stats section, with their labels (a warning only;
+ *  the layouts' figures, LAYOUT_SAMPLE_NUMBERS, refuse the publish). */
+const EDITOR_NUMBERS: ReadonlyArray<readonly [string, string]> = [['100+', 'Happy customers'], ['10 yrs', 'In business']];
+
+/** Builder item 703: one form of a line for matching. Apostrophes and quotes typed either way are
+ *  the same (a layout seeds "What’s", an owner's keyboard types "What's"), as are runs of spaces. */
+export function sampleKey(t: string): string {
+  return t.replace(/[\u2018\u2019\u201B\u0060\u00B4]/g, "'").replace(/[\u201C\u201D\u201F]/g, '"').replace(/[ \t\u00A0]+/g, ' ').trim().toLowerCase();
+}
+/** Builder item 703: a box's own lines, each without the marks around it ("**Column one**",
+ *  "## A heading", "- A line"), so a seed line is found inside a box the owner half rewrote. Pure. */
+function boxLines(t: string): string[] {
+  if (!/\n/.test(t)) return [];
+  return t.split(/\n+/).map((l) => l.trim()
+    .replace(/^(?:#{1,6}\s+|[-*+]\s+|\d{1,3}[.)]\s+|>\s*)/, () => '')
+    .replace(/^(\*\*|__|\*|_)([\s\S]*)\1$/, (_m: string, _mark: string, inner: string) => inner)
+    .trim()).filter(Boolean);
+}
 // builder item 439: the ready-made pages' starter lines count too (lib/layout_sample_lines.ts)
-const LINES = new Set([...SAMPLE_LINES, ...LAYOUT_SAMPLE_LINES].map((x) => x.toLowerCase()));
-const NUMBERS = new Set(LAYOUT_SAMPLE_NUMBERS.map(([v, l]) => `${v}\u0000${l}`.toLowerCase()));
+const LINES = new Set([...SAMPLE_LINES, ...LAYOUT_SAMPLE_LINES].map(sampleKey));
+const KEYED = new Map(Object.entries(KEYED_LINES).map(([k, v]) => [k, new Set(v.map(sampleKey))]));
+const NUMBERS = new Set(LAYOUT_SAMPLE_NUMBERS.map(([v, l]) => sampleKey(`${v}\u0000${l}`)));
+const ALL_NUMBERS = new Set([...NUMBERS, ...EDITOR_NUMBERS.map(([v, l]) => sampleKey(`${v}\u0000${l}`))]);
+/** True when a string, or one of its lines, is on this list. */
+const lineOn = (set: ReadonlySet<string>, t: string) => set.has(sampleKey(t)) || boxLines(t).some((l) => set.has(sampleKey(l)));
 /** A price that is only a dash, however it was typed. */
 const DASH_PRICE = /^\$?\s*[-–—]+\s*$/;
 /** A link that points at nobody: example.com, or a social page for "yourbusiness". */
 const SAMPLE_LINK = /^https?:\/\/(?:www\.)?(?:example\.(?:com|org|net)(?:\/|$)|[a-z.]+\/yourbusiness\/?$)/i;
 
-/** True when this one string is a sample line, a dash price or a sample link. Pure. */
+/** True when this one string is a sample line, a dash price or a sample link. A box of several
+ *  lines counts when any one of its lines is (item 703). Pure. */
 export function isSampleText(x: unknown): boolean {
   if (typeof x !== 'string') return false;
   const t = x.trim();
   if (!t) return false;
-  return LINES.has(t.toLowerCase()) || DASH_PRICE.test(t) || SAMPLE_LINK.test(t);
+  return lineOn(LINES, t) || DASH_PRICE.test(t) || SAMPLE_LINK.test(t);
 }
 
-/** True when any string anywhere in this value (a block, a list, a row) is sample text. Pure. */
-export function hasSampleWords(v: unknown, depth = 0): boolean {
+/** True when any string anywhere in this value (a block, a list, a row) is sample text. `key` is
+ *  the field the value sits in, for the seeds that count only there (KEYED_LINES). Pure. */
+export function hasSampleWords(v: unknown, depth = 0, key = ''): boolean {
   if (depth > 6 || v === null || v === undefined) return false;
-  if (typeof v === 'string') return isSampleText(v);
-  if (Array.isArray(v)) return v.some((x) => hasSampleWords(x, depth + 1));
+  if (typeof v === 'string') { const k = KEYED.get(key); return isSampleText(v) || (!!k && lineOn(k, v)); }
+  if (Array.isArray(v)) return v.some((x) => hasSampleWords(x, depth + 1, key));
   if (typeof v === 'object') {
     const o = v as Record<string, unknown>;
-    // a numbers section's made-up figure, value and label as it arrived (item 439)
-    if (typeof o.value === 'string' && typeof o.label === 'string' && NUMBERS.has(`${o.value.trim()}\u0000${o.label.trim()}`.toLowerCase())) return true;
-    return Object.entries(o).some(([k, x]) => k !== 'type' && k !== 'kind' && k !== 'id' && hasSampleWords(x, depth + 1));
+    // a numbers section's made-up figure, value and label as it arrived (items 439, 703)
+    if (typeof o.value === 'string' && typeof o.label === 'string' && ALL_NUMBERS.has(sampleKey(`${o.value.trim()}\u0000${o.label.trim()}`))) return true;
+    return Object.entries(o).some(([k, x]) => k !== 'type' && k !== 'kind' && k !== 'id' && hasSampleWords(x, depth + 1, k));
   }
   return false;
 }
@@ -112,17 +147,22 @@ export function sampleWordWarnings(c: SnapshotContent, opts: { except?: Readonly
 // A layout's own starter lines (layout_sample_lines.ts) tell the owner what to write, or stand in
 // for a thing, so they now refuse the publish, as a note in square brackets does
 // (owner_notes_check.ts), with the same Fix. A new section's sample words stay a warning.
-const LAYOUT_LINES = new Set(LAYOUT_SAMPLE_LINES.map((x) => x.toLowerCase()));
+const LAYOUT_LINES = new Set(LAYOUT_SAMPLE_LINES.map(sampleKey));
 
 /** The first starter line a layout seeded that is still in this value, as it is written, or ''.
- *  A made-up number counts with its label, as "500+ Happy customers". Pure. */
+ *  A made-up number counts with its label, as "500+ Happy customers". Apostrophes match either
+ *  way, and a line inside a box of several counts on its own (item 703). Pure. */
 export function layoutLineIn(v: unknown, depth = 0): string {
   if (depth > 6 || v === null || v === undefined) return '';
-  if (typeof v === 'string') { const t = v.trim(); return t && LAYOUT_LINES.has(t.toLowerCase()) ? t : ''; }
+  if (typeof v === 'string') {
+    const t = v.trim(); if (!t) return '';
+    if (LAYOUT_LINES.has(sampleKey(t))) return t;
+    return boxLines(t).find((l) => LAYOUT_LINES.has(sampleKey(l))) || '';
+  }
   if (Array.isArray(v)) { for (const x of v) { const f = layoutLineIn(x, depth + 1); if (f) return f; } return ''; }
   if (typeof v === 'object') {
     const o = v as Record<string, unknown>;
-    if (typeof o.value === 'string' && typeof o.label === 'string' && NUMBERS.has(`${o.value.trim()}\u0000${o.label.trim()}`.toLowerCase())) return `${o.value.trim()} ${o.label.trim()}`;
+    if (typeof o.value === 'string' && typeof o.label === 'string' && NUMBERS.has(sampleKey(`${o.value.trim()}\u0000${o.label.trim()}`))) return `${o.value.trim()} ${o.label.trim()}`;
     for (const [k, x] of Object.entries(o)) {
       if (k === 'type' || k === 'kind' || k === 'id') continue;
       const f = layoutLineIn(x, depth + 1); if (f) return f;

@@ -26,7 +26,7 @@ import { json } from '../../_shared/http.ts';
 import { authUser, jwtClaims, type Principal } from '../../_shared/auth.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { maskEmail } from '../../_shared/email_infra.ts';
-import { rateAllow } from './ratelimit.ts';
+import { rateCheck } from './ratelimit.ts';
 
 // Item 347 adds a fifth, for a studio owner only:
 //   two_step_off     turning off a client's two-step sign-in for them (a lost phone)
@@ -132,21 +132,38 @@ export async function requireFresh(principal: Principal, body: { fresh_code?: un
   const to = String(user.email || principal.email || '').trim().toLowerCase();
   if (!to) return refuse(cors, 409, { error: 'fresh_code_no_email', action, message: 'This sign-in has no email address to send a code to. Ask your studio.' });
   const nowIso = new Date().toISOString();
+  // builder 694 (review L06 #10): something typed that isn't six digits is a wrong code, said so;
+  // it never sends a new one, which would stop the code in their inbox working
+  if (!code && String(body?.fresh_code ?? '').trim()) return refuse(cors, 403, { error: 'fresh_code_wrong', way: 'email', to: maskEmail(to), action, what, go, message: 'A code is 6 digits. Check it and type it again.' });
   if (code) {
-    const r = await svc(`presence_fresh_codes?user_id=eq.${user.id}&action=eq.${action}&used_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&select=id,code_hash,tries&order=created_at.desc&limit=1`);
+    const read = () => svc(`presence_fresh_codes?user_id=eq.${user.id}&action=eq.${action}&used_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&select=id,code_hash,tries&order=created_at.desc&limit=1`);
+    const r = await read();
     if (!r.ok) return refuse(cors, r.status === 404 ? 503 : 502, { error: 'unavailable', action, message: r.status === 404 ? 'This needs a one-time database update first.' : 'We couldn’t check that code just now. Try again in a moment.' });
-    const row = Array.isArray(r.json) ? r.json[0] : null;
+    let row = Array.isArray(r.json) ? r.json[0] : null;
     if (!row) return await sendCode(user.id, to, action, what, go, cors, 'fresh_code_expired');
-    const tries = Number(row.tries) || 0;
-    if (tries >= FRESH_TRIES) return refuse(cors, 429, { error: 'fresh_code_tries', way: 'email', to: maskEmail(to), action, what, go, message: 'Too many tries with that code. Ask for a new one.' });
+    // builder 694 (review L06 #10): each try is counted in the database before the code is compared.
+    // Only a row still at the count that was read moves on by one, so guesses sent side by side
+    // can't share a try: one wins, the rest read again and take the next, and past five none is
+    // compared at all.
+    let tries = Number(row.tries) || 0, claimed = false;
+    for (let round = 0; round <= FRESH_TRIES && !claimed; round++) {
+      if (tries >= FRESH_TRIES) return refuse(cors, 429, { error: 'fresh_code_tries', way: 'email', to: maskEmail(to), action, what, go, message: 'Too many tries with that code. Ask for a new one.' });
+      const c = await svc(`presence_fresh_codes?id=eq.${row.id}&used_at=is.null&tries=eq.${tries}&select=id,tries`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tries: tries + 1 }) }).catch(() => null);
+      if (c && c.ok && Array.isArray(c.json) && c.json.length) { claimed = true; break; }
+      if (!c || !c.ok) return refuse(cors, 502, { error: 'unavailable', action, message: 'We couldn’t check that code just now. Try again in a moment.' });
+      const again = await read();
+      row = again.ok && Array.isArray(again.json) ? again.json[0] : null;
+      if (!row) return refuse(cors, 403, { error: 'fresh_code_wrong', way: 'email', to: maskEmail(to), action, what, go, message: 'That code was just used. Ask for a new one.' });
+      tries = Number(row.tries) || 0;
+    }
+    if (!claimed) return refuse(cors, 429, { error: 'fresh_code_tries', way: 'email', to: maskEmail(to), action, what, go, message: 'Too many tries with that code. Ask for a new one.' });
     if (timingSafeEqual(String(row.code_hash), await codeHash(String(row.id), code))) {
       // used once: the row that was still unused is the one marked, so two sends can't share it
       const used = await svc(`presence_fresh_codes?id=eq.${row.id}&used_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ used_at: nowIso }) });
       if (used.ok && Array.isArray(used.json) && used.json.length) return { way: 'email' };
       return refuse(cors, 403, { error: 'fresh_code_wrong', way: 'email', to: maskEmail(to), action, what, go, message: 'That code was just used. Ask for a new one.' });
     }
-    const left = FRESH_TRIES - tries - 1;
-    await svc(`presence_fresh_codes?id=eq.${row.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tries: tries + 1 }) }).catch(() => null);
+    const left = FRESH_TRIES - tries - 1;   // this try was counted above
     return refuse(cors, 403, { error: 'fresh_code_wrong', way: 'email', to: maskEmail(to), action, what, go, tries_left: Math.max(0, left), message: left > 0 ? `That code isn’t right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'That code isn’t right, and that was its last try. Ask for a new one.' });
   }
   return await sendCode(user.id, to, action, what, go, cors, 'fresh_code_needed');
@@ -155,9 +172,12 @@ export async function requireFresh(principal: Principal, body: { fresh_code?: un
 /** Make and email a new code, and answer that it's on its way. */
 async function sendCode(userId: string, to: string, action: FreshAction, what: string, go: string, cors: Record<string, string>, error: 'fresh_code_needed' | 'fresh_code_expired'): Promise<Response> {
   const masked = maskEmail(to);
-  if (!(await rateAllow(`fresh:send:${userId}`, FRESH_SENDS, FRESH_MINUTES * 60))) return refuse(cors, 429, { error: 'fresh_code_sends', way: 'email', to: masked, action, what, go, message: `We’ve sent ${FRESH_SENDS} codes in the last ${FRESH_MINUTES} minutes. Use the newest one, or wait a few minutes.` });
+  // builder 694 (review L06 #10): the send limit holds when the limiter can't be asked: no code goes
+  const limit = await rateCheck(`fresh:send:${userId}`, FRESH_SENDS, FRESH_MINUTES * 60);
+  if (limit === 'down') return refuse(cors, 503, { error: 'fresh_code_unavailable', way: 'email', to: masked, action, what, go, message: 'We couldn’t send a code just now. Try again in a moment.' });
+  if (limit === 'over') return refuse(cors, 429, { error: 'fresh_code_sends', way: 'email', to: masked, action, what, go, message: `We’ve sent ${FRESH_SENDS} codes in the last ${FRESH_MINUTES} minutes. Use the newest one, or wait a few minutes.` });
   const id = crypto.randomUUID(), code = newCode();
-  const ins = await svc('presence_fresh_codes', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id, user_id: userId, action, code_hash: await codeHash(id, code), expires_at: new Date(Date.now() + FRESH_MINUTES * 60_000).toISOString() }) });
+  const ins = await svc('presence_fresh_codes', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ id, user_id: userId, action, tries: 0, code_hash: await codeHash(id, code), expires_at: new Date(Date.now() + FRESH_MINUTES * 60_000).toISOString() }) });
   if (!ins.ok) return refuse(cors, ins.status === 404 ? 503 : 502, { error: 'unavailable', action, message: ins.status === 404 ? 'This needs a one-time database update first.' : 'We couldn’t make a code just now. Try again in a moment.' });
   const mail = codeEmail(code, action, what);
   if (!(await freshDeps.send(to, mail.subject, mail.html))) return refuse(cors, 503, { error: 'fresh_code_not_sent', way: 'email', to: masked, action, what, go, message: 'We couldn’t send your code just now. Try again in a moment.' });

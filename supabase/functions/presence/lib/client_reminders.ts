@@ -225,11 +225,22 @@ export async function runClientReminders(limit = 50, nowIso = new Date().toISOSt
   // one email per project: what waits on that client, in the order it was asked
   const byProject = new Map<string, Due[]>();
   for (const d of due) { const k = `${d.row.site_id}|${d.row.project_id}`; const g = byProject.get(k) || []; g.push(d); byProject.set(k, g); }
+  // builder 709 (review 05 #9): each due project is read once; a project that is not active (on hold,
+  // complete, archived) or not shown to the client gets no nag, and its email's button would open
+  // "That project isn't here". A failed read sends nothing this run (never a guess).
+  const ids = [...new Set(due.map((d) => String(d.row.project_id || '')).filter(Boolean))];
+  const live = new Set<string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const q = await svc(`presence_projects?id=in.(${ids.slice(i, i + 100).join(',')})&status=eq.active&client_visible=is.true&deleted_at=is.null&select=id`).catch(() => null);
+    if (!q || !q.ok) return out;
+    for (const r of rows(q)) live.add(String(r.id));
+  }
   const zones = new Map<string, string>();
   for (const group of byProject.values()) {
     if (out.reminded >= limit) break;
     const { site_id: siteId, project_id: projectId } = group[0].row;
     if (!projectId) continue;
+    if (!live.has(String(projectId))) continue;
     if (await remindersOff(siteId, projectId)) { out.skipped_off += group.length; continue; }
     const claimed: Due[] = [];
     for (const d of group.sort((a, b) => a.asked.localeCompare(b.asked))) {

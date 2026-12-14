@@ -4,8 +4,11 @@
 // A page becomes a draft page of this site's own (hidden from the menu until the studio places
 // it), with its Google headline and description; its photos go into Files. A post becomes a post
 // with its own date, its first photo its picture, and its old address forwards to its new one by
-// itself. Nothing is published: it all waits in the draft for the studio to tidy. What came in is
-// kept (reserved JSON), so nothing comes in twice. Another website is read only through the
+// itself. Pages wait hidden in the draft for the studio to tidy; posts go up with the next publish,
+// as the box says when they come in (item 645), so the old posts' forwards never lead to a missing
+// page at launch (builder item 731: this header used to say nothing was published). What came in is
+// kept (reserved JSON), so nothing comes in twice: saved after each page, and merged with what
+// another press saved meanwhile (item 731; two presses at once lost each other's list). Another website is read only through the
 // public-address guard; this site's own address is never read as the old one.
 // Item 617: the site holds 40 pages of its own (lib/site_limits.ts), not 20; the old home page
 // comes in as "Old home page" for its words to go on Home, and its old address forwards to Home;
@@ -100,14 +103,34 @@ export async function handleImportPlan(req: Request, site: SiteRow, cors: Record
   return json({ data: { host: o.host, items: items.filter((i) => i.kind !== 'skip'), left_out: items.filter((i) => i.kind === 'skip').length, room, batch: IMPORT_BATCH } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
+/** Builder item 731 (review Dec 13, L15 #9): a photo's bytes, stopping at `max`: refused at once when
+ *  its stated size is over, and read with a running count when it says none. Null when too big. */
+async function readCapped(r: Response, max: number): Promise<Uint8Array | null> {
+  const said = Number(r.headers.get('content-length') || '');
+  if (Number.isFinite(said) && said > max) { await r.body?.cancel().catch(() => {}); return null; }
+  if (!r.body) return new Uint8Array(0);
+  const reader = r.body.getReader(), parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
 /** One photo from the old site into Files. Null when it isn't a photo we take, or there's no room. */
 async function bringPhoto(siteId: string, src: string, alt: string, fromPage: string): Promise<string | null> {
   try {
     const r = await guardedFetch(src, { headers: { 'User-Agent': UA, Accept: 'image/jpeg,image/png,image/webp;q=0.9' }, signal: AbortSignal.timeout(8000) });
     const mime = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (!r.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(mime)) { await r.body?.cancel().catch(() => {}); return null; }
-    const bytes = new Uint8Array(await r.arrayBuffer());
-    if (!bytes.length || bytes.length > PHOTO_BYTES) return null;
+    const bytes = await readCapped(r, PHOTO_BYTES);
+    if (!bytes || !bytes.length) return null;
     const res = await importImage(siteId, bytes, mime, (alt && alt.length >= 3 ? alt : 'A photo from the old website').slice(0, 300), { collection: 'import', metadata: { source: 'old_site', from: src.slice(0, 500), page: fromPage.slice(0, 500) } });
     return 'error' in res ? null : String((res as { media_id?: string }).media_id || '') || null;
   } catch { return null; }
@@ -134,9 +157,22 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
   const known = new Map<string, string>(Object.entries(done).filter(([, d]) => d.kind !== 'post').map(([p, d]) => [knownKey(p), d.slug]));
   const results: Array<Record<string, unknown>> = [];
   const forwards: string[] = [];
+  let fwSaved = 0;
+  // item 731 (L15 #8): what came in is saved after each page, merged with what is there now (another
+  // press may have saved since this one read it), so a press cut off part-way keeps what it did
+  const saveDone = () => updateReservedJson(site.id, RESERVED_NAMES.siteImport, (cur) => {
+    const c = (cur && typeof cur === 'object' ? cur : {}) as ImportState;
+    return { host: o.host, done: { ...(sameSiteName(c.host, o.host) && c.done ? c.done : {}), ...done } };
+  }, principal.email || principal.userId || 'studio').catch(() => null);
   for (const url of urls) {
     const path = new URL(url).pathname;
-    if (done[path]) { results.push({ url, path, state: 'already', kind: done[path].kind, slug: done[path].slug }); continue; }
+    if (done[path]) {
+      // PR 703 review S1: a press cut off between a page's done mark and its forward left the old address
+      // with none; its forward is offered again (addForwards never adds one twice)
+      const d = done[path], to = d.kind === 'post' ? `/updates/${d.slug}/` : d.kind === 'home' ? '/' : `/${d.slug}/`;
+      if (d.kind === 'post' || path.replace(/\/?$/, '/') !== to) forwards.push(`${path}  ${to}`);
+      results.push({ url, path, state: 'already', kind: d.kind, slug: d.slug }); continue;
+    }
     const page = await fetchPublic(url, guard, { ua: UA, accept: 'text/html,*/*;q=0.5', timeoutMs: 8000, maxBytes: 2 * 1024 * 1024 }).catch(() => null);
     if (!page || page.status !== 200 || !looksLikeHtml(page.text)) { results.push({ url, path, state: 'unread', message: 'That page didn’t answer just now.' }); continue; }
     const read = readOldPage(page.text, page.url || url);
@@ -144,17 +180,25 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
     const kind: 'home' | 'page' | 'post' = ck === 'home' ? 'home' : ck === 'post' || read.isPost ? 'post' : 'page';
     if (kind !== 'post' && room.pages <= 0) { results.push({ url, path, state: 'full', kind, message: `The site holds ${PAGES_MAX} pages of its own.` }); continue; }
     if (kind === 'post' && room.posts <= 0) { results.push({ url, path, state: 'full', kind, message: 'The site holds no more posts.' }); continue; }
-    // its photos, into Files, while there is room (one already brought in is used again)
+    // its photos, into Files, while there is room (one already brought in is used again), three at a
+    // time (item 731, L15 opt-2: one at a time, a press of three pages could take nearly three minutes)
     const wanted = [...new Set(read.nodes.filter((n) => n.kind === 'img' && n.src).map((n) => n.src!))].slice(0, kind === 'post' ? 1 : PHOTOS_PER_PAGE);
     const ids = new Map<string, string>();
     let photosLeftOut = 0, photosNew = 0;
+    const toFetch: string[] = [];
     for (const src of wanted) {
       const key = photoKey(src);
       if (had.has(key)) { ids.set(src, had.get(key)!); continue; }
-      if (room.files <= 0) { photosLeftOut++; continue; }
-      const alt = read.nodes.find((n) => n.kind === 'img' && n.src === src)?.alt || read.title;
-      const id = await bringPhoto(site.id, src, alt, url);
-      if (id) { ids.set(src, id); had.set(key, id); photosNew++; room = { ...room, files: room.files - 1 }; } else photosLeftOut++;
+      if (toFetch.some((x) => photoKey(x) === key)) continue;
+      if (room.files - toFetch.length <= 0) { photosLeftOut++; continue; }
+      toFetch.push(src);
+    }
+    for (let i = 0; i < toFetch.length; i += 3) {
+      const got = await Promise.all(toFetch.slice(i, i + 3).map((src) => bringPhoto(site.id, src, read.nodes.find((n) => n.kind === 'img' && n.src === src)?.alt || read.title, url)));
+      toFetch.slice(i, i + 3).forEach((src, j) => {
+        const id = got[j];
+        if (id) { ids.set(src, id); had.set(photoKey(src), id); photosNew++; room = { ...room, files: room.files - 1 }; } else photosLeftOut++;
+      });
     }
     if (kind !== 'post') {
       const title = kind === 'home' ? OLD_HOME_TITLE : (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Page').slice(0, 120);
@@ -163,8 +207,11 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
       // the old address forwards to its page here whenever the two differ: a folder (/work/x),
       // a capital letter, a built-in page's name taken; the old home page's to Home
       const to = kind === 'home' ? '/' : `/${saved.slug}/`;
-      if (path.replace(/\/?$/, '/') !== to) forwards.push(`${path}  ${to}`);
+      // PR 703 review S1: the forward is saved before the page is marked done, so a cut-off press never
+      // keeps a page whose old address forwards nowhere
+      if (path.replace(/\/?$/, '/') !== to) fwSaved += await addForwards(site, [`${path}  ${to}`]);
       done[path] = { kind, slug: saved.slug, at: new Date().toISOString() };
+      await saveDone();
       known.set(knownKey(path), saved.slug);
       room = { ...room, pages: room.pages - 1 };
       results.push({ url, path, state: 'in', kind, slug: saved.slug, title, sections: saved.sections, left_out: saved.leftOut, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut });
@@ -179,14 +226,15 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
         status: 'published', published_at: read.date || new Date().toISOString(), noindex: false, ...(hero ? { hero_media_id: hero } : {}),
       }) }).catch(() => null);
       if (!w || !w.ok || !rows(w)[0]) { results.push({ url, path, state: 'failed', kind, message: 'That post didn’t save. Try it again.' }); continue; }
-      forwards.push(`${path}  /updates/${slug}/`);
+      fwSaved += await addForwards(site, [`${path}  /updates/${slug}/`]);   // S1: before the done mark
       done[path] = { kind, slug, at: new Date().toISOString() };
+      await saveDone();
       room = { ...room, posts: room.posts - 1 };
-      results.push({ url, path, state: 'in', kind, slug, title, date: read.date, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut });
+      // item 731 (L09 #9): a post past the most one holds says so
+      results.push({ url, path, state: 'in', kind, slug, title, date: read.date, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut, ...(text.cut ? { cut: true, message: 'That post was long: its first 19,000 characters came in. Add the rest by hand.' } : {}) });
     }
   }
-  const fw = forwards.length ? await addForwards(site, forwards) : 0;
-  await updateReservedJson(site.id, RESERVED_NAMES.siteImport, () => ({ host: o.host, done }), principal.email || principal.userId || 'studio').catch(() => null);
+  const fw = fwSaved + (forwards.length ? await addForwards(site, forwards) : 0);
   const pages = results.filter((r) => r.state === 'in' && r.kind !== 'post').length, posts = results.filter((r) => r.state === 'in' && r.kind === 'post').length;
   if (pages || posts) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Brought in ${[pages ? `${pages} page${pages === 1 ? '' : 's'}` : '', posts ? `${posts} post${posts === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} from ${o.host}`, principal, provenance: 'human', fields: ['pages', 'posts'] }).catch(() => {});
   return json({ data: { results, forwards: fw, room } }, 200, cors);

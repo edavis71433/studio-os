@@ -42,7 +42,7 @@ import { forwardLine, orderForwards } from './redirect_import.ts';   // builder 
 export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
 export const SITE_JS_PATH = `/assets/site-${fnv(SITE_JS)}.js`;
 import type { PostCategory } from './blog.ts';
-import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig } from './render_types.ts';
+import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig, SiteBlock } from './render_types.ts';
 import { capAtTwice, photoSteps, veiledSizes } from './photo_files.ts';
 import { companionKind } from './page_access.ts';   // builder item 618
 
@@ -369,18 +369,23 @@ export function priceRange(c: SnapshotContent): string | undefined {
 export function areaServedOf(area: unknown): string {
   return String(area ?? '').replace(/\s+/g, ' ').trim().replace(/^(?:proudly\s+)?(?:serving|we\s+serve|we\s+work\s+in|covering)\s+(?:the\s+)?/i, '').trim();
 }
+/** Builder item 723 (review Dec 13, 02 #11e): a time that opens and closes at the same minute is the
+ *  whole day ("midnight to midnight"). Google reads opens 00:00, closes 00:00 as closed all day, while
+ *  the page said Open now; it reads 00:00 to 23:59 as open 24 hours. Pure. */
+const allDay = (i: { open: string; close: string }): { opens: string; closes: string } => (i.open === i.close && i.open === '00:00' ? { opens: '00:00', closes: '23:59' } : { opens: i.open, closes: i.close });   // PR 703 review S11: only midnight to midnight
+
 function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, reservations: boolean, picture = ''): object {
   const l = loc0(c);   // may be null on a brand-new/empty draft — must not crash the render
   // builder item 472: open 24 hours is every day from 00:00 to 23:59, as Google reads it; by appointment, no hours
   const spec = l?.hours_mode === 'always' ? ORDER.map((k) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[k], opens: '00:00', closes: '23:59' }))
     : l?.hours_mode === 'appointment' ? []
     : (l?.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
-      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], opens: i.open, closes: i.close })));
+      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], ...allDay(i) })));
   // item 447: one entry for each opening of a special date (9 to 12 and 2 to 5 is two), so Google
   // doesn't read the first as the whole day; a date closed, or with no time left, is 00:00 to 00:00
   const special = (l?.holiday_exceptions || []).flatMap((e) => e.closed || !(e.intervals || []).length
     ? [{ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: '00:00', closes: '00:00' }]
-    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: i.open, closes: i.close })));
+    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, ...allDay(i) })));
   return {
     '@context': 'https://schema.org', '@type': v.schemaType,
     name: c.identity.business_name, description: c.identity.short_description || c.identity.description, url: site.baseUrl,
@@ -530,7 +535,9 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   // there's a number to dial, unless the owner turned the style setting call_button off
   const dial = x.tokens.call_button === 'off' ? '' : dialable(c);
   const shownTel = (loc0(c)?.phone || i.phone || '').trim();
-  const footHours = (c.settings?.footer?.hours !== false) && loc0(c) ? hoursTable(c, 'Hours') : '';
+  // builder item 773 (review Dec 13, 02 #15): the Contact page lists the hours in its body, so its footer doesn't
+  // again; keyed on that page itself (PR 703 review S2: Thanks and Not-sent share its menu mark, not its hours)
+  const footHours = (c.settings?.footer?.hours !== false) && loc0(c) && o.path !== '/contact/' ? hoursTable(c, 'Hours') : '';
   // Builder item 476: two more header styles. 'button': the site's main action at the end of the row (on a phone
   // the Call button and the menu stand in); 'over': on Home, the header lies over a dark welcome photo
   const style = c.settings?.nav_style;
@@ -1014,7 +1021,7 @@ function callBackForm(endpoint: string, br: string, fs: string): string {
 <noscript><p class="ff-noscript">Please call us; this form needs scripts turned on.</p></noscript></form>`;
 }
 
-function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, words: Words): string {
+function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, words: Words, mapHtml = ''): string {
   const { addr, tel, mail } = contactBits(c);
   const maps = mapsHref(c);
   const i = c.identity;
@@ -1043,7 +1050,7 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
 <div class="cards"${inline ? '' : ' style="margin-top:8px"'}>
   <div class="card"><h2>${esc(words.reach)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, words.where)}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${emergencyLine(c) ? `<p class="em-contact">${emergencyLine(c)}</p>` : ''}${maps ? `<p><a href="${attr(maps)}" rel="noopener">Get directions</a></p>` : ''}</div>
   <div class="card">${loc0(c) ? hoursTable(c, 'Hours') : ''}</div>${contactPlace(c, hoursTable)}
-</div>${form}</section>`;
+</div>${mapHtml}${form}</section>`;
 }
 
 /** "Nov 29, 2026": the day a post went out, on the business's own clock. Builder item 561: it was
@@ -1185,8 +1192,10 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Item 299: an event happens at the business's address unless it names its own place
     const l0 = loc0(c);
     // item 334: a business that goes to its customers lends no address to an event that has no place of its own
+    // builder item 749: the map drawn of that address (lib/place_map.ts), for the Contact page and Map sections
+    const placeMap = !goesOut(c) ? c.settings?.place_map?.image || undefined : undefined;
     const place = l0 && l0.address_line1 && !goesOut(c) ? { name: i.business_name, address: [l0.address_line1, l0.address_line2, l0.city, [l0.region, l0.postal_code].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', ') } : undefined;
-    const blocks = renderSiteBlocks(c.settings?.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
+    const blocks = renderSiteBlocks(c.settings?.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place, placeMap });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
     const ldBiz = ldBusiness(c, site, v, !!classic?.reservations, ogImg || '');
     // Phase RV: fold the HONEST reviews schema (AggregateRating + Review, approved rows
     // only) onto the ONE business node — home only, where the reviews_wall is visible.
@@ -1199,17 +1208,24 @@ export function makeRender(look: TemplateLook): RenderFn {
     // own page that serves each (its companion), drawn with the same engine and stamps as any page's.
     const more = (kind: 'about' | 'contact') => {
       const cp = (c.settings?.pages || []).find((p) => companionKind(p) === kind);
-      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place }) : [];
+      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap }) : [];
       return { html: bl.map((b) => b.html).join(''), ld: bl.flatMap((b) => (b.ld ? [b.ld] : [])) };
     };
     const aboutMore = more('about'), contactMore = more('contact');
+    // builder item 749 (review Dec 13, 11 #9): the Contact page shows the map of the address, under the
+    // address and hours, unless its own sections already hold a map
+    const contactHasMap = (c.settings?.pages || []).some((p) => companionKind(p) === 'contact' && (p.blocks || []).some((b) => b && b.type === 'map'));
+    const contactMap = placeMap && place && !contactHasMap
+      ? (renderSiteBlocks([{ type: 'map', title: 'Find us', image: null } as SiteBlock], { esc, attr, safeHref, place, placeMap, noDds: true })[0]?.html || '')
+        .replace(/^<section\b[^>]*>/, '<div class="block-map ct-map">').replace(/<\/section>$/, '</div>')
+      : '';
     page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']]), ...aboutMore.ld], active: 'about', body: aboutBody(c, words) + aboutMore.html });
     if (noidx.has('about')) markNoindex('about/index.html');
     if (hasFaq) {
       page('/faq/', { ...seoOv('faq', `FAQ — ${i.business_name}`, `Answers to common questions about ${i.business_name}.`), ld: [ldFaq(c)], active: 'faq', body: faqBody(c) });
       if (noidx.has('faq')) markNoindex('faq/index.html');
     }
-    page('/contact/', { ...seoOv('contact', `Contact & Hours — ${i.business_name}`, goesOut(c) ? `Phone, hours and the places ${i.business_name} serves.` : words.contactDescription(i.business_name)), ld: [ldBiz, ...ldPlaces(c, site, v.schemaType), ...contactMore.ld], active: 'contact', body: contactBody(look, c, site, words) + contactMore.html });
+    page('/contact/', { ...seoOv('contact', `Contact & Hours — ${i.business_name}`, goesOut(c) ? `Phone, hours and the places ${i.business_name} serves.` : words.contactDescription(i.business_name)), ld: [ldBiz, ...ldPlaces(c, site, v.schemaType), ...contactMore.ld], active: 'contact', body: contactBody(look, c, site, words, contactMap) + contactMore.html });
     if (noidx.has('contact')) markNoindex('contact/index.html');
     page('/thanks/', { title: `Thank you — ${i.business_name}`, description: `Your message to ${i.business_name} was sent.`, ld: [], active: 'contact', body: band(look, `<h1>Thank you — your message was sent.</h1><p class="tagline">${esc(i.business_name)} will get back to you soon.</p><div class="cta-row"><a class="btn" href="/">Back to the site</a></div>`) });
     files['thanks/index.html'] = (files['thanks/index.html'] as string).replace('</title>', '</title>\n<meta name="robots" content="noindex">');
@@ -1237,7 +1253,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       for (const p of c.posts) {
         page(`/updates/${p.slug}/`, {
           title: `${p.title} — ${i.business_name}`, description: p.excerpt || postWords(p.body_md) || siteDesc,   // builder item 475: a post's own words, not the home page's
-          ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p)],
+          ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p, ogImg)],
           ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone, endAction(c, v))),   // builder item 474: a post ends with the site's main action
         });
         if (p.noindex) markNoindex(`updates/${p.slug}/index.html`);
@@ -1252,13 +1268,19 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Multi-page: the owner's own pages, each rendered with the SAME shell/nav/footer
     // and the shared block engine — so a custom page is a first-class page of the site.
     // (Their slugs never take a built-in page's: lib/page_ops.ts RESERVED_PAGE_SLUGS.)
+    // builder item 747 (review Dec 13, 25 #20i): a reviews wall on a page of its own (the ready-made
+    // Reviews page) told Google nothing, since only the home page's was read. With none on the home
+    // page, the first own page with one carries the business with its reviews.
+    let reviewsShown = !!rSchema;
     for (const cp of (c.settings?.pages || [])) {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
-      const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place });
+      const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap });
+      const cpReviews = reviewsShown ? null : reviewsSchema(cp.blocks, snapshot.created_at);
+      if (cpReviews) reviewsShown = true;
       page(`/${cp.slug}/`, {
         ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(ownWords(cp.blocks)) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),
         ogImage: firstPhoto(cp.blocks),
-        ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
+        ld: [ldCrumbs(site, [[i.business_name, '/'], [cp.title, `/${cp.slug}/`]]), ...(cpReviews ? [{ ...ldBiz, ...cpReviews }] : []), ...cblocks.flatMap((b) => (b.ld ? [b.ld] : []))],
         active: `page:${cp.slug}`,
         body: `${band(look, `<h1>${esc(cp.title)}</h1>`)}${cblocks.map((b, k) => (k ? b.html : onceNamed(b.html, cp.title))).join('')}`,
       });

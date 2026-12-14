@@ -49,21 +49,31 @@ export function splitLine(line: string): string[] {
   return s.split(/\s+/).filter(Boolean);
 }
 const looksLikeAddress = (v: string) => /^(https?:\/\/|\/|www\.)/i.test(v) || /^[a-z0-9-]+(\.[a-z0-9-]+)+\//i.test(v);
+/** Builder item 732 (review Dec 13, L08 #9): a first line is a heading only when it reads like one:
+ *  no slash, dot, hyphen or underscore in either cell, and a heading's word in one ("Old URL",
+ *  "from", "Where it goes"). "about-us, about" is a pair of bare names, old addresses everywhere else. */
+const HEADING_WORD = /\b(?:old|new|url|urls|from|to|address|addresses|link|links|path|paths|page|pages|redirect|redirects|forward|forwards|source|destination|target|before|after|where|goes)\b/i;
+// (PR 703 review S8: both cells must read as a heading's words, and a line left out says so in the plan)
+const looksLikeHeading = (cells: string[]) => cells.length >= 2 && cells.slice(0, 2).every((c) => !looksLikeAddress(c) && !/[/.\-_]/.test(c) && HEADING_WORD.test(c));
 
-/** Read a pasted list or a CSV file's text. A first line that isn't addresses ("Old URL,
- *  New URL") is a heading and is left out; a line starting with # is a note. */
+/** Read a pasted list or a CSV file's text. A first line that reads as a heading ("Old URL,
+ *  New URL") is left out; a line starting with # is a note. Past IMPORT_MAX_LINES, the lines not
+ *  read are counted in one problem row, so the plan says so (item 732). */
 export function parseRedirectList(text: unknown): { pairs: ImportPair[]; problems: ParseProblem[] } {
   const pairs: ImportPair[] = [], problems: ParseProblem[] = [];
-  const lines = String(text ?? '').replace(/^﻿/, '').split(/\r?\n/).slice(0, IMPORT_MAX_LINES);
+  const all = String(text ?? '').replace(/^﻿/, '').split(/\r?\n/);
+  const lines = all.slice(0, IMPORT_MAX_LINES);
+  const unread = all.slice(IMPORT_MAX_LINES).filter((x) => x.trim() && !x.trim().startsWith('#')).length;
   let first = true;
   lines.forEach((raw, i) => {
     const t = raw.trim();
     if (!t || t.startsWith('#')) return;
     const cells = splitLine(t);
-    if (first) { first = false; if (cells.length >= 2 && !looksLikeAddress(cells[0]) && !looksLikeAddress(cells[1])) return; }
+    if (first) { first = false; if (looksLikeHeading(cells)) { problems.push({ line: i + 1, text: t.slice(0, 200), reason: 'Read as the list’s heading and left out. If it is an old address and where it goes, put a heading line above it.' }); return; } }
     if (cells.length < 2) { problems.push({ line: i + 1, text: t.slice(0, 200), reason: 'Needs two addresses: the old one, then where it goes now.' }); return; }
     pairs.push({ line: i + 1, from: cells[0], to: cells[1] });
   });
+  if (unread) problems.push({ line: IMPORT_MAX_LINES + 1, text: `Lines ${IMPORT_MAX_LINES + 1} on`, reason: `${unread} more ${unread === 1 ? 'line was' : 'lines were'} not read: a list takes ${IMPORT_MAX_LINES.toLocaleString('en-US')} lines at most. Add the rest as a second list.` });
   return { pairs, problems };
 }
 

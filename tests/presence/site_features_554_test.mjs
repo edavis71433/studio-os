@@ -82,7 +82,10 @@ const html = (blocks, now) => renderSiteBlocks(resolveBlockMedia(validateBlocks(
   ok('before its first night: “Every Tuesday”, from its first date', before.includes('Every Tuesday<span class="ev-time">from <time datetime="2026-12-08">Dec 8</time></span>') && before.includes('class="ev-when ev-weekly"'));
   const after = html([stored], '2027-02-20T18:00:00Z');
   ok('long after: still listed, “Every Tuesday” alone; a one-off night has come off', after.includes('Every Tuesday<span class="ev-time" data-dds-field="items.0.time">19:00</span>') && !after.includes('from <time') && !after.includes('Open house'));
-  const ld = renderSiteBlocks(resolveBlockMedia([stored], pic), ctx('2026-12-05T18:00:00Z'))[0].ld;
+  // builder item 773 (review Dec 13, 02 #11): Google needs an event's place, so an event without one is left
+  // out of what Google reads; here the business's address is the place, as on a site with a shopfront
+  const ld = renderSiteBlocks(resolveBlockMedia([stored], pic), { ...ctx('2026-12-05T18:00:00Z'), place: { name: 'The Corner Pub', address: '1 Main St, Burbank, CA' } })[0].ld;
+  ok('with no place at all (a business that goes to its customers), the nights are left out of Google’s data', !renderSiteBlocks(resolveBlockMedia([stored], pic), ctx('2026-12-05T18:00:00Z'))[0].ld);
   const ev = ld.itemListElement.find((x) => x.item.name === 'Trivia night').item;
   ok('Google is told it repeats each week on Tuesdays, from its first date and time', ev.eventSchedule?.repeatFrequency === 'P1W' && ev.eventSchedule.byDay === 'https://schema.org/Tuesday' && ev.eventSchedule.startDate === '2026-12-08' && ev.eventSchedule.startTime === '19:00' && ev.startDate === '2026-12-08T19:00');
 }

@@ -311,6 +311,37 @@ const leavingWorld = () => ({
   ok('7: Health counts them apart: 9 active, 2 paused while their sites are in the Trash, never payment trouble', bill.state === 'ok' && /^9 Studio OS plans active, all paid up\./.test(bill.detail) && /2 paused while their sites are in the Trash\.$/.test(bill.detail), bill.detail);
 }
 
+// ═══ 8. builder 668: the last day is the studio's own calendar day, not London's ═══
+// 4:30 PM on Dec 12 in Burbank is 00:30 on Dec 13 in UTC. Before, the route refused "today" as a
+// past day, the card said Dec 13 "has come", and the watch emailed "move it to the Trash" a day early.
+{
+  const EVENING = '2026-12-13T00:30:00.000Z';
+  moveClock(EVENING);
+  const world = () => ({ ...leavingWorld(), presence_locations: [{ site_id: STUDIO, timezone: 'America/Los_Angeles' }] });
+  eq('8: the studio’s day at 4:30 PM in Burbank is still Dec 12', await quiet(() => (L.studioToday ? L.studioToday(EVENING, STUDIO) : 'missing')), '2026-12-12');
+  db.reset({ presence_locations: [] });
+  eq('8: …a studio with no address of its own reads Pacific, never London', await quiet(() => (L.studioToday ? L.studioToday(EVENING, STUDIO) : 'missing')), '2026-12-12');
+  db.reset({ presence_locations: [{ site_id: STUDIO, timezone: 'America/New_York' }] });
+  eq('8: …a studio in New York has its own day (7:30 PM there)', await quiet(() => (L.studioToday ? L.studioToday(EVENING, STUDIO) : 'missing')), '2026-12-12');
+  db.reset({ presence_locations: [{ site_id: STUDIO, timezone: 'Europe/London' }] });
+  eq('8: …and a studio in London its own (Dec 13 there)', await quiet(() => (L.studioToday ? L.studioToday(EVENING, STUDIO) : 'missing')), '2026-12-13');
+
+  db.reset(world()); sent.length = 0;
+  const r = await quiet(() => leavingRoute(req('POST', { until: '2026-12-12', pack: false }), 'POST', SITE, member, principal, { id: STUDIO }, {}, EVENING));
+  ok('8: picking today at 4:30 PM in Burbank is kept, not "Pick a day from today on."', r.status === 200 && db.tables.presence_agency_clients[0].leaving_until === '2026-12-12', String(r.status));
+  ok('8: …with the box unticked no email goes to the client', !sent.some((x) => x.to === 'sam@bakery.test'));
+
+  db.reset(world()); sent.length = 0;
+  db.tables.presence_sites[0].custom_domain = null;
+  db.tables.presence_agency_clients[0] = { ...db.tables.presence_agency_clients[0], leaving_until: '2026-12-13', leaving_told: {} };
+  const w = await quiet(() => runLeavingWatch(EVENING));
+  ok('8: the watch at 4:30 PM in Burbank says nothing a day early', w.looked === 1 && !sent.some((x) => x.to === 'studio@studio.test') && !db.tables.presence_agency_clients[0].leaving_told?.due_at, JSON.stringify([w, sent.map((x) => x.subject)]));
+  moveClock('2026-12-13T21:00:00.000Z');   // past the watch's 20-hour gap
+  await quiet(() => runLeavingWatch(new Date().toISOString()));
+  ok('8: …and at 1 PM on Dec 13 in Burbank the day has come', sent.some((x) => x.to === 'studio@studio.test' && /last day is here/.test(x.subject)), JSON.stringify(sent.map((x) => x.subject)));
+  moveClock(NOW);
+}
+
 restoreClock();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

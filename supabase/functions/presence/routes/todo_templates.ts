@@ -77,9 +77,18 @@ export async function handleDealTasksFromTemplate(req: Request, site: SiteRow, _
   if (!list) return json({ error: 'not_found', message: 'That list isn’t here any more.' }, 404, cors);
   const today = callerToday(new URL(req.url).searchParams.get('today'), new Date().toISOString());
   const todos = todosFromList(list, today);
+  // sales item 342 (L16 #19e): the same list a second time within two minutes (a second press, or a retry after a
+  // slow answer) is the first one again, not a second copy: every to-do of the list already open there, just made
+  const since = encodeURIComponent(new Date(Date.now() - 120_000).toISOString());
+  const recent = await svc(`presence_deal_tasks?site_id=eq.${site.id}&deal_id=eq.${dealId}&status=eq.open&created_at=gte.${since}&select=title&limit=200`).catch(() => null);
+  if (recent && recent.ok) {
+    const have = new Set(rows(recent).map((t: any) => String(t.title || '')));
+    if (todos.length && todos.every((t) => have.has(String(t.title)))) return json({ data: { added: 0, already: true, list: list.name } }, 200, cors);
+  }
+  const madeAt = new Date().toISOString();   // the same moment the repeat check above reads
   // one insert for the whole list: it lands together or not at all
   const ins = await svc('presence_deal_tasks', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify(todos.map((t) => ({ site_id: site.id, deal_id: dealId, title: t.title, due_date: t.due_date, status: 'open' }))) });
+    body: JSON.stringify(todos.map((t) => ({ site_id: site.id, deal_id: dealId, title: t.title, due_date: t.due_date, status: 'open', created_at: madeAt }))) });
   if (!ins.ok || !rows(ins).length) return json({ error: 'write_failed', message: 'The to-dos weren’t added — please try again.' }, 502, cors);
   return json({ data: { added: rows(ins).length, list: list.name } }, 201, cors);
 }

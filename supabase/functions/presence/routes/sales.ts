@@ -38,7 +38,7 @@ import { readReservedJsonOrThrow, readReservedJson, writeReservedJson, updateRes
 import { normalizeGoalAi, goalProgress } from '../lib/sales_ai.ts';
 import { normalizeStageNames, stageLabels, loadStageLabels, forgetStageLabels, renameMovedTo, DEFAULT_STAGE_LABEL, normalizeStageChances, stageChances, loadStageChances, forgetStageChances, expectedValue, DEFAULT_STAGE_CHANCE } from '../lib/stage_names.ts';
 import { validateRetainerInput, mergeRetainerState, retainerSubscriptionIds, type RetainerState } from '../commerce/retainers.ts';
-import { leftToBill, billedGroups, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120, 220
+import { leftToBill, billedGroups, moneyBackWords, reuseDecision, retainerPaid, retainerPayments, linesFromProposal } from '../lib/invoice_billing.ts';   // sales items 107, 108, 81, 120, 220, 343
 import { editionFor } from '../commerce/catalog.ts';
 import type { PlanKey } from '../commerce/catalog.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
@@ -46,7 +46,7 @@ import { signDocToken, readDocToken, lastingRecord, renderDocument, invoiceNo, d
 import { documentPdf, pdfFileName } from '../lib/doc_pdf.ts';   // sales item 82: the same documents as real PDFs
 import { docContextFor } from '../lib/doc_context.ts';   // sales item 81: from, billed to, dates, part payments
 import { declineReason, declineWords, validSignerEmail, maskEmail, agreementHtml } from '../lib/agreement_layout.ts';   // sales item 88
-import { normalizeSchedule, scheduleView, signingPart, partsAtSigning, partsIntoAgreement, type SchedulePart } from '../lib/proposal_schedule.ts';   // sales item 106
+import { normalizeSchedule, scheduleView, signingPart, partsAtSigning, partsIntoAgreement, planIntoAgreement, type SchedulePart } from '../lib/proposal_schedule.ts';   // sales items 106, 349
 import { readPage, checkChoice, defaultChoice, lineItemsFor, withChosen, choiceWords, hasChoices } from '../lib/proposal_page.ts';   // sales item 178
 import { pageForView } from './proposal_pages.ts';   // sales item 178: the page, with its cover photo's link
 import {
@@ -54,7 +54,7 @@ import {
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
   summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter,
-  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents,
+  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
 import {
@@ -2058,7 +2058,7 @@ export async function handleSalesServices(req: Request, site: SiteRow, principal
  *  accepted at $3,450 got an agreement for $3,000 and a $1,500 deposit. The newest proposal
  *  the client has seen (accepted first, else sent; never a draft or a revised-away one) wins;
  *  with none, the deal's value as before. `differs` says the two disagree, for the warning. */
-export async function dealPriceCents(siteId: string, deal: { id?: unknown; expected_value_cents?: unknown } | null): Promise<{ cents: number; from: 'proposal' | 'deal'; proposal_cents: number | null; differs: boolean }> {
+export async function dealPriceCents(siteId: string, deal: { id?: unknown; expected_value_cents?: unknown } | null): Promise<{ cents: number; from: 'proposal' | 'deal'; proposal_cents: number | null; differs: boolean; plan?: ProposalMeta['recurring'] }> {
   const typed = Math.max(0, Math.trunc(Number(deal?.expected_value_cents)) || 0);
   if (!deal?.id || !UUID_RE.test(String(deal.id))) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
   const list = rows(await svc(`presence_proposals?deal_id=eq.${deal.id}&site_id=eq.${siteId}&status=in.(accepted,sent)&deleted_at=is.null&select=status,line_items&order=created_at.desc&limit=20`).catch(() => ({ ok: false, json: [] })))
@@ -2068,8 +2068,10 @@ export async function dealPriceCents(siteId: string, deal: { id?: unknown; expec
   const total = Math.min(1_000_000_00, proposalTotals(p.line_items).total_cents);
   // sales item 331: a proposal whose price is only a plan (each month or year) has no project fee or deposit; the
   // deal's value counts the plan's first year once they accept, and is never printed or billed as a fee
-  if (!(total > 0)) return acceptedValueCents(p.line_items).plan ? { cents: 0, from: 'proposal', proposal_cents: null, differs: false } : { cents: typed, from: 'deal', proposal_cents: null, differs: false };
-  return { cents: total, from: 'proposal', proposal_cents: total, differs: typed > 0 && typed !== total };
+  // sales item 349: the plan rides along, so the agreement can say it (planIntoAgreement)
+  const plan = acceptedValueCents(p.line_items).plan ? normalizeRecurring(splitLineItems(p.line_items).meta?.recurring) : null;
+  if (!(total > 0)) return plan ? { cents: 0, from: 'proposal', proposal_cents: null, differs: false, plan } : { cents: typed, from: 'deal', proposal_cents: null, differs: false };
+  return { cents: total, from: 'proposal', proposal_cents: total, differs: typed > 0 && typed !== total, ...(plan ? { plan } : {}) };
 }
 
 async function fillPlaceholders(siteId: string, deal: any, text: string): Promise<string> {
@@ -2084,6 +2086,7 @@ async function fillPlaceholders(siteId: string, deal: any, text: string): Promis
   // sales item 106: a proposal paid in parts rewrites the standard half-and-half passages
   const plan = deal?.id ? await proposalSchedule(siteId, deal.id).catch(() => null) : null;
   if (plan) text = partsIntoAgreement(text, plan.parts, plan.total_cents).text;
+  if (price?.plan) text = planIntoAgreement(text, price.plan, price.cents).text;   // sales item 349: the plan they accepted, in the agreement
   return applyPlaceholders(text, buildPlaceholderValues({ deal, contact, studioName, tz }));
 }
 
@@ -2313,29 +2316,34 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // proposal's final total (after discount and tax): every invoice already raised
   // on the deal, a deposit included, comes off first. It used to bill the whole
   // total again, or quietly re-send an older open invoice instead.
-  let fromProposal: { total_cents: number; billed_cents: number; left_cents: number } | null = null;
+  let fromProposal: { total_cents: number; billed_cents: number; left_cents: number; back_cents?: number; at_stake_cents?: number } | null = null;
   let lines: Array<{ label: string; qty: number; amount_cents: number }> | null = null;   // sales item 81
   if (amountCents === null && !typed) {
     const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
     if (prop) {
-      const billedQ = (cols: string) => svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=${cols}&order=created_at.asc&limit=500`);
-      let ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents');   // sales item 220: the late fee (APPLY-0250)
-      if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose,number,payment_for');   // before APPLY-0250
-      if (!ir.ok) ir = await billedQ('id,amount_cents,status,recurring_id,title,purpose');   // before APPLY-0167
-      if (!ir.ok) ir = await billedQ('amount_cents,status');   // before APPLY-0145
-      if (!ir.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      // sales item 343: what came back (refunded_cents, dispute_status, the deal's refunds and disputes)
+      // is read with it, so only money kept counts; every pack these columns need is long applied
+      const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status&order=created_at.asc&limit=500`);
+      const back = ir.ok ? await svc(`presence_money_returns?site_id=eq.${site.id}&deal_id=eq.${dealId}&select=invoice_id,kind,status,amount_cents,counted_cents,happened_at,closed_at&order=happened_at.asc&limit=500`) : null;
+      if (!ir.ok || !back || !back.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       // sales item 220: what each invoice carried in costs paid for the customer is no piece of the
       // job's price either (the costs table says which invoice each one went on)
       const costOn = await (await import('./costs.ts')).costsByInvoice(site.id, dealId);
       if (costOn === null) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       for (const i of rows(ir)) i.cost_cents = costOn.get(String(i.id)) || 0;
-      fromProposal = leftToBill(proposalTotals(prop.line_items).total_cents, rows(ir));
+      fromProposal = leftToBill(proposalTotals(prop.line_items).total_cents, rows(ir), rows(back));
       if (fromProposal.billed_cents > 0 && fromProposal.left_cents < 50) return json({ error: 'fully_billed', message: `The accepted proposal (${usd2(fromProposal.total_cents)}) is already billed in full. Enter an amount to bill something else.` }, 422, cors);
       amountCents = fromProposal.left_cents;
+      // sales item 343: money that went back is billed again only once the form has named it (a refund
+      // is sometimes a discount); a page that didn't name it is told here, before anything is saved
+      if ((fromProposal.back_cents || 0) > 0 && b.money_back_seen !== true) {
+        const words = moneyBackWords(rows(ir), rows(back), await studioZone(site.id).catch(() => ''));
+        return json({ error: 'money_went_back', amount_cents: amountCents, back_cents: fromProposal.back_cents, message: words.join(' ') }, 409, cors);
+      }
       // sales item 81: the invoice carries the proposal's lines, and what was billed before
       // comes off by name ("Less deposit #0012"); a part payment counts with its invoice, and
-      // the late fee and costs it carried stay with it (sales item 220)
-      const billed = billedGroups(rows(ir)).filter((g) => g.job_cents > 0).map((g) => {
+      // the late fee and costs it carried stay with it (sales item 220); only what was kept comes off (343)
+      const billed = billedGroups(rows(ir), rows(back)).filter((g) => g.job_cents > 0).map((g) => {
         const i = g.row || {};
         return {
           label: `${i.purpose === 'deposit' ? 'deposit' : 'invoice'}${i.number ? ' ' + invoiceNo(i.number) : ''}${i.title && !/^(deposit|invoice)$/i.test(String(i.title).trim()) && !i.payment_for ? ` (${String(i.title).slice(0, 60)})` : ''}`,
@@ -2391,7 +2399,14 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     // sales item 312: "Save without sending" meeting an open one is a save, not a send: it answered
     // "already sent a moment ago, link copied" and made nothing. Say what happened, in a save's words
     if (b.send === false) return json({ error: 'already_open', open_invoice: inv, amount_cents: amountCents, message: `Nothing was saved: this deal already has an open ${what} for ${usd2(inv.amount_cents)}${invoiceNotSent(inv) ? ', not sent yet' : ''}. Open that one, or press Save another.` }, 409, cors);
-    const decision = reuseDecision(inv, amountCents, Date.now());
+    let decision = reuseDecision(inv, amountCents, Date.now());
+    // Dec 13 2026 review, 04 #15 (sales item 362): Send again after a failed pay link. The first try saved the invoice
+    // with the costs riding on it and marked them billed, so this try's amount has none and read as a different
+    // invoice ("There's already an open invoice for $X"). The same invoice with its costs is the one to finish
+    if (decision === 'mismatch' && !inv.stripe_url && !costs.length) {
+      const rode = (await (await import('./costs.ts')).costsByInvoice(site.id, dealId).catch(() => null))?.get(String(inv.id)) || 0;
+      if (rode > 0 && Math.round(Number(inv.amount_cents) || 0) === amountCents + rode) { decision = 'repair'; amountCents = Math.round(Number(inv.amount_cents) || 0); }
+    }
     if (decision === 'mismatch') {
       const wanted = fromProposal ? ` What’s left of the accepted proposal is ${usd2(amountCents)}.` : '';
       return json({ error: 'amount_mismatch', open_invoice: inv, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal.${wanted} Resend that one, or send another for ${fromProposal ? usd2(amountCents) : 'the new amount'}.` }, 409, cors);
@@ -2423,7 +2438,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       payUrl = link.url; repaired = true;
       await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
     } catch {
-      return json({ data: { ...inv, stripe_url: null }, warning: 'link_failed', message: 'Invoice saved, but the payment link didn’t generate — tap Send again (it will finish this same invoice, not make another).' }, 200, cors);
+      // sales item 362 (04 #15): the way to finish it is the invoice's own Send, which never makes another; pressing
+      // "+ Invoice" again asked about a second invoice once costs had ridden on this one
+      return json({ data: { ...inv, stripe_url: null }, warning: 'link_failed', message: 'Invoice saved, but the payment link didn’t generate. Press Send on it in the list to finish this same invoice; it won’t make another.' }, 200, cors);
     }
   }
   // Email throttle: a reuse within 2 minutes of the last touch is a double-tap,
@@ -2461,7 +2478,9 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
 
   // Total to schedule: explicit > accepted proposal subtotal > the deal's own value.
-  let total: number | null = Number.isFinite(Number(b.total_cents)) ? Math.trunc(Number(b.total_cents)) : null;
+  // sales item 349 (L15 #19a): an emptied total (null, '') is "not given", and the proposal's is used; Number('') is 0
+  const givenTotal = b.total_cents !== undefined && b.total_cents !== null && String(b.total_cents).trim() !== '';
+  let total: number | null = givenTotal && Number.isFinite(Number(b.total_cents)) ? Math.round(Number(b.total_cents)) : null;
   if (total === null) {
     const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
     total = prop ? proposalTotals(prop.line_items).total_cents : (Number(deal.expected_value_cents) || null);
@@ -2691,6 +2710,12 @@ export async function handleSalesRetainer(req: Request, site: SiteRow, principal
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return json({ error: 'not_found' }, 404, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  // sales item 349 (review 04 #2): left blank, the retainer starts from the plan they accepted (amount and how often)
+  if (b.amount_cents === undefined || b.amount_cents === null || String(b.amount_cents).trim() === '') {
+    const acc = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items&order=decided_at.desc&limit=1`))[0];
+    const plan = acc ? acceptedValueCents(acc.line_items).plan : null;
+    if (plan) b = { ...b, amount_cents: plan.cents, interval: b.interval || plan.every };
+  }
   const v = validateRetainerInput(b.amount_cents, b.interval);
   if (!v.ok) return json({ error: 'validation', message: v.error }, 422, cors);
   const prior: Partial<RetainerState> | null = (deal.retainer && typeof deal.retainer === 'object') ? deal.retainer : null;
@@ -2734,7 +2759,14 @@ export async function handleSalesRetainer(req: Request, site: SiteRow, principal
     return json({ error: 'link_failed', message: 'We couldn’t set up the retainer link — please try again.', detail: String((e as Error).message || e) }, 502, cors);
   }
   const withLink = mergeRetainerState(pending, { stripe_payment_link_id: link.id, checkout_url: link.url }, now);
-  await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ retainer: withLink }) });
+  const kept = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ retainer: withLink }) });
+  if (!kept.ok || !rows(kept)[0]) {
+    // Dec 13 2026 review, L15 #7 (sales item 339): a link not kept on the deal was still emailed, and a second press
+    // made a second live link that nothing could switch off. It is switched off now, and nothing is sent
+    await deactivatePaymentLink(link.id).catch(() => false);
+    await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ retainer: prior && prior.status !== 'canceled' ? prior : null }) }).catch(() => {});
+    return json({ error: 'write_failed', message: 'The retainer link didn’t save, so it was switched off and nothing was sent. Try again in a moment.' }, 502, cors);
+  }
   const emailed = await emailRetainerLink(site.id, dealId, link.url, v.value.amount_cents, v.value.interval);
   return json({ data: { retainer: withLink, url: link.url, emailed } }, 201, cors);
 }
@@ -2840,6 +2872,19 @@ export async function handleSalesContractTerm(req: Request, site: SiteRow, princ
   return json({ data: { term_end: raw || null } }, 200, cors);
 }
 
+/** Sales item 349 (review 04 #2): the studio's line when the client accepted a plan by the month or
+ *  year. It said only "Prepare the agreement", and the monthly charge started only if the studio
+ *  remembered to set up the retainer and typed the same number. '' when there is no plan. Pure. */
+export function planWords(a: { one_time_cents?: number; plan?: { cents?: number; every?: string } | null } | null | undefined): string {
+  const c = Math.max(0, Math.round(Number(a?.plan?.cents) || 0)), every = a?.plan?.every === 'year' ? 'year' : 'month';
+  if (!c) return '';
+  const m = (x: number) => '$' + Math.floor(x / 100).toLocaleString('en-US') + (x % 100 ? '.' + String(x % 100).padStart(2, '0') : '');
+  const once = Math.max(0, Math.round(Number(a?.one_time_cents) || 0));
+  return once > 0
+    ? `The client accepted your proposal: ${m(once)}, then ${m(c)} a ${every}. Prepare the agreement to sign, and set up the retainer for the ${m(c)} a ${every} from the deal (its amount is filled in).`
+    : `The client chose a plan of ${m(c)} a ${every}, with no one-time fee. Set up the retainer from the deal (its amount is filled in), and prepare the agreement to sign.`;
+}
+
 /** W1: a client just accepted a proposal / signed a contract via the token link.
  *  The deal advanced, but the studio has no live surface telling them so — they'd
  *  only find out by opening Pipeline and clicking each deal. Raise ONE notice on
@@ -2853,7 +2898,7 @@ export async function handleSalesContractTerm(req: Request, site: SiteRow, princ
  *  runSalesDocReminders was nudging about, so the `remind:<doc>` follow-up row
  *  goes here. It rides this helper because this is the one place that has
  *  already resolved the site's client_id — the clear costs no extra read. */
-async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' | 'signed', docId?: string): Promise<boolean> {
+async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' | 'signed', docId?: string, accepted?: { one_time_cents: number; plan: { cents: number; every: 'month' | 'year' } | null }): Promise<boolean> {
   try {
     const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
     if (!site?.client_id) return false; // no owning client → nowhere calm to surface it
@@ -2861,7 +2906,7 @@ async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' 
     const headline = event === 'signed' ? `Agreement signed — ready to convert ${title}` : `Proposal accepted — ${title}`;
     const body = event === 'signed'
       ? 'The client signed. Convert them to a customer to provision their workspace whenever you’re ready.'
-      : 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.';
+      : planWords(accepted) || 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.';
     const fresh = await raiseNotice({ siteId, clientId: site.client_id, kind: 'deal_signed', period: `${event}:${dealId}`, headline, body });
     // "Proposal accepted — prepare the agreement" is done once the agreement is
     // signed; leaving it up listed both steps side by side (sales review B3).
@@ -2890,12 +2935,12 @@ async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' 
  *  already left draft (a send landed first). Shared by the per-document send
  *  and the one-link send below — ONE transition, two doors. */
 async function markProposalSent(site: SiteRow, principal: Principal, p: any): Promise<any | null> {
-  const up = await svc(`presence_proposals?id=eq.${p.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso() }) });
+  // The 30-day expiry is written with the status flip, in one write. The signing link already carries a
+  // 30-day token; this makes the expiry explicit and blocks a late acceptance after the window closes.
+  // Sales item 355 (22 #3b, 04 #14d, L15 #19b): it was a second write started and never waited for, so
+  // if it was lost the proposal never expired
+  const up = await svc(`presence_proposals?id=eq.${p.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso(), expires_at: new Date(Date.now() + 30 * 86400000).toISOString() }) });
   if (!up.ok || !rows(up)[0]) return null;
-  // Default a 30-day expiry on send (best-effort; no-ops before migration 0107). The
-  // signing link already carries a 30-day token — this makes the expiry explicit and
-  // blocks a late acceptance after the window closes.
-  svc(`presence_proposals?id=eq.${p.id}&site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ expires_at: new Date(Date.now() + 30 * 86400000).toISOString() }) }).catch(() => {});
   await dealEvent(site.id, p.deal_id, 'proposal_sent', principal, { detail: { proposal_id: p.id } });
   // move the deal to 'proposal' if it's earlier (guarded; records the stage change)
   await advanceStage(site.id, p.deal_id, 'proposal', ['lead', 'qualified'], principal);
@@ -2908,6 +2953,10 @@ async function markContractSent(site: SiteRow, principal: Principal, c: any): Pr
   const up = await svc(`presence_contracts?id=eq.${c.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso() }) });
   if (!up.ok || !rows(up)[0]) return { row: null, deposit: { minted: false } };
   await dealEvent(site.id, c.deal_id, 'contract_sent', principal, { detail: { contract_id: c.id } });
+  // sales item 369: Agreement out, now that one is, once no proposal is still waiting for their answer (sent with
+  // the proposal in one link, it moves when they accept, as before)
+  const waiting = rows(await svc(`presence_proposals?deal_id=eq.${c.deal_id}&site_id=eq.${site.id}&status=eq.sent&deleted_at=is.null&select=line_items&limit=20`).catch(() => ({ json: [] }))).filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  if (!waiting.length) await advanceStage(site.id, c.deal_id, 'contract', ['lead', 'qualified', 'proposal'], principal);
   // The agreement just promised a 50% deposit — make sure the sign page can
   // collect it (see ensureDepositForContractSend; at most once, never $0).
   const deposit = await ensureDepositForContractSend(site, principal, rows(up)[0], true);
@@ -3082,8 +3131,13 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   await dealEvent(tok.site_id, dealId, 'proposal_decided', sys, { detail: { proposal_id: id, decision, ...(yesName ? { name: yesName } : {}), ...(chosen && chosen.words ? { chose: chosen.words } : {}), ...(acceptedCents > 0 ? { total_cents: acceptedCents } : {}), ...(backfilledCents ? { value_backfilled_cents: backfilledCents } : {}), ...(wasCents ? { value_was_cents: wasCents } : {}), ...(firstYear ? { value_first_year: firstYear } : {}), ...(decision === 'declined' && (reason || note) ? { reason, note } : {}) } });
   if (yesName) await keepEvidence(tok.site_id, dealId, 'proposal', id, yesName, req);   // sales item 184
   if (decision === 'accepted') {
-    await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
-    await raiseDealReady(tok.site_id, dealId, 'accepted', id);   // W1: tell the studio (and clear the proposal's reminder row)
+    // sales item 369: the deal moves to Agreement out only once an agreement is out. Accepting moved it there with
+    // none written, and its tips said "Check they've signed". Until one is sent it stays where its tips say "The
+    // day they say yes, send the agreement" (sending one moves it, markContractSent)
+    const out = rows(await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${tok.site_id}&status=in.(sent,signed)&deleted_at=is.null&select=id&limit=1`).catch(() => ({ json: [] })))[0];
+    if (out) await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
+    else await advanceStage(tok.site_id, dealId, 'proposal', ['lead', 'qualified'], sys);
+    await raiseDealReady(tok.site_id, dealId, 'accepted', id, acceptedValueCents(chosen ? chosen.line_items : p.line_items));   // W1: tell the studio (and clear the proposal's reminder row); sales item 349: a plan says to set up the retainer
   } else {
     // A decline deserves a heads-up too — silence here means the studio keeps
     // waiting on a deal that already said no. Best-effort, idempotent per deal.
@@ -3194,14 +3248,14 @@ export async function handleSalesContractCreate(req: Request, site: SiteRow, pri
 /** Sales item 106: the payment parts of the proposal an agreement goes with, when it is
  *  paid in parts: the accepted one, else (unless `acceptedOnly`) the newest one sent or
  *  drafted, since the proposal and the agreement often go out together on one link. */
-export async function proposalSchedule(siteId: string, dealId: string, acceptedOnly = false): Promise<{ parts: SchedulePart[]; total_cents: number } | null> {
-  const list = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=in.(accepted,sent,draft)&deleted_at=is.null&select=status,line_items&order=created_at.desc&limit=20`))
+export async function proposalSchedule(siteId: string, dealId: string, acceptedOnly = false): Promise<{ parts: SchedulePart[]; total_cents: number; since?: string; id?: string } | null> {
+  const list = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=in.(accepted,sent,draft)&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`))
     .filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
   const p = list.find((x: any) => x.status === 'accepted') || (acceptedOnly ? null : (list.find((x: any) => x.status === 'sent') || list.find((x: any) => x.status === 'draft')));
   if (!p) return null;
   const sch = normalizeSchedule(splitLineItems(p.line_items).meta.schedule ?? null);
   if (!sch.ok || !sch.parts) return null;
-  return { parts: sch.parts, total_cents: proposalTotals(p.line_items).total_cents };
+  return { parts: sch.parts, total_cents: proposalTotals(p.line_items).total_cents, ...(p.created_at ? { since: String(p.created_at) } : {}), ...(p.id ? { id: String(p.id) } : {}) };
 }
 /** What sending this agreement does about its deposit, worked out without changing anything, so
  *  the page can say it in the Send question (sales item 228) and the send can do exactly that.
@@ -3254,8 +3308,12 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
     const deal = planned.deal, deposit_cents = Number(planned.amount_cents) || 0;
     const first = planned.label && planned.label !== 'Deposit' ? { label: planned.label } : null;
     const description = withWork(first ? first.label : 'Deposit', await clientWorkName(site.id, deal.id));   // sales item 273
-    const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title: first ? first.label : 'Deposit', description, amount_cents: deposit_cents, currency: 'usd', purpose: 'deposit', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system' }) });
+    // sales item 342 (04 #14c): "at most once" was a read, then a write, so Send and a quick Copy link at the same
+    // moment could make two deposits. The deposit carries its agreement's once-only key (0601): a second one clashes
+    const row: Record<string, unknown> = { site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title: first ? first.label : 'Deposit', description, amount_cents: deposit_cents, currency: 'usd', purpose: 'deposit', status: 'open', due_date: null, created_by: principal.email || principal.userId || 'system', mint_key: `agreement-deposit:${String(contract?.id || '')}` };
+    let ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+    if (!ins.ok && (ins.status === 409 || String((ins.json as any)?.code || '') === '23505')) return { minted: false };   // the other press made it
+    if (!ins.ok && missingInsertColumns(ins.json, ins.text, ['mint_key']).length) { delete row.mint_key; ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }); }   // before 0601
     const inv = rows(ins)[0];
     if (!inv) return { minted: false };
     try {
@@ -3623,12 +3681,48 @@ async function signedPdfUrl(siteId: string, contract: any): Promise<string | nul
 export async function mintLaterParts(siteId: string, dealId: string, signedYmd: string): Promise<number> {
   const plan = await proposalSchedule(siteId, dealId, true);
   if (!plan) return 0;
-  const have = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=title,purpose,amount_cents,status&limit=100`));
-  if (have.some((i: any) => /^Part \d+ of /.test(String(i.title || '')) && !/^Part 1 of /.test(String(i.title || '')) && i.status !== 'void')) return 0;   // made already
+  const got = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=title,purpose,amount_cents,status,created_at&limit=100`);
+  if (!got.ok) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deal’s invoices couldn’t be read just then'); return 0; }   // sales item 349: a failed read is said, never "made already"
+  // sales item 349 (review 04 #12): only parts made for THIS proposal count as made; a second proposal on the same
+  // deal (new work) found the first one's "Part 2 of …" and made nothing, saying nothing
+  const all = rows(got);
+  const since = Date.parse(String(plan.since || '')) || 0;
+  const madeAt = (i: any) => Date.parse(String(i.created_at || '')) || 0;
+  const recent = all.filter((i: any) => !since || madeAt(i) >= since - 60_000);
+  if (recent.some((i: any) => /^Part \d+ of /.test(String(i.title || '')) && !/^Part 1 of /.test(String(i.title || '')) && i.status !== 'void')) return 0;   // made already
   // the deposit already on the deal decides: part 1 → the rest; none → every part; anything else → none.
   // Sales item 228: a voided deposit isn't the deal's deposit (a corrected agreement makes a fresh one)
-  const stages = partsAtSigning(plan.parts, plan.total_cents, signedYmd, have.filter((i: any) => i.purpose === 'deposit' && i.status !== 'void'));
-  if (!stages.length) return 0;
+  const isDeposit = (i: any) => i.purpose === 'deposit' && i.status !== 'void';
+  const deposits = recent.filter(isDeposit);
+  // PR 704 review, M1: a deposit made BEFORE this proposal is still this plan's part 1 when this proposal revised the
+  // one it was asked for, or when no other accepted proposal on the deal claims it. It was dropped with the filter
+  // above, so a revised plan billed part 1 again beside the paid deposit (a double charge). When it can't be told
+  // whose it is, nothing is made and the studio is told: a part is never made that could be a second charge.
+  const older = since ? all.filter((i: any) => isDeposit(i) && madeAt(i) < since - 60_000) : [];
+  if (older.length) {
+    const pq = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,status,decided_at,line_items&limit=50`);
+    if (!pq.ok) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deal’s proposals couldn’t be read just then, so it wasn’t clear whether its earlier deposit is this plan’s first part'); return 0; }
+    const props = rows(pq).map((x: any) => ({ id: String(x.id), status: String(x.status || ''), decided: Date.parse(String(x.decided_at || '')) || 0, from: String(splitLineItems(x.line_items).meta.revised_from || '') }));
+    // this proposal and the versions it revised
+    const line = new Set<string>();
+    for (let cur = props.find((x) => x.id === plan.id); cur && !line.has(cur.id); cur = cur.from ? props.find((x) => x.id === cur!.from) : undefined) line.add(cur.id);
+    const others = props.filter((x) => x.status === 'accepted' && !line.has(x.id));
+    let unclear = false;
+    for (const d of older) {
+      const otherWork = others.some((o) => o.decided && o.decided <= madeAt(d));   // asked for after earlier work was accepted
+      // a revision whose earlier version could have asked for it too: both could claim it, so whose it is can't be told
+      // (work A accepted, then B1 with its deposit, revised to B2 and accepted). Never a second part 1 on a guess
+      if (otherWork && line.size > 1) { unclear = true; continue; }
+      if (otherWork) continue;   // that earlier work's deposit
+      if (line.size > 1 || !others.length) { deposits.push(d); continue; }   // a revision's, or nobody else's: this plan's part 1
+      unclear = true;
+    }
+    if (unclear) { await planNotMade(siteId, dealId, String(plan.since || ''), 'a deposit on the deal was asked for before this proposal, and it isn’t clear whether it was for this work or for earlier work'); return 0; }
+  }
+  const stages = partsAtSigning(plan.parts, plan.total_cents, signedYmd, deposits);
+  // sales item 349 (04 #12): the deposit isn't the plan's part 1 (changed, or part paid before the signature): the
+  // parts were not made, and the studio is told so, never left to notice the money not asked for
+  if (!stages.length) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deposit on the deal isn’t the plan’s first part (it was changed, or part of it was paid before the signature)'); return 0; }
   const deal = await loadDeal(siteId, dealId);
   if (!deal) return 0;
   const work = await clientWorkName(siteId, dealId);   // sales item 273
@@ -3636,6 +3730,17 @@ export async function mintLaterParts(siteId: string, dealId: string, signedYmd: 
     title: st.label, description: withWork(st.label, work), amount_cents: st.amount_cents, currency: 'usd', purpose: st.purpose || 'service', status: 'open', due_date: st.due_date ?? null, created_by: 'payment-plan',
     send_on_due: st.send_on_due === true }));   // sales item 238: a part set to go by itself (APPLY-0452)
   return rows(await insertPlanRows(made)).length;
+}
+/** Sales item 349 (review 04 #12): a Needs you line when signing made none of a plan's later parts. */
+async function planNotMade(siteId: string, dealId: string, since: string, why: string): Promise<void> {
+  try {
+    const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
+    if (!site?.client_id) return;
+    const title = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=title&limit=1`))[0]?.title || 'a deal';
+    await raiseNotice({ siteId, clientId: site.client_id, kind: 'invoice_void_paid', period: `plannotmade:${dealId}:${since.slice(0, 19)}`,
+      headline: `The later parts weren’t made: ${title}`.slice(0, 140),
+      body: `The agreement is signed, but the payment plan’s later parts weren’t made as invoices, because ${why}. Set up the plan on the deal so the client is asked for them.` });
+  } catch { /* the deal's billing still shows what is left to bill */ }
 }
 /** Sales item 238: write a plan's invoices in one insert. Every row carries send_on_due, true or
  *  false: PostgREST refuses a many-row insert whose rows don't all have the same keys (PGRST102),
@@ -4271,16 +4376,30 @@ export async function sendCustomerInvite(siteId: string, email: string, _isNewLo
     emailPreheader('One place for your website, your project and your papers. Press the button to come in.') +
     emailBand(studioName ? 'Your client portal' : '', studioName ? `${studioName} invited you` : 'Your client portal') +   // item 348: the band has a title, never a bare "Welcome"
     `<p>${first ? `Hi ${first.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))},` : 'Welcome,'} your client portal is ready. It’s the one place where we work together from here:</p>` +
-    `<ul style="margin:8px 0;padding-left:20px">` +
-    `<li>watch your project’s progress as it happens</li>` +
-    `<li>send messages straight to ${studioName ? studioName.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)) : 'us'}</li>` +
-    `<li>share files and approve work</li>` +
-    `<li>see every invoice and payment in one place</li>` +
-    `</ul>` +
+    `<ul style="margin:8px 0;padding-left:20px">` + (await inviteParts(siteId, studioName)).map((li) => `<li>${li}</li>`).join('') + `</ul>` +
     cta +
     `<p style="font-size:13px;color:#6b6478">You can sign in any time at <a href="${base}/portal.html?studio=${siteId}">your portal</a>. If anything looks off, just reply to this email.</p>`,   // builder list item 59: the sign-in page shows the studio's name and logo
   brand, { critical: true, asBusiness: true, siteId, keep: 'sign_in' }).catch(() => false);   // login access = transactional; a message to the studio — their answer lands in the Inbox
   return left === true;
+}
+
+/** Builder 709 (review 05 #12): what the invite promises, from the parts this studio has on. The list
+ *  promised messages, files and invoices whatever the studio had switched off. A failed read promises
+ *  only the project, never a part that may be off. */
+export async function inviteParts(studioSiteId: string, studioName: string): Promise<string[]> {
+  const who = studioName ? studioName.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)) : 'us';
+  let off: string[] | null = null;
+  try {
+    const [{ readReservedJsonOrThrow, RESERVED_NAMES }, { normalizePortal }] = await Promise.all([import('../lib/reserved_store.ts'), import('../lib/portal_settings.ts')]);
+    off = ((normalizePortal(await readReservedJsonOrThrow(studioSiteId, RESERVED_NAMES.portalSettings)).off) || []) as string[];
+  } catch { off = null; }
+  const on = (k: string) => !!off && !off.includes(k);
+  return [
+    'watch your project’s progress as it happens',
+    ...(on('messages') ? [`send messages straight to ${who}`] : []),
+    ...(on('files') ? ['share files and approve work'] : []),
+    ...(on('invoices') ? ['see every invoice and payment in one place'] : []),
+  ];
 }
 
 /** Form the Agency–Client Bridge for a customer that has NO originating deal (a

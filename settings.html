@@ -279,6 +279,9 @@
   /* builder item 220: each studio role in one sentence, under each person, under the role being
      invited, and in a Who sees what table (Figma 405:625) */
   .member .who .rolesent{display:block;font-size:12.5px;line-height:1.45;color:var(--soft);margin-top:2px}
+  /* builder 712 and 782: a seat's own notes, each its own class so a row keeps one .rolesent */
+  .member .who .seatnote{display:block;font-size:12.5px;line-height:1.45;color:var(--soft);margin-top:2px}
+  .member .who .seatnote.tsno{color:var(--warn);font-weight:600}
   .rolepick{margin:var(--dds-s2,8px) 0 0;background:var(--card);border:1px solid #d9d0f3;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45;color:var(--soft)}
   .rolepick[hidden]{display:none} .rolepick b{color:var(--p-deep,#40297f);font-weight:600;margin-right:4px}
   .whosees{margin:var(--dds-s4,16px) 0 0} .whosees h3{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:0 0 var(--dds-s2,8px)}
@@ -785,7 +788,7 @@
       <!-- builder item 280 (Nov 22 review): one page can sit on the client's Home too, not three taps deep under Help -->
       <label class="chan" style="margin-top:10px"><input type="checkbox" id="pgHome"> Show it on their Home too <span class="how" style="display:inline">(one page at a time; this takes the place from the last one)</span></label>
       <p class="how pgerr" id="pgErr" role="alert"></p>
-      <div class="row pgacts pgfoot"><button type="submit" class="btn sm primary" id="pgSave">Save</button><button type="button" class="btn sm" id="pgSee">See it as a client</button><button type="button" class="btn sm" id="pgCancel">Cancel</button><button type="button" class="btn sm danger" id="pgDelete" hidden>Delete page</button></div>
+      <div class="row pgacts pgfoot"><button type="submit" class="btn sm primary" id="pgSave">Save</button><button type="button" class="btn sm" id="pgSee">Save and see it as a client</button><button type="button" class="btn sm" id="pgCancel">Cancel</button><button type="button" class="btn sm danger" id="pgDelete" hidden>Delete page</button></div>
     </form>
   </dialog>
   <dialog class="pgdlg" id="linkDlg" aria-labelledby="linkDlgHead">
@@ -884,7 +887,7 @@
     <div class="tsrow" aria-live="polite">
       <div class="tshead"><b>Two-step sign-in</b><span class="tspill" id="tsPill">Checking…</span></div>
       <p class="tsline" id="tsLine"></p>
-      <div class="tsacts"><button class="btn primary" type="button" id="tsOn" hidden>Turn on two-step sign-in</button><button class="btn" type="button" id="tsCodes" hidden>Backup codes</button><button class="btn" type="button" id="tsOff" hidden>Turn off</button><span class="tsnote" id="tsOffNote" hidden>Asks for a code from the app first.</span><button class="btn" type="button" id="tsRetry" hidden>Try again</button></div>
+      <div class="tsacts"><button class="btn primary" type="button" id="tsOn" hidden>Turn on two-step sign-in</button><button class="btn" type="button" id="tsCodes" hidden>Make new backup codes</button><button class="btn" type="button" id="tsOff" hidden>Turn off</button><span class="tsnote" id="tsOffNote" hidden>Asks for a code from the app first.</span><button class="btn" type="button" id="tsRetry" hidden>Try again</button></div>
     </div>
     <div class="tsalerts" data-needs="owner">
       <p class="tsto"><b>Alerts go to</b><span>the email on this account</span></p>
@@ -925,7 +928,7 @@
   </div>
 </div>
 <script src="/fresh-code.js?v=191"></script>
-<script src="/backup-codes.js?v=347"></script>
+<script src="/backup-codes.js?v=694"></script>
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
@@ -1235,15 +1238,19 @@ function memberHtml(m) {
   const revoked = m.status === 'revoked';
   const roleCtl = canManageTeam() && !mine && !revoked
     ? `<select data-role="${esc(m.id)}" aria-label="Role for ${esc(m.email)}">${Object.keys(ROLE_WORD).map((k) => `<option value="${k}"${m.role === k ? ' selected' : ''}>${ROLE_WORD[k]}</option>`).join('')}</select>`
-    : `<span class="rolew">${esc(ROLE_WORD[m.role] || m.role)}${mine ? ' · you' : ''}${revoked ? ' · removed' : (m.status === 'invited' ? ' · invited' : '')}</span>`;
+    : `<span class="rolew">${esc(ROLE_WORD[m.role] || m.role)}${mine ? ' · you' : ''}${revoked ? ' · removed' : ''}</span>`;   // builder 782: team rows are never 'invited'; who hasn't signed in is said under the name
   const said = canManageTeam() && !mine && !revoked ? `<span class="fs" id="fs-m-${esc(m.id)}" role="status"></span>` : '';   // item 165
-  const act = canManageTeam() && !mine ? (revoked ? `<button class="btn sm" type="button" data-restore="${esc(m.id)}">Restore</button>` : `<button class="btn sm" type="button" data-revoke="${esc(m.id)}">Remove</button>`) : '';
+  const act = canManageTeam() && !mine ? (revoked ? `<button class="btn sm" type="button" data-restore="${esc(m.id)}">Restore</button>` : `${!m.user_id ? `<button class="btn sm" type="button" data-again="${esc(m.id)}">Send again</button>` : ''}<button class="btn sm" type="button" data-revoke="${esc(m.id)}">Remove</button>`) : '';
+  // builder 782: someone invited who has never signed in (their sign-in id is learned at the first one)
+  const notYet = !revoked && !mine && !m.user_id ? '<span class="seatnote notyet">Hasn’t signed in yet.</span>' : '';
   // builder item 220: the role's sentence under the name
   const sent = STUDIO_ROLES[m.role] ? `<span class="rolesent">${esc(STUDIO_ROLES[m.role].sees)}</span>` : '';
+  // builder 712: an owner or admin seat with no second step is said beside the name, to those who manage the team
+  const noTwo = m.two_step === false && !revoked ? `<span class="seatnote tsno">No two-step sign-in yet: a stolen password would open everything this seat can change.${mine ? ' Turn it on under Sign-in and security below.' : ' Ask them to turn it on in Settings, under Sign-in and security.'}</span>` : '';
   // sales item 214: each seat goes by its name (Pipeline, To-dos and the Inbox use it); you set your own here
   const nm = String(m.name || '').trim();
   const myName = mine && !revoked ? `<label class="myname" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px">Your name <input type="text" data-myname="${esc(m.id)}" maxlength="60" value="${esc(nm)}" placeholder="How your team sees you" autocomplete="name" style="font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:12rem"></label><span class="fs" id="fs-n-${esc(m.id)}" role="status"></span>` : '';
-  return `<div class="member${revoked ? ' revoked' : ''}" data-member="${esc(m.id)}"><div class="who"><b>${esc(nm || m.email)}</b>${nm ? `<span>${esc(m.email)}</span>` : ''}<span>${m.created_at ? 'since ' + esc(shortDate(m.created_at)) : ''}</span>${sent}${myName}</div>${roleCtl}${said}${act}</div>`;
+  return `<div class="member${revoked ? ' revoked' : ''}" data-member="${esc(m.id)}"><div class="who"><b>${esc(nm || m.email)}</b>${nm ? `<span>${esc(m.email)}</span>` : ''}<span>${m.created_at ? 'since ' + esc(shortDate(m.created_at)) : ''}</span>${sent}${notYet}${noTwo}${myName}</div>${roleCtl}${said}${act}</div>`;
 }
 // Speed (Nov 10 2026, finding I8): Team and Plan & billing both show the seat and client counts;
 // the page asks for them once per open and both read the one answer.
@@ -1294,14 +1301,34 @@ function renderTeam() {
     const line = s.closest('.member') && s.closest('.member').querySelector('.rolesent');   // builder item 220: the sentence follows the role
     if (line && STUDIO_ROLES[m.role]) line.textContent = STUDIO_ROLES[m.role].sees;
   }));
+  // builder 782: Send again, for someone who hasn't signed in yet
+  $('people').querySelectorAll('[data-again]').forEach((b) => b.addEventListener('click', async () => {
+    const id = b.getAttribute('data-again'), m = TEAM.find((x) => x.id === id); if (!m || b.disabled) return;
+    b.disabled = true;
+    const r = await api('/agency/members/' + encodeURIComponent(id) + '/invite', 'POST', {});
+    b.disabled = false;
+    if (!r.ok) { toast(nice(r.body, 'The email didn’t go out. Try again in a moment.'), true); return; }
+    b.textContent = 'Sent'; toast('A new invite is on its way to ' + m.email + '.');
+  }));
   $('people').querySelectorAll('[data-revoke],[data-restore]').forEach((b) => b.addEventListener('click', async () => {
     const restore = b.hasAttribute('data-restore'); const id = b.getAttribute(restore ? 'data-restore' : 'data-revoke'); const m = TEAM.find((x) => x.id === id); if (!m) return;
-    if (!restore && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Remove ' + m.email + '? Press again'; setTimeout(() => { delete b.dataset.armed; b.textContent = 'Remove'; }, 3000); return; }
+    if (!restore && !b.dataset.armed) {
+      // builder 781: the question says what else goes: their seats on your studio's site and your clients' sites
+      b.disabled = true;
+      const q = await api('/agency/members/' + encodeURIComponent(id) + '/seats', 'GET');
+      b.disabled = false;
+      const d = q.ok && q.body && q.body.data, n = d ? Number(d.client_sites) || 0 : 0;
+      const also = !d ? '' : [d.own_site ? 'their seat on your studio’s site' : '', n ? (n === 1 ? 'their seat on 1 client site' : 'their seats on ' + n + ' client sites') : ''].filter(Boolean).join(' and ');
+      b.dataset.armed = '1'; b.textContent = 'Remove ' + m.email + '?' + (also ? ' They also lose ' + also + '.' : '') + ' Press again';
+      setTimeout(() => { delete b.dataset.armed; b.textContent = 'Remove'; }, also ? 6000 : 3000); return;
+    }
     b.disabled = true;
     const r = await api('/agency/members/' + encodeURIComponent(id), 'PATCH', { status: restore ? 'active' : 'revoked' });
     if (!r.ok) { b.disabled = false; toast(nice(r.body, 'That didn’t save.'), true); return; }
     m.status = (r.body.data && r.body.data.status) || (restore ? 'active' : 'revoked');
-    toast(restore ? m.email + ' is back on the team.' : m.email + ' removed — they can’t sign in to the studio any more.');
+    const ended = !restore && r.body.data ? Number(r.body.data.seats_ended) || 0 : 0;
+    // builder 781: Restore brings back the team row only; seats on sites are given again from each site
+    toast(restore ? m.email + ' is back on the team. Seats they had on sites stay off: give them again from each site.' : m.email + ' removed — they can’t sign in to the studio any more.' + (ended ? ' Their ' + (ended === 1 ? 'seat on 1 site' : 'seats on ' + ended + ' sites') + ' ended too.' : '') + (!restore && r.body.data && r.body.data.own_site_checked === false ? ' Your studio’s own site couldn’t be checked, so any seat they have there stays.' : ''));   // review of PR 705, M3
     renderTeam();
   }));
 }
@@ -1480,7 +1507,7 @@ function paintSecurity() {
     line.textContent = 'Codes come from the authenticator app you set up' + (TWO.since && longDate(TWO.since) ? ' on ' + longDate(TWO.since) : '') + '. Signing in on a new device, or after signing out, asks for one.';
     off.hidden = note.hidden = false;
     // item 347: ten one-use backup codes, made on this page and shown once
-    if (codes && window.ddsBackup) { codes.hidden = false; window.ddsBackup.remaining(api).then((d) => { if (d && typeof d.remaining === 'number' && !TWO.codesSaid) { TWO.codesSaid = true; line.textContent += d.total ? ` ${d.remaining} of ${d.total} backup codes left.` : ' No backup codes yet: make some in case you lose your phone.'; } }); }
+    if (codes && window.ddsBackup) { codes.hidden = false; window.ddsBackup.remaining(api).then((d) => { if (d && typeof d.remaining === 'number') codes.textContent = d.total ? 'Make new backup codes' : 'Make backup codes'; if (d && typeof d.remaining === 'number' && !TWO.codesSaid) { TWO.codesSaid = true; line.textContent += d.total ? ` ${d.remaining} of ${d.total} backup codes left.` : ' No backup codes yet: make some in case you lose your phone.'; } }); }
     setStatus('security', { text: 'Two-step sign-in is on', cls: '' });
   } else {
     pill.className = 'tspill off'; pill.textContent = 'Off';
@@ -1509,7 +1536,9 @@ function wireSecurity() {
   if (codes && window.ddsBackup) codes.addEventListener('click', async () => {
     codes.disabled = true;
     try {
-      const { r, codes: list } = await window.ddsBackup.save(api);
+      // builder 694: asks first when saved codes would stop working
+      const { r, codes: list, cancelled } = await window.ddsBackup.renew(api);
+      if (cancelled) return;
       if (!r || !r.ok) { toast(nice(r && r.body, 'Couldn’t make backup codes just now.'), true); return; }
       await window.ddsBackup.show(list, { studio: 'Studio OS' });
       TWO = await window.ddsFresh.status(sb); paintSecurity();
@@ -2611,7 +2640,9 @@ async function loadPortalWho() {
   if (!link.dataset.wired) { link.dataset.wired = '1'; link.addEventListener('click', () => sendPortalLink(c, link)); }
   // item 347: the owner can turn a client's two-step sign-in off (a fresh code first; the client is emailed)
   const two = $('portalTwoOff'), twoNote = $('portalTwoNote');
-  const owner = !!((TEAM_ME && TEAM_ME.role === 'owner') || (CTX && CTX.site_role === 'business_owner' && !(CTX.is_agency && TEAM_ME && TEAM_ME.role !== 'owner'))) && !(p && p.can_edit === false);
+  // builder 694: the client's read says whether this person may (the studio's owner only); inside a client the
+  // team read never runs, and every member there read as the business's owner
+  const owner = !!(p && p.can_two_step_off === true);
   two.hidden = twoNote.hidden = !(owner && p && p.state === 'joined');
   if (!two.dataset.wired) { two.dataset.wired = '1'; two.addEventListener('click', async () => {
     if (two.disabled) return; two.disabled = true;
@@ -2874,6 +2905,7 @@ function openPageEditor(id) {
   $('pgDelete').hidden = !p || locked; $('pgDelete').textContent = 'Delete page';
   $('pageForm').querySelectorAll('input, textarea, [data-add]').forEach((el) => { el.disabled = locked; });
   $('pgSave').hidden = locked;
+  $('pgSee').textContent = locked ? 'See it as a client' : 'Save and see it as a client';   // builder 708: it saves first, so it says so; a role that can't change pages only looks
   openDlg($('pageDlg'));
   $('pgTitle').focus();
 }

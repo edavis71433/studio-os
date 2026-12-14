@@ -49,16 +49,19 @@ export interface PostAuthor { id: string; name: string; bio?: string; photo_medi
  *  (a missing or unusable id comes from the name), at most 30. Pure. */
 export function normalizeCategories(v: unknown): PostCategory[] {
   const out: PostCategory[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<string>(), names = new Set<string>();
   for (const raw of Array.isArray(v) ? v : []) {
     if (out.length >= MAX_CATEGORIES) break;
     const o = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
     const name = plain(o.name, CATEGORY_NAME_MAX);
     if (!name) continue;
     const given = String(o.id ?? '');
-    const id = ID_RE.test(given) && given.length <= 40 ? given : slugId(name);
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
+    let id = ID_RE.test(given) && given.length <= 40 ? given : slugId(name);
+    if (!id || names.has(name.toLowerCase())) continue;   // the same name twice is one category
+    // builder item 747 (review Dec 13, L04 #17d): "Events" and "Events!" are two names that make one
+    // id; the second was dropped without a word. It takes "-2", as an author does.
+    for (let n = 2; seen.has(id); n++) id = `${slugId(name, 36) || 'category'}-${n}`;
+    seen.add(id); names.add(name.toLowerCase());
     out.push({ id, name });
   }
   return out;

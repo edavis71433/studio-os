@@ -102,6 +102,21 @@ export async function resolveAgencyMember(jwt: string): Promise<AgencyMember | n
   return { ...m };
 }
 
+/** Round nine (Dec 13): which studio a sign-in opens. `presence_agency_members` is unique on (agency_id,
+ *  email), so a person who runs their own studio and is on a second studio's team has two active
+ *  memberships, and one read with limit=1 and no order opened either studio, at random, on each sign-in.
+ *  Now it is certain: the studio where they are the owner first, then the oldest membership. A studio
+ *  that is paused is passed over (its rows come with `agency` null or not active). One sign-in opens one
+ *  studio; a real "switch studio" is a separate decision. Pure. */
+export function membershipOrder<T extends { id?: unknown; role?: unknown; created_at?: unknown; agency?: { status?: unknown } | null }>(rows: T[]): T[] {
+  const open = (rows || []).filter((r) => r && (r.agency === undefined || (r.agency && r.agency.status === 'active')));
+  const at = (r: T) => { const t = Date.parse(String(r.created_at || '')); return Number.isFinite(t) ? t : Infinity; };
+  return open.sort((a, b) => (a.role === 'owner' ? 0 : 1) - (b.role === 'owner' ? 0 : 1) || at(a) - at(b) || String(a.id || '').localeCompare(String(b.id || '')));
+}
+export function pickMembership<T extends { id?: unknown; role?: unknown; created_at?: unknown; agency?: { status?: unknown } | null }>(rows: T[]): T | null {
+  return membershipOrder(rows)[0] || null;
+}
+
 async function lookupAgencyMember(jwt: string): Promise<AgencyMember | null> {
   // shared memoized resolver — the auth boundary already validated this JWT
   const { authUser, provenEmail, orValue } = await import('../../_shared/auth.ts');
@@ -114,14 +129,16 @@ async function lookupAgencyMember(jwt: string): Promise<AgencyMember | null> {
   // request, an extra database write each time a studio worked inside a client.
   const by = email ? `or=(user_id.eq.${encodeURIComponent(user.id)},email.eq.${orValue(email)})` : `user_id=eq.${encodeURIComponent(user.id)}`;
   // builder item 500: the studio comes in the same trip, through the member row's link to it
-  const m = await svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status)&limit=1`);
-  const row = m.json?.[0];
-  if (!row) return null;
-  // a server that didn't embed the studio (no link to follow) is asked for it on its own, as before
-  const ag = row.agency !== undefined
-    ? (row.agency && row.agency.status === 'active' ? row.agency : null)
-    : (await svc(`presence_agencies?id=eq.${row.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding&limit=1`)).json?.[0];
-  if (!ag) return null;          // paused agency ⇒ every member denied
+  // Round nine (Dec 13): every active membership, so the one chosen is certain (pickMembership)
+  const m = await svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,created_at,agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status)&order=created_at.asc,id.asc&limit=20`);
+  // in that order, the first whose studio is active (a paused agency ⇒ its members denied there)
+  let row: any = null, ag: any = null;
+  for (const cand of membershipOrder(Array.isArray(m.json) ? m.json as any[] : [])) {
+    // a server that didn't embed the studio (no link to follow) is asked for it on its own, as before
+    const a = cand.agency !== undefined ? cand.agency : (await svc(`presence_agencies?id=eq.${cand.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding&limit=1`)).json?.[0];
+    if (a && (a.status === undefined || a.status === 'active')) { row = cand; ag = a; break; }
+  }
+  if (!row || !ag) return null;
   // learn the user_id on first sight (email-invited members)
   if (!row.user_id) await svc(`presence_agency_members?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ user_id: user.id }) });
   return {

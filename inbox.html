@@ -759,7 +759,8 @@ function moneyThisWeek(paid,nowMs,mw){
   if(mw&&typeof mw.count==='number'){
     if(!(mw.count>0))return null;
     const fmtW=window.ddsMoney||((c)=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:c%100?2:0,maximumFractionDigits:2}));
-    return {label:`Money in this week: ${fmtW(Math.max(0,Number(mw.cents)||0))} from ${mw.count} ${mw.count===1?'payment':'payments'}`,at:String(mw.at||'')};
+    const back=Math.max(0,Number(mw.back_cents)||0);   // sales item 343: what went back this week came off, as on Home
+    return {label:`Money in this week: ${fmtW(Math.max(0,Number(mw.cents)||0))} from ${mw.count} ${mw.count===1?'payment':'payments'}${back?`, after ${fmtW(back)} went back`:''}`,at:String(mw.at||'')};
   }
   const week=paid.filter(n=>{const t=Date.parse(String(n.created_at||''));return !isFinite(t)||t>=nowMs-7*86400000;});
   if(!week.length)return null;

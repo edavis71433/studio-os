@@ -189,6 +189,7 @@ export interface AskFacts {
   projects: FactProject[];
   more_projects: number;            // projects past the ones read in full
   invoices: FactInvoice[] | null;   // null: Invoices is off in this client's portal
+  owed?: { cents: number; count: number; late_cents: number; all: number };   // sales item 343 (L07 #14): over EVERY invoice, not the 40 listed
   retainers: FactRetainer[] | null;
   papers: FactPaper[] | null;       // proposals, estimates and agreements; null when both parts are off
   reports: string[] | null;         // the months whose report went out; null when Monthly reports is off
@@ -238,8 +239,14 @@ export function factsFrom(i: {
   });
   const all = (Array.isArray(i.projects) ? i.projects : []).filter((p) => p && p.id);
   let invoices: FactInvoice[] | null = null, retainers: FactRetainer[] | null = null;
+  let owed: AskFacts['owed'] = undefined;
   if (i.billing && !off.includes('invoices')) {
-    invoices = (Array.isArray(i.billing.invoices) ? i.billing.invoices : []).slice(0, 40).map((v: any) => {
+    // sales item 343 (L07 #14): what is owed is added up over every invoice before the list is cut to 40
+    // ("In all you owe $4,000.00 on 40 invoices" with 45 open invoices of $100)
+    const allInv = Array.isArray(i.billing.invoices) ? i.billing.invoices : [];
+    owed = { cents: 0, count: 0, late_cents: 0, all: allInv.length };
+    for (const v of allInv) { const a = centsOf((v as any)?.amount); const st = moneyState({ ...(v as any), amount_cents: a } as any, i.todayYmd) || ''; if (st === 'upcoming' || st === 'overdue') { owed.cents += a; owed.count++; if (st === 'overdue') owed.late_cents += a; } }
+    invoices = allInv.slice(0, 40).map((v: any) => {
       const amount = centsOf(v.amount);
       const state = moneyState({ ...v, amount_cents: amount } as any, i.todayYmd) || '';
       const said = v.said_paid && typeof v.said_paid === 'object' ? `you told the studio you paid${v.said_paid.how ? ' ' + words(v.said_paid.how, 40) : ''} on ${dayWords(v.said_paid.on)}` : '';
@@ -270,7 +277,7 @@ export function factsFrom(i: {
   return {
     today: Number.isFinite(t) ? `${DAYS[new Date(t).getUTCDay()]}, ${dayWords(i.todayYmd)}` : dayWords(i.todayYmd), today_ymd: i.todayYmd,
     studio: words(i.studio, 80), projects, more_projects: Math.max(0, all.length - projects.length),
-    invoices, retainers, papers, reports, files_shown: filesShown,
+    invoices, ...(owed ? { owed } : {}), retainers, papers, reports, files_shown: filesShown,
     off: Object.keys(PART_NAMES).filter((p) => off.includes(p)).map((p) => PART_NAMES[p]),   // in Settings' order, however they came
   };
 }
@@ -292,7 +299,7 @@ const INVOICE_STATE: Record<string, (v: FactInvoice) => string> = {
 export function factsText(f: AskFacts, budget = FACTS_CHARS): string {
   const out: string[] = [`Today is ${f.today}.`, `The studio: ${f.studio || 'your studio'}.`];
   if (f.invoices) {
-    out.push('', `INVOICES (${f.invoices.length})`);
+    out.push('', `INVOICES (${f.owed && f.owed.all > f.invoices.length ? `${f.invoices.length} of ${f.owed.all} listed` : f.invoices.length})`);
     if (!f.invoices.length) out.push('- None.');
     for (const v of f.invoices) {
       const label = `Invoice${v.number ? ' ' + v.number : ''}${v.name ? ` "${v.name}"` : ''}`;
@@ -300,9 +307,9 @@ export function factsText(f: AskFacts, budget = FACTS_CHARS): string {
       const state = (INVOICE_STATE[v.state] || (() => statusWords(v.state) || 'withdrawn'))(v);
       out.push(`- ${label}: ${usd(v.amount_cents)}${total}, ${state}.${v.said_paid ? ` Also, ${v.said_paid}, and the studio hasn’t checked it yet.` : ''}`);
     }
-    const owed = f.invoices.filter((v) => v.state === 'upcoming' || v.state === 'overdue');
-    const late = owed.filter((v) => v.state === 'overdue');
-    out.push(owed.length ? `In all you owe ${usd(owed.reduce((a, v) => a + v.amount_cents, 0))} on ${owed.length} invoice${owed.length === 1 ? '' : 's'}${late.length ? `, ${usd(late.reduce((a, v) => a + v.amount_cents, 0))} of it overdue` : ''}.` : 'Nothing is owed now.');
+    const listed = f.invoices.filter((v) => v.state === 'upcoming' || v.state === 'overdue');
+    const o = f.owed || { cents: listed.reduce((a, v) => a + v.amount_cents, 0), count: listed.length, late_cents: listed.filter((v) => v.state === 'overdue').reduce((a, v) => a + v.amount_cents, 0) };
+    out.push(o.count ? `In all you owe ${usd(o.cents)} on ${o.count} invoice${o.count === 1 ? '' : 's'}${o.late_cents ? `, ${usd(o.late_cents)} of it overdue` : ''}.` : 'Nothing is owed now.');
   }
   if (f.retainers && f.retainers.length) {
     out.push('', `RETAINERS (${f.retainers.length})`);

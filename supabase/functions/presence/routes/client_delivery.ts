@@ -944,13 +944,21 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   const published = elsewhere || publishedOnce(site);   // item 261: the one rule; 258: elsewhere counts too
   if (!published) return json({ data: { published: false, month: null, search: null } }, 200, cors);
   if (elsewhere) {
+    // item 489: the address the studio recorded for it, never the host's own
+    const rec = await svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain,url&limit=1`).catch(() => null);
+    const kept = rec && rec.ok && Array.isArray(rec.json) ? rec.json[0] : null;
+    // builder 696 (review 05 #1): a workspace made only for a customer's portal is a watched one too, with
+    // no website anywhere: no address on file, no domain of its own, never hosted here. It is not live
+    // ("Your website is on its way"), never "Your website is live" with a green pill.
+    const nothing = !String(kept?.domain || kept?.url || '').trim() && !String(site.custom_domain || '').trim() && !site.netlify_site_id && !site.last_published_at;
+    if (nothing) {
+      if (!rec || !rec.ok) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);   // a failed read is never "no website"
+      return json({ data: { published: false, month: null, search: null } }, 200, cors);
+    }
     const gscE = await (async () => { try { return await readGsc(site.client_id); } catch { return null; } })();
     let searchE: unknown = null;
     if (!gscE || !gscE.ok) searchE = { unavailable: true };
     else if (gscE.hasData) searchE = { clicks: gscE.clicks, impressions: gscE.impressions, period: gscE.period, top_terms: [] };
-    // item 489: the address the studio recorded for it, never the host's own
-    const rec = await svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain,url&limit=1`).catch(() => null);
-    const kept = rec && rec.ok && Array.isArray(rec.json) ? rec.json[0] : null;
     const url = elsewhereUrlOf(kept ? (kept.domain || kept.url) : '', site.custom_domain);
     return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url: url || null, last_published_at: null } } }, 200, cors);
   }

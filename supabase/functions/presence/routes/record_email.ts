@@ -31,6 +31,11 @@ import { customerOfThisStudio } from './crm.ts';
 import { loggedEmailBody } from '../lib/email_log.ts';
 import { pickRecordFiles, recordFileUrl, filesBlock, RECORD_FILES_MAX } from '../lib/record_files.ts';   // sales item 203
 import { openPixelTag, openPixelUrl } from '../lib/email_engagement.ts';   // sales item 203: the open counter updates use, when ticked
+/** The first 16 hex of a SHA-256: an email's once-only key, without keeping its words (sales item 342). */
+async function sha16(text: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  return [...d.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 const clean = (s: unknown, max = 500) => String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
@@ -127,6 +132,16 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
   // sales item 203: the files it carries (as links), checked before anything is kept or sent
   const picked = await pickRecordFiles(site.id, b.files);
   if ('error' in picked) return json({ error: 'bad_files', message: picked.error }, 422, cors);
+  // sales item 342 (L14 #15g): the same email to the same person a second time within a few minutes (a second
+  // press, or a retry after a slow answer) is the first one, never a second email. Claimed once, on the studio's
+  // ledger (a silent row); a send that fails gives the claim back, so trying again works
+  const onceKey = site.client_id ? `recemail:${await sha16(`${to.email}\n${subject}\n${body}`)}:${Math.floor(Date.now() / 300_000)}` : '';
+  if (onceKey) {
+    const { raiseNoticeDetailed } = await import('../lib/notice.ts');
+    const claimed = await raiseNoticeDetailed({ siteId: site.id, clientId: String(site.client_id), kind: 'deal_followup', period: onceKey, headline: 'Email sent from a record', body: subject.slice(0, 200), status: 'dismissed' });
+    if (claimed === 'exists') return json({ data: { sent: true, again: true, to: to.email, name: to.name, message: 'That email went a moment ago, so it wasn’t sent again.' } }, 200, cors);
+  }
+  const giveBack = () => onceKey ? svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(site.client_id))}&kind=eq.deal_followup&period=eq.${encodeURIComponent(onceKey)}`, { method: 'DELETE' }).catch(() => {}) : Promise.resolve();
   const brand = await loadEmailBrand(site.id);
   // sales item 203: "Tell me when it's opened" is off unless ticked
   const track = b.track === true;
@@ -137,12 +152,13 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
     site_id: site.id, deal_id: to.deal_id, contact_id: to.contact_id, client_id: to.client_id, to_email: to.email, subject, files: picked.files, created_at: new Date().toISOString(),
   }) }).catch(() => null) : null;
   const sentId = keep && keep.ok && rows(keep)[0]?.id ? String(rows(keep)[0].id) : '';
-  if (!sentId && picked.files.length) return json({ error: 'needs_update', message: 'Files in an email arrive with an update that’s on its way. Send it without them, or try again later.' }, 409, cors);
+  if (!sentId && picked.files.length) { await giveBack(); return json({ error: 'needs_update', message: 'Files in an email arrive with an update that’s on its way. Send it without them, or try again later.' }, 409, cors); }
   const links = sentId ? await Promise.all(picked.files.map(async (f, i) => ({ ...f, url: await recordFileUrl(sentId, i) }))) : [];
   const pixel = sentId && track ? openPixelTag(await openPixelUrl(sentId)) : '';
   const sent = await sendEmail(to.email, subject, leadReplyHtml(body, '') + filesBlock(links) + pixel, brand, { critical: true, asBusiness: true, siteId: site.id });
   if (!sent) {
     if (sentId) await svc(`presence_sent_emails?id=eq.${sentId}&site_id=eq.${site.id}`, { method: 'DELETE' }).catch(() => {});   // nothing went out: nothing to count
+    await giveBack();
     return json({ error: 'not_sent', message: 'We couldn’t send that just now. Nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
   }
   const at = new Date().toISOString();

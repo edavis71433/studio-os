@@ -30,8 +30,10 @@ export function footerHref(raw: unknown): string {
   return '';
 }
 
-/** The columns as they can be drawn: at most three, each with a title or at least one link,
- *  every link with its words and a usable address. [] when there are none. Pure. */
+/** The columns as they can be drawn: at most three, each with at least one link (a title with no
+ *  links stays in the editor, as saved, and is drawn once it has one: builder item 747, the review
+ *  found this line said otherwise), every link with its words and a usable address. [] when there
+ *  are none. Pure. */
 export function normalizeFooterColumns(raw: unknown): FooterColumn[] {
   if (!Array.isArray(raw)) return [];
   const out: FooterColumn[] = [];

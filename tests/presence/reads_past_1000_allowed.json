@@ -8,7 +8,6 @@
   "presence/agency/sites.ts": 2,
   "presence/commerce/lifecycle.ts": 8,
   "presence/enterprise/store.ts": 1,
-  "presence/lib/booking_review_asks.ts": 1,
   "presence/lib/deal_closes.ts": 1,
   "presence/lib/email_engagement.ts": 1,
   "presence/platform/exporter.ts": 1,

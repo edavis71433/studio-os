@@ -255,8 +255,14 @@ export async function handleProspectConvert(_req: Request, site: SiteRow, princi
     p.address ? `Address: ${p.address}` : '', p.industry ? `Trade: ${p.industry}` : '',
     p.search_query ? `Found by searching: ${p.search_query}` : '',
   ].filter(Boolean).join('\n');
+  // sales item 342 (22 #21g, L14 #15b): the prospect is claimed first, guarded on what was read, so two quick
+  // presses can't both make a contact and a deal; a press that lost waits for nothing and says so
+  const claimedAt = new Date().toISOString();
+  const claim = await svc(`presence_prospects?id=eq.${p.id}&site_id=eq.${site.id}&deal_id=is.null&${p.updated_at ? `updated_at=eq.${encodeURIComponent(String(p.updated_at))}` : 'updated_at=is.null'}&select=id`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ status: 'In pipeline', updated_at: claimedAt }) }).catch(() => null);
+  if (!claim || !(claim as any).ok || !rows(claim)[0]) return json({ error: 'busy', message: 'This prospect is being added already. Reload in a moment to open its deal.' }, 409, cors);
+  const unclaim = () => svc(`presence_prospects?id=eq.${p.id}&site_id=eq.${site.id}&deal_id=is.null`, { method: 'PATCH', body: JSON.stringify({ status: p.status, updated_at: new Date().toISOString() }) }).catch(() => {});
   const contact = await contactForProspect(site.id, p);
-  if (!contact) return json({ error: 'write_failed', message: 'That contact didn’t save, so no deal was started. Please try again.' }, 502, cors);
+  if (!contact) { await unclaim(); return json({ error: 'write_failed', message: 'That contact didn’t save, so no deal was started. Please try again.' }, 502, cors); }
   const ins = await svc('presence_deals', { method: 'POST', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({
     site_id: site.id, contact_id: contact.id, title: p.business_name, stage: 'lead', source: 'prospecting', notes: `Prospecting find.\n${facts}`.slice(0, 2000),
   }) }).catch(() => null);
@@ -264,6 +270,7 @@ export async function handleProspectConvert(_req: Request, site: SiteRow, princi
   if (!deal) {
     // a contact made just now for a deal that didn't save goes again, so a retry doesn't leave two
     if (!contact.reused) await svc(`presence_contacts?id=eq.${contact.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: new Date().toISOString() }) }).catch(() => {});
+    await unclaim();
     return json({ error: 'write_failed', message: 'That deal didn’t save — please try again.' }, 502, cors);
   }
   await dealEvent(site.id, deal.id, 'created', principal, { to_stage: 'lead', detail: { prospect_id: p.id, contact_id: contact.id } }).catch(() => {});
@@ -381,6 +388,15 @@ export async function handleToolLeadConvert(_req: Request, site: SiteRow, princi
     const d = rows(await svc(`presence_deals?id=eq.${lead.deal_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,stage,contact_id&limit=1`).catch(() => null) || { json: [] })[0];
     return json({ data: { deal: d || { id: lead.deal_id }, contact: lead.contact_id ? { id: lead.contact_id } : null }, already_converted: true }, 200, cors);
   }
+  // sales item 342 (L14 #15b): the lead is claimed first (its status moves to converted, guarded on what it was),
+  // so two quick presses can't both make a contact and a deal; it goes back if the convert fails
+  const wasStatus = String(lead.status || 'new');
+  let claim = await svc(`audit_leads?id=eq.${lead.id}&deal_id=is.null&status=eq.${encodeURIComponent(wasStatus)}&select=id`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ status: 'converted' }) }).catch(() => null);
+  if (claim && !(claim as any).ok && missingInsertColumns((claim as any).json, (claim as any).text, ['deal_id']).length) {   // before APPLY-0151: no deal_id to guard on
+    claim = await svc(`audit_leads?id=eq.${lead.id}&status=eq.${encodeURIComponent(wasStatus)}&select=id`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ status: 'converted' }) }).catch(() => null);
+  }
+  if (!claim || !(claim as any).ok || !rows(claim)[0]) return json({ error: 'busy', message: 'This lead is being added already. Reload in a moment to open its deal.' }, 409, cors);
+  const unclaim = () => svc(`audit_leads?id=eq.${lead.id}&deal_id=is.null`, { method: 'PATCH', body: JSON.stringify({ status: wasStatus }) }).catch(() => {});
   // the contact: reuse this site's contact with the lead's email, else make one
   const email = clean(lead.client_email, 160).toLowerCase();
   const who = clean(lead.business_name, 120) || email || 'Free-tool lead';
@@ -396,7 +412,7 @@ export async function handleToolLeadConvert(_req: Request, site: SiteRow, princi
       site_id: site.id, name: who, email: email || '',
     }) }).catch(() => null);
     contact = ins && (ins as any).ok ? rows(ins)[0] : null;
-    if (!contact) return json({ error: 'write_failed', message: 'That contact didn’t save — please try again.' }, 502, cors);
+    if (!contact) { await unclaim(); return json({ error: 'write_failed', message: 'That contact didn’t save — please try again.' }, 502, cors); }
   }
   // the deal, with the lead's facts along (score, their site, the report)
   const toolWord = TOOL_WORDS[String(lead.tool)] || 'Free tool';
@@ -412,7 +428,7 @@ export async function handleToolLeadConvert(_req: Request, site: SiteRow, princi
     site_id: site.id, contact_id: contact.id, title: who, stage: 'lead', source: 'free_tools', notes: facts.slice(0, 2000),
   }) }).catch(() => null);
   const deal = ins && (ins as any).ok ? rows(ins)[0] : null;
-  if (!deal) return json({ error: 'write_failed', message: 'That deal didn’t save — please try again.' }, 502, cors);
+  if (!deal) { await unclaim(); return json({ error: 'write_failed', message: 'That deal didn’t save — please try again.' }, 502, cors); }
   await dealEvent(site.id, deal.id, 'created', principal, { to_stage: 'lead', detail: { audit_lead_id: lead.id } }).catch(() => {});
   // remember the conversion on the lead — converted leads also never meet the
   // day-7 follow-up sweep, which only looks at status=new. Before APPLY-0151

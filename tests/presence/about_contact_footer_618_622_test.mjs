@@ -79,7 +79,7 @@ const withCompanions = (extra = {}) => (c) => {
   const formAt = contact.indexOf('<form', contact.indexOf('<main'));
   const stepsAt = contact.indexOf('After you hit send', contact.indexOf('<main'));   // (its HowTo data in the head says it too)
   ok('618 B3: Contact keeps its form and shows "After you hit send" after it', formAt > 0 && stepsAt > formAt && stepsAt < contact.indexOf('</main>'), `form ${formAt}, steps ${stepsAt}`);
-  ok('618 B4: …and tells search engines its steps, as any page with them does', contact.includes('"@type":"HowTo","name":"After you hit send"'));
+  ok('618 B4: …and, as on any page since item 773, sends no HowTo (Google stopped showing it)', !contact.includes('"@type":"HowTo"'));
   ok('618 C1: the companion pages have no address of their own', !('about-sections/index.html' in files) && !('contact-sections/index.html' in files) && 'gallery/index.html' in files);
   ok('618 C2: …nor a place in the menu or the sitemap', !String(files['index.html']).includes('/about-sections/') && !String(files['sitemap.xml']).includes('-sections/') && String(files['sitemap.xml']).includes('/gallery/'));
   const priv = await draw(withCompanions({ access: 'private' }));

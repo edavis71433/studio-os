@@ -187,7 +187,7 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
   let body: any = {}; try { body = req.body ? await req.json() : {}; } catch { body = {}; }
 
   // one pack per prospect; making a NEW one is the rate-limited act
-  let packR = await svc(`presence_pitch_packs?site_id=eq.${site.id}&prospect_id=eq.${p.id}&select=id,token,status,pieces,built_at&limit=1`).catch(() => null);
+  let packR = await svc(`presence_pitch_packs?site_id=eq.${site.id}&prospect_id=eq.${p.id}&select=id,token,status,pieces,built_at,updated_at&limit=1`).catch(() => null);
   if (packR && !(packR as any).ok && tableMissing(packR as any)) return needsUpdate(cors);
   let pack = packR && (packR as any).ok ? rows(packR)[0] : null;
   if (pack && pack.status === 'ready' && body.rebuild) {
@@ -204,8 +204,21 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
     if (!pack) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
   }
   if (pack.status === 'ready') return json({ data: progress(pack, p) }, 200, cors);
+  // sales item 342 (L13 #10b): one build step at a time per pack. The step is claimed with a "started" stamp kept in
+  // the pack's own pieces, written guarded on the pack as it was read, so only one caller wins it; while a step is
+  // under three minutes old (a paid scan takes up to a minute) every other window answers how far it has got and
+  // runs nothing (PR 704 review, S1: a window pressing Build seconds later used to win a claim of its own). The step's
+  // save takes the stamp off; a stamp left by a worker that died goes stale and the next press carries on.
+  const STEP_HOLD_MS = 180_000;
+  const was = pack.pieces && typeof pack.pieces === 'object' ? pack.pieces : {};
+  const stepAt = Date.parse(String((was as any).__step || '')) || 0;
+  if (stepAt && now() - stepAt < STEP_HOLD_MS) return json({ data: { ...progress(pack, p), busy: true } }, 200, cors);
+  const startedAt = new Date(now()).toISOString();
+  const claim = await svc(`presence_pitch_packs?id=eq.${pack.id}&site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(String(pack.updated_at || ''))}&select=id`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ pieces: { ...was, __step: startedAt }, updated_at: startedAt }) }).catch(() => null);
+  if (!claim || !(claim as any).ok || !rows(claim)[0]) return json({ data: { ...progress(pack, p), busy: true } }, 200, cors);
 
-  const pieces = pack.pieces && typeof pack.pieces === 'object' ? pack.pieces : {};
+  const pieces: Record<string, any> = { ...was };
+  delete pieces.__step;
   const town = townOf(p);
 
   // ONE expensive thing per request, in a fixed order

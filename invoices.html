@@ -632,18 +632,24 @@ function editLines(){return [...document.querySelectorAll('#editLines .eline')].
   const amount=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
   return{label:r.querySelector('.el-label').value.trim(),qty,unit_cents:unit,amount_cents:amount};
 });}
-function editSum(){const a=$('editAmt');if(!$('editLinesWrap').hidden){const sum=editLines().reduce((n,l)=>n+(Number.isFinite(l.amount_cents)?l.amount_cents:0),0);a.value=(sum/100).toFixed(2);}}
+function editSum(){const a=$('editAmt');if(!$('editLinesWrap').hidden){const sum=editLines().reduce((n,l)=>n+(Number.isFinite(l.amount_cents)?l.amount_cents:0),0)+feeKept();a.value=(sum/100).toFixed(2);}}
+// sales item 341 (review 04 opt5): the late fee's line stays out of Change. Taking it off there was three presses
+// down the wrong road (Waive is one), so it rides along as it is, and the form says where it comes off
+const feeKept=()=>EDITING&&EDITING.feeLine?Number(EDITING.feeLine.amount_cents)||0:0;
 function openEdit(i,back){
   EDITING={i,back};
   const parts=partsOf(i).reduce((a,p)=>a+(Number(p.amount_cents)||0),0);
   $('editWhat').textContent=[i.number_label,i.business||i.person,money(wholeOf(i))].filter(Boolean).join(' · ');
   $('editTitle').value=i.title||'';$('editDue').value=String(i.due_date||'').slice(0,10);$('editNote').value=i.note||'';$('editErr').hidden=true;
-  const lines=Array.isArray(i.lines)&&i.lines.length>1?i.lines:null;
+  const all=Array.isArray(i.lines)&&i.lines.length>1?i.lines:null, fee=Number(i.late_fee_cents)||0;
+  EDITING.feeLine=all&&fee>0?all.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
+  const lines=all?(EDITING.feeLine?all.filter(l=>l!==EDITING.feeLine):all):null;
   $('editLinesWrap').hidden=!lines||parts>0;
   $('editLines').innerHTML=lines?lines.map(lineRow).join(''):'';
   $('editAmt').value=((Number(i.amount_cents)||0)/100).toFixed(2);
   $('editAmt').disabled=parts>0||(!!lines&&parts===0);$('editAddLine').disabled=parts>0;
-  $('editAmtH').textContent=parts>0?`${money(parts)} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.`:lines?'Each line is its quantity times its price each. The amount is the lines added up.':'A new amount gets a fresh pay link; the old link stops working.';
+  const feeSay=EDITING.feeLine&&!(parts>0)?` Its late fee of ${money(fee)} stays on it: Waive the late fee takes it off.`:'';
+  $('editAmtH').textContent=(parts>0?`${money(parts)} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.`:lines?'Each line is its quantity times its price each. The amount is the lines added up.':'A new amount gets a fresh pay link; the old link stops working.')+feeSay;
   const sent=!!(i.has_link||i.pay_url||(i.not_sent===false&&i.state!=='draft'));
   // sales item 322: the corrected copy starts ticked only for an invoice that went out; a link alone never
   // emails anyone unless the studio ticks it (a draft the sweep once made a link for read as sent)
@@ -662,7 +668,7 @@ $('editForm').addEventListener('submit',async(e)=>{
   const body={title:$('editTitle').value.trim(),due_date:$('editDue').value||null,description:$('editNote').value.trim(),resend:!$('editResendWrap').hidden&&$('editResend').checked};
   if(!body.title)return err('Give the invoice a title.');
   if(!$('editAmt').disabled||!$('editLinesWrap').hidden){
-    if(!$('editLinesWrap').hidden){body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,0);}
+    if(!$('editLinesWrap').hidden){body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,0);}
     else{const cents=Math.round(parseFloat(String($('editAmt').value).replace(/[^0-9.]/g,'')||'0')*100);if(!(cents>0))return err('Enter the amount.');body.amount_cents=cents;}
   }
   const go=$('editGo');go.disabled=true;

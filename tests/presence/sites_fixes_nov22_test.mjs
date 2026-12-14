@@ -140,7 +140,7 @@ const ruleOf = (css, sel) => { const i = css.indexOf(sel + '{'); return i < 0 ? 
   ok('275: the publish check warns, and never blocks, over sample words', v.ok && v.warnings.some((w) => w.field === 'sample_words') && !v.blockers.some((b) => b.field === 'sample_words'));
   const sampleSteps = renderSiteBlocks(resolveBlockMedia(validateBlocks([{ type: 'process', steps: [{ step: 'Get in touch', detail: 'The easy first step.' }] }]), ref), ctx)[0];
   const realSteps = renderSiteBlocks(resolveBlockMedia(validateBlocks([{ type: 'process', steps: [{ step: 'Call us', detail: 'We book a tasting.' }] }]), ref), ctx)[0];
-  ok('275: a steps section on its sample words sends Google no HowTo; a real one does', !sampleSteps.ld && realSteps.ld && realSteps.ld['@type'] === 'HowTo');
+  ok('275: a steps section sends Google no HowTo, on its sample words or not (item 773: Google stopped showing HowTo)', !sampleSteps.ld && !realSteps.ld);
   const samplePrice = renderSiteBlocks(resolveBlockMedia(validateBlocks([{ type: 'pricing', tiers: [{ name: 'Starter', price_text: '$—', features: ['A second line'] }] }]), ref), ctx)[0];
   ok('275: a price list of dashes sends Google no offers', !samplePrice.ld && samplePrice.html.includes('$—'));
   ok('275: hasSampleWords looks inside lists and rows but not at a block’s type', hasSampleWords({ type: 'title', title: 'Your heading' }) && !hasSampleWords({ type: 'title', title: 'Welcome' }));

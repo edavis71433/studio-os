@@ -16,8 +16,10 @@ import { svc, mustRows } from './db.ts';
 import { tableMissing } from './table_missing.ts';
 import { isImageMime } from './media.ts';
 import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDevLayer, SiteBlock } from './render_types.ts';
+import { RESERVED_NAMES } from './reserved_store.ts';
+import { placeMapFor, placeMapAddress } from './place_map_core.ts';   // builder item 749 (the small pure part)
 import { validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from './devmode.ts';
-import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, type BlockResolveExtras } from './site_blocks.ts';
+import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, wordsCut, type BlockResolveExtras, type MediaRefFn } from './site_blocks.ts';
 import { esc, attr, safeHref } from './markdown.ts';
 import { linkedRefIds, resolveLinkedBlocksTracked } from './linked_sections.ts';
 import { RESERVED_PAGE_SLUGS } from './page_ops.ts';
@@ -69,7 +71,7 @@ export interface MediaManifestEntry {
   variants: Array<{ name: string; width: number; format: VariantFormat; output_path: string }>;
 }
 
-function manifestEntry(m: MediaRow, manifest: TemplateManifest): MediaManifestEntry {
+function manifestEntry(m: MediaRow, manifest: TemplateManifest, withOriginal = false): MediaManifestEntry {
   // DL-FILES: a NON-image file (a PDF Download) is deployed as its ORIGINAL, byte
   // for byte — NEVER image-transformed (that would fail the deploy). Images keep
   // the exact same variant manifest as before, so their output is byte-identical.
@@ -83,10 +85,12 @@ function manifestEntry(m: MediaRow, manifest: TemplateManifest): MediaManifestEn
     media_id: m.id, storage_path: m.storage_path,
     // Emit BOTH formats at every width: WebP (universal) + AVIF (smaller, modern).
     // The render offers both via <picture>; fetchVariants generates both files.
-    variants: Object.entries(manifest.image_variants).flatMap(([name, v]) => ([
+    variants: [...Object.entries(manifest.image_variants).flatMap(([name, v]) => ([
       { name, width: v.width, format: 'webp' as VariantFormat, output_path: variantPath(m.storage_path, v.width, 'webp') },
       { name: `${name}_avif`, width: v.width, format: 'avif' as VariantFormat, output_path: variantPath(m.storage_path, v.width, 'avif') },
     ])),
+    // builder item 760: a photo a Download section offers goes up as uploaded too
+    ...(withOriginal ? [{ name: 'original', width: 0, format: 'original' as VariantFormat, output_path: originalPath(m.storage_path, String(m.mime ?? '')) }] : [])],
   };
 }
 
@@ -94,7 +98,7 @@ function manifestEntry(m: MediaRow, manifest: TemplateManifest): MediaManifestEn
 const setNumber = (v: unknown) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
 const hasFocal = (m: MediaRow) => setNumber(m.focal_x) && setNumber(m.focal_y);
 
-function toRef(m: MediaRow | undefined, manifest: TemplateManifest): MediaRef | null {
+function toRef(m: MediaRow | undefined, manifest: TemplateManifest, withOriginal = false): MediaRef | null {
   if (!m) return null;
   // DL-FILES: a NON-image file (a PDF document) has no image transform — it carries
   // no `variants` and instead points at its ORIGINAL, deployed verbatim. Images are
@@ -106,7 +110,7 @@ function toRef(m: MediaRow | undefined, manifest: TemplateManifest): MediaRef | 
   if (isImg) for (const [name, v] of Object.entries(manifest.image_variants)) variants[name] = variantPath(m.storage_path, v.width);
   return {
     alt: m.alt_text, variants, width: m.width ?? undefined, height: m.height ?? undefined,
-    ...(isImg ? {} : { original: originalPath(m.storage_path, String(m.mime ?? '')) }),
+    ...(isImg && !withOriginal ? {} : { original: originalPath(m.storage_path, String(m.mime ?? '')) }),   // item 760: a Download's photo too
     // Phase CP-2: focal point (0-100 %) — consumed wherever a template crops. Only when the
     // owner set one: a column never set is null, and Number(null) is 0, which cropped every
     // such photo from its top-left corner (Dec 13 review, 02 #2). None means the middle.
@@ -118,13 +122,13 @@ function toRef(m: MediaRow | undefined, manifest: TemplateManifest): MediaRef | 
  *  buildSnapshot makes. For a post published on its own (lib/post_publish.ts). Pure. */
 export function mediaResolver(media: MediaRow[], manifest: TemplateManifest): { ref: (id: string | null | undefined) => MediaRef | null; used: () => MediaManifestEntry[] } {
   const byId = new Map<string, MediaRow>(media.map((m) => [String(m.id).toLowerCase(), m]));
-  const seen = new Set<string>();
-  const ref = (id: string | null | undefined): MediaRef | null => {
+  const seen = new Set<string>(), originals = new Set<string>();
+  const ref = (id: string | null | undefined, opts?: { original?: boolean }): MediaRef | null => {
     const m = id ? byId.get(String(id).toLowerCase()) : undefined;
-    if (m) seen.add(String(m.id).toLowerCase());
-    return toRef(m, manifest);
+    if (m) { seen.add(String(m.id).toLowerCase()); if (opts?.original) originals.add(String(m.id).toLowerCase()); }
+    return toRef(m, manifest, !!opts?.original);
   };
-  return { ref, used: () => [...seen].sort().map((id) => manifestEntry(byId.get(id)!, manifest)) };
+  return { ref, used: () => [...seen].sort().map((id) => manifestEntry(byId.get(id)!, manifest, originals.has(id))) };
 }
 
 /** Build the sanitized dev layer from the raw row, or null when there's nothing
@@ -151,15 +155,17 @@ export function buildDevLayer(row: { theme_tokens?: unknown; custom_css?: unknow
 export function composeBlocks(
   raw: unknown[],
   lookup: (id: string) => unknown,
-  ref: (id: string) => MediaRef | null,
+  ref: MediaRefFn,
   extras?: BlockResolveExtras,
   keepEmpty = false,
-): { blocks: SiteBlock[]; src: number[] } {
+): { blocks: SiteBlock[]; src: number[]; cut: number[] } {
   const r1 = resolveLinkedBlocksTracked(raw, lookup);
   const vm = validateBlocksWithMap(r1.blocks);
   const m = resolveBlockMediaTracked(vm.blocks, ref, extras);
   const blocks = m.blocks, src = m.src.map((i) => r1.src[vm.map[i].src_index]);
-  if (!keepEmpty) return { blocks, src };
+  // builder item 667: the stored sections whose words the check cut, for the publish check to name
+  const cut = vm.blocks.flatMap((b, i) => (wordsCut(r1.blocks[vm.map[i].src_index], b) ? [r1.src[vm.map[i].src_index]] : []));
+  if (!keepEmpty) return { blocks, src, cut };
   // Item 259: for the builder's canvas only, a section that validation or the photo step
   // dropped because it has nothing to show yet comes back as a placeholder in its place, with
   // its stored index, so the owner sees it, finds it in Layers and can fill it in.
@@ -174,7 +180,7 @@ export function composeBlocks(
     rows.push({ b: { type: 'empty', of: type, ...(title ? { title } : {}) } as SiteBlock, i: at });
   });
   rows.sort((x, y) => x.i - y.i);
-  return { blocks: rows.map((r) => r.b), src: rows.map((r) => r.i) };
+  return { blocks: rows.map((r) => r.b), src: rows.map((r) => r.i), cut };
 }
 
 // Wave-1 G7: per-page SHARE image — the owner stores a media ID in
@@ -212,6 +218,8 @@ const DRAFT_READS: Record<string, (siteId: string) => string> = {
   presence_posts: (s) => `presence_posts?site_id=eq.${s}&deleted_at=is.null&status=eq.published&order=published_at.desc`,
   presence_redirects: (s) => `presence_redirects?site_id=eq.${s}&order=from_path.asc&select=from_path,to_path`,
   presence_settings: (s) => `presence_settings?site_id=eq.${s}&limit=1`,
+  // builder item 749: the note of the map drawn of the main address (lib/place_map.ts), only that row
+  presence_sales_templates: (s) => `presence_sales_templates?site_id=eq.${s}&kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.placeMap)}&deleted_at=is.null&select=id,name,body&order=updated_at.desc&limit=1`,
   presence_dev_customizations: (s) => `presence_dev_customizations?site_id=eq.${s}&select=theme_tokens,custom_css,custom_html&limit=1`,
   // Phase RV: approved reviews ONLY — baked into the reviews_wall block so the render
   // is pure and the schema.org is honest. Deploy-order-tolerant: pre-0101 this table
@@ -386,12 +394,12 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   const googleWall = Array.isArray(rows.presence_google_reviews) && rows.presence_google_reviews.length > 0;   // builder item 545
 
   const mediaById = new Map<string, MediaRow>((media as MediaRow[]).map((m) => [m.id, m]));
-  const usedMedia = new Set<string>();
-  const ref = (id: string | null | undefined): MediaRef | null => {
+  const usedMedia = new Set<string>(), originals = new Set<string>();   // item 760: a Download's photos
+  const ref = (id: string | null | undefined, opts?: { original?: boolean }): MediaRef | null => {
     if (!id) return null;
     const m = mediaById.get(id);
-    if (m) usedMedia.add(m.id);
-    return toRef(m, manifest);
+    if (m) { usedMedia.add(m.id); if (opts?.original) originals.add(m.id); }
+    return toRef(m, manifest, !!opts?.original);
   };
 
   const ident = identArr[0] || {};
@@ -409,7 +417,8 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   // over this request's library lookup / media ref / approved reviews.
   // builder item 554: an Outside tool section draws only with a tool the studio names for this site
   const tools = normalizeTools(settings.outside_tools);
-  const compose = (raw: unknown[]) => composeBlocks(raw, (id) => libMap.get(id) ?? null, ref, { ...(reviewsWall ? { reviewsWall } : {}), ...(googleWall ? { googleWall } : {}), tools }, opts.keepEmpty === true);
+  const hasPlace = !!placeMapAddress((locArr as any[])[0]);   // builder item 749: a Map section with no address shows the business's
+  const compose = (raw: unknown[]) => composeBlocks(raw, (id) => libMap.get(id) ?? null, ref, { ...(reviewsWall ? { reviewsWall } : {}), ...(googleWall ? { googleWall } : {}), tools, ...(hasPlace ? { hasPlace } : {}) }, opts.keepEmpty === true);
   const homeBlocks = compose(rawBlocks);
   // Build the custom pages: each page's blocks run through the SAME validate →
   // resolve pipeline as the home blocks, so they're identical structured/safe blocks.
@@ -425,7 +434,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
     const title = (String(p?.title || '').trim().slice(0, 80)) || slug;
     const pc = compose(Array.isArray(p?.blocks) ? p.blocks : []);
     // items 48 and 120: who can see it, and whether it shows the header and footer (absent = as before)
-    const base = { slug, title, blocks: pc.blocks, blocks_src: pc.src, ...pageShowFields(p) };
+    const base = { slug, title, blocks: pc.blocks, blocks_src: pc.src, ...(pc.cut.length ? { blocks_cut: pc.cut } : {}), ...pageShowFields(p) };
     return p?.hideNav === true ? { ...base, hideNav: true } : base;
   }).filter((p): p is { slug: string; title: string; blocks: SiteBlock[]; blocks_src: number[]; hideNav?: boolean } & PageShow => !!p);
 
@@ -503,12 +512,20 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       // G13: blocks_src rides alongside (raw-index provenance → data-dds-src stamps).
       blocks: homeBlocks.blocks,
       blocks_src: homeBlocks.src,
+      ...(homeBlocks.cut.length ? { blocks_cut: homeBlocks.cut } : {}),   // builder item 667
       // Multi-page: only present when the owner has custom pages (absent = byte-identical).
       ...(customPages.length ? { pages: customPages } : {}),
       // Editable global nav — only present when the owner set one (absent = default nav).
       ...(customNav.length ? { nav: customNav } : {}),
       // builder item 622 (0401): the footer's columns of links, made safe, only when there are some
       footer: { hours: settings.footer_hours !== false, social: settings.footer_social !== false, ...(normalizeFooterColumns(settings.footer_columns).length ? { columns: normalizeFooterColumns(settings.footer_columns) } : {}) },
+      // builder item 749: the map of the main address, when one is drawn for it as it is now
+      ...((): { place_map?: { image: MediaRef; address: string } } => {
+        let note: unknown = null; try { note = JSON.parse(String((rows.presence_sales_templates || [])[0]?.body || 'null')); } catch { /* none */ }
+        const pm = placeMapFor(note, (locArr as any[])[0]);
+        const image = pm ? ref(pm.media_id) : null;
+        return pm && image ? { place_map: { image, address: pm.address } } : {};
+      })(),
       // Item 61 (0139): only present when the owner turned counting off, so an on site's snapshot is unchanged.
       ...(settings.visit_counter === false ? { visit_counter: false } : {}),
       // List item 175 (0159): only present when AI assistants are switched off, the same way.
@@ -556,7 +573,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
     redirects: redirects.map((r: any) => ({ from_path: r.from_path, to_path: r.to_path })),
   };
 
-  const mediaManifest: MediaManifestEntry[] = [...usedMedia].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest));
+  const mediaManifest: MediaManifestEntry[] = [...usedMedia].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest, originals.has(id)));
 
   // Phase B1: the Developer-Mode layer rides in the snapshot as a sibling of
   // content. Re-sanitize here so the snapshot always carries inert values even
@@ -599,8 +616,8 @@ export async function draftSectionHtml(siteId: string, manifest: TemplateManifes
     text.includes('"reviews_wall"') ? q(`presence_google_reviews?site_id=eq.${siteId}&select=id&limit=1`) : Promise.resolve([]),   // builder item 545
   ]);
   const mediaById = new Map<string, MediaRow>((media as MediaRow[]).map((m) => [m.id, m]));
-  const used = new Set<string>();
-  const ref = (id: string | null | undefined): MediaRef | null => { const m = id ? mediaById.get(id) : undefined; if (m) used.add(m.id); return toRef(m, manifest); };
+  const used = new Set<string>(), originals = new Set<string>();
+  const ref = (id: string | null | undefined, opts?: { original?: boolean }): MediaRef | null => { const m = id ? mediaById.get(id) : undefined; if (m) { used.add(m.id); if (opts?.original) originals.add(m.id); } return toRef(m, manifest, !!opts?.original); };
   const approved = reviewsArr as any[];
   const extras = { ...(approved.length ? { reviewsWall: { items: shapeReviewsForDisplay(approved, 24), aggregate: aggregateApproved(approved) } } : {}), ...((googleRows as unknown[]).length ? { googleWall: true } : {}), ...(text.includes('"tool"') ? { tools: normalizeTools((toolRows as Array<{ outside_tools?: unknown }>)[0]?.outside_tools) } : {}) };
   const composed = composeBlocks(rawBlocks, (id) => lib.get(id) ?? null, ref, extras, true);   // item 259: the canvas shows an empty section as a placeholder
@@ -608,7 +625,7 @@ export async function draftSectionHtml(siteId: string, manifest: TemplateManifes
   const hit = rendered.find((r) => r.html.includes(` data-dds-src="${index}"`));
   const html = hit ? hit.html : '';
   // only the photos this section shows: each one's preview address costs a signing call
-  const shown = [...used].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest))
+  const shown = [...used].sort().map((id) => manifestEntry(mediaById.get(id)!, manifest, originals.has(id)))
     .filter((e) => e.variants.some((v) => html.includes(v.output_path)));
   return { html, mediaManifest: shown };
 }
