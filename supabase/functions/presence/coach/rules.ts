@@ -11,6 +11,7 @@
 // No grounding, no suggestion. Generic marketing advice cannot be emitted
 // because no generator exists that emits ungrounded text.
 import type { FactSheet } from '../writer/facts.ts';
+import { plainDay } from '../lib/report_words.ts';   // builder item 748
 import type { GrowthPack } from './packs.ts';
 import type { CalendarEvent } from './calendar.ts';
 import { timingPhrase } from './calendar.ts';
@@ -149,6 +150,12 @@ export interface CoachInput {
 
 const ev = (evidence: EvidenceLite[], type: string) => evidence.find((e) => e.type === type);
 const holidayBase = (key: string) => key.replace(/-\d{4}$/, '');
+/** Builder item 748: a pack's season words as part of a sentence: the first sentence only, its
+ *  first letter small, no full stop ("Patio season. If you have…" → "patio season"). */
+function seasonPhrase(words: string): string {
+  const first = String(words || '').split(' — ')[0].split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, '').trim();
+  return first ? first.charAt(0).toLowerCase() + first.slice(1) : '';
+}
 
 export function coachOpportunities(input: CoachInput): Opportunity[] {
   const { facts, pack, events, evidence } = input;
@@ -163,12 +170,12 @@ export function coachOpportunities(input: CoachInput): Opportunity[] {
   for (const h of packHolidays.slice(0, 2)) {
     const angle = pack.holidays[holidayBase(h.key)];
     out.push(opp('holiday', h.key, h.key, {
-      opportunity: `Get ${biz} ready for ${h.name} (${h.date}).`,
+      opportunity: `Get ${biz} ready for ${h.name} (${plainDay(h.date)}).`,   // builder item 748: plain dates
       why: angle,
       benefit: 'customers find your plans before they make theirs',
       next: `Tell people how ${h.name} works at ${biz} — hours, anything special, how to ${facts.booking_url ? 'book' : facts.ordering_url ? 'order' : 'reach you'}.`,
       brief: `A short website update about ${h.name} at ${biz}. ${angle}`,
-      evidence: [{ source: 'calendar', detail: `${h.name} falls on ${h.date} — ${h.days_away} days away.` },
+      evidence: [{ source: 'calendar', detail: `${h.name} falls on ${plainDay(h.date)} — ${h.days_away} days away.` },
                  { source: 'industry', detail: angle }],
       starts: input.nowIso.slice(0, 10), ends: h.date, phrase: timingPhrase(h.days_away, h.name),
     }));
@@ -195,12 +202,12 @@ export function coachOpportunities(input: CoachInput): Opportunity[] {
   if (season) {
     const sKey = season.key.split('-')[1];
     out.push(opp('seasonal', season.key, season.key, {
-      opportunity: `${season.name} starts ${season.date} — ${pack.seasons[sKey].split(' — ')[0].toLowerCase()}.`,
+      opportunity: `${season.name} starts ${plainDay(season.date)}: ${seasonPhrase(pack.seasons[sKey])}.`,   // builder item 748
       why: pack.seasons[sKey],
       benefit: 'your site reflects the season your customers are living in',
       next: 'A short update about what the new season changes at your business.',
       brief: `A website update for the start of ${season.name.toLowerCase()} at ${biz}. ${pack.seasons[sKey]}`,
-      evidence: [{ source: 'calendar', detail: `${season.name} begins ${season.date}.` },
+      evidence: [{ source: 'calendar', detail: `${season.name} begins ${plainDay(season.date)}.` },
                  { source: 'industry', detail: pack.seasons[sKey] }],
       starts: input.nowIso.slice(0, 10), ends: season.date, phrase: timingPhrase(season.days_away, season.name),
     }));
@@ -208,13 +215,15 @@ export function coachOpportunities(input: CoachInput): Opportunity[] {
 
   // ── industry_event: pack-defined recurring moments ──
   for (const e of events.filter((x) => x.kind === 'anniversary')) {
+    // builder item 748: the event's name is "1 year online"; the span is said once, the date plainly
+    const span = e.name.replace(/ online$/, '');
     out.push(opp('industry_event', e.key, e.key, {
-      opportunity: `${biz} turns ${e.name.replace(' online', '')} online on ${e.date}.`,
+      opportunity: `${biz} turns ${span} online on ${plainDay(e.date)}.`,
       why: 'Anniversaries are one of the few marketing moments that are entirely, verifiably yours.',
       benefit: 'a story only you can tell, told on time',
       next: 'A short thank-you update to the customers who got you here.',
-      brief: `A warm anniversary update: ${biz} has been online ${e.name}. Thank the neighborhood; no invented history.`,
-      evidence: [{ source: 'your history', detail: `The website first went live on this date — ${e.name} ago.` }],
+      brief: `A warm anniversary update: ${biz} has been online for ${span}. Thank the neighborhood; no invented history.`,
+      evidence: [{ source: 'your history', detail: `The website first went live on this date — ${span} ago.` }],
       starts: input.nowIso.slice(0, 10), ends: e.date, phrase: timingPhrase(e.days_away, 'the anniversary'),
     }));
   }

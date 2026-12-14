@@ -1566,7 +1566,8 @@ function openSaveView(){
   const d=$('svDlg');dlgBack(d,$('saveViewBtn')||$('viewBtn'));d.showModal();$('sv-name').focus();$('sv-name').select();
 }
 async function putViews(views){
-  const r=await apiSend('PUT','/agency/sites/views',{views});
+  // builder item 737: say which views this page started from, so a view someone else saved meanwhile is kept
+  const r=await apiSend('PUT','/agency/sites/views',{views,was:(ORG.views||[]).map(x=>x.id)});
   if(!r.ok){toast((r.body&&r.body.message)||'Your view didn’t save. Try again.',true);return null;}
   ORG.views=(r.body.data&&r.body.data.views)||ORG.views;return ORG.views;
 }
@@ -2138,9 +2139,12 @@ const kitHintOf=(k)=>k&&k.kind==='template'
 const kindOf=(key)=>((DESIGNS&&DESIGNS.kinds)||[]).find(k=>k.key===key)||null;
 const designOf=(slug)=>((DESIGNS&&DESIGNS.designs)||[]).find(d=>d.slug===slug)||null;
 // item 331: with a kind picked, each design is pictured with that kind's own sample business
-const picOf=(d)=>{const k=kindOf(NEWS.kind);return (k&&d.pictures&&d.pictures[k.family])||d.picture;};
+// builder item 772: a kind with its own looks (a barber) sees each design's own picture, not a salon's
+const ownLooks=()=>!!(DESIGNS&&Array.isArray(DESIGNS.own_looks_kinds)&&DESIGNS.own_looks_kinds.includes(NEWS.industry));
+const picOf=(d)=>{const k=kindOf(NEWS.kind);return (!ownLooks()&&k&&d.pictures&&d.pictures[k.family])||d.picture;};
 // the openings made for the kind picked (salons, home services, restaurants), the first one first
-const openingsOfKind=()=>{const k=kindOf(NEWS.kind),o=DESIGNS&&DESIGNS.openings;return (k&&o&&Array.isArray(o[k.family]))?o[k.family]:[];};
+const openingsOfKind=()=>{const k=kindOf(NEWS.kind),o=DESIGNS&&DESIGNS.openings;return (!ownLooks()&&k&&o&&Array.isArray(o[k.family]))?o[k.family]:[];};
+const kindBadge=()=>{const k=kindOf(NEWS.kind);return (DESIGNS&&DESIGNS.badges_by_kind&&DESIGNS.badges_by_kind[NEWS.industry])||(k&&DESIGNS.badges?DESIGNS.badges[k.family]||'':'');};
 const openingOf=(key)=>openingsOfKind().find(o=>o.key===key)||null;
 // a kind picked by hand: its first opening, else the first design that suits it (a design picked by hand stays)
 function pickForKind(){
@@ -2151,7 +2155,7 @@ function pickForKind(){
   if(first){NEWS.opening=first.key;NEWS.look=first.design;return;}
   NEWS.opening='';const s=newSuggested();if(s[0])NEWS.look=s[0];
 }
-function newSuggested(){const k=kindOf(NEWS.kind);return k&&DESIGNS&&DESIGNS.suggested?(DESIGNS.suggested[k.family]||[]):[];}
+function newSuggested(){const k=kindOf(NEWS.kind);if(DESIGNS&&DESIGNS.suggested_by_kind&&DESIGNS.suggested_by_kind[NEWS.industry])return DESIGNS.suggested_by_kind[NEWS.industry];return k&&DESIGNS&&DESIGNS.suggested?(DESIGNS.suggested[k.family]||[]):[];}
 function roomFull(){const r=META.room;return !!(r&&typeof r.limit==='number'&&r.used>=r.limit);}
 async function loadDesigns(){
   if(DESIGNS)return DESIGNS;
@@ -2170,7 +2174,7 @@ function paintExact(){
   $('new-exact-wrap').hidden=false;
 }
 function paintOpenings(){
-  const list=openingsOfKind(),k=kindOf(NEWS.kind),badge=k&&DESIGNS.badges?DESIGNS.badges[k.family]||'':'';
+  const list=openingsOfKind(),k=kindOf(NEWS.kind),badge=kindBadge();
   $('new-open-wrap').hidden=!list.length;
   if(!list.length){$('new-openings').innerHTML='';return;}
   $('new-open-h').textContent=badge?badge.replace(/^Good for /,'Made for '):'Made for this kind of business';
@@ -2181,7 +2185,7 @@ function paintDesigns(){
   const all=(DESIGNS&&DESIGNS.designs)||[];
   $('new-look-wrap').hidden=!all.length;
   paintOpenings();
-  const sug=newSuggested(),k=kindOf(NEWS.kind),badge=k&&DESIGNS.badges?DESIGNS.badges[k.family]||'':'';
+  const sug=newSuggested(),k=kindOf(NEWS.kind),badge=kindBadge();
   const order=[...sug.map(designOf).filter(Boolean),...all.filter(d=>!sug.includes(d.slug))];
   $('new-designs').innerHTML=order.map(d=>{const on=!NEWS.tpl&&!NEWS.opening&&NEWS.look===d.slug;
     return `<div class="dcell"><label class="dcard" data-design="${esc(d.slug)}"><input type="radio" name="newlook" value="${esc(d.slug)}"${on?' checked':''}><span class="dpic"><img src="${esc(picOf(d))}" alt="" loading="lazy" width="640" height="440">${badge&&sug.includes(d.slug)?`<span class="dbadge"><span aria-hidden="true">★</span>${esc(badge)}</span>`:''}<span class="dtick" aria-hidden="true">✓</span></span><b>${esc(d.name)}</b><span class="dline">${esc(d.line)}</span></label><button type="button" class="dfull" data-full="${esc(d.slug)}" aria-label="See ${esc(d.name)} full size">See it full size</button></div>`;}).join('');
@@ -2530,7 +2534,8 @@ $('new-kinds').addEventListener('change',(e)=>{
   pickForKind();   // its first opening, or the first design that suits it; a design picked by hand stays picked
   paintExact();paintDesigns();paintDraft();paintNewSum();
 });
-$('new-exact').addEventListener('change',()=>{NEWS.industry=$('new-exact').value;paintNewSum();paintDraft();});   // builder item 583: its own three services
+// builder item 583: its own three services; builder item 772: and its own looks (a barber isn't a salon)
+$('new-exact').addEventListener('change',()=>{NEWS.industry=$('new-exact').value;pickForKind();paintDesigns();paintNewSum();paintDraft();});
 // the designs and your templates are one choice: a template brings its own look
 $('new-designs').addEventListener('change',(e)=>{const i=e.target.closest('input[name="newlook"]');if(!i)return;NEWS.look=i.value;NEWS.opening='';NEWS.chosen=true;NEWS.byHand=true;if(NEWS.tpl){NEWS.tpl=false;NEWS.kit='';}paintStarter();paintDraft();paintNewSum();});
 // an opening is a design, its layout and a look as one; it belongs to its kind, so it isn't "by hand"

@@ -1788,6 +1788,10 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
     // No window (the default) → always visible → byte-identical to before.
     if (ctx.now && !isVisibleNow(b as { show_from?: string; show_until?: string }, ctx.now)) continue;
     let html = '', ld: object | undefined;
+    // builder item 722 (review Dec 13, 25 #11): a script that rides after a section (the booking widget's) goes on
+    // after the band step; inside `html` it hid the section's closing tag, and a coloured booking section was
+    // painted as a box mid-page
+    let after = '';
     switch (b.type) {
       case 'features':
         if (b.variant === 'numbered') {
@@ -2162,7 +2166,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           ? `<div class="booking-widget" data-book="${attr(endpoint)}">${intro}<div class="bk-stage" aria-live="polite"><p class="bk-msg">Loading available times…</p><noscript><p class="bk-msg">Online booking needs JavaScript turned on. Please enable it, or use the contact details on this page to book with us directly.</p></noscript></div></div>`
           : `${intro}<p class="bk-msg">Your booking widget will appear here once your site is published.</p>`;
         html = `<section class="block wrap block-booking">${h2(b.title, 'Book an appointment', 'title')}${inner}</section>`;
-        if (endpoint) html += bookingScript();
+        if (endpoint) after = bookingScript();
         if (endpoint) ld = { '@context': 'https://schema.org', '@type': 'ReserveAction', name: b.title || 'Book an appointment' };   // item 275: only a booking that can be made is told to Google
         break;
       }
@@ -2366,7 +2370,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       const href = safeHref(b.url);
       html = href ? `<section class="block wrap block-appt">${h2(b.title, 'Book an appointment', 'title')}${b.text ? `<p class="appt-text"${dds('text')}>${esc(b.text)}</p>` : ''}<p class="appt-cta"><a class="btn" href="${attr(href)}" rel="noopener"${dds('button')}>${esc(b.button || 'Book now')}</a></p></section>` : '';
     }
-    built.push({ b, bi, html: withPhoto(fullBand(applyStyle(applyLook(html, (b as { look?: BlockLook }).look), (b as { style?: BlockStyle }).style)), (b as { look?: BlockLook }).look, esc, attr), ld });
+    built.push({ b, bi, html: withPhoto(fullBand(applyStyle(applyLook(html, (b as { look?: BlockLook }).look), (b as { style?: BlockStyle }).style)), (b as { look?: BlockLook }).look, esc, attr) + after, ld });
   }
 
   // Second pass: stamp a stable, de-duped anchor id onto every rendered <section>,

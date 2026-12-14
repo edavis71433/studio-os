@@ -173,10 +173,18 @@ export async function readVisitDrop(site: { id: string; client_id?: string | nul
   const now = given ? w.now! : a ? a.visits : null, was = given ? w.was! : b ? b.visits : null;
   if (now === null || was === null || !visitDrop({ now, was, wasLabel: w.wasLabel, sourcesNow: null, sourcesWas: null })) return null;
   // only a drop worth explaining reads Search Console's months
-  const t = /^[0-9a-f-]{36}$/i.test(cid) ? await svc(`presence_search_terms?client_id=eq.${cid}&dimension=eq.query&period=in.(${w.month},${w.prior})&select=key,period,clicks&order=clicks.desc&limit=${TOP_TERMS * 4}`).catch(() => null) : null;   // the top 25 a month, and the searches followed beside them
-  const terms = okOf(t) ? rowsOf(t) : null;
-  const of = (p: string) => (terms ? terms.filter((x) => x.period === p).map((x) => ({ key: String(x.key), clicks: Number(x.clicks) || 0 })) : null);
-  const termsNow = of(w.month), termsWas = of(w.prior);
+  // builder item 744 (review L10 #17g): each month read on its own. One read of the newest 100 across
+  // both could cut this month's small rows, and a search cut from the read was then called lost.
+  // A month whose read comes back full may have been cut too, so it says nothing.
+  const MONTH_ROWS = TOP_TERMS * 4;
+  const monthTerms = async (p: string) => {
+    if (!/^[0-9a-f-]{36}$/i.test(cid)) return null;
+    const t = await svc(`presence_search_terms?client_id=eq.${cid}&dimension=eq.query&period=eq.${p}&select=key,period,clicks&order=clicks.desc&limit=${MONTH_ROWS}`).catch(() => null);
+    if (!okOf(t)) return null;
+    const got = rowsOf(t);
+    return got.length >= MONTH_ROWS ? null : got.map((x) => ({ key: String(x.key), clicks: Number(x.clicks) || 0 }));
+  };
+  const [termsNow, termsWas] = await Promise.all([monthTerms(w.month), monthTerms(w.prior)]);
   return visitDrop({
     now, was, wasLabel: w.wasLabel,
     sourcesNow: a ? a.sources : null, sourcesWas: b ? b.sources : null,

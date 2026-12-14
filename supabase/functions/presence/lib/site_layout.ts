@@ -98,7 +98,9 @@ export function formsForCopy<T>(value: T, key = '', depth = 0): T {
 /** Every id in `map` (old → new) swapped wherever it sits in a value. Pure. */
 export function swapIds<T>(value: T, map: Record<string, string>, depth = 0): T {
   if (depth > 14) return value;
-  if (typeof value === 'string') { const hit = map[value.toLowerCase()]; return (hit ?? value) as unknown as T; }
+  // builder item 758 (review Dec 13, L09 #11): only the map's own ids. A plain lookup found the object's built-in
+  // functions for "constructor", "toString" or "valueOf", and a heading reading "Constructor" saved as {}.
+  if (typeof value === 'string') { const k = value.toLowerCase(); const hit = Object.hasOwn(map, k) ? map[k] : undefined; return (typeof hit === 'string' ? hit : value) as unknown as T; }
   if (Array.isArray(value)) return value.map((x) => swapIds(x, map, depth + 1)) as unknown as T;
   if (isObj(value)) return Object.fromEntries(Object.entries(value).map(([k, x]) => [k, swapIds(x, map, depth + 1)])) as T;
   return value;

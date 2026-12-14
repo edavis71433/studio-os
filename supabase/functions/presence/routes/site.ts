@@ -42,8 +42,10 @@ export async function handlePutTemplate(req: Request, jwt: string, site: SiteRow
 // Counted by the database under the service role (item 144): fetching the ids to count
 // them came back in pages of 1,000 rows, so a long-running site's posts or photos would
 // have stopped at 1,000.
-async function count(table: string, siteId: string, extra = ''): Promise<number> {
-  return (await svcCount(`${table}?site_id=eq.${siteId}${extra}`)) ?? 0;
+// Builder item 744 (review L15 #19g): a count that couldn't be read is null, never 0, so a hiccup
+// can't say "0 of 12".
+async function count(table: string, siteId: string, extra = ''): Promise<number | null> {
+  return await svcCount(`${table}?site_id=eq.${siteId}${extra}`).catch(() => null);
 }
 
 // The location row, widest read first. 0255 adds goes_to_customers (builder list item 334) and

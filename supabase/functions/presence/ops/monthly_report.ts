@@ -25,12 +25,13 @@ import type { VisitRow, SpeedRow, ReportSpeed } from '../lib/visits.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import type { EmailBrand } from '../lib/email_brand.ts';
 import { sendEmail } from '../commerce/account.ts';
-import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { readReservedJson, readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { siteOrigin } from '../lib/site.ts';
 import { normalizeQuestions, costWords } from '../lib/ai_watch.ts';
 import { normalizeFollowed } from '../lib/search_tools.ts';
 import { reportPdf, reportFileName, changeOn, mapBand, mapsSentence, mapsFootnote } from '../lib/report_pdf.ts';
 import { readGridSetting } from './rank_grid_scans.ts';
+import { ordinalEnd } from '../lib/report_words.ts';
 import {
   REPORT_PARTS, REPORT_PART_WORDS, REPORT_CC_MAX, QUIET_DEFAULT, PROPOSE_TEXT_MAX,
   normalizePartsOff, normalizeCc, normalizeQuiet, normalizeCopyTo, normalizePropose,
@@ -60,6 +61,66 @@ export const GOOGLE_MONTH_WHOLE_DAY = 4;
 export const REPORT_PAGE = 100, REPORT_PAGES = 50;
 export const REPORT_MAX_TRIES = 3;   // a send that fails is tried again on the next tick, up to this many times a month
 export const REPORT_KEEP_MONTHS = 24;   // item 179: the months the client's Documents shelf lists, newest first
+
+// ── Builder item 699 (full review Dec 13, reports 06 #1 and L10 #6): only true numbers ──
+// Every date in a month's report comes from that month (its window on the studio's clock),
+// never from the moment it is drawn. Google's listing numbers (stars, reviews, "new in the
+// last 30 days", "waiting for your reply") come from a kept copy of the listing, read when
+// someone opens the Search tab or by the daily Google round: only a copy read in the three
+// days before the month ended, or in the days its report goes out, speaks for that month;
+// any other copy's "last 30 days" are some other 30 days, so the lines are left out. And a
+// sent month's numbers are kept as they went out, so the client's shelf draws what was sent;
+// before, an older month was drawn from today's reads: 0 visits once visits were deleted after
+// six months, and this month's AI and review lines under an old month's name. A month sent
+// before copies were kept gets one at the next run (backfillCopies), while its visits are kept.
+export const LISTING_FRESH_DAYS = 3;
+/** Was the listing copy read for the month ending at `monthEndMs`: in the LISTING_FRESH_DAYS
+ *  before it, or by the last day its report goes out? No date: no. Pure. */
+export function listingFresh(fetchedAt: string | null | undefined, monthEndMs: number): boolean {
+  const t = fetchedAt ? Date.parse(fetchedAt) : NaN;
+  return Number.isFinite(t) && Number.isFinite(monthEndMs) && t >= monthEndMs - LISTING_FRESH_DAYS * 86_400_000 && t < monthEndMs + (REPORT_SEND_TO + 1) * 86_400_000;
+}
+/** The months a run gives a copy at most, per client: months sent before copies were kept. */
+export const COPY_BACKFILL_PER_RUN = 3;
+/** The reserved row holding each sent month's numbers. */
+export const REPORT_COPIES_NAME = RESERVED_NAMES.reportCopies;
+/** The kept copies, cleaned: real months, each holding a report of that month. Pure. */
+export function normalizeReportCopies(raw: unknown): { months: Record<string, ReportData> } {
+  const src = raw && typeof raw === 'object' && (raw as { months?: unknown }).months && typeof (raw as { months?: unknown }).months === 'object' ? (raw as { months: Record<string, unknown> }).months : {};
+  const months: Record<string, ReportData> = {};
+  for (const [m, d] of Object.entries(src)) {
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(m) && d && typeof d === 'object' && (d as { month?: unknown }).month === m) months[m] = d as ReportData;
+  }
+  return { months };
+}
+/** The most one kept month may hold, as JSON (review of PR 700). A real month is a few kB; one
+ *  fuller than this keeps its figures, loses the longest words and lists, and says so. */
+export const REPORT_COPY_MAX_BYTES = 12_000;
+const jsonBytes = (x: unknown) => new TextEncoder().encode(JSON.stringify(x)).length;
+/** The month as it is kept: whole when it fits REPORT_COPY_MAX_BYTES, else trimmed and marked. Pure. */
+export function trimReportCopy(d: ReportData, max = REPORT_COPY_MAX_BYTES): ReportData {
+  if (jsonBytes(d) <= max) return d;
+  const cut = (s: unknown, n: number) => String(s ?? '').slice(0, n);
+  const t: ReportData = {
+    ...d, trimmed: true,
+    siteName: cut(d.siteName, 120), address: cut(d.address, 200),
+    topPages: (d.topPages || []).slice(0, 5).map((p) => ({ ...p, path: cut(p.path, 120) })),
+    followed: (d.followed || []).slice(0, 10).map((f) => ({ ...f, term: cut(f.term, 80) })),
+    ai: d.ai ? { ...d.ai, engines: cut(d.ai.engines, 80), newlyNamed: d.ai.newlyNamed ? cut(d.ai.newlyNamed, 160) : null, questions: (d.ai.questions || []).slice(0, 10).map((q) => ({ ...q, q: cut(q.q, 160) })) } : null,
+    maps: d.maps ? { ...d.maps, phrase: cut(d.maps.phrase, 80), others: (d.maps.others || []).slice(0, 5).map((o) => ({ ...o, phrase: cut(o.phrase, 80) })) } : null,
+    drop: d.drop ? { ...d.drop, short: cut(d.drop.short, 160), sentence: cut(d.drop.sentence, 400), parts: (d.drop.parts || []).slice(0, 6), search: d.drop.search ? { ...d.drop.search, term: cut(d.drop.search.term, 80) } : null } : null,
+  };
+  if (jsonBytes(t) <= max) return t;
+  // still too long: the numbers in the boxes stay; the lists and the map go
+  return { ...t, topPages: t.topPages.slice(0, 3), followed: [], maps: null, ai: t.ai ? { ...t.ai, questions: [], newlyNamed: null } : null, drop: t.drop ? { ...t.drop, parts: [], search: null } : null };
+}
+/** The copies after `data`'s month went out: that month added (trimmed to fit), the newest REPORT_KEEP_MONTHS kept. Pure. */
+export function withReportCopy(raw: unknown, data: ReportData): { months: Record<string, ReportData> } {
+  const { months } = normalizeReportCopies(raw);
+  months[data.month] = trimReportCopy(data);
+  const keep = Object.keys(months).sort().reverse().slice(0, REPORT_KEEP_MONTHS);
+  return { months: Object.fromEntries(keep.map((m) => [m, months[m]])) };
+}
 
 /** What happened to the last month handled: sent, skipped (why: no_email, unsubscribed,
  *  bounced, or quiet for a month under the studio's number), or failed for good. `cc` is
@@ -121,6 +182,8 @@ export interface ReportData {
   // the site, from the same visit rows) with the month before's; and why visits fell, when they did
   contacts?: { calls: number; emails: number; prior: number | null } | null;
   drop?: VisitDrop | null;
+  /** item 699: a kept copy that was too long to keep whole (trimReportCopy); the PDF says so */
+  trimmed?: boolean;
 }
 /** Builder list item 185: the month's map rank grid. The first search with a scan that
  *  month is drawn; the others are a line each. */
@@ -427,7 +490,7 @@ export function contactWords(c: { calls: number; emails: number; prior: number |
   const change = c.prior === null ? '' : total === c.prior ? `, the same as ${was}` : `, ${total > c.prior ? 'up' : 'down'} ${n1(Math.abs(total - c.prior))} on ${was}`;
   return what + change;
 }
-const ordinalOf = (n: number) => { const t = n % 100; return t >= 11 && t <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] || 'th'; };
+const ordinalOf = ordinalEnd;   // builder item 748: the one ordinal (lib/report_words.ts)
 const pageName = (p: string) => p === '/' || p === '' ? 'Home page' : p.replace(/^\//, '').replace(/\/$/, '').replace(/[-_]/g, ' ').replace(/\//g, ' › ');
 
 /** The email body (inside the branded shell). Pure. Every line is a sentence; a part
@@ -508,8 +571,10 @@ export function reportHtml(d: ReportData, o: { studioName: string; note: string;
 
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
 const VISITS_PAGE = 1000, VISITS_PAGES = 50;   // every page or none (lib/db.ts svcPages); 50,000 visits a month at most
-/** The month's reads for one site. Each part is best-effort on its own. */
-export async function loadReportData(site: SiteRow, win: { month: string; startIso: string; endIso: string; label: string }, timeZone?: string): Promise<ReportData> {
+/** The month's reads for one site. Each part is best-effort on its own, and every date comes
+ *  from the month's window (item 699), never from now. `historic` draws an older month for the
+ *  shelf, where the kept listing copy says nothing about that month. */
+export async function loadReportData(site: SiteRow, win: { month: string; startIso: string; endIso: string; label: string }, timeZone?: string, opts: { historic?: boolean } = {}): Promise<ReportData> {
   const [vq, enq, pq, sq] = await Promise.all([
     safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=not.in.(button,leave)&select=ts,kind,path,ref_host,utm_source,device,country,visitor_hash`, 'ts', VISITS_PAGE, VISITS_PAGES)),
     safe(svcCount(`presence_form_submissions?site_id=eq.${site.id}&spam=is.false&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
@@ -530,20 +595,23 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
     safe(svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: [site.id], p_since: priorWin.startIso, p_tz: zone }) })),
     site.client_id ? safe(svc(`signals?client_id=eq.${cid}&source=eq.gsc&metric=in.(search_clicks,search_impressions)&period=in.(${win.month},${prior})&select=metric,period,value&limit=20`)) : Promise.resolve(null),
     safe(readReservedJson(site.id, RESERVED_NAMES.followedSearches)),
-    safe(svc(`presence_ai_checks?site_id=eq.${site.id}&select=month,asked,named,engines,results&order=month.desc&limit=2`)),
-    safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data&limit=1`)),
+    // item 699: the report's own month's check and the one before, never a newer month's
+    safe(svc(`presence_ai_checks?site_id=eq.${site.id}&month=lte.${win.month}&select=month,asked,named,engines,results&order=month.desc&limit=2`)),
+    opts.historic ? Promise.resolve(null) : safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data,fetched_at&limit=1`)),
     safe(svcCount(`presence_reviews?site_id=eq.${site.id}&status=eq.approved&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
     safe(svc(`presence_health_days?site_id=eq.${site.id}&day=gte.${new Date(Date.parse(win.endIso) - 40 * 86_400_000).toISOString().slice(0, 10)}&day=lt.${win.endIso.slice(0, 10)}&select=day,critical,warning,fingerprints&order=day.desc&limit=45`)),
     // builder item 380: Google's speed test runs in and just before the month (before 0530 the read fails: none)
     safe(svc(`presence_speed_scores?site_id=eq.${site.id}&measured_at=gte.${encodeURIComponent(new Date(Date.parse(win.startIso) - 31 * 86_400_000).toISOString())}&measured_at=lt.${encodeURIComponent(win.endIso)}&or=(phones.not.is.null,computers.not.is.null)&select=phones,computers,measured_at&order=measured_at.desc&limit=60`)),
   ]);
   const followed = normalizeFollowed(folRaw).terms.map((t) => t.term);
+  const listing = rows<{ data: Record<string, unknown>; fetched_at?: string | null }>(gbpQ)?.[0] || null;
+  const gbp = listing && listingFresh(listing.fetched_at, Date.parse(win.endIso)) ? listing.data : null;   // item 699: a copy read for another month is left out
   const termsQ = followed.length && site.client_id ? await safe(svc(`presence_search_terms?client_id=eq.${cid}&dimension=eq.query&key=in.(${followed.map((t) => encodeURIComponent(`"${t.replace(/"/g, '')}"`)).join(',')})&period=in.(${win.month},${prior})&select=key,period,clicks,position&limit=40`)) : null;
   const extras = foldExtras({
     month: win.month, prior,
     priorVisitors: rows<{ month: string; visitors: number }>(pvQ), signals: rows<{ metric: string; period: string; value: number }>(sigQ),
     followed, terms: followed.length ? rows<{ key: string; period: string; clicks: number; position: number | null }>(termsQ) : [],
-    ai: rows<any>(aiQ), gbp: rows<{ data: Record<string, unknown> }>(gbpQ)?.[0]?.data || null, ownNew: typeof ownQ === 'number' ? ownQ : null,
+    ai: rows<any>(aiQ), gbp, ownNew: typeof ownQ === 'number' ? ownQ : null,
     health: rows<{ day: string; critical: number; warning: number; fingerprints?: string[] }>(hQ),
   });
   const siteName = String(rows<{ business_name?: string }>(identQ)?.[0]?.business_name || '').trim();
@@ -656,6 +724,27 @@ export function afterFailure(s: ReportSetting, month: string, before: string | n
   return { ...s, last_month: s.last_month === month ? before : s.last_month, tries: { month, count } };
 }
 
+/** Item 699: a month that went out before copies were kept gets one, drawn from its own window
+ *  on the studio's clock, a few a run. Only a draw that found visits is kept: visits are deleted
+ *  after six months, and a month drawn after that would keep a false 0 (it stays drawn fresh).
+ *  A copy already kept is never replaced, and a failed read of the copies does nothing. */
+export async function backfillCopies(site: SiteRow, sentMonths: string[], tz: string): Promise<number> {
+  const have = normalizeReportCopies(await readReservedJsonOrThrow(site.id, REPORT_COPIES_NAME)).months;
+  let kept = 0;
+  for (const month of sentMonths.filter((m) => !have[m]).slice(0, COPY_BACKFILL_PER_RUN)) {
+    const w = monthWindow(month, tz);
+    if (!w) continue;
+    const d = await loadReportData(site, w, tz, { historic: true }).catch(() => null);
+    if (!d || !(Number(d.visitors) > 0)) continue;
+    const saved = await updateReservedJson(site.id, REPORT_COPIES_NAME, (cur) => {
+      if (normalizeReportCopies(cur).months[month]) throw new Error('kept');   // one went in meanwhile: keep it
+      return withReportCopy(cur, d);
+    }, 'monthly-report').catch(() => null);
+    if (saved) kept++;
+  }
+  return kept;
+}
+
 /** The monthly job: on the 4th to 6th of a month, every switched-on client site that
  *  hasn't had last month handled yet. Each month is CLAIMED first (a compare-and-swap
  *  on the setting that writes only the month mark), then sent; a client who can't be
@@ -733,6 +822,9 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
       if (setting.copy_to) await sendReport(site, win, setting, setting.copy_to, { copy: true, clientName: reach.name, timeZone: tz, data, proposal: proposal?.text ?? null }).catch(() => false);
       // item 179: the month joins the client's shelf only now, when it really went out
       await SAVE(site.id, (s) => ({ ...s, tries: null, last_result: { month: win.month, status: 'sent', reason: null, at: nowIso, ...(cc ? { cc } : {}) }, propose: afterProposal(s.propose, win.month, proposal), sent_months: withSentMonth(s.sent_months, win.month) })).catch(() => null);
+      // item 699: the month's numbers as they went out, for the shelf (a failed keep leaves the shelf to draw it honestly from the reads)
+      if (data) await updateReservedJson(site.id, REPORT_COPIES_NAME, (cur) => withReportCopy(cur, data), 'monthly-report').catch(() => null);
+      await backfillCopies(site, setting.sent_months, tz).catch(() => null);   // item 699: months sent before copies were kept
     } else {
       failures++;
       await SAVE(site.id, (s) => afterFailure(s, win.month, before, nowIso)).catch(() => null);
@@ -820,9 +912,12 @@ export async function handleReportPdf(site: SiteRow, cors: Record<string, string
 // ── item 179: the client's own reports, for the Documents shelf in their portal ──
 // GET /client/reports lists the months that really went out (the caller's own site's
 // setting); GET /client/reports/:month/pdf draws one of them. Only a month on that list:
-// the shelf never becomes a way to draw reports nobody sent. An older month's numbers
-// are read as they stand today, so the shelf calls it "the report for October", never
-// a copy of the email. A client_reviewer never gets here (index.ts' reviewer boundary).
+// the shelf never becomes a way to draw reports nobody sent. Item 699: a month is drawn
+// from the numbers kept when it went out; a month sent before they were kept is read
+// as it stands today, leaving out what today can't say about it (the Google listing,
+// and visits once they are deleted after six months). The shelf calls it "the report
+// for October", never a copy of the email. A client_reviewer never gets here (index.ts'
+// reviewer boundary).
 export async function handleClientReports(site: SiteRow, cors: Record<string, string>) {
   const s = await readReportSetting(site.id);
   const reports = s.sent_months.map((month) => {
@@ -837,7 +932,8 @@ export async function handleClientReportPdf(site: SiteRow, month: string, cors: 
   if (!s.sent_months.includes(month)) return json({ error: 'not_found', message: 'There’s no report for that month.' }, 404, cors);
   const [studio, tz] = await Promise.all([studioSiteOf(site.id), zoneOfSite(site.id)]);
   const win = monthWindow(month, tz) as NonNullable<ReturnType<typeof monthWindow>>;   // the month on the site's clock, as the email had it
-  const [data, brand, client] = await Promise.all([loadReportData(site, win, tz), studio ? loadEmailBrand(studio, { logoTtl: 600 }) : Promise.resolve(EMAIL_BRAND_DEFAULT), clientOf(site).catch(() => ({ email: null, name: null }))]);
+  const kept = normalizeReportCopies(await readReservedJson(site.id, REPORT_COPIES_NAME)).months[month] || null;   // item 699
+  const [data, brand, client] = await Promise.all([kept ? Promise.resolve(kept) : loadReportData(site, win, tz, { historic: true }), studio ? loadEmailBrand(studio, { logoTtl: 600 }) : Promise.resolve(EMAIL_BRAND_DEFAULT), clientOf(site).catch(() => ({ email: null, name: null }))]);
   const file = reportFileName(data.siteName, data.monthLabel);
   // items 160 and 176: the parts the studio left out stay out; a month's suggestion went in the email only
   const bytes = reportPdf(data, { studioName: brand.name, accent: brand.accent, clientName: client.name, siteName: data.siteName || 'Your website', off: s.parts_off });

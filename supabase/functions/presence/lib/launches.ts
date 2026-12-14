@@ -21,6 +21,10 @@ export const canSchedule = (s: LaunchStatus): boolean => s === 'approved';
 export const canPromote = (s: LaunchStatus): boolean => s === 'approved';
 export const canRollback = (s: LaunchStatus): boolean => s === 'published';
 export const canCancel = (s: LaunchStatus): boolean => s === 'draft' || s === 'approved' || s === 'scheduled';
+/** Builder item 675 (review Dec 13, L13 #5): "Ask for changes" sends a launch back to be prepared. Only one
+ *  still waiting can be sent back. A scheduled one has its time taken back first (as Cancel does), so it can't
+ *  go live after someone said no; a launched one is rolled back instead, never turned into a draft. */
+export const canReject = (s: LaunchStatus): boolean => s === 'draft' || s === 'approved' || s === 'scheduled';
 export const isTerminal = (s: LaunchStatus): boolean => s === 'rolled_back' || s === 'canceled';
 
 /** The status after recapture (approved → draft; draft stays draft). */

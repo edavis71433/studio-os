@@ -8,6 +8,7 @@
 // force publish, retry and snapshot-restore are the same path with a staff
 // actor, never a second renderer or deploy route.
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
+import { plusDays } from '../lib/special_dates.ts';   // builder item 744
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { estimateUsageCostUsd } from '../commerce/pricing.ts';
@@ -452,10 +453,17 @@ async function handleDomainWrite(req: Request, method: string, site: SiteRow, pr
     if (fresh instanceof Response) return fresh;
     const removed = await setCustomDomain(site.netlify_site_id, null);
     if (!removed.ok) { console.warn(`[domain] remove failed for site ${site.id}: ${removed.error || 'unknown'}`); return json({ error: 'domain_failed', message: 'The domain couldn’t be removed just now. Try again in a minute.' }, 502, cors); }
+    // builder item 671 (review 22 #14): the site must forget the domain too, before anything else
+    // goes, or the app shows a domain the host no longer serves. A save that didn't go puts the
+    // host back as it was, and says so; the hosting name and the forwards stay as they were.
+    const forgot = await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: null }) }).catch(() => null);
+    if (!forgot || !forgot.ok) {
+      await setCustomDomain(site.netlify_site_id, site.custom_domain).catch(() => null);
+      return json({ error: 'not_saved', message: 'The domain couldn’t be removed just now, so it is still connected. Please try again in a moment.' }, 502, cors);
+    }
     // builder item 550: the site's hosting name goes with the domain, its record first (it stays held if that fails)
     await releaseHostingName(site, principal.email || 'studio').catch(() => false);
     if ((removed.site?.domain_aliases || []).length) await setDomainAliases(site.netlify_site_id, []).catch(() => null);   // nothing left to send them on to
-    await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: null }) });
     await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'delete', summary: `Removed domain ${site.custom_domain}`, principal, provenance: 'human' });
     await afterResponse(republishSoon(site.id, principal));   // builder item 523: the pages give the built-in address again
     await afterResponse(tellOwnerAndStudio({ id: site.id, client_id: (site as { client_id?: string | null }).client_id || null },
@@ -653,7 +661,8 @@ async function handleScopedAccessAudit(req: Request, cors: Record<string, string
   const since = q.get('since') || '';
   if (since) { if (!isIso(since)) return json({ error: 'bad_request', message: 'since must be an ISO date (YYYY-MM-DD).' }, 400, cors); parts.push(`created_at=gte.${encodeURIComponent(since)}`); }
   const until = q.get('until') || '';
-  if (until) { if (!isIso(until)) return json({ error: 'bad_request', message: 'until must be an ISO date (YYYY-MM-DD).' }, 400, cors); parts.push(`created_at=lte.${encodeURIComponent(until)}`); }
+  // builder item 744 (review L11 #18e): a bare day means the whole of that day, so before the next one
+  if (until) { if (!isIso(until)) return json({ error: 'bad_request', message: 'until must be an ISO date (YYYY-MM-DD).' }, 400, cors); parts.push(/^\d{4}-\d{2}-\d{2}$/.test(until) ? `created_at=lt.${plusDays(until, 1)}` : `created_at=lte.${encodeURIComponent(until)}`); }
 
   const limit = Math.min(Math.max(parseInt(q.get('limit') || '100', 10) || 100, 1), 500);
   parts.push(`order=created_at.desc`, `limit=${limit}`);

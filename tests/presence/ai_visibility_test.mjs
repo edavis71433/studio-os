@@ -171,7 +171,8 @@ ok('Cedar & Core: report saved; asked 7 questions, read 7 answers, 1 ambiguity c
 ok('Cedar & Core: headline finding is "AI doesn\'t know you exist yet"', cedarFull.findings[0]?.title === "AI doesn't know you exist yet" && cedarFull.findings[0].priority === 'Fix now');
 ok('Cedar & Core: accuracy left out when AI never mentioned it, so the overall score is 0', row.scores.pillars[2].score === null && row.scores.pillars[2].note === 'AI said nothing about you to check' && row.scores.overall === 0);
 ok('Cedar & Core: appeared in 0 of 5, top competitor named, recommendation 0', row.scores.highlights[0].value === '0 of 5 answers' && row.scores.highlights[1].value === 'Burbank Pilates Co' && row.scores.pillars[0].score === 0);
-ok('Cedar & Core: snapshot wording from the spec is on the report', row.scores.notes[0] === "Based on live AI queries run today through each company's API. Answers vary by person and day, so treat this as a snapshot.");
+// builder item 706: the spec's "run today" was untrue on a cached copy up to a week old; the note now points at the report's date
+ok('Cedar & Core: snapshot wording is on the report', row.scores.notes[0] === "Based on live AI queries through each company's API, asked on the date this report shows. Answers vary by person and day, so treat this as a snapshot.");
 ok('Cedar & Core: Claude narrative down → template summary still says 0 of 5', /0 of 5 answers/.test(row.findings.summary) && row.raw_results.narrative.source === 'template');
 ok('Cedar & Core: progress streamed in order (asking → reading → writing)', ['asking', 'reading', 'writing'].every((s, i, a) => { const idx = events.findIndex((e) => e.step === s); return idx >= 0 && (i === 0 || idx > events.findIndex((e) => e.step === a[i - 1])); }) && events.some((e) => e.step === 'asking' && e.done === 7 && e.total === 7));
 const teaser = doneEv.report;

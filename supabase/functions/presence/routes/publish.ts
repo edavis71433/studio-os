@@ -566,12 +566,18 @@ export async function handleRestore(req: Request, site: SiteRow, principal: Prin
   const refused = publishRefusal(site.status, principal.kind);   // item 196: it goes live, so Publish's rules
   if (refused) return json(refused, 409, cors);
   let body: any = null; try { body = await req.json(); } catch { /* */ }
-  const publishId = body?.publish_id;
+  const publishId = String(body?.publish_id || '');
   if (!publishId) return json({ error: 'bad_request', message: 'Which version should we restore?' }, 400, cors);
+  // builder item 733 (review Dec 13, L14 #15h): an id from the page is checked before it goes in a filter
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(publishId)) return json({ error: 'not_found', message: 'We couldn’t find that version.' }, 404, cors);
 
-  const rec = await svc(`presence_publishes?id=eq.${encodeURIComponent(publishId)}&site_id=eq.${site.id}&select=snapshot_id,change_summary,version_label,created_at`);
+  const rec = await svc(`presence_publishes?id=eq.${publishId}&site_id=eq.${site.id}&select=snapshot_id,status,change_summary,version_label,created_at`);
+  if (!rec.ok) return json({ error: 'read_failed', message: 'We couldn’t read that version just now. Try again.' }, 502, cors);
   const row = rec.json?.[0];
   if (!row) return json({ error: 'not_found', message: 'We couldn’t find that version.' }, 404, cors);
+  // builder item 733 (L14 #15h): only a version that went live can be published again, as Versions shows it
+  // (restorable): a publish that failed, or one still on its way, never was the site
+  if (row.status !== 'live') return json({ error: 'not_restorable', message: 'That version never went live, so it can’t be published again.' }, 409, cors);
   if (!row.snapshot_id) return json({ error: 'not_restorable', message: 'That version is no longer restorable (older versions are kept for a limited time).' }, 410, cors);
   // Item 214: Publish again on the version that is live already would deploy the same site twice
   const live = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=snapshot_id&order=created_at.desc&limit=1`);

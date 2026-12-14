@@ -36,6 +36,17 @@ function flesch(text: string): number {
   return Math.round(206.835 - 1.015 * (wordList.length / sentences) - 84.6 * (syllables / wordList.length));
 }
 
+/** Builder item 700: what is connected, from the kept copies' provider names (evidence/collect.ts
+ *  connectedKeys) or, for an older input, a listing's own fields. */
+const keysOf = (i: ObservationInput): string[] => (Array.isArray((i as { connectedKeys?: unknown }).connectedKeys) ? (i as { connectedKeys: string[] }).connectedKeys : []);
+const rowsOf = (i: ObservationInput): Array<Record<string, unknown>> => (Array.isArray(i.connected) ? i.connected : []).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object');
+export function googleListingConnected(i: ObservationInput): boolean {
+  return keysOf(i).includes('google_business_profile') || rowsOf(i).some((c) => typeof c.listing_name === 'string' && !!c.listing_name);
+}
+export function reviewSourceConnected(i: ObservationInput): boolean {
+  return googleListingConnected(i) || rowsOf(i).some((c) => typeof c.review_count === 'number');
+}
+
 export const PROVIDERS: Provider[] = [
 
   { name: 'website', provide(i, emit) {
@@ -241,7 +252,9 @@ export const PROVIDERS: Provider[] = [
   } },
 
   { name: 'local_presence', provide(i, emit) {
-    emit('local_presence.profile_unconnected', 'destinations', '');
+    // builder item 700 (review L04 #7): said only when the Google listing really isn't connected
+    // (it was said on every run, so the coach's Google post idea could never come up)
+    if (!googleListingConnected(i)) emit('local_presence.profile_unconnected', 'destinations', '');
     const home = i.pages.find((p) => p.path === '/');
     if (home) {
       const missing: string[] = [];
@@ -253,7 +266,7 @@ export const PROVIDERS: Provider[] = [
   } },
 
   { name: 'reviews', provide(i, emit) {
-    emit('reviews.source_unconnected', 'destinations', '');
+    if (!reviewSourceConnected(i)) emit('reviews.source_unconnected', 'destinations', '');   // item 700, as above
     const vis = (i.draft.testimonials || []);
     if (!vis.length) emit('reviews.testimonials_none', 'content', '');
     else {
@@ -274,8 +287,10 @@ export const PROVIDERS: Provider[] = [
     const draftHours = (i.draft.locations?.[0]?.hours || []).some((d) => !d.closed && (d.intervals || []).length);
     // M11: an external site may well show hours; we can't claim they're unpublished
     if (draftHours && !i.everPublished && !i.external) emit('trust.hours_not_public', 'ledger', '');
+    // item 700 (review L04 #7): only when no privacy page was drawn or found (every site the
+    // studio hosts draws /privacy/, so the coach's "trust gap" came up on every run, for good)
     for (const page of ['privacy']) {
-      emit('trust.policy_page_missing', 'contract', page, { page });
+      if (!i.pages.some((p) => new RegExp(`^/${page}/?$`, 'i').test(p.path))) emit('trust.policy_page_missing', 'contract', page, { page });
     }
     if (i.liveFetch?.attempted && i.liveFetch.ok) {
       for (const h of ['strict-transport-security', 'x-content-type-options']) {

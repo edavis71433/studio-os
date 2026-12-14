@@ -56,7 +56,10 @@ export function cacheKeyFor(tool: ToolId, input: Record<string, unknown>): strin
   // Business + city (spec), plus what shapes the questions: the type and the
   // search phrase. Same business asked about different services is a different scan.
   const extra = [input.business_type, input.search_phrases].map(normalizeKeyPart).filter(Boolean);
-  return [normalizeKeyPart(input.business_name), normalizeKeyPart(input.city), ...extra].join('|');
+  // Builder item 706 (review L01 #6): and the website, whose AI readiness the check reads. A
+  // visitor who ran it without one and then added theirs got the first copy: "No website given".
+  const site = websiteKey(input.website);
+  return [normalizeKeyPart(input.business_name), normalizeKeyPart(input.city), ...extra, ...(site ? [`site:${site}`] : [])].join('|');
 }
 
 export const isEmail = (s: unknown) => typeof s === 'string' && s.length <= 254 && /^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i.test(s.trim());
@@ -117,6 +120,15 @@ export async function logUsage(row: { tool: string; kind: 'scan' | 'cache_hit' |
 }
 
 /** A fresh cached scan for this key, if any. */
+/** A website as the cache key holds it: the host without www, and the path. '' for none. */
+function websiteKey(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    return `${u.hostname.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}`;
+  } catch { return normalizeKeyPart(s); }
+}
 export async function findCached(tool: ToolId, key: string): Promise<string | null> {
   try {
     const rows = await select<{ report_id: string }>(`tool_scan_cache?tool=eq.${tool}&cache_key=eq.${enc(key)}&expires_at=gt.${enc(new Date().toISOString())}&select=report_id&limit=1`);
@@ -130,11 +142,16 @@ export async function storeCache(tool: ToolId, key: string, reportId: string): P
 }
 
 /** A cache hit gets its OWN locked copy, so one visitor's unlock never opens
- *  another visitor's report. Costs nothing: no scan runs. */
+ *  another visitor's report. Costs nothing: no scan runs. Builder item 706 (review
+ *  L01 #6): the copy keeps the date its questions were really asked (`scores.ran_at`),
+ *  which the report shows, so a week-old check is never dated today. */
 export async function cloneForVisitor(reportId: string): Promise<Record<string, unknown> | null> {
-  const rows = await select(`tool_reports?id=eq.${enc(reportId)}&select=tool,input,raw_results,findings,scores&limit=1`);
+  const rows = await select<Record<string, unknown>>(`tool_reports?id=eq.${enc(reportId)}&select=tool,input,raw_results,findings,scores,created_at&limit=1`);
   if (!rows[0]) return null;
-  return await insert('tool_reports', { ...rows[0], unlocked: false, cached_from: reportId });
+  const { created_at, ...src } = rows[0];
+  const scores = src.scores && typeof src.scores === 'object' ? src.scores as Record<string, unknown> : {};
+  const ranAt = typeof scores.ran_at === 'string' && scores.ran_at ? scores.ran_at : typeof created_at === 'string' ? created_at : null;
+  return await insert('tool_reports', { ...src, scores: { ...scores, ...(ranAt ? { ran_at: ranAt } : {}) }, unlocked: false, cached_from: reportId });
 }
 
 // ── the gate ─────────────────────────────────────────────────────────────────

@@ -121,7 +121,8 @@ test.describe('who am I: asked once per visit', () => {
     await page.evaluate(() => (window as unknown as { ddsContextForget: () => void }).ddsContextForget());
     expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('dds-ctx:')).length)).toBe(0);
     const src = await (await page.request.get('/shell.js')).text();
-    expect(src).toMatch(/window\.ddsContextForget\(\);\s*if \(sb\) sb\.auth\.signOut\(\)/);
+    // builder item 737: the copy is forgotten before signing out, which now also signs this device out when offline
+    expect(src).toMatch(/window\.ddsContextForget\(\);[\s\S]{0,700}?if \(sb\) Promise\.resolve\(sb\.auth\.signOut\(\)\)/);
   });
 });
 

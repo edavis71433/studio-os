@@ -65,7 +65,7 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
   if (!payload || !payload.blocks.length) return json({ error: 'empty_page', message: 'That saved page has no sections.' }, 422, cors);
 
   const [cur, identQ] = await Promise.all([
-    svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages,nav&limit=1`),
+    svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages,nav,updated_at&limit=1`),
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`),
   ]);
   if (!cur.ok) return json({ error: 'read_failed', message: 'We couldn’t load your pages just now. Nothing was added.' }, 502, cors);
@@ -103,16 +103,38 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
     const id = rows<{ id: string }>(ins)[0]?.id;
     if (id) { map[String(it.id).toLowerCase()] = id; libraryMade.push(id); }
   }
-  const land = landSavedPage(settings, payload, { title, slug: b.slug, map, toName });
-  if ('error' in land) return json({ error: land.error, message: land.message }, 422, cors);
-  const w = await svc(`presence_settings?on_conflict=site_id&select=site_id,pages,nav`, {
-    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-    body: JSON.stringify({ site_id: site.id, pages: land.pages, ...(land.nav ? { nav: land.nav } : {}) }),
-  });
-  if (!w.ok || !w.json?.[0]) {
-    // nothing half-made lingers: the copies go back out
+  // nothing half-made lingers: on any way out without the page, the copies go back out (builder item 737,
+  // review Dec 13, L15 #18: the second landing check answered 422 and left them; the photos' files are
+  // removed with their rows by the media clean-up, as a deleted photo's are)
+  const cleanUp = async () => {
     if (photos.length) await svc(`presence_media?site_id=eq.${site.id}&id=in.(${photos.join(',')})`, { method: 'PATCH', body: JSON.stringify({ deleted_at: new Date().toISOString() }) }).catch(() => null);
     if (libraryMade.length) await svc(`presence_content_library?site_id=eq.${site.id}&id=in.(${libraryMade.join(',')})`, { method: 'DELETE' }).catch(() => null);
+  };
+  // The page lands on the pages as they are when it is written: the write names the row's updated_at, and a
+  // change in between (an edit in the editor while the photos copied) makes it read again and land once more,
+  // so nobody's change is written over with the copy read before (builder item 737, L15 #18).
+  let land: ReturnType<typeof landSavedPage> | null = null;
+  let w: Awaited<ReturnType<typeof svc>> | null = null;
+  let setRow = rows<Record<string, unknown>>(cur)[0] || null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      const again = await svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages,nav,updated_at&limit=1`).catch(() => null);
+      if (!again || !again.ok) break;
+      setRow = rows<Record<string, unknown>>(again)[0] || null;
+    }
+    land = landSavedPage((setRow || {}) as { blocks?: unknown; pages?: unknown; nav?: unknown }, payload, { title, slug: b.slug, map, toName });
+    if ('error' in land) { await cleanUp(); return json({ error: land.error, message: land.message }, 422, cors); }
+    const body = { pages: land.pages, ...(land.nav ? { nav: land.nav } : {}) };
+    w = setRow && setRow.updated_at
+      ? await svc(`presence_settings?site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(String(setRow.updated_at))}&select=site_id,pages,nav`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...body, updated_at: new Date().toISOString() }) }).catch(() => null)
+      : await svc(`presence_settings?on_conflict=site_id&select=site_id,pages,nav`, { method: 'POST', headers: { Prefer: setRow ? 'resolution=merge-duplicates,return=representation' : 'return=representation' }, body: JSON.stringify({ site_id: site.id, ...body }) }).catch(() => null);
+    if (w && w.ok && w.json?.[0]) break;
+    // a refusal other than "changed meanwhile" (no row matched) or "made meanwhile" (409) is not tried again
+    if (w && !w.ok && w.status !== 409) break;
+    w = null;
+  }
+  if (!land || 'error' in land || !w || !w.ok || !w.json?.[0]) {
+    await cleanUp();
     return json({ error: 'write_failed', message: 'That didn’t save. Nothing was added.' }, 502, cors);
   }
   await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'create', summary: `Added the “${land.page.title}” page from the studio’s saved pages`, principal, provenance: 'human', fields: land.nav ? ['pages', 'nav'] : ['pages'] });

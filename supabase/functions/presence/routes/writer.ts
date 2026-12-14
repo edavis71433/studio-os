@@ -133,7 +133,14 @@ export async function handleWriterAccept(req: Request, site: SiteRow, draftId: s
     const msg = res.error === 'not_found' ? 'That draft is gone already.' : 'That didn’t apply — your draft is unchanged and nothing was lost.';
     return json({ error: res.error || 'accept_failed', message: msg }, res.error === 'not_found' ? 404 : 502, cors);
   }
-  return json({ data: { ok: true, applied_summary: res.applied_summary, note: 'It’s in your draft now — look it over, edit anything, and publish when it reads right.' } }, 200, cors);
+  // Review Dec 13 (01 #4): accepting sets today's draft aside as a safety copy. It is kept in Versions, under Saved
+  // automatically, and the answer names it so the page can offer Put my draft back, as Bring back to draft does.
+  let aside = {};
+  if (res.safety_snapshot_id) {
+    const { keepSafetyCopy, setAsideAnswer } = await import('./publish.ts');
+    aside = setAsideAnswer(res.safety_snapshot_id, await keepSafetyCopy(site, principal, res.safety_snapshot_id, 'Your draft before the AI’s words went in'));
+  }
+  return json({ data: { ok: true, applied_summary: res.applied_summary, note: 'It’s in your draft now — look it over, edit anything, and publish when it reads right.', ...aside } }, 200, cors);
 }
 
 export async function handleWriterDiscard(site: SiteRow, draftId: string, cors: Record<string, string>) {

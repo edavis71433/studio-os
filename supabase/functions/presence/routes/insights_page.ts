@@ -10,6 +10,7 @@
 // The route passes ONLY genuinely-measured insights to the pure adapter — no
 // empty-state or "not measured yet" cards (Evidence Rule).
 import { json } from '../../_shared/http.ts';
+import { todayIn } from '../lib/special_dates.ts';   // builder item 744
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { loadVisitAgg, readGsc } from './analytics.ts';
@@ -62,7 +63,7 @@ export async function handleBusinessInsights(site: SiteRow, cors: Record<string,
 
   // Publishing — a real observation once the site has ever been published
   if (site.last_published_at) {
-    insights.push(publishingInsight(arr(pubsR).map((p) => p.created_at).filter(Boolean), site.last_published_at, nowMs, period));
+    insights.push(publishingInsight(arr(pubsR).map((p) => p.created_at).filter(Boolean), site.last_published_at, nowMs, period, (iso) => todayIn(iso)));   // builder item 744: the studio's day
   }
 
   return json({ data: buildBusinessInsights(insights) }, 200, cors);

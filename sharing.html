@@ -176,10 +176,15 @@ function wire(){
 }
 // the Visible/Hidden word beside a switch follows its aria-checked state
 function paintState(surface,on){const el=document.querySelector('[data-state="'+surface+'"]');if(!el)return;el.textContent=on?'Visible':'Hidden';el.classList.toggle('on',!!on);}
-async function toggle(btn){const surface=btn.getAttribute('data-surface');const next=btn.getAttribute('aria-checked')!=='true';
+// builder item 737 (review Dec 13, 27 #20i): a second press before the first save answered sent a second write
+// that could land first. One save at a time per switch: a press while one is out does nothing.
+async function toggle(btn){if(btn.getAttribute('aria-busy')==='true')return;
+  const surface=btn.getAttribute('data-surface');const next=btn.getAttribute('aria-checked')!=='true';
+  btn.setAttribute('aria-busy','true');
   btn.setAttribute('aria-checked',String(next));paintState(surface,next);
-  const r=await api('/portal/shares','POST',{surface,shared:next});
-  if(r.ok){SHARES[surface+':*']=next;toast(next?'Shared with clients.':'Kept internal.');}
+  let r;try{r=await api('/portal/shares','POST',{surface,shared:next});}catch(_){r={ok:false};}
+  btn.removeAttribute('aria-busy');
+  if(r&&r.ok){SHARES[surface+':*']=next;toast(next?'Shared with clients.':'Kept internal.');}
   else{btn.setAttribute('aria-checked',String(!next));paintState(surface,!next);toast('That didn’t save.','err');}
 }
 function notOwner(){$('main').innerHTML=`<div class="center"><h2>Only the account owner can manage sharing.</h2><p class="muted">Ask your studio if you need access changed.</p></div>`;}
