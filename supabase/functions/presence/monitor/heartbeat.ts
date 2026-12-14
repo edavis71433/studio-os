@@ -241,8 +241,14 @@ export async function runUptimeHeartbeat(limit = UPTIME_ROUND_MAX, budgetMs = UP
   // the record said so, and a "your website is down" notice went up for a site nobody
   // can visit yet (Nov 29: one such site, marked down since Nov 11).
   await clearNeverPublishedDown().catch(() => {});
+  // builder item 750 (Dec 13 review, 06 #8): a site in a studio's Trash is no longer watched; probing it kept
+  // a trashed site "not answering" for ever. Left out in the read itself, so it never holds a place at the head
+  // of the round's order. A read of the Trash that fails leaves the round as it was.
+  const trashQ = await svc(`presence_agency_clients?status=eq.trashed&select=site_id&limit=200`).catch(() => null);
+  const trashedIds = (trashQ && trashQ.ok && Array.isArray(trashQ.json) ? trashQ.json : []).map((r: { site_id: string }) => String(r.site_id)).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x));
+  const notTrashed = trashedIds.length ? `&id=not.in.(${trashedIds.join(',')})` : '';
   const want = (cols: string) => svc(
-    `presence_sites?edition=eq.presence&status=in.(ready,live)&last_published_at=not.is.null&or=(custom_domain.not.is.null,netlify_site_id.not.is.null)&select=${cols}&order=uptime_checked_at.asc.nullsfirst&limit=${Math.max(1, Math.min(UPTIME_ROUND_MAX, limit))}`,
+    `presence_sites?edition=eq.presence&status=in.(ready,live)&last_published_at=not.is.null&or=(custom_domain.not.is.null,netlify_site_id.not.is.null)${notTrashed}&select=${cols}&order=uptime_checked_at.asc.nullsfirst&limit=${Math.max(1, Math.min(UPTIME_ROUND_MAX, limit))}`,
   ).catch(() => ({ ok: false, json: null }));
   // item 526: the held mark (migration 0335); before it, the round reads without it and holds nothing
   let q = await want(`${COLS},uptime_held_at`);

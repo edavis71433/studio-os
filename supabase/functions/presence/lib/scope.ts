@@ -113,7 +113,7 @@ export async function logScopedAccess(row: ScopeAuditRow): Promise<void> {
     auditAlertAt = Date.now();
     const missed = auditMissed; auditMissed = 0;
     // operator-directed ops mail: an unsubscribe must not silence a failing audit log
-    await sendEmail(ops, '[Studio OS ops] Scoped-access audit write failed', `<p>${missed === 1 ? 'A scoped-access event' : `${missed} scoped-access events`} could not be recorded (the latest: ${row.outcome}/${row.reason || 'allowed'} for client ${row.client_site_id}). Access was decided by authorization as normal; only the audit log failed. This email comes at most once every ten minutes.</p>`, undefined, { critical: true }).catch(() => false);
+    await sendEmail(ops, '[Studio OS ops] Scoped-access audit write failed', `<p>${missed === 1 ? 'A scoped-access event' : `${missed} scoped-access events`} could not be recorded. The latest was ${row.outcome}, ${row.reason || 'allowed'}, for client ${row.client_site_id}. Access was decided by authorization as normal; only the audit log failed. This email comes at most once every ten minutes.</p>`, undefined, { critical: true }).catch(() => false);
   }
 }
 

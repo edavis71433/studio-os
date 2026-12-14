@@ -192,7 +192,9 @@ export function databaseMeter(d: DbUse | null, c: CallsUse | null, a: Allowances
   }
   if (calls) {
     const since = Date.parse(calls.since) > Date.parse(`${month}-01T00:00:00Z`) + 86_400_000 ? `, counted since ${dayWords(calls.since)}` : '';
-    parts.push(`about ${n(calls.calls)} of ${n(a.callsMonth)} app calls this month${since}`);
+    // builder item 750 (Dec 13 review, 06 #5): each worker writes its count down every few minutes, and a short-
+    // lived one ends first, so this is a floor, far under the real number: said so, never "about"
+    parts.push(`at least ${n(calls.calls)} of ${n(a.callsMonth)} app calls this month${since}, a partial count, as workers that end early lose some of theirs`);
     level = worse(level || 'ok', meterLevel(calls.calls, a.callsMonth));
   }
   if (!parts.length) return { level: null, words: 'Not read yet. The sizes are read once a day and the calls are counted as they come in.' };

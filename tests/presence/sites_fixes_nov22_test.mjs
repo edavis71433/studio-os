@@ -170,8 +170,8 @@ const ruleOf = (css, sel) => { const i = css.indexOf(sel + '{'); return i < 0 ? 
   ok('263: a refused key reads as not answering, with its status', refused.configured && refused.answered === false && refused.status === 401);
   const w = stockHealthWords(refused);
   ok('263: the Health Center line says the key is refused and what to do', w.state === 'attention' && /refusing the stock photo key/.test(w.detail) && /PEXELS_API_KEY/.test(w.detail), w.detail);
-  const again = await stockHealth(fake(0), 1_000 + 60_000);
-  ok('263: the answer is remembered for ten minutes (no second call)', again.status === 401);
+  const again = await stockHealth(fake(0), 1_000 + 30_000);
+  ok('263: the answer is remembered (no second call); a refusal for a minute since builder item 750', again.status === 401);
   const later = await stockHealth(fake(0), 1_000 + 11 * 60_000);
   ok('263: after ten minutes it asks again', later.answered === true && stockHealthWords(later).state === 'ok');
   forgetStockHealth();

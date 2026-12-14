@@ -390,7 +390,7 @@ export async function alertFailures(runType: string, failures: number, total: nu
   const lines = fresh.slice(0, 20).map((f) => `• ${f.site_id}: ${f.error || Object.entries(f.steps).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'failed'}`).join('<br>');
   const next = runType === 'cycle' ? 'Each of these sites is checked again within the hour.' : 'Each is recorded in presence_scheduled_runs.';
   await sendEmail(OPS_ALERT_EMAIL, `Studio OS: ${failures} of ${total} scheduled ${runType} runs failed`,
-    `<p>The scheduled ${runType} had ${failures} failure(s) of ${total}. ${next} This email names a site once a day; ${fresh.length === 1 ? 'this one is' : 'these are'} new today.</p><p>${lines}</p>`,
+    `<p>The scheduled ${runType} had ${failures} ${failures === 1 ? 'failure' : 'failures'} of ${total}. ${next} This email names a site once a day; ${fresh.length === 1 ? 'this one is' : 'these are'} new today.</p><p>${lines}</p>`,
     undefined, { critical: true },
   ).catch(() => {});
 }
