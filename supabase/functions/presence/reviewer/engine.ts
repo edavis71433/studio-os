@@ -80,7 +80,7 @@ export async function runReview(site: SiteRow, scope: ReviewScope): Promise<Revi
     // (review Dec 13, L11 #14b): reviewing one question closed the open review of another, and the old report
     // was set aside before the new one saved.
     const target = scope.section || scope.targetId || '';
-    const ins = await svc('presence_ai_reviews?select=id', {
+    const ins = await svc('presence_ai_reviews?select=id,created_at', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({
         site_id: site.id, scope: scope.kind, target,
@@ -89,7 +89,9 @@ export async function runReview(site: SiteRow, scope: ReviewScope): Promise<Revi
     });
     const id = ins.json?.[0]?.id ?? null;
     if (!id) return { ok: false, review_id: null, findings: 0, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0, error: 'store_failed' };
-    await svc(`presence_ai_reviews?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}&target=eq.${encodeURIComponent(target)}&id=neq.${id}`, {
+    // review of PR 706: only reports older than this one, so two reviews that interleave can't set each other aside
+    const madeAt = ins.json?.[0]?.created_at ? `&created_at=lt.${encodeURIComponent(String(ins.json[0].created_at))}` : '';
+    await svc(`presence_ai_reviews?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}&target=eq.${encodeURIComponent(target)}&id=neq.${id}${madeAt}`, {
       method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
     });
     return { ok: true, review_id: id, findings: findings.length, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0 };

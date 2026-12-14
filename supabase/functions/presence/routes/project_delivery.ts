@@ -185,8 +185,10 @@ export async function handleApprovalsCreate(req: Request, jwt: string, site: Sit
   // so a save that fails leaves the old ask waiting for the client rather than nothing. Only the latest is
   // decidable: any prior PENDING approval for the same subject, and, as a website draft has a new snapshot
   // every time, the website ask before it on this project (one draft waits for the client at a time).
-  if (subjectId) await svc(`presence_approvals?site_id=eq.${site.id}&subject_type=eq.${b.subject_type}&subject_id=eq.${subjectId}&status=eq.pending&id=neq.${a.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
-  if (website) await svc(`presence_approvals?site_id=eq.${site.id}&project_id=eq.${projectId}&subject_type=eq.website&status=eq.pending&id=neq.${a.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
+  // Review of PR 706: only asks older than this one, so two presses that interleave can't set each other aside
+  const older = a.created_at ? `&created_at=lt.${encodeURIComponent(String(a.created_at))}` : '';
+  if (subjectId) await svc(`presence_approvals?site_id=eq.${site.id}&subject_type=eq.${b.subject_type}&subject_id=eq.${subjectId}&status=eq.pending&id=neq.${a.id}${older}`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
+  if (website) await svc(`presence_approvals?site_id=eq.${site.id}&project_id=eq.${projectId}&subject_type=eq.website&status=eq.pending&id=neq.${a.id}${older}`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
   await projectEvent(site.id, projectId, 'approval_requested', principal, a.client_visible, { approval_id: a.id, title });
   // An approval that waits on the CLIENT must reach their email — otherwise it
   // can sit unseen until they happen to open the portal. Best-effort.

@@ -15,12 +15,24 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 
 // a POST to a named table can be made to fail, as a database that refuses the write would
 const failInsert = new Set();
+const OPEN_BY_DEFAULT = new Set(['presence_brand_reports', 'presence_ai_reviews', 'presence_growth_opportunities']);
+// these tables' status defaults to 'open' in the database (migrations 0026, 0027, 0028); the pretend one fills it in
+const fillOpen = (table, init) => {
+  if ((init.method || 'GET').toUpperCase() !== 'POST' || !OPEN_BY_DEFAULT.has(table) || !init.body) return init;
+  const b = JSON.parse(String(init.body));
+  return { ...init, body: JSON.stringify(Array.isArray(b) ? b.map((r) => ({ status: 'open', ...r })) : { status: 'open', ...b }) };
+};
+let gate = null;
+const gateOn = (table) => { let open = () => {}; const both = new Promise((r) => { open = r; }); gate = { table, seen: 0, both, open }; };
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   const table = u.pathname.replace('/rest/v1/', '');
   const method = (init.method || 'GET').toUpperCase();
   if (method === 'POST' && failInsert.has(table)) return new Response(JSON.stringify({ message: 'boom' }), { status: 500 });
-  return pg(url, init);
+  // two at once: both saves are made before either run sets anything aside (the worst interleaving, every time)
+  if (gate && table === gate.table && method === 'PATCH') await gate.both;
+  if (gate && table === gate.table && method === 'POST') { const r = await pg(url, fillOpen(table, init)); if (++gate.seen >= 2) gate.open(); return r; }
+  return pg(url, fillOpen(table, init));
 };
 const restore = pinClock('2026-12-13T20:00:00Z');
 const run = async (p) => { const res = await p; return { status: res.status, body: await res.json() }; };
@@ -132,6 +144,90 @@ const U = (p, n) => `${p}${String(n).padStart(7, '0')}-0000-4000-8000-0000000006
   ok('5b: and yesterday\'s notes are still showing, not cleared for a day', db.tables.presence_moments.find((x) => x.id === U('a', 1)).status === 'active');
   const r2 = await M.runMoments(site);
   ok('5c: when they save, yesterday\'s are set aside', r2.ok === true && db.tables.presence_moments.find((x) => x.id === U('a', 1)).status === 'superseded', JSON.stringify(r2));
+}
+
+// ═══ 6. Two at once (review of PR 706): two presses, or two runs, that interleave never set each other aside ═══
+{
+  const PD = await import('../../supabase/functions/presence/routes/project_delivery.ts');
+  const G = await import('../../supabase/functions/presence/guardian/engine.ts');
+  const R = await import('../../supabase/functions/presence/reviewer/engine.ts');
+  const C = await import('../../supabase/functions/presence/coach/engine.ts');
+  const M = await import('../../supabase/functions/presence/moments/engine.ts');
+  const PROJECT = U('3', 1), TASK = U('4', 1);
+  db.tables.presence_approvals = [];
+  gateOn('presence_approvals');
+  const ask = () => PD.handleApprovalsCreate(post({ subject_type: 'task', subject_id: TASK, title: 'The logo' }), 'jwt', site, staff, PROJECT, {});
+  await Promise.all([ask(), ask()]);
+  ok('6a: two presses on Ask for an OK leave exactly one ask waiting', db.tables.presence_approvals.filter((x) => x.status === 'pending').length === 1, db.tables.presence_approvals.map((x) => x.status).join(','));
+  db.tables.presence_brand_reports = [];
+  gateOn('presence_brand_reports');
+  await Promise.all([G.runBrandReview(site, { kind: 'site' }), G.runBrandReview(site, { kind: 'site' })]);
+  ok('6b: two brand reviews at once leave one open report', db.tables.presence_brand_reports.filter((x) => (x.status ?? 'open') === 'open').length === 1, db.tables.presence_brand_reports.map((x) => x.status).join(','));
+  db.tables.presence_ai_reviews = [];
+  gateOn('presence_ai_reviews');
+  await Promise.all([R.runReview(site, { kind: 'site' }), R.runReview(site, { kind: 'site' })]);
+  ok('6c: two content reviews at once leave one open report', db.tables.presence_ai_reviews.filter((x) => (x.status ?? 'open') === 'open').length === 1, db.tables.presence_ai_reviews.map((x) => x.status).join(','));
+  db.tables.presence_growth_opportunities = [];
+  gateOn('presence_growth_opportunities');
+  const [c1, c2] = await Promise.all([C.runGrowthCoach(site, false), C.runGrowthCoach(site, false)]);
+  const openIdeas = db.tables.presence_growth_opportunities.filter((x) => (x.status ?? 'open') === 'open').length;
+  ok('6d: two coach runs at once leave one run\'s ideas open, not none', c1.ok && c2.ok && openIdeas === c2.opportunities, `${openIdeas} open; ${c1.opportunities}/${c2.opportunities}`);
+  db.tables.presence_moments = [];
+  gateOn('presence_moments');
+  await Promise.all([M.runMoments(site), M.runMoments(site)]);
+  gate = null;
+  ok('6e: two runs of Today\'s notes at once leave notes showing', db.tables.presence_moments.some((x) => x.status === 'active'), db.tables.presence_moments.map((x) => x.status).join(','));
+}
+
+// ═══ 7. Launches whose time went out or failed, and decisions that race (review of PR 706) ═══
+{
+  const L = await import('../../supabase/functions/presence/routes/launches.ts');
+  const S = await import('../../supabase/functions/presence/ops/scheduler.ts');
+  const seed = () => {
+    db.tables.presence_launches = [
+      { id: U('c', 1), site_id: SITE, name: 'Went out', status: 'scheduled', snapshot_id: U('f', 1), scheduled_publish_id: U('d', 1), created_at: '2026-12-01T10:00:00Z' },
+      { id: U('c', 2), site_id: SITE, name: 'Failed', status: 'scheduled', snapshot_id: U('f', 2), scheduled_publish_id: U('d', 2), created_at: '2026-12-01T10:00:00Z' },
+      { id: U('c', 3), site_id: SITE, name: 'Racing', status: 'approved', snapshot_id: U('f', 3), created_at: '2026-12-01T10:00:00Z' },
+    ];
+    db.tables.presence_scheduled_publishes = [
+      { id: U('d', 1), site_id: SITE, snapshot_id: U('f', 1), kind: 'publish', scheduled_for: '2026-12-13T08:00:00Z', status: 'done', fired_at: '2026-12-13T08:00:10Z' },
+      { id: U('d', 2), site_id: SITE, snapshot_id: U('f', 2), kind: 'publish', scheduled_for: '2026-12-13T08:00:00Z', status: 'failed', fired_at: '2026-12-13T08:00:10Z' },
+    ];
+    db.tables.presence_change_events = [];
+  };
+  seed();
+  const went = await run(L.handleLaunchCancel(site, staff, U('c', 1), {}));
+  ok('7a: Cancel on a launch whose time already went out says so, and the launch reads as launched (so Roll back works)', went.status === 409 && went.body.error === 'went_live' && db.tables.presence_launches.find((x) => x.id === U('c', 1)).status === 'published', `${went.status} ${JSON.stringify(went.body)}`);
+  const failedOne = await run(L.handleLaunchDecide(post({ decision: 'reject' }), 'jwt', site, staff, U('c', 2), {}));
+  ok('7b: a launch whose time failed can be sent back for changes', failedOne.status === 200 && db.tables.presence_launches.find((x) => x.id === U('c', 2)).status === 'draft', `${failedOne.status} ${JSON.stringify(failedOne.body).slice(0, 160)}`);
+  // a Schedule lands between Ask for changes' read and its write
+  seed();
+  let inBetween = null;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (inBetween && (init.method || 'GET').toUpperCase() === 'PATCH' && u.pathname.endsWith('/presence_launches')) { const f = inBetween; inBetween = null; f(); }
+    return real(url, init);
+  };
+  inBetween = () => { const r = db.tables.presence_launches.find((x) => x.id === U('c', 3)); r.status = 'scheduled'; r.scheduled_publish_id = U('d', 9); };
+  const lost = await run(L.handleLaunchDecide(post({ decision: 'reject' }), 'jwt', site, staff, U('c', 3), {}));
+  ok('7c: Ask for changes that loses to a Schedule says the launch changed, and doesn\'t turn it into a draft', lost.status === 409 && lost.body.error === 'changed' && db.tables.presence_launches.find((x) => x.id === U('c', 3)).status === 'scheduled', `${lost.status} ${JSON.stringify(lost.body)}`);
+  // and a Schedule that loses to Ask for changes takes its publish back
+  seed();
+  inBetween = () => { db.tables.presence_launches.find((x) => x.id === U('c', 3)).status = 'draft'; };
+  const sch = await run(L.handleLaunchSchedule(post({ scheduled_for: '2026-12-20T17:00:00.000Z' }), site, staff, U('c', 3), {}));
+  const made = db.tables.presence_scheduled_publishes.find((x) => x.scheduled_for === '2026-12-20T17:00:00.000Z');
+  ok('7d: a Schedule that loses to Ask for changes leaves nothing waiting to go live', sch.status !== 200 && made?.status === 'canceled' && db.tables.presence_launches.find((x) => x.id === U('c', 3)).status === 'draft', `${sch.status} ${made?.status}`);
+  globalThis.fetch = real;
+  // the scheduler tells the launch how its time went: here it can't go (no copy kept), so it is approved again
+  db.tables.presence_launches = [{ id: U('c', 4), site_id: SITE, name: 'Due now', status: 'scheduled', snapshot_id: U('f', 4), scheduled_publish_id: U('d', 4), created_at: '2026-12-01T10:00:00Z' }];
+  db.tables.presence_scheduled_publishes = [{ id: U('d', 4), site_id: SITE, snapshot_id: U('f', 4), kind: 'publish', scheduled_for: '2026-12-13T19:00:00Z', status: 'pending', fired_at: null, created_by: 'owner', created_at: '2026-12-12T10:00:00Z' }];
+  db.tables.presence_sites = [{ ...site }];
+  db.tables.presence_snapshots = [];
+  db.tables.presence_sales_templates = [];
+  await S.runDuePublishes(5);
+  const due = db.tables.presence_launches[0];
+  ok('7e: a launch whose scheduled publish failed is approved again, with no time, not stuck as scheduled', due.status === 'approved' && !due.scheduled_publish_id, JSON.stringify(due));
 }
 
 restore();

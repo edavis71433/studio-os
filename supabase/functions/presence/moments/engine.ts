@@ -89,7 +89,9 @@ export async function runMoments(site: SiteRow): Promise<MomentsSummary> {
       const ins = await svc('presence_moments', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(rows) });
       if (!ins.ok) throw new Error(`moment_insert_failed: ${ins.status}`);
     }
-    const old = await svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&batch_id=neq.${batchId}`, {
+    // review of PR 706: only notes made before this run's (each row's created_at is the run's time), so two runs that
+    // interleave can't set each other aside
+    const old = await svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&batch_id=neq.${batchId}&created_at=lt.${encodeURIComponent(now)}`, {
       method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
     });
     if (!old.ok) throw new Error(`moment_supersede_failed: ${old.status}`);

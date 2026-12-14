@@ -94,15 +94,19 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
     // Dec 13, L02 #13): the new set saves first, so an insert that fails leaves the owner's list as it was
     // rather than empty until the next run.
     let keep: string[] = [];
+    // review of PR 706: only ideas made before this run's, so two runs that interleave can't set each other aside
+    let before = nowIso;
     if (fresh.length) {
-      const ins = await svc('presence_growth_opportunities?select=id', {
+      const ins = await svc('presence_growth_opportunities?select=id,created_at', {
         method: 'POST', headers: { Prefer: 'return=representation' },
         body: JSON.stringify(fresh.map((o) => ({ site_id: site.id, ...o }))),
       });
       if (!ins.ok || !Array.isArray(ins.json)) return { ok: false, opportunities: 0, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0, error: 'store_failed' };
       keep = ins.json.map((r: { id?: string }) => String(r?.id || '')).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x));
+      const made = ins.json.map((r: { created_at?: string }) => String(r?.created_at || '')).filter(Boolean).sort()[0];
+      if (made) before = made;
     }
-    await svc(`presence_growth_opportunities?site_id=eq.${site.id}&status=eq.open${keep.length ? `&id=not.in.(${keep.join(',')})` : ''}`, {
+    await svc(`presence_growth_opportunities?site_id=eq.${site.id}&status=eq.open&created_at=lt.${encodeURIComponent(before)}${keep.length ? `&id=not.in.(${keep.join(',')})` : ''}`, {
       method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
     });
     return { ok: true, opportunities: fresh.length, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0 };

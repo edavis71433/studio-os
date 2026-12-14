@@ -99,7 +99,7 @@ export async function runBrandReview(site: SiteRow, scope: { kind: 'site' | 'sec
 
     // Builder item 675 (review Dec 13, L04 #12c): the new report saves first; the open one before it is set
     // aside only once it has, so a save that fails leaves the old report open rather than none.
-    const ins = await svc('presence_brand_reports?select=id', {
+    const ins = await svc('presence_brand_reports?select=id,created_at', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({
         site_id: site.id, scope: scope.kind, target: scope.section || '',
@@ -109,7 +109,9 @@ export async function runBrandReview(site: SiteRow, scope: { kind: 'site' | 'sec
     });
     const id = ins.json?.[0]?.id ?? null;
     if (!id) return { ok: false, report_id: null, findings: 0, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0, error: 'store_failed' };
-    await svc(`presence_brand_reports?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}&target=eq.${encodeURIComponent(scope.section || '')}&id=neq.${id}`, {
+    // review of PR 706: only reports older than this one, so two reviews that interleave can't set each other aside
+    const madeAt = ins.json?.[0]?.created_at ? `&created_at=lt.${encodeURIComponent(String(ins.json[0].created_at))}` : '';
+    await svc(`presence_brand_reports?site_id=eq.${site.id}&status=eq.open&scope=eq.${scope.kind}&target=eq.${encodeURIComponent(scope.section || '')}&id=neq.${id}${madeAt}`, {
       method: 'PATCH', body: JSON.stringify({ status: 'superseded' }),
     });
     return { ok: true, report_id: id, findings: findings.length, deterministic_only: !modelName, model: modelName, ms: Date.now() - t0 };

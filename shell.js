@@ -985,7 +985,8 @@
               if (!u || !u.upload_url || !u.media_id) { said = true; err((up && up.body && up.body.message) || ('“' + file.name + '” couldn’t be added just now.')); return next(); }
               return fetch(u.upload_url, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }).then(function (put) {
                 if (!put.ok) return failed();
-                return Promise.resolve(req('/assets/' + u.media_id, 'PATCH', { name: file.name })).catch(function () {}).then(function () { said = true; addFile({ media_id: u.media_id, name: file.name, bytes: file.size }); next(); });
+                // review of PR 706: if adding the file to the form throws, the button still moves on
+                return Promise.resolve(req('/assets/' + u.media_id, 'PATCH', { name: file.name })).catch(function () {}).then(function () { said = true; try { addFile({ media_id: u.media_id, name: file.name, bytes: file.size }); } finally { next(); } });
               });
             }).catch(failed);
           };
