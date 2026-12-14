@@ -25,7 +25,7 @@ import type { VisitRow, SpeedRow, ReportSpeed } from '../lib/visits.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import type { EmailBrand } from '../lib/email_brand.ts';
 import { sendEmail } from '../commerce/account.ts';
-import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { readReservedJson, readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { siteOrigin } from '../lib/site.ts';
 import { normalizeQuestions, costWords } from '../lib/ai_watch.ts';
 import { normalizeFollowed } from '../lib/search_tools.ts';
@@ -63,21 +63,25 @@ export const REPORT_MAX_TRIES = 3;   // a send that fails is tried again on the 
 export const REPORT_KEEP_MONTHS = 24;   // item 179: the months the client's Documents shelf lists, newest first
 
 // ── Builder item 699 (full review Dec 13, reports 06 #1 and L10 #6): only true numbers ──
-// Google's listing numbers (stars, reviews, "new in the last 30 days", "waiting for your
-// reply") come from a kept copy of the listing, read when someone opens the Search tab or by
-// the daily Google round. A copy more than three days old is left out of the report: its
-// "last 30 days" would be some other 30 days. And a sent month's numbers are kept as they
-// went out, so the client's shelf draws what was sent; before, an older month was drawn
-// from today's reads: 0 visits once visits were deleted after six months, and this month's
-// AI and review lines under an old month's name.
+// Every date in a month's report comes from that month (its window on the studio's clock),
+// never from the moment it is drawn. Google's listing numbers (stars, reviews, "new in the
+// last 30 days", "waiting for your reply") come from a kept copy of the listing, read when
+// someone opens the Search tab or by the daily Google round: only a copy read in the three
+// days before the month ended, or in the days its report goes out, speaks for that month;
+// any other copy's "last 30 days" are some other 30 days, so the lines are left out. And a
+// sent month's numbers are kept as they went out, so the client's shelf draws what was sent;
+// before, an older month was drawn from today's reads: 0 visits once visits were deleted after
+// six months, and this month's AI and review lines under an old month's name. A month sent
+// before copies were kept gets one at the next run (backfillCopies), while its visits are kept.
 export const LISTING_FRESH_DAYS = 3;
-/** Was the listing copy read within LISTING_FRESH_DAYS of `nowMs`? No date: no. Pure. */
-export function listingFresh(fetchedAt: string | null | undefined, nowMs: number): boolean {
+/** Was the listing copy read for the month ending at `monthEndMs`: in the LISTING_FRESH_DAYS
+ *  before it, or by the last day its report goes out? No date: no. Pure. */
+export function listingFresh(fetchedAt: string | null | undefined, monthEndMs: number): boolean {
   const t = fetchedAt ? Date.parse(fetchedAt) : NaN;
-  return Number.isFinite(t) && nowMs - t <= LISTING_FRESH_DAYS * 86_400_000;
+  return Number.isFinite(t) && Number.isFinite(monthEndMs) && t >= monthEndMs - LISTING_FRESH_DAYS * 86_400_000 && t < monthEndMs + (REPORT_SEND_TO + 1) * 86_400_000;
 }
-/** How long visit rows are kept (ops/retention.ts VISITS_DAYS; tests/presence/report_truths_699_test.mjs holds them equal). */
-export const VISITS_KEPT_DAYS = 180;
+/** The months a run gives a copy at most, per client: months sent before copies were kept. */
+export const COPY_BACKFILL_PER_RUN = 3;
 /** The reserved row holding each sent month's numbers. */
 export const REPORT_COPIES_NAME = RESERVED_NAMES.reportCopies;
 /** The kept copies, cleaned: real months, each holding a report of that month. Pure. */
@@ -567,20 +571,16 @@ export function reportHtml(d: ReportData, o: { studioName: string; note: string;
 
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
 const VISITS_PAGE = 1000, VISITS_PAGES = 50;   // every page or none (lib/db.ts svcPages); 50,000 visits a month at most
-/** The month's reads for one site. Each part is best-effort on its own. Item 699: `nowIso`
- *  is the moment it is drawn (the listing copy must be fresh then); `historic` draws an
- *  older month for the shelf, where today's listing copy says nothing about that month. */
-export async function loadReportData(site: SiteRow, win: { month: string; startIso: string; endIso: string; label: string }, timeZone?: string, opts: { nowIso?: string; historic?: boolean } = {}): Promise<ReportData> {
-  const nowMs = Date.parse(opts.nowIso || new Date().toISOString());
-  // item 699: visit rows are deleted after six months, so a month that began before then
-  // can't be counted: read nothing and leave the visits out, never a false 0
-  const visitsKept = Date.parse(win.startIso) >= nowMs - VISITS_KEPT_DAYS * 86_400_000;
+/** The month's reads for one site. Each part is best-effort on its own, and every date comes
+ *  from the month's window (item 699), never from now. `historic` draws an older month for the
+ *  shelf, where the kept listing copy says nothing about that month. */
+export async function loadReportData(site: SiteRow, win: { month: string; startIso: string; endIso: string; label: string }, timeZone?: string, opts: { historic?: boolean } = {}): Promise<ReportData> {
   const [vq, enq, pq, sq] = await Promise.all([
-    visitsKept ? safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=not.in.(button,leave)&select=ts,kind,path,ref_host,utm_source,device,country,visitor_hash`, 'ts', VISITS_PAGE, VISITS_PAGES)) : Promise.resolve(null),
+    safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=not.in.(button,leave)&select=ts,kind,path,ref_host,utm_source,device,country,visitor_hash`, 'ts', VISITS_PAGE, VISITS_PAGES)),
     safe(svcCount(`presence_form_submissions?site_id=eq.${site.id}&spam=is.false&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
     safe(svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}&select=created_at&limit=500`)),
     // builder list item 211: how fast pages showed, from the speed each visitor's browser reported as they left (0160)
-    visitsKept ? safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms`, 'ts', VISITS_PAGE, 5)) : Promise.resolve(null),
+    safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms`, 'ts', VISITS_PAGE, 5)),
   ]);
   const rows = <T,>(q: unknown): T[] | null => (q && (q as { ok?: boolean }).ok && Array.isArray((q as { json?: unknown }).json)) ? (q as { json: T[] }).json : null;
   const visits = vq ? (vq.rows as VisitRow[]) : null;
@@ -605,7 +605,7 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
   ]);
   const followed = normalizeFollowed(folRaw).terms.map((t) => t.term);
   const listing = rows<{ data: Record<string, unknown>; fetched_at?: string | null }>(gbpQ)?.[0] || null;
-  const gbp = listing && listingFresh(listing.fetched_at, nowMs) ? listing.data : null;   // item 699: an old copy is left out
+  const gbp = listing && listingFresh(listing.fetched_at, Date.parse(win.endIso)) ? listing.data : null;   // item 699: a copy read for another month is left out
   const termsQ = followed.length && site.client_id ? await safe(svc(`presence_search_terms?client_id=eq.${cid}&dimension=eq.query&key=in.(${followed.map((t) => encodeURIComponent(`"${t.replace(/"/g, '')}"`)).join(',')})&period=in.(${win.month},${prior})&select=key,period,clicks,position&limit=40`)) : null;
   const extras = foldExtras({
     month: win.month, prior,
@@ -724,6 +724,27 @@ export function afterFailure(s: ReportSetting, month: string, before: string | n
   return { ...s, last_month: s.last_month === month ? before : s.last_month, tries: { month, count } };
 }
 
+/** Item 699: a month that went out before copies were kept gets one, drawn from its own window
+ *  on the studio's clock, a few a run. Only a draw that found visits is kept: visits are deleted
+ *  after six months, and a month drawn after that would keep a false 0 (it stays drawn fresh).
+ *  A copy already kept is never replaced, and a failed read of the copies does nothing. */
+export async function backfillCopies(site: SiteRow, sentMonths: string[], tz: string): Promise<number> {
+  const have = normalizeReportCopies(await readReservedJsonOrThrow(site.id, REPORT_COPIES_NAME)).months;
+  let kept = 0;
+  for (const month of sentMonths.filter((m) => !have[m]).slice(0, COPY_BACKFILL_PER_RUN)) {
+    const w = monthWindow(month, tz);
+    if (!w) continue;
+    const d = await loadReportData(site, w, tz, { historic: true }).catch(() => null);
+    if (!d || !(Number(d.visitors) > 0)) continue;
+    const saved = await updateReservedJson(site.id, REPORT_COPIES_NAME, (cur) => {
+      if (normalizeReportCopies(cur).months[month]) throw new Error('kept');   // one went in meanwhile: keep it
+      return withReportCopy(cur, d);
+    }, 'monthly-report').catch(() => null);
+    if (saved) kept++;
+  }
+  return kept;
+}
+
 /** The monthly job: on the 4th to 6th of a month, every switched-on client site that
  *  hasn't had last month handled yet. Each month is CLAIMED first (a compare-and-swap
  *  on the setting that writes only the month mark), then sent; a client who can't be
@@ -784,7 +805,7 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
     if (!claimed || !claimedSetting) { skipped++; continue; }   // another tick has it, it was switched off, or the save failed: nothing sent
     if (reach.blocked) { unreachable++; continue; }
     const setting = claimedSetting as ReportSetting;
-    const data = await loadReportData(site, win, tz, { nowIso }).catch(() => null);
+    const data = await loadReportData(site, win, tz).catch(() => null);
     // item 160: a quiet month under the studio's number is skipped once, and the card says so
     if (data && quietMonth(setting.quiet_min, data.visitors)) {
       quiet++;
@@ -803,6 +824,7 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
       await SAVE(site.id, (s) => ({ ...s, tries: null, last_result: { month: win.month, status: 'sent', reason: null, at: nowIso, ...(cc ? { cc } : {}) }, propose: afterProposal(s.propose, win.month, proposal), sent_months: withSentMonth(s.sent_months, win.month) })).catch(() => null);
       // item 699: the month's numbers as they went out, for the shelf (a failed keep leaves the shelf to draw it honestly from the reads)
       if (data) await updateReservedJson(site.id, REPORT_COPIES_NAME, (cur) => withReportCopy(cur, data), 'monthly-report').catch(() => null);
+      await backfillCopies(site, setting.sent_months, tz).catch(() => null);   // item 699: months sent before copies were kept
     } else {
       failures++;
       await SAVE(site.id, (s) => afterFailure(s, win.month, before, nowIso)).catch(() => null);

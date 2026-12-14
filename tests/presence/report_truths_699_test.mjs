@@ -72,7 +72,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (table === 'presence_visits') {
     visitReads.push(q);
     const off = Number(u.searchParams.get('offset') || 0), lim = Number(u.searchParams.get('limit') || 1000);
-    return reply(visits.slice(off, off + lim));
+    const ts = u.searchParams.getAll('ts');
+    const from = ts.find((x) => x.startsWith('gte.'))?.slice(4), until = ts.find((x) => x.startsWith('lt.'))?.slice(3);
+    return reply(visits.filter((v) => (!from || v.ts >= from) && (!until || v.ts < until)).slice(off, off + lim));
   }
   if (table === 'presence_ai_checks') {
     aiReads.push(q);
@@ -91,25 +93,17 @@ const DEC5 = '2026-12-05T09:00:00.000Z';   // November's report is due (the 4th 
 const text = (html) => String(html || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, ' ').replace(/\s+/g, ' ');
 const GBP = { rating: 4.8, review_count: 47, new_reviews: 5, unreplied_reviews: 2 };
 
-// ── 1. pure: how old a listing copy may be, and the kept copies ──
+// ── 1. pure: which listing copy speaks for a month, and the kept copies ──
 {
-  const now = Date.parse(DEC5);
-  const fresh = (iso) => typeof MR.listingFresh === 'function' && MR.listingFresh(iso, now);
+  // November's report, on the studio's clock: the month ends at 2026-12-01T08:00Z
+  const end = Date.parse('2026-12-01T08:00:00.000Z');
+  const fresh = (iso) => typeof MR.listingFresh === 'function' && MR.listingFresh(iso, end);
   ok('the rule is three days', MR.LISTING_FRESH_DAYS === 3);
-  ok('a copy read 12 days ago is not fresh', !fresh('2026-11-23T07:02:00.000Z') && typeof MR.listingFresh === 'function');
-  ok('a copy read yesterday is', fresh('2026-12-04T07:02:00.000Z'));
-  ok('three days to the minute is fresh, a minute more is not', fresh(new Date(now - 3 * 86_400_000).toISOString()) && !fresh(new Date(now - 3 * 86_400_000 - 60_000).toISOString()));
-  ok('a copy with no date, or a broken one, is not fresh', !fresh(null) && !fresh('') && !fresh('soon') && typeof MR.listingFresh === 'function');
-  // the visit rows' six months, held equal to what the clean-up really deletes
-  const { runRetentionSweep } = await import(`${P}/ops/retention.ts`);
-  const deletes = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url, init = {}) => { if ((init.method || 'GET').toUpperCase() === 'DELETE') deletes.push(decodeURIComponent(String(url))); return new Response(null, { status: 204 }); };
-  const sweptAt = new Date('2026-12-13T18:00:00Z');
-  await quiet(() => runRetentionSweep(sweptAt)).catch(() => null);
-  globalThis.fetch = realFetch;
-  const cut = /presence_visits\?ts=lt\.([0-9TZ:.\-]+)/.exec(deletes.find((d) => d.includes('presence_visits?ts=lt.')) || '')?.[1];
-  ok('visits are kept as long as the clean-up keeps them', !!cut && Math.round((sweptAt.getTime() - Date.parse(cut)) / 86_400_000) === MR.VISITS_KEPT_DAYS, `${cut} / ${MR.VISITS_KEPT_DAYS}`);
+  ok('a copy read Nov 23, a week before November ended, doesn’t speak for it', !fresh('2026-11-23T07:02:00.000Z') && typeof MR.listingFresh === 'function');
+  ok('a copy read on a send day does', fresh('2026-12-04T07:02:00.000Z'));
+  ok('three days before the month ended to the minute does, a minute earlier doesn’t', fresh(new Date(end - 3 * 86_400_000).toISOString()) && !fresh(new Date(end - 3 * 86_400_000 - 60_000).toISOString()));
+  ok('a copy read after the send days covers other days: it doesn’t', !fresh('2026-12-19T07:02:00.000Z') && typeof MR.listingFresh === 'function');
+  ok('a copy with no date, or a broken one, doesn’t', !fresh(null) && !fresh('') && !fresh('soon') && typeof MR.listingFresh === 'function');
   const d = (m) => ({ month: m, monthLabel: m, visitors: 1 });
   if (typeof MR.withReportCopy === 'function') {
     let c = null;
@@ -162,18 +156,35 @@ listing = { data: GBP, fetched_at: new Date().toISOString() };
   ok('…without reading today’s visits', visitReads.length === 0, visitReads.join(' | '));
 }
 
-// ── 5. a month sent before copies were kept: no today's numbers under its name ──
+// ── 5. a month sent before copies were kept: drawn from its own month, never today's numbers ──
 reset({ enabled: true, note: '', last_month: '2026-11', sent_months: ['2026-11', '2026-03'] });
-listing = { data: GBP, fetched_at: new Date().toISOString() };   // read today, so it is not March's
+listing = { data: GBP, fetched_at: '2026-12-12T07:00:00.000Z' };   // a copy read now: it says nothing about March
 visits = [{ ts: '2026-03-10T18:00:00.000Z', kind: 'pageview', path: '/', visitor_hash: 'v1' }];
 {
   const res = await quiet(() => MR.handleClientReportPdf({ id: CLIENT_SITE, client_id: CLIENT_ID }, '2026-03', {}));
   const pdf = new TextDecoder().decode(new Uint8Array(await res.arrayBuffer()));
   ok('an old month is still drawn', res.status === 200 && pdf.startsWith('%PDF'));
-  ok('…with no visits read: visit counts are deleted after six months, so a count would be a false 0', visitReads.length === 0, visitReads.join(' | '));
-  ok('…and no Visits box', !pdf.includes('(Visits)'));
-  ok('…and not today’s Google review numbers', !pdf.includes('Google review'));
+  ok('…its visits from March, on the studio’s clock', visitReads.some((q) => q.includes('ts=gte.2026-03-01T08:00:00.000Z') && q.includes('ts=lt.2026-04-01T07:00:00.000Z')), visitReads.join(' | ').slice(0, 300));
+  ok('…not today’s Google review numbers', !pdf.includes('Google review'));
   ok('…and the AI part reads March and before', aiReads.length === 1 && /month=lte\.2026-03/.test(aiReads[0]), aiReads.join(' | '));
+}
+
+// ── 5b. the next run gives months sent before copies were kept a copy of their own ──
+reset({ enabled: true, note: '', last_month: '2026-10', pdf: false, sent_months: ['2026-10', '2026-09', '2026-08'] });
+rows.push({ id: 'row-copies', site_id: CLIENT_SITE, name: MR.REPORT_COPIES_NAME, updated_at: stamp(), body: JSON.stringify({ months: { '2026-08': { month: '2026-08', monthLabel: 'August 2026', visitors: 999, pageviews: 1200, truncated: false, enquiries: 1, topPages: [], publishes: 0, lastPublishedAt: null, address: '', siteName: 'Cedar Salon', priorLabel: 'July', priorVisitors: null, search: null, followed: [], ai: null, reviews: null, health: null, speed: null, googleSpeed: null, maps: null, contacts: null, drop: null } } }) });
+visits = [
+  { ts: '2026-11-10T18:00:00.000Z', kind: 'pageview', path: '/', visitor_hash: 'v1' },
+  { ts: '2026-10-12T18:00:00.000Z', kind: 'pageview', path: '/', visitor_hash: 'v2' },
+  { ts: '2026-10-13T18:00:00.000Z', kind: 'pageview', path: '/menu/', visitor_hash: 'v3' },
+];   // nothing in September
+{
+  const r = await quiet(() => MR.runMonthlyReports(20, DEC5));
+  const copies = JSON.parse(rows.find((x) => x.name === MR.REPORT_COPIES_NAME).body).months;
+  ok('November went out and is kept', r.sent === 1 && copies['2026-11']?.visitors === 1, JSON.stringify(Object.keys(copies)));
+  ok('October, sent before copies were kept, now has one from its own month', copies['2026-10']?.visitors === 2, JSON.stringify(copies['2026-10'] || null).slice(0, 120));
+  ok('September, whose draw found no visits, is not kept: a draw after visits are deleted would keep a false 0', !copies['2026-09'], JSON.stringify(Object.keys(copies)));
+  ok('a copy already kept is never replaced', copies['2026-08']?.visitors === 999);
+  ok('at most three months a run', MR.COPY_BACKFILL_PER_RUN === 3);
 }
 
 // ── 6. a kept month has a size cap, and a copy that was trimmed says so (review of PR 700) ──
