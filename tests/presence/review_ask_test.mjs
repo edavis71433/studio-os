@@ -119,7 +119,7 @@ ok('daytime: the test clock found a day zone and a night zone', !!DAY_ZONE && !!
   ok('the refused ask sent nothing', before === 2);
   ok('the address is hashed in the limiter, never stored as written', !Object.keys(w.rate).some((k) => k.includes('@')));
   const conn = Deno.readTextFileSync(new URL('../../supabase/functions/presence/routes/connections.ts', import.meta.url));
-  ok('the connections ask: one per client a day, and a cap per studio, checked before anything is saved or sent', /rateAllow\(`connask:\$\{site\.id\}`, 1, 86400\)/.test(conn) && /rateAllow\(`connask:studio:/.test(conn) && conn.indexOf('connask:${site.id}') < conn.indexOf('await setConnection(site.id, it.key'));
+  ok('the connections ask: one per client a day, and a cap per studio, checked before anything is saved or sent', /presence_connection_events\?site_id=eq\.\$\{site\.id\}&action=eq\.ask/.test(conn) && /rateAllow\(`connask:studio:/.test(conn) && conn.indexOf('action=eq.ask') < conn.indexOf('await setConnection(site.id, it.key'));   // builder 708: an ask counts for the day only when its email went
 }
 
 const failed = results.filter((r) => !r.p);

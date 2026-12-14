@@ -2621,10 +2621,11 @@
       // PII: recent-record names must not persist for the next user of a shared machine
       try { localStorage.removeItem(RECENTS_KEY); } catch (_) { /* */ }
       try { indexedDB.deleteDatabase('dds-pictures'); } catch (_) { /* builder item 504: the Sites pictures kept here go too */ }
-      window.ddsContextForget();
-      // builder 728 (review 05 #8): this phone's alerts stop with the sign-in, so the next person here doesn't get them
-      var out = function () { if (sb) sb.auth.signOut().then(function () { location.href = door; }, function () { location.href = door; }); else location.href = door; };
-      stopPushHere().then(out, out);
+      // builder 728 (review 05 #8): this phone's alerts stop first, so the next person here doesn't get them (two seconds at most)
+      stopPushHere().then(function () {
+        window.ddsContextForget();
+        if (sb) sb.auth.signOut().then(function () { location.href = door; }, function () { location.href = door; }); else location.href = door;
+      });
     });
   }
   // builder 728: at sign-out, this device's alert subscription is taken off the server and the browser. Two
