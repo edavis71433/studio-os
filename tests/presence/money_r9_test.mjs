@@ -542,6 +542,12 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   made = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
   const told = db.tables.presence_plan_notices.find((n) => /^plannotmade:/.test(n.period));
   ok('M1: when it can’t be told whose deposit it is, nothing is made and the studio is told in plain words', made === 0 && db.tables.presence_invoices.length === 1 && !!told && /isn’t clear whether it was for this work or for earlier work/.test(told.body), JSON.stringify({ made, told }));
+  // both could claim it: work A accepted, then B1 with its deposit, revised to B2 and accepted
+  const PC = '77777777-7777-4777-8777-77777777777c';
+  seed({ proposals: [accepted({ id: PC, created_at: '2026-10-01T18:00:00Z', decided_at: '2026-10-02T18:00:00Z' }), withPlan({ id: PB, status: 'sent', created_at: '2026-11-25T18:00:00Z', decided_at: null }, { superseded_by: PA }), withPlan({ created_at: '2026-12-10T18:00:00Z', decided_at: '2026-12-11T18:00:00Z' }, { revised_from: PB })], invoices: [oldDeposit('2026-12-01T18:00:00Z')] });
+  made = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
+  const told2 = db.tables.presence_plan_notices.find((n) => /^plannotmade:/.test(n.period));
+  ok('M1: a revision with earlier accepted work beside it, either could own the deposit: nothing is made, the studio is told (was a second part 1)', made === 0 && parts1().length === 0 && db.tables.presence_invoices.length === 1 && !!told2 && /isn’t clear whether it was for this work or for earlier work/.test(told2.body), JSON.stringify({ made, rows: db.tables.presence_invoices.map((i) => [i.title, i.amount_cents]), told2 }));
 }
 
 // ═══ PR 704 review, S1 · a pitch pack's step is a lock, not only a same-instant guard ═══

@@ -3694,7 +3694,11 @@ export async function mintLaterParts(siteId: string, dealId: string, signedYmd: 
     const others = props.filter((x) => x.status === 'accepted' && !line.has(x.id));
     let unclear = false;
     for (const d of older) {
-      if (others.some((o) => o.decided && o.decided <= madeAt(d))) continue;   // asked for after earlier work was accepted: that work's deposit
+      const otherWork = others.some((o) => o.decided && o.decided <= madeAt(d));   // asked for after earlier work was accepted
+      // a revision whose earlier version could have asked for it too: both could claim it, so whose it is can't be told
+      // (work A accepted, then B1 with its deposit, revised to B2 and accepted). Never a second part 1 on a guess
+      if (otherWork && line.size > 1) { unclear = true; continue; }
+      if (otherWork) continue;   // that earlier work's deposit
       if (line.size > 1 || !others.length) { deposits.push(d); continue; }   // a revision's, or nobody else's: this plan's part 1
       unclear = true;
     }
