@@ -142,6 +142,9 @@ const TERMINAL_OK = [
   { kind: 'invoice_void_paid', marker: "returnPeriod('disputelost'", why: 'disputelost:<deal>:<Stripe dispute id> — a dispute is lost once; turned round on appeal and lost again is told under :again' },
   // sales item 130: the daily check tells a payment whose message was lost the way the webhook tells it (item 116)
   { kind: 'invoice_void_paid', marker: 'payamount:', why: 'payamount:<invoice>:<Stripe payment id> — a payment is for one amount and is told once; another payment has its own id' },
+  // round nine (sales items 342, 349)
+  { kind: 'deal_followup', marker: 'onceKey', why: 'recemail:<hash of the words>:<five-minute bucket> (sales item 342) — a silent ledger row that lets one email from a record go once; the same words to the same person in a later bucket is a new key, and a send that fails deletes its row so a try again goes' },
+  { kind: 'invoice_void_paid', marker: 'plannotmade:', why: 'plannotmade:<deal>:<the proposal it planned> (sales item 349) — signing makes a plan\'s later parts once; when it makes none the studio is told once for that proposal, and a new proposal on the deal has its own key' },
   { kind: 'invoice_void_paid', marker: 'paidtwice:', why: 'paidtwice:<invoice>:<Stripe payment id> — each extra payment on an invoice is told once; another extra payment has its own id' },
 ];
 const clearedRaises = raises.filter((r) => r.kind && clearedKinds.has(r.kind));

@@ -3667,7 +3667,7 @@ export async function mintLaterParts(siteId: string, dealId: string, signedYmd: 
   const plan = await proposalSchedule(siteId, dealId, true);
   if (!plan) return 0;
   const got = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=title,purpose,amount_cents,status,created_at&limit=100`);
-  if (!got.ok) { await planNotMade(siteId, dealId, 'the deal’s invoices couldn’t be read just then'); return 0; }   // sales item 349: a failed read is said, never "made already"
+  if (!got.ok) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deal’s invoices couldn’t be read just then'); return 0; }   // sales item 349: a failed read is said, never "made already"
   // sales item 349 (review 04 #12): only parts made for THIS proposal count as made; a second proposal on the same
   // deal (new work) found the first one's "Part 2 of …" and made nothing, saying nothing
   const since = Date.parse(String(plan.since || '')) || 0;
@@ -3678,7 +3678,7 @@ export async function mintLaterParts(siteId: string, dealId: string, signedYmd: 
   const stages = partsAtSigning(plan.parts, plan.total_cents, signedYmd, have.filter((i: any) => i.purpose === 'deposit' && i.status !== 'void'));
   // sales item 349 (04 #12): the deposit isn't the plan's part 1 (changed, or part paid before the signature): the
   // parts were not made, and the studio is told so, never left to notice the money not asked for
-  if (!stages.length) { await planNotMade(siteId, dealId, 'the deposit on the deal isn’t the plan’s first part (it was changed, or part of it was paid before the signature)'); return 0; }
+  if (!stages.length) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deposit on the deal isn’t the plan’s first part (it was changed, or part of it was paid before the signature)'); return 0; }
   const deal = await loadDeal(siteId, dealId);
   if (!deal) return 0;
   const work = await clientWorkName(siteId, dealId);   // sales item 273
@@ -3688,12 +3688,12 @@ export async function mintLaterParts(siteId: string, dealId: string, signedYmd: 
   return rows(await insertPlanRows(made)).length;
 }
 /** Sales item 349 (review 04 #12): a Needs you line when signing made none of a plan's later parts. */
-async function planNotMade(siteId: string, dealId: string, why: string): Promise<void> {
+async function planNotMade(siteId: string, dealId: string, since: string, why: string): Promise<void> {
   try {
     const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
     if (!site?.client_id) return;
     const title = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=title&limit=1`))[0]?.title || 'a deal';
-    await raiseNotice({ siteId, clientId: site.client_id, kind: 'invoice_void_paid', period: `plannotmade:${dealId}`,
+    await raiseNotice({ siteId, clientId: site.client_id, kind: 'invoice_void_paid', period: `plannotmade:${dealId}:${since.slice(0, 19)}`,
       headline: `The later parts weren’t made: ${title}`.slice(0, 140),
       body: `The agreement is signed, but the payment plan’s later parts weren’t made as invoices, because ${why}. Set up the plan on the deal so the client is asked for them.` });
   } catch { /* the deal's billing still shows what is left to bill */ }
