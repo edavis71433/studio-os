@@ -67,8 +67,11 @@ function inline(escaped: string): string {
   // was typed before it is checked and escaped for the attribute, so it is escaped once: escaped
   // twice, "&" reached the browser as "&amp;" and a Maps link lost its second setting (review
   // Dec 13, L06 #1).
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => {
-    const href = safeHref(unesc(url));
+  // builder item 773 (review Dec 13): an address with brackets in it (a Wikipedia page, "…/Foo_(bar)")
+  // was cut at its first ")", and an http address was dropped; one pair of brackets is kept, and
+  // http is asked for over https, as a link box does
+  s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, text, url) => {
+    const href = safeHref(unesc(url).replace(/^http:\/\//i, () => 'https://'));
     return href ? `<a href="${attr(href)}" rel="noopener">${text}</a>` : text;
   });
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');

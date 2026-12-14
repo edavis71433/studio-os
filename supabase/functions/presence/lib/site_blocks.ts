@@ -2406,7 +2406,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
     if (b.type === 'reviews') {
       const full = Math.round(b.rating);
       const stars = '★'.repeat(Math.min(5, full)) + '☆'.repeat(Math.max(0, 5 - full));
-      html = `<section class="block alt block-reviews"><div class="wrap rev-inner">${h2(b.title, 'What customers say', 'title')}<p class="rev-stars" aria-hidden="true">${stars}</p><p class="rev-text">${esc(String(b.rating))} out of 5 — from ${esc(String(b.count))} reviews${b.source ? ` on ${esc(b.source)}` : ''}</p></div></section>`;
+      html = `<section class="block alt block-reviews"><div class="wrap rev-inner">${h2(b.title, 'What customers say', 'title')}<p class="rev-stars" aria-hidden="true">${stars}</p><p class="rev-text">${esc(String(b.rating))} out of 5 — from ${esc(String(b.count))} review${b.count === 1 ? '' : 's'}${b.source ? ` on ${esc(b.source)}` : ''}</p></div></section>`;
     }
     if (b.type === 'appointment') {
       const href = safeHref(b.url);
@@ -2564,6 +2564,8 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .appt-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
 .appt-cta{margin-top:14px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+@media(max-width:620px){.gallery{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+.block h1,.block h2,.block h3,.block p,.block li,.block dd,.block td,.block th,.block figcaption,.block blockquote{overflow-wrap:anywhere}
 .gallery .ga{margin:0}
 .gallery .ga img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block}
 .gallery .ga figcaption{font-size:.85rem;color:var(--soft);margin-top:5px}

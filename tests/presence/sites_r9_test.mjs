@@ -107,6 +107,20 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   ok('B752 (L05 #15a): an approve link with a broken signature is "malformed", not an error', r && r.ok === false && r.error === 'malformed', JSON.stringify(r));
 }
 
+// ═══ B773 (rest) and B763 (rest) · look: links, "1 reviews", long words, the phone gallery ═══
+{
+  const { renderMarkdown } = await import(`${P}/lib/markdown.ts`);
+  const md = renderMarkdown('See [the history](https://en.wikipedia.org/wiki/Bread_(food)) and [our old page](http://old-bakery.example/menu).');
+  ok('B773: a link with brackets in its address is kept whole', md.includes('href="https://en.wikipedia.org/wiki/Bread_(food)"'), md);
+  ok('B773: an http link is asked for over https, not dropped', md.includes('href="https://old-bakery.example/menu"'), md);
+  const { renderSiteBlocks, validateBlocks, BLOCK_CSS } = await import(`${P}/lib/site_blocks.ts`);
+  const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
+  const badge = renderSiteBlocks(validateBlocks([{ type: 'reviews', rating: 5, count: 1 }]), { esc, attr, safeHref }).map((x) => x.html).join('');
+  ok('B773: a rating badge with one review says "1 review"', /from 1 review(?!s)/.test(badge), badge.slice(0, 200));
+  ok('B773: long words and email addresses wrap on a phone instead of running past its edge', /\.block p,[^{]*\{overflow-wrap:anywhere\}/.test(BLOCK_CSS));
+  ok('B763: a gallery on a phone shows two photos a row (140 px each at least), as its sizes expect', /@media\(max-width:620px\)\{\.gallery\{grid-template-columns:repeat\(auto-fill,minmax\(140px,1fr\)\)\}\}/.test(BLOCK_CSS));
+}
+
 unpin();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
