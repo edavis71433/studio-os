@@ -279,7 +279,9 @@
   /* builder item 220: each studio role in one sentence, under each person, under the role being
      invited, and in a Who sees what table (Figma 405:625) */
   .member .who .rolesent{display:block;font-size:12.5px;line-height:1.45;color:var(--soft);margin-top:2px}
-  .member .who .tsno{color:var(--warn);font-weight:600}   /* builder 712 */
+  /* builder 712 and 782: a seat's own notes, each its own class so a row keeps one .rolesent */
+  .member .who .seatnote{display:block;font-size:12.5px;line-height:1.45;color:var(--soft);margin-top:2px}
+  .member .who .seatnote.tsno{color:var(--warn);font-weight:600}
   .rolepick{margin:var(--dds-s2,8px) 0 0;background:var(--card);border:1px solid #d9d0f3;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45;color:var(--soft)}
   .rolepick[hidden]{display:none} .rolepick b{color:var(--p-deep,#40297f);font-weight:600;margin-right:4px}
   .whosees{margin:var(--dds-s4,16px) 0 0} .whosees h3{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:0 0 var(--dds-s2,8px)}
@@ -1240,11 +1242,11 @@ function memberHtml(m) {
   const said = canManageTeam() && !mine && !revoked ? `<span class="fs" id="fs-m-${esc(m.id)}" role="status"></span>` : '';   // item 165
   const act = canManageTeam() && !mine ? (revoked ? `<button class="btn sm" type="button" data-restore="${esc(m.id)}">Restore</button>` : `${!m.user_id ? `<button class="btn sm" type="button" data-again="${esc(m.id)}">Send again</button>` : ''}<button class="btn sm" type="button" data-revoke="${esc(m.id)}">Remove</button>`) : '';
   // builder 782: someone invited who has never signed in (their sign-in id is learned at the first one)
-  const notYet = !revoked && !mine && !m.user_id ? '<span class="rolesent tsno-wait">Hasn’t signed in yet.</span>' : '';
+  const notYet = !revoked && !mine && !m.user_id ? '<span class="seatnote notyet">Hasn’t signed in yet.</span>' : '';
   // builder item 220: the role's sentence under the name
   const sent = STUDIO_ROLES[m.role] ? `<span class="rolesent">${esc(STUDIO_ROLES[m.role].sees)}</span>` : '';
   // builder 712: an owner or admin seat with no second step is said beside the name, to those who manage the team
-  const noTwo = m.two_step === false && !revoked ? `<span class="rolesent tsno">No two-step sign-in yet: a stolen password would open everything this seat can change.${mine ? ' Turn it on under Sign-in and security below.' : ' Ask them to turn it on in Settings, under Sign-in and security.'}</span>` : '';
+  const noTwo = m.two_step === false && !revoked ? `<span class="seatnote tsno">No two-step sign-in yet: a stolen password would open everything this seat can change.${mine ? ' Turn it on under Sign-in and security below.' : ' Ask them to turn it on in Settings, under Sign-in and security.'}</span>` : '';
   // sales item 214: each seat goes by its name (Pipeline, To-dos and the Inbox use it); you set your own here
   const nm = String(m.name || '').trim();
   const myName = mine && !revoked ? `<label class="myname" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px">Your name <input type="text" data-myname="${esc(m.id)}" maxlength="60" value="${esc(nm)}" placeholder="How your team sees you" autocomplete="name" style="font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:12rem"></label><span class="fs" id="fs-n-${esc(m.id)}" role="status"></span>` : '';
