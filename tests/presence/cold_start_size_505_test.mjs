@@ -27,7 +27,11 @@
 // Dec 13, round nine (tests-db-r9): merged with main at 73923f67, 5.336 MB loads at every wake in 387 files (main
 // alone 5.334 MB in 385; the one live rule and the publish stops are two small files of their own, about 2 kB).
 // The figure stays 5.35 MB, 14 kB over what loads, so the next growth has to say what grew here.
-const MAX_COLD_START_BYTES = 5_350_000;
+// Dec 13, round nine's last merge (tests-db-r9 with main at 81a34ecc): the sales fixes (PR 707) added about 16 kB
+// at every wake, 11 kB of it lib/broadcast.ts, leaving main 415 bytes under 5.35 MB; with this branch's two small
+// files the merged tree loads 5.352 MB in 387 files. The figure is 5.37 MB, 18 kB over. To bring it back down,
+// look first at whether lib/broadcast.ts can load when first needed.
+const MAX_COLD_START_BYTES = 5_370_000;
 const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts'];
 
 const results = [];
