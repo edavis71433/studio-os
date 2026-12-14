@@ -1326,7 +1326,7 @@ function renderTeam() {
     m.status = (r.body.data && r.body.data.status) || (restore ? 'active' : 'revoked');
     const ended = !restore && r.body.data ? Number(r.body.data.seats_ended) || 0 : 0;
     // builder 781: Restore brings back the team row only; seats on sites are given again from each site
-    toast(restore ? m.email + ' is back on the team. Seats they had on sites stay off: give them again from each site.' : m.email + ' removed — they can’t sign in to the studio any more.' + (ended ? ' Their ' + (ended === 1 ? 'seat on 1 site' : 'seats on ' + ended + ' sites') + ' ended too.' : ''));
+    toast(restore ? m.email + ' is back on the team. Seats they had on sites stay off: give them again from each site.' : m.email + ' removed — they can’t sign in to the studio any more.' + (ended ? ' Their ' + (ended === 1 ? 'seat on 1 site' : 'seats on ' + ended + ' sites') + ' ended too.' : '') + (!restore && r.body.data && r.body.data.own_site_checked === false ? ' Your studio’s own site couldn’t be checked, so any seat they have there stays.' : ''));   // review of PR 705, M3
     renderTeam();
   }));
 }
