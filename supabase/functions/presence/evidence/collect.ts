@@ -65,14 +65,24 @@ export interface ObservationInput {
 const pagePath = (key: string) =>
   key === 'index.html' ? '/' : '/' + key.replace(/\/index\.html$/, '/').replace(/index\.html$/, '');
 
-/** Builder item 744 (review L03 #15c): the read before is compared only when it covers the
- *  period before. Each read is the last 28 days; two reads a day apart are the same days, so
- *  "Traffic is up from X to Y" fired on noise. Null when the two aren't a period apart. Pure. */
+/** Builder item 744 (review L03 #15c): what of the read before may be compared with today's.
+ *  A period figure (visitors, search clicks: each read is the last 28 days) is compared only
+ *  when the two reads are a whole period apart; two reads a day apart are the same days, so
+ *  "Traffic is up from X to Y" fired on noise. A running total (the listing's rating and review
+ *  count) is compared with whatever read is kept: the listing's own copy is replaced before 21
+ *  days (Google's rule, builder item 692), so it never meets the period rule. Null when nothing
+ *  of the read before may be compared. Pure. */
 export const CHANGE_PERIOD_DAYS = 28;
+export const RUNNING_TOTALS: readonly string[] = ['rating', 'review_count'];
 export function priorForChange(r: { prev?: unknown; fetched_at?: string | null; prev_fetched_at?: string | null }): any {
+  const prev = r?.prev && typeof r.prev === 'object' ? r.prev as Record<string, unknown> : null;
+  if (!prev) return null;
   const a = Date.parse(String(r?.fetched_at || '')), b = Date.parse(String(r?.prev_fetched_at || ''));
-  if (!r?.prev || !Number.isFinite(a) || !Number.isFinite(b)) return null;
-  return a - b >= (CHANGE_PERIOD_DAYS - 1) * 86_400_000 ? r.prev : null;
+  if (Number.isFinite(a) && Number.isFinite(b) && a - b >= (CHANGE_PERIOD_DAYS - 1) * 86_400_000) return prev;
+  // closer than a period, or undated: the running totals only, and the label that matches them up
+  const totals = RUNNING_TOTALS.filter((k) => typeof prev[k] === 'number');
+  if (!totals.length) return null;
+  return Object.fromEntries([...(typeof prev.label === 'string' ? [['label', prev.label]] : []), ...totals.map((k) => [k, prev[k]])]);
 }
 
 export async function collect(site: SiteRow): Promise<ObservationInput> {

@@ -129,14 +129,31 @@ const SITE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
   ok('…and the library row takes those bytes, never 0', !!mediaRow && mediaRow.bytes === 4000 && mediaRow.width === 1536, JSON.stringify({ promoted, mediaRow }).slice(0, 300));
 }
 
-// ── L03 #15c: "Traffic is up" compares like periods ──
+// ── L03 #15c: what of the read before is compared, through the real evidence provider ──
+// Period figures (visitors, search clicks: each read is the last 28 days) only a whole period
+// apart. Running totals (the listing's rating and review count) with whatever read is kept: the
+// listing's copy is replaced before 21 days (Google's rule), so it never meets the period rule.
 {
   const C = await import(`${P}/evidence/collect.ts`);
+  const { runProviders, PROVIDERS } = await import(`${P}/evidence/providers.ts`);
+  const connected = PROVIDERS.filter((p) => p.name === 'connected');
   const day = 86_400_000, t = Date.parse('2026-12-13T07:00:00Z');
-  const row = (gapDays) => ({ data: { visitors: 400 }, prev: { visitors: 250 }, fetched_at: new Date(t).toISOString(), prev_fetched_at: new Date(t - gapDays * day).toISOString() });
-  ok('two reads a day apart of the same 28 days are not compared', typeof C.priorForChange === 'function' && C.priorForChange(row(1)) === null);
-  ok('…reads a whole period apart are', typeof C.priorForChange === 'function' && C.priorForChange(row(28))?.visitors === 250);
-  ok('…a read with no date is not', typeof C.priorForChange === 'function' && C.priorForChange({ ...row(28), prev_fetched_at: null }) === null);
+  const pair = (data, prev, gapDays) => ({ data, prev, fetched_at: new Date(t).toISOString(), prev_fetched_at: gapDays === null ? null : new Date(t - gapDays * day).toISOString() });
+  // what the evidence run makes of one kept row (evidence/collect.ts reads presence_connected_data so)
+  const seen = (row) => runProviders({ site: { id: SITE }, now: '2026-12-13T18:00:00Z', connected: [row.data], connectedPrior: [C.priorForChange(row)].filter(Boolean) }, connected).items.map((x) => x.type);
+  const visits = (gap) => seen(pair({ label: 'your visitor numbers', visitors: 400 }, { label: 'your visitor numbers', visitors: 250 }, gap));
+  ok('traffic: two reads a day apart of the same 28 days are never "up"', !visits(1).includes('analytics.connected_traffic_up'), visits(1).join(','));
+  ok('traffic: …reads a whole period apart are', visits(28).includes('analytics.connected_traffic_up'), visits(28).join(','));
+  ok('traffic: …a read with no date says nothing', !visits(null).includes('analytics.connected_traffic_up'));
+  const search = (gap) => seen(pair({ label: 'your Google search numbers', search_clicks: 90 }, { label: 'your Google search numbers', search_clicks: 60 }, gap));
+  ok('search clicks: the same rule', !search(7).includes('seo.connected_search_up') && search(30).includes('seo.connected_search_up'), `${search(7).join(',')} / ${search(30).join(',')}`);
+  // the listing: its copy before is 20 days old at most, and its totals still compare
+  const listing = (gap) => seen(pair({ label: 'your Google listing', rating: 4.6, review_count: 41, calls: 30 }, { label: 'your Google listing', rating: 4.2, review_count: 30, calls: 10 }, gap));
+  ok('listing: a rating up on a copy 20 days old is said', listing(20).includes('reviews.connected_rating_up'), listing(20).join(','));
+  ok('listing: …and a wave of new reviews', listing(20).includes('reviews.connected_reviews_up'), listing(20).join(','));
+  ok('listing: …and a day apart too: running totals don’t depend on the period', listing(1).includes('reviews.connected_rating_up') && listing(1).includes('reviews.connected_reviews_up'), listing(1).join(','));
+  const mixed = C.priorForChange(pair({ label: 'your Google listing', rating: 4.6, review_count: 41, calls: 30 }, { label: 'your Google listing', rating: 4.2, review_count: 30, calls: 10 }, 20));
+  ok('listing: …while its period figures (calls in the last 30 days) are left out of the compare', mixed && mixed.rating === 4.2 && !('calls' in mixed), JSON.stringify(mixed));
 }
 
 // ── L10 #17g: "why visits fell" reads each month's searches whole ──
