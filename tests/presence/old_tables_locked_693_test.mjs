@@ -27,6 +27,9 @@ ok('…and never touches a read rule or a read grant', !/drop policy if exists \
 const m576 = strip(read('supabase/migrations/0576_old_tables_dropped.sql'));
 const dropped = (/drop table if exists([^;]+);/.exec(m576)?.[1] || '').split(',').map((s) => s.trim().replace(/^public\./, '')).filter(Boolean);
 ok('0576 drops 29 old tables, with no cascade', dropped.length === 29 && !/cascade/i.test(m576));
+// the coordinator's review of PR 701: the one function that wrote to one of them goes too, after the
+// tables, so a table drop that stops leaves it as well
+ok('…and ai_log() (0013), the one function that wrote to one of them, after the tables', /drop table if exists[^;]+;\s*drop function if exists public\.ai_log\(text,text,text,text,text,boolean,boolean,integer,integer,integer,integer,integer,integer,boolean,text,uuid\);/.test(m576));
 const KEPT = ['growth_tasks', 'partnership_goals', 'monthly_reviews', 'work_log', 'dp_events', 'dp_feedback', 'presence_regions', 'presence_notes', 'presence_ai_usage_events', 'clients', 'files', 'messages', 'approvals', 'notifications'];
 ok('…and none that something still hangs on or names (views, links, erase lists, the old admin page, the live tables)', KEPT.every((t) => !dropped.includes(t)));
 

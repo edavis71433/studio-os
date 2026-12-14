@@ -137,12 +137,15 @@ for (const [kind, name] of [
   const contact = await made('presence_contacts', { site_id: site, name: 'Linked person', email: `linked-${RUN}@isolation.test` }, 'a contact');
   const deal = await made('presence_deals', { site_id: site, title: 'Linked deal', contact_id: contact.id }, 'a deal');
   await made('presence_deal_tasks', { site_id: site, deal_id: deal.id, title: 'Call them back' }, "the deal's to-do");
-  await made('presence_sent_emails', { site_id: site, contact_id: contact.id, to_email: `linked-${RUN}@isolation.test`, subject: 'Your quote' }, 'an email sent from the record');
+  const sent = await made('presence_sent_emails', { site_id: site, contact_id: contact.id, deal_id: deal.id, to_email: `linked-${RUN}@isolation.test`, subject: 'Your quote' }, 'an email sent from the record, about the deal');
   await made('presence_person_emails', { site_id: site, contact_id: contact.id, email: `other-${RUN}@isolation.test` }, 'their other address');
   const prospect = await made('presence_prospects', { site_id: site, business_name: 'Linked prospect', deal_id: deal.id }, 'a prospect made into the deal');
   const dealGone = await rest(`presence_deals?id=eq.${deal.id}`, 'DELETE');
   ok("links: a deal deleted for good takes its to-dos with it (was: left behind)", dealGone.ok && await count('presence_deal_tasks', `deal_id=eq.${deal.id}`) === 0, `${dealGone.status} ${dealGone.text.slice(0, 200)}`);
   ok('links: …and its prospect no longer says it was made into a deal', (await rest(`presence_prospects?id=eq.${prospect.id}&select=deal_id`)).json?.[0]?.deal_id === null);
+  // the coordinator's review of PR 701: what was sent to a person outlives the deal; only its deal link empties
+  const kept = (await rest(`presence_sent_emails?id=eq.${sent.id}&select=deal_id,contact_id`)).json?.[0];
+  ok('links: …while the email sent about it stays with the person, its deal link emptied', !!kept && kept.deal_id === null && kept.contact_id === contact.id, JSON.stringify(kept));
   const contactGone = await rest(`presence_contacts?id=eq.${contact.id}`, 'DELETE');
   ok('links: a contact deleted for good takes the emails sent to them and their other addresses (was: left behind)', contactGone.ok && await count('presence_sent_emails', `contact_id=eq.${contact.id}`) === 0 && await count('presence_person_emails', `contact_id=eq.${contact.id}`) === 0, `${contactGone.status} ${contactGone.text.slice(0, 200)}`);
   const stray = await rest('presence_deal_tasks', 'POST', { site_id: site, deal_id: '00000000-0000-4000-8000-0000000000ee', title: 'Nowhere' });

@@ -7,7 +7,9 @@
 --
 --  Why: review 23 finding 6 (builder item 759). A deal's to-dos, the emails sent from a record and a
 --  person's other addresses outlived what they belonged to; a prospect, the logo, cover, share
---  picture and icon could point at something deleted.
+--  picture and icon could point at something deleted. Now a deal's to-dos go with the deal; sent
+--  emails and other addresses go with the contact or customer they were for, and a deal deleted for
+--  good only empties a sent email's deal link (what was sent to a person outlives the deal).
 --
 --  Check after (expect 12 rows, convalidated true unless a notice named one):
 --    select conname, convalidated from pg_constraint
@@ -28,7 +30,7 @@ alter table public.presence_deal_tasks add constraint presence_deal_tasks_deal_f
 alter table public.presence_deal_tasks drop constraint if exists presence_deal_tasks_site_fk;
 alter table public.presence_deal_tasks add constraint presence_deal_tasks_site_fk foreign key (site_id) references public.presence_sites(id) on delete cascade not valid;
 alter table public.presence_sent_emails drop constraint if exists presence_sent_emails_deal_fk;
-alter table public.presence_sent_emails add constraint presence_sent_emails_deal_fk foreign key (deal_id) references public.presence_deals(id) on delete cascade not valid;
+alter table public.presence_sent_emails add constraint presence_sent_emails_deal_fk foreign key (deal_id) references public.presence_deals(id) on delete set null not valid;
 alter table public.presence_sent_emails drop constraint if exists presence_sent_emails_contact_fk;
 alter table public.presence_sent_emails add constraint presence_sent_emails_contact_fk foreign key (contact_id) references public.presence_contacts(id) on delete cascade not valid;
 alter table public.presence_sent_emails drop constraint if exists presence_sent_emails_client_fk;

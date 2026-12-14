@@ -5,8 +5,10 @@
 -- a person's other addresses outlive a contact or customer deleted for good (who was emailed, the
 -- subject, the files); a prospect keeps saying "made into a deal" after the deal is gone; a photo
 -- deleted for good can leave the logo, cover, share picture or icon pointing nowhere.
--- To-dos, sent emails and other addresses now go with what they belong to; a prospect's deal and
--- the four picture ids are emptied. Read on production Dec 13: all twelve columns are uuid with no
+-- A deal's to-dos go with the deal. The emails sent from a record and a person's other addresses go
+-- with the contact or customer they were for; a deal deleted for good only empties the email's deal
+-- link, since what was sent to a person outlives the deal (the coordinator's review of PR 701). A
+-- prospect's deal and the four picture ids are emptied. Read on production Dec 13: all twelve columns are uuid with no
 -- link, and the review counted no orphans among them.
 
 -- 1. The links, not checked against old rows yet, so an orphan from before can't stop this.
@@ -15,7 +17,7 @@ alter table public.presence_deal_tasks add constraint presence_deal_tasks_deal_f
 alter table public.presence_deal_tasks drop constraint if exists presence_deal_tasks_site_fk;
 alter table public.presence_deal_tasks add constraint presence_deal_tasks_site_fk foreign key (site_id) references public.presence_sites(id) on delete cascade not valid;
 alter table public.presence_sent_emails drop constraint if exists presence_sent_emails_deal_fk;
-alter table public.presence_sent_emails add constraint presence_sent_emails_deal_fk foreign key (deal_id) references public.presence_deals(id) on delete cascade not valid;
+alter table public.presence_sent_emails add constraint presence_sent_emails_deal_fk foreign key (deal_id) references public.presence_deals(id) on delete set null not valid;
 alter table public.presence_sent_emails drop constraint if exists presence_sent_emails_contact_fk;
 alter table public.presence_sent_emails add constraint presence_sent_emails_contact_fk foreign key (contact_id) references public.presence_contacts(id) on delete cascade not valid;
 alter table public.presence_sent_emails drop constraint if exists presence_sent_emails_client_fk;

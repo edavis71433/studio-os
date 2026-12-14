@@ -17,7 +17,8 @@ export const PINNED_NOW = '2026-11-22T18:00:00Z';
 
 /** Builder item 736: 7:30 pm on Monday Nov 30 in Burbank, already Tuesday Dec 1 in London. A spec
  *  that draws a day or a month for the studio pins here too, so London's day can't pass for the
- *  studio's. The tablet's browser runs on Pacific time (playwright.config.ts) for the same reason. */
+ *  studio's. Every browser still runs in UTC (playwright.config.ts): moving the tablet to Pacific
+ *  time waits on 37 tablet tests whose fixtures assume UTC (Dec 13; listed in item 736's hand-over). */
 export const PINNED_EVENING = '2026-12-01T03:30:00Z';
 
 export async function pinClock(page: Page, at: string | number | Date = PINNED_NOW, opts: { ticking?: boolean } = {}): Promise<void> {

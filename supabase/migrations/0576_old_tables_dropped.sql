@@ -15,6 +15,7 @@
 -- 0575 already took every browser write away from the ones that had any.
 --
 -- No cascade: a view or a link this list missed stops the drop with an error, and nothing else goes.
+-- The one function that wrote to one of them, ai_log() (0013), goes after the tables.
 -- tests/presence/old_tables_locked_693_test.mjs checks no code names these tables.
 
 drop table if exists
@@ -47,5 +48,10 @@ drop table if exists
   public.studio_documents,
   public.studio_tasks,
   public.sync_log;
+
+-- the function from 0013_ai_calls.sql that wrote to ai_calls: it would outlive the table and fail if
+-- anything called it (nothing does; checked on production Dec 13). After the drop above, so a drop that
+-- stops leaves it too.
+drop function if exists public.ai_log(text,text,text,text,text,boolean,boolean,integer,integer,integer,integer,integer,integer,boolean,text,uuid);
 
 select public.presence_ledger_note(576, 'old_tables_dropped');
