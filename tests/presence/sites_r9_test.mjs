@@ -121,6 +121,21 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   ok('B763: a gallery on a phone shows two photos a row (140 px each at least), as its sizes expect', /@media\(max-width:620px\)\{\.gallery\{grid-template-columns:repeat\(auto-fill,minmax\(140px,1fr\)\)\}\}/.test(BLOCK_CSS));
 }
 
+// ═══ B773 (rest) · what Google is told (02 #11) ═══
+{
+  const { renderSiteBlocks, validateBlocks } = await import(`${P}/lib/site_blocks.ts`);
+  const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
+  const lds = (blocks, ctx = {}) => renderSiteBlocks(validateBlocks(blocks), { esc, attr, safeHref, ...ctx }).map((x) => x.ld).filter(Boolean);
+  const ev = lds([{ type: 'events', items: [{ name: 'Spring fair', date: '2027-04-10' }, { name: 'Open studio', date: '2027-04-12', place: 'Burbank Town Center' }] }]);
+  const names = JSON.stringify(ev).match(/"name":"(Spring fair|Open studio)"/g) || [];
+  ok('B773: an event with no place is left out of what Google reads; one with a place is sent', names.length === 1 && /Open studio/.test(names[0]), JSON.stringify(names));
+  ok('B773: "How it works" is no longer sent as HowTo', !JSON.stringify(lds([{ type: 'process', steps: [{ step: 'Call us', detail: 'We answer the same day.' }, { step: 'We visit', detail: 'At a time that suits you.' }] }])).includes('HowTo'));
+  ok('B773: the booking section sends no bare ReserveAction', !JSON.stringify(lds([{ type: 'booking', intro: 'Pick a time.' }], { bookEndpoint: 'https://fn.test/book/x' })).includes('ReserveAction'));
+  const { postLd } = await import(`${P}/lib/post_render.ts`);
+  const ld = postLd({ baseUrl: 'https://example-site.example', siteId: 's' }, 'Bread & Butter', { slug: 'spring', title: 'Spring', body_md: 'Words.', published_at: '2026-04-01T00:00:00Z' }, '/img/share-1600.webp');
+  ok('B773: a post with no picture gives Google the site’s share picture', ld.image === 'https://example-site.example/img/share-1600.webp', JSON.stringify(ld.image));
+}
+
 unpin();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

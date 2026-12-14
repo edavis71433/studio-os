@@ -950,6 +950,9 @@ export interface BlockResolveExtras {
   /** Builder item 554: the outside tools the studio names for this site (lib/outside_tools.ts). When given, an
    *  Outside tool section draws only if its address is one of them, as the site's safety rule allows only those. */
   tools?: Array<{ name: string; url: string }>;
+  /** Builder item 749: the business has a street address a Map section with none of its own can show
+   *  (lib/place_map.ts placeMapAddress). Without it such a section is empty, as before (item 259's placeholder). */
+  hasPlace?: boolean;
 }
 // Phase T-STYLE: the media-bearing branches rebuild their block object, so carry
 // the owner-chosen per-section style across the rebuild (default `out.push(b)` keeps it).
@@ -1063,7 +1066,8 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
       }
       case 'map': {   // an address keeps the block valuable even if the image can't resolve
         const image = b.image_media_id ? ref(b.image_media_id) : null;
-        out.push({ type: 'map', title: b.title, image, address: b.address, directions_url: b.directions_url, ...lk(b) });   // item 749: drawn from the business's address when it has none
+        // item 749: one with no address or picture of its own shows the business's, when it has a street address
+        if (image || b.address || extras?.hasPlace) out.push({ type: 'map', title: b.title, image, address: b.address, directions_url: b.directions_url, ...lk(b) });
         break;
       }
       case 'image': {   // an image with no resolvable media is nothing to show — drop it
@@ -1863,8 +1867,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       case 'process':
         html = `<section class="block alt block-process"><div class="wrap">${h2(b.title, 'How it works', 'title')}<ol class="process">${b.steps.map((st, i) =>
           `<li><span class="step-t"${dds(`steps.${i}.step`)}>${esc(st.step)}</span>${st.detail ? `<span class="step-d"${dds(`steps.${i}.detail`)}>${esc(st.detail)}</span>` : ''}</li>`).join('')}</ol></div></section>`;
-        // item 275: a section still on its sample words is left out of what Google reads
-        if (!hasSampleWords(b.steps)) ld = { '@context': 'https://schema.org', '@type': 'HowTo', name: b.title || 'How it works', step: b.steps.map((st, i) => ({ '@type': 'HowToStep', position: i + 1, name: st.step, text: st.detail || st.step })) };
+        // builder item 773 (review Dec 13, 02 #11): Google stopped showing HowTo in 2023; the steps are no longer sent
         break;
       case 'pricing':
         if (b.variant === 'list') {
@@ -2024,7 +2027,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         html = `<section class="block alt block-events"><div class="wrap">${h2(b.title, 'Upcoming events', 'title')}<ul class="events">${rows.join('')}</ul></div></section>`;
         // Honest Event schema: only items with a machine-readable ISO date, and only
         // the fields actually present (startDate gains a time only when it's HH:MM).
-        const ldEvents = items.filter((it) => humanDate(it.date) !== null).map((it) => {
+        // builder item 773 (review Dec 13, 02 #11): Google needs an event's place; one with none (a business
+        // that goes to its customers, an event with no place of its own) is left out of what Google reads
+        const ldEvents = items.filter((it) => humanDate(it.date) !== null && !!placeOf(it)).map((it) => {
           const t24 = it.time ? TIME_24_RE.exec(it.time) : null;
           const where = placeOf(it);   // item 299: Google requires a place
           return {
@@ -2209,7 +2214,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           : `${intro}<p class="bk-msg">Your booking widget will appear here once your site is published.</p>`;
         html = `<section class="block wrap block-booking">${h2(b.title, 'Book an appointment', 'title')}${inner}</section>`;
         if (endpoint) html += bookingScript();
-        if (endpoint) ld = { '@context': 'https://schema.org', '@type': 'ReserveAction', name: b.title || 'Book an appointment' };   // item 275: only a booking that can be made is told to Google
+        // builder item 773 (review Dec 13, 02 #11): a ReserveAction with no target told Google nothing; none is sent   // item 275: only a booking that can be made is told to Google
         break;
       }
       case 'reviews_wall': {   // NATIVE reviews wall — real, owner-approved customer

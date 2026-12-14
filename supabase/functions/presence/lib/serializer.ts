@@ -17,7 +17,7 @@ import { tableMissing } from './table_missing.ts';
 import { isImageMime } from './media.ts';
 import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDevLayer, SiteBlock } from './render_types.ts';
 import { RESERVED_NAMES } from './reserved_store.ts';
-import { placeMapFor } from './place_map.ts';   // builder item 749
+import { placeMapFor, placeMapAddress } from './place_map.ts';   // builder item 749
 import { validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from './devmode.ts';
 import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, wordsCut, type BlockResolveExtras, type MediaRefFn } from './site_blocks.ts';
 import { esc, attr, safeHref } from './markdown.ts';
@@ -417,7 +417,8 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   // over this request's library lookup / media ref / approved reviews.
   // builder item 554: an Outside tool section draws only with a tool the studio names for this site
   const tools = normalizeTools(settings.outside_tools);
-  const compose = (raw: unknown[]) => composeBlocks(raw, (id) => libMap.get(id) ?? null, ref, { ...(reviewsWall ? { reviewsWall } : {}), ...(googleWall ? { googleWall } : {}), tools }, opts.keepEmpty === true);
+  const hasPlace = !!placeMapAddress((locArr as any[])[0]);   // builder item 749: a Map section with no address shows the business's
+  const compose = (raw: unknown[]) => composeBlocks(raw, (id) => libMap.get(id) ?? null, ref, { ...(reviewsWall ? { reviewsWall } : {}), ...(googleWall ? { googleWall } : {}), tools, ...(hasPlace ? { hasPlace } : {}) }, opts.keepEmpty === true);
   const homeBlocks = compose(rawBlocks);
   // Build the custom pages: each page's blocks run through the SAME validate →
   // resolve pipeline as the home blocks, so they're identical structured/safe blocks.

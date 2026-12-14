@@ -1235,7 +1235,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       for (const p of c.posts) {
         page(`/updates/${p.slug}/`, {
           title: `${p.title} — ${i.business_name}`, description: p.excerpt || postWords(p.body_md) || siteDesc,   // builder item 475: a post's own words, not the home page's
-          ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p)],
+          ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p, ogImg)],
           ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone, endAction(c, v))),   // builder item 474: a post ends with the site's main action
         });
         if (p.noindex) markNoindex(`updates/${p.slug}/index.html`);

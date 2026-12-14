@@ -22,7 +22,7 @@ const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${p || !note ? '' : ' — ' + note}`); };
 const IMG = { alt: 'Map of 123 Olive Ave, Burbank, CA 91502', variants: { w400: '/img/map-400.webp', w800: '/img/map-800.webp' }, width: 800, height: 450 };
 const PLACE = { name: 'Bread & Butter', address: '123 Olive Ave, Burbank, CA 91502' };
-const draw = (blocks, ctx = {}) => renderSiteBlocks(resolveBlockMedia(validateBlocks(blocks), () => null), { esc, attr, safeHref, ...ctx }).map((x) => x.html).join('');
+const draw = (blocks, ctx = {}) => renderSiteBlocks(resolveBlockMedia(validateBlocks(blocks), () => null, ctx.place ? { hasPlace: true } : undefined), { esc, attr, safeHref, ...ctx }).map((x) => x.html).join('');
 
 // ═══ the section: no picture of its own shows the business's map, with Directions and the credit ═══
 {
@@ -33,6 +33,7 @@ const draw = (blocks, ctx = {}) => renderSiteBlocks(resolveBlockMedia(validateBl
   const own = draw([{ type: 'map', address: '9 Elm St, Glendale, CA', image_media_id: '5e5e5e5e-1111-4222-8333-444455556666' }], { place: PLACE, placeMap: IMG });
   ok('a section with its own address elsewhere does not show the business’s map', !own.includes('/img/map-800.webp'));
   ok('with no map drawn yet, a section still gives the address and Directions', /Get directions/.test(draw([{ type: 'map' }], { place: PLACE })));
+  ok('with no business address, an empty Map section is still empty (the editor’s placeholder asks for one)', resolveBlockMedia(validateBlocks([{ type: 'map' }]), () => null).length === 0);
   const visitor = draw([{ type: 'map' }], { place: PLACE, placeMap: IMG });
   ok('the page loads nothing from another company: no iframe, no outside picture', !/<iframe|src="https?:\/\//.test(visitor));
 }
