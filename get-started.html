@@ -148,7 +148,17 @@ async function saveIndustry(){
   const key=INTAKE.industry==='other'?'generic':INTAKE.industry;
   try{await api('/settings','PUT',{industry_key:key});}catch(_){/* non-blocking */}
 }
+// builder item 737 (review Dec 13, 27 #20d): a second press while the first waited on saveIndustry asked the AI
+// for a second draft. One press runs; the button says so until the page moves on.
+let BUILDING=false;
+// and the editor opens on the business this page set up (?client=), not the person's first one
+const editorUrl=(q)=>'/presence.html'+(q||ownBusiness()?'?'+[q,ownBusiness()?'client='+encodeURIComponent(ownBusiness()):''].filter(Boolean).join('&'):'');
 async function build(){
+  if(BUILDING)return;
+  BUILDING=true;const btn=$('build');if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true');}
+  try{await buildOnce();}finally{BUILDING=false;const b=$('build');if(b){b.disabled=false;b.removeAttribute('aria-busy');}}
+}
+async function buildOnce(){
   readIntake();
   // await: the draft's template reads industry_key for the right vocabulary/schema,
   // so the PUT must land before /writer/generate runs (else wrong-vocab drafts).
@@ -180,7 +190,7 @@ function drafted(applied){
       <p class="hint">You’ll see it exactly as visitors will. Change anything, then publish with one calm step — and every version is kept, so you can always go back.</p>
     </div>
     <div class="card" style="padding-top:6px">${LESSONS.map(l=>`<div class="lesson"><span class="ic">${l[0]}</span><span><b>${esc(l[1])}.</b> ${esc(l[2])}</span></div>`).join('')}</div>`;
-  $('review').addEventListener('click',()=>location.href='/presence.html?view=preview');
+  $('review').addEventListener('click',()=>location.href=editorUrl('view=preview'));
 }
 function manualFallback(reason){
   $('main').innerHTML=`
@@ -196,7 +206,7 @@ function manualFallback(reason){
       <div class="bar"><button class="primary" id="go">Open my workspace →</button></div>
     </div>
     <div class="card" style="padding-top:6px">${LESSONS.map(l=>`<div class="lesson"><span class="ic">${l[0]}</span><span><b>${esc(l[1])}.</b> ${esc(l[2])}</span></div>`).join('')}</div>`;
-  $('go').addEventListener('click',()=>location.href='/presence.html');
+  $('go').addEventListener('click',()=>location.href=editorUrl(''));
 }
 function signedOut(){$('main').innerHTML=`<div class="center"><p class="big">Sign in to get started.</p><p style="margin-top:16px"><a class="plain" href="/studio.html">Sign in →</a></p></div>`;}
 

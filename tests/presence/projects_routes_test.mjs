@@ -332,7 +332,8 @@ globalThis.fetch = (url, init = {}) => {
   const x = await asA(H.create(A, { name: 'Willow refresh', customer_client_id: CUST_X }));
   const madeX = db.tables.presence_projects.find((r) => r.name === 'Willow refresh');
   ok('a project for a customer another studio already holds is refused (409) and nothing is bridged', x.status === 409 && x.body?.error === 'bridge_denied' && !db.tables.presence_service_links.some((l) => l.customer_client_id === CUST_X) && db.tables.presence_customer_agency.find((c) => c.customer_client_id === CUST_X).agency_site_id === SITE_B, JSON.stringify(x.body));
-  ok('…and the project it started is no longer theirs to see (no customer, not client-visible)', !!madeX && madeX.client_id === null && madeX.client_visible === false, JSON.stringify(madeX));
+  // builder item 758 (review Dec 13, 22 #21d): refused before anything is written, so no empty project stays
+  ok('…and no project was started for it', !madeX, JSON.stringify(madeX));
   const own = await asA(H.create(A, { name: 'Second Harbor project', customer_client_id: CUST }));
   ok('a project for the studio\'s own customer is bridged to them', own.status === 201 && own.body?.bridged === true && db.tables.presence_service_links.filter((l) => l.project_id === own.body?.data?.id && l.agency_site_id === SITE_A && l.customer_client_id === CUST).length === 1, JSON.stringify(own.body));
 }

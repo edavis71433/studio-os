@@ -118,8 +118,9 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
   eq('A1: up to three services, no repeats, capped; the town; their words; the ticks; four photo ids at most', NS.cleanStart({ about: { services: [' Leak  repair ', 'leak repair', '', 'Water heaters', 'Drain cleaning', 'Fourth'], town: ' Burbank, CA ', different: 'Same\u0007day' }, make: { booking: true, blog: 'yes' }, photos: ['x', 'A0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001'] }),
     { about: { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], town: 'Burbank, CA', different: 'Same day' }, make: { booking: true, blog: false, draft: false }, photos: ['a0000000-0000-4000-8000-000000000001'] });
   eq('A2: nothing sent is nothing to put on the site', NS.cleanStart(null), { about: { services: [], town: '', different: '' }, make: { booking: false, blog: false, draft: false }, photos: [] });
-  eq('A3: a description only from their own words, joined, a name keeping its capitals', [NS.startDescription(ABOUT), NS.startDescription({ services: ['LED lighting', 'Wiring'], town: '', different: '' }), NS.startDescription({ services: [], town: 'Burbank', different: 'x' })],
-    ['Leak repair, water heaters and drain cleaning in Burbank, CA.', 'LED lighting and wiring.', '']);
+  eq('A3: a description only from their own words, joined, each as typed', [NS.startDescription(ABOUT), NS.startDescription({ services: ['LED lighting', 'Wiring'], town: '', different: '' }), NS.startDescription({ services: [], town: 'Burbank', different: 'x' })],
+    // builder item 772 (review Dec 13, 25 #13): each service as the owner typed it ("botox" read careless)
+    ['Leak repair, Water heaters and Drain cleaning in Burbank, CA.', 'LED lighting and Wiring.', '']);
   const LONG = 'We have been fixing pipes in this valley for three generations, we answer the phone ourselves, we show up when we say we will, and we leave every kitchen cleaner than we found it.';
   eq('A4: their words go under the name when they fit its 140, else whole as the opening’s second line, never cut', [NS.ownWordsPlace(ABOUT.different), NS.ownWordsPlace(LONG), NS.ownWordsPlace('  ')],
     [{ tagline: ABOUT.different }, { opening_more: LONG }, {}]);
@@ -131,7 +132,7 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
   ok('A6: the rest of the page is the ready-made one, its ids the editor’s own', blocks.length === layout.length && blocks.map((b) => b.type).join() === layout.map((b) => b.type).join() && cards.id === 'cards_bookable' && !JSON.stringify(blocks).includes('A service'));
   ok('A7: with nothing to book, the ready-made page as it is', JSON.stringify(NS.bookingPageBlocks([]).find((b) => b.type === 'cards').cards) === JSON.stringify(layout.find((b) => b.type === 'cards').cards));
   const post = NS.welcomePost('Ridge Plumbing', ABOUT);
-  ok('A8: item 482: a blog’s first post says only their answers, plainly', post.title === 'Welcome to our new website' && post.body_md === 'Welcome to Ridge Plumbing’s new website.\n\nWe offer leak repair, water heaters and drain cleaning in Burbank, CA.\n\nSame-day visits, upfront prices, and we clean up after.\n\nHave a look around, and get in touch any time.' && post.slug === 'welcome-to-our-new-website', JSON.stringify(post));
+  ok('A8: item 482: a blog’s first post says only their answers, plainly', post.title === 'Welcome to our new website' && post.body_md === 'Welcome to Ridge Plumbing’s new website.\n\nWe offer Leak repair, Water heaters and Drain cleaning in Burbank, CA.\n\nSame-day visits, upfront prices, and we clean up after.\n\nHave a look around, and get in touch any time.' && post.slug === 'welcome-to-our-new-website', JSON.stringify(post));
   ok('A9: no services and no words of theirs, no post', NS.welcomePost('Ridge', { services: [], town: 'Burbank', different: '' }) === null && NS.welcomePost('', ABOUT) === null);
 }
 
@@ -187,7 +188,7 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const st = r.body.data?.start || {};
   ok('D1: the site is made, and says what its answers put on it', r.status === 201 && st.services === 3 && st.area && st.line && st.description && st.booking?.page === true && st.booking?.types === 3 && st.blog === 'post' && st.photos === 0, JSON.stringify(r.body).slice(0, 400));
   const ident = live('presence_identity', id)[0] || {};
-  ok('D2: their words open the home page, the town is where it works, the description is their own words joined', ident.tagline === ABOUT.different && ident.service_area === 'Burbank, CA' && ident.description === 'Drain cleaning, water heaters and leaks in Burbank, CA.', JSON.stringify(ident));
+  ok('D2: their words open the home page, the town is where it works, the description is their own words joined', ident.tagline === ABOUT.different && ident.service_area === 'Burbank, CA' && ident.description === 'Drain cleaning, Water heaters and Leaks in Burbank, CA.', JSON.stringify(ident));
   const loc = live('presence_locations', id)[0] || {};
   ok('D2b: item 584: the town is the City and State boxes too', loc.city === 'Burbank' && loc.region === 'CA', JSON.stringify(loc));
   const offs = live('presence_offerings', id);

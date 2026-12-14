@@ -477,3 +477,46 @@ test.describe('an iPad', () => {
     await expect(moment(page, 'Spring menu')).toBeFocused();
   });
 });
+
+// Review Dec 13 (01 #8): Versions kept losing what the owner was doing. A return to the tab (and Publish again,
+// Launch it) read the newest page again and dropped what Show older brought; the lock's answer redrew the
+// whole pane, closing an open Compare box and asking for the picture again; a scheduled take-offline, which
+// changes the live site by itself, wasn't listed with what waits.
+test.describe('what the owner was doing stays (review Dec 13, 01 #8)', () => {
+  test('a return to Versions keeps the older moments Show older brought, and the one picked', async ({ page }) => {
+    const { reads } = await mount(page);
+    await pressButton(page.getByRole('button', { name: 'Show older moments' }));
+    await expect(moment(page, 'Changed a service')).toBeVisible();
+    await open(page, 'Changed a service');
+    const before = reads.filter((r) => r === '/publishes').length;
+    await page.evaluate(() => (window as unknown as { loadHistory: () => Promise<void> }).loadHistory());
+    await expect.poll(() => reads.filter((r) => r === '/publishes').length).toBe(before + 1);   // the newest page was read again
+    await expect(moment(page, 'Changed a service')).toBeVisible();
+    await expect(moment(page, 'First publish')).toBeVisible();
+    await expect(page.locator('#verPicTitle')).toContainText('Changed a service');
+  });
+
+  test('the lock\'s answer leaves an open Compare as it is and doesn\'t draw the picture again', async ({ page }) => {
+    test.skip(listFirst(), 'the computer\'s side-by-side pane');
+    const { pictures } = await mount(page);
+    await open(page, 'Spring menu');
+    await expect.poll(() => pictures.filter((d) => d === 'publish_id=p-old').length).toBe(1);
+    await pressButton(btn(page, 'Compare'));
+    await expect(page.locator('#verCmp')).toBeVisible();
+    await page.evaluate(() => (window as unknown as { readPublishLock: () => Promise<unknown> }).readPublishLock());
+    await page.waitForTimeout(300);
+    await expect(page.locator('#verCmp')).toBeVisible();
+    expect(pictures.filter((d) => d === 'publish_id=p-old').length).toBe(1);
+  });
+
+  test('a scheduled take-offline waits with the rest, says what it does, and can be called off', async ({ page }) => {
+    const OFF = { id: 'sch-off', kind: 'offline', scheduled_for: '2026-12-20T08:00:00Z', summary: '', created_at: '2026-12-11T10:00:00Z' };
+    await mount(page, { sched: [...SCHED, OFF] });
+    await expect(moment(page, 'Your site goes offline')).toBeVisible();
+    await open(page, 'Your site goes offline');
+    await expect(page.locator('#verWhy')).toContainText('Your site goes offline at that time, and a holding page takes its place.');
+    await expect(page.locator('#verFrameNote')).toHaveText('Visitors will see a holding page from then until you bring the site back.');
+    await expect(page.locator('#verExtra').getByRole('button', { name: 'Call it off' })).toBeVisible();
+    await expect(page.locator('#verExtra').getByRole('button', { name: 'Update it to today’s draft' })).toHaveCount(0);
+  });
+});

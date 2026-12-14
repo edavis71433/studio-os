@@ -92,6 +92,16 @@ export function moveSites(cur: Folder[], siteIds: string[], folderId: string | n
 }
 
 /** The saved views: valid ones, each name once (a later one of the same name wins), twenty at most. Pure. */
+/** Builder item 737: one page's change to the saved views, applied to the list as it is stored now. `sent` is
+ *  the page's whole list after its change, `was` the ids it started from. Views the page removed go, the page's
+ *  views come in its order, and a view saved by someone else since (not in `was`, not sent) is kept after them,
+ *  unless the page now has one of the same name. Pure. */
+export function mergeSiteViews(current: SiteView[], sent: SiteView[], was: Set<string>): SiteView[] {
+  const sentIds = new Set(sent.map((v) => v.id)), sentNames = new Set(sent.map((v) => v.name.toLowerCase()));
+  const theirs = current.filter((v) => !was.has(v.id) && !sentIds.has(v.id) && !sentNames.has(v.name.toLowerCase()));
+  return normalizeSiteViews([...sent, ...theirs]);
+}
+
 export function normalizeSiteViews(raw: unknown): SiteView[] {
   const list = raw && typeof raw === 'object' && Array.isArray((raw as { views?: unknown }).views) ? (raw as { views: unknown[] }).views : Array.isArray(raw) ? raw as unknown[] : [];
   const out: SiteView[] = [];
@@ -171,7 +181,12 @@ export async function handleSiteFolders(req: Request, route: string, method: str
   if (route === '/agency/sites/views') {
     if (!Array.isArray(b.views)) return json({ error: 'bad_request', message: 'Send the views as a list.' }, 400, cors);
     const views = normalizeSiteViews(b.views);
-    const saved = await updateReservedJson(own.id, RESERVED_NAMES.siteViews, () => ({ views }), member.email);
+    // Builder item 737 (review Dec 13, L02 #19a): the page sends the whole list after its change, and this
+    // replaced the stored list with it, so two people saving at once lost one person's view. A page that says
+    // which views it started from (`was`) has only its own change applied to the list as stored now: the ones
+    // it removed go, the ones it sent are put in, and a view someone else saved meanwhile stays.
+    const was = Array.isArray(b.was) ? new Set((b.was as unknown[]).filter((x): x is string => typeof x === 'string')) : null;
+    const saved = await updateReservedJson(own.id, RESERVED_NAMES.siteViews, (cur) => ({ views: was ? mergeSiteViews(normalizeSiteViews(cur), views, was) : views }), member.email);
     return saved ? json({ data: { views: normalizeSiteViews(saved) } }, 200, cors) : json({ error: 'write_failed', message: 'Your view didn’t save. Try again.' }, 502, cors);
   }
 

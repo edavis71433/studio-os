@@ -34,7 +34,8 @@ const JS = BOOKING_JS;   // the widget's own script, a file of its own (F below)
 
 // ═══ B. which one confirms ═══
 {
-  ok('B1: the form says an email confirms, or a phone and they call', JS.includes('Leave an email for your confirmation, or just a phone number and they’ll call you to confirm.'));
+  // builder item 772 (review Dec 13, 11 #15): in the shop's own voice
+  ok('B1: the form says an email confirms, or a phone and we call', JS.includes('Leave an email for your confirmation, or just a phone number and we’ll call you to confirm.'));
   const layout = READY_PAGES.find((p) => p.key === 'book_a_visit');
   ok('B2: a new Book a visit page no longer promises an email', JSON.stringify(layout).includes('Pick a service, then a time.') && !JSON.stringify(layout).includes('We confirm by email'));
   ok('B3: the thank-you says where the confirmation goes', bookedMessage('confirmed', 'Leak repair', '2026-12-26T10:00', true, false, { email: 'dana@example.com' }) === 'You’re booked for Leak repair — Saturday, Dec 26 at 10:00 AM. A confirmation is on its way to dana@example.com.');

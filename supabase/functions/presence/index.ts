@@ -1570,7 +1570,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
       if (!seg && method === 'GET') return handleWriteList(site, key, cors);
       if (seg === 'prepare' && method === 'POST') return handleWritePrepare(req, site, key, principal, cors);
       if (seg && seg !== 'prepare' && action === 'decide' && method === 'POST') return handleWriteDecide(req, site, key, seg, principal, cors);
-      if (seg && seg !== 'prepare' && action === 'execute' && method === 'POST') return handleWriteExecute(site, key, seg, principal, cors);
+      if (seg && seg !== 'prepare' && action === 'execute' && method === 'POST') return handleWriteExecute(site, key, seg, principal, cors, new URL(req.url).searchParams.get('retry') === 'stale');   // builder item 737
       if (seg && seg !== 'prepare' && action === 'rollback' && method === 'POST') return handleWriteRollback(site, key, seg, principal, cors);
     }
   }

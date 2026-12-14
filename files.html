@@ -1631,7 +1631,12 @@ async function setAssetStatus(id,action){
   const r=await api('/assets/'+id+'/status','POST',{action});
   if(r.ok){toast(action==='archive'?'Archived':'Restored');closeDetail();load();}else toast((r.body&&r.body.message)||'Not allowed','err');
 }
-async function duplicate(id){const r=await api('/assets/'+id+'/duplicate','POST');if(r.ok){toast('Duplicated');closeDetail();load();}else toast('Could not duplicate','err');}
+// builder item 737 (review Dec 13, 21 #7b): two presses made two copies, and a refusal hid the server's reason
+// (a full plan, for one). One copy at a time, and the reason is said.
+let DUPLICATING=false;
+async function duplicate(id){if(DUPLICATING)return;DUPLICATING=true;
+  try{const r=await api('/assets/'+id+'/duplicate','POST');if(r.ok){toast('Duplicated');closeDetail();load();}else toast((r.body&&r.body.message)||'Could not duplicate','err');}
+  finally{DUPLICATING=false;}}
 async function download(id){const r=await api('/assets/'+id+'/download');if(r.ok&&r.body.data&&r.body.data.url)window.open(r.body.data.url,'_blank','noopener');else toast('Could not prepare download','err');}
 async function rollback(id){if(!(await ddsConfirm('Restore the previous version?','This puts the earlier file back everywhere it was used.','Restore',{danger:true})))return;const r=await api('/assets/'+id+'/rollback','POST');if(r.ok){toast('Previous version restored'+(r.body.data.requires_publish?' — publish to go live':''));closeDetail();load();}else toast((r.body&&r.body.message)||'Nothing to undo','err');}
 const when=(iso)=>ddsDate.ago(iso);   // calendar days (the shell's): it counted 24-hour blocks, so last night's file read "today"
@@ -1937,12 +1942,21 @@ async function uploadFiles(files){
   if(openAfter)openDetail(openAfter);
 }
 $('picker').onchange=(e)=>{const f=[...e.target.files];e.target.value='';if(f.length)uploadFiles(f);};
+// builder item 737 (review Dec 13, 21 #7a): Replace showed nothing while it worked and said nothing if the
+// upload dropped. It says it is replacing, one at a time, and a dropped upload says nothing was replaced.
+let REPLACING=false;
 $('replacer').onchange=async(e)=>{
-  const file=e.target.files[0];e.target.value='';if(!file||!S.current)return;
+  const file=e.target.files[0];e.target.value='';if(!file||!S.current||REPLACING)return;
   const old=S.current.asset;
   const _n=(S.current.usage||[]).length;   // every place where-used lists is repointed (item 115)
   const _extra=_n?` This updates it in ${_n} place${_n===1?'':'s'}.`:'';
   if(!(await ddsConfirm('Replace this file?',`Replace “${old.name}” with ${file.name}.`+_extra,'Replace',{danger:true})))return;
+  REPLACING=true;toast('Replacing '+file.name+'…');
+  try{await replaceWith(old,file);}
+  catch(_){toast('The upload dropped, so nothing was replaced. Try again.','err');}
+  finally{REPLACING=false;}
+};
+async function replaceWith(old,file){
   const isDoc=file.type==='application/pdf';const dims=await dimsOf(file);
   const alt=isDoc?old.name:(old.alt_text||old.name);
   const up=await api('/media/upload-url','POST',{mime:file.type,bytes:file.size,alt_text:alt,width:dims.width,height:dims.height,content_hash:(await fileHash(file))||undefined});
@@ -1951,7 +1965,7 @@ $('replacer').onchange=async(e)=>{
   if(!put.ok){toast('Upload failed','err');return;}
   const r=await api('/assets/'+old.id+'/replace','POST',{with:up.body.data.media_id});
   if(r.ok){toast(r.body.data&&r.body.data.pending?'Sent for approval — it goes live once approved':('Replaced'+(r.body.data.requires_publish?' — publish to go live':'')));closeDetail();load();}else toast((r.body&&r.body.message)||'Replace failed','err');
-};
+}
 // drag & drop
 ['dragenter','dragover'].forEach(ev=>document.addEventListener(ev,(e)=>{if(!S.canEdit)return;e.preventDefault();const d=$('drop');if(d)d.classList.add('on');}));
 ['dragleave','drop'].forEach(ev=>document.addEventListener(ev,(e)=>{if(e.relatedTarget&&ev==='dragleave')return;const d=$('drop');if(d&&(ev==='drop'||e.clientX<=0))d.classList.remove('on');}));
