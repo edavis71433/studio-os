@@ -73,6 +73,7 @@
       '.pp-rule{height:1px;background:var(--dds-line,#e7e6ef)}',
       '.pp-faint{font-size:12.5px;color:var(--dds-faint,#69667d)}',
       '.pp-wait{background:var(--dds-warn-soft,#fdf2e2);color:var(--dds-warn,#975208);border-radius:12px;padding:12px 14px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pp-wait .t{flex:1 1 220px}',
+      '.pp-home{background:var(--dds-warn-soft,#fdf2e2);color:var(--dds-warn,#975208);border-radius:12px;padding:12px 14px;font-size:13px;font-weight:500}.pp-home b{display:block;margin-bottom:2px}',   // builder 783a
       '.pp-err{background:var(--dds-warn-soft,#fdf2e2);color:var(--dds-warn,#975208);border-radius:12px;padding:12px 14px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pp-err .t{flex:1 1 220px}',
       '.pp-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
       '.pp-field{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:11px 14px;border:1.5px solid var(--dds-line,#e7e6ef);border-radius:12px;background:var(--dds-card,#fff);color:var(--dds-ink,#171522)}.pp-field:focus{outline:none;border-color:var(--dds-p,#6d3fd4);box-shadow:0 0 0 3px var(--dds-p-soft,#efeafa)}',
@@ -136,6 +137,12 @@
       if (r.status === 403) { me.d = null; me.host.innerHTML = '<div class="pp">' + me.headHtml() + '<p class="pp-faint">' + esc((r.body && r.body.message) || 'Only the owner can manage who can get in.') + '</p></div>'; me.wire(); return; }
       if (!r.ok || !r.body || !Array.isArray(r.body.data)) { me.host.innerHTML = '<div class="pp">' + me.headHtml() + '<p class="pp-faint">The people wouldn’t load just now.</p><div class="pp-foot"><button type="button" class="pp-btn" data-pp="retry">Try again</button></div></div>'; me.wire(); return; }
       me.d = r.body;
+      // builder 783a: drawn for the studio's own site (Sharing & access), the sheet opens only when the server
+      // names that site for sure, from the studio's Owner row; never another site under that heading
+      if (me.o.home && !(me.d.studio_home && me.d.studio_home.certain)) {
+        me.host.innerHTML = '<div class="pp">' + me.headHtml() + '<p class="pp-faint" data-home-missing>' + esc(me.d.studio_home_checked === false ? 'We couldn’t check your studio’s own site just now. Refresh to try again.' : 'Your studio’s own site couldn’t be found for sure from your sign-in. It opens here for the owner who set up the studio.') + '</p></div>';
+        me.wire(); return;
+      }
       // builder item 387: what the client may do on their own site, the studio's switch
       if (!me.o.siteId) { me.runs = null; me.draw(); return; }
       return me.req('/agency/sites/' + encodeURIComponent(me.o.siteId) + '/runs').then(function (rr) {
@@ -185,7 +192,11 @@
     var me = this, d = me.d, ow = d.owner, st = d.studio, seats = d.data || [];
     var studioView = me.side() === 'studio' || !!(st && st.people.some(function (p) { return p.me; }));
     var live = seats.filter(function (m) { return m.status !== 'revoked'; }), gone = seats.filter(function (m) { return m.status === 'revoked'; });
+    // builder 783a: the studio's own site holds every client's records, and only an Owner of the studio changes its people
+    var home = d.studio_home || null, fixed = !!(home && !home.can_change);
     var h = '<div class="pp" aria-labelledby="pp-title">' + me.headHtml();
+    if (home) h += '<div class="pp-home" role="note" data-home-warn><b>This is ' + esc(home.studio) + '’s own site, with its website and back office.</b>A Co-owner or Staff here sees every client’s records: projects, messages, invoices and files.</div>';
+    if (fixed) h += '<p class="pp-faint" data-home-fixed>Only an Owner of ' + esc(home.studio) + ' adds or removes people here.</p>';
     var note = me.ownerLine() + (st ? (studioView ? ' Your studio works on it as ' + st.role + '.' : ' ' + st.name + ' works on it as ' + st.role + '.') : '') + ' Each person below sees only what their role says.';
     h += '<div class="pp-note">' + esc(note) + '</div>';
     h += '<div class="pp-lab">Owner</div>';
@@ -217,17 +228,18 @@
     live.forEach(function (m) {
       var tn = tone(m.email);
       var when = m.joined ? 'Joined ' + day(m.created_at) : 'Invited ' + day(m.created_at);
-      var opts = choicesFor(m.role).map(function (r) { return '<option value="' + r.key + '"' + (r.key === m.role ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('');
-      h += '<div class="pp-row" data-seat="' + esc(m.id) + '"><span class="pp-av" style="background:' + tn[0] + ';color:' + tn[1] + '" aria-hidden="true">' + esc(initials(m.email)) + '</span><span class="pp-who"><span class="n">' + esc(m.email) + '</span><span class="s">' + esc(when) + (m.joined ? '' : ' · <button type="button" class="pp-link" data-pp="resend" data-email="' + esc(m.email) + '">Send it again</button>') + '</span></span>' +
-        '<select class="pp-sel" data-pp="role" data-id="' + esc(m.id) + '" aria-label="Role for ' + esc(m.email) + '">' + opts + '</select>' +
-        '<button type="button" class="pp-btn bad' + (me.armed === m.id ? ' armed' : '') + '" data-pp="remove" data-id="' + esc(m.id) + '" aria-label="' + esc((me.armed === m.id ? 'Press again to remove ' : 'Remove ') + m.email) + '">' + (me.armed === m.id ? 'Press again' : 'Remove') + '</button></div>';
+      var opts = choicesFor(m.role).filter(function (r) { return !home || r.key !== 'client_reviewer' || r.key === m.role; }).map(function (r) { return '<option value="' + r.key + '"' + (r.key === m.role ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('');
+      h += '<div class="pp-row" data-seat="' + esc(m.id) + '"><span class="pp-av" style="background:' + tn[0] + ';color:' + tn[1] + '" aria-hidden="true">' + esc(initials(m.email)) + '</span><span class="pp-who"><span class="n">' + esc(m.email) + '</span><span class="s">' + esc(when) + (m.joined || fixed ? '' : ' · <button type="button" class="pp-link" data-pp="resend" data-email="' + esc(m.email) + '">Send it again</button>') + '</span></span>' +
+        (fixed ? '<span class="pp-chip">' + esc(roleName(m.role)) + '</span></div>' : '<select class="pp-sel" data-pp="role" data-id="' + esc(m.id) + '" aria-label="Role for ' + esc(m.email) + '">' + opts + '</select>' +
+        '<button type="button" class="pp-btn bad' + (me.armed === m.id ? ' armed' : '') + '" data-pp="remove" data-id="' + esc(m.id) + '" aria-label="' + esc((me.armed === m.id ? 'Press again to remove ' : 'Remove ') + m.email) + '">' + (me.armed === m.id ? 'Press again' : 'Remove') + '</button></div>');
       h += '<p class="pp-sent" data-sent="' + esc(m.id) + '">' + esc(roleLine(m.role, me.ownerWho())) + '</p>';
-      if (m.role === 'designer') h += '<div class="pp-row-pub">' + me.pubHtml(m.can_publish === true, 'data-pp="publish" data-id="' + esc(m.id) + '" aria-label="' + esc('Can publish to the live site: ' + m.email) + '"') + '</div>';
+      if (m.role === 'designer') h += '<div class="pp-row-pub">' + me.pubHtml(m.can_publish === true, 'data-pp="publish" data-id="' + esc(m.id) + '" aria-label="' + esc('Can publish to the live site: ' + m.email) + '"' + (fixed ? ' disabled' : '')) + '</div>';
     });
     if (gone.length) {
-      h += '<details class="pp-faint"><summary>Removed (' + gone.length + ')</summary>' + gone.map(function (m) { return '<div class="pp-row"><span class="pp-who"><span class="n">' + esc(m.email) + '</span><span class="s">Was ' + esc(roleName(m.role)) + '</span></span><button type="button" class="pp-btn" data-pp="restore" data-email="' + esc(m.email) + '" data-role="' + esc(m.role) + '">Bring them back</button></div>'; }).join('') + '</details>';
+      h += '<details class="pp-faint"><summary>Removed (' + gone.length + ')</summary>' + gone.map(function (m) { return '<div class="pp-row"><span class="pp-who"><span class="n">' + esc(m.email) + '</span><span class="s">Was ' + esc(roleName(m.role)) + '</span></span>' + (fixed ? '' : '<button type="button" class="pp-btn" data-pp="restore" data-email="' + esc(m.email) + '" data-role="' + esc(m.role) + '">Bring them back</button>') + '</div>'; }).join('') + '</details>';
     }
-    h += '<div class="pp-foot"><button type="button" class="pp-btn pri" data-pp="invite">+ Invite someone</button><span class="pp-faint">Removing someone ends their sign-in to this site at once.</span></div></div>';
+    if (!fixed) h += '<div class="pp-foot"><button type="button" class="pp-btn pri" data-pp="invite">+ Invite someone</button><span class="pp-faint">Removing someone ends their sign-in to this site at once.</span></div>';
+    h += '</div>';
     me.host.innerHTML = h; me.wire();
   };
   Sheet.prototype.drawInvite = function () {
@@ -235,7 +247,7 @@
     var owner = ow ? (ow.me ? 'you' : first(ow.name)) : 'the owner';
     var h = '<div class="pp">' + me.headHtml();
     h += '<label class="pp-lab" for="pp-email">Email</label><input class="pp-field" id="pp-email" type="email" autocomplete="off" placeholder="name@theirbusiness.com" value="' + esc(me.email || '') + '">';
-    h += '<fieldset class="pp-roles"><legend class="pp-lab">What can they see?</legend>' + OFFERED.map(function (r) {
+    h += '<fieldset class="pp-roles"><legend class="pp-lab">What can they see?</legend>' + OFFERED.filter(function (r) { return !d.studio_home || r.key !== 'client_reviewer'; }).map(function (r) {
       var isNew = r.key === 'designer' && new Date().toISOString().slice(0, 10) < NEW_UNTIL;
       var pub = r.key === 'designer' && me.pick === 'designer' ? me.pubHtml(me.canPub === true, 'id="pp-canpub"') : '';
       return '<div class="pp-role" data-role-card="' + r.key + '"><label class="pick"><span class="top"><input type="radio" name="pp-role" value="' + r.key + '"' + (me.pick === r.key ? ' checked' : '') + '><span class="words"><span class="nm">' + esc(r.name) + (isNew ? '<span class="pp-new">New</span>' : '') + '</span><span class="ds">' + esc(personal(r.desc, owner)) + '</span></span></span>' + seesChips(r) + '</label>' + pub + '</div>';

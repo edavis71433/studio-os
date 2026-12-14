@@ -397,6 +397,62 @@ test.describe('Sharing & access — a studio picks the client first (item 136)',
   });
 });
 
+// ── builder 783a: People on the studio's own site, the stopgap ──
+test.describe('Sharing & access — the studio’s own site (builder 783a)', () => {
+  const AGENCY = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
+    is_agency: true, is_operator: false, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV, scope: null } };
+  const SITES = { data: [{ site_id: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', name: 'Marlow’s Kitchen', domain: 'marlows.example' }, { site_id: 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', name: 'Harbor Dental', address: 'https://harbor.example' }] };
+  const HOME = (over: Record<string, unknown> = {}) => people({ data: [DANA], can_transfer: null, studio_home: { studio: 'Bright Studio', certain: true, can_change: true }, studio_home_checked: true, ...over });
+  const WARN = 'A Co-owner or Staff here sees every client’s records: projects, messages, invoices and files.';
+
+  test('an Owner finds the studio’s own site apart from the clients; its People sheet warns what a seat there sees, and offers no Reviewer and no handover', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': AGENCY, '/agency/me': { data: { agency: 'Bright Studio', role: 'owner' } }, '/agency/sites': SITES, '/portal/members': HOME() } });
+    const scoped: string[] = [];
+    page.on('request', (r) => { if (/\/portal\/members$/.test(new URL(r.url()).pathname) && r.headers()['x-dds-scope-site']) scoped.push(r.url()); });
+    await page.goto('/sharing.html');
+    const own = page.getByRole('list', { name: 'Your studio’s own site' });
+    await expect(own.getByRole('listitem')).toHaveCount(1);
+    await expect(own.getByRole('listitem')).toHaveAttribute('href', '/sharing.html?home=1');
+    await expect(own).toContainText('Bright Studio');
+    await expect(page.getByRole('list', { name: 'Clients' }).getByRole('listitem')).toHaveCount(2);   // still not one of the clients
+    await own.getByRole('listitem').click();
+    await expect(page).toHaveURL(/\/sharing\.html\?home=1$/);
+    await expect(peopleCard(page).locator('[data-home-warn]')).toContainText(WARN);
+    await expect(peopleCard(page).locator('[data-home-warn]')).toContainText('This is Bright Studio’s own site, with its website and back office.');
+    await expect(peopleCard(page)).toContainText('dana@example.com');
+    await expect(page.locator('[data-surface]')).toHaveCount(0);                                         // no reviewer switches here
+    await expect(peopleCard(page).getByRole('button', { name: 'Transfer ownership' })).toHaveCount(0);
+    await expect(peopleCard(page).locator('select[data-pp="role"] option[value="client_reviewer"]')).toHaveCount(0);
+    await peopleCard(page).getByRole('button', { name: '+ Invite someone' }).click();
+    await expect(peopleCard(page).locator('input[name="pp-role"]')).toHaveCount(4);
+    await expect(peopleCard(page).locator('input[name="pp-role"][value="client_reviewer"]')).toHaveCount(0);
+    expect(scoped).toEqual([]);                                                                          // the studio's own site, never a client's
+  });
+
+  test('a teammate who isn’t an Owner gets no such entry', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': AGENCY, '/agency/me': { data: { agency: 'Bright Studio', role: 'admin' } }, '/agency/sites': SITES } });
+    await page.goto('/sharing.html');
+    await expect(page.getByRole('list', { name: 'Clients' }).getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByRole('list', { name: 'Your studio’s own site' })).toHaveCount(0);
+  });
+
+  test('someone with a seat there who isn’t an Owner sees the people and why, with nothing to press', async ({ page }) => {
+    const WAITING = { ...JO, role: 'business_staff', role_words: 'Staff' };
+    await installApp(page, { api: { '/portal/context': AGENCY, '/portal/members': HOME({ data: [DANA, WAITING], studio_home: { studio: 'Bright Studio', certain: true, can_change: false } }) } });
+    await page.goto('/sharing.html?home=1');
+    await expect(peopleCard(page).locator('[data-home-fixed]')).toHaveText('Only an Owner of Bright Studio adds or removes people here.');
+    await expect(peopleCard(page)).toContainText('jo@example.com');
+    await expect(peopleCard(page).locator('select, [data-pp="remove"], [data-pp="invite"], [data-pp="resend"]')).toHaveCount(0);
+  });
+
+  test('a site the server doesn’t name as the studio’s own for sure is never drawn under that heading', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': AGENCY, '/portal/members': people({ data: [DANA] }) } });
+    await page.goto('/sharing.html?home=1');
+    await expect(peopleCard(page).locator('[data-home-missing]')).toHaveText('Your studio’s own site couldn’t be found for sure from your sign-in. It opens here for the owner who set up the studio.');
+    await expect(peopleCard(page)).not.toContainText('dana@example.com');
+  });
+});
+
 // Builder list item 150 (review file 05, finding 18): Sharing & access in the accessibility
 // scan, light and dark, with people on the list.
 test.describe('Sharing & access accessibility (builder list item 150)', () => {
@@ -407,6 +463,18 @@ test.describe('Sharing & access accessibility (builder list item 150)', () => {
       await installApp(page, { api: { '/portal/members': people({ data: [DANA, JO] }), '/portal/shares': SHARES_NONE } });
       await page.goto('/sharing.html');
       await expect(peopleCard(page)).toContainText('dana@example.com');
+      await page.waitForLoadState('networkidle');
+      const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+      const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      expect(bad.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.map((n) => n.target.join(' ') + ' ' + String(n.any[0]?.message || '').slice(0, 170)).join(' | ')}`)).toEqual([]);
+    });
+    // builder 783a: the studio's own site, with its warning
+    test(`the studio’s own site: no serious/critical axe violations (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const AGENCY = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_features: ALL_FEATURES, is_agency: true, sees_full_workspace: true, capabilities: ['invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV, scope: null } };
+      await installApp(page, { api: { '/portal/context': AGENCY, '/portal/members': people({ data: [DANA], can_transfer: null, studio_home: { studio: 'Bright Studio', certain: true, can_change: true }, studio_home_checked: true }) } });
+      await page.goto('/sharing.html?home=1');
+      await expect(peopleCard(page).locator('[data-home-warn]')).toBeVisible();
       await page.waitForLoadState('networkidle');
       const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
       const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
