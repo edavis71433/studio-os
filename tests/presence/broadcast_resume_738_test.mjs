@@ -164,5 +164,36 @@ const req = (method, body) => new Request('https://fn.test/functions/v1/presence
   ok('S2: a claim that errored: the update goes back in the queue for the rest (was: marked sent, that person dropped)', run.outcome === 'more' && db.tables.presence_broadcasts[0].status === 'scheduled', JSON.stringify({ run, status: db.tables.presence_broadcasts[0].status }));
 }
 
+// ═══ PR 707 review: a batch of the unsubscribe check that can't be read stops the send, nobody in it sent ═══
+{
+  const people = Array.from({ length: 150 }, (_, i) => person(i + 1));   // two batches of the check
+  const unsub = people.slice(120, 123).map((p) => ({ email: p.email, reason: 'opt_out', scope: 'all', created_at: '2026-12-01T00:00:00Z' }));
+  const breakSecond = (on) => { const was = globalThis.fetch; globalThis.fetch = async (url, init = {}) => (on && String(url).includes('/rest/v1/suppressed_emails') && decodeURIComponent(String(url)).includes(people[120].email)) ? new Response('{"message":"boom"}', { status: 500, headers: { 'Content-Type': 'application/json' } }) : was(url, init); return () => { globalThis.fetch = was; }; };
+  reset({ presence_contacts: people, suppressed_emails: unsub, presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'scheduled', scheduled_at: new Date(Date.now() - 60_000).toISOString() }] });
+  let undo = breakSecond(true);
+  const tick = await quiet(() => B.runScheduledBroadcasts(5));
+  undo();
+  ok('a batch of the unsubscribe check that failed: nobody is sent to, and the update waits for the next run (it waved 100 people through as "not unsubscribed")', mail.length === 0 && db.tables.presence_broadcasts[0].status === 'scheduled', JSON.stringify({ mailed: mail.length, status: db.tables.presence_broadcasts[0].status, tick }));
+  await quiet(() => B.runScheduledBroadcasts(5));
+  ok('…the next run, with the check readable, sends to everyone but the three who unsubscribed', db.tables.presence_broadcasts[0].status === 'sent' && mail.length === 147 && !unsub.some((u) => mail.includes(u.email)), JSON.stringify({ mailed: mail.length, status: db.tables.presence_broadcasts[0].status }));
+  reset({ presence_contacts: people.slice(0, 120 + 3), suppressed_emails: unsub, presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'draft' }] });
+  undo = breakSecond(true);
+  const r = await quiet(() => R.handleBroadcastSend(req('POST', {}), site, owner, BC, {}));
+  undo();
+  const body = await r.json();
+  ok('Send now with the check unreadable: 502 in plain words, nothing sent, still a draft', r.status === 502 && /nothing was sent/.test(body.message || '') && mail.length === 0 && db.tables.presence_broadcasts[0].status === 'draft', JSON.stringify(body).slice(0, 160));
+}
+// ═══ PR 707 review: one batch can hold more than 1,000 rows (an address on many businesses' lists): all are read ═══
+{
+  const people = Array.from({ length: 100 }, (_, i) => person(i + 1));
+  const scopes = Array.from({ length: 11 }, (_, k) => `a${String(k).padStart(2, '0')}0000-0000-4000-8000-000000000000`);
+  const rows = people.flatMap((p) => scopes.map((sc) => ({ email: p.email, reason: 'opt_in', scope: sc, created_at: '2026-12-01T00:00:00Z' })));
+  const last = people.map((p) => p.email).sort().pop();
+  rows.push({ email: last, reason: 'bounce', scope: 'zz', created_at: '2026-12-01T00:00:00Z' });
+  reset({ presence_contacts: people, suppressed_emails: rows });
+  const res = await B.resolveSendable(SITE, 'contacts');
+  ok('1,101 rows for one batch of 100: the bounce in the last of them still counts (a read of 1,000 missed it)', res.suppressed === 1 && !res.recipients.some((x) => x.email === last), JSON.stringify({ suppressed: res.suppressed }));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

@@ -20,7 +20,7 @@
 //   • audiences   → presence_contacts + presence_form_submissions (site-scoped)
 //
 // Pure decision logic + copy up top (tested); the impure runner below.
-import { svc, svcPages, svcCount } from './db.ts';
+import { svc, svcPages, svcCount, ReadFailed } from './db.ts';
 import { renderMarkdown, safeHref } from './markdown.ts';
 import { sendEmail, validEmail } from '../commerce/account.ts';
 import { openPixelTag, openPixelUrl } from './email_engagement.ts';
@@ -410,17 +410,18 @@ export async function resolveSendable(siteId: string, key: AudienceKey, deps: Se
 
 /** PR 707 review M1: which of these addresses get no update from this business, by the same rule as
  *  isSuppressed (an unsubscribe from it or from everyone, a bounce, a spam report), one read per 100
- *  addresses. Fail-open per hundred, as isSuppressed is on a store hiccup: the one send point
- *  (sendEmail) checks each person again before anything goes. */
+ *  addresses, each read paged on the table's key so no row is cut. A read that fails, or is cut,
+ *  throws ReadFailed: the send stops before anyone is sent to and the run tries again later. An
+ *  unchecked person is never taken as "not unsubscribed" (the law gives an unsubscribe its weight). */
 export async function suppressedAmong(emails: string[], scope: string): Promise<Set<string>> {
   const out = new Set<string>();
   const all = [...new Set(emails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))];
   for (let i = 0; i < all.length; i += 100) {
     const chunk = all.slice(i, i + 100);
-    const r = await svc(`suppressed_emails?email=in.(${chunk.map((e) => `"${e.replace(/["\\]/g, '')}"`).join(',')})&select=*&limit=1000`).catch(() => null);
-    if (!r || !r.ok || !Array.isArray(r.json)) continue;
+    const r = await svcPages(`suppressed_emails?email=in.(${chunk.map((e) => `"${e.replace(/["\\]/g, '')}"`).join(',')})&select=*`, 'email,scope', 1000, 10).catch(() => null);
+    if (!r || r.truncated) throw new ReadFailed('who asked not to get updates');
     const by = new Map<string, unknown[]>();
-    for (const row of r.json as any[]) { const e = String(row?.email || '').toLowerCase(); by.set(e, [...(by.get(e) || []), row]); }
+    for (const row of r.rows as any[]) { const e = String(row?.email || '').toLowerCase(); by.set(e, [...(by.get(e) || []), row]); }
     for (const [e, list] of by) if (suppressionFor(list, scope)) out.add(e);
   }
   return out;
