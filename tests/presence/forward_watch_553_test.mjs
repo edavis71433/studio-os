@@ -198,7 +198,9 @@ try {
   const many = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((x) => `${x}.example`);
   reset({ aliases: many, rdap: Object.fromEntries([['bistro.example', { expires: '2027-06-01T00:00:00Z' }], ...many.map((d) => [d, { expires: '2027-06-01T00:00:00Z' }])]) });
   await quiet(() => checkOneDomain(SITE, NOW));
-  ok('five forwards a round, in order', JSON.stringify(w.rdapAsked) === '["bistro.example","a.example","b.example","c.example","d.example","e.example"]' && w.patches[0].forward_checks.length === 5, JSON.stringify(w.rdapAsked));
+  // builder item 747: past five, the day's window moves along, so each forward is watched in turn
+  const asked = w.rdapAsked.slice(1);
+  ok('five forwards a round, in order', w.rdapAsked[0] === 'bistro.example' && asked.length === 5 && new Set(asked).size === 5 && asked.every((d) => /^[a-g]\.example$/.test(d)) && JSON.stringify(asked) === JSON.stringify([...asked].sort()) && w.patches[0].forward_checks.length === 5, JSON.stringify(w.rdapAsked));
 
   // ── the host's list of names can't be read: yesterday's look stays ──
   reset({ siteFails: true });

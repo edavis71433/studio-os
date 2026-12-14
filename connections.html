@@ -686,6 +686,7 @@ async function connect(key, label, btn){
     // bad_state 400 on mismatch. Remembering the scope is what lets the operator
     // connect a service ON BEHALF OF a client at all.
     if(SCOPE) localStorage.setItem('dds-pending-scope', SCOPE); else localStorage.removeItem('dds-pending-scope');
+    localStorage.removeItem('dds-pending-return');   // builder 720 (review 27 #10): an abandoned trip from Search or the portal doesn't send this one back there
     location.href = r.body.data.authorize_url; return;
   }
   if(r.ok && r.body && r.body.data && r.body.data.connected){ toast('Connected ' + label + '.'); return reload(); }

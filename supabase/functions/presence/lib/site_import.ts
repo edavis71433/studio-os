@@ -71,18 +71,38 @@ export function photoKey(src: string): string {
   try { const u = new URL(String(src || '')); u.hostname = u.hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, ''); return u.href; } catch { return String(src || ''); }
 }
 
+/** Builder item 731 (review Dec 13, L09 #7): a file named for a tracking pixel, a spacer, a logo,
+ *  an icon, an avatar or a badge, as a whole word of its name ("site-logo.png", "apple-touch-icon.png");
+ *  "silicone-lash-lift.jpg", "blanket-fort.jpg" and "catalogo-2026.jpg" are photos. */
+const NOT_A_PHOTO = /(?:^|[-_.\s])(?:pixel|spacer|blank|logo|favicon|icon|avatar|gravatar|badge)s?\d*(?=[-_.\s]|$)/i;
+/** Builder item 731 (review Dec 13, L09 #5): the biggest candidate in a srcset, read as browsers read
+ *  it: an address runs to the next space, so the commas inside a Wix or Cloudinary address
+ *  ("…/w_1200,h_800,q_85/shop.jpg") stay in it; a comma after its size starts the next. Pure. */
+export function biggestInSrcset(set: string): string {
+  let best = '', w = -1, i = 0;
+  const s = String(set || '');
+  while (i < s.length) {
+    while (i < s.length && /[\s,]/.test(s[i])) i++;
+    let j = i; while (j < s.length && !/\s/.test(s[j])) j++;
+    let url = s.slice(i, j), size = '';
+    i = j;
+    if (/,$/.test(url)) url = url.replace(/,+$/, '');
+    else { let k = i; while (k < s.length && s[k] !== ',') k++; size = s.slice(i, k).trim(); i = k + 1; }
+    if (!url) continue;
+    const n = parseFloat(size) || 0;   // "1200w" or "2x"
+    if (n >= w) { w = n; best = url; }
+  }
+  return best;
+}
+
 /** The best address for a photo tag: the biggest in its srcset, else the lazy loaders' data-src
  *  (Squarespace, WordPress), else src. Made absolute against the page. Null for none, a tiny
  *  placeholder, a tracking pixel or an icon. Pure. */
 export function photoAddress(tag: string, base: string): string | null {
   const set = attrOf(tag, 'srcset') || attrOf(tag, 'data-srcset');
-  let best = '';
-  if (set) {
-    let w = -1;
-    for (const part of set.split(',')) { const [u, d] = part.trim().split(/\s+/); const n = parseInt(d || '0', 10) || 0; if (u && n >= w) { w = n; best = u; } }
-  }
+  const best = set ? biggestInSrcset(set) : '';
   const raw = best || attrOf(tag, 'data-src') || attrOf(tag, 'data-image') || attrOf(tag, 'data-lazy-src') || attrOf(tag, 'src');
-  if (!raw || /^data:/i.test(raw) || /\.svg(\?|$)/i.test(raw) || /(pixel|spacer|blank|logo|icon|avatar|gravatar|badge)[^/]*$/i.test(raw.split('?')[0])) return null;
+  if (!raw || /^data:/i.test(raw) || /\.svg(\?|$)/i.test(raw) || NOT_A_PHOTO.test(raw.split(/[?#]/)[0].split('/').pop() || '')) return null;
   const width = parseInt(attrOf(tag, 'width') || '0', 10);
   if (width && width < 120) return null;
   try { const u = new URL(raw, base); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; }
@@ -120,8 +140,12 @@ export function readOldPage(html: string, url: string): OldPage {
   const pubMeta = metaOf(s, /^article:published_time$/i);
   const ldDate = (/"datePublished"\s*:\s*"([^"]{8,40})"/.exec(s) || [])[1] || '';
   const timeTag = (/<time\b[^>]*datetime\s*=\s*["']([^"']{8,40})["']/i.exec(s) || [])[1] || '';
-  const dateRaw = pubMeta || ldDate || timeTag;
-  const date = dateRaw && isFinite(Date.parse(dateRaw)) ? new Date(Date.parse(dateRaw)).toISOString() : null;
+  const dateRaw = (pubMeta || ldDate || timeTag).trim();
+  // builder item 731 (review Dec 13, L09 #8): a day with no time ("2024-03-05") was read as midnight
+  // in London and drawn on the business's clock as March 4. It is kept as 8 PM in London, which is
+  // noon in Los Angeles in winter (1 PM in summer): the same day in every US time zone.
+  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? `${dateRaw}T20:00:00Z` : dateRaw;
+  const date = dayOnly && isFinite(Date.parse(dayOnly)) ? new Date(Date.parse(dayOnly)).toISOString() : null;
   const isPost = ogType === 'article' || !!pubMeta || /"@type"\s*:\s*"(?:BlogPosting|NewsArticle|Article)"/.test(s);
   const ownHost = hostOf(url);
   // a link kept inside written words: another website, an email or a phone number. The old
@@ -223,18 +247,24 @@ const slugify = (s: string, max: number) => String(s || '').toLowerCase().normal
 export function importedPageSlug(oldPath: string, title: string, taken: ReadonlySet<string>): string {
   const last = String(oldPath || '').split('?')[0].split('/').filter(Boolean).pop() || '';
   let base = slugify(last.replace(/\.[a-z0-9]{1,5}$/i, ''), SLUG_MAX) || slugify(title, SLUG_MAX) || 'page';
-  if (RESERVED_PAGE_SLUGS.has(base)) base = `${base}-old-site`.slice(0, SLUG_MAX);
-  let slug = base, n = 2;
-  while (taken.has(slug) || RESERVED_PAGE_SLUGS.has(slug) || !PAGE_SLUG_RE.test(slug)) slug = `${base.slice(0, SLUG_MAX - 4)}-${n++}`;
-  return slug;
+  if (RESERVED_PAGE_SLUGS.has(base)) base = `${base}-old-site`.slice(0, SLUG_MAX).replace(/-+$/, '');
+  // builder item 731 (review Dec 13, L09 #4): the base cut for a number could end in a hyphen, so
+  // every try ("…fee--2") broke the page-name rule and the loop never ended. The cut drops its
+  // hyphens, a base the rule refuses starts again from "page", and the tries are counted.
+  const stem = base.slice(0, SLUG_MAX - 5).replace(/-+$/, '');
+  const good = (x: string) => !taken.has(x) && !RESERVED_PAGE_SLUGS.has(x) && PAGE_SLUG_RE.test(x);
+  if (good(base)) return base;
+  for (let n = 2; n < 1000; n++) { const slug = `${PAGE_SLUG_RE.test(stem) ? stem : 'page'}-${n}`; if (good(slug)) return slug; }
+  return `page-${taken.size + 1000}`;
 }
 /** A post's address here (/updates/<slug>/): the old address's last part, else its title. Pure. */
 export function importedPostSlug(oldPath: string, title: string, taken: ReadonlySet<string>): string {
   const last = String(oldPath || '').split('?')[0].split('/').filter(Boolean).pop() || '';
   const base = slugify(last.replace(/\.[a-z0-9]{1,5}$/i, ''), POST_SLUG_MAX) || slugify(title, POST_SLUG_MAX) || 'post';
-  let slug = base, n = 2;
-  while (taken.has(slug)) slug = `${base.slice(0, POST_SLUG_MAX - 4)}-${n++}`;
-  return slug;
+  if (!taken.has(base)) return base;
+  const stem = base.slice(0, POST_SLUG_MAX - 5).replace(/-+$/, '') || 'post';   // item 731: no "--2"
+  for (let n = 2; n < 1000; n++) { const slug = `${stem}-${n}`; if (!taken.has(slug)) return slug; }
+  return `post-${taken.size + 1000}`;
 }
 
 // ── the old page's parts as this site's sections ─────────────────────────────────────────
@@ -459,13 +489,41 @@ function ownSections(ns: OldNode[], title: string | undefined, label: string | u
   return { sections: out, usedTitle: !!title && (!!body || photos.length > 0) };
 }
 
-/** Long words as text sections of at most ~3,800 characters each, split between paragraphs. */
+/** Builder item 731 (review Dec 13, L09 #9): a paragraph longer than one section takes, in pieces:
+ *  at its line breaks (a long list's items are one "paragraph"), then at a sentence's end, then at a
+ *  space. A terms page's 80-item list kept 56 items before, cut with no word. Pure. */
+function pieces(para: string, max: number): string[] {
+  if (para.length <= max) return [para];
+  const out: string[] = [];
+  const lines = para.split('\n');
+  if (lines.length > 1) {
+    let cur = '';
+    for (const p of lines.flatMap((l) => pieces(l, max))) {
+      if (cur && cur.length + 1 + p.length > max) { out.push(cur); cur = ''; }
+      cur = cur ? `${cur}\n${p}` : p;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  let rest = para;
+  while (rest.length > max) {
+    let at = rest.lastIndexOf('. ', max - 1) + 1;
+    if (at < max / 2) at = rest.lastIndexOf(' ', max);
+    if (at < max / 2) at = max;
+    out.push(rest.slice(0, at).trim()); rest = rest.slice(at).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+/** Long words as text sections of at most ~3,800 characters each, split between paragraphs, and a
+ *  paragraph longer than that in pieces (item 731). */
 function textSections(body: string, title?: string): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
   let chunk = '';
-  for (const para of body.split(/\n\n/)) {
+  for (const para of body.split(/\n\n/).flatMap((x) => pieces(x, 3800))) {
     if (chunk && (chunk.length + 2 + para.length) > 3800) { out.push({ type: 'richtext', ...(title && !out.length ? { title } : {}), body: chunk }); chunk = ''; }
-    chunk = chunk ? `${chunk}\n\n${para}` : para.slice(0, 3800);
+    chunk = chunk ? `${chunk}\n\n${para}` : para;
   }
   if (chunk) out.push({ type: 'richtext', ...(title && !out.length ? { title } : {}), body: chunk });
   return out;
@@ -583,7 +641,7 @@ function fitSections(secs: Array<Record<string, unknown>>): { sections: Array<Re
 
 /** An old post's words as a post's text (markdown, headings kept), without the title it opens
  *  with; its first photo is the post's picture. Pure. */
-export function oldPostText(nodes: OldNode[], title: string): { body: string; excerpt: string; firstPhoto: string | null } {
+export function oldPostText(nodes: OldNode[], title: string): { body: string; excerpt: string; firstPhoto: string | null; cut: boolean } {
   const lines: string[] = [];
   let firstPhoto: string | null = null;
   for (const n of nodes) {
@@ -592,10 +650,11 @@ export function oldPostText(nodes: OldNode[], title: string): { body: string; ex
     if (n.kind === 'a') { lines.push(n.href && keepLink(n.href) ? `[${n.text}](${n.href})` : n.text || ''); continue; }
     lines.push(n.kind === 'h' ? `${(n.level || 2) <= 2 ? '##' : '###'} ${n.text}` : words(n));
   }
-  let body = '';
-  for (const w of lines) { if (!w) continue; const next = body ? body + (w.startsWith('- ') && body.split('\n').pop()?.startsWith('- ') ? '\n' : '\n\n') + w : w; if (next.length > 19_000) break; body = next; }
+  let body = '', cut = false;
+  // builder item 731 (review Dec 13, L09 #9): a post past the most one holds stops there and says so
+  for (const w of lines) { if (!w) continue; const next = body ? body + (w.startsWith('- ') && body.split('\n').pop()?.startsWith('- ') ? '\n' : '\n\n') + w : w; if (next.length > 19_000) { cut = true; break; } body = next; }
   const first = nodes.find((n) => n.kind === 'p' && (n.text || '').length > 40)?.text || '';
-  return { body: body.trim(), excerpt: first.slice(0, 280), firstPhoto };
+  return { body: body.trim(), excerpt: first.slice(0, 280), firstPhoto, cut };
 }
 
 // ── buttons that pointed at the old site's own pages ─────────────────────────────────────

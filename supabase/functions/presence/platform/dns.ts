@@ -12,6 +12,20 @@ const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const IPV6 = /^[0-9a-f:]+$/i;
 const HOSTNAME = /^(?=.{1,253}$)(\*\.)?([a-z0-9_]([a-z0-9-_]{0,61}[a-z0-9_])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.?$/i;
 
+/** Builder item 747 (review Dec 13, L11 #18d): is this record name the bare domain? "@", a full name of
+ *  two parts, or of three when the last two are a country's second level ("example.co.uk"). A name
+ *  inside the domain ("shop", "www", "shop.example.com") is not. The check counted dots before, so
+ *  example.co.uk passed and "shop" was refused. Pure. */
+const SECOND_LEVEL = /^(?:co|com|net|org|gov|edu|ac|ltd|plc|me|nom|sch|gen|firm|ind|info|biz|or|ne|go|gob|mil|nic|in)\.[a-z]{2}$/i;
+export function isBareName(name: string): boolean {
+  const n = String(name || '').trim().toLowerCase().replace(/\.$/, '');
+  if (!n || n === '@') return true;
+  const parts = n.split('.');
+  if (parts.length === 1) return false;
+  if (parts.length === 2) return true;
+  return parts.length === 3 && SECOND_LEVEL.test(parts.slice(1).join('.'));
+}
+
 /** PURE record validation — every supported type, plus SPF/DKIM/DMARC as TXT specializations. */
 export function validateRecord(r: DnsRecord): { ok: boolean; problem?: string } {
   if (!r.name || r.name.length > 253) return { ok: false, problem: 'The record name is missing or too long.' };
@@ -25,7 +39,7 @@ export function validateRecord(r: DnsRecord): { ok: boolean; problem?: string } 
       return IPV6.test(r.value) && r.value.includes(':') ? { ok: true } : { ok: false, problem: 'An AAAA record needs a valid IPv6 address.' };
     case 'CNAME':
       if (!HOSTNAME.test(r.value)) return { ok: false, problem: 'A CNAME must point at a hostname, not an address.' };
-      if (r.name.split('.').length <= 2 && !r.name.startsWith('www')) return { ok: false, problem: 'A CNAME can’t sit on the bare domain — use an A record (or your host’s ALIAS) at the apex.' };
+      if (isBareName(r.name)) return { ok: false, problem: 'A CNAME can’t sit on the bare domain — use an A record (or your host’s ALIAS) at the apex.' };
       return { ok: true };
     case 'MX':
       if (!Number.isInteger(r.priority) || r.priority! < 0 || r.priority! > 65535) return { ok: false, problem: 'An MX record needs a priority number (10 is typical).' };

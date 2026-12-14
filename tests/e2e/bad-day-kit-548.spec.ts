@@ -120,6 +120,24 @@ test.describe('Health: the notice to every client (builder item 548)', () => {
     expect(sent[1]).toEqual(['DELETE']);
     await expect(card.locator('#pnMsg')).toHaveText('Taken down. Clients no longer see it.');
   });
+  // builder 708 (review 27 #9): the form left its end time empty, so fixing a typo took the end away
+  test('fixing a typo in a showing notice keeps its end time', async ({ page }) => {
+    const until = '2026-12-14T17:00:00.000Z';   // the page runs in UTC here
+    const sent: unknown[] = [];
+    await openHealth(page, {});
+    await page.route(/\/functions\/v1\/presence\/admin\/portal-notice$/, (route: Route) => {
+      if (route.request().method() === 'PUT') sent.push(route.request().postDataJSON());
+      return route.fulfill(json(200, NOTICE({ ...UP, until }, true)));
+    });
+    await page.reload();
+    const card = page.locator('#pnCard');
+    await expect(card.locator('#pnUntil')).toHaveValue('2026-12-14T17:00');
+    await card.getByLabel('The notice, in plain words').fill(WORDS + ' Thank you.');
+    await card.getByRole('button', { name: 'Put it up for every client' }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect((sent[0] as { until: string }).until).toBe(until);
+  });
+
   test('a refused notice says why beside the box and keeps the words', async ({ page }) => {
     await openHealth(page, { '/admin/portal-notice': NOTICE(null, false) });
     await page.route(/\/functions\/v1\/presence\/admin\/portal-notice$/, (route: Route) => route.request().method() === 'PUT'

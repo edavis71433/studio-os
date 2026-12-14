@@ -56,9 +56,10 @@ const ctx = { esc, attr, safeHref };
     const two = renderSiteBlocks(validateBlocks([{ type: 'tabs', tabs: [{ label: 'X', body: 'x' }, { label: 'Y', body: 'y' }] }, { type: 'tabs', tabs: [{ label: 'P', body: 'p' }, { label: 'Q', body: 'q' }] }]), ctx);
     return two.length === 2 && two[0].html.includes('name="site-tabs"') && two[1].html.includes('name="site-tabs-1"');
   })());
-  ok('team → Person/ItemList schema; process → HowTo; pricing → Offer', (() => {
+  // builder item 773 (review Dec 13, 02 #11): Google stopped showing HowTo in 2023, so steps send none
+  ok('team → Person/ItemList schema; process → no HowTo; pricing → Offer', (() => {
     const team = r.find((b) => b.type === 'team').ld; const proc = r.find((b) => b.type === 'process').ld; const price = r.find((b) => b.type === 'pricing').ld;
-    return team?.itemListElement?.[0]?.item?.['@type'] === 'Person' && proc?.['@type'] === 'HowTo' && price?.itemListElement?.[0]?.item?.['@type'] === 'Offer';
+    return team?.itemListElement?.[0]?.item?.['@type'] === 'Person' && !proc && price?.itemListElement?.[0]?.item?.['@type'] === 'Offer';
   })());
   ok('pricing Offer carries numeric price parsed from "$99"', r.find((b) => b.type === 'pricing').ld.itemListElement[0].item.price === '99');
   ok('presentational blocks emit no schema', ['features', 'stats', 'certifications', 'service_areas', 'cta'].every((t) => !r.find((b) => b.type === t).ld));
@@ -96,7 +97,7 @@ const ctx = { esc, attr, safeHref };
   const out = businessClassic({ ...snapNo, content: withContent }, manifest, site);
   const home = out['index.html'];
   ok('blocks appear on the home page', home.includes('block-team') && home.includes('Sam Rivera') && home.includes('block-process'));
-  ok('block JSON-LD is injected (HowTo + Person)', home.includes('"@type":"HowTo"') && home.includes('"@type":"Person"'));
+  ok('block JSON-LD is injected (Person; no HowTo since item 773)', !home.includes('"@type":"HowTo"') && home.includes('"@type":"Person"'));
   ok('block CSS shipped in the stylesheet', out[Object.keys(out).find((k) => k.endsWith('.css'))].includes('ol.process'));
 }
 
@@ -165,7 +166,7 @@ const ctx = { esc, attr, safeHref };
   const evR = renderSiteBlocks(validateBlocks([{ type: 'events', items: [
     { name: 'Live jazz night', date: '2026-07-26', time: '19:00', detail: 'On the patio', url: 'https://tickets.example/jazz' },
     { name: 'Open mic', date: 'every Friday' },
-  ] }]), ctx)[0];
+  ] }]), { ...ctx, place: { name: 'The Corner Bistro', address: '1 Main St, Burbank, CA' } })[0];   // item 773: Google reads an event only with its place
   ok('ISO date shows human ("Jul 26") inside a machine-readable <time>', evR.html.includes('>Jul 26</time>') && evR.html.includes('datetime="2026-07-26"'));
   ok('a non-ISO date shows exactly as the owner wrote it', evR.html.includes('every Friday'));
   ok('honest Event JSON-LD: only ISO-dated items, only the fields present', (() => {
@@ -175,14 +176,16 @@ const ctx = { esc, attr, safeHref };
   })());
   ok('events with no machine-readable date emit NO schema at all', !renderSiteBlocks(validateBlocks([{ type: 'events', items: [{ name: 'Open mic', date: 'Fridays' }] }]), ctx)[0].ld);
   ok('fields absent stay absent in schema (no fabricated description/url)', (() => {
-    const one = renderSiteBlocks(validateBlocks([{ type: 'events', items: [{ name: 'Tasting', date: '2026-09-03' }] }]), ctx)[0].ld.itemListElement[0].item;
+    const one = renderSiteBlocks(validateBlocks([{ type: 'events', items: [{ name: 'Tasting', date: '2026-09-03' }] }]), { ...ctx, place: { name: 'The Corner Bistro', address: '1 Main St, Burbank, CA' } })[0].ld.itemListElement[0].item;
     return one.startDate === '2026-09-03' && !('description' in one) && !('url' in one);
   })());
 
   // map — privacy-safe static only
   const MID = '33333333-3333-3333-3333-333333333333';
   const MREF = () => ({ alt: 'Map to our shop', variants: { w800: '/img/map-800.webp' }, width: 800, height: 600 });
-  ok('map requires an address or an image (directions alone is not a block)', validateBlocks([{ type: 'map', directions_url: 'https://maps.example/x' }]).length === 0 && validateBlocks([{ type: 'map', address: '12 Oak St, Burbank' }]).length === 1 && validateBlocks([{ type: 'map', image_media_id: MID }]).length === 1);
+  // builder item 749: a Map section with neither is kept, to show the business's own map; with no business address it is
+  // still nothing to show (directions alone is not a block), and the editor's placeholder asks for one
+  ok('map needs an address or an image, its own or the business’s (directions alone is not a block)', resolveBlockMedia(validateBlocks([{ type: 'map', directions_url: 'https://maps.example/x' }]), () => null).length === 0 && resolveBlockMedia(validateBlocks([{ type: 'map', directions_url: 'https://maps.example/x' }]), () => null, { hasPlace: true }).length === 1 && validateBlocks([{ type: 'map', address: '12 Oak St, Burbank' }]).length === 1 && validateBlocks([{ type: 'map', image_media_id: MID }]).length === 1);
   const mapR = renderSiteBlocks(resolveBlockMedia(validateBlocks([{ type: 'map', address: '12 Oak St, Burbank', image_media_id: MID }]), MREF), ctx)[0];
   ok('map renders the self-hosted image + the address as text', mapR.html.includes('/img/map-800.webp') && mapR.html.includes('12 Oak St, Burbank'));
   ok('default directions link is built from the address (URL-encoded)', mapR.html.includes('https://www.google.com/maps/search/?api=1&amp;query=12%20Oak%20St%2C%20Burbank') && mapR.html.includes('Get directions'));

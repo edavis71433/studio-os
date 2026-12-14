@@ -55,8 +55,10 @@ export async function handleMessages(req: Request, jwt: string, site: SiteRow, p
     // full thread — don't stack one email per line of a conversation.
     if (studio && audience === 'client') {
       try {
-        const prev = rows(await svc(`presence_project_messages?project_id=eq.${projectId}&site_id=eq.${site.id}&audience=eq.client&deleted_at=is.null&id=neq.${rows(ins)[0].id}&select=created_at,author_kind&order=created_at.desc&limit=1`))[0];
-        const recent = prev && prev.author_kind !== 'client' && (Date.now() - Date.parse(String(prev.created_at))) < 15 * 60 * 1000;
+        // builder 708 (review L14 #11): fifteen minutes from the last EMAIL, not the last message. Messages
+        // at 0, 12, 24 and 36 minutes each saw one under 15 minutes old, so only the first ever went.
+        const { rateAllow } = await import('../lib/ratelimit.ts');
+        const recent = !(await rateAllow(`project:mail:${projectId}`, 1, 15 * 60));
         if (!recent) {
           const safe = body.slice(0, 500).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
           // sales item 92: the studio by name, not "your studio"
@@ -64,7 +66,8 @@ export async function handleMessages(req: Request, jwt: string, site: SiteRow, p
           const b = await loadEmailBrand(site.id).catch(() => EMAIL_BRAND_DEFAULT);
           const who = b.name !== EMAIL_BRAND_DEFAULT.name ? b.name : '';
           const whoHtml = who.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-          emailBridgedCustomer(site.id, projectId, who ? `A message from ${who}` : 'A message about your project',
+          // waited for (review Dec 13, root cause R3): an email started and left could be cut off
+          await emailBridgedCustomer(site.id, projectId, who ? `A message from ${who}` : 'A message about your project',
             `<p>${whoHtml || 'We'} wrote to you about your project:</p><blockquote style="margin:8px 0;padding:8px 14px;border-left:3px solid #ccc">${safe}</blockquote>`).catch(() => {});
         }
       } catch { /* best-effort */ }

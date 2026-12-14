@@ -56,7 +56,7 @@ export function regenerateBlockIds(blocks: unknown, taken: Set<string>): unknown
 
 /** "<slug>-copy", bumped ("-copy-2", …) past collisions/reserved words, capped. */
 export function copySlug(source: string, taken: Set<string>): string {
-  const base = (source || 'page').slice(0, SLUG_MAX - 8);   // room for "-copy-99"
+  const base = (source || 'page').slice(0, SLUG_MAX - 8).replace(/-+$/, '') || 'page';   // room for "-copy-99"; item 747: no "--copy"
   let slug = `${base}-copy`, n = 1;
   while (taken.has(slug) || RESERVED_PAGE_SLUGS.has(slug)) slug = `${base}-copy-${++n}`;
   return slug.slice(0, SLUG_MAX);

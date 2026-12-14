@@ -38,6 +38,23 @@ const P = { kind: 'staff', userId: UID, email: 'owner@studio.test', jwt: 'jwt-ow
   const awayOld = await stats({ id: SITE, client_id: CLIENT, edition: 'monitor', status: 'live', custom_domain: null, netlify_site_id: 'nf-old', last_published_at: null });
   ok('A5: hosted elsewhere with only an old host name on file: no address at all, never the host’s own', awayOld.elsewhere === true && awayOld.site.url === null);
 
+  // builder 696 (review 05 #1): a workspace made only for a customer's portal (Invite to their portal, no website
+  // anywhere) is a watched one too. Three cases: nothing on file is not live; an address or a domain is.
+  const bare = { id: SITE, client_id: CLIENT, edition: 'monitor', status: 'ready', custom_domain: null, netlify_site_id: null, last_published_at: null };
+  db.tables.presence_monitor_connections = [];
+  const none = await stats(bare);
+  ok('A5a: no address, no domain, never hosted here: not live (their portal says it’s on its way)', none.published === false && !none.elsewhere, JSON.stringify(none));
+  db.tables.presence_monitor_connections = [{ id: 'm2', site_id: SITE, domain: 'pine.example', url: null }];
+  const withAddr = await stats(bare);
+  ok('A5b: …an address on file: live elsewhere, at that address', withAddr.published === true && withAddr.elsewhere === true && withAddr.site.url === 'https://pine.example');
+  db.tables.presence_monitor_connections = [];
+  const withDomain = await stats({ ...bare, custom_domain: 'pine.example' });
+  ok('A5c: …a domain of its own: live elsewhere, at the domain', withDomain.published === true && withDomain.elsewhere === true && withDomain.site.url === 'https://pine.example');
+  db.failMethod.set('presence_monitor_connections', 'GET');
+  const unread = await CD.handleClientWebsiteStats(new Request('https://x/client/website-stats'), bare, P, {});
+  db.failMethod.delete('presence_monitor_connections');
+  ok('A5d: …and a failed read of the address is said, never "no website"', unread.status === 502);
+
   const ours = await stats({ id: SITE, client_id: CLIENT, edition: 'presence', status: 'live', custom_domain: null, netlify_site_id: 'nf-1', last_published_at: '2026-11-29T18:00:00Z' });
   ok('A6: a site we host on the host’s own address: the address, marked temporary', ours.published === true && /\.netlify\.app$/.test(ours.site.url) && ours.site.temporary === true);
   const named = await stats({ id: SITE, client_id: CLIENT, edition: 'presence', status: 'live', custom_domain: 'greenway.example', netlify_site_id: 'nf-1', last_published_at: '2026-11-29T18:00:00Z' });

@@ -5,6 +5,7 @@
 // (today's behavior), so nothing regresses. Only an explicit client_reviewer
 // membership narrows the view. Never touches tenant isolation (still site-scoped).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
+import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: every call out has a time limit
 import { svc } from './db.ts';
 import { authUser, orValue, provenEmail } from '../../_shared/auth.ts';
 import type { SiteRole } from './site_roles.ts';
@@ -200,7 +201,44 @@ export async function mintSignInLink(email: string, next: string, origin?: strin
   return link;
 }
 
+/** Builder 721 (review 05 #6): can the sign-in page email this address a code? Its sign-in must exist with
+ *  its email confirmed. A new address gets one made that way, as the client invite's does (no password:
+ *  they sign in with emailed codes). One that exists unconfirmed is left as it is (who made it is not
+ *  known), so that invite keeps the one-use link. Never throws: false when it can't tell. Tests swap it. */
+export const inviteDeps = {
+  async ready(email: string): Promise<boolean> {
+    const { signInReady } = await import('../routes/sales.ts');
+    if (await signInReady(email)) return true;
+    const base = Deno.env.get('SUPABASE_URL') || '', key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    if (!base || !key) return false;
+    try {
+      const r = await fetchT(`${base}/auth/v1/admin/users`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, email_confirm: true }) });
+      return r.ok;
+    } catch { return false; }
+  },
+};
+/** The sign-in page an invitation opens, with the email filled in after the # (it never reaches a server's
+ *  log; the page takes it out of the address bar). A team or studio-door seat opens the studio's sign-in
+ *  page, everyone else the portal's. Pure. */
+export function inviteDoor(base: string, next: string, email: string): string {
+  const to = String(email || '').trim().toLowerCase();
+  const path = /^\/(studio|agency|presence|today)\.html/.test(next) ? '/studio.html' : next.startsWith('/portal.html') ? next : '/portal.html';
+  return `${base}${path}#email=${encodeURIComponent(to)}`;
+}
+
 export async function sendInviteLink(email: string, opts: { subject: string; intro: string; brand: EmailBrand; next: string; role?: { title: string; lines: string[] } }): Promise<boolean> {
+  // builder 721: the button opens the sign-in page with their email filled in, where one tap emails them a
+  // code. It works any day, as the client invite's does; the one-use link it replaces died within an hour
+  // or a day, and its "Email me a code" fallback sent nothing to a sign-in that was never confirmed.
+  if (await inviteDeps.ready(email)) {
+    const open = inviteDoor(appBase(), opts.next, email);
+    const { sendEmail } = await import('../commerce/account.ts');
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+    const roleBox = opts.role ? `<div style="background:#efeafc;border-radius:12px;padding:12px 16px;margin:14px 0 4px"><p style="margin:0 0 4px;font-weight:600;color:#40297f">${esc(opts.role.title)}</p>${opts.role.lines.filter(Boolean).map((l, i) => `<p style="margin:${i ? '4px' : '0'} 0 0;color:${i ? '#55526a' : '#40297f'}">${esc(l)}</p>`).join('')}</div>` : '';
+    const sent = await sendEmail(email, opts.subject,
+      `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${esc(open)}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#938ba3;font-size:13px;margin-top:10px">The button opens the sign-in page with your email filled in. Tap “Email me a code” and type the 6-digit code we send you. It works any time, with no password to remember.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);
+    return sent !== false;
+  }
   const link = await mintSignInLink(email, opts.next);
   if (!link) return false;
   // Builder item 274 (Nov 22 review): the button is a one-use link whose life is a Supabase
@@ -350,14 +388,20 @@ export async function changeSiteMemberRole(siteId: string, memberId: string, rol
 
 /** Remove a seat. False when there was no such seat here (or it was already removed). */
 export async function revokeSiteMember(siteId: string, memberId: string): Promise<boolean> {
-  const r = await svc(`presence_site_members?id=eq.${memberId}&site_id=eq.${siteId}&status=neq.revoked&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'revoked' }) });
-  return r.ok && Array.isArray(r.json) && r.json.length > 0;
+  const r = await svc(`presence_site_members?id=eq.${memberId}&site_id=eq.${siteId}&status=neq.revoked&select=id,email,user_id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'revoked' }) });
+  const row = r.ok && Array.isArray(r.json) ? (r.json as Array<{ email?: string | null; user_id?: string | null }>)[0] : undefined;
+  // review of PR 705, S2: their phone, filed under this site, stops getting its alerts with the seat
+  const or = row ? seatFilter({ userId: row.user_id || null, email: String(row.email || '').toLowerCase() || null }) : null;
+  if (or) await svc(`presence_push_subscriptions?site_id=eq.${siteId}&${or}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+  return !!row;
 }
 
-/** All share overrides for a site, indexed by `${surface}:${item_id|'*'}`. */
+/** All share overrides for a site, indexed by `${surface}:${item_id|'*'}`. Builder 691: oldest first, so
+ *  the newest row of a switch is the one kept (before migration 0580 a whole-surface switch could hold
+ *  several rows, item_id null and '*'). */
 export async function loadShares(siteId: string, surface?: string): Promise<Map<string, boolean>> {
   const filter = surface ? `&surface=eq.${encodeURIComponent(surface)}` : '';
-  const r = await svc(`presence_item_shares?site_id=eq.${siteId}${filter}&select=surface,item_id,shared`);
+  const r = await svc(`presence_item_shares?site_id=eq.${siteId}${filter}&select=surface,item_id,shared,updated_at&order=updated_at.asc,created_at.asc`);
   const m = new Map<string, boolean>();
   if (r.ok && Array.isArray(r.json)) for (const s of r.json) m.set(`${s.surface}:${s.item_id ?? '*'}`, !!s.shared);
   return m;
@@ -370,10 +414,16 @@ export function overrideFor(shares: Map<string, boolean>, surface: Surface, item
   return {};
 }
 
+/** Builder 691 (review L10 #4): a whole-surface switch is stored as item_id '*', which the unique rule
+ *  (site_id, surface, item_id) matches, so each press replaces its one row. Stored as null, every press
+ *  added a row (two nulls never clash), and which one counted was luck. The older null rows of the same
+ *  switch go once the new one is saved. */
 export async function setShare(siteId: string, surface: string, itemId: string | null, shared: boolean, by: string): Promise<boolean> {
+  const item = itemId == null || itemId === '' ? '*' : String(itemId);
   const r = await svc('presence_item_shares?on_conflict=site_id,surface,item_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ site_id: siteId, surface, item_id: itemId, shared, shared_by: by }),
+    body: JSON.stringify({ site_id: siteId, surface, item_id: item, shared, shared_by: by, updated_at: new Date().toISOString() }),
   });
+  if (r.ok && item === '*') await svc(`presence_item_shares?site_id=eq.${siteId}&surface=eq.${encodeURIComponent(surface)}&item_id=is.null`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
   return r.ok;
 }

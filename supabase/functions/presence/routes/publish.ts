@@ -385,7 +385,9 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // dismissible row per publish (`pub:<id>`, no teardown → never a once-per-
   // lifetime trap), on the ONE notice model, so it reaches the bell, Today and
   // the client's device like every other notice. Best-effort; never fails a publish.
-  if (actorKind === 'operator' && site.client_id) {
+  // builder 708 (review L14 #15i): only once the host has it live, as the line below; before, the client's
+  // bell said "published" while the host was still working, and kept saying it when the deploy failed
+  if (live && actorKind === 'operator' && site.client_id) {
     const n = opts?.changeCount;
     const body = opts?.why === 'address'   // builder item 523: the same version, with the new address
       ? 'Your studio connected a new address, and your website went up again with it. Nothing else changed.'

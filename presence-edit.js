@@ -2255,7 +2255,7 @@ function emptyBlock(def) {
   if (def.downloadSimple) { return b; }   // file_id set by the picker
   if (def.tocSimple) { return b; }         // nothing to fill — auto-built at render
   if (def.ctaSimple) { b.text = "Ready to get started? Add your phone, email or a booking link."; return b; }
-  if (def.reviewsSimple) { b.rating = 5; b.count = 0; return b; }
+  if (def.reviewsSimple) { b.rating = 0; b.count = 0; return b; }   // builder item 703: no made-up 5 stars; the owner types their real rating
   if (def.reviewsWallSimple) { b.max = 12; return b; }   // approved reviews injected at publish
   if (def.apptSimple) { b.url = ""; return b; }
   if (def.toolSimple) { b.name = ""; b.url = ""; return b; }   // builder item 554: a tool is picked in its panel
@@ -2285,7 +2285,7 @@ function emptyBlock(def) {
     process: [{ step: "Get in touch", detail: "The easy first step." }, { step: "We make a plan", detail: "What happens next." }, { step: "You get results", detail: "The outcome." }],
     pricing: [{ name: "Starter", price_text: "$—", features: ["What's included", "A second line"] }, { name: "Most popular", price_text: "$—", features: ["The best value", "Key benefits"] }],
     certifications: [{ name: "Licensed & insured", issuer: "Your state" }],
-    events: [{ name: "An upcoming event", detail: "Add the details." }],
+    events: [{ name: "An upcoming event", date: new Date(Date.now() + 21 * 864e5).toISOString().slice(0, 10), detail: "Add the details." }],   // item 703: a date three weeks out, so the new section draws
     social: [{ network: "instagram", url: "https://instagram.com/yourbusiness" }],
     link_list: [{ label: "A useful link", url: "https://example.com" }, { label: "Another link", url: "https://example.com" }],
   };

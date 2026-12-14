@@ -813,7 +813,7 @@ export async function notifyOwnerOfLead(siteId: string, sub: { id?: string; form
   const formLine = own.length ? `<p style="color:#6b6478;font-size:13px">The “${esc(sub.form_title || 'enquiry')}” form on your website sends its enquiries to this address.</p>` : '';
   for (const addr of own.length ? own : [String(to)]) {
     await sendEmail(addr, `New ${sub.form_kind} from ${where}`,
-      `<p>Someone reached out through ${esc(where)}.</p><p><b>${esc(who)}</b></p><p>${esc(sub.message)}</p>${filesLine}${sc.why}${formLine}<p class="cta"><a href="${siteBase()}${openHref}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p>${spamLine}`, brand, { critical: true });
+      `<p>Someone reached out through ${esc(where)}.</p><p><b>${esc(who)}</b></p><p>${esc(sub.message).replace(/\r?\n/g, () => '<br>')}</p>${filesLine}${sc.why}${formLine}<p class="cta"><a href="${siteBase()}${openHref}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p>${spamLine}`, brand, { critical: true });
   }
 }
 

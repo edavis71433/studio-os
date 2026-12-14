@@ -618,6 +618,16 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (stop) return json(stop.body, stop.status, cors);
   }
 
+  // 4e. Builder 729: a past client's portal, in one place for every route a client reaches (review of PR
+  //     705, M2): read-only for 30 days past their last day, then closed; a deleted customer's closes at
+  //     once. The owner and the people on the client's side are held; the studio inside the site (scope)
+  //     and its website seats (Designer, Developer) are not. lib/portal_closing.ts holds the rule.
+  if (principal.kind === 'client' && !principal.scope && siteRole !== 'designer' && siteRole !== 'developer') {
+    const { portalClosingRefusal } = await import('./lib/portal_closing.ts');
+    const shut = await portalClosingRefusal(site, method, route);
+    if (shut) return json(shut, 403, cors);
+  }
+
   // ── M11 boundary: Monitor sites observe an EXISTING external website.
   //    Publishing concepts don't exist for them — the platform never writes
   //    to a website it doesn't host. Everything else (profile, studio,
@@ -1257,7 +1267,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/client/portal-pages' && method === 'GET') return (await import('./routes/client_pages.ts')).handleClientPortalPages(site, cors);
   {
     const pf = route.match(/^\/client\/portal-pages\/files\/([^/]+)$/);
-    if (pf && method === 'GET') return (await import('./routes/client_pages.ts')).handleClientPortalPageFile(req, site, decodeURIComponent(pf[1]), cors);
+    // builder item 752 (review Dec 13, L04 #17a): a bad % in the address is "not found", not a 500 and a crash row
+    if (pf && method === 'GET') { let name: string | null = null; try { name = decodeURIComponent(pf[1]); } catch { name = null; } if (name === null) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors); return (await import('./routes/client_pages.ts')).handleClientPortalPageFile(req, site, name, cors); }
   }
   if (route === '/client/projects' && method === 'GET') return handleClientProjects(req, site, principal, cors);
   if (route === '/client/billing' && method === 'GET') return handleClientBilling(req, site, principal, cors);

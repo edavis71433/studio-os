@@ -29,7 +29,7 @@ import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
 import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, dnsRecords, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
 import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
-import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
+import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, FORWARDS_PER_ROUND, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
 import { caaMemo, caaBlock, caaWords, type CaaLookup } from '../lib/caa.ts';   // builder item 553
 import { studioWantsEmail } from '../lib/site_notify.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
@@ -123,58 +123,63 @@ export function lifecycleEventsFor(e: EntitlementView, nowIso: string): Lifecycl
 // Where an owner picks or changes a plan: Settings → Your plan on the app (builder item
 // 199; the marketing site's old price page has no plans).
 const PLAN_URL = 'https://app.davisdigitalstudio.com/settings.html#billing';
+/** Builder item 752 (review Dec 13, L03 #15g): a business's name and a domain go into these emails' HTML
+ *  escaped, as every other email here does ("Bread & Butter" read "Bread &amp; Butter" nowhere, but a
+ *  name with < or & broke the line). Pure. */
+const escHtml = (x: unknown) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
 /** The calm copy — one voice for the notice card and the email. Pure. */
 export function lifecycleCopy(kind: LifecycleKind, businessName: string): { headline: string; body: string; subject: string; html: string } {
   const name = businessName || 'your business';
+  const hName = escHtml(name);   // builder item 752: for the HTML only
   switch (kind) {
     case 'trial_ending': return {
       headline: 'Your trial ends in a few days',
       body: 'Everything you’ve built stays exactly as it is when you pick a plan. If you do nothing, editing pauses at the end of the trial — your work is kept and your data is always yours to download.',
       subject: 'Your Studio OS trial ends in a few days',
-      html: `<p>Your trial for <strong>${name}</strong> ends in a few days.</p><p>Pick a plan and everything continues exactly as-is. If you do nothing, editing pauses — nothing is deleted, and your data is always yours to download from the workspace.</p><p><a href="${PLAN_URL}">Open Your plan</a></p>`,
+      html: `<p>Your trial for <strong>${hName}</strong> ends in a few days.</p><p>Pick a plan and everything continues exactly as-is. If you do nothing, editing pauses — nothing is deleted, and your data is always yours to download from the workspace.</p><p><a href="${PLAN_URL}">Open Your plan</a></p>`,
     };
     case 'trial_ended': return {
       headline: 'Your trial has ended',
       body: 'Editing is paused, but nothing is lost — your site and everything you wrote are kept. Pick a plan to continue, or download everything you own any time.',
       subject: 'Your Studio OS trial has ended — your work is kept',
-      html: `<p>The trial for <strong>${name}</strong> has ended, so editing is paused.</p><p>Nothing was deleted: your site and everything you wrote are kept. Pick a plan to pick up where you left off — or download everything you own from the workspace, any time.</p><p><a href="${PLAN_URL}">Open Your plan</a></p>`,
+      html: `<p>The trial for <strong>${hName}</strong> has ended, so editing is paused.</p><p>Nothing was deleted: your site and everything you wrote are kept. Pick a plan to pick up where you left off — or download everything you own from the workspace, any time.</p><p><a href="${PLAN_URL}">Open Your plan</a></p>`,
     };
     case 'payment_trouble': return {
       headline: 'A payment didn’t go through',
       body: 'Your website is still up and nothing is lost. Please update your card in the billing portal — we’ll retry automatically, and everything continues the moment it succeeds.',
       subject: 'A payment didn’t go through — your site is still up',
-      html: `<p>A payment for <strong>${name}</strong> didn’t go through.</p><p><strong>Your website is still up</strong> and nothing is lost. Please update your card in the billing portal — payment is retried automatically and everything continues the moment it succeeds.</p>`,
+      html: `<p>A payment for <strong>${hName}</strong> didn’t go through.</p><p><strong>Your website is still up</strong> and nothing is lost. Please update your card in the billing portal — payment is retried automatically and everything continues the moment it succeeds.</p>`,
     };
     case 'search_setup': return {
       headline: 'One small step gets you into Google’s reports',
       body: 'Your site is live and Google can find it. Add your free Search Console code (Business → Search & discovery) and you’ll see exactly how people find you. Two minutes, once.',
       subject: 'Your website is live — one small step gets you Google’s reports',
-      html: `<p>Your website for <strong>${name}</strong> is live and search engines can find it.</p><p>One optional step unlocks Google’s own reports about how people find you: add your free Search Console code in your workspace (Business → Search &amp; discovery). Two minutes, once — we take care of the rest.</p>`,
+      html: `<p>Your website for <strong>${hName}</strong> is live and search engines can find it.</p><p>One optional step unlocks Google’s own reports about how people find you: add your free Search Console code in your workspace (Business → Search &amp; discovery). Two minutes, once — we take care of the rest.</p>`,
     };
     case 'winddown_reminder': return {
       headline: 'Two weeks left before your site comes down',
       body: 'Your subscription ended a while ago, so your published website comes down soon — around day 60. Everything you own is still downloadable, and restarting brings it all back instantly.',
       subject: 'Two weeks left — your website comes down soon',
-      html: `<p>The subscription for <strong>${name}</strong> ended about 45 days ago, so your published website comes down soon (around day 60).</p><p>Two doors stay open: <strong>download everything you own</strong> from your workspace any time, or <strong>restart your plan</strong> and everything returns exactly as you left it.</p>`,
+      html: `<p>The subscription for <strong>${hName}</strong> ended about 45 days ago, so your published website comes down soon (around day 60).</p><p>Two doors stay open: <strong>download everything you own</strong> from your workspace any time, or <strong>restart your plan</strong> and everything returns exactly as you left it.</p>`,
     };
     case 'win_back': return {
       headline: 'Your workspace is exactly where you left it',
       body: 'It’s been about a month. Nothing was deleted — your site, words, and photos are all kept. Restart whenever you like and pick up mid-sentence.',
       subject: 'Everything is where you left it',
-      html: `<p>It’s been about a month since your subscription for <strong>${name}</strong> ended.</p><p>No pressure — just a reminder that nothing was deleted. Your site, your words, and your photos are kept, and restarting brings it all back exactly as you left it.</p><p><a href="${PLAN_URL}">Open Your plan</a></p>`,
+      html: `<p>It’s been about a month since your subscription for <strong>${hName}</strong> ended.</p><p>No pressure — just a reminder that nothing was deleted. Your site, your words, and your photos are kept, and restarting brings it all back exactly as you left it.</p><p><a href="${PLAN_URL}">Open Your plan</a></p>`,
     };
     case 'welcome_back': return {
       headline: 'Welcome back — everything is just as you left it',
       body: 'Your subscription is active again. Your site, content, and settings are exactly as they were. Pick up right where you stopped.',
       subject: 'Welcome back to Studio OS',
-      html: `<p>Welcome back! The subscription for <strong>${name}</strong> is active again.</p><p>Everything is exactly as you left it — your site, your words, your design. Pick up right where you stopped.</p>`,
+      html: `<p>Welcome back! The subscription for <strong>${hName}</strong> is active again.</p><p>Everything is exactly as you left it — your site, your words, your design. Pick up right where you stopped.</p>`,
     };
     case 'account_lapsed': return {
       headline: 'Your subscription has ended',
       body: `Your published website stays up for ${WIND_DOWN_DAYS} days from when the subscription ended, and your data is yours to download at any time — that door never closes. Restart whenever you like and everything is exactly where you left it.`,
       subject: 'Your Studio OS subscription has ended — what happens next',
-      html: `<p>The subscription for <strong>${name}</strong> has ended. Here’s exactly what that means:</p><ul><li>Your published website stays up for <strong>${WIND_DOWN_DAYS} days</strong>.</li><li>Everything you own is downloadable at any time — that door never closes.</li><li>Nothing else is deleted; restart whenever you like and it’s all where you left it.</li></ul>`,
+      html: `<p>The subscription for <strong>${hName}</strong> has ended. Here’s exactly what that means:</p><ul><li>Your published website stays up for <strong>${WIND_DOWN_DAYS} days</strong>.</li><li>Everything you own is downloadable at any time — that door never closes.</li><li>Nothing else is deleted; restart whenever you like and it’s all where you left it.</li></ul>`,
     };
   }
 }
@@ -622,7 +627,9 @@ type SslNow = Awaited<ReturnType<typeof sslStatus>>;
  *  record that keeps it off when one does. At most FORWARDS_PER_ROUND of them a site a day. A
  *  lookup that fails keeps yesterday's dates, as the main domain's does (lookupPatch). */
 async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl: SslNow | null, nowIso: string, caa: CaaLookup): Promise<{ checks: ForwardCheck[]; registered: Map<string, string> }> {
-  const groups = forwardGroups(forwardsOf(nfSite.domain_aliases || [], site.custom_domain));
+  // builder item 747: past FORWARDS_PER_ROUND, the window moves along a day at a time
+  const names = forwardsOf(nfSite.domain_aliases || [], site.custom_domain);
+  const groups = forwardGroups(names, FORWARDS_PER_ROUND, Math.floor(Date.parse(nowIso) / 86_400_000) * FORWARDS_PER_ROUND);
   const registered = new Map<string, string>();
   if (!groups.length) return { checks: [], registered };
   const target = nfSite.default_domain.toLowerCase();
@@ -646,6 +653,10 @@ async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl
       padlock: pad.padlock, pending_since: pad.pending_since, blocked_by: blocked, checked_at: nowIso,
     });
   }
+  // item 747: the forwards not watched today keep their last check, so the Domains page lists them all
+  const today = new Set(checks.map((c) => c.domain));
+  for (const g of forwardGroups(names, Infinity)) { const prev = before.get(g.domain); if (!today.has(g.domain) && prev) checks.push(prev); }
+  checks.sort((a, b) => a.domain.localeCompare(b.domain));
   return { checks, registered };
 }
 
@@ -2394,13 +2405,14 @@ export function emailAuthNudgeDue(s: EmailAuthState, thresholdDays = EMAIL_AUTH_
 /** One calm voice for the bell card + the owner email. Pure. */
 export function emailAuthNudgeCopy(gaps: string[], businessName: string): { headline: string; body: string; subject: string; html: string } {
   const name = businessName || 'your business';
+  const hName = escHtml(name);   // builder item 752: for the HTML only
   const list = gaps.length <= 1 ? (gaps[0] || 'a key record')
     : gaps.slice(0, -1).join(', ') + ' and ' + gaps[gaps.length - 1];
   return {
     headline: 'Your email isn’t fully set up — messages may go to spam',
     body: `Email sent from your domain is missing ${list}, the record${gaps.length > 1 ? 's' : ''} that prove${gaps.length > 1 ? '' : 's'} your mail is really you. Without ${gaps.length > 1 ? 'them' : 'it'}, inboxes trust your email less and some messages can land in spam. It’s a small, one-time DNS fix — the platform prepares the exact records and checks them for you.`,
     subject: `${name}: a quick fix so your email doesn’t land in spam`,
-    html: `<p>Email sent from your domain for <strong>${name}</strong> is missing ${list} — the record${gaps.length > 1 ? 's' : ''} that prove your mail is really you.</p><p>Without ${gaps.length > 1 ? 'them' : 'it'}, inboxes trust your email less and some messages can go to spam. It’s a small, one-time fix: the platform prepares the exact DNS records and verifies them. Nothing about how you send email changes.</p>`,
+    html: `<p>Email sent from your domain for <strong>${hName}</strong> is missing ${list} — the record${gaps.length > 1 ? 's' : ''} that prove your mail is really you.</p><p>Without ${gaps.length > 1 ? 'them' : 'it'}, inboxes trust your email less and some messages can go to spam. It’s a small, one-time fix: the platform prepares the exact DNS records and verifies them. Nothing about how you send email changes.</p>`,
   };
 }
 
@@ -2524,7 +2536,7 @@ export async function runApexDriftWatch(limit = 10): Promise<{ checked: number; 
           const brand = await loadEmailBrand(site.id);   // BR-1: on the customer's brand
           // Transactional (the domain is actively broken) → critical, survives an opt-out.
           sendEmail(cl.json[0].email, `Action needed: ${site.custom_domain} isn’t pointing at your site`,
-            `<p><strong>${site.custom_domain}</strong> isn’t pointing at your website right now.</p><p>${res.reason}</p><p>The platform can prepare the exact DNS record to fix it — the preferred setup (an ALIAS/CNAME-flattening record where your host supports it) follows your site automatically and never needs updating.</p>`, brand, { critical: true }).catch(() => {});
+            `<p><strong>${escHtml(site.custom_domain)}</strong> isn’t pointing at your website right now.</p><p>${escHtml(res.reason)}</p><p>The platform can prepare the exact DNS record to fix it — the preferred setup (an ALIAS/CNAME-flattening record where your host supports it) follows your site automatically and never needs updating.</p>`, brand, { critical: true }).catch(() => {});
         }
         // OPERATIONAL, to the platform operator (critical:true — same reason the
         // customer's copy above carries it: the domain is actively broken).

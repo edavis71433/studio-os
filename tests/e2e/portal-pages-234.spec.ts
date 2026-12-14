@@ -146,7 +146,8 @@ test.describe('item 234 — Settings › Pages for your clients', () => {
     await expect(dlg.locator('#pgItems li')).toHaveCount(2);
     await dlg.getByLabel('Chosen clients').check();
     await dlg.getByLabel('Harbor Dental').check();
-    await dlg.getByRole('button', { name: 'Save' }).click();
+    await expect(dlg.getByRole('button', { name: 'Save and see it as a client' })).toBeVisible();   // builder 708: it saves first, and says so
+    await dlg.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].method).toBe('PUT');
     expect(sent[0].url).toMatch(/^\/agency\/portal\/pages\/[0-9a-f-]{36}$/);
@@ -162,7 +163,7 @@ test.describe('item 234 — Settings › Pages for your clients', () => {
     await dlg.getByLabel('Name').fill('Write to us');
     await dlg.getByLabel('Where it goes').selectOption('messages');
     await expect(dlg.getByLabel('Address')).toBeHidden();
-    await dlg.getByRole('button', { name: 'Save' }).click();
+    await dlg.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0].body).toEqual({ label: 'Write to us', to: 'messages' });
     await page.locator(`[data-edit-page="${P1}"]`).click();
@@ -182,6 +183,7 @@ test.describe('item 234 — Settings › Pages for your clients', () => {
     await page.locator(`[data-edit-page="${P1}"]`).click();
     const dlg = page.getByRole('dialog', { name: 'Welcome guide' });
     await expect(dlg.getByLabel('Title')).toBeDisabled();
-    await expect(dlg.getByRole('button', { name: 'Save' })).toBeHidden();
+    await expect(dlg.getByRole('button', { name: 'See it as a client', exact: true })).toBeVisible();   // builder 708: nothing is saved for a role that only reads
+    await expect(dlg.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
   });
 });

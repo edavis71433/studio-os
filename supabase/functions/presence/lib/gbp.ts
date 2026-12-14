@@ -85,8 +85,10 @@ const hostOf = (v: unknown) => {
  *  one whose own website field names this site's domain. Anything else is a
  *  person's choice: a guess here reads some other business's reviews. */
 export function autoPickGbp(locations: GbpLocation[], domain: string | null | undefined): GbpLocation | null {
-  if (locations.length === 1) return locations[0];
   const d = String(domain || '').replace(/^www\./i, '').toLowerCase();
+  // builder item 760 (review Dec 13, L06 #12): the only listing is taken unless its own website names
+  // another domain: then it may be another business's, and a person chooses
+  if (locations.length === 1) { const w = hostOf(locations[0].website); return !w || !d || w === d ? locations[0] : null; }
   if (!d) return null;
   const same = locations.filter((l) => hostOf(l.website) === d);
   return same.length === 1 ? same[0] : null;

@@ -7,6 +7,7 @@
 // image paths are substituted with short-lived signed transform URLs, internal
 // links are rewritten to stay inside the preview, and the hashed stylesheet is
 // inlined so a lone HTML response is self-contained.
+import { runAfterResponse } from '../lib/after_response.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { getTemplate, renderForBuilder, latestTemplateVersion } from '../lib/render.ts';
@@ -91,6 +92,12 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
     const now = new Date().toISOString(); // preview timestamp = "as of right now" (never persisted)
     // item 259: the draft's empty sections draw as placeholders here, and nowhere else
     ({ snapshot, mediaManifest } = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now, keepEmpty: true }));
+    // builder item 749: the map of the business's address is drawn once, after this answer, while it
+    // has none (only on the live server: a test or a local run never reaches out to the map's source)
+    if (!snapshot.content?.settings?.place_map && (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime) {
+      const { placeMapAddress, ensurePlaceMap } = await import('../lib/place_map.ts');
+      if (placeMapAddress(snapshot.content?.locations?.[0] as Parameters<typeof placeMapAddress>[0])) runAfterResponse(ensurePlaceMap(site.id));
+    }
     // preview is allowed while INVALID — clients need to see drafts — but blockers ride along in headers
     const v = validateSnapshot(snapshot, t.manifest);
     blockers = v.blockers.length; warnings = v.warnings.length;

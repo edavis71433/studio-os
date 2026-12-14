@@ -229,6 +229,14 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   if (isManagedClient && site.client_id) runAfterResponse(import('../lib/portal_people.ts').then((m) => m.stampPortalSeen(String(site.client_id))));
   // builder list item 179: and the client's own first name, from the studio's record
   // of them, so Home greets the person and not their sign-in. Read beside the brand.
+  // builder 729: a past client's portal (read-only, then closed), and a deleted customer's (closed at once); never for the studio inside
+  // review of PR 705, S4: a Co-owner (a business_owner seat) sees the same closed or read-only page
+  const phaseP = !isAgency && !isOperator && !scopedName && (!seat || seat.role === 'business_owner') && !worksOnSite && role === 'business_owner' && site.client_id ? import('../lib/portal_closing.ts').then(async (m) => {
+    const f = await m.portalPhaseFor(site);
+    if (f.phase.state !== 'closed' && f.phase.state !== 'read_only') return null;
+    const w = await m.studioWords(f.studioSiteId);
+    return { ...f.phase, studio_name: w.name, studio_email: w.email };
+  }).catch(() => null) : Promise.resolve(null);
   const [studio, clientFirstName, portalSettings] = await Promise.all([
     studioSiteId ? import('./studio_brand.ts').then((m) => m.studioBrandOf(studioSiteId)).catch(() => null) : Promise.resolve(null),
     studioSiteId && site.client_id ? clientGreetingName(studioSiteId, String(site.client_id), site.id).catch(() => '') : Promise.resolve(''),
@@ -361,6 +369,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     is_agency: isAgency,
     is_operator: isOperator,
     is_managed_client: isManagedClient,  // a converted/bridged customer on their OWN site → client experience (client.html), not operator tools
+    portal_phase: await phaseP,          // builder 729: { state: 'read_only', ended, until } or { state: 'closed' }, with the studio's name and email; null otherwise
     sees_full_workspace: siteCan(role, 'view_all'),
     is_client_portal: siteCan(role, 'view_shared') && !siteCan(role, 'view_all'),
     // builder item 220: a member's own role in one sentence, for their own screen (null for an owner, a studio or staff)

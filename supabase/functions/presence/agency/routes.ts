@@ -234,7 +234,91 @@ async function portalSlugOf(siteId: string): Promise<string | null> {
 const activeClientsOf = (input: { links: Array<{ site_id: string; status: string }>; clientNames: Record<string, string> }) => input.links.filter((l) => l.status === 'active')
   .map((l) => ({ site_id: l.site_id, name: input.clientNames[l.site_id] || 'A client' }))
   .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+/** Builder 782 (and the team invite): the one email that invites someone to the studio's team. */
+async function sendTeamInvite(member: AgencyMember, email: string, role: string): Promise<boolean> {
+  const agencyName = String(member.branding?.display_name || member.agency_name || 'your agency');
+  const agencyNameHtml = agencyName.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+  const roleWords = STUDIO_ROLE_WORDS[role as AgencyRole];   // builder item 220: the role in one sentence
+  return await sendInviteLink(email, {
+    subject: `You’ve been invited to join ${agencyName}`,
+    intro: `You’ve been invited to join the <strong>${agencyNameHtml}</strong> team${roleWords ? ` as ${roleWords.name}` : ''}.`,
+    role: roleWords ? { title: `What a ${roleWords.name} can see`, lines: [roleWords.you] } : undefined,
+    brand: brandFromKit({ primary: String(member.branding?.color_accent || '') }, agencyName),
+    next: '/agency.html',
+  }).catch(() => false);
+}
+
+/** Review of PR 705, M3: the studio's own site, found from its Owner row, never from whoever is acting (an
+ *  Admin's own site is their business, not the studio's). It is the one site whose business is the oldest
+ *  active owner's own, as their sign-in sees it (lib my_client_ids: their contact, or their email on the
+ *  business). `certain: false` when it can't be told for sure (no sign-in yet, no site, or several):
+ *  then no seat on it is touched. { ok: false } when a read failed. */
+export async function studioOwnSite(agencyId: string): Promise<{ ok: true; site: { id: string } | null; certain: boolean } | { ok: false }> {
+  const rowsOk = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : null);
+  const owners = rowsOk(await svc(`presence_agency_members?agency_id=eq.${agencyId}&role=eq.owner&status=eq.active&select=user_id,email&order=created_at.asc&limit=1`).catch(() => null));
+  if (!owners) return { ok: false };
+  const o = owners[0];
+  const uid = o && UUID_RE.test(String(o.user_id || '')) ? String(o.user_id) : '';
+  if (!uid) return { ok: true, site: null, certain: false };
+  const contacts = rowsOk(await svc(`contacts?auth_user_id=eq.${uid}&select=id&limit=20`).catch(() => null));
+  if (!contacts) return { ok: false };
+  const cIds = contacts.map((c) => String(c.id)).filter((x) => UUID_RE.test(x));
+  const byContact = cIds.length ? rowsOk(await svc(`clients?contact_id=in.(${cIds.join(',')})&select=id&limit=20`).catch(() => null)) : [];
+  const email = String(o.email || '').trim().toLowerCase();
+  const byEmail = email ? rowsOk(await svc(`clients?email=eq.${encodeURIComponent(email)}&select=id&limit=20`).catch(() => null)) : [];
+  if (!byContact || !byEmail) return { ok: false };
+  const clientIds = [...new Set([...byContact, ...byEmail].map((c) => String(c.id)).filter((x) => UUID_RE.test(x)))];
+  if (!clientIds.length) return { ok: true, site: null, certain: false };
+  const sites = rowsOk(await svc(`presence_sites?client_id=in.(${clientIds.join(',')})&select=id&limit=3`).catch(() => null));
+  if (!sites) return { ok: false };
+  return sites.length === 1 ? { ok: true, site: { id: String(sites[0].id) }, certain: true } : { ok: true, site: null, certain: false };
+}
+
+/** Builder 781: the seats a teammate holds on this studio's sites: its own site (`own`) and every client
+ *  site on its list, whatever the site's state. { ok: false } when a read failed (never "none"). */
+export async function studioSeatsOf(agencyId: string, own: { id: string } | null, who: { email?: string | null; user_id?: string | null }): Promise<{ ok: true; ids: string[]; siteIds: string[]; clientSites: number; ownSite: boolean } | { ok: false }> {
+  const listed = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=site_id&limit=1000`).catch(() => null);
+  if (!listed || !listed.ok || !Array.isArray(listed.json)) return { ok: false };
+  const sites = [...new Set([...(listed.json as Array<{ site_id: string }>).map((r) => String(r.site_id)), ...(own ? [String(own.id)] : [])].filter((x) => UUID_RE.test(x)))];
+  const { seatFilter } = await import('../lib/workspace.ts');
+  const or = seatFilter({ userId: who.user_id && UUID_RE.test(String(who.user_id)) ? String(who.user_id) : null, email: String(who.email || '').toLowerCase() || null });
+  const out = { ok: true as const, ids: [] as string[], siteIds: [] as string[], clientSites: 0, ownSite: false };
+  if (!sites.length || !or) return out;
+  for (let i = 0; i < sites.length; i += 100) {
+    const q = await svc(`presence_site_members?site_id=in.(${sites.slice(i, i + 100).join(',')})&status=neq.revoked&${or}&select=id,site_id&limit=1000`).catch(() => null);
+    if (!q || !q.ok || !Array.isArray(q.json)) return { ok: false };
+    for (const r of q.json as Array<{ id: string; site_id: string }>) {
+      out.ids.push(String(r.id)); out.siteIds.push(String(r.site_id));
+      if (own && String(r.site_id) === String(own.id)) out.ownSite = true; else out.clientSites++;
+    }
+  }
+  return out;
+}
+
 const SIGN_IN_LINK_SENT = new Map<string, number>();
+/** Builder 694: one sign-in link to a client every two minutes, kept in the change log under this line. */
+export const SIGN_IN_LINK_GAP_MS = 2 * 60_000, SIGN_IN_LINK_LINE = 'Sign-in link sent to';
+/** Builder 694 (review L02 #19c): was a sign-in link sent to this client in the last two minutes? The
+ *  gap lived in one worker's memory, so a second worker or a restart forgot it. It is the change log's
+ *  "Sign-in link sent to" line on the studio's own site now, which every worker reads; this worker's
+ *  memory still counts, and stands in when that read fails. */
+export async function signInLinkTooSoon(ownSiteId: string, clientSiteId: string, nowIso: string): Promise<boolean> {
+  const last = SIGN_IN_LINK_SENT.get(clientSiteId);
+  const mem = !!(last && Date.parse(nowIso) - last < SIGN_IN_LINK_GAP_MS);
+  const since = new Date(Date.parse(nowIso) - SIGN_IN_LINK_GAP_MS).toISOString();
+  const logged = await svc(`presence_change_events?site_id=eq.${ownSiteId}&entity_type=eq.site&entity_id=eq.${clientSiteId}&summary=like.${encodeURIComponent(SIGN_IN_LINK_LINE + '*')}&created_at=gt.${encodeURIComponent(since)}&select=id&limit=1`).catch(() => null);
+  return mem || !!(logged && logged.ok && Array.isArray(logged.json) && logged.json.length);
+}
+/** Written only after the email went, so a send that failed never makes them wait. */
+export async function noteSignInLink(ownSiteId: string, clientSiteId: string, name: string, email: string, principal: Principal, nowIso: string): Promise<void> {
+  SIGN_IN_LINK_SENT.set(clientSiteId, Date.parse(nowIso));
+  if (SIGN_IN_LINK_SENT.size > 2000) SIGN_IN_LINK_SENT.clear();
+  const { writeChangeEvent } = await import('../lib/provenance.ts');
+  const { maskEmail } = await import('../../_shared/email_infra.ts');
+  await writeChangeEvent({ siteId: ownSiteId, entityType: 'site', entityId: clientSiteId, action: 'update', summary: `${SIGN_IN_LINK_LINE} ${name || 'a client'} (${maskEmail(email)})`, principal, provenance: 'human' }).catch(() => false);
+}
+/** Tests: a second worker, which never saw this one's sends. */
+export function forgetSignInLinks(): void { SIGN_IN_LINK_SENT.clear(); }
 
 export async function handleAgency(req: Request, route: string, method: string, member: AgencyMember, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (method !== 'GET') forgetAgencyReads(member.agency_id);
@@ -441,7 +525,9 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!mine) return json({ error: 'not_found', message: 'That isn’t one of your clients.' }, 404, cors);
       const { portalPeople } = await import('../lib/portal_people.ts');
       const [p] = await portalPeople([mine], Date.parse(now));
-      return json({ data: { ...p, can_edit: can(member.role, 'manage_clients') } }, 200, cors);
+      // builder 694 (review 26 #5): whether this person may turn the client's two-step sign-in off
+      // (the owner only, as the route itself asks), so the page offers it only to them
+      return json({ data: { ...p, can_edit: can(member.role, 'manage_clients'), can_two_step_off: member.role === 'owner' } }, 200, cors);
     }
     // builder item 595: a client site with no project can't be previewed ("Not linked to a project yet"),
     // and nothing offered a way out. This links it: the site's own business becomes this studio's
@@ -477,16 +563,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const input = await sharedGather(member.agency_id, now);
       const mine = activeClientsOf(input).find((c) => c.site_id === siteId);
       if (!mine) return json({ error: 'not_found', message: 'That isn’t one of your clients.' }, 404, cors);
-      const last = SIGN_IN_LINK_SENT.get(siteId);
-      if (last && Date.parse(now) - last < 2 * 60_000) return json({ error: 'too_soon', message: 'A sign-in link went to them a moment ago. Give it a couple of minutes.' }, 429, cors);
+      if (await signInLinkTooSoon(own.id, siteId, now)) return json({ error: 'too_soon', message: 'A sign-in link went to them a moment ago. Give it a couple of minutes.' }, 429, cors);
       const { portalPeople } = await import('../lib/portal_people.ts');
       const [p] = await portalPeople([mine], Date.parse(now));
       if (!p || p.state === 'none' || !p.email) return json({ error: 'no_login', message: 'They don’t have a sign-in yet. Invite them from their site on Sites first.' }, 409, cors);
       const { sendCustomerInvite } = await import('../routes/sales.ts');
       const sent = await sendCustomerInvite(own.id, p.email, false).catch(() => false);
       if (!sent) return json({ error: 'send_failed', message: 'The email didn’t go out. Try again in a moment.' }, 502, cors);
-      SIGN_IN_LINK_SENT.set(siteId, Date.parse(now));
-      if (SIGN_IN_LINK_SENT.size > 2000) SIGN_IN_LINK_SENT.clear();
+      await noteSignInLink(own.id, siteId, mine.name, p.email, principal, now);
       return json({ data: { site_id: siteId, sent: true, email: p.email } }, 200, cors);
     }
   }
@@ -916,7 +1000,20 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // sales item 214: each seat's own name (display_name, APPLY-0522); before it, the same read without it
     let r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at,display_name&order=created_at.asc&limit=200`);
     if (!r.ok) r = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id,created_at&order=created_at.asc&limit=200`);
-    return json({ data: ((r.json ?? []) as any[]).map((x) => ({ ...x, name: String(x.display_name || '').trim() })) }, 200, cors);
+    // a failed read is never "nobody on the team" (review Dec 13, root cause R1)
+    if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'We couldn’t load your team just now. Try again in a moment.' }, 502, cors);
+    const team = (r.json as any[]).map((x) => ({ ...x, name: String(x.display_name || '').trim() }));
+    // builder 712: an owner or admin seat can change everything, so the people who manage the team see
+    // which of those has no second step. Read from the sign-in itself; null when it couldn't be read.
+    if (can(member.role, 'manage_members')) {
+      const { adminApi, totpVerified } = await import('../routes/backup_codes.ts');
+      await Promise.all(team.map(async (x) => {
+        if (!['owner', 'admin'].includes(String(x.role)) || x.status !== 'active' || !UUID_RE.test(String(x.user_id || ''))) return;
+        const u = await adminApi.user(String(x.user_id)).catch(() => null);
+        x.two_step = u ? totpVerified(u) : null;
+      }));
+    }
+    return json({ data: team }, 200, cors);
   }
   if (route === '/agency/members' && method === 'POST') {
     if (!can(member.role, 'manage_members')) return forbid(cors);
@@ -938,8 +1035,15 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const already = () => json({ error: 'already_member', message: `${email} is already on the team. Change their role in the list.` }, 409, cors);
     if (existing && existing.status !== 'revoked') return already();
     if (existing && b?.restore !== true) return json({ error: 'was_removed', message: `${email} was removed from the team. Invite them again to bring them back.` }, 409, cors);
+    // Round nine (Dec 13): one sign-in opens one studio, their own first, then the oldest (agency/auth.ts
+    // pickMembership). Someone who already runs or works in another studio here would sign in to theirs,
+    // so a seat here would never open for them: said plainly, and nothing is written.
+    const elsewhere = await svc(`presence_agency_members?agency_id=neq.${member.agency_id}&status=eq.active&${emailMatch(email)}&select=id&limit=1`);
+    if (!elsewhere.ok || !Array.isArray(elsewhere.json)) return json({ error: 'read_failed', message: 'That invite didn’t go out — try again in a moment.' }, 502, cors);
+    if (elsewhere.json.length) return json({ error: 'other_studio', message: 'They already work in another studio here. For now one sign-in opens one studio, so they’ll sign in to theirs. Invite another email of theirs to give them a seat here.' }, 409, cors);
     // a seat is needed only now: a new person, or a removed one coming back
     const seats = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`);
+    if (!seats.ok || !Array.isArray(seats.json)) return json({ error: 'read_failed', message: 'That invite didn’t go out — try again in a moment.' }, 502, cors);   // a failed count is never "room"
     if ((seats.json ?? []).length >= member.seat_limit) {
       return json({ error: 'seat_limit', message: `The plan covers ${member.seat_limit} seats — the limit can grow with the plan.` }, 400, cors);
     }
@@ -956,19 +1060,36 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
     // best-effort invite — the seat row is the truth; email never blocks it.
     // The ONE shared sender (lib/workspace.ts), on the AGENCY's brand (white label).
-    const agencyName = String(member.branding?.display_name || member.agency_name || 'your agency');
-    const agencyNameHtml = agencyName.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-    const roleWords = STUDIO_ROLE_WORDS[role as AgencyRole];   // builder item 220: the role in one sentence
-    const emailed = await sendInviteLink(email, {
-      subject: `You’ve been invited to join ${agencyName}`,
-      intro: `You’ve been invited to join the <strong>${agencyNameHtml}</strong> team${roleWords ? ` as ${roleWords.name}` : ''}.`,
-      role: roleWords ? { title: `What a ${roleWords.name} can see`, lines: [roleWords.you] } : undefined,
-      brand: brandFromKit({ primary: String(member.branding?.color_accent || '') }, agencyName),
-      next: '/agency.html',
-    }).catch(() => false);
+    const emailed = await sendTeamInvite(member, email, role);
     return json({ data: { ...w.json[0], emailed, restored: !!existing } }, 200, cors);
   }
   {
+    // builder 781: how many seats a teammate holds on this studio's sites, for the Remove button's question
+    const ms = route.match(/^\/agency\/members\/([0-9a-f-]{36})\/seats$/);
+    if (ms && method === 'GET') {
+      if (!can(member.role, 'manage_members')) return forbid(cors);
+      const cur = await svc(`presence_agency_members?id=eq.${ms[1]}&agency_id=eq.${member.agency_id}&select=id,email,user_id&limit=1`);
+      const t = cur.ok && Array.isArray(cur.json) ? cur.json[0] as { email: string; user_id?: string | null } | undefined : undefined;
+      if (!cur.ok) return json({ error: 'read_failed', message: 'We couldn’t check that just now. Try again in a moment.' }, 502, cors);
+      if (!t) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
+      const own = await studioOwnSite(member.agency_id);
+      const seats = own.ok ? await studioSeatsOf(member.agency_id, own.site, t) : { ok: false as const };
+      if (!seats.ok) return json({ error: 'read_failed', message: 'We couldn’t check their seats just now. Try again in a moment.' }, 502, cors);
+      return json({ data: { client_sites: seats.clientSites, own_site: seats.ownSite, own_site_checked: own.ok && own.certain } }, 200, cors);
+    }
+    // builder 782: Send again, for someone on the team who hasn't signed in yet
+    const mi = route.match(/^\/agency\/members\/([0-9a-f-]{36})\/invite$/);
+    if (mi && method === 'POST') {
+      if (!can(member.role, 'manage_members')) return forbid(cors);
+      const cur = await svc(`presence_agency_members?id=eq.${mi[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id&limit=1`);
+      if (!cur.ok) return json({ error: 'read_failed', message: 'That invite didn’t go out — try again in a moment.' }, 502, cors);
+      const t = Array.isArray(cur.json) ? cur.json[0] as { email: string; role: string; status: string; user_id?: string | null } | undefined : undefined;
+      if (!t || t.status !== 'active') return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
+      if (t.user_id) return json({ error: 'already_in', message: `${t.email} has signed in already. They sign in at the studio’s sign-in page.` }, 409, cors);
+      const emailed = await sendTeamInvite(member, String(t.email || '').toLowerCase(), t.role);
+      if (!emailed) return json({ error: 'send_failed', message: 'The email didn’t go out. Try again in a moment.' }, 502, cors);
+      return json({ data: { emailed: true, email: t.email } }, 200, cors);
+    }
     const m = route.match(/^\/agency\/members\/([0-9a-f-]{36})$/);
     if (m && method === 'PATCH') {
       const b = await body();
@@ -986,24 +1107,59 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       // page hides the controls on your row; this is what makes it true.
       const ownRow = () => json({ error: 'own_row', message: 'You can’t change your own role or remove yourself. Ask another owner to do it.' }, 409, cors);
       if (self && !nameOnly) return ownRow();
-      const cur = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status&limit=1`);
-      const target = (cur.json ?? [])[0] as { id: string; email: string; role: string; status: string } | undefined;
-      if (!cur.ok || !target) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
+      const cur = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id&limit=1`);
+      if (!cur.ok) return json({ error: 'read_failed', message: 'That didn’t save just now. Nothing changed. Try again in a moment.' }, 502, cors);
+      const target = (cur.json ?? [])[0] as { id: string; email: string; role: string; status: string; user_id?: string | null } | undefined;
+      if (!target) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
       if (!nameOnly && String(target.email || '').toLowerCase() === String(member.email || '').toLowerCase()) return ownRow();
       // The team always keeps one owner: the last active owner can be neither
       // demoted nor removed (an admin can manage members, so this is not covered
       // by the own-row rule alone).
+      // builder 742 (review L02 #16): only an owner gives or takes the Owner role. An admin manages the team,
+      // but could make anyone an owner (themself through a friend's seat) and so take the studio over.
+      const roleChange = typeof patch.role === 'string' && patch.role !== target.role;
+      // …and bringing a removed owner back is making an owner too (review of PR 705, M1)
+      const touchesOwner = (roleChange && (patch.role === 'owner' || target.role === 'owner')) || (target.role === 'owner' && patch.status === 'revoked') || (target.role === 'owner' && patch.status === 'active' && target.status === 'revoked');
+      if (touchesOwner && member.role !== 'owner') return json({ error: 'owner_only', message: 'Only an owner can make someone an owner, or change or remove an owner.' }, 403, cors);
+      // builder 742: bringing someone back takes a seat, so the plan's limit holds, as it does for an invite
+      if (patch.status === 'active' && target.status === 'revoked') {
+        const seats = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`);
+        if (!seats.ok || !Array.isArray(seats.json)) return json({ error: 'read_failed', message: 'That didn’t save just now. Nothing changed. Try again in a moment.' }, 502, cors);
+        if (seats.json.length >= member.seat_limit) return json({ error: 'seat_limit', message: `All ${member.seat_limit} seats on your plan are taken. Remove someone, or grow the plan, to bring ${target.email} back.` }, 409, cors);
+      }
       const losesOwner = target.role === 'owner' && target.status === 'active' && ((typeof patch.role === 'string' && patch.role !== 'owner') || patch.status === 'revoked');
       if (losesOwner) {
         const owners = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&role=eq.owner&status=eq.active&select=id&limit=100`);
         if ((owners.json ?? []).length <= 1) return json({ error: 'last_owner', message: 'The team needs at least one owner. Make someone else an owner first.' }, 409, cors);
       }
+      // builder 781: removing someone from the team ends their seats on this studio's sites too (its own site
+      // and its clients'), first, so no seat outlives the removal. A Designer or Developer seat on a client
+      // site still let them sign in there. A failed read or write stops here, and nothing else changes.
+      let seatsEnded = 0, ownChecked = true;
+      if (patch.status === 'revoked' && target.status !== 'revoked') {
+        // review of PR 705, M3: the studio's own site from its Owner row; not known for sure, only client sites
+        const own = await studioOwnSite(member.agency_id);
+        const seats = own.ok ? await studioSeatsOf(member.agency_id, own.site, target) : { ok: false as const };
+        if (!seats.ok) return json({ error: 'read_failed', message: 'We couldn’t check their seats on your clients’ sites just now. Nothing changed. Try again in a moment.' }, 502, cors);
+        ownChecked = own.ok && own.certain;
+        if (seats.ids.length) {
+          const end = await svc(`presence_site_members?id=in.(${seats.ids.join(',')})&status=neq.revoked&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'revoked' }) });
+          if (!end.ok) return json({ error: 'write_failed', message: 'Their seats on your clients’ sites didn’t end just now. Nothing else changed. Try again in a moment.' }, 502, cors);
+          seatsEnded = seats.ids.length;
+          // review of PR 705, S2: a phone filed under a site they no longer have a seat on stops getting its alerts
+          const { seatFilter } = await import('../lib/workspace.ts');
+          const or = seatFilter({ userId: target.user_id && UUID_RE.test(String(target.user_id)) ? String(target.user_id) : null, email: String(target.email || '').toLowerCase() || null });
+          if (or) await svc(`presence_push_subscriptions?site_id=in.(${[...new Set(seats.siteIds)].join(',')})&${or}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+        }
+      }
       const w = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status${'display_name' in patch ? ',display_name' : ''}`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch),
       });
       if (!w.ok && 'display_name' in patch) return json({ error: 'needs_update', message: 'Names arrive with an update that’s on its way. Try again later.' }, 409, cors);
-      if (!w.ok || !w.json?.[0]) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
-      return json({ data: w.json[0] }, 200, cors);
+      if (!w.ok || !w.json?.[0]) return seatsEnded
+        ? json({ error: 'write_failed', message: `Their seats on ${seatsEnded} site${seatsEnded === 1 ? '' : 's'} ended, but they’re still on the team. Try again.` }, 502, cors)   // review of PR 705, N5
+        : json({ error: 'not_found', message: 'No such member.' }, 404, cors);
+      return json({ data: { ...w.json[0], ...(patch.status === 'revoked' ? { seats_ended: seatsEnded, own_site_checked: ownChecked } : {}) } }, 200, cors);
     }
   }
 

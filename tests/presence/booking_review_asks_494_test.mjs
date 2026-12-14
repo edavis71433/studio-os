@@ -82,7 +82,8 @@ const A1 = 'a1a1a1a1-0000-4000-8000-000000000001';
   ok('at night where the business is, it waits for the morning', night.asked === 0 && mail().length === 1);
 
   // four days on, the link never opened: one reminder
-  const asked = db.tables.presence_plan_notices.find((n) => n.period === B.askPeriod(A1)); asked.created_at = ASK_AT;
+  // item 730: the reminder is built from the mark that the ask really went (B.sentPeriod)
+  for (const n of db.tables.presence_plan_notices) if (n.period === B.askPeriod(A1) || n.period === B.sentPeriod(A1)) n.created_at = ASK_AT;
   const later = '2026-12-11T19:00:00.000Z';
   moveClock(later);
   const r3 = await B.runBookingReviewAsks(20, Date.parse(later));
@@ -101,7 +102,7 @@ const A1 = 'a1a1a1a1-0000-4000-8000-000000000001';
   ok('opening the link notes it and goes on to the review page', res.status === 302 && /review\.html\?site=11111111-1111-4111-8111-111111111111/.test(res.headers.get('Location') || '') && db.tables.presence_plan_notices.some((n) => n.period === B.openPeriod(A6)), String(res.headers.get('Location')));
   const bad = await B.handleReviewAskOpen(new Request('https://fn.test/functions/v1/presence/review-ask?t=nope'), {});
   ok('a link that isn’t one of ours is a plain 404', bad.status === 404);
-  db.tables.presence_plan_notices.find((n) => n.period === B.askPeriod(A6)).created_at = later;
+  for (const n of db.tables.presence_plan_notices) if (n.period === B.askPeriod(A6) || n.period === B.sentPeriod(A6)) n.created_at = later;
   const later2 = '2026-12-15T19:00:00.000Z';
   moveClock(later2);
   const r6 = await B.runBookingReviewAsks(20, Date.parse(later2));

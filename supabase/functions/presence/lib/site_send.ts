@@ -22,6 +22,16 @@
 // names too): a browser test (tests/e2e/site-send.spec.ts) drives this very script, and e2e.yml
 // runs the browser suite for a change to either file, so nothing this file pulls in goes untested.
 import { dialNumber } from './phone_bar.ts';
+import { FORM_CSS } from './forms.ts';
+
+/** Builder item 763 (review Dec 13, L06 opt-c): every form carried the same 3 kB style block, so a
+ *  page with a form and a pop-up form, or two forms, carried it twice. The first is kept. Pure. */
+export function formStylesOnce(html: string): string {
+  const at = html.indexOf(FORM_CSS);
+  if (at < 0) return html;
+  const head = html.slice(0, at + FORM_CSS.length), rest = html.slice(at + FORM_CSS.length);
+  return rest.includes(FORM_CSS) ? head + rest.split(FORM_CSS).join('') : html;
+}
 
 type FileMap = Record<string, string | Uint8Array>;
 /** The parts of a site's content and address this file reads (lib/render_types.ts has the rest). */
@@ -352,15 +362,15 @@ export const POPUP_STYLE = `<style>.ps-pop{width:min(420px,calc(100% - 32px));ma
 export const POPUP_CLOSE = `<form method="dialog" class="ps-pop-x"><button type="submit" class="ps-pop-close" aria-label="Close">×</button></form>`;
 
 /** The pop-up's dialog and its timing script. */
-export function popupTags(p: PopupSettings, formEndpoint?: string): string {
+export function popupTags(p: PopupSettings, formEndpoint?: string, tz?: string): string {
   const action = p.action === 'signup'
     ? signupForm('ps-pop-nl', formEndpoint, 'Sign up')
     : `<p class="ps-pop-btns">${p.buttons.map((b, i) => `<a class="btn${i ? ' ghost' : ''}" href="${attr(b.url)}">${esc(b.label)}</a>`).join('')}</p>`;
-  const cfg = { key: `ps-pop-${fnv([p.heading, p.text, p.action, ...p.buttons.map((b) => b.label + b.url)].join('|'))}`, after: p.after, seconds: p.seconds, scroll: p.scroll, againDays: POPUP_AGAIN_DAYS[p.again], phones: p.phones, from: p.from, until: p.until };
+  const cfg = { key: `ps-pop-${fnv([p.heading, p.text, p.action, ...p.buttons.map((b) => b.label + b.url)].join('|'))}`, after: p.after, seconds: p.seconds, scroll: p.scroll, againDays: POPUP_AGAIN_DAYS[p.again], phones: p.phones, from: p.from, until: p.until, ...(tz && /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) ? { tz } : {}) };
   const js = `(function(){
 var D=document.getElementById('ps-pop');if(!D||typeof D.showModal!=='function')return;
 var C=${jsData(cfg)};
-function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function today(){if(C.tz)try{return new Intl.DateTimeFormat('en-CA',{timeZone:C.tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}catch(_){}var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 var t=today();if((C.from&&t<C.from)||(C.until&&t>C.until))return;
 if(!C.phones&&window.matchMedia&&matchMedia('(max-width: 640px)').matches)return;
 function read(){try{return JSON.parse(localStorage.getItem(C.key)||'null')||{};}catch(_){return {};}}
@@ -368,9 +378,9 @@ function write(o){try{localStorage.setItem(C.key,JSON.stringify(o));}catch(_){}}
 function joined(){var r=read();r.joined=true;write(r);}
 document.addEventListener('ps-sent',function(e){var k=e.target&&e.target.querySelector&&e.target.querySelector('input[name=form_kind]');if(k&&k.value==='signup')joined();});
 var m=read();if(m.joined||(m.closed&&Date.now()-m.closed<C.againDays*86400000))return;
-var done=false;
+var done=false,wait=0;
 function off(){window.removeEventListener('scroll',seen);}
-function show(){if(done)return;done=true;off();var cc=document.getElementById('presence-consent');if(document.querySelector('dialog[open]')||(cc&&!cc.hidden))return;try{D.showModal();}catch(_){}}
+function show(){if(done)return;var cc=document.getElementById('presence-consent');if(document.querySelector('dialog[open]')||(cc&&!cc.hidden)){if(!wait)wait=setTimeout(function(){wait=0;show();},2000);return;}done=true;off();try{D.showModal();}catch(_){}}
 function seen(){var h=document.documentElement,max=h.scrollHeight-h.clientHeight;if(max>0&&(window.scrollY||h.scrollTop)/max*100>=C.scroll)show();}
 if(C.after==='scroll')window.addEventListener('scroll',seen,{passive:true});else setTimeout(show,C.seconds*1000);
 D.addEventListener('close',function(){var r=read();if(!r.joined){r.closed=Date.now();write(r);}});
@@ -407,6 +417,7 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
     // functions, not strings: a "$&" or "$'" in a phone or email would be read as a pattern (review Dec 13, L09 #6)
     if (onBody) html = html.replace(/<body(?=[\s>])/, () => `<body${onBody}`);
     if (hasForm && html.includes('</body>')) html = html.replace('</body>', () => `${tag}</body>`);
+    if (hasForm) html = formStylesOnce(html);   // item 763: one style block a page
     out[path] = html;
   }
   return out;
