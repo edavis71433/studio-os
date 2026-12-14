@@ -101,3 +101,9 @@ export function toolsJson(req: Request, payload: unknown, status = 200): Respons
     headers: { ...toolsCors(req), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
 }
+
+// Builder item 706 (review L01 #6): the AI check's note says when its questions were asked by
+// pointing at the report's own date (a cached copy can be up to a week old), never "today".
+export const AI_SNAPSHOT_NOTE = "Based on live AI queries through each company's API, asked on the date this report shows. Answers vary by person and day, so treat this as a snapshot.";
+/** The note as reports saved before Dec 13, 2026 hold it: the report view shows AI_SNAPSHOT_NOTE in its place. */
+export const AI_SNAPSHOT_NOTE_OLD = "Based on live AI queries run today through each company's API. Answers vary by person and day, so treat this as a snapshot.";

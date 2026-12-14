@@ -342,7 +342,8 @@ export async function handleProjectReport(req: Request, jwt: string, site: SiteR
     svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=status,client_visible`),
     svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=status,client_visible`),
     svc(`presence_approvals?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=status,client_visible`),
-    svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${site.id}&select=created_at,client_visible&order=created_at.desc&limit=1`),
+    // builder item 744 (review L14 #10): the client's newest event they can see; an internal one no longer hides it
+    svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${site.id}${studio ? '' : '&client_visible=is.true'}&select=created_at,client_visible&order=created_at.desc&limit=1`),
   ]);
   // the client's report reflects only what they can see
   const tasks = forViewer(rows(ts), studio);

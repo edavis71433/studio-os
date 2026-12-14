@@ -110,10 +110,12 @@ const run1 = (names) => runProviders(BASE, OPTIMIZATION_PROVIDERS.filter((p) => 
   ok('accessibility_deep: unlabeled input observed', a11y.includes('accessibility.form_label_missing'));
 
   const perf = run1(['performance_deep']).items.map((i) => i.type);
-  ok('performance_deep: no compression + no cache headers + slow response', perf.includes('performance.compression_missing') && perf.includes('performance.cache_headers_missing') && perf.includes('performance.slow_response'));
+  // builder item 700: the server's own fetch unpacks the page and drops content-encoding, so compression is never claimed missing
+  ok('performance_deep: no cache headers + slow response; compression is never claimed', !perf.includes('performance.compression_missing') && perf.includes('performance.cache_headers_missing') && perf.includes('performance.slow_response'));
 
+  // builder item 700: a hosted site counts its own visits; only a site hosted elsewhere with no Google Analytics says so
   const ana = run1(['analytics']).items.map((i) => i.type);
-  ok('analytics: honest absence observation, nothing invented', ana.length === 1 && ana[0] === 'analytics.not_connected');
+  ok('analytics: a hosted site counts its own visits, nothing said', ana.length === 0, ana.join(','));
 
   const trust = run1(['trust_deep']).items.map((i) => i.type);
   ok('trust_deep: empty story → team info missing', trust.includes('trust.team_info_missing'));

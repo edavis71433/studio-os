@@ -165,6 +165,22 @@ const TOKEN = globalThis.TOKEN;
   const gone = await pub('DELETE', TOKEN, `/files/${m.id}`);
   ok('photo: taken back off the form and out of Files', gone.status === 200 && gone.body.data.files === 0 && !reserved('__intake_answers__').answers.people.files?.length && T.presence_media[0].deleted_at);
   ok('photo: one that isn’t on the form can’t be taken off', (await pub('DELETE', TOKEN, `/files/${CLIENT}`)).status === 404);
+  // builder item 688 (review L13 #14f): uploads sent side by side all passed the check made before the
+  // upload. Here the others land while this one is being stored: its write finds the question full,
+  // so it is refused and its file taken back out of Files.
+  {
+    const row = T.presence_sales_templates.find((x) => x.site_id === SITE && x.name === '__intake_answers__' && !x.deleted_at);
+    const before = row.body;
+    const fill = () => { const a = JSON.parse(row.body); a.answers.people = { files: Array.from({ length: I.FILES_PER_QUESTION }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, name: `p${i}.png`, mime: 'image/png', at: '2026-11-11T10:00:00Z' })), at: '2026-11-11T10:00:00Z' }; row.body = JSON.stringify(a); };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init = {}) => { if (String(url).includes('/storage/v1/object/upload/sign/') && (init.method || 'GET').toUpperCase() === 'PUT') fill(); return realFetch(url, init); };
+    const mediaBefore = T.presence_media.filter((x) => !x.deleted_at).length;
+    const side = await pub('POST', TOKEN, '/files', PNG, { 'Content-Type': 'image/png' }, '?q=people&name=side.png');
+    globalThis.fetch = realFetch;
+    ok('photo: one whose question filled up while it was stored is refused, and nothing past the limit is kept', side.status === 409 && side.body?.error === 'too_many' && reserved('__intake_answers__').answers.people.files.length === I.FILES_PER_QUESTION, `${side.status} ${JSON.stringify(side.body)}`);
+    ok('photo: …and its file is taken back out of Files', T.presence_media.filter((x) => !x.deleted_at).length === mediaBefore, `${T.presence_media.filter((x) => !x.deleted_at).length} vs ${mediaBefore}`);
+    row.body = before;
+  }
   await pub('POST', TOKEN, '/files', PNG, { 'Content-Type': 'image/png' }, '?q=people&name=team.png');
   // Send
   const sent = await pub('POST', TOKEN, '', JSON.stringify({ answers: { offer: 'Weddings\nBouquets' }, send: true }));

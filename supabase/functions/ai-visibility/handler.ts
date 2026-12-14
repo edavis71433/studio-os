@@ -45,7 +45,8 @@ export async function handler(req: Request): Promise<Response> {
   }
   const input = { business_name: detail ? `${businessName} ${detail}` : businessName, city, business_type: businessType === 'other' ? '' : businessType, search_phrases: searchPhrases };
 
-  const gate = await beginScan(req, { tool: 'ai_visibility', turnstileToken: body.turnstile_token, input });
+  // builder item 706: the website is part of what the copy answers for
+  const gate = await beginScan(req, { tool: 'ai_visibility', turnstileToken: body.turnstile_token, input: { ...input, website: url || '' } });
   if (!gate.ok) return gate.response;
   if (gate.cachedReport) {
     return toolsJson(req, { type: 'done', cached: true, report_id: String(gate.cachedReport.id), report: publicReport(gate.cachedReport) });

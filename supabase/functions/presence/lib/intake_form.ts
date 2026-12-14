@@ -230,3 +230,13 @@ export function fileName(raw: unknown, mime: string): string {
   const base = oneLine(raw, 120).replace(/[\\/<>:"|?*]/g, '').trim();
   return base || (mime === 'application/pdf' ? 'A document' : 'A photo');
 }
+
+/** Builder item 688 (review L13 #14f): the answers with one more file on a question, or null when
+ *  the question or the form is already full. Run INSIDE the write (updateReservedJson), so uploads
+ *  sent side by side can't all pass a check made before the upload. Pure. */
+export function withIntakeFile(current: unknown, questions: IntakeQuestion[], qid: string, file: { id: string; name: string; mime: string; at: string }, now: string): { v: 1; answers: IntakeAnswers } | null {
+  const a = normalizeAnswers(current);
+  if ((a[qid]?.files?.length || 0) >= FILES_PER_QUESTION) return null;
+  if (progressOf(questions, a).files >= FILES_PER_FORM) return null;
+  return { v: 1, answers: { ...a, [qid]: { ...(a[qid] || {}), files: [...(a[qid]?.files || []), file], at: now } } };
+}

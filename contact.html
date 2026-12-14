@@ -109,6 +109,7 @@
 <div class="wrap ct-grid" style="max-width:1120px">
   <div class="ct-form-panel reveal">
     <form id="contactForm" action="https://formspree.io/f/mvznevlo" method="POST" onsubmit="return submitContact(event)">
+      <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"><label for="hp">Leave this field empty</label><input id="hp" name="_hp" type="text" tabindex="-1" autocomplete="off"></div>
       <div class="field"><label for="n">Your name</label><input id="n" name="name" type="text" required autocomplete="name"></div>
       <div class="field"><label for="e">Email address</label><input id="e" name="email" type="email" required autocomplete="email"></div>
       <div class="field"><label for="b">Business name &amp; what you do</label><input id="b" name="business" type="text" autocomplete="organization"></div>
@@ -272,6 +273,7 @@ function submitContact(ev){
     body: JSON.stringify({
       type: "lead_intake",
       source: "website_form",
+      _hp: (document.getElementById('hp') || {}).value || '',   // builder item 690: the trap a person never fills
       name: name,
       email: email,
       subject: "New Website Enquiry from " + name + (business ? " (" + business + ")" : ""),

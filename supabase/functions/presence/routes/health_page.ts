@@ -105,6 +105,7 @@ async function websiteHealthData(site: SiteRow) {
   // the already-collected first-party visits (for the plain-English "what this
   // means" projection — no new tracking, reuses loadVisitAgg).
   const monthAgo = new Date(nowMs - 30 * 86_400_000).toISOString();
+  const straightP = site.custom_domain ? import('../lib/hosting_name.ts').then((m) => m.straightToHost(site)).catch(() => null) : Promise.resolve(null);   // builder item 671
   const [tree, launch, connQ, formQ, snapQ, visits, upQ, sslQ, daysQ, speedQ, firstQ, identQ, locQ, setQ, mem, scoreQ] = await Promise.all([
     siteContentTree(site),
     siteLaunchChecklist(site),
@@ -164,6 +165,7 @@ async function websiteHealthData(site: SiteRow) {
     contact_form_working: arr(formQ).length > 0,
     versions_saved: arr(snapQ).length > 0,
     domain: site.custom_domain || null,
+    domain_straight: await straightP,   // builder item 671: the records point straight at the host
     // Real "online right now" from the latest probe. `typeof === 'boolean'` gates
     // the card: null (never probed) / missing column (pre-0094) → inference.
     online_now: typeof upRow?.uptime_ok === 'boolean' ? upRow.uptime_ok : undefined,

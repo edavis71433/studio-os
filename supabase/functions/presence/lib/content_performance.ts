@@ -60,11 +60,10 @@ function pageLabel(path: string): string {
   if (!path || path === '/' ) return 'home page';
   const seg = path.replace(/^\/|\/$/g, '').split('/')[0].replace(/[-_]+/g, ' ').trim();
   if (!seg) return 'home page';
-  // Common acronyms read best upper-cased; everything else is plain title case.
-  const ACRONYMS = new Set(['faq', 'faqs', 'about us']);
-  const pretty = ACRONYMS.has(seg.toLowerCase())
-    ? seg.toUpperCase()
-    : seg.replace(/\b\w/g, (c) => c.toUpperCase());
+  // Common acronyms keep their own spelling; everything else is plain title case. Builder
+  // item 748 (review L05 #13): "about us" sat in this list, so it read "Your ABOUT US page".
+  const ACRONYMS: Record<string, string> = { faq: 'FAQ', faqs: 'FAQs' };
+  const pretty = ACRONYMS[seg.toLowerCase()] || seg.replace(/\b\w/g, (c) => c.toUpperCase());
   return `${pretty} page`;
 }
 
