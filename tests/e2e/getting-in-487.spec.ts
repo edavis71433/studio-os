@@ -79,7 +79,7 @@ test.describe('item 487 — the invitation opens the door with the studio and th
     await page.goto(`/portal.html?studio=${STUDIO_SITE}#email=${encodeURIComponent('pat+shop@bakery.example')}`);
     await expect(page.locator('#em')).toHaveValue('pat+shop@bakery.example');
     await expect(page.getByRole('heading', { level: 1, name: 'Welcome' })).toBeVisible();
-    await expect(page.locator('#signSub')).toHaveText('Tap the button and we’ll email a 6-digit code to pat+shop@bakery.example. No password to remember.');
+    await expect(page.locator('#signSub')).toHaveText('Tap the button and we’ll email a sign-in code to pat+shop@bakery.example. No password to remember.');
     await expect(page.locator('#firstTime')).toHaveText('Not your email? Type yours above.');
     // the address is gone from the address bar and this tab's history; the studio stays
     expect(page.url()).not.toContain('email');

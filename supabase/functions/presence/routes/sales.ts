@@ -4353,7 +4353,7 @@ export async function sendCustomerInvite(siteId: string, email: string, _isNewLo
   // password fallback keeps ?next=/client.html (whitelisted in set-password.html's
   // NEXT_OK). Self-running workspaces are a different persona (self-serve signup).
   // Builder item 487: the button opens this studio's sign-in page with their email filled in
-  // (inviteDoorUrl), where one tap emails them a 6-digit code. It works any time: the one-use
+  // (inviteDoorUrl), where one tap emails them a code. It works any time: the one-use
   // sign-in link it replaces died within an hour or a day (a Supabase setting), though the studio
   // counts an invite good for 7 days. The door can only email a code to a sign-in that exists with
   // its email confirmed (new sign-ups are off, and an unconfirmed one is sent nothing), which every
@@ -4364,7 +4364,7 @@ export async function sendCustomerInvite(siteId: string, email: string, _isNewLo
   const link = door || magic ? '' : await generateSetPasswordLink(email, `${base}/set-password.html?next=/client.html`);
   const btnStyle = `display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none`;
   const cta = door
-    ? `<p class="cta"><a href="${door}" style="${btnStyle}">Open your client portal →</a></p><p style="font-size:13px;color:#6b6478">The button opens your portal’s sign-in page with your email filled in. Tap “Email me a code” and type the 6-digit code we send you. It works any time, with no password to remember.</p>`
+    ? `<p class="cta"><a href="${door}" style="${btnStyle}">Open your client portal →</a></p><p style="font-size:13px;color:#6b6478">The button opens your portal’s sign-in page with your email filled in. Tap “Email me a code” and type the code we send you. It works any time, with no password to remember.</p>`
     : magic
     // builder item 274 (Nov 22 review): the button works once, for a short while (a Supabase setting, see lib/workspace.ts sendInviteLink); the portal door below works any time
     ? `<p class="cta"><a href="${magic}" style="${btnStyle}">Sign in to your client portal →</a></p><p style="font-size:13px;color:#6b6478">No password to set — this button signs you straight in. It works once, for a short while. After that, open <a href="${base}/portal.html?studio=${siteId}" style="color:#6b6478">your portal’s sign-in page</a>, enter this email address, and we’ll email you a code. Want a password for next time? Use “Forgot your password?” on the sign-in page any time.</p>`

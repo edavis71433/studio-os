@@ -22,7 +22,7 @@ window.supabase = { createClient: function () {
     signInWithOtp: async function (o) { note(['otp', o.email, String(!!(o.options && o.options.shouldCreateUser))]); return { data: {}, error: null }; },
     verifyOtp: async function (o) {
       note(['verify', o.token]);
-      if (o.token !== '123456') return { data: {}, error: { message: 'Token has expired or is invalid' } };
+      if (o.token !== '123456' && o.token !== '12345678') return { data: {}, error: { message: 'Token has expired or is invalid' } };   // 791: 8 digits too
       var s = st(); s.session = { access_token: 'e2e-token', user: { id: 'e2e-owner', email: o.email } }; put(s);
       return { data: { session: s.session }, error: null };
     },
@@ -41,6 +41,19 @@ async function door(page: Page, opts: { signin?: Record<string, boolean> | null;
 }
 
 test.describe('item 230 — signing in with an emailed code', () => {
+  // builder 791 (Dec 14 2026): production's sign-in service emails 8-digit codes, and six boxes cut every one to six
+  test('an 8-digit code, as the sign-in service sends today, goes to the check whole and signs in', async ({ page }) => {
+    await door(page);
+    await page.goto('/portal.html');
+    await page.locator('#em').fill('maria@harbor.example');
+    await page.getByRole('button', { name: 'Email me a code' }).click();
+    await page.locator('#code').fill('12345678');
+    await expect(page.locator('#codePanel .ddsf-boxes span')).toHaveText(['1', '2', '3', '4', '5', '6', '7', '8']);
+    await page.locator('#codeGo').click();
+    await page.waitForURL(/\/client\.html$/);
+    expect((await calls(page)).filter((c) => c.startsWith('verify'))).toEqual(['verify 12345678']);   // all eight digits went to the check
+  });
+
   // builder 709 (review 27 #21b): the door said to write to the platform's support address on every studio's portal
   test('a sign-in with no workspace is told to write to this studio, at its own email', async ({ page }) => {
     await installApp(page, { session: null, api: {
@@ -55,7 +68,7 @@ test.describe('item 230 — signing in with an emailed code', () => {
     await expect(page.locator('#noAccess')).not.toContainText('support@davisdigitalstudio.com');
   });
 
-  test('the code leads: six boxes, a minute between codes, and never a new account', async ({ page }) => {
+  test('the code leads: the code boxes, a minute between codes, and never a new account', async ({ page }) => {
     await page.clock.install();
     await door(page);
     await page.goto('/portal.html');
@@ -64,7 +77,7 @@ test.describe('item 230 — signing in with an emailed code', () => {
     await page.getByRole('button', { name: 'Email me a code' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible();
     await expect(page.locator('#codeSub')).toContainText('maria@harbor.example');
-    await expect(page.locator('#codePanel .ddsf-boxes span')).toHaveCount(6);
+    await expect(page.locator('#codePanel .ddsf-boxes span')).toHaveCount(8);   // builder 791: production's codes are 8 digits
     await expect(page.locator('#code')).toHaveAttribute('autocomplete', 'one-time-code');
     await expect(page.locator('#resend')).toHaveText('Send a new code in 1:00');
     await expect(page.locator('#resend')).toBeDisabled();
