@@ -43,7 +43,7 @@ step(12, 'A failed webhook releases the claim so Stripe retry re-processes', /el
 
 // ── PROVISION + ENTITLEMENT SYNC ──
 step(13, 'checkout.session.completed (subscription) provisions via billing-sync', /String\(obj\.mode \|\| ''\) === 'subscription'[\s\S]*?forwardBillingSync/.test(wh));
-step(14, 'A provision failure is logged loud + specific (observability)', /\[billing-sync\] provision FAILED client=/.test(commerce));
+step(14, 'A subscription with nothing to provision is logged loud + specific (observability; sales item 362: self-serve sign-up is closed)', /self-serve sign-up is closed: nothing provisioned/.test(commerce) && /nothing provisioned \(self-serve sign-up is closed\)/.test(commerce));
 step(15, 'subscription.* lifecycle syncs through ONE entitlement writer', /export async function applyEntitlementPatch/.test(sync) && !/async function applyEntitlementPatch/.test(commerce));
 
 // ── PAST-DUE / GRACE ──

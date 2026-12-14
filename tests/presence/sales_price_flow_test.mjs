@@ -201,7 +201,7 @@ async function main() {
     ok('the deal value fills from the proposal’s final total, after discount and tax ($2,916)', row('presence_deals', DEAL).expected_value_cents === 291600 && proposalTotals(LINES_DT).total_cents === 291600, String(row('presence_deals', DEAL).expected_value_cents));
     const dec = evs(DEAL, 'proposal_decided');
     ok('the change is on the deal’s record: the decision event carries value_backfilled_cents', dec.length === 1 && dec[0].site_id === SITE_A && dec[0].detail.decision === 'accepted' && dec[0].detail.value_backfilled_cents === 291600, JSON.stringify(dec));
-    ok('the deal moves on to the agreement stage', row('presence_deals', DEAL).stage === 'contract');
+    ok('the deal waits at its proposal stage until an agreement goes out (sales item 369: it moved to Agreement out with none written)', row('presence_deals', DEAL).stage === 'proposal');
     // sales item 136: the deal's history (the record's timeline, read through the real route) says so
     const story = (await asA('GET', `/sales/deals/${DEAL}`)).body?.data?.timeline || [];
     // sales item 293: the accept line says the total, and that it became the deal's value, once
@@ -264,7 +264,7 @@ async function main() {
     world({ presence_deals: [dealRow(DEAL, SITE_A)], presence_proposals: [propRow(PROP, DEAL, SITE_A, 'sent', LINES_DT)] });
     trip = (m, p) => m === 'PATCH' && p.startsWith('/rest/v1/presence_deals?') && p.includes('expected_value_cents=eq.0');
     r = await decide(PROP, await tok('proposal', PROP));
-    ok('a fill that fails can’t sink the accept: 200, accepted, moved on, and nothing claims a value', r.status === 200 && row('presence_proposals', PROP).status === 'accepted' && row('presence_deals', DEAL).stage === 'contract' && row('presence_deals', DEAL).expected_value_cents === 0 && !('value_backfilled_cents' in (evs(DEAL, 'proposal_decided')[0]?.detail || {})) && trip === null, short(r));
+    ok('a fill that fails can’t sink the accept: 200, accepted, moved on, and nothing claims a value', r.status === 200 && row('presence_proposals', PROP).status === 'accepted' && row('presence_deals', DEAL).stage === 'proposal' && row('presence_deals', DEAL).expected_value_cents === 0 && !('value_backfilled_cents' in (evs(DEAL, 'proposal_decided')[0]?.detail || {})) && trip === null, short(r));
 
     // another studio's proposal pointing at this studio's deal: accepting it touches nothing here
     world({ presence_deals: [dealRow(DEAL, SITE_A), dealRow(DEAL_B, SITE_B)], presence_proposals: [propRow(PROP_B, DEAL, SITE_B, 'sent', LINES_DT)] });

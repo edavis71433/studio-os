@@ -109,9 +109,18 @@ function driftsFrom(stored: any, patch: EntitlementPatch): string[] {
   if (patch.plan && norm(stored.plan) !== norm(patch.plan)) diffs.push(`plan ${stored.plan}→${patch.plan}`);
   if (norm(stored.cancel_at_period_end) !== norm(patch.cancel_at_period_end)) diffs.push('cancel_at_period_end');
   if (graceState(stored.grace_until) !== graceState(patch.grace_until)) diffs.push('grace_until');
-  // period end can legitimately advance on renewal — treat only a value change as drift
-  if (norm(stored.current_period_end) !== norm(patch.current_period_end)) diffs.push('current_period_end');
+  // period end can legitimately advance on renewal — treat only a value change as drift. Compared as moments:
+  // the database answers "2026-12-01T00:00:00+00:00" and Stripe's works out as "2026-12-01T00:00:00.000Z", so a
+  // string compare "corrected" every subscription on every run (Dec 13 2026 review, L02 #11; sales item 362)
+  if (!sameMoment(stored.current_period_end, patch.current_period_end)) diffs.push('current_period_end');
   return diffs;
+}
+/** Two times as the same moment: both empty, or both readable and equal. Pure. */
+export function sameMoment(a: unknown, b: unknown): boolean {
+  const none = (v: unknown) => v === undefined || v === null || v === '';
+  if (none(a) || none(b)) return none(a) && none(b);
+  const ta = Date.parse(String(a)), tb = Date.parse(String(b));
+  return Number.isFinite(ta) && Number.isFinite(tb) ? ta === tb : String(a) === String(b);
 }
 
 export interface ReconcileResult { checked: number; corrected: number; errors: number; skipped_no_stripe: boolean }

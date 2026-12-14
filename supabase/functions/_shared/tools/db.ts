@@ -33,6 +33,15 @@ export async function insert<T = Record<string, unknown>>(table: string, row: Re
   return (Array.isArray(rows) ? rows[0] : rows) as T;
 }
 
+/** A guarded write that answers the rows it changed: [] when the guard in `path` matched none
+ *  (sales item 342: claim first, so two presses can't both act). Throws on a failed write. */
+export async function patchReturning<T = Record<string, unknown>>(path: string, fields: Record<string, unknown>): Promise<T[]> {
+  const r = await call(path, { method: 'PATCH', headers: headers({ Prefer: 'return=representation' }), body: JSON.stringify(fields) });
+  if (!r.ok) throw new Error(`patch ${path.split('?')[0]} ${r.status}`);
+  const rows = await r.json();
+  return Array.isArray(rows) ? rows : [];
+}
+
 export async function patch(path: string, fields: Record<string, unknown>): Promise<void> {
   const r = await call(path, { method: 'PATCH', headers: headers({ Prefer: 'return=minimal' }), body: JSON.stringify(fields) });
   if (!r.ok) throw new Error(`patch ${path.split('?')[0]} ${r.status}`);

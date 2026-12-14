@@ -13,6 +13,9 @@
 //   who-owns-what.txt        the accounts to hand over, with a step for each
 // Pure: routes/handover_pack.ts reads the rows and the files; these shape the words.
 import { toCsv } from './zip_csv.ts';
+import { todayIn } from './special_dates.ts';   // sales item 363: the studio's day
+import { invoiceNotSent } from './money_state.ts';
+import { STUDIO_DEFAULT_TZ } from './studio_clock.ts';
 
 export const PACK_MAX_FILE = 12 * 1024 * 1024;     // one file larger than this comes as a link
 export const PACK_MAX_FILES_TOTAL = 30 * 1024 * 1024;   // and so does everything past this, so the pack stays a download (the website's own photo sizes come on top)
@@ -62,15 +65,20 @@ export function customerCsvs(x: { submissions: any[]; appointments: any[]; revie
   ];
 }
 
-/** invoices-from-us.csv: what the studio billed the client, a part payment under its invoice. */
-export function invoicesCsv(rows: any[], numberLabel: (n: unknown) => string): { text: string; count: number } {
+/** invoices-from-us.csv: what the studio billed the client, a part payment under its invoice.
+ *  Sales item 363 (Dec 13 2026 review, L06 #7): only invoices that went out; "Sent" is the day it first went out
+ *  (first_sent_at), not the day the row was made; and every day is the studio's (`tz`), not London's. A draft the
+ *  client was never sent was listed as "Open", and a leaving client read an invoice they never received as owed. */
+export function invoicesCsv(rows: any[], numberLabel: (n: unknown) => string, tz?: string | null): { text: string; count: number } {
   const byId = new Map(rows.map((r) => [String(r.id), r]));
-  const list = rows.filter((r) => r.status !== 'void' && r.status !== 'canceled')
-    .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  const dayOf = (iso: unknown) => { const s = String(iso || ''); if (!s) return ''; if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; return todayIn(s, tz || STUDIO_DEFAULT_TZ) || s.slice(0, 10); };
+  const paidToward = new Set(rows.filter((r) => r.payment_for && r.status === 'paid').map((r) => String(r.payment_for)));   // money came in on it: it is the client's
+  const list = rows.filter((r) => r.status !== 'void' && r.status !== 'canceled' && (!invoiceNotSent(r) || paidToward.has(String(r.id))))
+    .sort((a, b) => String(a.first_sent_at || a.created_at || '').localeCompare(String(b.first_sent_at || b.created_at || '')));
   return { count: list.filter((r) => !r.payment_for).length, text: toCsv(['Number', 'What for', 'Amount', 'Status', 'Sent', 'Due', 'Paid on', 'How paid'],
     list.map((r) => {
       const parent = r.payment_for ? byId.get(String(r.payment_for)) : null;
-      return [numberLabel((parent || r).number), parent ? `Part payment toward ${String(parent.title || 'an invoice')}` : r.title, dollars(r.amount_cents), r.status === 'paid' ? 'Paid' : r.processing_since ? 'Payment on its way' : 'Open', day(r.created_at), day(r.due_date), day(r.paid_at), r.paid_method || (r.status === 'paid' ? 'Card or bank, through Stripe' : '')];
+      return [numberLabel((parent || r).number), parent ? `Part payment toward ${String(parent.title || 'an invoice')}` : r.title, dollars(r.amount_cents), r.status === 'paid' ? 'Paid' : r.processing_since ? 'Payment on its way' : 'Open', dayOf(r.first_sent_at || (parent ? '' : r.created_at)), dayOf(r.due_date), dayOf(r.paid_at), r.paid_method || (r.status === 'paid' ? 'Card or bank, through Stripe' : '')];
     })) };
 }
 

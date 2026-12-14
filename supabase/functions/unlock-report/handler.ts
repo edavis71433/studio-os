@@ -12,7 +12,7 @@
 // holds the page. The usage log's note records what was actually sent.
 
 import { CALENDLY_URL, LIMITS, TOOL_NAMES, reportUrl, toolsCors, toolsJson, type ToolId } from '../_shared/tools/config.ts';
-import { dbReady, getReport, insert, patch, enc } from '../_shared/tools/db.ts';
+import { dbReady, getReport, insert, patch, patchReturning, enc } from '../_shared/tools/db.ts';
 import { clientIp, hashId, isEmail, logUsage, rateHit } from '../_shared/tools/guard.ts';
 import { publicReport } from '../_shared/tools/report_view.ts';
 import { reportReadyEmail, sendEmail } from '../_shared/tools/email.ts';
@@ -82,18 +82,29 @@ export async function handler(req: Request): Promise<Response> {
   const input = (row.input || {}) as Record<string, unknown>;
   const name = clip(body.name, 120);
   let lead: Record<string, unknown>;
+  // sales item 342 (L16 #15): the report is unlocked first, by a guarded write, and only the press that unlocked it
+  // saves the lead and sends the emails. Two presses close together both saw "locked" and both saved a lead, emailed
+  // the report and alerted the studio; and a lead saved before a failed unlock was saved again on the retry
+  const unlockedAt = new Date().toISOString();
+  let claimed: Record<string, unknown>[];
+  try { claimed = await patchReturning(`tool_reports?id=eq.${enc(reportId)}&unlocked=not.is.true&select=id`, { unlocked: true, unlocked_at: unlockedAt }); }
+  catch { return toolsJson(req, { error: 'unavailable', message: 'Something went wrong on our side. Try again in a minute.' }, 503); }
+  if (!claimed.length) {
+    const now = await getReport(reportId).catch(() => null);
+    return toolsJson(req, { ok: true, already_unlocked: true, emailed: false, report: publicReport(now || { ...row, unlocked: true }) });
+  }
   try {
     lead = await insert('tool_leads', {
       email, name, source_tool: tool, consent_marketing: body.consent_marketing === true,
       business_name: clip(input.business_name, 200), business_type: clip(input.business_type, 80),
       city: clip(input.city, 120), website_url: clip(input.url, 500),
     });
-    const unlockedAt = new Date().toISOString();
-    await patch(`tool_reports?id=eq.${enc(reportId)}`, { unlocked: true, unlocked_at: unlockedAt, lead_id: lead.id });
-    row = { ...row, unlocked: true, unlocked_at: unlockedAt, lead_id: lead.id };
   } catch {
+    await patch(`tool_reports?id=eq.${enc(reportId)}&unlocked_at=eq.${enc(unlockedAt)}`, { unlocked: false, unlocked_at: null }).catch(() => {});   // the unlock comes off, so a try again works
     return toolsJson(req, { error: 'unavailable', message: 'Something went wrong on our side. Try again in a minute.' }, 503);
   }
+  await patch(`tool_reports?id=eq.${enc(reportId)}`, { lead_id: lead.id }).catch(() => {});   // the lead is saved and the report open; the link back is a nicety
+  row = { ...row, unlocked: true, unlocked_at: unlockedAt, lead_id: lead.id };
 
   const view = publicReport(row);
 

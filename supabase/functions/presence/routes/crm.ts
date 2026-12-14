@@ -246,8 +246,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   for (const [list, kind, word] of [[proposals, 'proposal', 'Proposal'], [estimates, 'estimate', 'Estimate'], [agreements, 'agreement', 'Agreement']] as Array<[any[], string, string]>) {
     for (const x of list) add({ kind, group: 'deals', label: String(x.title || word), sub: [word, DOC_WORD[kind][String(x.status)] || '', shortDate(x.created_at)].filter(Boolean).join(' · '), href: dealHref(x.deal_id) });
   }
-  // the number on every invoice found (sales item 120): what the client reads off their copy
-  for (const v of invoices) add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — $${Math.round((Number(v.amount_cents) || 0) / 100).toLocaleString('en-US')}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), v.status === 'open' ? 'awaiting payment' : String(v.status || '')].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
+  // the number on every invoice found (sales item 120): what the client reads off their copy; its cents when it
+  // has any (sales item 343, L12 #14: $1,249.50 read "$1,250")
+  const usdCents = (cents: unknown) => { const c = Math.max(0, Math.round(Number(cents) || 0)); return '$' + Math.floor(c / 100).toLocaleString('en-US') + (c % 100 ? '.' + String(c % 100).padStart(2, '0') : ''); };
+  for (const v of invoices) add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — ${usdCents(v.amount_cents)}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), v.status === 'open' ? 'awaiting payment' : String(v.status || '')].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
   // item 76 rides along: Pipeline listens for #outstanding — #receivables opened the board and stopped
   if (moneyWord) add({ kind: 'page', group: 'money', label: 'Who owes you', sub: 'Pipeline · outstanding invoices', href: '/pipeline.html#outstanding' });
   for (const p of projects) add({ kind: 'project', group: 'projects', label: String(p.name || 'Project'), sub: 'Project', href: `/crm.html?project=${p.id}&tab=delivery` });

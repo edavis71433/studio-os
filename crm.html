@@ -1987,13 +1987,36 @@ function leftOfProposal(){
   return {total,billed,left:Math.max(0,total-billed)};
 }
 // what the deal's invoices bill of the job: a part payment counts with its invoice, and the late fees and
-// costs an invoice carried are no piece of the job's price (sales item 220)
-function billedOnDeal(){
-  const inv=((DEAL&&DEAL.invoices)||[]).filter(v=>(v.status==='open'||v.status==='paid')&&!v.recurring_id);
+// costs an invoice carried are no piece of the job's price (sales item 220). Sales item 343: only money the
+// studio kept counts. A refund (Stripe's or by hand) or a lost dispute comes off, the late fee and costs
+// first; a dispute still open counts until it is decided. Mirrors lib/invoice_billing.ts billedGroups and
+// moneyBackWords (tests/presence/money_r9_test.mjs runs both on one table).
+function billedGroupsOnDeal(){
+  const inv=((DEAL&&DEAL.invoices)||[]).filter(v=>v&&(v.status==='open'||v.status==='paid')&&!v.recurring_id&&!v.deleted_at);
   const costOn={};((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
-  const ids=new Set(inv.map(v=>v.id)),grp={};
-  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)?v.payment_for:v.id;const g=grp[k]||(grp[k]={w:0,x:0});g.w+=Number(v.amount_cents)||0;if(k===v.id)g.x+=(Number(v.late_fee_cents)||0)+(costOn[v.id]||0);});
-  return Object.keys(grp).reduce((a,k)=>a+Math.max(0,grp[k].w-grp[k].x),0);
+  const c=(x)=>Math.max(0,Math.round(Number(x)||0)),rets=((DEAL&&DEAL.returns)||[]).filter(r=>r&&r.kind==='dispute'&&r.invoice_id);
+  const disputed=(v,st,f)=>{const mine=rets.filter(r=>String(r.invoice_id)===String(v.id)&&r.status===st);const left=Math.max(0,c(v.amount_cents)-c(v.refunded_cents));if(mine.length)return Math.min(left,mine.reduce((a,r)=>a+c(r[f]),0));return v.dispute_status===st?left:0;};
+  const ids=new Set(inv.map(v=>v.id)),grp={},order=[];
+  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)&&v.payment_for!==v.id?v.payment_for:v.id;let g=grp[k];if(!g){g=grp[k]={id:k,row:null,w:0,x:0,r:0,l:0,o:0};order.push(k);}g.w+=c(v.amount_cents);g.r+=c(v.refunded_cents);g.l+=disputed(v,'lost','counted_cents');g.o+=disputed(v,'open','amount_cents');if(k===v.id){g.row=v;g.x+=c(v.late_fee_cents)+c(costOn[v.id]);}});
+  return order.map(k=>{const g=grp[k],all=Math.max(0,g.w-g.x),job=Math.min(all,Math.max(0,g.w-g.r-g.l));return {id:g.id,row:g.row,whole:g.w,extra:g.x,job,back:all-job,stake:Math.min(job,g.o),refunded:g.r,lost:g.l};});
+}
+function billedOnDeal(){return billedGroupsOnDeal().reduce((a,g)=>a+g.job,0);}
+// sales item 343: the "+ Invoice" form names money that went back, and a dispute still open, before anything is sent
+function moneyBackWords(){
+  const rets=((DEAL&&DEAL.returns)||[]).filter(Boolean),tz=(DEAL&&DEAL.studio_tz)||'America/Los_Angeles';
+  const m=(c)=>{const w=Math.floor(c/100),p=c%100;return '$'+String(w).replace(/\B(?=(\d{3})+(?!\d))/g,',')+(p?'.'+String(p).padStart(2,'0'):'');};
+  const no=(n)=>{const v=Math.trunc(Number(n));return v>0?' #'+String(v).padStart(4,'0'):'';};
+  const day=(at)=>{const t=Date.parse(String(at||''));if(!isFinite(t))return '';try{return new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:tz}).format(new Date(t));}catch(_){return '';}};
+  const out=[],stakes=[];let refunds=0;
+  billedGroupsOnDeal().forEach(g=>{const r=g.row||{},what=(r.purpose==='deposit'?'deposit':'invoice')+no(r.number);
+    if(g.back>0){const all=g.back===Math.max(0,g.whole-g.extra);
+      const last=(kind,ok,f)=>rets.filter(x=>x.kind===kind&&String(x.invoice_id||'')===g.id&&ok(String(x.status||''))).map(x=>String(x[f]||x.happened_at||'')).sort().pop()||'';
+      if(g.refunded>0&&!g.lost){const on=day(last('refund',s=>s==='succeeded'||s==='pending','happened_at'));out.push(`${all?`The ${m(g.back)} ${what}`:`${m(g.back)} of the ${what}`} was refunded${on?' on '+on:''}, so it is left to bill again.`);refunds++;}
+      else if(g.lost>0&&!g.refunded){const on=day(last('dispute',s=>s==='lost','closed_at'));out.push(`The dispute on ${what} was lost${on?' on '+on:''}, so its ${m(g.back)} is left to bill again.`);}
+      else{out.push(`${m(g.back)} of the ${what} went back to the client, so it is left to bill again.`);refunds++;}}
+    if(g.stake>0)stakes.push(`A dispute on ${what} is still open. If it is lost, ${m(g.stake)} more will be left to bill.`);});
+  if(refunds)out.push(refunds>1?'If a refund was a discount, type a smaller amount.':'If that refund was a discount, type a smaller amount.');
+  return out.concat(stakes);
 }
 // sales item 242: what is agreed and not billed yet. An accepted proposal says it (leftOfProposal); with
 // none, a deal agreed on its value (won, made a customer, or an agreement signed) is billed against that
@@ -2102,7 +2125,10 @@ function editForm(row,v){
   if(open){const same=open.getAttribute('data-for')===v.id;clear();if(same)return;}
   const inv=(DEAL&&DEAL.invoices)||[]; const parts=inv.filter(x=>x.payment_for===v.id&&x.status==='paid').reduce((a,b)=>a+(b.amount_cents||0),0);
   const no=invNo(v.number)||'this invoice'; const sent=!!(v.stripe_url||v.first_sent_at||Number(v.link_gen)>0);
-  const lines=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
+  const lines0=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
+  // sales item 341 (review 04 opt5): the late fee's line stays out of Change and rides along as it is; Waive takes it off
+  const fee=Number(v.late_fee_cents)||0, feeLine=fee>0&&lines0.length>1?lines0.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
+  const lines=feeLine?lines0.filter(l=>l!==feeLine):lines0;
   const c=DEAL.contact||REC.header||{}; const first=callName(c.name);
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform editform docform" role="group" aria-labelledby="ef-h" data-for="${esc(v.id)}"><p class="pf-h" id="ef-h">Change ${esc(no)} · the number stays</p>
@@ -2110,12 +2136,13 @@ function editForm(row,v){
     <div class="docf-lines" id="ef-lines">${lines.map((l,i)=>docLine(l,i)).join('')}</div>
     ${parts>0?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${esc(fmtC(parts))} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.</p>`:'<button type="button" class="link-btn" id="ef-add">+ another line</button>'}
     <div class="brow2" style="margin-top:10px"><label>Due (blank = on receipt)<input type="date" id="ef-due" value="${esc(String(v.due_date||'').slice(0,10))}"></label><label>Note on the invoice (optional)<input type="text" id="ef-note" maxlength="300" value="${esc(v.description||'')}"></label></div>
+    ${feeLine&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Its late fee of ${esc(fmtC(fee))} stays on it: Waive the late fee takes it off.</p>`:''}
     <div class="docf-total"><span>Amount due</span><b id="ef-total">${esc(fmtC(v.amount_cents))}</b></div>
     ${sent?`<label class="pf-rcpt"><input type="checkbox" id="ef-resend" checked> Send the corrected copy to ${esc(first||'them')} (same number)</label>`:''}
     <div class="bacts"><button type="button" id="ef-cancel">Cancel</button><button type="button" class="primary" id="ef-go">Save changes</button></div></div>`;
   const box=host.firstElementChild, ls=$('ef-lines');
   if(parts>0)ls.querySelectorAll('input,button').forEach(el=>{el.disabled=true;});
-  const total=()=>{$('ef-total').textContent=fmtC(docLines(ls).reduce((n,l)=>n+l.amount_cents,0));};
+  const total=()=>{$('ef-total').textContent=fmtC(docLines(ls).reduce((n,l)=>n+l.amount_cents,0)+(feeLine?fee:0));};
   const add=$('ef-add'); if(add)add.addEventListener('click',()=>{ls.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},ls.children.length));ls.lastElementChild.querySelector('.dl-l').focus();total();});
   ls.addEventListener('input',total);
   ls.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x||parts>0)return;if(ls.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
@@ -2125,7 +2152,7 @@ function editForm(row,v){
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked)};
-    if(parts===0){const l=docLines(ls);if(l.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,0);if(l.length>1)body.lines=l;else body.lines=null;}
+    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,0);if(l.length>1)body.lines=l;else body.lines=null;}
     go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'?today='+recTodayYmd(),'PATCH',body);
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');go.disabled=false;return;}
@@ -2191,14 +2218,19 @@ function billingForm(kind){
   if(kind==='statement'){statementForm(host,d);return;}
   if(kind==='cost'){costForm(host,d);return;}
   if(kind==='retainer'){
-    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year">year</option></select></label></div><div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
+    // sales item 349: the plan they accepted fills it in (amount and how often)
+    const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
+    const rec=acc&&Array.isArray(acc.line_items)?((acc.line_items.find(el=>el&&typeof el==='object'&&el.__meta__)||{}).__meta__||{}).recurring:null;
+    const recC=rec&&Number(rec.cents)>0?Math.round(Number(rec.cents)):0,recY=rec&&rec.every==='year';
+    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
   }else{
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
     const lp=leftOfProposal();
     // sales item 242: with no proposal, what's left of a deal agreed on its value is filled in (the server can't work it out)
     const lb=!lp&&!dep&&kind==='invoice'?leftToBill():null,fill=lb&&lb.left>=50?lb:null;
     // item 107 (J2): blank bills what's LEFT of the accepted proposal — the hint says how much
-    const hint=fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`;
+    const back=!dep&&!prop&&!est?moneyBackWords():[];   // sales item 343
+    const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
     const first=dep?{label:'Deposit',qty:1,amount_cents:0,placeholder:'500'}:{label:'',qty:1,amount_cents:fill?fill.left:0,placeholder:(!prop&&!est&&lp&&lp.left>=50?String(lp.left/100):'2500')};
     const label=dep?'Deposit request':prop?'Proposal':est?'Estimate':'Invoice';
     const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From ${esc((IDENT_NAME||'your studio'))} · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
@@ -2259,6 +2291,7 @@ function billingForm(kind){
     const due=$('bf-due').value; if(due)body.due_date=due;
     const note=($('bf-note').value||'').trim(); if(note)body.description=note;
     if(ev&&ev.detail&&ev.detail.save)body.send=false;   // saved as a draft: not sent, and numbered only once it goes out (sales items 141, 296)
+    if(!dep&&moneyBackWords().length)body.money_back_seen=true;   // sales item 343: the form named the money that went back
     await sendMoney(body,host);
   });
 }
@@ -2380,6 +2413,8 @@ async function sendMoney(body,host){
   // already sent (already_open). Nothing goes out until the operator picks: resend THAT invoice
   // (its own send route, which never makes a new one) or send another.
   const why=r.status===409&&r.body&&r.body.error;
+  // sales item 343: money went back on the deal since the form opened; say it, then bill it only on a yes
+  if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:r.body.message||'',yes:'Bill '+fmtC(r.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true},host);const g=$('bf-go');if(g)g.disabled=false;return;}
   if((why==='amount_mismatch'||why==='already_open')&&host){
     const open=r.body.open_invoice||{}; const want=Number(r.body.amount_cents)||body.amount_cents||0;
     host.innerHTML=`<div class="bform" role="alert"><p style="font-size:13.5px;margin:0 0 10px">${esc(r.body.message||'An open invoice already exists on this deal.')} If you send another, both links stay payable until one is paid.</p><div class="bacts"><button type="button" id="bf-resend">Resend the ${esc(fmtC(open.amount_cents))} ${body.purpose==='deposit'?'deposit request':'invoice'}</button><button type="button" class="primary" id="bf-force">${why==='already_open'?(body.send===false?'Save another':'Send another'):`Send another for ${esc(fmtC(want))}`}</button></div></div>`;

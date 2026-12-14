@@ -21,8 +21,11 @@
 // checks, the forward window, the zone read): 5.338 MB against main's 5.310 (f02914d4). The map's drawing
 // (lib/map_picture.ts, lib/place_map.ts, the icon writer) and the form check (lib/forms_contact.ts) load only
 // when used. The figure is 5.35 MB.
+// Dec 13, round nine: the money fixes (PR 704) grew the billing helpers by about 17 kB. The Inbox's money in this
+// week was the only every-wake route that loaded them, so it now asks for lib/invoice_billing.ts and
+// lib/money_returns.ts when it counts: about 5.334 MB against main's 5.338 (960c44fd). The figure stays 5.35 MB.
 const MAX_COLD_START_BYTES = 5_350_000;
-const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
+const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts'];
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
