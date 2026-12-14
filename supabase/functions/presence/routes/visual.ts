@@ -73,8 +73,13 @@ export async function handleVisualGenerate(req: Request, site: SiteRow, principa
     await svc(`presence_visual_plans?id=eq.${row.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'failed' }) });
     return json({ error: run.reason || 'failed', message: run.reason === 'not_available' ? NOT_AVAILABLE : 'That didn’t come through — nothing was saved. Please try again.' }, run.reason === 'not_available' ? 503 : 502, cors);
   }
-  await attachVariations(site.id, row.id, run.images, run.model, plan.width, plan.height);
-  recordImageUsage({ siteId: site.id, clientId: site.client_id, agent: 'visual' }, run.model, (run.images || []).length).catch(() => {}); // meter cost
+  // builder item 746 (review L16 #10): only options really kept count, and are charged
+  const kept = await attachVariations(site.id, row.id, run.images, run.model, plan.width, plan.height);
+  if (!kept.length) {
+    await svc(`presence_visual_plans?id=eq.${row.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'failed' }) }).catch(() => null);
+    return json({ error: 'save_failed', message: 'The pictures didn’t save, so nothing was charged. Please try again.' }, 502, cors);
+  }
+  recordImageUsage({ siteId: site.id, clientId: site.client_id, agent: 'visual' }, run.model, kept.length).catch(() => {}); // meter cost
   return json({ data: await withPreviews(await getVisualPlan(site.id, row.id)) }, 200, cors);
 }
 
@@ -101,8 +106,10 @@ async function regenerate(site: SiteRow, id: string, extraInstruction: string, c
   const plan = planGeneration({ kind: existing.kind, subject, brand: existing.brand_snapshot });
   const run = await runVariations(plan, model, count);
   if (!run.ok) return json({ error: run.reason || 'failed', message: run.reason === 'not_available' ? NOT_AVAILABLE : 'That didn’t come through — your earlier options are untouched.' }, run.reason === 'not_available' ? 503 : 502, cors);
-  await attachVariations(site.id, id, run.images, run.model, plan.width, plan.height);
-  recordImageUsage({ siteId: site.id, clientId: site.client_id, agent: 'visual' }, run.model, (run.images || []).length).catch(() => {});
+  // builder item 746 (review L16 #10): "More options" answered success, and charged, with nothing stored
+  const kept = await attachVariations(site.id, id, run.images, run.model, plan.width, plan.height);
+  if (!kept.length) return json({ error: 'save_failed', message: 'The new options didn’t save, so nothing was charged. Your earlier options are untouched.' }, 502, cors);
+  recordImageUsage({ siteId: site.id, clientId: site.client_id, agent: 'visual' }, run.model, kept.length).catch(() => {});
   return json({ data: await withPreviews(await getVisualPlan(site.id, id)) }, 200, cors);
 }
 

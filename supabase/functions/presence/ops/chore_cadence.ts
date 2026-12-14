@@ -52,6 +52,20 @@ export const DAY_STARTS_UTC_HOUR = 16;
 /** How long a claim holds before another run may take the chore: longer than a run, shorter than a slot. */
 export const CLAIM_LEASE_SECONDS = 20 * 60;
 
+// ── Builder item 751 (Dec 13 review, 06 #6): "every 6 hours" inside an hourly slot ──
+// An hourly chore runs at the first tick of its hour, anywhere from a few seconds to a few minutes in.
+// A chore with its own "every 6 hours" or "once a day" test compared the full 6 or 24 hours with its
+// last run, so a run that started a minute earlier in its hour than the last one waited a whole hour
+// more, and the chore slipped an hour later each time (seen live: the credits watch at 00:07, 07:02,
+// 14:01...). A chore judged by its own interval allows SLOT_GRACE_MS, a little more than the spread of
+// a tick's start inside its hour, so it keeps its hours.
+export const SLOT_GRACE_MS = 20 * 60_000;
+/** Is a chore last run at `lastIso` due again, every `everyMs`, at `nowMs`? Never run: due. Pure. */
+export function dueAgain(lastIso: string | null | undefined, everyMs: number, nowMs: number): boolean {
+  const last = Date.parse(String(lastIso || ''));
+  return !Number.isFinite(last) || nowMs - last >= everyMs - SLOT_GRACE_MS;
+}
+
 /** The slot a cadence is in at `nowMs`: the UTC hour ("2026-12-06T17"), or the day that began at
  *  DAY_STARTS_UTC_HOUR ("2026-12-06"); '' for every run. Pure. */
 export function slotFor(cadence: Cadence, nowMs: number): string {

@@ -141,7 +141,7 @@ const ws = read('supabase/functions/presence/routes/workspace.ts');
 // final pass (Nov 8, batch B): a page boot shows the KEPT total and never builds the list itself
 ok('the bell at studio level is that total — the kept one; a page boot never builds the list', /if \(agencyMember && !scopedName && seesFull\)[\s\S]{0,900}keptStudioNeedsTotal\(/.test(ws) && !/computeStudioNeeds|studioNeedsTotal\(/.test(ws));
 ok('the feed at studio level drops the website rows', /if \(member\) return studioLevelFeed\(data\)/.test(ws));
-ok('the feed reads enough notices for the list (30, not 10)', /presence_plan_notices\?site_id=eq\.\$\{site\.id\}&status=eq\.active&select=id,kind,period,headline,body,created_at&order=created_at\.desc&limit=30/.test(ws));
+ok('the feed reads the same 100 notices the bell counts, so each can be opened (builder item 745; it was 30, then 10 before that)', /presence_plan_notices\?site_id=eq\.\$\{site\.id\}&status=eq\.active&select=id,kind,period,headline,body,created_at&order=created_at\.desc,id\.desc&limit=100/.test(ws));
 const shell = read('shell.js');
 // sales item 222: on the device's own day, as Home asks (bellDay), so the two counts agree after 4 pm in Burbank
 ok('the bell\'s Needs-you tab lists the same rows at studio level', /studioLevel \? api\('\/agency\/needs-you\?' \+ bellDay\(\)\)/.test(shell) && /function studioBellRows\(d, ny\)/.test(shell));

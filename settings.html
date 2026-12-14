@@ -2807,7 +2807,7 @@ async function saveSignIn(key, on) {
 //    PUT and DELETE /agency/portal/pages/:id and /agency/portal/links/:id). A page has a title,
 //    words, links, videos and files, and who sees it; a quick link goes to a web address or a
 //    place in the portal. Each saves on its own. Studio level only. ──
-let PAGESET = null, PAGES_ASKED = null, PG_EDIT = null, LK_EDIT = null, PG_FILES = null, PG_ADD_KIND = '';
+let PAGESET = null, PAGES_ASKED = null, PG_EDIT = null, LK_EDIT = null, PG_FILES = null, PG_FILES_FULL = false, PG_ADD_KIND = '';
 const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)));
 const openDlg = (d) => { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); };
 const closeDlg = (d) => { if (d.close) d.close(); else d.removeAttribute('open'); };
@@ -2900,8 +2900,9 @@ async function startAdd(kind) {
     const all = (r.ok && r.body && r.body.data && r.body.data.assets) || null;
     if (!all) { list.innerHTML = '<p class="how">Your Files couldn’t load just now.</p>'; return; }
     PG_FILES = all.filter((a) => a && a.id && a.client_private !== true);   // a file private to one client never goes on a page
+    PG_FILES_FULL = all.length >= 60;   // builder item 745: the newest 60 only, and the list says so
   }
-  list.innerHTML = PG_FILES.length ? PG_FILES.map((a) => `<button type="button" class="btn sm" data-file="${esc(a.id)}">${esc(a.name || 'A file')}</button>`).join('') : '<p class="how">No files yet. Upload them in Files first.</p>';
+  list.innerHTML = PG_FILES.length ? PG_FILES.map((a) => `<button type="button" class="btn sm" data-file="${esc(a.id)}">${esc(a.name || 'A file')}</button>`).join('') + (PG_FILES_FULL ? '<p class="how">These are your newest 60 files. Older ones aren’t shown here.</p>' : '') : '<p class="how">No files yet. Upload them in Files first.</p>';
   list.querySelectorAll('[data-file]').forEach((b) => b.addEventListener('click', () => {
     const a = PG_FILES.find((x) => x.id === b.getAttribute('data-file')); if (!a) return;
     PG_EDIT.items.push({ kind: 'file', label: String(a.name || 'A file').slice(0, 80), media_id: a.id });

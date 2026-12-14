@@ -9,7 +9,7 @@
 //                                     a saved version (nothing is ever lost)
 // No new validator, no new monitoring, no duplicated logic.
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, readAll } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import { siteContentTree } from './room.ts';
@@ -105,6 +105,7 @@ async function websiteHealthData(site: SiteRow) {
   // the already-collected first-party visits (for the plain-English "what this
   // means" projection — no new tracking, reuses loadVisitAgg).
   const monthAgo = new Date(nowMs - 30 * 86_400_000).toISOString();
+  const straightP = site.custom_domain ? import('../lib/hosting_name.ts').then((m) => m.straightToHost(site)).catch(() => null) : Promise.resolve(null);   // builder item 671
   const [tree, launch, connQ, formQ, snapQ, visits, upQ, sslQ, daysQ, speedQ, firstQ, identQ, locQ, setQ, mem, scoreQ] = await Promise.all([
     siteContentTree(site),
     siteLaunchChecklist(site),
@@ -123,7 +124,8 @@ async function websiteHealthData(site: SiteRow) {
     // List item 151, each best-effort (before migration 0160 the first two 400 and the card
     // leaves them out): the uptime tally, the visitors' speed, and the go-live facts.
     svc(`presence_uptime_days?site_id=eq.${site.id}&day=gte.${monthAgo.slice(0, 10)}&select=day,checks,ok_checks`).catch(() => ({ ok: false, json: null as any })),
-    svc(`presence_visits?site_id=eq.${site.id}&kind=eq.leave&lcp_ms=not.is.null&ts=gte.${monthAgo}&select=path,device,lcp_ms&order=ts.desc&limit=5000`).catch(() => ({ ok: false, json: null as any })),
+    // builder item 679 (review 22 #6, L13 #13): asked for 5,000 and got the newest 1,000; now a page at a time
+    readAll(`presence_visits?site_id=eq.${site.id}&kind=eq.leave&lcp_ms=not.is.null&ts=gte.${monthAgo}&select=path,device,lcp_ms`, { order: 'ts.desc', what: 'visits', max: 20_000 }).then((x) => ({ ok: true, json: x.rows as any })).catch(() => ({ ok: false, json: null as any })),
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at&order=created_at.asc&limit=1`).catch(() => ({ ok: false, json: null as any })),
     svc(`presence_identity?site_id=eq.${site.id}&select=phone&limit=1`).catch(() => ({ ok: false, json: null as any })),
     svc(`presence_locations?site_id=eq.${site.id}&select=phone&limit=1`).catch(() => ({ ok: false, json: null as any })),
@@ -163,6 +165,7 @@ async function websiteHealthData(site: SiteRow) {
     contact_form_working: arr(formQ).length > 0,
     versions_saved: arr(snapQ).length > 0,
     domain: site.custom_domain || null,
+    domain_straight: await straightP,   // builder item 671: the records point straight at the host
     // Real "online right now" from the latest probe. `typeof === 'boolean'` gates
     // the card: null (never probed) / missing column (pre-0094) → inference.
     online_now: typeof upRow?.uptime_ok === 'boolean' ? upRow.uptime_ok : undefined,

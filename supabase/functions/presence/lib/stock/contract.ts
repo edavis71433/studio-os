@@ -57,7 +57,12 @@ export interface StockProvider {
  *  fallback stands). Pure. */
 export function whatItShows(words: unknown): string {
   const sales = /^(ideal|perfect|great|suitable|useful|good|best|excellent)\s+(for|to)\b|^(use|great to use|use it|use this)\b|^(this|the) (image|photo|picture) (is )?(ideal|perfect|great|suitable)\b/i;
-  return String(words ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter((s) => s && !sales.test(s)).join(' ').trim();
+  // builder item 772 (review Dec 13, 11 #14): the photographer's caption names where it was taken ("Traditional
+  // barber pole in Proença-a-Nova, Portugal"), and a Burbank barber's gallery told screen readers and Google it
+  // was in Portugal. A closing "in", "at", "near" or "from" a named place goes; "in a garden" stays.
+  const place = /\s+(?:in|at|near|from)\s+(?:the\s+)?\p{Lu}[\p{L}\p{M}'’.-]*(?:(?:\s+|,\s*|\s*-\s*)(?:\p{Lu}[\p{L}\p{M}'’.-]*|of|de|da|do|del|la|le))*\s*([.!?]?)$/u;
+  return String(words ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+/).filter((s) => s && !sales.test(s))
+    .map((s) => { let cut = s.replace(place, '$1').trim(); if (/[.!?]$/.test(s) && !/[.!?]$/.test(cut)) cut += s.slice(-1); return cut.split(/\s+/).length >= 2 ? cut : s; }).join(' ').trim();
 }
 
 export class StockProviderError extends Error {

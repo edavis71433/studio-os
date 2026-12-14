@@ -14,7 +14,8 @@ export interface EmailProviderPreset {
   /** builder item 525: mail is forwarded to an address the client already has, not kept in a mailbox */
   forwarding?: { site: string };
   mx: (domain: string) => DnsRecord[];
-  spf: (domain: string) => DnsRecord;
+  /** null: a company we keep no sender record for (builder item 707: never a guessed one) */
+  spf: ((domain: string) => DnsRecord) | null;
   dkim_note: string;                       // where the key lives — never invented
   dkim_host_hint: (domain: string) => string;
 }
@@ -71,7 +72,9 @@ export const EMAIL_PROVIDERS: Record<string, EmailProviderPreset> = {
   other: {
     slug: 'other', name: 'Another provider',
     mx: () => [],
-    spf: (d) => ({ type: 'TXT', name: d, value: 'v=spf1 ~all', ttl: 3600 }),
+    // builder item 707 (review L11 #16): "v=spf1 ~all" allows nobody, so it marked all of a
+    // client's real mail as suspect. Every email company has its own; the plan asks for it.
+    spf: null,
     dkim_note: 'Your provider’s admin panel has the MX values and the DKIM key — the platform validates whatever you bring.',
     dkim_host_hint: (d) => `selector._domainkey.${d}`,
   },
@@ -106,15 +109,17 @@ export function emailFacts(records: DnsRecord[], bare: string): { hasMail: boole
   };
 }
 
-export const dmarcRecord = (d: string): DnsRecord => ({ type: 'TXT', name: `_dmarc.${d}`, value: `v=DMARC1; p=none; rua=mailto:postmaster@${d}`, ttl: 3600 });
+// Builder item 707 (review L11 #7): no report address. "rua=mailto:postmaster@" asked Google, Yahoo
+// and Microsoft to email daily machine reports, as zip files, to the client's own inbox.
+export const dmarcRecord = (d: string): DnsRecord => ({ type: 'TXT', name: `_dmarc.${d}`, value: 'v=DMARC1; p=none', ttl: 3600 });
 const dmarc = dmarcRecord;
 
 /** A full guided email setup for one provider — MX + SPF + DMARC prepared and
  *  validated; DKIM named honestly. Same plan machinery, same approval law. */
 export function planEmailSetup(domain: string, providerSlug: string): InfraPlan {
-  const p = EMAIL_PROVIDERS[providerSlug] || EMAIL_PROVIDERS.other;
+  const p = (Object.prototype.hasOwnProperty.call(EMAIL_PROVIDERS, providerSlug) && EMAIL_PROVIDERS[providerSlug]) || EMAIL_PROVIDERS.other;
   const mxRecords = p.mx(domain);
-  const authRecords = [p.spf(domain), dmarc(domain)];
+  const authRecords = [...(p.spf ? [p.spf(domain)] : []), dmarc(domain)];
   for (const r of [...mxRecords, ...authRecords]) {
     const v = validateRecord(r);
     if (!v.ok) throw new Error(`preset invalid: ${v.problem}`);
@@ -130,8 +135,15 @@ export function planEmailSetup(domain: string, providerSlug: string): InfraPlan 
     what: `Point the domain's mail at ${p.name}`, why: 'MX records tell the internet where email for your domain should be delivered.',
     automated: false, records: mxRecords, explain: mxRecords.map(explainRecord), done: false,
   });
+  // builder item 707: a company we keep no records for gives its own; we never guess one
+  if (!p.spf) steps.push({
+    what: 'Ask the company that runs your email for its mail server and sender records, and add them',
+    why: 'Every email company has its own. We don’t guess: the wrong sender record sends your real mail to spam.',
+    automated: false, done: false,
+  });
   steps.push({
-    what: 'Add the SPF and DMARC records', why: 'They make email from your domain provably yours — inboxes junk unprotected senders.',
+    what: p.spf ? 'Add the SPF and DMARC records' : 'Add the record that tells inboxes what to do with fakes',
+    why: p.spf ? 'They make email from your domain provably yours — inboxes junk unprotected senders.' : 'Big inboxes like Gmail look for it. Set this way, it blocks nothing and sends you no reports.',
     automated: false, records: authRecords, explain: authRecords.map(explainRecord), done: false,
   });
   if (!p.forwarding) steps.push({

@@ -104,8 +104,10 @@ export function aiResults(raw: unknown, prompts: Prompt[], businessName: string,
   return { asked: results.length, named, results, engines };
 }
 
-/** "About 60 cents a month for 10 questions". Pure. */
+/** "About 60 cents a month for 10 questions". Pure. Builder item 748 (review L04 #17f): with
+ *  no questions it said "About 6 cents a month for 0 questions". */
 export function costWords(n: number): string {
+  if (!(n > 0)) return 'No questions yet, so nothing to pay';
   const cents = Math.max(1, n) * AI_CENTS_PER_QUESTION;
   const amount = cents >= 100 ? `$${(cents / 100).toFixed(2)}` : `${cents} cents`;
   return `About ${amount} a month for ${n} question${n === 1 ? '' : 's'}`;

@@ -29,17 +29,29 @@ export async function handleExport(site: SiteRow, principal: Principal, cors: Re
   return json({ data }, 200, cors);
 }
 
+/** Builder item 700 (review L11 #1): is anything counting this site's visitors? Every site the
+ *  studio hosts counts its own (the Analytics page shows them); a site hosted elsewhere needs
+ *  Google Analytics connected. The launch list used to read an evidence line that was said
+ *  for every site, so "Analytics connected" was never done and the list stopped at 8 of 9. Pure. */
+export function analyticsOn(i: { edition?: string | null; gaConnected: boolean | null; hasEvidence: boolean; evTypes: Set<string> }): boolean {
+  if (i.edition !== 'monitor') return true;
+  if (i.gaConnected !== null) return i.gaConnected;
+  return i.hasEvidence && !i.evTypes.has('analytics.not_connected');   // the read failed: the last evidence run's word
+}
+
 /** The Launch Assistant checklist for a site, from ACTUAL state (live probes +
  *  evidence + zone). Extracted so the CMS-UX-4 Website Health page can project
  *  the very same honest done/todo/n-a signals — one gather, one source. */
 export async function siteLaunchChecklist(site: SiteRow) {
   const now = new Date().toISOString();
   const domain = await siteDomain(site);
-  const [zone, conn, runQ, reviewQ] = await Promise.all([
+  const [zone, conn, runQ, reviewQ, gaQ] = await Promise.all([
     domain ? fence(readZone(bareDomain(domain), now)) : Promise.resolve(null),   // the bare name: email never lives on "www."
     svc(`presence_monitor_connections?site_id=eq.${site.id}&select=status&limit=1`),
     svc(`presence_evidence_runs?site_id=eq.${site.id}&finished_at=not.is.null&error_text=is.null&select=id&order=started_at.desc&limit=1`),
     svc(`presence_ai_reviews?site_id=eq.${site.id}&select=id&limit=1`),
+    // builder item 700: a site hosted elsewhere counts visits only through Google Analytics
+    site.edition === 'monitor' ? fence(svc(`presence_connections?site_id=eq.${site.id}&provider_key=eq.google_analytics&status=eq.connected&select=site_id&limit=1`)) : Promise.resolve(null),
   ]);
   let evTypes = new Set<string>(); let a11yCrit = 0; let hasEvidence = false;
   if (runQ.json?.[0]?.id) {
@@ -66,7 +78,7 @@ export async function siteLaunchChecklist(site: SiteRow) {
     monitor_verified: conn.json?.[0]?.status === 'verified',
     sitemap_present: sitemapOk,
     gbp_connected: hasEvidence && !evTypes.has('local_presence.profile_unconnected'),
-    analytics_connected: hasEvidence && !evTypes.has('analytics.not_connected'),
+    analytics_connected: analyticsOn({ edition: site.edition, gaConnected: gaQ && gaQ.ok && Array.isArray(gaQ.json) ? gaQ.json.length > 0 : null, hasEvidence, evTypes }),
     email_has_mx: mail.hasMail,
     email_authenticated: mail.hasSpf && mail.hasDmarc,
     accessibility_criticals: a11yCrit,

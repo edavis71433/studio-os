@@ -322,7 +322,9 @@ export function emergencyLine(c: SnapshotContent): string {
 }
 
 function mapsHref(c: SnapshotContent): string | null {
-  const l = loc0(c); if (!l || goesOut(c)) return null;
+  // builder item 772 (review Dec 13, 25 #14): no street, no directions; a site made with only its town had a
+  // "Get directions" link to a search for the business name and a comma
+  const l = loc0(c); if (!l || goesOut(c) || !String(l.address_line1 || '').trim()) return null;
   const q = encodeURIComponent(`${c.identity.business_name}, ${l.address_line1}, ${l.city}, ${l.region} ${l.postal_code}`);
   return `https://www.google.com/maps/search/?api=1&query=${q}`;
 }
@@ -894,7 +896,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const showMail = panel && !!mail;
   const strip = (loc0(c) || tel || maps || showMail) ? `<div class="strip"><div class="wrap">
   ${openNowShown && (!loc0(c) || loc0(c)!.hours_mode !== 'appointment') ? '<span id="open-now" class="open-now" aria-live="polite"></span>' : ''}${emergencyLine(c)}
-  ${loc0(c) && !goesOut(c) ? `<span${pr('location.address')}>${esc(loc0(c)!.address_line1)}, ${esc(loc0(c)!.city)}</span>` : ''}${goesOut(c) && plain && i.service_area ? `<span${pr('identity.service_area')}>${esc(i.service_area)}</span>` : ''}
+  ${loc0(c) && !goesOut(c) && String(loc0(c)!.address_line1 || '').trim() ? `<span${pr('location.address')}>${esc(loc0(c)!.address_line1)}${loc0(c)!.city ? `, ${esc(loc0(c)!.city)}` : ''}</span>` : ''}${goesOut(c) && plain && i.service_area ? `<span${pr('identity.service_area')}>${esc(i.service_area)}</span>` : ''}
   ${tel ? `<span>${tel}</span>` : ''}${panel ? `
   ${mail ? `<span>${mail}</span>` : ''}` : ''}
   ${maps ? `<span><a href="${attr(maps)}" rel="noopener">Get directions</a></span>` : ''}
@@ -967,7 +969,21 @@ function aboutBody(c: SnapshotContent, words: Words): string {
   return `<section class="block wrap built"><h1>About ${esc(i.business_name)}</h1>
 <p${pr('identity.description')}>${esc(i.description)}</p>
 ${i.story ? `<div class="prose">${renderMarkdown(i.story)}</div>` : ''}
-${i.service_area ? `<h2>${esc(words.where)}</h2><p${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}</section>`;
+${aboutWhere(c, words)}</section>`;
+}
+/** Builder item 772 (review Dec 13, 11 #17): a shop with a street says "Find us" and where it is; "Where we work:
+ *  Burbank, CA" is for a business that goes to its customers, or one with no street on file. Pure. */
+function aboutWhere(c: SnapshotContent, words: Words): string {
+  const i = c.identity, l = loc0(c), area = String(i.service_area || '').trim();
+  const areaPart = area ? `<h2>${esc(words.where)}</h2><p${pr('identity.service_area')}>${esc(area)}</p>` : '';
+  if (!l || goesOut(c) || !String(l.address_line1 || '').trim()) return areaPart;
+  // only the town again ("Burbank, CA", as + New site writes it) says nothing the address doesn't
+  const town = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!area || town(area) === town([l.city, l.region].filter(Boolean).join(' ')) || town(area) === town(String(l.city || ''))) {
+    const at = [l.address_line1, [l.city, [l.region, l.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+    return `<h2>Find us</h2><p${pr('location.address')}>${esc(at)}</p>`;
+  }
+  return areaPart;
 }
 
 function faqBody(c: SnapshotContent): string {

@@ -256,6 +256,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     return json(team ? { role: principal.role, isTeam: true, email: principal.email } : { role: null, isTeam: false }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
   if (route === '/survey' && method === 'POST') return (await import('./routes/project_survey.ts')).handleSurveyResponse(req, cors);
+  if (route === '/survey/studio' && method === 'GET') return (await import('./routes/project_survey.ts')).handleSurveyStudio(req, cors);   // builder item 710
   // ── Phase BK: PUBLIC native booking — a website visitor lists services, reads
   //    open slots, and books an appointment. No session; authorized by the site id
   //    itself (like the form submit + analytics collector). Honeypot + rate-limit +
@@ -1573,7 +1574,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
       if (!seg && method === 'GET') return handleWriteList(site, key, cors);
       if (seg === 'prepare' && method === 'POST') return handleWritePrepare(req, site, key, principal, cors);
       if (seg && seg !== 'prepare' && action === 'decide' && method === 'POST') return handleWriteDecide(req, site, key, seg, principal, cors);
-      if (seg && seg !== 'prepare' && action === 'execute' && method === 'POST') return handleWriteExecute(site, key, seg, principal, cors);
+      if (seg && seg !== 'prepare' && action === 'execute' && method === 'POST') return handleWriteExecute(site, key, seg, principal, cors, new URL(req.url).searchParams.get('retry') === 'stale');   // builder item 737
       if (seg && seg !== 'prepare' && action === 'rollback' && method === 'POST') return handleWriteRollback(site, key, seg, principal, cors);
     }
   }

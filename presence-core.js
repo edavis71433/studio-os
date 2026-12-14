@@ -1902,7 +1902,8 @@ function dishEditor(o) {
     <div class="erow">
       <div class="field"><label>Section</label><input type="text" data-k="category" value="${esc(o.category)}" maxlength="60"></div>
       <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none">${o.media_id ? "Change photograph" : "Choose one"}</button></div>
-    </div>
+    </div>${!o.media_id && (S.offerings || []).some((x) => x.id !== o.id && x.media_id && x.is_visible !== false) ? `
+    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}
     <div class="eacts">
       <button class="pillbtn" data-act="save">Done</button>
       <button class="textact" data-act="vis" style="background:none">${o.is_visible === false ? VOCAB.putBack : VOCAB.takeOff}</button>
@@ -2067,7 +2068,8 @@ function renderTes() {
     row.appendChild(q);
     row.appendChild(artifactActs(t, "testimonials", renderTes, { fields: [["quote","Their words","textarea",600],["author","From","text",120],["source","Where they said it","text",80]], hide: "Take it off the page", show: "Put it back on the page" }));
     a.appendChild(row);
-    a.appendChild(el("div", "attrib", "— " + t.author + (t.source ? ", on " + t.source : "")));
+    // builder item 772 (review Dec 13, 11 #18): as the site reads it ("— Marco T., In person"); "on In person" read oddly
+    a.appendChild(el("div", "attrib", "— " + t.author + (t.source ? ", " + t.source : "")));
     list.appendChild(a);
   });
   const room = limitLine("testimonials", shownCount(S.testimonials), "reviews");   // builder item 527
@@ -2570,7 +2572,9 @@ function renderDeskOptions(draft) {
       try {
         const r = await api("POST", `/writer/drafts/${draft.id}/accept`, { option: i });
         closeSheet("deskScrim");
-        toast(r.data.note);
+        // review Dec 13 (01 #4): the draft from before is kept in Versions, and can be put back from here
+        if (r.data.safety_snapshot_id) toastAction(r.data.note + (r.data.set_aside ? " " + r.data.set_aside : ""), r.data.put_back || "Put my draft back", () => putDraftBack(r.data.safety_snapshot_id), 60000);
+        else toast(r.data.note);
         await refreshAll();                     // everything the acceptance touched, reloaded
         if (DESK.view) go(DESK.view);
       } catch (err) { keep.disabled = false; keep.textContent = "Keep this one"; toast(nice(err), true); }
@@ -3808,7 +3812,7 @@ async function loadBookings() {
     const [s, t, a] = await Promise.all([api("GET", "/bookings/settings"), api("GET", "/bookings/types"), api("GET", "/bookings/appointments")]);
     BK.settings = s.data || {}; BK.types = (t.data && t.data.types) || [];
     wrap.innerHTML = "";
-    renderBookings(wrap, (a.data && a.data.appointments) || []);
+    renderBookings(wrap, (a.data && a.data.appointments) || [], (a.data && Number(a.data.more)) || 0);
   } catch (err) {
     wrap.innerHTML = "";
     const box = el("div", "card"); box.style.cssText = "padding:18px;border:1px solid var(--line,#eee);border-radius:12px";
@@ -3876,7 +3880,7 @@ function bkStyleOnce() {
     + "#view-bookings .bk-days .hrow .closedlab{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:13px;font-weight:600;cursor:pointer}";
   document.head.appendChild(st);
 }
-function renderBookings(wrap, appts) {
+function renderBookings(wrap, appts, more = 0) {
   const s = BK.settings || {};
   bkStyleOnce();
   const askHours = askOwner("hint", "Ask the account owner to change your hours or turn online booking on or off."); askHours.style.marginBottom = "14px";
@@ -4004,6 +4008,8 @@ function renderBookings(wrap, appts) {
   const bkLive = siteIsLive(), bkServices = BK.types.length > 0;
   if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. " + (bkLive && bkServices ? "Bookings customers make on your site appear here." : bkServices ? "Once your site is live, bookings appear here." : bkLive ? "Once a service is set up, bookings appear here." : "Once your site is live and a service is set up, bookings appear here.")));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
+  // builder item 745: the list shows the next 100; say how many come after them
+  if (more > 0) alist.appendChild(el("p", "hint", "And " + more + " more after these. They show here as these pass."));
   if (BK.types.length) c4.appendChild(bkAddBooking());   // builder item 544: a booking taken by phone
   c4.appendChild(alist);
   wrap.appendChild(c4);
@@ -4455,6 +4461,9 @@ function renderReviews(wrap, data) {
   const c3 = rvCard("Showing on your site" + (agg.count ? " · " + (agg.average % 1 === 0 ? agg.average : agg.average.toFixed(1)) + "★ from " + agg.count : ""), "Approved reviews. Add the “Reviews wall” section to a page (Edit site → add a section) to display them with their stars. Google shows no stars in its results for reviews you collect on your own site. Changes appear the next time you publish.");
   if (!approved.length) c3.appendChild(el("p", "hint", "No approved reviews yet. Approve one above and it’ll show here."));
   approved.forEach((r) => c3.appendChild(rvRow(r)));
+  // builder item 745 (PR 702 review S2): the list shows the newest 300; say how many older ones it leaves out
+  const more = Number(data.more) || 0;
+  if (more > 0) c3.appendChild(el("p", "hint", "And " + more + " older review" + (more === 1 ? "" : "s") + " not listed here. The count and the stars above include them."));
   wrap.appendChild(c3);
 
   // ── 4. Hidden (collapsed) ───────────────────────────────────────────────────
@@ -5035,6 +5044,14 @@ async function importStockToBlock(im, cell) {
     const mid = r && r.data && r.data.media_id;
     if (!mid) throw new Error("That photo couldn’t be added — please try another.");
     await loadMedia();   // refresh S.media so the block preview thumbnail resolves for the new id
+    // builder item 772 (review Dec 13, 11 #20c): choosing several (a gallery), each stock photo joins the pick and the
+    // picker stays open, marked Added; four photos were four trips. One photo still closes it, as before.
+    if (PICK_MANY) {
+      if (!PICK_MANY.includes(mid)) PICK_MANY.push(mid);
+      badge.textContent = "Added ✓"; cell.style.opacity = ""; cell.classList.add("picked"); cell.setAttribute("aria-pressed", "true");
+      pickerManyBtn(); toast("Added to your Files and to your pick");
+      return;
+    }
     toast("Added to your Files");
     const cb = pickerCb; closeSheet("pickerScrim");
     if (cb) cb(mid);
@@ -8017,7 +8034,7 @@ function fromToWord(side) {
 // of each kept list (both used to stop at 30); Go to a date finds the version that was live on a
 // day. On a phone the list comes first, and a moment opens full screen with the buttons at its foot.
 const VERSIONS_SHOWN = 10;   // the editor dock's own short list (item 322) reads this
-const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], waitErr: "", read: false, err: "", show: "all", sel: "", older: false, olderP: null, pics: new Map(), seq: 0, opener: null };
+const VER = { pubs: [], cps: [], pubMore: false, cpMore: false, waiting: [], waitErr: "", read: false, err: "", show: "all", sel: "", older: false, olderP: null, pics: new Map(), picsOut: new Map(), seq: 0, opener: null };
 const verKey = (kind, id) => kind + ":" + id;
 const verWhen = (at) => { const d = new Date(at); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };   // the editor dock's list (item 322)
 const verClock = (at) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -8050,6 +8067,8 @@ function versionWho(p) {
 function verWaitingFrom(sched, launches) {
   const out = [];
   for (const s of sched || []) if (s && s.kind === "publish") out.push({ id: s.id, src: "schedule", at: s.scheduled_for, title: s.resend ? "Your live site, sent again for a timed section" : s.summary && s.summary !== "Scheduled publish" ? s.summary : "Your changes go live", meta: "Set for " + verLong(s.scheduled_for) + (s.set_aside ? " · will be set aside" : ""), raw: s });
+  // review Dec 13 (01 #8): a scheduled "take the site offline" changes the live site by itself, so it waits here too
+  for (const s of sched || []) if (s && s.kind === "offline") out.push({ id: s.id, src: "schedule", at: s.scheduled_for, title: "Your site goes offline", meta: "Set for " + verLong(s.scheduled_for) + " · a holding page takes its place", raw: s, offline: true });
   for (const l of launches || []) if (l && ["draft", "approved", "scheduled"].includes(l.status)) out.push({ id: l.id, src: "launch", at: l.scheduled_for || l.created_at, title: "“" + l.name + "”", meta: "A staged launch · " + (l.status_label || l.status) + (l.scheduled_for ? ", " + verLong(l.scheduled_for) : ""), raw: l });
   return out;
 }
@@ -8100,6 +8119,7 @@ function verCan(m) {
     return { look: true, compare: true, bring: true, again: !locked, againLabel: "Publish again", why: locked ? LOCKED : "" };
   }
   if (m.kind === "save" || m.kind === "auto") return { look: true, compare: true, bring: true, again: false, againLabel: "Publish again", why: "Saved, never live. Bring it back to your draft, then publish." };
+  if (r.offline) return no("Your site goes offline at that time, and a holding page takes its place. Call it off to keep the site up.", "Publish my draft now");
   if (r.src === "schedule") return verScheduleCan(r.raw, locked, LOCKED);
   const ready = r.raw.status === "approved" || r.raw.status === "scheduled";
   return { look: true, compare: true, bring: false, again: ready && !locked, againLabel: "Publish now", why: !ready ? "A staged launch stays apart from your draft. Approve it, then it can go live." : locked ? LOCKED : "A staged launch stays apart from your draft." };
@@ -8286,8 +8306,8 @@ function verWaitExtras(m) {
   const mk = (label, fn, needs) => { const b = el("button", "pillbtn sm ghost", label); b.type = "button"; if (needs) b.dataset.needs = needs; b.addEventListener("click", fn); box.appendChild(b); return b; };
   const after = async (call, okMsg) => { try { await call(); toast(okMsg); await verReloadWaiting(); scheduleChangesRefresh(); } catch (err) { toast(nice(err), true); } };
   if (r.src === "schedule") {
-    // review Dec 13 (01 #2): today's draft in its place, for the same time
-    if (!l.resend) { const up = mk("Update it to today’s draft", async () => { if (up.disabled) return; up.disabled = true; try { if (await updateWaitingPublish(l)) await verReloadWaiting(); } finally { up.disabled = false; } }, "publish"); }   // one press at a time: two left two waiting publishes
+    // review Dec 13 (01 #2): today's draft in its place, for the same time (not for a take-offline, 01 #8)
+    if (!l.resend && !r.offline) { const up = mk("Update it to today’s draft", async () => { if (up.disabled) return; up.disabled = true; try { if (await updateWaitingPublish(l)) await verReloadWaiting(); } finally { up.disabled = false; } }, "publish"); }   // one press at a time: two left two waiting publishes
     mk("Call it off", () => after(() => api("POST", `/schedule/${l.id}/cancel`), "Called off. Nothing will happen at that time."), "publish");   // the server asks for publish rights to call one off
     return;
   }
@@ -8320,19 +8340,23 @@ const VER_FRAME = frameWriter($("verFrameDoc"));
 function verDoor(m) {
   if (m.kind === "pub") return m.raw.restorable ? "publish_id=" + m.id : "";
   if (m.kind === "save" || m.kind === "auto") return "launch_id=" + m.id;
-  if (m.kind === "wait") return m.raw.src === "launch" ? "launch_id=" + m.id : "scheduled_id=" + m.id;   // review Dec 13 (01 #2): the copy that goes, not today's draft
+  if (m.kind === "wait") return m.raw.offline ? "" : m.raw.src === "launch" ? "launch_id=" + m.id : "scheduled_id=" + m.id;   // review Dec 13 (01 #2): the copy that goes, not today's draft
   return "";
 }
 function verFrameNote(text) { const n = $("verFrameNote"); if (!n) return; n.textContent = text || ""; n.hidden = !text; }
 async function verDraw(m) {
   const seq = ++VER.seq, box = $("verFrame"), door = verDoor(m);
   box.classList.remove("loading");
-  if (!door) { box.classList.add("none"); VER_FRAME.write(""); verFrameNote(m.kind === "fail" ? "Nothing to show: this publish didn’t go through." : "This version can’t be drawn any more."); return; }
+  if (!door) { box.classList.add("none"); VER_FRAME.write(""); verFrameNote(m.kind === "fail" ? "Nothing to show: this publish didn’t go through." : m.kind === "wait" && m.raw.offline ? "Visitors will see a holding page from then until you bring the site back." : "This version can’t be drawn any more."); return; }
   box.classList.remove("none"); verFrameNote("");
   let html = VER.pics.get(door);
   if (!html) {
     box.classList.add("loading");
-    try { html = await apiHtml(`/preview?${door}&page=${encodeURIComponent("/")}`); }
+    // review Dec 13 (01 #8): a picture on its way is remembered, so a redraw while it travels waits for it
+    // instead of asking the server to draw the whole site again
+    let out = VER.picsOut.get(door);
+    if (!out) { out = apiHtml(`/preview?${door}&page=${encodeURIComponent("/")}`); VER.picsOut.set(door, out); out.then(() => VER.picsOut.delete(door), () => VER.picsOut.delete(door)); }
+    try { html = await out; }
     catch (err) { if (seq !== VER.seq) return; box.classList.remove("loading"); box.classList.add("none"); VER_FRAME.write(""); verFrameNote(err && err.notHtml ? "We couldn’t draw this one just now." : nice(err)); return; }
     if (door !== "version=draft" && door.indexOf("scheduled_id=") !== 0) { VER.pics.set(door, html); if (VER.pics.size > 12) VER.pics.delete(VER.pics.keys().next().value); }   // a kept version never changes; the draft does, and a waiting publish takes today's blog posts
   }
@@ -8390,10 +8414,13 @@ $("verCompare").addEventListener("click", () => {
   const row = el("div", "ver-cmp-row"), lab = el("label", null, waiting ? "What changes on your live site" : "Compare this with"), sel = el("select");
   lab.htmlFor = sel.id = "verCmpWith";
   const opts = waiting ? [["live", "Your live site"]] : [["draft", "Your working draft"], ...(verMoments().some((x) => x.live && x.key !== m.key) ? [["live", "Your live site"]] : [])];
-  for (const x of verMoments()) if (x.key !== m.key && x.kind !== "wait" && x.kind !== "fail" && verCan(x).compare && opts.length < 32) opts.push([x.id, verWords(x).title + ", " + verLong(x.at)]);
+  let left = 0;   // builder item 745 (review 01 #12c): the choices stop at 32, and now say so
+  for (const x of verMoments()) if (x.key !== m.key && x.kind !== "wait" && x.kind !== "fail" && verCan(x).compare) { if (opts.length < 32) opts.push([x.id, verWords(x).title + ", " + verLong(x.at)]); else left++; }
   opts.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sel.appendChild(o); });
   const out = el("div", "ver-cmp-out");
-  row.append(lab, sel); box.append(row, out);
+  row.append(lab, sel); box.append(row);
+  if (left) box.append(el("p", "hint", left + (left === 1 ? " older version isn’t" : " older versions aren’t") + " in this list. To compare with one of them, choose it in the list of versions and press Compare there."));
+  box.append(out);
   const run = () => (waiting ? showVersionCompare(out, sel.value, self) : showVersionCompare(out, self, sel.value));
   sel.addEventListener("change", run); run();
 });
@@ -8470,13 +8497,27 @@ async function loadHistory() {
   VER.read = false; renderMoments();
   const [p, c, s, l] = await Promise.allSettled([verReadPubs(), verReadCps(), api("GET", "/schedule"), api("GET", "/launches")]);
   VER.err = "";
-  if (p.status === "fulfilled") { VER.pubs = p.value.rows; VER.pubMore = p.value.more; S.stars = new Set(p.value.stars || []); }
+  // review Dec 13 (01 #8): Publish again, Launch it and every return to the tab read the newest page again, and
+  // what Show older had brought was dropped, sending someone working through October back to the top. The
+  // older moments already here stay below the fresh page, and so does the one picked.
+  if (p.status === "fulfilled") { ({ rows: VER.pubs, more: VER.pubMore } = verKeepOlder(p.value, VER.pubs, VER.pubMore)); S.stars = new Set(p.value.stars || []); }
   else { VER.pubs = []; VER.pubMore = false; VER.err = nice(p.reason); }
-  if (c.status === "fulfilled") { VER.cps = c.value.rows; VER.cpMore = c.value.more; } else { VER.cps = []; VER.cpMore = false; }
+  if (c.status === "fulfilled") { ({ rows: VER.cps, more: VER.cpMore } = verKeepOlder(c.value, VER.cps, VER.cpMore)); } else { VER.cps = []; VER.cpMore = false; }
   verTakeWaiting(s, l);
   S.publishes = VER.pubs; S.checkpoints = VER.cps;
   VER.read = true;
   renderMoments();
+}
+// Review Dec 13 (01 #8): a fresh first page with the older moments already loaded kept below it. They join only
+// where the fresh page reaches them (a moment older than its oldest), so the list has no gap. Pure.
+function verKeepOlder(fresh, had, hadMore) {
+  const rows = fresh.rows || [];
+  if (!fresh.more || !rows.length || !had || !had.length) return { rows, more: fresh.more };
+  const edge = +new Date(rows[rows.length - 1].at);
+  if (+new Date(had[had.length - 1].at) >= edge) return { rows, more: fresh.more };   // nothing older than the fresh page was here
+  const ids = new Set(rows.map((x) => x.id));
+  const older = had.filter((x) => +new Date(x.at) < edge && !ids.has(x.id));
+  return older.length ? { rows: rows.concat(older), more: hadMore } : { rows, more: fresh.more };
 }
 // Show older: the next 30 of whichever kept list the merged order is waiting on. While one load
 // runs, a second press or Go to a date waits for it rather than starting its own. True once loaded.
@@ -8569,14 +8610,25 @@ async function readPublishLock(known) {   // known: the lock the start-up read b
   try { S.publishLock = known !== undefined ? known : (await api("GET", "/site/publish-lock")).data || null; }
   catch (_) { /* a hiccup, or a server from before: no lock is shown, and the server still refuses */ }
   renderPublishButton(); renderPublishLock();
-  if (VER.read) renderVerPane();
+  if (VER.read) verPaneButtons();   // review Dec 13 (01 #8): only the buttons; a redraw closed Compare and Set a time and drew the picture again
   return S.publishLock || null;
+}
+// Review Dec 13 (01 #8): what the lock changes in the pane, the four buttons and the line under them, and nothing else.
+function verPaneButtons() {
+  const m = verPaneMoment(); if (!m || !$("verLook")) return;
+  const can = verCan(m);
+  verBtn("verLook", "Look", "eye", can.look);
+  verBtn("verCompare", "Compare", "compare", can.compare);
+  verBtn("verBring", "Bring back to draft", "restore", can.bring);
+  verBtn("verAgain", can.againLabel, "publish", can.again);
+  $("verAgain").classList.toggle("now", can.againLabel !== "Publish again");
+  $("verWhy").textContent = can.why; $("verWhy").hidden = !can.why;
 }
 async function setPublishLock(on, words) {
   const body = { on }; if (words !== undefined) body.words = words;
   S.publishLock = (await api("PUT", "/site/publish-lock", body)).data || null;
   renderPublishButton(); renderPublishLock();
-  if (VER.read) renderVerPane();
+  if (VER.read) verPaneButtons();
   return S.publishLock;
 }
 function renderPublishLock() {

@@ -201,6 +201,13 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
       customerSiteId = (owned && owned.converted_site_id) || (linked && linked.customer_site_id) || null;
     }
     const clientVisible = b.client_visible === false ? false : true;
+    // builder item 758 (review Dec 13, 22 #21d): a customer another studio manages is refused before anything is
+    // written. The project was saved first, then refused, and the empty project stayed. A read that fails stops.
+    if (customerClientId) {
+      const held = await svc(`presence_customer_agency?customer_client_id=eq.${customerClientId}&select=agency_site_id&limit=1`);
+      if (!held.ok || !Array.isArray(held.json)) return json({ error: 'read_failed', message: 'That project didn’t save — please try again.' }, 502, cors);
+      if (held.json[0] && held.json[0].agency_site_id !== site.id) return json({ error: 'bridge_denied', message: 'That customer is managed by another studio.' }, 409, cors);
+    }
 
     const ins = await svc('presence_projects', { method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ site_id: site.id, client_id: customerClientId, deal_id: null, name,
@@ -215,8 +222,8 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
     // W6: build the bridge so the customer sees this project in their workspace.
     if (customerClientId) {
       const bridged = await ensureBridge(site.id, project.id, customerClientId, customerSiteId, null);
-      if (!bridged) { // belongs to another studio — don't leave an orphan client-visible project
-        await svc(`presence_projects?id=eq.${project.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ client_id: null, client_visible: false }) }).catch(() => {});
+      if (!bridged) { // another studio claimed them in between: the project just made goes, rather than staying empty
+        await svc(`presence_projects?id=eq.${project.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ client_id: null, client_visible: false, deleted_at: new Date().toISOString() }) }).catch(() => {});
         return json({ error: 'bridge_denied', message: 'That customer is managed by another studio.' }, 409, cors);
       }
     }
@@ -343,7 +350,8 @@ export async function handleProjectReport(req: Request, jwt: string, site: SiteR
     svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=status,client_visible`),
     svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=status,client_visible`),
     svc(`presence_approvals?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=status,client_visible`),
-    svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${site.id}&select=created_at,client_visible&order=created_at.desc&limit=1`),
+    // builder item 744 (review L14 #10): the client's newest event they can see; an internal one no longer hides it
+    svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${site.id}${studio ? '' : '&client_visible=is.true'}&select=created_at,client_visible&order=created_at.desc&limit=1`),
   ]);
   // the client's report reflects only what they can see
   const tasks = forViewer(rows(ts), studio);

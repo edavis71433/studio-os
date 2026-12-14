@@ -43,8 +43,13 @@ export async function buildFactSheet(site: SiteRow): Promise<FactSheet> {
     svc(`presence_faqs?site_id=eq.${site.id}&deleted_at=is.null&select=id,question,answer,is_visible&order=sort_order.asc&limit=30`),
     svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&select=id,title,body_md,excerpt,status&order=updated_at.desc&limit=10`),
     svc(`presence_testimonials?site_id=eq.${site.id}&deleted_at=is.null&select=id&limit=1`),
-    svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null),
+    svc(`presence_settings?site_id=eq.${site.id}&select=industry_key,pages&limit=1`).catch(() => null),
   ]);
+  // builder item 772 (review Dec 13, 11 #20g, 11 d3): a site with its own Book a visit page books there. With no
+  // booking link written, the writer asked "What is the online booking link?" and the first draft's answers said
+  // "get in touch", though the page was there.
+  const pagesNow = (setQ && setQ.ok && Array.isArray(setQ.json) ? setQ.json[0]?.pages : null) as Array<{ slug?: string }> | null;
+  const ownBookPage = Array.isArray(pagesNow) && pagesNow.some((p) => p && p.slug === 'book-a-visit') ? '/book-a-visit/' : '';
   const i = ident.json?.[0] ?? {};
   const l = loc.json?.[0] ?? {};
   const v = voice.json?.[0] ?? {};
@@ -56,7 +61,7 @@ export async function buildFactSheet(site: SiteRow): Promise<FactSheet> {
     business_name: i.business_name || '',
     tagline: i.tagline || '', description: i.description || '', story: i.story || '',
     service_area: i.service_area || '', phone: i.phone || '', email: i.email || '',
-    booking_url: i.booking_url || '', ordering_url: i.ordering_url || '',
+    booking_url: i.booking_url || ownBookPage, ordering_url: i.ordering_url || '',
     // builder list item 334: a business that goes to its customers shows no street, so the writer never writes one
     address: l.goes_to_customers === true ? '' : [l.address_line1, l.city, l.region, l.postal_code].filter(Boolean).join(', '),
     hours_text: hours,

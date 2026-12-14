@@ -180,7 +180,7 @@ export async function httpRedirectsToHttps(homeUrl: string, deps: CrawlDeps): Pr
  *  (4xx/5xx after a GET retry for servers that refuse HEAD). Redirects are not
  *  followed: a 3xx counts as working, so a link can never steer the checker to
  *  an address the guard hasn't seen. */
-export async function brokenLinks(urls: string[], deps: CrawlDeps, deadline: number, limit = 30): Promise<{ url: string; status: number }[]> {
+export async function brokenLinks(urls: string[], deps: CrawlDeps, deadline: number, limit = 30, stats?: { checked: number }): Promise<{ url: string; status: number }[]> {
   const doFetch = deps.fetchImpl || ((i: string, init?: RequestInit) => fetch(i, init));
   const now = deps.now || Date.now;
   const list = [...new Set(urls)].slice(0, limit);
@@ -196,6 +196,7 @@ export async function brokenLinks(urls: string[], deps: CrawlDeps, deadline: num
     try {
       let s = await go('HEAD');
       if (s === 405 || s === 403 || s === 501) s = await go('GET');
+      if (stats) stats.checked++;   // builder item 706 (review L01 #16): only a link that answered was checked
       if (s >= 400 && s !== 403 && s !== 429) broken.push({ url, status: s });
     } catch { /* timeouts and resets are not proof a link is broken */ }
   };

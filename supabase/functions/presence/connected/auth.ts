@@ -5,6 +5,7 @@
 // the owner per provider, or for Google the studio's Google app (credsSource);
 // until they exist a connection is honestly "not available on this environment
 // yet" — never a fake success.
+import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: Google's token exchange and revoke have a time limit
 import type { TokenBundle } from './store.ts';
 import { providerByKey } from './providers.ts';
 import { seal, open, encryptionConfigured } from './crypto.ts';
@@ -143,9 +144,15 @@ export function authorizeUrl(providerKey: string, state: string): string | null 
 }
 
 async function tokenPost(url: string, body: Record<string, string>): Promise<any> {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(body).toString() });
+  const r = await fetchT(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(body).toString() });
   const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((j && (j.error_description || j.error)) || `token ${r.status}`);
+  if (!r.ok) {
+    // round nine (PR 702 review M1): the answer's status and code ride on the error, so a caller can tell a
+    // grant that is gone (reconnect) from Google being slow or busy (try again later: connected/store.ts grantGone)
+    const e = new Error((j && (j.error_description || j.error)) || `token ${r.status}`) as Error & { status?: number; code?: string };
+    e.status = r.status; e.code = String((j && j.error) || '');
+    throw e;
+  }
   return j;
 }
 function toBundle(j: any): TokenBundle {
@@ -177,5 +184,5 @@ export async function refreshTokens(providerKey: string, refreshToken: string): 
 export async function revokeToken(providerKey: string, token: string): Promise<void> {
   const ep = OAUTH[providerKey];
   if (!ep?.revoke) return;
-  try { await fetch(ep.revoke, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }).toString() }); } catch { /* best-effort */ }
+  try { await fetchT(ep.revoke, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }).toString() }); } catch { /* best-effort */ }
 }

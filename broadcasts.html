@@ -761,7 +761,7 @@ async function openPhotos(){
   try{list=await loadPhotos();}
   catch(_){paint('<p class="imgdlg-empty">Your photos couldn’t load just now.</p><button type="button" class="ghost" id="imgRetry">Try again</button>');const rt=$('imgRetry');if(rt){rt.addEventListener('click',openPhotos);rt.focus();}return;}
   if(!list.length){paint('<p class="imgdlg-empty">No photos yet. Add some in Files, then come back.</p><a class="btn ghost" id="imgFiles" href="/files.html">Open Files →</a>');const f=$('imgFiles');if(f)f.focus();return;}
-  paint(`<ul class="picks">${list.slice(0,60).map(a=>`<li><button type="button" class="pick" data-pick="${esc(a.id)}" aria-label="Add ${esc(photoWords(a))}"><img src="${esc(a.thumb)}" alt="" loading="lazy"><span>${esc(photoWords(a))}</span></button></li>`).join('')}</ul>`);
+  paint(`<ul class="picks">${list.slice(0,60).map(a=>`<li><button type="button" class="pick" data-pick="${esc(a.id)}" aria-label="Add ${esc(photoWords(a))}"><img src="${esc(a.thumb)}" alt="" loading="lazy"><span>${esc(photoWords(a))}</span></button></li>`).join('')}</ul>${list.length>60?`<p class="imgdlg-empty">And ${list.length-60} more in Files. These are the newest 60.</p>`:''}`);
   d.querySelectorAll('[data-pick]').forEach(b=>b.addEventListener('click',()=>{
     const a=list.find(x=>String(x.id)===b.getAttribute('data-pick'));if(!a)return;
     d.close();insertLine('!['+photoWords(a)+'](media:'+String(a.id).toLowerCase()+')');

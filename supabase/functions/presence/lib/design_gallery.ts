@@ -78,6 +78,13 @@ export const SUGGESTED: Record<Family, readonly string[]> = {
   other: ['atelier', 'business-classic', 'aurora'],
 };
 
+/** Builder item 772 (review Dec 13, 11 #20a): a kind whose family's looks don't fit it. Every design offered for a
+ *  Barber was a women's salon look (Atelier in Blush, a salon with pink chairs); a barber is offered dark, classic
+ *  and plain looks, with no salon openings, its own badge and each design's own picture. */
+export const SUGGESTED_BY_KIND: Readonly<Record<string, readonly string[]>> = { barber: ['slate', 'editorial', 'harbor'] };
+export const BADGE_BY_KIND: Readonly<Record<string, string>> = { barber: 'Good for barbers' };
+export const OWN_LOOKS_KINDS: readonly string[] = Object.keys(SUGGESTED_BY_KIND);
+
 /** The badge on a suggested design ("Good for shops"). */
 export const FAMILY_BADGE: Record<Family, string> = {
   food: 'Good for restaurants', beauty: 'Good for salons', home: 'Good for home services', health: 'Good for health care',
@@ -148,7 +155,7 @@ export function familyOf(industryKey: string | null | undefined): Family {
 
 /** The designs a kind of business sees first. */
 export function suggestedFor(industryKey: string | null | undefined): readonly string[] {
-  return SUGGESTED[familyOf(industryKey)];
+  return SUGGESTED_BY_KIND[String(industryKey || '')] || SUGGESTED[familyOf(industryKey)];
 }
 
 /** Every key the gallery offers (each one a key lib/industry_vocab.ts knows). */
@@ -170,6 +177,8 @@ export function galleryPayload(templates: ReadonlyArray<{ slug: string; name: st
     kinds: BUSINESS_KINDS.map((k) => ({ key: k.key, label: k.label, hint: k.hint, family: k.family, exact: k.exact.map((e) => (STARTER_BY_KIND[e.key] ? { ...e, services: STARTER_BY_KIND[e.key] } : e)), services: STARTER_SERVICES[k.family] })),
     tones: DRAFT_TONES.map((t) => ({ key: t.key, label: t.label })),
     suggested: SUGGESTED,
+    // builder item 772: a kind with its own looks (a barber isn't a salon): its designs, its badge, no family openings
+    suggested_by_kind: SUGGESTED_BY_KIND, badges_by_kind: BADGE_BY_KIND, own_looks_kinds: OWN_LOOKS_KINDS,
     // a kind's openings show before the designs in + New site, the first one picked
     openings,
     badges: FAMILY_BADGE,
