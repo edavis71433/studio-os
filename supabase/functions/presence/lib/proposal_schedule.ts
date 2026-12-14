@@ -191,6 +191,41 @@ export function partsPassages(parts: SchedulePart[], totalCents: number): Record
   };
 }
 
+// ── sales item 349 (review 04 #2): a plan by the month or the year, in the agreement ──
+/** The agreement made from a proposal priced by the month or year says so. A plan alone (no
+ *  one-time fee): the cover's "Project fee … (flat)", the half-and-half passages and a $0 fee row
+ *  become the plan, and no deposit is promised; it printed "[project fee]" and "50% deposit ([50%
+ *  deposit])" and never named the $150 a month they accepted. A one-time fee and a plan: the cover
+ *  and the fee clause add "then $150 a month". Only those exact passages change, after the parts
+ *  (partsIntoAgreement) and before the placeholders. pipeline.html mirrors this for the agreement it
+ *  drafts. Pure. */
+export function planIntoAgreement(text: string | null | undefined, plan: { label?: unknown; cents?: unknown; every?: unknown } | null | undefined, oneTimeCents: number): { text: string; changed: number } {
+  let out = String(text ?? '');
+  const cents = Math.max(0, Math.round(Number(plan?.cents) || 0));
+  const every = plan?.every === 'year' ? 'year' : plan?.every === 'month' ? 'month' : '';
+  if (!cents || !every) return { text: out, changed: 0 };
+  const m = formatMoney(cents, cents % 100 !== 0);
+  const label = String(plan?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || (every === 'year' ? 'yearly plan' : 'monthly plan');
+  const Label = label.charAt(0).toUpperCase() + label.slice(1);
+  const per = `${m} a ${every}`;
+  const pad = (l: string) => l + ' '.repeat(Math.max(2, 56 - l.length));
+  let changed = 0;
+  const swap = (a: string | RegExp, b: (hit: string) => string) => { const was = out; out = typeof a === 'string' ? out.split(a).join(b(a)) : out.replace(a, (hit) => b(hit)); if (out !== was) changed++; };
+  if (!(Math.round(Number(oneTimeCents) || 0) > 0)) {
+    swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m, () => `Plan:           ${per} (${label})`);
+    swap(HALF_PASSAGES.cover, () => `Payment:        ${per}, from when the plan starts. No deposit.`);
+    swap(HALF_PASSAGES.table, () => pad(`${Label}, each ${every}`) + m);
+    swap(HALF_PASSAGES.fee, () => `There is no one-time project fee and no deposit. The ${label} is ${per}, paid each ${every} from when it starts.`);
+    swap(HALF_PASSAGES.terms, () => `There is no deposit. The ${label} of ${per} is paid each ${every} in advance.`);
+    swap(/^Project fee {2,}\$0(\.00)?$/m, () => pad(`${Label}, each ${every}`) + m);
+  } else {
+    swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m, (hit) => `${hit}, then ${per}`);
+    swap(' The site goes live once the balance is received.', (hit) => `${hit} Then the ${label} is ${per}, paid each ${every} from when it starts.`);
+    swap(' The site goes live once every part due by launch is received.', (hit) => `${hit} Then the ${label} is ${per}, paid each ${every} from when it starts.`);
+  }
+  return { text: out, changed };
+}
+
 /** An agreement's text with its half-and-half passages rewritten from the parts. Only
  *  those exact passages change, so the studio's own wording is left as written; `left`
  *  says a half-and-half promise is still in it (the deal page asks before sending).

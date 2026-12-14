@@ -59,7 +59,7 @@ export function normalizeLineItems(raw: unknown): { ok: true; items: LineItem[];
     const label = String((r && (r as any).label) || '').trim().slice(0, 200);
     // sales item 185: halves and quarters (2.5 hours), refused out loud otherwise, never cut down
     const qty = quarterQty((r as any)?.qty);
-    const unit = Math.trunc(Number((r as any)?.unit_cents));
+    const unit = Math.round(Number((r as any)?.unit_cents));   // sales item 349 (L08 #14g): rounded, never cut ($19.99 sent as 1998.9999 stored $19.98)
     if (!label) return { ok: false, error: 'each line item needs a label' };
     if (qty === null || qty < 0 || qty > 1_000_000) return { ok: false, error: `The quantity for “${label}” must be a whole number, a half or a quarter, like 2, 2.5 or 0.25.` };
     if (!Number.isFinite(unit) || unit < 0 || unit > 1_000_000_00) return { ok: false, error: `invalid price for “${label}”` };
@@ -142,7 +142,7 @@ export function normalizeDiscount(raw: unknown): Discount | null {
   if (!mode) return null;
   let value = Number(r.value);
   if (!Number.isFinite(value) || value <= 0) return null;
-  value = mode === 'percent' ? Math.min(100, value) : Math.min(1_000_000_00, Math.trunc(value));  // % 0..100 · cents bounded like a line item
+  value = mode === 'percent' ? Math.min(100, value) : Math.min(1_000_000_00, Math.round(value));  // % 0..100 · cents bounded like a line item; rounded, never cut (sales item 349)
   return { mode, value };
 }
 /** Clean + bound a flat tax %. Returns null when none. Pure. */
@@ -186,7 +186,7 @@ export function computeProposalTotals(items: LineItem[], meta: ProposalMeta): Pr
   if (meta?.discount) {
     discount = meta.discount.mode === 'percent'
       ? Math.round(subtotal * Math.min(100, Math.max(0, meta.discount.value)) / 100)
-      : Math.trunc(meta.discount.value);
+      : Math.round(meta.discount.value);
   }
   discount = Math.max(0, Math.min(discount, subtotal));   // never exceeds the subtotal, never negative
   const postDiscount = subtotal - discount;
@@ -432,7 +432,7 @@ export function buildPaymentSchedule(totalCentsRaw: unknown, stagesRaw: unknown)
     const isLast = i === n - 1;
     let amt: number;
     if (s.amount_cents !== undefined && s.amount_cents !== null && String(s.amount_cents) !== '') {
-      amt = Math.trunc(Number(s.amount_cents));
+      amt = Math.round(Number(s.amount_cents));   // sales item 349: rounded, never cut
       if (!Number.isFinite(amt)) return { ok: false, error: `Stage ${i + 1} has an invalid amount.` };
     } else if (s.percent !== undefined && s.percent !== null && String(s.percent) !== '') {
       const pct = Number(s.percent);
@@ -452,7 +452,13 @@ export function buildPaymentSchedule(totalCentsRaw: unknown, stagesRaw: unknown)
   const lastWasExplicit = (lastSpec.amount_cents !== undefined && lastSpec.amount_cents !== null && String(lastSpec.amount_cents) !== '')
     || (lastSpec.percent !== undefined && lastSpec.percent !== null && String(lastSpec.percent) !== '');
   const remainder = total - sumNonLast;
-  if (lastWasExplicit && amounts[n - 1] !== remainder) return { ok: false, error: 'The stages don’t add up to the total.' };
+  // sales item 349 (L08 #13): every stage a percent, adding to 100: the last takes what is left. Each was rounded on
+  // its own, so 50% + 50% of $1,234.55 was refused as not adding up
+  const pctOf = (x: StageInput | undefined) => x && (x.amount_cents === undefined || x.amount_cents === null || String(x.amount_cents) === '') && x.percent !== undefined && x.percent !== null && String(x.percent) !== '' ? Number(x.percent) : NaN;
+  const allPct = stages.every((x) => Number.isFinite(pctOf(x)));
+  const pctSum = allPct ? stages.reduce((a, x) => a + pctOf(x), 0) : NaN;
+  const pctWhole = allPct && Math.abs(pctSum - 100) <= 0.01;
+  if (lastWasExplicit && !pctWhole && amounts[n - 1] !== remainder) return { ok: false, error: 'The stages don’t add up to the total.' };
   amounts[n - 1] = remainder;
 
   for (let i = 0; i < n; i++) {

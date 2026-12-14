@@ -21,6 +21,7 @@ export const RESERVED_NAMES = {
   calendarFeed: '__calendar_feed__',      // sales review item 46: the private calendar link
   navHidden: '__nav_hidden__',            // builder list item 54: the menu areas the studio hides (agency/routes.ts, routes/workspace.ts)
   monthlyReport: '__monthly_report__',    // builder list item 58: the client's monthly report email (on, the studio's line, last month sent) (ops/monthly_report.ts)
+  reportCopies: '__monthly_report_copies__',   // builder item 699: each sent month's numbers as they went out, so the client's shelf draws what was sent (ops/monthly_report.ts)
   siteNotify: '__site_notify__',          // builder list item 126: what the studio hears about each client site, and how (lib/site_notify.ts)
   portalSettings: '__portal_settings__',  // builder list items 229 and 233: what the studio's clients see in the portal (lib/portal_settings.ts)
   portalPages: '__portal_pages__',        // builder list item 234: the pages and quick links the studio makes for its clients (lib/portal_pages.ts)
@@ -57,6 +58,7 @@ export const RESERVED_NAMES = {
   usableCheck: '__usable_check__',        // builder list item 150: the three ticks only a person can judge, and the last check's count and worst line (lib/usable_check.ts)
   publishLock: '__publish_lock__',        // builder list item 214: publishing locked (a launch freeze or a dispute), when, by whom, the client's note (lib/publish_lock.ts)
   joinWelcome: '__join_welcome__',        // builder list item 221: the welcome email to each new person on the site's list: on or off, its words, how many went (lib/join_welcome.ts)
+  placeMap: '__place_map__',              // builder list item 749: the map drawn of the main address, and which photo in Files it is (lib/place_map.ts)
 } as const;
 
 const rowsOf = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];

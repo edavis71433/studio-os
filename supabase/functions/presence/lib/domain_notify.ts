@@ -87,8 +87,9 @@ export function domainChangeEmail(kind: DomainChange, o: { domain: string; old?:
 
 /** Tell the site's owner (its client's email, on the site's brand) and the studio that looks
  *  after it (the same service link the expiry reminders use). Never throws. */
-export async function tellOwnerAndStudio(site: { id: string; client_id?: string | null }, mail: { subject: string; html: string }, what: string, opts: { studioOnly?: boolean; studioNote?: string } = {}): Promise<{ client: boolean; studio: boolean }> {
-  const out = { client: false, studio: false };
+export async function tellOwnerAndStudio(site: { id: string; client_id?: string | null }, mail: { subject: string; html: string }, what: string, opts: { studioOnly?: boolean; studioNote?: string } = {}): Promise<{ client: boolean; studio: boolean; tried?: { client: boolean; studio: boolean } }> {
+  // builder item 760: `tried` says which emails were attempted, so a caller can tell "nobody to tell" from "the send failed"
+  const out = { client: false, studio: false, tried: { client: false, studio: false } };
   try {
     // items 267 and 268: the client from wherever their record keeps the address; the studio through the link or its list
     const [reach, studioSite] = await Promise.all([
@@ -97,12 +98,13 @@ export async function tellOwnerAndStudio(site: { id: string; client_id?: string 
     ]);
     const to = String(reach.email || '');
     if (to) {
+      out.tried.client = true;
       const { sendEmail } = await import('../commerce/account.ts');
       // Sales item 74: a removed domain or lost email records is the owner's own business, so it always arrives (critical)
       out.client = await sendEmail(to, mail.subject.slice(0, 180), mail.html, await loadEmailBrand(site.id), { critical: true }).catch(() => false);
     }
     // item 126: the studio's copy only while it still hears about this site by email
-    if (studioSite && await studioWantsEmail(String(studioSite), site.id)) out.studio = await emailOperator(String(studioSite), mail.subject, mail.html + (opts.studioNote ? `<p>${opts.studioNote}</p>` : ''), what);
+    if (studioSite && await studioWantsEmail(String(studioSite), site.id)) { out.tried.studio = true; out.studio = await emailOperator(String(studioSite), mail.subject, mail.html + (opts.studioNote ? `<p>${opts.studioNote}</p>` : ''), what); }
   } catch { /* telling is best-effort: the change itself already happened */ }
   return out;
 }
@@ -130,14 +132,29 @@ export async function announceLiveOnce(site: { id: string; client_id?: string | 
     const { readReservedJson, updateReservedJson, RESERVED_NAMES } = await import('./reserved_store.ts');
     const seen = await readReservedJson(site.id, RESERVED_NAMES.domainLive) as { domain?: string } | null;
     if (seen && seen.domain === domain) return false;   // the usual case: told already, nothing written
-    let fresh = false;
+    let fresh = false, before: unknown = null;
     const r = await updateReservedJson(site.id, RESERVED_NAMES.domainLive, (cur) => {
-      const c = cur as { domain?: string; at?: string } | null;
-      fresh = !(c && c.domain === domain);
-      return fresh ? { domain, at: nowIso } : c;
+      const c = cur as { domain?: string; at?: string; retry?: { domain?: string; tries?: number } } | null;
+      // PR 703 review S10: after three tries that all failed for this domain, it stops asking
+      fresh = !(c && c.domain === domain) && !(c && c.retry && c.retry.domain === domain && Number(c.retry.tries) >= 3);
+      before = c;
+      return fresh ? { domain, at: nowIso, ...(c && c.retry && c.retry.domain === domain ? { retry: c.retry } : {}) } : c;
     }, 'system');
     if (r === null || !fresh) return false;
-    await tellOwnerAndStudio(site, domainChangeEmail('live', { domain }), 'domain-live');
+    const sent = await tellOwnerAndStudio(site, domainChangeEmail('live', { domain }), 'domain-live');
+    // builder item 760 (review Dec 13, L05 #15c): the mark was kept when every email failed, so the
+    // client was never told. When something was tried and nothing went, the mark is given back and
+    // the next check tries again (the mark still stops two checks at once sending twice).
+    if (sent.tried && (sent.tried.client || sent.tried.studio) && !sent.client && !sent.studio) {
+      await updateReservedJson(site.id, RESERVED_NAMES.domainLive, (cur) => {
+        const c = cur as { domain?: string; at?: string; retry?: { domain?: string; tries?: number } } | null;
+        if (!(c && c.domain === domain && c.at === nowIso)) return c;
+        const b = (before ?? {}) as { retry?: { domain?: string; tries?: number } };
+        const tries = (b.retry && b.retry.domain === domain ? Number(b.retry.tries) || 0 : 0) + 1;
+        return { ...b, retry: { domain, tries } };
+      }, 'system').catch(() => null);
+      return false;
+    }
     const { tickChecklistForCustomerSite } = await import('./service_bridge.ts');
     await tickChecklistForCustomerSite(site.id, 'domain_connected', 'domain-live', 'system').catch(() => false);
     await oldHostTodo(site.id, domain, nowIso).catch(() => false);   // builder item 525

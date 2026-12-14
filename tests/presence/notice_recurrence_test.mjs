@@ -134,6 +134,7 @@ const TERMINAL_OK = [
   // builder item 494: the review ask after a booking, its one reminder, and the note that its link was opened
   { kind: 'deal_followup', marker: 'askPeriod(', why: 'bookreview:<booking id> (builder item 494) — a customer is asked for a review once per booking, by design (a silent ledger row); the next booking has its own id' },
   { kind: 'deal_followup', marker: 'remindPeriod(', why: 'bookreview2:<booking id> (builder item 494) — the one reminder for one booking\'s ask, once by design' },
+  { kind: 'deal_followup', marker: 'sentPeriod(', why: 'bookreview-sent:<booking id> (builder item 730) — notes that one booking\'s ask really went, the mark the one reminder is built from; once by design' },
   { kind: 'deal_followup', marker: 'openPeriod(', why: 'bookreview-open:<booking id> (builder item 494) — notes that one booking\'s review link was opened; once is all it says' },
   // sales items 116, 126, 127: the money lines, cleared once Stripe has done what they asked (commerce/charge_returns.ts)
   { kind: 'invoice_void_paid', marker: 'bouncedPeriod(', why: 'bounced:<invoice>:g<link number> (item 116) — every bounce moves the invoice to a new pay link number, so a second bounce is a new key' },
@@ -142,6 +143,10 @@ const TERMINAL_OK = [
   { kind: 'invoice_void_paid', marker: "returnPeriod('disputelost'", why: 'disputelost:<deal>:<Stripe dispute id> — a dispute is lost once; turned round on appeal and lost again is told under :again' },
   // sales item 130: the daily check tells a payment whose message was lost the way the webhook tells it (item 116)
   { kind: 'invoice_void_paid', marker: 'payamount:', why: 'payamount:<invoice>:<Stripe payment id> — a payment is for one amount and is told once; another payment has its own id' },
+  // round nine (sales items 342, 349)
+  { kind: 'deal_followup', marker: 'onceKey', why: 'recemail:<hash of the words>:<five-minute bucket> (sales item 342) — a silent ledger row that lets one email from a record go once; the same words to the same person in a later bucket is a new key, and a send that fails deletes its row so a try again goes' },
+  { kind: 'invoice_void_paid', marker: 'straysub:', why: 'straysub:<Stripe subscription or checkout id> (PR 704 review, S4) — a subscription paid with nothing to set up is raised once per Stripe id; another one has its own id' },
+  { kind: 'invoice_void_paid', marker: 'plannotmade:', why: 'plannotmade:<deal>:<the proposal it planned> (sales item 349) — signing makes a plan\'s later parts once; when it makes none the studio is told once for that proposal, and a new proposal on the deal has its own key' },
   { kind: 'invoice_void_paid', marker: 'paidtwice:', why: 'paidtwice:<invoice>:<Stripe payment id> — each extra payment on an invoice is told once; another extra payment has its own id' },
 ];
 const clearedRaises = raises.filter((r) => r.kind && clearedKinds.has(r.kind));

@@ -93,14 +93,17 @@ export function sourceLabel(refHostName: string, utmSource: string): string {
   if (aiAssistantOf(refHostName, utmSource)) return AI_SOURCE;
   if (utmSource) return utmSource.slice(0, 60);
   if (!refHostName) return 'Direct';
-  if (/google\./.test(refHostName)) return 'Google';
-  if (/bing\./.test(refHostName)) return 'Bing';
-  if (/duckduckgo\./.test(refHostName)) return 'DuckDuckGo';
-  if (/facebook\.|fb\./.test(refHostName)) return 'Facebook';
-  if (/instagram\./.test(refHostName)) return 'Instagram';
-  if (/t\.co|twitter\.|x\.com/.test(refHostName)) return 'X / Twitter';
-  if (/linkedin\./.test(refHostName)) return 'LinkedIn';
-  if (/yelp\./.test(refHostName)) return 'Yelp';
+  // builder item 744 (review L10 #3): each name only for its own hosts. "t\.co|x\.com" with no
+  // edges called reddit.com, pinterest.com, theknot.com and microsoft.com "X / Twitter".
+  const h = String(refHostName).toLowerCase().replace(/\.$/, '');
+  if (/(^|\.)google\.[a-z.]+$/.test(h)) return 'Google';
+  if (/(^|\.)bing\.com$/.test(h)) return 'Bing';
+  if (/(^|\.)duckduckgo\.com$/.test(h)) return 'DuckDuckGo';
+  if (/(^|\.)(facebook\.com|fb\.com|fb\.me)$/.test(h)) return 'Facebook';
+  if (/(^|\.)instagram\.com$/.test(h)) return 'Instagram';
+  if (/(^|\.)(t\.co|twitter\.com|x\.com)$/.test(h)) return 'X / Twitter';
+  if (/(^|\.)(linkedin\.com|lnkd\.in)$/.test(h)) return 'LinkedIn';
+  if (/(^|\.)yelp\.[a-z.]+$/.test(h)) return 'Yelp';
   return refHostName;
 }
 

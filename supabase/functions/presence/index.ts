@@ -256,6 +256,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     return json(team ? { role: principal.role, isTeam: true, email: principal.email } : { role: null, isTeam: false }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
   if (route === '/survey' && method === 'POST') return (await import('./routes/project_survey.ts')).handleSurveyResponse(req, cors);
+  if (route === '/survey/studio' && method === 'GET') return (await import('./routes/project_survey.ts')).handleSurveyStudio(req, cors);   // builder item 710
   // ── Phase BK: PUBLIC native booking — a website visitor lists services, reads
   //    open slots, and books an appointment. No session; authorized by the site id
   //    itself (like the form submit + analytics collector). Honeypot + rate-limit +
@@ -615,6 +616,16 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (principal.kind === 'client' && !principal.scope) {
     const stop = await clientHoldStop(req, route, method, site.id, { userId: principal.userId, email: principal.email });
     if (stop) return json(stop.body, stop.status, cors);
+  }
+
+  // 4e. Builder 729: a past client's portal, in one place for every route a client reaches (review of PR
+  //     705, M2): read-only for 30 days past their last day, then closed; a deleted customer's closes at
+  //     once. The owner and the people on the client's side are held; the studio inside the site (scope)
+  //     and its website seats (Designer, Developer) are not. lib/portal_closing.ts holds the rule.
+  if (principal.kind === 'client' && !principal.scope && siteRole !== 'designer' && siteRole !== 'developer') {
+    const { portalClosingRefusal } = await import('./lib/portal_closing.ts');
+    const shut = await portalClosingRefusal(site, method, route);
+    if (shut) return json(shut, 403, cors);
   }
 
   // ── M11 boundary: Monitor sites observe an EXISTING external website.
@@ -1256,7 +1267,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/client/portal-pages' && method === 'GET') return (await import('./routes/client_pages.ts')).handleClientPortalPages(site, cors);
   {
     const pf = route.match(/^\/client\/portal-pages\/files\/([^/]+)$/);
-    if (pf && method === 'GET') return (await import('./routes/client_pages.ts')).handleClientPortalPageFile(req, site, decodeURIComponent(pf[1]), cors);
+    // builder item 752 (review Dec 13, L04 #17a): a bad % in the address is "not found", not a 500 and a crash row
+    if (pf && method === 'GET') { let name: string | null = null; try { name = decodeURIComponent(pf[1]); } catch { name = null; } if (name === null) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors); return (await import('./routes/client_pages.ts')).handleClientPortalPageFile(req, site, name, cors); }
   }
   if (route === '/client/projects' && method === 'GET') return handleClientProjects(req, site, principal, cors);
   if (route === '/client/billing' && method === 'GET') return handleClientBilling(req, site, principal, cors);
@@ -1569,7 +1581,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
       if (!seg && method === 'GET') return handleWriteList(site, key, cors);
       if (seg === 'prepare' && method === 'POST') return handleWritePrepare(req, site, key, principal, cors);
       if (seg && seg !== 'prepare' && action === 'decide' && method === 'POST') return handleWriteDecide(req, site, key, seg, principal, cors);
-      if (seg && seg !== 'prepare' && action === 'execute' && method === 'POST') return handleWriteExecute(site, key, seg, principal, cors);
+      if (seg && seg !== 'prepare' && action === 'execute' && method === 'POST') return handleWriteExecute(site, key, seg, principal, cors, new URL(req.url).searchParams.get('retry') === 'stale');   // builder item 737
       if (seg && seg !== 'prepare' && action === 'rollback' && method === 'POST') return handleWriteRollback(site, key, seg, principal, cors);
     }
   }

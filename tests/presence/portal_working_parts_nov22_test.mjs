@@ -90,6 +90,8 @@ const account = await import('../../supabase/functions/presence/commerce/account
     if (/\/rest\/v1\/presence_settings\?/.test(u)) return jsonRes([{ brand_kit: { primary: '#8c3b2e' }, logo_media_id: null }]);
     if (/\/rest\/v1\/presence_identity\?/.test(u)) return jsonRes([{ business_name: 'Marlow & Co' }]);
     if (/\/rest\/v1\/presence_locations\?/.test(u)) return jsonRes([]);
+    // builder 709: the sweep reads each due project; these are active and shown to the client
+    if (/\/rest\/v1\/presence_projects\?/.test(u) && m === 'GET') { const ids = (/id=in\.\(([^)]*)\)/.exec(decodeURIComponent(u)) || [, ''])[1].split(',').filter(Boolean); return jsonRes(ids.map((id) => ({ id }))); }
     if (/\/rest\/v1\/clients\?/.test(u)) return jsonRes([{ email: 'owner@example.com' }]);
     if (/api\.resend\.com/.test(u)) return jsonRes({ id: 'email_1' });
     if (/\/rest\/v1\//.test(u)) return jsonRes([]);

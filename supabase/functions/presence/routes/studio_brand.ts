@@ -113,12 +113,18 @@ export async function defaultStudioSiteId(): Promise<string> {
   if (/^[0-9a-f-]{36}$/i.test(env)) return env.toLowerCase();
   return firstClientStudioId();
 }
-/** The first studio on this platform that ever took on a client (its own site id), '' when none. */
+/** The one studio on this platform with clients (its own site id), '' when none. Builder 709 (review
+ *  L15 #19i): with a second studio, the first one that ever took on a client was shown to every
+ *  client of every studio on a bare /portal, so with two or more it names none (the page's own door,
+ *  with no studio's name), and AGENCY_SITE_ID decides. */
 async function firstClientStudioId(): Promise<string> {
   try {
     const q = await svc(`presence_service_links?select=agency_site_id,created_at&status=eq.active&order=created_at.asc&limit=1`);
     const id = q.ok && Array.isArray(q.json) ? String(q.json[0]?.agency_site_id || '') : '';
-    return /^[0-9a-f-]{36}$/i.test(id) ? id.toLowerCase() : '';
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return '';
+    const other = await svc(`presence_service_links?select=agency_site_id&status=eq.active&agency_site_id=neq.${id.toLowerCase()}&limit=1`);
+    if (!other.ok || !Array.isArray(other.json) || other.json.length) return '';
+    return id.toLowerCase();
   } catch { return ''; }
 }
 /** Builder item 489: is this the studio a bare /portal belongs to? The site AGENCY_SITE_ID names,

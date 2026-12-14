@@ -90,7 +90,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     svcPages(`presence_form_submissions?site_id=eq.${S}&spam=is.false&select=created_at,form_kind,name,email,phone,message,source_page,status`, 'created_at').catch(() => null),
     svcPages(`presence_appointments?site_id=eq.${S}&select=slot_start,slot_start_local,type_name,customer_name,customer_email,customer_phone,duration_min,price_cents,status,note`, 'created_at').catch(() => null),
     svcPages(`presence_reviews?site_id=eq.${S}&select=created_at,reviewer_name,reviewer_email,rating,body,status,owner_reply`, 'created_at').catch(() => null),
-    site.client_id ? svcPages(`presence_invoices?customer_client_id=eq.${encodeURIComponent(String(site.client_id))}&deleted_at=is.null&select=id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since`, 'created_at').catch(() => null) : Promise.resolve({ rows: [], truncated: false }),
+    site.client_id ? svcPages(`presence_invoices?customer_client_id=eq.${encodeURIComponent(String(site.client_id))}&deleted_at=is.null&select=id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen`, 'created_at').catch(() => null) : Promise.resolve({ rows: [], truncated: false }),
     svc(`presence_sites?id=eq.${S}&select=custom_domain,domain_registrar,domain_expires_at,domain_dns_host,domain_registered_name&limit=1`).catch(() => null),
     readReservedJson(S, RESERVED_NAMES.domainNotes),
     svc(`presence_connections?site_id=eq.${S}&select=provider_key,status&limit=50`).catch(() => null),
@@ -139,7 +139,9 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
   // their customers, and their invoices from the studio
   const csvs = customerCsvs({ submissions: subsQ.rows, appointments: apptQ.rows, reviews: revQ.rows });
   for (const c of csvs) text(c.name, c.text);
-  const inv = invoicesCsv(invQ.rows, invoiceNo);
+  // sales item 363: the studio's own day for each date on the sheet (the invoices are the studio's, on its site)
+  const invTz = invQ.rows.length ? await (await import('../lib/studio_clock.ts')).studioZone(String(invQ.rows[0].site_id || '')).catch(() => '') : '';
+  const inv = invoicesCsv(invQ.rows, invoiceNo, invTz);
   text('invoices-from-us.csv', inv.text);
 
   // the domain: the registry's facts, the studio's notes, and the records live now

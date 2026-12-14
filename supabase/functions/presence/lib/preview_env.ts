@@ -8,16 +8,21 @@ import type { SnapshotContent } from './render_types.ts';
 
 /** A fixed, self-contained preview banner (no external assets, respects reduced
  *  motion by having none). Announced to assistive tech via role="status". */
-export function previewBadgeHtml(businessName: string): string {
+export function previewBadgeHtml(businessName: string, what: 'draft' | 'live' | 'earlier' = 'draft'): string {
   const name = String(businessName || 'this site').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c] || c));
-  return `<div id="presence-preview-badge" role="status" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#3a2470;color:#fff;font:600 13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 16px;text-align:center;box-shadow:0 -2px 12px rgba(0,0,0,.18)">🔒 Preview of ${name} — this is not the live site. Changes appear here before you publish them.</div>`;
+  // builder item 705 (review Dec 13, 11 d5): Versions' Look on the version that is live said "this is not the live
+  // site". A kept version says which it is: the live one, or an earlier one visitors don't see.
+  const words = what === 'live' ? `🔒 This is ${name}’s live site, as visitors see it now.`
+    : what === 'earlier' ? `🔒 An earlier version of ${name}. Visitors see your live site, not this.`
+    : `🔒 Preview of ${name} — this is not the live site. Changes appear here before you publish them.`;
+  return `<div id="presence-preview-badge" role="status" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#3a2470;color:#fff;font:600 13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 16px;text-align:center;box-shadow:0 -2px 12px rgba(0,0,0,.18)">${words}</div>`;
 }
 
 /** Inject the preview badge before </body> in every HTML file. Pure. Idempotent
  *  (skips a doc that already carries the marker). */
-export function injectPreviewBadge(html: string, businessName: string): string {
+export function injectPreviewBadge(html: string, businessName: string, what: 'draft' | 'live' | 'earlier' = 'draft'): string {
   if (typeof html !== 'string' || html.includes('id="presence-preview-badge"')) return html;
-  const badge = previewBadgeHtml(businessName);
+  const badge = previewBadgeHtml(businessName, what);
   return html.includes('</body>') ? html.replace('</body>', () => `${badge}</body>`) : `${html}${badge}`;   // a function: "Cash $$ Pawn" stays as named (review Dec 13, L07 #5)
 }
 

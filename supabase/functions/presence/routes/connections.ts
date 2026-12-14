@@ -11,7 +11,7 @@
 //   POST /connections/:key/refresh       — pull fresh data now (on-demand read)
 //   POST /connections/:key/disconnect    — revoke + destroy; account + data untouched
 import { json } from '../../_shared/http.ts';
-import { rateAllow, tooMany } from '../lib/ratelimit.ts';
+import { rateAllow, tooMany, rateGiveBack } from '../lib/ratelimit.ts';
 import { connectionActorKind } from '../lib/actor_kind.ts';   // audit change 2: a scoped agency member is the 'operator', not a 'customer'
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -22,7 +22,7 @@ import { connectableFor, profileOf } from '../connected/inventory.ts';
 import { connectionReason } from '../connected/contract.ts';
 import type { EditionKey } from '../connected/contract.ts';
 import { APP_URL, isGoogle, isOAuth, oauthConfigured, authorizeUrl, exchangeCode, revokeToken, signState, verifyState, refreshTokens, signAsk, verifyAsk } from '../connected/auth.ts';
-import { saveTokens, loadTokens, disconnect as storeDisconnect, getConnectionConfig, setConnectionConfig, markStatus, setConnection } from '../connected/store.ts';
+import { saveTokens, saveRefreshedTokens, loadTokens, disconnect as storeDisconnect, getConnectionConfig, setConnectionConfig, markStatus, setConnection } from '../connected/store.ts';
 import { sendEmail, validEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { readProvider, discoverGa4Properties, discoverGbpLocations } from '../connected/adapters.ts';
@@ -32,7 +32,7 @@ import { runAfterResponse } from '../lib/after_response.ts';
 import { encryptionConfigured } from '../connected/crypto.ts';
 import { buildWritePlan, writeSpec, writeWorkflowsForProvider } from '../connected/writes.ts';
 import type { WriteWorkflow } from '../connected/writes.ts';
-import { saveWritePlan, listWritePlans, getWritePlan, decideWritePlan, markWriteOutcome, claimWriteForExecution, releaseWriteClaim, auditWrite } from '../connected/writestore.ts';
+import { saveWritePlan, listWritePlans, getWritePlan, decideWritePlan, markWriteOutcome, claimWriteForExecution, writeStaleSince, releaseWriteClaim, auditWrite } from '../connected/writestore.ts';
 import { executeWrite } from '../connected/execute.ts';
 import { notifyOwnerOfReviewerDecision } from '../lib/notice.ts';
 
@@ -151,13 +151,18 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
   // Item 73: one ask per client a day (the link lasts a week, and a new ask retires the last
   // one), and a studio can't send them without limit.
   if (!(await rateAllow(`connask:studio:${principal.userId || principal.email || 'unknown'}`, 30, 3600))) return tooMany(cors, 3600);
+  // builder 708 (review L12 #5, and the PR 705 review S3): the day's ask is taken first, in one step, so two
+  // presses can't both email; when the email doesn't go it is given back, so "asked today" is never untrue.
   if (!(await rateAllow(`connask:${site.id}`, 1, 86400))) {
     return json({ error: 'asked_recently', message: 'They were asked already today. The link in that email works for a week.' }, 429, cors);
   }
 
   const askedAt = Date.now();
   for (const it of toAsk) {
-    await setConnection(site.id, it.key, { status: 'pending', health: 'unknown', last_error: '', config: { ask_at: askedAt, ask_by: principal.email || '' } });
+    // builder item 724 (review 22 #17): the ask joins what the connection had chosen (a property, a listing);
+    // written whole, it wiped them
+    const had = await getConnectionConfig(site.id, it.key);
+    await setConnection(site.id, it.key, { status: 'pending', health: 'unknown', last_error: '', config: { ...had, ask_at: askedAt, ask_by: principal.email || '' } });
   }
   // the studio's brand on the email (the bridge knows which studio this client belongs to)
   const link = rowsOf(await svc(`presence_service_links?customer_site_id=eq.${site.id}&status=eq.active&select=agency_site_id&order=created_at.desc&limit=1`).catch(() => ({ json: null })))[0];
@@ -177,6 +182,7 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
     + `<p class="cta"><a href="${url}" style="display:inline-block;margin-top:6px;background:${(brand && brand.accent) || '#5b3fa0'};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Connect your Google →</a></p>`
     + `<p>This link works for a week. If it has expired, ask ${studio} to send a fresh one.</p>`;
   const emailed = await sendEmail(email, subject, body, brand, { critical: true, asBusiness: true, siteId: agencySiteId || undefined }).catch(() => false);
+  if (!emailed) await rateGiveBack(`connask:${site.id}`, 86400);   // builder 708: the studio can ask again at once
   await svc('presence_connection_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, provider_key: toAsk[0].key, action: 'ask', detail: emailed ? 'asked the client to connect' : 'asked the client to connect (email did not send)', actor_kind: connectionActorKind(principal) }) }).catch(() => {});
   const masked = email.replace(/^(.).*(@.*)$/, '$1…$2');
   return json({ data: { asked: toAsk.map((it) => it.key), emailed, to: masked, asked_at: new Date(askedAt).toISOString(),
@@ -289,7 +295,7 @@ async function liveToken(siteId: string, key: string): Promise<string | null> {
   let tokens = await loadTokens(siteId, key);
   if (!tokens?.access_token) return null;
   if (tokens.expires_at && new Date(tokens.expires_at) <= new Date() && tokens.refresh_token && isOAuth(key) && oauthConfigured(key)) {
-    try { tokens = await refreshTokens(key, tokens.refresh_token); await saveTokens(siteId, key, tokens, []); }
+    try { tokens = await refreshTokens(key, tokens.refresh_token); if (!(await saveRefreshedTokens(siteId, key, tokens))) return null; }   // builder item 724: the secret only
     catch { return null; }
   }
   return tokens.access_token || null;
@@ -454,7 +460,7 @@ export async function handleWriteDecide(req: Request, site: SiteRow, key: string
 }
 
 /** Execute an APPROVED plan. The approval law is enforced here AND in the executor. */
-export async function handleWriteExecute(site: SiteRow, key: string, planId: string, principal: Principal, cors: Record<string, string>) {
+export async function handleWriteExecute(site: SiteRow, key: string, planId: string, principal: Principal, cors: Record<string, string>, retryStale = false) {
   const p = providerByKey(key);
   if (!p) return json({ error: 'not_found', message: 'There’s no such connection.' }, 404, cors);
   const existing = await getWritePlan(site.id, planId);
@@ -466,8 +472,14 @@ export async function handleWriteExecute(site: SiteRow, key: string, planId: str
   // duplicate execute calls find it already claimed and are refused, so a write
   // can never happen twice. An interrupted claim becomes reclaimable after a
   // staleness window (never wedged).
-  const plan = await claimWriteForExecution(site.id, planId);
-  if (!plan) return json({ error: 'in_progress', message: 'This is already being carried out — nothing is done twice.' }, 409, cors);
+  const plan = await claimWriteForExecution(site.id, planId, retryStale);
+  if (!plan) {
+    // builder item 737: a run that started over two minutes ago and never finished may have reached Google.
+    // It isn't run again by itself; the person checks, then asks for it again (?retry=stale).
+    const since = await writeStaleSince(site.id, planId);
+    if (since) return json({ error: 'may_have_run', started_at: since, message: `This started earlier and didn’t finish, so it may already be on ${p.customerLabel}. Check there first. If it isn’t, choose Try again.` }, 409, cors);
+    return json({ error: 'in_progress', message: 'This is already being carried out — nothing is done twice.' }, 409, cors);
+  }
 
   const result = await executeWrite(site.id, plan, p.customerLabel);
   if (!result.ok) {

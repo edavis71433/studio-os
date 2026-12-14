@@ -59,7 +59,7 @@ const seedAdmin = () => {
     [BEA]: { id: BEA, email: 'bea@bloom.example', factors: [] },
     [OWNER]: { id: OWNER, email: 'eric@brightstudio.example', factors: [{ id: 'f-owner', factor_type: 'totp', status: 'verified' }] },
   };
-  admin.deleted = []; admin.refuseDelete = false; admin.listCalls = []; admin.marks = [];
+  admin.deleted = []; admin.refuseDelete = false; admin.refuseIds = null; admin.listCalls = []; admin.marks = [];
 };
 const mails = [];
 let rateSaysNo = false, tableGone = false;
@@ -72,7 +72,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (tok !== 'svc-key') return reply({ msg: 'not the service role' }, 401);
     const m = u.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)\/factors\/([^/]+)$/);
     if (m && method === 'DELETE') {
-      if (admin.refuseDelete) return reply({ msg: 'boom' }, 500);
+      if (admin.refuseDelete || (admin.refuseIds && admin.refuseIds.has(m[2]))) return reply({ msg: 'boom' }, 500);   // builder 694: one factor that won't go
       const user = admin.users[m[1]]; if (!user) return reply({ msg: 'no user' }, 404);
       const before = user.factors.length; user.factors = user.factors.filter((f) => f.id !== m[2]);
       admin.deleted.push(`${m[1]}/${m[2]}`);
@@ -345,6 +345,55 @@ F.freshDeps.now = () => freshNow * 1000;
   const ev = events()[0];
   ok('B50: the change log on the client\'s site names the owner as the actor and masks the email', events().length === 1 && ev.site_id === ALEX_SITE && /Turned off two-step sign-in for/.test(ev.summary) && !/alex@bloom\.example/.test(ev.summary) && ev.actor_user_id === OWNER);
   appCodeRecent = false;
+}
+
+// ═══ PART D — builder 694: the sign-in safety slips of the Dec 13 review ═══
+{
+  // L11 #12: one of two second steps won't go: their two-step sign-in is still on, so nothing else changes
+  reset();
+  await seedSet(ALEX, ALEX_SITE);
+  appCodeRecent = true;
+  admin.refuseIds = new Set(['f-alex-2']);
+  let r = await out(await agencyPost(ALEX_SITE, {}));
+  ok('D1: one second step stays: refused, said plainly', r.status === 502 && /still on and their backup codes still work/.test(r.body.message), JSON.stringify(r.body));
+  ok('D2: …their backup codes stay, nothing is marked off, no "it’s off" email, no log line', codesTable().filter((x) => x.user_id === ALEX).length === 10 && admin.marks.length === 0 && mails.length === 0 && events().length === 0, JSON.stringify({ codes: codesTable().length, marks: admin.marks.length, mails: mails.length }));
+  admin.refuseIds = null;
+  r = await out(await agencyPost(ALEX_SITE, {}));
+  ok('D3: tried again with both gone: off, codes gone, emailed', r.status === 200 && r.body.data.all_removed === true && codesTable().filter((x) => x.user_id === ALEX).length === 0 && mails.length === 1);
+  appCodeRecent = false;
+
+  // L11 #18f: an unknown address does the same work as a known one
+  reset();
+  const reads = () => db.log.filter((l) => l.method === 'GET' && l.url.startsWith('/rest/v1/presence_backup_codes')).length;
+  const before = reads();
+  r = await out(await R.handleBackupCodeUse(post({ email: 'nobody-here@bloom.example', code: 'ABCD-EFGH' }), cors));
+  ok('D4: an address with no account answers the same refusal, after the same read a known one makes', r.status === 403 && r.body.error === 'backup_code_refused' && reads() === before + 1, String(reads() - before));
+
+  // L11 #18g: the client is found by two plain reads, never an address inside or=(…)
+  reset();
+  const from = db.log.length;
+  const found = await R.brandForUser('44444444-4444-4444-8444-444444444444', 'bea@bloom.example');
+  const asked = db.log.slice(from).map((l) => l.url).filter((u) => u.startsWith('/rest/v1/clients'));
+  ok('D5: no email inside an or=(…) filter; found by its own read', found.clientId === BEA_CLIENT && asked.length >= 1 && asked.every((u) => !u.includes('or=(')), JSON.stringify(asked));
+
+  // 26 #5: only the studio's owner is offered "Turn off their two-step sign-in": the client's read says so
+  const peopleOf = async (role) => out(await handleAgency(new Request(`http://stub.local/agency/portal/people/${ALEX_SITE}`, { headers: { 'x-dds-user-jwt': 'jwt-owner' } }), `/agency/portal/people/${ALEX_SITE}`, 'GET', member(role), P_OWNER, cors));
+  const asOwner = await peopleOf('owner'), asManager = await peopleOf('account_manager');
+  ok('D6: the client’s read says the owner may, and an account manager may not', asOwner.status === 200 && asOwner.body.data.can_two_step_off === true && asManager.status === 200 && asManager.body.data.can_two_step_off === false, JSON.stringify([asOwner.status, asOwner.body, asManager.status]));
+
+  // builder 712: the team read marks owner and admin seats with no second step, for those who manage the team
+  reset();
+  db.tables.presence_agency_members.push({ id: 'm2', agency_id: AG, email: 'pat@brightstudio.example', role: 'admin', status: 'active', user_id: BEA, created_at: '2026-02-01T00:00:00Z' });
+  const teamOf = async (role) => out(await handleAgency(new Request('http://stub.local/agency/members', { headers: { 'x-dds-user-jwt': 'jwt-owner' } }), '/agency/members', 'GET', member(role), P_OWNER, cors));
+  const t = await teamOf('owner');
+  const byEmail = (e) => (t.body?.data || []).find((x) => x.email === e) || {};
+  ok('D7: an admin seat with no second step reads two_step false; the owner with one reads true', t.status === 200 && byEmail('pat@brightstudio.example').two_step === false && byEmail('eric@brightstudio.example').two_step === true, JSON.stringify(t.body));
+  const seen = await teamOf('account_manager');
+  ok('D8: someone who can’t manage the team isn’t told', seen.status === 200 && (seen.body.data || []).every((x) => !('two_step' in x)));
+  db.failMethod.set('presence_agency_members', 'GET');
+  const broken = await teamOf('owner');
+  db.failMethod.delete('presence_agency_members');
+  ok('D9: a failed read of the team is said, never "just you"', broken.status === 502, String(broken.status));
 }
 
 // ═══ PART C — the migration, the apply pack, the wiring ═══

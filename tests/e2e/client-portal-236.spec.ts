@@ -73,6 +73,29 @@ test.describe('item 236 — the studio’s Client portal page', () => {
     await expect(pick).toBeVisible();
   });
 
+  // builder 721 (review 27 #1): the page's helper dropped the method, so both buttons went out as reads
+  test('Send again and Link to a customer go out as writes, and say so', async ({ page }) => {
+    const ov = OVERVIEW({ clients: [
+      { site_id: S1, name: 'Bacchus Kitchen', state: 'joined', invited_at: daysAgo(40), seen_at: daysAgo(2), linked: false },
+      { site_id: S2, name: 'Harbor Dental', state: 'waiting', invited_at: daysAgo(3), seen_at: null },
+    ] });
+    await installApp(page, { api: { '/portal/context': AGENCY_CTX(), '/agency/portal/overview': ov } });
+    const seen: string[] = [];
+    await page.route(/\/functions\/v1\/presence\/agency\/portal\/(clients\/[^/]+\/sign-in-link|sites\/[^/]+\/link)$/, (r) => {
+      seen.push(r.request().method() + ' ' + new URL(r.request().url()).pathname.replace(/^.*\/presence/, ''));
+      if (r.request().method() !== 'POST') return r.fulfill(json(405, { error: 'method' }));
+      return r.fulfill(json(200, /sign-in-link$/.test(r.request().url()) ? { data: { site_id: S2, sent: true, email: 'maria@harbor.example' } } : { data: { site_id: S1, linked: true } }));
+    });
+    await page.goto('/client-portal.html');
+    await page.getByRole('button', { name: 'Send Harbor Dental a new invite' }).click();
+    await expect(page.getByText('A new invite is on its way to Harbor Dental.')).toBeVisible();
+    expect(seen).toEqual([`POST /agency/portal/clients/${S2}/sign-in-link`]);
+    await page.getByRole('button', { name: 'See a client’s portal' }).click();
+    await page.getByRole('button', { name: 'Link Bacchus Kitchen to a customer' }).click();
+    await expect(page.getByText('Bacchus Kitchen is linked. Their portal is ready to see.')).toBeVisible();
+    expect(seen[1]).toBe(`POST /agency/portal/sites/${S1}/link`);
+  });
+
   test('a role that can’t manage clients has no Invite a client; no clients yet, nothing to see', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': AGENCY_CTX(), '/agency/portal/overview': OVERVIEW({ can_edit: false, clients: [], counts: { active: 0, waiting: 0, expired: 0, recent: 0 } }) } });
     await page.goto('/client-portal.html');
@@ -133,5 +156,16 @@ test.describe('item 232 — a client’s portal card', () => {
     await openCard(page, { state: 'none', invited_at: null, seen_at: null, email: '' });
     await expect(page.locator('#portalWhoLine')).toHaveText('Not invited yet. Invite them from their site on Sites.');
     await expect(page.locator('#portalLink')).toBeHidden();
+  });
+
+  // builder 694 (review 26 #5): inside a client every member read as the business's owner and was offered
+  // a button only the studio's owner may use; the client's read says who may now
+  test('Turn off their two-step sign-in is offered only when the read says this person may', async ({ page }) => {
+    await openCard(page, { can_two_step_off: false });
+    await expect(page.getByRole('button', { name: 'Send a sign-in link' })).toBeVisible();
+    await expect(page.locator('#portalTwoOff')).toBeHidden();
+    await page.goto('about:blank');
+    await openCard(page, { can_two_step_off: true });
+    await expect(page.getByRole('button', { name: 'Turn off their two-step sign-in' })).toBeVisible();
   });
 });

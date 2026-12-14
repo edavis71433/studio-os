@@ -233,6 +233,12 @@ export async function handleRecurringStart(req: Request, site: SiteRow, principa
       anchor_day: v.value.anchor_day, next_on: v.value.first_on, due_days: v.value.due_days, times: v.value.times, sent_count: 0, status: later ? 'paused' : 'active', paused_reason: later ? 'not_started' : '',
       created_by: principal.email || principal.userId || '' }) });
   if (!ins.ok && tableMissing(ins)) return needsUpdate(cors);
+  // sales item 342 (L14 #15c): two quick presses both passed the read above and started two, so the client was
+  // billed twice a month. The database now keeps one live schedule of the same title, amount and term (0601)
+  if (!ins.ok && (ins.status === 409 || String((ins.json as any)?.code || '') === '23505')) {
+    const won = rows(await svc(`presence_recurring_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(active,paused)&deleted_at=is.null&select=${COLS}&limit=20`)).find((x) => x.title === v.value.title && Number(x.amount_cents) === v.value.amount_cents && x.every === v.value.every);
+    return json({ error: 'exists', ...(won ? { recurring: won } : {}), message: 'This deal already has that recurring invoice. Change it, or stop it first.' }, 409, cors);
+  }
   let s = rows(ins)[0];
   if (!ins.ok || !s) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
   await dealEvent(site.id, dealId, 'recurring_invoice', principal, { detail: { action: later ? 'saved' : 'started', recurring_id: s.id, title: s.title, amount_cents: s.amount_cents, every: s.every, on: s.next_on, times: s.times } });

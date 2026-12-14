@@ -244,6 +244,9 @@ export function proposalWordsMessages(f: SalesFacts, design: string): { system: 
     '"when": exactly 4 objects with "title" ("Week 1" to "Week 4") and "text" (at most 9 words): a plain four-week plan.',
     design === 'letter' ? '"letter": a short letter to the customer by first name, 60 to 110 words, warm and plain, with no sign-off line.' : '"letter": an empty string.',
     'Use only the facts given. Never write a price, a discount, a date, a guarantee or a promise that is not in the facts. Plain words, short sentences, no brackets or placeholders.',
+    // sales item 369 (seen Dec 13): "We carry out the work in The project package", under the heading "What I'll do"
+    'Write as the owner, one person: "I" and "my", never "we" or "our". The page\'s heading over "do" is "What I\'ll do".',
+    'Say what the work is. Never put a package\'s name in a sentence (not "in The project package").',
     ...(f.writing ? [`The owner wrote down how they like to write. Follow it.\n<how_i_write>\n${String(f.writing).slice(0, WRITING_MAX)}\n</how_i_write>`] : []),
     PRIVATE_NOTES,
     GROUND,
@@ -264,11 +267,18 @@ export function parseProposalWords(text: unknown): { title: string; asked: { quo
   const w = (v: unknown, n: number) => { const s = clip(typeof v === 'string' ? v : '', n); return money.test(s) ? '' : s; };
   // a point with a price anywhere in it is dropped whole, never kept as half a point
   const pairs = (v: unknown, n: number, tn: number, xn: number) => (Array.isArray(v) ? v : []).slice(0, n).map((x: any) => { const t = clip(typeof x?.title === 'string' ? x.title : '', tn), tx = clip(typeof x?.text === 'string' ? x.text : '', xn); return money.test(t) || money.test(tx) ? null : { title: t, text: tx }; }).filter((x): x is { title: string; text: string } => !!x && !!(x.title || x.text));
+  // sales item 369: the steps sit under "What I'll do", so they are the owner's own, one person; and a package's name
+  // is never a place the work happens ("We carry out the work in The project package")
+  const mine = (x: string) => x
+    .replace(/\s+(?:in|with|through|under) (?:the|The) [^.,;]{0,40}?\bpackage\b/g, '')
+    .replace(/\bWe are\b/g, 'I am').replace(/\bwe are\b/g, 'I am').replace(/\bWe're\b|\bWe’re\b/g, 'I’m').replace(/\bwe're\b|\bwe’re\b/g, 'I’m')
+    .replace(/\bWe\b/g, 'I').replace(/\bwe\b/g, 'I').replace(/\bOur\b/g, 'My').replace(/\bour\b/g, 'my').replace(/\bours\b/g, 'mine');
+  const own = (list: Array<{ title: string; text: string }>) => list.map((x) => ({ title: mine(x.title), text: mine(x.text) }));
   const out = {
     title: w(j.title, 120),
     asked: { quote: w(j.asked_quote, 400), who: w(j.asked_who, 120) },
-    do: pairs(j.do, 5, 80, 240),
-    when: pairs(j.when, 6, 40, 120),
+    do: own(pairs(j.do, 5, 80, 240)),
+    when: own(pairs(j.when, 6, 40, 120)),
     letter: (() => { const s = String(typeof j.letter === 'string' ? j.letter : '').replace(/\r\n/g, '\n').trim().slice(0, 1400); return money.test(s) ? '' : s; })(),
   };
   return out.title || out.asked.quote || out.do.length || out.when.length || out.letter ? out : null;

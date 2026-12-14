@@ -82,7 +82,8 @@ const { approvalReminderDue, approvalReminderCopy, cleanDueDate, dueDateText, da
   ok('B4: due_date is cleaned (cleanDueDate) and a bad one is refused with 422', /cleanDueDate\(b\.due_date\)/.test(pd) && /The due date needs to be a real date/.test(pd));
   ok('B5: due_date is written on the approval row only when given', /if \(dueDate\) row\.due_date = dueDate;/.test(pd));
   ok('B6: pre-0135 degrade — a 400 naming due_date retries the insert without it', /ins\.status === 400 && \/due_date\/\.test\(ins\.text/.test(pd) && /delete row\.due_date;/.test(pd));
-  ok('B7: the prior PENDING approval on the same subject is still superseded', /status=eq\.pending`, \{ method: 'PATCH'[\s\S]{0,40}status: 'superseded'/.test(pd));
+  // builder item 675: once the new one has saved (id=neq.<new>), so a failed save leaves the old ask waiting
+  ok('B7: the prior PENDING approval on the same subject is still superseded', /status=eq\.pending&id=neq\.\$\{a\.id\}\$\{older\}`, \{ method: 'PATCH'[\s\S]{0,40}status: 'superseded'/.test(pd));
   ok('B8: the "Needs your OK — {title}" email carries the due date when set', /`Needs your OK — \$\{title\}`/.test(pd) && /They’d like your answer by <strong>\$\{dueDateText\(String\(a\.due_date\)\)\}<\/strong>/.test(pd) && /\$\{when\}<p>Nothing goes ahead without you/.test(pd));
   ok('B9: the ONE approvals read (loadApprovals) selects due_date and retries without it', /export async function loadApprovals/.test(pj) && /select=\$\{cols\},due_date`\);\s*if \(withDue\.ok\) return rows\(withDue\);/.test(pj) && /select=\$\{cols\}`\)\);/.test(pj));
   ok('B9a: … but ONLY on the missing-column signal naming due_date (follow-up to #49) — any other failure returns as it is', /if \(!missingColumnSignal\(withDue\.json, withDue\.text, 'due_date'\)\) return rows\(withDue\);/.test(pj) && /import \{ missingColumnSignal \} from '\.\.\/lib\/inbound_email\.ts';/.test(pj));

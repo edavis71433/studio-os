@@ -169,7 +169,12 @@ export async function askClaude(system: string, user: string, maxTokens: number,
 }
 
 // ── what a press may do: on, ready, under the day's limit, under the spend cap ──────────
-async function gate(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<{ payer: string; used: number; writing: string } | Response> {
+/** Builder item 748 (review L15 #13c): the limit counts the last 24 hours, not the calendar day,
+ *  so "It starts again tomorrow" was untrue the next morning after an afternoon of presses. */
+export function dayLimitWords(): string {
+  return `That’s ${AI_DAY_LIMIT} AI helps in the last 24 hours (about ${AI_DAY_LIMIT * AI_CENTS_SAID}¢). Each one frees up 24 hours after it was used.`;
+}
+async function gate(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<{ payer: string; used: number; writing: string; hold?: string } | Response> {
   const payer = await payerOf(jwt, site, principal);
   if (!payer) return say(409, 'ai_off', 'AI help is off. Ask the studio’s owner to switch it on.', cors, { can_switch: false });
   let st: GoalAi;
@@ -181,16 +186,35 @@ async function gate(jwt: string, site: SiteRow, principal: Principal, cors: Reco
   if (!claudeKey() || !(await tableReady())) return say(503, 'not_ready', 'AI help isn’t ready yet. Try again in a little while.', cors);
   const used = await svcCount(`presence_sales_ai?site_id=eq.${payer}&created_at=gte.${encodeURIComponent(dayAgo(Date.now()))}`);
   if (used === null) return say(502, 'read_failed', 'Couldn’t check today’s count just now. Try again.', cors);
-  if (used >= AI_DAY_LIMIT) return say(429, 'day_limit', `That’s ${AI_DAY_LIMIT} AI helps today (about ${AI_DAY_LIMIT * AI_CENTS_SAID}¢). It starts again tomorrow.`, cors);
+  if (used >= AI_DAY_LIMIT) return say(429, 'day_limit', dayLimitWords(), cors);
   if (await spendCapReached()) return say(503, 'resting', 'AI help is resting until tomorrow. Everything else works as usual.', cors);
-  return { payer, used, writing: st.writing };
+  // sales item 342 (L15 #19f): the day's limit was a count, then the call, so several presses at once could all pass
+  // 50. The press now holds its place first (its row, written before the call) and counts again with it in
+  const held = await svc('presence_sales_ai', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: payer, kind: 'draft', subject: 'hold', body: null, cost_cents: 0, made_by: who(principal) }) }).catch(() => null);
+  const hold = held && held.ok ? String(rows(held)[0]?.id || '') : '';
+  if (hold) {
+    const now = await svcCount(`presence_sales_ai?site_id=eq.${payer}&created_at=gte.${encodeURIComponent(dayAgo(Date.now()))}`);
+    if (now === null || now > AI_DAY_LIMIT) {
+      await release(hold);
+      return now === null ? say(502, 'read_failed', 'Couldn’t check today’s count just now. Try again.', cors) : say(429, 'day_limit', dayLimitWords(), cors);   // builder item 748's words
+    }
+  }
+  return { payer, used, writing: st.writing, ...(hold ? { hold } : {}) };
+}
+/** A held place given back: the press stopped before asking the AI. */
+async function release(hold: string | undefined): Promise<void> {
+  if (hold && UUID_RE.test(hold)) await svc(`presence_sales_ai?id=eq.${hold}&subject=eq.hold`, { method: 'DELETE' }).catch(() => {});
 }
 
 /** Every call is written down, worked or not: it counts toward the day's 50 and the month's
  *  cost. A summary keeps its words (body); a draft never does. */
-async function record(payer: string, kind: 'draft' | 'summary', subject: string, body: string | null, cents: number, worked: boolean, principal: Principal): Promise<boolean> {
+async function record(payer: string, kind: 'draft' | 'summary', subject: string, body: string | null, cents: number, worked: boolean, principal: Principal, hold?: string): Promise<boolean> {
+  const row = { site_id: payer, kind, subject, body, cost_cents: cents, made_by: who(principal) };
   const [w] = await Promise.all([
-    svc('presence_sales_ai', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: payer, kind, subject, body, cost_cents: cents, made_by: who(principal) }) }).then((r) => r.ok, () => false),
+    // sales item 342: the press's held row becomes its record (a new row only when nothing was held)
+    (hold && UUID_RE.test(hold)
+      ? svc(`presence_sales_ai?id=eq.${hold}&site_id=eq.${payer}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(row) })
+      : svc('presence_sales_ai', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(row) })).then((r) => r.ok, () => false),
     logUsage({ tool: 'sales_ai', kind: 'scan', cost_usd: Math.round(cents * 1000) / 100_000, note: `sales AI ${kind}${worked ? '' : ' (failed)'}` }),   // cents carry three places
   ]);
   return w;
@@ -339,14 +363,18 @@ async function notesTidy(b: any, jwt: string, site: SiteRow, principal: Principa
   if (!notes) return say(422, 'validation', 'Type, paste or dictate your notes first.', cors);
   const g = await gate(jwt, site, principal, cors);
   if (g instanceof Response) return g;
+  // PR 704 review, S2: the place held in the day's count is given back if anything below throws (once recorded it
+  // is no longer a hold, and this does nothing)
+  try {
   const today = typeof b?.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : new Date().toISOString().slice(0, 10);
   const m = notesMessages(notes, { who: typeof b?.who === 'string' ? b.who : '', what: typeof b?.what === 'string' ? b.what : 'call', today });
   const asked = await askClaude(m.system, m.user, 700);
   const got = asked.ok ? parseNotes(asked.text, notes, today) : null;
   const key = RECORD_KEYS.find((k) => UUID_RE.test(String(b?.[k] || '')));
-  await record(g.payer, 'draft', key ? `notes:${key}:${b[key]}` : 'notes', null, asked.cents, !!got, principal);
+  await record(g.payer, 'draft', key ? `notes:${key}:${b[key]}` : 'notes', null, asked.cents, !!got, principal, g.hold);
   if (!got) return say(502, asked.ok || asked.why !== 'refusal' ? 'ai_failed' : 'ai_refused', 'Couldn’t tidy your notes just now. They’re as you left them.', cors);
   return json({ data: { note: got.note, todo: got.todo, check: got.check, cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }
 }
 
 // ── POST /sales/ai/draft ──────────────────────────────────────────────────────────────
@@ -359,10 +387,13 @@ export async function handleAiDraft(req: Request, jwt: string, site: SiteRow, pr
   if (kind !== 'record' && kind !== 'proposal' && !UUID_RE.test(String(b?.id || ''))) return say(422, 'validation', 'Say which message the reply is for.', cors);
   const g = await gate(jwt, site, principal, cors);
   if (g instanceof Response) return g;
+  // PR 704 review, S2: the place held in the day's count is given back if anything below throws (once recorded it
+  // is no longer a hold, and this does nothing)
+  try {
   const got = kind === 'enquiry' ? await enquiryFacts(site, String(b.id))
     : kind === 'support' ? await supportFacts(jwt, site, principal, String(b.id))
     : await recordFacts(jwt, site, principal, g.payer, kind === 'proposal' ? { deal: b.deal, ...(typeof b?.today === 'string' ? { today: b.today } : {}) } : b);
-  if ('status' in got) return say(got.status, got.error, got.message, cors);
+  if ('status' in got) { await release(g.hold); return say(got.status, got.error, got.message, cors); }
   got.facts.writing = g.writing;   // item 211: "How I write, and my terms", the studio's (the payer's) own
   if (kind === 'proposal') got.facts.offer = cleanOffer(b?.offer);   // sales item 276: the page's own packages and add-ons
   const tzo = Number.isFinite(Number(b?.tzo)) ? Number(b.tzo) : null;
@@ -370,16 +401,17 @@ export async function handleAiDraft(req: Request, jwt: string, site: SiteRow, pr
     const pm = proposalWordsMessages(got.facts, String(b?.design || ''));
     const asked = await askClaude(pm.system, pm.user, 1500);
     const words = asked.ok ? parseProposalWords(asked.text) : null;
-    await record(g.payer, 'draft', got.subject, null, asked.cents, !!words, principal);
+    await record(g.payer, 'draft', got.subject, null, asked.cents, !!words, principal, g.hold);
     if (!words) return say(502, asked.ok || asked.why !== 'refusal' ? 'ai_failed' : 'ai_refused', 'Couldn’t write the words just now. Your page is as you left it.', cors);
     return json({ data: { words, from: draftFrom('record', got.facts, new Date().toISOString(), tzo, got.lastCallAt), cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
   }
   const m = draftMessages(got.facts, String(b?.typed || '').slice(0, 4000), String(b?.subject || '').slice(0, 200));
   const asked = await askClaude(m.system, m.user, 1200);
   const text = asked.ok ? cleanDraft(asked.text) : '';
-  await record(g.payer, 'draft', got.subject, null, asked.cents, !!text, principal);
+  await record(g.payer, 'draft', got.subject, null, asked.cents, !!text, principal, g.hold);
   if (!text) return say(502, asked.ok ? 'ai_failed' : asked.why === 'refusal' ? 'ai_refused' : 'ai_failed', 'Couldn’t write a draft just now. Your message is as you left it.', cors);
   return json({ data: { text, from: draftFrom(kind, got.facts, new Date().toISOString(), tzo, got.lastCallAt), cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }
 }
 
 // ── GET/POST /sales/ai/summary ────────────────────────────────────────────────────────
@@ -402,14 +434,18 @@ export async function handleAiSummary(req: Request, jwt: string, site: SiteRow, 
   if (!RECORD_KEYS.some((k) => UUID_RE.test(String(b?.[k] || ''))) && !principal.scope) return say(422, 'validation', 'Open a record to use AI help on it.', cors);
   const g = await gate(jwt, site, principal, cors);
   if (g instanceof Response) return g;
+  // PR 704 review, S2: the place held in the day's count is given back if anything below throws (once recorded it
+  // is no longer a hold, and this does nothing)
+  try {
   const got = await recordFacts(jwt, site, principal, g.payer, b);
-  if ('status' in got) return say(got.status, got.error, got.message, cors);
+  if ('status' in got) { await release(g.hold); return say(got.status, got.error, got.message, cors); }
   const m = summaryMessages(got.facts);
   const asked = await askClaude(m.system, m.user, 800);
   const s = asked.ok ? parseSummary(asked.text) : { lines: [], next: '' };
   const ok = s.lines.length > 0;
   const at = new Date().toISOString();
-  const kept = await record(g.payer, 'summary', got.subject, ok ? JSON.stringify(s) : null, asked.cents, ok, principal);
+  const kept = await record(g.payer, 'summary', got.subject, ok ? JSON.stringify(s) : null, asked.cents, ok, principal, g.hold);
   if (!ok) return say(502, asked.ok ? 'ai_failed' : asked.why === 'refusal' ? 'ai_refused' : 'ai_failed', 'Couldn’t sum this up just now. Try again in a moment.', cors);
   return json({ data: { summary: { lines: s.lines, next: s.next, at }, subject: got.subject, kept, cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }
 }

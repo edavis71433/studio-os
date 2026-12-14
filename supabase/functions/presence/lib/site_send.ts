@@ -22,6 +22,16 @@
 // names too): a browser test (tests/e2e/site-send.spec.ts) drives this very script, and e2e.yml
 // runs the browser suite for a change to either file, so nothing this file pulls in goes untested.
 import { dialNumber } from './phone_bar.ts';
+import { FORM_CSS } from './forms.ts';
+
+/** Builder item 763 (review Dec 13, L06 opt-c): every form carried the same 3 kB style block, so a
+ *  page with a form and a pop-up form, or two forms, carried it twice. The first is kept. Pure. */
+export function formStylesOnce(html: string): string {
+  const at = html.indexOf(FORM_CSS);
+  if (at < 0) return html;
+  const head = html.slice(0, at + FORM_CSS.length), rest = html.slice(at + FORM_CSS.length);
+  return rest.includes(FORM_CSS) ? head + rest.split(FORM_CSS).join('') : html;
+}
 
 type FileMap = Record<string, string | Uint8Array>;
 /** The parts of a site's content and address this file reads (lib/render_types.ts has the rest). */
@@ -263,8 +273,8 @@ MP=MP||new Promise(function(ok,no){var s=document.createElement('script');s.src=
 MP.then(function(){if(v!==V)return;if(!window.ddsBookMonth)throw 0;window.ddsBookMonth(B);}).catch(function(){MP=null;if(v===V)dateBox();});}
 function dateBox(){head();var inp=el('input','bk-date');inp.type='date';var d=new Date(),t=S.cfg.today||ymd(d.getFullYear(),d.getMonth()+1,d.getDate());inp.min=t;if(S.cfg.max_days_ahead){inp.max=plus(t,S.cfg.max_days_ahead);}inp.addEventListener('change',function(){S.date=inp.value;if(S.date)slots();});stage.appendChild(inp);}
 function slots(){clr();stage.appendChild(back(pickDate));stage.appendChild(el('p','bk-step','3. Choose a time on '+fday(S.date)));var load=el('p','bk-msg','Finding open times…');stage.appendChild(load);getj(EP+'/slots?type='+encodeURIComponent(S.type.id)+'&date='+encodeURIComponent(S.date)).then(function(res){var sl=((res&&res.data)||{}).slots||[];if(load.parentNode)stage.removeChild(load);if(!sl.length){stage.appendChild(el('p','bk-msg','No open times that day — try another.'));return;}var grid=el('div','bk-slots');sl.forEach(function(s){var b=el('button','bk-slot',ftime(s.split('T')[1]));b.type='button';b.addEventListener('click',function(){S.slot=s;details();});grid.appendChild(b);});stage.appendChild(grid);}).catch(function(){if(load.parentNode)stage.removeChild(load);stage.appendChild(reach(el('p','bk-msg','We couldn’t load the times for that day. Go back and pick the day again, or try another.'),'You can also'));});}
-function field(lb,nm,ty,req){var w=el('label','bk-field');w.appendChild(el('span',null,lb+(req?' *':'')));var i=el(ty==='textarea'?'textarea':'input');if(ty!=='textarea')i.type=ty;i.name=nm;if(req)i.required=true;w.appendChild(i);return {w:w,i:i};}
-function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form');var nm=field('Your name','name','text',true),ad=S.cfg.goes_out?field('Address for the visit','address','text',true):null,em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);if(ad){ad.i.setAttribute('autocomplete','street-address');ad.i.maxLength=300;}f.appendChild(nm.w);if(ad)f.appendChild(ad.w);f.appendChild(em.w);f.appendChild(ph.w);f.appendChild(el('p','bk-hint','Leave an email for your confirmation, or just a phone number and they’ll call you to confirm.'));if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);f.appendChild(el('p','bk-summary',S.type.name+' — '+fday(S.date)+' at '+ftime(S.slot.split('T')[1])));var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
+function field(lb,nm,ty,req){var w=el('label','bk-field');w.appendChild(el('span',null,lb+(req?' *':'')));var i=el(ty==='textarea'?'textarea':'input');if(ty!=='textarea')i.type=ty;i.name=nm;if(req)i.required=true;i.setAttribute('aria-label',lb);w.appendChild(i);return {w:w,i:i};}
+function details(){clr();stage.appendChild(back(slots));stage.appendChild(el('p','bk-step','4. Your details'));var f=el('form','bk-form');f.appendChild(el('p','bk-summary',S.type.name+' — '+fday(S.date)+' at '+ftime(S.slot.split('T')[1])));var nm=field('Your name','name','text',true),ad=S.cfg.goes_out?field('Address for the visit','address','text',true):null,em=field('Email','email','email',false),ph=field('Phone','phone','tel',false),nt=field('Anything we should know?','note','textarea',false);if(ad){ad.i.setAttribute('autocomplete','street-address');ad.i.maxLength=300;}f.appendChild(nm.w);if(ad)f.appendChild(ad.w);f.appendChild(em.w);f.appendChild(ph.w);f.appendChild(el('p','bk-hint','Leave an email for your confirmation, or just a phone number and we’ll call you to confirm.'));if(!S.cfg.no_note)f.appendChild(nt.w);var hp=el('div','bk-hp');var hpi=el('input');hpi.name='_hp';hpi.tabIndex=-1;hpi.setAttribute('autocomplete','off');hp.appendChild(hpi);f.appendChild(hp);var btn=el('button','bk-submit btn','Confirm booking');btn.type='submit';f.appendChild(btn);var err=el('p','bk-err');f.appendChild(err);
 function again(t,o){btn.disabled=false;btn.textContent='Confirm booking';err.textContent=t;if(!o||o.s>=500)reach(err,'You can also');}
 function send(second,more){return ticket().then(settled).then(function(){return call(EP,{method:'POST',headers:{'content-type':'text/plain;charset=UTF-8',accept:'application/json'},body:JSON.stringify({type_id:S.type.id,slot_start:S.slot,name:nm.i.value,address:ad?ad.i.value:'',email:em.i.value,phone:ph.i.value,note:nt.i.value,_hp:hpi.value,_tk:TK})});}).then(function(o){if(o.s===400&&o.j&&o.j.error==='check'&&!second){TK='';return send(true,more);}return o;},function(e){if(more||(e&&e.name==='AbortError'))throw e;return new Promise(function(r){setTimeout(r,${SEND_RETRY_MS});}).then(function(){return send(second,true);});});}
 f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';if(!nm.i.value.trim()){err.textContent='Please add your name.';return;}if(ad&&!ad.i.value.trim()){err.textContent='Please add the address for the visit.';ad.i.focus();return;}if(!em.i.value.trim()&&!ph.i.value.trim()){err.textContent='Leave an email or phone so they can confirm.';return;}btn.disabled=true;btn.textContent='Booking…';send(false).then(function(o){if(o.s>=200&&o.s<300&&o.j&&o.j.data&&o.j.data.ok){done(o.j.data);}else{again((o.s<500&&o.j&&o.j.message)||NOT_BOOKED,o);if(o.s===409){setTimeout(function(){S.slot='';slots();},1800);}}}).catch(function(){again(NOT_BOOKED,null);});});stage.appendChild(f);}
@@ -352,15 +362,15 @@ export const POPUP_STYLE = `<style>.ps-pop{width:min(420px,calc(100% - 32px));ma
 export const POPUP_CLOSE = `<form method="dialog" class="ps-pop-x"><button type="submit" class="ps-pop-close" aria-label="Close">×</button></form>`;
 
 /** The pop-up's dialog and its timing script. */
-export function popupTags(p: PopupSettings, formEndpoint?: string): string {
+export function popupTags(p: PopupSettings, formEndpoint?: string, tz?: string): string {
   const action = p.action === 'signup'
     ? signupForm('ps-pop-nl', formEndpoint, 'Sign up')
     : `<p class="ps-pop-btns">${p.buttons.map((b, i) => `<a class="btn${i ? ' ghost' : ''}" href="${attr(b.url)}">${esc(b.label)}</a>`).join('')}</p>`;
-  const cfg = { key: `ps-pop-${fnv([p.heading, p.text, p.action, ...p.buttons.map((b) => b.label + b.url)].join('|'))}`, after: p.after, seconds: p.seconds, scroll: p.scroll, againDays: POPUP_AGAIN_DAYS[p.again], phones: p.phones, from: p.from, until: p.until };
+  const cfg = { key: `ps-pop-${fnv([p.heading, p.text, p.action, ...p.buttons.map((b) => b.label + b.url)].join('|'))}`, after: p.after, seconds: p.seconds, scroll: p.scroll, againDays: POPUP_AGAIN_DAYS[p.again], phones: p.phones, from: p.from, until: p.until, ...(tz && /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) ? { tz } : {}) };
   const js = `(function(){
 var D=document.getElementById('ps-pop');if(!D||typeof D.showModal!=='function')return;
 var C=${jsData(cfg)};
-function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function today(){if(C.tz)try{return new Intl.DateTimeFormat('en-CA',{timeZone:C.tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}catch(_){}var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 var t=today();if((C.from&&t<C.from)||(C.until&&t>C.until))return;
 if(!C.phones&&window.matchMedia&&matchMedia('(max-width: 640px)').matches)return;
 function read(){try{return JSON.parse(localStorage.getItem(C.key)||'null')||{};}catch(_){return {};}}
@@ -368,9 +378,9 @@ function write(o){try{localStorage.setItem(C.key,JSON.stringify(o));}catch(_){}}
 function joined(){var r=read();r.joined=true;write(r);}
 document.addEventListener('ps-sent',function(e){var k=e.target&&e.target.querySelector&&e.target.querySelector('input[name=form_kind]');if(k&&k.value==='signup')joined();});
 var m=read();if(m.joined||(m.closed&&Date.now()-m.closed<C.againDays*86400000))return;
-var done=false;
+var done=false,wait=0;
 function off(){window.removeEventListener('scroll',seen);}
-function show(){if(done)return;done=true;off();var cc=document.getElementById('presence-consent');if(document.querySelector('dialog[open]')||(cc&&!cc.hidden))return;try{D.showModal();}catch(_){}}
+function show(){if(done)return;var cc=document.getElementById('presence-consent');if(document.querySelector('dialog[open]')||(cc&&!cc.hidden)){if(!wait)wait=setTimeout(function(){wait=0;show();},2000);return;}done=true;off();try{D.showModal();}catch(_){}}
 function seen(){var h=document.documentElement,max=h.scrollHeight-h.clientHeight;if(max>0&&(window.scrollY||h.scrollTop)/max*100>=C.scroll)show();}
 if(C.after==='scroll')window.addEventListener('scroll',seen,{passive:true});else setTimeout(show,C.seconds*1000);
 D.addEventListener('close',function(){var r=read();if(!r.joined){r.closed=Date.now();write(r);}});
@@ -407,6 +417,7 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
     // functions, not strings: a "$&" or "$'" in a phone or email would be read as a pattern (review Dec 13, L09 #6)
     if (onBody) html = html.replace(/<body(?=[\s>])/, () => `<body${onBody}`);
     if (hasForm && html.includes('</body>')) html = html.replace('</body>', () => `${tag}</body>`);
+    if (hasForm) html = formStylesOnce(html);   // item 763: one style block a page
     out[path] = html;
   }
   return out;

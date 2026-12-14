@@ -53,6 +53,11 @@ export interface WriteSpec {
   method?: 'POST' | 'PATCH' | 'PUT';
   endpoint?: string;           // documented provider endpoint (bearer write)
   verifyReads?: boolean;       // true = confirm by reading the provider back
+  // Builder item 746 (Dec 13 review, L03 #8): a real write offered only once it is built the way the
+  // review reply is (connected/gbp_reviews.ts: Google's own shape, a fresh token, the answer read back).
+  // The three below send our own shape to an address still holding {location}, so with the switch on each
+  // would fail, and their check said "the change is live" after any read. Hidden until built.
+  built?: boolean;
 }
 
 export const WRITE_SPECS: readonly WriteSpec[] = [
@@ -74,8 +79,10 @@ export function writeSpec(workflow: string): WriteSpec | null {
   return WRITE_SPECS.find((w) => w.workflow === workflow) || null;
 }
 export function writeWorkflowsForProvider(key: string): WriteSpec[] {
-  return WRITE_SPECS.filter((w) => w.provider_key === key);
+  return WRITE_SPECS.filter((w) => w.provider_key === key && writeOffered(w));
 }
+/** Is this workflow offered at all? A hand-off always; a real write only once it is built. Pure. */
+export const writeOffered = (w: WriteSpec | null | undefined): boolean => !!w && (w.kind === 'handoff' || w.built === true);
 export const isHandoff = (workflow: string): boolean => writeSpec(workflow)?.kind === 'handoff';
 
 // ── plain-language plan builders (pure) — one per workflow ───────────────────

@@ -126,6 +126,8 @@ const CAP = { title: 120, label: 200, help: 300, placeholder: 100, choice: 120, 
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Builder item 747 (review Dec 13, L06 #14): a day that exists ("2026-02-31" and "2026-99-99" passed). */
+const realDate = (v: string): boolean => { if (!ISO_DATE_RE.test(v)) return false; const t = Date.parse(`${v}T00:00:00Z`); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v; };
 const s = (x: unknown, n: number): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const slug = (x: unknown, n: number): string =>
   String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, n);
@@ -167,7 +169,8 @@ export function normalizeFormDefinition(raw: unknown):
     const type = rawType as FormFieldType;
 
     let key = slug(f.key, CAP.id) || slug(label, CAP.id) || `field_${i + 1}`;
-    while (seen.has(key)) key = `${key}_${i}`;
+    // item 747: a repeated key stays within 40 characters, so a rule can name it
+    for (let n = i; seen.has(key); n++) key = `${key.slice(0, CAP.id - String(n).length - 1)}_${n}`;
     seen.add(key);
 
     const field: FormField = { key, label, type };
@@ -361,7 +364,7 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
         out[field.key] = String(n); break;
       }
       case 'date':
-        if (!ISO_DATE_RE.test(val)) return { ok: false, error: `Please pick a valid date for ${field.label}.`, field: field.key };
+        if (!realDate(val)) return { ok: false, error: `Please pick a valid date for ${field.label}.`, field: field.key };
         if (typeof field.min === 'string' && val < field.min) return { ok: false, error: `${field.label} is too early.`, field: field.key };
         if (typeof field.max === 'string' && val > field.max) return { ok: false, error: `${field.label} is too late.`, field: field.key };
         out[field.key] = val; break;
@@ -383,8 +386,16 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
   // derive contact/message so the lead still reaches the inbox + CRM unchanged.
   const firstOf = (types: FormFieldType[]) => def.fields.find((f) => types.includes(f.type) && visible.has(f.key) && out[f.key]);
   const emailF = firstOf(['email']); const phoneF = firstOf(['phone']);
-  const nameF = def.fields.find((f) => f.type === 'text' && /name/i.test(f.key + f.label) && out[f.key])
-    || def.fields.find((f) => f.type === 'text' && visible.has(f.key) && out[f.key]);
+  // item 747 (L06 #14): the person's own name box, not the first with "name" in it ("Business name",
+  // "Pet's name" came first on some forms and became the contact's name)
+  const isText = (f: FormField) => f.type === 'text' && visible.has(f.key) && !!out[f.key];
+  const said = (f: FormField) => `${f.key.replace(/_/g, ' ')} ${f.label}`.toLowerCase();
+  const OTHER_NAME = /\b(?:business|company|organi[sz]ation|shop|store|brand|pet|dog|cat|horse|child|kid|baby|son|daughter|student|patient|event|team|school|venue|project|domain|site|website|street|user)\b/;
+  const nameF = def.fields.find((f) => isText(f) && /^(?:your |full |first |contact |customer )?name\b/.test(f.label.trim().toLowerCase()))
+    || def.fields.find((f) => isText(f) && /\bname\b/.test(said(f)) && !OTHER_NAME.test(said(f)))
+    || def.fields.find((f) => isText(f) && /name/.test(said(f)) && !OTHER_NAME.test(said(f)))
+    || def.fields.find((f) => isText(f) && !/name/.test(said(f)))
+    || def.fields.find((f) => isText(f));
   const msgF = firstOf(['textarea']);
   const email = emailF ? out[emailF.key] : '';
   const phone = phoneF ? out[phoneF.key] : '';
@@ -428,7 +439,7 @@ export function withServiceChoices(def: FormDefinition, services: Array<string |
 // stylesheet — and every golden — stays byte-stable when no form is present).
 // Item 260: the block carries its own complete field styles (label above, full-width field,
 // the page's font), since the template's form.card rules never reach it. Zero external assets.
-const FORM_CSS = `<style>.presence-form{max-width:560px}.presence-form .ff{margin:0 0 14px}.presence-form label{display:block;font-weight:600;font-size:.94rem}.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea{display:block;width:100%;margin-top:5px}.presence-form textarea{min-height:120px;resize:vertical}.presence-form .ff[hidden]{display:none}.presence-form .ff-req{color:#b42318}.presence-form .ff-help{display:block;font-size:.85rem;color:var(--soft,#666);margin-top:4px}.presence-form fieldset.ff-group{border:1px solid var(--line,#ddd);border-radius:9px;padding:12px 14px;margin-bottom:14px}.presence-form .ff-group legend{font-weight:600;font-size:.94rem;padding:0 6px}.presence-form .ff-opt{display:flex;align-items:center;gap:8px;font-weight:400;margin-top:6px}.presence-form .ff-opt input{width:auto;margin:0}.presence-form .ff-rating .ff-opt{display:inline-flex;margin-right:2px;position:relative;cursor:pointer;min-height:44px;align-items:center}.presence-form .ff-star input{position:absolute;opacity:0;width:1px;height:1px;margin:0}.presence-form .ff-star-g{display:inline-flex;color:var(--line,#cfcfcf)}.presence-form .ff-star:has(input:checked) .ff-star-g,.presence-form .ff-star:has(~.ff-star input:checked) .ff-star-g{color:var(--accent,#5b3fa0)}.presence-form .ff-rating:hover .ff-star .ff-star-g{color:var(--line,#cfcfcf)}.presence-form .ff-star:hover .ff-star-g,.presence-form .ff-star:has(~.ff-star:hover) .ff-star-g{color:var(--accent-dark,var(--accent,#5b3fa0))}.presence-form .ff-star:has(input:focus-visible) .ff-star-g{outline:2px solid var(--accent,#5b3fa0);outline-offset:2px;border-radius:4px}.presence-form .ff-star-n{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.presence-form select{appearance:none;-webkit-appearance:none;padding-right:40px;background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:16px}.presence-form .ff-noscript{margin:10px 0 0;font-size:.92rem;color:var(--soft,#666)}.presence-form .ff-consent label{display:flex;align-items:flex-start;gap:8px;font-weight:400}.presence-form .ff-consent input{width:auto;margin-top:4px}.presence-form .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}.presence-form .ff-step[hidden]{display:none}.presence-form .ff-step-title{font-weight:600;font-size:1.02rem;margin:0 0 10px}.presence-form .ff-progress{font-size:.85rem;color:var(--soft,#666);font-weight:600;margin:0 0 8px}.presence-form .ff-bar{display:block;height:5px;border-radius:999px;background:var(--line,#e5e5e5);overflow:hidden;margin:0 0 16px}.presence-form .ff-bar-in{display:block;height:100%;width:0;background:var(--accent,#5b3fa0);transition:width .2s ease}.presence-form .ff-nav{display:flex;gap:10px;margin-top:2px}</style>`;
+export const FORM_CSS = `<style>.presence-form{max-width:560px}.presence-form .ff{margin:0 0 14px}.presence-form label{display:block;font-weight:600;font-size:.94rem}.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea{display:block;width:100%;margin-top:5px}.presence-form textarea{min-height:120px;resize:vertical}.presence-form .ff[hidden]{display:none}.presence-form .ff-req{color:#b42318}.presence-form .ff-help{display:block;font-size:.85rem;color:var(--soft,#666);margin-top:4px}.presence-form fieldset.ff-group{border:1px solid var(--line,#ddd);border-radius:9px;padding:12px 14px;margin-bottom:14px}.presence-form .ff-group legend{font-weight:600;font-size:.94rem;padding:0 6px}.presence-form .ff-opt{display:flex;align-items:center;gap:8px;font-weight:400;margin-top:6px}.presence-form .ff-opt input{width:auto;margin:0}.presence-form .ff-rating .ff-opt{display:inline-flex;margin-right:2px;position:relative;cursor:pointer;min-height:44px;align-items:center}.presence-form .ff-star input{position:absolute;opacity:0;width:1px;height:1px;margin:0}.presence-form .ff-star-g{display:inline-flex;color:var(--line,#cfcfcf)}.presence-form .ff-star:has(input:checked) .ff-star-g,.presence-form .ff-star:has(~.ff-star input:checked) .ff-star-g{color:var(--accent,#5b3fa0)}.presence-form .ff-rating:hover .ff-star .ff-star-g{color:var(--line,#cfcfcf)}.presence-form .ff-star:hover .ff-star-g,.presence-form .ff-star:has(~.ff-star:hover) .ff-star-g{color:var(--accent-dark,var(--accent,#5b3fa0))}.presence-form .ff-star:has(input:focus-visible) .ff-star-g{outline:2px solid var(--accent,#5b3fa0);outline-offset:2px;border-radius:4px}.presence-form .ff-star-n{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.presence-form select{appearance:none;-webkit-appearance:none;padding-right:40px;background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;background-size:16px}.presence-form .ff-noscript{margin:10px 0 0;font-size:.92rem;color:var(--soft,#666)}.presence-form .ff-consent label{display:flex;align-items:flex-start;gap:8px;font-weight:400}.presence-form .ff-consent input{width:auto;margin-top:4px}.presence-form .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}.presence-form .ff-step[hidden]{display:none}.presence-form .ff-step-title{font-weight:600;font-size:1.02rem;margin:0 0 10px}.presence-form .ff-progress{font-size:.85rem;color:var(--soft,#666);font-weight:600;margin:0 0 8px}.presence-form .ff-bar{display:block;height:5px;border-radius:999px;background:var(--line,#e5e5e5);overflow:hidden;margin:0 0 16px}.presence-form .ff-bar-in{display:block;height:100%;width:0;background:var(--accent,#5b3fa0);transition:width .2s ease}.presence-form .ff-nav{display:flex;gap:10px;margin-top:2px}</style>`;
 
 /** Builder item 57: every form a page's section list holds, in page order: its Form
  *  sections and the Form blocks inside its Blocks sections. Reads a stored, validated or

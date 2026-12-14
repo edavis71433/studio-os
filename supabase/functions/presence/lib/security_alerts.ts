@@ -7,15 +7,21 @@
 // unsubscribed from (critical). Closing the account already sends its own email.
 import { loadEmailBrand } from './email_brand.ts';
 import { ownerFacts, ownerEmailsOf } from './site_transfer.ts';
+import { studioZone, STUDIO_DEFAULT_TZ } from './studio_clock.ts';
 
 export type AlertKind = 'coowner_added' | 'transfer_started' | 'domain_removed';
-export interface AlertFacts { business: string; who: string; by: string; at: string; confirmedWith: 'app' | 'email' | 'none'; detail?: string }
+/** `zone` is the business's own time zone (its location's), Pacific when it has none. */
+export interface AlertFacts { business: string; who: string; by: string; at: string; confirmedWith: 'app' | 'email' | 'none'; detail?: string; zone?: string }
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const when = (iso: string) => {
+/** Builder 694 (review L08 #12): the time on the business's own clock, with its zone, "Dec 13, 2026,
+ *  5:05 PM PST", never UTC's ("Dec 14, 2026, 1:05 AM UTC" for an evening in Burbank). Pure. */
+export function alertWhen(iso: string, zone?: string | null): string {
   const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }) + ' UTC' : '';
-};
+  if (!Number.isFinite(t)) return '';
+  const fmt = (tz: string) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz, timeZoneName: 'short' });
+  try { return fmt(String(zone || '').trim() || STUDIO_DEFAULT_TZ); } catch { return fmt(STUDIO_DEFAULT_TZ); }
+}
 
 /** The alert's subject, headline and body. Pure. */
 export function alertEmail(kind: AlertKind, f: AlertFacts): { subject: string; html: string } {
@@ -37,7 +43,7 @@ export function alertEmail(kind: AlertKind, f: AlertFacts): { subject: string; h
   const rows: Array<[string, string]> = [
     ['What', { coowner_added: 'A co-owner was invited', transfer_started: 'A handover was started', domain_removed: 'A domain was removed' }[kind]],
     ['Who did it', f.by],
-    ['When', when(f.at)],
+    ['When', alertWhen(f.at, f.zone)],
     ['Confirmed with', f.confirmedWith === 'app' ? 'A code from their authenticator app' : f.confirmedWith === 'email' ? 'A code emailed to them' : 'Their sign-in'],
   ];
   const table = `<table style="margin:14px 0;border-collapse:collapse;width:100%;background:#f3effb;border-radius:12px">${rows.map(([k, v]) => `<tr><td style="padding:8px 14px;color:#55526a;width:140px">${esc(k)}</td><td style="padding:8px 14px"><b>${esc(v)}</b></td></tr>`).join('')}</table>`;
@@ -50,10 +56,12 @@ export function alertEmail(kind: AlertKind, f: AlertFacts): { subject: string; h
 
 /** The outside calls; tests swap them. */
 export const alertDeps = {
-  owner: async (siteId: string): Promise<{ to: string; business: string } | null> => {
+  /** Builder 694 (review L08 #12): every address the owner has (an old first address alone could
+   *  miss them), and the business's own time zone. */
+  owner: async (siteId: string): Promise<{ to: string | string[]; business: string; zone?: string } | null> => {
     const facts = await ownerFacts(siteId).catch(() => null);
-    const to = ownerEmailsOf(facts)[0];
-    return to ? { to, business: String(facts?.client?.name || '').trim() } : null;
+    const to = ownerEmailsOf(facts);
+    return to.length ? { to, business: String(facts?.client?.name || '').trim(), zone: await studioZone(siteId).catch(() => '') } : null;
   },
   send: async (to: string, subject: string, html: string, siteId: string): Promise<boolean> => {
     const { sendEmail } = await import('../commerce/account.ts');   // lazy: account pulls in the email shell
@@ -66,8 +74,11 @@ export const alertDeps = {
 export async function alertOwner(siteId: string, kind: AlertKind, f: Omit<AlertFacts, 'business' | 'at'> & { business?: string; at?: string }): Promise<boolean> {
   try {
     const owner = await alertDeps.owner(siteId);
-    if (!owner) return false;
-    const mail = alertEmail(kind, { business: f.business || owner.business || 'your website', at: f.at || new Date().toISOString(), who: f.who, by: f.by, confirmedWith: f.confirmedWith, detail: f.detail });
-    return await alertDeps.send(owner.to, mail.subject, mail.html, siteId);
+    const to = owner ? [...new Set((Array.isArray(owner.to) ? owner.to : [owner.to]).filter(Boolean))] : [];
+    if (!owner || !to.length) return false;
+    const mail = alertEmail(kind, { business: f.business || owner.business || 'your website', at: f.at || new Date().toISOString(), who: f.who, by: f.by, confirmedWith: f.confirmedWith, detail: f.detail, zone: owner.zone });
+    // each address on its own, so one bad address doesn't stop the rest; true when any went
+    const sent = await Promise.all(to.map((t) => alertDeps.send(t, mail.subject, mail.html, siteId).catch(() => false)));
+    return sent.some(Boolean);
   } catch { return false; }
 }

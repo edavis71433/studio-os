@@ -183,7 +183,9 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
 
   { name: 'performance_deep', provide(i, emit) {
     const h = i.opt?.homeProbe; if (!h) return;
-    if (h.contentType.includes('text/html') && !h.contentEncoding) emit('performance.compression_missing', 'live', h.url, { type: h.contentType });
+    // builder item 700 (review 11 #5): no "sent without compression" line. The server's own fetch
+    // unpacks every page and drops its content-encoding header, so it can't see how a page
+    // travelled: the line went to every site, brotli-compressed ones too.
     if (!h.cacheControl) emit('performance.cache_headers_missing', 'live', h.url);
     const BUDGET = 1800;
     if (h.ms > BUDGET) emit('performance.slow_response', 'live', h.url, { url: h.url, ms: h.ms, budget: BUDGET });
@@ -218,10 +220,13 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
     }
   } },
 
-  { name: 'analytics', provide(_i, emit) {
-    // honest observation of absence — no analytics destination exists yet;
-    // when one does, this provider grows trend observations, same contract
-    emit('analytics.not_connected', 'destinations', '');
+  { name: 'analytics', provide(i, emit) {
+    // builder item 700 (review L11 #1): every site the studio hosts counts its own visits (the
+    // Analytics page shows them), so only a site hosted elsewhere with no Google Analytics
+    // connected has no visitor counting. The line used to be said for every site, always.
+    const keys = Array.isArray((i as { connectedKeys?: unknown }).connectedKeys) ? (i as { connectedKeys: string[] }).connectedKeys : [];
+    const elsewhere = i.external === true || i.site?.edition === 'monitor';
+    if (elsewhere && !keys.includes('google_analytics')) emit('analytics.not_connected', 'destinations', '');
   } },
 
   { name: 'trust_deep', provide(i, emit) {

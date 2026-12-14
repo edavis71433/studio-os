@@ -45,6 +45,11 @@ export const OUTBOX_KINDS: ReadonlySet<string> = new Set(['money', 'sign_in', 'a
 export const OUTBOX_RETRY_MS = 15 * 60_000;
 /** …for this long after it was first written: inside the sending service's 24 hours. */
 export const OUTBOX_GIVE_UP_MS = 23.5 * 3600_000;
+/** Builder 709 (review L05 #10): sign-in mail is tried for an hour, then given up and the sender told.
+ *  Its button or code is short-lived, so one that waited a day would arrive dead. */
+export const OUTBOX_SIGN_IN_GIVE_UP_MS = 3600_000;
+/** How long a kept email of this kind is tried. Pure. */
+export const outboxGiveUpMs = (kind: string): number => (kind === 'sign_in' ? OUTBOX_SIGN_IN_GIVE_UP_MS : OUTBOX_GIVE_UP_MS);
 /** Done rows (sent or given up) are kept this long, then removed. */
 export const OUTBOX_KEEP_DAYS = 30;
 /** At most this many waiting emails are tried in one scheduled run. */
@@ -144,20 +149,22 @@ async function finish(id: string, status: 'sent' | 'failed', why: string | null)
 interface OutboxRow { id: string; kind: string; to_email: string; subject: string; site_id: string | null; payload: Record<string, unknown> | null; tries: number; created_at: string; about?: OutboxAbout | null }
 
 /** The words of the notice a site gets when one of its emails couldn't be sent. Pure. */
-export type GiveUpWhy = 'tried_a_day' | 'do_not_email' | 'refused';
+export type GiveUpWhy = 'tried_a_day' | 'tried_an_hour' | 'do_not_email' | 'refused';
 export function notSentWords(row: { subject: string; to_email: string }, why: GiveUpWhy): { headline: string; body: string } {
   const subject = short(row.subject) || 'an email';
   const body = why === 'do_not_email'
     ? `It was for ${row.to_email}, whose address is on the do-not-email list now (it bounced or they complained). Reach them another way.`
     : why === 'refused'
       ? `It was for ${row.to_email}, and the email service refused it, so the address may be wrong. Check it, then send it again from where you sent it.`
-      : `It was for ${row.to_email}. We tried every 15 minutes for a day and the email service didn’t take it. Send it again from where you sent it, or reach them another way.`;
+      : why === 'tried_an_hour'
+        ? `It was for ${row.to_email}. We tried for an hour and the email service didn’t take it, and a sign-in email that came later would no longer work. Send it again from where you sent it, or share their sign-in page with them.`
+        : `It was for ${row.to_email}. We tried every 15 minutes for a day and the email service didn’t take it. Send it again from where you sent it, or reach them another way.`;
   return { headline: `An email didn’t go out: ${subject}`.slice(0, 200), body };
 }
 
 /** Give up on a row and tell the site that sent it, once (the notice's period is the row). */
 async function giveUp(row: OutboxRow, why: GiveUpWhy, said = ''): Promise<void> {
-  await finish(row.id, 'failed', why === 'do_not_email' ? 'Not sent: the address is on the do-not-email list.' : why === 'refused' ? `Refused: ${said}` : 'Given up after a day of tries.');
+  await finish(row.id, 'failed', why === 'do_not_email' ? 'Not sent: the address is on the do-not-email list.' : why === 'refused' ? `Refused: ${said}` : why === 'tried_an_hour' ? 'Given up after an hour of tries (sign-in mail).' : 'Given up after a day of tries.');
   if (!row.site_id) return;   // platform mail: the Health page's count is the record
   try {
     const s = await svc(`presence_sites?id=eq.${row.site_id}&select=id,client_id&limit=1`);
@@ -202,7 +209,7 @@ export async function runEmailOutbox(limit = OUTBOX_PER_RUN): Promise<Record<str
   for (const row of r.json as OutboxRow[]) {
     const born = Date.parse(row.created_at);
     const age = Number.isFinite(born) ? now - born : 0;
-    if (!row.payload || !(age < OUTBOX_GIVE_UP_MS)) { await giveUp(row, 'tried_a_day'); gave_up++; continue; }
+    if (!row.payload || !(age < outboxGiveUpMs(row.kind))) { await giveUp(row, row.kind === 'sign_in' ? 'tried_an_hour' : 'tried_a_day'); gave_up++; continue; }
     // claim it: only if no other run moved it since the read
     const claim = await svc(`email_outbox?id=eq.${row.id}&status=eq.queued&tries=eq.${Number(row.tries) || 0}`, {
       method: 'PATCH', headers: { Prefer: 'return=representation' },

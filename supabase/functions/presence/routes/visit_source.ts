@@ -35,6 +35,12 @@ export async function noteVisitSource(req: Request, siteId: string, sentAtMs: nu
   const views: VisitView[] = rowsOf(await svc(`presence_visits?site_id=eq.${siteId}&kind=eq.pageview&visitor_hash=in.(${hashes.join(',')})&ts=gte.${encodeURIComponent(new Date(sentAtMs - DAY_MS).toISOString())}&select=ts,path,ref_host,utm_source,utm_medium,utm_campaign&order=ts.asc&limit=300`).catch(() => null));
   const visit = enquiryVisit(views, sentAtMs);
   if (!visit) return false;
-  const w = await svc(`presence_form_submissions?id=eq.${sub.id}&site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ fields: { ...fields, __visit: visit } }) }).catch(() => null);
+  // sales item 342 (L16 #19f): the note is added to the enquiry's fields in the database (0601), never by writing
+  // back the whole `fields` read a moment earlier, which lost anything saved to them in between
+  const rpc = await svc('rpc/presence_note_visit', { method: 'POST', body: JSON.stringify({ p_site: siteId, p_id: sub.id, p_visit: visit }) }).catch(() => null);
+  if (rpc && rpc.ok && typeof (rpc as any).json === 'boolean') return (rpc as any).json === true;
+  if (rpc && !rpc.ok && rpc.status !== 404) return false;   // a failed write is no note, never a blind overwrite
+  // before 0601 (no such function): the old write, guarded on no note yet
+  const w = await svc(`presence_form_submissions?id=eq.${sub.id}&site_id=eq.${siteId}&fields->>__visit=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ fields: { ...fields, __visit: visit } }) }).catch(() => null);
   return !!(w && w.ok);
 }

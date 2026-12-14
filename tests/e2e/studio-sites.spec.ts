@@ -1239,6 +1239,7 @@ test.describe('Sites: Client is leaving (builder item 534)', () => {
     await expect(dlg).toContainText('Their website stays up here until the day you pick');
     await expect(dlg).toContainText('Every day we look at where bistro.example points');
     await expect(dlg).toContainText('Billing isn’t changed here');
+    await expect(dlg).toContainText('They get an email saying so');
     await expect(dlg.locator('#leaveUntil')).toHaveValue('2026-12-30');
     await expect(dlg.locator('#leavePack')).toBeChecked();
     await expect(dlg.locator('#leave-stay')).toBeHidden();
@@ -1260,6 +1261,13 @@ test.describe('Sites: Client is leaving (builder item 534)', () => {
     await expect(dlg.locator('h3')).toHaveText('When is Bistro Nine’s last day?');
     await expect(dlg.locator('#leaveUntil')).toHaveValue('2026-12-30');
     await expect(dlg.locator('#leavePack')).not.toBeChecked();
+    // builder 668: the sheet promises an email only while its box is ticked, and a new day is offered as one
+    await expect(dlg.locator('label.lvpack')).toHaveText('Email them the new day, with their hand-over pack');
+    await expect(dlg).toContainText('No email goes to them unless you tick the box below.');
+    await expect(dlg).not.toContainText('They get an email saying so');
+    await dlg.locator('#leavePack').check();
+    await expect(dlg).toContainText('They get an email saying so, with their hand-over pack waiting in their portal');
+    await dlg.locator('#leavePack').uncheck();
     await dlg.locator('#leave-stay').click();
     await expect(dlg).toBeHidden();
     expect(calls.map((c) => c.method)).toEqual(['DELETE']);

@@ -17,6 +17,7 @@
 // changing a form or a kit, or emailing a client, needs `manage_clients`.
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
+import { clientReach } from '../lib/client_reach.ts';
 import { can, agencySiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -67,7 +68,9 @@ async function nameOf(site: SiteRow): Promise<string> {
 /** The owner's address, when the site has one (a site made before its owner is invited has none). */
 async function ownerOf(site: SiteRow): Promise<{ email: string; name: string } | null> {
   if (!site.client_id) return null;
-  const c = rowsOf<{ email?: string | null; name?: string | null }>(await svc(`clients?id=eq.${site.client_id}&select=email,name&limit=1`).catch(() => null))[0];
+  // builder item 760 (review Dec 13, L01 #15): the one address the studio writes to a client at
+  // (lib/client_reach.ts), so the kit and the leaving email never go to two inboxes
+  const c = await clientReach(site.client_id).catch(() => ({ email: null, name: null }));
   const email = String(c?.email || '').trim();
   return email && PLAIN_EMAIL.test(email) ? { email, name: String(c?.name || '').trim() } : null;
 }

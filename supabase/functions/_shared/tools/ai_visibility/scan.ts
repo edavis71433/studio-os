@@ -9,6 +9,7 @@
 
 import type { FetchLike, UrlGuard } from '../../site_discovery.ts';
 import { scoreLabel } from '../report_view.ts';
+import { AI_SNAPSHOT_NOTE } from '../config.ts';
 import { writeNarrative, type Narrative } from '../site_review/narrative.ts';
 import { checkAmbiguous } from './ambiguity.ts';
 import { ENGINES, enabledEngines, type Engine } from './engines.ts';
@@ -40,7 +41,8 @@ export type AiScanResult =
 
 const LOOKING_FOR: Record<string, string> = { restaurant: 'a restaurant', salon: 'a salon', retail: 'a shop', 'home services': 'someone to hire', 'health and wellness': 'a wellness studio', other: 'a business like yours' };
 
-export const SNAPSHOT_NOTE = "Based on live AI queries run today through each company's API. Answers vary by person and day, so treat this as a snapshot.";
+// Builder item 706 (review L01 #6): a copy can be up to a week old, so the note no longer says "today"
+export const SNAPSHOT_NOTE = AI_SNAPSHOT_NOTE;
 
 const AI_SYSTEM = `You write the findings section of a free "AI Visibility Check" for a small local business owner: whether AI assistants recommend them, who they recommend instead, and why. You work for Davis Digital Studio, a one-person web studio; the owner may book a call with Eric afterwards.
 

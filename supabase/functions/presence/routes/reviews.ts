@@ -26,11 +26,12 @@
 // "not available") rather than erroring — the routes are dormant until owner-apply.
 
 import { linkKey } from '../../_shared/link_keys.ts';
+import { issueTicket, readTicket, ticketsOn, OLD_PAGES_TICKET_MAX_AGE_S } from '../lib/form_check.ts';   // builder item 690
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { runAfterResponse } from '../lib/after_response.ts';
-import { svc } from '../lib/db.ts';
-import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
+import { svc, svcCount, readAll } from '../lib/db.ts';
+import { rateAllow, rateGiveBack, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
@@ -88,7 +89,9 @@ export async function handleReviewPage(req: Request, siteId: string, cors: Recor
   if (!found || found.status === 'deleting') return new Response('<!doctype html><meta charset="utf-8"><title>Not found</title><p>This review page could not be found.</p>', { status: 404, headers: htmlHeaders });
   const brand = await loadEmailBrand(siteId);
   const endpoint = reviewEndpoint(siteId);
-  return new Response(reviewPageHtml(brand, endpoint), { status: 200, headers: htmlHeaders });
+  // builder item 690 (review L14 #4): the page carries a time ticket, as the site's forms do
+  const ticket = ticketsOn() ? await issueTicket(siteId, Math.floor(Date.now() / 1000)).catch(() => '') : '';
+  return new Response(reviewPageHtml(brand, endpoint, ticket), { status: 200, headers: htmlHeaders });
 }
 
 /** Round eight, review L14 #4: the public send's daily limits, and the quiet time between two
@@ -114,6 +117,14 @@ export async function handleReviewSubmit(req: Request, siteId: string, cors: Rec
   const spam = !!String(b?._hp ?? '').slice(0, 100).trim();
   const calmOk = (msg: string) => json({ data: { ok: true, message: msg } }, 200, cors);
   if (spam) return calmOk('Thanks — your review was received.');
+  // Builder item 690 (review L14 #4): the same time ticket the site's forms use. A send faster than a
+  // person or with a forged ticket is a script: answered like the honeypot, nothing written. No ticket,
+  // or one from a page open a day, is a person with an old page: asked to reload it.
+  if (ticketsOn()) {
+    const t = await readTicket(b?._t, siteId, Math.floor(Date.now() / 1000), undefined, OLD_PAGES_TICKET_MAX_AGE_S).catch(() => 'bad' as const);
+    if (t === 'bad' || t === 'too_fast') return calmOk('Thanks — your review was received.');
+    if (t !== 'ok') return json({ error: 'reload', message: 'This page has been open a while. Please reload it and send your review again.' }, 400, cors);
+  }
 
   const v = validateReviewInput(b);
   if (!v.ok) {
@@ -300,14 +311,30 @@ export async function handleReviewsList(req: Request, site: SiteRow, cors: Recor
   if (!r.ok) return unavailable(cors);
   const all = rows(r);
   const approved = all.filter((x) => x.status === 'approved');
-  const agg = aggregateApproved(approved.map((x) => ({ rating: Number(x.rating), status: 'approved' })));
+  let agg = aggregateApproved(approved.map((x) => ({ rating: Number(x.rating), status: 'approved' })));
+  const counts = {
+    pending: all.filter((x) => x.status === 'pending').length,
+    approved: approved.length,
+    hidden: all.filter((x) => x.status === 'hidden').length,
+  };
+  // builder item 745 (review L14 #15e): the list stops at 300, so a full one counts in the database and
+  // averages every approved review, not the ones that fit; the page can say "and N more"
+  let more = 0;
+  if (all.length >= 300) {
+    const [p, a, h] = await Promise.all(['pending', 'approved', 'hidden'].map((st) => (scope && scope !== `&status=eq.${st}` ? Promise.resolve(0) : svcCount(`presence_reviews?site_id=eq.${site.id}&status=eq.${st}`))));
+    if (p !== null) counts.pending = p;
+    if (h !== null) counts.hidden = h;
+    if (a !== null) counts.approved = a;
+    more = Math.max(0, (p ?? 0) + (a ?? 0) + (h ?? 0) - all.length);
+    if (a !== null && a > approved.length) {
+      const every = await readAll<{ rating: number }>(`presence_reviews?site_id=eq.${site.id}&status=eq.approved&select=id,rating`, { order: 'created_at.asc', what: 'reviews' }).catch(() => null);
+      if (every) agg = aggregateApproved(every.rows.map((x) => ({ rating: Number(x.rating), status: 'approved' })));
+    }
+  }
   return json({ data: {
     reviews: all,
-    counts: {
-      pending: all.filter((x) => x.status === 'pending').length,
-      approved: approved.length,
-      hidden: all.filter((x) => x.status === 'hidden').length,
-    },
+    counts,
+    more,
     aggregate: agg,
     aggregate_text: aggregateText(agg),
     google,
@@ -425,7 +452,11 @@ export async function handleReviewRequest(req: Request, site: SiteRow, _principa
       if (!(await rateAllow(`reviewask:site:${site.id}`, 20, 3600))) { skipped.push({ name: label(c), reason: 'site_limit' }); continue; }
       if (!(await rateAllow(await reviewAskBucket(site.id, em), 1, REVIEW_ASK_WINDOW))) { skipped.push({ name: label(c), reason: 'asked_recently' }); continue; }
       if (await sendReviewAsk(site.id, em, String(c.name || '').trim().slice(0, 120), ownerAddress, googleLink || undefined)) sent++;
-      else skipped.push({ name: label(c), reason: 'opted_out' });
+      else {
+        // builder 708 (review L14 #5): a send that didn't go uses up nothing of their month, and isn't "opted out"
+        await rateGiveBack(await reviewAskBucket(site.id, em), REVIEW_ASK_WINDOW);
+        skipped.push({ name: label(c), reason: 'not_sent' });
+      }
     }
     return json({ data: { ok: true, sent, skipped, destination } }, 200, cors);
   }
@@ -451,7 +482,9 @@ export async function handleReviewRequest(req: Request, site: SiteRow, _principa
 
   // sendEmail returns false when suppressed (opt-out/bounce) — report calmly either way.
   const sent = await sendReviewAsk(site.id, email, name, undefined, googleLink || undefined);
-  return json({ data: { ok: true, sent, email, destination } }, 200, cors);
+  // builder 708 (review L14 #5): a send that didn't go gives their month back
+  if (!sent) await rateGiveBack(await reviewAskBucket(site.id, email), REVIEW_ASK_WINDOW);
+  return json({ data: { ok: true, sent, email, destination, ...(sent ? {} : { reason: 'not_sent' }) } }, 200, cors);
 }
 
 /** Builder item 638: would the one send point refuse a review ask to this address? It asks the
@@ -513,7 +546,7 @@ export async function sendReviewAsk(siteId: string, email: string, name: string,
 // A calm star picker + name + optional email + a short review. Submits via fetch to the
 // SAME endpoint (JSON); degrades to a labelled note with JS off (the widget, like
 // booking, needs JS for the live thank-you). Honeypot field `_hp` mirrors the form.
-function reviewPageHtml(brand: EmailBrand, endpoint: string): string {
+function reviewPageHtml(brand: EmailBrand, endpoint: string, ticket = ''): string {
   const name = esc(brand.name);
   const accent = brand.accent, accentDark = brand.accentDark;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -548,7 +581,7 @@ button:disabled{opacity:.6;cursor:default}
 <h1>Leave a review</h1>
 <p class="sub">Your feedback for ${name} — it appears on their site once they’ve seen it.</p>
 <form id="rv" novalidate>
-<p class="hp" aria-hidden="true"><label for="rv-hp">Leave this field empty</label><input id="rv-hp" name="_hp" tabindex="-1" autocomplete="off"></p>
+<p class="hp" aria-hidden="true"><label for="rv-hp">Leave this field empty</label><input id="rv-hp" name="_hp" tabindex="-1" autocomplete="off"></p>${ticket ? `<input type="hidden" name="_t" value="${ticket.replace(/[^0-9a-f.]/g, '')}">` : ''}
 <fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:.9rem;margin-bottom:5px">Your rating</legend>
 <div class="stars" role="radiogroup" aria-label="Your rating, 1 to 5 stars">
 <input type="radio" name="rating" id="s5" value="5"><label for="s5" title="5 stars" aria-label="5 stars">★</label>

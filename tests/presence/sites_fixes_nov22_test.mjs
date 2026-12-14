@@ -140,7 +140,7 @@ const ruleOf = (css, sel) => { const i = css.indexOf(sel + '{'); return i < 0 ? 
   ok('275: the publish check warns, and never blocks, over sample words', v.ok && v.warnings.some((w) => w.field === 'sample_words') && !v.blockers.some((b) => b.field === 'sample_words'));
   const sampleSteps = renderSiteBlocks(resolveBlockMedia(validateBlocks([{ type: 'process', steps: [{ step: 'Get in touch', detail: 'The easy first step.' }] }]), ref), ctx)[0];
   const realSteps = renderSiteBlocks(resolveBlockMedia(validateBlocks([{ type: 'process', steps: [{ step: 'Call us', detail: 'We book a tasting.' }] }]), ref), ctx)[0];
-  ok('275: a steps section on its sample words sends Google no HowTo; a real one does', !sampleSteps.ld && realSteps.ld && realSteps.ld['@type'] === 'HowTo');
+  ok('275: a steps section sends Google no HowTo, on its sample words or not (item 773: Google stopped showing HowTo)', !sampleSteps.ld && !realSteps.ld);
   const samplePrice = renderSiteBlocks(resolveBlockMedia(validateBlocks([{ type: 'pricing', tiers: [{ name: 'Starter', price_text: '$—', features: ['A second line'] }] }]), ref), ctx)[0];
   ok('275: a price list of dashes sends Google no offers', !samplePrice.ld && samplePrice.html.includes('$—'));
   ok('275: hasSampleWords looks inside lists and rows but not at a block’s type', hasSampleWords({ type: 'title', title: 'Your heading' }) && !hasSampleWords({ type: 'title', title: 'Welcome' }));
@@ -170,8 +170,8 @@ const ruleOf = (css, sel) => { const i = css.indexOf(sel + '{'); return i < 0 ? 
   ok('263: a refused key reads as not answering, with its status', refused.configured && refused.answered === false && refused.status === 401);
   const w = stockHealthWords(refused);
   ok('263: the Health Center line says the key is refused and what to do', w.state === 'attention' && /refusing the stock photo key/.test(w.detail) && /PEXELS_API_KEY/.test(w.detail), w.detail);
-  const again = await stockHealth(fake(0), 1_000 + 60_000);
-  ok('263: the answer is remembered for ten minutes (no second call)', again.status === 401);
+  const again = await stockHealth(fake(0), 1_000 + 30_000);
+  ok('263: the answer is remembered (no second call); a refusal for a minute since builder item 750', again.status === 401);
   const later = await stockHealth(fake(0), 1_000 + 11 * 60_000);
   ok('263: after ten minutes it asks again', later.answered === true && stockHealthWords(later).state === 'ok');
   forgetStockHealth();

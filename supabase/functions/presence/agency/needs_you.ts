@@ -204,7 +204,8 @@ export function ago(s: unknown, todayYmd: string): string {
 }
 /** item 96: a waiting enquiry or support request this many days old can be cleared from Home */
 export const OLD_DAYS = 30;
-export const money = (cents: unknown) => '$' + Math.round((Number(cents) || 0) / 100).toLocaleString('en-US');
+// sales item 343 (L01 #4): cents shown when there are any. $49.50 read "$50" and 49 cents "$0"
+export const money = (cents: unknown) => { const c = Math.round(Number(cents) || 0), a = Math.abs(c); return (c < 0 ? '-' : '') + '$' + Math.floor(a / 100).toLocaleString('en-US') + (a % 100 ? '.' + String(a % 100).padStart(2, '0') : ''); };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const PROVIDER_LABEL: Record<string, string> = { google_search_console: 'Google Search Console', gsc: 'Google Search Console', ga4: 'Google Analytics', google_analytics: 'Google Analytics', google_business: 'Google Business Profile', gbp: 'Google Business Profile', stripe: 'Stripe', mailchimp: 'Mailchimp' };
 const providerLabel = (k: string) => PROVIDER_LABEL[k] || k.replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());

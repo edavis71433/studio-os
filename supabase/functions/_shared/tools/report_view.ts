@@ -3,7 +3,7 @@
 // HERE, on the server: the full findings never leave the function until the
 // report is unlocked, so "view source" can't skip the email form.
 
-import { CALENDLY_URL, CLOSING, TEASER, TOOL_NAMES, isSampleReport, isTool, type ToolId } from './config.ts';
+import { AI_SNAPSHOT_NOTE, AI_SNAPSHOT_NOTE_OLD, CALENDLY_URL, CLOSING, TEASER, TOOL_NAMES, isSampleReport, isTool, type ToolId } from './config.ts';
 
 export type Finding = {
   title: string;
@@ -45,7 +45,8 @@ export function publicReport(row: Record<string, unknown>) {
     tool_name: TOOL_NAMES[tool],
     unlocked,
     sample,
-    created_at: row.created_at || null,
+    // builder item 706: a cached copy shows the date its questions were really asked
+    created_at: (typeof scores.ran_at === 'string' && scores.ran_at) || row.created_at || null,
     business: {
       name: String(input.business_name || '') || null,
       url: String(input.url || '') || null,
@@ -56,7 +57,7 @@ export function publicReport(row: Record<string, unknown>) {
     label: scoreLabel(overall),
     pillars: unlocked || rule.pillars ? arr<Pillar>(scores.pillars) : [],
     highlights: unlocked || rule.highlights ? arr<{ label: string; value: string }>(scores.highlights) : [],
-    notes: arr<string>(scores.notes),
+    notes: arr<string>(scores.notes).map((n) => (n === AI_SNAPSHOT_NOTE_OLD ? AI_SNAPSHOT_NOTE : n)),   // builder item 706: an old note's "today" is gone
     summary: String(findings.summary || ''),
     findings: unlocked ? items : items.slice(0, rule.findings),
     findings_total: items.length,

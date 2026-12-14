@@ -349,7 +349,8 @@ test.describe('Sites: saved views (builder list item 176)', () => {
     await dlg.locator('#sv-name').fill('Live restaurants');
     await dlg.getByRole('button', { name: 'Save view' }).click();
     await expect(toast(page, '“Live restaurants” is saved. Everyone in your studio sees it in the View picker.')).toBeVisible();
-    expect(t.writes.at(-1)).toEqual({ method: 'PUT', path: '/agency/sites/views', body: { views: [VIEWS()[0], { name: 'Live restaurants', folder: 'f-rest0001', tag: '', filter: 'live', q: '', sort: null, display: 'table' }] } });
+    // builder item 737: the page also says which views it started from, so a view someone else saved meanwhile is kept
+    expect(t.writes.at(-1)).toEqual({ method: 'PUT', path: '/agency/sites/views', body: { views: [VIEWS()[0], { name: 'Live restaurants', folder: 'f-rest0001', tag: '', filter: 'live', q: '', sort: null, display: 'table' }], was: ['v-down0001'] } });
     await expect(vb.locator('.vname')).toHaveText('Live restaurants');
     await expect(vb).toHaveClass(/\bon\b/);
 
@@ -390,7 +391,9 @@ test.describe('Sites: saved views (builder list item 176)', () => {
     await mv.getByRole('button', { name: 'Delete Live restaurants' }).click();
     await mv.getByRole('button', { name: 'Save views' }).click();
     await expect(toast(page, 'Your saved views are updated.')).toBeVisible();
-    expect(t.writes.at(-1)).toEqual({ method: 'PUT', path: '/agency/sites/views', body: { views: [{ ...VIEWS()[0], name: 'Downtown' }] } });
+    const renamed = t.writes.at(-1) as { method: string; path: string; body: { views: unknown[]; was: string[] } };
+    expect({ ...renamed, body: { views: renamed.body.views } }).toEqual({ method: 'PUT', path: '/agency/sites/views', body: { views: [{ ...VIEWS()[0], name: 'Downtown' }] } });
+    expect(renamed.body.was.length === 2 && renamed.body.was[0] === 'v-down0001').toBe(true);   // builder item 737: both views it started from
     await vb.click();
     await expect(menu.getByRole('menuitemradio')).toHaveText(['Everything', 'Downtown']);
   });

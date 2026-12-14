@@ -211,6 +211,13 @@ test.describe('G6 — the older survey page sends once and says saved only when 
   // only while the main one answers "sign in" or "no such page", before the deploy. Every test
   // answers both doors itself, so nothing here ever reaches a real server.
   const SURVEY = '**/functions/v1/presence/survey', OLD = '**/functions/v1/clever-api';
+  // builder item 710: the page asks the main server for the studio's own name, email and Google
+  // review link (none is written into the page any more); every test answers that door too
+  const STUDIO = '**/functions/v1/presence/survey/studio*';
+  const studio = (d: Record<string, string>) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { name: '', email: '', review_url: '', ...d } }) });
+  test.beforeEach(async ({ page }) => {
+    await page.route(STUDIO, (route) => route.fulfill(studio({ name: 'Brightline Studio', email: 'hello@brightline.example', review_url: 'https://g.page/r/brightline/review' })));
+  });
   test('a double tap sends once; the thanks waits for the server', async ({ page }) => {
     let calls = 0, old = 0;
     await page.route(OLD, (route) => { old++; return route.fulfill({ status: 500, body: '{}' }); });
@@ -261,7 +268,35 @@ test.describe('G6 — the older survey page sends once and says saved only when 
     await page.getByRole('button', { name: '2 stars' }).click();
     await page.locator('#sendBtn').click();
     await expect(page.getByRole('link', { name: 'Leave a Google review →' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Leave a Google review →' })).toHaveAttribute('href', /^https:\/\/g\.page\//);
+    await expect(page.getByRole('link', { name: 'Leave a Google review →' })).toHaveAttribute('href', 'https://g.page/r/brightline/review');
+  });
+  // builder item 710 (review 21 #9): the studio's own name, link and email, never one written in
+  test('the page names the studio that sent it, and its own review link', async ({ page }) => {
+    await page.goto('/project-survey.html?c=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    await expect(page.locator('#studioName')).toHaveText('Brightline Studio');
+    await expect(page).toHaveTitle('How did it go? | Brightline Studio');
+  });
+  test('a studio read that hangs never holds the thanks back: it shows in a few seconds, with no review button', async ({ page }) => {
+    await page.route(STUDIO, () => { /* never answered */ });
+    await page.route(SURVEY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, saved: true, emailed: true }) }));
+    await page.route(OLD, (route) => route.fulfill({ status: 500, body: '{}' }));
+    await page.goto('/project-survey.html?c=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    await page.getByRole('button', { name: '5 stars' }).click();
+    await page.locator('#sendBtn').click();
+    await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible({ timeout: 6000 });
+    await expect(page.getByRole('link', { name: 'Leave a Google review →' })).toBeHidden();
+  });
+  test('a studio with no review link: plain thanks, and its own email if the alert didn’t go', async ({ page }) => {
+    await page.route(STUDIO, (route) => route.fulfill(studio({ name: 'Brightline Studio', email: 'hello@brightline.example' })));
+    await page.route(SURVEY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, saved: true, emailed: false }) }));
+    await page.route(OLD, (route) => route.fulfill({ status: 500, body: '{}' }));
+    await page.goto('/project-survey.html?c=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    await page.getByRole('button', { name: '4 stars' }).click();
+    await page.locator('#sendBtn').click();
+    await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Leave a Google review →' })).toBeHidden();
+    await expect(page.getByRole('link', { name: 'hello@brightline.example' })).toHaveAttribute('href', 'mailto:hello@brightline.example');
+    await expect(page.getByText('davisdigitalstudio', { exact: false })).toHaveCount(0);
   });
   test('sending with no stars says so on the page, with no pop-up', async ({ page }) => {
     let dialogs = 0;

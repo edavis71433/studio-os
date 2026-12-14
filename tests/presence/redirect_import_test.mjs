@@ -18,7 +18,9 @@ const rowOf = (plan, line) => plan.rows.find((r) => r.line === line);
   ok('a spreadsheet heading is left out', pairs[0].from === '/about-us');
   ok('commas, quotes, tabs, arrows and spaces all split a line', pairs.map((p) => p.from + '>' + p.to).join(' | ') === '/about-us>/about/ | /our menu>/menu/ | /team>/about/ | /contact-us>/contact/ | /gallery>/photos/');
   ok('blank lines and # notes are skipped, and each pair keeps its line number', pairs.map((p) => p.line).join() === '2,3,6,7,8');
-  ok('a line with one address says what it needs', problems.length === 1 && problems[0].line === 9 && /two addresses/.test(problems[0].reason));
+  // PR 703 review S8: the heading left out is said in the plan too, as line 1
+  const needs = problems.filter((p) => !/heading/.test(p.reason));
+  ok('a line with one address says what it needs (and the heading left out is said)', needs.length === 1 && needs[0].line === 9 && /two addresses/.test(needs[0].reason) && problems.some((p) => p.line === 1 && /heading/.test(p.reason)));
   ok('a first line that is addresses is kept', R.parseRedirectList('/a/ /b/').pairs.length === 1);
   ok('a byte-order mark from Excel is ignored', R.parseRedirectList('﻿/a/,/b/').pairs[0].from === '/a/');
   ok('no more than 1,000 lines are read', R.parseRedirectList(Array.from({ length: 1200 }, (_, i) => `/p${i}/ /x/`).join('\n')).pairs.length === 1000);

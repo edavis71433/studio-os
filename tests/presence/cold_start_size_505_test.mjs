@@ -16,11 +16,19 @@
 // Dec 13, round eight: the sites fixes (PR 699) add about 14 kB at every wake (the booking routes' checks and
 // paging, the one Call rule, each photo at its real width, the page sender's photo upload and retry, words that
 // end at a sentence): 5.314 MB beside the money fixes (PR 696), against main's 5.300. The figure is 5.33 MB.
-// Dec 13, round nine (tests-db-r9): main at db350e9e loads 5.230 MB at every wake (382 files), round
-// eight's fixes having taken some out, so 5.33 left 100 kB that only invited growth. The figure is
-// main's and 20 kB: 5.25 MB. A raise names what grew, by how much, and what would bring it back.
-const MAX_COLD_START_BYTES = 5_250_000;
-const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
+// Dec 13, round nine: the sites fixes (PR 703) add about 28 kB at every wake (the publish check reading seeds line
+// by line and naming cut sections, the map's draft read and its section rules, the form, SVG, link and banner
+// checks, the forward window, the zone read): 5.338 MB against main's 5.310 (f02914d4). The map's drawing
+// (lib/map_picture.ts, lib/place_map.ts, the icon writer) and the form check (lib/forms_contact.ts) load only
+// when used. The figure is 5.35 MB.
+// Dec 13, round nine: the money fixes (PR 704) grew the billing helpers by about 17 kB. The Inbox's money in this
+// week was the only every-wake route that loaded them, so it now asks for lib/invoice_billing.ts and
+// lib/money_returns.ts when it counts: about 5.334 MB against main's 5.338 (960c44fd). The figure stays 5.35 MB.
+// Dec 13, round nine (tests-db-r9): merged with main at 73923f67, 5.336 MB loads at every wake in 387 files (main
+// alone 5.334 MB in 385; the one live rule and the publish stops are two small files of their own, about 2 kB).
+// The figure stays 5.35 MB, 14 kB over what loads, so the next growth has to say what grew here.
+const MAX_COLD_START_BYTES = 5_350_000;
+const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts'];
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };

@@ -546,7 +546,7 @@ export async function createDepositSession(p: { account: string; appointmentId: 
   if (p.description) params['line_items[0][price_data][product_data][description]'] = p.description.slice(0, 500);
   if (p.description) params['payment_intent_data[description]'] = `${p.name}: ${p.description}`.slice(0, 1000);
   if (p.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)) params.customer_email = p.email;
-  const s = await stripeReq('checkout/sessions', params, `deposit-${p.appointmentId}`, 'POST', account);
+  const s = await stripeReq('checkout/sessions', params, `deposit-${p.appointmentId}-${Math.floor(Number(p.expiresAt) / 60)}`, 'POST', account);   // sales item 344 (L03 #12): the hold's minute in the key
   if (!/^https:\/\//.test(String(s?.url || '')) || !s?.id) throw new Error('no_session_url');
   return { id: String(s.id), url: String(s.url), expires_at: Number(s.expires_at) || Math.floor(p.expiresAt) };
 }

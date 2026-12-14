@@ -52,6 +52,7 @@ export interface ObservationInput {
   opt: OptInput | null;             // M10 optimization probes (additive; null = probes unavailable)
   connected: unknown[];             // L4.1 normalized read-only connected data (empty = no connections)
   connectedPrior: unknown[];        // L4.2 the prior normalized snapshot per provider, for change detection
+  connectedKeys?: string[];         // builder item 700: which providers those copies came from (google_business_profile, google_analytics...)
   industry: string;                 // L5.1 resolved Industry Pack key — industry providers self-gate on this
   /** M11: true when pages/liveFetch describe the customer's EXISTING EXTERNAL
    *  website (Monitor edition). Providers whose observations are only true of
@@ -63,6 +64,26 @@ export interface ObservationInput {
 
 const pagePath = (key: string) =>
   key === 'index.html' ? '/' : '/' + key.replace(/\/index\.html$/, '/').replace(/index\.html$/, '');
+
+/** Builder item 744 (review L03 #15c): what of the read before may be compared with today's.
+ *  A period figure (visitors, search clicks: each read is the last 28 days) is compared only
+ *  when the two reads are a whole period apart; two reads a day apart are the same days, so
+ *  "Traffic is up from X to Y" fired on noise. A running total (the listing's rating and review
+ *  count) is compared with whatever read is kept: the listing's own copy is replaced before 21
+ *  days (Google's rule, builder item 692), so it never meets the period rule. Null when nothing
+ *  of the read before may be compared. Pure. */
+export const CHANGE_PERIOD_DAYS = 28;
+export const RUNNING_TOTALS: readonly string[] = ['rating', 'review_count'];
+export function priorForChange(r: { prev?: unknown; fetched_at?: string | null; prev_fetched_at?: string | null }): any {
+  const prev = r?.prev && typeof r.prev === 'object' ? r.prev as Record<string, unknown> : null;
+  if (!prev) return null;
+  const a = Date.parse(String(r?.fetched_at || '')), b = Date.parse(String(r?.prev_fetched_at || ''));
+  if (Number.isFinite(a) && Number.isFinite(b) && a - b >= (CHANGE_PERIOD_DAYS - 1) * 86_400_000) return prev;
+  // closer than a period, or undated: the running totals only, and the label that matches them up
+  const totals = RUNNING_TOTALS.filter((k) => typeof prev[k] === 'number');
+  if (!totals.length) return null;
+  return Object.fromEntries([...(typeof prev.label === 'string' ? [['label', prev.label]] : []), ...totals.map((k) => [k, prev[k]])]);
+}
 
 export async function collect(site: SiteRow): Promise<ObservationInput> {
   const now = new Date().toISOString();
@@ -177,16 +198,18 @@ export async function collect(site: SiteRow): Promise<ObservationInput> {
   // L4.2: also load the PRIOR snapshot per provider so change can be observed.
   let connected: unknown[] = [];
   let connectedPrior: unknown[] = [];
+  let connectedKeys: string[] = [];
   try {
-    const cd = await svc(`presence_connected_data?site_id=eq.${site.id}&select=data,prev`);
+    const cd = await svc(`presence_connected_data?site_id=eq.${site.id}&select=provider_key,data,prev,fetched_at,prev_fetched_at`);
     const rows = (cd.ok && Array.isArray(cd.json)) ? cd.json : [];
     connected = rows.map((r: any) => r.data).filter(Boolean);
-    connectedPrior = rows.map((r: any) => r.prev).filter(Boolean);
-  } catch { connected = []; connectedPrior = []; }
+    connectedPrior = rows.map((r: any) => priorForChange(r)).filter(Boolean);   // builder item 744: like periods only
+    connectedKeys = rows.filter((r: any) => r.data).map((r: any) => String(r.provider_key || '')).filter(Boolean);
+  } catch { connected = []; connectedPrior = []; connectedKeys = []; }
 
   return {
     site, now,
-    connected, connectedPrior,
+    connected, connectedPrior, connectedKeys,
     industry: resolveIndustryKey(site.template_slug),
 
     draft: normalizeSnapshotContent(structuredClone(snapshot.content)),

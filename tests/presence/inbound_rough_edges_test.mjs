@@ -139,7 +139,7 @@ ok('Project messages and support threads fold the quote (all three lists)', (pro
   // sales item 74: the invoice reminder always arrives now (critical), and still carries the site
   ok('lifecycle: the invoice reminder and the proposal/agreement reminder carry the site', /brand, \{ critical: true, asBusiness: true, siteId: inv\.site_id(?:, keep: 'money')? \}\)\.catch/.test(lifecycle) && /brand, \{ siteId: doc\.site_id, asBusiness: true \}\)\.catch/.test(lifecycle));
   ok('operator alerts still never carry siteId (Eric replying to his own alert must not post into a client thread)',
-    /return await sendEmail\(to, `\$\{headline\}`\.slice\(0, 180\), html, brand, \{ critical: true \}\);/.test(bridge));
+    /await sendEmail\(to, `\$\{headline\}`\.slice\(0, 180\), html, brand, \{ critical: true \}\)/.test(bridge));   // builder 708: the answer is kept, to give the mark back
 }
 
 // ═══ (a) + (b) pins: who wrote is named ═══

@@ -163,7 +163,8 @@ export function oldHomeFacts(html: string): { google: string[]; bing: string[]; 
     return out.slice(0, 4);
   };
   const tags: string[] = [];
-  for (const m of s.matchAll(/\b(G-[A-Z0-9]{6,12}|GTM-[A-Z0-9]{4,10}|UA-\d{4,10}-\d{1,4}|AW-\d{6,12})\b/g)) if (!tags.includes(m[1]) && tags.length < 8) tags.push(m[1]);
+  // builder item 707 (review L07 #6): Google tag ids (GT-) too, which were never read
+  for (const m of s.matchAll(/\b(G-[A-Z0-9]{6,12}|GT-[A-Z0-9]{6,12}|GTM-[A-Z0-9]{4,10}|UA-\d{4,10}-\d{1,4}|AW-\d{6,12})\b/g)) if (!tags.includes(m[1]) && tags.length < 8) tags.push(m[1]);
   return { google: metaContent(/^google-site-verification$/i), bing: metaContent(/^msvalidate\.01$/i), tags };
 }
 
@@ -285,16 +286,32 @@ export function outsideSteps(f: OutsideFacts): MoveStep[] {
     : !lw ? { key: 'listing', state: 'todo', title: 'Point the Google listing at the new site', words: `The Google listing has no website. Add ${target} in Google Business Profile.` }
     : sameSiteName(lw, target) ? { key: 'listing', state: 'done', title: 'Point the Google listing at the new site', words: `The Google listing points at ${target}.` }
     : { key: 'listing', state: 'todo', title: 'Point the Google listing at the new site', words: `The Google listing points at ${lw}. Change it to ${target} in Google Business Profile.` });
-  // 2. the old site's proof codes and analytics tags
+  // 2. the old site's proof codes and analytics tags. Builder item 707 (review L07 #6): the two
+  // patterns agree now. A Tag Manager tag (GTM-) can't be carried over, as a container can load
+  // any code, so it is named with what to do instead; it used to fall through to "The old site's
+  // proof codes are on the new site" when there were none. An old Universal Analytics tag (UA-)
+  // stopped counting when Google switched those off, so there is nothing to carry over.
   const needG = f.old.google.filter((c) => c !== f.codes.google), needB = f.old.bing.filter((c) => c !== f.codes.bing);
   const tags = f.old.tags.filter((t) => /^(G|GT|AW)-/.test(t) && t !== f.codes.tag);
+  const gtm = f.old.tags.filter((t) => /^GTM-/.test(t));
+  const ua = f.old.tags.filter((t) => /^UA-/.test(t));
   const had = f.old.google.length + f.old.bing.length + f.old.tags.length;
   const parts = [needG.length ? 'Google' : '', needB.length ? 'Bing' : ''].filter(Boolean);
+  const proofsHere = f.old.google.length + f.old.bing.length > 0, tagHere = f.old.tags.some((t) => t === f.codes.tag && !!t);
+  const uaWords = ua.length ? `Its old Universal Analytics tag ${ua[0]} stopped counting when Google switched those off, so there’s nothing to carry over.` : '';
   out.push(!f.old.read
     ? { key: 'proof', state: 'waiting', title: 'Carry over the old site’s codes', words: 'Keeping the old page list reads the old home page’s codes too.' }
     : !had ? { key: 'proof', state: 'done', title: 'Carry over the old site’s codes', words: 'The old site had no proof code and no analytics tag to carry over.' }
-    : !parts.length && !tags.length ? { key: 'proof', state: 'done', title: 'Carry over the old site’s codes', words: 'The old site’s proof codes are on the new site.' }
-    : { key: 'proof', state: 'todo', title: 'Carry over the old site’s codes', words: [parts.length ? `The old site proved itself to ${parts.join(' and ')} with a code. Carry it over, so Search Console keeps its history.` : '', tags.length ? `It also had the analytics tag ${tags[0]}. If the client wants it, add it in Settings under ads and analytics tags.` : ''].filter(Boolean).join(' ') });
+    : !parts.length && !tags.length && !gtm.length ? { key: 'proof', state: 'done', title: 'Carry over the old site’s codes', words: [
+        proofsHere ? `The old site’s proof ${f.old.google.length + f.old.bing.length === 1 ? 'code is' : 'codes are'} on the new site.` : '',
+        tagHere ? `Its analytics tag ${f.codes.tag} is on the new site.` : '',
+        uaWords ? (proofsHere || tagHere ? uaWords : `The old site’s only tag was an old Universal Analytics one, ${ua[0]}, which stopped counting when Google switched those off. There’s nothing to carry over.`) : '',
+      ].filter(Boolean).join(' ') }
+    : { key: 'proof', state: 'todo', title: 'Carry over the old site’s codes', words: [
+        parts.length ? `The old site proved itself to ${parts.join(' and ')} with a code. Carry it over, so Search Console keeps its history.` : '',
+        tags.length ? `It also had the analytics tag ${tags[0]}. If the client wants it, add it in Settings under ads and analytics tags.` : '',
+        gtm.length ? `It also ran Google Tag Manager, ${gtm[0]}, which the new site can’t run, as a Tag Manager container can load any code. Ask the client which Google tags it held, and add those in Settings under ads and analytics tags.` : '',
+      ].filter(Boolean).join(' ') });
   // 3. the new sitemap, handed to Google and Bing
   out.push(!f.switched
     ? { key: 'sitemap', state: 'waiting', title: 'Hand the sitemap to Google and Bing', words: 'After the switch, give both the new sitemap, so they read the new pages sooner.' }
@@ -312,7 +329,8 @@ export function outsideSteps(f: OutsideFacts): MoveStep[] {
   // 5. when the old host can be cancelled, and what to keep
   const old = platformName(f.old.platform);
   const sameCo = !!old && !!f.recordsAt && f.recordsAt.toLowerCase().includes(old.toLowerCase());
-  const keepUntil = f.switchedAt ? new Date(Date.parse(f.switchedAt) + OLD_HOST_KEEP_DAYS * 86_400_000).toISOString() : null;
+  const switchedMs = f.switchedAt ? Date.parse(f.switchedAt) : NaN;   // item 747: an unreadable date threw and broke the list
+  const keepUntil = Number.isFinite(switchedMs) ? new Date(switchedMs + OLD_HOST_KEEP_DAYS * 86_400_000).toISOString() : null;
   const records = sameCo ? ` Its domain’s records are kept at ${old} too: move them before cancelling that plan, or the site and email stop answering.` : '';
   out.push(!f.switched || !keepUntil
     ? { key: 'cancel', state: 'waiting', title: `Cancel the old ${old || 'site’s'} plan`, words: `Keep it paid for ${OLD_HOST_KEEP_DAYS} days after the switch, as the way back.${records}` }

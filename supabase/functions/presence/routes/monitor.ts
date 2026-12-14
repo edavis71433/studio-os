@@ -69,6 +69,13 @@ export async function handleMonitorConnect(req: Request, site: SiteRow, principa
   let platform = 'custom';
   try { const ext = await fetchExternalSite(clean, { homeOnly: true }); if (ext) platform = ext.platform; } catch { /* detection optional */ }
 
+  // builder item 747 (review Dec 13, L13 #9): Connect pressed again on the website already verified
+  // wrote a new proof code over it and set it back to pending; the same address stays as it is. A
+  // read that fails stops here, rather than writing over what may be a verified connection.
+  const had = await svc(`presence_monitor_connections?site_id=eq.${site.id}&select=${CONN_SELECT}&limit=1`).catch(() => null);
+  if (!had || !had.ok) return json({ error: 'read_failed', message: 'We couldn’t check the connection just now. Try again in a minute.' }, 502, cors);
+  const cur = Array.isArray(had.json) ? had.json[0] : null;
+  if (cur && cur.status === 'verified' && String(cur.url || '') === clean) return json({ data: { ...cur, instructions: instructions(cur.method, cur.token, cur.domain) } }, 200, cors);
   const token = 'dds-' + crypto.randomUUID().replace(/-/g, '').slice(0, 24);
   const w = await svc(`presence_monitor_connections?on_conflict=site_id&select=${CONN_SELECT}`, {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },

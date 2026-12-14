@@ -48,6 +48,7 @@ const seen = [];
 globalThis.fetch = async (url) => {
   const u = decodeURIComponent(String(url)); seen.push(u);
   const reply = (rows, status = 200) => new Response(JSON.stringify(rows), { status, headers: { 'Content-Type': 'application/json' } });
+  if (u.includes('rpc/rate_hit')) return reply(true);   // builder item 690: the feed's limit, answered as the database does (a bare boolean)
   if (u.includes('presence_sales_templates')) return world.tplFail ? reply({ message: 'down' }, 500) : reply(world.tpl ?? []);
   if (u.includes('presence_appointments')) return world.apptFail ? reply({ message: 'down' }, 500) : reply(world.appts ?? []);
   if (u.includes('presence_identity')) return reply([{ business_name: 'Harbor Lane Studio' }]);

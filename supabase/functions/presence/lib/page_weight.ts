@@ -26,8 +26,9 @@ export const PAGE_WEIGHT_LIMIT_KB = 100;
  *  Dec 13 2026: 43 became 44 when the form sender on a page with a form learned to send photos with their
  *  progress and to try a failed send once more (review Dec 13, builder 714 and 718): about 0.9 kB more
  *  before compression; the heaviest typical page, Atelier's Contact with the Message us button on, is 43.0 kB.
- *  Dec 13 2026 (builder item 769's budgets, round nine): 44 came down to 43.5, what main measures (43.0 kB,
- *  Atelier's Contact) and half a kB. A raise needs the measured page and what added the weight, here. */
+ *  Dec 13 2026 (round nine's budgets): 44 came down to 43.5, what main measured then (43.0 kB, Atelier's
+ *  Contact) and half a kB. Merged with main at 73923f67 the heaviest typical page is Harbor's home with the
+ *  Message us button on, 42.6 kB, so 43.5 leaves 0.9 kB. A raise needs the measured page and what added the weight, here. */
 export const TYPICAL_PAGE_KB = 43.5;
 
 import { bookingScript, BOOKING_FILES } from './site_send.ts';

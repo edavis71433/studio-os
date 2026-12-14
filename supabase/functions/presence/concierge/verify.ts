@@ -8,7 +8,10 @@
 // On rejection the caller falls back to the deterministic answer — always.
 export interface VerifyResult { ok: boolean; reason: string }
 
-const CLAIM_DENYLIST = /\b(guarantee[ds]?|promise[ds]?|definitely will|number one|#1|top result|rank(?:ing)? first|double[sd]?|triple[sd]?|skyrocket|boost by|\d+\s?%)\b/i;
+// Builder item 700 (review L03 #15a): "#1" sat inside \b...\b, which needs a letter or digit
+// before the "#", so "now #1 in town" passed. It stands on its own now. A percentage is a
+// number like any other: the number rule below refuses one the answer didn't have.
+const CLAIM_DENYLIST = /\b(guarantee[ds]?|promise[ds]?|definitely will|number one|top result|rank(?:ing)? first|double[sd]?|triple[sd]?|skyrocket|boost by)\b|#\s?1(?!\d)/i;
 const PERSONA_DENYLIST = /\b(our (?:seo|accessibility|content|brand|growth) (?:specialist|expert|reviewer|strategist|coach|guardian)|the (?:writer|editor|reviewer|strategist) (?:persona|agent)|my colleague|our team of (?:ai|bots|agents))\b/i;
 const CHATBOT_DENYLIST = /\b(as an ai|i'?m an ai|ai assistant|language model|how can i help|i think\b|i believe\b|great question)\b/i;
 

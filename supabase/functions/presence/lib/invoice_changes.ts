@@ -105,6 +105,12 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   const was = Math.round(Number(inv.amount_cents) || 0);
   const wasLines = linesSay(Array.isArray(inv.lines) ? inv.lines : null);
   const amountChanges = amount !== undefined && amount !== was;
+  // Dec 13 2026 review, L06 #9 (sales item 341): a new amount with no lines, on an invoice whose lines add up to
+  // the old one, left lines for $1,500 under a total of $900 on the invoice, its PDF and the bookkeeper file
+  if (amountChanges && lines === undefined && Array.isArray(inv.lines) && inv.lines.length > 1) {
+    const stored = (inv.lines as Array<{ amount_cents?: unknown }>).reduce((n, l) => n + Math.round(Number(l?.amount_cents) || 0), 0);
+    if (stored !== amount) return { ok: false, error: 'validation', message: 'This invoice has lines, and they don’t add up to that amount. Change the lines, and the amount follows them.' };
+  }
   const linesChange = lines !== undefined && linesSay(lines) !== wasLines;
   if ((amountChanges || linesChange) && partsPaidCents > 0) return { ok: false, error: 'part_paid', message: 'Something has already been paid toward this invoice, so its amount and lines can’t change. The title, the note and the due date still can.' };
   if (amountChanges) { patch.amount_cents = amount; changes.push({ field: 'amount_cents', from: was, to: amount }); }

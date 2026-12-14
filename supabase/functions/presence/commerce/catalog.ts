@@ -193,11 +193,16 @@ export function nextPlanUp(currentKey: string | null | undefined): PlanDef | nul
     .sort((a, b) => a.rank - b.rank)[0] || null;
 }
 
-export type ChangeKind = 'same' | 'upgrade' | 'downgrade';
+export type ChangeKind = 'same' | 'upgrade' | 'downgrade' | 'lateral';
+// Dec 13 2026 review, L02 #19e (sales item 362): one ranking with the editions (commerce/editions.ts), where
+// Website (cms_only) and Business tools (business_os_only) sit on one rung. Ranked 2 and 3 here, a move between
+// them read as an "upgrade, right away, prorated" that editions calls lateral (and it turns a hosted site into a
+// watched one). A lateral move now waits for the renewal, like a downgrade.
+const tierOf = (k: PlanKey): number => { const d = planByKey(k); if (!d) return 0; return d.key === 'business_os_only' ? (planByKey('cms_only' as PlanKey)?.rank ?? d.rank) : d.rank; };
 export function changeKind(from: PlanKey, to: PlanKey): ChangeKind {
-  const a = planByKey(from)?.rank ?? 0;
-  const b = planByKey(to)?.rank ?? 0;
-  if (a === b) return 'same';
+  if (from === to) return 'same';
+  const a = tierOf(from), b = tierOf(to);
+  if (a === b) return 'lateral';
   return b > a ? 'upgrade' : 'downgrade';
 }
 

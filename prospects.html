@@ -455,10 +455,10 @@ function wire(){
 }
 
 // ── the pitch pack build: one call per piece, honest progress (item 113) ─────
-let PACK_ID='',PACK_BUSY=false,PACK_REBUILD=false;
+let PACK_ID='',PACK_BUSY=false,PACK_REBUILD=false,PACK_RUN=0;   // sales item 342: each build knows its own prospect, and stops when the box closes
 // item 119: Rebuild starts a finished pack over; the link already sent keeps working and shows the new results
 function openPack(id,rebuild){
-  PACK_ID=id;PACK_BUSY=false;PACK_REBUILD=!!rebuild;
+  PACK_ID=id;PACK_BUSY=false;PACK_REBUILD=!!rebuild;PACK_RUN++;
   const p=SAVED.find(x=>x.id===id);
   $('packSteps').innerHTML='';
   $('pk-go').hidden=false;$('pk-go').disabled=false;$('pk-go').textContent=rebuild?'Rebuild it':(p&&p.pack_status==='building')?'Carry on building':'Build it';
@@ -471,13 +471,18 @@ function openPack(id,rebuild){
 async function buildPack(){
   if(PACK_BUSY)return;PACK_BUSY=true;
   const steps=$('packSteps');const go=$('pk-go');go.disabled=true;go.textContent='Building…';
-  let guard=0,res=null;
+  const id=PACK_ID,run=PACK_RUN,mine=()=>run===PACK_RUN&&$('packDlg').open;   // a box closed or opened for another business stops this build
+  let guard=0,res=null,waits=0;
   while(guard++<8){
+    if(!mine())return;
     steps.innerHTML=`<p>Working — piece ${Math.min(guard,4)} of 4… keep this open.</p>`;
-    let r;try{r=await api('/sales/prospects/'+PACK_ID+'/pack','POST',PACK_REBUILD?{rebuild:true}:{});}catch(_){r={ok:false,body:{}};}
+    let r;try{r=await api('/sales/prospects/'+id+'/pack','POST',PACK_REBUILD?{rebuild:true}:{});}catch(_){r={ok:false,body:{}};}
+    if(!mine())return;
     if(r.ok)PACK_REBUILD=false;   // the pack started over; the next calls carry on building it
     if(!r.ok){PACK_BUSY=false;go.disabled=false;go.textContent='Try again';steps.innerHTML=`<p>${esc((r.body&&r.body.message)||'That didn’t work — try again.')}</p>`;return;}
     res=r.body.data;
+    // another tab or press is building this pack's next piece: wait for it, never run the same check twice
+    if(res&&res.busy&&waits++<30){guard--;steps.innerHTML=`<p>${res.done} of ${res.total} pieces done… another window is working on the next one.</p>`;await new Promise(ok=>setTimeout(ok,4000));continue;}
     steps.innerHTML=`<p>${res.done} of ${res.total} pieces done…</p>`;
     if(res.state==='ready')break;
   }

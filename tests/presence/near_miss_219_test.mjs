@@ -154,7 +154,9 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
     if (table === 'presence_settings') return reply([{ page_seo: {}, pages: [{ slug: 'listings', title: 'Listings' }], pages_noindex: [], industry_key: 'real_estate' }]);
     if (table === 'presence_search_terms') {
       if (/dimension=eq\.query_page/.test(q)) return pairsReady ? reply([{ key: 'realtor near me\thttps://maple.example/', period: '2026-10', clicks: 9, impressions: 2100, position: 14 }, { key: 'realtor near me\thttps://maple.example/', period: '2026-09', clicks: 9, impressions: 1900, position: 11 }]) : reply({ code: '22P02' }, 400);
-      if (/dimension=eq\.query&period=in/.test(q)) return reply([{ key: 'maple and main realty', period: '2026-10', clicks: 64 }, { key: 'maple and main realty', period: '2026-09', clicks: 140 }]);
+      // builder item 744: each month is read on its own
+      const month = /dimension=eq\.query&period=eq\.(\d{4}-\d{2})/.exec(q)?.[1];
+      if (month) return reply([{ key: 'maple and main realty', period: '2026-10', clicks: 64 }, { key: 'maple and main realty', period: '2026-09', clicks: 140 }].filter((r) => r.period === month));
       return reply([]);
     }
     return reply([]);

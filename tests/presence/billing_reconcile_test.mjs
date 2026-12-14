@@ -25,7 +25,7 @@ ok('reconcile: an unreadable/deleted sub is skipped, not force-lapsed (safe)', /
 ok('reconcile: logs corrections + failures (operator-visible)', /\[reconcile\] corrected client/.test(sync) && /\[reconcile\] FAILED to correct/.test(sync));
 
 // ── observability on the sync path (M5) ──
-ok('observe: provision failure is logged loud + specific, not just echoed 502', /\[billing-sync\] provision FAILED client=/.test(commerce));
+ok('observe: a subscription with nothing to provision is logged loud + specific (sales item 362: sign-up is closed)', /self-serve sign-up is closed: nothing provisioned/.test(commerce));
 ok('observe: no-client + successful sync both log a structured line', /could not resolve a client/.test(commerce) && /\[billing-sync\] \$\{type\} client=\$\{clientId\} → status=/.test(commerce));
 
 // ── wired into the cron (owner scheduler) ──

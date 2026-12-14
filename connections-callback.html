@@ -39,7 +39,11 @@
 const SUPABASE_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
 const FN_REGION = 'us-west-2';   // run the server beside the database (Oregon), not nearest the visitor: see shell.js
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'dds-portal-auth', persistSession: true } });
+// builder 720 (review 27 #2): a client who connected from their portal is signed in under the portal's
+// store ('dds-client-auth'); the studio's people under 'dds-portal-auth'. The way back says which: this page
+// read only the studio's, so a client was told to sign in again and never connected.
+const FROM_PORTAL = /^\/client\.html/.test(localStorage.getItem('dds-pending-return') || '');
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: FROM_PORTAL ? 'dds-client-auth' : 'dds-portal-auth', persistSession: true } });
 const $ = (id) => document.getElementById(id);
 // localStorage is untrusted input — escape anything we render from it (or anywhere).
 const esc = (s) => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -56,11 +60,12 @@ const PENDING_SCOPE = localStorage.getItem('dds-pending-scope') || '';
 // there, not to the studio's Connections page. Same-site paths only — the
 // value comes from localStorage, which is untrusted input.
 const PENDING_RETURN = (function(){ const v = localStorage.getItem('dds-pending-return') || ''; return (/^\/[^\/\\]/.test(v) ? v : ''); })();
-const backLabel = /^\/presence\.html/.test(PENDING_RETURN) ? 'Back to Search' : 'Back to your connections';
+const backLabel = /^\/presence\.html/.test(PENDING_RETURN) ? 'Back to Search' : /^\/client\.html/.test(PENDING_RETURN) ? 'Back to your portal' : 'Back to your connections';
 const backHref = PENDING_RETURN || (PENDING_SCOPE ? '/connections.html?client=' + encodeURIComponent(PENDING_SCOPE) : '/connections.html');
 
 function show(icon, title, msg, showBtn){
-  $('card').innerHTML = (icon === 'ok' ? '<div class="ok">✓</div>' : '<div class="spin" role="status"></div>')
+  // builder 720 (review 27 #20a): only waiting spins; a failure is said with no loader under it
+  $('card').innerHTML = (icon === 'ok' ? '<div class="ok">✓</div>' : icon === 'wait' ? '<div class="spin" role="status"></div>' : '')
     + `<h1 style="margin-top:18px" role="status">${esc(title)}</h1><p>${esc(msg)}</p>`
     + (showBtn ? `<a class="btn" href="${esc(backHref)}">${esc(backLabel)}</a>` : '');
   const h = $('card').querySelector('h1'); if (h) h.focus && h.setAttribute('tabindex','-1'), h.focus();
@@ -75,7 +80,7 @@ function show(icon, title, msg, showBtn){
   const label = localStorage.getItem('dds-pending-label') || 'your service';
 
   if(!code || !key){
-    show('', 'That connection didn’t finish.', 'No harm done — nothing changed. Please start connecting again from your presence.', true);
+    show('', 'That connection didn’t finish.', 'No harm done: nothing changed. Start connecting again from where you began.', true);
     return;
   }
   try{

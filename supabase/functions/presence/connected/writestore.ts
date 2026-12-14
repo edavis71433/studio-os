@@ -4,7 +4,7 @@
 // never appear here; only plan metadata and non-sensitive provider responses.
 import { svc } from '../lib/db.ts';
 import type { WritePlan } from './writes.ts';
-import { decidePlan, claimApprovedPlan, releaseApprovedPlanClaim } from '../lib/approved_plan.ts';
+import { decidePlan, claimApprovedPlan, releaseApprovedPlanClaim, staleClaimSince } from '../lib/approved_plan.ts';
 
 const WRITE_TABLE = 'presence_connection_writes';
 const CLAIM_COL = 'executed_at';
@@ -49,8 +49,13 @@ export async function decideWritePlan(siteId: string, id: string, decision: 'app
 // Atomic execution claim — the SHARED spine guarantee (lib/approved_plan.ts):
 // only one caller executes an approved plan; a duplicate/concurrent caller is
 // refused; an interrupted claim self-recovers after the staleness window.
-export function claimWriteForExecution(siteId: string, id: string): Promise<any | null> {
-  return claimApprovedPlan({ table: WRITE_TABLE, id, siteId, claimColumn: CLAIM_COL, select: WRITE_SELECT });
+// Builder item 737 (review Dec 13, L04 #16): a write to Google can't safely run twice (a second post), so a
+// claim left over from a run that never finished is taken over only when a person says to try again.
+export function claimWriteForExecution(siteId: string, id: string, retryStale = false): Promise<any | null> {
+  return claimApprovedPlan({ table: WRITE_TABLE, id, siteId, claimColumn: CLAIM_COL, select: WRITE_SELECT, retryStale });
+}
+export function writeStaleSince(siteId: string, id: string): Promise<string | null> {
+  return staleClaimSince({ table: WRITE_TABLE, id, siteId, claimColumn: CLAIM_COL });
 }
 
 /** Release a claim after a run that didn't complete — back to approved & retryable,

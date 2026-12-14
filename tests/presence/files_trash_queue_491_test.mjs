@@ -75,9 +75,12 @@ const seed = (media, liveIds) => db.reset({
 // ═══ 3. before migration 0425 ═══
 {
   seed([trashed(7, 45)], []);
-  db.failMethod.set('presence_media', 'GET');
+  // builder item 677 (round nine): "before the database step" is the database's own answer for a missing
+  // column; any other failed read is a failed run the watchdog sees (failed_reads_chores_677_test)
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => (/\/rest\/v1\/presence_media\?trashed_at/.test(decodeURIComponent(String(url))) && (init?.method || 'GET') === 'GET' ? new Response(JSON.stringify({ code: '42703', message: 'column presence_media.trash_looked_at does not exist' }), { status: 400 }) : realFetch(url, init));
   const before = await quiet(() => runFileTrashPurge(10));
-  db.failMethod.delete('presence_media');
+  globalThis.fetch = realFetch;
   ok('a queue it can\'t read (before the database step) is skipped, nothing deleted', before.skipped_unavailable === true && !!row(7));
 }
 

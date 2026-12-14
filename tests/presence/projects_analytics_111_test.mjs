@@ -131,7 +131,7 @@ const ago = (d) => new Date(Date.now() - d * 86400_000).toISOString();
   ok('H9: one roster read when scoped (the scope check names the customers too), and Refresh reads it again', /if\(r\.ok&&inClient\(\)\)takeCustomers\(rows\);/.test(pageP) && /CUST_STALE=true;return load\(true\)/.test(pageP) && !/dataset\.loaded/.test(pageP));
   ok('H4: + Share keeps Save off while the file goes up', /const save=host\.querySelector\('form button\[type="submit"\]'\);/.test(pageP) && /if\(save\)save\.disabled=true;/.test(pageP));
   ok('H8: an action re-reads the record and report; the side lists stay unless still loading', /const reopen=\(\)=>openProject\(id,\{keepSides:true\}\);/.test(pageP) && /if\(!\(kept&&kept\.support\)\)loadSupport\(id\);/.test(pageP) && !/openProject\(id\);/.test(pageP));
-  ok('H8: a kept message form reads its own "internal note" box, wherever it now sits', /const internal=e\.currentTarget\.querySelector\('#mm-internal'\)/.test(pageP));
+  ok('H8: a kept message form reads its own "internal note" box, wherever it now sits', /const internal=(?:e\.currentTarget|f)\.querySelector\('#mm-internal'\)/.test(pageP));
 }
 
 const passed = results.filter((r) => r.p).length;

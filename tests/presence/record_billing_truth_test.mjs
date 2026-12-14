@@ -90,9 +90,9 @@ const nowMs = Date.parse(NOW);
 {
   const sales = read('supabase/functions/presence/routes/sales.ts');
   const inv = sales.slice(sales.indexOf('export async function handleSalesInvoice('), sales.indexOf('export async function handleSalesSchedule('));
-  ok('+ Invoice: blank bills leftToBill, not the whole total', /leftToBill\(proposalTotals\(prop\.line_items\)\.total_cents, rows\(ir\)\)/.test(inv) && /amountCents = fromProposal\.left_cents/.test(inv));
+  ok('+ Invoice: blank bills leftToBill, not the whole total', /leftToBill\(proposalTotals\(prop\.line_items\)\.total_cents, rows\(ir\)(, rows\(back\))?\)/.test(inv) && /amountCents = fromProposal\.left_cents/.test(inv));
   ok('+ Invoice: a fully billed proposal is refused with a sentence', /error: 'fully_billed'/.test(inv));
-  ok('+ Invoice: the guard runs on every amount, typed or not (reuseDecision)', /const decision = reuseDecision\(inv, amountCents, Date\.now\(\)\)/.test(inv) && !/b\.amount_cents !== undefined && Number\(inv\.amount_cents\) !== amountCents/.test(inv));
+  ok('+ Invoice: the guard runs on every amount, typed or not (reuseDecision)', /(const|let) decision = reuseDecision\(inv, amountCents, Date\.now\(\)\)/.test(inv) && !/b\.amount_cents !== undefined && Number\(inv\.amount_cents\) !== amountCents/.test(inv));
   ok('+ Invoice: an already-sent one asks (already_open), never re-sends', /error: 'already_open'/.test(inv));
   ok('both send routes say when the email was held back (double_tap)', (sales.match(/double_tap: doubleTap/g) || []).length === 2);
   const deal = sales.slice(sales.indexOf('export async function handleSalesDeal('), sales.indexOf('export async function handleSalesDealActivity('));

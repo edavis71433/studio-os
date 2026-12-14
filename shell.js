@@ -976,14 +976,19 @@
             var file = list.shift(); if (!file) { btn.disabled = false; btn.textContent = 'From your computer'; return; }
             if (files.length >= maxFiles) { err('An email can carry ' + maxFiles + ' files at most.'); btn.disabled = false; btn.textContent = 'From your computer'; return; }
             btn.disabled = true; btn.textContent = 'Adding ' + file.name + '…';
+            // builder item 737 (review Dec 13, 21 #8): an upload that dropped mid-way rejected past the handler,
+            // and the button stayed on "Adding …" for good. Every way out now says so and goes on to the next file.
+            var said = false;
+            var failed = function () { if (said) return; said = true; err('“' + file.name + '” couldn’t be added just now.'); next(); };
             Promise.resolve(req('/media/upload-url', 'POST', { mime: file.type || 'application/octet-stream', bytes: file.size, alt_text: file.name })).then(function (up) {
               var u = up && up.ok && up.body && up.body.data;
-              if (!u || !u.upload_url || !u.media_id) { err((up && up.body && up.body.message) || ('“' + file.name + '” couldn’t be added just now.')); return next(); }
+              if (!u || !u.upload_url || !u.media_id) { said = true; err((up && up.body && up.body.message) || ('“' + file.name + '” couldn’t be added just now.')); return next(); }
               return fetch(u.upload_url, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }).then(function (put) {
-                if (!put.ok) { err('“' + file.name + '” couldn’t be added just now.'); return next(); }
-                return Promise.resolve(req('/assets/' + u.media_id, 'PATCH', { name: file.name })).catch(function () {}).then(function () { addFile({ media_id: u.media_id, name: file.name, bytes: file.size }); next(); });
+                if (!put.ok) return failed();
+                // review of PR 706: if adding the file to the form throws, the button still moves on
+                return Promise.resolve(req('/assets/' + u.media_id, 'PATCH', { name: file.name })).catch(function () {}).then(function () { said = true; try { addFile({ media_id: u.media_id, name: file.name, bytes: file.size }); } finally { next(); } });
               });
-            }, function () { err('“' + file.name + '” couldn’t be added just now.'); next(); });
+            }).catch(failed);
           };
           next();
         };
@@ -1301,7 +1306,9 @@
       }
       if (window.ddsToast) window.ddsToast('Done — ' + t.title, 'ok', { label: 'Undo', onClick: function () {
         var u = dueDoneReq(t, true);
-        bookApi(u[1], { method: u[0], body: u[2] }).then(function () { readDue(true); });
+        // builder item 737 (review Dec 13, 21 #17d): an undo that didn't save said nothing
+        var undoFailed = function () { if (window.ddsToast) window.ddsToast('That undo didn’t save. “' + t.title + '” is still marked done.', 'err'); };
+        Promise.resolve(bookApi(u[1], { method: u[0], body: u[2] })).then(function (r) { if (!r || !r.ok) undoFailed(); readDue(true); }, function () { undoFailed(); readDue(true); });
       } });
     });
   }
@@ -2621,9 +2628,29 @@
       // PII: recent-record names must not persist for the next user of a shared machine
       try { localStorage.removeItem(RECENTS_KEY); } catch (_) { /* */ }
       try { indexedDB.deleteDatabase('dds-pictures'); } catch (_) { /* builder item 504: the Sites pictures kept here go too */ }
-      window.ddsContextForget();
-      if (sb) sb.auth.signOut().then(function () { location.href = door; }); else location.href = door;
+      // builder 728 (review 05 #8): this phone's alerts stop first, so the next person here doesn't get them (two seconds at most)
+      stopPushHere().then(function () {
+        window.ddsContextForget();
+        // builder item 737 (review Dec 13, 21 #17h): offline, signing out failed and the press did nothing. This
+        // device is signed out whatever the server says; only the other devices' sign-ins wait for a connection.
+        var go = function () { location.href = door; };
+        var localOnly = function () { try { return Promise.resolve(sb.auth.signOut({ scope: 'local' })).then(go, go); } catch (_) { go(); } };
+        if (sb) Promise.resolve(sb.auth.signOut()).then(function (r) { if (r && r.error) return localOnly(); go(); }, localOnly); else go();
+      });
     });
+  }
+  // builder 728: at sign-out, this device's alert subscription is taken off the server and the browser. Two
+  // seconds at most: signing out never waits longer on it.
+  function stopPushHere() {
+    if (!('serviceWorker' in navigator)) return Promise.resolve();
+    var work = navigator.serviceWorker.getRegistration().then(function (reg) {
+      return reg && reg.pushManager ? reg.pushManager.getSubscription() : null;
+    }).then(function (sub) {
+      if (!sub) return;
+      var ep = sub.endpoint;
+      return Promise.resolve(window.ddsApi('/push/unsubscribe', { method: 'POST', scope: '', body: { endpoint: ep } })).catch(function () {}).then(function () { return sub.unsubscribe(); });
+    }).catch(function () {});
+    return Promise.race([work, new Promise(function (r) { setTimeout(r, 2000); })]);
   }
   function closeProfile() { if (prof) prof.classList.remove('open'); setExpanded('dds-profile', false); }
   document.addEventListener('click', function () { closeNotifications(); closeProfile(); closeHelp(); closeShortcuts(); });
@@ -2731,7 +2758,7 @@
           var ep = existing.endpoint;
           return existing.unsubscribe().then(function () {
             pushOn = false;
-            return window.ddsApi('/push/unsubscribe', { method: 'POST', scope: '', body: { endpoint: ep } }).then(function () { window.ddsToast && window.ddsToast('Notifications turned off'); closeProfile(); });
+            return window.ddsApi('/push/unsubscribe', { method: 'POST', scope: '', body: { endpoint: ep } }).then(function (r) { window.ddsToast && window.ddsToast(r && r.ok ? 'Notifications turned off' : 'Notifications are off on this device, but we couldn’t tell the server just now.', r && r.ok ? undefined : 'err'); closeProfile(); });
           });
         }
         // turn ON — fetch the VAPID key, request permission, subscribe, save.
@@ -2745,7 +2772,11 @@
               return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToU8(key) }).then(function (sub) {
                 var j2 = sub.toJSON();
                 return window.ddsApi('/push/subscribe', { method: 'POST', scope: '', body: { endpoint: j2.endpoint, keys: j2.keys } })
-                  .then(function () { pushOn = true; window.ddsToast && window.ddsToast('Notifications on — we’ll ping you when something needs you.'); closeProfile(); });
+                  .then(function (r) {
+                    // builder 728 (review 21 #5): "on" only when the server saved this phone; otherwise the browser lets go again
+                    if (!r || !r.ok) { return sub.unsubscribe().catch(function () {}).then(function () { pushOn = false; window.ddsToast && window.ddsToast('Couldn’t turn notifications on just now. Try again in a moment.', 'err'); }); }
+                    pushOn = true; window.ddsToast && window.ddsToast('Notifications on — we’ll ping you when something needs you.'); closeProfile();
+                  });
               });
             });
           });

@@ -12,6 +12,7 @@
 // neither service is set up there is nothing outside to ask, and nothing is read or kept.
 // Neither answer decides the alarm itself (routes/system.ts judgeHealth reads only the database's
 // counts); they fill the Health page's Hosting and Stock photos lines and the health answer.
+import { SLOT_GRACE_MS } from './chore_cadence.ts';   // builder item 751
 import { readHostCredits, HOST_COUNT_WAIT_MS, type HostCredits } from '../lib/host_credits.ts';
 import { netlifyConfigured } from '../lib/netlify.ts';
 import { stockHealth, type StockHealth } from '../lib/stock/health.ts';
@@ -73,7 +74,8 @@ export async function outsideForCheck(nowIso: string, row: { outside_reads?: unk
 export async function runOutsideReads(nowIso = new Date().toISOString()): Promise<{ read?: number; kept?: boolean; skipped_not_due?: true; skipped_unmigrated?: true }> {
   const row = await readOpsState('outside_reads').catch(() => null);
   if (!row) return { skipped_unmigrated: true };   // before migration 0426 (no column): the check asks fresh, as before
-  if (outsideAge(keptOutsideReads(row.outside_reads), Date.parse(nowIso)) < OUTSIDE_READS_EVERY_MS) return { skipped_not_due: true };
+  // builder item 751: a few minutes' grace, so the daily read keeps its hour
+  if (outsideAge(keptOutsideReads(row.outside_reads), Date.parse(nowIso)) < OUTSIDE_READS_EVERY_MS - SLOT_GRACE_MS) return { skipped_not_due: true };
   const fresh = await outsideDeps.readNow(nowIso, HOST_COUNT_WAIT_MS);
   return { read: 1, kept: await writeOpsState({ outside_reads: fresh }) };
 }

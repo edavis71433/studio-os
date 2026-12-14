@@ -25,12 +25,14 @@ export function makeFake(opts = {}) {
     const out = [];
     for (const [k, v] of params) {
       if (['select', 'limit', 'order', 'on_conflict'].includes(k)) continue;
-      const m = /^(eq|gt)\.(.*)$/s.exec(v);
+      const m = /^(eq|gt|is|not\.is)\.(.*)$/s.exec(v);
       if (m) out.push([k, m[1], m[2]]);
     }
     return out;
   }
-  const matches = (row, filters) => filters.every(([k, op, v]) => op === 'eq' ? String(row[k]) === v : String(row[k]) > v);
+  // is.null / is.true / is.false as PostgREST reads them (sales item 342: the unlock claims the report first)
+  const isOp = (x, v) => v === 'null' ? x === null || x === undefined : v === 'true' ? x === true : v === 'false' ? x === false : false;
+  const matches = (row, filters) => filters.every(([k, op, v]) => op === 'eq' ? String(row[k]) === v : op === 'is' ? isOp(row[k], v) : op === 'not.is' ? !isOp(row[k], v) : String(row[k]) > v);
 
   async function rest(url, init) {
     const method = (init?.method || 'GET').toUpperCase();
@@ -70,8 +72,10 @@ export function makeFake(opts = {}) {
       return reply([structuredClone(row)], 201);
     }
     if (method === 'PATCH') {
-      table.filter((r) => matches(r, filters)).forEach((r) => Object.assign(r, body));
-      return reply(null, 204);
+      const hit = table.filter((r) => matches(r, filters));
+      hit.forEach((r) => Object.assign(r, body));
+      const prefer = String((init?.headers && (init.headers.Prefer || init.headers.prefer)) || '');
+      return /return=representation/.test(prefer) ? reply(hit.map((r) => structuredClone(r)), 200) : reply(null, 204);
     }
     return reply({ message: 'unsupported' }, 405);
   }

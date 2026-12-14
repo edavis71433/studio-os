@@ -116,7 +116,21 @@ export function isPlainText(b: Uint8Array): boolean {
 
 /** True when the text is an SVG document (an <svg element, after any prolog). */
 export function looksLikeSvg(text: string): boolean {
-  return /<svg[\s>\/]/i.test(text.slice(0, 64 * 1024));
+  // builder item 747 (review Dec 13, L05 #15f): a drawing starts with <svg, after an optional XML
+  // line, notes and doctype; notes that mention "<svg " further down are a text file
+  // PR 703 review M3: walked by hand, each step moving forward, never a repeated group around a lazy
+  // match (that backtracked without end on "<!---->" repeated, so an upload could hang the server)
+  const t = text.slice(0, 64 * 1024);
+  let i = t.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const skipSpace = () => { while (i < t.length && /\s/.test(t[i])) i++; };
+  skipSpace();
+  if (t.startsWith('<?xml', i)) { const e = t.indexOf('>', i); if (e < 0) return false; i = e + 1; skipSpace(); }
+  for (;;) {
+    if (t.startsWith('<!--', i)) { const e = t.indexOf('-->', i + 4); if (e < 0) return false; i = e + 3; skipSpace(); continue; }
+    if (t.slice(i, i + 9).toUpperCase() === '<!DOCTYPE') { const e = t.indexOf('>', i); if (e < 0) return false; i = e + 1; skipSpace(); continue; }
+    break;
+  }
+  return /^<svg[\s>\/]/i.test(t.slice(i, i + 5));
 }
 
 /** Nothing that can run: no script, no on* handler, no javascript: address, no foreignObject.
@@ -128,7 +142,9 @@ export function svgSafe(text: string): boolean {
   // comments can't hide anything: the rules below look through them too
   if (/<\s*script\b/i.test(t)) return false;
   if (/<\s*foreignObject\b/i.test(t)) return false;
-  if (/\son[a-z]+\s*=/i.test(t)) return false;
+  // builder item 682 (review L05 #11): a browser also takes a slash or a quote before the handler
+  // ("<svg/onload=…>", "<svg x='1'onload=…>"), not only a space
+  if (/[\s/"']on[a-z]+\s*=/i.test(t)) return false;
   // a javascript: address, however it is spelled: numeric entities decoded, spaces and
   // control characters taken out (a browser tolerates both inside the scheme)
   const plain = t.replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/&#(\d+);?/g, (_, d) => String.fromCharCode(Number(d))).replace(/[\s\u0000-\u001f]/g, '');

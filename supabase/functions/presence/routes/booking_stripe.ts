@@ -36,7 +36,7 @@ export async function handleStripeConnect(site: SiteRow, principal: Principal, c
  *  Stripe's pages, or wants to see whether Stripe has finished checking their details). */
 export async function handleStripeRefresh(site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const row = await accountRow(site.id);
-  if (row && row !== 'missing' && !row.disconnected_at) await syncAccount(row.account_id);
+  if (row && typeof row === 'object' && !row.disconnected_at) await syncAccount(row.account_id);   // sales item 344: 'failed' is a string too
   return json({ data: await view(site.id) }, 200, cors);
 }
 

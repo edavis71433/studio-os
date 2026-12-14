@@ -7,6 +7,7 @@
 // image paths are substituted with short-lived signed transform URLs, internal
 // links are rewritten to stay inside the preview, and the hashed stylesheet is
 // inlined so a lone HTML response is self-contained.
+import { runAfterResponse } from '../lib/after_response.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { getTemplate, renderForBuilder, latestTemplateVersion } from '../lib/render.ts';
@@ -91,6 +92,12 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
     const now = new Date().toISOString(); // preview timestamp = "as of right now" (never persisted)
     // item 259: the draft's empty sections draw as placeholders here, and nowhere else
     ({ snapshot, mediaManifest } = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now, keepEmpty: true }));
+    // builder item 749: the map of the business's address is drawn once, after this answer, while it
+    // has none (only on the live server: a test or a local run never reaches out to the map's source)
+    if (!snapshot.content?.settings?.place_map && (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime) {
+      const { placeMapAddress, ensurePlaceMap } = await import('../lib/place_map.ts');
+      if (placeMapAddress(snapshot.content?.locations?.[0] as Parameters<typeof placeMapAddress>[0])) runAfterResponse(ensurePlaceMap(site.id));
+    }
     // preview is allowed while INVALID — clients need to see drafts — but blockers ride along in headers
     const v = validateSnapshot(snapshot, t.manifest);
     blockers = v.blockers.length; warnings = v.warnings.length;
@@ -157,7 +164,15 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   // comparison views stay clean so the operator sees the true published look.)
   if (version === 'draft' || version === 'preview') {
     const bizName = ownName ?? ((snapshot.content as any)?.identity?.business_name || '');
-    html = injectPreviewBadge(html!, bizName);
+    // builder item 705 (review Dec 13, 11 d5): a kept version opened from Versions (publish_id) says whether it is
+    // the one live now; only the draft, a launch or a waiting publish is "not the live site"
+    let what: 'draft' | 'live' | 'earlier' = 'draft';
+    if (loaded && publishId && UUID_RE.test(publishId) && !launchId && !scheduledId) {
+      const live = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=id&order=created_at.desc&limit=1`).catch(() => null);
+      const liveId = live && live.ok && Array.isArray(live.json) ? String(live.json[0]?.id || '') : '';
+      if (liveId) what = liveId === publishId ? 'live' : 'earlier';
+    }
+    html = injectPreviewBadge(html!, bizName, what);
   }
 
   return new Response(html, {
