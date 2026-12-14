@@ -106,7 +106,8 @@ export function buildPortfolio(i: PortfolioInput) {
         || (brands.get(s.id) || []).some((r) => r.status === 'open' && r.open_count > 0),
       migration: (conns.get(s.id) || [])[0]?.readiness?.state || null,
       last_published_at: s.last_published_at,
-      unpublished_changes: !!lastChange && (!s.last_published_at || lastChange > s.last_published_at),
+      // builder item 744 (review L01 #17): never for a site hosted elsewhere, as Needs you and the queue say
+      unpublished_changes: s.edition !== 'monitor' && !!lastChange && (!s.last_published_at || lastChange > s.last_published_at),
       last_change_at: lastChange,
     };
   });

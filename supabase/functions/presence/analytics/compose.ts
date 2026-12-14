@@ -68,12 +68,16 @@ export function inquiriesInsight(createdAts: string[], byKind: { contact: number
 }
 
 /** Publishing activity — from presence_publishes. AN-1/AN-2 (the real "website" signal). */
-export function publishingInsight(livePublishIsoTimes: string[], lastPublishedAt: string | null, nowMs: number, period: Period): Insight {
+export function publishingInsight(livePublishIsoTimes: string[], lastPublishedAt: string | null, nowMs: number, period: Period, dayOf?: (iso: string) => string): Insight {
   const w = periodWord(period);
   if (!lastPublishedAt) {
     return { key: 'publishing', title: 'Your website', sentence: 'Your website hasn’t been published yet — publishing puts it in front of customers.', number: 0, href: '/presence.html#publish', tone: 'attention' };
   }
-  const days = Math.floor((nowMs - Date.parse(lastPublishedAt)) / 86_400_000);
+  // builder item 744 (review L02 #12d): days on the studio's calendar (`dayOf`, lib/special_dates.ts
+  // todayIn, handed in so this file stays pure). Counting 24-hour stretches called a publish at
+  // 11 PM "today" until 11 PM the next day.
+  const at = (ms: number) => { const d = dayOf ? dayOf(new Date(ms).toISOString()) : ''; return /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(`${d}T00:00:00Z`) : Math.floor(ms / 86_400_000) * 86_400_000; };
+  const days = dayOf ? Math.round((at(nowMs) - at(Date.parse(lastPublishedAt))) / 86_400_000) : Math.floor((nowMs - Date.parse(lastPublishedAt)) / 86_400_000);
   const { current } = windowCounts(livePublishIsoTimes, nowMs, periodDays(period));
   const when = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
   const updates = current > 0 ? ` You published ${plural(current, 'update', 'updates')} this ${w}.` : '';

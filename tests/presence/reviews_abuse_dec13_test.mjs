@@ -38,7 +38,10 @@ const seed = (over = {}) => { db.reset({
   ...over,
 }); hits.clear(); mails.length = 0; };
 let ip = 0;
+// builder item 690: the review form's time ticket, issued a minute before the send as the page would
+const { issueTicket } = await import('../../supabase/functions/presence/lib/form_check.ts');
 const send = async (b = {}, from = `203.0.113.${++ip % 250}`) => {
+  b = { _t: await issueTicket(SITE, Math.floor(Date.now() / 1000) - 60), ...b };
   moveOn(61_000);   // a minute later: the per-minute limits never decide here
   const r = await R.handleReviewSubmit(new Request(`https://fn.test/functions/v1/presence/reviews/${SITE}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': from, 'x-forwarded-for': from }, body: JSON.stringify({ name: 'Sam Rivera', email: 'sam@customer.example', rating: 5, body: 'Lovely bread and kind people.', ...b }) }), SITE, {});
   return { status: r.status, body: await r.json().catch(() => null) };

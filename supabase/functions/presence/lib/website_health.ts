@@ -38,6 +38,9 @@ export interface WebsiteHealthInput {
   connections: Array<{ label: string; state: 'ok' | 'attention' }>;
   // real evidence
   contact_form_working: boolean;   // a non-spam submission has been received
+  /** builder item 671: the domain's records point straight at the host, not at the site's name on
+   *  the studio's domain (lib/hosting_name.ts straightToHost); null or absent when they don't */
+  domain_straight?: { name: string; host: string } | null;
   versions_saved: boolean;         // at least one saved version exists
   domain: string | null;
   // Uptime heartbeat (real, not inferred): the latest live-URL probe. Optional —
@@ -147,7 +150,10 @@ export function buildWebsiteHealth(i: WebsiteHealthInput): WebsiteHealth {
         pct >= 99 ? undefined : { label: 'Ask your studio', href: '/inbox.html' }));
     }
     if (i.domain) c.push(check('Your domain is connected', `Your site answers at ${i.domain}.`, 'ok'));
-    else c.push(check('No custom domain yet', 'Your site is live on its Studio address — you can connect your own domain whenever you’re ready.', 'off', { label: 'Connect a domain', href: '/presence.html#foundations' }));
+    // builder item 700 (review L10 #17a): a site never published isn't live anywhere yet
+    else c.push(check('No custom domain yet', neverPublished ? 'You can connect your own domain whenever you’re ready, before or after you publish.' : 'Your site is live on its Studio address — you can connect your own domain whenever you’re ready.', 'off', { label: 'Connect a domain', href: '/presence.html#foundations' }));
+    // builder item 671 (review 06 #3): said here as on the Domain sheet, with the one change
+    if (i.domain && i.domain_straight) c.push(check('Your domain points straight at the host', `It works. One change lets your studio move your site to another host later without asking you: point ${i.domain} at ${i.domain_straight.name} instead of ${i.domain_straight.host}.`, 'off', { label: 'See the records', href: '/presence.html#domain' }));
     if (i.contact_form_working) c.push(check('Your contact form is working', 'You’ve received messages through it, so visitors can reach you.', 'ok'));
     // Always-online reassurance — truthful for any published site (static pages served
     // from a global CDN, not a single always-on server). No new data; a calm fact.

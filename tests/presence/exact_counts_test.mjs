@@ -76,7 +76,8 @@ const { storageSummary } = await import('../../supabase/functions/presence/lib/d
   const stock = read('supabase/functions/presence/routes/stock.ts');
   ok('stock import: the photo cap is a count', /const cnt = await svcCount\(`presence_media\?site_id=eq\.\$\{site\.id\}&deleted_at=is\.null`\);/.test(stock) && /cnt !== null && cnt >= cap/.test(stock) && !/select=id`\)/.test(stock));
   const site = read('supabase/functions/presence/routes/site.ts');
-  ok('site home: its five counts are counts', /return \(await svcCount\(`\$\{table\}\?site_id=eq\.\$\{siteId\}\$\{extra\}`\)\) \?\? 0;/.test(site));
+  // builder item 744: a count that couldn't be read is null, never 0
+  ok('site home: its five counts are counts', /return await svcCount\(`\$\{table\}\?site_id=eq\.\$\{siteId\}\$\{extra\}`\)\.catch\(\(\) => null\);/.test(site) && !/\?\? 0;/.test(site.slice(site.indexOf('async function count('), site.indexOf('async function count(') + 300)));
   const assets = read('supabase/functions/presence/routes/assets.ts');
   ok('Files meter: asks the database only when the list is a full page', /const totals = assets\.length >= ASSET_PAGE \? await mediaUsage\(site\.id\) : null;/.test(assets) && /storage: await storageFor\(site, assets\)/.test(assets) && /limit=\$\{ASSET_PAGE\}/.test(assets));
 }

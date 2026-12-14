@@ -14,7 +14,7 @@
 // answers "closed" and shows nothing that was written on it.
 import { json } from '../../_shared/http.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
-import { parseToken, sameSecret, normalizeForm, normalizeAnswers, progressOf, cleanTextAnswers, withText, fileName, INTAKE_MIME, FILES_PER_QUESTION, FILES_PER_FORM, NOTIFY_GAP_MS, TEXT_MAX } from '../lib/intake_form.ts';
+import { parseToken, sameSecret, normalizeForm, normalizeAnswers, progressOf, cleanTextAnswers, withText, withIntakeFile, fileName, INTAKE_MIME, FILES_PER_QUESTION, FILES_PER_FORM, NOTIFY_GAP_MS, TEXT_MAX } from '../lib/intake_form.ts';
 import type { IntakeForm, IntakeAnswers } from '../lib/intake_form.ts';
 import { importImage, deleteMedia, signThumb, isImageMime } from '../lib/media.ts';
 import { svc } from '../lib/db.ts';
@@ -166,11 +166,20 @@ export async function handleIntakePublic(req: Request, token: string, rest: stri
     const res = await importImage(siteId, bytes, mime, label, { collection: COLLECTION, metadata: { source: 'content_form', question: q.id } });
     if ('error' in res) return json({ error: res.error, message: res.message }, res.error === 'quota_exceeded' ? 409 : 422, cors);
     const file = { id: String(res.media_id), name, mime, at: now };
+    // builder item 688 (review L13 #14f): the limits again, inside the write, so uploads sent side by
+    // side can't all pass; a file over them is taken back out of Files
+    let full = false;
     const stored = await updateReservedJson(siteId, RESERVED_NAMES.intakeAnswers, (cur) => {
-      const a = normalizeAnswers(cur);
-      return { v: 1, answers: { ...a, [q.id]: { ...(a[q.id] || {}), files: [...(a[q.id]?.files || []), file], at: now } } };
+      const next = withIntakeFile(cur, form.questions, q.id, file, now);
+      full = !next;
+      if (!next) throw new Error('full');
+      return next;
     }, 'content form');
-    if (!stored) { await deleteMedia(siteId, file.id).catch(() => null); return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors); }
+    if (!stored) {
+      await deleteMedia(siteId, file.id).catch(() => null);
+      if (full) return json({ error: 'too_many', message: `That’s as many files as this form takes, ${FILES_PER_QUESTION} for a question and ${FILES_PER_FORM} in all. The studio has plenty to start with.` }, 409, cors);
+      return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
+    }
     const answers = normalizeAnswers(stored);
     await saveProgress(siteId, form, answers, now);
     const thumb = isImageMime(mime) ? await signThumb(String(res.storage_path), mime, 240).catch(() => null) : null;

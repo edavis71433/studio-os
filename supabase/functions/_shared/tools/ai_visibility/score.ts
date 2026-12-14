@@ -197,6 +197,12 @@ export function buildIssues(a: {
     add({ id: 'ai_unknown', area: 'Recommendations', pillar: 'recommendation', weight: 3, status: 'fail',
       evidence: `Named in 0 of ${un.length} local answers; known in 0 of ${br.length} answers that asked about ${name} by name`,
       draft: { title: "AI doesn't know you exist yet", what: `In ${plural(un.length, 'answer')} to local questions like ${q(un[0].question)}, ${name} was never named, and when we asked about ${name} by name, the AI didn't recognize the business in ${br.length === 1 ? 'that answer' : `either of ${br.length} answers`}.`, why: `More people now ask an AI assistant for ${NOUN[a.businessType] || NOUN.other} in ${city}. If it has never heard of you, it sends them to someone else.`, fix: 'Give AI something to find: complete, matching listings on the big directories and a website that plainly says what you do and where.' } });
+  } else if (un.length && !found.length && !br.length) {
+    // builder item 706 (review L01 #5): a client's own monthly questions may ask nothing by name,
+    // so nothing says whether the AI knows them: say only what the local answers showed
+    add({ id: 'never_named', area: 'Recommendations', pillar: 'recommendation', weight: 3, status: 'fail',
+      evidence: `Named in 0 of ${un.length} local answers (${engineLine}); nothing asked about ${name} by name`,
+      draft: { title: `AI never named you in ${plural(un.length, 'local answer')}`, what: `In ${plural(un.length, 'answer')} to local questions like ${q(un[0].question)}, ${name} was never named. It named other businesses every time.`, why: `People asking for ${NOUN[a.businessType] || NOUN.other} in ${city} only hear the names on that list.`, fix: 'Strengthen the signals AI uses to pick recommendations: reviews and complete listings on the sources it cites.' } });
   } else if (un.length && !found.length) {
     add({ id: 'not_recommended', area: 'Recommendations', pillar: 'recommendation', weight: 3, status: 'fail',
       evidence: `Named in 0 of ${un.length} local answers (${engineLine}); known by name in ${knew.length} of ${br.length}`,
