@@ -245,7 +245,7 @@ export async function signInLinkTooSoon(ownSiteId: string, clientSiteId: string,
   const last = SIGN_IN_LINK_SENT.get(clientSiteId);
   const mem = !!(last && Date.parse(nowIso) - last < SIGN_IN_LINK_GAP_MS);
   const since = new Date(Date.parse(nowIso) - SIGN_IN_LINK_GAP_MS).toISOString();
-  const logged = await svc(`presence_change_events?site_id=eq.${ownSiteId}&entity_id=eq.${clientSiteId}&summary=like.${encodeURIComponent(SIGN_IN_LINK_LINE + '*')}&created_at=gt.${encodeURIComponent(since)}&select=id&limit=1`).catch(() => null);
+  const logged = await svc(`presence_change_events?site_id=eq.${ownSiteId}&entity_type=eq.site&entity_id=eq.${clientSiteId}&summary=like.${encodeURIComponent(SIGN_IN_LINK_LINE + '*')}&created_at=gt.${encodeURIComponent(since)}&select=id&limit=1`).catch(() => null);
   return mem || !!(logged && logged.ok && Array.isArray(logged.json) && logged.json.length);
 }
 /** Written only after the email went, so a send that failed never makes them wait. */

@@ -2,7 +2,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { resolveSite } from '../lib/site.ts';
-import { sendPush, pushConfigured, type PushSub } from '../lib/webpush.ts';
+import { sendPush, pushConfigured, PUSH_BAD_KEYS, type PushSub } from '../lib/webpush.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';   // builder item 204
 
@@ -70,10 +70,10 @@ export async function handlePushUnsubscribe(req: Request, principal: Principal, 
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Builder 728: does the push service's answer say something is wrong with this phone's subscription
- *  (400 malformed, 403 made for another key)? 401, 413, 429, 5xx and no answer are the server's own
- *  trouble or the service's, and never count against the phone. Pure. */
-export const namesThePhone = (status: number): boolean => status === 400 || status === 403;
+/** Builder 728: does the answer say something is wrong with this phone's subscription (400 malformed,
+ *  403 made for another key, or keys that can't be used at all)? 401, 413, 429, 5xx and no answer are
+ *  the server's own trouble or the service's, and never count against the phone. Pure. */
+export const namesThePhone = (status: number): boolean => status === 400 || status === 403 || status === PUSH_BAD_KEYS;
 /** Notify a site's opted-in owners with a push (best-effort; prunes dead subs).
  *  Called from the notice/attention paths — never blocks or throws on the caller.
  *  A device is filed under the site its person signed in to (routes/push.ts handlePushSubscribe:

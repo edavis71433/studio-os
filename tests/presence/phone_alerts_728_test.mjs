@@ -4,8 +4,13 @@
 // they have a seat on; "on" is said only when the phone was saved; turning alerts off removes
 // only the person's own phone; only an answer about the phone counts towards removing it.
 // (The tap, the switch's words and sign-out are in tests/e2e/phone-alerts-728.spec.ts.)
-Deno.env.set('VAPID_PUBLIC_KEY', 'BPtest-public-key');
-Deno.env.set('VAPID_PRIVATE_KEY', 'test-private-key');
+// real keys, made for this test, so a push reaches the (faked) push service
+const b64url = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const vapid = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+Deno.env.set('VAPID_PUBLIC_KEY', b64url(await crypto.subtle.exportKey('raw', vapid.publicKey)));
+Deno.env.set('VAPID_PRIVATE_KEY', (await crypto.subtle.exportKey('jwk', vapid.privateKey)).d);
+const phoneKeys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+const P256DH = b64url(await crypto.subtle.exportKey('raw', phoneKeys.publicKey)), AUTH = b64url(crypto.getRandomValues(new Uint8Array(16)));
 import { installFakePostgrest } from './fake_pgrst.mjs';
 
 const results = [];
@@ -45,12 +50,16 @@ const EP = 'https://fcm.googleapis.com/fcm/send/abc', EP2 = 'https://fcm.googlea
 // ═══ L14 #13: only an answer about the phone counts towards removing it ═══
 {
   ok('5: 400 and 403 name the phone; 401, 413, 429, 500 and no answer don’t', typeof P.namesThePhone === 'function' && P.namesThePhone(400) && P.namesThePhone(403) && ![401, 413, 429, 500, 503, 0].some((s) => P.namesThePhone(s)));
-  db.reset({ presence_push_subscriptions: [{ id: 'p3', endpoint: EP, user_id: CO, email: 'co@bakery.example', site_id: SEAT_SITE, failures: 4, p256dh: 'BKkey', auth: 'authkey' }] });
+  db.reset({ presence_push_subscriptions: [{ id: 'p3', endpoint: EP, user_id: CO, email: 'co@bakery.example', site_id: SEAT_SITE, failures: 4, p256dh: P256DH, auth: AUTH }] });
   const real = globalThis.fetch;
-  globalThis.fetch = async (url, init) => (String(url).startsWith('https://fcm.googleapis.com') ? new Response('', { status: 500 }) : real(url, init));
+  let pushed = 0;
+  globalThis.fetch = async (url, init) => (String(url).startsWith('https://fcm.googleapis.com') ? (pushed++, new Response('', { status: 500 })) : real(url, init));
   await P.pushToSite(SEAT_SITE, { title: 'x', body: 'y' });
   globalThis.fetch = real;
-  ok('6: the push service down (500) on a phone already at four: it stays, and its count doesn’t move', (db.tables.presence_push_subscriptions || []).some((x) => x.id === 'p3' && Number(x.failures) === 4), JSON.stringify(db.tables.presence_push_subscriptions));
+  ok('6: the push service down (500) on a phone already at four: it stays, and its count doesn’t move', pushed > 0 && (db.tables.presence_push_subscriptions || []).some((x) => x.id === 'p3' && Number(x.failures) === 4), JSON.stringify([pushed, db.tables.presence_push_subscriptions]));
+  db.reset({ presence_push_subscriptions: [{ id: 'p4', endpoint: EP, user_id: CO, email: 'co@bakery.example', site_id: SEAT_SITE, failures: 0, p256dh: 'not-a-key', auth: 'x' }] });
+  await P.pushToSite(SEAT_SITE, { title: 'x', body: 'y' });
+  ok('7: a phone whose keys can’t be used: that counts against it', (db.tables.presence_push_subscriptions || []).some((x) => x.id === 'p4' && Number(x.failures) === 1), JSON.stringify(db.tables.presence_push_subscriptions));
 }
 
 const passed = results.filter(Boolean).length;
