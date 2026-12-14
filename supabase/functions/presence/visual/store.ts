@@ -64,13 +64,25 @@ export async function attachVariations(siteId: string, planId: string, images: U
     const real = pngSize(bytes);   // review of PR 698: the model may make another shape than the kind's; record the picture's own
     if (sp) vars.push({ id, storage_path: sp, width: real ? real.width : width, height: real ? real.height : height, model, created_at: now });
   }
-  // append to any existing variations (edit / "make more" accumulates options)
-  const existing = await getVisualPlan(siteId, planId);
-  const merged = [...(existing?.variations || []), ...vars];
-  await svc(`presence_visual_plans?id=eq.${planId}&site_id=eq.${siteId}`, {
-    method: 'PATCH', body: JSON.stringify({ variations: merged, model }),
-  });
-  return vars;
+  // append to any existing variations (edit / "make more" accumulates options).
+  // Builder item 746 (Dec 13 review, L16 #10): the answer is the options really kept. A picture that
+  // didn't store, or a list that didn't save, was answered as a success (and charged); and two presses
+  // at once each wrote the list they had read, so one press's options were lost. Now each write is
+  // guarded by the list it read, and tried again on a later one.
+  if (!vars.length) return [];
+  for (let tries = 0; tries < 4; tries++) {
+    const r = await svc(`presence_visual_plans?id=eq.${planId}&site_id=eq.${siteId}&select=variations,updated_at&limit=1`);
+    const existing = r.ok && Array.isArray(r.json) ? r.json[0] : null;
+    if (!existing) return [];
+    const merged = [...(Array.isArray(existing.variations) ? existing.variations : []), ...vars];
+    const guard = existing.updated_at ? `&updated_at=eq.${encodeURIComponent(String(existing.updated_at))}` : '&updated_at=is.null';
+    const w = await svc(`presence_visual_plans?id=eq.${planId}&site_id=eq.${siteId}${guard}`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ variations: merged, model, updated_at: new Date().toISOString() }),
+    });
+    if (!w.ok) return [];
+    if (Array.isArray(w.json) && w.json.length) return vars;
+  }
+  return [];
 }
 
 /** A short-lived signed URL so the customer can SEE a private draft variation. */

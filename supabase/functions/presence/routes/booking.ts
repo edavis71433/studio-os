@@ -33,7 +33,7 @@
 import { linkKey } from '../../_shared/link_keys.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, svcCount } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
@@ -864,8 +864,20 @@ export async function handleBookingAppointments(req: Request, site: SiteRow, cor
   const r = await svc(q);
   if (!r.ok) return unavailable(cors);
   const appts = rows(r).map((a) => ownerAppt(a));
-  const pending = scope === 'upcoming' ? appts.filter((a) => a.status === 'pending').length : 0;
-  return json({ data: { appointments: appts, scope, pending } }, 200, cors);
+  // builder item 745 (review 22 #18): the list stops at 100, so a full one asks the database how many
+  // there are and how many wait to be confirmed; the page says "and N more" (pending was counted from
+  // the 100 shown)
+  let pending = scope === 'upcoming' ? appts.filter((a) => a.status === 'pending').length : 0, more = 0;
+  if (appts.length >= 100) {
+    const range = scope === 'past' ? `slot_start=lt.${nowIso}` : `status=in.(${TAKEN})&slot_start=gte.${nowIso}`;
+    const [total, waiting] = await Promise.all([
+      svcCount(`presence_appointments?site_id=eq.${site.id}&${range}`),
+      scope === 'upcoming' ? svcCount(`presence_appointments?site_id=eq.${site.id}&status=eq.pending&slot_start=gte.${nowIso}`) : Promise.resolve(0),
+    ]);
+    if (total !== null) more = Math.max(0, total - appts.length);
+    if (waiting !== null) pending = Math.max(pending, waiting);
+  }
+  return json({ data: { appointments: appts, scope, pending, more } }, 200, cors);
 }
 
 const APPT_COLS = ['id', 'type_name', 'slot_start', 'slot_start_local', 'duration_min', 'timezone', 'price_cents', 'customer_name', 'customer_email', 'customer_phone', 'customer_address', 'note', 'status', 'source', 'created_at'];   // customer_address: builder item 471 (0440)

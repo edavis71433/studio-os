@@ -159,7 +159,10 @@ export const sentByWords = (b: SentBy) => `Sent by: the platform ${n(b.platform)
  *  that stops email, with the free-plan warning; under it, builder item 533's own count by whose it
  *  is. When the service's count can't be read, our own total stands in and says it is ours. A
  *  reading older than two days says when it was. */
-export function emailMeter(e: EmailUse | null, a: Allowances, nowIso: string, by: SentBy | null = null): { level: MeterLevel | null; free: boolean; words: string } {
+export function emailMeter(e0: EmailUse | null, a: Allowances, nowIso: string, by: SentBy | null = null): { level: MeterLevel | null; free: boolean; words: string } {
+  // builder item 702 (Dec 13 review, L10 #13): a reading from an earlier month is last month's count; shown as
+  // this month's, it made the daily watch email "Act now" early in a month. It reads as not read yet.
+  const e = e0 && String(e0.at || '').slice(0, 7) === nowIso.slice(0, 7) ? e0 : null;
   const line = by ? ` ${sentByWords(by)}` : '';
   const stops = 'At the limit every email stops, sign-in codes and invoices included';
   if (!e) {
@@ -189,7 +192,9 @@ export function databaseMeter(d: DbUse | null, c: CallsUse | null, a: Allowances
   }
   if (calls) {
     const since = Date.parse(calls.since) > Date.parse(`${month}-01T00:00:00Z`) + 86_400_000 ? `, counted since ${dayWords(calls.since)}` : '';
-    parts.push(`about ${n(calls.calls)} of ${n(a.callsMonth)} app calls this month${since}`);
+    // builder item 750 (Dec 13 review, 06 #5): each worker writes its count down every few minutes, and a short-
+    // lived one ends first, so this is a floor, far under the real number: said so, never "about"
+    parts.push(`at least ${n(calls.calls)} of ${n(a.callsMonth)} app calls this month${since}, a partial count, as workers that end early lose some of theirs`);
     level = worse(level || 'ok', meterLevel(calls.calls, a.callsMonth));
   }
   if (!parts.length) return { level: null, words: 'Not read yet. The sizes are read once a day and the calls are counted as they come in.' };

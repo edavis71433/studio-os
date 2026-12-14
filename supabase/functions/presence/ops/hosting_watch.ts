@@ -14,6 +14,7 @@
 //                    credits email, so one runaway site is seen. It reads Studio OS's own count of
 //                    page views; robots that don't run a page's script aren't in it.
 // The rules are pure and tested (tests/presence/bad_days_526_test.mjs).
+import { dueAgain } from './chore_cadence.ts';   // builder item 751
 import { svc } from '../lib/db.ts';
 import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
 import { readHostCredits, hostLevel, hostPace, hostPaceWords, type HostCredits, type HostLevel } from '../lib/host_credits.ts';
@@ -82,8 +83,8 @@ export async function runHostingWatch(nowIso = new Date().toISOString()): Promis
     if (!netlifyConfigured()) return { skipped_no_host: true };
     const row = await readOpsState('hosting_checked_at,hosting_told,traffic_week');
     if (!row) return { skipped_unmigrated: true };
-    const last = Date.parse(String(row.hosting_checked_at || ''));
-    if (Number.isFinite(last) && Date.parse(nowIso) - last < HOSTING_WATCH_EVERY_MS) return { skipped_not_due: true };
+    // builder item 751: by its hours, so it doesn't slip an hour later each time
+    if (!dueAgain(row.hosting_checked_at as string | null, HOSTING_WATCH_EVERY_MS, Date.parse(nowIso))) return { skipped_not_due: true };
     const h = await readHostCredits(nowIso, { waitMs: HOSTING_WATCH_WAIT_MS });
     const level = hostLevel(h);
     // not known yet (the count still runs, or the host couldn't be read): the next tick looks again

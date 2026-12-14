@@ -29,7 +29,7 @@ import { linkKey } from '../../_shared/link_keys.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { runAfterResponse } from '../lib/after_response.ts';
-import { svc } from '../lib/db.ts';
+import { svc, svcCount, readAll } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
@@ -300,14 +300,30 @@ export async function handleReviewsList(req: Request, site: SiteRow, cors: Recor
   if (!r.ok) return unavailable(cors);
   const all = rows(r);
   const approved = all.filter((x) => x.status === 'approved');
-  const agg = aggregateApproved(approved.map((x) => ({ rating: Number(x.rating), status: 'approved' })));
+  let agg = aggregateApproved(approved.map((x) => ({ rating: Number(x.rating), status: 'approved' })));
+  const counts = {
+    pending: all.filter((x) => x.status === 'pending').length,
+    approved: approved.length,
+    hidden: all.filter((x) => x.status === 'hidden').length,
+  };
+  // builder item 745 (review L14 #15e): the list stops at 300, so a full one counts in the database and
+  // averages every approved review, not the ones that fit; the page can say "and N more"
+  let more = 0;
+  if (all.length >= 300) {
+    const [p, a, h] = await Promise.all(['pending', 'approved', 'hidden'].map((st) => (scope && scope !== `&status=eq.${st}` ? Promise.resolve(0) : svcCount(`presence_reviews?site_id=eq.${site.id}&status=eq.${st}`))));
+    if (p !== null) counts.pending = p;
+    if (h !== null) counts.hidden = h;
+    if (a !== null) counts.approved = a;
+    more = Math.max(0, (p ?? 0) + (a ?? 0) + (h ?? 0) - all.length);
+    if (a !== null && a > approved.length) {
+      const every = await readAll<{ rating: number }>(`presence_reviews?site_id=eq.${site.id}&status=eq.approved&select=id,rating`, { order: 'created_at.asc', what: 'reviews' }).catch(() => null);
+      if (every) agg = aggregateApproved(every.rows.map((x) => ({ rating: Number(x.rating), status: 'approved' })));
+    }
+  }
   return json({ data: {
     reviews: all,
-    counts: {
-      pending: all.filter((x) => x.status === 'pending').length,
-      approved: approved.length,
-      hidden: all.filter((x) => x.status === 'hidden').length,
-    },
+    counts,
+    more,
     aggregate: agg,
     aggregate_text: aggregateText(agg),
     google,

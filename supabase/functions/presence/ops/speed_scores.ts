@@ -11,7 +11,7 @@
 // answers a few a day, which one site a run is. One run takes 15 to 40 seconds, so a run tests one
 // site (limit) and gives each call `budgetMs`. Before migration 0530 there is no table: the run
 // skips and says so, and nothing is called.
-import { svc } from '../lib/db.ts';
+import { svc, readAll, isReadFailed } from '../lib/db.ts';
 import { liveAddress } from '../lib/search_visibility.ts';
 import { pickDue, psiAddress, psiProblem, speedRun, SPEED_KEEP_DAYS, SPEED_LOOK_BACK_MS, type LatestRun, type SpeedReason, type SpeedSite } from '../lib/speed_score.ts';
 
@@ -22,7 +22,6 @@ export const speedDeps = {
 };
 
 const PSI_BUDGET_MS = 50_000;
-const missing = (r: { ok?: boolean; status?: number; text?: string } | null | undefined) => !!r && !r.ok && (r.status === 404 || /PGRST20[25]|42P01/.test(String(r.text || '')));
 const rows = <T,>(r: unknown): T[] => (r && (r as { ok?: boolean }).ok && Array.isArray((r as { json?: unknown }).json) ? (r as { json: T[] }).json : []);
 
 /** The live sites and the address of each one's home page. A site taken offline shows a holding
@@ -93,11 +92,17 @@ export interface SpeedChoreResult { tested?: number; scored?: number; failed?: n
 export async function runSpeedScores(limit = 1, budgetMs = PSI_BUDGET_MS): Promise<SpeedChoreResult> {
   const nowMs = speedDeps.now();
   const since = new Date(nowMs - SPEED_LOOK_BACK_MS).toISOString();
-  const recent = await svc(`presence_speed_scores?measured_at=gte.${encodeURIComponent(since)}&select=site_id,measured_at,phones,computers&order=measured_at.desc&limit=5000`).catch(() => null);
-  if (missing(recent as never)) return { skipped_unmigrated: true };   // before 0530: nothing is called
-  if (!recent || !recent.ok) return { failed: 1 };
+  // builder item 679 (review 22 #6): asked for 5,000 runs and got the newest 1,000, so past that a site's
+  // last run went unseen and it was tested again too soon; now every page of the look-back
+  let recent: { rows: Array<{ site_id: string; measured_at: string; phones: number | null; computers: number | null }> };
+  try {
+    recent = await readAll(`presence_speed_scores?measured_at=gte.${encodeURIComponent(since)}&select=site_id,measured_at,phones,computers`, { order: 'measured_at.desc', what: 'speed runs' });
+  } catch (e) {
+    if (isReadFailed(e) && e.status === 404) return { skipped_unmigrated: true };   // before 0530: nothing is called
+    return { failed: 1 };
+  }
   const latest = new Map<string, LatestRun>();
-  for (const r of rows<{ site_id: string; measured_at: string; phones: number | null; computers: number | null }>(recent)) {
+  for (const r of recent.rows) {
     if (!latest.has(r.site_id)) latest.set(r.site_id, { measured_at: r.measured_at, scored: r.phones !== null || r.computers !== null });
   }
   const sites = await speedSites();
@@ -129,8 +134,9 @@ export async function latestScores(siteIds: string[], sinceDays = 60): Promise<M
   if (!ids.length) return out;
   const since = new Date(speedDeps.now() - sinceDays * 86_400_000).toISOString();
   for (let i = 0; i < ids.length; i += 100) {
-    const q = await svc(`presence_speed_scores?site_id=in.(${ids.slice(i, i + 100).join(',')})&measured_at=gte.${encodeURIComponent(since)}&or=(phones.not.is.null,computers.not.is.null)&select=site_id,measured_at,phones,computers,reason&order=measured_at.desc&limit=2000`).catch(() => null);
-    for (const r of rows<{ site_id: string; measured_at: string; phones: number | null; computers: number | null; reason: string }>(q)) {
+    // builder item 679: every page (it asked for 2,000 and got 1,000, newest first, over 60 days)
+    const q = await readAll<{ site_id: string; measured_at: string; phones: number | null; computers: number | null; reason: string }>(`presence_speed_scores?site_id=in.(${ids.slice(i, i + 100).join(',')})&measured_at=gte.${encodeURIComponent(since)}&or=(phones.not.is.null,computers.not.is.null)&select=site_id,measured_at,phones,computers,reason`, { order: 'measured_at.desc', what: 'speed scores' }).catch(() => null);
+    for (const r of q ? q.rows : []) {
       if (!out.has(r.site_id)) out.set(r.site_id, { phones: r.phones, computers: r.computers, measured_at: r.measured_at, reason: r.reason });
     }
   }

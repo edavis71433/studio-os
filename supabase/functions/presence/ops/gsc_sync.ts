@@ -15,8 +15,9 @@
 // OWNER-GATED: nothing flows until the Google OAuth app + `webmasters.readonly`
 // consent + the CONNECTED_GOOGLE_SEARCH_CONSOLE_* / CONNECTION_ENC_KEY secrets are
 // set; without a real token, loadTokens returns null and each site is skipped.
+import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: every call out has a time limit
 import { svc } from '../lib/db.ts';
-import { loadTokens, saveTokens, markStatus } from '../connected/store.ts';
+import { loadTokens, saveRefreshedTokens, markStatus, markReadFailure, grantGone, stampRead, READ_AGAIN_STATUSES } from '../connected/store.ts';
 import { refreshTokens } from '../connected/auth.ts';
 import { propertyCandidates, gscQueryBody, gscMonthWindow, gscBackMonths, noPropertySentence, parseTotals, parseTermRows, signalRowsFor, gscDomainFor, gscTermBody, foldDaysToMonths, parsePairRows, pairRowsToStore, PAIR_ROWS, type GscTotals } from '../lib/gsc.ts';
 import { readReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
@@ -27,15 +28,19 @@ const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unkn
 
 /** POST searchAnalytics/query for one property, with a 401→refresh→retry once. */
 async function query(siteId: string, siteUrl: string, body: unknown, tokenState: { access: string; refresh: string | null }): Promise<{ ok: boolean; status: number; json: any }> {
-  const call = (access: string) => fetch(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, {
+  const call = (access: string) => fetchT(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`, {
     method: 'POST', headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   let r = await call(tokenState.access);
   if (r.status === 401 && tokenState.refresh) {
-    const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch(() => null);
+    let refreshErr: unknown = null;
+    const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch((e) => { refreshErr = e; return null; });
+    // PR 702 review M1: a refresh that failed without the grant gone (Google slow or busy) is a passing failure,
+    // answered as no answer (0), never as the 401 that asks the client to reconnect
+    if (!refreshed && refreshErr && !grantGone(refreshErr)) { await r.body?.cancel().catch(() => {}); return { ok: false, status: 0, json: {} }; }
     if (refreshed?.access_token) {
       tokenState.access = refreshed.access_token;
-      await saveTokens(siteId, PROVIDER, refreshed, ['webmasters.readonly']).catch(() => {});
+      await saveRefreshedTokens(siteId, PROVIDER, refreshed).catch(() => false);   // builder item 724: the secret only
       r = await call(tokenState.access);
     }
   }
@@ -86,15 +91,19 @@ export async function syncGscForSite(site: { id: string; client_id: string; cust
   let prop = '';
   let totalsResp: any = null;
   let failure = 0;   // an answer that isn't "not this property": a lapsed token or Google having trouble
+  let failed = false;   // PR 702 review M1: a refresh that didn't come through answers 0, still a failure
   for (const cand of propertyCandidates(domain)) {
     const res = await query(site.id, cand, gscQueryBody(startDate, endDate, [], 1), tokenState);
     if (res.status === 403 || res.status === 404) continue;      // not verified for this account → try next
     if (res.ok) { prop = cand; totalsResp = res.json; break; }
-    failure = res.status;
+    failure = res.status; failed = true;
   }
   // A lapsed token used to fall through to "no verified property", which sends
   // someone off to fix Search Console when the fix is one tap on Reconnect.
-  if (!prop && failure) return { ok: false, note: `read_${failure}`, status: failure };
+  if (!prop && failed) {
+    await markReadFailure(site.id, PROVIDER, failure).catch(() => {});   // builder item 724: said on the connection, a passing failure kept connected
+    return { ok: false, note: `read_${failure}`, status: failure };
+  }
   if (!prop) {
     const listed = await fetch('https://www.googleapis.com/webmasters/v3/sites', { headers: { Authorization: `Bearer ${tokenState.access}`, accept: 'application/json' }, signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const attention = noPropertySentence(domain, listed);
@@ -104,7 +113,9 @@ export async function syncGscForSite(site: { id: string; client_id: string; cust
 
   // aggregate metrics → signals (mapped site → client_id, the store AN-3 reads)
   const totals = parseTotals(totalsResp);
-  await svc('signals?on_conflict=client_id,metric,period,source', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(signalRowsFor(site.client_id, period, totals, now.toISOString())) }).catch(() => {});
+  // round nine (review L10 #9): the month's numbers must save, or the read isn't done
+  const kept = await svc('signals?on_conflict=client_id,metric,period,source', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(signalRowsFor(site.client_id, period, totals, now.toISOString())) }).catch(() => null);
+  if (!kept || !kept.ok) return { ok: false, note: `save_${kept?.status ?? 0}` };
 
   // detail breakdowns → presence_search_terms (top queries + pages; bounded rows = quota-safe)
   for (const dim of ['query', 'page'] as const) {
@@ -139,6 +150,7 @@ export async function syncGscForSite(site: { id: string; client_id: string; cust
   }
 
   await markStatus(site.id, PROVIDER, 'connected', 'ok').catch(() => {});
+  await stampRead(site.id, PROVIDER);   // builder item 724 (review 06 #7): Connections said Nov 23 though it reads nightly
   return { ok: true, note: `synced ${period} (${totals.impressions} impressions)`, totals };
 }
 
@@ -186,12 +198,18 @@ export async function backfillFollowed(site: { id: string; client_id: string; cu
 
 /** Scheduled sync across every connected GSC site. Secret-gated via /system/run. */
 export async function runGscSync(limit = 100, now: Date = new Date()): Promise<{ ok: boolean; synced: number; failed: number; skipped: number }> {
-  const conns = arr(await svc(`presence_connections?provider_key=eq.${PROVIDER}&status=eq.connected&select=site_id&limit=${limit}`));
+  // builder item 724: an error is read again too; round nine (review L10 #9): a failed read is a failure, and a
+  // client who has no domain or property yet is waiting on a person, not a failed run every night
+  const cq = await svc(`presence_connections?provider_key=eq.${PROVIDER}&status=in.(${READ_AGAIN_STATUSES})&select=site_id&limit=${limit}`).catch(() => null);
+  if (!cq || !cq.ok) return { ok: false, synced: 0, failed: 1, skipped: 0 };
+  const conns = arr(cq);
   let synced = 0, failed = 0, skipped = 0;
   for (const c of conns) {
-    const site = arr(await svc(`presence_sites?id=eq.${c.site_id}&select=id,client_id,custom_domain,netlify_site_id,edition&limit=1`))[0];
+    const sq = await svc(`presence_sites?id=eq.${c.site_id}&select=id,client_id,custom_domain,netlify_site_id,edition&limit=1`).catch(() => null);
+    if (!sq || !sq.ok) { failed++; continue; }
+    const site = arr(sq)[0];
     if (!site) { skipped++; continue; }
-    try { const r = await syncGscForSite(site, now); r.ok ? synced++ : (r.note === 'not_connected' ? skipped++ : failed++); }
+    try { const r = await syncGscForSite(site, now); r.ok ? synced++ : (['not_connected', 'no_domain', 'no_external_domain', 'no_verified_property'].includes(r.note) ? skipped++ : failed++); }
     catch { failed++; }
   }
   return { ok: failed === 0, synced, failed, skipped };

@@ -130,7 +130,8 @@ const SAFE = {
       const rel = `${dir}${e.name}`;
       if (e.isDirectory) { walk(`${rel}/`); continue; }
       if (!e.name.endsWith('.ts')) continue;
-      for (const m of read(rel).matchAll(/(?<![\w.])fetch\(\s*([^,)]+)/g)) {
+      // builder item 726: fetchT (_shared/fetch_t.ts) is fetch with a time limit, so it is watched the same way
+      for (const m of read(rel).matchAll(/(?<![\w.])fetchT?\(\s*([^,)]+)/g)) {
         if (FIXED.test(m[1].trim())) continue;
         const key = rel.replace('supabase/functions/presence/', '');
         found[key] = (found[key] || 0) + 1;
