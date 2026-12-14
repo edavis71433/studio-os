@@ -1010,8 +1010,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     for (const k of ['display_name', 'logo_url', 'color_ink', 'color_accent', 'email_from', 'portal_note', 'report_footer']) {
       if (typeof b?.[k] === 'string') branding[k] = b[k].slice(0, 400);
     }
+    // builder item 758 (review Dec 13, L02 #19d): the fields sent are put into the branding as it is stored
+    // now. The whole object was replaced with only them, so a save of one field wiped the rest; a read that
+    // fails stops the save rather than writing over what couldn't be read.
+    const cur = await svc(`presence_agencies?id=eq.${member.agency_id}&select=branding&limit=1`);
+    if (!cur.ok || !Array.isArray(cur.json)) return json({ error: 'read_failed', message: 'That didn’t save. Try again.' }, 502, cors);
+    const had = cur.json[0]?.branding && typeof cur.json[0].branding === 'object' ? cur.json[0].branding : {};
     const w = await svc(`presence_agencies?id=eq.${member.agency_id}&select=branding`, {
-      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ branding }),
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ branding: { ...had, ...branding } }),
     });
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
     return json({ data: w.json[0].branding }, 200, cors);

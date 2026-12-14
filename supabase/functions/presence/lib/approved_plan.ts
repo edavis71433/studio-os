@@ -53,13 +53,28 @@ const DEFAULT_STALE_MS = 2 * 60 * 1000;
  *  Returns the claimed row, or null if it could not be claimed. */
 export async function claimApprovedPlan(opts: {
   table: string; id: string; siteId: string; claimColumn: string; select: string; staleMs?: number;
+  /** Builder item 737 (review Dec 13, L04 #16): whether a claim left over the staleness window may be taken
+   *  over. A run that did its outside step (a Google post) and then died before marking the outcome would be
+   *  done twice by a press two minutes later. An executor whose step can't safely run twice passes false: a
+   *  left-over claim then waits for a person who says to try again (staleClaimSince tells them when). */
+  retryStale?: boolean;
 }): Promise<any | null> {
   const cutoff = new Date(Date.now() - (opts.staleMs ?? DEFAULT_STALE_MS)).toISOString();
+  const free = opts.retryStale === false ? `${opts.claimColumn}=is.null` : `or=(${opts.claimColumn}.is.null,${opts.claimColumn}.lt.${cutoff})`;
   const r = await svc(
-    `${opts.table}?id=eq.${encodeURIComponent(opts.id)}&site_id=eq.${encodeURIComponent(opts.siteId)}&status=eq.approved&or=(${opts.claimColumn}.is.null,${opts.claimColumn}.lt.${cutoff})&select=${opts.select}`,
+    `${opts.table}?id=eq.${encodeURIComponent(opts.id)}&site_id=eq.${encodeURIComponent(opts.siteId)}&status=eq.approved&${free}&select=${opts.select}`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ [opts.claimColumn]: new Date().toISOString() }) },
   );
   return r.ok && Array.isArray(r.json) ? (r.json[0] || null) : null;
+}
+
+/** Builder item 737: when an approved plan's claim is older than the staleness window (a run that started and
+ *  never finished), the time it was claimed; else null (unclaimed, claimed just now, or not readable). */
+export async function staleClaimSince(opts: { table: string; id: string; siteId: string; claimColumn: string; staleMs?: number }): Promise<string | null> {
+  const r = await svc(`${opts.table}?id=eq.${encodeURIComponent(opts.id)}&site_id=eq.${encodeURIComponent(opts.siteId)}&status=eq.approved&select=${opts.claimColumn}&limit=1`).catch(() => null);
+  const at = r && r.ok && Array.isArray(r.json) ? r.json[0]?.[opts.claimColumn] : null;
+  if (!at) return null;
+  return Date.parse(String(at)) < Date.now() - (opts.staleMs ?? DEFAULT_STALE_MS) ? String(at) : null;
 }
 
 /** Release a claim after a run that didn't complete — the plan returns to

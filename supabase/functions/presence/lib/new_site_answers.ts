@@ -54,10 +54,11 @@ export function listWords(xs: readonly string[]): string {
   return xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }
 
-/** A service as it reads inside a sentence: "Drain cleaning" becomes "drain cleaning", but a name keeps its capitals
- *  ("LED lighting", "Sunday Brunch"). Pure. */
+/** A service as it reads inside a sentence: as the owner typed it. Builder item 772 (review Dec 13, 25 #13, L07
+ *  #13): lower-casing a first capital turned names into "brazilian wax", "botox" and "invisalign" on the first
+ *  page a client sees, and a plain word can't be told from a name, so their own capitals stay. Pure. */
 export function midSentence(s: string): string {
-  return /^[A-Z][a-z']*(\s+[a-z0-9].*)?$/.test(s) || /^[A-Z][a-z']*$/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+  return String(s ?? '');
 }
 
 /** The site's description from their answers alone, or '' without a service: "Leak repair, water heaters and drain
