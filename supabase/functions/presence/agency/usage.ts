@@ -23,7 +23,7 @@
 //
 // A number that can't be known says why (`*_why`), never a zero. Reading needs `read`.
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages } from '../lib/db.ts';
+import { svc, readAll } from '../lib/db.ts';
 import { can, agencySiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import { monthsCompared } from './site_numbers.ts';
@@ -259,20 +259,24 @@ export async function handleUsage(req: Request, route: string, method: string, m
   const IN = `in.(${ids.join(',')})`;
   const soft = () => ({ ok: false, status: 0, json: null as unknown, text: '' });
   const pubPath = (cols: string) => `presence_publishes?site_id=${IN}&created_at=gte.${encodeURIComponent(um.startIso)}&created_at=lt.${encodeURIComponent(um.endIso)}&select=${cols}`;
+  // builder item 679 (review 22 #6, F82): every page in an order that never ties (created_at, then id), and
+  // a failed page is no list at all
+  const pubsOf = (cols: string) => readAll(pubPath(cols), { order: 'created_at.asc', what: 'publishes', max: 50_000 }).then((x) => ({ rows: x.rows, truncated: x.cut })).catch(() => null);
+  const monthRows = (path: string, order: string, what: string) => readAll(path, { order, what }).then((x) => ({ ok: true, status: 200, json: x.rows as unknown, text: '', cut: x.cut })).catch(() => ({ ...soft(), cut: false }));
   const [siteQ, pubs0, visQ, storage, host, asksQ] = await Promise.all([
     svc(`presence_sites?id=${IN}&select=id,client_id,edition,status,last_published_at&limit=1000`).catch(soft),
-    svcPages(pubPath('site_id,kind,status,netlify_deploy_id,unchanged,created_at'), 'created_at').catch(() => null),
+    pubsOf('site_id,kind,status,netlify_deploy_id,unchanged,created_at'),
     svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: ids, p_since: vm.sinceIso }) }).catch(soft),
     storageOf(ids),
     hostP,
     // builder item 235: the questions the studio's clients asked in their portal this month (0378)
-    svc(`presence_portal_asks?client_site_id=${IN}&created_at=gte.${encodeURIComponent(um.startIso)}&created_at=lt.${encodeURIComponent(um.endIso)}&select=client_site_id,cost_cents&limit=5000`).catch(soft),
+    monthRows(`presence_portal_asks?client_site_id=${IN}&created_at=gte.${encodeURIComponent(um.startIso)}&created_at=lt.${encodeURIComponent(um.endIso)}&select=client_site_id,cost_cents`, 'created_at.asc', 'portal questions'),   // builder item 679: asked for 5,000, got 1,000
   ]);
   const head = headOf(host);
   const sites = rowsOf<{ id: string; client_id: string | null; edition: string | null; status: string | null; last_published_at: string | null }>(siteQ);
   if (!sites) return json({ data: {}, totals: null, days: [], ...head, partial: true }, 200, cors);
   // before migration 0205 there is no `unchanged`: every deploy is a paid one, as it was
-  const pubs = pubs0 ?? await svcPages(pubPath('site_id,kind,status,netlify_deploy_id,created_at'), 'created_at').catch(() => null);
+  const pubs = pubs0 ?? await pubsOf('site_id,kind,status,netlify_deploy_id,created_at');
   const visitsReady = !((visQ as { status?: number }).status === 404 || /PGRST202|42883/.test(String((visQ as { text?: string }).text || '')));
   const out = foldUsage({ tz, sites, publishes: pubs ? pubs.rows as PublishRow[] : null, storage, visits: rowsOf<{ site_id: string; month: string; visitors: number }>(visQ), visitsReady, visitsMonth: vm.month, priorMonth: vm.prior, startIso: um.startIso, endIso: um.endIso });
   const partial = !pubs || !!pubs?.truncated || storage.size < sites.length || (visitsReady && !(visQ as { ok?: boolean }).ok);
@@ -285,7 +289,7 @@ export async function handleUsage(req: Request, route: string, method: string, m
   const [aiQ, checkQ, scanQ, mailQ, dealQ] = await Promise.all([
     clientIds.length ? svc(`presence_ai_usage?client_id=in.(${clientIds.join(',')})&period=eq.${um.month}&select=client_id,input_tokens,output_tokens&limit=1000`).catch(soft) : none(),
     svc(`presence_ai_checks?site_id=${IN}&month=eq.${um.month}&select=site_id,cost_usd&limit=1000`).catch(soft),
-    svc(`presence_rank_grid_scans?site_id=${IN}&scanned_at=gte.${encodeURIComponent(um.startIso)}&scanned_at=lt.${encodeURIComponent(um.endIso)}&select=site_id,cost_usd&limit=5000`).catch(soft),
+    monthRows(`presence_rank_grid_scans?site_id=${IN}&scanned_at=gte.${encodeURIComponent(um.startIso)}&scanned_at=lt.${encodeURIComponent(um.endIso)}&select=site_id,cost_usd`, 'scanned_at.asc', 'map scans'),   // builder item 679: asked for 5,000, got 1,000
     svc(`presence_email_site_months?site_id=${IN}&month=eq.${um.month}-01&select=site_id,sent&limit=1000`).catch(soft),
     svc(`presence_deals?converted_site_id=${IN}&select=id,converted_site_id&limit=1000`).catch(soft),
   ]);
@@ -298,7 +302,9 @@ export async function handleUsage(req: Request, route: string, method: string, m
   let costTotal = 0, retainerTotal = 0;
   for (const [id, c] of costs) { out.data[id].cost = c; costTotal += c.total_cents; retainerTotal += c.retainer ? c.retainer.monthly_cents : 0; }
   const cost_totals = { cost_cents: cents3(costTotal), retainer_cents: retainerTotal };
-  return json({ ...out, ...head, asks: asks ? asks.totals : null, cost_totals, partial }, 200, cors);
+  // builder item 679: a list cut at its bound says so, as a failed one does
+  const cut = (asksQ as { cut?: boolean }).cut === true || (scanQ as { cut?: boolean }).cut === true;
+  return json({ ...out, ...head, asks: asks ? asks.totals : null, cost_totals, partial: partial || cut }, 200, cors);
 }
 
 /** Each site's live files and the bytes they take, counted by the database (0165), ten

@@ -18,8 +18,9 @@
 // consent + the CONNECTED_GOOGLE_ANALYTICS_* / CONNECTION_ENC_KEY secrets are
 // set (and the Analytics Data + Admin APIs enabled on the Cloud project);
 // without a real token, loadTokens returns null and each site is skipped.
+import { fetchT } from '../../_shared/fetch_t.ts';
 import { svc } from '../lib/db.ts';
-import { loadTokens, saveTokens, markStatus, getConnectionConfig, setConnectionConfig } from '../connected/store.ts';
+import { loadTokens, saveRefreshedTokens, markStatus, markReadFailure, grantGone, stampRead, getConnectionConfig, setConnectionConfig, READ_AGAIN_STATUSES } from '../connected/store.ts';
 import { refreshTokens } from '../connected/auth.ts';
 import { discoverGa4Properties } from '../connected/adapters.ts';
 import { ga4PropertyPath, ga4RunReportBody, parseGa4Report, ga4SignalRows } from '../lib/ga4.ts';
@@ -32,15 +33,19 @@ const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unkn
  *  token dance the GSC sync proved). Endpoint per the official contract:
  *  https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport */
 async function runReport(siteId: string, propertyPath: string, body: unknown, tokenState: { access: string; refresh: string | null }): Promise<{ ok: boolean; status: number; json: any }> {
-  const call = (access: string) => fetch(`https://analyticsdata.googleapis.com/v1beta/${propertyPath}:runReport`, {
+  const call = (access: string) => fetchT(`https://analyticsdata.googleapis.com/v1beta/${propertyPath}:runReport`, {   // builder item 726: a time limit
     method: 'POST', headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   let r = await call(tokenState.access);
   if (r.status === 401 && tokenState.refresh) {
-    const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch(() => null);
+    let refreshErr: unknown = null;
+    const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch((e) => { refreshErr = e; return null; });
+    // PR 702 review M1: a refresh that failed without the grant gone (Google slow or busy) is a passing failure,
+    // answered as no answer (0), never as the 401 that asks the client to reconnect
+    if (!refreshed && refreshErr && !grantGone(refreshErr)) { await r.body?.cancel().catch(() => {}); return { ok: false, status: 0, json: {} }; }
     if (refreshed?.access_token) {
       tokenState.access = refreshed.access_token;
-      await saveTokens(siteId, PROVIDER, refreshed, ['https://www.googleapis.com/auth/analytics.readonly']).catch(() => {});
+      await saveRefreshedTokens(siteId, PROVIDER, refreshed).catch(() => false);   // builder item 724: the secret only
       r = await call(tokenState.access);
     }
   }
@@ -63,7 +68,7 @@ export async function syncGa4ForSite(site: { id: string; client_id: string }, no
   let prop = ga4PropertyPath(cfg.property_id);
   if (!prop) {
     const found = await discoverGa4Properties(tokenState.access);
-    if (!found.ok) { await markStatus(site.id, PROVIDER, found.status === 401 ? 'expired' : 'error', found.status === 401 ? 'attention' : 'down', `read ${found.status}`).catch(() => {}); return { ok: false, note: `discovery_${found.status}` }; }
+    if (!found.ok) { await markReadFailure(site.id, PROVIDER, found.status).catch(() => {}); return { ok: false, note: `discovery_${found.status}` }; }
     if (found.properties.length === 1) {
       const only = found.properties[0];
       await setConnectionConfig(site.id, PROVIDER, { property_id: only.id, property_name: only.name, auto_selected: true }).catch(() => {});
@@ -84,28 +89,37 @@ export async function syncGa4ForSite(site: { id: string; client_id: string }, no
     // 403/404 with a STORED property usually means the reconnected account no
     // longer sees it — connectionReason translates `read 403`/`read 404` into
     // the plain sentence the card shows.
-    await markStatus(site.id, PROVIDER, res.status === 401 ? 'expired' : 'error', res.status === 401 ? 'attention' : 'down', `read ${res.status}`).catch(() => {});
+    await markReadFailure(site.id, PROVIDER, res.status).catch(() => {});   // builder item 724: a passing failure stays connected
     return { ok: false, note: `report_${res.status}` };
   }
 
   const totals = parseGa4Report(res.json);
   const rows = ga4SignalRows(site.client_id, period, totals);
   if (rows.length) {
-    await svc('signals?on_conflict=client_id,metric,period,source', {
+    // round nine (review 22 #13, builder item 677): the numbers must save before the read counts as done;
+    // a client's report would otherwise keep last month's figures with "synced" said
+    const saved = await svc('signals?on_conflict=client_id,metric,period,source', {
       method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (!saved || !saved.ok) return { ok: false, note: `save_${saved?.status ?? 0}` };
   }
   await markStatus(site.id, PROVIDER, 'connected', 'ok').catch(() => {});
+  await stampRead(site.id, PROVIDER);   // builder item 724: "last read" is this read
   return { ok: true, note: `synced ${period} (${totals.visitors ?? 0} visitors)` };
 }
 
 /** Scheduled sync across every connected GA4 site. Secret-gated via /system/run
  *  (task 'ga4_sync'), scheduled by supabase/ops/schedule-presence-cron.sql. */
 export async function runGa4Sync(limit = 100, now: Date = new Date()): Promise<{ ok: boolean; synced: number; failed: number; skipped: number }> {
-  const conns = arr(await svc(`presence_connections?provider_key=eq.${PROVIDER}&status=eq.connected&select=site_id&limit=${limit}`));
+  // builder item 724: an error is read again too, so one bad night never leaves a site unread for good
+  const cq = await svc(`presence_connections?provider_key=eq.${PROVIDER}&status=in.(${READ_AGAIN_STATUSES})&select=site_id&limit=${limit}`).catch(() => null);
+  if (!cq || !cq.ok) return { ok: false, synced: 0, failed: 1, skipped: 0 };   // round nine, R1: a failed read is no "nothing to do"
+  const conns = arr(cq);
   let synced = 0, failed = 0, skipped = 0;
   for (const c of conns) {
-    const site = arr(await svc(`presence_sites?id=eq.${c.site_id}&select=id,client_id&limit=1`))[0];
+    const sq = await svc(`presence_sites?id=eq.${c.site_id}&select=id,client_id&limit=1`).catch(() => null);
+    if (!sq || !sq.ok) { failed++; continue; }
+    const site = arr(sq)[0];
     if (!site) { skipped++; continue; }
     try { const r = await syncGa4ForSite(site, now); r.ok ? synced++ : (r.note === 'not_connected' || r.note === 'no_property' ? skipped++ : failed++); }
     catch { failed++; }

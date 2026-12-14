@@ -24,6 +24,7 @@ export function writeConfigured(workflow: string): boolean {
   const spec = writeSpec(workflow);
   if (!spec) return false;
   if (spec.kind === 'handoff') return true;
+  if (spec.built !== true) return false;   // builder item 746: not built, so never offered, whatever the switch says
   const flag = (globalThis.Deno && Deno.env.get(envKey(spec.provider_key))) || '';
   return oauthConfigured(spec.provider_key) && (flag === '1' || flag.toLowerCase() === 'true');
 }
@@ -76,9 +77,10 @@ export async function executeWrite(siteId: string, plan: PlanRow, customerLabel:
     let verification = { ok: true, note: 'The write was accepted by the provider.' };
     if (spec.verifyReads) {
       const readback = await readProvider(siteId, plan.provider_key, customerLabel);
+      // builder item 746: a read that worked is not the change seen; say only what is known
       verification = readback
-        ? { ok: true, note: 'Confirmed by reading your account back — the change is live.' }
-        : { ok: false, note: 'The write was accepted but we couldn’t confirm it by read-back yet; it may take a moment to appear.' };
+        ? { ok: true, note: 'Google accepted the change. It can take a few minutes to show on your listing.' }
+        : { ok: false, note: 'Google accepted the change, but we couldn’t read your account back yet. It can take a few minutes to show.' };
     }
     return { ok: true, kind: 'write', response: { accepted: true, id: (body as any)?.name || (body as any)?.id || null }, verification };
   } catch (_e) {

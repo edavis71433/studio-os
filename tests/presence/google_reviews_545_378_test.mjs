@@ -180,7 +180,8 @@ const world = async (over = {}) => {
     presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', edition: 'presence' }],
     presence_connections: [{ site_id: SITE, provider_key: 'google_business_profile', status: 'connected', health: 'ok', scopes_granted: ['https://www.googleapis.com/auth/business.manage'], config: { location_id: 'locations/1', account: 'accounts/456' } }],
     presence_connection_secrets: [await token()],
-    presence_connected_data: [{ site_id: SITE, provider_key: 'google_business_profile', data: { listing_maps_uri: 'https://maps.google.com/?cid=77' } }],
+    // a listing read today (builder item 692: the hourly chore reads a listing whose copy is a day old)
+    presence_connected_data: [{ site_id: SITE, provider_key: 'google_business_profile', data: { listing_maps_uri: 'https://maps.google.com/?cid=77' }, fetched_at: new Date().toISOString() }],
     presence_google_reviews: [],
     presence_agency_clients: [],
     ...over,

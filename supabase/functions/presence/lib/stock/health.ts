@@ -10,11 +10,14 @@ import { stockProvider } from './registry.ts';
 export interface StockHealth { configured: boolean; answered: boolean | null; status: number; provider: string }
 
 const REMEMBER_MS = 10 * 60_000;
+/** Builder item 750 (Dec 13 review, L09 opt-i): a refusal is remembered only a minute, so Health stops saying
+ *  "refusing the key" a minute after the key is renewed, not ten. A good answer is kept ten. */
+const REMEMBER_FAIL_MS = 60_000;
 let last: { at: number; result: StockHealth } | null = null;
 
 export async function stockHealth(provider: StockProvider = stockProvider(), now = Date.now()): Promise<StockHealth> {
   if (!provider.available()) return { configured: false, answered: null, status: 0, provider: provider.name };
-  if (last && last.result.provider === provider.name && now - last.at < REMEMBER_MS) return last.result;
+  if (last && last.result.provider === provider.name && now - last.at < (last.result.answered ? REMEMBER_MS : REMEMBER_FAIL_MS)) return last.result;
   let result: StockHealth;
   try { await provider.search('coffee', 1); result = { configured: true, answered: true, status: 200, provider: provider.name }; }
   catch (e) { result = { configured: true, answered: false, status: e instanceof StockProviderError ? e.status : 0, provider: provider.name }; }
