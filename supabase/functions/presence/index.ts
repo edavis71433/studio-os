@@ -617,6 +617,16 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (stop) return json(stop.body, stop.status, cors);
   }
 
+  // 4e. Builder 729: a past client's portal, in one place for every route a client reaches (review of PR
+  //     705, M2): read-only for 30 days past their last day, then closed; a deleted customer's closes at
+  //     once. The owner and the people on the client's side are held; the studio inside the site (scope)
+  //     and its website seats (Designer, Developer) are not. lib/portal_closing.ts holds the rule.
+  if (principal.kind === 'client' && !principal.scope && siteRole !== 'designer' && siteRole !== 'developer') {
+    const { portalClosingRefusal } = await import('./lib/portal_closing.ts');
+    const shut = await portalClosingRefusal(site, method, route);
+    if (shut) return json(shut, 403, cors);
+  }
+
   // ── M11 boundary: Monitor sites observe an EXISTING external website.
   //    Publishing concepts don't exist for them — the platform never writes
   //    to a website it doesn't host. Everything else (profile, studio,
@@ -1251,12 +1261,6 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     const { partForClientRoute, portalOffFor } = await import('./lib/portal_settings.ts');
     const part = partForClientRoute(route, method);
     if (part && (await portalOffFor(site)).includes(part)) return json({ error: 'hidden', message: 'Your studio has turned this part of your portal off.' }, 403, cors);
-  }
-  // builder 729: a past client's portal is read-only for 30 days past their last day, then closed; a deleted customer's closes at once
-  if (route.startsWith('/client/') && !principal.scope) {
-    const { portalClosingRefusal } = await import('./lib/portal_closing.ts');
-    const shut = await portalClosingRefusal(site, method);
-    if (shut) return json(shut, 403, cors);
   }
   // builder list item 234: the pages and quick links the client's studio made for them, and a page's file
   if (route === '/client/portal-pages' && method === 'GET') return (await import('./routes/client_pages.ts')).handleClientPortalPages(site, cors);

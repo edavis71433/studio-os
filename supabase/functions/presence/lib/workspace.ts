@@ -387,8 +387,12 @@ export async function changeSiteMemberRole(siteId: string, memberId: string, rol
 
 /** Remove a seat. False when there was no such seat here (or it was already removed). */
 export async function revokeSiteMember(siteId: string, memberId: string): Promise<boolean> {
-  const r = await svc(`presence_site_members?id=eq.${memberId}&site_id=eq.${siteId}&status=neq.revoked&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'revoked' }) });
-  return r.ok && Array.isArray(r.json) && r.json.length > 0;
+  const r = await svc(`presence_site_members?id=eq.${memberId}&site_id=eq.${siteId}&status=neq.revoked&select=id,email,user_id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'revoked' }) });
+  const row = r.ok && Array.isArray(r.json) ? (r.json as Array<{ email?: string | null; user_id?: string | null }>)[0] : undefined;
+  // review of PR 705, S2: their phone, filed under this site, stops getting its alerts with the seat
+  const or = row ? seatFilter({ userId: row.user_id || null, email: String(row.email || '').toLowerCase() || null }) : null;
+  if (or) await svc(`presence_push_subscriptions?site_id=eq.${siteId}&${or}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+  return !!row;
 }
 
 /** All share overrides for a site, indexed by `${surface}:${item_id|'*'}`. Builder 691: oldest first, so

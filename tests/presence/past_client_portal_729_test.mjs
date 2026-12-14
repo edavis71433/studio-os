@@ -48,7 +48,8 @@ const has = !!L;
   db.reset(world([]));
   ok('11: a business that was never a studio’s client: nothing applies', await phaseNow() === 'open');
   db.reset(world([link('active')])); db.fail.add('presence_customer_endings');
-  ok('12: a failed read closes nothing', await phaseNow() === 'unknown' && await gate('POST') === null);
+  // review of PR 705, S4: a failed read closes nothing for reading, but a write waits (it may be closed)
+  ok('12: a failed read closes nothing to read; a write is held, said plainly', await phaseNow() === 'unknown' && await gate('GET') === null && (await gate('POST'))?.error === 'unavailable');
   restore();
 }
 

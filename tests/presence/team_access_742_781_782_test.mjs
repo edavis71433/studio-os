@@ -12,7 +12,8 @@ const ok = (n, p, note = '') => { results.push(p); console.log(`${p ? 'PASS' : '
 const AG = 'a9a9a9a9-0000-4000-8000-000000000001', OTHER_AG = 'a9a9a9a9-0000-4000-8000-000000000002';
 const STUDIO = '51515151-0000-4000-8000-000000000001', C1 = 'c1c1c1c1-0000-4000-8000-000000000001', C2 = 'c2c2c2c2-0000-4000-8000-000000000002', ELSE = 'e1e1e1e1-0000-4000-8000-000000000001';
 const OWNER = '0a0a0a0a-0000-4000-8000-000000000001', ADMIN = '0b0b0b0b-0000-4000-8000-000000000002', PAT = '0c0c0c0c-0000-4000-8000-000000000003';
-const db = installFakePostgrest({ users: { 'jwt-owner': { id: OWNER, email: 'owner@studio.example' } }, ownSite: { 'jwt-owner': STUDIO } });
+const ADMIN_BIZ = 'ad000000-0000-4000-8000-000000000001';   // the admin's own business, not the studio's
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: OWNER, email: 'owner@studio.example' }, 'jwt-admin': { id: ADMIN, email: 'admin@studio.example' } }, ownSite: { 'jwt-owner': STUDIO, 'jwt-admin': ADMIN_BIZ } });
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('SITE_URL', 'https://app.test');
 const mails = [];
@@ -36,13 +37,17 @@ const world = (seatLimit = 5) => ({
     { id: 's2', site_id: C2, email: 'pat@studio.example', user_id: PAT, role: 'developer', status: 'active' },
     { id: 's3', site_id: STUDIO, email: 'pat@studio.example', user_id: PAT, role: 'business_staff', status: 'active' },
     { id: 's4', site_id: ELSE, email: 'pat@studio.example', user_id: PAT, role: 'designer', status: 'active' },
+    { id: 's5', site_id: ADMIN_BIZ, email: 'pat@studio.example', user_id: PAT, role: 'business_staff', status: 'active' },
   ],
+  clients: [{ id: '2b2b2b2b-0000-4000-8000-000000000001', email: 'owner@studio.example', contact_id: null }, { id: '2c2c2c2c-0000-4000-8000-000000000001', email: 'admin@studio.example', contact_id: null }],
+  contacts: [],
   presence_change_events: [],
-  presence_sites: [{ id: STUDIO, client_id: '2b2b2b2b-0000-4000-8000-000000000001', status: 'live', edition: 'presence', template_slug: 'business-classic', template_version: '1.0.0' }],   // the studio's own site, the owner's
+  presence_sites: [{ id: STUDIO, client_id: '2b2b2b2b-0000-4000-8000-000000000001', status: 'live', edition: 'presence', template_slug: 'business-classic', template_version: '1.0.0' },   // the studio's own site, the owner's
+    { id: ADMIN_BIZ, client_id: '2c2c2c2c-0000-4000-8000-000000000001', status: 'live', edition: 'presence', template_slug: 'business-classic', template_version: '1.0.0' }],
 });
 const as = (role) => ({ agency_id: AG, member_id: role === 'owner' ? '1d000000-0000-4000-8000-000000000001' : '1d000000-0000-4000-8000-000000000002', email: role === 'owner' ? 'owner@studio.example' : 'admin@studio.example', role, agency_name: 'Pine Studio', seat_limit: db.tables.presence_agencies[0].seat_limit, client_limit: 25, plan: 'studio', branding: {} });
 const P = { kind: 'staff', userId: OWNER, tenantId: null, role: 'staff', email: 'owner@studio.example', jwt: 'jwt-owner', requestId: 't' };
-const call = async (role, method, path, body) => { const r = await handleAgency(new Request('http://stub.local' + path, { method, headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': 'jwt-owner' }, body: body === undefined ? undefined : JSON.stringify(body) }), path, method, as(role), P, {}); return { status: r.status, body: await r.json().catch(() => null) }; };
+const call = async (role, method, path, body) => { const jwt = role === 'owner' ? 'jwt-owner' : 'jwt-admin'; const r = await handleAgency(new Request('http://stub.local' + path, { method, headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': jwt }, body: body === undefined ? undefined : JSON.stringify(body) }), path, method, as(role), { ...P, jwt }, {}); return { status: r.status, body: await r.json().catch(() => null) }; };
 const row = (id) => db.tables.presence_agency_members.find((x) => x.id === id);
 const seat = (id) => db.tables.presence_site_members.find((x) => x.id === id);
 
@@ -55,6 +60,10 @@ const seat = (id) => db.tables.presence_site_members.find((x) => x.id === id);
   ok('2: …nor change an owner’s role, nor remove one', r.status === 403 && (await call('admin', 'PATCH', '/agency/members/1d000000-0000-4000-8000-000000000001', { status: 'revoked' })).status === 403 && row('1d000000-0000-4000-8000-000000000001').role === 'owner' && row('1d000000-0000-4000-8000-000000000001').status === 'active');
   r = await call('owner', 'PATCH', '/agency/members/1d000000-0000-4000-8000-000000000003', { role: 'owner' });
   ok('3: an owner can', r.status === 200 && row('1d000000-0000-4000-8000-000000000003').role === 'owner', JSON.stringify(r));
+  // review of PR 705, M1: bringing a removed owner back is making an owner
+  db.tables.presence_agency_members.push({ id: '1d000000-0000-4000-8000-000000000006', agency_id: AG, email: 'old-owner@studio.example', role: 'owner', status: 'revoked', user_id: null, created_at: '2026-01-02T00:00:00Z' });
+  r = await call('admin', 'PATCH', '/agency/members/1d000000-0000-4000-8000-000000000006', { status: 'active' });
+  ok('3b: an admin can’t bring a removed owner back', r.status === 403 && r.body.error === 'owner_only' && row('1d000000-0000-4000-8000-000000000006').status === 'revoked', JSON.stringify(r));
   r = await call('admin', 'PATCH', '/agency/members/1d000000-0000-4000-8000-000000000004', { role: 'account_manager' });
   ok('4: an admin still changes other roles', r.status === 200 && row('1d000000-0000-4000-8000-000000000004').role === 'account_manager');
 }
@@ -74,9 +83,13 @@ const seat = (id) => db.tables.presence_site_members.find((x) => x.id === id);
   ok('7: the Remove question can say what else goes: two client sites and the studio’s own site', r.status === 200 && r.body.data.client_sites === 2 && r.body.data.own_site === true, JSON.stringify(r));
   r = await call('admin', 'PATCH', '/agency/members/1d000000-0000-4000-8000-000000000003', { status: 'revoked' });
   ok('8: removing them ends their seats on both client sites (a trashed one too) and on the studio’s own site', r.status === 200 && r.body.data.seats_ended === 3 && ['s1', 's2', 's3'].every((id) => seat(id).status === 'revoked'), JSON.stringify([r, db.tables.presence_site_members]));
-  ok('9: …never a seat on another studio’s client', seat('s4').status === 'active');
+  ok('9: …never a seat on another studio’s client, nor on the admin’s own business (the studio’s own site comes from its owner, not whoever removes)', seat('s4').status === 'active' && seat('s5').status === 'active' && r.body.data.own_site_checked === true);
   r = await call('owner', 'PATCH', '/agency/members/1d000000-0000-4000-8000-000000000003', { status: 'active' });
   ok('10: Restore brings back the team row only', r.status === 200 && row('1d000000-0000-4000-8000-000000000003').status === 'active' && ['s1', 's2', 's3'].every((id) => seat(id).status === 'revoked'));
+  // the owner has never signed in, so the studio's own site can't be told for sure: client sites only, and said so
+  db.reset(world()); db.tables.presence_agency_members.find((x) => x.role === 'owner').user_id = null;
+  r = await call('admin', 'PATCH', '/agency/members/1d000000-0000-4000-8000-000000000003', { status: 'revoked' });
+  ok('10b: the studio’s own site not known for sure: only the client-site seats end, and the answer says its own wasn’t checked', r.status === 200 && r.body.data.seats_ended === 2 && r.body.data.own_site_checked === false && seat('s3').status === 'active' && seat('s5').status === 'active', JSON.stringify(r.body));
   db.reset(world()); db.failMethod.set('presence_agency_clients', 'GET');
   r = await call('owner', 'PATCH', '/agency/members/1d000000-0000-4000-8000-000000000003', { status: 'revoked' });
   db.failMethod.delete('presence_agency_clients');

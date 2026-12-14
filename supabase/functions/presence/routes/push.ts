@@ -16,13 +16,19 @@ export async function handlePushSubscribe(req: Request, principal: Principal, co
   const p256dh = clean(keys.p256dh, 200);
   const auth = clean(keys.auth, 200);
   if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) return json({ error: 'validation', message: 'Invalid push subscription.' }, 422, cors);
-  // builder item 204: a browser hands us this address, and we post to it later, so it must be a public one
-  try { await assertPublicHttpUrl(endpoint); } catch { return json({ error: 'validation', message: 'Invalid push subscription.' }, 422, cors); }
   const jwt = principal.jwt || '';
   // builder 728 (review 05 #7): the site the person owns, else the site they have a seat on (a Co-owner
   // added from People on your account owns none, so their phone was filed under no site and the
   // client's taps, sent by site, never reached it)
   const site = (jwt ? await resolveSite(jwt).catch(() => null) : null) || await seatSiteOf(principal);
+  // builder 729 (review of PR 705, M2): a past client's phone isn't added once their portal is read-only or closed
+  if (site) {
+    const { portalClosingRefusal } = await import('../lib/portal_closing.ts');
+    const shut = await portalClosingRefusal(site, 'POST', '/push/subscribe');
+    if (shut) return json(shut, 403, cors);
+  }
+  // builder item 204: a browser hands us this address, and we post to it later, so it must be a public one
+  try { await assertPublicHttpUrl(endpoint); } catch { return json({ error: 'validation', message: 'Invalid push subscription.' }, 422, cors); }
   const w = await svc('presence_push_subscriptions?on_conflict=endpoint', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({
@@ -40,14 +46,19 @@ export async function handlePushSubscribe(req: Request, principal: Principal, co
 }
 
 /** The site this person has an active seat on, oldest first, or null. */
-async function seatSiteOf(principal: Principal): Promise<{ id: string } | null> {
+async function seatSiteOf(principal: Principal): Promise<{ id: string; client_id?: string | null } | null> {
   try {
     const { seatFilter } = await import('../lib/workspace.ts');
     const or = seatFilter(principal);
     if (!or) return null;
-    const m = await svc(`presence_site_members?status=eq.active&${or}&select=site_id&order=created_at.asc&limit=1`);
+    // review of PR 705, S2: only a Co-owner's seat (the client's own account); a reviewer's, a Designer's or a
+    // Developer's phone never gets the owner's alerts
+    const m = await svc(`presence_site_members?status=eq.active&role=eq.business_owner&${or}&select=site_id&order=created_at.asc&limit=1`);
     const id = m.ok && Array.isArray(m.json) ? String(m.json[0]?.site_id || '') : '';
-    return UUID.test(id) ? { id } : null;
+    if (!UUID.test(id)) return null;
+    const s = await svc(`presence_sites?id=eq.${id}&select=id,client_id&limit=1`).catch(() => null);
+    const row = s && s.ok && Array.isArray(s.json) ? s.json[0] : null;
+    return row ? { id, client_id: row.client_id || null } : { id, client_id: null };
   } catch { return null; }
 }
 

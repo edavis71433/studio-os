@@ -516,6 +516,40 @@ for (const [method, route, body, status] of [['GET', '/commerce/plans', undefine
   ok('today: example data is still never asked for in a drill-in', /inC\?Promise\.resolve\(null\):apiGet\('\/commerce\/example-data'\)/.test(today));
 }
 
+// ═══ Builder 729 (review of PR 705, M2): a past client's portal, on every route a client reaches ═══
+// Site A's owner becomes a past client of the studio: read-only after their last day, then closed. One
+// gate in index.ts holds every route (portal, connections, push, the owner's own routes), not only /client/*.
+{
+  const { forgetPortalPhases } = await import('../../supabase/functions/presence/lib/portal_closing.ts');
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  T.presence_service_links = [{ id: 'link-a', agency_site_id: SITE_STUDIO, customer_client_id: 'client-a', customer_site_id: SITE_A, status: 'active', created_at: '2026-06-01T00:00:00Z' }];
+  T.presence_customer_endings = [{ id: 'end-a', studio_site_id: SITE_STUDIO, client_id: 'client-a', last_day: day(-2), portal_until: day(28), stopped_at: null }];
+  forgetPortalPhases();
+  const ro = {
+    members: await call('jwt-owner-a', 'POST', '/portal/members', { body: { email: 'partner@alpha.example', role: 'business_owner' } }),
+    ask: await call('jwt-owner-a', 'POST', '/connections/ask', { body: {} }),
+    push: await call('jwt-owner-a', 'POST', '/push/subscribe', { body: { endpoint: 'https://fcm.googleapis.com/fcm/send/alpha', keys: { p256dh: 'k', auth: 'a' } } }),
+    accept: await call('jwt-owner-a', 'POST', `/portal/studio-requests/${uuid('e')}/accept`, { body: {} }),
+    feed: await call('jwt-owner-a', 'GET', '/portal/feed'),
+  };
+  const refused = (r) => r.status === 403 && r.body?.error === 'portal_read_only';
+  ok('729: read-only past client: inviting a Co-owner is refused, nothing written', refused(ro.members) && !(T.presence_site_members || []).some((m) => m.email === 'partner@alpha.example'), JSON.stringify(ro.members.body));
+  ok('729: …asking the studio to connect, turning phone alerts on and accepting a studio request too', refused(ro.ask) && refused(ro.push) && refused(ro.accept), JSON.stringify([ro.ask.status, ro.push.status, ro.accept.status]));
+  ok('729: …while reading still works', ro.feed.status === 200, String(ro.feed.status));
+  T.presence_service_links[0].status = 'ended';   // the studio deleted them
+  forgetPortalPhases();
+  const shut = {
+    feed: await call('jwt-owner-a', 'GET', '/portal/feed'),
+    members: await call('jwt-owner-a', 'GET', '/portal/members'),
+    ctx: await call('jwt-owner-a', 'GET', '/portal/context'),
+  };
+  ok('729: closed: the feed and the people list answer nothing, in plain words', shut.feed.status === 403 && shut.feed.body?.error === 'portal_closed' && shut.members.status === 403 && /This portal has closed\./.test(shut.members.body?.message || ''), JSON.stringify([shut.feed.status, shut.members.status]));
+  ok('729: …and the context still answers, carrying the closed page', shut.ctx.status === 200 && shut.ctx.body?.data?.portal_phase?.state === 'closed', JSON.stringify(shut.ctx.body?.data?.portal_phase));
+  const studioIn = await call('jwt-studio', 'GET', '/portal/feed', { scope: SITE_A });
+  ok('729: the studio inside its past client is never held', studioIn.status === 200, String(studioIn.status));
+  delete T.presence_service_links; delete T.presence_customer_endings; forgetPortalPhases();
+}
+
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ SCOPED COMMERCE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 Deno.exit(passed === results.length ? 0 : 1);
