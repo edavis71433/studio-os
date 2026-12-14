@@ -4457,6 +4457,9 @@ function renderReviews(wrap, data) {
   const c3 = rvCard("Showing on your site" + (agg.count ? " · " + (agg.average % 1 === 0 ? agg.average : agg.average.toFixed(1)) + "★ from " + agg.count : ""), "Approved reviews. Add the “Reviews wall” section to a page (Edit site → add a section) to display them with their stars. Google shows no stars in its results for reviews you collect on your own site. Changes appear the next time you publish.");
   if (!approved.length) c3.appendChild(el("p", "hint", "No approved reviews yet. Approve one above and it’ll show here."));
   approved.forEach((r) => c3.appendChild(rvRow(r)));
+  // builder item 745 (PR 702 review S2): the list shows the newest 300; say how many older ones it leaves out
+  const more = Number(data.more) || 0;
+  if (more > 0) c3.appendChild(el("p", "hint", "And " + more + " older review" + (more === 1 ? "" : "s") + " not listed here. The count and the stars above include them."));
   wrap.appendChild(c3);
 
   // ── 4. Hidden (collapsed) ───────────────────────────────────────────────────

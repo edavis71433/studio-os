@@ -6,8 +6,6 @@
 // run's chores and the Google reviews wall:
 //   · review 22 #16, L10 #17f (F249): a leaving client's step was marked told when the studio's email
 //     didn't go, so the studio never heard; now it is tried again a day later, up to three looks;
-//   · review L10 #16 (F682): a deleted customer whose check hit a failed read kept the run's claim, so
-//     it was never looked at again, and "removed" was counted when the delete removed nothing;
 //   · review L13 #14e (F416): showing a Google review skipped the 25-review limit when the kept list
 //     couldn't be read;
 //   · the leaving watch, the file Trash and traffic spikes took a failed read for "not set up yet" or
@@ -77,28 +75,8 @@ const SITE = uuid('a'), STUDIO = uuid('b'), CLIENT = uuid('c'), STUDIO_CLIENT = 
   ok('leaving: a list that couldn\'t be read is a failed run, not "before migration 0336"', r4.failures === 1 && !r4.skipped_unmigrated, JSON.stringify(r4));
 }
 
-// ═══ the deleted-customer sweep ═══
-{
-  const { runCustomerTrashSweep } = await import(`${P}/ops/customer_trash.ts`);
-  const old = '2026-10-01T00:00:00Z';
-  db.reset({ presence_deleted_customers: [{ id: uuid('1'), client_id: CLIENT, deleted_at: old, restored_at: null, closed_at: null }], clients: [{ id: CLIENT, name: 'Mistake', email: null, contact_id: null }], presence_sites: [], presence_service_links: [], presence_invoices: [] });
-  db.fail.add('presence_invoices');
-  const r = await quiet(() => runCustomerTrashSweep(10));
-  db.fail.delete('presence_invoices');
-  ok('deleted customers: a check that hit a failed read gives the claim back and counts a failure', r.failed === 1 && r.removed === 0 && db.tables.presence_deleted_customers[0].closed_at === null && db.tables.clients.length === 1, JSON.stringify([r, db.tables.presence_deleted_customers[0]]));
-  const again = await quiet(() => runCustomerTrashSweep(10));
-  ok('deleted customers: …so the next run looks again and lets the bare record go', again.removed === 1 && db.tables.clients.length === 0, JSON.stringify(again));
-  // an owner invited between the check and the delete: the guarded delete removes nothing
-  db.reset({ presence_deleted_customers: [{ id: uuid('2'), client_id: CLIENT, deleted_at: old, restored_at: null, closed_at: null }], clients: [{ id: CLIENT, name: 'Mistake', email: null, contact_id: null }], presence_sites: [], presence_service_links: [], presence_invoices: [] });
-  const real = globalThis.fetch;
-  globalThis.fetch = async (url, init = {}) => {
-    if ((init.method || 'GET').toUpperCase() === 'DELETE' && String(url).includes('/rest/v1/clients?')) db.tables.clients[0].email = 'invited@example.com';
-    return real(url, init);
-  };
-  const r2 = await quiet(() => runCustomerTrashSweep(10));
-  globalThis.fetch = real;
-  ok('deleted customers: a delete that removed nothing is not counted as removed', r2.removed === 0 && db.tables.clients.length === 1, JSON.stringify(r2));
-}
+// The deleted-customer sweep (review L10 #16) is left to sales-r9, which fixes the same two things and an
+// empty-string email too (PR 702 review S4).
 
 // ═══ the Google reviews wall: the limit holds when the kept list can't be read ═══
 {

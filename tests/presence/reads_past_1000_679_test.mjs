@@ -119,8 +119,9 @@ if (typeof DB.readAll !== 'function' || typeof DB.mustCount !== 'function' || ty
   walk('');
   const over = Object.entries(counts).filter(([f, n]) => n > (allowed[f] || 0)).map(([f, n]) => `${f}: ${n} (allowed ${allowed[f] || 0})`);
   ok('no read asks for more than 1,000 rows beyond the Dec 13 list, and none at all in a new file', over.length === 0, over.join('; '));
+  // PR 702 review S3: a file read fixed must take its number down in the list too, or it could grow back unseen
   const lower = Object.entries(allowed).filter(([f, n]) => (counts[f] || 0) < n).map(([f, n]) => `${f} ${counts[f] || 0} of ${n}`);
-  if (lower.length) console.log(`  (fewer now, the list can come down: ${lower.join(', ')})`);
+  ok('the list only shrinks: a file with fewer reads past 1,000 than listed takes its number down', lower.length === 0, lower.join(', '));
   const MINE = ['presence/routes/health_page.ts', 'presence/lib/health_sites.ts', 'presence/agency/usage.ts', 'presence/ops/speed_scores.ts', 'presence/lib/usage_meters.ts', 'presence/routes/system.ts'];
   const mineOver = MINE.filter((f) => counts[f] || allowed[f]);
   ok('this round\'s own files ask for 1,000 at most, and none is on the list', mineOver.length === 0, mineOver.join(', '));

@@ -12,7 +12,7 @@ import { dropOldCopies, readListingsDaily, refreshCopies, tableMissing } from '.
 
 /** `failed` counts our own trouble (a read or a write of ours that didn't work), which marks the
  *  15-minute run failed. Google being busy, or a connection that needs a reconnect, is not ours. */
-export async function runGoogleReviewsRefresh(limitSites = 10, nowMs = Date.now()): Promise<{ sites?: number; refreshed?: number; removed?: number; waiting?: number; listings?: number; failed?: number; skipped_unmigrated?: true }> {
+export async function runGoogleReviewsRefresh(limitSites = 10, nowMs = Date.now()): Promise<{ sites?: number; refreshed?: number; removed?: number; waiting?: number; listings?: number; listings_cut?: true; failed?: number; skipped_unmigrated?: true }> {
   const old = await dropOldCopies(nowMs);
   // builder item 692: each connected listing is read once a day, so its kept copy is never old; after the
   // reviews below, so a read of the listing never stands in the way of theirs
@@ -31,5 +31,5 @@ export async function runGoogleReviewsRefresh(limitSites = 10, nowMs = Date.now(
   }
   const listings = await daily();
   failed += listings.failed;
-  return { sites: sites.length, refreshed, removed, waiting, ...(listings.read ? { listings: listings.read } : {}), ...(failed ? { failed } : {}) };
+  return { sites: sites.length, refreshed, removed, waiting, ...(listings.read ? { listings: listings.read } : {}), ...((listings as { cut?: true }).cut ? { listings_cut: true as const } : {}), ...(failed ? { failed } : {}) };
 }

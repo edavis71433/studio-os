@@ -146,7 +146,13 @@ export function authorizeUrl(providerKey: string, state: string): string | null 
 async function tokenPost(url: string, body: Record<string, string>): Promise<any> {
   const r = await fetchT(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(body).toString() });
   const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((j && (j.error_description || j.error)) || `token ${r.status}`);
+  if (!r.ok) {
+    // round nine (PR 702 review M1): the answer's status and code ride on the error, so a caller can tell a
+    // grant that is gone (reconnect) from Google being slow or busy (try again later: connected/store.ts grantGone)
+    const e = new Error((j && (j.error_description || j.error)) || `token ${r.status}`) as Error & { status?: number; code?: string };
+    e.status = r.status; e.code = String((j && j.error) || '');
+    throw e;
+  }
   return j;
 }
 function toBundle(j: any): TokenBundle {

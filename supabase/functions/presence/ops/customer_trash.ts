@@ -42,18 +42,11 @@ export async function runCustomerTrashSweep(limit = 20): Promise<{ due: number; 
         svc(`presence_service_links?customer_client_id=eq.${id}&status=eq.active&select=id&limit=1`),
         svc(`presence_invoices?customer_client_id=eq.${id}&select=id&limit=1`),
       ]);
-      // a read that failed keeps the record: nothing is guessed. Round nine (review L10 #16): and the claim is
-      // given back, so the next run asks again; kept, the record was never looked at again
-      if (![c, s, l, i].every((r) => r.ok)) {
-        failed++;
-        await svc(`presence_deleted_customers?id=eq.${d.id}&restored_at=is.null`, { method: 'PATCH', body: JSON.stringify({ closed_at: null }) }).catch(() => null);
-        continue;
-      }
+      if (![c, s, l, i].every((r) => r.ok)) continue;   // a read that failed keeps the record: nothing is guessed
       if (!bareCustomer({ client: rows(c)[0] || null, sites: rows(s).length, links: rows(l).length, invoices: rows(i).length })) continue;
-      // counted only when a row really went (an owner who was invited meanwhile keeps theirs)
-      const gone = await svc(`clients?id=eq.${id}&email=is.null&contact_id=is.null`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
-      if (!gone.ok) failed++;
-      else if (rows(gone).length) { removed++; console.log(JSON.stringify({ evt: 'customer_trash_removed', client_id: id })); }
+      const gone = await svc(`clients?id=eq.${id}&email=is.null&contact_id=is.null`, { method: 'DELETE' });
+      if (gone.ok) { removed++; console.log(JSON.stringify({ evt: 'customer_trash_removed', client_id: id })); }
+      else failed++;
     } catch (e) {
       failed++;
       console.error('customer trash sweep failed:', d.id, (e as Error)?.message);

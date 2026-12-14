@@ -22,17 +22,20 @@ pinClock(NOW);
 Deno.env.set('CONNECTION_ENC_KEY', 'test-connection-key-0123456789abcdef');
 Deno.env.set('CONNECTED_GOOGLE_SEARCH_CONSOLE_CLIENT_ID', 'cid');
 Deno.env.set('CONNECTED_GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET', 'csec');
+Deno.env.set('CONNECTED_GOOGLE_BUSINESS_PROFILE_CLIENT_ID', 'cid');
+Deno.env.set('CONNECTED_GOOGLE_BUSINESS_PROFILE_CLIENT_SECRET', 'csec');
 const db = installFakePostgrest({});
 const pg = globalThis.fetch;
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${p || !note ? '' : ' — ' + note}`); };
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = () => {}; console.warn = () => {}; console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-let google = { gsc: 200, ga4: 200 };
+let google = { gsc: 200, ga4: 200, token: 200 };
 const calls = [];
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   if (u.hostname === 'www.googleapis.com' && u.pathname.includes('/searchAnalytics/query')) { calls.push('gsc'); return google.gsc === 200 ? json({ rows: [{ clicks: 12, impressions: 340, ctr: 0.035, position: 8.1 }] }) : json({ error: 'busy' }, google.gsc); }
+  if (u.hostname === 'oauth2.googleapis.com') { calls.push('token'); return google.token === 200 ? json({ access_token: 'fresh', expires_in: 3600 }) : google.token === 'slow' ? Promise.reject(new DOMException('signal timed out', 'TimeoutError')) : json(google.token === 400 ? { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' } : { error: 'backend_error' }, google.token); }
   if (u.hostname === 'analyticsdata.googleapis.com') { calls.push('ga4'); return google.ga4 === 200 ? json({ rows: [{ metricValues: [{ value: '120' }, { value: '150' }, { value: '300' }] }], metricHeaders: [{ name: 'activeUsers' }, { name: 'sessions' }, { name: 'screenPageViews' }] }) : json({ error: 'busy' }, google.ga4); }
   return pg(url, init);
 };
@@ -117,6 +120,43 @@ else {
   const r = await quiet(() => A.syncGa4ForSite({ id: SITE, client_id: CLIENT }, new Date(NOW)));
   db.failMethod.delete('signals');
   ok('Analytics: numbers that didn\'t save are no "synced", and nothing is stamped', r.ok === false && /^save_/.test(r.note) && db.tables.presence_connections[0].last_sync_at === daysAgo(1), JSON.stringify(r));
+}
+
+// ═══ PR 702 review M1: a token refresh that fails is a reconnect only when the grant is gone ═══
+{
+  const A = await import(`${P}/connected/adapters.ts`);
+  const R = await import(`${P}/connected/gbp_reviews.ts`);
+  const G = await import(`${P}/ops/gsc_sync.ts`);
+  const lapsed = (provider) => sealed({ access_token: 'old', refresh_token: 'r1', expires_at: '2026-12-01T00:00:00Z' }).then((x) => ({ ...x, provider_key: provider }));
+  for (const [label, answer, want] of [['Google busy (503)', 503, 'connected'], ['no answer in time', 'slow', 'connected'], ['the grant gone (invalid_grant)', 400, 'expired']]) {
+    db.reset({ presence_sites: [siteRow], presence_connections: [conn()], presence_connection_secrets: [await lapsed('google_search_console')], presence_plan_notices: [] });
+    google.token = answer;
+    await quiet(() => A.readProvider(SITE, 'google_search_console', 'Google Search Console'));
+    const c = db.tables.presence_connections[0];
+    ok(`a read whose token refresh met ${label} leaves the connection ${want}`, c.status === want && (want === 'expired' ? c.health === 'attention' : c.health === 'down'), JSON.stringify([c.status, c.health]));
+  }
+  for (const [label, answer, reason, want] of [['Google busy', 503, 'busy', 'connected'], ['the grant gone', 400, 'needs_reconnect', 'expired']]) {
+    db.reset({ presence_sites: [siteRow], presence_connections: [conn({ provider_key: 'google_business_profile', config: { location_id: 'locations/1', account: 'accounts/2' } })], presence_connection_secrets: [await lapsed('google_business_profile')], presence_plan_notices: [] });
+    google.token = answer;
+    const a = await quiet(() => R.gbpAccess(SITE));
+    ok(`the listing's reviews: a refresh that met ${label} answers ${reason} and leaves the connection ${want}`, a.ok === false && a.reason === reason && db.tables.presence_connections[0].status === want, JSON.stringify([a, db.tables.presence_connections[0].status]));
+  }
+  db.reset({ presence_sites: [siteRow], presence_connections: [conn()], presence_connection_secrets: [await sealed({ access_token: 'old', refresh_token: 'r1' })], presence_monitor_connections: [], signals: [], presence_plan_notices: [] });
+  google.gsc = 401; google.token = 503;
+  await quiet(() => G.runGscSync(10, new Date(NOW)));
+  const c = db.tables.presence_connections[0];
+  ok('nightly Search Console: a 401 whose refresh met Google busy stays connected for the next night, never "reconnect"', c.status === 'connected' && c.health === 'down', JSON.stringify([c.status, c.health]));
+  google.gsc = 200; google.token = 200;
+}
+// ═══ PR 702 review S7: a failed read of the copy before keeps the kept base ═══
+{
+  db.reset({ presence_connected_data: [{ site_id: SITE, provider_key: 'google_analytics', data: { visitors: 120 }, fetched_at: daysAgo(1), prev: { visitors: 80 }, prev_fetched_at: daysAgo(20) }], presence_connections: [] });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => ((init.method || 'GET') === 'GET' && String(url).includes('/rest/v1/presence_connected_data') ? new Response(JSON.stringify({ message: 'busy' }), { status: 503 }) : realFetch(url, init));
+  await S.saveConnectedData(SITE, 'google_analytics', { label: 'Google Analytics', visitors: 130 });
+  globalThis.fetch = realFetch;
+  const r = db.tables.presence_connected_data[0];
+  ok('a save whose read of the copy before failed keeps the base for the period compare', r.data.visitors === 130 && r.prev?.visitors === 80 && r.prev_fetched_at === daysAgo(20), JSON.stringify(r));
 }
 
 const passed = results.filter((r) => r.p).length;

@@ -54,6 +54,22 @@ const row = (site, fetched, prev = null, provider = 'google_business_profile') =
   ok('a list of listings that couldn\'t be read is a failure, not "none to read"', !!f && f.failed === 1);
 }
 
+{
+  // PR 702 review S1: five listings that keep failing (no copy, tried a minute ago) and one healthy listing
+  // whose copy is two days old and was last tried yesterday: the healthy one is read, three a run
+  const bad = ['1', '2', '3', '4', '5'].map((c) => uuid(c));
+  db.reset({
+    presence_connections: [...bad.map((s) => ({ site_id: s, provider_key: 'google_business_profile', status: 'error', health: 'down', updated_at: new Date(Date.parse(NOW) - 60_000).toISOString() })),
+      { site_id: D, provider_key: 'google_business_profile', status: 'connected', health: 'ok', updated_at: daysAgo(1) }],
+    presence_connected_data: [row(D, daysAgo(2))],
+    presence_connection_secrets: [],
+  });
+  db.log.length = 0;
+  const r = await G.readListingsDaily(Date.parse(NOW));
+  const asked = db.log.filter((l) => l.method === 'GET' && l.url.startsWith('/rest/v1/presence_connection_secrets')).map((l) => l.url);
+  ok('listings that keep failing go to the back: the healthy one is read, three a run at most', asked.length === 3 && asked[0].includes(D) && r.failed === 0, JSON.stringify(asked));
+}
+
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ LISTING COPY (builder item 692): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

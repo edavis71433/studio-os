@@ -75,6 +75,16 @@ export function readFailure(status: number): { status: ConnectionStatus; health:
   if (!status || status === 408 || status === 429 || status >= 500) return { status: 'connected', health: 'down', passing: true };
   return { status: 'error', health: 'down', passing: false };
 }
+/** Round nine (PR 702 review M1): did a token refresh fail because the grant is gone, so only a reconnect
+ *  helps? Only when Google said so (invalid_grant and the like, or a 401). A time-out, a 5xx, a rate limit or
+ *  a refresh that didn't save is a passing failure the next run tries again. Pure. */
+export function grantGone(e: unknown): boolean {
+  const x = (e || {}) as { status?: unknown; code?: unknown; message?: unknown };
+  const code = String(x.code || '').toLowerCase();
+  if (['invalid_grant', 'unauthorized_client', 'invalid_client'].includes(code)) return true;
+  if (Number(x.status) === 401) return true;
+  return /^invalid_grant\b/i.test(String(x.message || ''));
+}
 /** The statuses the nightly reads take: connected, and an error they try again. */
 export const READ_AGAIN_STATUSES = 'connected,error';
 /** Mark a failed read on the connection, as readFailure says. */
@@ -206,7 +216,8 @@ export async function saveConnectedData(siteId: string, providerKey: string, dat
   // CHANGE (traffic up, rating up, new reviews). One row per provider still: memory of two observations,
   // not history. On the very first read prev stays null. Which earlier read: prevToKeep above.
   const existing = await svc(`presence_connected_data?site_id=eq.${encodeURIComponent(siteId)}&provider_key=eq.${encodeURIComponent(providerKey)}&select=data,fetched_at,prev,prev_fetched_at&limit=1`);
-  const prevRow = existing.ok && Array.isArray(existing.json) ? existing.json[0] || null : null;
+  const read = !!existing.ok && Array.isArray(existing.json);
+  const prevRow = read ? existing.json[0] || null : null;
   const now = new Date().toISOString();
   const kept = prevToKeep(providerKey, prevRow, Date.parse(now));
   // the copy says when it was read, so a figure from it can be judged by its age (connected/evidence.ts)
@@ -215,7 +226,9 @@ export async function saveConnectedData(siteId: string, providerKey: string, dat
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({
       site_id: siteId, provider_key: providerKey, data: stamped, fetched_at: now,
-      prev: kept.prev, prev_fetched_at: kept.prev_fetched_at,
+      // PR 702 review S7: when the copy before couldn't be read, the kept base is left as it is (an upsert
+      // that names no column keeps it); read as "none", it wiped the period's base
+      ...(read ? { prev: kept.prev, prev_fetched_at: kept.prev_fetched_at } : {}),
     }),
   });
   await svc(`presence_connections?site_id=eq.${encodeURIComponent(siteId)}&provider_key=eq.${encodeURIComponent(providerKey)}`, {

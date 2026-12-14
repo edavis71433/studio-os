@@ -46,6 +46,17 @@ const world = (extraPublishes = []) => db.reset({
   ok('…an hour on it is tried again, goes live, and only then reads as published', again === 1 && later.live_sites === 1 && db.tables.presence_posts[0].status === 'published', JSON.stringify(later));
 }
 
+{
+  // PR 702 review S6: a publish that fails before the pipeline (the live copy unreadable) leaves no publish
+  // row; the chore notes its own try, so the next tick waits the hour instead of trying every quarter hour
+  world();
+  db.tables.presence_snapshots = [];   // the live version can't be read
+  let runs = 0;
+  const first = await quiet(() => runDuePosts(25, { run: async () => { runs++; return res({ data: { status: 'live' } }); } }));
+  const next = await quiet(() => runDuePosts(25, { run: async () => { runs++; return res({ data: { status: 'live' } }); } }));
+  ok('a publish that fails before the pipeline puts the post back, notes the try, and the next tick waits the hour', runs === 0 && first.failures === 1 && db.tables.presence_posts[0].status === 'scheduled' && next.waiting_sites === 1 && next.failures === 0 && (db.tables.presence_scheduled_runs || []).some((r) => r.run_type === 'scheduled_post' && r.status === 'failed'), JSON.stringify([first, next]));
+}
+
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MARKED AFTER IT HAPPENS (builder item 701): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

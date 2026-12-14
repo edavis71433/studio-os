@@ -70,8 +70,9 @@ else {
   ok('the nightly Google reads and Google\'s token exchange have a time limit', nightlyBare.length === 0, nightlyBare.join(', '));
   const over = Object.entries(counts).filter(([f, n]) => n > (allowed[f] || 0)).map(([f, n]) => `${f}: ${n} (allowed ${allowed[f] || 0})`);
   ok('no call out without a time limit beyond the Dec 13 list, and none in a new file', over.length === 0, over.join('; '));
+  // PR 702 review S3: a call given a limit must take its file's number down in the list too
   const lower = Object.entries(allowed).filter(([f, n]) => (counts[f] || 0) < n).map(([f, n]) => `${f} ${counts[f] || 0} of ${n}`);
-  if (lower.length) console.log(`  (fewer now, the list can come down: ${lower.join(', ')})`);
+  ok('the list only shrinks: a file with fewer calls out with no limit than listed takes its number down', lower.length === 0, lower.join(', '));
   const MINE = Object.keys(allowed).filter((f) => /^presence\/(ops\/(?!monthly_report|ai_checks)|routes\/system\.ts|lib\/health|routes\/health_page|agency\/usage|lib\/usage_meters|lib\/gbp|lib\/gsc|lib\/google_reviews|routes\/google_reviews|connected\/|lib\/site_trash|lib\/db\.ts)/.test(f));
   ok('this round\'s own files are on the list only for page scripts that run in a visitor\'s browser', MINE.length === 0, MINE.join(', '));
   ok('the rule finds what it looks for', bareIn('await fetch(u, { method: "POST" })') === 1 && bareIn('fetch(u, { signal: s })') === 0 && bareIn('fetchT(u)') === 0);

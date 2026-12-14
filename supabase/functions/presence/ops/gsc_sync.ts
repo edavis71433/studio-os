@@ -17,7 +17,7 @@
 // set; without a real token, loadTokens returns null and each site is skipped.
 import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: every call out has a time limit
 import { svc } from '../lib/db.ts';
-import { loadTokens, saveRefreshedTokens, markStatus, markReadFailure, stampRead, READ_AGAIN_STATUSES } from '../connected/store.ts';
+import { loadTokens, saveRefreshedTokens, markStatus, markReadFailure, grantGone, stampRead, READ_AGAIN_STATUSES } from '../connected/store.ts';
 import { refreshTokens } from '../connected/auth.ts';
 import { propertyCandidates, gscQueryBody, gscMonthWindow, gscBackMonths, noPropertySentence, parseTotals, parseTermRows, signalRowsFor, gscDomainFor, gscTermBody, foldDaysToMonths, parsePairRows, pairRowsToStore, PAIR_ROWS, type GscTotals } from '../lib/gsc.ts';
 import { readReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
@@ -33,7 +33,11 @@ async function query(siteId: string, siteUrl: string, body: unknown, tokenState:
   });
   let r = await call(tokenState.access);
   if (r.status === 401 && tokenState.refresh) {
-    const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch(() => null);
+    let refreshErr: unknown = null;
+    const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch((e) => { refreshErr = e; return null; });
+    // PR 702 review M1: a refresh that failed without the grant gone (Google slow or busy) is a passing failure,
+    // answered as no answer (0), never as the 401 that asks the client to reconnect
+    if (!refreshed && refreshErr && !grantGone(refreshErr)) { await r.body?.cancel().catch(() => {}); return { ok: false, status: 0, json: {} }; }
     if (refreshed?.access_token) {
       tokenState.access = refreshed.access_token;
       await saveRefreshedTokens(siteId, PROVIDER, refreshed).catch(() => false);   // builder item 724: the secret only
@@ -87,15 +91,16 @@ export async function syncGscForSite(site: { id: string; client_id: string; cust
   let prop = '';
   let totalsResp: any = null;
   let failure = 0;   // an answer that isn't "not this property": a lapsed token or Google having trouble
+  let failed = false;   // PR 702 review M1: a refresh that didn't come through answers 0, still a failure
   for (const cand of propertyCandidates(domain)) {
     const res = await query(site.id, cand, gscQueryBody(startDate, endDate, [], 1), tokenState);
     if (res.status === 403 || res.status === 404) continue;      // not verified for this account → try next
     if (res.ok) { prop = cand; totalsResp = res.json; break; }
-    failure = res.status;
+    failure = res.status; failed = true;
   }
   // A lapsed token used to fall through to "no verified property", which sends
   // someone off to fix Search Console when the fix is one tap on Reconnect.
-  if (!prop && failure) {
+  if (!prop && failed) {
     await markReadFailure(site.id, PROVIDER, failure).catch(() => {});   // builder item 724: said on the connection, a passing failure kept connected
     return { ok: false, note: `read_${failure}`, status: failure };
   }

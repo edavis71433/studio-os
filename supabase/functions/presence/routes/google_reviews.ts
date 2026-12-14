@@ -39,6 +39,7 @@ const NOT_READY: Record<Exclude<GbpAccess, { ok: true }>['reason'], string> = {
   not_connected: 'Your Google listing isn’t connected. Connect it under Connections to see and answer your Google reviews here.',
   needs_reconnect: 'Your Google listing needs a quick reconnect before its reviews can be read or answered here. Nothing on Google changed.',
   not_chosen: 'Choose which Google listing is this business under Connections first.',
+  busy: 'Google didn’t answer just now. Try again in a minute. Nothing on Google changed.',   // PR 702 review M1
 };
 /** What a failed Google call means, in the page's words. */
 function googleSaid(status: number, body: unknown, doing: 'read' | 'reply' | 'show'): string {

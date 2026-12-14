@@ -7,7 +7,7 @@
 // only ever GET.
 import { svc } from '../lib/db.ts';
 import { CONNECTED_PROVIDERS } from './providers.ts';
-import { loadTokens, saveConnectedData, markStatus, getConnectionConfig, setConnectionConfig, saveRefreshedTokens, markReadFailure } from './store.ts';
+import { loadTokens, saveConnectedData, markStatus, getConnectionConfig, setConnectionConfig, saveRefreshedTokens, markReadFailure, grantGone } from './store.ts';
 import { refreshTokens, isOAuth, oauthConfigured } from './auth.ts';
 import { saveTokens } from './store.ts';
 import { ga4PropertyPath, ga4RunReportBody, ga4RecentWindow, parseGa4Report, parseAccountSummaries, type Ga4Property } from '../lib/ga4.ts';
@@ -324,9 +324,15 @@ export async function readProvider(siteId: string, providerKey: string, label: s
     if (!tokens?.access_token) return null;
     // silent refresh if expired and we can
     if (tokens.expires_at && new Date(tokens.expires_at) <= new Date() && tokens.refresh_token && isOAuth(providerKey) && oauthConfigured(providerKey)) {
-      // builder item 724: a refresh keeps only the new secret; the connection record stays as it was
+      // builder item 724: a refresh keeps only the new secret; the connection record stays as it was.
+      // PR 702 review M1: only a grant that is gone asks for a reconnect; a slow or busy Google, or a refresh
+      // that didn't save, is a passing failure the next run tries again
       try { tokens = await refreshTokens(providerKey, tokens.refresh_token); if (!(await saveRefreshedTokens(siteId, providerKey, tokens))) throw new Error('not kept'); }
-      catch { await markStatus(siteId, providerKey, 'expired', 'attention', 'needs a quick reconnect'); return null; }
+      catch (e) {
+        if (grantGone(e)) await markStatus(siteId, providerKey, 'expired', 'attention', 'needs a quick reconnect');
+        else await markReadFailure(siteId, providerKey, 0, 'the token refresh didn’t come through').catch(() => {});
+        return null;
+      }
     }
     // Strategied providers (GA4) fetch their own way; the default stays the
     // shared bearer GET. Either way the raw payload flows through the SAME
@@ -354,8 +360,11 @@ export async function readProvider(siteId: string, providerKey: string, label: s
     await markStatus(siteId, providerKey, 'connected', 'ok', '');
     return data;
   } catch (e) {
-    // no answer in time, a dropped connection: a passing failure (builder item 724)
-    await markReadFailure(siteId, providerKey, 0, String((e as Error)?.message || e).slice(0, 120)).catch(() => {});
+    // no answer in time, a dropped connection: a passing failure (builder item 724); anything else is our own
+    // fault, an error the nightly reads still try and Health says at once (PR 702 review N3)
+    const name = String((e as Error)?.name || '');
+    const network = name === 'TimeoutError' || name === 'AbortError' || (name === 'TypeError' && /fetch|network|connect/i.test(String((e as Error)?.message || '')));
+    await markReadFailure(siteId, providerKey, network ? 0 : 400, String((e as Error)?.message || e).slice(0, 120)).catch(() => {});
     return null; // isolation: one provider's failure never propagates
   }
 }

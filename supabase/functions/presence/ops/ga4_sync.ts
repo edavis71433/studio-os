@@ -20,7 +20,7 @@
 // without a real token, loadTokens returns null and each site is skipped.
 import { fetchT } from '../../_shared/fetch_t.ts';
 import { svc } from '../lib/db.ts';
-import { loadTokens, saveRefreshedTokens, markStatus, markReadFailure, stampRead, getConnectionConfig, setConnectionConfig, READ_AGAIN_STATUSES } from '../connected/store.ts';
+import { loadTokens, saveRefreshedTokens, markStatus, markReadFailure, grantGone, stampRead, getConnectionConfig, setConnectionConfig, READ_AGAIN_STATUSES } from '../connected/store.ts';
 import { refreshTokens } from '../connected/auth.ts';
 import { discoverGa4Properties } from '../connected/adapters.ts';
 import { ga4PropertyPath, ga4RunReportBody, parseGa4Report, ga4SignalRows } from '../lib/ga4.ts';
@@ -38,7 +38,11 @@ async function runReport(siteId: string, propertyPath: string, body: unknown, to
   });
   let r = await call(tokenState.access);
   if (r.status === 401 && tokenState.refresh) {
-    const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch(() => null);
+    let refreshErr: unknown = null;
+    const refreshed = await refreshTokens(PROVIDER, tokenState.refresh).catch((e) => { refreshErr = e; return null; });
+    // PR 702 review M1: a refresh that failed without the grant gone (Google slow or busy) is a passing failure,
+    // answered as no answer (0), never as the 401 that asks the client to reconnect
+    if (!refreshed && refreshErr && !grantGone(refreshErr)) { await r.body?.cancel().catch(() => {}); return { ok: false, status: 0, json: {} }; }
     if (refreshed?.access_token) {
       tokenState.access = refreshed.access_token;
       await saveRefreshedTokens(siteId, PROVIDER, refreshed).catch(() => false);   // builder item 724: the secret only

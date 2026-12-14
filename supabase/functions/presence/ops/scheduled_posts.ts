@@ -25,6 +25,8 @@ import type { Principal } from '../../_shared/auth.ts';
 const rows = (r: { ok: boolean; json?: unknown }) => (r.ok && Array.isArray(r.json) ? r.json as any[] : []);
 /** Builder item 701: after a failed publish, a site's scheduled posts are tried again this much later. */
 export const RETRY_AFTER_MS = 60 * 60_000;
+/** The run ledger's name for a scheduled post's failed try (presence_scheduled_runs.run_type). */
+export const POST_RUN = 'scheduled_post';
 
 /** The due posts, grouped by site, in the order they were due. Pure. */
 export function groupDue(due: Array<{ id: string; site_id: string; title?: string }>): Map<string, Array<{ id: string; title?: string }>> {
@@ -58,10 +60,16 @@ export async function runDuePosts(limit = 25, deps: { run?: typeof runPipeline; 
       const state = await liveStateOf(site);
       if (!state.live && state.why === 'busy') { out.waiting_sites++; continue; }   // left scheduled; the next tick takes them
       if (state.live) {
-        // builder item 701: a publish that failed in the last hour is waited out before the next try
-        const lately = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.failed&created_at=gte.${encodeURIComponent(new Date(Date.parse(now) - RETRY_AFTER_MS).toISOString())}&select=id&limit=1`);
-        if (!lately.ok) { out.failures++; errors.push(`${siteId}: publishes unread`); continue; }
-        if (rows(lately).length) { out.waiting_sites++; continue; }
+        // builder item 701: a publish that failed in the last hour is waited out before the next try. PR 702
+        // review S6: also one that failed before the pipeline ran (the live copy unreadable, the design
+        // missing), which leaves no publish row: this chore notes its own failed try in the run ledger
+        const since = encodeURIComponent(new Date(Date.parse(now) - RETRY_AFTER_MS).toISOString());
+        const [lately, tried] = await Promise.all([
+          svc(`presence_publishes?site_id=eq.${siteId}&status=eq.failed&created_at=gte.${since}&select=id&limit=1`),
+          svc(`presence_scheduled_runs?site_id=eq.${siteId}&run_type=eq.${POST_RUN}&status=eq.failed&created_at=gte.${since}&select=id&limit=1`),
+        ]);
+        if (!lately.ok || !tried.ok) { out.failures++; errors.push(`${siteId}: publishes unread`); continue; }
+        if (rows(lately).length || rows(tried).length) { out.waiting_sites++; continue; }
       }
       const claim = await svc(`presence_posts?site_id=eq.${siteId}&id=in.(${posts.map((p) => p.id).join(',')})&status=eq.scheduled&deleted_at=is.null`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'published' }),
@@ -76,9 +84,11 @@ export async function runDuePosts(limit = 25, deps: { run?: typeof runPipeline; 
       if (res.done === 'live' && res.response.status === 200) out.live_sites++;
       else if (res.done !== 'draft_only') {
         out.failures++; errors.push(`${siteId}: ${res.done === 'failed' ? res.message : `status ${res.response.status}`}`.slice(0, 200));
-        // builder item 701: it didn't go live, so it isn't published: back to scheduled for a later tick
+        // builder item 701: it didn't go live, so it isn't published: back to scheduled for a later tick, and
+        // the failed try noted, so the site waits out the hour (PR 702 review S6)
         const back = await svc(`presence_posts?site_id=eq.${siteId}&id=in.(${claimed.map((p) => p.id).join(',')})&status=eq.published&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'scheduled' }) }).catch(() => null);
         if (back && back.ok) out.published -= claimed.length;
+        await svc('presence_scheduled_runs', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ run_type: POST_RUN, site_id: siteId, status: 'failed', attempts: 1, created_at: now, started_at: now, finished_at: new Date().toISOString(), last_error: String(res.done === 'failed' ? res.message : `status ${res.response.status}`).slice(0, 500) }) }).catch(() => null);
       }
     } catch (e) {
       out.failures++; errors.push(`${siteId}: ${String((e as Error)?.message || e)}`.slice(0, 200));
