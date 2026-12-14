@@ -13,9 +13,11 @@ const strip = (sql) => sql.split('\n').map((l) => l.replace(/--.*$/, '')).join('
 
 const LOCKED = ['activity_log', 'approvals', 'client_growth_tasks', 'client_onboarding', 'clients', 'dp_events', 'dp_feedback', 'email_templates', 'files', 'growth_messages', 'growth_quotes', 'growth_tasks', 'intake_forms', 'messages', 'notifications', 'recommendations'];
 const m575 = strip(read('supabase/migrations/0575_old_tables_no_browser_writes.sql'));
-const revoke = /revoke insert, update, delete, truncate on ([^;]+) from anon, authenticated;/.exec(m575);
-const revoked = new Set((revoke?.[1] || '').split(',').map((s) => s.trim().replace(/^public\./, '')));
+const revoked = new Set([...m575.matchAll(/revoke insert, update, delete, truncate on public\.(\w+) from anon, authenticated;/g)].map((m) => m[1]));
 ok('0575 takes every write grant from signed-out and signed-in people on the sixteen tables', LOCKED.every((t) => revoked.has(t)) && revoked.size === LOCKED.length, [...revoked].join(','));
+// a pack runs again on a database that already has every change, 0576's drops included
+const guarded = LOCKED.filter((t) => new RegExp(`if to_regclass\\('public\\.${t}'\\) is not null then`).test(m575));
+ok('…each table only while it is there, so the pack runs cleanly after 0576 dropped some', guarded.length === LOCKED.length, LOCKED.filter((t) => !guarded.includes(t)).join(', '));
 ok('…and makes no rule that writes: every rule it makes is a read', !/create policy [^;]* for (insert|update|delete|all)\b/i.test(m575) && (m575.match(/create policy [^;]* for select to authenticated using/g) || []).length === 5);
 const writeRules = ['activity_log_delete', 'activity_log_insert', 'activity_log_update', 'approvals_update', 'client_onboarding_delete', 'client_onboarding_insert', 'client_onboarding_update', 'clients_delete', 'clients_insert', 'clients_update', 'dp_events_insert', 'dp_feedback_insert', 'files_delete', 'files_insert', 'files_update', 'intake_forms_delete', 'intake_forms_insert', 'intake_forms_update', 'messages_insert', 'notifications_delete', 'notifications_insert', 'notifications_update', 'recommendations_delete', 'recommendations_insert', 'recommendations_update', 'client_growth_tasks_client_rw', 'email_templates_staff', 'growth_messages_client_rw', 'growth_quotes_client_rw', 'growth_tasks_all'];
 const notDropped = writeRules.filter((p) => !new RegExp(`drop policy if exists ${p} on public\\.`).test(m575));

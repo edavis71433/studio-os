@@ -109,7 +109,7 @@ for (const [kind, name] of [
     const tries = [
       ['clients', 'POST', { name: `Old door ${RUN}`, tenant_id: TENANT }],
       ['files', 'POST', { name: `old-door-${RUN}.pdf` }],
-      ['messages', 'POST', { body: 'hello', from_who: 'client' }],
+      ['messages', 'POST', {}],   // no columns: the grant is checked before any default is filled
       ['notifications', 'POST', { title: 'hello' }],
       ['dp_events', 'POST', { user_id: uid, name: 'old door' }],
       ['dp_feedback', 'POST', { user_id: uid, rating: 5 }],
