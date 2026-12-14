@@ -3235,14 +3235,14 @@ export async function handleSalesContractCreate(req: Request, site: SiteRow, pri
 /** Sales item 106: the payment parts of the proposal an agreement goes with, when it is
  *  paid in parts: the accepted one, else (unless `acceptedOnly`) the newest one sent or
  *  drafted, since the proposal and the agreement often go out together on one link. */
-export async function proposalSchedule(siteId: string, dealId: string, acceptedOnly = false): Promise<{ parts: SchedulePart[]; total_cents: number; since?: string } | null> {
-  const list = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=in.(accepted,sent,draft)&deleted_at=is.null&select=status,line_items,created_at&order=created_at.desc&limit=20`))
+export async function proposalSchedule(siteId: string, dealId: string, acceptedOnly = false): Promise<{ parts: SchedulePart[]; total_cents: number; since?: string; id?: string } | null> {
+  const list = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=in.(accepted,sent,draft)&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`))
     .filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
   const p = list.find((x: any) => x.status === 'accepted') || (acceptedOnly ? null : (list.find((x: any) => x.status === 'sent') || list.find((x: any) => x.status === 'draft')));
   if (!p) return null;
   const sch = normalizeSchedule(splitLineItems(p.line_items).meta.schedule ?? null);
   if (!sch.ok || !sch.parts) return null;
-  return { parts: sch.parts, total_cents: proposalTotals(p.line_items).total_cents, ...(p.created_at ? { since: String(p.created_at) } : {}) };
+  return { parts: sch.parts, total_cents: proposalTotals(p.line_items).total_cents, ...(p.created_at ? { since: String(p.created_at) } : {}), ...(p.id ? { id: String(p.id) } : {}) };
 }
 /** What sending this agreement does about its deposit, worked out without changing anything, so
  *  the page can say it in the Send question (sales item 228) and the send can do exactly that.
@@ -3670,12 +3670,37 @@ export async function mintLaterParts(siteId: string, dealId: string, signedYmd: 
   if (!got.ok) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deal’s invoices couldn’t be read just then'); return 0; }   // sales item 349: a failed read is said, never "made already"
   // sales item 349 (review 04 #12): only parts made for THIS proposal count as made; a second proposal on the same
   // deal (new work) found the first one's "Part 2 of …" and made nothing, saying nothing
+  const all = rows(got);
   const since = Date.parse(String(plan.since || '')) || 0;
-  const have = rows(got).filter((i: any) => !since || (Date.parse(String(i.created_at || '')) || 0) >= since - 60_000);
-  if (have.some((i: any) => /^Part \d+ of /.test(String(i.title || '')) && !/^Part 1 of /.test(String(i.title || '')) && i.status !== 'void')) return 0;   // made already
+  const madeAt = (i: any) => Date.parse(String(i.created_at || '')) || 0;
+  const recent = all.filter((i: any) => !since || madeAt(i) >= since - 60_000);
+  if (recent.some((i: any) => /^Part \d+ of /.test(String(i.title || '')) && !/^Part 1 of /.test(String(i.title || '')) && i.status !== 'void')) return 0;   // made already
   // the deposit already on the deal decides: part 1 → the rest; none → every part; anything else → none.
   // Sales item 228: a voided deposit isn't the deal's deposit (a corrected agreement makes a fresh one)
-  const stages = partsAtSigning(plan.parts, plan.total_cents, signedYmd, have.filter((i: any) => i.purpose === 'deposit' && i.status !== 'void'));
+  const isDeposit = (i: any) => i.purpose === 'deposit' && i.status !== 'void';
+  const deposits = recent.filter(isDeposit);
+  // PR 704 review, M1: a deposit made BEFORE this proposal is still this plan's part 1 when this proposal revised the
+  // one it was asked for, or when no other accepted proposal on the deal claims it. It was dropped with the filter
+  // above, so a revised plan billed part 1 again beside the paid deposit (a double charge). When it can't be told
+  // whose it is, nothing is made and the studio is told: a part is never made that could be a second charge.
+  const older = since ? all.filter((i: any) => isDeposit(i) && madeAt(i) < since - 60_000) : [];
+  if (older.length) {
+    const pq = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,status,decided_at,line_items&limit=50`);
+    if (!pq.ok) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deal’s proposals couldn’t be read just then, so it wasn’t clear whether its earlier deposit is this plan’s first part'); return 0; }
+    const props = rows(pq).map((x: any) => ({ id: String(x.id), status: String(x.status || ''), decided: Date.parse(String(x.decided_at || '')) || 0, from: String(splitLineItems(x.line_items).meta.revised_from || '') }));
+    // this proposal and the versions it revised
+    const line = new Set<string>();
+    for (let cur = props.find((x) => x.id === plan.id); cur && !line.has(cur.id); cur = cur.from ? props.find((x) => x.id === cur!.from) : undefined) line.add(cur.id);
+    const others = props.filter((x) => x.status === 'accepted' && !line.has(x.id));
+    let unclear = false;
+    for (const d of older) {
+      if (others.some((o) => o.decided && o.decided <= madeAt(d))) continue;   // asked for after earlier work was accepted: that work's deposit
+      if (line.size > 1 || !others.length) { deposits.push(d); continue; }   // a revision's, or nobody else's: this plan's part 1
+      unclear = true;
+    }
+    if (unclear) { await planNotMade(siteId, dealId, String(plan.since || ''), 'a deposit on the deal was asked for before this proposal, and it isn’t clear whether it was for this work or for earlier work'); return 0; }
+  }
+  const stages = partsAtSigning(plan.parts, plan.total_cents, signedYmd, deposits);
   // sales item 349 (04 #12): the deposit isn't the plan's part 1 (changed, or part paid before the signature): the
   // parts were not made, and the studio is told so, never left to notice the money not asked for
   if (!stages.length) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deposit on the deal isn’t the plan’s first part (it was changed, or part of it was paid before the signature)'); return 0; }

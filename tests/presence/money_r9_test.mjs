@@ -504,6 +504,32 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('provision upsert: only a plan that is active again clears the lapse date (was any status but lapsed)', /if \(patch\.status === 'active'\) body\.lapsed_at = null;/.test(pv) && !/if \(patch\.status !== 'lapsed'\) body\.lapsed_at = null;/.test(pv));
 }
 
+// ═══ PR 704 review, M1 · a deposit older than the accepted proposal is never billed again as part 1 ═══
+{
+  const PB = '77777777-7777-4777-8777-77777777777b';
+  const plan = [{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }];
+  const withPlan = (over = {}, meta = {}) => accepted({ line_items: [...ITEMS, { __meta__: { schedule: plan, ...meta } }], ...over });
+  const oldDeposit = (made) => depositPaid({ created_at: made, paid_at: made });
+  const parts1 = () => db.tables.presence_invoices.filter((i) => /^Part 1 of /.test(String(i.title || '')));
+  // a revision: the deposit was asked for on the first version, the second was accepted later
+  seed({ proposals: [withPlan({ id: PB, status: 'sent', created_at: '2026-11-25T18:00:00Z', decided_at: null }, { superseded_by: PA }), withPlan({ created_at: '2026-12-10T18:00:00Z', decided_at: '2026-12-11T18:00:00Z' }, { revised_from: PB })], invoices: [oldDeposit('2026-12-01T18:00:00Z')] });
+  let made = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
+  ok('M1: a revised plan signed after its paid deposit makes part 2 only, never a second part 1 (was both parts: $1,500 asked twice)', made === 1 && parts1().length === 0 && db.tables.presence_invoices.some((i) => /^Part 2 of 2/.test(String(i.title || '')) && i.amount_cents === 150000), JSON.stringify({ made, rows: db.tables.presence_invoices.map((i) => [i.title, i.amount_cents, i.status]) }));
+  // one proposal, a deposit asked for before it, nobody else's: still this plan's part 1
+  seed({ proposals: [withPlan({ created_at: '2026-12-10T18:00:00Z', decided_at: '2026-12-11T18:00:00Z' })], invoices: [oldDeposit('2026-12-01T18:00:00Z')] });
+  made = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
+  ok('M1: a deposit asked for before the proposal, claimed by no other work, is its part 1: part 2 only', made === 1 && parts1().length === 0, JSON.stringify({ made }));
+  // new work: an earlier accepted proposal's deposit isn't this plan's
+  seed({ proposals: [withPlan({ created_at: '2026-12-01T18:00:00Z', decided_at: '2026-12-02T18:00:00Z' }), accepted({ id: PB, created_at: '2026-10-01T18:00:00Z', decided_at: '2026-10-02T18:00:00Z' })], invoices: [oldDeposit('2026-10-03T18:00:00Z')] });
+  made = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
+  ok('M1: a second proposal for new work makes its own two parts; the earlier work’s deposit isn’t this plan’s', made === 2 && parts1().length === 1, JSON.stringify({ made, rows: db.tables.presence_invoices.map((i) => [i.title, i.amount_cents]) }));
+  // unclear: another accepted proposal, but the deposit came before it was accepted
+  seed({ proposals: [withPlan({ created_at: '2026-12-10T18:00:00Z', decided_at: '2026-12-11T18:00:00Z' }), accepted({ id: PB, created_at: '2026-11-20T18:00:00Z', decided_at: '2026-12-05T18:00:00Z' })], invoices: [oldDeposit('2026-12-01T18:00:00Z')] });
+  made = await quiet(() => S.mintLaterParts(STUDIO.id, DEAL, '2026-12-13'));
+  const told = db.tables.presence_plan_notices.find((n) => /^plannotmade:/.test(n.period));
+  ok('M1: when it can’t be told whose deposit it is, nothing is made and the studio is told in plain words', made === 0 && db.tables.presence_invoices.length === 1 && !!told && /isn’t clear whether it was for this work or for earlier work/.test(told.body), JSON.stringify({ made, told }));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
