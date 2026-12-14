@@ -8,7 +8,7 @@
 // A seat there sees every client's records, so only an active Owner of that studio adds, changes or
 // removes one (decision 8 of the plan). A Co-owner seat elsewhere keeps its usual power.
 import { svc } from './db.ts';
-import { orValue } from '../../_shared/auth.ts';
+import { seatFilter } from './workspace.ts';
 import { UUID_LOWER_RE as UUID_RE } from './uuid.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -63,12 +63,10 @@ export async function studioHomeOf(site: { id: string; client_id?: string | null
   const k = UUID_RE.test(kid) ? rowsOk(await svc(`contacts?id=eq.${kid}&select=auth_user_id&limit=1`).catch(() => null)) : [];
   if (!k) return { ok: false };
   const uid = UUID_RE.test(String(k[0]?.auth_user_id || '')) ? String(k[0].auth_user_id) : '';
-  const email = String(c[0].email || '').trim().toLowerCase();
-  // the Owner row's email in any case (the first owner's row may not be lower-case); more rows than needed
-  // only cost a read below, never a wrong answer
-  const by = [uid ? `user_id.eq.${uid}` : '', email ? `email.ilike.${orValue(email)}` : ''].filter(Boolean);
-  if (!by.length) return { ok: true, studio: null };
-  const owners = rowsOk(await svc(`presence_agency_members?role=eq.owner&status=eq.active&or=(${by.join(',')})&select=agency_id&limit=20`).catch(() => null));
+  // Owner rows keep their email lower-case (every writer lowers it), as studioOwnSite reads them
+  const by = seatFilter({ userId: uid || null, email: String(c[0].email || '').trim().toLowerCase() || null });
+  if (!by) return { ok: true, studio: null };
+  const owners = rowsOk(await svc(`presence_agency_members?role=eq.owner&status=eq.active&${by}&select=agency_id&limit=20`).catch(() => null));
   if (!owners) return { ok: false };
   for (const agencyId of [...new Set(owners.map((o) => String(o.agency_id)))].filter((x) => UUID_RE.test(x))) {
     const s = await firstOwnerSites(agencyId);
@@ -84,12 +82,9 @@ export async function studioHomeOf(site: { id: string; client_id?: string | null
 /** Builder 783a: is the person asking an active Owner of this studio? By their sign-in or their proved
  *  email, whichever studio their sign-in opens. { ok: false } when the read failed. */
 export async function isStudioOwner(agencyId: string, who: { userId?: string | null; email?: string | null }): Promise<{ ok: true; yes: boolean } | { ok: false }> {
-  const uid = UUID_RE.test(String(who.userId || '')) ? String(who.userId) : '';
-  const email = String(who.email || '').trim().toLowerCase();
-  const by = [uid ? `user_id.eq.${uid}` : '', email ? `email.ilike.${orValue(email)}` : ''].filter(Boolean);
-  if (!UUID_RE.test(agencyId) || !by.length) return { ok: true, yes: false };
-  const r = rowsOk(await svc(`presence_agency_members?agency_id=eq.${agencyId}&role=eq.owner&status=eq.active&or=(${by.join(',')})&select=id,email,user_id&limit=5`).catch(() => null));
+  const by = seatFilter({ userId: UUID_RE.test(String(who.userId || '')) ? String(who.userId) : null, email: String(who.email || '').trim().toLowerCase() || null });
+  if (!UUID_RE.test(agencyId) || !by) return { ok: true, yes: false };
+  const r = rowsOk(await svc(`presence_agency_members?agency_id=eq.${agencyId}&role=eq.owner&status=eq.active&${by}&select=id&limit=1`).catch(() => null));
   if (!r) return { ok: false };
-  // ilike lets a "_" or "%" stand for any letter: only an exact address (or the sign-in) counts
-  return { ok: true, yes: r.some((m) => (uid && String(m.user_id || '') === uid) || (email && String(m.email || '').trim().toLowerCase() === email)) };
+  return { ok: true, yes: r.length > 0 };
 }

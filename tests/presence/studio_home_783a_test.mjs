@@ -12,6 +12,9 @@
 //   - no Reviewer there; a failed read refuses
 //   - removing a teammate ends the seat made there (781), and a seat there opens that site only
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+
+pinClock('2026-12-14T18:00:00Z');   // the seats' dates and the fresh code's minute read one clock
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
