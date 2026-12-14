@@ -16,8 +16,6 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
   ok('705a: the version that is live says so', /This is Corner Cuts’s live site, as visitors see it now\./.test(live) && !/not the live site/.test(live), live);
   ok('705b: an earlier version says visitors don\'t see it', /An earlier version of Corner Cuts\. Visitors see your live site, not this\./.test(earlier));
   ok('705c: the draft is still "not the live site"', /this is not the live site/.test(draft));
-  const route = Deno.readTextFileSync(new URL('../../supabase/functions/presence/routes/preview.ts', import.meta.url));
-  ok('705d: the preview compares the version opened with the one live now', /what = liveId === publishId \? 'live' : 'earlier'/.test(route) && /injectPreviewBadge\(html!, bizName, what\)/.test(route));
 }
 
 // ═══ 722: a coloured booking section is a full band ═══

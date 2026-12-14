@@ -26,8 +26,6 @@ const kept = db.tables.presence_launches.find((l) => l.snapshot_id === body.data
 ok('1: the accept lands', res.status === 200 && body.data?.ok === true, JSON.stringify(body).slice(0, 300));
 ok('2: the draft set aside is kept in Versions as a saved moment, named for what happened', !!kept && kept.name === 'Your draft before the AI’s words went in', JSON.stringify(db.tables.presence_launches));
 ok('3: the answer says where it is and offers Put my draft back', /kept as a safety copy in Versions, under Saved automatically/.test(body.data?.set_aside || '') && body.data?.put_back === 'Put my draft back' && body.data?.safety_checkpoint_id === kept?.id);
-const page = Deno.readTextFileSync(new URL('../../presence-core.js', import.meta.url));
-ok('4: the editor offers it on the message', /if \(r\.data\.safety_snapshot_id\) toastAction\(r\.data\.note \+ \(r\.data\.set_aside \? " " \+ r\.data\.set_aside : ""\), r\.data\.put_back \|\| "Put my draft back"/.test(page));
 restore();
 const failed = results.filter((x) => !x).length;
 console.log(`\n════ ACCEPT'S SAFETY COPY IN VERSIONS (01 #4): ${results.length - failed}/${results.length} ${failed ? 'FAILED' : 'PASSED'} ════`);

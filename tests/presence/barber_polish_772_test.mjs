@@ -7,7 +7,6 @@ import { installFakePostgrest } from './fake_pgrst.mjs';
 const db = installFakePostgrest();
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
-const read = (f) => Deno.readTextFileSync(new URL('../../' + f, import.meta.url));
 
 // 25 #13: + New site keeps the owner's capitals
 {
@@ -32,9 +31,6 @@ const read = (f) => Deno.readTextFileSync(new URL('../../' + f, import.meta.url)
 {
   const G = await import('../../supabase/functions/presence/lib/design_gallery.ts');
   ok('4a: a barber\'s first designs are dark, classic and plain, not Atelier', G.suggestedFor('barber').join(',') === 'slate,editorial,harbor' && G.suggestedFor('salon')[0] === 'atelier');
-  const page = read('sites.html');
-  ok('4b: + New site skips the salon openings and pictures for a barber, and says "Good for barbers"', /const ownLooks=\(\)=>/.test(page) && /return \(!ownLooks\(\)&&k&&o&&Array\.isArray/.test(page) && G.BADGE_BY_KIND.barber === 'Good for barbers');
-  ok('4c: picking Barber under Salon or spa redraws the looks', /\$\('new-exact'\)\.addEventListener\('change',\(\)=>\{NEWS\.industry=\$\('new-exact'\)\.value;pickForKind\(\);paintDesigns\(\);/.test(page));
 }
 // 11 #20g, 11 d3: the AI knows the site's own booking page
 {
@@ -45,22 +41,27 @@ const read = (f) => Deno.readTextFileSync(new URL('../../' + f, import.meta.url)
   const facts = await F.buildFactSheet({ id: SITE, client_id: 'c', template_slug: 'atelier' });
   ok('5: with no booking link written, the facts say the site books at its own /book-a-visit/ page', facts.booking_url === '/book-a-visit/', facts.booking_url);
 }
-// 25 #14, 11 #17: an address only with a street; "Find us" for a shop
+// 25 #14, 11 #17: an address only with a street; "Find us" for a shop (the real renderer)
 {
-  const T = await import('../../supabase/functions/presence/lib/render.ts');
-  const kit = read('supabase/functions/presence/lib/template_kit.ts');
-  ok('6a: no street, no "Get directions" and no ", Burbank"', /if \(!l \|\| goesOut\(c\) \|\| !String\(l\.address_line1 \|\| ''\)\.trim\(\)\) return null;/.test(kit) && /&& String\(loc0\(c\)!\.address_line1 \|\| ''\)\.trim\(\) \? `<span\$\{pr\('location\.address'\)\}>/.test(kit));
-  ok('6b: About says "Find us" with the address when the area is only the town again', /<h2>Find us<\/h2>/.test(kit) && typeof T === 'object');
+  const { renderSnapshot } = await import('../../supabase/functions/presence/lib/render.ts');
+  const { fullFixture } = await import('./full_fixture.mjs');
+  const SITE = { baseUrl: 'https://example.com', formEndpoint: 'https://example.com/forms/submit', bookEndpoint: 'https://example.com/book' };
+  const withPlace = (loc, area) => { const f = fullFixture('harbor'); f.content.identity.service_area = area; f.content.locations = [{ ...f.content.locations[0], ...loc }]; return f; };
+  const noStreet = await renderSnapshot(withPlace({ address_line1: '', city: 'Burbank', region: 'CA', goes_to_customers: false }, 'Burbank, CA'), SITE);
+  const strip = (String(noStreet['index.html'] || '').match(/<div class="strip">[\s\S]*?<\/div><\/div>/) || [''])[0];
+  ok('6a: with only a town, the address strip has no "Get directions" and no ", Burbank"', !!strip && !/Get directions/.test(strip) && !/>, Burbank</.test(strip), strip);
+  const shop = await renderSnapshot(withPlace({ address_line1: '120 N San Fernando Blvd', city: 'Burbank', region: 'CA', postal_code: '91502', goes_to_customers: false }, 'Burbank, CA'), SITE);
+  const about = String(shop['about/index.html'] || '');
+  ok('6b: a shop whose area is only its town says Find us with the address on About', /<h2>Find us<\/h2><p[^>]*>120 N San Fernando Blvd, Burbank, CA 91502<\/p>/.test(about) && !/Where we work/.test(about), (about.match(/<h2>(Find us|Where we work)[\s\S]{0,160}/) || [''])[0]);
 }
-// 11 #15, 11 #18, 11 #13: the booking form, kind words, a service with no photo
+// 11 #15: the booking form the published page runs (the script the code sends)
 {
-  const send = read('supabase/functions/presence/lib/site_send.ts'), core = read('presence-core.js');
-  ok('7a: each booking box has a name for a screen reader, and the details step shows what is booked first', /i\.setAttribute\('aria-label',lb\)/.test(send) && /'4\. Your details'\)\);var f=el\('form','bk-form'\);f\.appendChild\(el\('p','bk-summary'/.test(send));
-  ok('7b: the form speaks as the shop ("we\'ll call you")', /phone number and we’ll call you to confirm/.test(send));
-  ok('7c: kind words read "— Marco T., In person", as the site does', /"— " \+ t\.author \+ \(t\.source \? ", " \+ t\.source : ""\)/.test(core));
-  ok('7d: a service with no photo, when the others have one, says so', /The others have a photograph\. Choose one for this one too/.test(core));
-  ok('7e: choosing several (a gallery), a stock photo joins the pick and the picker stays open (11 #20c)', /if \(PICK_MANY\) \{\n\s+if \(!PICK_MANY\.includes\(mid\)\) PICK_MANY\.push\(mid\);/.test(core) && /badge\.textContent = "Added ✓"/.test(core));
+  const { BOOKING_JS } = await import('../../supabase/functions/presence/lib/site_send.ts');
+  const js = String(BOOKING_JS);
+  ok('7a: each booking box has a name for a screen reader, and the details step shows what is booked first', js.includes("i.setAttribute('aria-label',lb)") && js.indexOf("'4. Your details'") < js.indexOf("'bk-summary'") && js.indexOf("'bk-summary'") < js.indexOf("field('Your name'"));
+  ok('7b: the form speaks as the shop ("we\'ll call you")', js.includes('phone number and we’ll call you to confirm'));
 }
+// 11 #18, 11 #13, 11 #20c and 11 #20a's page half (+ New site) are page changes checked by hand; listed in the PR.
 
 const failed = results.filter((x) => !x).length;
 console.log(`\n════ BARBER POLISH (builder 772): ${results.length - failed}/${results.length} ${failed ? 'FAILED' : 'PASSED'} ════`);

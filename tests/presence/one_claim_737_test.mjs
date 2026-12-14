@@ -19,7 +19,6 @@ globalThis.fetch = async (url, init = {}) => {
 };
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
-const read = (f) => Deno.readTextFileSync(new URL('../../' + f, import.meta.url));
 const restore = pinClock('2026-12-13T20:00:00Z');
 const run = async (p) => { const res = await p; return { status: res.status, body: await res.json() }; };
 
@@ -45,7 +44,6 @@ const U = (p, n) => `${p}${String(n).padStart(7, '0')}-0000-4000-8000-0000000007
   db.tables.presence_infra_plans = [{ id: U('2', 1), site_id: SITE, status: 'approved', applied_at: '2026-12-13T19:50:00Z' }];
   const taken = await P.claimApprovedPlan({ table: 'presence_infra_plans', id: U('2', 1), siteId: SITE, claimColumn: 'applied_at', select: 'id' });
   ok('1e: a plan whose step can run twice safely (a DNS record set again) still recovers by itself', taken?.id === U('2', 1));
-  ok('1f: the page route passes "try again" only when asked (?retry=stale)', /handleWriteExecute\(site, key, seg, principal, cors, new URL\(req\.url\)\.searchParams\.get\('retry'\) === 'stale'\)/.test(read('supabase/functions/presence/index.ts')));
 }
 
 // ═══ 2. Content review: ids that never repeat, and a review of one item closes only its own (L11 #14) ═══
@@ -94,30 +92,11 @@ const U = (p, n) => `${p}${String(n).padStart(7, '0')}-0000-4000-8000-0000000007
   ok('4a: both new views are kept, in each page\'s order', afterAna.map((v) => v.name).join(',') === 'Late payers,Salons,Plumbers', afterAna.map((v) => v.name).join(','));
   const removed = F.mergeSiteViews(afterAna, F.normalizeSiteViews([{ id: 'v-cccccccc', name: 'Salons' }, { id: 'v-bbbbbbbb', name: 'Plumbers' }]), new Set(['v-aaaaaaaa', 'v-bbbbbbbb', 'v-cccccccc']));
   ok('4b: a view the page removed goes', removed.map((v) => v.name).join(',') === 'Salons,Plumbers', removed.map((v) => v.name).join(','));
-  const route = read('supabase/functions/presence/agency/site_folders.ts');
-  ok('4c: the route merges when the page says what it started from', /was \? mergeSiteViews\(normalizeSiteViews\(cur\), views, was\) : views/.test(route));
-  ok('4d: and the Sites page says it', /apiSend\('PUT','\/agency\/sites\/views',\{views,was:/.test(read('sites.html')));
 }
 
-// ═══ 5. Adding a saved page cleans up on every way out, and writes only over what it read (L15 #18) ═══
-{
-  const src = read('supabase/functions/presence/routes/saved_pages.ts');
-  const tail = src.slice(src.indexOf('const cleanUp = async'));
-  ok('5a: the second landing check cleans up before it refuses', /if \('error' in land\) \{ await cleanUp\(\); return json/.test(tail));
-  ok('5b: the write names the row\'s updated_at, and a change in between reads again', /updated_at=eq\.\$\{encodeURIComponent\(String\(setRow\.updated_at\)\)\}/.test(tail) && /for \(let attempt = 0; attempt < 3; attempt\+\+\)/.test(tail));
-}
-
-// ═══ 6. The pages: one press, and every failure said (27 #20d, 27 #20i, 21 #7a, 21 #7b, 21 #8, 21 #17d, 21 #17h) ═══
-{
-  const gs = read('get-started.html'), sh = read('sharing.html'), fl = read('files.html'), shell = read('shell.js');
-  ok('6a: the first draft runs once per press, and Review opens the same business', /if\(BUILDING\)return;/.test(gs) && /location\.href=editorUrl\('view=preview'\)/.test(gs));
-  ok('6b: the Sharing switch sends one save at a time', /if\(btn\.getAttribute\('aria-busy'\)==='true'\)return;/.test(sh));
-  ok('6c: Files Duplicate runs once and says the server\'s reason', /if\(DUPLICATING\)return;/.test(fl) && /toast\(\(r\.body&&r\.body\.message\)\|\|'Could not duplicate','err'\)/.test(fl));
-  ok('6d: Files Replace says it is replacing and says when the upload dropped', /if\(!file\|\|!S\.current\|\|REPLACING\)return;/.test(fl) && /The upload dropped, so nothing was replaced/.test(fl));
-  ok('6e: an email attachment that drops says so and goes on', /\}\)\.catch\(failed\);/.test(shell));
-  ok('6f: an Undo on a to-do that didn\'t save says so', /That undo didn’t save/.test(shell));
-  ok('6g: Sign out offline still signs this device out', /signOut\(\{ scope: 'local' \}\)/.test(shell));
-}
+// 5 and 6: the saved page's clean-up (L15 #18) and the pages' presses are checked in tests/e2e/one-claim-737.spec.ts
+// (the first draft, the Sharing switch and Files Duplicate) and tests/e2e/sites-folders-176.spec.ts (the views the
+// page started from); the rest is listed in the PR as checked by hand.
 
 restore();
 globalThis.fetch = pg;

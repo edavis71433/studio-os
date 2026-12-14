@@ -39,8 +39,14 @@ const run = async (p) => { const res = await p; return { status: res.status, bod
 
 // ═══ 3. Saving one branding field keeps the rest (L02 #19d) ═══
 {
-  const src = Deno.readTextFileSync(new URL('../../supabase/functions/presence/agency/routes.ts', import.meta.url));
-  ok('3a: the branding save puts the fields sent into the branding as stored now', /body: JSON\.stringify\(\{ branding: \{ \.\.\.had, \.\.\.branding \} \}\)/.test(src) && /select=branding&limit=1`\);\n\s+if \(!cur\.ok/.test(src));
+  const { handleAgency } = await import('../../supabase/functions/presence/agency/routes.ts');
+  const AG = 'a7580000-0000-4000-8000-0000000000a9';
+  db.tables.presence_agencies = [{ id: AG, name: 'Bright Studio', branding: { display_name: 'Bright Studio', color_accent: '#5b3fa0', report_footer: 'Made with care' } }];
+  const member = { agency_id: AG, member_id: 'b7580000-0000-4000-8000-0000000000a9', email: 'owner@example.com', role: 'owner', agency_name: 'Bright Studio', plan: 'agency', branding: {} };
+  const req = new Request('https://fn.example/functions/v1/presence/agency/branding', { method: 'PUT', body: JSON.stringify({ portal_note: 'Ask us anything.' }), headers: { 'Content-Type': 'application/json' } });
+  const r = await run(handleAgency(req, '/agency/branding', 'PUT', member, { kind: 'member' }, {}));
+  const now = db.tables.presence_agencies[0].branding;
+  ok('3a: saving one branding field keeps the rest', r.status === 200 && now.portal_note === 'Ask us anything.' && now.display_name === 'Bright Studio' && now.color_accent === '#5b3fa0' && now.report_footer === 'Made with care', JSON.stringify(now));
 }
 
 // ═══ 4. A project for another studio's customer is refused before anything is saved (22 #21d) ═══
