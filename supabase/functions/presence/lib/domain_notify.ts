@@ -134,10 +134,11 @@ export async function announceLiveOnce(site: { id: string; client_id?: string | 
     if (seen && seen.domain === domain) return false;   // the usual case: told already, nothing written
     let fresh = false, before: unknown = null;
     const r = await updateReservedJson(site.id, RESERVED_NAMES.domainLive, (cur) => {
-      const c = cur as { domain?: string; at?: string } | null;
-      fresh = !(c && c.domain === domain);
+      const c = cur as { domain?: string; at?: string; retry?: { domain?: string; tries?: number } } | null;
+      // PR 703 review S10: after three tries that all failed for this domain, it stops asking
+      fresh = !(c && c.domain === domain) && !(c && c.retry && c.retry.domain === domain && Number(c.retry.tries) >= 3);
       before = c;
-      return fresh ? { domain, at: nowIso } : c;
+      return fresh ? { domain, at: nowIso, ...(c && c.retry && c.retry.domain === domain ? { retry: c.retry } : {}) } : c;
     }, 'system');
     if (r === null || !fresh) return false;
     const sent = await tellOwnerAndStudio(site, domainChangeEmail('live', { domain }), 'domain-live');
@@ -146,8 +147,11 @@ export async function announceLiveOnce(site: { id: string; client_id?: string | 
     // the next check tries again (the mark still stops two checks at once sending twice).
     if (sent.tried && (sent.tried.client || sent.tried.studio) && !sent.client && !sent.studio) {
       await updateReservedJson(site.id, RESERVED_NAMES.domainLive, (cur) => {
-        const c = cur as { domain?: string; at?: string } | null;
-        return c && c.domain === domain && c.at === nowIso ? (before ?? {}) : c;
+        const c = cur as { domain?: string; at?: string; retry?: { domain?: string; tries?: number } } | null;
+        if (!(c && c.domain === domain && c.at === nowIso)) return c;
+        const b = (before ?? {}) as { retry?: { domain?: string; tries?: number } };
+        const tries = (b.retry && b.retry.domain === domain ? Number(b.retry.tries) || 0 : 0) + 1;
+        return { ...b, retry: { domain, tries } };
       }, 'system').catch(() => null);
       return false;
     }

@@ -162,11 +162,13 @@ export function drawPin(rgba: Uint8Array, w: number, h: number, px: number, py: 
 export const mapKey = (address: string) => String(address || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 300);
 
 /** Where an address is, from OpenStreetMap's address lookup: the first answer, or null. */
-export async function findAddress(address: string, fetcher: typeof fetch = fetch): Promise<{ lat: number; lon: number } | null> {
+export async function findAddress(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ lat: number; lon: number } | null> {
   const q = String(address || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   if (!q) return null;
+  // PR 703 review S4: the location's country, so a street that exists elsewhere isn't pinned there
+  const cc = /^[a-z]{2}$/i.test(String(country || '').trim()) ? `&countrycodes=${String(country).trim().toLowerCase()}` : '';
   try {
-    const r = await fetcher(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+    const r = await fetcher(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0${cc}&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
     if (!r.ok) { await r.body?.cancel().catch(() => {}); return null; }
     const j = await r.json().catch(() => null);
     const hit = Array.isArray(j) ? j[0] : null;
@@ -177,8 +179,8 @@ export async function findAddress(address: string, fetcher: typeof fetch = fetch
 
 /** The map picture for an address: found, its tiles fetched (three at a time, 8 seconds each,
  *  2 MB at most each), put together with the pin, as a PNG. An error in words when it can't be. */
-export async function drawPlaceMap(address: string, fetcher: typeof fetch = fetch): Promise<{ png: Uint8Array; lat: number; lon: number } | { error: string }> {
-  const at = await findAddress(address, fetcher);
+export async function drawPlaceMap(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ png: Uint8Array; lat: number; lon: number } | { error: string }> {
+  const at = await findAddress(address, fetcher, country);
   if (!at) return { error: 'not_found' };
   const frame = mapFrame(at.lon, at.lat);
   const got: Array<{ width: number; height: number; rgba: Uint8Array } | null> = new Array(frame.tiles.length).fill(null);
@@ -192,6 +194,7 @@ export async function drawPlaceMap(address: string, fetcher: typeof fetch = fetc
       } catch { /* a tile that doesn't come is left plain */ }
     }));
   }
-  if (got.filter(Boolean).length < Math.ceil(frame.tiles.length / 2)) return { error: 'tiles' };
+  // PR 703 review S5: every tile, or none kept: a half-grey map was saved once and never drawn again
+  if (got.some((t) => !t)) return { error: 'tiles' };
   return { png: await encodePng(MAP_W, MAP_H, composeMap(frame, got)), lat: at.lat, lon: at.lon };
 }

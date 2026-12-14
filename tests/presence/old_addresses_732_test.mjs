@@ -24,6 +24,8 @@ const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p 
   const head = R.parseRedirectList('Old URL,New URL\n/about-us,/about/');
   ok('L08 #9: a real heading is still left out', head.pairs.length === 1 && head.pairs[0].from === '/about-us', JSON.stringify(head.pairs));
   ok('L08 #9: so is "from, to"', R.parseRedirectList('from\tto\n/a\t/b').pairs.length === 1);
+  ok('S8 (PR 703 review): a heading left out is said in the plan, never silently', head.problems.some((p) => p.line === 1 && /heading and left out/.test(p.reason)));
+  ok('S8: a first pair where only one cell reads like a heading is kept ("where we are, about")', R.parseRedirectList('where we are, about\n/x,/y').pairs.length === 2);
   const long = R.parseRedirectList(Array.from({ length: 1200 }, (_, i) => `/old-${i + 1},/new/`).join('\n'));
   const said = long.problems.find((p) => /200 more lines/.test(p.reason));
   ok('L08 #9: past 1,000 lines, the lines not read are counted and said', long.pairs.length === 1000 && !!said, JSON.stringify(long.problems.slice(0, 2)));

@@ -50,6 +50,14 @@ const read = (f) => Deno.readTextFileSync(new URL('../../' + f, import.meta.url)
   const third = await announceLiveOnce({ id: SITE, client_id: CLIENT }, 'bakery.example', '2026-12-13T20:00:00Z');
   globalThis.fetch = inner;
   ok('L05 #15c: a "website is live" email that failed is tried again at the next check, and then only once', first === false && second === true && third === false && sends >= 2, JSON.stringify({ first, second, third, sends }));
+  // PR 703 review S10: an address that fails every time is tried three times, then left
+  const SITE2 = '9b9b9b9c-1111-4222-8333-444455556666';
+  db.tables.presence_sites.push({ id: SITE2, client_id: CLIENT });
+  let tries = 0;
+  globalThis.fetch = async (url, init = {}) => { const u = String(url); if (u.startsWith('https://api.resend.com/emails')) { tries++; return new Response('{"message":"bounced"}', { status: 500 }); } if (u.startsWith('https://api.resend.com/domains')) return new Response('{"data":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } }); return inner(url, init); };
+  for (let k = 0; k < 6; k++) await announceLiveOnce({ id: SITE2, client_id: CLIENT }, 'bakery2.example', `2026-12-13T2${k}:00:00Z`);
+  globalThis.fetch = inner;
+  ok('S10: a "website is live" email that always fails is tried three times, not at every check', tries === 3, String(tries));
 }
 
 // L06 #12: the only Google listing is this business's only when its website is not another's

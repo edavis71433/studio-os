@@ -145,6 +145,13 @@ const kept = () => { const row = (db.tables.presence_sales_templates || []).find
   ok('L15 #9: the page itself still comes in, its two photos counted as left out', b.status === 200 && b.body?.data?.results?.[0]?.state === 'in' && b.body.data.results[0].photos_left_out === 2, JSON.stringify(b.body?.data?.results?.[0]));
 }
 
+{
+  // PR 703 review S1: a press cut off after the done mark but before the forwards: pressing again restores them
+  db.tables.presence_redirects = [];
+  const b = await bring(['/blog/spring-menu']);
+  ok('S1: a page already in has its old address forwarded again when it was lost', b.status === 200 && b.body?.data?.results?.[0]?.state === 'already' && (db.tables.presence_redirects || []).some((r) => r.from_path.replace(/\/$/, '') === '/blog/spring-menu'), JSON.stringify(db.tables.presence_redirects));
+}
+
 const failed = results.filter((r) => !r.p);
 console.log(`\n════ BRINGING IN AN OLD SITE, ITEM 731: ${results.length - failed.length}/${results.length} ${failed.length ? 'FAILED' : 'PASSED'} ════`);
 if (failed.length) Deno.exit(1);

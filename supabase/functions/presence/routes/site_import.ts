@@ -157,6 +157,7 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
   const known = new Map<string, string>(Object.entries(done).filter(([, d]) => d.kind !== 'post').map(([p, d]) => [knownKey(p), d.slug]));
   const results: Array<Record<string, unknown>> = [];
   const forwards: string[] = [];
+  let fwSaved = 0;
   // item 731 (L15 #8): what came in is saved after each page, merged with what is there now (another
   // press may have saved since this one read it), so a press cut off part-way keeps what it did
   const saveDone = () => updateReservedJson(site.id, RESERVED_NAMES.siteImport, (cur) => {
@@ -165,7 +166,13 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
   }, principal.email || principal.userId || 'studio').catch(() => null);
   for (const url of urls) {
     const path = new URL(url).pathname;
-    if (done[path]) { results.push({ url, path, state: 'already', kind: done[path].kind, slug: done[path].slug }); continue; }
+    if (done[path]) {
+      // PR 703 review S1: a press cut off between a page's done mark and its forward left the old address
+      // with none; its forward is offered again (addForwards never adds one twice)
+      const d = done[path], to = d.kind === 'post' ? `/updates/${d.slug}/` : d.kind === 'home' ? '/' : `/${d.slug}/`;
+      if (d.kind === 'post' || path.replace(/\/?$/, '/') !== to) forwards.push(`${path}  ${to}`);
+      results.push({ url, path, state: 'already', kind: d.kind, slug: d.slug }); continue;
+    }
     const page = await fetchPublic(url, guard, { ua: UA, accept: 'text/html,*/*;q=0.5', timeoutMs: 8000, maxBytes: 2 * 1024 * 1024 }).catch(() => null);
     if (!page || page.status !== 200 || !looksLikeHtml(page.text)) { results.push({ url, path, state: 'unread', message: 'That page didn’t answer just now.' }); continue; }
     const read = readOldPage(page.text, page.url || url);
@@ -200,7 +207,9 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
       // the old address forwards to its page here whenever the two differ: a folder (/work/x),
       // a capital letter, a built-in page's name taken; the old home page's to Home
       const to = kind === 'home' ? '/' : `/${saved.slug}/`;
-      if (path.replace(/\/?$/, '/') !== to) forwards.push(`${path}  ${to}`);
+      // PR 703 review S1: the forward is saved before the page is marked done, so a cut-off press never
+      // keeps a page whose old address forwards nowhere
+      if (path.replace(/\/?$/, '/') !== to) fwSaved += await addForwards(site, [`${path}  ${to}`]);
       done[path] = { kind, slug: saved.slug, at: new Date().toISOString() };
       await saveDone();
       known.set(knownKey(path), saved.slug);
@@ -217,7 +226,7 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
         status: 'published', published_at: read.date || new Date().toISOString(), noindex: false, ...(hero ? { hero_media_id: hero } : {}),
       }) }).catch(() => null);
       if (!w || !w.ok || !rows(w)[0]) { results.push({ url, path, state: 'failed', kind, message: 'That post didn’t save. Try it again.' }); continue; }
-      forwards.push(`${path}  /updates/${slug}/`);
+      fwSaved += await addForwards(site, [`${path}  /updates/${slug}/`]);   // S1: before the done mark
       done[path] = { kind, slug, at: new Date().toISOString() };
       await saveDone();
       room = { ...room, posts: room.posts - 1 };
@@ -225,7 +234,7 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
       results.push({ url, path, state: 'in', kind, slug, title, date: read.date, photos: ids.size, photos_new: photosNew, photos_left_out: photosLeftOut, ...(text.cut ? { cut: true, message: 'That post was long: its first 19,000 characters came in. Add the rest by hand.' } : {}) });
     }
   }
-  const fw = forwards.length ? await addForwards(site, forwards) : 0;
+  const fw = fwSaved + (forwards.length ? await addForwards(site, forwards) : 0);
   const pages = results.filter((r) => r.state === 'in' && r.kind !== 'post').length, posts = results.filter((r) => r.state === 'in' && r.kind === 'post').length;
   if (pages || posts) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Brought in ${[pages ? `${pages} page${pages === 1 ? '' : 's'}` : '', posts ? `${posts} post${posts === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')} from ${o.host}`, principal, provenance: 'human', fields: ['pages', 'posts'] }).catch(() => {});
   return json({ data: { results, forwards: fw, room } }, 200, cors);

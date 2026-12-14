@@ -7,12 +7,17 @@
 // that goes to its customers shows no map of its base. The owner can delete the photo in Files:
 // that address is then not drawn again.
 import { svc } from './db.ts';
-import { readReservedJson, updateReservedJson, RESERVED_NAMES } from './reserved_store.ts';
+import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from './reserved_store.ts';
+import { rateAllow } from './ratelimit.ts';
+
+/** PR 703 review S3: OpenStreetMap's lookup allows one request a second at most, for everyone; maps are
+ *  drawn at most this many an hour across every site (each is one lookup and up to 12 tiles). */
+export const MAP_DRAWS_PER_HOUR = 20;
 import { drawPlaceMap, mapKey, MAP_W, MAP_H } from './map_picture.ts';
 
 export const PLACE_MAP_RETRY_MS = 24 * 3600 * 1000, PLACE_MAP_CLAIM_MS = 3 * 60 * 1000;
 export interface PlaceMapNote { address: string; media_id?: string; lat?: number; lon?: number; drawn_at?: string; failed_at?: string; reason?: string; drawing_at?: string }
-type Loc = { address_line1?: string | null; address_line2?: string | null; city?: string | null; region?: string | null; postal_code?: string | null; goes_to_customers?: boolean | null } | null | undefined;
+type Loc = { address_line1?: string | null; address_line2?: string | null; city?: string | null; region?: string | null; postal_code?: string | null; country?: string | null; goes_to_customers?: boolean | null } | null | undefined;
 
 /** The address the map is drawn on: the main location's street, town, region and postcode; ''
  *  when it has no street, or the business goes to its customers. Pure. */
@@ -38,12 +43,14 @@ export function placeMapDue(note: PlaceMapNote | null | undefined, address: stri
  *  it (nothing is drawn on a guess). Never throws. */
 export async function ensurePlaceMap(siteId: string, nowMs = Date.now(), fetcher: typeof fetch = fetch): Promise<'drawn' | 'kept' | 'skipped' | 'failed'> {
   try {
-    const locQ = await svc(`presence_locations?site_id=eq.${siteId}&order=created_at.asc&limit=1&select=address_line1,address_line2,city,region,postal_code,goes_to_customers`).catch(() => null);
+    const locQ = await svc(`presence_locations?site_id=eq.${siteId}&order=created_at.asc&limit=1&select=address_line1,address_line2,city,region,postal_code,country,goes_to_customers`).catch(() => null);
     if (!locQ || !locQ.ok || !Array.isArray(locQ.json)) return 'skipped';
     const address = placeMapAddress(locQ.json[0]);
     if (!address) return 'skipped';
-    const note = await readReservedJson(siteId, RESERVED_NAMES.placeMap).catch(() => undefined) as PlaceMapNote | null | undefined;
-    if (note === undefined || !placeMapDue(note, address, nowMs)) return 'kept';
+    // PR 703 review S6: a failed read of the note stops here, rather than reading as "no map yet"
+    const note = await readReservedJsonOrThrow(siteId, RESERVED_NAMES.placeMap).catch(() => undefined) as PlaceMapNote | null | undefined;
+    if (note === undefined) return 'skipped';
+    if (!placeMapDue(note, address, nowMs)) return 'kept';
     // the owner deleted this address's map in Files: it isn't drawn again
     const gone = await svc(`presence_media?site_id=eq.${siteId}&collection=eq.map&deleted_at=not.is.null&select=metadata&limit=50`).catch(() => null);
     if (!gone || !gone.ok) return 'skipped';
@@ -52,7 +59,9 @@ export async function ensurePlaceMap(siteId: string, nowMs = Date.now(), fetcher
     const stamp = new Date(nowMs).toISOString();
     const claimed = await updateReservedJson(siteId, RESERVED_NAMES.placeMap, (cur) => (placeMapDue(cur as PlaceMapNote | null, address, nowMs) ? { address, drawing_at: stamp } : cur), 'system').catch(() => null) as PlaceMapNote | null;
     if (!claimed || claimed.drawing_at !== stamp || mapKey(claimed.address) !== mapKey(address)) return 'kept';
-    const drawn = await drawPlaceMap(address, fetcher);
+    // S3: past the hour's draws for every site, wait (the claim lapses in three minutes; a later preview asks again)
+    if (!(await rateAllow('osm-map-draws', MAP_DRAWS_PER_HOUR, 3600))) return 'skipped';
+    const drawn = await drawPlaceMap(address, fetcher, String(locQ.json[0]?.country || ''));
     const fail = (reason: string) => updateReservedJson(siteId, RESERVED_NAMES.placeMap, () => ({ address, failed_at: new Date(nowMs).toISOString(), reason }), 'system').catch(() => null);
     if ('error' in drawn) { await fail(drawn.error); return 'failed'; }
     const { importImage } = await import('./media.ts');

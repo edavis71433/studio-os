@@ -101,6 +101,13 @@ else {
   ok('the map is drawn: 768 by 432, the red pin over the spot, a white dot in its head', !!pic && pic.width === 768 && pic.height === 432 && red[0] > 180 && red[1] < 120 && dot[0] > 240 && dot[1] > 240, JSON.stringify({ red, dot }));
   ok('one address lookup and the tiles, each saying who asks', asked.filter((a) => /nominatim/.test(a.u)).length === 1 && asked.filter((a) => /tile\.openstreetmap/.test(a.u)).length === f.tiles.length && asked.every((a) => /StudioOS-Map/.test(a.ua)), JSON.stringify(asked.length));
   ok('an address the lookup can’t find draws nothing', (await MP.drawPlaceMap('nowhere at all', async () => new Response('[]', { status: 200 }))).error === 'not_found');
+  // PR 703 review S4, S5: the country goes with the lookup; a tile that doesn't come keeps no map
+  let lookupUrl = '';
+  await MP.drawPlaceMap('123 Olive Ave, Burbank, CA 91502', async (url, init) => { if (/nominatim/.test(String(url))) lookupUrl = String(url); return fetcher(url, init); }, 'US');
+  ok('S4: the lookup names the location’s country', /&countrycodes=us&/.test(lookupUrl), lookupUrl);
+  let n = 0;
+  const gap = await MP.drawPlaceMap('123 Olive Ave, Burbank, CA 91502', async (url, init) => (/tile\./.test(String(url)) && ++n === 2 ? new Response('', { status: 503 }) : fetcher(url, init)));
+  ok('S5: with one tile missing, no half-grey map is made (it is tried again later)', gap.error === 'tiles', JSON.stringify(Object.keys(gap)));
 }
 
 // ═══ kept: drawn once per address, in Files, and the draft reads it ═══
@@ -137,6 +144,15 @@ else {
   ok('a map the owner deleted is not drawn again', (await PM.ensurePlaceMap(SITE, now + 50 * 3600_000, fetcher)) === 'kept');
   db.tables.presence_locations[0] = { ...loc, goes_to_customers: true };
   ok('a business that goes to its customers gets no map', (await PM.ensurePlaceMap(SITE, now + 80 * 3600_000, fetcher)) === 'skipped');
+  // PR 703 review S6, S3: a failed read of the note, or the hour's draws used up, draws nothing
+  db.tables.presence_locations[0] = { ...loc, address_line1: '77 Pine St' };
+  const keep2 = globalThis.fetch, before = lookups;
+  globalThis.fetch = async (url, init = {}) => (String(url).includes('presence_sales_templates') && (init.method || 'GET') === 'GET' ? new Response('{"message":"timeout"}', { status: 500 }) : keep2(url, init));
+  const r6 = await PM.ensurePlaceMap(SITE, now + 90 * 3600_000, fetcher);
+  globalThis.fetch = async (url, init = {}) => (new URL(String(url)).pathname === '/rest/v1/rpc/rate_hit' ? new Response('false', { status: 200, headers: { 'Content-Type': 'application/json' } }) : keep2(url, init));
+  const r3 = await PM.ensurePlaceMap(SITE, now + 91 * 3600_000, fetcher);
+  globalThis.fetch = keep2;
+  ok('S6: a failed read of the note draws nothing; S3: past the hour’s draws, nothing is looked up', r6 === 'skipped' && r3 === 'skipped' && lookups === before, JSON.stringify({ r6, r3, lookups: lookups - before }));
   globalThis.fetch = inner;
 }
 

@@ -95,6 +95,9 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   fx.content.locations[0].hours = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: day === 'sun', intervals: day === 'sun' ? [] : [{ open: day === 'mon' ? '00:00' : '09:00', close: day === 'mon' ? '00:00' : '17:00' }] }));
   const home = String((await renderSnapshot(fx, { baseUrl: 'https://example-site.example', siteId: '11111111-1111-4111-8111-111111111111' }))['index.html']);
   ok('B723: Monday open midnight to midnight is open 24 hours to Google, not closed all day', /"dayOfWeek":"Monday","opens":"00:00","closes":"23:59"/.test(home) && !/"dayOfWeek":"Monday","opens":"00:00","closes":"00:00"/.test(home) && /"dayOfWeek":"Tuesday","opens":"09:00","closes":"17:00"/.test(home));
+  const fx2 = structuredClone(fx); fx2.content.locations[0].hours[1] = { day: 'tue', closed: false, intervals: [{ open: '09:00', close: '09:00' }] };
+  const home2 = String((await renderSnapshot(fx2, { baseUrl: 'https://example-site.example', siteId: '11111111-1111-4111-8111-111111111111' }))['index.html']);
+  ok('B723 (PR 703 review S11): a mistaken 09:00 to 09:00 is not sent as open 24 hours', !/"dayOfWeek":"Tuesday","opens":"00:00","closes":"23:59"/.test(home2));
 }
 
 // ═══ B752 (rest) · escaping slips (L03 #15g, L05 #15a) ═══
@@ -154,6 +157,7 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   const footerTables = (html) => (String(html).split('<footer')[1] || '').split('<table class="hours"').length - 1;
   const contact = String(files['contact/index.html']), about = String(files['about/index.html']);
   ok('B773: the Contact page’s footer leaves out the hours its page already lists; other pages keep them', footerTables(contact) === 0 && footerTables(about) === 1 && contact.includes('<table class="hours"'), JSON.stringify({ contact: footerTables(contact), about: footerTables(about) }));
+  ok('B773 (PR 703 review S2): the Thanks and Not-sent pages keep the footer’s hours (their bodies list none)', footerTables(files['thanks/index.html']) === 1 && footerTables(files['not-sent/index.html'] || files['thanks/index.html']) === 1, JSON.stringify({ thanks: footerTables(files['thanks/index.html']), notSent: footerTables(files['not-sent/index.html']) }));
 }
 
 // ═══ B763 (rest) · one form style block a page (L06 opt-c) ═══

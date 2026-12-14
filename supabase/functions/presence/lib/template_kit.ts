@@ -370,7 +370,7 @@ export function areaServedOf(area: unknown): string {
 /** Builder item 723 (review Dec 13, 02 #11e): a time that opens and closes at the same minute is the
  *  whole day ("midnight to midnight"). Google reads opens 00:00, closes 00:00 as closed all day, while
  *  the page said Open now; it reads 00:00 to 23:59 as open 24 hours. Pure. */
-const allDay = (i: { open: string; close: string }): { opens: string; closes: string } => (i.open === i.close ? { opens: '00:00', closes: '23:59' } : { opens: i.open, closes: i.close });
+const allDay = (i: { open: string; close: string }): { opens: string; closes: string } => (i.open === i.close && i.open === '00:00' ? { opens: '00:00', closes: '23:59' } : { opens: i.open, closes: i.close });   // PR 703 review S11: only midnight to midnight
 
 function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, reservations: boolean, picture = ''): object {
   const l = loc0(c);   // may be null on a brand-new/empty draft — must not crash the render
@@ -533,8 +533,9 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   // there's a number to dial, unless the owner turned the style setting call_button off
   const dial = x.tokens.call_button === 'off' ? '' : dialable(c);
   const shownTel = (loc0(c)?.phone || i.phone || '').trim();
-  // builder item 773 (review Dec 13, 02 #15): the Contact page lists the hours in its body, so its footer doesn't again
-  const footHours = (c.settings?.footer?.hours !== false) && loc0(c) && o.active !== 'contact' ? hoursTable(c, 'Hours') : '';
+  // builder item 773 (review Dec 13, 02 #15): the Contact page lists the hours in its body, so its footer doesn't
+  // again; keyed on that page itself (PR 703 review S2: Thanks and Not-sent share its menu mark, not its hours)
+  const footHours = (c.settings?.footer?.hours !== false) && loc0(c) && o.path !== '/contact/' ? hoursTable(c, 'Hours') : '';
   // Builder item 476: two more header styles. 'button': the site's main action at the end of the row (on a phone
   // the Call button and the menu stand in); 'over': on Home, the header lies over a dark welcome photo
   const style = c.settings?.nav_style;

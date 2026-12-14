@@ -53,7 +53,8 @@ const looksLikeAddress = (v: string) => /^(https?:\/\/|\/|www\.)/i.test(v) || /^
  *  no slash, dot, hyphen or underscore in either cell, and a heading's word in one ("Old URL",
  *  "from", "Where it goes"). "about-us, about" is a pair of bare names, old addresses everywhere else. */
 const HEADING_WORD = /\b(?:old|new|url|urls|from|to|address|addresses|link|links|path|paths|page|pages|redirect|redirects|forward|forwards|source|destination|target|before|after|where|goes)\b/i;
-const looksLikeHeading = (cells: string[]) => cells.length >= 2 && cells.slice(0, 2).every((c) => !looksLikeAddress(c) && !/[/.\-_]/.test(c)) && cells.slice(0, 2).some((c) => HEADING_WORD.test(c));
+// (PR 703 review S8: both cells must read as a heading's words, and a line left out says so in the plan)
+const looksLikeHeading = (cells: string[]) => cells.length >= 2 && cells.slice(0, 2).every((c) => !looksLikeAddress(c) && !/[/.\-_]/.test(c) && HEADING_WORD.test(c));
 
 /** Read a pasted list or a CSV file's text. A first line that reads as a heading ("Old URL,
  *  New URL") is left out; a line starting with # is a note. Past IMPORT_MAX_LINES, the lines not
@@ -68,7 +69,7 @@ export function parseRedirectList(text: unknown): { pairs: ImportPair[]; problem
     const t = raw.trim();
     if (!t || t.startsWith('#')) return;
     const cells = splitLine(t);
-    if (first) { first = false; if (looksLikeHeading(cells)) return; }
+    if (first) { first = false; if (looksLikeHeading(cells)) { problems.push({ line: i + 1, text: t.slice(0, 200), reason: 'Read as the list’s heading and left out. If it is an old address and where it goes, put a heading line above it.' }); return; } }
     if (cells.length < 2) { problems.push({ line: i + 1, text: t.slice(0, 200), reason: 'Needs two addresses: the old one, then where it goes now.' }); return; }
     pairs.push({ line: i + 1, from: cells[0], to: cells[1] });
   });
