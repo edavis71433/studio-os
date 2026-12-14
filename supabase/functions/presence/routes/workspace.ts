@@ -75,8 +75,6 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
 import { alertOwner } from '../lib/security_alerts.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
-import { retainerPayments } from '../lib/invoice_billing.ts';   // sales item 332
-import { RETURNED_SELECT, returnedPayments } from '../lib/money_returns.ts';   // sales item 343
 
 /** The ONLY routes a client_reviewer (the client portal audience) may reach.
  *  Everything else in the client gate is 403 for a reviewer — so the simplified
@@ -931,6 +929,8 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // counted. The last 7 days, as the Inbox's row has always been; null when a read fails.
   let money_week: { cents: number; count: number; at: string; back_cents?: number } | null = null;
   if (seesFull) {
+    // builder 505: the billing and money-back helpers (sales items 332, 343) load here, when used, not at every wake
+    const [{ retainerPayments }, { RETURNED_SELECT, returnedPayments }] = await Promise.all([import('../lib/invoice_billing.ts'), import('../lib/money_returns.ts')]);
     const sinceMs = Date.now() - 7 * 86_400_000, since = encodeURIComponent(new Date(sinceMs).toISOString());
     // sales item 343 (04 #11): money that went back this week comes off, as Home's Money in takes it off
     const [inv, ret, back] = await Promise.all([
