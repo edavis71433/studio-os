@@ -358,6 +358,9 @@ async function notesTidy(b: any, jwt: string, site: SiteRow, principal: Principa
   if (!notes) return say(422, 'validation', 'Type, paste or dictate your notes first.', cors);
   const g = await gate(jwt, site, principal, cors);
   if (g instanceof Response) return g;
+  // PR 704 review, S2: the place held in the day's count is given back if anything below throws (once recorded it
+  // is no longer a hold, and this does nothing)
+  try {
   const today = typeof b?.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : new Date().toISOString().slice(0, 10);
   const m = notesMessages(notes, { who: typeof b?.who === 'string' ? b.who : '', what: typeof b?.what === 'string' ? b.what : 'call', today });
   const asked = await askClaude(m.system, m.user, 700);
@@ -366,6 +369,7 @@ async function notesTidy(b: any, jwt: string, site: SiteRow, principal: Principa
   await record(g.payer, 'draft', key ? `notes:${key}:${b[key]}` : 'notes', null, asked.cents, !!got, principal, g.hold);
   if (!got) return say(502, asked.ok || asked.why !== 'refusal' ? 'ai_failed' : 'ai_refused', 'Couldn’t tidy your notes just now. They’re as you left them.', cors);
   return json({ data: { note: got.note, todo: got.todo, check: got.check, cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }
 }
 
 // ── POST /sales/ai/draft ──────────────────────────────────────────────────────────────
@@ -378,6 +382,9 @@ export async function handleAiDraft(req: Request, jwt: string, site: SiteRow, pr
   if (kind !== 'record' && kind !== 'proposal' && !UUID_RE.test(String(b?.id || ''))) return say(422, 'validation', 'Say which message the reply is for.', cors);
   const g = await gate(jwt, site, principal, cors);
   if (g instanceof Response) return g;
+  // PR 704 review, S2: the place held in the day's count is given back if anything below throws (once recorded it
+  // is no longer a hold, and this does nothing)
+  try {
   const got = kind === 'enquiry' ? await enquiryFacts(site, String(b.id))
     : kind === 'support' ? await supportFacts(jwt, site, principal, String(b.id))
     : await recordFacts(jwt, site, principal, g.payer, kind === 'proposal' ? { deal: b.deal, ...(typeof b?.today === 'string' ? { today: b.today } : {}) } : b);
@@ -399,6 +406,7 @@ export async function handleAiDraft(req: Request, jwt: string, site: SiteRow, pr
   await record(g.payer, 'draft', got.subject, null, asked.cents, !!text, principal, g.hold);
   if (!text) return say(502, asked.ok ? 'ai_failed' : asked.why === 'refusal' ? 'ai_refused' : 'ai_failed', 'Couldn’t write a draft just now. Your message is as you left it.', cors);
   return json({ data: { text, from: draftFrom(kind, got.facts, new Date().toISOString(), tzo, got.lastCallAt), cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }
 }
 
 // ── GET/POST /sales/ai/summary ────────────────────────────────────────────────────────
@@ -421,6 +429,9 @@ export async function handleAiSummary(req: Request, jwt: string, site: SiteRow, 
   if (!RECORD_KEYS.some((k) => UUID_RE.test(String(b?.[k] || ''))) && !principal.scope) return say(422, 'validation', 'Open a record to use AI help on it.', cors);
   const g = await gate(jwt, site, principal, cors);
   if (g instanceof Response) return g;
+  // PR 704 review, S2: the place held in the day's count is given back if anything below throws (once recorded it
+  // is no longer a hold, and this does nothing)
+  try {
   const got = await recordFacts(jwt, site, principal, g.payer, b);
   if ('status' in got) { await release(g.hold); return say(got.status, got.error, got.message, cors); }
   const m = summaryMessages(got.facts);
@@ -431,4 +442,5 @@ export async function handleAiSummary(req: Request, jwt: string, site: SiteRow, 
   const kept = await record(g.payer, 'summary', got.subject, ok ? JSON.stringify(s) : null, asked.cents, ok, principal, g.hold);
   if (!ok) return say(502, asked.ok ? 'ai_failed' : asked.why === 'refusal' ? 'ai_refused' : 'ai_failed', 'Couldn’t sum this up just now. Try again in a moment.', cors);
   return json({ data: { summary: { lines: s.lines, next: s.next, at }, subject: got.subject, kept, cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }
 }

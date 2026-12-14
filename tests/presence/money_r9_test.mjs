@@ -530,6 +530,22 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('M1: when it can’t be told whose deposit it is, nothing is made and the studio is told in plain words', made === 0 && db.tables.presence_invoices.length === 1 && !!told && /isn’t clear whether it was for this work or for earlier work/.test(told.body), JSON.stringify({ made, told }));
 }
 
+// ═══ PR 704 review, S1 · a pitch pack's step is a lock, not only a same-instant guard ═══
+{
+  const PP = await import(`${P}/routes/pitch_pack.ts`);
+  const PRO = '99999999-9999-4999-8999-999999999994', PACK = '99999999-9999-4999-8999-999999999995';
+  const packRow = (pieces) => ({ id: PACK, site_id: STUDIO.id, prospect_id: PRO, token: 'a'.repeat(32), status: 'building', pieces, built_at: null, created_at: '2026-12-13T17:00:00Z', updated_at: '2026-12-13T17:59:00.000Z' });
+  const pro = { id: PRO, site_id: STUDIO.id, business_name: 'Oak Diner', phone: '', website: null, address: '1 Main St, Burbank, CA', industry: 'diner', site_health: 'no_website', score: 40, status: 'Saved', search_query: 'diner', source: 'search', notes: '', deal_id: null, deleted_at: null, created_at: '2026-12-01T18:00:00Z', updated_at: '2026-12-01T18:00:00Z' };
+  const build = async () => res(await PP.handleProspectPack(req('POST', `/sales/prospects/${PRO}/pack`, {}), site, owner, PRO, cors));
+  seed({ tables: { presence_prospects: [pro], presence_pitch_packs: [packRow({ __step: new Date(Date.now() - 20_000).toISOString() })] } });
+  const busy = await quiet(build);
+  ok('S1: a second window pressing Build while a step is twenty seconds in waits, and runs nothing (was a claim of its own)', busy.status === 200 && busy.body?.data?.busy === true && !db.tables.presence_pitch_packs[0].pieces.you, JSON.stringify({ body: busy.body, pieces: db.tables.presence_pitch_packs[0].pieces }));
+  seed({ tables: { presence_prospects: [pro], presence_pitch_packs: [packRow({ __step: new Date(Date.now() - 5 * 60_000).toISOString() })] } });
+  const goes = await quiet(build);
+  const after = db.tables.presence_pitch_packs[0].pieces;
+  ok('S1: a step left by a worker that stopped goes stale, and the next press carries on; its save takes the stamp off', goes.status === 200 && !goes.body?.data?.busy && !!after.you && !('__step' in after), JSON.stringify({ body: goes.body, after }));
+}
+
 restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ MONEY ROUND NINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

@@ -199,12 +199,21 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
     if (!pack) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
   }
   if (pack.status === 'ready') return json({ data: progress(pack, p) }, 200, cors);
-  // sales item 342 (L13 #10b): one build step at a time per pack. The step is claimed, guarded on the pack as it was
-  // read, so two calls at once can't run the same paid scan twice; the one that lost answers how far it has got
-  const claim = await svc(`presence_pitch_packs?id=eq.${pack.id}&site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(String(pack.updated_at || ''))}&select=id`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ updated_at: new Date().toISOString() }) }).catch(() => null);
+  // sales item 342 (L13 #10b): one build step at a time per pack. The step is claimed with a "started" stamp kept in
+  // the pack's own pieces, written guarded on the pack as it was read, so only one caller wins it; while a step is
+  // under three minutes old (a paid scan takes up to a minute) every other window answers how far it has got and
+  // runs nothing (PR 704 review, S1: a window pressing Build seconds later used to win a claim of its own). The step's
+  // save takes the stamp off; a stamp left by a worker that died goes stale and the next press carries on.
+  const STEP_HOLD_MS = 180_000;
+  const was = pack.pieces && typeof pack.pieces === 'object' ? pack.pieces : {};
+  const stepAt = Date.parse(String((was as any).__step || '')) || 0;
+  if (stepAt && now() - stepAt < STEP_HOLD_MS) return json({ data: { ...progress(pack, p), busy: true } }, 200, cors);
+  const startedAt = new Date(now()).toISOString();
+  const claim = await svc(`presence_pitch_packs?id=eq.${pack.id}&site_id=eq.${site.id}&updated_at=eq.${encodeURIComponent(String(pack.updated_at || ''))}&select=id`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ pieces: { ...was, __step: startedAt }, updated_at: startedAt }) }).catch(() => null);
   if (!claim || !(claim as any).ok || !rows(claim)[0]) return json({ data: { ...progress(pack, p), busy: true } }, 200, cors);
 
-  const pieces = pack.pieces && typeof pack.pieces === 'object' ? pack.pieces : {};
+  const pieces: Record<string, any> = { ...was };
+  delete pieces.__step;
   const town = townOf(p);
 
   // ONE expensive thing per request, in a fixed order
