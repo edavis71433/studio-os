@@ -12,10 +12,21 @@ import { emailFacts } from '../platform/email_providers.ts';
 import { buildExport } from '../platform/exporter.ts';
 import { buildLaunchChecklist } from '../platform/launch.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { siteState, publishedOnce, type SiteExtra } from '../lib/site_live.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { guardedFetch } from '../../_shared/tools/url_guard.ts';   // builder item 204
 
 const fence = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
+
+/** Builder item 680: published and reachable by the one live rule, or not answering (still
+ *  published); a site taken offline or paused is not. If its offline facts can't be read the
+ *  checklist says what it said before, published once. */
+function publishedNow(site: SiteRow, liveQ: { ok: boolean; json: unknown } | null): boolean {
+  const row = liveQ?.ok && Array.isArray(liveQ.json) ? (liveQ.json[0] as SiteExtra | undefined) : undefined;
+  if (!row) return publishedOnce(site);
+  const k = siteState(site, { ...row, id: site.id }).key;
+  return k === 'live' || k === 'down';
+}
 
 async function siteDomain(site: SiteRow): Promise<string | null> {
   if (site.custom_domain) return site.custom_domain;
@@ -45,11 +56,14 @@ export function analyticsOn(i: { edition?: string | null; gaConnected: boolean |
 export async function siteLaunchChecklist(site: SiteRow) {
   const now = new Date().toISOString();
   const domain = await siteDomain(site);
-  const [zone, conn, runQ, reviewQ, gaQ] = await Promise.all([
+  // builder item 680 (review L15 19h): "Website published" follows the one live rule
+  // (lib/site_live.ts), so a site taken offline doesn't tick it; that needs the offline facts
+  const [zone, conn, runQ, reviewQ, liveQ, gaQ] = await Promise.all([
     domain ? fence(readZone(bareDomain(domain), now)) : Promise.resolve(null),   // the bare name: email never lives on "www."
     svc(`presence_monitor_connections?site_id=eq.${site.id}&select=status&limit=1`),
     svc(`presence_evidence_runs?site_id=eq.${site.id}&finished_at=not.is.null&error_text=is.null&select=id&order=started_at.desc&limit=1`),
     svc(`presence_ai_reviews?site_id=eq.${site.id}&select=id&limit=1`),
+    fence(svc(`presence_sites?id=eq.${site.id}&select=offline_at,uptime_fail_streak&limit=1`)),
     // builder item 700: a site hosted elsewhere counts visits only through Google Analytics
     site.edition === 'monitor' ? fence(svc(`presence_connections?site_id=eq.${site.id}&provider_key=eq.google_analytics&status=eq.connected&select=site_id&limit=1`)) : Promise.resolve(null),
   ]);
@@ -74,7 +88,7 @@ export async function siteLaunchChecklist(site: SiteRow) {
     edition: site.edition, domain,
     apex_resolves: zone ? rec.some((r) => (r.type === 'A' || r.type === 'AAAA' || r.type === 'CNAME') && r.name === domain) : null,
     https_ok: httpsOk,
-    published: !!site.last_published_at,
+    published: publishedNow(site, liveQ),
     monitor_verified: conn.json?.[0]?.status === 'verified',
     sitemap_present: sitemapOk,
     gbp_connected: hasEvidence && !evTypes.has('local_presence.profile_unconnected'),

@@ -108,7 +108,7 @@ const planFor = (wf, input = {}) => buildWritePlan(wf, providerByKey(writeSpec(w
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ WRITE-CAPABLE ADAPTERS: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
-if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); }
+if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }
 
 // ── Integration (staging): the full handoff lifecycle + approval-before-execute ──
 const SB = (globalThis.Deno && Deno.env.get('SUPABASE_URL')) || '';
@@ -171,5 +171,5 @@ async function integration({ SB, SR, ANON }) {
   }
   const ip = ires.filter((r) => r.p).length;
   console.log(`\n[integration] ${ip}/${ires.length} passed`);
-  if (ip !== ires.length) { console.log('INTEGRATION FAILURES:'); for (const r of ires) if (!r.p) console.log('  ✗ ' + r.n); }
+  if (ip !== ires.length) { console.log('INTEGRATION FAILURES:'); for (const r of ires) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }
 }

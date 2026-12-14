@@ -64,7 +64,7 @@ The platform keeps observing with no operator present.
 - **Failure alerts** — a cycle with failures emails the operator (`OPS_ALERT_EMAIL`), best-effort; the failure is always in the ledger regardless.
 - **Health monitoring** — `GET /system/health` (secret-gated): secret validation, DB reachability, active-site count, last cycle, failures in the last 24h.
 - **Secret validation** — `validateSecrets()` separates required (`SUPABASE_URL`, `SERVICE_ROLE_KEY`, `SCHEDULER_SECRET`) from optional (AI/billing/hosting/email); the platform runs degraded-but-honest without the optional ones.
-- **Deploy automation** — `scripts/deploy-presence.ps1 -Env staging|prod` deploys both functions with `supabase-go.exe --no-verify-jwt` and **verifies the "Deployed" confirmation** (a silent half-deploy is the designed-against failure mode), then smoke-tests the catalog.
+- **Deploy automation** — releases go through one door, `.github/workflows/deploy.yml` (docs/RUN-SHEET.md, "Release"). The old `scripts/deploy-presence.ps1`, which deployed two functions straight to production with no checks, was deleted on Dec 13 2026 (builder item 769).
 - **Operational logging** — every scheduled unit and every webhook event is a durable row; structured `console` lines carry `[metering]`, `[stripe-webhook]`, etc.
 
 ### Applying a migration (the technique)

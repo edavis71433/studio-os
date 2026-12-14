@@ -17,7 +17,7 @@ export const AI_CRAWLERS = [
   'perplexitybot', 'perplexity-user',                               // Perplexity
   'google-extended',                                                // Google's AI (Gemini), not Google Search
   'applebot-extended',                                              // Apple Intelligence, not Apple's search
-  'meta-externalagent',                                             // Meta AI
+  'meta-externalagent', 'meta-externalfetcher', 'facebookbot',     // Meta AI: its crawler, the fetcher that reads a page when asked, and its model-training bot (builder item 759)
   'amazonbot',                                                      // Alexa and Amazon's assistants
   'bytespider',                                                     // ByteDance
   'ccbot',                                                          // Common Crawl, which many models learn from

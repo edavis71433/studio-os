@@ -153,7 +153,7 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     await page.goto(`/pitch.html?t=${TOKEN}`);
     const card = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'How fast it shows on a phone' }) });
     await expect(card).toContainText('On a phone, the main part of your homepage takes 4.6 seconds to show. Google counts over 4 seconds as slow.');
-    await expect(card).toContainText('A page we build weighs about 30 kB, and never more than 100 kB, so it shows quickly on a phone.');
+    await expect(card).toContainText('A page we build weighs about 30 kB, and a phone downloads at most 100 kB for one, fonts included, before photos, so it shows quickly.');   // builder item 743: the number a prospect could measure
     // without Google's time (an older pack, or the check didn't run): only ours, never a made-up number
     await page.route(`**/functions/v1/presence/sales/pack/${TOKEN}`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: PACK }) }));
     await page.reload();

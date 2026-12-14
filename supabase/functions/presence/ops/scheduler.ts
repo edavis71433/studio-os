@@ -29,7 +29,9 @@ import { raiseNotice } from '../lib/notice.ts';
 import { asItGoesOut, isResend, newerVersionLiveSince, sameSiteBesidesPosts } from '../lib/held_publish.ts';   // review Dec 13 (01 #2): the held copy as it goes, one rule
 
 const DEFAULT_LIMIT = 40;               // sites per invocation — cron cadence covers the rest
-const OPS_ALERT_EMAIL = Deno.env.get('OPS_ALERT_EMAIL') || 'eric@davisdigitalstudio.com';
+// builder item 759 (review L11 #18k): no personal address in the public code; the other alerts read the
+// same setting and send nothing when it is unset (commerce/lifecycle.ts, monitor/heartbeat.ts)
+const OPS_ALERT_EMAIL = (Deno.env.get('OPS_ALERT_EMAIL') || '').trim();
 
 export interface SiteRunResult { site_id: string; ok: boolean; steps: Record<string, boolean>; error?: string; }
 export interface CycleResult {
@@ -438,6 +440,8 @@ export async function alertFailures(runType: string, failures: number, total: nu
   // day for one broken site) and promised an automatic retry nothing runs (the retry task isn't scheduled,
   // supabase/ops/schedule-presence-cron.sql). Now each site is named once a day (fail-open: when the
   // count can't be read, it is named), and the words say what really happens next.
+  // builder item 759: with no OPS_ALERT_EMAIL there is nobody to tell; say so in the log before the day's count is spent
+  if (!OPS_ALERT_EMAIL) { console.warn('[scheduler] OPS_ALERT_EMAIL is not set, so no failure alert went out; the runs are in presence_scheduled_runs'); return; }
   const fresh: SiteRunResult[] = [];
   for (const f of failed) if (await rateAllow(`scheduler_alert:${runType}:${f.site_id}`, 1, 86_400).catch(() => true)) fresh.push(f);
   if (!fresh.length) return;

@@ -99,4 +99,4 @@ const aud = (m, key) => m.get(key)?.audience;
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n${passed}/${results.length} passed`);
-if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); }
+if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }

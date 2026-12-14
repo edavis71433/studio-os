@@ -13,7 +13,7 @@
 // already on production and in APPLY-0260's backfill list: 0265 to 0267 ran before the
 // ledger existed (Nov 22 2026).
 
-export const CODE_NEWEST_CHANGE = 605;   // round nine: sales-r9 (0605, Didn't land can be cleared), money-r9 (0600, a paid deposit told once; 0601, once-only keys; 0602, the settling payment), sites-r9 (0590, stock photo sizes) and portal-signin-r9 (0580, one row per sharing switch); round eight's sites-fixes-dec-13 (0560) and the safety fixes (0555, 0556) are older; 0570 to 0579, 0581 to 0589, 0591 to 0599, 0603, 0604 and 0606 to 0609 belong to the other round-nine sessions or are unused
+export const CODE_NEWEST_CHANGE = 605;   // round nine: sales-r9 (0605, Didn't land can be cleared), money-r9 (0600, a paid deposit told once; 0601, once-only keys; 0602, the settling payment), sites-r9 (0590, stock photo sizes), portal-signin-r9 (0580, one row per sharing switch) and tests-db-r9 (0575, old tables take no browser writes; 0576, old tables dropped; 0577, links for loose ids: lower numbers merged after the higher ones, so their packs are run by hand); round eight's sites-fixes-dec-13 (0560) and the safety fixes (0555, 0556) are older; 0570 to 0574, 0578, 0579, 0581 to 0589, 0591 to 0599, 0603, 0604 and 0606 to 0609 belong to the other round-nine sessions or are unused
 
 /** The Health page's "Database changes" area, from the ledger's newest number. Pure. */
 export function changesArea(newest: number | null | undefined, expected = CODE_NEWEST_CHANGE): { state: 'ok' | 'attention' | 'off'; detail: string } {

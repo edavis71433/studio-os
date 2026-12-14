@@ -27,9 +27,11 @@ set('https://api.davisdigitalstudio.com');
 const S = await import('../../supabase/functions/presence/routes/sales.ts');
 ok('a document\'s links (sales fnBase) take the public address', S.fnBase() === 'https://api.davisdigitalstudio.com');
 const EI = await import('../../supabase/functions/_shared/email_infra.ts');
-const unsub = Object.values(EI).find((f) => typeof f === 'function' && /^unsubscribe(Url|Link)$/i.test(f.name));
-if (unsub) {
-  const url = String(await unsub('person@example.com', '11111111-1111-4111-8111-111111111111'));
+// Builder item 753: this ran only if a function of that name happened to be exported. It is the
+// email helper's own, so a rename fails here instead of quietly skipping the check.
+ok('the email helper exports unsubscribeUrl', typeof EI.unsubscribeUrl === 'function');
+{
+  const url = typeof EI.unsubscribeUrl === 'function' ? String(await EI.unsubscribeUrl('person@example.com', '11111111-1111-4111-8111-111111111111')) : '';
   ok('an email\'s unsubscribe link starts with the public address', url.startsWith('https://api.davisdigitalstudio.com/functions/v1/presence/unsubscribe?'), url.slice(0, 120));
 }
 set(null);

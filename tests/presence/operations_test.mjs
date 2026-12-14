@@ -36,7 +36,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n${passed}/${results.length} pure passed`);
-if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); }
+if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }
 
 // ─────────────────────────────────────────────────────────────────────────────
 const SB_URL = (globalThis.Deno && Deno.env.get('SUPABASE_URL')) || '';
@@ -121,7 +121,7 @@ async function runIntegration({ SB_URL, SERVICE, ANON, BILLING_SECRET }) {
       const wr3 = await fetch(`${FN}/writer/generate`, { method: 'POST', headers: jH, body: JSON.stringify({ kind: 'faqs' }) });
       iok('downgrade: drafting refused again (capability removed, data kept)', wr3.status === 403);
     } else {
-      iok('upgrade/downgrade tier skipped (no BILLING_SYNC_SECRET)', true);
+      console.log('SKIP  [int] upgrade/downgrade tier (no BILLING_SYNC_SECRET)');   // builder item 753: a skip is not a pass
     }
 
     // ── Unattended per-site cycle runs (isolated) ──
@@ -165,5 +165,5 @@ async function runIntegration({ SB_URL, SERVICE, ANON, BILLING_SECRET }) {
 
   const ip = ires.filter((r) => r.p).length;
   console.log(`\n[integration] ${ip}/${ires.length} passed`);
-  if (ip !== ires.length) { console.log('INTEGRATION FAILURES:'); for (const r of ires) if (!r.p) console.log('  ✗ ' + r.n); }
+  if (ip !== ires.length) { console.log('INTEGRATION FAILURES:'); for (const r of ires) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }
 }

@@ -121,4 +121,4 @@ const mig = (rel) => Deno.readTextFileSync(new URL(`../../supabase/migrations/${
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ PLATFORM INVARIANTS: ${passed}/${results.length} ${passed === results.length ? 'HELD' : 'VIOLATED'} ════`);
-if (passed !== results.length) { console.log('VIOLATIONS:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); }
+if (passed !== results.length) { console.log('VIOLATIONS:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }

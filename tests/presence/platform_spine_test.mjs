@@ -85,4 +85,4 @@ const src = (rel) => Deno.readTextFileSync(new URL(`../../supabase/functions/pre
 
 const passed = results.filter((r) => r.p).length;
 console.log(`\n════ PLATFORM SPINE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
-if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); }
+if (passed !== results.length) { console.log('FAILURES:'); for (const r of results) if (!r.p) console.log('  ✗ ' + r.n); Deno.exit(1); }

@@ -1,121 +1,18 @@
 // ── Slice 8b: the portal "Your website" card — pure helpers + wiring pins ────
 //   deno run --allow-read tests/presence/client_website_test.mjs
 // The sentence/degradation helpers live inline in client.html (no bundler to
-// import from) and are mirrored here 1:1, the portal_ux_test.mjs way — keep
-// both copies in sync. Structural pins lock the /client/website-stats route:
+// import from), so this suite lifts them out of the page (page_fns.mjs). Structural pins lock the /client/website-stats route:
 // registered beside the other client routes, same handler shape, reusing the
 // slice-8 dashboard's pure helpers so studio and portal numbers always agree —
 // and every pre-existing /client/* dispatch untouched.
 
-// ── mirrors (verbatim) of the pure helpers in client.html ──
-const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function wsCardState(d){if(!d||d.published!==true)return'hidden';if(d.elsewhere===true)return'elsewhere';const m=d.month;if(!m)return'bare';if(m.has_data===false||!(m.visitors>0))return'empty';return'stats';}
-function wsSiteInfo(d){const s=(d&&d.site)||{};let url=typeof s.url==='string'&&/^https:\/\//.test(s.url)?s.url:'';const host0=url.replace(/^https:\/\//,'').replace(/\/$/,'');
-  const temporary=s.temporary===true||(s.temporary===undefined&&/\.netlify\.app$/i.test(host0));
-  if(d&&d.elsewhere===true&&temporary)url='';
-  return{url,host:url?host0:'',temporary:!!url&&temporary,published_at:(typeof s.last_published_at==='string'&&s.last_published_at)||''};}
-function rel(iso){const t=Date.parse(iso);if(!isFinite(t))return'';const s=Math.floor((Date.now()-t)/1000);if(s<60)return'just now';const m=Math.floor(s/60);if(m<60)return m+(m===1?' min ago':' mins ago');const h=Math.floor(m/60);if(h<24)return h+(h===1?' hour ago':' hours ago');const d=Math.floor(h/24);if(d<7)return d+(d===1?' day ago':' days ago');return new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});}
-function wsPeople(n){n=Math.max(0,n|0);return n===1?'1 person':n+' people';}
-function wsBrought(m){
-  const e=Math.max(0,m.enquiries|0),b=Math.max(0,m.bookings|0),t=Math.max(0,(m.taps!=null?m.taps:m.actions)|0);
-  return [e?e+(e===1?' enquiry':' enquiries'):'',b?b+(b===1?' booking request':' booking requests'):'',t?t+(t===1?' tap':' taps')+' to call, email or book':''].filter(Boolean);
-}
-function wsLeadHtml(m){
-  m=m||{};
-  let h='<b>'+esc(wsPeople(m.visitors))+'</b> visited your website this month';
-  const got=wsBrought(m);
-  h+=got.length?' — and it brought in <b>'+esc(got.length===1?got[0]:got.slice(0,-1).join(', ')+' and '+got[got.length-1])+'</b>.':'.';
-  const src=m.top_source&&m.top_source.source?String(m.top_source.source):'';
-  if(src)h+=src==='Direct'?' Most came straight to your website.':' Most arrived from <b>'+esc(src)+'</b>.';
-  return h;
-}
-function wsGscQualifier(period,nowMs){
-  const m=/^(\d{4})-(\d{2})$/.exec(String(period||''));
-  if(!m)return'';
-  const d=new Date(nowMs==null?Date.now():nowMs);
-  const cur=d.getUTCFullYear()+'-'+('0'+(d.getUTCMonth()+1)).slice(-2);
-  if(m[0]===cur)return'';
-  const names=['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const n=names[Number(m[2])-1];
-  return n?' · in '+n:'';
-}
-function wsTiles(m,search){
-  m=m||{};
-  const v=Math.max(0,m.visitors|0),a=Math.max(0,(m.taps!=null?m.taps:m.actions)|0),asks=m.enquiries!=null||m.bookings!=null,q=Math.max(0,m.enquiries|0)+Math.max(0,m.bookings|0);
-  const t=[[String(v),(v===1?'visitor':'visitors')+' this month']];
-  if(asks)t.push([String(q),q===1?'enquiry or booking request':'enquiries and booking requests']);   // item 570: first, before the taps
-  t.push([String(a),(a===1?'tap':'taps')+' to call, email or book']);
-  if(search&&search.clicks!=null)t.push([String(Math.max(0,search.clicks|0)),'clicks from Google search'+wsGscQualifier(search.period)]);
-  return t;
-}
-function wsSparkPoints(weekly,w,h,pad){
-  const a=(weekly||[]).map(n=>Math.max(0,n|0));
-  if(a.length<2)return'';
-  pad=pad==null?6:pad;
-  const max=Math.max(1,Math.max.apply(null,a));
-  const dx=w/(a.length-1);
-  const r=(x)=>Math.round(x*10)/10;
-  return a.map((n,i)=>r(i*dx)+','+r(h-pad-(n/max)*(h-2*pad))).join(' ');
-}
-function wsPageLabel(p){p=String(p||'');const seg=p.replace(/\/+$/,'').split('/').pop()||'';const t=seg.replace(/\.[a-z0-9]+$/i,'').replace(/[-_]+/g,' ').trim();return t?t.charAt(0).toUpperCase()+t.slice(1):'Home page';}
-function wsSourceLabel(s){s=String(s||'');return s==='Direct'?'Straight to your site':s;}
-function wsCount(n,one,many){n=Math.max(0,n|0);return n+' '+(n===1?one:many);}
-function wsTermLine(t){const c=Math.max(0,(t&&t.clicks)|0),i=Math.max(0,(t&&t.impressions)|0);return c>0?wsCount(c,'click','clicks'):(i===1?'seen once':'seen '+i+' times');}
-function wsFullHtml(m,search){
-  let h='';
-  const wk=((m&&m.weekly)||[]).map(n=>Math.max(0,n|0));
-  if(wk.length>1){
-    h+='<h3 class="wsh">Visitors, week by week</h3><p class="muted" style="font-size:12.5px;margin:0 0 4px">The last 12 weeks, oldest to newest.</p>'
-      +'<svg class="wsspark" style="height:72px" viewBox="0 0 520 72" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline fill="none" stroke="var(--p)" stroke-width="2.5" opacity=".85" points="'+wsSparkPoints(wk,520,72,8)+'"/></svg>'
-      +'<span class="sr-only">'+esc('Visitors per week, oldest to newest: '+wk.join(', ')+'.')+'</span>';
-  }
-  const pages=((m&&m.top_pages)||[]).slice(0,5);
-  if(pages.length)h+='<h3 class="wsh">Your most-visited pages</h3><div class="wslist">'+pages.map(p=>'<div class="wsrow"><span>'+esc(wsPageLabel(p.path))+'</span><span class="wsnum">'+esc(wsCount(p.views,'view','views'))+'</span></div>').join('')+'</div>';
-  const srcs=((m&&m.sources)||[]).slice(0,5);
-  if(srcs.length)h+='<h3 class="wsh">Where people came from</h3><div class="wslist">'+srcs.map(s=>'<div class="wsrow"><span>'+esc(wsSourceLabel(s.source))+'</span><span class="wsnum">'+esc(String(Math.max(0,s.share|0)))+'%</span></div>').join('')+'</div>';
-  const terms=((search&&search.top_terms)||[]).slice(0,5);
-  if(terms.length)h+='<h3 class="wsh">What people searched on Google</h3><div class="wslist">'+terms.map(t=>'<div class="wsrow"><span>“'+esc(t.term)+'”</span><span class="wsnum">'+esc(wsTermLine(t))+'</span></div>').join('')+'</div>';
-  return h;
-}
-// the page's studioBrand() (builder item 489's words name the studio): a stand-in, not a mirror
-function studioBrand(){return 'Your studio';}
-function wsCardHtml(d){
-  const state=wsCardState(d);
-  if(state==='hidden')return'';
-  const priv='<span class="wspriv">Counted privately — no cookies, no tracking of individual people.</span>';
-  const site=wsSiteInfo(d);
-  const pic='<div class="wspic" id="wspic"><div class="wsini" aria-hidden="true">✦</div></div>';
-  const bar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+(site.temporary?'temporary address':esc(site.host))+' ↗</a>':'')+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
-  const see=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">See your site</a>':'';
-  if(state==='elsewhere'){   // item 258: live on its own host; the address and Visit, Google's numbers when connected
-    const search=d.search,clicks=search&&search.clicks!=null?Math.max(0,search.clicks|0):null;
-    const ebar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+esc(site.host)+' ↗</a>':'')+'</div>';
-    const visit=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
-    return '<div class="card wscard wselse">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+ebar
-      +'<h3>Your website is live'+(site.host?' at '+esc(site.host):'')+'.</h3>'
-      +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':'It’s hosted elsewhere; '+esc(studioBrand())+' keeps an eye on it. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"; builder item 657: the studio watches it, it doesn't host it
-      +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
-      +'<div class="wsfoot">'+visit+'</div></div></div>';
-  }
-  // 'bare' = the stats read inside the route failed (month:null) — the picture
-  // and the live link still work, and the card says the numbers couldn't be
-  // checked rather than pretending there are none (the A4 honesty rule).
-  if(state!=='stats')return '<div class="card wscard">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+bar
-    +'<h3>'+(state==='empty'?'Your website is ready to be found.':'Your website, at a glance.')+'</h3>'
-    +'<p class="wslead">'+(state==='empty'?'Stats will appear here as people visit — check back soon.':'We couldn’t check your visitor numbers just now — your site itself is fine.')+'</p>'
-    +'<div class="wsfoot">'+see+priv+'</div></div></div>';
-  const m=d.month,search=d.search;
-  const wk=(m.weekly||[]).map(n=>Math.max(0,n|0));
-  const pts=wsSparkPoints(wk,520,54,6);
-  const full=wsFullHtml(m,search);
-  return '<div class="card wscard">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+bar
-    +'<h3>People are finding you.</h3>'
-    +'<p class="wslead">'+wsLeadHtml(m)+(m.truncated?' <span class="muted" style="font-size:12px">· based on recent activity</span>':'')+'</p>'
-    +(pts?'<svg class="wsspark" viewBox="0 0 520 54" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline fill="none" stroke="var(--p)" stroke-width="2.5" opacity=".85" points="'+pts+'"/></svg><span class="sr-only">'+esc('Visitors per week, oldest to newest: '+wk.join(', ')+'.')+'</span>':'')
-    +'<div class="wsmini">'+wsTiles(m,search).map(t=>'<div class="m"><p class="n">'+esc(t[0])+'</p><p class="l">'+esc(t[1])+'</p></div>').join('')+'</div>'
-    +(full?'<div id="wsfull" hidden>'+full+'</div>':'')
-    +'<div class="wsfoot">'+see+(full?'<button type="button" id="wsmore" class="wsmore" aria-expanded="false" aria-controls="wsfull">See the full picture →</button>':'')+priv+'</div></div></div>';
-}
+// ── the pure helpers, lifted out of client.html as the page has them ──
+// Builder item 753 (Dec 13): this suite tested a pasted copy of them, and the copy had drifted from
+// the page. page_fns.mjs takes each one out of the page itself, so the suite tests what the page
+// runs, and a helper the page no longer has fails the suite by name.
+import { liftFrom } from './page_fns.mjs';
+const { esc, wsCardState, wsSiteInfo, rel, wsPeople, wsBrought, wsLeadHtml, wsGscQualifier, wsTiles, wsSparkPoints, wsPageLabel, wsSourceLabel, wsCount, wsTermLine, wsFullHtml, studioBrand, wsCardHtml } = liftFrom('client.html', [
+  'esc', 'wsCardState', 'wsSiteInfo', 'rel', 'wsPeople', 'wsBrought', 'wsLeadHtml', 'wsGscQualifier', 'wsTiles', 'wsSparkPoints', 'wsPageLabel', 'wsSourceLabel', 'wsCount', 'wsTermLine', 'wsFullHtml', 'studioBrand', 'wsCardHtml']);
 
 const results=[];
 const ok=(n,p)=>{results.push({n,p});console.log(`${p?'PASS':'FAIL'}  ${n}`);};

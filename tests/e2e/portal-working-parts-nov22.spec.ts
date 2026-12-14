@@ -82,7 +82,12 @@ test('item 352 — Help has the basics without apology, no product news, and the
   await expect(page.getByText('hasn’t added its own help articles')).toHaveCount(0);
   await expect(page.locator('#helpWhatsNew')).toHaveCount(0);
   const acct = page.locator('#navacct');
-  if (await acct.isVisible()) {
+  // builder item 753: the menu was tried only if the initial happened to show. It shows from 720px
+  // wide (desktop and tablet); on a phone Help is a bottom tab and the initial stays hidden.
+  const wide = (page.viewportSize()?.width ?? 0) >= 720;
+  if (!wide) await expect(acct).toBeHidden();
+  else {
+    await expect(acct).toBeVisible();
     await acct.click();
     const menu = page.locator('#navacctp');
     await expect(menu).toBeVisible();

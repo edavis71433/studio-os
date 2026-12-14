@@ -63,6 +63,18 @@ jobs:
         run: deno check supabase/functions/*/index.ts
       - name: Pure test sweep (+ golden render)
         run: bash scripts/ci-pure-tests.sh
+      # Builder item 753 (Dec 13): 19 suites printed FAIL and exited 0, and the sweep went by the
+      # exit code alone. This proves the sweep now fails a FAIL line and counts a self-skip as SKIP.
+      # Builder item 736 (Dec 13): every dated suite stands at 10 am Pacific, the same day as London,
+      # so a "London's day" bug can't show. The money, reminder, booking and publishing suites run
+      # again at 7:30 pm Pacific, when London is on the next day (scripts/evening-suites.txt).
+      - name: Dated suites again at 7:30 pm Pacific (London's day is not the studio's)
+        env:
+          PINNED_AT: evening
+          PURE_LIST: scripts/evening-suites.txt
+        run: bash scripts/ci-pure-tests.sh
+      - name: The pure sweep's own proof (a FAIL line fails it, a suite that ran nothing is a skip, the evening run)
+        run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/pure_sweep_test.mjs
       # Only the deploy gate checked this before Nov 8 2026, so a clash showed up at deploy time.
       - name: Migrations (fenced files intact; numbers unique)
         run: |

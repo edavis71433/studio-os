@@ -7,6 +7,8 @@
 // Finding 2: the change log's no-change trigger fired on the cascade when a site was deleted, so a
 // site, or a customer record that owns one, could never be deleted. Migration 0546 lets a site's
 // log go with it, and still refuses an update or delete aimed at the log itself.
+// Builder item 693 (round nine): the old portal tables refuse a browser's writes (0575), tried with a
+// real sign-in from the seed. Builder item 759: ids that point at something go with it (0577).
 // The pretend database in tests/presence holds no rules, so only a real one can show these.
 
 const API = Deno.env.get('SCRATCH_API');
@@ -87,6 +89,68 @@ for (const [kind, name] of [
   ok('a website can be deleted on its own, its change log with it (was: refused)', gone.ok && await count('presence_change_events', `site_id=eq.${two.site.id}`) === 0, `${gone.status} ${gone.text.slice(0, 200)}`);
   ok('…and the customer record stays', await count('clients', `id=eq.${two.client.id}`) === 1);
   await rest(`clients?id=eq.${two.client.id}`, 'DELETE');
+}
+
+// ═══ 3. builder item 693 (0575): the old portal tables take no writes from a browser ═══
+// A studio owner's own sign-in (the seed's studio one) asks the database directly, as a page or a
+// script in a browser could. Every write is refused for want of a grant (42501), and their own
+// reads still answer as before. Signed out, the same.
+{
+  const JWT = Deno.env.get('SALES_E2E_JWT'), ANON = Deno.env.get('SALES_E2E_ANON');
+  if (!JWT || !ANON) ok('old tables: the seed gave a studio owner\'s sign-in to try them with', false, 'no SALES_E2E_JWT / SALES_E2E_ANON');
+  else {
+    const as = async (token, path, method = 'GET', body) => {
+      const r = await fetch(`${API}/rest/v1/${path}`, { method, headers: { apikey: ANON, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await r.text();
+      return { status: r.status, text };
+    };
+    const refused = (r) => (r.status === 401 || r.status === 403) && /42501|permission denied/.test(r.text);
+    const tries = [
+      ['clients', 'POST', {}],
+      ['files', 'POST', {}],
+      ['messages', 'POST', {}],   // no columns (a column the table lacks answers "no such column" first): the grant is checked before any default is filled
+      ['notifications', 'POST', {}],
+      ['dp_events', 'POST', {}],
+      ['dp_feedback', 'POST', {}],
+      ['growth_tasks', 'POST', {}],
+      ['recommendations', 'PATCH', { title: 'old door' }, 'title=eq.nothing-here'],
+      ['approvals', 'PATCH', { status: 'approved' }, 'status=eq.nothing-here'],
+    ];
+    const open = [];
+    for (const [table, method, body, filter] of tries) {
+      for (const [who, token] of [['signed in', JWT], ['signed out', ANON]]) {
+        const r = await as(token, `${table}${filter ? '?' + filter : ''}`, method, body);
+        if (!refused(r)) open.push(`${who} ${method} ${table}: ${r.status} ${r.text.slice(0, 80)}`);
+      }
+    }
+    // the tables 0576 drops are gone by now, so these are the ones that stay (0575 locked all sixteen)
+    ok('old tables: every browser write to the old portal tables that stay is refused, signed in or out (was: allowed)', open.length === 0, open.slice(0, 6).join(' | '));
+    const own = await as(JWT, 'clients?select=id&limit=1');
+    ok('old tables: …and a signed-in read still answers as before (the read rules stay)', own.status === 200 && /^\[/.test(own.text), `${own.status} ${own.text.slice(0, 120)}`);
+  }
+}
+
+// ═══ 4. builder item 759 (0577): ids that point at something go with it, or are emptied ═══
+{
+  const three = await siteWithLog(3);
+  const site = three.site.id;
+  const contact = await made('presence_contacts', { site_id: site, name: 'Linked person', email: `linked-${RUN}@isolation.test` }, 'a contact');
+  const deal = await made('presence_deals', { site_id: site, title: 'Linked deal', contact_id: contact.id }, 'a deal');
+  await made('presence_deal_tasks', { site_id: site, deal_id: deal.id, title: 'Call them back' }, "the deal's to-do");
+  const sent = await made('presence_sent_emails', { site_id: site, contact_id: contact.id, deal_id: deal.id, to_email: `linked-${RUN}@isolation.test`, subject: 'Your quote' }, 'an email sent from the record, about the deal');
+  await made('presence_person_emails', { site_id: site, contact_id: contact.id, email: `other-${RUN}@isolation.test` }, 'their other address');
+  const prospect = await made('presence_prospects', { site_id: site, business_name: 'Linked prospect', deal_id: deal.id }, 'a prospect made into the deal');
+  const dealGone = await rest(`presence_deals?id=eq.${deal.id}`, 'DELETE');
+  ok("links: a deal deleted for good takes its to-dos with it (was: left behind)", dealGone.ok && await count('presence_deal_tasks', `deal_id=eq.${deal.id}`) === 0, `${dealGone.status} ${dealGone.text.slice(0, 200)}`);
+  ok('links: …and its prospect no longer says it was made into a deal', (await rest(`presence_prospects?id=eq.${prospect.id}&select=deal_id`)).json?.[0]?.deal_id === null);
+  // the coordinator's review of PR 701: what was sent to a person outlives the deal; only its deal link empties
+  const kept = (await rest(`presence_sent_emails?id=eq.${sent.id}&select=deal_id,contact_id`)).json?.[0];
+  ok('links: …while the email sent about it stays with the person, its deal link emptied', !!kept && kept.deal_id === null && kept.contact_id === contact.id, JSON.stringify(kept));
+  const contactGone = await rest(`presence_contacts?id=eq.${contact.id}`, 'DELETE');
+  ok('links: a contact deleted for good takes the emails sent to them and their other addresses (was: left behind)', contactGone.ok && await count('presence_sent_emails', `contact_id=eq.${contact.id}`) === 0 && await count('presence_person_emails', `contact_id=eq.${contact.id}`) === 0, `${contactGone.status} ${contactGone.text.slice(0, 200)}`);
+  const stray = await rest('presence_deal_tasks', 'POST', { site_id: site, deal_id: '00000000-0000-4000-8000-0000000000ee', title: 'Nowhere' });
+  ok('links: a to-do for a deal that isn\'t there is refused', !stray.ok && /23503|foreign key/.test(stray.text), `${stray.status} ${stray.text.slice(0, 160)}`);
+  await rest(`clients?id=eq.${three.client.id}`, 'DELETE');
 }
 
 const failed = results.filter((r) => !r.p);

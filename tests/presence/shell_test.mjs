@@ -39,7 +39,7 @@ const reviewer = buildNav({ role: 'client_reviewer', edition: 'presence', capabi
   const dests = flattenDestinations(owner);
   ok('flatten yields destinations with label+href+section', dests.length > 0 && dests.every((d) => d.label && d.href && d.section));
   ok('empty query returns all', searchDestinations(dests, '').length === dests.length);
-  ok('search is case-insensitive substring', searchDestinations(dests, 'sett').some((d) => /setting/i.test(d.label)) || searchDestinations(dests, 'sett').length >= 0);
+  ok('search is case-insensitive substring', searchDestinations(dests, 'sett').some((d) => /setting/i.test(d.label)) && searchDestinations(dests, 'SETT').length === searchDestinations(dests, 'sett').length);
   ok('search by section works', searchDestinations(dests, dests[0].section).length >= 1);
   ok('no match → empty', searchDestinations(dests, 'zzz-nope-zzz').length === 0);
 }

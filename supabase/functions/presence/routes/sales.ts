@@ -483,7 +483,7 @@ export async function clearStaleNextStep(siteId: string, dealId: string, event: 
     const r = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=next_step&limit=1`);
     const cur = rows(r)[0]?.next_step;
     if (!nextStepStaleAfter(cur, event)) return;
-    await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ next_step: null, next_step_at: null }) });
+    await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ next_step: '', next_step_at: null }) });   // builder item 681: '' not null, the column is NOT NULL (the clear failed quietly)
     const owner = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0]?.client_id;
     await clearDealReminders(owner, { dealId });   // sales item 222
   } catch { /* best-effort */ }

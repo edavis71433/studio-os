@@ -12,8 +12,8 @@ import { publishedCspFor, siteHomes } from '../lib/site_csp.ts';
 import { toolOrigins } from '../lib/outside_tools.ts';   // builder item 554
 import { normalizeOwnFonts, ownFontsIn, sitePath, FONT_WEIGHTS } from '../lib/own_fonts.ts';   // builder item 554
 import { fontBytes } from '../lib/own_fonts_store.ts';
-import { liveContent, lockIdsIn, lockPages, pageLockBlockers } from '../lib/page_access.ts';
-import { readPageLocks, pageLocksFound } from './page_locks.ts';
+import { liveContent, lockIdsIn, lockPages } from '../lib/page_access.ts';
+import { readPageLocks } from './page_locks.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { fetchVariants } from '../lib/media.ts';
@@ -54,7 +54,7 @@ import { startCheckingSends } from '../lib/form_check.ts';
 import { checkSoon } from '../lib/check_soon.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
-import { copiedBlockerFor } from '../lib/copied_record.ts';
+import { addPublishStops } from '../lib/publish_stops.ts';   // items 145, 196 and 680
 import { guardedFetch } from '../../_shared/tools/url_guard.ts';   // builder item 204
 import { lockStop } from '../lib/publish_lock.ts';
 import { hostOutOfCredits, OUT_OF_CREDITS_STUDIO, OUT_OF_CREDITS_CLIENT } from '../lib/host_credits.ts';   // builder item 358
@@ -512,12 +512,9 @@ export async function handlePublish(req: Request | null, site: SiteRow, principa
   }
 
   const v = validateSnapshot(snapshot, t.manifest);
-  // item 145: nothing copied from another site goes live untouched unless the studio kept it
-  const copied = await copiedBlockerFor(site.id, snapshot.content, mediaManifest);
-  if (copied) { v.blockers.push(copied); v.ok = false; }
-  // item 196: a password page with no password on this site went quietly missing from the live site
-  const found = await pageLocksFound(site.id, lockIdsIn(snapshot.content));
-  if (found) for (const b of pageLockBlockers(snapshot.content, found)) { v.blockers.push(b); v.ok = false; }
+  // items 145 and 196: the two stops beyond the template's checks, shared with the content map and
+  // Health (lib/publish_stops.ts, builder item 680)
+  await addPublishStops(site.id, snapshot.content, mediaManifest, v);
   if (!v.ok) return json({ error: 'validation_failed', message: 'A few things need fixing before your site can publish.', fields: v.blockers, warnings: v.warnings }, 422, cors);
 
   const summary = await changeSummary(site.id);

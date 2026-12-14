@@ -484,6 +484,29 @@ jobs:
           [ "$code" = "403" ] || { echo "ai-visibility expected 403 without a Turnstile token, got $code"; exit 1; }
           echo "Free Tools smoke passed (tool-report 404, send-lead-alert 401, site-review and ai-visibility 403 without Turnstile)."
 
+      # Builder item 756 (Dec 13): two functions the smoke tests never asked. A Stripe webhook that
+      # failed to start would leave payments unrecorded until Stripe's retries and the daily check
+      # noticed, hours later. Each is asked a read only, which must answer 405 (each takes posts
+      # alone): nothing is posted to a live function from a release, so nothing can raise an alarm
+      # or a notice. Three tries, 5 seconds apart, so a function starting cold can't fail a release.
+      # A failure fails this step, as any smoke test does, and starts nothing.
+      - name: Smoke test — the Stripe webhook and the report unlock answer
+        env:
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+        run: |
+          base="https://$PROJECT_REF.supabase.co/functions/v1"
+          tries="${SMOKE_TRIES:-3}"; pause="${SMOKE_PAUSE_SECONDS:-5}"
+          for fn in stripe-webhook unlock-report; do
+            code=000
+            for i in $(seq 1 "$tries"); do
+              code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$base/$fn") || code=000
+              [ "$code" = "405" ] && break
+              if [ "$i" -lt "$tries" ]; then echo "Not yet: $fn answered $code to a read; trying again in $pause seconds ($i of $tries)."; sleep "$pause"; fi
+            done
+            [ "$code" = "405" ] || { echo "$fn expected 405 for a read, got $code after $tries tries"; exit 1; }
+          done
+          echo "Stripe webhook and report unlock smoke passed (each answers a read with 405; nothing was posted)."
+
       # Builder item 400: the pages go live with the release, once, after the functions above:
       # the server first, the pages second. scripts/pages-go-live.txt says who publishes. While
       # it says "merge", Netlify still publishes main on every merge, this publishes nothing,

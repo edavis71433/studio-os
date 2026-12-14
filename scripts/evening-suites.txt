@@ -1,0 +1,45 @@
+# Builder item 736 (Dec 13): the dated suites ci.yml runs a second time at 7:30 pm Pacific, when it
+# is already the next day in London (and on Nov 30, the next month):
+#   PINNED_AT=evening PURE_LIST=scripts/evening-suites.txt bash scripts/ci-pure-tests.sh
+# tests/presence/clock.mjs moves each suite's pinned moments by one fixed amount, so the suite's
+# fixtures still stand on the same studio day. A suite that passes at 10 am and fails here read
+# London's day where it meant the studio's. One suite name a line, from tests/presence/; a name
+# that isn't there fails the run, so the list can't quietly lose a suite.
+#
+# Money
+money_deals_dec13_test.mjs
+money_docs_dec13_test.mjs
+money_everywhere_120_test.mjs
+money_home_173_test.mjs
+money_slips_236_test.mjs
+money_sweeps_dec13_test.mjs
+money_webhook_dec13_test.mjs
+invoice_mail_237_239_test.mjs
+retainer_amount_260_test.mjs
+service_pay_link_312_test.mjs
+linked_proposal_320_test.mjs
+customer_ending_262_test.mjs
+deals_nov29_test.mjs
+documents_rounds_nov23_test.mjs
+# Reminders and nudges
+sales_reminders_222_test.mjs
+sales_round5_test.mjs
+sales_three_nov23_test.mjs
+sales_fixes_nov30_c_test.mjs
+good_to_know_248_test.mjs
+call_notes_250_test.mjs
+didnt_land_202_test.mjs
+notice_recurrence_test.mjs
+weekly_sites_493_test.mjs
+# Bookings
+booking_471_test.mjs
+booking_deposits_312_test.mjs
+booking_fixes_dec_13_test.mjs
+booking_review_asks_494_test.mjs
+hours_472_test.mjs
+openings_476_test.mjs
+# Publishing dates (blog posts and scheduled publishing)
+scheduled_publish_588_test.mjs
+studio_fixes_nov30_test.mjs
+editor_small_nov_22_test.mjs
+versions_held_dec_13_test.mjs

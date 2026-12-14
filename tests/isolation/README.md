@@ -79,13 +79,13 @@ start once more if a port is taken anyway.
 
 ## Left out on purpose
 
-Five suites in `tests/presence` still need a live project and still skip in the pure
-sweep: `admin_test`, `pipeline_test`, `room_test`, `service_test` and the optional
-live tier of `evidence_test`. They walk publishing and hosting journeys (provision a
-site on Netlify, publish, restore, change domains), and the scratch database has no
-hosting. None of them is a wall between studios. They wait for a test copy of the
-hosting service; until then their checks run only in the pure sweep's fixture-based
-parts.
+Three suites in `tests/presence` need a client's sign-in, which the seed doesn't make yet, so
+they print SKIP in the pure sweep and run nowhere: `bridge_e2e`, `deletion_e2e` and
+`ai_ceiling_e2e`. The optional live tier of `evidence_test` is skipped too; its pure part runs.
+
+On Dec 13 2026 (builder item 753) four suites that needed the old staging project and ran
+nowhere since it stopped deploying were deleted: `admin_test`, `pipeline_test`, `room_test`
+and `service_test`, with `tests/smoke/smoke_test.ts`, whose default address was production.
 
 ## Last run
 

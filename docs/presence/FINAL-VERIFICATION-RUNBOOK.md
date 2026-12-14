@@ -10,7 +10,7 @@ Last full Tier-1 run: **2026-07-15 — ALL GREEN** (results inline below).
 |---|---------|----------|------------|
 | 1 | `bash scripts/ci-pure-tests.sh` | 195 passed · 0 failed · 4 skipped (live-only) | ✅ 195/0/4 |
 | 2 | `deno check supabase/functions/presence/index.ts supabase/functions/clever-api/index.ts supabase/functions/stripe-webhook/index.ts` | clean | ✅ |
-| 3 | `deno check tests/isolation/isolation_test.ts tests/smoke/smoke_test.ts` | clean | ✅ |
+| 3 | `deno check tests/isolation/isolation_test.ts` | clean | ✅ |
 | 4 | `deno run --allow-read scripts/dr-verify.mjs` | "Engineering-side DR readiness: complete" | ✅ |
 | 5 | `deno run --allow-read --allow-env --allow-run --allow-net scripts/validate-phase1.mjs` | 10/10 subsystems | ✅ 10/10 |
 | 6 | `…validate-p2c1.mjs && …validate-p2c2.mjs && …validate-p2d.mjs` | offline groups green, live groups print creds-needed | ✅ |
@@ -28,13 +28,12 @@ tests/presence/render_test.mjs --update-golden`.
 
 ## Tier 2 — staging credentials required
 
-1. `export SB=<staging url> SR_KEY=<service_role> ANON=<anon>` then run the four
-   integration suites (`admin_test`, `pipeline_test`, `room_test`, `service_test`)
-   with `deno run --allow-read --allow-env --allow-net`; the hybrid suites' live
-   tiers re-run automatically inside `ci-pure-tests.sh` with those vars set.
+1. (Dec 13 2026: the four staging-only suites `admin_test`, `pipeline_test`, `room_test`
+   and `service_test` were deleted; the walls between studios run on a scratch database,
+   `tests/isolation/README.md`.)
 2. `export SALES_E2E_TARGET/ANON/JWT/JWT2[/SITE]` → re-run validate-p2c1/p2c2/p2d
    (live gates flip ⏳ → ✅).
-3. `tests/smoke/smoke_test.ts` (anon tier; add SR_KEY for full tier).
+3. (Dec 13 2026: `tests/smoke/smoke_test.ts` was deleted; its default address was production.)
 4. `tests/isolation/isolation_test.ts` — **staging only** (creates/deletes users).
 5. Probes: `rls_probe.mjs`, `retention_media_probe.mjs` (SB/SR_KEY).
 6. `LOADTEST_TARGET=<staging presence URL> deno run --allow-net --allow-env scripts/loadtest/run.mjs`.

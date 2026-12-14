@@ -31,9 +31,7 @@ import { siteOrigin } from '../lib/site.ts';   // builder item 523
 import type { Principal } from '../../_shared/auth.ts';
 import { lastPublishDetail } from '../lib/actor_kind.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
-import { copiedBlockerFor } from '../lib/copied_record.ts';
-import { pageLockBlockers, lockIdsIn } from '../lib/page_access.ts';
-import { pageLocksFound } from './page_locks.ts';
+import { addPublishStops } from '../lib/publish_stops.ts';   // items 145, 196 and 680
 import { SITE_DEFAULT_TZ } from '../lib/visits.ts';
 import { siteDay, keepSafetyCopy, setAsideAnswer, siteZone } from './publish.ts';   // review Dec 13 (01 #4, L14 #6)
 
@@ -74,12 +72,8 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
   }
 
   const v = validateSnapshot(snapshot, t.manifest);
-  // item 145: words and photos still exactly as Duplicate or a template copied them in
-  const copied = await copiedBlockerFor(site.id, snapshot.content, mediaManifest);
-  if (copied) { v.blockers.push(copied); v.ok = false; }
-  // item 196: a password page with no password on this site would be left off without a word
-  const found = await pageLocksFound(site.id, lockIdsIn(snapshot.content));
-  if (found) for (const b of pageLockBlockers(snapshot.content, found)) { v.blockers.push(b); v.ok = false; }
+  // items 145 and 196: Publish's two stops beyond the template's checks (lib/publish_stops.ts)
+  await addPublishStops(site.id, snapshot.content, mediaManifest, v);
   // builder item 515: a site with no email of its own hears about nothing it is sent; the publish
   // check's list says so while it lasts (a warning: it never stops a publish)
   try {
@@ -226,7 +220,7 @@ export async function siteContentTree(site: SiteRow): Promise<ReturnType<typeof 
   if (!t) return null;
   const now = new Date().toISOString();
 
-  const [{ snapshot }, lastLiveQ, lastAnyQ, schedQ] = await Promise.all([
+  const [{ snapshot, mediaManifest }, lastLiveQ, lastAnyQ, schedQ] = await Promise.all([
     serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now }),
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=snapshot_id,created_at,completed_at&order=created_at.desc&limit=1`),
     svc(`presence_publishes?site_id=eq.${site.id}&select=status&order=created_at.desc&limit=1`),
@@ -242,7 +236,9 @@ export async function siteContentTree(site: SiteRow): Promise<ReturnType<typeof 
     liveContent = s.json?.[0]?.content ? normalizeSnapshotContent(s.json[0].content) : null;
   }
 
-  const validation = validateSnapshot(snapshot, t.manifest);
+  // builder item 680 (review L14 #7): the same stops Publish adds, so the map and Health never say
+  // "ready" while Publish refuses
+  const validation = await addPublishStops(site.id, snapshot.content, mediaManifest, validateSnapshot(snapshot, t.manifest));
   const changes = describeChanges(snapshot.content, liveContent, { template: site.template_slug });
 
   return buildContentTree({

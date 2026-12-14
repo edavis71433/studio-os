@@ -2276,14 +2276,15 @@ test.describe('PS2 — Invoices on the Documents shelf (B1, item 179 part four)'
   // item 179 part four: Invoices is a filter on the Documents shelf — the tab, then
   // its Invoices chip. With no invoice to show (a failed read) the chip isn't drawn
   // and All carries the invoices' couldn't-load line; a reviewer gets no shelf.
-  const openInvoices = async (page: import('@playwright/test').Page) => {
+  // Builder item 753: the chip was pressed only if it happened to be there, so a test that needed it
+  // and lost it went on in All. A caller with no invoice to show says so, and the chip must be absent.
+  const openInvoices = async (page: import('@playwright/test').Page, { chip: hasChip = true } = {}) => {
     await page.locator('#tabnav [data-tab="documents"]').click();
     await expect(page.locator('#main').getByRole('heading', { name: 'Documents', exact: true })).toBeVisible();
     const chip = page.locator('#shelf [data-shelf="invoices"]');
-    if (await chip.count()) {
-      await chip.click();
-      await expect(chip).toHaveAttribute('aria-pressed', 'true');
-    }
+    if (!hasChip) { await expect(chip).toHaveCount(0); return; }
+    await chip.click();
+    await expect(chip).toHaveAttribute('aria-pressed', 'true');
   };
 
   // Sales item 117 (Nov 12 2026 review, finding 5): the retainer email says "you can cancel
@@ -2517,7 +2518,7 @@ test.describe('PS2 — Invoices on the Documents shelf (B1, item 179 part four)'
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { billing_type: 'service', invoices: INVOICES, summary: { open_count: 2, paid_count: 1 } } }) });
     });
     await page.goto('/client.html');
-    await openInvoices(page);
+    await openInvoices(page, { chip: false });   // a failed read draws no Invoices chip
     // failed ≠ empty ≠ reviewer: the honest line, verbatim — no empty story,
     // no rows, no total (a fake $0 would be a lie built on nothing)
     await expect(page.getByText('We couldn’t load your invoices just now — please try again in a moment.')).toBeVisible();

@@ -24,7 +24,7 @@
 // The test files' own text is the contract here, so these checks read files on purpose
 // (their number is in text_checks_allowed.json). --update writes today's lists down; a name
 // added to a list belongs in the review of the change that adds it.
-import { pinClock, withClock, PINNED_NOW, clockPinned } from './clock.mjs';
+import { pinClock, withClock, PINNED_NOW, PINNED_EVENING, pacificEvening, clockPinned } from './clock.mjs';
 import { travel } from './time_travel.mjs';
 
 const HERE = new URL('./', import.meta.url);
@@ -163,6 +163,18 @@ if (Deno.args.includes('--update')) {
   const a = Date.now(); await new Promise((r) => setTimeout(r, 30)); const b = Date.now();
   tick();
   ok('pinClock(at, { ticking: true }) starts at its moment and moves on with real time', a - Date.parse(PINNED_NOW) < 1000 && a >= Date.parse(PINNED_NOW) && b - a >= 20 && b - a < 5000, `${a - Date.parse(PINNED_NOW)} then +${b - a}`);
+}
+
+// ═══ 6. the evening moment (builder item 736) ═══
+{
+  const ymd = (ms, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(ms));
+  const ev = Date.parse(PINNED_EVENING);
+  ok('PINNED_EVENING is 7:30 pm on Nov 30 in Burbank and already Dec 1 in London',
+    ymd(ev, 'America/Los_Angeles') === '2026-11-30' && ymd(ev, 'Europe/London') === '2026-12-01'
+    && new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ev)) === '19:30');
+  ok('pacificEvening: 10 am Pacific on Nov 22 becomes 7:30 pm the same Pacific day (03:30 the next day in UTC)', pacificEvening(Date.parse(PINNED_NOW)) === Date.parse('2026-11-23T03:30:00Z'));
+  ok('pacificEvening: on summer time too (Jul 4 is 02:30 UTC the next day)', pacificEvening(Date.parse('2026-07-04T18:00:00Z')) === Date.parse('2026-07-05T02:30:00Z'));
+  ok('pacificEvening: Nov 30 at noon becomes PINNED_EVENING', pacificEvening(Date.parse('2026-11-30T20:00:00Z')) === ev);
 }
 
 console.log(`\n════ CLOCK RULE: ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

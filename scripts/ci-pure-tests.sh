@@ -19,18 +19,40 @@ DENO="${DENO:-deno}"
 # (tests/presence/time_travel.mjs), as .github/workflows/time-travel.yml does.
 pre=""; [ -n "${TIME_TRAVEL_DAYS:-}" ] && pre="--preload=tests/presence/time_travel.mjs"
 
+# Builder item 736: PURE_LIST=<file> runs only the suites the file names (one a line, # for
+# notes), as ci.yml's evening run does with PINNED_AT=evening and scripts/evening-suites.txt.
+suites=()
+if [ -n "${PURE_LIST:-}" ]; then
+  while IFS= read -r name; do
+    name="${name%%#*}"; name="$(printf '%s' "$name" | tr -d '[:space:]')"
+    [ -n "$name" ] && suites+=("tests/presence/$name")
+  done < "$PURE_LIST"
+else
+  suites=(tests/presence/*_test.mjs)
+fi
+
 pass=0; fail=0; skip=0; failed=""
-for f in tests/presence/*_test.mjs; do
+for f in "${suites[@]}"; do
+  if [ ! -f "$f" ]; then
+    fail=$((fail+1)); failed="$failed\n  $f"; echo "FAIL  $f (named in ${PURE_LIST:-the list}, but there is no such suite)"; continue
+  fi
   out=$("$DENO" run $pre --allow-read --allow-env --allow-net "$f" 2>&1); rc=$?
-  # Exit code decides. A suite that returns 0 PASSED its pure portion (it may
-  # additionally print an "integration tier skipped" note for optional live
-  # tests — that is not a skip of the whole suite). Only a NON-ZERO exit whose
-  # output announces missing live-Supabase credentials is an integration-only
-  # suite skipped here; any other non-zero exit is a real failure.
-  if [ "$rc" -eq 0 ]; then
-    pass=$((pass+1)); echo "PASS  $f"
-  elif printf '%s' "$out" | grep -qiE "need SB|SB, SR_KEY, ANON|SR_KEY, ANON|need .*SR_KEY"; then
-    skip=$((skip+1)); echo "SKIP  $f (integration-only — needs live Supabase)"
+  # Builder item 753 (Dec 13): the exit code alone can't decide. 19 suites printed
+  # "FAIL" and then ended normally, so a broken check passed here. A suite now passes
+  # only if it exits 0 AND prints no line starting "FAIL". A suite whose first line
+  # says it needs a real database and was "(skipped)" ran nothing, so it counts as a
+  # skip, not a pass: the twelve that prove the walls between studios run for real
+  # on a scratch database (scripts/isolation-scratch.sh), where a skip fails. A suite
+  # may still print an "integration tiers skipped" note after its pure checks pass:
+  # that is not a skip of the whole suite.
+  fails=$(printf '%s\n' "$out" | grep -cE '^FAIL' || true)
+  if [ "$rc" -eq 0 ] && [ "$fails" -eq 0 ]; then
+    first="${out%%$'\n'*}"   # the first line, without a pipe that could break under pipefail
+    if [[ "$first" =~ ^need\ .*\(skipped\)$ ]]; then
+      skip=$((skip+1)); echo "SKIP  $f (ran nothing: it needs a real database)"
+    else
+      pass=$((pass+1)); echo "PASS  $f"
+    fi
   else
     fail=$((fail+1)); failed="$failed\n  $f"; echo "FAIL  $f"
     # Every failed assertion, wherever it sits in the output, then the end of the
@@ -44,4 +66,6 @@ done
 echo ""
 echo "════ CI pure sweep: $pass passed, $fail failed, $skip skipped ════"
 [ -n "$pre" ] && echo "Every suite ran with the clock ${TIME_TRAVEL_DAYS} days ahead. One that fails only here holds dates that meet code reading the real clock: pin its clock (pinClock in tests/presence/clock.mjs)."
+[ "${PINNED_AT:-}" = evening ] && echo "Every suite ran at 7:30 pm Pacific, when London is already on the next day (builder item 736). One that fails only here read London's day where it meant the studio's: use todayIn from supabase/functions/presence/lib/special_dates.ts."
+
 if [ "$fail" -ne 0 ]; then printf "Failed suites:%b\n" "$failed"; exit 1; fi

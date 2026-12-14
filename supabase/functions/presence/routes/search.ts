@@ -15,6 +15,7 @@ import { parseRedirectList, planImport, suggestTargets, sitemapLocs, REDIRECT_CA
 import { keptAddress, foldFolders, OLD_PAGES_MAX } from '../lib/old_addresses.ts';   // builder item 524
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
+import { SITE_OWN_PAGES } from '../lib/site_pages.ts';
 
 const fence = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
 
@@ -60,7 +61,7 @@ export async function handleSearchHealth(site: SiteRow, cors: Record<string, str
 
 // ── redirects CRUD (owner; plain rules). Item 156: up to 500, the publish check's own
 //    limit (it was 50), and a whole list at once (POST /redirects with `list`). ──
-export const FIXED = new Set(['/', '/about/', '/faq/', '/contact/', '/updates/', '/privacy/', '/accessibility/', '/thanks/', '/menu/', '/services/', '/products/', '/classes/', '/programs/']);
+export const FIXED = new Set(SITE_OWN_PAGES);   // builder item 680: the one list, lib/site_pages.ts
 
 export async function handleRedirectsList(site: SiteRow, cors: Record<string, string>) {
   const r = await svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&order=from_path.asc&limit=${REDIRECT_CAP}`);

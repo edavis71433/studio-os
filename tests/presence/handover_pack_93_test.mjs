@@ -8,7 +8,7 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 Deno.env.set('RESEND_KEY', 're_test');   // read when the mail module loads: the email below is captured, never sent
 const SITE = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-4222-8222-222222222222', STUDIO = '33333333-3333-4333-8333-333333333333';
-const db = installFakePostgrest();
+const db = installFakePostgrest({ notNull: true })   /* builder item 681: the database's NOT NULL rules */;
 const L = await import('../../supabase/functions/presence/lib/handover_pack.ts');
 const R = await import('../../supabase/functions/presence/routes/handover_pack.ts');
 

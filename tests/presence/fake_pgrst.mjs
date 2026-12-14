@@ -32,6 +32,10 @@
 // an insert, or a change, that leaves two rows passing `where` with clash(a, b) true answers 409 23P01,
 // as PostgREST answers an exclusion violation. `maxRows` gives no read more rows than that, whatever
 // its limit asks, as the project's max-rows setting (1,000) does: a read that asks for more is cut.
+import { schemaFromMigrations } from './schema_from_migrations.mjs';
+let SCHEMA_CACHE = null;
+const migrationSchema = () => (SCHEMA_CACHE ||= schemaFromMigrations());
+
 export function installFakePostgrest(opts = {}) {
   const SERVICE = opts.service || 'svc-key';
   const strict = opts.strict || {};
@@ -40,9 +44,20 @@ export function installFakePostgrest(opts = {}) {
   // three are always held: the owner's Add a booking sent null for a blank email, phone or note, and only the live
   // database said no. strict[table].notNull adds others for a suite that wants them
   const NOT_NULL = { presence_appointments: ['customer_email', 'customer_phone', 'note'] };
-  const refusal = (table, rec) => {
-    for (const c of [...(NOT_NULL[table] || []), ...((strict[table] || {}).notNull || [])]) {
+  // Builder item 681 (Dec 13): with opts.notNull === true, every table's NOT NULL columns, read from the
+  // migrations (schema_from_migrations.mjs), refuse a null as the database does, and an insert that
+  // leaves out one with no default is refused too: a route that writes `x || null` into one fails here
+  // as it does live. FAKE_PGRST_NOT_NULL=all turns it on for every suite, to see which suites' made-up
+  // rows still hold nulls a real row never would (the hand-over lists them); once those are fixed it
+  // becomes the default.
+  const SCHEMA = opts.notNull === true || Deno.env.get('FAKE_PGRST_NOT_NULL') === 'all' ? migrationSchema() : {};
+  const refusal = (table, rec, isInsert = false) => {
+    const cols = SCHEMA[table] || {};
+    for (const c of [...(NOT_NULL[table] || []), ...((strict[table] || {}).notNull || []), ...Object.keys(cols).filter((k) => cols[k].notNull)]) {
       if (c in rec && rec[c] === null) return { code: '23502', details: null, hint: null, message: `null value in column "${c}" of relation "${table}" violates not-null constraint` };
+    }
+    if (isInsert) for (const [c, r] of Object.entries(cols)) {
+      if (r.notNull && !r.hasDefault && !(c in rec)) return { code: '23502', details: null, hint: null, message: `null value in column "${c}" of relation "${table}" violates not-null constraint` };
     }
     const s = strict[table]; if (!s) return null;
     for (const c of s.uuid || []) {
@@ -178,7 +193,7 @@ export function installFakePostgrest(opts = {}) {
         if (body.some((r) => keysOf(r) !== keysOf(body[0]))) return reply({ code: 'PGRST102', details: null, hint: null, message: 'All object keys must match' }, 400);
       }
       for (const rec0 of (Array.isArray(body) ? body : [body])) {
-        const no = refusal(table, rec0 || {});
+        const no = refusal(table, rec0 || {}, true);
         if (no) return reply(no, 400);
         const now = tick();
         const rec = { id: rec0.id || crypto.randomUUID(), created_at: now, updated_at: now, deleted_at: null, ...rec0 };
