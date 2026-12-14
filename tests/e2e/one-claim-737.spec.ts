@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // ── Builder item 737: a second press while the first is out sends nothing more ──
 // Review of Dec 13: the Sharing switch (27 #20i), the first-run draft (27 #20d, which asked the AI for two
@@ -21,6 +22,7 @@ async function hold(page: Page, path: string, method: string, body: unknown, sta
 
 test('Sharing: pressing a switch twice before the first save answers sends one save', async ({ page }) => {
   const ME = { name: 'Sam Reyes', email: 'owner@example.com', signed_in: true, me: true };
+  await pinClock(page);
   await installApp(page, { api: { '/portal/members': { data: [], owner: ME, studio: null, transfer: null, transfer_ready: true, can_transfer: 'owner' }, '/portal/shares': { data: { shares: [] } } } });
   const h = await hold(page, '/portal/shares', 'POST', { data: { ok: true } });
   await page.goto('/sharing.html');
@@ -37,6 +39,7 @@ test('Sharing: pressing a switch twice before the first save answers sends one s
 });
 
 test('First draft: pressing Draft my website twice asks for one draft, and Review opens the same business', async ({ page }) => {
+  await pinClock(page);
   await installApp(page, { api: { '/settings': { data: { industry_key: 'generic' } }, '/offerings': { data: [] }, 'GET /writer/drafts': { data: [] } } });
   // the industry save is where the second press got in: hold it
   const s = await hold(page, '/settings', 'PUT', { data: { ok: true } });
@@ -57,6 +60,7 @@ test('First draft: pressing Draft my website twice asks for one draft, and Revie
 test('Files: Duplicate pressed twice makes one copy, and a refusal says the server\'s reason', async ({ page }) => {
   const SHOP = { id: 'aaaaaaaa-0000-4000-8000-000000000737', name: 'Shop front', kind: 'image', mime: 'image/jpeg', bytes: 120000, width: 1200, height: 800, alt_text: 'The shop front', asset_status: 'approved', state: 'approved', favorite: false, in_use: false, created_at: '2026-12-01T10:00:00Z', tags: [] };
   const detail = { data: { asset: SHOP, usage: [], usage_complete: true, versions: { has_history: false }, summary: { headline: '' } } };
+  await pinClock(page);
   await installApp(page, { api: { '/assets/collections': { data: [] }, '/assets/health': { data: { findings: [] } }, '/assets': { data: { assets: [SHOP], total: 1, shown: 1, policy: 'immediate' } }, [`/assets/${SHOP.id}`]: detail } });
   const d = await hold(page, `/assets/${SHOP.id}/duplicate`, 'POST', { error: 'plan_full', message: 'Your plan’s space is full. Remove a file or move up a plan to add more.' }, 409);
   await page.addInitScript(() => { try { localStorage.setItem('dds-display:files', 'grid'); } catch { /* */ } });
