@@ -10,7 +10,7 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const SITE = uuid('1'), CLIENT = uuid('2');
-const db = installFakePostgrest({});
+const db = installFakePostgrest({ notNull: true,   /* builder item 681: the database's NOT NULL rules */});
 Deno.env.set('SERVICE_ROLE_KEY', 'svc-key');
 const pg = globalThis.fetch;
 

@@ -29,7 +29,7 @@ function overlapRule() {
 }
 const TAKEN = ['pending', 'confirmed', 'held'], HELD_BY = overlapRule();
 const overlaps = (a, b) => a.site_id === b.site_id && Date.parse(a.slot_start) < Date.parse(b.slot_end) && Date.parse(b.slot_start) < Date.parse(a.slot_end);
-const db = installFakePostgrest({
+const db = installFakePostgrest({ notNull: true,   /* builder item 681: the database's NOT NULL rules */
   unique: { presence_appointments: [{ cols: ['site_id', 'slot_start_local'], where: (r) => TAKEN.includes(r.status) }] },
   exclude: HELD_BY ? { presence_appointments: [{ where: (r) => HELD_BY.includes(r.status), clash: overlaps }] } : {},
   strict: { presence_contacts: { notNull: ['name', 'email', 'phone'] } },   // presence_contacts (0074): text not null default ''

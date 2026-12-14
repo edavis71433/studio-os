@@ -18,7 +18,7 @@ Deno.env.set('SITE_URL', 'https://app.example');
 Deno.env.set('SUPABASE_URL', 'https://db.test');
 Deno.env.set('APPROVAL_SECRET', 'approval-secret-slips');
 const chargeKey = (r) => `${r.deal_id}|${r.detail && r.detail.stripe_invoice}`;
-const db = installFakePostgrest({ unique: {
+const db = installFakePostgrest({ notNull: true,   /* builder item 681: the database's NOT NULL rules */ unique: {
   presence_plan_notices: [['client_id', 'kind', 'period']],
   // APPLY-0450: presence_deal_events_charge_once, (deal_id, detail->>'stripe_invoice') where kind = 'invoice_paid' and detail ? 'stripe_invoice'
   presence_deal_events: [{ cols: [], where: (r) => r.kind === 'invoice_paid' && !!r.detail && typeof r.detail === 'object' && 'stripe_invoice' in r.detail, key: chargeKey }],

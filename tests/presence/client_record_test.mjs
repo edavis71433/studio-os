@@ -31,7 +31,7 @@ const USERS = {
   'jwt-o': { id: U_O, email: 'owner@other-studio.example' },
   'jwt-cust': { id: U_CUST, email: 'avery@harbor.example' },
 };
-const db = installFakePostgrest({ users: USERS, ownSite: { 'jwt-s': SITE_S, 'jwt-o': SITE_O, 'jwt-cust': SITE_CUST } });
+const db = installFakePostgrest({ notNull: true,   /* builder item 681: the database's NOT NULL rules */ users: USERS, ownSite: { 'jwt-s': SITE_S, 'jwt-o': SITE_O, 'jwt-cust': SITE_CUST } });
 Deno.env.delete('RESEND_API_KEY');
 Deno.env.delete('OPS_ALERT_EMAIL');
 

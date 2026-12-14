@@ -19,7 +19,7 @@ const m0268 = Deno.readTextFileSync(new URL('supabase/migrations/0268_email_outb
 const m0451 = Deno.readTextFileSync(new URL('supabase/migrations/0451_invoice_mail.sql', ROOT));
 const KINDS = [...(/kind text not null check \(kind in \(([^)]*)\)\)/.exec(m0268) || ['', ''])[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 const STATUSES = [...(/email_outbox_status_check check \(status in \(([^)]*)\)\)/.exec(m0451) || ['', ''])[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] }, strict: { email_outbox: { uuid: ['site_id'], check: { kind: KINDS, status: STATUSES } } } });
+const db = installFakePostgrest({ notNull: true,   /* builder item 681: the database's NOT NULL rules */ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] }, strict: { email_outbox: { uuid: ['site_id'], check: { kind: KINDS, status: STATUSES } } } });
 Deno.env.set('RESEND_KEY', 're_test_key');
 Deno.env.set('RESEND_API_URL', 'https://resend.test/emails');
 Deno.env.set('STRIPE_SECRET', 'sk_test_fake_mail');

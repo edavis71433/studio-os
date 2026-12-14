@@ -20,7 +20,7 @@ const KEY = 'test-approval-secret';
 Deno.env.set('APPROVAL_SECRET', KEY);
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('APP_URL', 'https://app.example');
-const db = installFakePostgrest({ unique: {
+const db = installFakePostgrest({ notNull: true,   /* builder item 681: the database's NOT NULL rules */ unique: {
   presence_appointments: [{ cols: ['site_id', 'slot_start_local'], where: (r) => ['pending', 'confirmed'].includes(r.status) }],
   presence_plan_notices: [['client_id', 'kind', 'period']],
 } });

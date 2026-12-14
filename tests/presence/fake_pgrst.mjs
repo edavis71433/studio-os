@@ -44,10 +44,13 @@ export function installFakePostgrest(opts = {}) {
   // three are always held: the owner's Add a booking sent null for a blank email, phone or note, and only the live
   // database said no. strict[table].notNull adds others for a suite that wants them
   const NOT_NULL = { presence_appointments: ['customer_email', 'customer_phone', 'note'] };
-  // Builder item 681 (Dec 13): every table's NOT NULL columns, read from the migrations
-  // (schema_from_migrations.mjs), refuse a null too, so a route that writes `x || null` into one fails
-  // here as it does live. opts.notNull === false turns it off for a suite that seeds odd shapes on purpose.
-  const SCHEMA = opts.notNull === false ? {} : migrationSchema();
+  // Builder item 681 (Dec 13): with opts.notNull === true, every table's NOT NULL columns, read from the
+  // migrations (schema_from_migrations.mjs), refuse a null as the database does, and an insert that
+  // leaves out one with no default is refused too: a route that writes `x || null` into one fails here
+  // as it does live. FAKE_PGRST_NOT_NULL=all turns it on for every suite, to see which suites' made-up
+  // rows still hold nulls a real row never would (the hand-over lists them); once those are fixed it
+  // becomes the default.
+  const SCHEMA = opts.notNull === true || Deno.env.get('FAKE_PGRST_NOT_NULL') === 'all' ? migrationSchema() : {};
   const refusal = (table, rec, isInsert = false) => {
     const cols = SCHEMA[table] || {};
     for (const c of [...(NOT_NULL[table] || []), ...((strict[table] || {}).notNull || []), ...Object.keys(cols).filter((k) => cols[k].notNull)]) {

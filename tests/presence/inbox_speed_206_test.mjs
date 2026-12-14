@@ -16,7 +16,7 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
 
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001', AGENCY = 'cccccccc-0000-4000-8000-000000000001';
 const SITE = '11111111-1111-4111-8111-111111111111', OWNER_CLIENT = 'c0000000-0000-4000-8000-000000000000';
-const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' } }, ownSite: { 'jwt-owner': SITE } });
+const db = installFakePostgrest({ notNull: true,   /* builder item 681: the database's NOT NULL rules */ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' } }, ownSite: { 'jwt-owner': SITE } });
 const hex = (n) => n.toString(16).padStart(12, '0');
 const id = (p, n) => `${p}-0000-4000-8000-${hex(n)}`;
 const iso = (m) => new Date(Date.parse('2026-12-12T22:00:00Z') - m * 60_000).toISOString();
