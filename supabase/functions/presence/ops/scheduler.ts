@@ -9,6 +9,7 @@
 // system (cron) identity. Engines run under the service role and need only a
 // SiteRow, exactly as the agency bulk runner already does.
 
+import { rateAllow } from '../lib/ratelimit.ts';   // builder item 727: each site's failure is emailed once a day
 import { svc } from '../lib/db.ts';
 import { runPipeline, takeSiteOffline, holdingPageOnItsWay } from '../routes/publish.ts';
 import { reconcileOnePublish, RECONCILE_STALE_MS, type InflightPublish } from '../lib/deploy_reconcile.ts';
@@ -378,10 +379,18 @@ export async function retryFailedRuns(limit = 20): Promise<CycleResult> {
 // opted-out address silently, so a single unsubscribe click would otherwise kill
 // "your scheduled jobs are failing" with no signal anywhere. It still respects a
 // bounce/complaint (account.ts:112-116) — a dead address stays dead.
-async function alertFailures(runType: string, failures: number, total: number, failed: SiteRunResult[]): Promise<void> {
-  const lines = failed.slice(0, 20).map((f) => `• ${f.site_id}: ${f.error || Object.entries(f.steps).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'failed'}`).join('<br>');
-  await sendEmail(OPS_ALERT_EMAIL, `Studio OS — ${failures}/${total} scheduled ${runType} runs failed`,
-    `<p>The scheduled ${runType} had ${failures} failure(s) of ${total}. They're recorded in presence_scheduled_runs and eligible for automatic retry.</p><p>${lines}</p>`,
+export async function alertFailures(runType: string, failures: number, total: number, failed: SiteRunResult[]): Promise<void> {
+  // Builder item 727 (Dec 13 review, L11 #8): the email went out every hour a site kept failing (up to 24 a
+  // day for one broken site) and promised an automatic retry nothing runs (the retry task isn't scheduled,
+  // supabase/ops/schedule-presence-cron.sql). Now each site is named once a day (fail-open: when the
+  // count can't be read, it is named), and the words say what really happens next.
+  const fresh: SiteRunResult[] = [];
+  for (const f of failed) if (await rateAllow(`scheduler_alert:${runType}:${f.site_id}`, 1, 86_400).catch(() => true)) fresh.push(f);
+  if (!fresh.length) return;
+  const lines = fresh.slice(0, 20).map((f) => `• ${f.site_id}: ${f.error || Object.entries(f.steps).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'failed'}`).join('<br>');
+  const next = runType === 'cycle' ? 'Each of these sites is checked again within the hour.' : 'Each is recorded in presence_scheduled_runs.';
+  await sendEmail(OPS_ALERT_EMAIL, `Studio OS: ${failures} of ${total} scheduled ${runType} runs failed`,
+    `<p>The scheduled ${runType} had ${failures} ${failures === 1 ? 'failure' : 'failures'} of ${total}. ${next} This email names a site once a day; ${fresh.length === 1 ? 'this one is' : 'these are'} new today.</p><p>${lines}</p>`,
     undefined, { critical: true },
   ).catch(() => {});
 }

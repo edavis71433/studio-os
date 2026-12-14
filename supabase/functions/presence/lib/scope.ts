@@ -96,13 +96,24 @@ export function buildScopeAuditRow(i: {
 /** Write the audit row. Best-effort and ORTHOGONAL to the access decision — a
  *  failure here never gates access (auth already decided) and never exposes data;
  *  it only alerts ops so the gap is visible. */
-async function logScopedAccess(row: ScopeAuditRow): Promise<void> {
+// Builder item 727 (Dec 13 review, L08 #10): a failed audit write emailed ops once per request (a page's
+// thirty-odd requests on a bad day was an email storm), and the send wasn't waited for, so a worker that
+// ended first sent none. Now one email per worker per AUDIT_ALERT_EVERY_MS, waited for, saying how many
+// writes failed since the last one.
+export const AUDIT_ALERT_EVERY_MS = 10 * 60_000;
+let auditAlertAt = 0, auditMissed = 0;
+export async function logScopedAccess(row: ScopeAuditRow): Promise<void> {
   try {
     const r = await svc('presence_scoped_access_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(row) });
     if (!r.ok) throw new Error('audit_insert_' + r.status);
   } catch (_) {
+    auditMissed++;
     const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
-    if (ops) sendEmail(ops, '[Studio OS ops] Scoped-access audit write failed', `<p>A scoped-access event could not be recorded (${row.outcome}/${row.reason || 'allowed'}) for client ${row.client_site_id}. Access was decided by authorization as normal; only the audit log failed.</p>`, undefined, { critical: true }).catch(() => {});   // operator-directed ops mail: an unsubscribe must not silence a failing audit log
+    if (!ops || Date.now() - auditAlertAt < AUDIT_ALERT_EVERY_MS) return;
+    auditAlertAt = Date.now();
+    const missed = auditMissed; auditMissed = 0;
+    // operator-directed ops mail: an unsubscribe must not silence a failing audit log
+    await sendEmail(ops, '[Studio OS ops] Scoped-access audit write failed', `<p>${missed === 1 ? 'A scoped-access event' : `${missed} scoped-access events`} could not be recorded. The latest was ${row.outcome}, ${row.reason || 'allowed'}, for client ${row.client_site_id}. Access was decided by authorization as normal; only the audit log failed. This email comes at most once every ten minutes.</p>`, undefined, { critical: true }).catch(() => false);
   }
 }
 
