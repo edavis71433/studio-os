@@ -81,6 +81,23 @@ async function mockContacts(page: Page, opts: {
 }
 
 test.describe('Contacts — editing a contact from the row', () => {
+  test('sales item 357: "Also writes from" shows the addresses let in for them, and Remove takes one off', async ({ page }) => {
+    await pinTable(page);
+    await installApp(page);
+    const writes: string[] = [];
+    await mockContacts(page, {
+      detail: { contact: { ...ROSTER[3], other_emails: [{ id: 'pe-1', email: 'marigold.home@example.com', added_by: 'owner@studio.example' }] }, deals: [], timeline: [], custom_fields: [] },
+      writes,
+    });
+    await page.goto('/contacts.html');
+    await page.locator('[data-edit="ct-marigold"]').click();
+    const others = page.locator('#e-others');
+    await expect(others).toBeVisible();
+    await expect(others).toContainText('Also writes from: marigold.home@example.com');
+    await others.getByRole('button', { name: 'Remove marigold.home@example.com from their record' }).click();
+    await expect(others).toBeHidden();
+    expect(writes).toContain('DELETE /sales/contacts/ct-marigold/other-emails/pe-1');
+  });
   test('Edit round-trips: the dialog opens seeded, PATCHes the change, and the roster shows it', async ({ page }) => {
     await pinTable(page);
     await installApp(page);

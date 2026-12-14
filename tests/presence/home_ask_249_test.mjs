@@ -37,6 +37,11 @@ eq('249: the money and sales questions an owner asks are known, in their own wor
   'paid', 'paid', 'paid', 'paid',
   'paid', 'paid', 'paid', 'paid',
   'customers', 'customers']);
+// sales item 359 (review Dec 13, 03 #7): a website question is the website helper's, however it is put
+eq('359: website questions get no money answer', [
+  'How do I win more customers from Google?', 'Is my site closed on Sundays?', 'How can I sell more on my website?', 'What are my sales pages?',
+  'How many customers found me on Google?', 'Is my pipeline page slow?', 'Has anyone not paid attention to my proposal?',
+].map(kind).map((k) => k === null || k.startsWith('out') ? 'not money' : k), ['not money', 'not money', 'not money', 'not money', 'not money', 'not money', 'not money']);
 // the PR 693 review: "came in", "come in" and "coming in", and "received", are money only with a money word
 // (or "how much came in"); a question about customers and visits or the site is the website's
 eq('249: everything else still goes to the website\'s helper', [

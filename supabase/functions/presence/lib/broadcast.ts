@@ -20,12 +20,13 @@
 //   • audiences   → presence_contacts + presence_form_submissions (site-scoped)
 //
 // Pure decision logic + copy up top (tested); the impure runner below.
-import { svc } from './db.ts';
+import { svc, svcPages, svcCount, ReadFailed } from './db.ts';
 import { renderMarkdown, safeHref } from './markdown.ts';
 import { sendEmail, validEmail } from '../commerce/account.ts';
 import { openPixelTag, openPixelUrl } from './email_engagement.ts';
 import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
 import { isSuppressed } from '../routes/email_infra.ts';
+import { suppressionFor } from '../../_shared/email_infra.ts';
 import { normalizeLists } from './saved_views.ts';
 import { readReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 import { BOOKING_TOKEN_RE, BOOKING_LINE_RE, IMAGE_LINE_RE, LINK_LINE_RE, bookingHref, bookingButton, linkButton, imageBlock, loadUpdateExtras, type UpdateExtras } from './update_media.ts';
@@ -232,11 +233,19 @@ export function scheduleDecision(scheduledAtInput: unknown, nowIso: string):
 
 const RECIPIENT_CAP = 5000;   // MVP bound: a single broadcast reaches at most this many
 
+/** Sales item 353: up to RECIPIENT_CAP rows of an audience, a page at a time. A read returns 1,000
+ *  rows at most, so a read asking for 5,000 got the first 1,000 and left the rest out without a word. All or
+ *  nothing: null when any page fails. */
+export async function audienceRead(path: string, order = 'created_at,id'): Promise<any[] | null> {
+  const r = await svcPages(path, order, 1000, Math.ceil(RECIPIENT_CAP / 1000)).catch(() => null);
+  return r ? r.rows.slice(0, RECIPIENT_CAP) : null;
+}
+
 /** Raw audience rows for a segment, SITE-SCOPED. Never crosses tenants. */
 export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: { strict?: boolean } = {}): Promise<Array<{ email?: string; name?: string }>> {
   // final pass (Nov 8, batch D): strict, a failed read throws instead of reading as nobody
   // (the audience picker showed "Contacts · 0" when the contacts couldn't be read)
-  const need = async (path: string) => { const r = await svc(path); if (opts.strict && !r.ok) throw new Error('audience_read_failed'); return rows(r); };
+  const need = async (path: string) => { const r = await audienceRead(path); if (!r) { if (opts.strict) throw new Error('audience_read_failed'); return []; } return r; };
   // Nov 30 hands-on test: an update nobody picked an audience for reaches nobody (it used to
   // read as every website enquiry, the last case below)
   if (!isAudienceKey(key)) return [];
@@ -249,21 +258,25 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
   }
   if (key === 'customers') {
     // the studio's active service links prove who is a customer of THIS site
-    const links = await need(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&select=customer_client_id&limit=${RECIPIENT_CAP}`);
+    const links = await need(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&select=customer_client_id`);
     const ids = [...new Set(links.map((l: any) => String(l.customer_client_id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
     if (!ids.length) return [];
-    return (await need(`clients?id=in.(${ids.join(',')})&select=name,email,contact_email`)).map((c: any) => ({ email: c.email || c.contact_email || '', name: c.name || '' }));
+    const out: Array<{ email?: string; name?: string }> = [];
+    for (let i = 0; i < ids.length; i += 100) {   // a hundred to a read: thousands of ids don't fit in one address
+      out.push(...(await need(`clients?id=in.(${ids.slice(i, i + 100).join(',')})&select=name,email,contact_email`)).map((c: any) => ({ email: c.email || c.contact_email || '', name: c.name || '' })));
+    }
+    return out;
   }
   if (key === 'contacts') return (await allContactsAudience(siteId, opts)).rows;   // sales item 230
   if (key === 'subscribers') {   // item 146: contacts who joined the list (migration 0157)
-    return await need(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&subscribed_at=not.is.null&select=email,name&limit=${RECIPIENT_CAP}`);
+    return await need(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&subscribed_at=not.is.null&select=email,name`);
   }
   const base = `presence_form_submissions?site_id=eq.${siteId}&spam=is.false&select=email,name,created_at`;
   if (key === 'enquiries_30d') {
     const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-    return await need(`${base}&created_at=gte.${encodeURIComponent(since)}&limit=${RECIPIENT_CAP}`);
+    return await need(`${base}&created_at=gte.${encodeURIComponent(since)}`);
   }
-  return await need(`${base}&limit=${RECIPIENT_CAP}`);   // 'enquiries'
+  return await need(base);   // 'enquiries'
 }
 
 /** S4: the addresses that are THIS studio's own people: its contacts, its
@@ -271,7 +284,8 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
  *  that fails throws; it never reads as "nobody" or "everybody". Every contact counts
  *  here, however they came in: a picked list is the studio picking them by name. */
 export async function knownEmails(siteId: string): Promise<Set<string>> {
-  const contacts = svc(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=email,name&limit=${RECIPIENT_CAP}`).then((r) => { if (!r.ok) throw new Error('audience_read_failed'); return rows(r); });
+  // sales item 353: every contact, not the first 1,000 (past them, real people on a picked list were dropped as strangers)
+  const contacts = audienceRead(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=email,name`).then((r) => { if (!r) throw new Error('audience_read_failed'); return r; });
   const all = await Promise.all([contacts, ...(['enquiries', 'customers'] as const).map((k) => fetchAudienceRows(siteId, k, { strict: true }))]);
   return new Set(normalizeRecipients(all.flat()).map((r) => r.email));
 }
@@ -308,8 +322,9 @@ export async function warmSignals(siteId: string, cold: Array<{ id?: unknown }>)
   const [deals, booked, wrote, asked] = await Promise.all([
     byIds('presence_deals', '&stage=in.(won,converted)&deleted_at=is.null'),
     byIds('presence_appointments', ''),
-    must(`presence_support_requests?site_id=eq.${siteId}&deleted_at=is.null&select=requester&order=created_at.desc&limit=${RECIPIENT_CAP}`),
-    must(`presence_form_submissions?site_id=eq.${siteId}&spam=is.false&select=email&order=created_at.desc&limit=${RECIPIENT_CAP}`),
+    // sales item 353: all of them (these asked for 5,000 and got the newest 1,000)
+    audienceRead(`presence_support_requests?site_id=eq.${siteId}&deleted_at=is.null&select=requester`).then((r) => { if (!r) throw new Error('warm_read_failed'); return r; }),
+    audienceRead(`presence_form_submissions?site_id=eq.${siteId}&spam=is.false&select=email`).then((r) => { if (!r) throw new Error('warm_read_failed'); return r; }),
   ]);
   return {
     ids: new Set([...deals, ...booked].map((x: any) => String(x.contact_id || ''))),
@@ -320,13 +335,25 @@ export async function warmSignals(siteId: string, cold: Array<{ id?: unknown }>)
  *  Before APPLY-0303 nobody is marked, so it is everyone, as before. When whether one warmed up
  *  can't be read, the cold ones stay out: an update never reaches them by mistake. */
 export async function allContactsAudience(siteId: string, opts: { strict?: boolean } = {}): Promise<{ rows: Array<{ email?: string; name?: string }>; left_out: number }> {
-  const base = `presence_contacts?site_id=eq.${siteId}&deleted_at=is.null`;
-  let r = await svc(`${base}&select=id,email,name,came_in,client_id&limit=${RECIPIENT_CAP}`);
-  // before APPLY-0303 PostgREST answers that there is no came_in column: read them all, as before
-  if (!r.ok && /came_in/.test(JSON.stringify(r.json ?? '') + String((r as { text?: unknown }).text ?? ''))) r = await svc(`${base}&select=email,name&limit=${RECIPIENT_CAP}`);
-  if (!r.ok) { if (opts.strict) throw new Error('audience_read_failed'); return { rows: [], left_out: 0 }; }
-  const list = rows(r);
-  const cold = list.filter((c: any) => COLD_CAME_IN.includes(String(c.came_in || '')) && !c.client_id);
+  const base = `presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=id,email,name,came_in,client_id`;
+  // sales item 353: the cold ones are told apart in the query, so a big imported list never crowds
+  // the studio's real contacts out of the read (one read of 5,000 got the first 1,000, mostly cold)
+  const cameCold = COLD_CAME_IN.join(',');
+  const [warmList, coldList] = await Promise.all([
+    audienceRead(`${base}&or=(came_in.is.null,came_in.not.in.(${cameCold}),client_id.not.is.null)`),
+    audienceRead(`${base}&came_in=in.(${cameCold})&client_id=is.null`),
+  ]);
+  if (!warmList || !coldList) {
+    // before APPLY-0303 PostgREST answers that there is no came_in column: read them all, as before
+    const probe = await svc(`${base}&limit=1`).catch(() => null);
+    const before0303 = !!probe && !probe.ok && /came_in/.test(JSON.stringify(probe.json ?? '') + String((probe as { text?: unknown }).text ?? ''));
+    const everyone = before0303 ? await audienceRead(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=email,name`) : null;
+    if (everyone) return { rows: everyone, left_out: 0 };
+    if (opts.strict) throw new Error('audience_read_failed');
+    return { rows: [], left_out: 0 };
+  }
+  const list = [...warmList, ...coldList];
+  const cold = coldList;
   if (!cold.length) return { rows: list, left_out: 0 };
   const warm = await warmSignals(siteId, cold).catch(() => ({ ids: new Set<string>(), emails: new Set<string>() }));
   const out = list.filter((c: any) => coldForAll(c, warm));
@@ -339,12 +366,17 @@ export async function allContactsAudience(siteId: string, opts: { strict?: boole
 export async function sentInLastDay(siteId: string, nowMs = Date.now(), notId = ''): Promise<number> {
   const since = new Date(nowMs - 86400_000).toISOString();
   const others = /^[0-9a-f-]{36}$/i.test(notId) ? `&id=neq.${notId}` : '';   // never count the update being sent
-  const [done, going] = await Promise.all([
-    svc(`presence_broadcasts?site_id=eq.${siteId}&status=eq.sent&sent_at=gte.${encodeURIComponent(since)}&select=sent_count&limit=1000`),
-    svc(`presence_broadcasts?site_id=eq.${siteId}&status=eq.sending${others}&select=recipient_count&limit=100`),
+  // PR 707 review S1: what went, from the send log (a half-sent update waiting for its next run went
+  // uncounted, as did a cancelled one); plus every update going out now, whole, as before
+  const notThis = /^[0-9a-f-]{36}$/i.test(notId) ? `&broadcast_id=neq.${notId}` : '';
+  const [logged, going] = await Promise.all([
+    svcCount(`presence_broadcast_sends?site_id=eq.${siteId}&status=eq.sent&created_at=gte.${encodeURIComponent(since)}${notThis}`),
+    // builder item 738: only updates going out in the last 24 hours. One left "sending" for good counted
+    // its whole list against every later day.
+    svc(`presence_broadcasts?site_id=eq.${siteId}&status=eq.sending${others}&updated_at=gte.${encodeURIComponent(since)}&select=recipient_count&limit=100`),
   ]);
-  if (!done.ok || !going.ok) throw new Error('send_log_unavailable');
-  return rows(done).reduce((n, b: any) => n + (Number(b.sent_count) || 0), 0) + rows(going).reduce((n, b: any) => n + (Number(b.recipient_count) || 0), 0);
+  if (logged === null || !going.ok) throw new Error('send_log_unavailable');
+  return logged + rows(going).reduce((n, b: any) => n + (Number(b.recipient_count) || 0), 0);
 }
 
 export interface SendableDeps {
@@ -362,15 +394,37 @@ export async function resolveSendable(siteId: string, key: AudienceKey, deps: Se
   // sales item 230: "All contacts" also says how many who came in cold it left out
   let coldLeftOut = 0;
   const fetchRows = deps.fetchRows || ((k: AudienceKey) => k === 'contacts' ? allContactsAudience(siteId).then((a) => { coldLeftOut = a.left_out; return a.rows; }) : fetchAudienceRows(siteId, k));
-  const suppressedFn = deps.isSuppressed || isSuppressed;
   const recips = normalizeRecipients(await fetchRows(key));
+  // PR 707 review M1: one read for every 100 addresses (it was one read a person, in a row: 5,000 people
+  // took longer than a whole run, so a big update sent nobody and went back in the queue for ever).
+  // A test may still ask person by person.
+  const gone = deps.isSuppressed ? null : await suppressedAmong(recips.map((r) => r.email), siteId);
   const kept: Recipient[] = [];
   let suppressed = 0;
   for (const r of recips) {
-    if (await suppressedFn(r.email, siteId)) suppressed++;   // item 532: this business's list
+    if (gone ? gone.has(r.email.toLowerCase()) : await deps.isSuppressed!(r.email, siteId)) suppressed++;   // item 532: this business's list
     else kept.push(r);
   }
   return { recipients: kept, suppressed, audience: recips.length, ...(coldLeftOut ? { cold_left_out: coldLeftOut } : {}) };
+}
+
+/** PR 707 review M1: which of these addresses get no update from this business, by the same rule as
+ *  isSuppressed (an unsubscribe from it or from everyone, a bounce, a spam report), one read per 100
+ *  addresses, each read paged on the table's key so no row is cut. A read that fails, or is cut,
+ *  throws ReadFailed: the send stops before anyone is sent to and the run tries again later. An
+ *  unchecked person is never taken as "not unsubscribed" (the law gives an unsubscribe its weight). */
+export async function suppressedAmong(emails: string[], scope: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  const all = [...new Set(emails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))];
+  for (let i = 0; i < all.length; i += 100) {
+    const chunk = all.slice(i, i + 100);
+    const r = await svcPages(`suppressed_emails?email=in.(${chunk.map((e) => `"${e.replace(/["\\]/g, '')}"`).join(',')})&select=*`, 'email,scope', 1000, 10).catch(() => null);
+    if (!r || r.truncated) throw new ReadFailed('who asked not to get updates');
+    const by = new Map<string, unknown[]>();
+    for (const row of r.rows as any[]) { const e = String(row?.email || '').toLowerCase(); by.set(e, [...(by.get(e) || []), row]); }
+    for (const [e, list] of by) if (suppressionFor(list, scope)) out.add(e);
+  }
+  return out;
 }
 
 /** Just the audience SIZE (distinct valid, pre-suppression) — the cheap number
@@ -399,6 +453,13 @@ export interface DispatchDeps extends SendableDeps {
   mailingFn?: (siteId: string) => Promise<{ line: string } | null>;
   // the booking link and photo links the message needs (lib/update_media.ts)
   extrasFn?: (siteId: string, body: unknown) => Promise<UpdateExtras>;
+  // builder item 738: who this update already went to (and who it failed for), read once, so a send
+  // picked up again skips them without a write each; null when it couldn't be read (the claim guard
+  // still stops a second email)
+  alreadyFn?: (broadcastId: string) => Promise<Map<string, string> | null>;
+  // builder item 738: stop taking new people at this time (ms) and say there are more; the caller
+  // puts the update back in the queue, so a big list never runs into the host's time limit
+  deadlineMs?: number;
 }
 
 export type Claim = 'inserted' | { id: string } | 'duplicate' | 'error';
@@ -427,11 +488,17 @@ async function defaultRecordSkipped(broadcastId: string, siteId: string, email: 
   }).catch(() => {});
 }
 
+/** Builder item 738: who an update already went to, and how (status by address). */
+async function defaultAlready(broadcastId: string): Promise<Map<string, string> | null> {
+  const r = await svcPages(`presence_broadcast_sends?broadcast_id=eq.${broadcastId}&select=email,status`, 'id', 1000, 10).catch(() => null);
+  return r ? new Map(r.rows.map((x: any) => [String(x.email || '').toLowerCase(), String(x.status || '')])) : null;
+}
+
 /** Send ONE approved broadcast to its (suppression-filtered) audience. Idempotent
  *  per recipient (the claim guard) so a retried dispatch never double-mails. Sends
  *  flow through the ONE send point, inheriting suppression + one-click unsubscribe.
  *  Deps injectable ⇒ fully unit-tested. */
-export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ sent: number; failed: number; already: number; skipped: number; recipients: number }> {
+export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ sent: number; failed: number; already: number; skipped: number; recipients: number; more: boolean; sent_total: number; failed_total: number }> {
   const loadBrand = deps.loadBrand || loadEmailBrand;
   const send = deps.sendFn || sendEmail;
   const claim = deps.claimFn || defaultClaim;
@@ -442,22 +509,34 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   const brand = await loadBrand(b.site_id);
   const businessName = brand?.name || 'us';
   const extras = await (deps.extrasFn || loadUpdateExtras)(b.site_id, b.body).catch(() => ({ bookingUrl: '', images: {} }));
+  // Builder item 531: the law asks every update for a mailing address at its foot; none (or unread), none goes.
+  // Builder item 738: asked before the audience is read, so an update waiting for one costs one read a try.
+  const mailing = await (deps.mailingFn || (async (siteId: string) => (await import('./mailing_address.ts')).mailingAddressOf(siteId)))(b.site_id).catch(() => null);
+  if (!mailing || !mailing.line) throw new NoMailingError(!mailing);
   const { recipients, suppressed } = await resolve(b.site_id, b.audience);
   // S4: the daily cap, checked right before anything goes out (the callers check it
   // earlier for a clear message; this catches two sends racing). Not a failure: the
   // caller holds the update until the day allows it.
   const cap = deps.dailyCap ?? dailySendCap();
+  // builder item 738: an update picked up again (cut off part way, or past its time) goes on from
+  // where it stopped. Who it already reached is read once; each of them is skipped with no write.
+  const before = await (deps.alreadyFn || (deps.claimFn ? async () => null : defaultAlready))(b.id).catch(() => null);
   const used = await (deps.sentInLastDayFn || ((siteId: string, notId: string) => sentInLastDay(siteId, Date.now(), notId)))(b.site_id, b.id);
-  if (overDailyCap(used, recipients.length, cap)) throw new DailyCapError(used, recipients.length, cap);
-  // Builder item 531: the law asks every update for a mailing address at its foot; none (or unread), none goes
-  const mailing = await (deps.mailingFn || (async (siteId: string) => (await import('./mailing_address.ts')).mailingAddressOf(siteId)))(b.site_id).catch(() => null);
-  if (!mailing || !mailing.line) throw new NoMailingError(!mailing);
-
-  let sent = 0, failed = 0, already = 0;
+  // PR 707 review S1: the people it still has to reach, not everyone (most may have had it already)
+  const left = before ? recipients.filter((r) => !before.get(r.email.toLowerCase())).length : recipients.length;
+  if (overDailyCap(used, left, cap)) throw new DailyCapError(used, left, cap);
+  let sent = 0, failed = 0, already = 0, more = false;
   for (const r of recipients) {
+    const was = before ? before.get(r.email.toLowerCase()) : undefined;
+    if (was) { already++; continue; }
+    // PR 707 review M1: a run always gets to at least one person, so an update never goes back in the queue
+    // having sent nobody (it could, for ever, when reading its people took the whole run)
+    if (deps.deadlineMs && Date.now() > deps.deadlineMs && sent + failed > 0) { more = true; break; }
     const c = await claim(b.id, b.site_id, r.email);
     if (c === 'duplicate') { already++; continue; }   // send-once guard: already mailed
-    if (c === 'error') { failed++; continue; }
+    // PR 707 review S2: a claim that errors (a database blip) leaves the person for the next run, never
+    // dropped with the update marked sent; nobody was claimed, so nobody can get it twice
+    if (c === 'error') { more = true; break; }
     const tokens: MergeTokens = { firstName: r.firstName, businessName, bookingUrl: extras.bookingUrl };
     // Item 69: the open counter — a 1×1 image naming this send's row (lib/email_engagement.ts).
     const pixel = typeof c === 'object' ? openPixelTag(await (deps.pixelFn || openPixelUrl)(c.id).catch(() => '')) : '';
@@ -471,7 +550,74 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
     else { failed++; await markFailed(b.id, r.email).catch(() => {}); }
   }
   void recordSkipped;   // audit hook (skipped count is authoritative for the summary)
-  return { sent, failed, already, skipped: suppressed, recipients: recipients.length };
+  // the whole update's figures, earlier runs included (an address that failed before counts as failed)
+  let sentBefore = 0, failedBefore = 0;
+  if (before) for (const r of recipients) { const was = before.get(r.email.toLowerCase()); if (was === 'sent') sentBefore++; else if (was === 'failed') failedBefore++; }
+  return { sent, failed, already, skipped: suppressed, recipients: recipients.length, more, sent_total: sent + (before ? sentBefore : already), failed_total: failed + failedBefore };
+}
+
+/** Builder item 738: how long one run sends before it hands the rest to the next (the host stops a
+ *  request at about 150 seconds; one email takes about a quarter of a second). */
+export const SEND_RUN_MS = 90_000;
+/** Builder item 738: an update still "sending" this long after its last move was cut off. */
+export const STALE_SENDING_MS = 15 * 60_000;
+export type RunOutcome = 'sent' | 'more' | 'capped' | 'no_mailing' | 'waiting_mailing' | 'failed';
+
+/** Builder item 738: write an update's last state, checked and tried twice. A refused write left
+ *  it "sending" for good. */
+async function setBroadcast(b: BroadcastRow, patch: Record<string, unknown>, from = 'sending'): Promise<boolean> {
+  const go = () => svc(`presence_broadcasts?id=eq.${b.id}&site_id=eq.${b.site_id}&status=eq.${from}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }) }).then((r) => r.ok && Array.isArray(r.json) && r.json.length > 0, () => false);
+  return (await go()) || (await go());
+}
+
+/** Builder item 738: tell the owner once that an update is waiting for their mailing address. */
+async function tellNoMailing(b: BroadcastRow): Promise<void> {
+  try {
+    const s = rows(await svc(`presence_sites?id=eq.${b.site_id}&select=client_id&limit=1`))[0];
+    if (!s?.client_id) return;
+    const { raiseNotice } = await import('./notice.ts');
+    const subject = String(b.subject || '').trim().slice(0, 80) || 'Your update';
+    await raiseNotice({ siteId: b.site_id, clientId: String(s.client_id), kind: 'update_held', period: `update:${b.id}`,
+      headline: `“${subject}” didn’t go out`,
+      body: 'It needs your mailing address at its foot: the law asks every update for one. Add it in Settings, Studio profile, Mailing address for emails, then send the update again.' });
+  } catch { /* the update is back in drafts either way */ }
+}
+
+/** Builder item 738: run one claimed ("sending") update and leave it where someone can act on it.
+ *  Sent: "sent", with the whole update's figures. More people than one run takes: back in the
+ *  queue, due now, and the next run goes on. Over the day's cap: back in the queue. No mailing
+ *  address: back to drafts, and the owner is told once (it was tried every 15 minutes for ever).
+ *  Anything else: back in the queue. A final write that fails leaves it "sending", and the next
+ *  run's look for old "sending" updates puts it back. */
+export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ outcome: RunOutcome; sent: number; failed: number }> {
+  const now = () => new Date().toISOString();
+  try {
+    const res = await dispatchBroadcast(b, { deadlineMs: Date.now() + SEND_RUN_MS, ...deps });
+    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: now() }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
+    const done = await setBroadcast(b, { status: 'sent', sent_at: now(), recipient_count: res.recipients, sent_count: res.sent_total, skipped_count: res.skipped, failed_count: res.failed_total });
+    if (!done) console.error(`[broadcast] ${b.id} went out but "sent" didn't save; the next run puts it right`);
+    return { outcome: 'sent', sent: res.sent, failed: res.failed };
+  } catch (e) {
+    if (e instanceof NoMailingError && !e.unchecked) {
+      await setBroadcast(b, { status: 'draft', scheduled_at: null });
+      await tellNoMailing(b);
+      return { outcome: 'no_mailing', sent: 0, failed: 0 };
+    }
+    // S4: a capped update simply waits for a later run; a mailing address that couldn't be read is
+    // asked again next time; anything else is tried again (the per-person guard prevents double-mail)
+    await setBroadcast(b, { status: 'scheduled', scheduled_at: now() });
+    return { outcome: e instanceof DailyCapError ? 'capped' : e instanceof NoMailingError ? 'waiting_mailing' : 'failed', sent: 0, failed: 0 };
+  }
+}
+
+/** Builder item 738: updates left "sending" by a run that was cut off (the host's time limit, a
+ *  restart) go back in the queue, so the next run finishes them. Nothing looked for them: the owner
+ *  couldn't send, cancel or edit it, and the people not reached never got it. */
+export async function releaseStaleSending(nowMs = Date.now()): Promise<number> {
+  const before = new Date(nowMs - STALE_SENDING_MS).toISOString();
+  const r = await svc(`presence_broadcasts?status=eq.sending&updated_at=lt.${encodeURIComponent(before)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ status: 'scheduled', scheduled_at: new Date(nowMs).toISOString(), updated_at: new Date(nowMs).toISOString() }) }).catch(() => null);
+  return r && r.ok ? rows(r).length : 0;
 }
 
 /** "Send me a test" (bold redesign, Nov 2026): the draft to ONE address — the
@@ -505,30 +651,24 @@ export async function claimScheduledBroadcast(id: string): Promise<BroadcastRow 
 // come. Send-once: the atomic claim + the per-recipient guard. Degrades to a clean
 // no-op before 0098 is applied (the table read is not ok). failures>0 makes the
 // tick page (sweepIssues), matching every other sweep.
-export async function runScheduledBroadcasts(limit = 25): Promise<{ dispatched: number; sent: number; failures: number }> {
+export async function runScheduledBroadcasts(limit = 25, deps: DispatchDeps = {}): Promise<{ dispatched: number; sent: number; failures: number; released: number }> {
+  // builder item 738: first, updates a cut-off run left "sending" go back in the queue
+  const released = await releaseStaleSending();
   const nowIso = new Date().toISOString();
   const q = await svc(`presence_broadcasts?status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(nowIso)}&select=id,site_id,subject,body,audience,status&order=scheduled_at.asc&limit=${limit}`);
-  if (!q.ok) return { dispatched: 0, sent: 0, failures: 0 };   // pre-0098 → clean no-op
+  if (!q.ok) return { dispatched: 0, sent: 0, failures: 0, released };   // pre-0098 → clean no-op
   let dispatched = 0, sent = 0, failures = 0;
+  const stopAt = Date.now() + SEND_RUN_MS;   // one run's time for all of them together
   for (const row of rows(q)) {
+    if (Date.now() > stopAt) break;                      // the rest wait for the next run
     if (!broadcastDue(row, nowIso)) continue;           // pure guard (defends the SQL window)
     const claimed = await claimScheduledBroadcast(row.id);
     if (!claimed) continue;                              // another tick took it
-    try {
-      const res = await dispatchBroadcast(claimed);   // throws DailyCapError when today's cap would break
-      await svc(`presence_broadcasts?id=eq.${row.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'sent', sent_at: new Date().toISOString(), recipient_count: res.recipients, sent_count: res.sent, skipped_count: res.skipped, failed_count: res.failed, updated_at: new Date().toISOString() }),
-      }).catch(() => {});
-      dispatched++; sent += res.sent; failures += res.failed;
-    } catch (e) {
-      // S4: a capped update simply waits: it goes out on a later tick, once the last
-      // 24 hours allow it. That is not a failure (it must not page the health check).
-      // Builder item 531: nor is one waiting for a mailing address to put at its foot.
-      if (!(e instanceof DailyCapError) && !(e instanceof NoMailingError)) failures++;
-      // release the claim so the next tick retries (per-recipient guard prevents double-mail)
-      await svc(`presence_broadcasts?id=eq.${row.id}&status=eq.sending`, { method: 'PATCH', body: JSON.stringify({ status: 'scheduled', updated_at: new Date().toISOString() }) }).catch(() => {});
-    }
+    // S4: a capped update simply waits for a later tick; builder item 531: so does one waiting for
+    // a mailing address (now back in drafts, its owner told). Neither is a failure that pages.
+    const run = await runClaimedBroadcast(claimed, { deadlineMs: stopAt, ...deps });
+    if (run.outcome === 'sent' || run.outcome === 'more') { dispatched++; sent += run.sent; failures += run.failed; }
+    else if (run.outcome === 'failed') failures++;
   }
-  return { dispatched, sent, failures };
+  return { dispatched, sent, failures, released };
 }

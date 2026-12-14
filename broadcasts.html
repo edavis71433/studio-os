@@ -380,7 +380,7 @@ function render(){
   // action: it takes you to the message (Send stays with it).
   let h=`<header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a href="/inbox.html" id="trailInbox">${inboxName()}</a><span aria-hidden="true">›</span></nav>
     <div class="dds-ph-row"><span class="dds-ph-ic" data-ic="update" aria-hidden="true"></span>
-      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Send an update</h1></div><p class="dds-ph-line">One email to many people. You see it before it goes, each person can unsubscribe, and nothing ever goes out on its own.</p></div>
+      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Send an update</h1></div><p class="dds-ph-line">One email to many people. You see it before it goes, and each person can unsubscribe. An update goes only when you send it or schedule it. The welcome email below is the one that goes by itself.</p></div>
       <div class="dds-ph-acts"><button type="button" class="primary dds-ph-fill" id="writeJump">Write an update</button></div></div></header>
     <p class="upd-from" id="updFrom">${fromLine()}</p>${wrongHtml()}
     <div class="up">
@@ -542,10 +542,12 @@ function segsHtml(){
   if(!SEG_OK)return `<div class="notice" id="segNotice"><span>Your lists couldn’t load just now, so a send can’t be counted honestly yet.</span> <button class="ghost sm" id="segRetry" type="button">Try again</button></div>`;
   return SEGMENTS.map(s=>`<button class="seg ${s.key===SEL?'on':''}" type="button" data-seg="${esc(s.key)}" aria-pressed="${s.key===SEL?'true':'false'}"><span class="dot" aria-hidden="true"></span><span><span>${esc(s.label)}</span>${s.description?`<span class="d">${esc(s.description)}</span>`:''}</span> <span class="n">${s.count==null?'<span title="Couldn’t count just now">—</span>':esc(peopleWords(s.count))}</span></button>`).join('')||'<span class="nolists" style="padding:10px 12px">No lists yet.</span>';
 }
+// sales item 353: the status in words (it showed the raw "sending", "canceled")
+const STATUS_WORDS={sent:'Sent',scheduled:'Scheduled',draft:'Draft',sending:'Going out',canceled:'Canceled'};
 function histMeta(){
   if(!LIST_OK)return '';
   const lastSent=BROADCASTS.reduce((m,b)=>(b.sent_at&&(!m||b.sent_at>m))?b.sent_at:m,null);
-  return `<div class="lmeta" id="bcMeta">${BROADCASTS.length} broadcast${BROADCASTS.length===1?'':'s'}${lastSent?' · last sent '+esc(when(lastSent)):''} · ${esc(updatedLabel())}</div>`;
+  return `<div class="lmeta" id="bcMeta">${BROADCASTS.length} update${BROADCASTS.length===1?'':'s'}${lastSent?' · last sent '+esc(when(lastSent)):''} · ${esc(updatedLabel())}</div>`;
 }
 function histBody(){
   if(!LIST_OK)return `<div class="notice" id="bcNotice"><span>Your past updates couldn’t load just now.</span> <button class="ghost" id="bcRetry" type="button">Try again</button></div>`;
@@ -554,14 +556,14 @@ function histBody(){
 function bcCard(b){
   const cnt=b.status==='sent'?`${b.sent_count||0} sent${b.skipped_count?' · '+b.skipped_count+' skipped':''}${b.failed_count?' · '+b.failed_count+' failed':''}`
     :b.status==='scheduled'?`Scheduled for ${b.scheduled_at?whenLabel(b.scheduled_at):'soon'}`
-    :b.status==='draft'?'Draft — not sent':b.status;
+    :b.status==='draft'?'Draft — not sent':b.status==='sending'?'Going out now':b.status==='canceled'?'Canceled':b.status;
   const open=OPEN===b.id;
   const acts=[];
   if(b.status==='draft')acts.push(`<button class="ghost sm" data-edit="${esc(b.id)}">Edit draft</button>`);
   if(b.status==='scheduled'){acts.push(`<button class="ghost sm" data-cancel="${esc(b.id)}">Cancel</button>`);acts.push(`<button class="ghost sm" data-resched="${esc(b.id)}">Reschedule</button>`);}
   return `<div class="bc" data-bc="${esc(b.id)}">
     <button class="bchead" type="button" data-open="${esc(b.id)}" aria-expanded="${open?'true':'false'}">
-      <span class="top"><span class="subj">${esc(b.subject||'(no subject)')}</span><span class="st ${esc(b.status)}">${esc(b.status)}</span></span>
+      <span class="top"><span class="subj">${esc(b.subject||'(no subject)')}</span><span class="st ${esc(b.status)}">${esc(STATUS_WORDS[b.status]||b.status)}</span></span>
       <span class="meta">${esc(cnt)} · ${esc(when(b.sent_at||b.created_at))}</span>
     </button>
     ${acts.length?`<div class="acts">${acts.join('')}</div>`:''}
@@ -915,6 +917,8 @@ function stageFor(id,d,opts){
   const skip=(d.suppressed_count?` <span class="sub">· ${d.suppressed_count} unsubscribed and left out</span>`:'')+(d.cold_left_out?` <span class="sub">${esc(coldWords(d))}</span>`:'');
   const later=!!opts.scheduleFirst;
   const laterLabel=opts.laterLabel||'Schedule';
+  // sales item 359: a greyed button always says why (Schedule greyed for an empty list said nothing)
+  const sendLabel=(l)=>!cnt?'No one to send to':noAddr?'Needs a mailing address':l?laterLabel:'Send now';
   let pre='';
   const sat=d.broadcast&&d.broadcast.scheduled_at;
   if(later&&sat){const dt=new Date(sat);const pad=(n)=>String(n).padStart(2,'0');pre=`${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;}
@@ -931,14 +935,14 @@ function stageFor(id,d,opts){
       <input type="datetime-local" id="when" value="${esc(pre)}" style="display:${later?'inline-block':'none'}">
     </div>
     <div class="row">
-      <button class="primary" id="send" type="button" ${cnt&&!noAddr?'':'disabled'}>${later?laterLabel:(!cnt?'No one to send to':noAddr?'Needs a mailing address':'Send now')}</button>
+      <button class="primary" id="send" type="button" ${cnt&&!noAddr?'':'disabled'}>${sendLabel(later)}</button>
       <button class="ghost" id="reedit" type="button">${later?'Never mind':'Keep editing'}</button>
     </div>
   </div>`;
   // sandboxed preview via srcdoc (isolated, no scripts run)
   const f=$('pvframe');if(f)f.srcdoc=d.preview_html||'';
   $('stage').scrollIntoView({behavior:'smooth',block:'start'});
-  document.querySelectorAll('[name=whenmode]').forEach(r=>r.addEventListener('change',()=>{const l=document.querySelector('[name=whenmode]:checked').value==='later';$('when').style.display=l?'inline-block':'none';$('send').textContent=l?laterLabel:'Send now';}));
+  document.querySelectorAll('[name=whenmode]').forEach(r=>r.addEventListener('change',()=>{const l=document.querySelector('[name=whenmode]:checked').value==='later';$('when').style.display=l?'inline-block':'none';$('send').textContent=sendLabel(l);}));
   $('send').addEventListener('click',()=>doSend(id));
   $('reedit').addEventListener('click',()=>{$('stage').innerHTML='';PV=null;const s=$('subj');if(s)s.focus();});
 }
@@ -979,7 +983,7 @@ async function doSend(id){
 }
 
 async function cancelBc(id){
-  if(!(await ddsConfirm('Cancel this scheduled broadcast?','It won’t go out. It stays in your history and nothing is deleted.','Cancel it',{danger:true})))return;
+  if(!(await ddsConfirm('Cancel this scheduled update?','It won’t go out. It stays in your history and nothing is deleted.','Cancel it',{danger:true})))return;
   const r=await api('/broadcasts/'+id+'/cancel','POST',{});
   if(!r.ok){toast(r.body&&r.body.message||'Couldn’t cancel.','err');return;}
   delete DETAILS[id];if(OPEN===id)OPEN=null;

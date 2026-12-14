@@ -107,7 +107,9 @@ async function handleSubscription(jwt: string, cors: Record<string, string>) {
   const aiAtLimit = ceiling.allowed === false;
   // Does this customer ALSO have agency SERVICE billing (invoices), which is
   // billed SEPARATELY from this software subscription? Keep the two distinct.
-  const invCount = (await svc(`invoices?client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
+  // sales item 360: Studio OS's own invoices (presence_invoices, by the customer); it read the old
+  // pre-Studio OS table, so a client billed here never saw the line
+  const invCount = (await svc(`presence_invoices?customer_client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
   const del = await delP;
   const open = del && del.ok && Array.isArray(del.json) ? (del.json[0] || null) : undefined;
   return json({ data: {
@@ -589,6 +591,9 @@ async function handleBillingSync(req: Request, cors: Record<string, string>): Pr
       const applied = await applyEntitlementPatch(clientId, patch);
       let reprovisioned = false;
       if (patch.plan && isPlanKey(patch.plan)) {
+        // sales item 346: what set-up did decides the answer. A set-up that failed answered "synced", so
+        // the webhook told Stripe all was well and the change was never tried again.
+        const setUpFailed = (error?: string) => { console.error(`[billing-sync] ${type} re-provision FAILED client=${clientId} plan=${patch.plan}: ${error || 'unknown'}`); return json({ error: 'provision_failed', detail: error || 'unknown' }, 502, cors); };
         if (!applied) {
           // a subscription for a client with no plan row: with sign-up closed nothing makes one here (sales item 362);
           // the studio's own New site does. Said in the log, never a workspace made on the side
@@ -600,10 +605,12 @@ async function handleBillingSync(req: Request, cors: Record<string, string>): Pr
           // flips edition but PRESERVES data (nothing is torn down) — capability is
           // removed by the edition gate, content and hosting stay.
           const sr = await svc(`presence_sites?client_id=eq.${encodeURIComponent(clientId)}&select=edition&limit=1`);
+          if (!sr.ok) return setUpFailed('site_read_failed');   // never "same edition" on a read that failed
           const curEd = sr.json?.[0]?.edition;
           if (curEd && curEd !== editionFor(patch.plan)) {
             const businessName = await businessNameFor(clientId);
-            await provisionForSignup({ clientId, businessName, plan: patch.plan, patch, actorEmail: null });
+            const prov = await provisionForSignup({ clientId, businessName, plan: patch.plan, patch, actorEmail: null });
+            if (!prov.ok) return setUpFailed(prov.error);
             reprovisioned = true;
           }
         }

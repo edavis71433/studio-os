@@ -26,7 +26,7 @@
 //     that for 30 days; then ops/customer_trash.ts lets the row go.
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, mustRows } from '../lib/db.ts';
 import { validEmail, attachOwnerLogin } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -57,7 +57,9 @@ type Link = { id: string; project_id: string; customer_site_id: string | null; s
 /** This studio's live links to a customer (the Customers list is made of these). */
 async function studioLinks(studioSiteId: string, clientId: string): Promise<Link[]> {
   if (!UUID_RE.test(String(studioSiteId)) || !UUID_RE.test(String(clientId))) return [];
-  return rows(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=id,project_id,customer_site_id,status&order=created_at.desc&limit=50`)) as Link[];
+  // sales item 346: a read that failed stops the step (502, try again); it read as "not one of
+  // yours", and Save then made a second customer for someone who already was one
+  return mustRows<Link>(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=id,project_id,customer_site_id,status&order=created_at.desc&limit=50`), 'their links');
 }
 /** Their workspace (one per client record), when they have one. */
 async function siteOfClient(clientId: string): Promise<{ id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null; offline_at?: string | null; uptime_fail_streak?: number | null } | null> {
@@ -88,7 +90,8 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   if (!email && !phone) return json({ error: 'validation', message: 'Enter their email or phone number to save them.' }, 422, cors);
   // the person, found or made in the studio's contacts (one email, one person: K1); with no email
   // (sales item 150), the same phone is the same person
-  const findPerson = async () => one(await svc(`presence_contacts?site_id=eq.${site.id}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(phone)}`}&deleted_at=is.null&select=id,client_id,company,name,phone&limit=1`));
+  // sales item 346: a read that failed is not "nobody with that email"
+  const findPerson = async () => mustRows(await svc(`presence_contacts?site_id=eq.${site.id}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(phone)}`}&deleted_at=is.null&select=id,client_id,company,name,phone&limit=1`), 'their contact')[0] || null;
   let person = await findPerson();
   if (person && UUID_RE.test(String(person.client_id || '')) && (await studioLinks(site.id, String(person.client_id))).length) {
     return json({ data: { mode: 'save', saved: true, already: true, created: false, client_id: person.client_id, contact_id: person.id, email } }, 200, cors);
@@ -108,14 +111,19 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   // the person, linked to the customer (their business name on the contact, when it has none)
   if (!person) {
     const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, name: o.name || '', email, phone, company: o.businessName || '', notes: '', client_id: clientId }) });
-    person = ins.ok ? one(ins) : (isUniqueViolation(ins) ? await findPerson() : null);
+    person = ins.ok ? one(ins) : (isUniqueViolation(ins) ? await findPerson().catch(() => null) : null);
   }
-  if (person && String(person.client_id || '') !== clientId) {
+  // sales item 346: a customer with no person on it isn't saved. It answered "saved" with no
+  // contact; now it is taken back and says so, and Save can be pressed again.
+  const notSaved = async () => { await undo(); return json({ error: 'write_failed', message: 'We couldn’t save them just now. Nothing was kept. Please try again.' }, 502, cors); };
+  if (!person) return notSaved();
+  if (String(person.client_id || '') !== clientId) {
     const patch: Record<string, unknown> = { client_id: clientId };
     if (o.businessName && !String(person.company || '').trim()) patch.company = o.businessName;
     if (o.name && !String(person.name || '').trim()) patch.name = o.name;
     if (phone && !String(person.phone || '').trim()) patch.phone = phone;
-    await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify(patch) }).catch(() => null);
+    const linked = await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) }).catch(() => null);
+    if (!linked || !linked.ok || !rows(linked).length) return notSaved();
   }
   return json({ data: { mode: 'save', saved: true, created: true, client_id: clientId, contact_id: person?.id || null, project_id: br.projectId, email } }, 201, cors);
 }
@@ -344,14 +352,16 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   // sales item 262: a customer whose portal is promised open for their hand-over pack waits until then
   const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, nowIso().slice(0, 10)).catch(() => null);
   if (waits) return json({ error: 'portal_open', message: waits }, 409, cors);
+  // sales item 346: the people and projects it sets aside are read for real; a read that failed
+  // answered "deleted" and left them on Contacts while Recently deleted said they'd gone
   const [client, ws, people] = await Promise.all([
     svc(`clients?id=eq.${clientId}&select=id,name&limit=1`).then(one),
     siteOfClient(clientId),
-    svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email&limit=50`).then(rows),
+    svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email&limit=50`).then((r) => mustRows(r, 'their people')),
   ]);
   if (ws && !choice) return json({ error: 'bad_request', message: 'Say what happens to their website: trash or keep.' }, 400, cors);
   const projectIds = [...new Set(links.map((l) => String(l.project_id)))];
-  const liveProjects = projectIds.length ? rows(await svc(`presence_projects?id=in.(${projectIds.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id`)).map((p) => String(p.id)) : [];
+  const liveProjects = projectIds.length ? mustRows(await svc(`presence_projects?id=in.(${projectIds.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id`), 'their projects').map((p) => String(p.id)) : [];
   // the website to the Trash: only one this studio looks after, and only by someone who manages clients
   let am: AgencyMember | null = null;
   if (ws && choice === 'trash') {
@@ -385,13 +395,20 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
     if (!moved.ok) return giveUp(moved.status, moved.error, moved.message);
     siteOut = { ...moved.data, kept: false };
   }
+  const siteBack = async () => { if (ws && choice === 'trash' && am) { const { restoreClientSite } = await import('../agency/sites.ts'); await restoreClientSite(ws.id, am, principal, { id: site.id }).catch(() => null); } };
   const endLinks = await svc(`presence_service_links?id=in.(${links.map((l) => l.id).join(',')})&status=eq.active`, { method: 'PATCH', body: JSON.stringify({ status: 'ended' }) });
   if (!endLinks.ok) {
-    if (ws && choice === 'trash' && am) { const { restoreClientSite } = await import('../agency/sites.ts'); await restoreClientSite(ws.id, am, principal, { id: site.id }).catch(() => null); }
+    await siteBack();
     return giveUp(502, 'write_failed', 'We couldn’t delete them just now. Please try again.');
   }
-  if (liveProjects.length) await svc(`presence_projects?id=in.(${liveProjects.join(',')})&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', body: JSON.stringify({ deleted_at: at }) }).catch(() => null);
-  if (people.length) await svc(`presence_contacts?id=in.(${people.map((p) => p.id).join(',')})&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', body: JSON.stringify({ deleted_at: at }) }).catch(() => null);
+  // sales item 346: these two were "best effort" and Delete said deleted whatever they did; now a
+  // failed one puts everything back, as a failed link step does
+  const setAside = async (table: string, ids: string[]) => !ids.length || !!(await svc(`${table}?id=in.(${ids.join(',')})&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', body: JSON.stringify({ deleted_at: at }) }).catch(() => null))?.ok;
+  const [projectsOk, peopleOk] = await Promise.all([setAside('presence_projects', liveProjects), setAside('presence_contacts', people.map((p) => String(p.id)))]);
+  if (!projectsOk || !peopleOk) {
+    await siteBack();
+    return giveUp(502, 'write_failed', 'We couldn’t delete them just now. Nothing changed. Please try again.');
+  }
   return json({ data: { deleted: true, client_id: clientId, name, site: siteOut, days: CUSTOMER_KEEP_DAYS, restore_until: new Date(Date.parse(at) + CUSTOMER_KEEP_DAYS * DAY_MS).toISOString() } }, 200, cors);
 }
 

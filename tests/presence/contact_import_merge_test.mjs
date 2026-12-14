@@ -240,13 +240,16 @@ const mergeWorld = () => ({
   ok('item 143: Undo puts the logged call and the to-do back on the record that returns', un.status === 200 && ev(E1).contact_id === C2 && tk(T1).contact_id === C2 && ev(EK).contact_id === C1, JSON.stringify(un.body));
 }
 {
-  // before APPLY-0173 neither table exists: the merge still works, counts nothing there and moves nothing there
+  // the history and to-do tables can't be read: the preview still shows (counting nothing there), but
+  // the merge itself stops and changes nothing. Sales item 346 (review Dec 13): a list that couldn't be
+  // read is never "none to move"; before it, the merge went through and left those lines on the record
+  // set aside, where nobody sees them. (The tables are there since APPLY-0173.)
   db.reset(mergeWorld());
   db.fail.add('presence_person_events'); db.fail.add('presence_deal_tasks');
   const dry = await res(await M.handleContactMerge(req('POST', `/sales/contacts/${C1}/merge`, { from: C2 }), site, owner, C1, cors));
   const go = await res(await M.handleContactMerge(req('POST', `/sales/contacts/${C1}/merge`, { from: C2, confirm: true }), site, owner, C1, cors));
   db.fail.delete('presence_person_events'); db.fail.delete('presence_deal_tasks');
-  ok('item 143: without the history and to-do tables the merge still goes through, with nothing counted or moved there', dry.status === 200 && dry.body?.data?.moves?.history === 0 && dry.body.data.moves.todos === 0 && go.status === 200 && go.body?.data?.merged === true, JSON.stringify([dry.body, go.body]));
+  ok('item 143 + sales 346: history and to-dos unreadable, the preview counts nothing there and the merge stops, nothing changed', dry.status === 200 && dry.body?.data?.moves?.history === 0 && dry.body.data.moves.todos === 0 && go.status === 502 && go.body?.error === 'read_failed' && !live(C2).deleted_at, JSON.stringify([dry.body, go.body]));
 }
 
 console.log(`\n════ IMPORT UNDO + MERGE (items 86, 105): ${pass}/${pass + fail} PASSED ════`);

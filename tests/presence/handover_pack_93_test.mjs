@@ -87,6 +87,18 @@ ok('route: a staff seat can\'t', r.status === 403);
 db.reset(world()); db.fail.add('presence_form_submissions');
 r = await get(studio);
 ok('route: a read that fails builds nothing and says so', r.status === 502 && /nothing was downloaded/.test((await r.json()).message));
+// sales item 346: the domain row and the Google connections too; they read as "no domain" and "no Google listing"
+db.reset(world()); db.failMethod.set('presence_connections', 'GET');
+r = await get(studio);
+ok('sales item 346: the connections unreadable builds nothing (who-owns-what said no Google listing)', r.status === 502, String(r.status));
+{
+  const was = globalThis.fetch;
+  globalThis.fetch = (url, init) => String(url).includes('select=custom_domain,domain_registrar') ? Promise.resolve(new Response('{"message":"boom"}', { status: 500 })) : was(url, init);
+  db.reset(world());
+  r = await get(studio);
+  globalThis.fetch = was;
+  ok('sales item 346: the domain unreadable builds nothing (their-domain.txt said no domain of its own)', r.status === 502, String(r.status));
+}
 
 // ═══ 3. the email ═══
 const post = (who) => R.handleHandoverPack(new Request('https://fn.test/functions/v1/presence/handover/notify', { method: 'POST', body: '{}' }), site, who, cors);

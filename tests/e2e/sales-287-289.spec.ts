@@ -74,6 +74,11 @@ test.describe('288 and 289: Goal and AI help', () => {
   };
   const backToTab = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
+  test('sales item 359: the part shows with the others once its read is in, with no press on its row', async ({ page }) => {
+    await open(page, [async () => GOAL]);
+    await expect(page.locator('#goal')).toBeVisible();   // was hidden until its row in the list was pressed
+    await expect(page.locator('#goal').getByRole('switch', { name: 'AI help for sales: draft a reply, and sum a person up' })).toBeVisible();
+  });
   test('289: the switch is AI help for sales, and says the websites’ AI is separate', async ({ page }) => {
     await open(page, [async () => GOAL]);
     await page.locator('[data-card="goal"]').click();

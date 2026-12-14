@@ -66,6 +66,23 @@ test.describe('Prospects — find, keep, pitch (item 112)', () => {
     expect(calls).toContain('POST /sales/prospects');
   });
 
+  test('sales item 358: a redraw keeps the search words and the ticks', async ({ page }) => {
+    await installApp(page);
+    await withProspects(page, { list: [saved()], discover: { data: { query: 'barbers in Burbank', found: 2, finds: [
+      { business_name: 'Fresh Fades Barbershop', phone: null, website: null, address: '2 Main St, Burbank, CA 91501', industry: 'Barber shop', site_health: 'no_website', score: 95, health_word: 'No website', already_saved: false },
+      { business_name: 'Old Diner', phone: null, website: 'https://old-diner.example', address: '1 Main St, Burbank, CA 91501', industry: 'Diner', site_health: 'dated', score: 65, health_word: 'Dated site', already_saved: false },
+    ] } } });
+    await page.goto('/prospects.html');
+    await page.getByLabel('What kind of business').fill('barbers');
+    await page.getByLabel('Where').fill('Burbank');
+    await page.getByRole('button', { name: 'Find businesses' }).click();
+    await page.getByLabel('Keep Old Diner').check();
+    await page.locator('#pfStatus').selectOption('New');   // the Status filter redraws the page
+    await expect(page.getByLabel('Keep Old Diner')).toBeChecked();   // was unticked
+    await expect(page.getByLabel('Keep Fresh Fades Barbershop')).not.toBeChecked();
+    await expect(page.getByLabel('What kind of business')).toHaveValue('barbers');   // was emptied
+    await expect(page.getByLabel('Where')).toHaveValue('Burbank');
+  });
   test('without a Places key, the page says so and keeps working', async ({ page }) => {
     await installApp(page);
     await withProspects(page, { list: [saved()] });

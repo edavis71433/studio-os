@@ -27,9 +27,12 @@ Deno.env.set('SITE_URL', 'https://app.example.com');
 const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
 const fake = globalThis.fetch;
 const mail = [];
+let mailDown = false, tries = 0;   // the mail service refusing (true), or refusing one address
+const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };   // sales item 359: the mail service refusing
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  if (u.startsWith('https://api.resend.com/emails') && mailDown && (mailDown === true || String(init.body || '').includes(mailDown))) { tries++; return new Response('{"message":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } }); }
   if (u.startsWith('https://api.resend.com/emails')) { mail.push(JSON.parse(String(init.body))); return new Response('{"id":"e1"}', { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   return fake(url, init);
 };
@@ -92,6 +95,31 @@ const posted = () => db.writes('presence_plan_notices').filter((w) => w.method =
   mail.length = 0;
   const again = await LC.runDealTaskReminders(20);
   ok('B3: the next tick sends nothing more', again.nudged === 0 && mail.length === 0);
+  // sales item 359 (review Dec 13, 03 #13): a reminder whose email didn't go is tried again by the next run
+  db.reset(world({ presence_deal_tasks: [task(98, { title: 'Send Ana the quote', due_date: ymd(-1) })], presence_plan_notices: [] }));
+  mail.length = 0; mailDown = true;
+  await quiet(() => LC.runDealTaskReminders(20));
+  mailDown = false;
+  const key = LC.dealTaskPeriod(tid(98), ymd(-1));
+  const rows98 = () => (db.tables.presence_plan_notices || []).filter((n) => String(n.period || '').endsWith(key));
+  ok('359: the email failed: what the run marked reminded is set aside as a hidden try (it stood, so nothing ever retried)', !rows98().some((n) => n.period === key) && rows98().some((n) => n.period === `retry:1:${key}` && n.status === 'dismissed'), JSON.stringify(rows98()));
+  const retry = await LC.runDealTaskReminders(20);
+  ok('359: …and the next run sends it', retry.emails === 1 && mail.length === 1 && /Send Ana the quote/.test(mail[0].subject + mail[0].html), JSON.stringify(retry));
+  // PR 707 review M2: an email that never gets better (no address, a bounced one) is tried three times, then
+  // Needs you says so, and the reminders stay in Needs you; nothing loops for ever
+  db.reset(world({ presence_deal_tasks: [task(98, { title: 'Send Ana the quote', due_date: ymd(-1) })], presence_plan_notices: [] }));
+  mail.length = 0; mailDown = true; tries = 0;
+  for (let i = 0; i < 5; i++) await quiet(() => LC.runDealTaskReminders(20));
+  mailDown = false;
+  const gaveUp = (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'reminder_email_failed');
+  ok('M2: three tries, then it stops trying (five runs, three emails tried)', tries === 3, String(tries));
+  ok('M2: …the reminder stays in Needs you, and one line says the emails couldn’t go', rows98().some((n) => n.period === key && n.status !== 'dismissed') && gaveUp.length === 1, JSON.stringify({ rows: rows98().map((n) => n.period), gaveUp: gaveUp.length }));
+  // one studio whose email fails never holds up the others' reminders (the run's limit counts what went)
+  db.reset(world({ presence_deal_tasks: [task(97, { title: 'Call Bo back', due_date: ymd(-1) }), task(96, { site_id: S2, title: 'Send the plan', due_date: ymd(-1) })], presence_plan_notices: [] }));
+  mail.length = 0; mailDown = 'owner@studio.test';
+  await quiet(() => LC.runDealTaskReminders(1));
+  mailDown = false;
+  ok('M2: with room for one, a studio whose email failed doesn’t use it up: the other studio’s reminder goes in the same run', mail.some((m) => /Send the plan/.test(m.subject + m.html)), JSON.stringify(mail.map((m) => m.subject)));
 
   // a customer's deal is reminded, a Not a fit or deleted one isn't; three to-dos are one email
   db.reset(world({

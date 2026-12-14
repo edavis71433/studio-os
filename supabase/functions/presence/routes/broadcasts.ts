@@ -30,12 +30,14 @@ import {
   isAudienceKey, isListKey, loadPickedLists, type AudienceKey,
   allContactsAudience, leftOutWords, normalizeRecipients,   // sales item 230
   NoMailingError,   // builder item 531
+  runClaimedBroadcast,   // builder item 738
 } from '../lib/broadcast.ts';
 import { mailingAddressOf, NO_MAILING_WORDS } from '../lib/mailing_address.ts';
 import { normalizeLists, normalizePeople, newId, MAX_LISTS } from '../lib/saved_views.ts';
 import { loadEngagement } from '../lib/email_engagement.ts';
 import { updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { rateAllow, tooMany } from '../lib/ratelimit.ts';
+import { afterResponseOrNow } from '../lib/after_response.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -43,10 +45,11 @@ import { studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';   // sal
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
-// Send-now dispatches INLINE (immediate). Above this size we queue it for the
-// cron (scheduled_at = now) so a big list never blows the request wall-clock —
-// still the owner's one explicit Send, just dispatched over the next tick.
-const INLINE_CAP = 300;
+// Send-now dispatches INLINE (immediate). Above this size it goes out after the answer
+// (runClaimedBroadcast, in time-boxed runs, the rest picked up by the next one), so a big
+// list never blows the request wall-clock. Builder item 738: 300 one after another inside the
+// request could pass the host's time limit, and a send cut off there stayed "sending" for good.
+const INLINE_CAP = 50;
 
 // The feature depends on migration 0098. Before it's applied any read/write to the
 // tables returns not-ok; we answer "unavailable" cleanly rather than erroring —
@@ -198,7 +201,10 @@ export async function handleBroadcastUpdate(req: Request, site: SiteRow, id: str
   const patch: Record<string, unknown> = { updated_at: nowIso() };
   if (body.subject !== undefined) patch.subject = cleanSubject(body.subject);
   if (body.body !== undefined) patch.body = cleanBody(body.body);
-  if (body.audience !== undefined) patch.audience = body.audience === '' ? '' : (await audienceOk(site.id, body.audience)) ? body.audience : b.audience;
+  // sales item 353: a list that isn't here any more is refused, as on create. It answered 200 and
+  // kept the old audience, so "My 12 regulars" picked could still go to All contacts.
+  if (body.audience !== undefined && body.audience !== '' && !(await audienceOk(site.id, body.audience))) return json({ error: 'validation', message: 'That list isn’t here any more — pick who it goes to again.' }, 422, cors);
+  if (body.audience !== undefined) patch.audience = body.audience;
   const up = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.draft`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch),
   });
@@ -251,7 +257,8 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
 
   // ── SEND NOW. Resolve the honest (suppression-filtered) audience first.
   const sendable = await resolveSendable(site.id, b.audience as AudienceKey).catch(() => null);
-  if (!sendable) return unavailable(cors);
+  // PR 707 review: who it can go to couldn't be checked (who unsubscribed, say): nothing is sent, said plainly
+  if (!sendable) return json({ error: 'read_failed', message: 'We couldn’t check who gets this update just now, so nothing was sent. Try again in a moment.' }, 502, cors);
   if (sendable.recipients.length === 0) {
     return json({ error: 'no_recipients', message: 'No reachable contacts in this list right now — everyone is either unsubscribed or has no email on file.' }, 400, cors);
   }
@@ -263,16 +270,6 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   if (overDailyCap(used, sendable.recipients.length, cap)) {
     return json({ error: 'daily_cap', message: dailyCapMessage(used, sendable.recipients.length, cap), used, cap, recipient_count: sendable.recipients.length }, 429, cors);
   }
-  // Large list → queue for the cron (scheduled_at = now) rather than dispatch inline.
-  if (sendable.recipients.length > INLINE_CAP) {
-    const up = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=in.(draft,scheduled)`, {
-      method: 'PATCH', headers: { Prefer: 'return=representation' },
-      body: JSON.stringify({ status: 'scheduled', scheduled_at: nowIso(), updated_at: nowIso() }),
-    });
-    if (!up.ok || !rows(up)[0]) return json({ error: 'send_failed' }, 502, cors);
-    return json({ data: { status: 'queued', recipient_count: sendable.recipients.length, skipped_count: sendable.suppressed, note: 'Sending now — it goes out over the next few minutes.' } }, 200, cors);
-  }
-
   // Inline dispatch: atomically claim (draft/scheduled → sending) so a double-tap
   // can't send twice, then run the ONE shared dispatch path.
   const claim = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=in.(draft,scheduled)`, {
@@ -280,12 +277,21 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   });
   if (!claim.ok || !rows(claim)[0]) return json({ error: 'already_sending', message: 'This broadcast is already going out.' }, 409, cors);
   const row = rows(claim)[0] as BroadcastRow;
+  // A large list goes out after the answer, a time-boxed run at a time (builder item 738): the
+  // rest goes back in the queue for the next run, and one cut off is picked up again.
+  if (sendable.recipients.length > INLINE_CAP) {
+    await afterResponseOrNow(runClaimedBroadcast(row));
+    return json({ data: { status: 'queued', recipient_count: sendable.recipients.length, skipped_count: sendable.suppressed, note: 'Sending now — it goes out over the next few minutes.' } }, 200, cors);
+  }
   try {
     const res = await dispatchBroadcast(row);
-    await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: 'sent', sent_at: nowIso(), recipient_count: res.recipients, sent_count: res.sent, skipped_count: res.skipped, failed_count: res.failed, updated_at: nowIso() }),
-    }).catch(() => {});
+    // builder item 738: the last write is checked and tried twice; one that still fails leaves it
+    // "sending", and the next scheduled run's look for old ones puts it right (nobody gets it twice)
+    const fin = () => svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending&select=id`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ status: 'sent', sent_at: nowIso(), recipient_count: res.recipients, sent_count: res.sent_total, skipped_count: res.skipped, failed_count: res.failed_total, updated_at: nowIso() }),
+    }).then((r) => r.ok && rows(r).length > 0, () => false);
+    if (!(await fin()) && !(await fin())) console.error(`[broadcast] ${id} went out but "sent" didn't save; the next run puts it right`);
     void principal;
     return json({ data: { status: 'sent', sent_count: res.sent, skipped_count: res.skipped, failed_count: res.failed, recipient_count: res.recipients } }, 200, cors);
   } catch (e) {

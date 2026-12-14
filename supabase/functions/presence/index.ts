@@ -930,6 +930,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     // answers 409 with the attached history until ?confirm=1). Site-scoped.
     const m = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})$/);
     if (m && (method === 'GET' || method === 'PATCH' || method === 'DELETE')) return handleSalesContact(req, site, principal, m[1], cors);
+    const oe = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})\/other-emails\/([0-9a-f-]{36})$/);   // sales item 357: "Also writes from", Remove
+    if (oe && method === 'DELETE') return (await import('./routes/contacts_more.ts')).handleContactOtherEmailRemove(site, oe[1], oe[2], cors);
     // Phase 4 (delete safety): the Undo behind a removal — the soft delete is
     // reversed in place (deleted_at → null). Site-scoped; 404 once nothing is there.
     const mr = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})\/restore$/);
@@ -1409,6 +1411,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   {
     const m = route.match(/^\/inbox\/held\/([0-9a-f-]{36})\/let-in$/);
     if (m && method === 'POST') return (await import('./routes/inbound_held.ts')).handleHeldLetIn(req, site, principal, m[1], cors);
+    const d = route.match(/^\/inbox\/held\/([0-9a-f-]{36})\/dismiss$/);   // sales item 357: "Not someone I know"
+    if (d && method === 'POST') return (await import('./routes/inbound_held.ts')).handleHeldDismiss(site, principal, d[1], cors);
   }
   // item 147: one enquiry's attached file (a ten-minute link), and one form's own table of answers
   {

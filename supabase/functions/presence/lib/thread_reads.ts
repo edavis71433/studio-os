@@ -76,12 +76,23 @@ export async function loadThreadMarks(siteId: string, reader: string): Promise<R
     // return an ARBITRARY subset — read threads would flip back nondeterministically.
     // Newest marks win (first row per key kept), so truncation only ever sheds the
     // oldest marks — those threads fall back to the heuristic, deterministically.
-    const r = await svc(`presence_thread_reads?site_id=eq.${siteId}&reader=eq.${encodeURIComponent(reader)}&select=thread_key,last_seen_at&order=last_seen_at.desc&limit=500`);
-    if (!r.ok || !Array.isArray(r.json)) return null;
-    const out: Record<string, string> = {};
-    for (const row of r.json as any[]) { if (row && row.thread_key && out[String(row.thread_key)] === undefined) out[String(row.thread_key)] = String(row.last_seen_at || ''); }
-    return out;
+    // Sales item 359 (review Dec 13, 03 #17): up to 2,000, a page at a time. Past the newest 500 an old notice
+    // still open read as new again; the nightly clean-up (ops/retention.ts) clears marks untouched for 180 days.
+    const all: any[] = [];
+    for (let page = 0; page < 4; page++) {
+      const r = await svc(`presence_thread_reads?site_id=eq.${siteId}&reader=eq.${encodeURIComponent(reader)}&select=thread_key,last_seen_at&order=last_seen_at.desc,thread_key.asc&limit=500&offset=${page * 500}`);
+      if (!r.ok || !Array.isArray(r.json)) return page ? (all.length ? marksOf(all) : null) : null;
+      all.push(...r.json);
+      if (r.json.length < 500) break;
+    }
+    return marksOf(all);
   } catch { return null; }
+}
+/** { thread_key → last-seen ISO }, the newest mark of each key kept. Pure. */
+function marksOf(list: any[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of list) { if (row && row.thread_key && out[String(row.thread_key)] === undefined) out[String(row.thread_key)] = String(row.last_seen_at || ''); }
+  return out;
 }
 
 /** Sales item 206: the most marks one call may set (the notices a person scrolled past at once). */

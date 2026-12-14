@@ -255,7 +255,7 @@ function render(focusSel){
   if(DATA.cut)h+=`<p class="partial cut" role="status">This list shows the 200 soonest to-dos, so some aren’t here. Mark some done and the rest come up.</p>`;
   h+=`<div class="list" id="tlist">`;
   if(SHOW==='done'){
-    h+=`<div class="ghead done">Done · last ${esc(DATA.done_days||30)} days · ${done.length}</div>`+(done.length?done.map(t=>`<div class="trow isdone" data-done-row="${esc(t.id)}"><span class="tick on" aria-hidden="true">${svg('check')}</span><div class="tmain"><span class="ttl">${esc(t.title)}</span><span class="chips">${whoChip(t)}</span></div><span class="donewhen">Done ${esc(niceDay(ymd(Date.parse(t.completed_at))))}</span><button type="button" class="undo" data-reopen="${esc(t.id)}" aria-label="Undo: ${esc(t.title)} isn’t done">Undo</button></div>`).join(''):`<div class="empty"><p>Nothing done in the last ${esc(DATA.done_days||30)} days yet.</p></div>`);
+    h+=`<div class="ghead done">Done · last ${esc(DATA.done_days||30)} days · ${done.length}${DATA.done_more?' · the newest 100 shown':''}</div>`+(done.length?done.map(t=>`<div class="trow isdone" data-done-row="${esc(t.id)}"><span class="tick on" aria-hidden="true">${svg('check')}</span><div class="tmain"><span class="ttl">${esc(t.title)}</span><span class="chips">${whoChip(t)}</span></div><span class="donewhen">Done ${esc(niceDay(ymd(Date.parse(t.completed_at))))}</span><button type="button" class="undo" data-reopen="${esc(t.id)}" aria-label="Undo: ${esc(t.title)} isn’t done">Undo</button></div>`).join(''):`<div class="empty"><p>Nothing done in the last ${esc(DATA.done_days||30)} days yet.</p></div>`);
   }else{
     const groups=GROUPS.filter(([g])=>SHOW==='open'||(SHOW==='later'?(g==='later'||g==='nodate'):g===SHOW));
     let any=false;
@@ -493,6 +493,7 @@ function wire(){
 let LOADED_ONCE=false;
 function dueNudge(){try{if(window.ddsDueRefresh)window.ddsDueRefresh();}catch(_){/* it catches up on its next read */}}
 // Done: the route that owns each kind (Home's card does the same), then Undo
+let LOCAL_DONE=[];   // sales item 358: next steps and project steps ticked done on this visit
 function doneReq(t,back){
   // sales item 191: ticking it writes "Done: …" in the deal's history; Undo takes that line back
   if(t.kind==='next_step')return['PATCH','/sales/deals/'+encodeURIComponent(t.id),back?{next_step:t.title,next_step_at:t.due||null,step_undo:true}:{next_step:'',next_step_at:'',step_done:true}];
@@ -507,7 +508,11 @@ async function done(btn){
   if(!r.ok){btn.disabled=false;btn.classList.remove('on');btn.innerHTML='';toast((r.body&&r.body.message)||'That didn’t save. Try again in a moment.',true);return;}
   const rows=[...document.querySelectorAll('[data-row]')];const at=rows.findIndex(x=>x.getAttribute('data-row')===key);
   DATA.items=DATA.items.filter(x=>x!==t);
-  if(t.kind==='deal_task')DATA.done=[{id:t.id,title:t.title,context:t.context,href:t.href,for:t.for,completed_at:new Date().toISOString(),due:t.due}].concat(DATA.done||[]);
+  // sales item 358: a next step or a project step ticked done shows under Done too, with its own Undo there (the
+  // server's Done list holds to-dos only, so these are kept for this visit; they used to vanish, undone only by the toast)
+  const doneRow={id:t.id,kind:t.kind,parent_id:t.parent_id,title:t.title,context:t.context,href:t.href,for:t.for,completed_at:new Date().toISOString(),due:t.due};
+  if(t.kind!=='deal_task')LOCAL_DONE=[doneRow].concat(LOCAL_DONE);
+  DATA.done=[doneRow].concat(DATA.done||[]);
   render();
   const next=[...document.querySelectorAll('[data-done]')][Math.max(0,Math.min(at,document.querySelectorAll('[data-done]').length-1))];
   if(next)next.focus();else{const s=document.querySelector('[data-show="'+SHOW+'"]');if(s)s.focus();}
@@ -515,12 +520,16 @@ async function done(btn){
   toast('Done: '+t.title,false,{label:'Undo',onClick:async()=>{
     const [m2,p2,b2]=doneReq(t,true);const u=await api(p2,m2,b2);
     if(!u.ok){toast('That couldn’t be undone just now.',true);return;}
+    LOCAL_DONE=LOCAL_DONE.filter(x=>x!==doneRow);
     toast('Back on your list.');await load();
   }});
 }
 async function reopen(btn){
   const id=btn.getAttribute('data-reopen');btn.disabled=true;
-  const r=await api('/sales/deal-tasks/'+encodeURIComponent(id),'PATCH',{status:'open'});
+  const local=LOCAL_DONE.find(x=>String(x.id)===String(id));
+  const [rm,rp,rb]=local?doneReq(local,true):['PATCH','/sales/deal-tasks/'+encodeURIComponent(id),{status:'open'}];
+  const r=await api(rp,rm,rb);
+  if(r.ok&&local)LOCAL_DONE=LOCAL_DONE.filter(x=>x!==local);
   if(!r.ok){btn.disabled=false;toast('That couldn’t be undone just now.',true);return;}
   toast('Back on your list.');await load();render('[data-show="done"]');
 }
@@ -584,7 +593,7 @@ async function load(){
   // pages go live before the server's update: an older server has no /sales/tasks yet
   if(r.status===404&&!(r.body&&r.body.data)){$('main').innerHTML=`<div class="center"><h2>To-dos is on its way.</h2><p class="muted">This page arrives with an update that’s being rolled out. Each deal’s to-dos are on Pipeline meanwhile.</p><p style="margin-top:16px"><a class="link" href="/pipeline.html">Open Pipeline →</a></p></div>`;return;}
   if(!r.ok||!r.body||!r.body.data){trouble();return;}
-  DATA=r.body.data;render();
+  DATA=r.body.data;if(LOCAL_DONE.length)DATA.done=LOCAL_DONE.concat(DATA.done||[]);render();
   if(LOADED_ONCE)dueNudge();LOADED_ONCE=true;   // sales item 325: after a change the side menu's "1 late" follows (its own read covers the first load)
   loadPick();   // who a new to-do can be for, read behind the page
 }

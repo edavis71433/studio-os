@@ -464,6 +464,7 @@ const NOTICE_HREF: Record<string, string> = {
   client_approval: '/presence.html#activity',  // a client decided an approval → Recent activity (matches approval_decided)
   approval_overdue: '/projects.html',   // audit change 8: a client approval passed its due date → the project (noticeHrefFor deep-links it)
   care_month: '/care.html',   // sales item 261: the monthly care round
+  reminder_email_failed: '/settings.html#notify',   // PR 707 review M2: to-do reminders that couldn't be emailed → where alerts go
   deal_task_due: '/todos.html',   // sales item 222: a to-do's reminder opened the retired Today page; a next step's opens its deal (noticeHrefFor)
 };
 export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html';
@@ -653,9 +654,10 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     seesFull ? loadThreadMarks(site.id, String(principal.userId || principal.email || 'anon')).catch(() => null) : Promise.resolve(null),
     // sales item 202: how many emails from senders not on file didn't land in the last 30 days (the Inbox's
     // "Didn't land" line). One that failed the sender check is most often spam: it is listed under Didn't
-    // land, but not counted. One HEAD count beside the rest; null before 0520 or on any failure, so the line
+    // land, but not counted, unless (sales item 357) the address is on someone's record: a client whose own
+    // domain is set up badly was held and never counted, so the line never showed for them. One HEAD count beside the rest; null before 0520 or on any failure, so the line
     // stays away.
-    seesFull ? svcCount(`presence_inbound_held?site_id=eq.${site.id}&status=eq.held&reason=eq.unknown_sender&created_at=gte.${encodeURIComponent(new Date(Date.now() - 30 * 86_400_000).toISOString())}`).catch(() => null) : Promise.resolve(null),
+    seesFull ? (await import('../lib/inbound_held.ts')).heldCount(site.id).catch(() => null) : Promise.resolve(null),
   ]);
   const marks = (marksQ as Record<string, string> | null) || null;
   const markFor = (key: string) => (marks ? (marks[key] ?? null) : null);

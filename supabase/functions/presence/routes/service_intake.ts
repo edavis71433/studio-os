@@ -319,7 +319,10 @@ export async function handleSupportMessage(req: Request, jwt: string, site: Site
   // for a studio reply on an `open` request, which leaves every reply on an
   // in_progress thread (and every CLIENT reply through this door) unfreshened.
   // Best-effort — a reply must never fail over its own ordering hint.
-  await svc(`presence_support_requests?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso() }) }).catch(() => {});
+  // Sales item 358: a client's reply on a resolved or closed request opens it again, as the same words by
+  // email do (routes/inbound_email.ts); "it's broken again" sat under Resolved.
+  const reopen = !studio && (reqRow.status === 'resolved' || reqRow.status === 'closed');
+  await svc(`presence_support_requests?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify(reopen ? { status: 'open', resolved_at: null, updated_at: nowIso() } : { updated_at: nowIso() }) }).catch(() => {});
   if (reqRow.project_id) await projectEvent(site.id, reqRow.project_id, 'support_message', principal, true, { request_id: id });
   // I2: notify an email-native requester that the studio replied (best-effort, throttled).
   if (studio) emailStudioSupportReply(site, reqRow, body, String(rows(ins)[0].id)).catch(() => {});

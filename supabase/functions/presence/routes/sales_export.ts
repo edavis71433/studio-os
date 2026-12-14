@@ -291,7 +291,8 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     { name: 'messages.csv', header: MESSAGES_HEADER, rows: messages },
     { name: 'tasks.csv', header: ['For', 'Task', 'Due', 'Status'],
       rows: dealTasks && tasks ? [
-        ...dealTasks.map((t) => ['Deal: ' + dealTitle(t.deal_id), t.title, s(t.due_date).slice(0, 10), t.status]),
+        // sales item 360: a person's or a customer's to-do says whose ("Deal: " with nothing after it), and your own says so
+        ...dealTasks.map((t) => [t.deal_id ? 'Deal: ' + dealTitle(t.deal_id) : t.contact_id ? 'Person: ' + personName(t.contact_id) : t.client_id ? 'Customer: ' + s(clientById.get(s(t.client_id))?.name) : 'Your own', t.title, s(t.due_date).slice(0, 10), t.status]),
         ...tasks.map((t) => ['Project: ' + s(projectById.get(s(t.project_id))?.name), t.title, s(t.due_date).slice(0, 10), t.status]),
       ] : null },
   ];

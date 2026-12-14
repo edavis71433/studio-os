@@ -9,7 +9,7 @@
 //     monthly report says it ("What we did this month");
 //   - from the 20th, Home's Needs you says which retainer clients have nothing yet (runCareNudge).
 // Pure helpers up top; the reads and writes below.
-import { svc } from './db.ts';
+import { svc, svcPages } from './db.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : []);
 const ID = /^[0-9a-f-]{36}$/i;
@@ -117,7 +117,11 @@ export async function saveCare(siteId: string, dealId: string, month: string, wo
   const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,created_project_id,retainer&limit=1`))[0];
   if (!deal) return { ok: false, status: 404, error: 'not_found', message: 'That retainer isn’t here.' };
   const text = cleanCare(words);
-  const before = rows(await svc(`presence_care_months?deal_id=eq.${dealId}&month=eq.${month}&select=id,done_at&limit=1`))[0];
+  // sales item 348: a read that failed is not "never done": it set a new done day and put a second
+  // line in the client's portal
+  const bq = await svc(`presence_care_months?deal_id=eq.${dealId}&month=eq.${month}&select=id,done_at&limit=1`).catch(() => null);
+  if (!bq || (!bq.ok && bq.status !== 404)) return { ok: false, status: 502, error: 'read_failed', message: 'That didn’t save. Try again.' };
+  const before = rows(bq)[0];
   const row = { site_id: siteId, deal_id: dealId, month, what_i_did: text, done_at: text ? (before?.done_at || nowIso) : null, done_by: text ? by : null, updated_at: nowIso };
   const w = await svc('presence_care_months?on_conflict=deal_id,month', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(row) });
   if (!w.ok) return { ok: false, status: w.status === 404 ? 503 : 502, error: 'write_failed', message: w.status === 404 ? 'This needs one database step first.' : 'That didn’t save. Try again.' };
@@ -145,13 +149,14 @@ export async function careForReport(clientSiteId: string, month: string): Promis
 export async function runCareNudge(nowIso = new Date().toISOString()): Promise<{ told: number }> {
   if (Number(nowIso.slice(8, 10)) < CARE_NUDGE_DAY) return { told: 0 };
   const month = monthOf(nowIso);
-  const all = await svc(`presence_deals?deleted_at=is.null&retainer->>status=in.(active,past_due)&select=id,site_id,title,converted_client_id&limit=1000`);
-  if (!all.ok) return { told: 0 };
-  const done = await svc(`presence_care_months?month=eq.${month}&done_at=not.is.null&select=deal_id&limit=2000`);
-  if (!done.ok) return { told: 0 };
-  const doneIds = new Set(rows(done).map((d) => String(d.deal_id)));
+  // every page of both (a read returns 1,000 at most; the second asked for 2,000 and was cut)
+  const all = await svcPages(`presence_deals?deleted_at=is.null&retainer->>status=in.(active,past_due)&select=id,site_id,title,converted_client_id`, 'id', 1000, 20);
+  if (!all) return { told: 0 };
+  const done = await svcPages(`presence_care_months?month=eq.${month}&done_at=not.is.null&select=deal_id`, 'deal_id', 1000, 20);
+  if (!done) return { told: 0 };
+  const doneIds = new Set(done.rows.map((d) => String(d.deal_id)));
   const bySite = new Map<string, any[]>();
-  for (const d of rows(all)) if (!doneIds.has(String(d.id))) bySite.set(String(d.site_id), [...(bySite.get(String(d.site_id)) || []), d]);
+  for (const d of all.rows) if (!doneIds.has(String(d.id))) bySite.set(String(d.site_id), [...(bySite.get(String(d.site_id)) || []), d]);
   let told = 0;
   const { raiseNotice } = await import('./notice.ts');
   for (const [siteId, list] of bySite) {

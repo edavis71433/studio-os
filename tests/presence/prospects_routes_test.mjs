@@ -188,5 +188,22 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   globalThis.fetch = real;
 }
 
+// ═══ sales item 354: true words about a stranger's website ═══
+{
+  const was = PX.quickDeps.fetchPage;
+  PX.quickDeps.fetchPage = async (url) => url.includes('robot.example') ? { ok: false, status: 403, html: 'Just a moment…' } : url.includes('busy.example') ? { ok: false, status: 429, html: '' } : url.includes('broken.example') ? { ok: false, status: 503, html: '' } : was(url);
+  const robot = await PX.quickSiteLook('https://robot.example');
+  ok('354: a site behind a robot check (403) is "Not checked", never "Site not working"', robot.health === 'unknown', JSON.stringify(robot));
+  ok('354: 429 too', (await PX.quickSiteLook('https://busy.example')).health === 'unknown');
+  ok('354: a server error and a failed connection are still "not working"', (await PX.quickSiteLook('https://broken.example')).health === 'unreachable' && (await PX.quickSiteLook('https://down.example')).health === 'unreachable');
+  ok('354: a Facebook page is no website of their own (it scored "Decent site", 30)', (await PX.quickSiteLook('https://www.facebook.com/burbankplumbing')).health === 'no_website');
+  PX.quickDeps.fetchPage = was;
+  world();
+  const first = await res(await PX.handleProspects(req('POST', '/sales/prospects', { prospects: [{ business_name: 'Burbank Plumbing Co', website: 'https://www.facebook.com/burbankplumbing', site_health: 'no_website', score: 95 }] }), site, owner, cors));
+  const second = await res(await PX.handleProspects(req('POST', '/sales/prospects', { prospects: [{ business_name: 'Valley Roofers', website: 'https://facebook.com/valleyroofers/', site_health: 'no_website', score: 95 }, { business_name: 'Burbank Plumbing (again)', website: 'https://m.facebook.com/BurbankPlumbing' }] }), site, owner, cors));
+  ok('354: one Facebook-page business saved, another one can be saved too (was "already saved", skipped)', first.status === 201 && second.body.data.saved.length === 1 && second.body.data.saved[0].business_name === 'Valley Roofers', JSON.stringify(second.body));
+  ok('354: …while the same page again is still the same business', second.body.data.skipped === 1 && kept().length === 2);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

@@ -203,6 +203,9 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
     // sales item 262: They're staying calls off a customer's End our work together list; it sends and
     // cancels nothing, an edit (lib/site_roles.ts), so staff may, and its control needs no mark
     `apiAg('/sales/customers/'+encodeURIComponent(CUST.client_id)+'/ending','DELETE')`,
+    // sales item 357: Remove under "Also writes from" takes back a let-in from Didn't land; the same need as
+    // letting it in, answering the Inbox (lib/site_roles.ts), so staff may, and its control needs no mark
+    `api('/sales/contacts/'+encodeURIComponent(id)+'/other-emails/'+encodeURIComponent(b.getAttribute('data-oe')),'DELETE')`,
   ];
   // both spellings the pages use: api("DELETE", route) and api(route, 'DELETE')
   const deletes = /\bapi\(\s*"DELETE"\s*,[^)\n]*\)|\b(?:api|apiAg)\(['`][^;\n]*?,\s*'DELETE'\)/g;
@@ -212,9 +215,9 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
     ok(`${page}: every DELETE it sends is decided`, fresh.length === 0, fresh.join(' | '));
   }
   // crm.html: 4 — the record's two note removals are one removeNote since item 98 (it asks first now); item 108 added the draft estimate's
-  // contacts.html: 3 since item 90 (Delete for the people picked sends the confirmed call too)
+  // contacts.html: 3 since item 90 (Delete for the people picked sends the confirmed call too); 4 since sales item 357 (Also writes from, Remove)
   // pipeline.html: 8 since sales item 260 added Keep the old amount (7 since sales item 269 added Make it again)
-  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 8 && sent('presence.html').length === 15 && sent('contacts.html').length === 3 && sent('crm.html').length === 6 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
+  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 8 && sent('presence.html').length === 15 && sent('contacts.html').length === 4 && sent('crm.html').length === 6 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
 
   const CONFIG = /\/(?:foundations\/(?:domain|prepare)|preview\/settings|site\/(?:offline|online)|bookings\/settings|sales\/contacts\/fields)\b/;
   const writes = new RegExp(`(?:api\\(\\s*["'](?:POST|PUT|DELETE)["']\\s*,\\s*["'\`]|act\\(["']|siteSetState\\(["'])${CONFIG.source}|api\\(["'\`]${CONFIG.source}["'\`]\\s*,\\s*["'](?:POST|PUT|DELETE)["']`, 'g');

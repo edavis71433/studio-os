@@ -35,6 +35,7 @@ export async function runCustomerTrashSweep(limit = 20): Promise<{ due: number; 
       if (!claim.ok) { failed++; continue; }
       if (!rows(claim).length) continue;   // restored or closed meanwhile
       closed++;
+      const unclaim = () => svc(`presence_deleted_customers?id=eq.${d.id}`, { method: 'PATCH', body: JSON.stringify({ closed_at: null }) }).catch(() => null);
       const id = String(d.client_id);
       const [c, s, l, i] = await Promise.all([
         svc(`clients?id=eq.${id}&select=email,contact_email,contact_id&limit=1`),
@@ -42,11 +43,15 @@ export async function runCustomerTrashSweep(limit = 20): Promise<{ due: number; 
         svc(`presence_service_links?customer_client_id=eq.${id}&status=eq.active&select=id&limit=1`),
         svc(`presence_invoices?customer_client_id=eq.${id}&select=id&limit=1`),
       ]);
-      if (![c, s, l, i].every((r) => r.ok)) continue;   // a read that failed keeps the record: nothing is guessed
+      // a read that failed keeps the record: nothing is guessed. Sales item 346: and the claim is taken
+      // back, so the next run looks again (a closed record was never looked at again, and kept for good)
+      if (![c, s, l, i].every((r) => r.ok)) { failed++; closed--; await unclaim(); continue; }
       if (!bareCustomer({ client: rows(c)[0] || null, sites: rows(s).length, links: rows(l).length, invoices: rows(i).length })) continue;
-      const gone = await svc(`clients?id=eq.${id}&email=is.null&contact_id=is.null`, { method: 'DELETE' });
-      if (gone.ok) { removed++; console.log(JSON.stringify({ evt: 'customer_trash_removed', client_id: id })); }
-      else failed++;
+      // only what the delete really removed is counted: an empty-string email passed the "bare" test,
+      // matched no row and was still logged as removed
+      const gone = await svc(`clients?id=eq.${id}&or=(email.is.null,email.eq.)&contact_id=is.null&select=id`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+      if (gone.ok && rows(gone).length) { removed++; console.log(JSON.stringify({ evt: 'customer_trash_removed', client_id: id })); }
+      else if (!gone.ok) { failed++; closed--; await unclaim(); }   // PR 707 review N2: tried again next run
     } catch (e) {
       failed++;
       console.error('customer trash sweep failed:', d.id, (e as Error)?.message);

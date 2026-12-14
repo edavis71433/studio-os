@@ -36,6 +36,7 @@ import { tableMissing } from './estimates.ts';
 import { studioBrandOf } from './studio_brand.ts';
 import { PAGE_WEIGHT_LIMIT_KB, TYPICAL_PAGE_KB } from '../lib/page_weight.ts';
 import { townOf } from '../lib/town.ts';
+import { businessKey, onSharedHost } from '../lib/prospect_keys.ts';
 import { packNotes } from '../lib/pitch_notes.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -50,7 +51,8 @@ const FRESH_DAYS = 30;
 export const packDeps: { scan?: Partial<ScanDeps>; ai?: Partial<AiScanDeps>; now?: () => number } = {};
 const now = () => (packDeps.now ? packDeps.now() : Date.now());
 
-const host = (u: unknown) => { try { return new URL(String(u)).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const host = (u: unknown) => businessKey(u);   // sales item 354: on a shared host the page is the business
+const trade = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 export { townOf };   // item 119: one town reader (lib/town.ts) for the pack and the first-email draft
 
 /** The small summary a pack keeps: the score and the three things to lead with. */
@@ -105,18 +107,21 @@ async function reviewFor(url: string, businessType: string, city: string, note: 
   return s ? { summary: s } : { summary: null, why: 'failed' };
 }
 
-/** Two rivals: saved prospects with websites in the same town first (best sites
- *  first — the contrast is the pitch), topped up from Places when a key is set. */
+/** Two rivals: saved prospects in the same town and the same trade, with websites of their own
+ *  (best sites first — the contrast is the pitch), topped up from Places when a key is set, else
+ *  fewer. Sales item 354: any saved prospect filled the gap, so a florist could be shown to a law
+ *  firm in another city as a rival nearby. */
 async function pickRivals(site: SiteRow, p: any, town: string): Promise<Array<{ name: string; website: string }>> {
   const mine = host(p.website);
-  const kept = rows(await svc(`presence_prospects?site_id=eq.${site.id}&deleted_at=is.null&id=neq.${p.id}&website=not.is.null&select=business_name,website,address,search_query,score&order=score.asc.nullslast&limit=200`).catch(() => null) || { json: [] });
+  const kept = rows(await svc(`presence_prospects?site_id=eq.${site.id}&deleted_at=is.null&id=neq.${p.id}&website=not.is.null&select=business_name,website,address,search_query,industry,score&order=score.asc.nullslast&limit=200`).catch(() => null) || { json: [] });
   const townLc = town.toLowerCase();
-  const near = kept.filter((k: any) => !townLc || townOf(k).toLowerCase() === townLc || String(k.address || '').toLowerCase().includes(townLc));
+  const sameTrade = (k: any) => (!!trade(p.industry) && trade(k.industry) === trade(p.industry)) || (!!trade(p.search_query) && trade(k.search_query) === trade(p.search_query));
+  const near = townLc ? kept.filter((k: any) => (townOf(k).toLowerCase() === townLc || String(k.address || '').toLowerCase().includes(townLc)) && sameTrade(k)) : [];
   const out: Array<{ name: string; website: string }> = [];
   const seen = new Set<string>(mine ? [mine] : []);
-  for (const k of [...near, ...kept]) {
+  for (const k of near) {
     const h = host(k.website);
-    if (!h || seen.has(h)) continue;
+    if (!h || seen.has(h) || onSharedHost(k.website)) continue;
     seen.add(h);
     out.push({ name: clean(k.business_name, 120), website: clean(k.website, 300) });
     if (out.length === 2) return out;
@@ -134,7 +139,7 @@ async function pickRivals(site: SiteRow, p: any, town: string): Promise<Array<{ 
       for (const pl of (Array.isArray(d.places) ? d.places : [])) {
         const site_ = clean(pl?.websiteUri, 300), h = host(site_);
         const name = clean(pl?.displayName?.text, 120);
-        if (!h || !name || seen.has(h)) continue;
+        if (!h || !name || seen.has(h) || onSharedHost(site_)) continue;
         seen.add(h);
         out.push({ name, website: site_ });
         if (out.length === 2) break;

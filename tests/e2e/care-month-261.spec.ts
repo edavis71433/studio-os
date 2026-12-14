@@ -35,7 +35,36 @@ test.describe('This month (sales item 261)', () => {
     expect(saved).toEqual({ month: '2026-11', what_i_did: 'Updated the hours.' });
     await expect(page.getByRole('region', { name: 'Corner Bakery' })).toContainText('Done Nov 12');
     await expect(page.locator('#sum')).toHaveText('1 of 2 still need something this month.');
-    expect(reads).toBe(2);
+    expect(reads).toBe(1);   // sales item 348: only that row changes; the board isn't read and redrawn
+  });
+  test('saving one client keeps what was typed for the others, and a month change asks first (sales item 348)', async ({ page }) => {
+    let reads = 0;
+    await pinClock(page, '2026-11-12T18:00:00Z');
+    await installApp(page, { api: {} });
+    await page.route('**/functions/v1/presence/sales/care?**', (route: Route) => { reads++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOARD(null)) }); });
+    await page.route(`**/functions/v1/presence/sales/care/${D1}`, (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { row: { deal_id: D1, what_i_did: 'Updated the hours.', done_at: '2026-11-12T18:00:00Z' }, portal: true } }) }));
+    await page.goto('/care.html?month=2026-11');
+    const bakery = page.getByRole('region', { name: 'Corner Bakery' }), pipes = page.getByRole('region', { name: 'Pipe Pros' });
+    await pipes.getByLabel('What I did').fill('Fixed the contact form.');
+    await bakery.getByLabel('What I did').fill('Updated the hours.');
+    await bakery.getByRole('button', { name: 'Save' }).click();
+    await expect(bakery).toContainText('Done Nov 12');
+    await expect(pipes.getByLabel('What I did')).toHaveValue('Fixed the contact form.');   // was wiped by the redraw
+    await expect(page.locator('#sum')).toHaveText('1 of 2 still need something this month.');
+    expect(reads).toBe(1);
+    // the month arrows ask before unsaved words go; Stay keeps them
+    await page.getByRole('button', { name: 'The month before' }).click();
+    const ask = page.getByRole('dialog');
+    await expect(ask).toContainText('Leave November 2026 without saving?');
+    await expect(ask).toContainText('What you typed for Pipe Pros isn’t saved yet.');
+    await ask.getByRole('button', { name: 'Stay' }).click();
+    await expect(page.locator('#monthWords')).toHaveText('November 2026');
+    await expect(pipes.getByLabel('What I did')).toHaveValue('Fixed the contact form.');
+    expect(reads).toBe(1);
+    await page.getByRole('button', { name: 'The month before' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Leave without saving' }).click();
+    await expect.poll(() => reads).toBe(2);
+    await expect(page.locator('#monthWords')).toHaveText('October 2026');
   });
   test('Customers leads to it: beside Add a customer on a computer, behind ⋯ on a phone', async ({ page }) => {
     await pinClock(page, '2026-11-12T18:00:00Z');

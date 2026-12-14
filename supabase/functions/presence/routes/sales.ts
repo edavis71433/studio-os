@@ -994,7 +994,9 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     return json({ data: {
       contact: { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone, company: contact.company, notes: contact.notes, created_at: contact.created_at, updated_at: contact.updated_at, custom,
         found_via: contact.found_via || '', job_title: contact.job_title || '', phone2: contact.phone2 || '', address: contact.address || {}, tags: Array.isArray(contact.tags) ? contact.tags : [],   // item 89
-        good_to_know: await goodToKnowOf(site.id, id) },   // sales item 211: null before APPLY-0287 (the record then shows no box)
+        good_to_know: await goodToKnowOf(site.id, id),   // sales item 211: null before APPLY-0287 (the record then shows no box)
+        // sales item 357: the other addresses mail from them lands by ("Also writes from", with Remove); null when unread
+        other_emails: await svc(`presence_person_emails?site_id=eq.${site.id}&contact_id=eq.${id}&select=id,email,added_by,created_at&order=created_at.asc&limit=20`).then((r) => (r.ok && Array.isArray(r.json) ? r.json.map((x: any) => ({ id: String(x.id), email: String(x.email || ''), added_by: String(x.added_by || '') })) : null), () => null) },
       deals: composed.deals, timeline: composed.timeline, last_contacted_at: composed.last_contacted_at,
       custom_fields: defs,
     } }, 200, cors);
@@ -1014,6 +1016,11 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
       patch.good_to_know = cleanNoteText(b.good_to_know ?? '', GOOD_TO_KNOW_MAX);
     }
     Object.assign(patch, contactMoreFrom(b));   // item 89: address, job title, second phone, tags
+    // sales item 358: the same rules on edit as on add: a name or an email stays, and an email is one
+    const nameAfter = 'name' in patch ? String(patch.name || '') : String(contact.name || '');
+    const emailAfter = b.email !== undefined ? clean(b.email, 160) : String(contact.email || '');
+    if (!nameAfter.trim() && !emailAfter.trim()) return json({ error: 'validation', message: 'A contact needs a name or an email.' }, 422, cors);
+    if (b.email !== undefined && emailAfter.trim() && emailAfter.trim().toLowerCase() !== String(contact.email || '').trim().toLowerCase() && !validEmail(emailAfter.trim())) return json({ error: 'validation', message: 'That email doesn’t look right. Check it and try again.' }, 422, cors);
     if (b.email !== undefined) {
       const email = clean(b.email, 160).toLowerCase();
       if (email && email !== String(contact.email || '').toLowerCase()) {
@@ -1070,6 +1077,8 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
         : up;
       if (up.ok) return json({ data: rows(up)[0], warning: 'custom_unavailable', message: 'Saved — custom fields need a quick update before they’ll stick.' }, 200, cors);
     }
+    // sales item 358: a clash the look-up above didn't see (saved at the same moment) says what it is
+    if (!up.ok && 'email' in patch && isUniqueViolation(up)) return json({ error: 'email_taken', message: 'Another contact already uses that email.' }, 409, cors);
     if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
     return json({ data: rows(up)[0] }, 200, cors);
   }
@@ -1340,8 +1349,10 @@ export async function handleDealTaskUpdate(req: Request, site: SiteRow, principa
   if (b.assigned_to !== undefined && !patch.deleted_at) { const o = ownerToSet(await teamOf(principal), b.assigned_to); if (!o.ok) return json({ error: 'validation', message: 'That person isn’t on your team.' }, 422, cors); patch.assigned_to = o.value; }
   if (!Object.keys(patch).length) return json({ error: 'bad_request' }, 400, cors);
   // sales item 200: only a to-do that is still here changes (a deleted one comes back from Recently deleted)
-  const up = await svc(`presence_deal_tasks?id=eq.${taskId}&site_id=eq.${site.id}${patch.deleted_at ? '' : '&deleted_at=is.null'}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
+  const up = await svc(`presence_deal_tasks?id=eq.${taskId}&site_id=eq.${site.id}${patch.deleted_at ? '' : '&deleted_at=is.null'}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+  // sales item 358: a to-do deleted in another tab (or not this studio's) changed nothing: said, never "saved"
+  if (!rows(up).length) return json({ error: 'not_found', message: 'That to-do isn’t here any more.' }, 404, cors);
   // sales item 222: ticked, moved, deleted or given to someone else, its "Overdue" reminder goes
   if (patch.deleted_at || patch.status === 'done' || 'due_date' in patch || 'deal_id' in patch) await clearDealReminders(site.client_id, { taskIds: [taskId] });
   return json({ data: { ok: true } }, 200, cors);
@@ -1743,6 +1754,8 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
     const patch: Record<string, unknown> = {};
     if (b.title !== undefined) patch.title = clean(b.title, 200);
+    // sales item 358: a deal keeps a title on edit, as on create (blank rows and "Signed — " emails)
+    if (b.title !== undefined && !String(patch.title || '').trim()) return json({ error: 'validation', message: 'A deal needs a title.' }, 422, cors);
     if (b.notes !== undefined) patch.notes = clean(b.notes, 2000);
     if (b.expected_value_cents !== undefined) patch.expected_value_cents = Math.min(1_000_000_00, Math.max(0, Math.trunc(Number(b.expected_value_cents)) || 0));
     if (b.expected_close !== undefined) { const cd = b.expected_close ? clean(b.expected_close, 10) : ''; if (cd && !DATE_RE.test(cd)) return json({ error: 'validation', message: 'Expected close must be a date (YYYY-MM-DD).' }, 422, cors); patch.expected_close = cd || null; }
@@ -3341,6 +3354,8 @@ export async function handleSalesContractSend(req: Request, site: SiteRow, princ
   if (!c) return json({ error: 'not_found' }, 404, cors);
   const mkLink = () => flowLink(site.id, c.deal_id);   // the deal's ONE link — it shows the agreement (and the proposal before it)
   if (c.status === 'signed') return json({ error: 'already_signed' }, 409, cors);
+  // sales item 358: a taken-back agreement says so (it answered a bare "conflict")
+  if (c.status === 'voided') return json({ error: 'voided', message: 'This agreement was taken back, so it can’t be sent. Make a new one from the deal.' }, 409, cors);
   if (c.status === 'sent') {
     // A RESEND still ensures the deposit exists (the helper's at-most-once guard
     // makes it idempotent — a resend can never mint a second one), so an
@@ -3353,7 +3368,7 @@ export async function handleSalesContractSend(req: Request, site: SiteRow, princ
   if (waits) return json(waits, 409, cors);
   // draft → sent + the deposit mint, the one transition markContractSent owns
   const { row, deposit } = await markContractSent(site, principal, c);
-  if (!row) return json({ error: 'conflict' }, 409, cors);
+  if (!row) return json({ error: 'conflict', message: 'This agreement changed while it was being sent. Refresh the deal and try again.' }, 409, cors);
   const link = await mkLink();
   const emailed = await emailSalesDoc(site.id, c.deal_id, 'contract', link);   // auto-send to the contact
   return json({ data: row, url: link, content_hash: c.content_hash, emailed, deposit }, 200, cors);

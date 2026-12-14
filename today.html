@@ -499,12 +499,14 @@ function alertBandHtml(rcv){
   let text,acts;
   if(due.length===1){
     const i=due[0];const p=ymdParts(i.due_date);const over=st(i)==='overdue';
-    text=`<b>${esc(money(i.amount_cents))} is ${over?'overdue':'due now'}</b> — ${i.deal?esc(i.deal)+'’s invoice':'An invoice'}${i.title?` “${esc(i.title)}”`:''}${over&&p?` was due ${esc(p.mon+' '+p.day)} and`:''} hasn’t been paid yet.`;
+    // sales item 359: "due now" only when it is; one not due yet says when it is due
+    const when=over?'overdue':(p&&String(i.due_date||'').slice(0,10)===today)?'due today':p?`owed, due ${p.mon} ${p.day}`:'owed';
+    text=`<b>${esc(money(i.amount_cents))} is ${when}</b> — ${i.deal?esc(i.deal)+'’s invoice':'An invoice'}${i.title?` “${esc(i.title)}”`:''}${over&&p?` was due ${esc(p.mon+' '+p.day)} and`:''} hasn’t been paid yet.`;
     acts=i.deal_id
       ?`<a class="abtn" href="${esc(scopeHref('/crm.html?deal='+encodeURIComponent(i.deal_id)+'&tab=billing'))}">Resend invoice</a><a class="abtn ghost" href="${esc(scopeHref('/crm.html?deal='+encodeURIComponent(i.deal_id)))}">Open record</a>`
       :`<a class="abtn" href="${esc(scopeHref('/pipeline.html'))}">Who owes you</a>`;
   }else if(due.length){
-    text=`<b>${esc(money(total))} is due now</b> — ${due.length} invoices are waiting on payment${late?`, ${late} of them overdue`:''}.`;
+    text=`<b>${esc(money(total))} is owed</b> — ${due.length} invoices are waiting on payment${late?`, ${late} of them overdue`:''}.`;
     acts=`<a class="abtn" href="${esc(scopeHref('/pipeline.html'))}">Who owes you</a>`;
   }else{
     // only processing money: nothing to chase, say so

@@ -17,7 +17,7 @@
 //      spam/auth-fail message is its own outage). We only 502 when a landable
 //      message hit an INFRA failure and a retry could still succeed.
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, isReadFailed } from '../lib/db.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { verifySvix } from '../../_shared/email_infra.ts';
 import {
@@ -210,7 +210,9 @@ export async function matchSiteIdentity(siteId: string, fromEmail: string): Prom
   //    let it in" (presence_person_emails). The same gates as above: a contact on this site, or a
   //    customer with an active link to this studio. The address itself is kept in `emails` (so the
   //    thread's requester key stays theirs on later mail from it).
-  const other = await personOfAddress(siteId, fromEmail);
+  // sales item 346: a read that failed is the same InfraRead as the reads above (the route answers 502
+  // and the email is sent again), never "an unknown sender"
+  const other = await personOfAddress(siteId, fromEmail).catch((e) => { if (isReadFailed(e)) throw new InfraRead(); throw e; });
   if (other?.contact_id && UUID_RE.test(other.contact_id)) {
     const c = okRows(await svc(`presence_contacts?id=eq.${other.contact_id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email&limit=1`))[0];
     if (c) return { kind: 'contact', id: String(c.id), contactId: null, emails: [c.email, fromEmail].filter((e) => e && String(e).trim()).map(String), candidates: 1, projectId: null, name: String(c.name || '').trim() };

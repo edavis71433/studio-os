@@ -37,9 +37,13 @@
   function haKind(question) {
     const t = ' ' + String(question || '').toLowerCase().replace(/[’‘`]/g, "'").replace(/[^a-z0-9'$ ]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
     const has = (re) => re.test(t);
+    // sales item 359 (review Dec 13, 03 #7): a question about the website is the website helper's, however
+    // it is put ("How do I win more customers from Google?", "Is my site closed on Sundays?", "Is my
+    // pipeline page slow?" all got a money answer)
+    if (has(/ (site|sites|website|websites|webpage|page|pages|google|seo|visit|visits|visited|visitors?|traffic|hours|domain|online) /)) return null;
     const late = has(/ (overdue|past due|late) /);
     if (has(/ (owe|owes|owed|owing|unpaid|outstanding|receivables?|overdue|past due) /)
-      || has(/ (hasn'?t|haven'?t|has not|have not|not|never|yet to|still to) (yet )?(been )?(paid|pay) /)
+      || has(/ (hasn'?t|haven'?t|has not|have not|not|never|yet to|still to) (yet )?(been )?(paid|pay) (?!attention)/)   // "not paid attention" is no money question
       || (has(/ invoices? /) && has(/ (open|due|waiting|unpaid|late|out|sent|chase|left) /))) return { kind: 'owed', late };
     const only = Object.keys(HA_DOC).filter((k) => has(new RegExp(' (' + HA_DOC[k][0] + 's?' + (k === 'estimate' ? '|quotes?' : k === 'contract' ? '|contracts?' : '') + ') ')));
     if (only.length) {
