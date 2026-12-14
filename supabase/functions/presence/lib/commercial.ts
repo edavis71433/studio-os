@@ -208,7 +208,8 @@ export async function verifyApprovalToken(token: string, secret: string, nowSec:
   const parts = String(token || '').split('.');
   if (parts.length !== 2) return { ok: false, error: 'malformed' };
   const [body, sig] = parts;
-  const got = b64urlToBytes(sig);
+  // builder item 752 (review Dec 13, L05 #15a): a broken signature is "malformed", not a thrown error
+  let got: Uint8Array; try { got = b64urlToBytes(sig); } catch { return { ok: false, error: 'malformed' }; }
   if (!(await signedWithAny('approval', secret, async (k) => timingSafeEqual(got, await hmac(body, k))))) return { ok: false, error: 'bad_signature' };   // item 394
   let payload: ApprovalTokenPayload;
   try { payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(body))); } catch { return { ok: false, error: 'malformed' }; }

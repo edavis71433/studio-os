@@ -13,7 +13,7 @@
 // already on production and in APPLY-0260's backfill list: 0265 to 0267 ran before the
 // ledger existed (Nov 22 2026).
 
-export const CODE_NEWEST_CHANGE = 580;   // round nine: portal-signin-r9 (0580, one row per sharing switch); round eight's sites-fixes-dec-13 (0560) and the safety fixes (0555, 0556) are older; 0570 to 0579 and 0581 to 0609 belong to the other round-nine sessions
+export const CODE_NEWEST_CHANGE = 590;   // round nine: sites-r9 (0590, stock photo sizes) and portal-signin-r9 (0580, one row per sharing switch); round eight's sites-fixes-dec-13 (0560) and the safety fixes (0555, 0556) are older; 0570 to 0579, 0581 to 0589 and 0591 to 0609 belong to the other round-nine sessions
 
 /** The Health page's "Database changes" area, from the ledger's newest number. Pure. */
 export function changesArea(newest: number | null | undefined, expected = CODE_NEWEST_CHANGE): { state: 'ok' | 'attention' | 'off'; detail: string } {

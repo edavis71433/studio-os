@@ -36,6 +36,7 @@ import { renderMarkdown } from './markdown.ts';
 import { normalizeFormDefinition, renderForm, type FormDefinition, withServiceChoices } from './forms.ts';
 import { brandTint } from './palettes.ts';
 import { hasSampleWords } from './sample_words_check.ts';
+import { mapKey, MAP_CREDIT_HTML } from './place_map_core.ts';   // builder item 749 (the small pure part)
 import { parseWindow, isVisibleNow } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
@@ -110,6 +111,19 @@ const SINGLETON = new Set<string>(['toc', 'reviews_wall']);
 const NOT_IN_CELL = new Set<string>(['columns', 'cards', 'form', 'toc', 'freeform', 'stack']);
 
 const s = (x: unknown, max: number): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+/** Builder item 747 (review Dec 13, 25 #20b): a link as an owner types it in a banner's link box.
+ *  "contact" is this site's Contact page, "www.partner.com" or "partner.com/menu" a website over
+ *  https, "http://" becomes "https://". The banner's button was dropped without a word for each of
+ *  these. Anything else stays as typed, for the drawing to judge. Pure. */
+export function typedLink(raw: string): string {
+  const u = String(raw || '').trim();
+  if (!u) return '';
+  if (/^http:\/\//i.test(u)) return 'https://' + u.slice(7);
+  if (/^(?:https:|mailto:|tel:|#|\/)/i.test(u)) return u;
+  if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(u)) return `/${u.toLowerCase()}/`;
+  if (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}(?:[/?#]\S*)?$/i.test(u) && !/\.(?:pdf|jpe?g|png|gif|webp|docx?|xlsx?|txt)$/i.test(u)) return 'https://' + u;
+  return u;
+}
 // Review Dec 13, 25 #3: words past a section's limit were cut wherever the limit fell, mid-word
 // ("…what you se"). Words that must be cut now end at the last full sentence (or line) in the last
 // two fifths of the limit, else at the last word, with "…"; one long word is cut with "…". Pure.
@@ -503,7 +517,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'cta': {
         const text = sw((b as any).text, 160);
-        if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: s((b as any).url, 300) || undefined } as SiteBlockCtaBanner;
+        if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: typedLink(s((b as any).url, 300)) || undefined } as SiteBlockCtaBanner;
         break;
       }
       case 'gallery': {
@@ -618,7 +632,9 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         const image_media_id = uid((b as any).image_media_id) || undefined;
         const du = s((b as any).directions_url, 400);
         const directions_url = /^https?:\/\//i.test(du) ? du : undefined;
-        if (address || image_media_id) block = { type: 'map', title, address, image_media_id, directions_url } as StoredMap;
+        // builder item 749: a Map section with no address and no picture of its own is kept: it shows the
+        // map drawn of the business's address (lib/place_map.ts), with its Directions
+        block = { type: 'map', title, address, image_media_id, directions_url } as StoredMap;
         break;
       }
       case 'richtext': {   // a readable prose section — markdown body (rendered safely at output)
@@ -934,6 +950,9 @@ export interface BlockResolveExtras {
   /** Builder item 554: the outside tools the studio names for this site (lib/outside_tools.ts). When given, an
    *  Outside tool section draws only if its address is one of them, as the site's safety rule allows only those. */
   tools?: Array<{ name: string; url: string }>;
+  /** Builder item 749: the business has a street address a Map section with none of its own can show
+   *  (lib/place_map.ts placeMapAddress). Without it such a section is empty, as before (item 259's placeholder). */
+  hasPlace?: boolean;
 }
 // Phase T-STYLE: the media-bearing branches rebuild their block object, so carry
 // the owner-chosen per-section style across the rebuild (default `out.push(b)` keeps it).
@@ -956,7 +975,7 @@ const bigNumber = (b: { number?: unknown; number_label?: unknown }) => ({
 // Item 292: the photo behind a section rides the look. Resolved here like any other photo
 // (through the one ref(), so it lands in the media manifest); gone from the library, the
 // section falls back to its template's own band.
-function lookPhotoIn(b: StoredBlock, ref: (id: string) => MediaRef | null): StoredBlock {
+function lookPhotoIn(b: StoredBlock, ref: MediaRefFn): StoredBlock {
   const look = b.look as BlockLook | undefined;
   if (!look || look.background !== 'photo') return b;
   const { photo_id, ...rest } = look;
@@ -973,7 +992,24 @@ function lookPhotoOut(b: any, idOf: (m: MediaRef) => string | null): any {
   if (!id) { const { background: _bg, veil: _v, ...plain } = rest; return { ...b, look: Object.keys(plain).length ? plain : undefined }; }
   return { ...b, look: { ...rest, photo_id: id } };
 }
-export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => MediaRef | null, extras?: BlockResolveExtras): SiteBlock[] {
+/** Builder item 667 (review Dec 13, 25 #3): did checking a section cut its words? A string field
+ *  of the stored section longer than the same field after the check (spaces aside), in the
+ *  section and in lists that kept every item. The drawing cuts at a sentence, silently; the
+ *  publish check names such a section from this. Pure. */
+export function wordsCut(raw: unknown, clean: unknown, depth = 0): boolean {
+  if (depth > 6 || raw === null || raw === undefined || clean === null || clean === undefined) return false;
+  const flat = (x: string) => x.replace(/\s+/g, ' ').trim();
+  if (typeof raw === 'string') return typeof clean === 'string' && flat(raw).length > flat(clean).length + 1 && flat(clean).length >= 40;
+  if (Array.isArray(raw)) return Array.isArray(clean) && raw.length === clean.length && raw.some((x, i) => wordsCut(x, clean[i], depth + 1));
+  if (typeof raw === 'object' && typeof clean === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (wordsCut(v, (clean as Record<string, unknown>)[k], depth + 1)) return true;
+  }
+  return false;
+}
+
+/** The publish's photo resolver: `original` asks for the uploaded file too (a Download section's). */
+export type MediaRefFn = (id: string, opts?: { original?: boolean }) => MediaRef | null;
+export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras?: BlockResolveExtras): SiteBlock[] {
   const out: SiteBlock[] = [];
   for (const raw of blocks) {
     const b = lookPhotoIn(raw, ref);
@@ -1030,7 +1066,8 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
       }
       case 'map': {   // an address keeps the block valuable even if the image can't resolve
         const image = b.image_media_id ? ref(b.image_media_id) : null;
-        if (image || b.address) out.push({ type: 'map', title: b.title, image, address: b.address, directions_url: b.directions_url, ...lk(b) });
+        // item 749: one with no address or picture of its own shows the business's, when it has a street address
+        if (image || b.address || extras?.hasPlace) out.push({ type: 'map', title: b.title, image, address: b.address, directions_url: b.directions_url, ...lk(b) });
         break;
       }
       case 'image': {   // an image with no resolvable media is nothing to show — drop it
@@ -1060,7 +1097,9 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
         out.push({ type: 'cards', id: b.id, title: b.title, cards: b.cards.map((c) => ({ heading: c.heading, text: c.text, image: c.image_id ? ref(c.image_id) : null, link: c.link })), ...lk(b) });
         break;
       case 'download': {   // a download with no resolvable file is nothing to offer — drop it
-        const file = b.file_id ? ref(b.file_id) : null;
+        // builder item 760 (review Dec 13, 25 #16): a photo picked here downloads as the file that was
+        // uploaded, not its 1,600 px web copy; the publish ships that file (lib/serializer.ts)
+        const file = b.file_id ? ref(b.file_id, { original: true }) : null;
         if (file) out.push({ type: 'download', title: b.title, file, label: b.label, ...lk(b) });
         break;
       }
@@ -1116,7 +1155,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: (id: string) => Me
  *  recording which input survived. G13: lets the render stamp each block's true
  *  stored index so the canvas never re-derives it from a post-resolve sid.
  *  `blocks` is byte-identical to resolveBlockMedia(blocks, ref, extras). */
-export function resolveBlockMediaTracked(blocks: StoredBlock[], ref: (id: string) => MediaRef | null, extras?: BlockResolveExtras): { blocks: SiteBlock[]; src: number[] } {
+export function resolveBlockMediaTracked(blocks: StoredBlock[], ref: MediaRefFn, extras?: BlockResolveExtras): { blocks: SiteBlock[]; src: number[] } {
   const out: SiteBlock[] = [];
   const src: number[] = [];
   for (let i = 0; i < blocks.length; i++) {
@@ -1359,6 +1398,10 @@ export interface BlockRenderCtx {
   src?: number[];
   /** Item 299: the business's name and address, the place an event has unless it names its own. */
   place?: { name: string; address: string };
+  /** Builder item 749: the map drawn of the business's address (content.settings.place_map), for a Map section with no picture. */
+  placeMap?: MediaRef;
+  /** Builder item 747 (internal): the page's name counters, carried into a column's nested section. */
+  seq?: { tabs: number; zoom: number; signup: number };
 }
 
 // G13: a rendered block's ROOT tag — the applyStyle idiom widened one character
@@ -1595,6 +1638,9 @@ function fullBand(html: string): string {
 function applyLook(html: string, look?: BlockLook): string {
   const cls = lookClasses(look);
   if (!cls || !html) return html;
+  // builder item 747 (review Dec 13, 25 #20g): the space divider's root is class="block-divider …",
+  // with no section box, so its look (hide on phones above all) was saved and never drawn
+  if (!html.includes('class="block ') && /^<div[^>]*class="block-divider /.test(html)) return html.replace('class="block-divider ', () => `class="block-divider ${cls} `);
   return html.replace('class="block ', () => `class="block ${cls} `);
 }
 /** Item 292: the photo behind a section, as the section's first child (after fullBand, so it
@@ -1702,15 +1748,12 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
   const dds = (path: string, md?: boolean): string =>
     ctx.noDds ? '' : ` data-dds-field="${attr(path)}"${md ? ' data-dds-md="1"' : ''}`;
   const h2 = (t: string | undefined, fallback: string, f?: string) => `<h2${f ? dds(f) : ''}>${esc(t || fallback)}</h2>`;
-  let tabsSeq = 0;   // per-page counter → each tabs block gets a unique radio-group name
-  // Wave-2 G18: per-page counter → each ZOOM gallery gets its own lightbox id
-  // namespace (lb-0, lb-1, …). Same per-call posture as tabsSeq: deterministic for
-  // a given page's block list. (Known shared limit with tabs: a zoom gallery nested
-  // inside a columns cell re-enters renderSiteBlocks and restarts the counter, so a
-  // page mixing a TOP-LEVEL zoom gallery with a NESTED one could collide ids.)
-  let zoomSeq = 0;
-  // item 146: per-page counter → each "Join our list" box gets its own field ids
-  let signupSeq = 0;
+  // Per-page counters: each tabs block gets a unique radio-group name, each ZOOM gallery its own
+  // lightbox ids (lb-0, lb-1, …; wave-2 G18), each "Join our list" box its own field ids (item 146).
+  // Builder item 747 (review Dec 13, 25 #20e): a section inside a column re-enters this function, and
+  // restarted the counters, so a nested tabs set or zoom gallery shared its names with one on the
+  // page; the nested call now carries the page's counters (ctx.seq).
+  const seq = ctx.seq || { tabs: 0, zoom: 0, signup: 0 };
   // Item 146: the box posts to the site's form address with form_kind=signup, so the page's
   // sender (lib/site_send.ts) sends it in the page with its time ticket, and a plain post
   // works with scripts off. Without the address (the builder's canvas) it has no action.
@@ -1828,8 +1871,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       case 'process':
         html = `<section class="block alt block-process"><div class="wrap">${h2(b.title, 'How it works', 'title')}<ol class="process">${b.steps.map((st, i) =>
           `<li><span class="step-t"${dds(`steps.${i}.step`)}>${esc(st.step)}</span>${st.detail ? `<span class="step-d"${dds(`steps.${i}.detail`)}>${esc(st.detail)}</span>` : ''}</li>`).join('')}</ol></div></section>`;
-        // item 275: a section still on its sample words is left out of what Google reads
-        if (!hasSampleWords(b.steps)) ld = { '@context': 'https://schema.org', '@type': 'HowTo', name: b.title || 'How it works', step: b.steps.map((st, i) => ({ '@type': 'HowToStep', position: i + 1, name: st.step, text: st.detail || st.step })) };
+        // builder item 773 (review Dec 13, 02 #11): Google stopped showing HowTo in 2023; the steps are no longer sent
         break;
       case 'pricing':
         if (b.variant === 'list') {
@@ -1902,7 +1944,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         const capOf = (_m: MediaRef, i: number) => caps[i] || '';
         const nameOf = (m: MediaRef, i: number) => caps[i] || m.alt || '';
         if ((b as { zoom?: true }).zoom) {
-          const gid = `lb-${zoomSeq++}`;
+          const gid = `lb-${seq.zoom++}`;
           const n = b.images.length;
           const thumbs = b.images.map((m, i) => {
             const cap = capOf(m, i), nm = nameOf(m, i);
@@ -1947,7 +1989,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         break;
       }
       case 'newsletter': {   // item 146: the "Join our list" box, else the calm ESP link-out
-        if (b.collect) { html = signupHtml(b, ++signupSeq); break; }
+        if (b.collect) { html = signupHtml(b, ++seq.signup); break; }
         const href = safeHref(b.url || '');
         html = href ? `<section class="block wrap block-newsletter">${h2(b.title, 'Get updates from us', 'title')}${b.text ? `<p class="nl-text"${dds('text')}>${esc(b.text)}</p>` : ''}<p class="nl-cta"><a class="btn" href="${attr(href)}" rel="noopener"${dds('button')}>${esc(b.button || 'Sign up')}</a></p></section>` : '';
         break;
@@ -1989,7 +2031,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         html = `<section class="block alt block-events"><div class="wrap">${h2(b.title, 'Upcoming events', 'title')}<ul class="events">${rows.join('')}</ul></div></section>`;
         // Honest Event schema: only items with a machine-readable ISO date, and only
         // the fields actually present (startDate gains a time only when it's HH:MM).
-        const ldEvents = items.filter((it) => humanDate(it.date) !== null).map((it) => {
+        // builder item 773 (review Dec 13, 02 #11): Google needs an event's place; one with none (a business
+        // that goes to its customers, an event with no place of its own) is left out of what Google reads
+        const ldEvents = items.filter((it) => humanDate(it.date) !== null && !!placeOf(it)).map((it) => {
           const t24 = it.time ? TIME_24_RE.exec(it.time) : null;
           const where = placeOf(it);   // item 299: Google requires a place
           return {
@@ -2008,12 +2052,19 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       case 'map': {   // PRIVACY-SAFE: self-hosted image + address text + a directions
         // LINK-OUT (built from the address when none given) — never a third-party
         // tile/iframe embed, so no trackers ever load on the customer's site.
+        // builder item 749 (review Dec 13, 11 #9, 12 K10): with no picture of its own, a section whose address
+        // is the business's, or none, shows the map drawn of that address (ctx.placeMap), credited
+        const home = ctx.place?.address || '';
+        const same = !b.address || !home || mapKey(b.address) === mapKey(home);
+        const address = b.address || home;
+        const image = b.image || (same && ctx.placeMap ? ctx.placeMap : null);
         const dirHref = b.directions_url ? safeHref(b.directions_url)
-          : (b.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.address)}` : null);
-        const img = b.image ? `<div class="map-img">${blockImg(b.image, esc, attr, '(max-width:900px) 100vw, 820px')}</div>` : '';
-        const addr = b.address ? `<p class="map-addr"${dds('address')}>${esc(b.address)}</p>` : '';
+          : (address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null);
+        const img = image ? `<div class="map-img">${blockImg(image, esc, attr, '(max-width:900px) 100vw, 820px')}</div>` : '';
+        const addr = address ? `<p class="map-addr"${b.address ? dds('address') : ''}>${esc(address)}</p>` : '';
         const dir = dirHref ? `<p class="map-dir"><a href="${attr(dirHref)}" rel="noopener" target="_blank">Get directions →</a></p>` : '';
-        if (img || addr) html = `<section class="block wrap block-map">${h2(b.title, 'Find us', 'title')}${img}${addr}${dir}</section>`;
+        const credit = image && !b.image ? `<p class="map-credit">${MAP_CREDIT_HTML}</p>` : '';
+        if (img || addr) html = `<section class="block wrap block-map">${h2(b.title, 'Find us', 'title')}${img}${addr}${dir}${credit}</section>`;
         break;
       }
       case 'richtext': {   // readable prose, markdown → safe semantic HTML (escape-first)
@@ -2095,8 +2146,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       }
       case 'tabs': {   // tabbed panels — ZERO JS (CSS radio pattern): keyboard-operable,
         // stacks on phones, no external anything. One tabs section per page (nm fixed).
-        const nm = 'site-tabs' + (tabsSeq ? '-' + tabsSeq : '');   // first keeps 'site-tabs' (byte-identical); duplicates get their own group
-        tabsSeq++;
+        const nm = 'site-tabs' + (seq.tabs ? '-' + seq.tabs : '');   // first keeps 'site-tabs' (byte-identical); duplicates get their own group
+        seq.tabs++;
         const radios = b.tabs.map((_t, i) => `<input type="radio" name="${nm}" id="${nm}-${i}" class="tab-radio"${i === 0 ? ' checked' : ''}>`).join('');
         const strip = b.tabs.map((t, i) => `<label class="tab-label" for="${nm}-${i}"${dds(`tabs.${i}.label`)}>${esc(t.label)}</label>`).join('');
         const panels = b.tabs.map((t, i) => {
@@ -2167,7 +2218,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           : `${intro}<p class="bk-msg">Your booking widget will appear here once your site is published.</p>`;
         html = `<section class="block wrap block-booking">${h2(b.title, 'Book an appointment', 'title')}${inner}</section>`;
         if (endpoint) after = bookingScript();
-        if (endpoint) ld = { '@context': 'https://schema.org', '@type': 'ReserveAction', name: b.title || 'Book an appointment' };   // item 275: only a booking that can be made is told to Google
+        // builder item 773 (review Dec 13, 02 #11): a ReserveAction with no target told Google nothing; none is sent
         break;
       }
       case 'reviews_wall': {   // NATIVE reviews wall — real, owner-approved customer
@@ -2228,7 +2279,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           // classic body/image/button stack when there's no nested block.
           // G13: the re-entry suppresses stamps (noDds) — a nested cell block is not
           // a page section; its fields need a ctx path prefix (a later slice, §4).
-          if (c.block) { const nested = renderSiteBlocks([c.block], { ...ctx, noDds: true }); if (nested[0] && nested[0].html) return { inner: `<div class="col-block">${nested[0].html}</div>`, span: c.span }; }
+          if (c.block) { const nested = renderSiteBlocks([c.block], { ...ctx, noDds: true, seq }); if (nested[0] && nested[0].html) return { inner: `<div class="col-block">${nested[0].html}</div>`, span: c.span }; }
           const prose = c.body ? renderMarkdown(c.body) : '';
           // review of PR 699: a Full width section's columns share the page's width, so each photo asks for its share
           const img = c.image ? `<div class="col-media">${blockImg(c.image, esc, attr, fullWidth(b) ? `(max-width:620px) 100vw, ${Math.round(100 / Math.max(1, b.columns.length))}vw` : '(max-width:620px) 100vw, 320px')}</div>` : '';
@@ -2364,7 +2415,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
     if (b.type === 'reviews') {
       const full = Math.round(b.rating);
       const stars = '★'.repeat(Math.min(5, full)) + '☆'.repeat(Math.max(0, 5 - full));
-      html = `<section class="block alt block-reviews"><div class="wrap rev-inner">${h2(b.title, 'What customers say', 'title')}<p class="rev-stars" aria-hidden="true">${stars}</p><p class="rev-text">${esc(String(b.rating))} out of 5 — from ${esc(String(b.count))} reviews${b.source ? ` on ${esc(b.source)}` : ''}</p></div></section>`;
+      html = `<section class="block alt block-reviews"><div class="wrap rev-inner">${h2(b.title, 'What customers say', 'title')}<p class="rev-stars" aria-hidden="true">${stars}</p><p class="rev-text">${esc(String(b.rating))} out of 5 — from ${esc(String(b.count))} review${b.count === 1 ? '' : 's'}${b.source ? ` on ${esc(b.source)}` : ''}</p></div></section>`;
     }
     if (b.type === 'appointment') {
       const href = safeHref(b.url);
@@ -2522,6 +2573,8 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .appt-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
 .appt-cta{margin-top:14px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+@media(max-width:620px){.gallery{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+.block-accordion,.block-areas,.block-cards,.block-certs,.block-columns,.block-cta,.block-events,.block-features,.block-imgtext,.block-linklist,.block-map,.block-pricing,.block-process,.block-progress,.block-reviews,.block-reviews-wall,.block-richtext,.block-spotlight,.block-stack,.block-stats,.block-table,.block-tabs,.block-team,.block-titleonly{overflow-wrap:anywhere}
 .gallery .ga{margin:0}
 .gallery .ga img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block}
 .gallery .ga figcaption{font-size:.85rem;color:var(--soft);margin-top:5px}
@@ -2568,6 +2621,7 @@ ul.events .ev{display:flex;gap:16px;padding:12px 0;border-bottom:1px solid var(-
 .map-addr{margin:10px 0 0;font-size:1.05rem}
 .map-dir{margin-top:6px}
 .map-dir a{font-weight:700;color:var(--accent-dark,var(--accent))}
+.map-credit{margin:4px 0 0;font-size:.78rem;color:var(--soft,#6b6b6b)}.map-credit a{color:inherit}
 .block-richtext .prose,.block-imgtext .it-text .prose{max-width:68ch}
 ${SP}>*:first-child{margin-top:0}${SP}>*:last-child{margin-bottom:0}
 ${SP} h2,${SP} h3{margin:1.1em 0 .4em}${SP} p{margin:0 0 .8em}
@@ -2632,7 +2686,7 @@ ${SP} a{color:var(--accent-dark,var(--accent))}
 .block-tabs .tab-panel{display:none;padding:18px 2px}
 .block-tabs .tab-panel .col-media img{border-radius:10px;display:block;max-width:100%;height:auto;margin-bottom:12px}
 .block-tabs .tab-panel .prose{max-width:none}
-.block-tabs .tab-radio:nth-of-type(1):checked~.tab-strip .tab-label:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):checked~.tab-strip .tab-label:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):checked~.tab-strip .tab-label:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):checked~.tab-strip .tab-label:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):checked~.tab-strip .tab-label:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):checked~.tab-strip .tab-label:nth-of-type(6){color:var(--accent);border-bottom-color:var(--accent)}
+.block-tabs .tab-radio:nth-of-type(1):checked~.tab-strip .tab-label:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):checked~.tab-strip .tab-label:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):checked~.tab-strip .tab-label:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):checked~.tab-strip .tab-label:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):checked~.tab-strip .tab-label:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):checked~.tab-strip .tab-label:nth-of-type(6){color:var(--accent-dark,var(--accent));border-bottom-color:var(--accent)}
 .block-tabs .tab-radio:nth-of-type(1):checked~.tab-panels .tab-panel:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):checked~.tab-panels .tab-panel:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):checked~.tab-panels .tab-panel:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):checked~.tab-panels .tab-panel:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):checked~.tab-panels .tab-panel:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):checked~.tab-panels .tab-panel:nth-of-type(6){display:block}
 .block-tabs .tab-radio:nth-of-type(1):focus-visible~.tab-strip .tab-label:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):focus-visible~.tab-strip .tab-label:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):focus-visible~.tab-strip .tab-label:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):focus-visible~.tab-strip .tab-label:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):focus-visible~.tab-strip .tab-label:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):focus-visible~.tab-strip .tab-label:nth-of-type(6){outline:2px solid var(--accent);outline-offset:2px}
 /* Carousel — ZERO-JS swipeable slideshow via CSS scroll-snap. The track is focusable
@@ -2657,7 +2711,7 @@ ${SP} a{color:var(--accent-dark,var(--accent))}
 /* Progress bars — labeled, animated-in, width set inline (0..100%). */
 .block-progress .pgbars{margin-top:8px;display:flex;flex-direction:column;gap:16px}
 .block-progress .pgb-head{display:flex;justify-content:space-between;font-weight:600;margin-bottom:6px}
-.block-progress .pgb-pct{color:var(--accent)}
+.block-progress .pgb-pct{color:var(--accent-dark,var(--accent))}
 .block-progress .pgb-track{background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:999px;height:12px;overflow:hidden}
 .block-progress .pgb-fill{background:var(--accent);height:100%;border-radius:999px;min-width:2px}
 /* optional icon on a feature/highlight item (decorative — aria-hidden in markup) */
@@ -2801,7 +2855,7 @@ ${EDGE_CSS}
 .block-titleonly .title-sub{color:var(--soft);font-size:1.05rem;margin-top:6px;max-width:60ch}
 .block-linklist ul.linklist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
 .block-linklist ul.linklist li{margin:0}
-.block-linklist ul.linklist a{display:inline-block;padding:8px 0;color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+.block-linklist ul.linklist a{display:inline-block;padding:8px 0;color:var(--accent-dark,var(--accent));text-decoration:none;border-bottom:1px solid transparent}
 .block-linklist ul.linklist a:hover{border-bottom-color:var(--accent)}
 .block-table .table-wrap{overflow-x:auto;margin-top:12px;-webkit-overflow-scrolling:touch}
 table.site-table{border-collapse:collapse;width:100%;min-width:min(100%,480px);font-size:.97rem}
@@ -2809,7 +2863,7 @@ table.site-table th,table.site-table td{text-align:left;padding:10px 14px;border
 table.site-table thead th{font-weight:700;color:var(--ink);border-bottom:2px solid var(--line)}
 table.site-table tbody tr:last-child td{border-bottom:none}
 .block-spotlight .sp-inner{padding:28px 26px;border-radius:16px;background:var(--wash,rgba(0,0,0,.04));border:1px solid var(--line);text-align:center;max-width:760px;margin:0 auto}
-.block-spotlight .sp-eyebrow{text-transform:uppercase;letter-spacing:.12em;font-size:.78rem;font-weight:700;color:var(--accent);margin:0 0 8px}
+.block-spotlight .sp-eyebrow{text-transform:uppercase;letter-spacing:.12em;font-size:.78rem;font-weight:700;color:var(--accent-dark,var(--accent));margin:0 0 8px}
 .block-spotlight h2{margin:0}
 .block-spotlight .sp-body{margin-top:10px;color:var(--soft)}
 .block-spotlight .sp-cta{margin-top:18px}

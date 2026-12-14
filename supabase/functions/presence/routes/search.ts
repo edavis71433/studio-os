@@ -33,7 +33,9 @@ export async function handleSearchHealth(site: SiteRow, cors: Record<string, str
   const [identQ, setQ, redirQ] = await Promise.all([
     svc(`presence_identity?site_id=eq.${site.id}&select=seo_title,seo_description,booking_url,ordering_url,social&limit=1`),
     svc(`presence_settings?site_id=eq.${site.id}&select=industry_key,google_site_verification,bing_site_verification,pages_noindex,announcement_url&limit=1`),
-    svc(`presence_redirects?site_id=eq.${site.id}&select=to_path&limit=50`),
+    // item 732 (review Dec 13, L15 #11): only the forwards to another website are checked, so read
+    // those, not the first 50 of all of them
+    svc(`presence_redirects?site_id=eq.${site.id}&to_path=like.http*&select=to_path&limit=50`),
   ]);
   const ident = identQ.json?.[0] ?? {}; const set = setQ.json?.[0] ?? {};
   const v = vocabFor(set.industry_key);

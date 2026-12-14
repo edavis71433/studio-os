@@ -88,9 +88,11 @@ ${postTagsHtml(normalizeTags(p.tags), esc)}${author}</article>${d.end || ''}
 }
 
 /** What Google reads about a post: who wrote it, when, its picture and its section. Pure. */
-export function postLd(site: SiteConfig, businessName: string, p: Post): object {
+export function postLd(site: SiteConfig, businessName: string, p: Post, shareImage?: string): object {
   const url = `${site.baseUrl}/updates/${p.slug}/`;
-  const image = p.hero?.variants?.w1600 || p.hero?.variants?.w800;
+  // builder item 773 (review Dec 13, 02 #11): a post with no picture of its own gives Google the
+  // site's share picture, the one its page already shows when shared
+  const image = p.hero?.variants?.w1600 || p.hero?.variants?.w800 || shareImage;
   const summary = postSummary(p, 300);
   return {
     '@context': 'https://schema.org', '@type': 'BlogPosting', headline: String(p.title || '').slice(0, 110), url, mainEntityOfPage: url,

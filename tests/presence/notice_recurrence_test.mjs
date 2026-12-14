@@ -134,6 +134,7 @@ const TERMINAL_OK = [
   // builder item 494: the review ask after a booking, its one reminder, and the note that its link was opened
   { kind: 'deal_followup', marker: 'askPeriod(', why: 'bookreview:<booking id> (builder item 494) — a customer is asked for a review once per booking, by design (a silent ledger row); the next booking has its own id' },
   { kind: 'deal_followup', marker: 'remindPeriod(', why: 'bookreview2:<booking id> (builder item 494) — the one reminder for one booking\'s ask, once by design' },
+  { kind: 'deal_followup', marker: 'sentPeriod(', why: 'bookreview-sent:<booking id> (builder item 730) — notes that one booking\'s ask really went, the mark the one reminder is built from; once by design' },
   { kind: 'deal_followup', marker: 'openPeriod(', why: 'bookreview-open:<booking id> (builder item 494) — notes that one booking\'s review link was opened; once is all it says' },
   // sales items 116, 126, 127: the money lines, cleared once Stripe has done what they asked (commerce/charge_returns.ts)
   { kind: 'invoice_void_paid', marker: 'bouncedPeriod(', why: 'bounced:<invoice>:g<link number> (item 116) — every bounce moves the invoice to a new pay link number, so a second bounce is a new key' },

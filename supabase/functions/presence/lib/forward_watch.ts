@@ -29,8 +29,10 @@ export interface ForwardCheck {
   checked_at: string;
 }
 
-/** Pure: the forwards in groups, a name and its "www." twin together, in order, at most `cap`. */
-export function forwardGroups(forwards: readonly string[], cap = FORWARDS_PER_ROUND): Array<{ domain: string; names: string[] }> {
+/** Pure: the forwards in groups, a name and its "www." twin together, in order, at most `cap`.
+ *  Builder item 747 (review Dec 13, L06 #13): with more than `cap`, the sixth and later were never
+ *  watched; `start` (the day's number times the cap) moves the window along, so each is watched in turn. */
+export function forwardGroups(forwards: readonly string[], cap = FORWARDS_PER_ROUND, start = 0): Array<{ domain: string; names: string[] }> {
   const groups = new Map<string, Set<string>>();
   for (const raw of forwards || []) {
     const n = String(raw || '').toLowerCase().replace(/\.$/, '');
@@ -39,7 +41,9 @@ export function forwardGroups(forwards: readonly string[], cap = FORWARDS_PER_RO
     if (!groups.has(key)) groups.set(key, new Set());
     groups.get(key)!.add(n);
   }
-  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, Math.max(0, cap))
+  const all = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const n = all.length, from = n > cap && Number.isFinite(start) ? ((Math.trunc(start) % n) + n) % n : 0;
+  return [...all.slice(from), ...all.slice(0, from)].slice(0, Math.max(0, cap)).sort(([a], [b]) => a.localeCompare(b))
     .map(([domain, names]) => ({ domain, names: [...names].sort() }));
 }
 

@@ -11,18 +11,26 @@ import { localClock, RECURRING_DEFAULT_TZ, RECURRING_SEND_HOUR } from './recurri
 
 export { localClock, RECURRING_DEFAULT_TZ as STUDIO_DEFAULT_TZ, RECURRING_SEND_HOUR as STUDIO_MORNING_HOUR };
 
-const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 
-/** One site's time zone ('' when it has none: localClock then uses the default). */
-export async function studioZone(siteId: string): Promise<string> {
-  try { return String(rows(await svc(`presence_locations?site_id=eq.${siteId}&select=timezone&limit=1`))[0]?.timezone || ''); } catch { return ''; }
+// Builder item 747 (review Dec 13, L09 #13): the main location's zone, read in the order the draft
+// reads locations (lib/serializer.ts: the first row by created_at is the main one; a second location's
+// facts ride on that row, second_location), so two rows never take turns. A read that fails throws
+// (PR 703 review M2): the caller decides, rather than every clock quietly using the default zone.
+const ZONE_ORDER = 'order=created_at.asc,id.asc';
+function zoneRows(r: { ok?: boolean; json?: unknown } | null | undefined): any[] {
+  if (!r || !r.ok || !Array.isArray(r.json)) throw new Error('studio zone: the locations read failed');
+  return r.json as any[];
 }
-/** Several sites' zones in one read: site id → zone ('' for none). */
+/** One site's time zone ('' when it has none: localClock then uses the default). Throws on a failed read. */
+export async function studioZone(siteId: string): Promise<string> {
+  return String(zoneRows(await svc(`presence_locations?site_id=eq.${siteId}&select=timezone&${ZONE_ORDER}&limit=1`))[0]?.timezone || '');
+}
+/** Several sites' zones in one read: site id → zone ('' for none). Throws on a failed read. */
 export async function studioZones(siteIds: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const ids = [...new Set(siteIds.filter(Boolean))];
   if (!ids.length) return out;
-  try { for (const r of rows(await svc(`presence_locations?site_id=in.(${ids.join(',')})&select=site_id,timezone`))) out.set(String(r.site_id), String(r.timezone || '')); } catch { /* the default zone */ }
+  for (const r of zoneRows(await svc(`presence_locations?site_id=in.(${ids.join(',')})&select=site_id,timezone&${ZONE_ORDER}`))) if (!out.has(String(r.site_id))) out.set(String(r.site_id), String(r.timezone || ''));
   return out;
 }
 

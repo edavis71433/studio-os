@@ -329,7 +329,8 @@ export function outsideSteps(f: OutsideFacts): MoveStep[] {
   // 5. when the old host can be cancelled, and what to keep
   const old = platformName(f.old.platform);
   const sameCo = !!old && !!f.recordsAt && f.recordsAt.toLowerCase().includes(old.toLowerCase());
-  const keepUntil = f.switchedAt ? new Date(Date.parse(f.switchedAt) + OLD_HOST_KEEP_DAYS * 86_400_000).toISOString() : null;
+  const switchedMs = f.switchedAt ? Date.parse(f.switchedAt) : NaN;   // item 747: an unreadable date threw and broke the list
+  const keepUntil = Number.isFinite(switchedMs) ? new Date(switchedMs + OLD_HOST_KEEP_DAYS * 86_400_000).toISOString() : null;
   const records = sameCo ? ` Its domain’s records are kept at ${old} too: move them before cancelling that plan, or the site and email stop answering.` : '';
   out.push(!f.switched || !keepUntil
     ? { key: 'cancel', state: 'waiting', title: `Cancel the old ${old || 'site’s'} plan`, words: `Keep it paid for ${OLD_HOST_KEEP_DAYS} days after the switch, as the way back.${records}` }

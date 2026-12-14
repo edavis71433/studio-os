@@ -16,7 +16,12 @@
 // Dec 13, round eight: the sites fixes (PR 699) add about 14 kB at every wake (the booking routes' checks and
 // paging, the one Call rule, each photo at its real width, the page sender's photo upload and retry, words that
 // end at a sentence): 5.314 MB beside the money fixes (PR 696), against main's 5.300. The figure is 5.33 MB.
-const MAX_COLD_START_BYTES = 5_330_000;
+// Dec 13, round nine: the sites fixes (PR 703) add about 28 kB at every wake (the publish check reading seeds line
+// by line and naming cut sections, the map's draft read and its section rules, the form, SVG, link and banner
+// checks, the forward window, the zone read): 5.338 MB against main's 5.310 (f02914d4). The map's drawing
+// (lib/map_picture.ts, lib/place_map.ts, the icon writer) and the form check (lib/forms_contact.ts) load only
+// when used. The figure is 5.35 MB.
+const MAX_COLD_START_BYTES = 5_350_000;
 const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts'];
 
 const results = [];

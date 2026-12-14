@@ -1267,7 +1267,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/client/portal-pages' && method === 'GET') return (await import('./routes/client_pages.ts')).handleClientPortalPages(site, cors);
   {
     const pf = route.match(/^\/client\/portal-pages\/files\/([^/]+)$/);
-    if (pf && method === 'GET') return (await import('./routes/client_pages.ts')).handleClientPortalPageFile(req, site, decodeURIComponent(pf[1]), cors);
+    // builder item 752 (review Dec 13, L04 #17a): a bad % in the address is "not found", not a 500 and a crash row
+    if (pf && method === 'GET') { let name: string | null = null; try { name = decodeURIComponent(pf[1]); } catch { name = null; } if (name === null) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors); return (await import('./routes/client_pages.ts')).handleClientPortalPageFile(req, site, name, cors); }
   }
   if (route === '/client/projects' && method === 'GET') return handleClientProjects(req, site, principal, cors);
   if (route === '/client/billing' && method === 'GET') return handleClientBilling(req, site, principal, cors);

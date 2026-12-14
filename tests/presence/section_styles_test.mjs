@@ -74,7 +74,7 @@ for (const slug of TEMPLATES) {
   ok('a rule keeps only the selectors that can match', al.includes('.block.ov-align-center .prose') && !al.includes('ov-align-right'));
   ok('a :where() list needs one of its classes', !sectionStyles(new Set(['prose'])).includes('.prose') && sectionStyles(new Set(['prose', 'block-tabs'])).includes(':where(') && sectionStyles(new Set(['prose', 'block-spotlight'])).includes(' .prose p{'));
   ok('classes inside :not() are not needed', sectionStyles(new Set(['block', 'block--bg-dark'])).includes('.block.block--bg-dark a:not(.btn){'));
-  ok('an @media group stays only with a rule inside it', sectionStyles(new Set(['ba-pair'])).includes('@media(min-width:620px){.ba-pair{') && !sectionStyles(new Set(['gallery'])).includes('@media'));
+  ok('an @media group stays only with a rule inside it', sectionStyles(new Set(['ba-pair'])).includes('@media(min-width:620px){.ba-pair{') && !sectionStyles(new Set(['rev-stars'])).includes('@media'));   // item 763: the gallery has a phone rule of its own now
   // given every class the section styles name, every rule stays, in its place
   const every = new Set([...BLOCK_CSS.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]));
   const flat = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s*\n\s*/g, '');

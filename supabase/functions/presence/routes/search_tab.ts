@@ -18,7 +18,7 @@
 // hosts the site, and the /search segment is closed to a watch-only plan. Each read
 // here is best-effort and leaves its own part out when it fails.
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, svcCount } from '../lib/db.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { runAfterResponse } from '../lib/after_response.ts';
 import { siteOrigin, type SiteRow } from '../lib/site.ts';
@@ -86,7 +86,7 @@ export async function searchTabExtras(site: SiteRow, i: { address: { url: string
   const [set, identQ, redirQ, followRaw, healthQ, nowPages, priorPages, phrases, nearMiss, drop, seenPages] = await Promise.all([
     searchSettings(site.id),
     safe(svc(`presence_identity?site_id=eq.${site.id}&select=seo_title,seo_description&limit=1`)),
-    safe(svc(`presence_redirects?site_id=eq.${site.id}&select=id&limit=50`)),
+    safe(svcCount(`presence_redirects?site_id=eq.${site.id}`)),   // item 732: the real count (a read of 50 said "50 forwarded")
     safe(readReservedJson(site.id, RESERVED_NAMES.followedSearches)),
     safe(svc(`presence_health_days?site_id=eq.${site.id}&select=day,issues&order=day.desc&limit=1`)),
     i.period ? safe(readSearchPages(site.client_id, i.period, 25)) : Promise.resolve(null),
@@ -112,7 +112,7 @@ export async function searchTabExtras(site: SiteRow, i: { address: { url: string
   return {
     tools: {
       ready: set.ready,
-      redirects: fresh(redirQ) ? rows(redirQ).length : null,
+      redirects: typeof redirQ === 'number' ? redirQ : null,
       verification: { google: !!String(s.google_site_verification || '').trim(), bing: !!String(s.bing_site_verification || '').trim() },
       sitemap: origin ? `${origin}/sitemap.xml` : null,
       llms: { set: !!llms, chars: llms.length, url: origin ? `${origin}/llms.txt` : null, max: LLMS_TXT_MAX },

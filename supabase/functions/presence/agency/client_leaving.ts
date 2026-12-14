@@ -12,6 +12,7 @@
 import { json } from '../../_shared/http.ts';
 import { appBase } from '../../_shared/app_url.ts';
 import { svc } from '../lib/db.ts';
+import { clientReach } from '../lib/client_reach.ts';
 import type { AgencyMember } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { leavingDateProblem, leavingEmail, studioToday, shortDay, type LeavingTold } from '../lib/client_leaving.ts';
@@ -54,7 +55,8 @@ export async function leavingRoute(req: Request, method: string, siteId: string,
 
   // the client's email: the day, the pack in their portal, and their domain
   let pack_sent = false, pack_to: string | null = null;
-  const to = String(client?.contact_email || client?.email || '').trim();
+  // builder item 760: the one address rule (lib/client_reach.ts clientReach), as the kit email uses (PR 703 review N1)
+  const to = String((site.client_id ? (await clientReach(site.client_id).catch(() => null))?.email : '') || client?.email || client?.contact_email || '').trim();
   if (b.pack !== false && to && own) {
     const [brand, studioName] = await Promise.all([
       loadEmailBrand(own.id).catch(() => undefined),
