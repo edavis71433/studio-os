@@ -374,7 +374,17 @@ export async function clearNeverPublishedDown(): Promise<number> {
 // Exported (with an injectable clock) so the second-outage behaviour is
 // testable without a network.
 export async function notifyConfirmedDown(site: HeartbeatSite & { client_id: string }, url: string, nowMs: number = Date.now()): Promise<void> {
-  const fresh = await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'site_down', period: siteDownPeriod(site.id, nowMs), headline: DOWN_HEADLINE, body: DOWN_BODY });
+  let fresh = await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'site_down', period: siteDownPeriod(site.id, nowMs), headline: DOWN_HEADLINE, body: DOWN_BODY });
+  // Builder item 698 (Dec 13 review, L10 #2): the day's row a recovery dismissed held the key, so a second
+  // outage the same UTC day told no one, and then everyone got "it's back". A dismissed row is an outage
+  // that ended: a new confirmed outage brings it back and tells again. An active row is the same outage
+  // still going, and stays quiet as before.
+  if (!fresh) {
+    const back = await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(site.client_id)}&kind=eq.site_down&period=eq.${encodeURIComponent(siteDownPeriod(site.id, nowMs))}&status=eq.dismissed`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'active', headline: DOWN_HEADLINE, body: DOWN_BODY }),
+    }).catch(() => null);
+    fresh = !!(back && back.ok && Array.isArray(back.json) && back.json.length);
+  }
   if (!fresh) return;   // already raised for this outage — don't re-email/re-push
   // item 267: the studio that looks after the site hears FIRST, in its own words, and chooses per
   // client whether the client is emailed too; item 268: the client's address from wherever their record keeps it
