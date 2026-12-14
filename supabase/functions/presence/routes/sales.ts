@@ -2303,7 +2303,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // proposal's final total (after discount and tax): every invoice already raised
   // on the deal, a deposit included, comes off first. It used to bill the whole
   // total again, or quietly re-send an older open invoice instead.
-  let fromProposal: { total_cents: number; billed_cents: number; left_cents: number } | null = null;
+  let fromProposal: { total_cents: number; billed_cents: number; left_cents: number; back_cents?: number; at_stake_cents?: number } | null = null;
   let lines: Array<{ label: string; qty: number; amount_cents: number }> | null = null;   // sales item 81
   if (amountCents === null && !typed) {
     const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
@@ -2323,7 +2323,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       amountCents = fromProposal.left_cents;
       // sales item 343: money that went back is billed again only once the form has named it (a refund
       // is sometimes a discount); a page that didn't name it is told here, before anything is saved
-      if (fromProposal.back_cents > 0 && b.money_back_seen !== true) {
+      if ((fromProposal.back_cents || 0) > 0 && b.money_back_seen !== true) {
         const words = moneyBackWords(rows(ir), rows(back), await studioZone(site.id).catch(() => ''));
         return json({ error: 'money_went_back', amount_cents: amountCents, back_cents: fromProposal.back_cents, message: words.join(' ') }, 409, cors);
       }
@@ -2942,7 +2942,7 @@ async function markContractSent(site: SiteRow, principal: Principal, c: any): Pr
   await dealEvent(site.id, c.deal_id, 'contract_sent', principal, { detail: { contract_id: c.id } });
   // sales item 369: Agreement out, now that one is, once no proposal is still waiting for their answer (sent with
   // the proposal in one link, it moves when they accept, as before)
-  const waiting = rows(await svc(`presence_proposals?deal_id=eq.${c.deal_id}&site_id=eq.${site.id}&status=eq.sent&deleted_at=is.null&select=line_items&limit=20`).catch(() => null)).filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  const waiting = rows(await svc(`presence_proposals?deal_id=eq.${c.deal_id}&site_id=eq.${site.id}&status=eq.sent&deleted_at=is.null&select=line_items&limit=20`).catch(() => ({ json: [] }))).filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
   if (!waiting.length) await advanceStage(site.id, c.deal_id, 'contract', ['lead', 'qualified', 'proposal'], principal);
   // The agreement just promised a 50% deposit — make sure the sign page can
   // collect it (see ensureDepositForContractSend; at most once, never $0).
@@ -3121,7 +3121,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
     // sales item 369: the deal moves to Agreement out only once an agreement is out. Accepting moved it there with
     // none written, and its tips said "Check they've signed". Until one is sent it stays where its tips say "The
     // day they say yes, send the agreement" (sending one moves it, markContractSent)
-    const out = rows(await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${tok.site_id}&status=in.(sent,signed)&deleted_at=is.null&select=id&limit=1`).catch(() => null))[0];
+    const out = rows(await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${tok.site_id}&status=in.(sent,signed)&deleted_at=is.null&select=id&limit=1`).catch(() => ({ json: [] })))[0];
     if (out) await advanceStage(tok.site_id, dealId, 'contract', ['lead', 'qualified', 'proposal'], sys);
     else await advanceStage(tok.site_id, dealId, 'proposal', ['lead', 'qualified'], sys);
     await raiseDealReady(tok.site_id, dealId, 'accepted', id, acceptedValueCents(chosen ? chosen.line_items : p.line_items));   // W1: tell the studio (and clear the proposal's reminder row); sales item 349: a plan says to set up the retainer
