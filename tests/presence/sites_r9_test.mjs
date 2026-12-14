@@ -143,6 +143,16 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   ok('B773: a link list’s links, a progress bar’s figure, the showing tab’s label and a spotlight’s label are drawn in the darker accent, as words', dark('.block-linklist ul.linklist a') && dark('.block-progress .pgb-pct') && dark('.block-spotlight .sp-eyebrow') && dark('.block-tabs .tab-radio:nth-of-type(1):checked~.tab-strip .tab-label:nth-of-type(1)'));
 }
 
+// ═══ B773 (rest) · Contact shows the hours once (02 #15) ═══
+{
+  const { renderSnapshot } = await import(`${P}/lib/render.ts`);
+  const { fullFixture } = await import('./full_fixture.mjs');
+  const files = await renderSnapshot(structuredClone(fullFixture('aurora')), { baseUrl: 'https://example-site.example', siteId: '11111111-1111-4111-8111-111111111111' });
+  const footerTables = (html) => (String(html).split('<footer')[1] || '').split('<table class="hours"').length - 1;
+  const contact = String(files['contact/index.html']), about = String(files['about/index.html']);
+  ok('B773: the Contact page’s footer leaves out the hours its page already lists; other pages keep them', footerTables(contact) === 0 && footerTables(about) === 1 && contact.includes('<table class="hours"'), JSON.stringify({ contact: footerTables(contact), about: footerTables(about) }));
+}
+
 unpin();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

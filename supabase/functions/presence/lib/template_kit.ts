@@ -533,7 +533,8 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
   // there's a number to dial, unless the owner turned the style setting call_button off
   const dial = x.tokens.call_button === 'off' ? '' : dialable(c);
   const shownTel = (loc0(c)?.phone || i.phone || '').trim();
-  const footHours = (c.settings?.footer?.hours !== false) && loc0(c) ? hoursTable(c, 'Hours') : '';
+  // builder item 773 (review Dec 13, 02 #15): the Contact page lists the hours in its body, so its footer doesn't again
+  const footHours = (c.settings?.footer?.hours !== false) && loc0(c) && o.active !== 'contact' ? hoursTable(c, 'Hours') : '';
   // Builder item 476: two more header styles. 'button': the site's main action at the end of the row (on a phone
   // the Call button and the menu stand in); 'over': on Home, the header lies over a dark welcome photo
   const style = c.settings?.nav_style;
