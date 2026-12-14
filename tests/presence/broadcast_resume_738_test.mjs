@@ -11,6 +11,8 @@
 // The database is the in-memory PostgREST with the real 1,000-row cut; the mail service is a fake.
 // Made-up people only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-13T20:00:00Z', { ticking: true });   // noon in Burbank; the dated rows below are read against this day
 
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('EMAIL_FROM', 'Example Studio <hello@example.com>');

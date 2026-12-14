@@ -6,6 +6,8 @@
 // in the app left a resolved request resolved; Recently deleted compared letter case; a taken-back
 // agreement answered a bare "conflict". Each is driven here on the in-memory PostgREST. Made-up names.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-13T20:00:00Z', { ticking: true });   // noon in Burbank; the dated rows below are read against this day
 
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 const db = installFakePostgrest();
