@@ -77,9 +77,8 @@ for (const f of files) {
 }
 // Known and owned: each is fixed by the item named, in its own session's pull request this round.
 // The list may only shrink; a line here that no longer matches is reported, so it can be taken off.
+// Empty since main's round nine was merged in (Dec 13): sales 356 and money-r9 fixed the two it held.
 const KNOWN = {
-  'presence/routes/prospects.ts presence_contacts.email': 'sales item 356 (sales-r9): a free-tool lead with no email',
-  'presence/commerce/stripe_check.ts presence_invoices.paid_ref': 'the found Stripe payment with no id (review 23 #4, money-r9)',
 };
 const key = (h) => { const m = /^(\S+?):\d+ (\w+\.\w+) /.exec(h); return m ? `${m[1]} ${m[2]}` : h; };
 const unknown = found.filter((h) => !KNOWN[key(h)]);

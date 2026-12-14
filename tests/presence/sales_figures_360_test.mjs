@@ -4,7 +4,7 @@
 // gave 1,000. The in-memory PostgREST here cuts every read at 1,000, as the real one does. Made-up names.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 
-const db = installFakePostgrest({ maxRows: 1000 });
+const db = installFakePostgrest({ maxRows: 1000, notNull: true });   // builder item 681: the database's NOT NULL rules (S4's give-back wrote null into undone_by)
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };

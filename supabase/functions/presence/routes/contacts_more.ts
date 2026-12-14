@@ -222,7 +222,7 @@ export async function handleContactImportUndo(_req: Request, site: SiteRow, prin
   // a read that failed gives the Undo back, so it can be pressed again (it was used up, undoing nothing)
   const lq = await svcPages(`presence_contact_import_rows?import_id=eq.${importId}&site_id=eq.${site.id}&select=contact_id,action,changes`, 'id', 1000, 10);
   if (!lq) {
-    await svc(`presence_contact_imports?id=eq.${importId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ undone_at: null, undone_by: null }) }).catch(() => null);
+    await svc(`presence_contact_imports?id=eq.${importId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ undone_at: null, undone_by: '' }) }).catch(() => null);   // builder item 681: undone_by is NOT NULL (0168), so null refused the whole write and the Undo stayed used up
     return json({ error: 'read_failed', message: 'We couldn’t read what that import did just now, so nothing was undone. Try again in a moment.' }, 502, cors);
   }
   const list = lq.rows;
