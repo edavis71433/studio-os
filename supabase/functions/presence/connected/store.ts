@@ -6,6 +6,7 @@ import { seal, open } from './crypto.ts';
 import type { ConnectionStatus } from './contract.ts';
 import { raiseNotice, clearNotice, clearNoticePrefix, connExpiredPeriod, connExpiredPeriodPrefix, connExpiredLegacyPeriod } from '../lib/notice.ts';
 import { CONNECTED_PROVIDERS } from './providers.ts';
+import { GOOGLE_COPY_DAYS } from '../lib/google_reviews.ts';
 
 // friendly label per provider for the notice copy (the customer never sees a key)
 const CONN_LABEL: Record<string, string> = Object.fromEntries(CONNECTED_PROVIDERS.map((p: any) => [p.key, p.name]));
@@ -179,19 +180,42 @@ export async function markStatus(siteId: string, providerKey: string, status: Co
   } catch { /* the notice is best-effort — a connection status write must never fail on it */ }
 }
 
+// ── The read kept for change (round nine, after builder items 692 and 744) ──────────────────
+// The Evidence Engine compares a read with an earlier one (evidence/collect.ts priorForChange): since
+// item 744 only reads about a period apart (28 days, each read being the last 28 days), so "Traffic is
+// up" isn't said on noise. Every save used to roll the last read into `prev`, and once item 692 read
+// the Google listing daily, `prev` was always a day old and nothing was ever compared. Now the older
+// read is kept as the base until PREV_BASE_DAYS old (a week to be compared once a period has passed),
+// and only then does the last read become the next base. The Google listing's copies are kept at most
+// GOOGLE_COPY_DAYS (Google's terms, connected/gbp_reviews.ts dropOldCopies), so its base is replaced a
+// day before that and is never a period old: its rating and review counts are compared within 21 days.
+export const PREV_BASE_DAYS = 35;
+/** The `prev` a save keeps: the base while it is young enough, else the read before this one. Pure. */
+export function prevToKeep(providerKey: string, existing: { data?: unknown; fetched_at?: string | null; prev?: unknown; prev_fetched_at?: string | null } | null | undefined, nowMs: number): { prev: unknown; prev_fetched_at: string | null } {
+  if (!existing || existing.data === undefined || existing.data === null) return { prev: null, prev_fetched_at: null };
+  const maxDays = providerKey === 'google_business_profile' ? GOOGLE_COPY_DAYS - 1 : PREV_BASE_DAYS;
+  const base = Date.parse(String(existing.prev_fetched_at || ''));
+  if (existing.prev !== undefined && existing.prev !== null && Number.isFinite(base) && nowMs - base < maxDays * 86_400_000) {
+    return { prev: existing.prev, prev_fetched_at: String(existing.prev_fetched_at) };
+  }
+  return { prev: existing.data, prev_fetched_at: existing.fetched_at ? String(existing.fetched_at) : null };
+}
+
 export async function saveConnectedData(siteId: string, providerKey: string, data: unknown): Promise<void> {
-  // L4.2: roll the existing snapshot into `prev` before overwriting, so the
-  // Evidence Engine can observe MEANINGFUL CHANGE (traffic up, rating up, new
-  // reviews) between reads. One row per provider still — this is memory of the
-  // last observation, not history. On the very first read prev stays null.
-  const existing = await svc(`presence_connected_data?site_id=eq.${encodeURIComponent(siteId)}&provider_key=eq.${encodeURIComponent(providerKey)}&select=data,fetched_at&limit=1`);
-  const prevRow = existing.json?.[0] || null;
+  // L4.2: keep an earlier read in `prev` beside this one, so the Evidence Engine can observe MEANINGFUL
+  // CHANGE (traffic up, rating up, new reviews). One row per provider still: memory of two observations,
+  // not history. On the very first read prev stays null. Which earlier read: prevToKeep above.
+  const existing = await svc(`presence_connected_data?site_id=eq.${encodeURIComponent(siteId)}&provider_key=eq.${encodeURIComponent(providerKey)}&select=data,fetched_at,prev,prev_fetched_at&limit=1`);
+  const prevRow = existing.ok && Array.isArray(existing.json) ? existing.json[0] || null : null;
   const now = new Date().toISOString();
+  const kept = prevToKeep(providerKey, prevRow, Date.parse(now));
+  // the copy says when it was read, so a figure from it can be judged by its age (connected/evidence.ts)
+  const stamped = data && typeof data === 'object' && !Array.isArray(data) ? { ...(data as Record<string, unknown>), read_at: now } : data;
   await svc('presence_connected_data?on_conflict=site_id,provider_key', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({
-      site_id: siteId, provider_key: providerKey, data, fetched_at: now,
-      prev: prevRow?.data ?? null, prev_fetched_at: prevRow?.fetched_at ?? null,
+      site_id: siteId, provider_key: providerKey, data: stamped, fetched_at: now,
+      prev: kept.prev, prev_fetched_at: kept.prev_fetched_at,
     }),
   });
   await svc(`presence_connections?site_id=eq.${encodeURIComponent(siteId)}&provider_key=eq.${encodeURIComponent(providerKey)}`, {

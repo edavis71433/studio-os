@@ -35,6 +35,7 @@ export interface NormalizedConnected {
   listing_verified?: number;     // Apple Business Connect — 1 if the place card is claimed/verified
   calls?: number; direction_requests?: number; website_clicks?: number;   // Google listing, last 30 days
   listing_name?: string; listing_address?: string; listing_maps_uri?: string; listing_review_uri?: string; hours_set?: boolean;
+  read_at?: string;              // when the copy was read (connected/store.ts saveConnectedData stamps it)
   label: string;                 // the provider's customerLabel, for messages
 }
 
