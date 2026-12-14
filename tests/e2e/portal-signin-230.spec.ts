@@ -41,6 +41,20 @@ async function door(page: Page, opts: { signin?: Record<string, boolean> | null;
 }
 
 test.describe('item 230 — signing in with an emailed code', () => {
+  // builder 709 (review 27 #21b): the door said to write to the platform's support address on every studio's portal
+  test('a sign-in with no workspace is told to write to this studio, at its own email', async ({ page }) => {
+    await installApp(page, { session: null, api: {
+      '/public/studio': { data: { name: 'Marlow & Co', logo_url: null, accent: '#8c3b2e', is_default: false, signin: { google: false, password: true }, contact: { email: 'hello@marlow.example', phone: null } } },
+    } });
+    await page.route(/@supabase\/supabase-js|\/vendor\/supabase-js/, (r) => r.fulfill({ contentType: 'application/javascript', body: AUTH_STUB }));
+    await page.route('**/auth/v1/settings', (r) => r.fulfill(json(200, { external: { email: true, google: false } })));
+    await page.goto(`/portal.html?studio=${STUDIO_SITE}`);
+    await expect(page.locator('#naWrite a')).toHaveAttribute('href', 'mailto:hello@marlow.example');
+    await page.evaluate(() => (window as unknown as { noAccess: () => void }).noAccess());
+    await expect(page.locator('#naMsg')).toContainText('just reply to any email from us or write to hello@marlow.example');
+    await expect(page.locator('#noAccess')).not.toContainText('support@davisdigitalstudio.com');
+  });
+
   test('the code leads: six boxes, a minute between codes, and never a new account', async ({ page }) => {
     await page.clock.install();
     await door(page);

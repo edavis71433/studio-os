@@ -97,11 +97,16 @@ async function encrypt(payload: Uint8Array, p256dh: Uint8Array, authSecret: Uint
 
 export interface PushSub { endpoint: string; p256dh: string; auth: string }
 
-/** Send one push. Returns the HTTP status (201/200 = ok; 404/410 = gone → prune). */
+/** Builder 728: what sendPush answers when this phone's own keys can't be used to write to it: the
+ *  phone's fault, unlike a network failure or the server's own key (which throw, and count as 0). */
+export const PUSH_BAD_KEYS = -1;
+
+/** Send one push. Returns the HTTP status (201/200 = ok; 404/410 = gone → prune; PUSH_BAD_KEYS for keys that can't be used). */
 export async function sendPush(sub: PushSub, msg: { title?: string; body?: string; url?: string; tag?: string }): Promise<number> {
   if (!pushConfigured()) return 0;
   const payload = new TextEncoder().encode(JSON.stringify(msg));
-  const body = await encrypt(payload, b64urlToBytes(sub.p256dh), b64urlToBytes(sub.auth));
+  let body: Uint8Array;
+  try { body = await encrypt(payload, b64urlToBytes(sub.p256dh), b64urlToBytes(sub.auth)); } catch { return PUSH_BAD_KEYS; }
   const auth = await vapidAuth(sub.endpoint);
   // builder item 204: a browser handed us this address; the guard runs before every send, and a
   // push service never redirects, so its first answer is the answer

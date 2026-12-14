@@ -15,7 +15,7 @@ import { svc } from '../lib/db.ts';
 import { clientReach } from '../lib/client_reach.ts';
 import type { AgencyMember } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { leavingDateProblem, leavingEmail, dayOf, shortDay, type LeavingTold } from '../lib/client_leaving.ts';
+import { leavingDateProblem, leavingEmail, studioToday, shortDay, type LeavingTold } from '../lib/client_leaving.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { sendEmail } from '../commerce/account.ts';
@@ -44,7 +44,7 @@ export async function leavingRoute(req: Request, method: string, siteId: string,
   let b: { until?: unknown; pack?: unknown } = {};
   try { b = await req.json(); } catch { /* answered below */ }
   const until = String(b.until ?? '').trim();
-  const problem = leavingDateProblem(until, dayOf(nowIso));
+  const problem = leavingDateProblem(until, await studioToday(nowIso, own?.id));   // builder 668: the studio's day
   if (problem) return json({ error: 'validation', message: problem, fields: [{ field: 'until', message: problem }] }, 422, cors);
   // a new day asks again about the day itself; what was seen of the domain stays
   const was = row.leaving_told || {};

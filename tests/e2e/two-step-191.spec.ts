@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 
 // ── Two-step sign-in and fresh codes (builder list item 191) ─────────────────
 // Drawn in Figma first (page "Two-step sign-in and fresh codes — item 191"): A the
@@ -134,6 +134,34 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     await expect(off).toBeHidden();
     await expect(sec.locator('#tsPill')).toHaveText('Off');
     expect((await state(page))?.factors.length).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  // builder 694 (review 26 #2): the button said "Backup codes" and made a new set at once, so the saved ones died unasked
+  test('Settings: Make new backup codes asks first; Keep my codes sends nothing', async ({ page }) => {
+    const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
+    await installApp(page, { api: { '/auth/backup-codes': { data: { remaining: 9, total: 10, created_at: '2026-11-12T15:00:00Z' } } } });
+    await twoStep(page, { signedIn: true, aal: 'aal2', factors: [ON_FACTOR] });
+    const saves: unknown[] = [];
+    await page.route(/\/functions\/v1\/presence\/auth\/backup-codes$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      saves.push(route.request().postDataJSON());
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { count: 10, created_at: '2026-12-13T20:00:00Z' } }) });
+    });
+    await page.goto('/settings.html');
+    const sec = page.locator('#security');
+    await expect(sec.locator('#tsLine')).toContainText('9 of 10 backup codes left.');
+    const btn = sec.getByRole('button', { name: 'Make new backup codes' });
+    await btn.click();
+    const ask = page.getByRole('dialog', { name: 'Make new backup codes?' });
+    await expect(ask).toContainText('Your 9 saved codes stop working as soon as the new ones are made');
+    await ask.getByRole('button', { name: 'Keep my codes' }).click();
+    await expect(ask).toBeHidden();
+    expect(saves).toEqual([]);
+    await btn.click();
+    await page.getByRole('dialog', { name: 'Make new backup codes?' }).getByRole('button', { name: 'Make new codes' }).click();
+    await expect(page.getByRole('dialog', { name: 'Keep these somewhere safe.' })).toBeVisible();
+    expect(saves.length).toBe(1);
     expect(errors).toEqual([]);
   });
 
@@ -340,6 +368,78 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     await page.reload();
     await expect(page.locator('#askSec')).toBeVisible();
     await expect(page.locator('#tsNudge')).toHaveCount(0);
+  });
+
+  // builder 712: an owner or admin seat can change everything, so for them Not now lasts a day, not 14
+  test('Home: for an owner Not now means until tomorrow; for an account manager, 14 days', async ({ page }) => {
+    const home = (role: string) => ({
+      '/agency/me': { data: { agency: 'Bright Studio', role, plan: 'agency', branding: {} } },
+      '/agency/portfolio': { data: [] }, '/agency/kits': { data: [] }, '/studio/customers': { data: [] },
+      '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: 'Everything is paid and published.', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+    });
+    await installApp(page, { api: home('owner') });
+    await twoStep(page, { signedIn: true, aal: 'aal1', factors: [] });
+    await page.addInitScript(() => { if (!sessionStorage.getItem('e2e-set')) { sessionStorage.setItem('e2e-set', '1'); localStorage.setItem('dds-2step-nudge', String(Date.now() - 2 * 86400000)); } });
+    await page.goto('/agency.html');
+    await expect(page.locator('#tsNudge')).toContainText('Your seat can change everything here, so this asks again tomorrow.');
+    await page.goto('about:blank');
+    await installApp(page, { api: home('account_manager') });
+    await page.goto('/agency.html');
+    await expect(page.locator('#askSec')).toBeVisible();
+    await expect(page.locator('#tsNudge')).toHaveCount(0);
+  });
+
+  test('Settings, Team: an owner or admin seat with no second step is said beside the name', async ({ page }) => {
+    await installApp(page, { api: {
+      '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, attention_stale: false, scope: null, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV } },
+      '/agency/usage': { data: { seats: { used: 3, limit: 5 } } },
+      '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
+      '/agency/members': { data: [
+        { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z', name: '', two_step: true },
+        { id: 'm2', email: 'pat@bright.example', role: 'admin', status: 'active', created_at: '2026-02-01T00:00:00Z', name: 'Pat', two_step: false },
+        { id: 'm3', email: 'lee@bright.example', role: 'designer', status: 'active', created_at: '2026-03-01T00:00:00Z', name: 'Lee' },
+      ] },
+    } });
+    await twoStep(page, { signedIn: true, aal: 'aal2', factors: [ON_FACTOR] });
+    await page.goto('/settings.html');
+    await expect(page.locator('[data-member="m2"]')).toContainText('No two-step sign-in yet: a stolen password would open everything this seat can change. Ask them to turn it on in Settings, under Sign-in and security.');
+    await expect(page.locator('[data-member="m1"] .tsno')).toHaveCount(0);
+    await expect(page.locator('[data-member="m3"] .tsno')).toHaveCount(0);
+  });
+
+  // builder 781 and 782: the Remove question names the seats that go too; someone who hasn't signed in can be sent the invite again
+  test('Settings, Team: Hasn’t signed in yet with Send again; Remove says which seats go', async ({ page }) => {
+    const sent: string[] = [];
+    await installApp(page, { api: {
+      '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, attention_stale: false, scope: null, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV } },
+      '/agency/usage': { data: { seats: { used: 3, limit: 5 } } },
+      '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
+      '/agency/members': { data: [
+        { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z', name: '', user_id: 'u1' },
+        { id: 'm2', email: 'pat@bright.example', role: 'designer', status: 'active', created_at: '2026-02-01T00:00:00Z', name: 'Pat', user_id: 'u2' },
+        { id: 'm3', email: 'new@bright.example', role: 'support', status: 'active', created_at: '2026-12-01T00:00:00Z', name: '', user_id: null },
+      ] },
+      '/agency/members/m2/seats': { data: { client_sites: 3, own_site: false } },
+    } });
+    await twoStep(page, { signedIn: true, aal: 'aal2', factors: [ON_FACTOR] });
+    await page.route(/\/functions\/v1\/presence\/agency\/members\/m[23](\/invite)?$/, async (route) => {
+      const m = route.request().method(); sent.push(m + ' ' + new URL(route.request().url()).pathname.replace(/^.*\/presence/, ''));
+      if (m === 'POST') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { emailed: true, email: 'new@bright.example' } }) });
+      if (m === 'PATCH') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { id: 'm2', status: 'revoked', seats_ended: 3 } }) });
+      return route.fallback();
+    });
+    await page.goto('/settings.html');
+    const fresh = page.locator('[data-member="m3"]');
+    await expect(fresh).toContainText('Hasn’t signed in yet.');
+    await expect(page.locator('[data-member="m2"]')).not.toContainText('Hasn’t signed in yet.');
+    await fresh.getByRole('button', { name: 'Send again' }).click();
+    await expect(page.getByText('A new invite is on its way to new@bright.example.')).toBeVisible();
+    const rm = page.locator('[data-member="m2"] [data-revoke]');
+    await rm.click();
+    await expect(rm).toHaveText('Remove pat@bright.example? They also lose their seats on 3 client sites. Press again');
+    await rm.click();
+    await expect(page.getByText('pat@bright.example removed — they can’t sign in to the studio any more. Their seats on 3 sites ended too.')).toBeVisible();
+    expect(sent).toEqual(['POST /agency/members/m3/invite', 'PATCH /agency/members/m2']);
   });
 
   test('Home asks once: while the setup strip has its two-step step, the card beside it stays away (sales item 299)', async ({ page }) => {

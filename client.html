@@ -928,7 +928,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/fresh-code.js?v=191"></script>
-<script src="/backup-codes.js?v=347"></script>
+<script src="/backup-codes.js?v=694"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 // The simplified Client Portal (A7.2). Consumes ONLY /portal/context + /portal/feed
@@ -3482,7 +3482,7 @@ function accountSectionHtml(canMessage){
     // turned passwords off for its clients (Settings › How clients sign in) hides this row too
     (email&&passwordWayOn()?`<div class="acctrow"><div class="acctlab"><strong>Password</strong><span class="muted">We’ll email you a code to set a new one.</span></div><button id="chgpw">Change password</button></div>`:'')+
     // builder item 191: two-step sign-in, the client's own (the set-up sheet is fresh-code.js, Figma B)
-    `<div class="acctrow" id="acctTwo"><div class="acctlab"><strong>Two-step sign-in</strong><span class="muted" id="acctTwoLine">Checking…</span></div><span class="row" style="gap:8px"><button id="bkCodes" hidden>Backup codes</button><button id="twoStep" hidden>Turn on</button></span></div>`+
+    `<div class="acctrow" id="acctTwo"><div class="acctlab"><strong>Two-step sign-in</strong><span class="muted" id="acctTwoLine">Checking…</span></div><span class="row" style="gap:8px"><button id="bkCodes" hidden>Make new backup codes</button><button id="twoStep" hidden>Turn on</button></span></div>`+
     `<div class="acctrow"><div class="acctlab"><strong>Session</strong><span class="muted">Signed in on this device.</span></div><button id="signout2">Sign out</button></div>`+
     businessesHtml()+
     (canMessage?`<p class="muted" style="font-size:12.5px;margin-top:10px">Need to change your name or email? Message your studio and they’ll update it.</p>`:'')+
@@ -3528,8 +3528,9 @@ async function paintTwoStep(){
   if(TWO_STEP_FOCUS){TWO_STEP_FOCUS=false;if(!st.on){const row=$('acctTwo');if(row)row.scrollIntoView({block:'center'});b.focus({preventScroll:true});}}   // item 487
   // item 347: ten one-use backup codes, made on this page and shown once; the line says how many are left
   const bk=$('bkCodes');if(bk&&window.ddsBackup){bk.hidden=!st.on;
-    if(st.on)window.ddsBackup.remaining(api).then(d=>{if(d&&typeof d.remaining==='number'){line.textContent+=d.total?` ${d.remaining} of ${d.total} backup codes left.`:' No backup codes yet: make some in case you lose your phone.';}});
-    bk.onclick=async()=>{bk.disabled=true;try{const {r,codes}=await window.ddsBackup.save(api);
+    if(st.on)window.ddsBackup.remaining(api).then(d=>{if(d&&typeof d.remaining==='number'){bk.textContent=d.total?'Make new backup codes':'Make backup codes';line.textContent+=d.total?` ${d.remaining} of ${d.total} backup codes left.`:' No backup codes yet: make some in case you lose your phone.';}});
+    bk.onclick=async()=>{bk.disabled=true;try{const {r,codes,cancelled}=await window.ddsBackup.renew(api);   // builder 694: asks first when saved codes would stop working
+      if(cancelled)return;
       if(!r||!r.ok){toast((r&&r.body&&r.body.message)||'Couldn’t make backup codes just now.',true);return;}
       await window.ddsBackup.show(codes,{studio:studioBrand()});paintTwoStep().catch(()=>{});}finally{bk.disabled=false;}};}
   b.onclick=async()=>{
@@ -4778,6 +4779,20 @@ function previewTrouble(ctx){
 // page knows what to do next (ask for the app's code, or sign in afresh); the place they were
 // opening is kept for after, as an emailed link's is.
 function toSignIn(params){keepReturn(params||new URLSearchParams(location.search));location.replace('/portal.html');}
+// builder 729 (Eric, Dec 13): after "End our work together" the portal stays open 30 days, read-only, then closes;
+// a deleted customer's closes at once. The closed page is one plain page with the studio's email and a way out.
+function portalClosed(ph){
+  dropHomeCacheView();clearHomeCaches();
+  const studio=String(ph.studio_name||'your studio'),em=typeof ph.studio_email==='string'&&/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(ph.studio_email)?ph.studio_email:'';
+  $('main').innerHTML=`<div class="center"><h1 style="margin-top:14px">This portal has closed.</h1><p class="muted">Ask ${esc(studio)} for copies of anything you need.</p>${em?`<p style="margin-top:12px"><a class="link" href="mailto:${esc(em)}">${esc(em)}</a></p>`:''}<p style="margin-top:20px"><button type="button" id="closedOut">Sign out</button></p></div>`;
+  const b=$('closedOut');if(b)b.addEventListener('click',doSignOut);
+}
+function paintEnded(ph){
+  const bar=document.getElementById('endedBar')||(()=>{const d=document.createElement('div');d.id='endedBar';d.className='pnotice';d.setAttribute('role','status');const pn=$('pnotice');if(pn&&pn.parentNode)pn.parentNode.insertBefore(d,pn.nextSibling);return d;})();
+  const day=(()=>{const t=Date.parse(String(ph.until||'')+'T12:00:00Z');return Number.isFinite(t)?new Date(t).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}):'';})();
+  bar.textContent=`Your work with ${ph.studio_name||'your studio'} has ended. Your portal stays open${day?' until '+day:''} so you can see and download your files, invoices and agreements. Nothing new can be sent from here.`;
+  bar.hidden=false;
+}
 function ownerNote(){dropHomeCacheView();clearHomeCaches();$('main').innerHTML=`<div class="center"><div class="rolebadge">● Full access</div><h2 style="margin-top:14px">This is the client view.</h2><p class="muted">You have the full workspace.</p><p style="margin-top:20px"><a class="link" href="/presence.html">Open your workspace →</a></p></div>`;}
 
 // Builder item 548: one notice the platform puts up for every client on a bad day (an outage, the
@@ -4840,6 +4855,9 @@ async function load(){
   const [ctx,proj0,feed]=await Promise.all([ctxP,projP,api('/portal/feed')]);
   if(!ctx.ok){if(ctx.status===401&&!PREVIEW){toSignIn(params);return;}dropHomeCacheView();hideNav();if(PREVIEW){if(ctx.status===401)signedOut();else previewTrouble(ctx);return;}trouble();return;}
   const c=ctx.body.data||{};
+  // builder 729: a past client's portal. Closed is one plain page (no workspace, no editor); read-only says so at the top
+  if(!PREVIEW&&c.portal_phase&&c.portal_phase.state==='closed'){hideNav();portalClosed(c.portal_phase);return;}
+  if(!PREVIEW&&c.portal_phase&&c.portal_phase.state==='read_only')paintEnded(c.portal_phase);
   // …unless the answer says they are more than a reviewer now: then the read happens after all
   const proj=(skipProj&&(c.is_managed_client||c.site_role!=='client_reviewer'))?await api('/client/projects').catch(()=>null):proj0;
   const projects=(proj&&proj.ok&&proj.body.data)||[];
@@ -4996,7 +5014,9 @@ async function decidePapers(toHome,landing){
 // Always-available client sign-out (the shell's profile menu is owner-shaped;
 // a client needs an obvious, in-view way out). Lands back on the client door.
 // Shared so both the footer link and the "You & notifications" card use it.
-async function doSignOut(e){if(e&&e.preventDefault)e.preventDefault();if(PREVIEW){PREVIEW_REFUSED=Date.now();toast(PREVIEW_MSG);return;}clearHomeCaches();try{await sb.auth.signOut();}catch(_){}location.href='/portal.html';}
+// builder 728 (review 05 #8): this phone's alerts stop with the sign-in (two seconds at most), so the next person here doesn't get them
+async function stopPushHere(){try{if(!('serviceWorker' in navigator))return;await Promise.race([(async()=>{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&reg.pushManager?await reg.pushManager.getSubscription():null;if(!sub)return;await api('/push/unsubscribe','POST',{endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe().catch(()=>{});})(),new Promise(r=>setTimeout(r,2000))]);}catch(_){}}
+async function doSignOut(e){if(e&&e.preventDefault)e.preventDefault();if(PREVIEW){PREVIEW_REFUSED=Date.now();toast(PREVIEW_MSG);return;}clearHomeCaches();await stopPushHere();try{await sb.auth.signOut();}catch(_){}location.href='/portal.html';}
 (function(){var s=$('signout');if(s)s.addEventListener('click',doSignOut);})();
 (async function(){
   try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";USER=(data&&data.session&&data.session.user)||null;

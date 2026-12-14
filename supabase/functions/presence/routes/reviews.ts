@@ -31,7 +31,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { json } from '../../_shared/http.ts';
 import { runAfterResponse } from '../lib/after_response.ts';
 import { svc, svcCount, readAll } from '../lib/db.ts';
-import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
+import { rateAllow, rateGiveBack, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
@@ -452,7 +452,11 @@ export async function handleReviewRequest(req: Request, site: SiteRow, _principa
       if (!(await rateAllow(`reviewask:site:${site.id}`, 20, 3600))) { skipped.push({ name: label(c), reason: 'site_limit' }); continue; }
       if (!(await rateAllow(await reviewAskBucket(site.id, em), 1, REVIEW_ASK_WINDOW))) { skipped.push({ name: label(c), reason: 'asked_recently' }); continue; }
       if (await sendReviewAsk(site.id, em, String(c.name || '').trim().slice(0, 120), ownerAddress, googleLink || undefined)) sent++;
-      else skipped.push({ name: label(c), reason: 'opted_out' });
+      else {
+        // builder 708 (review L14 #5): a send that didn't go uses up nothing of their month, and isn't "opted out"
+        await rateGiveBack(await reviewAskBucket(site.id, em), REVIEW_ASK_WINDOW);
+        skipped.push({ name: label(c), reason: 'not_sent' });
+      }
     }
     return json({ data: { ok: true, sent, skipped, destination } }, 200, cors);
   }
@@ -478,7 +482,9 @@ export async function handleReviewRequest(req: Request, site: SiteRow, _principa
 
   // sendEmail returns false when suppressed (opt-out/bounce) — report calmly either way.
   const sent = await sendReviewAsk(site.id, email, name, undefined, googleLink || undefined);
-  return json({ data: { ok: true, sent, email, destination } }, 200, cors);
+  // builder 708 (review L14 #5): a send that didn't go gives their month back
+  if (!sent) await rateGiveBack(await reviewAskBucket(site.id, email), REVIEW_ASK_WINDOW);
+  return json({ data: { ok: true, sent, email, destination, ...(sent ? {} : { reason: 'not_sent' }) } }, 200, cors);
 }
 
 /** Builder item 638: would the one send point refuse a review ask to this address? It asks the

@@ -16,8 +16,10 @@ Deno.env.set('APPROVAL_SECRET', 'test-approval-secret');
 const db = installFakePostgrest();
 const fake = globalThis.fetch;
 const counts = new Map();
+let limiterDown = false;   // builder 694: the limiter can't be asked
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
+  if (limiterDown && u.includes('/rest/v1/rpc/rate_hit')) return new Response('{"message":"boom"}', { status: 500, headers: { 'Content-Type': 'application/json' } });
   if (u.includes('/rest/v1/rpc/rate_hit')) {
     const b = JSON.parse(String(init.body)); const k = `${b.p_bucket}|${b.p_window}`;
     counts.set(k, (counts.get(k) || 0) + 1);
@@ -30,6 +32,7 @@ const read = (p) => { if (p === 'presence.html') return editorSource(); return D
 const P = '../../supabase/functions/presence';
 const F = await import(`${P}/lib/fresh_code.ts`);
 const A = await import(`${P}/lib/security_alerts.ts`);
+const REAL_ALERT = { ...A.alertDeps };   // builder 694 reads the owner for real
 const { secondStepMissing, jwtClaims } = await import('../../supabase/functions/_shared/auth.ts');
 const { runRetentionSweep } = await import(`${P}/ops/retention.ts`);
 
@@ -159,6 +162,63 @@ const rows = () => db.tables.presence_fresh_codes || [];
   ok('alertOwner: the owner gets it; a site with no owner, nobody', await A.alertOwner('owned', 'coowner_added', { who: 'alex@maple.example', by: 'pat', confirmedWith: 'app' }) === true && await A.alertOwner('nobody', 'coowner_added', { who: 'a', by: 'b', confirmedWith: 'app' }) === false && out.length === 1 && out[0].to === 'sam@maple.example');
   A.alertDeps.send = async () => { throw new Error('boom'); };
   ok('…and never throws into the action', await A.alertOwner('owned', 'domain_removed', { who: 'x', by: 'y', confirmedWith: 'none' }) === false);
+}
+
+// ═══ E · builder 694: the slips the Dec 13 review found ═══
+{
+  // L06 #10: guesses sent side by side each take a try of their own, so they can't outrun the five
+  fresh();
+  await go('jwt-email');
+  const code = lastCode(), bad = code === '999999' ? '888888' : '999999';
+  const many = await Promise.all(Array.from({ length: 10 }, () => go('jwt-email', bad).then(body)));
+  const locked = await body(await go('jwt-email', code));
+  ok('E1: ten wrong guesses at once count as ten tries: the right code after them is refused', locked.status === 429 && locked.error === 'fresh_code_tries' && rows()[0].tries === 5 && many.filter((m) => m.error === 'fresh_code_wrong').length === 5, JSON.stringify({ locked, tries: rows()[0].tries, wrong: many.filter((m) => m.error === 'fresh_code_wrong').length }));
+  // a code typed with five digits is a wrong code; it never mails a new one (which would kill the one they have)
+  fresh();
+  await go('jwt-email');
+  const good = lastCode();
+  const short = await body(await go('jwt-email', good.slice(0, 5)));
+  ok('E2: five digits: "A code is 6 digits", and no new code is sent', short.status === 403 && short.error === 'fresh_code_wrong' && short.message === 'A code is 6 digits. Check it and type it again.' && sent.length === 1, JSON.stringify([short, sent.length]));
+  ok('E3: …the code in their inbox still works', JSON.stringify(await go('jwt-email', good)) === JSON.stringify({ way: 'email' }));
+  // the send limit holds when the limiter can't be asked
+  fresh();
+  limiterDown = true;
+  const down = await body(await go('jwt-email'));
+  limiterDown = false;
+  ok('E4: the limiter down: no code goes, and it says so', down.status === 503 && down.error === 'fresh_code_unavailable' && sent.length === 0 && rows().length === 0, JSON.stringify([down, sent.length]));
+
+  // L08 #12: the security alert goes to every owner address, at the business's own time
+  db.reset({
+    presence_sites: [{ id: 's-owned', client_id: 'c-1' }],
+    clients: [{ id: 'c-1', name: 'Maple & Main Realty', email: 'old@maple.example', contact_email: 'sam@maple.example', contact_id: null }],
+    presence_contacts: [],
+    presence_locations: [{ site_id: 's-owned', timezone: 'America/Los_Angeles' }],
+  });
+  const out = [];
+  A.alertDeps.owner = REAL_ALERT.owner;
+  A.alertDeps.send = async (to, subject, html) => { out.push({ to, subject, html }); return true; };
+  const went = await A.alertOwner('s-owned', 'coowner_added', { who: 'alex@maple.example', by: 'pat', confirmedWith: 'app', at: '2026-12-14T01:05:00Z' });
+  ok('E5: every address the owner has gets it', went === true && JSON.stringify(out.map((o) => o.to).sort()) === JSON.stringify(['old@maple.example', 'sam@maple.example']), JSON.stringify(out.map((o) => o.to)));
+  ok('E6: …with the time on the business’s clock and its zone, not UTC', out.length > 0 && out.every((o) => o.html.includes('Dec 13, 2026, 5:05 PM PST') && !o.html.includes('UTC')), (out[0] || {}).html);
+  ok('E7: a business with no address of its own reads Pacific', A.alertEmail('domain_removed', { business: 'X', who: 'x.example', by: 'b', at: '2026-07-04T19:30:00Z', confirmedWith: 'none' }).html.includes('Jul 4, 2026, 12:30 PM PDT'));
+  A.alertDeps.send = async (to) => { if (to === 'old@maple.example') throw new Error('bounced'); out.push({ to }); return true; };
+  out.length = 0;
+  ok('E8: one address that fails doesn’t stop the others', await A.alertOwner('s-owned', 'domain_removed', { who: 'x', by: 'y', confirmedWith: 'none' }) === true && out.length === 1 && out[0].to === 'sam@maple.example');
+
+  // L02 #19c: the two minutes between sign-in links hold across workers
+  const AGR = await import(`${P}/agency/routes.ts`);
+  db.reset({ presence_change_events: [] });
+  const OWN = 'cccccccc-1111-4111-8111-cccccccccccc', CL = 'dddddddd-2222-4222-8222-dddddddddddd';
+  const staff = { kind: 'staff', userId: U, tenantId: null, role: 'staff', email: 'pat@studio.example', jwt: 'x', requestId: 't' };
+  const t0 = new Date().toISOString();
+  const has = typeof AGR.signInLinkTooSoon === 'function' && typeof AGR.noteSignInLink === 'function';
+  if (has) await AGR.noteSignInLink(OWN, CL, 'Maple & Main Realty', 'sam@maple.example', staff, t0);
+  if (has) AGR.forgetSignInLinks();   // another worker: it never saw that send
+  const at = Date.parse(((db.tables.presence_change_events || [])[0] || {}).created_at || t0);   // the fake database's own clock
+  const soon = has ? await AGR.signInLinkTooSoon(OWN, CL, new Date(at + 60_000).toISOString()) : false;
+  const later = has ? await AGR.signInLinkTooSoon(OWN, CL, new Date(at + 3 * 60_000).toISOString()) : true;
+  ok('E9: a second worker a minute later still says "give it a couple of minutes"; three minutes on it may send', soon === true && later === false, JSON.stringify({ has, soon, later }));
+  ok('E10: …the send is on the studio’s change log, the email masked', has && (db.tables.presence_change_events || []).some((e) => e.site_id === OWN && e.entity_id === CL && e.summary === 'Sign-in link sent to Maple & Main Realty (s***@maple.example)'), JSON.stringify(db.tables.presence_change_events));
 }
 
 // ═══ D · the wiring ═══

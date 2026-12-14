@@ -753,6 +753,15 @@ export async function deliverStudioNotification(n: ClientActionNotice): Promise<
       body: `${subject || LEAD[n.kind]}${excerpt ? ` — “${excerpt.slice(0, 160)}”` : ''}`,
     });
     if (!created) return false;   // already notified for this thread inside the window
+    const period = noticePeriodFor(n.threadKey, n.bucket !== false);
+    // builder 708 (review L08 #11): the window starts at the last email, not on the clock: a thread whose
+    // last quarter-hour's notice is under 15 minutes old has had its email (10:14 and 10:16 sent two)
+    if (n.bucket !== false) {
+      const prevKey = `${n.threadKey}:${Math.floor(Date.now() / BUCKET_MS) - 1}`;
+      const prev = await svc(`presence_plan_notices?client_id=eq.${ownerClientId}&kind=eq.${n.kind}&period=eq.${encodeURIComponent(prevKey)}&select=created_at&limit=1`).catch(() => null);
+      const at = prev && prev.ok && Array.isArray(prev.json) && prev.json[0] ? Date.parse(String(prev.json[0].created_at || '')) : NaN;
+      if (Number.isFinite(at) && Date.now() - at < BUCKET_MS) return false;
+    }
 
     // Past the throttle gate: the send module + the brand are independent — one
     // wave, not two hops (the dynamic imports keep this file free of an import
@@ -786,7 +795,11 @@ export async function deliverStudioNotification(n: ClientActionNotice): Promise<
     // critical:true is REQUIRED: commerce/account.ts maySend silently suppresses
     // non-critical mail for an opted-out address, which would make these
     // notifications vanish with no signal.
-    return await sendEmail(to, `${headline}`.slice(0, 180), html, brand, { critical: true });
+    const sent = await sendEmail(to, `${headline}`.slice(0, 180), html, brand, { critical: true }).catch(() => false);
+    // builder 708 (review L08 #11): the notice row is the once-only mark, so an email that didn't go
+    // gives it back: the next message tries again (an approval's, which is once ever, too)
+    if (!sent) await svc(`presence_plan_notices?client_id=eq.${ownerClientId}&kind=eq.${n.kind}&period=eq.${encodeURIComponent(period)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+    return sent;
   } catch (e) {
     console.warn(`[operator-notify] ${n?.kind} failed for site ${n?.agencySiteId}: ${String((e as Error)?.message || e)} (non-fatal)`);
     return false;

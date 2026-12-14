@@ -123,7 +123,7 @@ const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;
 const toast=(m,bad,action)=>ddsToast(m,bad?'err':'ok',action);   // the shell's one toast
 let TOKEN="";
 sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_token;});
-const api=(path)=>ddsApi(path,{scope:''});   // the studio's own portal: no client goes with it
+const api=(path,method,body)=>ddsApi(path,{method,body,scope:''});   // the studio's own portal: no client goes with it. Builder 721: the method and body go too (Send again and Link were sent as reads)
 let DATA=null;
 
 const STEP_WORDS={
