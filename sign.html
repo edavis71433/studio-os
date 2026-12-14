@@ -444,7 +444,7 @@ const DONE_WORD={choose:'Chosen',sign:'Signed',pay:'Paid'};
 function stripHtml(steps,note){
   return `<nav class="stepbar" aria-label="Your steps"><div class="in"><ol class="steps">${steps.map((s,i)=>`<li class="${s.state}"${s.state==='now'?' aria-current="step"':''}><span class="n" aria-hidden="true">${s.state==='done'?'✓':i+1}</span><span>${s.state==='done'?DONE_WORD[s.key]:s.label}</span><span class="sr">${s.state==='done'?' — done':s.state==='locked'?' — not yet':' — this step'}</span></li>`).join('')}</ol>${note?`<p class="note">${esc(note)}</p>`:''}</div></nav>`;
 }
-const footHtml=()=>`<footer class="foot">${STUDIO?`Prepared by ${esc(STUDIO)}. `:''}This link is just for you.</footer>`;
+const footHtml=()=>`<footer class="foot">${STUDIO?`Prepared by ${esc(STUDIO)}. `:''}This link is just for you. <a href="/privacy.html">Privacy</a> · <a href="/portal-terms.html">Workspace Terms</a></footer>`;   // builder 687: what is kept when you sign, a link away
 const pageHtml=(body)=>`<main class="page"><div class="in">${body}</div></main>`;
 const forWhom=(client)=>client?(client.business||client.name||''):'';
 const betweenLine=(client)=>STUDIO&&forWhom(client)?`Between ${STUDIO} and ${forWhom(client)}`:'';

@@ -546,13 +546,15 @@ function paintNotice(d,said){
   if(d.can_edit){
     h+='<form class="pn-form" id="pnForm" novalidate><label for="pnText">The notice, in plain words</label><textarea id="pnText" maxlength="'+esc(d.max||300)+'" aria-describedby="pnMsg">'+esc(n&&on?n.text:'')+'</textarea>'
       +'<div class="pn-row"><label>Kind<select id="pnTone"><option value="info"'+(n&&on&&n.tone==='warn'?'':' selected')+'>Information</option><option value="warn"'+(n&&on&&n.tone==='warn'?' selected':'')+'>Warning</option></select></label>'
-      +'<label>Show until, if it should end by itself<input id="pnUntil" type="datetime-local"></label></div>'
+      +'<label>Show until, if it should end by itself<input id="pnUntil" type="datetime-local" value="'+esc(n&&on&&n.until?localWhen(n.until):'')+'"></label></div>'   // builder 708: fixing a typo keeps the end time
       +'<div class="pn-row"><button type="submit" class="pn-btn">Put it up for every client</button>'+(on?'<button type="button" class="pn-btn quiet" id="pnDown">Take it down</button>':'')+'<span id="pnMsg" class="dt" role="status" aria-live="polite">'+esc(said||'')+'</span></div></form>';
   } else h+='<p class="dt">Only the platform’s owner puts up a notice.</p>';
   card.innerHTML=h+'</div>';
   const f=$('pnForm'); if(f) f.addEventListener('submit',saveNotice);
   const dn=$('pnDown'); if(dn) dn.addEventListener('click',takeNoticeDown);
 }
+// builder 708 (review 27 #9): the notice's end time, as the box shows it ("2026-12-14T17:00", this computer's time)
+function localWhen(iso){ const t=Date.parse(iso); if(!Number.isFinite(t)) return ''; const d=new Date(t); return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
 async function loadNotice(){ const r=await api('/admin/portal-notice'); paintNotice(r.ok&&r.body?r.body.data:null); }
 async function saveNotice(e){
   e.preventDefault();

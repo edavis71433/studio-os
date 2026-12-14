@@ -43,7 +43,10 @@ export function readFloodPeriod(period: unknown): { siteId: string; hour: string
 export async function ownerAlertGate(siteId: string, ownerClientId: string, nowMs = Date.now()): Promise<boolean> {
   try {
     if (await rateAllow(`owner-alert:${siteId}`, OWNER_ALERTS_PER_HOUR, 3600)) return true;
-    if (ownerClientId) {
+    // builder 708 (review L07 #8): with no owner id there is nowhere to note the summary owed, so the alert
+    // goes on its own (fail open) rather than being dropped with no summary at all
+    if (!ownerClientId) return true;
+    {
       await raiseNotice({ siteId, clientId: ownerClientId, kind: 'website_enquiry', period: floodPeriod(siteId, nowMs), status: 'dismissed', push: false,
         headline: 'A busy hour on your website', body: `More than ${OWNER_ALERTS_PER_HOUR} enquiries and bookings came in this hour. One email will list them when the hour is over.` });
     }
@@ -91,14 +94,17 @@ export async function runOwnerAlertSummaries(nowMs = Date.now()): Promise<{ summ
         svcCount(`presence_appointments?site_id=eq.${f!.siteId}&${between}`),
         siteAlertRecipient(f!.siteId),
       ]);
-      if (!who.to) { console.warn(`[owner-alerts] no address for site ${f!.siteId}: the busy hour's summary has nowhere to go (non-fatal)`); continue; }
+      // builder 708 (review L07 #8): the "sent" row was written first; one that didn't go gives it back,
+      // so the next 15-minute run tries again
+      const giveBack = () => svc(`presence_plan_notices?client_id=eq.${String(r.client_id || '')}&kind=eq.website_enquiry&period=eq.${encodeURIComponent(`${r.period}:sent`)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+      if (!who.to) { console.warn(`[owner-alerts] no address for site ${f!.siteId}: the busy hour's summary has nowhere to go (non-fatal)`); await giveBack(); continue; }
       const copy = floodSummaryCopy({ enquiries: enquiries || 0, bookings: bookings || 0, hourStartMs: Date.parse(start), tz: zones.get(f!.siteId) || null, business: who.businessName });
       const sc = alertForStudio(who, copy.subject);
       const brand = await loadEmailBrand(f!.siteId);
       const href = `${appBase()}/inbox.html${who.via === 'studio' ? `?client=${encodeURIComponent(f!.siteId)}` : ''}#enquiries`;
       // the business's own news, like each alert it stands for: it always arrives (critical)
       const ok = await sendEmail(who.to, sc.subject, `${copy.html}${sc.why}<p class="cta"><a href="${href}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open your Inbox →</a></p>`, brand, { critical: true });
-      if (ok) summaries++;
+      if (ok) summaries++; else await giveBack();
     }
   } catch { /* best-effort: the alerts that went are in the Inbox either way */ }
   return { summaries };

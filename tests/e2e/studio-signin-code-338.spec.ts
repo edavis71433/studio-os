@@ -48,6 +48,17 @@ async function door(page: Page) {
 }
 
 test.describe('item 338 — the studio door emails a code', () => {
+  // builder 721: a seat's or teammate's invitation opens this page with their email filled in, as the client's door does
+  test('an invitation’s button fills in the email, which leaves the address bar; one tap asks for the code', async ({ page }) => {
+    await door(page);
+    await page.goto('/studio.html#email=pat%40bright.example');
+    await expect(page.locator('#em')).toHaveValue('pat@bright.example');
+    expect(new URL(page.url()).hash).toBe('');
+    await page.getByRole('button', { name: 'Email me a code' }).click();
+    await expect(page.locator('#codePanel')).toBeVisible();
+    expect((await calls(page))[0]).toContain('otp pat@bright.example');
+  });
+
   test('the code button leads, with the password way under it; pressing it with an email asks for a code and shows the six boxes', async ({ page }) => {
     await page.clock.install();
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));

@@ -5,10 +5,11 @@
 // (POST /auth/backup-codes/use, public) turns two-step sign-in off for that account, so
 // the person signs in with their first step and sets it up again. The owner can also turn
 // a client's two-step off from Settings, after a fresh code (routes/backup_codes.ts).
-// Loaded by client.html, settings.html, portal.html and studio.html with ?v=347.
+// Loaded by client.html, settings.html, portal.html and studio.html with ?v=694.
 //   window.ddsBackup.make()            → { codes: ['ABCD-EFGH', …10], hashes: [64-hex × 10], salt }
 //   window.ddsBackup.save(api)         → the page's api(): posts the hashes; answers api's result
 //   window.ddsBackup.remaining(api)    → { remaining, total } or null
+//   window.ddsBackup.renew(api)        → builder 694: asks first when saved codes would stop working, then save()
 //   window.ddsBackup.show(codes, o)    → the sheet with the codes, Copy and Print (o.studio names who)
 //   window.ddsBackup.useForm(host, o)  → the lost-phone form on a sign-in page (o.fn, o.key, o.email, o.onDone)
 (function () {
@@ -71,6 +72,36 @@
       copy.focus();
     });
   }
+  /** Builder 694 (review 26 #2): before a new set replaces saved codes, ask. `left` is how many unused
+   *  codes they have (null when that couldn't be read). Answers true to go on. */
+  function confirmNew(left) {
+    if (left === 0) return Promise.resolve(true);
+    style();
+    return new Promise(function (resolve) {
+      var d = el('dialog', 'ddsb-d'); d.setAttribute('aria-labelledby', 'ddsb-ask');
+      var inn = el('div', 'ddsb-in'); d.appendChild(inn);
+      var t = el('h2', 'ddsb-t', 'Make new backup codes?'); t.id = 'ddsb-ask'; inn.appendChild(t);
+      inn.appendChild(el('p', 'ddsb-what', (typeof left === 'number' ? 'Your ' + left + ' saved code' + (left === 1 ? '' : 's') + ' stop' + (left === 1 ? 's' : '') + ' working' : 'The codes you saved stop working') + ' as soon as the new ones are made, printed copies too. The new ones are shown once.'));
+      var row = el('div', 'ddsb-row');
+      var keep = el('button', 'main', 'Keep my codes'); keep.type = 'button';
+      var go = el('button', '', 'Make new codes'); go.type = 'button';
+      row.appendChild(keep); row.appendChild(go); inn.appendChild(row);
+      var answer = function (v) { try { d.close(); } catch (_) { /* closed */ } d.remove(); resolve(v); };
+      keep.addEventListener('click', function () { answer(false); });
+      go.addEventListener('click', function () { answer(true); });
+      d.addEventListener('cancel', function (e) { e.preventDefault(); answer(false); });
+      document.body.appendChild(d);
+      if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+      keep.focus();
+    });
+  }
+  /** Asks first when saved codes would stop working, then makes and saves a new set:
+   *  { r, codes } as save() answers, or { cancelled: true }. */
+  function renew(api) {
+    return remaining(api).then(function (d) {
+      return confirmNew(d && typeof d.remaining === 'number' ? d.remaining : null);
+    }).then(function (yes) { return yes ? save(api) : { cancelled: true }; });
+  }
   /** Make a set and send its hashes with the page's api(path, method, body). */
   function save(api) {
     return make().then(function (set) {
@@ -111,5 +142,5 @@
     (o.email ? cd : em).focus();
     return f;
   }
-  window.ddsBackup = { make: make, save: save, remaining: remaining, show: show, useForm: useForm, plain: plain };
+  window.ddsBackup = { make: make, save: save, renew: renew, confirmNew: confirmNew, remaining: remaining, show: show, useForm: useForm, plain: plain };
 })();

@@ -352,10 +352,12 @@ test.describe('Connections — the operator connects FOR a client', () => {
       } }) });
     });
     await page.goto(`/connections.html?client=${CLIENT}`);
+    await page.evaluate(() => localStorage.setItem('dds-pending-return', '/presence.html#search'));   // builder 720: a trip from Search left and abandoned
     await page.locator('#svc-google_search_console button[data-connect]').click();
     await page.waitForURL(/connections-callback\.html/);
 
     expect(sentScope).toBe(CLIENT);
+    expect(await page.evaluate(() => localStorage.getItem('dds-pending-return'))).toBeNull();   // …doesn't send this one back to Search
     // the state was signed against THIS client's site; the return leg is on a
     // bare redirect URI, so the scope has to survive the round trip
     expect(await page.evaluate(() => localStorage.getItem('dds-pending-scope'))).toBe(CLIENT);
@@ -400,8 +402,36 @@ test.describe('Connections — the operator connects FOR a client', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { connected: true, message: 'Connected.' } }) }));
     await page.goto('/connections-callback.html?code=abc&state=xyz');
     await expect(page.locator('#card h1')).toHaveText('Connected.');
-    await expect(page.getByRole('link', { name: 'Back to your connections' })).toHaveAttribute('href', '/client.html#connections');
+    await expect(page.getByRole('link', { name: 'Back to your portal' })).toHaveAttribute('href', '/client.html#connections');   // builder 720: named for where it goes
     expect(await page.evaluate(() => localStorage.getItem('dds-pending-return'))).toBeNull();   // used once
+  });
+
+  // builder 720 (review 27 #2): the portal keeps a client's sign-in under its own store; this page read only the studio's
+  test('a client who connects from their portal finishes with their own sign-in', async ({ page }) => {
+    await installApp(page);
+    await page.route(/@supabase\/supabase-js|\/vendor\/supabase-js/, (r) => r.fulfill({ contentType: 'application/javascript', body:
+      "window.supabase={createClient:function(u,k,o){var key=(o&&o.auth&&o.auth.storageKey)||'';return{auth:{getSession:async function(){return{data:{session:key==='dds-client-auth'?{access_token:'client-token',user:{id:'c1'}}:null}}}}}}};" }));
+    await page.addInitScript(() => {
+      localStorage.setItem('dds-pending-connection', 'google_search_console');
+      localStorage.setItem('dds-pending-label', 'how you show up in Google Search');
+      localStorage.setItem('dds-pending-return', '/client.html#connections');
+    });
+    let jwt = '';
+    await page.route('**/functions/v1/presence/connections/google_search_console/callback', (route) => {
+      jwt = route.request().headers()['x-dds-user-jwt'] || '';
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { connected: true } }) });
+    });
+    await page.goto('/connections-callback.html?code=abc&state=xyz');
+    await expect(page.locator('#card h1')).toHaveText('Connected.');
+    expect(jwt).toBe('client-token');
+  });
+
+  test('a trip that didn’t finish says so plainly, with no loader spinning under it', async ({ page }) => {
+    await installApp(page);
+    await page.goto('/connections-callback.html');
+    await expect(page.locator('#card h1')).toHaveText('That connection didn’t finish.');
+    await expect(page.locator('#card .spin')).toHaveCount(0);
+    await expect(page.locator('#card')).not.toContainText('presence');
   });
 
   test('the return path is same-site only: an off-site value in storage is ignored', async ({ page }) => {

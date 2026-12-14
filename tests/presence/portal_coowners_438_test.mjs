@@ -24,6 +24,8 @@ const USERS = {
   'jwt-partner': { id: U.partner, email: 'partner@bakery.example' },
 };
 const db = installFakePostgrest({ users: USERS, ownSite: { 'jwt-owner': SITE, 'jwt-solo': SOLO } });
+// builder 694: the emailed code's send limit refuses when the limiter can't be asked, so the limiter answers here
+{ const inner = globalThis.fetch; globalThis.fetch = async (url, init = {}) => (String(url).includes('/rest/v1/rpc/rate_hit') ? new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } }) : inner(url, init)); }
 Deno.env.delete('RESEND_API_KEY'); Deno.env.delete('OPS_ALERT_EMAIL');
 const site = (id, client) => ({ id, client_id: client, status: 'draft', last_published_at: null, template_slug: 'restaurant-classic', template_version: '1.0.0', custom_domain: null, netlify_site_id: null, edition: 'presence' });
 db.tables.presence_sites = [site(SITE, 'client-a'), site(SOLO, 'client-b')];

@@ -81,7 +81,7 @@ import { openingsPayload } from '../lib/kind_openings.ts';
 import { LOOK_KEYS } from '../lib/style_looks.ts';
 import { leavingRoute } from './client_leaving.ts';   // builder item 534: Client is leaving
 import { pausePlanForTrash, resumePlanFromTrash } from '../lib/plan_pause.ts';   // builder item 534: a site in the Trash pauses its plan
-import { leavingChip, dayOf as leavingDay, type LeavingTold } from '../lib/client_leaving.ts';
+import { leavingChip, studioToday, type LeavingTold } from '../lib/client_leaving.ts';
 import { moneyState, invoiceNotSent, type MoneyRow } from '../lib/money_state.ts';   // builder item 492: the one money rule
 import { validateThemeTokens } from '../lib/devmode.ts';
 
@@ -778,18 +778,20 @@ export async function handleAgencySites(req: Request, route: string, method: str
       contacts: rowsOf<{ id: string; name?: string | null }>(contactQ), transfers,
     });
     const partial = [extraQ, planQ, seatQ, ownerQ, linkQ, studioQ, openQ, copiedQ].some((q) => (q as { ok?: boolean }).ok === false) || !pins.ok;
+    // builder 668: the cards' days are the studio's own calendar day, not London's
+    const studioDay = await studioToday(now, (await deps.ownSite().catch(() => null))?.id);
     // builder item 534: a client who is leaving says so on their card, with their last day (before 0336: none)
     const leavingQ = ids.length ? await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&status=eq.active&leaving_until=not.is.null&select=site_id,leaving_until,leaving_told&limit=500`).catch(soft) : await none;
     for (const l of rowsOf<{ site_id: string; leaving_until: string; leaving_told?: LeavingTold | null }>(leavingQ)) {
       const r = rows.find((x) => x.site_id === l.site_id) as (typeof rows)[number] & { domain?: string | null; leaving?: unknown } | undefined;
       if (!r) continue;
       const until = String(l.leaving_until).slice(0, 10);
-      r.leaving = { until, ...leavingChip({ until, today: leavingDay(now), held: null, hasDomain: !!r.domain, told: l.leaving_told }) };
+      r.leaving = { until, ...leavingChip({ until, today: studioDay, held: null, hasDomain: !!r.domain, told: l.leaving_told }) };
     }
     // builder item 492: a client who owes the studio says so on their card: an invoice the studio sent
     // them that is past its due date. The card only says it; nothing is ever taken down by itself.
     const unpaidQ = ids.length ? await svc(`presence_invoices?customer_site_id=in.(${ids.join(',')})&deleted_at=is.null&status=eq.open&select=customer_site_id,status,due_date,amount_cents,stripe_url,first_sent_at,link_gen,processing_since,dispute_status&limit=1000`).catch(soft) : await none;
-    for (const [siteId, u] of unpaidBySite(rowsOf(unpaidQ), leavingDay(now))) {
+    for (const [siteId, u] of unpaidBySite(rowsOf(unpaidQ), studioDay)) {
       const r = rows.find((x) => x.site_id === siteId) as (typeof rows)[number] & { unpaid?: unknown } | undefined;
       if (r) r.unpaid = u;
     }
