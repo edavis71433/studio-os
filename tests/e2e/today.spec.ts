@@ -667,7 +667,7 @@ test.describe('Today — the studio home (mockup)', () => {
     await page.goto('/today.html');
     const band = page.locator('#money-due');
     await expect(band).toBeVisible();
-    await expect(band).toContainText('$1,600 is due now');
+    await expect(band).toContainText('$1,600 is owed, due Jan 10');   // sales item 359: not "due now" before its day
     await expect(band).toContainText('Jordan Ellis’s invoice “Deposit” hasn’t been paid yet.');
     await expect(band.getByRole('link', { name: 'Resend invoice' })).toHaveAttribute('href', '/crm.html?deal=d1&tab=billing');
     await expect(band.getByRole('link', { name: 'Open record' })).toHaveAttribute('href', '/crm.html?deal=d1');
@@ -683,7 +683,7 @@ test.describe('Today — the studio home (mockup)', () => {
     ], total_cents: 250000, overdue_cents: 160000 } } } });
     await page.goto('/today.html');
     const band = page.locator('#money-due');
-    await expect(band).toContainText('$2,500 is due now');
+    await expect(band).toContainText('$2,500 is owed');
     await expect(band).toContainText('2 invoices are waiting on payment, 1 of them overdue.');
     await expect(band.getByRole('link', { name: 'Who owes you' })).toHaveAttribute('href', '/pipeline.html');
     await expect(band.getByRole('link', { name: 'Resend invoice' })).toHaveCount(0);
@@ -713,7 +713,7 @@ test.describe('Today — the studio home (mockup)', () => {
     ], paid_window_days: 30, total_cents: 250000, overdue_cents: 160000, processing_cents: 40000 } } } });
     await page.goto('/today.html');
     const band = page.locator('#money-due');
-    await expect(band).toContainText('$2,500 is due now — 2 invoices are waiting on payment, 1 of them overdue. $400 more is processing.');
+    await expect(band).toContainText('$2,500 is owed — 2 invoices are waiting on payment, 1 of them overdue. $400 more is processing.');
     await expect(band.locator('[data-bucket="paid"]')).toHaveText('$1,200 Paid (30 days)');
     await expect(band.locator('[data-bucket="processing"]')).toHaveText('$400 Processing');
     await expect(band.locator('[data-bucket="upcoming"]')).toHaveText('$900 Upcoming');

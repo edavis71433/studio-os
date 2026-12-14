@@ -1183,7 +1183,7 @@ function markCurrent(id) {
 }
 function spySections() {
   if (!('IntersectionObserver' in window)) return;
-  const ids = ['studio', 'security', 'stages', 'goal', 'report', 'reports', 'menu', 'notify', 'portalParts', 'portalAsk', 'portalHome', 'portalSignIn', 'portalPages', 'automations', 'team', 'yourData', 'billing'];   // C16: a client's Monthly report too; item 160: the studio's Monthly reports; item 126: Notifications; sales item 94: Goal and AI help; items 229 and 233: the client portal
+  const ids = ['studio', 'security', 'stages', 'goal', 'report', 'reports', 'menu', 'notify', 'portalParts', 'portalAsk', 'portalHome', 'portalSignIn', 'portalPages', 'automations', 'invoiceCard', 'team', 'yourData', 'billing'];   /* sales item 359: On every invoice too */   // C16: a client's Monthly report too; item 160: the studio's Monthly reports; item 126: Notifications; sales item 94: Goal and AI help; items 229 and 233: the client portal
   // C16: the band (15–30% down the screen) never reaches the last part when the page ends
   // first, so Plan & billing never lit up; at the very bottom the last part shown is marked
   const atBottom = () => window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
@@ -1926,6 +1926,7 @@ function paintSuggest(d) {
     $('sugMenu').hidden = !SUG_MENU; $('sugPick').setAttribute('aria-expanded', SUG_MENU ? 'true' : 'false');
     $('sugMenu').querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', async () => {
       SUG_MENU = false; paintSuggest(REPORT || {});
+      while (REPORT_BUSY) await new Promise((r) => setTimeout(r, 120));   // sales item 359: a pick pressed while your own words save waits its turn (it was dropped unsaid)
       if (await saveReport({ propose: { mode: 'auto', pick: b.getAttribute('data-pick') } })) { toast('That one goes in the next report.'); $('sugPick').focus(); }
     }));
   } else { SUG_MENU = false; $('sugMenu').hidden = true; }
@@ -1933,7 +1934,8 @@ function paintSuggest(d) {
   if (mode === 'own' && document.activeElement !== $('sug-text') && !SUG_EDITING) $('sug-text').value = p.text || '';
 }
 async function setSuggestMode(mode) {
-  if (REPORT_BUSY || !REPORT_READ) return;
+  if (!REPORT_READ) return;
+  while (REPORT_BUSY) await new Promise((r) => setTimeout(r, 120));   // sales item 359: waits its turn, never dropped
   const p = (REPORT && REPORT.propose) || { mode: 'off', text: '' };
   if (mode === 'own') {
     // their own words: saved with the button; an earlier text goes straight back in
@@ -2231,6 +2233,8 @@ async function loadGoalAi() {
     api('/sales/goal-ai?today=' + localDay() + '&tzo=' + new Date().getTimezoneOffset()).catch(() => null),
     api('/sales/summary?today=' + localDay() + '&tzo=' + new Date().getTimezoneOffset()).catch(() => null),
   ]);
+  // sales item 359: the part shows once its read is in, like the other studio parts (only its row in the list showed it)
+  const sec = $('goal'); if (sec && hasCap('configure')) sec.hidden = false;
   const sd = s && s.ok && s.body && s.body.data;
   if (sd) GOAL_MONTH = { won: Number(sd.won_month && sd.won_month.value_cents) || 0, expected: Number(sd.expected && sd.expected.value_cents) || 0 };
   if (!r || !r.ok || !r.body || !r.body.data) { $('goalAmt').disabled = true; $('aiWriting').disabled = true; $('sw-aihelp').setAttribute('aria-disabled', 'true'); $('goalEx').textContent = (r && r.body && r.body.message) || 'The goal and AI help couldn’t load just now. Refresh to try again.'; return; }
@@ -2277,6 +2281,7 @@ async function saveGoalAi(patch, slot, again) {
     if (!GOALAI.can_switch) { toast('Only the studio’s owner can switch AI help on or off.', true); return; }
     const next = !GOALAI.ai_on;
     $('sw-aihelp').setAttribute('aria-checked', next ? 'true' : 'false');
+    while (GOAL_BUSY) await new Promise((r) => setTimeout(r, 120));   // sales item 359: pressed while the goal saves, it waits its turn as the boxes do (it flipped back, unsaid)
     const d = await saveGoalAi({ ai_on: next });
     if (!d) { $('sw-aihelp').setAttribute('aria-checked', GOALAI.ai_on ? 'true' : 'false'); return; }
     toast(d.ai_on ? 'AI help is on. Draft a reply and Where things stand are ready, about 1¢ each press.' : 'AI help is off. Nothing more runs, and nothing more costs.');

@@ -96,5 +96,26 @@ const req = (method, body) => new Request('https://fn.test/functions/v1/presence
   ok('sending a voided agreement answers in words (was a bare "conflict")', r.status === 409 && r.body?.error === 'voided' && /taken back/.test(r.body?.message || ''), JSON.stringify(r));
 }
 
+// ═══ sales item 359: read marks past the newest 500 still count ═══
+{
+  const TR = await import(`${P}/lib/thread_reads.ts`);
+  const at = (i) => new Date(Date.UTC(2026, 9, 1) + i * 60_000).toISOString();
+  db.reset({ presence_thread_reads: Array.from({ length: 650 }, (_, i) => ({ site_id: SITE, reader: 'u-owner', thread_key: `notice:${String(i).padStart(4, '0')}`, last_seen_at: at(i) })) });
+  const marks = await TR.loadThreadMarks(SITE, 'u-owner');
+  ok('359: 650 read marks are 650 (past the newest 500 an old notice read as new again)', marks && Object.keys(marks).length === 650 && marks['notice:0000'] === at(0), String(marks && Object.keys(marks).length));
+}
+
+// ═══ sales item 345 (the parts in these files): days on the studio's clock ═══
+{
+  const TT = await import(`${P}/lib/todo_templates.ts`);
+  const list = TT.todoListFromTasks({ id: 'l1', name: 'Kickoff', now: '2026-12-14T01:00:00Z', zone: 'America/Los_Angeles', tasks: [{ title: 'Call them', created_at: '2026-12-14T01:00:00Z', due_date: '2026-12-15' }] });
+  ok('345: a saved list counts a to-do added at 5 PM in Burbank from that day (it came out a day short)', list.items[0].days === 2, JSON.stringify(list.items));
+  const AI = await import(`${P}/lib/sales_ai.ts`);
+  const facts = { zone: 'America/Los_Angeles', business: 'Bright Studio', services: [], person: null, deal: null, upcoming: [{ title: 'Send the plan', due: '2026-12-15', overdue: false }], thread: [{ at: '2026-12-14T01:30:00Z', who: 'Sam', text: 'Can we talk?' }], timeline: [] };
+  const text = AI.factsText(facts);
+  ok('345: AI help’s facts name the studio’s day for a moment (Dec 13 in Burbank, not London’s Dec 14)', /Dec 13 Sam: Can we talk\?/.test(text), text);
+  ok('345: …and a due day as itself', /due Dec 15/.test(text), text);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

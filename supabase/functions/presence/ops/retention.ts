@@ -12,6 +12,7 @@ const VISITS_DAYS = 180;        // presence_visits — 6 months of first-party t
 const SEARCH_TERM_MONTHS = 13;  // presence_search_terms — 13 months (year-over-year headroom)
 const SCHEDULED_RUNS_DAYS = 90; // presence_scheduled_runs — ops forensics window
 const OPS_ERRORS_DAYS = 90;     // ops_errors — request-path error ledger
+const THREAD_READS_DAYS = 180;  // presence_thread_reads — the Inbox's read marks (sales item 359; they were never cleared)
 const INBOUND_HELD_DAYS = 30;  // presence_inbound_held — email that didn't land (sales item 202; lib/inbound_held.ts HELD_DAYS says the same)
 const PAGE_ERRORS_DAYS = 30;    // ops_page_errors — a page's script errors (builder item 510; routes/page_errors.ts says the same)
 export const SCOPED_ACCESS_DAYS = 90;   // builder item 605: presence_scoped_access_events — a row per studio call inside a client (4,272 by Nov 30, read 3 times ever), with the caller's address
@@ -51,6 +52,7 @@ export async function runRetentionSweep(now: Date = new Date()): Promise<Record<
   await prune('ops_errors', `ops_errors?created_at=lt.${daysAgo(OPS_ERRORS_DAYS)}`);
   await prune('page_errors', `ops_page_errors?created_at=lt.${daysAgo(PAGE_ERRORS_DAYS)}`);   // builder item 510 (0500)
   await prune('inbound_held', `presence_inbound_held?created_at=lt.${daysAgo(INBOUND_HELD_DAYS)}`);   // sales item 202 (0520)
+  await prune('thread_reads', `presence_thread_reads?last_seen_at=lt.${daysAgo(THREAD_READS_DAYS)}`);   // sales item 359: a read mark untouched this long goes
   await prune('scoped_access', `presence_scoped_access_events?created_at=lt.${daysAgo(SCOPED_ACCESS_DAYS)}`);   // builder item 605: the studio-visit record keeps 90 days
   await prune('rate_limit_state', `rate_limit_state?window_start=lt.${daysAgo(RATE_LIMIT_DAYS)}`);
 

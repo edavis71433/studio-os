@@ -27,9 +27,12 @@ Deno.env.set('SITE_URL', 'https://app.example.com');
 const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
 const fake = globalThis.fetch;
 const mail = [];
+let mailDown = false;
+const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };   // sales item 359: the mail service refusing
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  if (u.startsWith('https://api.resend.com/emails') && mailDown) return new Response('{"message":"down"}', { status: 500, headers: { 'Content-Type': 'application/json' } });
   if (u.startsWith('https://api.resend.com/emails')) { mail.push(JSON.parse(String(init.body))); return new Response('{"id":"e1"}', { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   return fake(url, init);
 };
@@ -92,6 +95,14 @@ const posted = () => db.writes('presence_plan_notices').filter((w) => w.method =
   mail.length = 0;
   const again = await LC.runDealTaskReminders(20);
   ok('B3: the next tick sends nothing more', again.nudged === 0 && mail.length === 0);
+  // sales item 359 (review Dec 13, 03 #13): a reminder whose email didn't go is tried again by the next run
+  db.reset(world({ presence_deal_tasks: [task(98, { title: 'Send Ana the quote', due_date: ymd(-1) })], presence_plan_notices: [] }));
+  mail.length = 0; mailDown = true;
+  await quiet(() => LC.runDealTaskReminders(20));
+  mailDown = false;
+  ok('359: the email failed: what the run marked reminded is taken back (it stood, so nothing ever retried)', !(db.tables.presence_plan_notices || []).some((n) => /Send Ana the quote/.test(n.headline || '')), JSON.stringify(db.tables.presence_plan_notices));
+  const retry = await LC.runDealTaskReminders(20);
+  ok('359: …and the next run sends it', retry.emails === 1 && mail.length === 1 && /Send Ana the quote/.test(mail[0].subject + mail[0].html), JSON.stringify(retry));
 
   // a customer's deal is reminded, a Not a fit or deleted one isn't; three to-dos are one email
   db.reset(world({

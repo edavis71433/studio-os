@@ -271,6 +271,7 @@ const todayYmd=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMo
 function keepForm(){const t=$('f-trade'),w=$('f-town');if(t)FORM.trade=t.value;if(w)FORM.town=w.value;const ticks=document.querySelectorAll('[data-find]');if(FORM.fresh){FORM.ticked=null;FORM.fresh=false;}else if(ticks.length)FORM.ticked=new Set([...ticks].filter(x=>x.checked).map(x=>x.getAttribute('data-find')));}
 function putForm(){const t=$('f-trade'),w=$('f-town');if(t&&FORM.trade!=null)t.value=FORM.trade;if(w&&FORM.town!=null)w.value=FORM.town;if(FORM.ticked)document.querySelectorAll('[data-find]').forEach(x=>{x.checked=FORM.ticked.has(x.getAttribute('data-find'));});}
 const FORM={trade:null,town:null,ticked:null,fresh:false};
+const CB_TASK={};   // sales item 359: the call-back to-do made for each prospect on this visit
 function render(){
   keepForm();
   const m=$('main');
@@ -417,7 +418,11 @@ function wire(){
     const p=SAVED.find(x=>x.id===d.dataset.pcb);if(!p||!d.value)return;
     if(d.value<todayYmd()){toast('Pick today or a day ahead.','err');d.value='';return;}
     d.disabled=true;
-    const r=await api('/sales/tasks','POST',{title:('Call back '+p.business_name+(p.phone?' on '+p.phone:'')).slice(0,200),due_date:d.value});
+    // sales item 359: a new day moves the call-back made on this visit (each change added another), and once
+    // the business is a deal the to-do is on that deal, so it leads back to it
+    const prior=CB_TASK[p.id];
+    let r=prior?await api('/sales/deal-tasks/'+encodeURIComponent(prior),'PATCH',{due_date:d.value}):null;
+    if(!r||(!r.ok&&r.status===404)){delete CB_TASK[p.id];r=await api('/sales/tasks','POST',{title:('Call back '+p.business_name+(p.phone?' on '+p.phone:'')).slice(0,200),due_date:d.value,...(p.deal_id?{deal_id:p.deal_id}:{})});if(r.ok&&r.body&&r.body.data&&r.body.data.id)CB_TASK[p.id]=r.body.data.id;}
     if(!r.ok){d.disabled=false;toast((r.body&&r.body.message)||'That didn’t go on your To-dos. Try again.','err');return;}
     await addNoteLine(p,'Call back '+shortDay(d.value)+'.');
     render();
