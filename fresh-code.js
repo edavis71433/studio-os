@@ -96,31 +96,39 @@
 
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 
-  /** The six boxes over one hidden input. o: { id, label, describedBy, onFull(code), onEnter() }.
-   *  Answers { el, err, input, value(), clear(), fault(msg), focus() }; the page places el and err. */
+  /** The code boxes over one hidden input. o: { id, label, describedBy, onFull(code), onEnter(), size, most }.
+   *  size: the boxes shown (6, an authenticator app's code); most: the most digits taken (size). Builder 791:
+   *  an emailed sign-in code is as long as the sign-in service makes it (8 on production in Dec 2026, and 6
+   *  to 10 can be set), so the sign-in doors show 8 and take up to 10, a box more for each digit past the row.
+   *  onFull fires when the row is full. Answers { el, err, input, value(), clear(), fault(msg), focus() };
+   *  the page places el and err. */
   function boxes(o) {
     style();
     o = o || {};
     var id = o.id || 'ddsf-in';
+    var size = Math.max(4, Math.min(10, Math.floor(Number(o.size)) || 6));
+    var most = Math.max(size, Math.min(10, Math.floor(Number(o.most)) || size));
     var code = el('div', 'ddsf-code');
-    var lab = el('label', 'ddsf-sr', o.label || '6-digit code'); lab.setAttribute('for', id); code.appendChild(lab);
+    var lab = el('label', 'ddsf-sr', o.label || (size + '-digit code')); lab.setAttribute('for', id); code.appendChild(lab);
     var row = el('div', 'ddsf-boxes'); row.setAttribute('aria-hidden', 'true');
-    for (var i = 0; i < 6; i++) row.appendChild(el('span'));
+    for (var i = 0; i < size; i++) row.appendChild(el('span'));
     code.appendChild(row);
-    var input = el('input'); input.id = id; input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'one-time-code'; input.maxLength = 6; input.setAttribute('pattern', '[0-9]*');
+    var input = el('input'); input.id = id; input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'one-time-code'; input.maxLength = most; input.setAttribute('pattern', '[0-9]*');
     var err = el('p', 'ddsf-err'); err.id = id + '-err'; err.setAttribute('role', 'alert');
     input.setAttribute('aria-describedby', ((o.describedBy || '') + ' ' + err.id).trim());
     code.appendChild(input);
     function paint() {
       var v = input.value, spans = row.children;
-      for (var j = 0; j < 6; j++) { spans[j].textContent = v[j] || ''; spans[j].classList.toggle('at', j === Math.min(v.length, 5)); }
+      while (spans.length < Math.min(most, v.length)) row.appendChild(el('span'));   // a longer code adds boxes
+      while (spans.length > Math.max(size, v.length)) row.removeChild(row.lastChild);   // and they go when it's cleared
+      for (var j = 0; j < spans.length; j++) { spans[j].textContent = v[j] || ''; spans[j].classList.toggle('at', j === Math.min(v.length, spans.length - 1)); }
     }
     function fault(msg) { err.textContent = msg || ''; code.classList.toggle('bad', !!msg); }
     input.addEventListener('input', function () {
-      var v = input.value.replace(/\D/g, '').slice(0, 6);
+      var v = input.value.replace(/\D/g, '').slice(0, most);
       if (v !== input.value) input.value = v;
       paint(); if (err.textContent) fault('');
-      if (v.length === 6 && o.onFull) o.onFull(v);
+      if (v.length >= size && v.length === row.children.length && o.onFull) o.onFull(v);
     });
     input.addEventListener('focus', function () { code.classList.add('on'); paint(); });
     input.addEventListener('blur', function () { code.classList.remove('on'); });

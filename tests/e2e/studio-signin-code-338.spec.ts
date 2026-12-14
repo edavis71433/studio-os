@@ -28,7 +28,7 @@ window.supabase = { createClient: function () {
     signInWithOtp: async function (o) { note(['otp', o.email, String(!!(o.options && o.options.shouldCreateUser)), (o.options && o.options.emailRedirectTo) || '']); return { data: {}, error: null }; },
     verifyOtp: async function (o) {
       note(['verify', o.email, o.token, o.type]);
-      if (o.token !== '123456') return { data: {}, error: { message: 'Token has expired or is invalid' } };
+      if (o.token !== '123456' && o.token !== '12345678') return { data: {}, error: { message: 'Token has expired or is invalid' } };   // 791: 8 digits too
       var s = st(); s.session = { access_token: 'e2e-token', user: { id: 'e2e-staff', email: o.email } }; put(s);
       return { data: { session: s.session }, error: null };
     },
@@ -48,6 +48,34 @@ async function door(page: Page) {
 }
 
 test.describe('item 338 — the studio door emails a code', () => {
+  // builder 791 (Dec 14 2026): production's sign-in service emails 8-digit codes, and six boxes cut every one to six
+  test('an 8-digit code, as the sign-in service sends today, goes to the check whole and signs in', async ({ page }) => {
+    const went = await door(page);
+    await page.goto('/studio.html');
+    await page.locator('#em').fill('sam@marlow.example');
+    await page.getByRole('button', { name: 'Email me a code' }).click();
+    await expect(page.locator('#codePanel')).toBeVisible();
+    await page.locator('#code').fill('12345678');
+    await expect(page.locator('#code')).toHaveValue('12345678');
+    await expect(page.locator('#codePanel .ddsf-boxes span')).toHaveText(['1', '2', '3', '4', '5', '6', '7', '8']);
+    await page.locator('#codeGo').click();
+    await expect(page.locator('#door')).toBeVisible();
+    expect(went).toEqual(['/today.html']);
+    expect((await calls(page)).filter((c) => c.startsWith('verify'))).toEqual(['verify sam@marlow.example 12345678 email']);
+  });
+
+  test('up to ten digits are kept, a box for each past eight, and clearing the code takes those boxes away', async ({ page }) => {
+    await door(page);
+    await page.goto('/studio.html');
+    await page.locator('#em').fill('sam@marlow.example');
+    await page.getByRole('button', { name: 'Email me a code' }).click();
+    await page.locator('#code').fill('123456789012');
+    await expect(page.locator('#code')).toHaveValue('1234567890');
+    await expect(page.locator('#codePanel .ddsf-boxes span')).toHaveCount(10);
+    await page.locator('#code').fill('');
+    await expect(page.locator('#codePanel .ddsf-boxes span')).toHaveCount(8);
+  });
+
   // builder 721: a seat's or teammate's invitation opens this page with their email filled in, as the client's door does
   test('an invitation’s button fills in the email, which leaves the address bar; one tap asks for the code', async ({ page }) => {
     await door(page);
@@ -59,7 +87,7 @@ test.describe('item 338 — the studio door emails a code', () => {
     expect((await calls(page))[0]).toContain('otp pat@bright.example');
   });
 
-  test('the code button leads, with the password way under it; pressing it with an email asks for a code and shows the six boxes', async ({ page }) => {
+  test('the code button leads, with the password way under it; pressing it with an email asks for a code and shows the code boxes', async ({ page }) => {
     await page.clock.install();
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
     await door(page);
@@ -84,7 +112,7 @@ test.describe('item 338 — the studio door emails a code', () => {
     await expect(page.locator('h1')).toHaveCount(1);                                     // the page keeps its one heading
     await expect(page.locator('#codeHead')).toHaveText('Check your email');
     await expect(page.locator('#codeSub')).toContainText('sam@marlow.example');
-    await expect(page.locator('#codePanel .ddsf-boxes span')).toHaveCount(6);
+    await expect(page.locator('#codePanel .ddsf-boxes span')).toHaveCount(8);   // builder 791: production's codes are 8 digits
     await expect(page.locator('#code')).toHaveAttribute('autocomplete', 'one-time-code');
     await expect(page.locator('#codeGo')).toHaveText('Check the code');
     const origin = new URL(page.url()).origin;
@@ -112,7 +140,7 @@ test.describe('item 338 — the studio door emails a code', () => {
     // too short
     await page.locator('#code').fill('123');
     await page.locator('#codeGo').click();
-    await expect(page.locator('#errCode')).toHaveText('Type all six digits from your email.');
+    await expect(page.locator('#errCode')).toHaveText('Type all the digits from your email.');
 
     // wrong
     await page.locator('#code').fill('000000');

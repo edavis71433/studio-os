@@ -90,7 +90,7 @@
   .steplost{color:var(--soft);font-size:13.5px;line-height:1.55;margin:8px 0 0}
   .steplost a{color:var(--p);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
   /* builder item 338: a second way in beside the password. Invited team members have no
-     password, so the door emails them a 6-digit code (the portal's way, item 230). */
+     password, so the door emails them a code (the portal's way, item 230). */
   .alt{display:flex;align-items:center;gap:12px;margin:18px 0 0;color:var(--soft);font-size:13px}
   .alt::before,.alt::after{content:"";flex:1;height:1px;background:var(--line)}
   button.second{background:var(--card);color:var(--p);border-color:var(--line);margin-top:14px}
@@ -163,7 +163,7 @@
       <label for="em">Email</label>
       <input id="em" type="email" autocomplete="email" placeholder="you@yourstudio.com" required>
       <button id="codeSend" type="button">Email me a code</button>
-      <p class="muted codehint">No password needed. We email you a 6-digit code.</p>
+      <p class="muted codehint">No password needed. We email you a code.</p>
       <div class="alt" aria-hidden="true">or with your password</div>
       <label for="pw">Password</label>
       <div class="pwbox"><input id="pw" type="password" autocomplete="current-password" placeholder="Your password" required><button class="show" type="button" aria-label="Show password" aria-pressed="false">Show</button></div>
@@ -178,12 +178,12 @@
   <!-- CODE ENTRY (builder item 338): after a code is sent -->
   <div id="codePanel" class="panel">
     <h2 class="steph" id="codeHead" tabindex="-1">Check your email</h2>
-    <p class="sub" id="codeSub">If that email has a place here, we sent it a 6-digit code. Type it below. The code works for a short while.</p>
+    <p class="sub" id="codeSub">If that email has a place here, we sent it a sign-in code. Type it below. The code works for a short while.</p>
     <div class="mailbtns"><a class="qbtn" href="https://mail.google.com/mail/u/0/#inbox" target="_blank" rel="noopener">Open Gmail</a><a class="qbtn" href="https://outlook.live.com/mail/0/" target="_blank" rel="noopener">Open Outlook</a></div>
     <form id="fCode" novalidate>
-      <label for="code">6-digit code</label>
+      <label for="code">Code from your email</label>
       <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code"
-             maxlength="6" pattern="[0-9]*" placeholder="······"
+             maxlength="10" pattern="[0-9]*" placeholder="········"
              autocorrect="off" autocapitalize="off" spellcheck="false"
              name="dds-signin-code" data-lpignore="true" data-1p-ignore="true"
              oninput="this.value=this.value.replace(/[^0-9]/g,'')" required>
@@ -249,7 +249,7 @@
   </main>
 </div>
 
-<script src="/fresh-code.js?v=191"></script>
+<script src="/fresh-code.js?v=791"></script>
 <script src="/backup-codes.js?v=694"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -430,8 +430,8 @@ $('retry').addEventListener('click', async function(){
 });
 
 // ── Builder item 338: the second way in, an emailed code. A team member invited by link
-// (Staff, Designer, Developer seats) has no password, so the door emails them a 6-digit
-// code, the way the client door does (item 230): signInWithOtp sends it, verifyOtp checks
+// (Staff, Designer, Developer seats) has no password, so the door emails them a code
+// (8 digits on production, builder 791), the way the client door does (item 230): signInWithOtp sends it, verifyOtp checks
 // it, and the sign-in then goes where a password sign-in goes (signedIn: the second step
 // first when it's on, then the landing). Five wrong codes and the page asks for a new one;
 // a new code can go out once a minute.
@@ -440,7 +440,8 @@ var CODEBOX = null, WRONG = 0, WRONG_MAX = 5;
 (function(){
   if (!window.ddsFresh || !window.ddsFresh.boxes) return;
   var old = $('code'); if (!old) return;
-  CODEBOX = window.ddsFresh.boxes({ id: 'code', describedBy: 'codeSub', onEnter: function(){ if (!$('codeGo').disabled) $('codeGo').click(); } });
+  // builder 791: the sign-in service's emailed code is 8 digits (6 to 10 can be set): 8 boxes, up to 10 taken
+  CODEBOX = window.ddsFresh.boxes({ id: 'code', size: 8, most: 10, label: 'Code from your email', describedBy: 'codeSub', onEnter: function(){ if (!$('codeGo').disabled) $('codeGo').click(); } });
   old.parentNode.replaceChild(CODEBOX.el, old);
   CODEBOX.el.parentNode.insertBefore(CODEBOX.err, CODEBOX.el.nextSibling);
 })();
@@ -484,7 +485,7 @@ $('codeSend').addEventListener('click', async function(){
   var b = $('codeSend'); b.disabled = true; b.textContent = 'Sending…';
   await sendCode(em);
   pendingEmail = em;
-  $('codeSub').innerHTML = "If <span class=\"em\"></span> has a place here, we sent it a 6-digit code. Type it below. The code works for a short while.";
+  $('codeSub').innerHTML = "If <span class=\"em\"></span> has a place here, we sent it a sign-in code. Type it below. The code works for a short while.";
   $('codeSub').querySelector('.em').textContent = em;
   b.disabled = false; b.textContent = 'Email me a code';
   clearErr('errCode');
@@ -506,7 +507,7 @@ $('fCode').addEventListener('submit', async function(ev){
   if (!sb) { errIn('errCode', "Connection problem: check your internet and refresh this page."); return; }
   var token = codeValue();
   if (WRONG >= WRONG_MAX) { errIn('errCode', 'That’s five wrong tries. Send a new code to keep going.'); return; }
-  if (token.length < 6) { errIn('errCode', 'Type all six digits from your email.'); codeFocus(); return; }
+  if (token.length < 6) { errIn('errCode', 'Type all the digits from your email.'); codeFocus(); return; }
   var b = $('codeGo'); b.disabled = true; b.textContent = 'Checking…';
   try {
     var r = await sb.auth.verifyOtp({ email: pendingEmail, token: token, type: 'email' });

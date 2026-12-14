@@ -40,7 +40,7 @@ const invite = (next) => W.sendInviteLink('Pat@Bright.example', { subject: 'You�
   const m = mails[0] || { html: '' };
   ok('1: a new teammate: their sign-in is made with its email confirmed and no password', sent === true && auth.made.length === 1 && auth.made[0].email_confirm === true && !('password' in auth.made[0]), JSON.stringify(auth.made));
   ok('2: …and the button opens the studio’s sign-in page with their email filled in', m.html.includes('href="https://app.test/studio.html#email=pat%40bright.example"'), m.html);
-  ok('3: …it says how it works, any time, and never "works once"', m.html.includes('Tap “Email me a code” and type the 6-digit code we send you. It works any time') && !m.html.includes('It works once') && !m.html.includes('one-use'));
+  ok('3: …it says how it works, any time, and never "works once"', m.html.includes('Tap “Email me a code” and type the code we send you. It works any time') && !m.html.includes('It works once') && !m.html.includes('one-use'));
 }
 {
   mails.length = 0; auth.made.length = 0;

@@ -59,7 +59,7 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
   ok('A8: a ready sign-in: the email goes, its button is the door with their email filled in', sent === true && mails.length === 1 && mails[0].to === 'pat@bakery.example' &&
     html.includes(`href="https://app.test/portal.html?studio=${STUDIO}#email=pat%40bakery.example"`) && html.includes('Open your client portal'));
   ok('A9: …and no one-use sign-in link is made for it', auth.links.length === 0);
-  ok('A10: …and the words say how it works and that it keeps working', html.includes('The button opens your portal’s sign-in page with your email filled in. Tap “Email me a code” and type the 6-digit code we send you. It works any time, with no password to remember.') && !/works once/.test(html));
+  ok('A10: …and the words say how it works and that it keeps working', html.includes('The button opens your portal’s sign-in page with your email filled in. Tap “Email me a code” and type the code we send you. It works any time, with no password to remember.') && !/works once/.test(html));
 
   mails.length = 0; auth.links.length = 0;
   await S.sendCustomerInvite(STUDIO, 'lee@bakery.example', false);
