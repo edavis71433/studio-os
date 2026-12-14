@@ -1,13 +1,21 @@
 -- ===========================================================================
 --  APPLY PACK - migration 0576  (owner-apply, prod)
 -- ===========================================================================
---  Run this ONCE, AFTER APPLY-0575 and after a daily database copy has run since Dec 13 (Actions,
---  "Database copy": a green run on a later day), BEFORE the deploy.yml run that ships round nine's
---  tests and database fixes (the release refuses to go out until the change ledger has 576).
---  IDEMPOTENT (if exists), safe to re-run.
+--  Run this ONCE, AFTER APPLY-0575, and only once that day's daily database copy has finished:
+--  GitHub Actions, "Database copy (daily, encrypted)" (.github/workflows/database-copy.yml). It is set
+--  for 1:11 am Pacific every day (cron 11 9 * * * UTC), but GitHub starts schedules late here (a median
+--  of about 13 hours on Dec 13, so often mid-afternoon), so look for that day's green run rather than
+--  the clock; it can also be started by hand there (Run workflow). That copy holds the structure and
+--  every row of these tables. Then run this BEFORE the deploy.yml run that ships round nine's tests and
+--  database fixes (the release refuses to go out until the change ledger has 576). IDEMPOTENT (if
+--  exists), safe to re-run.
 --
---  Why: review 23 finding 7 (builder item 693). 29 old tables no code reads are still copied every
---  day and skipped by erase. Their newest rows are from July. The daily copies up to now hold them.
+--  What it removes: 29 old tables nothing reads (review 23 finding 7, builder item 693), with their
+--  rules and indexes. On Dec 13 they held 233 rows in all, the newest from July: activity_log 114,
+--  sync_log 73, email_templates 12, raw_ingestions 9, opportunity_events 7, client_integrations 4,
+--  client_onboarding 4, ai_calls 3, and one each in client_reports, intake_forms, monitored_sites,
+--  scheduler_runs, site_checks, studio_documents and studio_tasks; the other 13 were empty. It locks
+--  nothing (0575 did that) and changes no other table.
 --
 --  No cascade: if anything still hangs on one of them, this stops with an error and drops nothing
 --  (the whole pack is one statement). Then tell the coordinator which table it named.
@@ -17,8 +25,16 @@
 --     where n.nspname = 'public' and c.relname in ('activity_log', 'ai_calls', 'client_audit_log', 'client_growth_tasks', 'client_integrations', 'client_notes', 'client_onboarding', 'client_renewals', 'client_reports', 'client_requests', 'content_calendar', 'discovery_intake', 'email_templates', 'file_comments', 'growth_messages', 'growth_quotes', 'health_metrics', 'intake_forms', 'message_templates', 'monitored_sites', 'opportunity_events', 'pi_reports', 'project_surveys', 'raw_ingestions', 'scheduler_runs', 'site_checks', 'studio_documents', 'studio_tasks', 'sync_log');
 --    -- expect 0
 --
---  Rollback: restore the tables from the newest daily copy that holds them (docs/RUN-SHEET.md,
---  "Restore"). Nothing in the app reads them, so nothing waits on that.
+--  Undo (only if a table is ever wanted back; nothing in the app reads them, so nothing waits on it):
+--    1. Actions, "Database copy (daily, encrypted)": open the run from before this pack ran and download
+--       its artifact, database-encrypted, which holds database-YYYY-MM-DD.sql.gz.enc (kept 35 days).
+--    2. On a trusted machine, open it with the backup passphrase, as the restore drill does:
+--       openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass env:BACKUP_PASSPHRASE \
+--         -in database-YYYY-MM-DD.sql.gz.enc | gunzip > copy.sql
+--       copy.sql holds every row of the database: keep it off shared folders and delete it after.
+--    3. For each table wanted back, run its CREATE TABLE (with its indexes and rules) from copy.sql, or
+--       from the migration that first made it, then its COPY public.<table> … FROM stdin section.
+--    docs/RUN-SHEET.md, "Restore", has the whole-database version.
 --
 --  Covers: supabase/migrations/0576_old_tables_dropped.sql
 -- ===========================================================================
