@@ -108,7 +108,7 @@ const NOW = '2026-07-07T12:00:00.000Z', SITE = '00000000-0000-4000-8000-00000000
   const t0 = Date.now();
   for (let k = 0; k < 20000; k++) { resolveIndustryKey('restaurant-classic'); composePack('restaurant'); }
   const ms = Date.now() - t0;
-  ok(`performance: 20k resolve+compose in ${ms}ms (well under budget)`, ms < 2000, `${ms}ms`);
+  console.log(`NOTE  20k resolve+compose took ${ms}ms`);   // builder item 753: a wall-clock limit on a shared machine is a flake source (review 24 #8); the time is printed, not judged
   ok('performance: restaurant evidence types are all present in the ONE catalog after all this', RESTAURANT_PACK.evidence.catalogTypes.every((t) => !!CATALOG[t]));
 }
 

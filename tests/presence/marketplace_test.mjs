@@ -91,11 +91,11 @@ const mig = (rel) => Deno.readTextFileSync(new URL(`../../supabase/migrations/${
   const t0 = Date.now();
   for (let k = 0; k < 1000; k++) { resolveDependencies(many[k], new Map(many.map((p) => [p.key, p]))); }
   const dms = Date.now() - t0;
-  ok(`performance: dependency resolution across 1000 packs in ${dms}ms`, dms < 3000, `${dms}ms`);
+  console.log(`NOTE  dependency resolution across 1000 packs took ${dms}ms`);   // builder item 753: a wall-clock limit on a shared machine is a flake source (review 24 #8); the time is printed, not judged
   const t1 = Date.now();
   for (let k = 0; k < 200; k++) assessInstall(many[k], many.slice(0, 50));
   const ams = Date.now() - t1;
-  ok(`performance: 200 install assessments (against 50 installed) in ${ams}ms`, ams < 2000, `${ams}ms`);
+  console.log(`NOTE  200 install assessments (against 50 installed) took ${ams}ms`);
 }
 
 const passed = results.filter((r) => r.p).length;

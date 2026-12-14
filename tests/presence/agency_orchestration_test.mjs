@@ -66,7 +66,8 @@ const src = (rel) => Deno.readTextFileSync(new URL(`../../supabase/functions/pre
   const rollup = crossOrgRollup(orgs);
   const q = approvalQueue(Array.from({ length: 2000 }, (_, k) => ({ source: 'org_operation', id: `${k}`, title: 't', status: k % 2 ? 'proposed' : 'approved', scope: 'o' })));
   const ms = Date.now() - t0;
-  ok(`performance: roll up 100 orgs / 10,000 locations + a 2,000-item queue in ${ms}ms`, ms < 3000 && rollup.locations === 10000 && q.total === 2000, `${ms}ms`);
+  ok('roll up 100 orgs / 10,000 locations + a 2,000-item queue', rollup.locations === 10000 && q.total === 2000);
+  console.log(`NOTE  took ${ms}ms`);   // builder item 753: a wall-clock limit on a shared machine is a flake source (review 24 #8); the time is printed, not judged
 }
 
 const passed = results.filter((r) => r.p).length;

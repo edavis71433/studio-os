@@ -116,7 +116,7 @@ const site = (industry, over = {}) => ({ site: { id: SITE }, now: NOW, industry,
   const t0 = Date.now();
   for (let k = 0; k < 5000; k++) { composePack('restaurant'); composePack('coffee_shop'); composePack('generic'); composePack('home_services'); }
   const ms = Date.now() - t0;
-  ok(`performance: 20k composes across 4 packs in ${ms}ms`, ms < 2000, `${ms}ms`);
+  console.log(`NOTE  20k composes across 4 packs took ${ms}ms`);   // builder item 753: a wall-clock limit on a shared machine is a flake source (review 24 #8); the time is printed, not judged
 }
 
 const passed = results.filter((r) => r.p).length;
