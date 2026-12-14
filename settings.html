@@ -2875,6 +2875,7 @@ function openPageEditor(id) {
   $('pgDelete').hidden = !p || locked; $('pgDelete').textContent = 'Delete page';
   $('pageForm').querySelectorAll('input, textarea, [data-add]').forEach((el) => { el.disabled = locked; });
   $('pgSave').hidden = locked;
+  $('pgSee').textContent = locked ? 'See it as a client' : 'Save and see it as a client';   // builder 708: it saves first, so it says so; a role that can't change pages only looks
   openDlg($('pageDlg'));
   $('pgTitle').focus();
 }
