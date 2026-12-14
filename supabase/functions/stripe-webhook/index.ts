@@ -61,6 +61,7 @@
 //  one structured line: [stripe-webhook] <event> <outcome> <ids>.
 // ════════════════════════════════════════════════════════════════════════════
 
+import { fetchT } from '../_shared/fetch_t.ts';   // builder item 726: a call out gives up after its time limit
 const SB_URL = Deno.env.get('SB_URL') || Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') || '';
@@ -461,7 +462,7 @@ Deno.serve(async (req: Request) => {
     // nothing still read as a success and was logged as paid
     let changed: any[] | null = null;
     try {
-      const r = await fetch(`${SB_URL}/rest/v1/invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id`, {
+      const r = await fetchT(`${SB_URL}/rest/v1/invoices?id=eq.${encodeURIComponent(invoiceId)}&select=id`, {   // builder item 726: a time limit on every call out
         method: 'PATCH', headers: { apikey: SB_SERVICE, Authorization: `Bearer ${SB_SERVICE}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
         body: JSON.stringify({ status: 'paid', paid_at: eventTime }),
       });
