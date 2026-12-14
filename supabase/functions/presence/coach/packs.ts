@@ -108,8 +108,19 @@ export const GROWTH_PACKS: Record<string, GrowthPack> = {
   },
 };
 
-/** template_slug → growth pack; the writer's registry uses the same convention. */
-export function growthPackFor(templateSlug: string): GrowthPack {
+/** Builder item 746 (Dec 13 review, L02 #10): the kind of business the owner picked (presence_settings
+ *  industry_key, lib/design_gallery.ts) → its pack. Only a restaurant on the restaurant design got a
+ *  real pack, because the pack was read from the design's name alone. */
+const PACK_FOR_KIND: Record<string, string> = {
+  restaurant: 'restaurant', coffee_shop: 'restaurant', bar: 'restaurant', bakery: 'restaurant', catering: 'restaurant', food_truck: 'restaurant',
+  dental: 'dental', landscaping: 'landscaper', landscaper: 'landscaper', hvac: 'hvac',
+  retail: 'retail', florist: 'retail', boutique: 'retail', gift_shop: 'retail',
+};
+/** The kind of business first, then the design (template_slug → growth pack, the writer's registry's
+ *  convention), then the general pack. Pure. */
+export function growthPackFor(templateSlug: string, industryKey?: string | null): GrowthPack {
+  const kind = PACK_FOR_KIND[String(industryKey || '').trim().toLowerCase()];
+  if (kind && GROWTH_PACKS[kind]) return GROWTH_PACKS[kind];
   const slug = (templateSlug || '').split('-')[0];
   return GROWTH_PACKS[slug] || GENERIC;
 }

@@ -9,6 +9,7 @@ import type { ReportData, ReportMaps } from '../ops/monthly_report.ts';
 import type { ReportPart } from './report_choices.ts';
 import { speedWords } from './visits.ts';
 import { speedReportLine } from './speed_score.ts';   // builder item 380
+import { ordinalEnd } from './report_words.ts';
 
 const INK: Rgb = [0.09, 0.082, 0.133], SOFT: Rgb = [0.333, 0.322, 0.416], LINE: Rgb = [0.906, 0.902, 0.937];
 const GOOD: Rgb = [0.067, 0.455, 0.29], BAD: Rgb = [0.749, 0.208, 0.208], PANEL: Rgb = [0.965, 0.961, 0.98];
@@ -141,13 +142,11 @@ export function reportPdf(d: ReportData, o: { studioName: string; accent?: strin
     para(o.proposal.trim());
     para('Reply to our email and we’ll set it up.', 10, 'R', SOFT);
   }
+  // builder item 699 (review of PR 700): a kept month that was too long to keep whole says so
+  if (d.trimmed) { y -= 6; para('Some details of this month were too long to keep, so this copy of the report leaves them out.', 9, 'R', SOFT); }
   const total = pdf.pageCount;
   for (let p = 0; p < total; p++) pdf.onPage(p, () => pdf.textRight(R, 40, `${p + 1} of ${total}`, { size: 8, color: SOFT }));
   return pdf.bytes();
 }
 
-function ordinal(n: number): string {
-  const t = n % 100;
-  if (t >= 11 && t <= 13) return 'th';
-  return ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] || 'th';
-}
+const ordinal = ordinalEnd;   // builder item 748: the one ordinal (lib/report_words.ts)

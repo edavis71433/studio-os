@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>How did it go? | Davis Digital Studio</title>
+<title>How did it go?</title>
 <meta name="theme-color" content="#5b3fa0">
 <link rel="stylesheet" href="/fonts/brand.css">
 <style>
@@ -50,7 +50,7 @@
 </head>
 <body>
   <div class="card">
-    <div class="brand">Davis Digital Studio</div>
+    <div class="brand" id="studioName"></div>
 
     <!-- SURVEY FORM -->
     <div id="surveyForm">
@@ -81,7 +81,7 @@
 
       <div class="fg">
         <label class="label" for="quote">In a sentence, how would you describe working with me?</label>
-        <textarea id="quote" rows="2" placeholder="e.g. Eric made the whole thing painless and our bookings are up"></textarea>
+        <textarea id="quote" rows="2" placeholder="e.g. They made the whole thing painless and our bookings are up"></textarea>
       </div>
 
       <div class="consent">
@@ -119,9 +119,9 @@
   </div>
 
 <script>
-  // ---- CONFIG ----
-  // Replace with your real Google review link once your Business Profile is verified:
-  var GOOGLE_REVIEW_URL = "https://g.page/r/CV98nU10G7WnEAI/review";
+  // Builder item 710 (review 21 #9): the studio's own name, email and Google review link, asked of
+  // the server with this page's link (GET /survey/studio). One studio's were written in here.
+  var STUDIO = { name: "", email: "", review_url: "" };
 
   var SB_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
   var SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -134,6 +134,12 @@
   var clientId = params.get("c") || "";
   var clientName = params.get("n") || "";
   if (params.has("n")) { try { params.delete("n"); history.replaceState(null, "", location.pathname + (params.toString() ? "?" + params.toString() : "")); } catch (e) {} }
+  var studioRead = fetch(SB_URL + "/functions/v1/presence/survey/studio?c=" + encodeURIComponent(clientId), { headers: { "Authorization": "Bearer " + SB_KEY } })
+    .then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      var d = j && j.data; if (!d) return;
+      STUDIO = { name: String(d.name || ""), email: String(d.email || ""), review_url: String(d.review_url || "") };
+      if (STUDIO.name) { document.getElementById("studioName").textContent = STUDIO.name; document.title = "How did it go? | " + STUDIO.name; }
+    }).catch(function(){});
 
   var rating = 0;
   var starEls = document.querySelectorAll(".star");
@@ -203,9 +209,11 @@
     // Only show the Google-review prompt when a REAL Place ID is configured —
     // otherwise a client would be sent to a broken review link. Round eight (review 21 #9): the
     // same for every rating; asking only 4 and 5 stars breaks Google's review rules.
-    var reviewReady = GOOGLE_REVIEW_URL.indexOf("YOUR_PLACE_ID") === -1;
+    // review of PR 700: a read that hangs never holds the thanks back; past 3 seconds it shows without the review button
+    await Promise.race([studioRead, new Promise(function(r){ setTimeout(r, 3000); })]);
+    var reviewReady = /^https:\/\//.test(STUDIO.review_url);
     if(reviewReady){
-      document.getElementById("googleReviewLink").href = GOOGLE_REVIEW_URL;
+      document.getElementById("googleReviewLink").href = STUDIO.review_url;
       document.getElementById("reviewPrompt").classList.remove("hidden");
     } else {
       document.getElementById("plainThanks").classList.remove("hidden");
@@ -216,7 +224,8 @@
       if (active) {
         var note = document.createElement("p");
         note.style.cssText = "margin-top:14px;font-size:13px;opacity:0.7;";
-        note.innerHTML = "Your feedback is saved. If you’d like a reply, you can always reach me at <a href=\"mailto:eric@davisdigitalstudio.com\">eric@davisdigitalstudio.com</a>.";
+        note.textContent = "Your feedback is saved. If you’d like a reply, " + (STUDIO.email ? "you can always reach " + (STUDIO.name || "the studio") + " at " : "reply to the email this link came in.");
+        if (STUDIO.email) { var mail = document.createElement("a"); mail.href = "mailto:" + STUDIO.email; mail.textContent = STUDIO.email; note.appendChild(mail); note.appendChild(document.createTextNode(".")); }
         active.appendChild(note);
       }
     }

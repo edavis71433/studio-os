@@ -189,6 +189,57 @@ export async function svcPages(path: string, orderCol: string, pageSize = 1000, 
   return { rows, truncated: true };
 }
 
+// ── Builder item 679 (Dec 13 review, root cause R4): a list that may pass 1,000 rows ───────
+// The database hands back DB_MAX_ROWS rows at most to one read, with no sign that it stopped:
+// about 50 reads asked for 2,000, 5,000 or 10,000 rows and quietly got 1,000 (analytics, the
+// Health page's visits, Usage, the weekly digest), and offset pages ordered by a column that
+// ties (created_at, day) could repeat or skip a row between pages. readAll is the one way to
+// read such a list: a page at a time, in the order asked for and then by a column that never
+// ties (`id`, or the tie-break named for a table without one; null when the order is unique
+// already), a page that fails stops the read with ReadFailed (never part of a list taken as
+// all of it), and `cut` says the bound was reached, so a caller can say "and more" instead of
+// showing a cut count as the total. Where only a number is wanted, a count by the database
+// (mustCount) is cheaper still. tests/presence/reads_past_1000_679_test.mjs fails on a read
+// asking for more than DB_MAX_ROWS.
+/** The most rows the database returns to one read (PostgREST's max-rows on Supabase). */
+export const DB_MAX_ROWS = 1000;
+/** The order readAll pages by: the order asked for, then the tie-break, unless the order
+ *  names it already. Pure. */
+export function stableOrder(order: string, tiebreak: string | null = 'id'): string {
+  const named = String(order || '').split(',').map((p) => p.trim().split('.')[0]).filter(Boolean);
+  if (!tiebreak || named.includes(tiebreak)) return named.length ? order : `${tiebreak || 'id'}.asc`;
+  return named.length ? `${order},${tiebreak}.asc` : `${tiebreak}.asc`;
+}
+export async function readAll<T = any>(path: string, o: { order: string; what?: string; tiebreak?: string | null; max?: number; pageSize?: number }): Promise<{ rows: T[]; cut: boolean }> {
+  const table = path.split('?')[0];
+  if (/[?&](?:limit|offset|order)=/.test(path)) throw new Error(`readAll: the read of ${table} carries its own limit, offset or order`);
+  const what = o.what || table;
+  const pageSize = Math.max(1, Math.min(DB_MAX_ROWS, Math.floor(o.pageSize ?? DB_MAX_ROWS)));
+  const max = Math.max(1, Math.floor(o.max ?? 20 * DB_MAX_ROWS));
+  const order = stableOrder(o.order, o.tiebreak === undefined ? 'id' : o.tiebreak);
+  const sep = path.includes('?') ? '&' : '?';
+  const page = async (limit: number, offset: number): Promise<T[]> => {
+    const r = await svc(`${path}${sep}order=${order}&limit=${limit}&offset=${offset}`);
+    if (!r.ok || !Array.isArray(r.json)) throw new ReadFailed(what, r.status);
+    return r.json as T[];
+  };
+  const rows: T[] = [];
+  for (let offset = 0; offset < max; offset += pageSize) {
+    const size = Math.min(pageSize, max - offset);
+    const got = await page(size, offset);
+    rows.push(...got);
+    if (got.length < size) return { rows, cut: false };
+  }
+  // the bound is reached: one more row says whether anything was left out
+  return { rows, cut: (await page(1, max)).length > 0 };
+}
+/** An exact count by the database, or ReadFailed: a count that failed is never 0. */
+export async function mustCount(path: string, what?: string): Promise<number> {
+  const n = await svcCount(path);
+  if (n === null) throw new ReadFailed(what || path.split('?')[0]);
+  return n;
+}
+
 /** Item 209 (review file 06, finding 63): a scheduled job's rows a page at a time, in a
  *  set order, for a job that stops once it has done enough. Each page is yielded as it
  *  arrives; the walk ends at a short page, a failed one, or `maxPages`. */

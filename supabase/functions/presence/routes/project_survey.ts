@@ -110,3 +110,52 @@ export async function handleSurveyResponse(req: Request, cors: Record<string, st
   }
   return json({ ok: true, saved, emailed }, 200, cors);
 }
+
+// ── Builder item 710 (review 21 #9): the studio's own name, email and review link ──
+// project-survey.html wrote in one studio's Google review link and email, though any studio can
+// send it. The page now asks here, with the link it was opened from: a signed link answers that
+// client's studio's name, its public email (Business details) and its Google listing's own review
+// link. A link that finds no studio (the older unsigned links already in clients' inboxes, which
+// only the platform's own job sent) answers the platform's own studio (AGENCY_SITE_ID) the same
+// way; with that unset, nothing, and the page shows no review link and no address.
+/** A Google review link the page may show: Google's own hosts only. Pure. */
+export function googleReviewUrl(v: unknown): string {
+  const s = String(v ?? '').trim();
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' && /^(g\.page|search\.google\.com|www\.google\.com|maps\.google\.com|maps\.app\.goo\.gl)$/.test(u.hostname) ? u.href : '';
+  } catch { return ''; }
+}
+/** The studio that looks after this client: the first of their sites a studio lists. */
+async function surveyStudioSite(clientId: string): Promise<string | null> {
+  const s = rows(await svc(`presence_sites?client_id=eq.${clientId}&select=id&order=created_at.asc&limit=10`).catch(() => null));
+  const ids = s.map((r) => String(r.id || '')).filter((x) => /^[0-9a-f-]{36}$/.test(x));
+  if (!ids.length) return null;
+  const listed = rows(await svc(`presence_agency_clients?site_id=in.(${ids.join(',')})&status=eq.active&select=site_id&limit=10`).catch(() => null));
+  const { studioSiteFor } = await import('../lib/client_reach.ts');
+  for (const id of ids.filter((x) => listed.some((l) => String(l.site_id) === x))) {
+    const st = await studioSiteFor(id).catch(() => null);
+    if (st && st !== id) return st;
+  }
+  return null;
+}
+export async function handleSurveyStudio(req: Request, cors: Record<string, string>): Promise<Response> {
+  if (!(await rateAllow(`survey:studio:ip:${clientIp(req)}`, 60, 600))) return json({ error: 'rate_limited' }, 429, cors);
+  const none = json({ data: { name: '', email: '', review_url: '' } }, 200, cors);
+  const link = await readSurveyLink(new URL(req.url).searchParams.get('c') || '');
+  const own = link.kind === 'signed' ? await surveyStudioSite(link.clientId).catch(() => null) : null;
+  const platform = String(Deno.env.get('AGENCY_SITE_ID') || '').trim();
+  const studio = own || (/^[0-9a-f-]{36}$/.test(platform) ? platform : null);
+  if (!studio) return none;
+  const [brand, ident, gbp] = await Promise.all([
+    import('../lib/email_brand.ts').then((m) => m.loadEmailBrand(studio)).catch(() => null),
+    svc(`presence_identity?site_id=eq.${studio}&select=email&limit=1`).catch(() => null),
+    svc(`presence_connected_data?site_id=eq.${studio}&provider_key=eq.google_business_profile&select=data&limit=1`).catch(() => null),
+  ]);
+  const email = clip(rows(ident)[0]?.email, 200);
+  return json({ data: {
+    name: clip(brand?.name, 120),
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '',
+    review_url: googleReviewUrl(rows(gbp)[0]?.data?.listing_review_uri),
+  } }, 200, cors);
+}

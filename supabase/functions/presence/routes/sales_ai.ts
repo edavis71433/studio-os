@@ -169,6 +169,11 @@ export async function askClaude(system: string, user: string, maxTokens: number,
 }
 
 // ── what a press may do: on, ready, under the day's limit, under the spend cap ──────────
+/** Builder item 748 (review L15 #13c): the limit counts the last 24 hours, not the calendar day,
+ *  so "It starts again tomorrow" was untrue the next morning after an afternoon of presses. */
+export function dayLimitWords(): string {
+  return `That’s ${AI_DAY_LIMIT} AI helps in the last 24 hours (about ${AI_DAY_LIMIT * AI_CENTS_SAID}¢). Each one frees up 24 hours after it was used.`;
+}
 async function gate(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<{ payer: string; used: number; writing: string } | Response> {
   const payer = await payerOf(jwt, site, principal);
   if (!payer) return say(409, 'ai_off', 'AI help is off. Ask the studio’s owner to switch it on.', cors, { can_switch: false });
@@ -181,7 +186,7 @@ async function gate(jwt: string, site: SiteRow, principal: Principal, cors: Reco
   if (!claudeKey() || !(await tableReady())) return say(503, 'not_ready', 'AI help isn’t ready yet. Try again in a little while.', cors);
   const used = await svcCount(`presence_sales_ai?site_id=eq.${payer}&created_at=gte.${encodeURIComponent(dayAgo(Date.now()))}`);
   if (used === null) return say(502, 'read_failed', 'Couldn’t check today’s count just now. Try again.', cors);
-  if (used >= AI_DAY_LIMIT) return say(429, 'day_limit', `That’s ${AI_DAY_LIMIT} AI helps today (about ${AI_DAY_LIMIT * AI_CENTS_SAID}¢). It starts again tomorrow.`, cors);
+  if (used >= AI_DAY_LIMIT) return say(429, 'day_limit', dayLimitWords(), cors);
   if (await spendCapReached()) return say(503, 'resting', 'AI help is resting until tomorrow. Everything else works as usual.', cors);
   return { payer, used, writing: st.writing };
 }

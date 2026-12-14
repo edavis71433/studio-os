@@ -70,6 +70,27 @@ export function trashOwnerNotice(site: { last_published_at?: string | null }): {
   return site.last_published_at ? { tell: true, reason: '' } : { tell: false, reason: 'Nothing went to its owner: this website was never published here, so nothing of theirs comes down.' };
 }
 
+// ── Builder item 676 (Dec 13 review, report 06 #4): the let-go keeps the studio's customers ──
+// Eric, Dec 13: "do what you think is best". The coordinator's decision: the four Hosted elsewhere
+// workspaces of real clients moved to the Trash on Nov 30 stay removed, with no watching, no sign-in
+// and no email to anyone, and when their 90 days end the let-go removes only the workspace. The four
+// stay customers: never the customer record, its contacts, deals, invoices, documents, files or
+// history. Before this, a workspace with an owner was only taken off the studio's list and kept for
+// ever with its plan paused, and a customer's workspace nobody signs in to took the customer record
+// with it (the account was closed and its name became "Deleted account").
+/** What the 90-day let-go does with one site. Pure.
+ *  · remove_workspace: the site belongs to one of a studio's customers (an active link on Customers)
+ *    and holds nothing that is someone else's: nobody signs in to it, or it never had a website here
+ *    (a Hosted elsewhere workspace never published here). The workspace goes, its hosting first when
+ *    it has any; the customer and everything filed under them stays, and nobody is emailed.
+ *  · hand_back (item 204): someone signs in to it and it holds their website: it stays theirs.
+ *  · delete: nobody's site and nobody's customer: deleted for good, the account with it. */
+export type LetGoKind = 'remove_workspace' | 'hand_back' | 'delete';
+export function letGoKind(f: { owned: boolean; customer: boolean; edition?: string | null; published?: boolean }): LetGoKind {
+  if (f.customer && (!f.owned || (f.edition === 'monitor' && !f.published))) return 'remove_workspace';
+  return f.owned ? 'hand_back' : 'delete';
+}
+
 export interface TrashLink { site_id: string; trashed_at?: string | null; trashed_by?: string | null; trashed_was_live?: boolean | null }
 /** The Trash at the foot of Sites: newest first, each with its day of going and
  *  the days left. Pure. */

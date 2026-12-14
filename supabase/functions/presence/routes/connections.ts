@@ -22,7 +22,7 @@ import { connectableFor, profileOf } from '../connected/inventory.ts';
 import { connectionReason } from '../connected/contract.ts';
 import type { EditionKey } from '../connected/contract.ts';
 import { APP_URL, isGoogle, isOAuth, oauthConfigured, authorizeUrl, exchangeCode, revokeToken, signState, verifyState, refreshTokens, signAsk, verifyAsk } from '../connected/auth.ts';
-import { saveTokens, loadTokens, disconnect as storeDisconnect, getConnectionConfig, setConnectionConfig, markStatus, setConnection } from '../connected/store.ts';
+import { saveTokens, saveRefreshedTokens, loadTokens, disconnect as storeDisconnect, getConnectionConfig, setConnectionConfig, markStatus, setConnection } from '../connected/store.ts';
 import { sendEmail, validEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { readProvider, discoverGa4Properties, discoverGbpLocations } from '../connected/adapters.ts';
@@ -157,7 +157,10 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
 
   const askedAt = Date.now();
   for (const it of toAsk) {
-    await setConnection(site.id, it.key, { status: 'pending', health: 'unknown', last_error: '', config: { ask_at: askedAt, ask_by: principal.email || '' } });
+    // builder item 724 (review 22 #17): the ask joins what the connection had chosen (a property, a listing);
+    // written whole, it wiped them
+    const had = await getConnectionConfig(site.id, it.key);
+    await setConnection(site.id, it.key, { status: 'pending', health: 'unknown', last_error: '', config: { ...had, ask_at: askedAt, ask_by: principal.email || '' } });
   }
   // the studio's brand on the email (the bridge knows which studio this client belongs to)
   const link = rowsOf(await svc(`presence_service_links?customer_site_id=eq.${site.id}&status=eq.active&select=agency_site_id&order=created_at.desc&limit=1`).catch(() => ({ json: null })))[0];
@@ -289,7 +292,7 @@ async function liveToken(siteId: string, key: string): Promise<string | null> {
   let tokens = await loadTokens(siteId, key);
   if (!tokens?.access_token) return null;
   if (tokens.expires_at && new Date(tokens.expires_at) <= new Date() && tokens.refresh_token && isOAuth(key) && oauthConfigured(key)) {
-    try { tokens = await refreshTokens(key, tokens.refresh_token); await saveTokens(siteId, key, tokens, []); }
+    try { tokens = await refreshTokens(key, tokens.refresh_token); if (!(await saveRefreshedTokens(siteId, key, tokens))) return null; }   // builder item 724: the secret only
     catch { return null; }
   }
   return tokens.access_token || null;

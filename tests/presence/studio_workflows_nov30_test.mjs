@@ -64,9 +64,12 @@ Object.assign(db.tables, {
     { id: 'f3', site_id: PLUMBER, spam: false, status: 'read', created_at: ago(40) },
   ],
   presence_appointments: [
-    { id: 'a1', site_id: PLUMBER, status: 'pending', created_at: ago(1) },
-    { id: 'a2', site_id: PLUMBER, status: 'confirmed', created_at: ago(2) },
-    { id: 'a3', site_id: PLUMBER, status: 'confirmed', created_at: ago(40) },
+    { id: 'a1', site_id: PLUMBER, source: 'website', status: 'pending', created_at: ago(1) },
+    { id: 'a2', site_id: PLUMBER, source: 'website', status: 'confirmed', created_at: ago(2) },
+    { id: 'a3', site_id: PLUMBER, source: 'website', status: 'confirmed', created_at: ago(40) },
+    // builder item 744: one the owner typed in and one cancelled, which the site didn't bring in
+    { id: 'a4', site_id: PLUMBER, source: 'owner', status: 'confirmed', created_at: ago(1) },
+    { id: 'a5', site_id: PLUMBER, source: 'website', status: 'canceled', created_at: ago(1) },
   ],
 });
 

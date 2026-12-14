@@ -9,6 +9,16 @@
 import type { Provider } from '../evidence/providers.ts';
 import type { Category, Severity } from '../evidence/contract.ts';
 import type { NormalizedConnected } from './adapters.ts';
+import { GOOGLE_COPY_DAYS } from '../lib/google_reviews.ts';
+
+/** Round nine (builder item 692): a figure from a copy read more than GOOGLE_COPY_DAYS ago is not said:
+ *  Google's terms keep the listing's copy that long at most, and an old "waiting for your reply" count
+ *  is no longer true. A copy saved before reads carried their time is judged by the hourly purge
+ *  instead (connected/gbp_reviews.ts dropOldCopies deletes it at 21 days). Pure. */
+export function copyFresh(c: { read_at?: string } | null | undefined, nowIso: string): boolean {
+  const at = Date.parse(String(c?.read_at || ''));
+  return !Number.isFinite(at) || Date.parse(nowIso) - at <= GOOGLE_COPY_DAYS * 86_400_000;
+}
 
 type Facts = Record<string, string | number | boolean>;
 interface CatalogEntry { category: Category; severity: Severity; confidence: number; next_action: string; human: (f: Facts) => string; tech: (f: Facts) => string; }
@@ -84,9 +94,11 @@ export const connectedProvider: Provider = {
     for (const c of rows) {
       if (!c || !c.label) continue;
       // ── current-state observations ──
-      if (typeof c.rating === 'number' && c.rating < 4.0) emit('reviews.connected_rating_low', 'connected', c.label, { label: c.label, rating: c.rating });
-      if (typeof c.unreplied_reviews === 'number' && c.unreplied_reviews > 0) emit('reviews.connected_unreplied', 'connected', c.label, { label: c.label, count: c.unreplied_reviews });
-      if (typeof c.review_count === 'number') emit('reviews.connected_summary', 'connected', c.label, { label: c.label, count: c.review_count, rating: c.rating ?? '' });
+      // round nine (builder item 692): the listing's review figures only from a copy read in the last 21 days
+      const fresh = copyFresh(c, String((i as { now?: string }).now || new Date().toISOString()));
+      if (fresh && typeof c.rating === 'number' && c.rating < 4.0) emit('reviews.connected_rating_low', 'connected', c.label, { label: c.label, rating: c.rating });
+      if (fresh && typeof c.unreplied_reviews === 'number' && c.unreplied_reviews > 0) emit('reviews.connected_unreplied', 'connected', c.label, { label: c.label, count: c.unreplied_reviews });
+      if (fresh && typeof c.review_count === 'number') emit('reviews.connected_summary', 'connected', c.label, { label: c.label, count: c.review_count, rating: c.rating ?? '' });
       if (typeof c.search_clicks === 'number') emit('seo.connected_search', 'connected', c.label, { label: c.label, clicks: c.search_clicks });
       if (typeof c.visitors === 'number') emit('analytics.connected_traffic', 'connected', c.label, { label: c.label, visitors: c.visitors });
 

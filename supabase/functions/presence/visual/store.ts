@@ -62,15 +62,27 @@ export async function attachVariations(siteId: string, planId: string, images: U
     const id = crypto.randomUUID();
     const sp = await putObject(`${siteId}/visual/${planId}/${id}.png`, bytes, 'image/png');
     const real = pngSize(bytes);   // review of PR 698: the model may make another shape than the kind's; record the picture's own
-    if (sp) vars.push({ id, storage_path: sp, width: real ? real.width : width, height: real ? real.height : height, model, created_at: now });
+    if (sp) vars.push({ id, storage_path: sp, width: real ? real.width : width, height: real ? real.height : height, bytes: bytes.length, model, created_at: now });   // builder item 744: its bytes too
   }
-  // append to any existing variations (edit / "make more" accumulates options)
-  const existing = await getVisualPlan(siteId, planId);
-  const merged = [...(existing?.variations || []), ...vars];
-  await svc(`presence_visual_plans?id=eq.${planId}&site_id=eq.${siteId}`, {
-    method: 'PATCH', body: JSON.stringify({ variations: merged, model }),
-  });
-  return vars;
+  // append to any existing variations (edit / "make more" accumulates options).
+  // Builder item 746 (Dec 13 review, L16 #10): the answer is the options really kept. A picture that
+  // didn't store, or a list that didn't save, was answered as a success (and charged); and two presses
+  // at once each wrote the list they had read, so one press's options were lost. Now each write is
+  // guarded by the list it read, and tried again on a later one.
+  if (!vars.length) return [];
+  for (let tries = 0; tries < 4; tries++) {
+    const r = await svc(`presence_visual_plans?id=eq.${planId}&site_id=eq.${siteId}&select=variations,updated_at&limit=1`);
+    const existing = r.ok && Array.isArray(r.json) ? r.json[0] : null;
+    if (!existing) return [];
+    const merged = [...(Array.isArray(existing.variations) ? existing.variations : []), ...vars];
+    const guard = existing.updated_at ? `&updated_at=eq.${encodeURIComponent(String(existing.updated_at))}` : '&updated_at=is.null';
+    const w = await svc(`presence_visual_plans?id=eq.${planId}&site_id=eq.${siteId}${guard}`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ variations: merged, model, updated_at: new Date().toISOString() }),
+    });
+    if (!w.ok) return [];
+    if (Array.isArray(w.json) && w.json.length) return vars;
+  }
+  return [];
 }
 
 /** A short-lived signed URL so the customer can SEE a private draft variation. */
@@ -145,7 +157,8 @@ export async function promoteToLibrary(siteId: string, id: string, principal: Pr
 
   const media = await svc('presence_media', {
     method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: siteId, storage_path: chosen.storage_path, alt_text: claimed.alt_text, mime: 'image/png', width: chosen.width, height: chosen.height, bytes: 0 }),
+    // builder item 744 (review L16 #9): the picture's own bytes, so storage totals count it (an older draft has none: 0)
+    body: JSON.stringify({ site_id: siteId, storage_path: chosen.storage_path, alt_text: claimed.alt_text, mime: 'image/png', width: chosen.width, height: chosen.height, bytes: Number(chosen.bytes) > 0 ? Math.trunc(Number(chosen.bytes)) : 0 }),
   });
   const mediaId = media.ok ? media.json?.[0]?.id : null;
   if (!mediaId) { await releaseApprovedPlanClaim('presence_visual_plans', id, 'claimed_at'); return { ok: false, error: 'store_failed' }; }

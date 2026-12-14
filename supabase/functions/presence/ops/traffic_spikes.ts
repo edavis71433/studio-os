@@ -13,7 +13,7 @@
 // result's informational flags are `skipped_*` and only ever true, and a read that
 // fails is counted in `failures`. A bare `truncated: false` had marked every tick
 // since Nov 10 failed (the digest's `sent: false` bug again).
-import { svc, svcPages } from '../lib/db.ts';
+import { svc, readAll } from '../lib/db.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { siteOrigin } from '../lib/site.ts';
 
@@ -70,11 +70,13 @@ export async function runTrafficSpikes(limit = 200, nowIso = new Date().toISOStr
   if (new Date(nowIso).getUTCHours() >= SPIKE_RUN_HOURS) return { sites: 0, spikes: 0, skipped_not_due: true };
   const day = daysBefore(dayOf(nowIso), 1);
   const sitesQ = await svc(`presence_sites?status=eq.live&edition=neq.monitor&client_id=not.is.null&select=id,client_id,custom_domain,netlify_site_id&order=last_published_at.desc.nullslast&limit=${limit}`);
-  const sites = (Array.isArray(sitesQ.json) ? sitesQ.json : []) as Array<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null }>;
+  if (!sitesQ.ok || !Array.isArray(sitesQ.json)) return { sites: 0, spikes: 0, failures: 1 };   // round nine, R1: a failed read is a fault, not "no sites"
+  const sites = sitesQ.json as Array<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null }>;
   if (!sites.length) return { sites: 0, spikes: 0 };
   const from = daysBefore(day, 7) + 'T00:00:00Z', to = day + 'T23:59:59.999Z';
   const ids = sites.map((s) => s.id).join(',');
-  const vq = await svcPages(`presence_visits?site_id=in.(${ids})&kind=eq.pageview&ts=gte.${from}&ts=lte.${to}&select=site_id,ts`, 'ts', VISITS_PAGE, VISITS_PAGES);
+  // builder item 679 (F82): pages in an order that never ties (ts, then id), so no page view is counted twice or missed
+  const vq = await readAll<VisitRow>(`presence_visits?site_id=in.(${ids})&kind=eq.pageview&ts=gte.${from}&ts=lte.${to}&select=site_id,ts`, { order: 'ts.asc', what: 'page views', max: VISITS_PAGE * VISITS_PAGES }).then((x) => ({ rows: x.rows, truncated: x.cut })).catch(() => null);
   // a failed page, or past the bound, means some days are missing, so "usual" would
   // read wrong and ordinary days could look busy: say nothing rather than something wrong.
   // A failed read is a real fault the watchdog should see; a cut-off read is only too much to count.

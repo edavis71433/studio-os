@@ -9,18 +9,23 @@
 import { readHostPlan, listTeamSites, listDeployPage, netlifyConfigured, type HostPlan, type TeamSite } from './netlify.ts';
 import { fewAtATime } from './few_at_a_time.ts';
 
-const CREDIT_WORDS = /\bcredits?\b|usage limit|limit (?:reached|exceeded)|(?:exceeded|over) (?:its|your|the) (?:plan|usage|credit|limit)|payment required/i;
+// Builder item 702 (Dec 13 review, L06 #6): any "limit exceeded" read as out of credits, so a rate limit
+// (429) or a file too big (413, 422 "file size limit exceeded") paused words to the studio and every client
+// as if the money had run out. Only a 402, or words that name credits, usage or payment, count; a rate
+// limit or a size never does.
+const CREDIT_WORDS = /\bcredits?\b|usage limit|(?:exceeded|over) (?:its|your|the) (?:plan|usage|credits?)\b|payment required/i;
+const NOT_CREDITS = /rate limit|too many requests|file size|too large|size limit|request entity/i;
 
 /** Did the host refuse this deploy because the account has no credits left? Only the host's own
  *  answer is read, never a file's name (a page called "credits" is not a refusal). */
 export function hostOutOfCredits(error: string | null | undefined): boolean {
   const e = String(error || '');
   let m = /deploy create failed: (\d{3})\b([\s\S]*)$/.exec(e);
-  if (m) return m[1] === '402' || CREDIT_WORDS.test(m[2]);
+  if (m) return m[1] === '402' || (m[1] !== '429' && m[1] !== '413' && !NOT_CREDITS.test(m[2]) && CREDIT_WORDS.test(m[2]));
   m = /upload failed for [\s\S]*: (\d{3}) \(after retry\)$/.exec(e);
   if (m) return m[1] === '402';
   m = /deploy state=error: ([\s\S]*)$/.exec(e);
-  if (m) return CREDIT_WORDS.test(m[1]);
+  if (m) return !NOT_CREDITS.test(m[1]) && CREDIT_WORDS.test(m[1]);
   return false;
 }
 

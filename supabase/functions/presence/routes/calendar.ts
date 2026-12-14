@@ -51,8 +51,17 @@ export async function handleCalendarLink(req: Request, site: SiteRow, principal:
 
 const plain = (status: number, body: string) => new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 
+/** Builder item 690 (review L12 #16a): every other public door has a limit. A calendar app reads a
+ *  feed every few minutes at most, so each feed link may be read 120 times an hour. The limit is
+ *  per link, never per address: Google's and Apple's fetchers read every studio's feed from shared
+ *  addresses. (The search behind a link looks only at the calendar-link rows, one per studio.) */
+export const FEED_READS_PER_HOUR = 120;
 export async function handleCalendarFeed(token: string): Promise<Response> {
   if (!FEED_TOKEN_RE.test(token)) return plain(404, 'This calendar link isn’t valid.');
+  const { rateAllow } = await import('../lib/ratelimit.ts');
+  if (!(await rateAllow(`cal:feed:tok:${token}`, FEED_READS_PER_HOUR, 3600))) {
+    return new Response('Too many calendar reads just now. Your calendar app tries again by itself.', { status: 429, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '600', 'X-Robots-Tag': 'noindex' } });
+  }
   // the token is hex-only (checked above), so it is safe inside the filter
   const found = await svc(`presence_sales_templates?kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.calendarFeed)}&deleted_at=is.null&body=like.*${token}*&select=site_id,body&limit=2`);
   if (!found.ok) return plain(503, 'The calendar is unavailable just now.');

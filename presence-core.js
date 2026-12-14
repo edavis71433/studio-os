@@ -3808,7 +3808,7 @@ async function loadBookings() {
     const [s, t, a] = await Promise.all([api("GET", "/bookings/settings"), api("GET", "/bookings/types"), api("GET", "/bookings/appointments")]);
     BK.settings = s.data || {}; BK.types = (t.data && t.data.types) || [];
     wrap.innerHTML = "";
-    renderBookings(wrap, (a.data && a.data.appointments) || []);
+    renderBookings(wrap, (a.data && a.data.appointments) || [], (a.data && Number(a.data.more)) || 0);
   } catch (err) {
     wrap.innerHTML = "";
     const box = el("div", "card"); box.style.cssText = "padding:18px;border:1px solid var(--line,#eee);border-radius:12px";
@@ -3876,7 +3876,7 @@ function bkStyleOnce() {
     + "#view-bookings .bk-days .hrow .closedlab{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:13px;font-weight:600;cursor:pointer}";
   document.head.appendChild(st);
 }
-function renderBookings(wrap, appts) {
+function renderBookings(wrap, appts, more = 0) {
   const s = BK.settings || {};
   bkStyleOnce();
   const askHours = askOwner("hint", "Ask the account owner to change your hours or turn online booking on or off."); askHours.style.marginBottom = "14px";
@@ -4004,6 +4004,8 @@ function renderBookings(wrap, appts) {
   const bkLive = siteIsLive(), bkServices = BK.types.length > 0;
   if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. " + (bkLive && bkServices ? "Bookings customers make on your site appear here." : bkServices ? "Once your site is live, bookings appear here." : bkLive ? "Once a service is set up, bookings appear here." : "Once your site is live and a service is set up, bookings appear here.")));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
+  // builder item 745: the list shows the next 100; say how many come after them
+  if (more > 0) alist.appendChild(el("p", "hint", "And " + more + " more after these. They show here as these pass."));
   if (BK.types.length) c4.appendChild(bkAddBooking());   // builder item 544: a booking taken by phone
   c4.appendChild(alist);
   wrap.appendChild(c4);
@@ -4455,6 +4457,9 @@ function renderReviews(wrap, data) {
   const c3 = rvCard("Showing on your site" + (agg.count ? " · " + (agg.average % 1 === 0 ? agg.average : agg.average.toFixed(1)) + "★ from " + agg.count : ""), "Approved reviews. Add the “Reviews wall” section to a page (Edit site → add a section) to display them with their stars. Google shows no stars in its results for reviews you collect on your own site. Changes appear the next time you publish.");
   if (!approved.length) c3.appendChild(el("p", "hint", "No approved reviews yet. Approve one above and it’ll show here."));
   approved.forEach((r) => c3.appendChild(rvRow(r)));
+  // builder item 745 (PR 702 review S2): the list shows the newest 300; say how many older ones it leaves out
+  const more = Number(data.more) || 0;
+  if (more > 0) c3.appendChild(el("p", "hint", "And " + more + " older review" + (more === 1 ? "" : "s") + " not listed here. The count and the stars above include them."));
   wrap.appendChild(c3);
 
   // ── 4. Hidden (collapsed) ───────────────────────────────────────────────────
@@ -8390,10 +8395,13 @@ $("verCompare").addEventListener("click", () => {
   const row = el("div", "ver-cmp-row"), lab = el("label", null, waiting ? "What changes on your live site" : "Compare this with"), sel = el("select");
   lab.htmlFor = sel.id = "verCmpWith";
   const opts = waiting ? [["live", "Your live site"]] : [["draft", "Your working draft"], ...(verMoments().some((x) => x.live && x.key !== m.key) ? [["live", "Your live site"]] : [])];
-  for (const x of verMoments()) if (x.key !== m.key && x.kind !== "wait" && x.kind !== "fail" && verCan(x).compare && opts.length < 32) opts.push([x.id, verWords(x).title + ", " + verLong(x.at)]);
+  let left = 0;   // builder item 745 (review 01 #12c): the choices stop at 32, and now say so
+  for (const x of verMoments()) if (x.key !== m.key && x.kind !== "wait" && x.kind !== "fail" && verCan(x).compare) { if (opts.length < 32) opts.push([x.id, verWords(x).title + ", " + verLong(x.at)]); else left++; }
   opts.forEach(([v, t]) => { const o = el("option", null, t); o.value = v; sel.appendChild(o); });
   const out = el("div", "ver-cmp-out");
-  row.append(lab, sel); box.append(row, out);
+  row.append(lab, sel); box.append(row);
+  if (left) box.append(el("p", "hint", left + (left === 1 ? " older version isn’t" : " older versions aren’t") + " in this list. To compare with one of them, choose it in the list of versions and press Compare there."));
+  box.append(out);
   const run = () => (waiting ? showVersionCompare(out, sel.value, self) : showVersionCompare(out, self, sel.value));
   sel.addEventListener("change", run); run();
 });

@@ -40,20 +40,26 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
   const t0 = Date.now();
   try {
     const nowIso = new Date().toISOString();
-    const [facts, runQ, firstPubQ, memQ, momQ] = await Promise.all([
+    const [facts, runQ, firstPubQ, memQ, momQ, kindQ] = await Promise.all([
       buildFactSheet(site),
       svc(`presence_evidence_runs?site_id=eq.${site.id}&finished_at=not.is.null&error_text=is.null&select=id&order=started_at.desc&limit=1`),
       svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at&order=created_at.asc&limit=1`),
-      svc(`presence_growth_opportunities?site_id=eq.${site.id}&select=opp_key,opp_hash,status,deferred_until&order=created_at.desc&limit=200`),
+      // builder item 748 (review L02 #5): only the ideas the owner decided. Every run adds up to 8
+      // open rows, so after about 25 runs a dismissal fell out of the newest 200 and came back.
+      svc(`presence_growth_opportunities?site_id=eq.${site.id}&status=in.(dismissed,accepted,deferred)&select=opp_key,opp_hash,status,deferred_until&order=created_at.desc&limit=1000`),
       svc(`presence_moments?site_id=eq.${site.id}&status=in.(active,dismissed)&select=moment_key,status,dismissed_at&order=created_at.desc&limit=100`),
+      // builder item 746: the kind of business the owner picked chooses the pack
+      svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => ({ ok: false, json: null as unknown })),
     ]);
+    // a failed read of what the owner decided must not bring dismissed ideas back: stop here
+    if (!memQ.ok || !Array.isArray(memQ.json)) return { ok: false, opportunities: 0, deterministic_only: true, model: '', ms: Date.now() - t0, error: 'memory_read_failed' };
     let evidence: EvidenceLite[] = [];
     if (runQ.json?.[0]?.id) {
       const evQ = await svc(`presence_evidence?run_id=eq.${runQ.json[0].id}&select=type,human,resource&limit=1000`);
       evidence = evQ.json ?? [];
     }
     const firstPublishedAt = firstPubQ.json?.[0]?.created_at?.slice(0, 10) ?? null;
-    const pack = growthPackFor(site.template_slug);
+    const pack = growthPackFor(site.template_slug, kindQ.ok && Array.isArray(kindQ.json) ? (kindQ.json[0] as { industry_key?: string } | undefined)?.industry_key : null);
     const events = upcomingEvents(nowIso, firstPublishedAt);
 
     // moments speak, the coach yields — never two mouths for one concern

@@ -68,7 +68,7 @@ export function planEmailAuth(domain: string, facts: EmailFacts = { provider: nu
   const p = facts.provider;
   const steps: PlanStep[] = [];
   if (!facts.hasSpf) {
-    if (p) {
+    if (p && p.spf) {
       const rec = p.spf(domain);
       const v = validateRecord(rec); if (!v.ok) throw new Error(`preset invalid: ${v.problem}`);
       steps.push(step(`Add ${p.name}’s sender record`, `It lists who may send email as you. This is the one for ${p.name}, which runs your email.`, false, [rec]));
@@ -77,7 +77,8 @@ export function planEmailAuth(domain: string, facts: EmailFacts = { provider: nu
         'It lists who may send email as you, and every email company has its own. We don’t guess: the wrong one sends your real mail to spam.', false));
     }
   }
-  if (!facts.hasDmarc) steps.push(step('Add the record that tells inboxes what to do with fakes', 'It asks inboxes to report email that pretends to be you. It only watches: nothing is blocked.', false, [dmarcRecord(domain)]));
+  // builder item 707 (review L11 #7): the record asks for no reports, so the words promise none
+  if (!facts.hasDmarc) steps.push(step('Add the record that tells inboxes what to do with fakes', 'Big inboxes like Gmail look for it before they trust mail from your domain. Set this way, it blocks nothing and sends you no reports.', false, [dmarcRecord(domain)]));
   steps.push(step(p ? `Turn on email signing in ${p.name}` : 'Turn on email signing with your email company', p ? p.dkim_note : 'Signing proves a message wasn’t altered. The record for it comes from your email company’s own settings.', false));
   steps.push(step('We look for the records and close this when they’re found', 'Each time this sheet opens, and once a day.', true));
   const have = facts.hasSpf ? ' Your sender record is already there, so it stays as it is.' : facts.hasDmarc ? ' The record for fakes is already there, so it stays as it is.' : '';

@@ -127,3 +127,19 @@ export async function releaseHostingName(site: { id: string; netlify_site_id?: s
   return true;
 }
 
+/** Builder item 671 (review 06 #3): for Website health, the same fact the Domain sheet says
+ *  (lib/domain_health.ts): the domain's records point at the host's own name, not at the site's
+ *  name on the studio's domain, so the studio couldn't move the site without the client. Null
+ *  when they don't, when no hosting name is ready, or when a read fails (nothing is said then).
+ *  `lookup` answers the domain's CNAME targets; `ready` the site's hosting name. */
+export async function straightToHost(site: { id: string; custom_domain: string | null }, deps: { ready?: (id: string) => Promise<string>; lookup?: (name: string) => Promise<{ cnames: string[] }> } = {}): Promise<{ name: string; host: string } | null> {
+  if (!site.custom_domain) return null;
+  try {
+    const ready = await (deps.ready || hostingNameReady)(site.id);
+    if (!ready) return null;
+    const look = deps.lookup || (async (n: string) => (await import('./domain_health.ts')).lookupName(n));
+    const cnames = ((await look(site.custom_domain)).cnames || []).map((c) => String(c).toLowerCase().replace(/\.$/, ''));
+    const host = cnames.find((c) => /\.netlify\.app$/.test(c));
+    return host && !cnames.includes(ready.toLowerCase()) ? { name: ready, host } : null;
+  } catch { return null; }
+}
