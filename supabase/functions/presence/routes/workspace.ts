@@ -986,18 +986,49 @@ export async function handleMembersList(jwt: string, site: SiteRow, principal: P
   const now = new Date().toISOString();
   const { ownerFacts, ownerWho, openTransfer, transferSummary, lastSignIn } = await import('../lib/site_transfer.ts');
   const { transferSideFor } = await import('./site_transfer.ts');
-  const [members, facts, open, studio, side] = await Promise.all([
+  const [members, facts, open, studio, side, home] = await Promise.all([
     listSiteMembers(site.id),
     ownerFacts(site.id).catch(() => null),
     openTransfer(site.id, now).catch(() => ({ row: null, missing: true })),
     studioOf(site.id, principal.email),
     transferSideFor(jwt, site, principal).catch(() => null),
+    studioHomeFacts(site, principal),   // builder 783a
   ]);
   const who = ownerWho(facts?.client, facts?.contact?.name);
   const signedIn = who ? await lastSignIn(facts?.contact?.auth_user_id) : undefined;
   const owner = who ? { ...who, signed_in: signedIn === undefined ? null : signedIn !== null, me: !!principal.email && who.email === String(principal.email).toLowerCase() } : null;
   // builder item 220: each seat carries its role's sentence, and a Designer's publish switch
-  return json({ data: members.map((m) => ({ ...m, role_words: SEAT_ROLE_WORDS[m.role as SiteRole] || m.role, role_sentence: SEAT_WORDS[m.role as SiteRole]?.sees || '', publish_words: publishWords(m, false) })), owner, studio, transfer: transferSummary(open.row, now), transfer_ready: !open.missing, can_transfer: side }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  return json({ data: members.map((m) => ({ ...m, role_words: SEAT_ROLE_WORDS[m.role as SiteRole] || m.role, role_sentence: SEAT_WORDS[m.role as SiteRole]?.sees || '', publish_words: publishWords(m, false) })), owner, studio, transfer: transferSummary(open.row, now), transfer_ready: !open.missing,
+    // builder 783a: the studio's own site says so (the sheet's warning), and is never handed over from here
+    can_transfer: home.home ? null : side, studio_home: home.home, studio_home_checked: home.checked }, 200, { ...cors, 'Cache-Control': 'no-store' });
+}
+
+/** Builder 783a: on a studio's own site (lib/studio_home.ts: found from that studio's Owner row, never from
+ *  whoever asks), only an active Owner of that studio adds, changes or removes a seat, or sends one again: a
+ *  Co-owner or Staff seat there sees every client's records. No Reviewer there at all, even before the
+ *  studio has a client project (isSharedStudioSite reads those). Null when the change may go ahead. A failed
+ *  read refuses, and nothing changes. */
+async function studioHomeGate(site: SiteRow, principal: Principal, cors: Record<string, string>, role?: unknown): Promise<Response | null> {
+  const { studioHomeOf, isStudioOwner } = await import('../lib/studio_home.ts');
+  const failed = () => json({ error: 'check_failed', message: 'We couldn’t check this site just now, so nothing changed. Try again in a moment.' }, 502, cors);
+  const h = await studioHomeOf(site);
+  if (!h.ok) return failed();
+  if (!h.studio) return null;
+  const o = await isStudioOwner(h.studio.id, principal);
+  if (!o.ok) return failed();
+  if (!o.yes) return json({ error: 'owner_only', message: `This is ${h.studio.name}’s own site, which holds every client’s records. Only an Owner of ${h.studio.name} adds or removes people here.` }, 403, cors);
+  if (role === 'client_reviewer') return json({ error: 'shared_site', message: ADD_WORDS.shared_site[1] }, 400, cors);
+  return null;
+}
+/** Builder 783a: what the People sheet says on a studio's own site: whose it is, whether it is known for
+ *  sure (one site of the studio's first owner), and whether the person asking may change its people. */
+async function studioHomeFacts(site: SiteRow, principal: Principal): Promise<{ checked: boolean; home: { studio: string; certain: boolean; can_change: boolean } | null }> {
+  const { studioHomeOf, isStudioOwner } = await import('../lib/studio_home.ts');
+  const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
+  if (!h.ok) return { checked: false, home: null };
+  if (!h.studio) return { checked: true, home: null };
+  const o = await isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const }));
+  return { checked: true, home: { studio: h.studio.name, certain: h.studio.certain, can_change: o.ok && o.yes } };
 }
 
 const ADD_WORDS: Record<string, [number, string]> = {
@@ -1013,6 +1044,7 @@ const ADD_WORDS: Record<string, [number, string]> = {
 export async function handleMemberAdd(req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const g = await requireManager(jwt, site, principal, cors); if (g instanceof Response) return g;
   let body: any = {}; try { body = await req.json(); } catch { /* */ }
+  const home = await studioHomeGate(site, principal, cors, body?.resend === true ? undefined : body?.role); if (home) return home;   // builder 783a
   if (body?.resend === true) {
     // "Send it again": the same seat, the same role, a fresh sign-in email; nothing else changes
     const again = await resendSiteInvite(site.id, String(body?.email || ''));
@@ -1054,6 +1086,7 @@ export async function handleMemberAdd(req: Request, jwt: string, site: SiteRow, 
 export async function handleMemberRole(req: Request, jwt: string, site: SiteRow, memberId: string, principal: Principal, cors: Record<string, string>) {
   const g = await requireManager(jwt, site, principal, cors); if (g instanceof Response) return g;
   let body: any = {}; try { body = await req.json(); } catch { /* */ }
+  const home = await studioHomeGate(site, principal, cors, body?.role); if (home) return home;   // builder 783a
   // item 191: making someone a co-owner is inviting a co-owner, so it asks for a fresh code first
   const coOwner = body?.role === 'business_owner';
   let fresh: { way: 'app' | 'email' | 'none' } = { way: 'none' }, seatEmail = '';
@@ -1086,6 +1119,7 @@ export async function handleMemberRole(req: Request, jwt: string, site: SiteRow,
 
 export async function handleMemberRevoke(jwt: string, site: SiteRow, memberId: string, principal: Principal, cors: Record<string, string>) {
   const g = await requireManager(jwt, site, principal, cors); if (g instanceof Response) return g;
+  const home = await studioHomeGate(site, principal, cors); if (home) return home;   // builder 783a
   const ok = await revokeSiteMember(site.id, memberId);
   return ok ? json({ data: { ok: true, message: 'Access removed.' } }, 200, cors) : json({ error: 'not_found', message: 'That person isn’t on this account.' }, 404, cors);
 }
