@@ -39,7 +39,7 @@ export function portalPhase(p: { ending: { last_day: string; portal_until?: stri
 
 export interface PortalPhaseFacts { phase: PortalPhase; studioSiteId: string | null }
 const MEMO = new Map<string, { at: number; v: PortalPhaseFacts }>();
-const MEMO_MS = 60_000;
+const MEMO_MS = 15_000;   // review of PR 705, S4: a delete or a Restore shows within 15 seconds on every worker
 const rows = (r: { ok?: boolean; json?: unknown } | null): any[] | null => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : null);
 
 /** The phase of the portal on this client's own site, and their studio. A site that is no studio's

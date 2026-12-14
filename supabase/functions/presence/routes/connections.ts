@@ -11,7 +11,7 @@
 //   POST /connections/:key/refresh       — pull fresh data now (on-demand read)
 //   POST /connections/:key/disconnect    — revoke + destroy; account + data untouched
 import { json } from '../../_shared/http.ts';
-import { rateAllow, tooMany } from '../lib/ratelimit.ts';
+import { rateAllow, tooMany, rateGiveBack } from '../lib/ratelimit.ts';
 import { connectionActorKind } from '../lib/actor_kind.ts';   // audit change 2: a scoped agency member is the 'operator', not a 'customer'
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -151,11 +151,9 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
   // Item 73: one ask per client a day (the link lasts a week, and a new ask retires the last
   // one), and a studio can't send them without limit.
   if (!(await rateAllow(`connask:studio:${principal.userId || principal.email || 'unknown'}`, 30, 3600))) return tooMany(cors, 3600);
-  // builder 708 (review L12 #5): "asked today" counts only an ask whose email went. The day's mark was taken
-  // before the email, so a failed send locked the studio out for a day with words that weren't true.
-  const lastAsk = await svc(`presence_connection_events?site_id=eq.${site.id}&action=eq.ask&select=detail,created_at&order=created_at.desc&limit=1`).catch(() => null);
-  const last = lastAsk && lastAsk.ok && Array.isArray(lastAsk.json) ? lastAsk.json[0] : null;
-  if (last && last.detail === 'asked the client to connect' && Date.now() - Date.parse(String(last.created_at || '')) < 86_400_000) {
+  // builder 708 (review L12 #5, and the PR 705 review S3): the day's ask is taken first, in one step, so two
+  // presses can't both email; when the email doesn't go it is given back, so "asked today" is never untrue.
+  if (!(await rateAllow(`connask:${site.id}`, 1, 86400))) {
     return json({ error: 'asked_recently', message: 'They were asked already today. The link in that email works for a week.' }, 429, cors);
   }
 
@@ -181,6 +179,7 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
     + `<p class="cta"><a href="${url}" style="display:inline-block;margin-top:6px;background:${(brand && brand.accent) || '#5b3fa0'};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Connect your Google →</a></p>`
     + `<p>This link works for a week. If it has expired, ask ${studio} to send a fresh one.</p>`;
   const emailed = await sendEmail(email, subject, body, brand, { critical: true, asBusiness: true, siteId: agencySiteId || undefined }).catch(() => false);
+  if (!emailed) await rateGiveBack(`connask:${site.id}`, 86400);   // builder 708: the studio can ask again at once
   await svc('presence_connection_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, provider_key: toAsk[0].key, action: 'ask', detail: emailed ? 'asked the client to connect' : 'asked the client to connect (email did not send)', actor_kind: connectionActorKind(principal) }) }).catch(() => {});
   const masked = email.replace(/^(.).*(@.*)$/, '$1…$2');
   return json({ data: { asked: toAsk.map((it) => it.key), emailed, to: masked, asked_at: new Date(askedAt).toISOString(),

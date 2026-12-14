@@ -95,7 +95,7 @@ export function privacyBody(c: SnapshotContent, effectiveDate: string, site: Pic
 <h2>What this website collects</h2>
 ${hasForm
     ? `<p>If you send us a message through the contact form, we receive what you type — your name, an email address or phone number, and your message. We use it for one thing: getting back to you. We don’t sell it, share it for marketing, or add you to lists you didn’t ask for.</p>${files ? `
-<p>Some of our forms let you send us a photo or a file, such as a PDF or a Word document. We keep what you send privately, only for answering you, and never show it on this website. To have a file you sent removed, contact us and we’ll delete it.</p>` : ''}`
+<p>Some of our forms let you send us a photo or a file, such as a PDF or a Word document. It comes to us with your message.</p>` : ''}`
     : `<p>This website has no forms and collects nothing you type.</p>`}
 ${joins
     ? `<h2>Our email list</h2>

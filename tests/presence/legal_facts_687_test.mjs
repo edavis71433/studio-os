@@ -11,7 +11,8 @@ const page = (blocks, site = { formEndpoint: 'https://x/forms', bookEndpoint: ''
 
 {
   const withFile = page([form([{ id: 'name', type: 'text', label: 'Name' }, { id: 'cv', type: 'file', label: 'Your résumé' }])]);
-  ok('1: a form with a file question: the page says files are taken, kept privately, and removed on request', /send us a photo or a file/.test(withFile) && /We keep what you send privately/.test(withFile) && /we’ll delete it/.test(withFile));
+  // the PR 705 review, S5: a plain fact only; how files are kept and removed is the lawyer's wording
+  ok('1: a form with a file question: the page says files are taken, and promises nothing more', /send us a photo or a file/.test(withFile) && /comes to us with your message/.test(withFile) && !/we’ll delete it/.test(withFile));
   const plain = page([form([{ id: 'name', type: 'text', label: 'Name' }])]);
   ok('2: a form with none: no word about files', !/send us a photo or a file/.test(plain));
   const booking = L.privacyBody({ identity: { business_name: 'Pine Bakery' }, settings: { blocks: [{ type: 'booking', title: 'Book' }] } }, 'December 13, 2026', { formEndpoint: '', bookEndpoint: 'https://x/book' });

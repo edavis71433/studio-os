@@ -229,7 +229,8 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   // builder list item 179: and the client's own first name, from the studio's record
   // of them, so Home greets the person and not their sign-in. Read beside the brand.
   // builder 729: a past client's portal (read-only, then closed), and a deleted customer's (closed at once); never for the studio inside
-  const phaseP = !isAgency && !isOperator && !scopedName && !seat && !worksOnSite && role === 'business_owner' && site.client_id ? import('../lib/portal_closing.ts').then(async (m) => {
+  // review of PR 705, S4: a Co-owner (a business_owner seat) sees the same closed or read-only page
+  const phaseP = !isAgency && !isOperator && !scopedName && (!seat || seat.role === 'business_owner') && !worksOnSite && role === 'business_owner' && site.client_id ? import('../lib/portal_closing.ts').then(async (m) => {
     const f = await m.portalPhaseFor(site);
     if (f.phase.state !== 'closed' && f.phase.state !== 'read_only') return null;
     const w = await m.studioWords(f.studioSiteId);
