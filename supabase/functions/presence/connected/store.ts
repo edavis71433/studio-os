@@ -157,7 +157,7 @@ export async function markStatus(siteId: string, providerKey: string, status: Co
       await raiseNotice({
         siteId, clientId, kind: 'connection_expired', period: connExpiredPeriod(providerKey, Date.now()),
         headline: `${label} hasn’t updated for a few days`,
-        body: 'Google didn’t answer our last few reads. We try again every night, so you don’t need to do anything. Nothing on your website changed.',
+        body: `${label} didn’t answer our last few reads. We try again every night, so you don’t need to do anything. Nothing on your website changed.`,
       });
       return;
     }
