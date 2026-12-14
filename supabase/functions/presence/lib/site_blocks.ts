@@ -2570,7 +2570,7 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .appt-cta{margin-top:14px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 @media(max-width:620px){.gallery{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
-.block h1,.block h2,.block h3,.block p,.block li,.block dd,.block td,.block th,.block figcaption,.block blockquote{overflow-wrap:anywhere}
+.block-accordion,.block-areas,.block-cards,.block-certs,.block-columns,.block-cta,.block-events,.block-features,.block-imgtext,.block-linklist,.block-map,.block-pricing,.block-process,.block-progress,.block-reviews,.block-reviews-wall,.block-richtext,.block-spotlight,.block-stack,.block-stats,.block-table,.block-tabs,.block-team,.block-titleonly{overflow-wrap:anywhere}
 .gallery .ga{margin:0}
 .gallery .ga img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block}
 .gallery .ga figcaption{font-size:.85rem;color:var(--soft);margin-top:5px}

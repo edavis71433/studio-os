@@ -117,7 +117,8 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
   const badge = renderSiteBlocks(validateBlocks([{ type: 'reviews', rating: 5, count: 1 }]), { esc, attr, safeHref }).map((x) => x.html).join('');
   ok('B773: a rating badge with one review says "1 review"', /from 1 review(?!s)/.test(badge), badge.slice(0, 200));
-  ok('B773: long words and email addresses wrap on a phone instead of running past its edge', /\.block p,[^{]*\{overflow-wrap:anywhere\}/.test(BLOCK_CSS));
+  // set on each text section's own class (overflow-wrap is inherited), so no template's own markup is touched
+  ok('B773: long words and email addresses wrap on a phone instead of running past its edge', /\.block-cta,[^{]*\.block-richtext,[^{]*\{overflow-wrap:anywhere\}/.test(BLOCK_CSS) && !/\.block p[,{]/.test(BLOCK_CSS));
   ok('B763: a gallery on a phone shows two photos a row (140 px each at least), as its sizes expect', /@media\(max-width:620px\)\{\.gallery\{grid-template-columns:repeat\(auto-fill,minmax\(140px,1fr\)\)\}\}/.test(BLOCK_CSS));
 }
 
