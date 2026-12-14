@@ -527,6 +527,22 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
   return { notice: fresh, already: outcome === 'exists', emailed, receipted, ticked, moved, link_off: linkOff };
 }
 
+/** PR 704 review, S4: a subscription Stripe took money for, with nothing here to set up, is raised on the platform
+ *  studio's Needs you (AGENCY_SITE_ID), once per Stripe id, not only written to the log: with Stripe told "ok" it
+ *  would never be heard of again. */
+async function raiseStraySubscription(stripeId: string, what: string): Promise<void> {
+  try {
+    const own = String(Deno.env.get('AGENCY_SITE_ID') || '').trim();
+    if (!/^[0-9a-f-]{36}$/.test(own) || !stripeId) { console.error(`[billing-sync] a stray subscription (${stripeId || '?'}) could not be raised on Needs you (no AGENCY_SITE_ID)`); return; }
+    const st = await svc(`presence_sites?id=eq.${own}&select=client_id&limit=1`);
+    const clientId = String((st.json as any[] | null)?.[0]?.client_id || '');
+    if (!clientId) return;
+    await raiseNotice({ siteId: own, clientId, kind: 'invoice_void_paid', period: `straysub:${stripeId}`.slice(0, 200),
+      headline: 'A subscription was paid, and nothing was set up for it',
+      body: `${what} Self-serve sign-up is closed, so Studio OS set nothing up for it. Look it up in Stripe (${stripeId.slice(0, 80)}): refund it, or set the client up by hand.` });
+  } catch { /* the log line stands */ }
+}
+
 async function handleBillingSync(req: Request, cors: Record<string, string>): Promise<Response> {
   if (!BILLING_SYNC_SECRET || !timingSafeEqual(req.headers.get('x-commerce-secret') || '', BILLING_SYNC_SECRET)) {
     return json({ error: 'forbidden' }, 403, cors);
@@ -556,6 +572,7 @@ async function handleBillingSync(req: Request, cors: Record<string, string>): Pr
     // example-data branch is gone; the event is acknowledged and said in the log.
     if (type === 'checkout.session.completed' && String(obj.mode || '') === 'subscription') {
       console.warn(`[billing-sync] a subscription checkout completed (session ${String(obj.id || '?')}), but self-serve sign-up is closed: nothing provisioned`);
+      await raiseStraySubscription(String(obj.subscription?.id || obj.subscription || obj.id || ''), 'A subscription checkout was paid.');   // PR 704 review, S4
       return json({ data: { ignored: true, reason: 'signup_closed' } }, 200, cors);
     }
 
@@ -576,6 +593,7 @@ async function handleBillingSync(req: Request, cors: Record<string, string>): Pr
           // a subscription for a client with no plan row: with sign-up closed nothing makes one here (sales item 362);
           // the studio's own New site does. Said in the log, never a workspace made on the side
           console.error(`[billing-sync] ${type} for client=${clientId}, who has no plan row: nothing provisioned (self-serve sign-up is closed)`);
+          await raiseStraySubscription(String(patch.stripe_subscription_id || ''), 'A subscription is running in Stripe for a client with no plan here.');   // PR 704 review, S4
         } else {
           // Upgrade/downgrade that CHANGES edition → re-provision (idempotent):
           // Monitor→Presence provisions hosting + flips edition; Presence→Monitor

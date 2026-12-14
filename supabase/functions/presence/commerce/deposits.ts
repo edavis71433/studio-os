@@ -209,7 +209,7 @@ export async function openDepositPage(appt: any, p: { service: string; when: str
   // a minute over Stripe's shortest, for the trip there, on a whole minute: a second try in the same minute is
   // the same ask under the same key (commerce/stripe.ts puts the minute in it), and one a minute later a new key
   // (sales item 344, L03 #12: the time in seconds changed, so Stripe refused the second try for a day)
-  const expiresAt = Math.floor(Date.now() / 60_000) * 60 + (HOLD_MINUTES + 1) * 60;
+  const expiresAt = Math.floor(Date.now() / 60_000) * 60 + (HOLD_MINUTES + 2) * 60;   // PR 704 review N1: two minutes over, so the whole-minute floor never comes under Stripe's 30
   try {
     const s = await createDepositSession({
       account: String(appt.deposit_account), appointmentId: String(appt.id), siteId: String(appt.site_id),

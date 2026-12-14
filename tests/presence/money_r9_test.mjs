@@ -14,6 +14,7 @@ Deno.env.set('STRIPE_SECRET', 'sk_test_fake_r9');
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('SITE_URL', 'https://app.example');
 Deno.env.set('APPROVAL_SECRET', 'approval-secret-r9');
+Deno.env.set('BILLING_SYNC_SECRET', 'sync-secret-r9');   // PR 704 review S4: the billing route is driven below
 const UNIQUE = { presence_plan_notices: [['client_id', 'kind', 'period']] };   // more keys are added below, as a migration adds them
 const db = installFakePostgrest({ unique: UNIQUE });
 
@@ -367,15 +368,19 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   const listRow = todoListFromTasks({ id: LIST, name: 'Launch', now: '2026-12-10T18:00:00Z', tasks: [{ title: 'Send the logo files', created_at: '2026-12-01T00:00:00Z' }, { title: 'Book the photo shoot', created_at: '2026-12-02T00:00:00Z' }] });
   let wrote = false;
   try { if (writeReservedJson) wrote = await quiet(() => writeReservedJson(STUDIO.id, RESERVED_NAMES.todoLists, [listRow], 'owner@studio.example')); } catch { wrote = false; }
-  if (wrote) {
-    const apply = async () => res(await TT.handleDealTasksFromTemplate(req('POST', `/sales/deals/${DEAL}/tasks/from-template?today=2026-12-13`, { template_id: LIST }), site, owner, DEAL, cors));
-    const a1 = await quiet(apply), a2 = await quiet(apply);
-    ok('342 (L16 #19e): the same saved list added twice in a row adds it once (was twice)', a1.status === 201 && a2.status === 200 && a2.body?.data?.already === true && db.tables.presence_deal_tasks.length === 2, JSON.stringify({ a1: [a1.status, a1.body], a2: [a2.status, a2.body], n: db.tables.presence_deal_tasks.length }));
-  } else ok('342 (L16 #19e): a repeat of the same list within two minutes is the first one again', /every to-do of the list already open there, just made/.test(read('supabase/functions/presence/routes/todo_templates.ts')));
+  const apply = async () => res(await TT.handleDealTasksFromTemplate(req('POST', `/sales/deals/${DEAL}/tasks/from-template?today=2026-12-13`, { template_id: LIST }), site, owner, DEAL, cors));
+  const a1 = wrote ? await quiet(apply) : null, a2 = wrote ? await quiet(apply) : null;
+  ok('342 (L16 #19e): the same saved list added twice in a row adds it once (was twice)', wrote && a1.status === 201 && a2.status === 200 && a2.body?.data?.already === true && db.tables.presence_deal_tasks.length === 2, JSON.stringify({ wrote, a1: a1 && [a1.status, a1.body], a2: a2 && [a2.status, a2.body], n: db.tables.presence_deal_tasks.length }));
   // the rest, in the code: the free report unlock, an email from a record, the visit note, AI help's day, a pitch pack's step
-  const unlock = read('supabase/functions/unlock-report/handler.ts'), mail = read('supabase/functions/presence/routes/record_email.ts'), visit = read('supabase/functions/presence/routes/visit_source.ts'), ai = read('supabase/functions/presence/routes/sales_ai.ts'), pack = read('supabase/functions/presence/routes/pitch_pack.ts'), pp = read('prospects.html');
+  const unlock = read('supabase/functions/unlock-report/handler.ts'), visit = read('supabase/functions/presence/routes/visit_source.ts'), ai = read('supabase/functions/presence/routes/sales_ai.ts'), pack = read('supabase/functions/presence/routes/pitch_pack.ts'), pp = read('prospects.html');
   ok('342 (L16 #15): the free report is unlocked first (a guarded write), then the lead is saved', /patchReturning\(`tool_reports\?id=eq\.\$\{enc\(reportId\)\}&unlocked=not\.is\.true&select=id`/.test(unlock) && unlock.indexOf('patchReturning(`tool_reports') < unlock.indexOf("insert('tool_leads'"));
-  ok('342 (L14 #15g): an email from a record is claimed once (a second press within minutes sends nothing)', /raiseNoticeDetailed\(\{ siteId: site\.id, clientId: String\(site\.client_id\), kind: 'deal_followup', period: onceKey/.test(mail) && /claimed === 'exists'/.test(mail) && /await giveBack\(\);\s*return json\(\{ error: 'not_sent'/.test(mail));
+  {
+    const RE = await import(`${P}/routes/record_email.ts`);
+    seed({ tables: { presence_sent_emails: [], presence_person_events: [] } });
+    const send = async () => res(await RE.handleRecordEmail(req('POST', '/sales/email', { deal_id: DEAL, subject: 'Your launch date', body: 'Hi Riley, we go live on Monday.' }), site, owner, cors));
+    const e1 = await quiet(send), e2 = await quiet(send);
+    ok('342 (L14 #15g): the same email from a record pressed twice goes once; the second press hears it went (was two emails)', e1.status === 200 && e1.body?.data?.sent === true && e2.status === 200 && e2.body?.data?.again === true && world.mail.length === 1, JSON.stringify({ e1: [e1.status, e1.body?.error], e2: [e2.status, e2.body?.data], mails: world.mail.length }));
+  }
   ok('342 (L16 #19f): the visit note is merged in the database, never written over the enquiry’s fields', /svc\('rpc\/presence_note_visit'/.test(visit) && /fields->>__visit=is\.null/.test(visit) && /create or replace function public\.presence_note_visit/.test(mig));
   ok('342 (L15 #19f): AI help holds its place in the day before the call', /subject: 'hold'/.test(ai) && /now > AI_DAY_LIMIT/.test(ai) && (ai.match(/principal, g\.hold\)/g) || []).length === 4);
   ok('342 (L13 #10b, 27 #8a): a pitch pack’s step is claimed, and a closed box stops its build', /updated_at=eq\.\$\{encodeURIComponent\(String\(pack\.updated_at \|\| ''\)\)\}&select=id/.test(pack) && /busy: true/.test(pack) && /const id=PACK_ID,run=PACK_RUN,mine=\(\)=>run===PACK_RUN&&\$\('packDlg'\)\.open;/.test(pp));
@@ -472,8 +477,17 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('362 (L02 #11): the billing check reads the database’s and Stripe’s way of writing one moment as the same (was “corrected” every run)', ES.sameMoment?.('2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00.000Z') === true && ES.sameMoment?.('2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z') === false && ES.sameMoment?.(null, '') === true && ES.sameMoment?.(null, '2026-12-01T00:00:00Z') === false && /if \(!sameMoment\(stored\.current_period_end, patch\.current_period_end\)\) diffs\.push\('current_period_end'\);/.test(read('supabase/functions/presence/commerce/entitlement_sync.ts')));
   const lat = CAT.evaluateChange('cms_only', 'business_os_only');
   ok('362 (L02 #19e): Website to Business tools is lateral, as the editions say, and waits for the renewal (was an upgrade, right away, prorated)', CAT.changeKind('cms_only', 'business_os_only') === 'lateral' && CAT.changeKind('business_os_only', 'cms_only') === 'lateral' && lat.timing === 'at_renewal' && CAT.changeKind('presence_monitor', 'presence') === 'upgrade', JSON.stringify(lat));
-  const cm = read('supabase/functions/presence/routes/commerce.ts');
-  ok('362 (L12 opt-c): the closed sign-up’s provisioning branch is gone: a subscription checkout provisions nothing', /reason: 'signup_closed'/.test(cm) && !/seedExampleData\(prov\.siteId\)/.test(cm) && !/entitlement not there yet \(event race\) → provision to create it/.test(cm));
+  {
+    const C = await import(`${P}/routes/commerce.ts`);
+    Deno.env.set('AGENCY_SITE_ID', STUDIO.id);
+    seed({ tables: { presence_entitlements: [], clients: [] } });
+    const ev = { type: 'checkout.session.completed', object: { id: 'cs_test_r9stray0001', mode: 'subscription', subscription: 'sub_r9stray0001', customer: 'cus_r9', metadata: { client_id: '22222222-2222-4222-8222-22222222222f', plan: 'presence' } } };
+    const sync = await quiet(async () => res(await C.handleCommerce(new Request('https://fn.test/functions/v1/presence/commerce/billing-sync', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-commerce-secret': 'sync-secret-r9' }, body: JSON.stringify(ev) }), '/commerce/billing-sync', 'POST', owner, cors)));
+    Deno.env.delete('AGENCY_SITE_ID');
+    const stray = db.tables.presence_plan_notices.find((n) => n.period === 'straysub:sub_r9stray0001');
+    ok('362 (L12 opt-c): a paid subscription checkout sets nothing up now that sign-up is closed (was a workspace and example data)', sync.status === 200 && sync.body?.data?.reason === 'signup_closed' && !db.tables.presence_entitlements.length && !(db.tables.presence_sites || []).some((x) => x.id !== STUDIO.id), JSON.stringify({ status: sync.status, body: sync.body }));
+    ok('S4: …and it is raised on the studio’s Needs you, once per Stripe id, never only in a log', !!stray && stray.kind === 'invoice_void_paid' && stray.client_id === STUDIO.client_id && /nothing was set up/.test(stray.headline), JSON.stringify(stray));
+  }
   // 04 #15: Send again after a failed pay link, with a cost riding on the invoice
   seed({ tables: { presence_customer_costs: [{ id: '66666666-6666-4666-8666-66666666667a', site_id: STUDIO.id, deal_id: DEAL, label: 'Stock photos', amount_cents: 2000, bill: true, invoice_id: null, spent_on: '2026-12-10', deleted_at: null, created_at: '2026-12-10T18:00:00Z' }] } });
   world.stripeFail = (method, path) => method === 'POST' && path === 'payment_links';
