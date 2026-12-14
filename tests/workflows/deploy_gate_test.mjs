@@ -403,39 +403,45 @@ ok('rollback stamps the server with the commit it put back, before it redeploys 
   && ROLLBACK.includes(`sed -i "s/^export const BUILD = 'dev';$/export const BUILD = '\${sha:0:8}';/" "$f"`));
 
 // ── Builder item 756: after a release and an undo, the Stripe webhook and the report unlock ──
-// are asked too: a read answers 405, an unsigned post to the webhook 400, a post naming no report
-// 404. The step runs here with a stand-in curl, for each way the functions could answer.
-const payStep = (wf) => wf.match(/- name: Smoke test — the Stripe webhook and the report unlock answer and refuse\n {8}env:\n {10}PROJECT_REF: .*\n {8}run: \|\n((?: {10}.*\n)+)/)?.[1];
+// answer a read with 405 (they take posts alone). Only reads: nothing is posted to a live function
+// from a release (the coordinator's review of PR 701: a post could raise an alarm or a notice).
+// Three tries, 5 seconds apart, so a cold start can't fail a release. The step runs here with a
+// stand-in curl, for each way the functions could answer.
+const payStep = (wf) => wf.match(/- name: Smoke test — the Stripe webhook and the report unlock answer\n {8}env:\n {10}PROJECT_REF: .*\n {8}run: \|\n((?: {10}.*\n)+)/)?.[1];
 ok('deploy and rollback both ask the Stripe webhook and the report unlock, line for line', !!payStep(DEPLOY) && payStep(DEPLOY) === payStep(ROLLBACK));
-ok('…after the Free Tools check in each', DEPLOY.indexOf('report unlock answer and refuse') > DEPLOY.indexOf('Free Tools smoke passed') && ROLLBACK.indexOf('report unlock answer and refuse') > ROLLBACK.indexOf('Free Tools smoke passed'));
+ok('…after the Free Tools check in each', DEPLOY.indexOf('the report unlock answer\n') > DEPLOY.indexOf('Free Tools smoke passed') && ROLLBACK.indexOf('the report unlock answer\n') > ROLLBACK.indexOf('Free Tools smoke passed'));
+ok('…with reads only: nothing is posted to a live function from a release', !!payStep(DEPLOY) && !/-X POST|-d /.test(payStep(DEPLOY)));
 {
   const pdir = await Deno.makeTempDir({ prefix: 'pay-smoke-test-' });
   await Deno.writeTextFile(`${pdir}/step.sh`, (payStep(DEPLOY) || 'exit 9').replace(/^ {10}/gm, ''));
-  // the stand-in answers by address and method from ${pdir}/answers: "<method> <function> <code>"
+  // the stand-in answers each function from ${pdir}/answers, "<function> <code>,<code>,…", one code per
+  // try in turn (the last one again after that); DOWN is a connection that fails
   await Deno.writeTextFile(`${pdir}/curl`, `#!/bin/bash
 m=GET; url=""
 while [ $# -gt 0 ]; do case "$1" in -X) m="$2"; shift ;; -o|-w|--max-time|-H|-d) shift ;; -*) ;; *) url="$1" ;; esac; shift; done
 fn=\${url##*/}; echo "$m $fn" >> "${pdir}/calls"
-code=$(awk -v m="$m" -v f="$fn" '$1==m && $2==f {print $3}' "${pdir}/answers")
-[ "$code" = DOWN ] && exit 7
+n=$(grep -c " $fn$" "${pdir}/calls")
+codes=$(awk -v f="$fn" '$1==f {print $2}' "${pdir}/answers")
+code=$(echo "$codes" | tr ',' '\n' | sed -n "\${n}p"); [ -z "$code" ] && code=$(echo "$codes" | tr ',' '\n' | tail -n 1)
+[ "$code" = DOWN ] && { printf '000'; exit 7; }
 printf '%s' "\${code:-500}"
 `);
   await Deno.chmod(`${pdir}/curl`, 0o755);
   const run = async (answers) => {
     await Deno.writeTextFile(`${pdir}/answers`, answers.join('\n') + '\n');
     await Deno.remove(`${pdir}/calls`).catch(() => {});
-    const { code, stdout } = await new Deno.Command('bash', { args: ['-e', `${pdir}/step.sh`], stdout: 'piped', stderr: 'null', clearEnv: true, env: { PATH: `${pdir}:${Deno.env.get('PATH')}`, PROJECT_REF: 'prodref' } }).output();
+    const { code, stdout } = await new Deno.Command('bash', { args: ['-e', `${pdir}/step.sh`], stdout: 'piped', stderr: 'null', clearEnv: true, env: { PATH: `${pdir}:${Deno.env.get('PATH')}`, PROJECT_REF: 'prodref', SMOKE_PAUSE_SECONDS: '0' } }).output();
     return { code, log: new TextDecoder().decode(stdout), calls: (await Deno.readTextFile(`${pdir}/calls`).catch(() => '')).trim().split('\n').filter(Boolean) };
   };
-  const UP = ['GET stripe-webhook 405', 'POST stripe-webhook 400', 'GET unlock-report 405', 'POST unlock-report 404'];
-  let r = await run(UP);
-  ok('both up and refusing as they should: passed, four calls', r.code === 0 && r.calls.length === 4 && r.log.includes('report unlock smoke passed'), r.log.trim());
-  r = await run(['GET stripe-webhook 503', ...UP.slice(1)]);
-  ok('a webhook that didn\'t start (503) fails the release, and says which', r.code === 1 && /stripe-webhook expected 405 for a read, got 503/.test(r.log));
-  r = await run(['GET stripe-webhook 405', 'POST stripe-webhook 200', ...UP.slice(2)]);
-  ok('a webhook that takes an unsigned post fails the release', r.code === 1 && /expected 400 for a post with no Stripe signature, got 200/.test(r.log));
-  r = await run([...UP.slice(0, 2), 'GET unlock-report DOWN', UP[3]]);
-  ok('an unlock that doesn\'t answer at all fails the release (got 000)', r.code === 1 && /unlock-report expected 405 for a read, got 000/.test(r.log));
+  let r = await run(['stripe-webhook 405', 'unlock-report 405']);
+  ok('both up: passed, one read each and no post', r.code === 0 && r.calls.join() === 'GET stripe-webhook,GET unlock-report' && r.log.includes('report unlock smoke passed'), r.log.trim());
+  r = await run(['stripe-webhook 503,405', 'unlock-report 405']);
+  ok('a webhook starting cold (503, then 405) passes on its second try', r.code === 0 && r.calls.filter((c) => c.endsWith('stripe-webhook')).length === 2 && r.log.includes('Not yet: stripe-webhook answered 503'), r.log.trim());
+  r = await run(['stripe-webhook 503', 'unlock-report 405']);
+  ok('a webhook that doesn\'t answer in three tries fails the step, and says which', r.code === 1 && r.calls.filter((c) => c.endsWith('stripe-webhook')).length === 3 && /stripe-webhook expected 405 for a read, got 503 after 3 tries/.test(r.log), r.log.trim());
+  r = await run(['stripe-webhook 405', 'unlock-report DOWN']);
+  ok('an unlock that doesn\'t answer at all fails the step (got 000)', r.code === 1 && /unlock-report expected 405 for a read, got 000 after 3 tries/.test(r.log), r.log.trim());
+  ok('…and no try ever posts', !r.calls.some((c) => c.startsWith('POST')));
   await Deno.remove(pdir, { recursive: true });
 }
 
