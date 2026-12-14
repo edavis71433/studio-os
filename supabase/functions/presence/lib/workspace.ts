@@ -5,6 +5,7 @@
 // (today's behavior), so nothing regresses. Only an explicit client_reviewer
 // membership narrows the view. Never touches tenant isolation (still site-scoped).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
+import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: every call out has a time limit
 import { svc } from './db.ts';
 import { authUser, orValue, provenEmail } from '../../_shared/auth.ts';
 import type { SiteRole } from './site_roles.ts';
@@ -211,7 +212,7 @@ export const inviteDeps = {
     const base = Deno.env.get('SUPABASE_URL') || '', key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     if (!base || !key) return false;
     try {
-      const r = await fetch(`${base}/auth/v1/admin/users`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, email_confirm: true }) });
+      const r = await fetchT(`${base}/auth/v1/admin/users`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, email_confirm: true }) });
       return r.ok;
     } catch { return false; }
   },
