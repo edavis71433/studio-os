@@ -234,7 +234,7 @@ export function scheduleDecision(scheduledAtInput: unknown, nowIso: string):
 const RECIPIENT_CAP = 5000;   // MVP bound: a single broadcast reaches at most this many
 
 /** Sales item 353: up to RECIPIENT_CAP rows of an audience, a page at a time. A read returns 1,000
- *  rows at most, so `limit=5000` read the first 1,000 and left the rest out without a word. All or
+ *  rows at most, so a read asking for 5,000 got the first 1,000 and left the rest out without a word. All or
  *  nothing: null when any page fails. */
 export async function audienceRead(path: string, order = 'created_at,id'): Promise<any[] | null> {
   const r = await svcPages(path, order, 1000, Math.ceil(RECIPIENT_CAP / 1000)).catch(() => null);
