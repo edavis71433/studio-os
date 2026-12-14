@@ -276,6 +276,16 @@ test.describe('G6 — the older survey page sends once and says saved only when 
     await expect(page.locator('#studioName')).toHaveText('Brightline Studio');
     await expect(page).toHaveTitle('How did it go? | Brightline Studio');
   });
+  test('a studio read that hangs never holds the thanks back: it shows in a few seconds, with no review button', async ({ page }) => {
+    await page.route(STUDIO, () => { /* never answered */ });
+    await page.route(SURVEY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, saved: true, emailed: true }) }));
+    await page.route(OLD, (route) => route.fulfill({ status: 500, body: '{}' }));
+    await page.goto('/project-survey.html?c=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    await page.getByRole('button', { name: '5 stars' }).click();
+    await page.locator('#sendBtn').click();
+    await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible({ timeout: 6000 });
+    await expect(page.getByRole('link', { name: 'Leave a Google review →' })).toBeHidden();
+  });
   test('a studio with no review link: plain thanks, and its own email if the alert didn’t go', async ({ page }) => {
     await page.route(STUDIO, (route) => route.fulfill(studio({ name: 'Brightline Studio', email: 'hello@brightline.example' })));
     await page.route(SURVEY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, saved: true, emailed: false }) }));

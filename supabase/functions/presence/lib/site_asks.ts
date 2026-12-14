@@ -17,9 +17,10 @@ export async function readSiteAsks(siteId: string, startMs: number, endMs: numbe
   const until = endMs !== null && Number.isFinite(endMs) ? `&created_at=lt.${encodeURIComponent(new Date(endMs).toISOString())}` : '';
   const [enquiries, bookings] = await Promise.all([
     svcCount(`presence_form_submissions?site_id=eq.${siteId}&spam=is.false&created_at=gte.${since}${until}`),
-    // builder item 744 (review L08 #3): only bookings asked for on the website, and not the ones
-    // cancelled or turned down; a booking the owner typed in is not something the site brought in
-    svcCount(`presence_appointments?site_id=eq.${siteId}&source=eq.website&status=not.in.(canceled,dismissed)&created_at=gte.${since}${until}`),
+    // builder item 744 (review L08 #3): only bookings asked for on the website that stand: pending,
+    // confirmed or completed (migration 0383's statuses). Not one the owner typed in, a cancelled
+    // one, a hold whose deposit wasn't paid, or a no-show.
+    svcCount(`presence_appointments?site_id=eq.${siteId}&source=eq.website&status=in.(pending,confirmed,completed)&created_at=gte.${since}${until}`),
   ]);
   return enquiries === null || bookings === null ? null : { enquiries, bookings };
 }

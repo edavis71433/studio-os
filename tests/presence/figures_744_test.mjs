@@ -2,6 +2,8 @@
 //    L14 #10, L16 #9, L03 #15c, L10 #17g, L02 #12d): figures on the builder's screens are true ──
 //   deno run --allow-read --allow-env tests/presence/figures_744_test.mjs
 for (const [k, v] of Object.entries({ SUPABASE_URL: 'http://stub.local', SERVICE_ROLE_KEY: 'SERVICE-KEY', SUPABASE_ANON_KEY: 'ANON-KEY' })) Deno.env.set(k, v);
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-12-13T17:00:00Z');   // 9 AM Pacific on Dec 13
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); if (!p) console.log(`FAIL  ${n}${note ? ' — ' + note : ''}`); };
 
@@ -23,11 +25,29 @@ const SITE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 // ── L08 #3: bookings the website brought in ──
 {
   const { readSiteAsks } = await import(`${P}/lib/site_asks.ts`);
-  reads = [];
-  await readSiteAsks(SITE, Date.parse('2026-12-01T00:00:00Z'));
-  const q = reads.find((r) => r.includes('presence_appointments')) || '';
-  ok('bookings counted are only the ones asked for on the website', /source=eq\.website/.test(q), q);
-  ok('…and not cancelled or turned down', /status=not\.in\.\(canceled,dismissed\)/.test(q), q);
+  // every status a booking can have (migration 0383), from the website and typed in by the owner
+  const appts = [
+    ['website', 'pending'], ['website', 'confirmed'], ['website', 'completed'],
+    ['website', 'canceled'], ['website', 'held'], ['website', 'no_show'],
+    ['owner', 'confirmed'], ['owner', 'completed'],
+  ].map(([source, status], i) => ({ id: `a${i}`, site_id: SITE, source, status, created_at: '2026-12-05T18:00:00Z' }));
+  const keep = (row, params) => [...params.entries()].every(([k, v]) => {
+    if (['select', 'limit', 'order'].includes(k)) return true;
+    if (v.startsWith('eq.')) return String(row[k]) === v.slice(3);
+    if (v.startsWith('in.(')) return v.slice(4, -1).split(',').includes(String(row[k]));
+    if (v.startsWith('not.in.(')) return !v.slice(8, -1).split(',').includes(String(row[k]));
+    if (v.startsWith('gte.')) return String(row[k]) >= v.slice(4);
+    if (v.startsWith('lt.')) return String(row[k]) < v.slice(3);
+    return true;
+  });
+  answer = (q, init) => {
+    const u = new URL('http://stub.local' + q);
+    if (u.pathname.endsWith('/presence_appointments') && (init.method || 'GET').toUpperCase() === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': `*/${appts.filter((r) => keep(r, u.searchParams)).length}` } });
+    return null;
+  };
+  const asks = await readSiteAsks(SITE, Date.parse('2026-12-01T00:00:00Z'));
+  answer = () => null;
+  ok('bookings are those asked for on the website that stand: pending, confirmed, completed', asks && asks.bookings === 3, JSON.stringify(asks));
 }
 
 // ── L10 #3: each source by its own name ──
@@ -73,9 +93,19 @@ const SITE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 
 // ── L14 #10: the client's project report reads the newest event THEY can see ──
 {
-  const src = Deno.readTextFileSync(new URL(`${P}/routes/projects.ts`, import.meta.url));
-  const report = src.slice(src.indexOf('export async function handleProjectReport'), src.indexOf('export async function handleProjectsProgress'));
-  ok('the client’s report asks for client-visible events, so an internal newest one doesn’t hide theirs', /presence_project_events\?[^`]*\$\{studio \? '' : '&client_visible=is\.true'\}/.test(report), report.slice(report.indexOf('presence_project_events'), report.indexOf('presence_project_events') + 200));
+  const { handleProjectReport } = await import(`${P}/routes/projects.ts`);
+  const PROJECT = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+  answer = (q) => {
+    if (q.includes('/presence_projects?')) return reply([{ id: PROJECT, site_id: SITE, name: 'Spring refresh', status: 'active', client_visible: true, start_date: '2026-11-01', target_date: '2026-12-31' }]);
+    // the newest event is the studio's own note; the client's newest is older
+    if (q.includes('/presence_project_events?')) return reply(q.includes('client_visible=is.true') ? [{ created_at: '2026-12-01T18:00:00Z', client_visible: true }] : [{ created_at: '2026-12-10T18:00:00Z', client_visible: false }]);
+    return null;
+  };
+  const client = { kind: 'client', userId: 'u-client', email: 'client@cedar.example', member: { site_id: SITE, role: 'client_reviewer' } };
+  const res = await handleProjectReport(new Request(`http://stub.local/projects/${PROJECT}/report`), 'jwt-client', { id: SITE }, client, PROJECT, {});
+  const rep = await res.json().catch(() => null);
+  answer = () => null;
+  ok('the client’s report shows their own last activity when the newest event is the studio’s', res.status === 200 && JSON.stringify(rep?.data?.summary || {}).includes('2026-12-01') && !JSON.stringify(rep?.data || {}).includes('2026-12-10'), JSON.stringify(rep).slice(0, 300));
 }
 
 // ── L16 #9: a saved AI picture is recorded at its own size in bytes ──
@@ -85,9 +115,18 @@ const SITE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
   answer = (q) => q.startsWith('/storage/') ? reply({ Key: 'x' }) : (q.includes('presence_visual_plans') ? reply([{ id: 'p1' }]) : null);
   const vars = await attachVariations(SITE, 'p1', [png], 'gpt-image-1', 1600, 900);
   ok('the variation keeps the picture’s own size and its bytes', vars[0] && vars[0].width === 1536 && vars[0].height === 1024 && vars[0].bytes === 4000, JSON.stringify(vars[0]));
-  const store = Deno.readTextFileSync(new URL(`${P}/visual/store.ts`, import.meta.url));
-  ok('…and the library row takes those bytes, never 0', !/bytes:\s*0\s*\}/.test(store));
   answer = () => null;
+  const { promoteToLibrary } = await import(`${P}/visual/store.ts`);
+  let mediaRow = null;
+  answer = (q, init) => {
+    const m = (init.method || 'GET').toUpperCase();
+    if (q.includes('/presence_visual_plans?') && m === 'PATCH') return reply([{ id: 'p1', site_id: SITE, status: 'approved', chosen_variation: vars[0].id, alt_text: 'The shop front', variations: vars }]);
+    if (q.includes('/presence_media') && m === 'POST') { mediaRow = JSON.parse(init.body); return reply([{ id: 'm1', ...mediaRow }], 201); }
+    return null;
+  };
+  const promoted = await promoteToLibrary(SITE, 'p1', { kind: 'client', userId: 'u1', email: 'owner@cedar.example' }).catch((e) => ({ ok: false, error: String(e) }));
+  answer = () => null;
+  ok('…and the library row takes those bytes, never 0', !!mediaRow && mediaRow.bytes === 4000 && mediaRow.width === 1536, JSON.stringify({ promoted, mediaRow }).slice(0, 300));
 }
 
 // ── L03 #15c: "Traffic is up" compares like periods ──
@@ -121,10 +160,15 @@ const SITE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
   ok('a publish late last night was "yesterday", not "today"', /last updated yesterday/.test(s), s);
   const s2 = publishingInsight([], '2026-12-13T16:00:00Z', Date.parse('2026-12-13T17:00:00Z'), 'month', la).sentence;
   ok('…one this morning is "today"', /last updated today/.test(s2), s2);
-  const page = Deno.readTextFileSync(new URL(`${P}/routes/insights_page.ts`, import.meta.url));
-  ok('the Insights page hands in the studio’s day', /publishingInsight\([^;]*todayIn\(/.test(page));
+  const { handleBusinessInsights } = await import(`${P}/routes/insights_page.ts`);
+  answer = (q) => (q.includes('/presence_publishes?') ? reply([{ created_at: '2026-12-13T07:00:00Z' }]) : null);
+  const ins = await handleBusinessInsights({ id: SITE, client_id: null, status: 'live', edition: 'presence', last_published_at: '2026-12-13T07:00:00Z', template_slug: 'business-classic', template_version: '1.0.0', custom_domain: null, netlify_site_id: null }, {});
+  const insText = JSON.stringify(await ins.json().catch(() => null));
+  answer = () => null;
+  ok('the Insights page says a publish at 11 PM last night was yesterday', /last updated yesterday/.test(insText), insText.slice(0, 300));
 }
 
+restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`${passed}/${results.length} passed`);
 if (passed !== results.length) Deno.exit(1);

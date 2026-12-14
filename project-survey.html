@@ -209,7 +209,8 @@
     // Only show the Google-review prompt when a REAL Place ID is configured —
     // otherwise a client would be sent to a broken review link. Round eight (review 21 #9): the
     // same for every rating; asking only 4 and 5 stars breaks Google's review rules.
-    await studioRead;
+    // review of PR 700: a read that hangs never holds the thanks back; past 3 seconds it shows without the review button
+    await Promise.race([studioRead, new Promise(function(r){ setTimeout(r, 3000); })]);
     var reviewReady = /^https:\/\//.test(STUDIO.review_url);
     if(reviewReady){
       document.getElementById("googleReviewLink").href = STUDIO.review_url;

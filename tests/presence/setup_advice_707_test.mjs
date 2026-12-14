@@ -9,6 +9,8 @@
 //   • the record for fakes sends no machine reports to the client's own inbox;
 //   • an email company we have no records for gets no sender record (v=spf1 ~all allows nobody),
 //     only the step to ask that company for theirs.
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-12-13T18:00:00Z');   // the move list's dates (a switch on Dec 1) are read against today
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); if (!p) console.log(`FAIL  ${n}${note ? ' — ' + note : ''}`); };
 
@@ -104,6 +106,7 @@ const proof = (html, codes = base.codes) => outsideSteps({ ...base, codes, old: 
   ok('a known company still gets its own sender record', /v=spf1 include:_spf\.google\.com/.test(JSON.stringify(EP.planEmailSetup('cedar.example', 'google_workspace'))));
 }
 
+restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`${passed}/${results.length} passed`);
 if (passed !== results.length) Deno.exit(1);

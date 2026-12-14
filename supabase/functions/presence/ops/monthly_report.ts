@@ -89,10 +89,31 @@ export function normalizeReportCopies(raw: unknown): { months: Record<string, Re
   }
   return { months };
 }
-/** The copies after `data`'s month went out: that month added, the newest REPORT_KEEP_MONTHS kept. Pure. */
+/** The most one kept month may hold, as JSON (review of PR 700). A real month is a few kB; one
+ *  fuller than this keeps its figures, loses the longest words and lists, and says so. */
+export const REPORT_COPY_MAX_BYTES = 12_000;
+const jsonBytes = (x: unknown) => new TextEncoder().encode(JSON.stringify(x)).length;
+/** The month as it is kept: whole when it fits REPORT_COPY_MAX_BYTES, else trimmed and marked. Pure. */
+export function trimReportCopy(d: ReportData, max = REPORT_COPY_MAX_BYTES): ReportData {
+  if (jsonBytes(d) <= max) return d;
+  const cut = (s: unknown, n: number) => String(s ?? '').slice(0, n);
+  const t: ReportData = {
+    ...d, trimmed: true,
+    siteName: cut(d.siteName, 120), address: cut(d.address, 200),
+    topPages: (d.topPages || []).slice(0, 5).map((p) => ({ ...p, path: cut(p.path, 120) })),
+    followed: (d.followed || []).slice(0, 10).map((f) => ({ ...f, term: cut(f.term, 80) })),
+    ai: d.ai ? { ...d.ai, engines: cut(d.ai.engines, 80), newlyNamed: d.ai.newlyNamed ? cut(d.ai.newlyNamed, 160) : null, questions: (d.ai.questions || []).slice(0, 10).map((q) => ({ ...q, q: cut(q.q, 160) })) } : null,
+    maps: d.maps ? { ...d.maps, phrase: cut(d.maps.phrase, 80), others: (d.maps.others || []).slice(0, 5).map((o) => ({ ...o, phrase: cut(o.phrase, 80) })) } : null,
+    drop: d.drop ? { ...d.drop, short: cut(d.drop.short, 160), sentence: cut(d.drop.sentence, 400), parts: (d.drop.parts || []).slice(0, 6), search: d.drop.search ? { ...d.drop.search, term: cut(d.drop.search.term, 80) } : null } : null,
+  };
+  if (jsonBytes(t) <= max) return t;
+  // still too long: the numbers in the boxes stay; the lists and the map go
+  return { ...t, topPages: t.topPages.slice(0, 3), followed: [], maps: null, ai: t.ai ? { ...t.ai, questions: [], newlyNamed: null } : null, drop: t.drop ? { ...t.drop, parts: [], search: null } : null };
+}
+/** The copies after `data`'s month went out: that month added (trimmed to fit), the newest REPORT_KEEP_MONTHS kept. Pure. */
 export function withReportCopy(raw: unknown, data: ReportData): { months: Record<string, ReportData> } {
   const { months } = normalizeReportCopies(raw);
-  months[data.month] = data;
+  months[data.month] = trimReportCopy(data);
   const keep = Object.keys(months).sort().reverse().slice(0, REPORT_KEEP_MONTHS);
   return { months: Object.fromEntries(keep.map((m) => [m, months[m]])) };
 }
@@ -157,6 +178,8 @@ export interface ReportData {
   // the site, from the same visit rows) with the month before's; and why visits fell, when they did
   contacts?: { calls: number; emails: number; prior: number | null } | null;
   drop?: VisitDrop | null;
+  /** item 699: a kept copy that was too long to keep whole (trimReportCopy); the PDF says so */
+  trimmed?: boolean;
 }
 /** Builder list item 185: the month's map rank grid. The first search with a scan that
  *  month is drawn; the others are a line each. */

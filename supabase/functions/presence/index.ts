@@ -473,7 +473,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   const calFeed = route.match(/^\/calendar\/feed\/([0-9a-f]{40})\.ics$/);
   if (calFeed && (method === 'GET' || method === 'HEAD')) {
     const { handleCalendarFeed } = await import('./routes/calendar.ts');
-    const res = await handleCalendarFeed(calFeed[1], req);   // builder item 690: with its limit
+    const res = await handleCalendarFeed(calFeed[1]);
     return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
   }
 

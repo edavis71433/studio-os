@@ -115,7 +115,9 @@ export async function handleSurveyResponse(req: Request, cors: Record<string, st
 // project-survey.html wrote in one studio's Google review link and email, though any studio can
 // send it. The page now asks here, with the link it was opened from: a signed link answers that
 // client's studio's name, its public email (Business details) and its Google listing's own review
-// link; anything else answers nothing, and the page then shows no review link and no address.
+// link. A link that finds no studio (the older unsigned links already in clients' inboxes, which
+// only the platform's own job sent) answers the platform's own studio (AGENCY_SITE_ID) the same
+// way; with that unset, nothing, and the page shows no review link and no address.
 /** A Google review link the page may show: Google's own hosts only. Pure. */
 export function googleReviewUrl(v: unknown): string {
   const s = String(v ?? '').trim();
@@ -141,8 +143,9 @@ export async function handleSurveyStudio(req: Request, cors: Record<string, stri
   if (!(await rateAllow(`survey:studio:ip:${clientIp(req)}`, 60, 600))) return json({ error: 'rate_limited' }, 429, cors);
   const none = json({ data: { name: '', email: '', review_url: '' } }, 200, cors);
   const link = await readSurveyLink(new URL(req.url).searchParams.get('c') || '');
-  if (link.kind !== 'signed') return none;
-  const studio = await surveyStudioSite(link.clientId).catch(() => null);
+  const own = link.kind === 'signed' ? await surveyStudioSite(link.clientId).catch(() => null) : null;
+  const platform = String(Deno.env.get('AGENCY_SITE_ID') || '').trim();
+  const studio = own || (/^[0-9a-f-]{36}$/.test(platform) ? platform : null);
   if (!studio) return none;
   const [brand, ident, gbp] = await Promise.all([
     import('../lib/email_brand.ts').then((m) => m.loadEmailBrand(studio)).catch(() => null),

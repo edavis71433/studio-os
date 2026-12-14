@@ -142,6 +142,8 @@ export function reportPdf(d: ReportData, o: { studioName: string; accent?: strin
     para(o.proposal.trim());
     para('Reply to our email and we’ll set it up.', 10, 'R', SOFT);
   }
+  // builder item 699 (review of PR 700): a kept month that was too long to keep whole says so
+  if (d.trimmed) { y -= 6; para('Some details of this month were too long to keep, so this copy of the report leaves them out.', 9, 'R', SOFT); }
   const total = pdf.pageCount;
   for (let p = 0; p < total; p++) pdf.onPage(p, () => pdf.textRight(R, 40, `${p + 1} of ${total}`, { size: 8, color: SOFT }));
   return pdf.bytes();

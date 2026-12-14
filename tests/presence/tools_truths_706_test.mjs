@@ -81,8 +81,21 @@ const { handler, scanDeps } = await import('../../supabase/functions/ai-visibili
   const checks = runChecks({ homeUrl: 'https://cedar.example/', pages: [home], disc, httpRedirect: true, broken: [], linksChecked: stats.checked, psi: { ok: false, reason: 'timeout' }, businessName: 'Cedar Salon', businessType: 'salon', city: 'Burbank' });
   const linkCheck = checks.find((c) => /internal links checked/.test(String(c.evidence || '')));
   ok('…so the report says 12 were checked, not 30', !!linkCheck && /^12 internal links checked/.test(linkCheck.evidence), linkCheck?.evidence);
-  const scan = Deno.readTextFileSync(new URL(`${T}/site_review/scan.ts`, import.meta.url));
-  ok('the scan passes the real count, not the list’s length', !/linksChecked:\s*linkList\.length/.test(scan));
+  // a whole scan: thirty links on the home page, and time runs out partway through checking them
+  const { runSiteReview } = await import(`${T}/site_review/scan.ts`);
+  let clock = 1_000_000, answered = 0;
+  const links = Array.from({ length: 30 }, (_, i) => `<a href="/p${i}/">Page ${i}</a>`).join(' ');
+  const HOME = `<!doctype html><html lang="en"><head><title>Cedar Salon, Burbank</title><meta name="description" content="Cuts and color in Burbank."></head><body><main><h1>Cedar Salon</h1><p>Cuts and color in Burbank. Call (818) 555-0140.</p>${links}</main></body></html>`;
+  const siteFetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if ((init.method || 'GET').toUpperCase() === 'HEAD') { clock += 1000; answered++; return new Response(null, { status: 200 }); }
+    if (u.pathname === '/') return new Response(HOME, { status: 200, headers: { 'content-type': 'text/html' } });
+    if (/^\/p\d+\/$/.test(u.pathname)) return new Response(`<html><head><title>${u.pathname}</title></head><body><h1>Page</h1></body></html>`, { status: 200, headers: { 'content-type': 'text/html' } });
+    return new Response('not found', { status: 404 });
+  };
+  const result = await runSiteReview({ url: 'https://cedar.example/', city: 'Burbank', businessType: 'salon' }, { guard: async () => {}, siteFetch, psiFetch: async () => new Response('{}', { status: 500 }), claudeFetch: async () => new Response('{}', { status: 500 }), now: () => clock });
+  const said = Number(/(\d+) internal links checked/.exec(JSON.stringify(result))?.[1]);
+  ok('a whole scan says how many links it really checked, not how many it meant to', result.ok && answered > 0 && answered < 30 && said === answered, `said ${said}, answered ${answered}`);
 }
 
 const passed = results.filter((r) => r.p).length;

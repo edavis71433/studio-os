@@ -179,6 +179,11 @@ export function leadAckHeading(name: unknown): string {
   const first = greetingName(name);
   return `Thanks for reaching out${first ? `, ${first}` : ''}`;
 }
+/** An address as a day bucket holds it: scrambled, never as written (as presence/lib/ratelimit.ts keeps its buckets). */
+async function scrambled(s: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`lead-day|${s}`)));
+  return [...d.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 /** One more against a daily ceiling (the rate_hit table, the UTC day as its window). Allowed when
  *  the count can't be read: the minute limiter still stands. */
 async function dayCeiling(bucket: string, max: number): Promise<boolean> {
@@ -530,7 +535,8 @@ serveWithRequestCors(async (req) => {
       if (!SB_SERVICE) return json({ error: 'no service key' }, 500, reqCors);
       // builder item 690: a filled trap field is a script, answered as a success with nothing written
       if (String(body._hp || '').trim()) return json({ ok: true }, 200, reqCors);
-      if (!(await dayCeiling(`lead:day:${clientIp(req)}`, LEAD_LIMITS.perAddressDay))) return json({ error: 'rate_limited', message: 'That’s a lot of messages from here today. Please email instead.' }, 429, reqCors);
+      const fromIp = clientIp(req);
+      if (fromIp !== 'unknown' && !(await dayCeiling(`lead:day:${await scrambled(fromIp)}`, LEAD_LIMITS.perAddressDay))) return json({ error: 'rate_limited', message: 'That’s a lot of messages from here today. Please email instead.' }, 429, reqCors);
       const lname    = String(body.name || '').slice(0, 200) || null;
       const lemail   = String(body.email || '').slice(0, 200) || null;
       const lphone   = String(body.phone || '').slice(0, 60) || null;

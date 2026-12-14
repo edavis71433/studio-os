@@ -8,6 +8,8 @@
 // No Supabase, no email leaves.
 for (const [k, v] of Object.entries({ SUPABASE_URL: 'http://stub.local', SERVICE_ROLE_KEY: 'SERVICE-KEY', SUPABASE_ANON_KEY: 'ANON-KEY', SITE_URL: 'https://app.example', RESEND_KEY: 're_test_unused', RESEND_INBOUND_DOMAIN: 'reply.example.com' })) Deno.env.set(k, v);
 
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-12-13T18:00:00Z');   // the shelf reads "now": visits older than six months, today's listing copy
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); if (!p) console.log(`FAIL  ${n}${note ? ' — ' + note : ''}`); };
 
@@ -98,9 +100,16 @@ const GBP = { rating: 4.8, review_count: 47, new_reviews: 5, unreplied_reviews: 
   ok('a copy read yesterday is', fresh('2026-12-04T07:02:00.000Z'));
   ok('three days to the minute is fresh, a minute more is not', fresh(new Date(now - 3 * 86_400_000).toISOString()) && !fresh(new Date(now - 3 * 86_400_000 - 60_000).toISOString()));
   ok('a copy with no date, or a broken one, is not fresh', !fresh(null) && !fresh('') && !fresh('soon') && typeof MR.listingFresh === 'function');
-  // the visit rows' six months, held equal to the clean-up's own number
-  const retention = await Deno.readTextFile(new URL(`${P}/ops/retention.ts`, import.meta.url));
-  ok('visits are kept as long as the clean-up keeps them', Number(/const VISITS_DAYS = (\d+)/.exec(retention)?.[1]) === MR.VISITS_KEPT_DAYS, String(MR.VISITS_KEPT_DAYS));
+  // the visit rows' six months, held equal to what the clean-up really deletes
+  const { runRetentionSweep } = await import(`${P}/ops/retention.ts`);
+  const deletes = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if ((init.method || 'GET').toUpperCase() === 'DELETE') deletes.push(decodeURIComponent(String(url))); return new Response(null, { status: 204 }); };
+  const sweptAt = new Date('2026-12-13T18:00:00Z');
+  await quiet(() => runRetentionSweep(sweptAt)).catch(() => null);
+  globalThis.fetch = realFetch;
+  const cut = /presence_visits\?ts=lt\.([0-9TZ:.\-]+)/.exec(deletes.find((d) => d.includes('presence_visits?ts=lt.')) || '')?.[1];
+  ok('visits are kept as long as the clean-up keeps them', !!cut && Math.round((sweptAt.getTime() - Date.parse(cut)) / 86_400_000) === MR.VISITS_KEPT_DAYS, `${cut} / ${MR.VISITS_KEPT_DAYS}`);
   const d = (m) => ({ month: m, monthLabel: m, visitors: 1 });
   if (typeof MR.withReportCopy === 'function') {
     let c = null;
@@ -167,6 +176,35 @@ visits = [{ ts: '2026-03-10T18:00:00.000Z', kind: 'pageview', path: '/', visitor
   ok('…and the AI part reads March and before', aiReads.length === 1 && /month=lte\.2026-03/.test(aiReads[0]), aiReads.join(' | '));
 }
 
+// ── 6. a kept month has a size cap, and a copy that was trimmed says so (review of PR 700) ──
+{
+  const real = {
+    month: '2026-11', monthLabel: 'November 2026', visitors: 431, pageviews: 902, truncated: false, enquiries: 4,
+    topPages: [{ path: '/', views: 300 }, { path: '/menu/', views: 120 }, { path: '/about-us/', views: 80 }, { path: '/contact/', views: 40 }, { path: '/updates/spring-menu/', views: 22 }],
+    publishes: 2, lastPublishedAt: '2026-11-20T18:00:00.000Z', address: 'https://cedar.example', siteName: 'Cedar Salon', priorLabel: 'October', priorVisitors: 400,
+    search: { clicks: 64, impressions: 2140, priorClicks: 59, priorImpressions: 1900 },
+    followed: Array.from({ length: 10 }, (_, i) => ({ term: `hair salon near me ${i}`, position: 4 + i, priorPosition: 6 + i, clicks: 10 - i })),
+    ai: { month: '2026-11', asked: 10, named: 6, priorNamed: 4, engines: 'Claude', newlyNamed: 'Who does the best curly cuts in Burbank?', questions: Array.from({ length: 10 }, (_, i) => ({ q: `Who is the best hair salon in Burbank for curly hair, question ${i}?`, named: i % 2 === 0 })) },
+    reviews: { rating: 4.8, count: 47, newGoogle: 5, unreplied: 2, ownNew: 1 }, health: { n: 2, then: 5, fixed: 2 }, speed: null, googleSpeed: null,
+    maps: { phrase: 'hair salon', size: 7, spacing: 1, ranks: Array.from({ length: 49 }, (_, i) => (i % 5 === 0 ? null : (i % 20) + 1)), top3: 12, total: 49, priorTop3: 9, checkedAt: '2026-11-15T00:00:00.000Z', others: [{ phrase: 'barber', top3: 4, total: 49 }] },
+    contacts: { calls: 15, emails: 8, prior: 20 },
+    drop: { pct: 22, now: 431, was: 552, short: 'Mostly fewer Google searches', sentence: 'Visits fell 22% on October, mostly fewer Google searches for your name.', parts: [{ channel: 'google', name: 'Google', now: 200, was: 320, change: -120 }], search: { term: 'cedar salon', now: 40, was: 90, own_name: true } },
+  };
+  const size = (x) => new TextEncoder().encode(JSON.stringify(x)).length;
+  ok(`a full real-shaped month is kept whole (${size(real)} bytes, under the cap)`, typeof MR.trimReportCopy === 'function' && size(real) < MR.REPORT_COPY_MAX_BYTES && !MR.trimReportCopy(real).trimmed && MR.withReportCopy(null, real).months['2026-11'].ai.questions.length === 10);
+  const huge = { ...real, ai: { ...real.ai, questions: Array.from({ length: 10 }, () => ({ q: 'x'.repeat(5000), named: true })) }, topPages: real.topPages.map((p) => ({ ...p, path: '/' + 'y'.repeat(3000) })) };
+  const kept = MR.withReportCopy(null, huge).months['2026-11'];
+  ok('an oversized month is trimmed under the cap, marked, its numbers whole', kept.trimmed === true && size(kept) <= MR.REPORT_COPY_MAX_BYTES && kept.visitors === 431 && kept.ai.named === 6 && kept.ai.questions.length === 10, String(size(kept)));
+  const vast = { ...real, maps: { ...real.maps, ranks: Array.from({ length: 6000 }, () => 17) } };
+  const kept2 = MR.withReportCopy(null, vast).months['2026-11'];
+  ok('…when the words alone aren’t enough, the lists and the map go and the numbers stay', kept2.trimmed === true && size(kept2) <= MR.REPORT_COPY_MAX_BYTES && kept2.maps === null && kept2.visitors === 431 && kept2.search.clicks === 64, String(size(kept2)));
+  const { reportPdf } = await import(`${P}/lib/report_pdf.ts`);
+  const text = (d) => new TextDecoder().decode(reportPdf(d, { studioName: 'Brightline Studio', siteName: 'Cedar Salon' }));
+  ok('the PDF drawn from a trimmed copy says details were left out', text(kept).includes('Some details of this month'));
+  ok('…a whole month says nothing of the kind', !text(real).includes('Some details of this month'));
+}
+
+restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`${passed}/${results.length} passed`);
 if (passed !== results.length) Deno.exit(1);

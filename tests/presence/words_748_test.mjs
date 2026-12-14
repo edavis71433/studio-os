@@ -5,6 +5,8 @@
 // line cut at its first full stop, "About Us" never shouted, no "0 questions", an AI limit
 // that frees up as it really does, and a dismissed coach idea that stays dismissed.
 for (const [k, v] of Object.entries({ SUPABASE_URL: 'http://stub.local', SERVICE_ROLE_KEY: 'SERVICE-KEY', SUPABASE_ANON_KEY: 'ANON-KEY' })) Deno.env.set(k, v);
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-12-13T18:00:00Z');   // the coach's calendar (holidays, the anniversary) reads today
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); if (!p) console.log(`FAIL  ${n}${note ? ' — ' + note : ''}`); };
 
@@ -69,14 +71,46 @@ ok('…7 questions still cost what they cost', costWords(7) === 'About 42 cents 
   ok('the limit’s words don’t promise "tomorrow"', !!say && !/starts again tomorrow/.test(say) && /24 hours/.test(say), say);
 }
 
-// ── a dismissed coach idea stays dismissed ──
+// ── a dismissed coach idea stays dismissed: the real coach run, against a stand-in database ──
 {
-  const engine = Deno.readTextFileSync(new URL(`${P}/coach/engine.ts`, import.meta.url));
-  const memRead = /presence_growth_opportunities\?site_id=eq\.\$\{site\.id\}[^`]*opp_hash[^`]*`/.exec(engine)?.[0] || '';
-  ok('the coach’s memory reads only decided ideas, so newer runs can’t push a dismissal out', /status=in\.\(dismissed,accepted,deferred\)/.test(memRead), memRead);
-  ok('…and a failed memory read stops the run before anything is replaced', /memQ\.ok/.test(engine.slice(engine.indexOf('const [facts, runQ'), engine.indexOf('status: \'superseded\''))));
+  const { runGrowthCoach } = await import(`${P}/coach/engine.ts`);
+  const SITE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+  let memory = [], memFail = false;
+  const inserted = [], superseded = [];
+  const reply = (b, st = 200) => new Response(b === null ? null : JSON.stringify(b), { status: st, headers: { 'Content-Type': 'application/json' } });
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url)), m = (init.method || 'GET').toUpperCase(), q = decodeURIComponent(u.pathname + u.search);
+    if (q.includes('presence_evidence_runs')) return reply([{ id: 'run1' }]);
+    if (q.includes('presence_evidence?')) return reply([{ type: 'trust.contact_missing', human: 'There is no phone number or email on the site.', resource: 'contact' }]);
+    if (q.includes('presence_growth_opportunities')) {
+      if (m === 'PATCH') { superseded.push(q); return reply(null, 204); }
+      if (m === 'POST') { inserted.push(...JSON.parse(init.body)); return reply(null, 201); }
+      if (memFail) return reply({ message: 'timeout' }, 503);
+      // as the database answers: the filter it was given, newest first, cut at the limit
+      const st = u.searchParams.get('status');
+      const allowed = st && st.startsWith('in.(') ? st.slice(4, -1).split(',') : null;
+      const lim = Number(u.searchParams.get('limit') || 1000);
+      return reply(memory.filter((r) => !allowed || allowed.includes(r.status)).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, lim));
+    }
+    return reply(m === 'GET' ? [] : null, m === 'GET' ? 200 : 201);
+  };
+  const site = { id: SITE, client_id: null, template_slug: 'business-classic', template_version: '1.0.0', status: 'live', edition: 'presence' };
+  const first = await runGrowthCoach(site);
+  const trust = inserted.find((o) => o.area === 'trust_building');
+  ok('the coach suggests closing the trust gap the evidence shows', first.ok && !!trust, JSON.stringify(first));
+  // the owner dismissed it, and the panel has been opened about 30 times since: 200+ newer rows
+  memory = [{ opp_key: trust.opp_key, opp_hash: trust.opp_hash, status: 'dismissed', deferred_until: null, created_at: '2026-11-01T00:00:00Z' },
+    ...Array.from({ length: 240 }, (_, i) => ({ opp_key: `holiday:x-${i}`, opp_hash: `h${i}`, status: 'superseded', deferred_until: null, created_at: new Date(Date.UTC(2026, 10, 2) + i * 3_600_000).toISOString() }))];
+  inserted.length = 0;
+  const again = await runGrowthCoach(site);
+  ok('a dismissed idea stays dismissed after many newer runs', again.ok && !inserted.some((o) => o.opp_key === trust.opp_key && o.opp_hash === trust.opp_hash), inserted.map((o) => o.opp_key).join(', '));
+  memFail = true; superseded.length = 0; inserted.length = 0;
+  const failed = await runGrowthCoach(site);
+  memFail = false;
+  ok('a failed read of what the owner decided stops the run: nothing replaced, nothing added', failed.ok === false && failed.error === 'memory_read_failed' && superseded.length === 0 && inserted.length === 0, JSON.stringify(failed));
 }
 
+restoreClock();
 const passed = results.filter((r) => r.p).length;
 console.log(`${passed}/${results.length} passed`);
 if (passed !== results.length) Deno.exit(1);
