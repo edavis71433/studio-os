@@ -13,7 +13,7 @@ import { encodePng } from './icon_png.ts';
 
 export const MAP_W = 768, MAP_H = 432, MAP_ZOOM = 16;   // 16:9, at most 4 by 3 tiles
 const TILE = 256;
-const UA = 'Mozilla/5.0 (compatible; StudioOS-Map/1.0; +https://davisdigitalstudio.com)';
+const UA = 'StudioOS-Map/1.0 (+https://davisdigitalstudio.com)';   // the app's own name, as OpenStreetMap's policy asks
 export const MAP_CREDIT_HTML = 'Map © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap</a> contributors';
 
 /** A place's position in pixels on the whole map at zoom `z` (Web Mercator, 256-pixel tiles). Pure. */
@@ -39,9 +39,22 @@ export function mapFrame(lon: number, lat: number, z = MAP_ZOOM, w = MAP_W, h = 
   return { left, top, pin: { x: c.x - left, y: c.y - top }, tiles };
 }
 
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+/** The deflated bytes, stopping (null) past `max`: a tile can't unpack into more than its picture
+ *  holds (PR 703 review S7). */
+async function inflate(data: Uint8Array, max: number): Promise<Uint8Array | null> {
+  const reader = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }
 
 /** A PNG's pixels as RGBA, for the kinds map tiles come in: 8 bits a channel, grey, colour,
@@ -69,9 +82,9 @@ export async function decodePng(bytes: Uint8Array): Promise<{ width: number; hei
     if (!width || !height || width > 4096 || height > 4096 || depth !== 8 || interlace !== 0 || !ch || (type === 3 && !palette)) return null;
     const joined = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let at = 0; for (const p of parts) { joined.set(p, at); at += p.length; }
-    const raw = await inflate(joined);
     const stride = width * ch;
-    if (raw.length < (stride + 1) * height) return null;
+    const raw = await inflate(joined, (stride + 1) * height);
+    if (!raw || raw.length < (stride + 1) * height) return null;
     const px = new Uint8Array(stride * height);
     for (let y = 0; y < height; y++) {
       const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, row = y * stride, up = row - stride;

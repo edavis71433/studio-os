@@ -66,6 +66,12 @@ ok('L05 #15j: a footer column is drawn once it has a link, its title with it', n
   const { fileKinds } = await import(`${P}/lib/client_files.ts`).then((m) => ({ fileKinds: m.sniffKinds || m.detectKinds || m.kindsOf || m.contentKinds }));
   const { looksLikeSvg } = await import(`${P}/lib/client_files.ts`);
   ok('L05 #15f: notes that mention "<svg " are not taken for a drawing', !looksLikeSvg('Notes for the web team:\nthe logo is an <svg width="10"> in the header.') && looksLikeSvg('<?xml version="1.0"?>\n<!-- logo -->\n<svg xmlns="http://www.w3.org/2000/svg"></svg>') && looksLikeSvg('<svg viewBox="0 0 1 1"/>'));
+  ok('L05 #15f: a doctype and a byte-order mark before the drawing are fine; an unclosed note is not a drawing', looksLikeSvg('\uFEFF<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd">\n<svg/>') && !looksLikeSvg('<!-- never closed <svg/>'));
+  // PR 703 review M3: the first version backtracked without end on repeated notes; this must return at once
+  const t0 = performance.now();
+  const hostile = [looksLikeSvg('<!---->'.repeat(9400) + 'x'), looksLikeSvg('<!--' + '-'.repeat(65000)), looksLikeSvg(' '.repeat(65000) + '<svg/>'), looksLikeSvg('<?xml' + ' '.repeat(65000))];
+  const ms = performance.now() - t0;
+  ok('L05 #15f: 64 kB of hostile notes, spaces or an open prolog are answered in well under 50 ms', ms < 50 && JSON.stringify(hostile) === '[false,false,true,false]', `${ms.toFixed(1)} ms ${JSON.stringify(hostile)}`);
 }
 
 // L04 #17d: two blog categories with one id both stay
@@ -161,9 +167,17 @@ ok('L05 #15j: a footer column is drawn once it has a link, its title with it', n
 // L09 #13: a site with two locations has one zone
 {
   const SITE = 'ffff1111-2222-4333-8444-555566667777';
-  db.reset({ presence_locations: [{ site_id: SITE, sort_order: 1, timezone: 'America/New_York' }, { site_id: SITE, sort_order: 0, timezone: 'America/Los_Angeles' }] });
+  // the real columns (PR 703 review M2): the main location is the first row by created_at, as the draft reads it
+  db.reset({ presence_locations: [{ id: 'b2', site_id: SITE, created_at: '2026-06-01T00:00:00Z', timezone: 'America/New_York' }, { id: 'b1', site_id: SITE, created_at: '2026-01-01T00:00:00Z', timezone: 'America/Los_Angeles', second_location: { city: 'Glendale' } }] });
   const z = await studioZone(SITE), zs = await studioZones([SITE]);
   ok('L09 #13: the main location’s zone is the site’s, every time', z === 'America/Los_Angeles' && zs.get(SITE) === 'America/Los_Angeles', `${z} ${zs.get(SITE)}`);
+  const asked = db.log.filter((c) => c.url.includes('presence_locations')).map((c) => decodeURIComponent(c.url));
+  ok('L09 #13: it orders by columns the table has (created_at), not an invented one', asked.length === 2 && asked.every((u) => /order=created_at\.asc/.test(u) && !/sort_order/.test(u)), JSON.stringify(asked));
+  const keep = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => (String(url).includes('presence_locations') ? new Response('{"message":"timeout"}', { status: 500 }) : keep(url, init));
+  let threw = 0; try { await studioZone(SITE); } catch { threw++; } try { await studioZones([SITE]); } catch { threw++; }
+  globalThis.fetch = keep;
+  ok('L09 #13: a failed read throws, so the caller decides, never quietly the default zone', threw === 2);
 }
 
 const failed = results.filter((r) => !r.p);

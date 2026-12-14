@@ -113,6 +113,8 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   const md = renderMarkdown('See [the history](https://en.wikipedia.org/wiki/Bread_(food)) and [our old page](http://old-bakery.example/menu).');
   ok('B773: a link with brackets in its address is kept whole', md.includes('href="https://en.wikipedia.org/wiki/Bread_(food)"'), md);
   ok('B773: an http link is asked for over https, not dropped', md.includes('href="https://old-bakery.example/menu"'), md);
+  const ed = renderMarkdown('[wiki](https://en.wikipedia.org/wiki/Foo_(bar%29) and [plain](https://example-site.example/a)');
+  ok('B773 (PR 703 review M4): the editor’s own form of a bracket, "Foo_(bar%29", stays one whole link', ed.includes('href="https://en.wikipedia.org/wiki/Foo_(bar%29"') && ed.includes('href="https://example-site.example/a"') && !ed.includes('[wiki]'), ed);
   const { renderSiteBlocks, validateBlocks, BLOCK_CSS } = await import(`${P}/lib/site_blocks.ts`);
   const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
   const badge = renderSiteBlocks(validateBlocks([{ type: 'reviews', rating: 5, count: 1 }]), { esc, attr, safeHref }).map((x) => x.html).join('');

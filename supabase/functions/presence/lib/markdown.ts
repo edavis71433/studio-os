@@ -70,7 +70,8 @@ function inline(escaped: string): string {
   // builder item 773 (review Dec 13): an address with brackets in it (a Wikipedia page, "…/Foo_(bar)")
   // was cut at its first ")", and an http address was dropped; one pair of brackets is kept, and
   // http is asked for over https, as a link box does
-  s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, text, url) => {
+  // (PR 703 review M4: and a lone "(", which the editor's own links carry when it writes a ")" as %29)
+  s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\)|\()+)\)/g, (_m, text, url) => {
     const href = safeHref(unesc(url).replace(/^http:\/\//i, () => 'https://'));
     return href ? `<a href="${attr(href)}" rel="noopener">${text}</a>` : text;
   });
