@@ -13,7 +13,7 @@
 // someone already there. Undo and merge remove a contact, so a team seat needs "delete" for
 // them (lib/site_roles.ts). Every read and write is pinned to the caller's site.
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, svcPages } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -60,8 +60,10 @@ export async function handleContactImports(req: Request, site: SiteRow, principa
     if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t check your last import just now.' }, 502, cors);
     const imp = rows(r)[0];
     if (!imp) return json({ data: null }, 200, cors);
-    const rr = await svc(`presence_contact_import_rows?import_id=eq.${imp.id}&site_id=eq.${site.id}&select=action&limit=5000`);
-    const acts = rows(rr).map((x: any) => x.action);
+    // sales item 360: every row of it, a page at a time (5,000 asked for, 1,000 given); a read that failed is said
+    const rr = await svcPages(`presence_contact_import_rows?import_id=eq.${imp.id}&site_id=eq.${site.id}&select=action`, 'id', 1000, 10);
+    if (!rr) return json({ error: 'read_failed', message: 'We couldn’t check your last import just now.' }, 502, cors);
+    const acts = rr.rows.map((x: any) => x.action);
     return json({ data: { ...imp, added: acts.filter((a) => a === 'added').length, updated: acts.filter((a) => a === 'updated').length, undo_until: new Date(Date.parse(imp.created_at) + IMPORT_UNDO_HOURS * 3600_000).toISOString() } }, 200, cors);
   }
   return json({ error: 'method_not_allowed' }, 405, cors);

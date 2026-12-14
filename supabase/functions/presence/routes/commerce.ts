@@ -107,7 +107,9 @@ async function handleSubscription(jwt: string, cors: Record<string, string>) {
   const aiAtLimit = ceiling.allowed === false;
   // Does this customer ALSO have agency SERVICE billing (invoices), which is
   // billed SEPARATELY from this software subscription? Keep the two distinct.
-  const invCount = (await svc(`invoices?client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
+  // sales item 360: Studio OS's own invoices (presence_invoices, by the customer); it read the old
+  // pre-Studio OS table, so a client billed here never saw the line
+  const invCount = (await svc(`presence_invoices?customer_client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
   const del = await delP;
   const open = del && del.ok && Array.isArray(del.json) ? (del.json[0] || null) : undefined;
   return json({ data: {

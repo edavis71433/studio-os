@@ -68,7 +68,8 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
   if (req.method === 'GET') {
     // the whole open list (Home shows its first few), and what was done lately, newest first
     const since = encodeURIComponent(new Date(Date.now() - DONE_DAYS * 86_400_000).toISOString());
-    const donePath = (cols: string) => `presence_deal_tasks?site_id=eq.${site.id}&status=eq.done&deleted_at=is.null&completed_at=gte.${since}&select=${cols}&order=completed_at.desc&limit=100`;
+    // sales item 360: one past the 100 shown, so the page can say there are more (it stopped at 100 and said nothing)
+    const donePath = (cols: string) => `presence_deal_tasks?site_id=eq.${site.id}&status=eq.done&deleted_at=is.null&completed_at=gte.${since}&select=${cols}&order=completed_at.desc&limit=101`;
     // item 37: mine=1 is your own (a to-do or deal with no owner is the business owner's); without it, the team's
     const team = new URL(req.url).searchParams.get('mine') === '1' ? await teamOf(principal) : null;
     const [mine, doneR] = await Promise.all([
@@ -77,7 +78,9 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
       svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at,assigned_to')).then((r) => r.ok ? r : svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at')))
         .then((r) => r.ok ? r : svc(donePath('id,deal_id,title,due_date,completed_at'))).catch(() => null),
     ]);
-    const done = (doneR && doneR.ok ? rows(doneR) : []).filter((t: any) => !team || team.ids.length < 2 || isMine(team, t.assigned_to));
+    const doneAll = doneR && doneR.ok ? rows(doneR) : [];
+    const doneMore = doneAll.length > 100;   // sales item 360
+    const done = doneAll.slice(0, 100).filter((t: any) => !team || team.ids.length < 2 || isMine(team, t.assigned_to));
     // what each done one was for, the way the open list says it
     const ids = (k: string) => [...new Set(done.map((t: any) => String(t[k] || '')).filter((x: string) => UUID_RE.test(x)))].slice(0, 100);
     const [deals, people, customers] = await Promise.all([
@@ -91,7 +94,7 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
       const href = t.deal_id ? `/pipeline.html?deal=${t.deal_id}` : t.contact_id ? `/crm.html?contact=${t.contact_id}` : t.client_id ? `/crm.html?client_id=${t.client_id}` : '/todos.html';
       return { id: t.id, title: String(t.title || 'To-do'), context: ctx, href, completed_at: t.completed_at, due: t.due_date || null, for: t.deal_id ? 'deal' : t.contact_id ? 'person' : t.client_id ? 'customer' : 'me', owner: t.assigned_to ? String(t.assigned_to) : null };
     });
-    return json({ data: { items: mine.all, total: mine.all.length, done: doneItems, done_days: DONE_DAYS, partial: mine.partial || !(doneR && doneR.ok), cut: mine.cut } }, 200, cors);   // sales item 246: cut, the list stopped at its cap
+    return json({ data: { items: mine.all, total: mine.all.length, done: doneItems, done_more: doneMore, done_days: DONE_DAYS, partial: mine.partial || !(doneR && doneR.ok), cut: mine.cut } }, 200, cors);   // sales item 246: cut, the list stopped at its cap
   }
   if (req.method === 'POST') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
