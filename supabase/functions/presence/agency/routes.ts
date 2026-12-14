@@ -7,6 +7,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, svcPages, svcCount } from '../lib/db.ts';
+import { studioOwnSite } from '../lib/studio_home.ts';   // review of PR 705, M3; builder 783a
 import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
 import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
@@ -248,31 +249,8 @@ async function sendTeamInvite(member: AgencyMember, email: string, role: string)
   }).catch(() => false);
 }
 
-/** Review of PR 705, M3: the studio's own site, found from its Owner row, never from whoever is acting (an
- *  Admin's own site is their business, not the studio's). It is the one site whose business is the oldest
- *  active owner's own, as their sign-in sees it (lib my_client_ids: their contact, or their email on the
- *  business). `certain: false` when it can't be told for sure (no sign-in yet, no site, or several):
- *  then no seat on it is touched. { ok: false } when a read failed. */
-export async function studioOwnSite(agencyId: string): Promise<{ ok: true; site: { id: string } | null; certain: boolean } | { ok: false }> {
-  const rowsOk = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : null);
-  const owners = rowsOk(await svc(`presence_agency_members?agency_id=eq.${agencyId}&role=eq.owner&status=eq.active&select=user_id,email&order=created_at.asc&limit=1`).catch(() => null));
-  if (!owners) return { ok: false };
-  const o = owners[0];
-  const uid = o && UUID_RE.test(String(o.user_id || '')) ? String(o.user_id) : '';
-  if (!uid) return { ok: true, site: null, certain: false };
-  const contacts = rowsOk(await svc(`contacts?auth_user_id=eq.${uid}&select=id&limit=20`).catch(() => null));
-  if (!contacts) return { ok: false };
-  const cIds = contacts.map((c) => String(c.id)).filter((x) => UUID_RE.test(x));
-  const byContact = cIds.length ? rowsOk(await svc(`clients?contact_id=in.(${cIds.join(',')})&select=id&limit=20`).catch(() => null)) : [];
-  const email = String(o.email || '').trim().toLowerCase();
-  const byEmail = email ? rowsOk(await svc(`clients?email=eq.${encodeURIComponent(email)}&select=id&limit=20`).catch(() => null)) : [];
-  if (!byContact || !byEmail) return { ok: false };
-  const clientIds = [...new Set([...byContact, ...byEmail].map((c) => String(c.id)).filter((x) => UUID_RE.test(x)))];
-  if (!clientIds.length) return { ok: true, site: null, certain: false };
-  const sites = rowsOk(await svc(`presence_sites?client_id=in.(${clientIds.join(',')})&select=id&limit=3`).catch(() => null));
-  if (!sites) return { ok: false };
-  return sites.length === 1 ? { ok: true, site: { id: String(sites[0].id) }, certain: true } : { ok: true, site: null, certain: false };
-}
+// Review of PR 705, M3: the studio's own site, found from its Owner row (lib/studio_home.ts since builder 783a)
+export { studioOwnSite };
 
 /** Builder 781: the seats a teammate holds on this studio's sites: its own site (`own`) and every client
  *  site on its list, whatever the site's state. { ok: false } when a read failed (never "none"). */
