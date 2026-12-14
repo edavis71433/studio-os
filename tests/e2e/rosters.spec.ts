@@ -404,7 +404,8 @@ test.describe('Contacts — Manage fields (A1)', () => {
     // saving PUTs the definitions to /sales/contacts/fields
     const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('/sales/contacts/fields'));
     await page.getByRole('button', { name: 'Save fields' }).click();
-    expect((await put).postDataJSON()).toEqual({ fields: [{ label: 'Referred by', type: 'text' }] });
+    // sales item 358: each field keeps its key, so a renamed field keeps its values
+    expect((await put).postDataJSON()).toEqual({ fields: [{ label: 'Referred by', type: 'text', key: 'referred_by' }] });
     // the page toasts through the shell's ddsToast when present
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Fields saved.' }).first()).toBeVisible();
     await expect(page.locator('#fieldsDlg')).toBeHidden();

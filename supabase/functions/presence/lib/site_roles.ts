@@ -335,7 +335,8 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `PATCH /support/${ID}`,
     'PUT /service/(saved-replies|faq)',
     `POST /forms/inbox/${ID}(/reply)?`,
-    `POST /inbox/held/${ID}/let-in`,   // sales item 202: letting in an email that didn't land is answering the Inbox, like a reply
+    `POST /inbox/held/${ID}/(let-in|dismiss)`,   // sales items 202, 357: letting in (or clearing) an email that didn't land is answering the Inbox, like a reply
+    `DELETE /sales/contacts/${ID}/other-emails/${ID}`,   // sales item 357: taking back a let-in (an address let in by mistake comes off their record)
     'POST /approve/send',
     'POST /bookings/types',
     `PATCH /bookings/types/${ID}`,

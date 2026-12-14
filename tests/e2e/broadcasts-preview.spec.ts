@@ -40,6 +40,26 @@ const pick = (page: Page) => page.locator('[data-seg="contacts"]').click();
 const write = async (page: Page, subject: string, body: string) => { await pick(page); await page.locator('#subj').fill(subject); await page.locator('#bodytx').fill(body); };
 
 test.describe('Send an update — the preview is what goes out (bug hunt C1)', () => {
+  test('sales items 353 and 359: the page says what goes by itself, and a greyed Schedule says why', async ({ page }) => {
+    await installApp(page, { api: API });
+    await page.route((u) => /\/presence\/broadcasts(\/[0-9a-f-]{36})?$/.test(u.pathname), async (route) => {
+      const req = route.request(), m = req.method();
+      if (m === 'POST' || m === 'PATCH') { const b = req.postDataJSON(); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: D_ID, subject: b.subject, body: b.body, audience: b.audience } }) }); }
+      if (/[0-9a-f-]{36}$/.test(new URL(req.url()).pathname)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...DETAIL('Spring hours').data, recipient_count: 0 } }) });
+      return route.fallback();
+    });
+    await page.goto('/broadcasts.html');
+    const line = page.locator('.dds-ph-line');
+    await expect(line).toContainText('An update goes only when you send it or schedule it. The welcome email below is the one that goes by itself.');
+    await expect(line).not.toContainText('nothing ever goes out on its own');
+    await write(page, 'Spring hours', 'We open at 9.');
+    await page.locator('#preview').click();
+    const send = page.locator('#send');
+    await expect(send).toBeDisabled();
+    await expect(send).toHaveText('No one to send to');
+    await page.locator('input[name=whenmode][value=later]').check();
+    await expect(send).toHaveText('No one to send to');   // was a greyed "Schedule" with no reason
+  });
   test('sales item 208: the name reads as a chip in the box, and the saved draft carries the code the server fills in', async ({ page }) => {
     await installApp(page, { api: API });
     const saved = await drafts(page);

@@ -73,6 +73,22 @@ ddsApi.use(sb);   // the shell's one API helper (shell-kit.js) sends this page's
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let TOKEN="",DATA=null,MONTH='';
+// sales item 348: words typed and not saved yet, by month and deal. A redraw keeps them (saving one
+// client's note redrew every row from the server and wiped what was typed for the others), and a
+// month change asks before they go.
+const DRAFTS={};
+let DRAWN='';   // the month the boxes on screen belong to
+const dkey=(id,m)=>(m||MONTH)+'|'+id;
+function keepTyping(){((DATA&&DATA.rows)||[]).forEach(r=>{const box=$('did-'+r.deal_id),k=dkey(r.deal_id,DRAWN);if(!box||!DRAWN)return;if(box.value!==(r.what_i_did||''))DRAFTS[k]=box.value;else delete DRAFTS[k];});}
+function unsavedHere(){keepTyping();return ((DATA&&DATA.rows)||[]).filter(r=>dkey(r.deal_id,DRAWN) in DRAFTS);}
+async function leaveMonth(){
+  const left=unsavedHere();if(!left.length)return true;
+  const who=left.length===1?String(left[0].client||'one client'):left.length+' clients';
+  const go=await ddsConfirm({title:'Leave '+monthWords(DRAWN)+' without saving?',text:'What you typed for '+who+' isn’t saved yet. It goes if you leave this month.',yes:'Leave without saving',no:'Stay',danger:true});
+  if(go)left.forEach(r=>{delete DRAFTS[dkey(r.deal_id,DRAWN)];const box=$('did-'+r.deal_id);if(box)box.value=r.what_i_did||'';});
+  return !!go;
+}
+window.addEventListener('beforeunload',(e)=>{if(unsavedHere().length){e.preventDefault();e.returnValue='';}});
 sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_token;});
 const money=(c)=>window.ddsMoney?ddsMoney(c):'$'+(Math.round(Number(c)||0)/100).toLocaleString('en-US');
 const thisMonth=()=>{const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');};
@@ -83,13 +99,15 @@ function header(line){
   return `<header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a href="/customers.html">Customers</a><span aria-hidden="true">›</span></nav>
     <div class="dds-ph-row"><div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">This month</h1></div><p class="dds-ph-line">${esc(line)}</p></div></div></header>`;
 }
+function stateWords(r){return r.done_at?'Done '+esc(dayWords(r.done_at)):'Nothing yet';}
+function sumWords(rows){const left=rows.filter(r=>!r.done_at).length;return left?`${left} of ${rows.length} still need something this month.`:`All ${rows.length} done for ${esc(monthWords(MONTH))}.`;}
 function rowHtml(r){
   const done=!!r.done_at;
   const per=r.interval==='year'?'year':'month';
   const asked=r.asked&&r.asked.length?`<ul class="asked" aria-label="What they asked this month">${r.asked.map(a=>`<li>Asked: ${esc(a.subject)}${a.at?' · '+esc(dayWords(a.at)):''}</li>`).join('')}</ul>`:'<ul class="asked"><li>Nothing asked this month.</li></ul>';
   const tone=r.health&&r.health.tone&&r.health.tone!=='none'?r.health.tone:'';
   return `<section class="crow${done?' done':''}" data-deal="${esc(r.deal_id)}" aria-label="${esc(r.client)}">
-    <div class="ctop"><span class="cname">${esc(r.client)}</span><span class="camt">${esc(money(r.amount_cents))} a ${per}${r.status==='past_due'?' · payment overdue':''}</span><span class="chip ${tone}" title="Their website's newest check">Website: ${esc(r.health?r.health.words:'')}</span><span class="cstate${done?' done':''}">${done?'Done '+esc(dayWords(r.done_at)):'Nothing yet'}</span></div>
+    <div class="ctop"><span class="cname">${esc(r.client)}</span><span class="camt">${esc(money(r.amount_cents))} a ${per}${r.status==='past_due'?' · payment overdue':''}</span><span class="chip ${tone}" title="Their website's newest check">Website: ${esc(r.health?r.health.words:'')}</span><span class="cstate${done?' done':''}">${stateWords(r)}</span></div>
     ${asked}
     <div class="cdid"><label for="did-${esc(r.deal_id)}">What I did</label><textarea id="did-${esc(r.deal_id)}" maxlength="2000" placeholder="A few plain lines they’ll read: what you fixed, added or checked this month.">${esc(r.what_i_did||'')}</textarea></div>
     <div class="cact"><button class="btn" type="button" data-save="${esc(r.deal_id)}">Save</button><span class="hint">${r.has_project?'Shows in their portal, and in their next monthly report.':'Goes in their next monthly report. They have no project for it to show in their portal.'}</span></div>
@@ -101,10 +119,12 @@ function render(){
   const line='One row for each retainer client: their website, what they asked, and what you did. What you write shows in their portal and their next report.';
   let h=header(line)+`<div class="months"><button class="mbtn" type="button" id="prev" aria-label="The month before">‹</button><span class="mw" id="monthWords" aria-live="polite">${esc(monthWords(MONTH))}</span><button class="mbtn" type="button" id="next" aria-label="The month after"${MONTH>=thisMonth()?' disabled':''}>›</button></div>`;
   if(!rows.length) h+=`<div class="center"><h2>No retainer clients yet.</h2><p class="muted">Set up a retainer on a deal in <a class="link" href="/pipeline.html">Pipeline</a>, and it shows here each month.</p></div>`;
-  else h+=`<p class="sum" id="sum">${left?`${left} of ${rows.length} still need something this month.`:`All ${rows.length} done for ${esc(monthWords(MONTH))}.`}</p>`+rows.map(rowHtml).join('');
-  $('main').innerHTML=h;
-  $('prev').addEventListener('click',()=>{MONTH=shift(MONTH,-1);load();});
-  const nx=$('next');if(nx)nx.addEventListener('click',()=>{MONTH=shift(MONTH,1);load();});
+  else h+=`<p class="sum" id="sum">${sumWords(rows)}</p>`+rows.map(rowHtml).join('');
+  $('main').innerHTML=h;DRAWN=MONTH;
+  // what was typed and not saved comes back into its box
+  rows.forEach(r=>{const k=dkey(r.deal_id),box=$('did-'+r.deal_id);if(!box||!(k in DRAFTS))return;if(DRAFTS[k]===(r.what_i_did||''))delete DRAFTS[k];else box.value=DRAFTS[k];});
+  $('prev').addEventListener('click',async()=>{if(!(await leaveMonth()))return;MONTH=shift(MONTH,-1);load();});
+  const nx=$('next');if(nx)nx.addEventListener('click',async()=>{if(!(await leaveMonth()))return;MONTH=shift(MONTH,1);load();});
   document.querySelectorAll('[data-save]').forEach(b=>b.addEventListener('click',()=>save(b.getAttribute('data-save'),b)));
 }
 async function save(id,b){
@@ -115,8 +135,21 @@ async function save(id,b){
   if(!r.ok){ddsToast((r.body&&r.body.message)||'That didn’t save. Try again.','err');return;}
   const d=r.body&&r.body.data||{};
   ddsToast(!box.value.trim()?'Cleared. It shows as nothing yet.':d.portal?'Saved. It’s in their portal now, and goes in their next report.':'Saved. It goes in their next report.');
-  await load(true);
-  const again=document.querySelector('[data-save="'+id+'"]');if(again)again.focus();
+  // sales item 348: only this row changes. The page used to read everything again and redraw every
+  // row, which threw away what was typed for the other clients.
+  const row=((DATA&&DATA.rows)||[]).find(x=>String(x.deal_id)===String(id));
+  if(row){
+    const s=d.row&&typeof d.row==='object'?d.row:null,words=box.value.trim();
+    row.what_i_did=s&&typeof s.what_i_did==='string'?s.what_i_did:words;
+    row.done_at=s?(s.done_at||null):(words?(row.done_at||new Date().toISOString()):null);
+    if(box.value!==row.what_i_did&&box.value.trim()===row.what_i_did)box.value=row.what_i_did;
+    delete DRAFTS[dkey(id)];
+    const sec=b.closest('.crow'),st=sec&&sec.querySelector('.cstate');
+    if(sec)sec.classList.toggle('done',!!row.done_at);
+    if(st){st.textContent=row.done_at?'Done '+dayWords(row.done_at):'Nothing yet';st.classList.toggle('done',!!row.done_at);}
+    const sum=$('sum');if(sum)sum.innerHTML=sumWords(DATA.rows);
+  }
+  b.focus();
 }
 function trouble(m){$('main').innerHTML=`<div class="center"><h2>${esc(m||'This month couldn’t load just now.')}</h2><p class="muted" style="margin-bottom:16px">It’s probably a brief hiccup.</p><button id="retry" class="btn" type="button">Try again</button></div>`;const rt=$('retry');if(rt)rt.addEventListener('click',()=>load());}
 function signedOut(){$('main').innerHTML=`<div class="center"><h2>Sign in to see this month.</h2><p style="margin-top:18px"><a class="link" href="/studio.html">Sign in →</a></p></div>`;}
@@ -126,6 +159,7 @@ async function load(soft){
   const r=await ddsApi('/sales/care?month='+encodeURIComponent(MONTH));
   if(n!==SEQ)return;
   if(!r.ok){if(soft){ddsToast('Couldn’t refresh just now.','err');return;}trouble(r.body&&r.body.message);return;}
+  keepTyping();   // sales item 348: before the boxes are drawn again
   DATA=(r.body&&r.body.data)||{rows:[]};
   render();
 }

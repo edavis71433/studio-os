@@ -143,13 +143,13 @@ test.describe('SS4 — broadcasts console', () => {
     await page.goto('/broadcasts.html');
     // count · last sent · updated — the meta line of a real list
     const meta = page.locator('#bcMeta');
-    await expect(meta).toContainText('3 broadcasts');
+    await expect(meta).toContainText('3 updates');
     await expect(meta).toContainText('last sent');
     await expect(meta).toContainText('Updated just now');
     // rows show honest per-status facts from the list shape
     await expect(page.locator('.bc').filter({ hasText: 'June recap' })).toContainText('42 sent · 3 skipped · 1 failed');
     await expect(page.locator('.bc').filter({ hasText: 'Weekend tasting event' })).toContainText('Scheduled for');
-    await expect(page.locator('.bc').filter({ hasText: 'July opening hours' }).locator('.st')).toHaveText('draft');
+    await expect(page.locator('.bc').filter({ hasText: 'July opening hours' }).locator('.st')).toHaveText('Draft');   // sales item 353: the status in words
   });
 
   test('a sent row drills in: audience · counts · failed note · the delivered body in a sandboxed iframe', async ({ page }) => {
@@ -527,7 +527,7 @@ test.describe('SS4 — broadcasts console', () => {
   test('no history yet → the calm empty state inside the Recent updates card', async ({ page }) => {
     await installApp(page, { api: { ...API, '/broadcasts': { data: { broadcasts: [] } } } });
     await page.goto('/broadcasts.html');
-    await expect(page.locator('#bcMeta')).toContainText('0 broadcasts');
+    await expect(page.locator('#bcMeta')).toContainText('0 updates');
     await expect(page.locator('.empty')).toContainText('Nothing sent yet — your first update will show up here.');
     await expect(page.locator('.bc')).toHaveCount(0);
   });

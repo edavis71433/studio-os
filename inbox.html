@@ -1296,6 +1296,8 @@ function paneSiteEnquiry(host,it){
     const r=await ap('/forms/inbox/'+encodeURIComponent(it.lead_id)+'/reply','POST',{body});
     if(!r.ok){btn.disabled=false;btn.textContent='Send reply';toast((r.body&&r.body.message)||'Couldn’t send that. Nothing went out. Try again, or open it in their Inbox.','err');return;}
     ta.value='';dropDraft(it,'leadBody');   // sales item 272: a sent reply's words don't come back
+    // sales item 346: it went, but the enquiry kept no copy: said, and the enquiry isn't marked Replied
+    if(r.body&&r.body.data&&r.body.data.saved===false){btn.disabled=false;btn.textContent='Send reply';toast(r.body.message||'Your reply went, but no copy was kept on the enquiry.','err');return;}
     l.replies=(Array.isArray(l.replies)?l.replies:[]).concat([{body,at:new Date().toISOString()}]);
     toast('Sent to '+l.email+'. Their answer comes back to '+(it.customer||'their')+'’s Messages.');
     siteEnquiryMarked(it,'replied');
@@ -1860,6 +1862,12 @@ function paneLead(host,it){
       const both=[$('leadSend'),$('leadSendDeal')].filter(Boolean);
       both.forEach((b)=>{b.disabled=true;});btn.textContent='Sending…';
       const r=await api('/forms/inbox/'+encodeURIComponent(it.lead_id)+'/reply','POST',{body});
+      if(r.ok&&r.body&&r.body.data&&r.body.data.saved===false){   // sales item 346: sent, no copy kept on the enquiry
+        ta.value='';dropDraft(it,'leadBody');
+        toast(r.body.message||'Your reply went, but no copy was kept on the enquiry.','err');
+        both.forEach((b)=>{b.disabled=false;});btn.textContent=label;
+        return true;
+      }
       if(r.ok){
         ta.value='';dropDraft(it,'leadBody');
         l.replies=sent.concat([{body,at:new Date().toISOString()}]);
@@ -2182,8 +2190,9 @@ function paintHeld(){
   const host=$('lheld');if(!host)return;
   const n=Number(FEED&&FEED.held)||0;
   host.hidden=!n;
-  // the count is mail from senders not on file; one that failed the sender check (most often spam) is in the list, not the count
-  host.innerHTML=n?`<span>${n} email${n===1?'':'s'} from someone not on file didn’t land in the last 30 days.</span><button type="button" id="heldOpen">See ${n===1?'it':'them'}</button>`:'';
+  // the count is mail from senders not on file, and (sales item 357) mail that failed the sender check from an
+  // address on someone's record; one that failed it from a stranger (most often spam) is in the list, not the count
+  host.innerHTML=n?`<span>${n} email${n===1?'':'s'} didn’t land in your Inbox in the last 30 days.</span><button type="button" id="heldOpen">See ${n===1?'it':'them'}</button>`:'';
   const b=$('heldOpen');if(b)b.addEventListener('click',openHeld);
 }
 let HELD=[];
@@ -2211,11 +2220,25 @@ function drawHeld(){
       <input id="hq-${esc(h.id)}" type="search" autocomplete="off" placeholder="Search your contacts and customers" data-hq="${esc(h.id)}"${g?' hidden':''}>
       <ul class="hfound" id="hfound-${esc(h.id)}" aria-label="People found"></ul></div>
     <button type="button" class="primary hgo" data-hgo="${esc(h.id)}"${g?'':' disabled'}>${g?`This is ${esc(firstOf(g.name)||g.name||g.email)}, let it in`:'Pick who this is first'}</button>
+    <button type="button" class="btnlink hno" data-hno="${esc(h.id)}">Not someone I know</button>
   </article>`;}).join('');
   host.querySelectorAll('[data-hmore]').forEach((b)=>b.addEventListener('click',()=>{const el=$('hbody-'+b.getAttribute('data-hmore'));if(!el)return;const all=el.classList.toggle('all');b.textContent=all?'Show less':'Show all of it';b.setAttribute('aria-expanded',all?'true':'false');}));
   host.querySelectorAll('[data-hchange]').forEach((b)=>b.addEventListener('click',()=>{const h=HELD.find((x)=>x.id===b.getAttribute('data-hchange'));if(!h)return;h.chosen=null;h.guess=null;drawHeld();const q=$('hq-'+h.id);if(q)q.focus();}));
   host.querySelectorAll('[data-hq]').forEach((inp)=>inp.addEventListener('input',debounce(()=>heldSearch(inp.getAttribute('data-hq'),inp.value),250)));
   host.querySelectorAll('[data-hgo]').forEach((b)=>b.addEventListener('click',()=>letHeldIn(b.getAttribute('data-hgo'),b)));
+  host.querySelectorAll('[data-hno]').forEach((b)=>b.addEventListener('click',()=>dismissHeld(b.getAttribute('data-hno'),b)));
+}
+// sales item 357: "Not someone I know" clears it from the list (it could only be let in)
+async function dismissHeld(id,btn){
+  const h=HELD.find((x)=>x.id===id);if(!h)return;
+  btn.disabled=true;
+  const r=await api('/inbox/held/'+encodeURIComponent(id)+'/dismiss','POST',{});
+  if(!r.ok&&r.status!==404){btn.disabled=false;toast((r.body&&r.body.message)||'That didn’t go through. It’s still here.','err');return;}
+  HELD=HELD.filter((x)=>x.id!==id);
+  if(FEED)FEED.held=Math.max(0,(Number(FEED.held)||0)-1);
+  toast((r.body&&r.body.data&&r.body.data.message)||'Cleared.');
+  drawHeld();paintHeld();
+  const next=document.querySelector('#heldList [data-hgo]:not([disabled]), #heldList input[data-hq], #heldList [data-hno]');if(next)next.focus();else{const x=document.querySelector('#sheet-host .x');if(x)x.focus();}
 }
 async function heldSearch(id,term){
   const list=$('hfound-'+id);if(!list)return;

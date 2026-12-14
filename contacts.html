@@ -297,6 +297,7 @@
       <input id="e-name" maxlength="120" placeholder="Jane Doe" autocomplete="off">
       <label for="e-email">Email</label>
       <input id="e-email" type="email" maxlength="160" placeholder="jane@business.com" autocomplete="off">
+      <div id="e-others" class="note" hidden></div>
     <div class="two"><div><label for="e-phone">Phone</label>
     <input id="e-phone" maxlength="40" placeholder="(555) 123-4567" autocomplete="off" inputmode="tel"></div>
     <div><label for="e-phone2">Second phone</label>
@@ -1177,11 +1178,26 @@ async function openEdit(id){
   EDIT_DEFS=(d&&d.custom_fields)||[];
   const cv=(d&&d.contact&&d.contact.custom)||{};
   $('e-name').value=c.name||'';$('e-email').value=c.email||'';fillMore('e',c);
+  drawOthers(id,(d&&d.contact&&Array.isArray(d.contact.other_emails))?d.contact.other_emails:[]);
   $('e-custom').innerHTML=EDIT_DEFS.length?EDIT_DEFS.map(f=>customInput(f,cv[f.key])).join(''):'';
   if(!d)$('e-custom').innerHTML=`<p class="note" style="color:var(--bad)">Your own custom fields couldn’t be loaded — ${esc(readFailNote(r))} Name, email, phone and company below are the values from your list and will still save.</p>`;
   $('edit-load').hidden=true;$('edit-fields').hidden=false;
   const sv=$('e-save');if(sv)sv.disabled=false;
   $('e-name').focus();
+}
+// sales item 357: "Also writes from": the addresses let in for them from Didn't land, each with Remove
+function drawOthers(id,list){
+  const box=$('e-others');if(!box)return;
+  box.hidden=!list.length;
+  box.innerHTML=list.length?`<span>Also writes from:</span> `+list.map(o=>`<span class="oe">${esc(o.email)} <button type="button" class="btnlink" data-oe="${esc(o.id)}" aria-label="Remove ${esc(o.email)} from their record">Remove</button></span>`).join(' '):'';
+  box.querySelectorAll('[data-oe]').forEach(b=>b.addEventListener('click',async()=>{
+    b.disabled=true;
+    const r=await api('/sales/contacts/'+encodeURIComponent(id)+'/other-emails/'+encodeURIComponent(b.getAttribute('data-oe')),'DELETE');
+    if(!r.ok&&r.status!==404){b.disabled=false;toast((r.body&&r.body.message)||'That didn’t go through.','err');return;}
+    toast((r.body&&r.body.data&&r.body.data.message)||'Removed.');
+    drawOthers(id,list.filter(o=>o.id!==b.getAttribute('data-oe')));
+    const e=$('e-email');if(e)e.focus();
+  }));
 }
 $('e-cancel').onclick=()=>{EDIT_ID='';$('editDlg').close();};
 $('e-merge').onclick=()=>{const id=EDIT_ID;if(!id)return;$('editDlg').close();EDIT_ID='';openMergePicker(id);};
@@ -1373,7 +1389,7 @@ async function askDelete(id){
 }
 // ── CUSTOM FIELD DEFINITIONS editor (≤5 labeled fields, site-wide) ──
 function fieldTypeSel(t){const opts=[['text','Text'],['number','Number'],['date','Date'],['select','Choice']];let o='';for(const p of opts)o+='<option value="'+p[0]+'"'+(p[0]===t?' selected':'')+'>'+p[1]+'</option>';return '<select class="fr-type">'+o+'</select>';}
-function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type==='select';return '<div class="field-row"><input class="fr-label" placeholder="Field name" maxlength="60" value="'+esc(f.label||'')+'">'+fieldTypeSel(f.type)+'<input class="fr-choices" placeholder="Options, comma-separated" value="'+esc((f.choices||[]).join(', '))+'"'+(showCh?'':' style="display:none"')+'><button type="button" class="fr-del" aria-label="Remove field">✕</button></div>';}
+function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type==='select';return '<div class="field-row" data-key="'+esc(f.key||'')+'"><input class="fr-label" placeholder="Field name" maxlength="60" value="'+esc(f.label||'')+'">'+fieldTypeSel(f.type)+'<input class="fr-choices" placeholder="Options, comma-separated" value="'+esc((f.choices||[]).join(', '))+'"'+(showCh?'':' style="display:none"')+'><button type="button" class="fr-del" aria-label="Remove field">✕</button></div>';}
 function wireFieldRows(){document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const type=row.querySelector('.fr-type'),ch=row.querySelector('.fr-choices'),del=row.querySelector('.fr-del');type.onchange=()=>{ch.style.display=type.value==='select'?'':'none';};del.onclick=()=>{row.remove();syncFieldsAdd();};});syncFieldsAdd();}
 function syncFieldsAdd(){const n=document.querySelectorAll('#fieldsRows .field-row').length;const add=$('fieldsAdd');if(add)add.style.display=n>=5?'none':'';}
 async function openFields(){await loadFieldDefs(true);const src=FIELD_DEFS.length?FIELD_DEFS:[{label:'',type:'text'}];$('fieldsRows').innerHTML=src.map(fieldRow).join('');wireFieldRows();$('fieldsDlg').showModal();}
@@ -1382,7 +1398,7 @@ $('fields-cancel').onclick=()=>$('fieldsDlg').close();
 $('fieldsForm').onsubmit=async(e)=>{
   e.preventDefault();
   const fields=[];
-  document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const label=row.querySelector('.fr-label').value.trim();if(!label)return;const type=row.querySelector('.fr-type').value;const f={label:label,type:type};if(type==='select')f.choices=row.querySelector('.fr-choices').value.split(',').map(s=>s.trim()).filter(Boolean);fields.push(f);});
+  document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const label=row.querySelector('.fr-label').value.trim();if(!label)return;const type=row.querySelector('.fr-type').value;const f={label:label,type:type};const fk=row.getAttribute('data-key');if(fk)f.key=fk;   /* sales item 358: a renamed field keeps its key, so its values stay */if(type==='select')f.choices=row.querySelector('.fr-choices').value.split(',').map(s=>s.trim()).filter(Boolean);fields.push(f);});
   const r=await api('/sales/contacts/fields','PUT',{fields});
   if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save.','err');return;}
   FIELD_DEFS=(r.body&&r.body.data)||[];$('fieldsDlg').close();toast('Fields saved.');
@@ -1414,7 +1430,8 @@ async function load(){
 }
 // sales item 105: ?add=1 (an empty People list's button on Customers) opens Add a contact once the list is in
 (async function(){try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";if(!TOKEN){signedOut();return;}await load();
-  if(new URLSearchParams(location.search).get('add')==='1'){try{history.replaceState(null,'',location.pathname);}catch(_){}const nb=$('new');if(nb)nb.click();}
+  // sales item 358: only add=1 leaves the address; the business in it stays (a reload opened the wrong business)
+  if(new URLSearchParams(location.search).get('add')==='1'){try{const q=new URLSearchParams(location.search);q.delete('add');const rest=q.toString();history.replaceState(null,'',location.pathname+(rest?'?'+rest:'')+location.hash);}catch(_){}const nb=$('new');if(nb)nb.click();}
 }catch(_){trouble();}})();
 </script>
 </body>

@@ -75,6 +75,9 @@
 const FN="https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence";
 const $=(s)=>document.querySelector(s);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// sales item 354: real plurals ("bakeries", not "bakerys") and a plain date (not "2026-12-13"), in front of a prospect
+function plural(w){w=String(w||'').trim();if(!w)return w;const last=w.split(' ').pop();if(/[^aeiou]y$/.test(last))return w.slice(0,-1)+'ies';if(/(s|x|z|ch|sh)$/.test(last))return w+'es';return w+'s';}
+function dayWords(iso){const t=Date.parse(String(iso||''));return isFinite(t)?new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';}
 // item 119: a column without a score says so in the prospect's terms, never why
 const scoreCol=(who,tag,piece)=>{
   const s=piece&&piece.summary;
@@ -124,7 +127,7 @@ async function load(){
   $('#main').innerHTML=`
     ${d.brand?`<header class="brand">${d.brand.logo_url?`<img src="${esc(d.brand.logo_url)}" alt="${esc(d.brand.name)}">`:''}<span class="nm">${esc(d.brand.name)}</span></header>`:''}
     <h1>How ${esc(d.business_name)}’s web presence compares${d.town?` in ${esc(d.town)}`:''}</h1>
-    <p class="sub">The same website check we run for our clients${rivals.length?` — your score beside ${rivals.length===1?'a nearby business':'two nearby businesses'}${d.industry?` (${esc(d.industry.toLowerCase())}s and neighbors)`:''}`:''}. A score is out of 100; higher means the site works harder for you.</p>
+    <p class="sub">The same website check we run for our clients${rivals.length?` — your score beside ${rivals.length===1?'a nearby business':'two nearby businesses'}${d.industry?` (${esc(plural(d.industry.toLowerCase()))} and neighbors)`:''}`:''}. A score is out of 100; higher means the site works harder for you.</p>
     <div class="cols${rivals.length===1?' n2':rivals.length===0?' n1':''}">
       ${scoreCol(d.business_name,'you',you)}
       ${rivals.map(rv=>scoreCol(rv.name,'rival',rv)).join('')}
@@ -133,10 +136,10 @@ async function load(){
     ${speedCard(d,you)}
     ${you.no_site?`<section class="card"><h2>About your website</h2><p class="sub">We couldn’t find a working website for ${esc(d.business_name)}. Most people look a business up online before they call, so that’s where we’d start.</p></section>`:''}
     ${aiS?`<section class="card"><h2>When people ask AI for a recommendation</h2>
-      <div class="aiwrap"><span class="aiscore">${esc(aiS.overall)}<span style="font-size:15px;color:var(--faint)"> / 100</span></span><span class="sub">${esc(aiS.label||'')} — how often AI assistants mention ${esc(d.business_name)} when asked for ${d.industry?esc(d.industry.toLowerCase())+'s':'businesses like yours'}${d.town?` in ${esc(d.town)}`:''}.</span></div>
+      <div class="aiwrap"><span class="aiscore">${esc(aiS.overall)}<span style="font-size:15px;color:var(--faint)"> / 100</span></span><span class="sub">${esc(aiS.label||'')} — how often AI assistants mention ${esc(d.business_name)} when asked for ${d.industry?esc(plural(d.industry.toLowerCase())):'businesses like yours'}${d.town?` in ${esc(d.town)}`:''}.</span></div>
     </section>`:''}
     <div class="cta"><p>This took us a few minutes to run, and it’s yours to keep. If you’d like the fixes handled, reply to the email this came with — a short note back, not a sales call.</p></div>
-    <p class="foot">Prepared by ${esc(d.brand?d.brand.name:'your local web studio')}${d.built_at?` · ${esc(String(d.built_at).slice(0,10))}`:''} · Scores from a standard automated review; details gladly shared.</p>
+    <p class="foot">Prepared by ${esc(d.brand?d.brand.name:'your local web studio')}${d.built_at?` · ${esc(dayWords(d.built_at))}`:''} · Scores from a standard automated review; details gladly shared.</p>
     <button class="printbtn" onclick="print()">Print / save as PDF</button>`;
 }
 load();
