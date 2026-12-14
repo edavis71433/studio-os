@@ -141,5 +141,28 @@ const req = (method, body) => new Request('https://fn.test/functions/v1/presence
   ok('…and it goes out at once, everyone once, marked sent (was: left for the next scheduled run)', db.tables.presence_broadcasts[0].status === 'sent' && mail.length === 60 && new Set(mail).size === 60, JSON.stringify({ status: db.tables.presence_broadcasts[0].status, mailed: mail.length }));
 }
 
+// ═══ PR 707 review M1: 5,000 people resolve well inside a run, with real latency on every read ═══
+{
+  const people = Array.from({ length: 5000 }, (_, i) => person(i + 1));
+  reset({ presence_contacts: people, suppressed_emails: people.slice(0, 50).map((p) => ({ email: p.email, reason: 'bounce', scope: 'all', created_at: '2026-12-01T00:00:00Z' })) });
+  const was = globalThis.fetch;
+  let reads = 0;
+  globalThis.fetch = async (url, init = {}) => { if (String(url).includes('/rest/v1/suppressed_emails')) { reads++; await new Promise((r) => setTimeout(r, 20)); } return was(url, init); };
+  const t0 = Date.now();
+  const res = await B.resolveSendable(SITE, 'contacts');
+  const ms = Date.now() - t0;
+  globalThis.fetch = was;
+  ok('M1: 5,000 people, 20 ms a read: one suppression read per 100 (it was one a person, 100 s and more)', reads <= 50 && res.recipients.length === 4950 && res.suppressed === 50, JSON.stringify({ reads, kept: res.recipients.length, suppressed: res.suppressed }));
+  ok('M1: …and it resolves in seconds, well inside a 90-second run', ms < 20_000, `${ms} ms`);
+}
+// ═══ PR 707 review S2: a claim that errors leaves the person for the next run ═══
+{
+  const people = Array.from({ length: 4 }, (_, i) => person(i + 1));
+  reset({ presence_contacts: people, presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'sending', updated_at: new Date().toISOString() }] });
+  let n = 0;
+  const run = await quiet(() => B.runClaimedBroadcast({ id: BC, site_id: SITE, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts' }, { claimFn: async () => (++n === 2 ? 'error' : { id: `s${n}` }), alreadyFn: async () => null }));
+  ok('S2: a claim that errored: the update goes back in the queue for the rest (was: marked sent, that person dropped)', run.outcome === 'more' && db.tables.presence_broadcasts[0].status === 'scheduled', JSON.stringify({ run, status: db.tables.presence_broadcasts[0].status }));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

@@ -20,12 +20,13 @@
 //   • audiences   → presence_contacts + presence_form_submissions (site-scoped)
 //
 // Pure decision logic + copy up top (tested); the impure runner below.
-import { svc, svcPages } from './db.ts';
+import { svc, svcPages, svcCount } from './db.ts';
 import { renderMarkdown, safeHref } from './markdown.ts';
 import { sendEmail, validEmail } from '../commerce/account.ts';
 import { openPixelTag, openPixelUrl } from './email_engagement.ts';
 import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
 import { isSuppressed } from '../routes/email_infra.ts';
+import { suppressionFor } from '../../_shared/email_infra.ts';
 import { normalizeLists } from './saved_views.ts';
 import { readReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 import { BOOKING_TOKEN_RE, BOOKING_LINE_RE, IMAGE_LINE_RE, LINK_LINE_RE, bookingHref, bookingButton, linkButton, imageBlock, loadUpdateExtras, type UpdateExtras } from './update_media.ts';
@@ -365,14 +366,17 @@ export async function allContactsAudience(siteId: string, opts: { strict?: boole
 export async function sentInLastDay(siteId: string, nowMs = Date.now(), notId = ''): Promise<number> {
   const since = new Date(nowMs - 86400_000).toISOString();
   const others = /^[0-9a-f-]{36}$/i.test(notId) ? `&id=neq.${notId}` : '';   // never count the update being sent
-  const [done, going] = await Promise.all([
-    svc(`presence_broadcasts?site_id=eq.${siteId}&status=eq.sent&sent_at=gte.${encodeURIComponent(since)}&select=sent_count&limit=1000`),
+  // PR 707 review S1: what went, from the send log (a half-sent update waiting for its next run went
+  // uncounted, as did a cancelled one); plus every update going out now, whole, as before
+  const notThis = /^[0-9a-f-]{36}$/i.test(notId) ? `&broadcast_id=neq.${notId}` : '';
+  const [logged, going] = await Promise.all([
+    svcCount(`presence_broadcast_sends?site_id=eq.${siteId}&status=eq.sent&created_at=gte.${encodeURIComponent(since)}${notThis}`),
     // builder item 738: only updates going out in the last 24 hours. One left "sending" for good counted
     // its whole list against every later day.
     svc(`presence_broadcasts?site_id=eq.${siteId}&status=eq.sending${others}&updated_at=gte.${encodeURIComponent(since)}&select=recipient_count&limit=100`),
   ]);
-  if (!done.ok || !going.ok) throw new Error('send_log_unavailable');
-  return rows(done).reduce((n, b: any) => n + (Number(b.sent_count) || 0), 0) + rows(going).reduce((n, b: any) => n + (Number(b.recipient_count) || 0), 0);
+  if (logged === null || !going.ok) throw new Error('send_log_unavailable');
+  return logged + rows(going).reduce((n, b: any) => n + (Number(b.recipient_count) || 0), 0);
 }
 
 export interface SendableDeps {
@@ -390,15 +394,36 @@ export async function resolveSendable(siteId: string, key: AudienceKey, deps: Se
   // sales item 230: "All contacts" also says how many who came in cold it left out
   let coldLeftOut = 0;
   const fetchRows = deps.fetchRows || ((k: AudienceKey) => k === 'contacts' ? allContactsAudience(siteId).then((a) => { coldLeftOut = a.left_out; return a.rows; }) : fetchAudienceRows(siteId, k));
-  const suppressedFn = deps.isSuppressed || isSuppressed;
   const recips = normalizeRecipients(await fetchRows(key));
+  // PR 707 review M1: one read for every 100 addresses (it was one read a person, in a row: 5,000 people
+  // took longer than a whole run, so a big update sent nobody and went back in the queue for ever).
+  // A test may still ask person by person.
+  const gone = deps.isSuppressed ? null : await suppressedAmong(recips.map((r) => r.email), siteId);
   const kept: Recipient[] = [];
   let suppressed = 0;
   for (const r of recips) {
-    if (await suppressedFn(r.email, siteId)) suppressed++;   // item 532: this business's list
+    if (gone ? gone.has(r.email.toLowerCase()) : await deps.isSuppressed!(r.email, siteId)) suppressed++;   // item 532: this business's list
     else kept.push(r);
   }
   return { recipients: kept, suppressed, audience: recips.length, ...(coldLeftOut ? { cold_left_out: coldLeftOut } : {}) };
+}
+
+/** PR 707 review M1: which of these addresses get no update from this business, by the same rule as
+ *  isSuppressed (an unsubscribe from it or from everyone, a bounce, a spam report), one read per 100
+ *  addresses. Fail-open per hundred, as isSuppressed is on a store hiccup: the one send point
+ *  (sendEmail) checks each person again before anything goes. */
+export async function suppressedAmong(emails: string[], scope: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  const all = [...new Set(emails.map((e) => String(e || '').trim().toLowerCase()).filter(Boolean))];
+  for (let i = 0; i < all.length; i += 100) {
+    const chunk = all.slice(i, i + 100);
+    const r = await svc(`suppressed_emails?email=in.(${chunk.map((e) => `"${e.replace(/["\\]/g, '')}"`).join(',')})&select=*&limit=1000`).catch(() => null);
+    if (!r || !r.ok || !Array.isArray(r.json)) continue;
+    const by = new Map<string, unknown[]>();
+    for (const row of r.json as any[]) { const e = String(row?.email || '').toLowerCase(); by.set(e, [...(by.get(e) || []), row]); }
+    for (const [e, list] of by) if (suppressionFor(list, scope)) out.add(e);
+  }
+  return out;
 }
 
 /** Just the audience SIZE (distinct valid, pre-suppression) — the cheap number
@@ -492,20 +517,25 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   // earlier for a clear message; this catches two sends racing). Not a failure: the
   // caller holds the update until the day allows it.
   const cap = deps.dailyCap ?? dailySendCap();
-  const used = await (deps.sentInLastDayFn || ((siteId: string, notId: string) => sentInLastDay(siteId, Date.now(), notId)))(b.site_id, b.id);
-  if (overDailyCap(used, recipients.length, cap)) throw new DailyCapError(used, recipients.length, cap);
-
   // builder item 738: an update picked up again (cut off part way, or past its time) goes on from
   // where it stopped. Who it already reached is read once; each of them is skipped with no write.
   const before = await (deps.alreadyFn || (deps.claimFn ? async () => null : defaultAlready))(b.id).catch(() => null);
+  const used = await (deps.sentInLastDayFn || ((siteId: string, notId: string) => sentInLastDay(siteId, Date.now(), notId)))(b.site_id, b.id);
+  // PR 707 review S1: the people it still has to reach, not everyone (most may have had it already)
+  const left = before ? recipients.filter((r) => !before.get(r.email.toLowerCase())).length : recipients.length;
+  if (overDailyCap(used, left, cap)) throw new DailyCapError(used, left, cap);
   let sent = 0, failed = 0, already = 0, more = false;
   for (const r of recipients) {
     const was = before ? before.get(r.email.toLowerCase()) : undefined;
     if (was) { already++; continue; }
-    if (deps.deadlineMs && Date.now() > deps.deadlineMs) { more = true; break; }
+    // PR 707 review M1: a run always gets to at least one person, so an update never goes back in the queue
+    // having sent nobody (it could, for ever, when reading its people took the whole run)
+    if (deps.deadlineMs && Date.now() > deps.deadlineMs && sent + failed > 0) { more = true; break; }
     const c = await claim(b.id, b.site_id, r.email);
     if (c === 'duplicate') { already++; continue; }   // send-once guard: already mailed
-    if (c === 'error') { failed++; continue; }
+    // PR 707 review S2: a claim that errors (a database blip) leaves the person for the next run, never
+    // dropped with the update marked sent; nobody was claimed, so nobody can get it twice
+    if (c === 'error') { more = true; break; }
     const tokens: MergeTokens = { firstName: r.firstName, businessName, bookingUrl: extras.bookingUrl };
     // Item 69: the open counter — a 1×1 image naming this send's row (lib/email_engagement.ts).
     const pixel = typeof c === 'object' ? openPixelTag(await (deps.pixelFn || openPixelUrl)(c.id).catch(() => '')) : '';

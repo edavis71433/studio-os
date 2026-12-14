@@ -2279,9 +2279,10 @@ async function saveGoalAi(patch, slot, again) {
   $('sw-aihelp').addEventListener('click', async () => {
     if (!GOALAI) { toast('One moment: AI help is still loading.'); return; }   // sales item 288: a press before it loaded did nothing, silently
     if (!GOALAI.can_switch) { toast('Only the studio’s owner can switch AI help on or off.', true); return; }
-    const next = !GOALAI.ai_on;
-    $('sw-aihelp').setAttribute('aria-checked', next ? 'true' : 'false');
+    $('sw-aihelp').setAttribute('aria-checked', !GOALAI.ai_on ? 'true' : 'false');
     while (GOAL_BUSY) await new Promise((r) => setTimeout(r, 120));   // sales item 359: pressed while the goal saves, it waits its turn as the boxes do (it flipped back, unsaid)
+    const next = !GOALAI.ai_on;   // PR 707 review N3: decided after the wait, so two quick presses don't both say "on"
+    $('sw-aihelp').setAttribute('aria-checked', next ? 'true' : 'false');
     const d = await saveGoalAi({ ai_on: next });
     if (!d) { $('sw-aihelp').setAttribute('aria-checked', GOALAI.ai_on ? 'true' : 'false'); return; }
     toast(d.ai_on ? 'AI help is on. Draft a reply and Where things stand are ready, about 1¢ each press.' : 'AI help is off. Nothing more runs, and nothing more costs.');

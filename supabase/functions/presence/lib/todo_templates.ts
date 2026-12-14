@@ -30,7 +30,7 @@ export function todoListFromTasks(o: { id: string; name: string; now: string; zo
     if (!title) continue;
     // sales item 345: the day it was made on the studio's clock (a to-do added after 4 PM in Burbank was a day
     // short, made "tomorrow" on London's day)
-    const due = String(t.due_date ?? ''), made = o.zone ? todayIn(String(t.created_at ?? ''), o.zone) : String(t.created_at ?? '').slice(0, 10);
+    const due = String(t.due_date ?? ''), made = o.zone !== undefined ? todayIn(String(t.created_at ?? ''), o.zone) : String(t.created_at ?? '').slice(0, 10);   // PR 707 review S6: '' or null is the studio default (todayIn's Pacific)
     const days = YMD.test(due) && YMD.test(made) ? Math.max(0, Math.min(365, dayNumber(due) - dayNumber(made))) : null;
     items.push({ title, days });
     if (items.length >= MAX_TODO_LIST_ITEMS) break;

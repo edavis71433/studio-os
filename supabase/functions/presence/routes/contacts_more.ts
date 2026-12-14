@@ -218,7 +218,14 @@ export async function handleContactImportUndo(_req: Request, site: SiteRow, prin
   const claim = await svc(`presence_contact_imports?id=eq.${importId}&site_id=eq.${site.id}&undone_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ undone_at: nowIso(), undone_by: who(principal) }) });
   if (!claim.ok) return json({ error: 'write_failed', message: 'Undo didn’t start — please try again.' }, 502, cors);
   if (!rows(claim)[0]) return json({ data: { already: true, removed: 0, restored: 0, kept: 0 } }, 200, cors);
-  const list = rows(await svc(`presence_contact_import_rows?import_id=eq.${importId}&site_id=eq.${site.id}&select=contact_id,action,changes&limit=5000`));
+  // PR 707 review S4: every row, a page at a time (asked for 5,000, got 1,000, so Undo of 1,200 removed 1,000);
+  // a read that failed gives the Undo back, so it can be pressed again (it was used up, undoing nothing)
+  const lq = await svcPages(`presence_contact_import_rows?import_id=eq.${importId}&site_id=eq.${site.id}&select=contact_id,action,changes`, 'id', 1000, 10);
+  if (!lq) {
+    await svc(`presence_contact_imports?id=eq.${importId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ undone_at: null, undone_by: null }) }).catch(() => null);
+    return json({ error: 'read_failed', message: 'We couldn’t read what that import did just now, so nothing was undone. Try again in a moment.' }, 502, cors);
+  }
+  const list = lq.rows;
   let removed = 0, restored = 0, kept = 0, failed = 0;
   // added: taken off again, unless they have a deal now (then they stay, and are counted)
   const added = list.filter((x: any) => x.action === 'added').map((x: any) => String(x.contact_id));

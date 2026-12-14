@@ -119,5 +119,17 @@ const req = (method, body) => new Request('https://fn.test/functions/v1/presence
   ok('345: …and a due day as itself', /due Dec 15/.test(text), text);
 }
 
+// ═══ PR 707 review S6 and S8 ═══
+{
+  const TT = await import(`${P}/lib/todo_templates.ts`);
+  const noZone = TT.todoListFromTasks({ id: 'l2', name: 'Kickoff', now: '2026-12-14T01:00:00Z', zone: '', tasks: [{ title: 'Call them', created_at: '2026-12-14T01:00:00Z', due_date: '2026-12-15' }] });
+  ok('S6: a studio with no time zone set counts on the studio default (Pacific), never London’s day', noZone.items[0].days === 2, JSON.stringify(noZone.items));
+  const AI = await import(`${P}/lib/sales_ai.ts`);
+  const text = AI.factsText({ zone: '', business: 'Bright Studio', services: [], person: null, deal: null, upcoming: [], thread: [{ at: '2026-12-14T01:30:00Z', who: 'Sam', text: 'Hi' }], timeline: [] });
+  ok('S6: …and AI help names the studio default’s day', /Dec 13 Sam: Hi/.test(text), text);
+  db.reset({ presence_contacts: [{ id: PERSON, site_id: SITE, name: 'Jane Doe', email: 'jane at old', phone: '', company: '', deleted_at: null, custom: {} }] });
+  const r = await quiet(() => out(S.handleSalesContact(req('PATCH', { name: 'Jane Q Doe', email: 'jane at old' }), site, owner, PERSON, {})));
+  ok('S8: a contact whose saved email is odd can still save its name (only a changed email is checked)', r.status === 200 && db.tables.presence_contacts[0].name === 'Jane Q Doe', JSON.stringify(r).slice(0, 160));
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

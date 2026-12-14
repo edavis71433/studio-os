@@ -88,14 +88,29 @@ const sends = () => db.log.filter((c) => c.method === 'POST' && c.url === '/emai
     // builder item 738: one left "sending" two days ago (a send cut off) no longer counts against today
     { id: 'b0000000-0000-4000-8000-000000000005', site_id: SITE, status: 'sending', recipient_count: 500, updated_at: hoursAgo(50) },
     { id: 'b0000000-0000-4000-8000-000000000004', site_id: '99999999-9999-4999-8999-999999999999', status: 'sent', sent_at: hoursAgo(1), sent_count: 1000 },
+  ],
+  // PR 707 review S1: what went is counted from the send log (a half-sent update counts too)
+  presence_broadcast_sends: [
+    ...Array.from({ length: 3 }, (_, i) => ({ id: `c0000000-0000-4000-8000-00000000000${i}`, broadcast_id: 'b0000000-0000-4000-8000-000000000001', site_id: SITE, email: `a${i}@x.test`, status: 'sent', created_at: hoursAgo(2) })),
+    { id: 'c0000000-0000-4000-8000-000000000010', broadcast_id: 'b0000000-0000-4000-8000-000000000002', site_id: SITE, email: 'old@x.test', status: 'sent', created_at: hoursAgo(30) },
+    { id: 'c0000000-0000-4000-8000-000000000011', broadcast_id: 'b0000000-0000-4000-8000-000000000001', site_id: SITE, email: 'bad@x.test', status: 'failed', created_at: hoursAgo(2) },
+    { id: 'c0000000-0000-4000-8000-000000000012', broadcast_id: BC, site_id: SITE, email: 'mine@x.test', status: 'sent', created_at: hoursAgo(1) },
+    { id: 'c0000000-0000-4000-8000-000000000013', broadcast_id: 'b0000000-0000-4000-8000-000000000004', site_id: '99999999-9999-4999-8999-999999999999', email: 'z@x.test', status: 'sent', created_at: hoursAgo(1) },
   ] }));
   ok('sentInLastDay: this studio, last 24 hours, plus what is still going out, minus the one being sent', (await L.sentInLastDay(SITE, Date.now(), BC)) === 7);
+  // PR 707 review S1: a half-sent update waiting for its next run (status scheduled) still counts what went
+  db.reset(world({ presence_broadcasts: [{ id: 'b0000000-0000-4000-8000-000000000006', site_id: SITE, status: 'scheduled', recipient_count: 40 }],
+    presence_broadcast_sends: Array.from({ length: 6 }, (_, i) => ({ id: `c0000000-0000-4000-8000-00000000002${i}`, broadcast_id: 'b0000000-0000-4000-8000-000000000006', site_id: SITE, email: `h${i}@x.test`, status: 'sent', created_at: hoursAgo(1) })) }));
+  ok('S1: a half-sent update counts what already went (it counted nothing)', (await L.sentInLastDay(SITE, Date.now(), BC)) === 6);
 
   // send now, over the cap → 429 with the words; nothing claimed, nothing sent
   Deno.env.set('BROADCAST_DAILY_CAP', '2');
   db.reset(world({ presence_broadcasts: [
     { id: BC, site_id: SITE, subject: 'Spring news', body: 'Hello there', audience: 'enquiries', status: 'draft' },
     { id: 'b0000000-0000-4000-8000-000000000001', site_id: SITE, status: 'sent', sent_at: hoursAgo(1), sent_count: 2 },
+  ], presence_broadcast_sends: [   // PR 707 review S1: what went is the send log
+    { id: 'c1000000-0000-4000-8000-000000000001', broadcast_id: 'b0000000-0000-4000-8000-000000000001', site_id: SITE, email: 'a@x.test', status: 'sent', created_at: hoursAgo(1) },
+    { id: 'c1000000-0000-4000-8000-000000000002', broadcast_id: 'b0000000-0000-4000-8000-000000000001', site_id: SITE, email: 'b@x.test', status: 'sent', created_at: hoursAgo(1) },
   ] }));
   const capped = await res(await B.handleBroadcastSend(req('POST', `/broadcasts/${BC}/send`, {}), site, owner, BC, cors));
   ok('send now: over the daily cap → 429 with the reason, in plain words', capped.status === 429 && capped.body?.error === 'daily_cap' && /Updates can reach 2 people a day\. 2 already went out/.test(capped.body?.message || ''), JSON.stringify(capped));
@@ -123,6 +138,8 @@ const sends = () => db.log.filter((c) => c.method === 'POST' && c.url === '/emai
   db.reset(world({ presence_broadcasts: [
     { id: BC, site_id: SITE, subject: 'Spring news', body: 'Hello there', audience: 'enquiries', status: 'scheduled', scheduled_at: hoursAgo(1) },
     { id: 'b0000000-0000-4000-8000-000000000001', site_id: SITE, status: 'sent', sent_at: hoursAgo(1), sent_count: 1 },
+  ], presence_broadcast_sends: [   // PR 707 review S1: what went is the send log
+    { id: 'c1000000-0000-4000-8000-000000000003', broadcast_id: 'b0000000-0000-4000-8000-000000000001', site_id: SITE, email: 'a@x.test', status: 'sent', created_at: hoursAgo(1) },
   ] }));
   const tick = await L.runScheduledBroadcasts();
   ok('cron: a capped update is held for a later tick, not counted as a failure (no health alarm)', tick.failures === 0 && tick.dispatched === 0 && db.tables.presence_broadcasts.find((b) => b.id === BC).status === 'scheduled' && sends().length === 0, JSON.stringify(tick));

@@ -149,7 +149,7 @@ export function cleanOffer(v: unknown): ProposalOffer | null {
 export function factsText(f: SalesFacts, budget = AI_CONTEXT_CHARS): string {
   // sales item 345: dates on the studio's clock (on London's, after 4 PM in Burbank a proposal named tomorrow)
   // a bare day (a due date, YYYY-MM-DD) is that day wherever the studio is; a moment is turned into the studio's day
-  const day = (iso: unknown) => { const t = Date.parse(String(iso || '')); if (!Number.isFinite(t)) return ''; const bare = /^\d{4}-\d{2}-\d{2}$/.test(String(iso)); try { return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: bare ? 'UTC' : (f.zone || 'UTC') }); } catch { return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); } };
+  const day = (iso: unknown) => { const t = Date.parse(String(iso || '')); if (!Number.isFinite(t)) return ''; const bare = /^\d{4}-\d{2}-\d{2}$/.test(String(iso)); try { return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: bare ? 'UTC' : (f.zone || 'America/Los_Angeles')   /* the studio default (lib/studio_clock.ts) when no zone is set */ }); } catch { return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); } };
   const out: string[] = [];
   out.push(`The business: ${clip(f.business, 120) || 'a small business'}.`);
   // sales item 276: a proposal's own offer is what the words are about; the services list stays out of it

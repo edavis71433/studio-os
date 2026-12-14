@@ -51,7 +51,7 @@ export async function runCustomerTrashSweep(limit = 20): Promise<{ due: number; 
       // matched no row and was still logged as removed
       const gone = await svc(`clients?id=eq.${id}&or=(email.is.null,email.eq.)&contact_id=is.null&select=id`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
       if (gone.ok && rows(gone).length) { removed++; console.log(JSON.stringify({ evt: 'customer_trash_removed', client_id: id })); }
-      else if (!gone.ok) failed++;
+      else if (!gone.ok) { failed++; closed--; await unclaim(); }   // PR 707 review N2: tried again next run
     } catch (e) {
       failed++;
       console.error('customer trash sweep failed:', d.id, (e as Error)?.message);

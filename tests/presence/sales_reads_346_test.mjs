@@ -247,5 +247,16 @@ const reset = (extra = {}) => { refuse = null; mail.length = 0; db.reset({ prese
   ok('357: a passing fault that says "does not exist" is tried again (failed), never dropped as an old database', kept === 'failed', kept);
 }
 
+// ═══ PR 707 review S9: Let it in never takes an address from a live person ═══
+{
+  reset({ presence_sites: [{ id: STUDIO, client_id: null }], presence_service_links: [],
+    clients: [{ id: CUSTOMER, name: 'Juniper Floral', email: 'office@juniper.test', contact_email: null, contact_id: null, deleted_at: null }],
+    presence_contacts: [{ id: KEEP, site_id: STUDIO, name: 'Bob Shop', email: 'bob@shop.test', deleted_at: null, created_at: '2026-01-02T00:00:00Z' }],
+    presence_inbound_held: [{ id: HELD, site_id: STUDIO, from_email: 'bob.home@mail.test', from_name: 'Bob', subject: 'Hi', body: 'Hello', reason: 'unknown_sender', external_id: '<m-2@mail.test>', refs: [], status: 'held', created_at: '2026-12-13T10:00:00Z' }],
+    presence_person_emails: [{ id: 'eeeeeeee-0000-4000-8000-000000000004', site_id: STUDIO, email: 'bob.home@mail.test', contact_id: null, client_id: CUSTOMER, added_by: 'x' }],
+    presence_support_requests: [], presence_support_messages: [], presence_project_messages: [], presence_project_events: [], presence_projects: [] });
+  const r = await quiet(() => ending(H.handleHeldLetIn(req('POST', { kind: 'contact', id: KEEP }), studio, owner, HELD, {})));
+  ok('S9: an address on a customer whose link ended stays theirs: 409, never moved without a word', r.status === 409 && r.body?.error === 'someone_else' && db.tables.presence_person_emails[0].client_id === CUSTOMER, JSON.stringify(r).slice(0, 200));
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

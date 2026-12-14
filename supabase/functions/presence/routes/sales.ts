@@ -1020,7 +1020,7 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     const nameAfter = 'name' in patch ? String(patch.name || '') : String(contact.name || '');
     const emailAfter = b.email !== undefined ? clean(b.email, 160) : String(contact.email || '');
     if (!nameAfter.trim() && !emailAfter.trim()) return json({ error: 'validation', message: 'A contact needs a name or an email.' }, 422, cors);
-    if (b.email !== undefined && emailAfter.trim() && !validEmail(emailAfter.trim())) return json({ error: 'validation', message: 'That email doesn’t look right. Check it and try again.' }, 422, cors);
+    if (b.email !== undefined && emailAfter.trim() && emailAfter.trim().toLowerCase() !== String(contact.email || '').trim().toLowerCase() && !validEmail(emailAfter.trim())) return json({ error: 'validation', message: 'That email doesn’t look right. Check it and try again.' }, 422, cors);
     if (b.email !== undefined) {
       const email = clean(b.email, 160).toLowerCase();
       if (email && email !== String(contact.email || '').toLowerCase()) {

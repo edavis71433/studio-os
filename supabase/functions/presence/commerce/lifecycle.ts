@@ -1401,6 +1401,8 @@ export function remindedFor(prefix: string, ymd: string, ledger: Array<{ period?
   });
 }
 
+/** PR 707 review M2: how many times a due reminder's email is tried before Needs you says it couldn't go. */
+export const REMIND_EMAIL_TRIES = 3;
 export interface DueLine { kind: 'today' | 'overdue' | 'step'; title: string; on: string; date: string; owner?: string | null; deal_id?: string | null; period?: string }   // owner, deal_id: sales item 214; period: sales item 359
 /** Sales item 222: one email per studio per run, listing what is due ("3 to-dos are due").
  *  Plain words; the date as "Nov 27". Pure. */
@@ -1467,7 +1469,7 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
   const contactOf = new Map(rowsOf<{ id: string; site_id: string; name?: string; email?: string }>(contactsQ).map((c) => [String(c.id), c]));
   const clientOf = new Map(rowsOf<{ id: string; name?: string; email?: string }>(clientsQ).map((c) => [String(c.id), c]));
 
-  let nudged = 0, emails = 0;
+  let nudged = 0, emails = 0, spent = 0;   // spent: this run's limit, what went out (PR 707 review M2)
   for (const siteId of siteIds) {
     const clientId = ownerOf.get(siteId) || '';
     if (!clientId) continue;
@@ -1475,7 +1477,7 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
     const mine = ledger.filter((n) => n.site_id === siteId);
     const lines: DueLine[] = [];
     for (const t of tasks.filter((x) => x.site_id === siteId)) {
-      if (nudged + lines.length >= limit) break;
+      if (spent + lines.length >= limit) break;
       const kind = dealTaskReminderDue({ status: 'open', due_date: t.due_date }, local, remindedFor(dealTaskPeriodPrefix(t.id), t.due_date, mine));
       if (!kind) continue;
       let onWhat = '';
@@ -1502,7 +1504,7 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
       if (fresh) lines.push({ kind, title, on: onWhat, date: due, owner: t.assigned_to || null, period: dealTaskPeriod(t.id, due) });
     }
     for (const d of steps.filter((x) => x.site_id === siteId)) {
-      if (nudged + lines.length >= limit) break;
+      if (spent + lines.length >= limit) break;
       const when = String(d.next_step_at).slice(0, 10);
       if (!nextStepOverdue({ stage: d.stage, next_step_at: when, converted_client_id: null }, local.ymd)) continue;
       if (ymdDays(when, local.ymd) > TASK_REMIND_WINDOW_DAYS || remindedFor(nextStepPeriodPrefix(d.id), when, mine)) continue;
@@ -1516,7 +1518,7 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
       if (fresh) lines.push({ kind: 'step', title: step || 'the next step', on: dealTitle, date: when, owner: d.assigned_to || null, deal_id: d.id, period: nextStepPeriod(d.id, when) });
     }
     if (!lines.length) continue;
-    nudged += lines.length;
+    nudged += lines.length; spent += lines.length;
     // ONE email per studio per run (sales item 222), and one tap on the phone. Sales item 214: one per
     // person, each about their own to-dos and next steps. A teammate's own go to them; the business
     // owner's own, the ones nobody owns and any whose owner is no longer on the team all go to the
@@ -1534,21 +1536,35 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
       const loneStep = mine.length === 1 && onlySteps && mine[0].deal_id ? mine[0] : null;
       const cta = loneStep ? { label: 'Open the deal', href: `${base}/pipeline.html?deal=${loneStep.deal_id}` } : onlySteps ? { label: 'Open Pipeline', href: `${base}/pipeline.html` } : { label: 'Open your to-dos', href: `${base}/todos.html` };
       const ok = await emailOperator(siteId, copy.subject, copy.html, 'deal_task_due', cta, { owner: owner || null }).catch(() => false);
-      if (ok) emails++;
-      else {
-        // sales item 359 (review Dec 13, 03 #13): the email didn't go, so what this run marked "reminded" is taken
-        // back and the next run tries again (the marks stood, and the reminder was never sent)
-        const periods = mine.map((l) => String(l.period || '')).filter(Boolean);
-        if (periods.length) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_task_due&period=in.(${periods.map((x) => `"${x.replace(/["\\]/g, '')}"`).join(',')})`, { method: 'DELETE' }).catch(() => null);
-        continue;
-      }
       // the tap goes to the same person: a teammate's to their own phones, the business's to the business's
-      // (the site's), so nobody's phone shows someone else's list
+      // (the site's), so nobody's phone shows someone else's list. It goes whether or not the email did.
       try {
         const { pushToSite, pushToPerson } = await import('../routes/push.ts');
         const tap = { title: copy.subject.slice(0, 80), body: copy.text.slice(0, 140), url: cta.href, tag: 'notice:deal_task_due' };
         (owner ? pushToPerson(owner, tap) : pushToSite(siteId, tap)).catch(() => {});
       } catch { /* a tap is best-effort */ }
+      if (ok) { emails++; continue; }
+      // Sales item 359 (review Dec 13, 03 #13; PR 707 review M2): the email didn't go. What this run marked
+      // "reminded" is set aside as a numbered try (hidden), so the next run raises it again and tries the
+      // email again; after REMIND_EMAIL_TRIES the marks stay, and Needs you says the reminders couldn't be
+      // emailed (a studio with no address, or a bounced one, never gets better). The lines that didn't go
+      // out don't count against this run's limit, so one studio never holds up the others' reminders.
+      spent -= mine.length;
+      // the earlier tries, read at once (a read that fails tries nothing more: the marks stay)
+      const pq = await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_task_due&period=like.${encodeURIComponent('retry:*')}&select=period&limit=1000`).catch(() => null);
+      const prior = pq && pq.ok && Array.isArray(pq.json) ? (pq.json as Array<{ period?: string }>).map((x) => String(x.period || '')) : null;
+      const tries = (period: string) => prior ? prior.filter((x) => x.endsWith(`:${period}`)).length : REMIND_EMAIL_TRIES;
+      let gaveUp = false;
+      for (const l of mine) {
+        const period = String(l.period || '');
+        if (!period) continue;
+        const n = tries(period);
+        if (n + 1 >= REMIND_EMAIL_TRIES) { gaveUp = true; continue; }
+        await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_task_due&period=eq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ period: `retry:${n + 1}:${period}`, status: 'dismissed' }) }).catch(() => null);
+      }
+      if (gaveUp) await raiseNotice({ siteId, clientId, kind: 'reminder_email_failed', period: `remind_fail:${local.ymd}`, push: false,
+        headline: 'Your to-do reminders couldn’t be emailed',
+        body: 'They’re here in Needs you. Check the email address your alerts go to in Settings, Notifications.' }).catch(() => false);
     }
   }
   return { nudged, emails };

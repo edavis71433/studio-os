@@ -124,9 +124,24 @@ export async function handleHeldLetIn(req: Request, site: SiteRow, principal: Pr
     const ins = await svc('presence_person_emails', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, email, [person.kind === 'contact' ? 'contact_id' : 'client_id']: person.id, added_by: by }) });
     if (!ins.ok && ins.status !== 409) return json({ error: 'write_failed', message: 'That didn’t go through. Nothing changed. Try again in a moment.' }, 502, cors);
     if (ins.status === 409) {
-      // sales item 357: the address is filed already, under someone no longer here (merged away or
-      // deleted: the check above found nobody live). It moves to the person picked; every let-in
-      // for it used to fail, blaming a passing fault.
+      // sales item 357: the address is filed already. When its person is no longer here (merged away or
+      // deleted) it moves to the person picked; every let-in for it used to fail, blaming a passing fault.
+      // PR 707 review S9: anyone else keeps it (a customer whose link ended still owns their address).
+      const held = rows(await svc(`presence_person_emails?site_id=eq.${site.id}&email=eq.${encodeURIComponent(email)}&select=contact_id,client_id&limit=1`).catch(() => null))[0];
+      if (!held) return unchecked();
+      let gone = false, whose = '';
+      if (held.contact_id) {
+        const c = await svc(`presence_contacts?id=eq.${held.contact_id}&site_id=eq.${site.id}&select=name,email,deleted_at&limit=1`).catch(() => null);
+        if (!c || !c.ok) return unchecked();
+        const row = rows(c)[0];
+        gone = !row || !!row.deleted_at; whose = row ? String(row.name || row.email || '') : '';
+      } else if (held.client_id) {
+        const k = await svc(`clients?id=eq.${held.client_id}&select=name,email,deleted_at&limit=1`).catch(() => null);
+        if (!k || !k.ok) return unchecked();
+        const row = rows(k)[0];
+        gone = !row || !!row.deleted_at; whose = row ? String(row.name || row.email || '') : '';
+      } else gone = true;
+      if (!gone) return json({ error: 'someone_else', message: `That address is on ${whose || 'someone else'}’s record already, so it can’t go on ${name}’s.` }, 409, cors);
       const moved = await svc(`presence_person_emails?site_id=eq.${site.id}&email=eq.${encodeURIComponent(email)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...owner, added_by: by }) }).catch(() => null);
       if (!moved || !moved.ok) return json({ error: 'write_failed', message: 'That didn’t go through. Nothing changed. Try again in a moment.' }, 502, cors);
     }
