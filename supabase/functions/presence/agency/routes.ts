@@ -234,6 +234,41 @@ async function portalSlugOf(siteId: string): Promise<string | null> {
 const activeClientsOf = (input: { links: Array<{ site_id: string; status: string }>; clientNames: Record<string, string> }) => input.links.filter((l) => l.status === 'active')
   .map((l) => ({ site_id: l.site_id, name: input.clientNames[l.site_id] || 'A client' }))
   .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+/** Builder 782 (and the team invite): the one email that invites someone to the studio's team. */
+async function sendTeamInvite(member: AgencyMember, email: string, role: string): Promise<boolean> {
+  const agencyName = String(member.branding?.display_name || member.agency_name || 'your agency');
+  const agencyNameHtml = agencyName.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+  const roleWords = STUDIO_ROLE_WORDS[role as AgencyRole];   // builder item 220: the role in one sentence
+  return await sendInviteLink(email, {
+    subject: `You’ve been invited to join ${agencyName}`,
+    intro: `You’ve been invited to join the <strong>${agencyNameHtml}</strong> team${roleWords ? ` as ${roleWords.name}` : ''}.`,
+    role: roleWords ? { title: `What a ${roleWords.name} can see`, lines: [roleWords.you] } : undefined,
+    brand: brandFromKit({ primary: String(member.branding?.color_accent || '') }, agencyName),
+    next: '/agency.html',
+  }).catch(() => false);
+}
+
+/** Builder 781: the seats a teammate holds on this studio's sites: its own site (`own`) and every client
+ *  site on its list, whatever the site's state. { ok: false } when a read failed (never "none"). */
+export async function studioSeatsOf(agencyId: string, own: { id: string } | null, who: { email?: string | null; user_id?: string | null }): Promise<{ ok: true; ids: string[]; clientSites: number; ownSite: boolean } | { ok: false }> {
+  const listed = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=site_id&limit=1000`).catch(() => null);
+  if (!listed || !listed.ok || !Array.isArray(listed.json)) return { ok: false };
+  const sites = [...new Set([...(listed.json as Array<{ site_id: string }>).map((r) => String(r.site_id)), ...(own ? [String(own.id)] : [])].filter((x) => UUID_RE.test(x)))];
+  const { seatFilter } = await import('../lib/workspace.ts');
+  const or = seatFilter({ userId: who.user_id && UUID_RE.test(String(who.user_id)) ? String(who.user_id) : null, email: String(who.email || '').toLowerCase() || null });
+  const out = { ok: true as const, ids: [] as string[], clientSites: 0, ownSite: false };
+  if (!sites.length || !or) return out;
+  for (let i = 0; i < sites.length; i += 100) {
+    const q = await svc(`presence_site_members?site_id=in.(${sites.slice(i, i + 100).join(',')})&status=neq.revoked&${or}&select=id,site_id&limit=1000`).catch(() => null);
+    if (!q || !q.ok || !Array.isArray(q.json)) return { ok: false };
+    for (const r of q.json as Array<{ id: string; site_id: string }>) {
+      out.ids.push(String(r.id));
+      if (own && String(r.site_id) === String(own.id)) out.ownSite = true; else out.clientSites++;
+    }
+  }
+  return out;
+}
+
 const SIGN_IN_LINK_SENT = new Map<string, number>();
 /** Builder 694: one sign-in link to a client every two minutes, kept in the change log under this line. */
 export const SIGN_IN_LINK_GAP_MS = 2 * 60_000, SIGN_IN_LINK_LINE = 'Sign-in link sent to';
@@ -991,19 +1026,35 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
     // best-effort invite — the seat row is the truth; email never blocks it.
     // The ONE shared sender (lib/workspace.ts), on the AGENCY's brand (white label).
-    const agencyName = String(member.branding?.display_name || member.agency_name || 'your agency');
-    const agencyNameHtml = agencyName.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-    const roleWords = STUDIO_ROLE_WORDS[role as AgencyRole];   // builder item 220: the role in one sentence
-    const emailed = await sendInviteLink(email, {
-      subject: `You’ve been invited to join ${agencyName}`,
-      intro: `You’ve been invited to join the <strong>${agencyNameHtml}</strong> team${roleWords ? ` as ${roleWords.name}` : ''}.`,
-      role: roleWords ? { title: `What a ${roleWords.name} can see`, lines: [roleWords.you] } : undefined,
-      brand: brandFromKit({ primary: String(member.branding?.color_accent || '') }, agencyName),
-      next: '/agency.html',
-    }).catch(() => false);
+    const emailed = await sendTeamInvite(member, email, role);
     return json({ data: { ...w.json[0], emailed, restored: !!existing } }, 200, cors);
   }
   {
+    // builder 781: how many seats a teammate holds on this studio's sites, for the Remove button's question
+    const ms = route.match(/^\/agency\/members\/([0-9a-f-]{36})\/seats$/);
+    if (ms && method === 'GET') {
+      if (!can(member.role, 'manage_members')) return forbid(cors);
+      const cur = await svc(`presence_agency_members?id=eq.${ms[1]}&agency_id=eq.${member.agency_id}&select=id,email,user_id&limit=1`);
+      const t = cur.ok && Array.isArray(cur.json) ? cur.json[0] as { email: string; user_id?: string | null } | undefined : undefined;
+      if (!cur.ok) return json({ error: 'read_failed', message: 'We couldn’t check that just now. Try again in a moment.' }, 502, cors);
+      if (!t) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
+      const seats = await studioSeatsOf(member.agency_id, await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal), t);
+      if (!seats.ok) return json({ error: 'read_failed', message: 'We couldn’t check their seats just now. Try again in a moment.' }, 502, cors);
+      return json({ data: { client_sites: seats.clientSites, own_site: seats.ownSite } }, 200, cors);
+    }
+    // builder 782: Send again, for someone on the team who hasn't signed in yet
+    const mi = route.match(/^\/agency\/members\/([0-9a-f-]{36})\/invite$/);
+    if (mi && method === 'POST') {
+      if (!can(member.role, 'manage_members')) return forbid(cors);
+      const cur = await svc(`presence_agency_members?id=eq.${mi[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id&limit=1`);
+      if (!cur.ok) return json({ error: 'read_failed', message: 'That invite didn’t go out — try again in a moment.' }, 502, cors);
+      const t = Array.isArray(cur.json) ? cur.json[0] as { email: string; role: string; status: string; user_id?: string | null } | undefined : undefined;
+      if (!t || t.status !== 'active') return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
+      if (t.user_id) return json({ error: 'already_in', message: `${t.email} has signed in already. They sign in at the studio’s sign-in page.` }, 409, cors);
+      const emailed = await sendTeamInvite(member, String(t.email || '').toLowerCase(), t.role);
+      if (!emailed) return json({ error: 'send_failed', message: 'The email didn’t go out. Try again in a moment.' }, 502, cors);
+      return json({ data: { emailed: true, email: t.email } }, 200, cors);
+    }
     const m = route.match(/^\/agency\/members\/([0-9a-f-]{36})$/);
     if (m && method === 'PATCH') {
       const b = await body();
@@ -1021,24 +1072,49 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       // page hides the controls on your row; this is what makes it true.
       const ownRow = () => json({ error: 'own_row', message: 'You can’t change your own role or remove yourself. Ask another owner to do it.' }, 409, cors);
       if (self && !nameOnly) return ownRow();
-      const cur = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status&limit=1`);
-      const target = (cur.json ?? [])[0] as { id: string; email: string; role: string; status: string } | undefined;
-      if (!cur.ok || !target) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
+      const cur = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status,user_id&limit=1`);
+      if (!cur.ok) return json({ error: 'read_failed', message: 'That didn’t save just now. Nothing changed. Try again in a moment.' }, 502, cors);
+      const target = (cur.json ?? [])[0] as { id: string; email: string; role: string; status: string; user_id?: string | null } | undefined;
+      if (!target) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
       if (!nameOnly && String(target.email || '').toLowerCase() === String(member.email || '').toLowerCase()) return ownRow();
       // The team always keeps one owner: the last active owner can be neither
       // demoted nor removed (an admin can manage members, so this is not covered
       // by the own-row rule alone).
+      // builder 742 (review L02 #16): only an owner gives or takes the Owner role. An admin manages the team,
+      // but could make anyone an owner (themself through a friend's seat) and so take the studio over.
+      const roleChange = typeof patch.role === 'string' && patch.role !== target.role;
+      const touchesOwner = (roleChange && (patch.role === 'owner' || target.role === 'owner')) || (target.role === 'owner' && patch.status === 'revoked');
+      if (touchesOwner && member.role !== 'owner') return json({ error: 'owner_only', message: 'Only an owner can make someone an owner, or change or remove an owner.' }, 403, cors);
+      // builder 742: bringing someone back takes a seat, so the plan's limit holds, as it does for an invite
+      if (patch.status === 'active' && target.status === 'revoked') {
+        const seats = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`);
+        if (!seats.ok || !Array.isArray(seats.json)) return json({ error: 'read_failed', message: 'That didn’t save just now. Nothing changed. Try again in a moment.' }, 502, cors);
+        if (seats.json.length >= member.seat_limit) return json({ error: 'seat_limit', message: `All ${member.seat_limit} seats on your plan are taken. Remove someone, or grow the plan, to bring ${target.email} back.` }, 409, cors);
+      }
       const losesOwner = target.role === 'owner' && target.status === 'active' && ((typeof patch.role === 'string' && patch.role !== 'owner') || patch.status === 'revoked');
       if (losesOwner) {
         const owners = await svc(`presence_agency_members?agency_id=eq.${member.agency_id}&role=eq.owner&status=eq.active&select=id&limit=100`);
         if ((owners.json ?? []).length <= 1) return json({ error: 'last_owner', message: 'The team needs at least one owner. Make someone else an owner first.' }, 409, cors);
+      }
+      // builder 781: removing someone from the team ends their seats on this studio's sites too (its own site
+      // and its clients'), first, so no seat outlives the removal. A Designer or Developer seat on a client
+      // site still let them sign in there. A failed read or write stops here, and nothing else changes.
+      let seatsEnded = 0;
+      if (patch.status === 'revoked' && target.status !== 'revoked') {
+        const seats = await studioSeatsOf(member.agency_id, await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal), target);
+        if (!seats.ok) return json({ error: 'read_failed', message: 'We couldn’t check their seats on your clients’ sites just now. Nothing changed. Try again in a moment.' }, 502, cors);
+        if (seats.ids.length) {
+          const end = await svc(`presence_site_members?id=in.(${seats.ids.join(',')})&status=neq.revoked&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'revoked' }) });
+          if (!end.ok) return json({ error: 'write_failed', message: 'Their seats on your clients’ sites didn’t end just now. Nothing else changed. Try again in a moment.' }, 502, cors);
+          seatsEnded = seats.ids.length;
+        }
       }
       const w = await svc(`presence_agency_members?id=eq.${m[1]}&agency_id=eq.${member.agency_id}&select=id,email,role,status${'display_name' in patch ? ',display_name' : ''}`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch),
       });
       if (!w.ok && 'display_name' in patch) return json({ error: 'needs_update', message: 'Names arrive with an update that’s on its way. Try again later.' }, 409, cors);
       if (!w.ok || !w.json?.[0]) return json({ error: 'not_found', message: 'No such member.' }, 404, cors);
-      return json({ data: w.json[0] }, 200, cors);
+      return json({ data: { ...w.json[0], ...(patch.status === 'revoked' ? { seats_ended: seatsEnded } : {}) } }, 200, cors);
     }
   }
 

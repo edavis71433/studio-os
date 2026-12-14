@@ -106,9 +106,10 @@ async function call(member, method, route, body) {
   reset({ owners: 1 }); writes.length = 0;   // eric is the only owner; pat is an admin (manage_members)
   const pat = asMember({ member_id: OWNER2, email: 'pat@brightstudio.example', role: 'admin' });
   const demote = await call(pat, 'PATCH', `/agency/members/${ME_ID}`, { role: 'admin' });
-  ok('last owner: an admin demoting the only owner → 409 last_owner, plain words', demote.status === 409 && demote.body.error === 'last_owner' && demote.body.message === 'The team needs at least one owner. Make someone else an owner first.');
+  // builder 742: an admin never changes an owner's role now (only an owner gives or takes it), last or not
+  ok('last owner: an admin demoting the only owner → 403 owner_only, plain words', demote.status === 403 && demote.body.error === 'owner_only' && demote.body.message === 'Only an owner can make someone an owner, or change or remove an owner.');
   const revoke = await call(pat, 'PATCH', `/agency/members/${ME_ID}`, { status: 'revoked' });
-  ok('last owner: an admin removing the only owner → 409 last_owner', revoke.status === 409 && revoke.body.error === 'last_owner');
+  ok('last owner: an admin removing the only owner → 403 owner_only', revoke.status === 403 && revoke.body.error === 'owner_only');
   ok('last owner: nothing was written', writes.length === 0 && members.find((m) => m.id === ME_ID).role === 'owner');
   const toOwner = await call(pat, 'PATCH', `/agency/members/${ME_ID}`, { role: 'owner' });
   ok('last owner: re-saying "owner" on the only owner is not a demotion → 200', toOwner.status === 200 && toOwner.body.data.role === 'owner');
@@ -120,7 +121,7 @@ async function call(member, method, route, body) {
   const gone = await call(asMember(), 'PATCH', `/agency/members/${OWNER2}`, { status: 'revoked' });
   ok('two owners: removing the second owner → 200', gone.status === 200 && gone.body.data.status === 'revoked');
   const thenDemote = await call(asMember({ member_id: DESIGNER, email: 'sam@brightstudio.example', role: 'admin' }), 'PATCH', `/agency/members/${ME_ID}`, { role: 'support' });
-  ok('…and with the second owner removed, the remaining owner is the last one again → 409', thenDemote.status === 409 && thenDemote.body.error === 'last_owner');
+  ok('…and with the second owner removed, an admin still can’t demote the remaining owner → 403', thenDemote.status === 403 && thenDemote.body.error === 'owner_only');
 }
 
 // ═══ 4. ordinary changes still go through; the rest of the contract holds ═══

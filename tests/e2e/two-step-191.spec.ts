@@ -407,6 +407,41 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     await expect(page.locator('[data-member="m3"] .tsno')).toHaveCount(0);
   });
 
+  // builder 781 and 782: the Remove question names the seats that go too; someone who hasn't signed in can be sent the invite again
+  test('Settings, Team: Hasn’t signed in yet with Send again; Remove says which seats go', async ({ page }) => {
+    const sent: string[] = [];
+    await installApp(page, { api: {
+      '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, attention_stale: false, scope: null, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV } },
+      '/agency/usage': { data: { seats: { used: 3, limit: 5 } } },
+      '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
+      '/agency/members': { data: [
+        { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z', name: '', user_id: 'u1' },
+        { id: 'm2', email: 'pat@bright.example', role: 'designer', status: 'active', created_at: '2026-02-01T00:00:00Z', name: 'Pat', user_id: 'u2' },
+        { id: 'm3', email: 'new@bright.example', role: 'support', status: 'active', created_at: '2026-12-01T00:00:00Z', name: '', user_id: null },
+      ] },
+      '/agency/members/m2/seats': { data: { client_sites: 3, own_site: false } },
+    } });
+    await twoStep(page, { signedIn: true, aal: 'aal2', factors: [ON_FACTOR] });
+    await page.route(/\/functions\/v1\/presence\/agency\/members\/m[23](\/invite)?$/, async (route) => {
+      const m = route.request().method(); sent.push(m + ' ' + new URL(route.request().url()).pathname.replace(/^.*\/presence/, ''));
+      if (m === 'POST') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { emailed: true, email: 'new@bright.example' } }) });
+      if (m === 'PATCH') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { id: 'm2', status: 'revoked', seats_ended: 3 } }) });
+      return route.fallback();
+    });
+    await page.goto('/settings.html');
+    const fresh = page.locator('[data-member="m3"]');
+    await expect(fresh).toContainText('Hasn’t signed in yet.');
+    await expect(page.locator('[data-member="m2"]')).not.toContainText('Hasn’t signed in yet.');
+    await fresh.getByRole('button', { name: 'Send again' }).click();
+    await expect(page.getByText('A new invite is on its way to new@bright.example.')).toBeVisible();
+    const rm = page.locator('[data-member="m2"] [data-revoke]');
+    await rm.click();
+    await expect(rm).toHaveText('Remove pat@bright.example? They also lose their seats on 3 client sites. Press again');
+    await rm.click();
+    await expect(page.getByText('pat@bright.example removed — they can’t sign in to the studio any more. Their seats on 3 sites ended too.')).toBeVisible();
+    expect(sent).toEqual(['POST /agency/members/m3/invite', 'PATCH /agency/members/m2']);
+  });
+
   test('Home asks once: while the setup strip has its two-step step, the card beside it stays away (sales item 299)', async ({ page }) => {
     const api = {
       '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {} } },
