@@ -136,6 +136,13 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   ok('B773: a post with no picture gives Google the site’s share picture', ld.image === 'https://example-site.example/img/share-1600.webp', JSON.stringify(ld.image));
 }
 
+// ═══ B773 (rest) · Atelier's gold as words (25 #18) ═══
+{
+  const { BLOCK_CSS } = await import(`${P}/lib/site_blocks.ts`);
+  const dark = (sel) => new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^{]*\\{[^}]*color:var\\(--accent-dark,var\\(--accent\\)\\)').test(BLOCK_CSS);
+  ok('B773: a link list’s links, a progress bar’s figure, the showing tab’s label and a spotlight’s label are drawn in the darker accent, as words', dark('.block-linklist ul.linklist a') && dark('.block-progress .pgb-pct') && dark('.block-spotlight .sp-eyebrow') && dark('.block-tabs .tab-radio:nth-of-type(1):checked~.tab-strip .tab-label:nth-of-type(1)'));
+}
+
 unpin();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
