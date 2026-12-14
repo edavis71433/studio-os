@@ -67,7 +67,8 @@ export function pageWeights(files: Record<string, string | Uint8Array>): Array<{
  *  to the screen and wait until they are scrolled to. */
 export async function downloadBytes(files: Record<string, string | Uint8Array>, page: { path: string; parts: string[] }): Promise<number> {
   const gz = async (v: string | Uint8Array) => {
-    const stream = new Blob([typeof v === 'string' ? enc.encode(v) : v]).stream().pipeThrough(new CompressionStream('gzip'));
+    const bytes: Uint8Array<ArrayBuffer> = typeof v === 'string' ? new Uint8Array(enc.encode(v)) : new Uint8Array(v);   // a plain buffer, as Blob takes
+    const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
     return (await new Response(stream).arrayBuffer()).byteLength;
   };
   let n = await gz(files[page.path]);
