@@ -153,6 +153,18 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
   ok('B773: the Contact page’s footer leaves out the hours its page already lists; other pages keep them', footerTables(contact) === 0 && footerTables(about) === 1 && contact.includes('<table class="hours"'), JSON.stringify({ contact: footerTables(contact), about: footerTables(about) }));
 }
 
+// ═══ B763 (rest) · one form style block a page (L06 opt-c) ═══
+{
+  const { renderForm, normalizeFormDefinition, FORM_CSS } = await import(`${P}/lib/forms.ts`);
+  const { injectSender } = await import(`${P}/lib/site_send.ts`);
+  const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
+  const EP = 'https://fn.test/functions/v1/presence/f/site-1';
+  const def = (id) => normalizeFormDefinition({ id, title: id, fields: [{ key: 'email', label: 'Email', type: 'email' }] }).form;
+  const page = `<html><body>${renderForm(def('quote'), { esc, attr, safeHref, formEndpoint: EP })}${renderForm(def('newsletter'), { esc, attr, safeHref, formEndpoint: EP })}</body></html>`;
+  const out = String(injectSender({ 'index.html': page }, null, { formEndpoint: EP })['index.html']);
+  ok('B763: a page with two forms carries their 3 kB style block once', page.split(FORM_CSS).length - 1 === 2 && out.split(FORM_CSS).length - 1 === 1 && (out.match(/class="card presence-form"/g) || []).length === 2, String(out.split(FORM_CSS).length - 1));
+}
+
 unpin();
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

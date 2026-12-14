@@ -22,6 +22,16 @@
 // names too): a browser test (tests/e2e/site-send.spec.ts) drives this very script, and e2e.yml
 // runs the browser suite for a change to either file, so nothing this file pulls in goes untested.
 import { dialNumber } from './phone_bar.ts';
+import { FORM_CSS } from './forms.ts';
+
+/** Builder item 763 (review Dec 13, L06 opt-c): every form carried the same 3 kB style block, so a
+ *  page with a form and a pop-up form, or two forms, carried it twice. The first is kept. Pure. */
+export function formStylesOnce(html: string): string {
+  const at = html.indexOf(FORM_CSS);
+  if (at < 0) return html;
+  const head = html.slice(0, at + FORM_CSS.length), rest = html.slice(at + FORM_CSS.length);
+  return rest.includes(FORM_CSS) ? head + rest.split(FORM_CSS).join('') : html;
+}
 
 type FileMap = Record<string, string | Uint8Array>;
 /** The parts of a site's content and address this file reads (lib/render_types.ts has the rest). */
@@ -407,6 +417,7 @@ export function injectSender(fileMap: FileMap, content: ReachContent | null | un
     // functions, not strings: a "$&" or "$'" in a phone or email would be read as a pattern (review Dec 13, L09 #6)
     if (onBody) html = html.replace(/<body(?=[\s>])/, () => `<body${onBody}`);
     if (hasForm && html.includes('</body>')) html = html.replace('</body>', () => `${tag}</body>`);
+    if (hasForm) html = formStylesOnce(html);   // item 763: one style block a page
     out[path] = html;
   }
   return out;
