@@ -36,7 +36,7 @@ import { renderMarkdown } from './markdown.ts';
 import { normalizeFormDefinition, renderForm, type FormDefinition, withServiceChoices } from './forms.ts';
 import { brandTint } from './palettes.ts';
 import { hasSampleWords } from './sample_words_check.ts';
-import { mapKey, MAP_CREDIT_HTML } from './map_picture.ts';   // builder item 749
+import { mapKey, MAP_CREDIT_HTML } from './place_map_core.ts';   // builder item 749 (the small pure part)
 import { parseWindow, isVisibleNow } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';

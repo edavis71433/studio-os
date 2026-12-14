@@ -9,12 +9,12 @@
 // The pure part: where a place falls on the map's tiles, reading a tile (PNG), putting the tiles
 // together, the pin. The I/O part, drawPlaceMap: one address lookup and a few tiles, with time
 // limits, once per address (routes/preview.ts asks, after it answers; lib/place_map.ts keeps it).
-import { encodePng } from './icon_png.ts';
+import { mapKey, MAP_CREDIT_HTML } from './place_map_core.ts';
+export { mapKey, MAP_CREDIT_HTML };   // the small pure parts live in place_map_core.ts (loaded at every start)
 
 export const MAP_W = 768, MAP_H = 432, MAP_ZOOM = 16;   // 16:9, at most 4 by 3 tiles
 const TILE = 256;
 const UA = 'StudioOS-Map/1.0 (+https://davisdigitalstudio.com)';   // the app's own name, as OpenStreetMap's policy asks
-export const MAP_CREDIT_HTML = 'Map © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap</a> contributors';
 
 /** A place's position in pixels on the whole map at zoom `z` (Web Mercator, 256-pixel tiles). Pure. */
 export function lonLatToPixel(lon: number, lat: number, z: number): { x: number; y: number } {
@@ -158,8 +158,6 @@ export function drawPin(rgba: Uint8Array, w: number, h: number, px: number, py: 
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) paint(x, y, [255, 255, 255], sample(inDot, x, y));
 }
 
-/** The address, one line, as it is looked up and kept (case and spaces don't make a new map). Pure. */
-export const mapKey = (address: string) => String(address || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 300);
 
 /** Where an address is, from OpenStreetMap's address lookup: the first answer, or null. */
 export async function findAddress(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ lat: number; lon: number } | null> {
@@ -196,5 +194,6 @@ export async function drawPlaceMap(address: string, fetcher: typeof fetch = fetc
   }
   // PR 703 review S5: every tile, or none kept: a half-grey map was saved once and never drawn again
   if (got.some((t) => !t)) return { error: 'tiles' };
+  const { encodePng } = await import('./icon_png.ts');   // loaded only when a map is drawn (the cold start budget)
   return { png: await encodePng(MAP_W, MAP_H, composeMap(frame, got)), lat: at.lat, lon: at.lon };
 }

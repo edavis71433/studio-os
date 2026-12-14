@@ -16,17 +16,9 @@ export const MAP_DRAWS_PER_HOUR = 20;
 import { drawPlaceMap, mapKey, MAP_W, MAP_H } from './map_picture.ts';
 
 export const PLACE_MAP_RETRY_MS = 24 * 3600 * 1000, PLACE_MAP_CLAIM_MS = 3 * 60 * 1000;
-export interface PlaceMapNote { address: string; media_id?: string; lat?: number; lon?: number; drawn_at?: string; failed_at?: string; reason?: string; drawing_at?: string }
-type Loc = { address_line1?: string | null; address_line2?: string | null; city?: string | null; region?: string | null; postal_code?: string | null; country?: string | null; goes_to_customers?: boolean | null } | null | undefined;
+import { placeMapAddress, placeMapFor, type PlaceMapNote, type PlaceMapLoc as Loc } from './place_map_core.ts';
+export { placeMapAddress, placeMapFor, type PlaceMapNote };
 
-/** The address the map is drawn on: the main location's street, town, region and postcode; ''
- *  when it has no street, or the business goes to its customers. Pure. */
-export function placeMapAddress(loc: Loc): string {
-  if (!loc || loc.goes_to_customers === true) return '';
-  const street = String(loc.address_line1 || '').trim();
-  if (!street) return '';
-  return [street, String(loc.city || '').trim(), [loc.region, loc.postal_code].map((x) => String(x || '').trim()).filter(Boolean).join(' ')].filter(Boolean).join(', ');
-}
 
 /** Is a map for `address` to be drawn now, given the note kept? Pure. */
 export function placeMapDue(note: PlaceMapNote | null | undefined, address: string, nowMs: number): boolean {
@@ -73,11 +65,3 @@ export async function ensurePlaceMap(siteId: string, nowMs = Date.now(), fetcher
   } catch { return 'failed'; }
 }
 
-/** The map the draft can draw: the kept photo's id, when the note is for the main address as it
- *  is now. Pure. */
-export function placeMapFor(note: unknown, loc: Loc): { media_id: string; address: string } | null {
-  const n = note as PlaceMapNote | null;
-  const address = placeMapAddress(loc);
-  if (!n || !n.media_id || !address || mapKey(n.address) !== mapKey(address)) return null;
-  return { media_id: String(n.media_id), address };
-}

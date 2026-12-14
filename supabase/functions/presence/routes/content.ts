@@ -722,7 +722,7 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
   // builder item 716 (review Dec 13, L06 #14g): a form that asks for neither an email nor a phone can
   // never be sent, so a save that adds or changes one is refused; one saved before as it is stays
   if (payload && (Array.isArray(payload.blocks) || Array.isArray(payload.pages))) {
-    const { formsWithoutContact } = await import('../lib/forms.ts');
+    const { formsWithoutContact } = await import('../lib/forms_contact.ts');
     const bad = formsWithoutContact(payload);
     if (bad.length) {
       const cur = await db(`presence_settings?site_id=eq.${site.id}&select=blocks,pages&limit=1`);

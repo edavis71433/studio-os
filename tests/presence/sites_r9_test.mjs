@@ -73,7 +73,7 @@ const content = (blocks) => ({ identity: {}, locations: [], offerings: [], testi
 
 // ═══ B716 (rest) · a form with no email or phone question is refused at save (L06 #14g) ═══
 {
-  const { formsWithoutContact } = await import(`${P}/lib/forms.ts`);
+  const { formsWithoutContact } = await import(`${P}/lib/forms_contact.ts`);
   const mute = { type: 'form', id: 'survey', title: 'Quick survey', fields: [{ key: 'q1', label: 'What brought you here?', type: 'text' }] };
   const fine = { type: 'form', id: 'contact', title: 'Contact', fields: [{ key: 'email', label: 'Email', type: 'email' }] };
   ok('B716: a form asking for neither email nor phone is found, in a page or a Blocks section too', formsWithoutContact({ blocks: [mute, fine], pages: [{ slug: 'x', blocks: [{ type: 'stack', items: [{ kind: 'form', form: { ...mute, id: 'inner' } }] }] }] }).map((f) => f.id).join() === 'survey,inner');

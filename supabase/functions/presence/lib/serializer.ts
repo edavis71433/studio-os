@@ -17,7 +17,7 @@ import { tableMissing } from './table_missing.ts';
 import { isImageMime } from './media.ts';
 import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDevLayer, SiteBlock } from './render_types.ts';
 import { RESERVED_NAMES } from './reserved_store.ts';
-import { placeMapFor, placeMapAddress } from './place_map.ts';   // builder item 749
+import { placeMapFor, placeMapAddress } from './place_map_core.ts';   // builder item 749 (the small pure part)
 import { validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from './devmode.ts';
 import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, wordsCut, type BlockResolveExtras, type MediaRefFn } from './site_blocks.ts';
 import { esc, attr, safeHref } from './markdown.ts';
