@@ -160,6 +160,9 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
         await del.body?.cancel().catch(() => {});
         if (!del.ok && del.status !== 404) return { ok: false, error: `auth_delete: ${del.status}` };
       } catch (e) { return { ok: false, error: `auth_delete: ${String((e as Error)?.message || e)}` }; }
+      // builder item 797 (PR 717 review): the questions that person pressed in Ask for help go with them
+      const asks = await svc(`presence_help_asks?asked_by=eq.${enc(id)}`, { method: 'DELETE' });
+      if (!asks.ok && asks.status !== 404) return { ok: false, error: 'help questions: not erased' };
     }
     // 5) anonymize the CRM traces keyed by email. L02 #1: before the account's own row loses its email,
     //    so a run that stops here still finds the real address next time.
@@ -173,6 +176,7 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
         ['contacts', `contacts?email=eq.${enc(em)}`, { method: 'PATCH', body: JSON.stringify({ name: 'Deleted account', email: `deleted-${clientId}@deleted.invalid`, phone: null, owner_notes: '' }) }],
         ['signups', `presence_signups?email=eq.${enc(em)}`, { method: 'PATCH', body: JSON.stringify({ email: `deleted-${clientId}@deleted.invalid`, business_name: 'Deleted account' }) }],
         ['devices', `presence_push_subscriptions?email=eq.${enc(em)}`, { method: 'DELETE' }],
+        ['help questions', `presence_help_asks?asked_by=eq.${enc(em)}`, { method: 'DELETE' }],   // builder item 797: kept by email when there was no id
         ['free-tool leads', `audit_leads?client_email=eq.${enc(em)}`, { method: 'PATCH', body: JSON.stringify({ client_email: `deleted-${clientId}@deleted.invalid`, business_name: 'Deleted account' }) }],
       ];
       for (const [name, path, init] of steps) {
@@ -211,6 +215,9 @@ export const DELETION_CLAIM_MS = 60 * 60 * 1000;
 /** Round eight, review 07 #5: the AI helper's drafts and the portal's questions were never cleared
  *  by anything. Past a year they go, on every site. */
 export const KEEP_AI_AND_ASKS_MS = 365 * 86_400_000;
+/** Builder item 797: the questions pressed in Ask for help (0618) are kept 90 days, long enough to
+ *  see which found no answer and write it. */
+export const KEEP_HELP_ASKS_MS = 90 * 86_400_000;
 
 export async function runDeletionSweep(limit = 25): Promise<{ due: number; completed: number; failed: number; held?: number; retaken?: number; unread?: true }> {
   const now = nowIso();
@@ -219,6 +226,7 @@ export async function runDeletionSweep(limit = 25): Promise<{ due: number; compl
   const yearAgo = enc(new Date(Date.now() - KEEP_AI_AND_ASKS_MS).toISOString());
   await svc(`presence_sales_ai?created_at=lt.${yearAgo}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
   await svc(`presence_portal_asks?created_at=lt.${yearAgo}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
+  await svc(`presence_help_asks?created_at=lt.${enc(new Date(Date.now() - KEEP_HELP_ASKS_MS).toISOString())}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => null);
   const dueQ = await svc(`presence_account_deletions?status=eq.pending&scheduled_for=lte.${enc(now)}&select=*&order=scheduled_for.asc&limit=${Math.max(1, Math.min(100, limit))}`);
   if (!dueQ.ok) return { due: 0, completed: 0, failed: 0, unread: true, ...(retaken ? { retaken } : {}) };   // a failed read is not "nothing due": the next run reads again
   const due = rows(dueQ);

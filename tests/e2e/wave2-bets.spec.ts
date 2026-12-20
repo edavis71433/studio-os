@@ -172,7 +172,7 @@ test.describe('Wave 2 bets', () => {
     await page.getByRole('button', { name: 'Ask' }).click();
     const ans = page.locator('#ans');
     await expect(ans).toContainText('Your hours live with the rest of your business info.');
-    await expect(ans.locator('.links a')).toHaveText(['Open Business details →']);
+    await expect(ans.locator('.dds-ask-more a')).toHaveText(['Open Business details']);   // builder item 797: Ask for help's drawing
     await expect(ans.locator('.lowc')).toBeVisible();
   });
 

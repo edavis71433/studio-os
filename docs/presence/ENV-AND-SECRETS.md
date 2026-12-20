@@ -55,7 +55,6 @@ This is the one list of the server's secrets (builder item 422, Nov 22 2026); th
 | `NAMECOM_USERNAME` / `NAMECOM_TOKEN` | builder item 519: find, buy and keep domains at Name.com on the studio's account (`lib/registrar_namecom.ts`) | optional (domains) | both needed; absent → the Find and buy a domain card says the studio sets it up first |
 | `NAMECOM_API` | builder item 519: which Name.com to call | optional | only `https://api.name.com` buys for real; anything else, or unset, is the sandbox, which buys nothing |
 | `PEXELS_API_KEY` | the stock photo search (Pexels) | optional | absent → the stock search is off |
-| `HELP_POLISH` | switches on AI polish of the help answers | optional | set to `on`; off by default |
 | `VISITS_SALT` | salts the visit counter's visitor fingerprints | optional | falls back to `APPROVAL_SECRET` |
 | `TURNSTILE_SECRET` | the free tools' bot check (Cloudflare Turnstile) | **activation** (free tools) | absent → every free scan is refused as unverified |
 | `TOOLS_HASH_SALT` | salts the free tools' visitor counters | optional | falls back to the service key |
