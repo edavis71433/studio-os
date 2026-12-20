@@ -715,7 +715,7 @@
       if (!st) { lateTick(box, 'the one in Settings'); return; }
       var mode = st.late_fee_mode, val = Math.trunc(Number(st.late_fee_value)) || 0, days = Math.max(1, Math.min(90, Math.trunc(Number(st.late_fee_days)) || 7));
       if ((mode === 'flat' || mode === 'percent') && val > 0) lateTick(box, (mode === 'percent' ? val + '%' : crMoney(val)) + ' after ' + days + ' day' + (days === 1 ? '' : 's') + ', from Settings');
-      else box.innerHTML = '<p class="cr-sub" id="cr-late-off">Late fees are off. You can turn them on in <a href="/settings.html#invoiceCard" data-noscope="1">Settings</a>.</p>';
+      else box.innerHTML = '<p class="cr-sub" id="cr-late-off">Late fees are off. You can turn them on in <a href="/settings.html#invoiceCard" data-noscope="1" style="color:inherit;text-decoration:underline">Settings</a>.</p>';
     }, function () { if (box.isConnected) lateTick(box, 'the one in Settings'); });
   }
   function lateTick(box, words) {

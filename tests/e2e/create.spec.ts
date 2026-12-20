@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV, CLIENT_NAV } from './helpers/app';
 
 // "+ Create" (sales list item 70, the bold redesign, Nov 2026). Timed against
@@ -588,3 +589,24 @@ test.describe('+ Create: the bug hunt fixes (A3, A8, A9)', () => {
     await expect(dlg(page).locator('.cr-go')).toBeEnabled();
   });
 });
+
+// builder item 811: the late fee tick and the off line, light and dark, with axe
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`+ Create — the late fee under Due, axe, ${scheme}`, () => {
+    test.use({ colorScheme: scheme });
+    for (const mode of ['flat', 'off'] as const) {
+      test(`late fees ${mode === 'off' ? 'off: the quiet line' : 'on: the tick'}`, async ({ page }) => {
+        test.slow();   // axe under load
+        await installApp(page, { api: { ...FIXTURES, '/settings': { data: { late_fee_mode: mode, late_fee_value: 2500, late_fee_days: 7 } } } });
+        await salesServer(page);
+        await page.goto('/agency.html');
+        await openForm(page, 'Send an invoice');
+        await option(page, 'Jane Doe').click();
+        await expect(dlg(page).locator(mode === 'off' ? '#cr-late-off' : '#cr-latefee')).toBeVisible();
+        await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));   // the sheet slides in
+        const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).include('#cr-late').analyze();
+        expect(r.violations).toEqual([]);
+      });
+    }
+  });
+}
