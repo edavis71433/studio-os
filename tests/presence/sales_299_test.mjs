@@ -36,10 +36,11 @@ db.reset({
   clients: [{ id: STUDIO_CLIENT, name: 'Bright Studio' }, { id: C1, name: 'Greenway Gardens', email: 'hi@greenway.example' }, { id: C2, name: 'Quill Books' }, { id: C3, name: 'Portal Only Co' }, { id: C4, name: 'No Site Yet' }],
   presence_identity: [{ site_id: WS1, business_name: 'Greenway Gardens' }, { site_id: WS2, business_name: 'Quill Books' }, { site_id: STUDIO, business_name: 'Bright Studio' }],
   presence_projects: [P1, P2, P3, P4].map((id, i) => ({ id, site_id: STUDIO, name: ['Garden site', 'Bookshop care', 'Portal', 'Logo'][i], status: i === 1 ? 'complete' : 'active', deleted_at: null })),
-  presence_service_links: [link(P1, C1, WS1), link(P2, C2, WS2), link(P3, C3, WS3, { portal_only: true }), link(P4, C4, null)],
+  presence_service_links: [link(P1, C1, WS1), link(P2, C2, WS2), link(P3, C3, WS3), link(P4, C4, null)],
   presence_agencies: [{ id: AG, name: 'Bright Studio', status: 'active', client_limit: 25, seat_limit: 5, plan: 'agency', branding: {} }],
   presence_agency_members: [{ id: MEMBER, agency_id: AG, email: 'owner@studio.test', role: 'owner', status: 'active', user_id: UID }],
-  presence_agency_clients: [{ site_id: WS1, agency_id: AG, status: 'active' }, { site_id: WS2, agency_id: AG, status: 'active' }],
+  // PR 718 review (05 #2): portal_only lives on the studio's list (0394), never on the links
+  presence_agency_clients: [{ site_id: WS1, agency_id: AG, status: 'active' }, { site_id: WS2, agency_id: AG, status: 'active' }, { site_id: WS3, agency_id: AG, status: 'active', portal_only: true }],
   presence_support_requests: [], presence_contacts: [], presence_deals: [], presence_invoices: [], presence_form_submissions: [],
 });
 

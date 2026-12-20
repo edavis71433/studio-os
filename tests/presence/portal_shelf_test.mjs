@@ -114,8 +114,12 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     }
     const est=d.kind==='estimate';const st=String(d.status||'sent');
     const yes=est?st==='approved':st==='accepted',no=st==='declined',old=st==='superseded',open=!yes&&!no&&!old;
+    // PR 712 (sales 329): a proposal priced by the month or the year carries its plan, worded as the studio's record
+    // words it: "$19.99 a month", or "$2,400, then $150 a month" beside a one-time total
+    const pl=d.plan&&Number(d.plan.cents)>0?fmtMoney(Number(d.plan.cents)/100)+(d.plan.every==='year'?' a year':' a month'):'';
+    const price=pl?(d.amount?amt+', then '+pl:pl):amt;
     rows.push({cat:'proposals',kind:est?'Estimate':'Proposal',title:d.title||(est?'Estimate':'Proposal'),
-      info:[amt,yes?(est?'approved':'accepted'):no?(est?'not now':'declined'):old?'replaced by a newer one':'waiting for your OK'].filter(Boolean).join(' · '),when:String(d.created_at||''),
+      info:[price,yes?(est?'approved':'accepted'):no?(est?'not now':'declined'):old?'replaced by a newer one':'waiting for your OK'].filter(Boolean).join(' · '),when:String(d.created_at||''),
       chip:yes?(est?'Approved':'Accepted'):no?(est?'Not now':'Declined'):old?'Replaced':'Your OK',tone:yes?'sig':open?'ask':'mute',act:view?{verb:open?'Look':'View',href:view}:null});
   }
   for(const sn of (snaps||[])){
@@ -223,6 +227,17 @@ const row = (rows, title) => rows.find((r) => r.title === title);
   ok('proposal: declined and replaced read quietly', row(r, 'Old idea').chip === 'Declined' && row(r, 'Old idea').tone === 'mute' && row(r, 'First draft').chip === 'Replaced' && row(r, 'First draft').act === null);
   ok('estimate: waiting → Your OK with its amount; approved → Approved; declined → Not now', row(r, 'Spring refresh').kind === 'Estimate' && row(r, 'Spring refresh').chip === 'Your OK' && row(r, 'Spring refresh').info === '$1,200 · waiting for your OK'
     && row(r, 'Logo').chip === 'Approved' && row(r, 'Logo').tone === 'sig' && row(r, 'Signage').chip === 'Not now' && row(r, 'Signage').info === '$80 · not now');
+
+  // PR 718 review item 2 (PR 712 sends each proposal's plan): the plan reads as the studio's record words it
+  const plans = shelfRows([], [
+    { kind: 'proposal', id: 'pl1', title: 'Monthly care', status: 'sent', amount: 0, plan: { cents: 1999, every: 'month' }, created_at: '2026-11-04' },
+    { kind: 'proposal', id: 'pl2', title: 'New site and care', status: 'accepted', amount: 2400, plan: { cents: 15000, every: 'month' }, created_at: '2026-11-03' },
+    { kind: 'proposal', id: 'pl3', title: 'Hosting', status: 'sent', amount: 0, plan: { cents: 24000, every: 'year' }, created_at: '2026-11-02' },
+    { kind: 'proposal', id: 'pl4', title: 'No plan', status: 'sent', amount: 0, plan: { cents: 0, every: 'month' }, created_at: '2026-11-01' },
+  ], [], [], TODAY, [], NOW);
+  ok('plan: "$19.99 a month" alone, "$2,400, then $150 a month" with a total, "$240 a year", and a 0 plan says nothing',
+    row(plans, 'Monthly care').info === '$19.99 a month · waiting for your OK' && row(plans, 'New site and care').info === '$2,400, then $150 a month · accepted'
+    && row(plans, 'Hosting').info === '$240 a year · waiting for your OK' && row(plans, 'No plan').info === 'waiting for your OK', JSON.stringify(plans.map((x) => [x.title, x.info])));
 }
 {
   const snaps = [
