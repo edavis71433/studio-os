@@ -146,7 +146,7 @@ ok('reopenedStatus: never answered → Read', reopenedStatus({}) === 'read' && r
   ok('page: In pipeline needs a deal id', /const inPipeline=\(l\)=>!!\(l&&l\.converted&&l\.deal_id\);/.test(html));
   ok('page: the deal link is drawn only in pipeline', /inPipe\?`<a class="btnlink" href="\/crm\.html\?deal=\$\{esc\(l\.deal_id\)\}&tab=deal"/.test(html));
   ok('page: a customer says Customer', /if\(l\.customer\)return 'Customer';/.test(html));
-  ok('page: Make customer with no deal marks a customer, not In pipeline', /if\(dealId\)\{l\.converted=true;l\.deal_id=dealId;\}else l\.customer=true;/.test(html));
+  ok('page: Make customer with no deal marks a customer, not In pipeline', /if\(done&&done\.deal\)\{l\.converted=true;l\.deal_id=done\.deal;\}else l\.customer=true;/.test(html));   // round ten: the one box's after()
 }
 
 const passed = results.filter(Boolean).length;

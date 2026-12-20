@@ -317,6 +317,19 @@ export async function payerEmailFromStripe(invoiceId: string, paidRef: string): 
   return r.ok && Array.isArray(r.json) ? ok(r.json[0]?.email) : '';
 }
 
+/** Sales item 350 (review L12 #15): how long after the paid line a retry may still send the studio's email. */
+export const PAID_MAIL_RETRY_MS = 2 * 86400_000;
+/** PR 712 review S2: when the paid email's own claim first ran, written once in presence_stripe_checks (APPLY-0235).
+ *  A line older than it was told by the old code. Infinity when it can't be read: no retry is claimed then. */
+async function paidMailSince(): Promise<number> {
+  const r = await svc('presence_stripe_checks?subject=eq.paidmail:since&select=checked_at&limit=1').catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return Infinity;
+  const at = Date.parse(String((r.json[0] as { checked_at?: unknown } | undefined)?.checked_at || ''));
+  if (Number.isFinite(at)) return at;
+  const now = new Date().toISOString();
+  await svc('presence_stripe_checks?on_conflict=subject', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ subject: 'paidmail:since', checked_at: now, outcome: 'same' }) }).catch(() => null);
+  return Date.parse(now);
+}
 export async function invoicePaidEcho(invoiceId: string): Promise<Record<string, unknown>> {
   // paid_ref (APPLY-0188) names the Stripe payment, which is where the payer's email is (sales item 147)
   const inv = (await svc(`presence_invoices?id=eq.${invoiceId}&status=eq.paid&select=id,site_id,deal_id,title,amount_cents,purpose,paid_ref,stripe_payment_link_id&limit=1`).then((r) => r.ok ? r : svc(`presence_invoices?id=eq.${invoiceId}&status=eq.paid&select=id,site_id,deal_id,title,amount_cents,purpose&limit=1`))).json?.[0];
@@ -357,12 +370,14 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
   let who = '';
   let payerEmail = '';
   let unconverted = false;   // true only when a deal exists and is NOT yet a customer
+  let signedDeal = false;    // sales item 350 (review 04 #13a): an agreement on the deal is signed
   let contactId = '';
   let contactHadEmail = true;
   try {
     if (inv.deal_id) {
       const deal = (await svc(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&select=title,contact_id,converted_client_id&limit=1`)).json?.[0];
       if (deal) unconverted = !deal.converted_client_id;
+      if (deal && unconverted) signedDeal = ((await svc(`presence_contracts?deal_id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&status=eq.signed&deleted_at=is.null&select=id&limit=1`)).json || []).length > 0;
       if (deal?.contact_id) {
         const contact = (await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${inv.site_id}&select=name,email&limit=1`)).json?.[0];
         who = String(contact?.name || '').slice(0, 80);
@@ -414,7 +429,25 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
 
   let emailed = false;
   let receipted = false;
-  if (fresh) {
+  // Sales item 350 (review L12 #15): the studio's email has a once-only claim of its own, a hidden ledger row
+  // (`paidmail:<invoice>`), taken just before the send and let go when it fails. It went only when the line
+  // above was new, so a run cut between the line and the email (Stripe's retry, or the daily check, finds the
+  // line) never sent it; the client's receipt was given its own claim for the same reason (sales item 130).
+  // A line already there is claimed only while it is young: a payment told before this change isn't told again.
+  const mailPeriod = `paidmail:${inv.id}`;
+  let mailClaimed = false;
+  if (outcome !== 'failed') {
+    const young = fresh || await (async () => {
+      const ln = (await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.invoice_paid&period=eq.${encodeURIComponent(`paid:${inv.id}`)}&select=created_at&limit=1`).catch(() => ({ ok: false, json: [] }))).json?.[0];
+      const at = Date.parse(String(ln?.created_at || ''));
+      // PR 712 review S2: only a line made after this change first ran (`paidmail:since`), so a payment already told by the
+      // old code, which kept no claim, isn't told again
+      return Number.isFinite(at) && Date.now() - at < PAID_MAIL_RETRY_MS && at >= await paidMailSince();
+    })();
+    if (young) mailClaimed = await raiseNotice({ siteId: String(inv.site_id), clientId: String(clientId), kind: 'invoice_paid', period: mailPeriod, status: 'dismissed', push: false,
+      headline: `The studio’s email about ${what} (${amount})`, body: 'Sent once, when the payment landed.' }).catch(() => false);
+  }
+  if (mailClaimed) {
     const { emailOperator } = await import('../lib/service_bridge.ts');
     const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
     const base = appBase();
@@ -422,8 +455,9 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
     // Audit #10 — convert-aware: a deal that has SIGNED AND PAID but was never
     // converted has no portal, no project, no checklist. The money email is the
     // exact moment the operator is already looking, so it says so.
+    // Sales item 350 (review 04 #13a): "signed" only when an agreement on the deal is signed
     const convertLine = unconverted
-      ? `<p><b>They’ve signed and paid — convert them now to open their portal.</b> Converting creates their customer workspace and starts the delivery checklist.</p>`
+      ? `<p><b>${signedDeal ? 'They’ve signed and paid' : 'They’ve paid'} — convert them now to open their portal.</b> Converting creates their customer workspace and starts the delivery checklist.</p>`
       : '';
     emailed = await emailOperator(String(inv.site_id),
       `${isDeposit ? 'Deposit' : 'Payment'} received — ${amount}${who ? ` from ${who}` : ''}`,
@@ -438,6 +472,8 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
       // Item 115: the offer, as a link — nothing sends unless the operator presses the button there.
       (isDeposit ? '' : `<p style="color:#555">A customer who just paid is the best person to ask for a review — <a href="${base}/presence.html#reviews">open Reviews to send the ask</a>${who ? ` to ${esc(who)}` : ''}.</p>`),
       isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Convert them in your workspace' : 'Open it in your workspace', href: link });
+    // it didn't go: the claim comes off, so the next echo for this payment (a retry, the daily check) sends it
+    if (!emailed) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.invoice_paid&period=eq.${encodeURIComponent(mailPeriod)}`, { method: 'DELETE' }).catch(() => {});
   }
 
   // ── THE CLIENT'S RECEIPT (audit long-tail) ────────────────────────────────

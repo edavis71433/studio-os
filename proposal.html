@@ -523,7 +523,8 @@ async function pickPhoto(){
 }
 
 // ── the bar's buttons ──
-function backUrl(){const deal=(D&&D.proposal&&D.proposal.deal_id)||qs.get('deal')||'';return deal?`/pipeline.html?deal=${encodeURIComponent(deal)}&dtab=billing${scope()?'&client='+encodeURIComponent(scope()):''}`:'/pipeline.html';}
+// round ten (builder item 807): a proposal begun on the client's page (from=crm) goes back there, to its next step
+function backUrl(){const deal=(D&&D.proposal&&D.proposal.deal_id)||qs.get('deal')||'';if(deal&&qs.get('from')==='crm')return `/crm.html?deal=${encodeURIComponent(deal)}&next=1${scope()?'&client='+encodeURIComponent(scope()):''}`;return deal?`/pipeline.html?deal=${encodeURIComponent(deal)}&dtab=billing${scope()?'&client='+encodeURIComponent(scope()):''}`:'/pipeline.html';}
 $('close').addEventListener('click',async(e)=>{e.preventDefault();if(DIRTY&&!READONLY){const okd=await save(false);if(!okd&&!NEEDS_UPDATE&&!(await ddsConfirm({title:'Leave without saving?',text:'Your latest change didn’t save. If you leave now it is lost.',yes:'Leave anyway',danger:true})))return;}location.assign(backUrl());});
 $('save').onclick=()=>save(true);
 // sales item 302: ⋯ opens what waits behind it on a phone; a tap outside, Escape or a press inside closes it

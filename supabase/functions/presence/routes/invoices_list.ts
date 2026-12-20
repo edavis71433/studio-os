@@ -26,9 +26,43 @@ const PAGE = 500;
 
 export async function handleSalesInvoicesList(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const today = callerToday(new URL(req.url).searchParams.get('today'), new Date().toISOString());
-  const book = await readInvoiceBook(site, today);
+  const [book, repeating] = await Promise.all([readInvoiceBook(site, today), readRepeating(site).catch(() => null)]);
   if (!book) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now.' }, 502, cors);
-  return json({ data: { items: book.items, today, partial: book.partial } }, 200, cors);
+  // builder item 811: the bills that repeat (null when they couldn't be read: the page says so)
+  return json({ data: { items: book.items, today, partial: book.partial, repeating } }, 200, cors);
+}
+
+/** Builder item 811 (the Dec 15 whole-app review): the money that repeats on the studio's deals, each recurring
+ *  invoice and each retainer, so Invoices shows every bill in one place. Each is started, changed and stopped on
+ *  its deal; Invoices lists them and links there. Ended ones are left out. null when a read fails. */
+export async function readRepeating(site: SiteRow): Promise<any[] | null> {
+  const [rec, ret] = await Promise.all([
+    svcPages(`presence_recurring_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=in.(active,paused)&select=id,deal_id,title,amount_cents,every,next_on,status`, 'created_at'),
+    svcPages(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&retainer=not.is.null&select=id,title,contact_id,converted_client_id,retainer`, 'created_at'),
+  ]);
+  if (!rec || !ret) return null;
+  const live = ret.rows.filter((d: any) => d && d.retainer && typeof d.retainer === 'object' && ['pending', 'active', 'past_due'].includes(String(d.retainer.status || '')));
+  const dealIds = [...new Set(rec.rows.map((r: any) => String(r.deal_id || '')).filter((x: string) => UUID_RE.test(x)))].filter((id) => !live.some((d: any) => d.id === id));
+  const chunk = (list: string[]) => { const out: string[][] = []; for (let i = 0; i < list.length; i += 100) out.push(list.slice(i, i + 100)); return out; };
+  const more = (await Promise.all(chunk(dealIds).map((c) => svc(`presence_deals?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,title,contact_id,converted_client_id`).then(rows).catch(() => [] as any[])))).flat();
+  const deals = new Map<string, any>([...live, ...more].map((d: any) => [String(d.id), d]));
+  const contactIds = [...new Set([...deals.values()].map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
+  const clientIds = [...new Set([...deals.values()].map((d: any) => String(d.converted_client_id || '')).filter((x: string) => UUID_RE.test(x)))];
+  const [people, customers] = await Promise.all([
+    Promise.all(chunk(contactIds).map((c) => svc(`presence_contacts?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,name,email,company`).then(rows).catch(() => [] as any[]))).then((x) => x.flat()),
+    Promise.all(chunk(clientIds).map((c) => svc(`clients?id=in.(${c.join(',')})&select=id,name,email`).then(rows).catch(() => [] as any[]))).then((x) => x.flat()),
+  ]);
+  const person = new Map<string, any>(people.map((x: any) => [String(x.id), x])), customer = new Map<string, any>(customers.map((x: any) => [String(x.id), x]));
+  const who = (dealId: string) => {
+    const d = deals.get(dealId), p = d ? person.get(String(d.contact_id || '')) : null, k = d ? customer.get(String(d.converted_client_id || '')) : null;
+    const business = k ? String(k.name || k.email || '') : (p && p.company ? String(p.company) : '');
+    return { deal_title: d ? String(d.title || '') : '', business, person: oneName(business, p ? String(p.name || p.email || '') : '') };
+  };
+  const every = (v: unknown) => (v === 'year' ? 'year' : v === 'quarter' ? 'quarter' : 'month');
+  return [
+    ...rec.rows.map((r: any) => ({ kind: 'recurring', id: String(r.id), deal_id: r.deal_id || null, title: String(r.title || 'Recurring invoice'), amount_cents: Number(r.amount_cents) || 0, every: every(r.every), status: String(r.status || 'active'), next_on: r.status === 'active' ? (r.next_on || null) : null, ...who(String(r.deal_id || '')) })),
+    ...live.map((d: any) => ({ kind: 'retainer', id: String(d.id), deal_id: String(d.id), title: String(d.title || 'Retainer'), amount_cents: Number(d.retainer.amount_cents) || 0, every: d.retainer.interval === 'year' ? 'year' : 'month', status: String(d.retainer.status), next_on: d.retainer.status === 'active' ? (String(d.retainer.current_period_end || '').slice(0, 10) || null) : null, ...who(String(d.id)) })),
+  ];
 }
 
 /** Every invoice row the studio has, newest first, each with who it is for. The Invoices page
@@ -42,7 +76,8 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
   // sales item 141: first_sent_at and link_gen (APPLY-0188) say whether an invoice ever went out
   // sales item 162: lines ride along (the page's Change dialog edits them); the export asked for them before
   // sales item 238 (APPLY-0452): whether a plan's part goes by itself
-  const shapes = [`${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines,client_says_paid,late_fee_cents,send_on_due`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines,client_says_paid,late_fee_cents`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status${more ? ',lines' : ''}`, `${base},processing_since,number,paid_method,paid_note,payment_for${more ? ',lines' : ''}`, `${base},processing_since`, base];
+  // builder item 811: paid_ref, the Stripe payment that paid it, for "Refund a card payment in Stripe"
+  const shapes = [`${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines,client_says_paid,late_fee_cents,send_on_due,paid_ref`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines,client_says_paid,late_fee_cents,send_on_due`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines,client_says_paid,late_fee_cents`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status,first_sent_at,link_gen,lines`, `${base},processing_since,number,paid_method,paid_note,payment_for,refunded_cents,dispute_status${more ? ',lines' : ''}`, `${base},processing_since,number,paid_method,paid_note,payment_for${more ? ',lines' : ''}`, `${base},processing_since`, base];
   const page = (sel: string, off: number) => svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=${sel}&order=created_at.desc,id.desc&limit=${PAGE}&offset=${off}`);
   let sel = shapes[0], r = await page(sel, 0);
   for (let i = 1; !r.ok && i < shapes.length; i++) { sel = shapes[i]; r = await page(sel, 0); }
@@ -97,6 +132,8 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
       // sales items 172, 167: what the client told us, and a late fee added
       client_says_paid: i.client_says_paid && typeof i.client_says_paid === 'object' ? i.client_says_paid : null, late_fee_cents: Number(i.late_fee_cents) || 0,
       send_on_due: i.send_on_due === true,   // sales item 238: a plan's part set to go by itself
+      // builder item 811: the card or bank payment Stripe holds for it, so the row can open it there to refund it
+      stripe_payment: i.status === 'paid' && !i.paid_method && /^pi_[A-Za-z0-9]+$/.test(String(i.paid_ref || '')) ? String(i.paid_ref) : null,
       ...(more ? { paid_note: String(i.paid_note || '') } : {}),
     };
   });

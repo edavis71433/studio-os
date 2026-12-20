@@ -82,7 +82,7 @@ import { handleEmailLogAddress } from './routes/email_log.ts';   // sales review
 const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
 const { handleWelcomeGet, handleWelcomePut, handleWelcomeTest } = lazyRoutes(() => import('./routes/list_welcome.ts'));   // builder list item 221
 import { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleFormSubmit, handleFormInbox, handleFormStatus, handleFormReply, handleApproveSend, handleApproveGet, handleApprovePost, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost, handleFormFile, handleFormAnswers, handleFormDelete, handleJoinGet, handleJoinPost } from './routes/commercial.ts';
-const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark , handleOwnerBookingCreate, handleOwnerBookingMove } = lazyRoutes(() => import('./routes/booking.ts'));
+const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleOfferingBooking, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark , handleOwnerBookingCreate, handleOwnerBookingMove } = lazyRoutes(() => import('./routes/booking.ts'));
 const { handleStripeGet, handleStripeConnect, handleStripeRefresh, handleStripeDisconnect } = lazyRoutes(() => import('./routes/booking_stripe.ts'));   // builder item 312: a business's own Stripe, for deposits
 const { handleReviewPage, handleReviewSubmit, handleReviewsList, handleReviewApprove, handleReviewHide, handleReviewReply, handleReviewRequest, handleReviewGoogleLink } = lazyRoutes(() => import('./routes/reviews.ts'));
 const { handleGoogleReviewsList, handleGoogleReviewShow, handleGoogleReviewReply, handleGoogleReviewsPublic } = lazyRoutes(() => import('./routes/google_reviews.ts'));   // builder items 545 and 378
@@ -109,7 +109,7 @@ const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/service
 const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
 const { handleImportPlan, handleImportBring } = lazyRoutes(() => import('./routes/site_import.ts'));   // builder item 535
 const { handleHostReads } = lazyRoutes(() => import('./routes/host_reads.ts'));   // builder item 374: who reads the site, from the host's own counts
-import { resolveAgencyMember } from './agency/auth.ts';
+import { resolveAgencyMember, studioWant, studioMember } from './agency/auth.ts';   // builder 784a
 import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
 import { handleScopedCommerce } from './routes/commerce_scoped.ts';
@@ -197,13 +197,34 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // 2. authentication (shared resolver; never throws)
   const principal = await resolvePrincipal(req, null);
 
+  // 2b. Builder 784a: which studio this request works in, chosen once here. The x-dds-studio header names one
+  //     of the caller's studios (each tab keeps its own), 'none' (the client portal), or nothing (the default:
+  //     their own studio, then the last one used, then the oldest). A studio they aren't an active member of,
+  //     or anything else, is refused: a wrong id never falls back to another studio. Every caller then asks
+  //     for the studio through agency/auth.ts studioMember(principal).
+  {
+    const want = studioWant(req.headers.get('x-dds-studio'));
+    const jwt = req.headers.get('x-dds-user-jwt') || '';
+    // review of PR 711 (M3): only a sign-in that is good gets here (an expired one is 'public', and meets the 401
+    // below); a read that failed throws ReadFailed, answered 502 read_failed, so the tab keeps its studio
+    if (want && jwt && (principal.kind === 'client' || principal.kind === 'staff')) {
+      if (want === 'bad') return json({ error: 'studio_denied', message: 'That studio couldn’t be opened.' }, 403, cors);
+      if (want !== 'none') {
+        const chosen = await resolveAgencyMember(jwt, want, { stopOnFail: true });
+        if (!chosen) return json({ error: 'studio_denied', message: 'You’re not on that studio’s team any more, so it can’t be opened. Your own opens instead.' }, 403, cors);
+        principal.studio = { agency_id: chosen.agency_id, member_id: chosen.member_id, role: chosen.role, home_site_id: chosen.home_site_id };
+      }
+      principal.studioWant = want;
+    }
+  }
+
   // ── M13: /agency routes — a third, explicitly-scoped principal. Members
   //    own no site; membership + role are resolved fail-closed and every
   //    operation inside is fenced to the agency's own linked sites. Staff
   //    and clients continue through the existing boundary untouched.
   if (route === '/agency' || route.startsWith('/agency/')) {
     const agencyJwt = req.headers.get('x-dds-user-jwt') || '';
-    const member = await resolveAgencyMember(agencyJwt);
+    const member = await studioMember({ jwt: agencyJwt, studioWant: principal.studioWant });   // builder 784a: the studio this tab works in
     if (!member) {
       // Distinguish "not signed in" (401 → the door) from "signed in, but this
       // account has no agency" (403 → honest copy) — a valid session must never
@@ -510,7 +531,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
 
   // ── AN-7: agency-scope Analytics — an agency member owns no site, so this is
   //    resolved from the JWT (portfolio rollup) BEFORE caller-site resolution.
-  if (route === '/analytics/portfolio' && method === 'GET') return handleAnalyticsPortfolio(jwt, cors);
+  if (route === '/analytics/portfolio' && method === 'GET') return handleAnalyticsPortfolio(jwt, cors, principal);
 
   // ── HELP-1: in-app "how do I…?" helper — product help grounded in our OWN help
   //    copy. Site-agnostic (every signed-in user gets it, even one who owns no
@@ -539,6 +560,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     route, method, requestId: principal.requestId,
     ip: hostIp(req), userAgent: req.headers.get('user-agent') || '',   // builder item 639: the address the host reports
   });
+  // Builder 783d: a teammate with no seat on the studio's home by their role (Content strategist, Designer,
+  // Developer, Support, Read only) and no business or seat of their own still gets a frame: the studio-only
+  // context (Home, Sites, Help), where the shell's minimal frame used to be. Everything else stays refused.
+  if (!answer.ok && answer.error === 'no_site' && route === '/portal/context' && method === 'GET' && principal.studioWant !== 'none') {
+    const mate = await studioMember(principal).catch(() => null);
+    if (mate) return (await import('./lib/studio_home.ts')).handleStudioOnlyContext(jwt, mate, cors);
+  }
   if (!answer.ok) return json({ error: answer.error, message: answer.message }, answer.status, cors);
   const { seat } = answer;
   const site: SiteRow = seat.site;
@@ -548,7 +576,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // membership query. Set only here, only after the scope was authorised.
   if (seat.scope) principal.scope = { ...seat.scope };
   // the seat as its row states it; `cleared` is this request's own (memberWriteGate)
-  if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };
+  if (seat.member && (principal.kind === 'client' || seat.member.via === 'studio')) principal.member = { ...seat.member };   // builder 783d: a home seat holds platform staff on a studio's team to their role too
   // review Dec 13 (01 #7): the editor tab's own name, kept with the draft changes it makes
   { const tab = editorTab(req.headers.get('x-dds-tab')); if (tab) principal.tab = tab; }
   seedEntitlement(principal, site.client_id, seat.ent);
@@ -1215,6 +1243,11 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && (method === 'PATCH' || method === 'DELETE')) return handleDeliverable(req, jwt, site, principal, m[1], m[2], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/approvals$/);
     if (m && method === 'POST') return handleApprovalsCreate(req, jwt, site, principal, m[1], cors);
+    // builder item 810: one door to ask the client, and the one list of what was asked; Wrap up's review ask
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/asks$/);
+    if (m && (method === 'GET' || method === 'POST')) return (await import('./routes/project_asks.ts')).handleProjectAsks(req, jwt, site, principal, m[1], cors);
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/wrap\/review$/);
+    if (m && method === 'POST') return (await import('./routes/project_wrap.ts')).handleProjectWrapReview(req, jwt, site, principal, m[1], cors);
     m = route.match(/^\/approvals\/([0-9a-f-]{36})\/decide$/);
     if (m && method === 'POST') return handleApprovalDecide(req, jwt, site, principal, m[1], cors);
     // P2-D-3: project messages
@@ -1444,6 +1477,10 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     const m = route.match(/^\/bookings\/types\/([0-9a-f-]{36})$/);
     if (m && method === 'PATCH') return handleBookingTypeUpdate(req, site, m[1], principal, cors);
     if (m && method === 'DELETE') return handleBookingTypeDelete(site, m[1], principal, cors);
+  }
+  {   // builder item 740: "Can be booked online" on a service of the site's own list
+    const m = route.match(/^\/offerings\/([0-9a-f-]{36})\/booking$/);
+    if (m && method === 'PUT') return handleOfferingBooking(req, site, m[1], principal, cors);
   }
   if (route === '/bookings/appointments' && method === 'GET') return handleBookingAppointments(req, site, cors);
   if (route === '/bookings/appointments' && method === 'POST') return handleOwnerBookingCreate(req, site, principal, cors);   // builder item 544: a booking taken by phone

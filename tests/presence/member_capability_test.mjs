@@ -220,7 +220,7 @@ const DECIDED = {
     'POST /assets/:id/replace', 'POST /assets/:id/rollback', 'POST /assets/:id/suggest', 'POST /assets/bulk', 'POST /assets/folders/move',
     'POST /assets/:id/put-back',   // builder list item 218: taking a file out of the Trash deletes nothing
     'POST /bookings/appointments/:id/cancel', 'POST /bookings/appointments/:id/complete',
-    'POST /bookings/appointments/:id/confirm', 'POST /bookings/appointments/:id/no_show', 'POST /bookings/types',
+    'POST /bookings/appointments/:id/confirm', 'POST /bookings/appointments/:id/no_show', 'POST /bookings/types', 'PUT /offerings/:id/booking',   // builder item 740
     'POST /bookings/appointments', 'POST /bookings/appointments/:id/move',   // builder item 544: a phone booking added, or one moved, like confirming one
     'POST /brand/reports/:id/dismiss', 'POST /brand/review', 'POST /broadcasts', 'POST /broadcasts/lists', 'POST /broadcasts/:id/cancel',
     'POST /broadcasts/:id/test',   // bold redesign: "Send me a test" goes only to the member's own address
@@ -234,6 +234,7 @@ const DECIDED = {
     'POST /preview/section', 'POST /preview/share-link', 'POST /projects', 'POST /projects/:id/approvals', 'POST /projects/:id/checklist',
     'POST /projects/:id/deliverables', 'POST /projects/:id/deliverables/upload-url', 'POST /projects/:id/milestones',
     'POST /projects/:id/status', 'POST /projects/:id/surveys', 'POST /projects/:id/tasks',
+    'POST /projects/:id/asks', 'POST /projects/:id/wrap/review',   // builder item 810: Ask the client's one door; Wrap up's review ask (the same email as POST /reviews/request)
     'POST /publishes/:id/label', 'POST /publishes/checkpoints', 'POST /publishes/checkpoints/:id/restore',
     'PUT /publishes/stars',   // builder item 158: starring a version is edit, as naming one is
     'POST /page-locks',   // builder items 48 and 120: a page's password, as editing the page's settings is
@@ -525,7 +526,7 @@ const WRITE_HANDLERS = [
   'handleAssetRemoveBackground', 'handleAssetCutout', 'handleAssetReplace', 'handleAssetRollback', 'handleAssetStatus',
   'handleAssetSuggest', 'handleAssetUpdate', 'handleAssetsBulk', 'handleAssetsFolderMove', 'handleBackOnline', 'handleBookingCancel',
   'handleBookingConfirm', 'handleBookingMark', 'handleBookingSettingsPut', 'handleBookingTypeCreate', 'handleOwnerBookingCreate', 'handleOwnerBookingMove',
-  'handleBookingTypeDelete', 'handleBookingTypeUpdate', 'handleBrandKitApply', 'handleBrandKitPut',
+  'handleBookingTypeDelete', 'handleBookingTypeUpdate', 'handleOfferingBooking', 'handleBrandKitApply', 'handleBrandKitPut',   // builder item 740: PUT /offerings/:id/booking is edit
   'handleBrandProfilePut', 'handleBrandReportDismiss', 'handleBrandReviewRun', 'handleBroadcastCancel',
   'handleBroadcastCreate', 'handleBroadcastDraftAssist', 'handleBroadcastListCreate', 'handleBroadcastListDelete', 'handleBroadcastSend', 'handleBroadcastTest', 'handleBroadcastUpdate',
   'handleCheckpointDelete', 'handleCheckpointRestore', 'handleCheckpointSave', 'handleClientApprovalDecide',
@@ -620,6 +621,7 @@ const WRITE_HANDLERS = [
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)
   'handleStripeConnect', 'handleStripeRefresh', 'handleStripeDisconnect',   // builder item 312: POST /bookings/stripe/(connect|refresh|disconnect) (open: the route keeps connect and disconnect to the owner)
+  'handleProjectAsks', 'handleProjectWrapReview',   // builder item 810: POST /projects/:id/asks and /wrap/review (edit, like the project writes beside them)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');
@@ -639,7 +641,8 @@ const WRITE_HANDLERS = [
   ok('index: its refusal returns', /const refused = await memberWriteGate\(req, route, method, principal\.member, cors\);\s*if \(refused\) return refused;/.test(idx));
   // builder item 401: the seat is worked out in lib/who_asks.ts and stamped by index.ts
   const who = read('supabase/functions/presence/lib/who_asks.ts');
-  ok('index: a seat is stamped for a client caller alone, so staff and a scoped studio never meet the gate', idx.includes("if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };") && idx.split('principal.member =').length === 2 && who.includes("if (principal.kind === 'client') member = seated.member;"));
+  // builder 783d: and a seat on the studio's home by the team role, which holds platform staff on a studio's team to it
+  ok('index: a seat is stamped for a client caller, or a home seat by the team role, so other staff and a scoped studio never meet the gate', idx.includes("if (seat.member && (principal.kind === 'client' || seat.member.via === 'studio')) principal.member = { ...seat.member };") && idx.split('principal.member =').length === 2 && who.includes("if (principal.kind === 'client' || seated.member?.via === 'studio') member = seated.member;"));
   const beforeGate = idx.slice(idx.indexOf('async function route_'), at('if (principal.member && isWrite) {'));
   ok('index: the routes that run before the gate are the public, operator and account ones', ['/system', '/agency', '/commerce', '/admin', '/marketplace', '/push/subscribe', '/help/ask'].every((r) => beforeGate.includes(`'${r}`)));
 

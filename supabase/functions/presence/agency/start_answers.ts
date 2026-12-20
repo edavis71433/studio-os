@@ -21,8 +21,11 @@ export async function handleStartAnswers(clientId: string, ownSiteId: string | n
   if (!UUID_RE.test(clientId) || !ownSiteId || !UUID_RE.test(ownSiteId)) return notYours();
   const links = rows<{ project_id: string | null }>(await svc(`presence_service_links?agency_site_id=eq.${ownSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=project_id&limit=50`).catch(() => null));
   if (!links.length) return notYours();
+  // builder item 809: their phone and email from their record, for + New site's "How customers reach them"
+  const contact = await (await import('./first_draft.ts')).recordContact(clientId, ownSiteId).catch(() => null);
+  const known = contact && (contact.phone || contact.email) ? { contact } : {};
   const projects = [...new Set(links.map((l) => String(l.project_id || '')).filter((p) => UUID_RE.test(p)))];
-  if (!projects.length) return json({ data: { found: false, photos: [] } }, 200, cors);
+  if (!projects.length) return json({ data: { found: false, photos: [], ...known } }, 200, cors);
   const inP = projects.join(',');
   const [surveysR, filesR] = await Promise.all([
     svc(`presence_surveys?site_id=eq.${ownSiteId}&project_id=in.(${inP})&deleted_at=is.null&select=id,title,questions&limit=100`).catch(() => null),
@@ -46,8 +49,8 @@ export async function handleStartAnswers(clientId: string, ownSiteId: string | n
     id: m.id, alt: String(m.alt_text || ''), name: String((m.metadata || {}).title || ''),
     thumb_url: await signThumb(m.storage_path, m.mime, 320).catch(() => null),
   })));
-  if (!picked) return json({ data: { found: false, photos } }, 200, cors);
-  return json({ data: { found: true, survey: String(picked.survey.title || 'Questionnaire'), answered_at: picked.answered_at, ...picked.answers, photos } }, 200, cors);
+  if (!picked) return json({ data: { found: false, photos, ...known } }, 200, cors);
+  return json({ data: { found: true, survey: String(picked.survey.title || 'Questionnaire'), answered_at: picked.answered_at, ...picked.answers, photos, ...known } }, 200, cors);
 }
 
 // ── POST /agency/designs/:slug/draft (builder list item 481) ────────────────────────────────────

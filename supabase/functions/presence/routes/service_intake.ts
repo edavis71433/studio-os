@@ -27,7 +27,7 @@ async function ackSupportRequester(siteId: string, toEmail: string, subject: str
     const brand = await loadEmailBrand(siteId);
     await sendEmail(toEmail, subject,
       `<p>Thanks — we've got your request and it's in our queue. Nothing more is needed from you right now; we'll follow up here. You can add details or reply any time from your workspace.</p>`,
-      brand, { critical: true, siteId });
+      brand, { critical: true, asBusiness: true, siteId });   // sales item 350 (review L15 #16): from the studio, by its name
   } catch { /* best-effort — an ack must never block the submission */ }
 }
 import type { SiteRow } from '../lib/site.ts';
@@ -164,10 +164,10 @@ export async function handleSupport(req: Request, jwt: string, site: SiteRow, pr
     if (!ins.ok || !rows(ins)[0]) return json({ error: 'write_failed' }, 502, cors);
     const req0 = rows(ins)[0];
     if (projectId) await projectEvent(site.id, projectId, 'support_opened', principal, true, { request_id: req0.id, subject });
-    // auto-acknowledge the requester (best-effort). The agency-side submitter is
-    // reached at their own login email; a bridged customer's ack is handled on
-    // the /client/support path (client_delivery.ts) where their email resolves.
-    await ackSupportRequester(site.id, String(principal.email || ''), 'We’ve got your request');
+    // auto-acknowledge the requester (best-effort). A bridged customer's ack is handled on the /client/support
+    // path (client_delivery.ts) where their email resolves. Sales item 350 (review L15 #16): never the studio's
+    // own people: a request the studio files for a client sent its own person "we've got your request".
+    if (!studio) await ackSupportRequester(site.id, String(principal.email || ''), 'We’ve got your request');
     return json({ data: req0 }, 201, cors);
   }
   return json({ error: 'method_not_allowed' }, 405, cors);
@@ -236,9 +236,9 @@ export async function handleSupportOne(req: Request, jwt: string, site: SiteRow,
     }
     if (resolvedNow && reqRow.project_id) {
       await projectEvent(site.id, reqRow.project_id, 'support_resolved', principal, true, { request_id: id });
-      // service edge #1: on resolve, offer the client a one-question CSAT (reuses
-      // the survey spine; idempotent per ticket; emails the bridged customer).
-      await offerCsat({ agencySiteId: site.id, projectId: reqRow.project_id, source: 'support', sourceId: id });
+      // service edge #1: on resolve, offer the client a one-question CSAT (reuses the survey spine; idempotent per
+      // ticket; emails the bridged customer). Review of PR 716 (S5): only when the studio ticked "Ask them how we did"
+      if (b.ask_how_we_did === true) await offerCsat({ agencySiteId: site.id, projectId: reqRow.project_id, source: 'support', sourceId: id });
     }
     return json({ data: rows(up)[0] }, 200, cors);
   }
@@ -248,9 +248,8 @@ export async function handleSupportOne(req: Request, jwt: string, site: SiteRow,
 /** I2: when the STUDIO posts a support reply, also notify the requester by EMAIL —
  *  otherwise the customer never learns the studio replied; the loop is half-open.
  *  Best-effort, mirrors project_comms' bridge-nudge idiom: branded, critical
- *  (survives a marketing opt-out), throttled (if a studio message on THIS request
- *  already went out < 15 min ago, the earlier email already carries the thread —
- *  don't stack).
+ *  (survives a marketing opt-out). Every reply is emailed (sales item 350: the old
+ *  15-minute skip lost a second reply, since the first email holds only the first).
  *
  *  TWO REQUESTER SHAPES, BOTH REACHED:
  *    • a literal email (an email-native customer who filed via /email/inbound) —
@@ -264,13 +263,12 @@ export async function handleSupportOne(req: Request, jwt: string, site: SiteRow,
  *      out via emailCustomerByClient (studio brand, portal deep link, reply_to
  *      = the site's inbound address).
  *  A requester we can't turn into an inbox is a LOUD warn, never silence.
- *  Never blocks or fails the reply. `insId` is the just-inserted message,
- *  excluded from the throttle probe. */
-async function emailStudioSupportReply(site: SiteRow, reqRow: any, body: string, insId: string): Promise<void> {
+ *  Never blocks or fails the reply. */
+async function emailStudioSupportReply(site: SiteRow, reqRow: any, body: string): Promise<void> {
   try {
     const requester = String(reqRow?.requester || '').trim();
-    const prev = rows(await svc(`presence_support_messages?request_id=eq.${reqRow.id}&site_id=eq.${site.id}&deleted_at=is.null&id=neq.${insId}&author_kind=neq.client&select=created_at&order=created_at.desc&limit=1`))[0];
-    if (prev && (Date.now() - Date.parse(String(prev.created_at))) < 15 * 60 * 1000) return;   // throttle — one email per request per quarter-hour
+    // Sales item 350 (review L15 #2): every reply reaches the client. A second studio reply within 15 minutes was
+    // never emailed, then or later ("the earlier email already carries the thread": it holds only the first).
     const REPLY_CUT = 500;
     const cut = body.length > REPLY_CUT;   // builder item 344: a long reply is cut, and the email says so
     const safe = body.slice(0, REPLY_CUT).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
@@ -324,7 +322,8 @@ export async function handleSupportMessage(req: Request, jwt: string, site: Site
   const reopen = !studio && (reqRow.status === 'resolved' || reqRow.status === 'closed');
   await svc(`presence_support_requests?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify(reopen ? { status: 'open', resolved_at: null, updated_at: nowIso() } : { updated_at: nowIso() }) }).catch(() => {});
   if (reqRow.project_id) await projectEvent(site.id, reqRow.project_id, 'support_message', principal, true, { request_id: id });
-  // I2: notify an email-native requester that the studio replied (best-effort, throttled).
-  if (studio) emailStudioSupportReply(site, reqRow, body, String(rows(ins)[0].id)).catch(() => {});
+  // I2: notify the requester that the studio replied (best-effort). Sales item 350 (review L15 #2): handed to the
+  // runtime to finish after the answer, never a bare promise the server can cut off
+  if (studio) { const { afterResponseOrNow } = await import('../lib/after_response.ts'); await afterResponseOrNow(emailStudioSupportReply(site, reqRow, body)); }
   return json({ data: rows(ins)[0] }, 201, cors);
 }

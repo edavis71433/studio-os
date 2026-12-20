@@ -22,10 +22,10 @@ import { normalizeAnswers, isSupportPriority, composeServiceBrief } from '../lib
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
-import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue } from './projects.ts';
+import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
-import { proposalTotals } from '../lib/sales_lifecycle.ts';
+import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
 import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
 import { linkSecret, docViewerUrl } from './sales.ts';
 import { readGsc, readSearchTerms } from './analytics.ts';
@@ -38,6 +38,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { quotedTo, peopleOf, offeredTo } from '../lib/portal_services.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
 import { readSiteAsks, actionsOf } from '../lib/site_asks.ts';   // builder item 570
+import { elsewhereUrlOf } from '../lib/portal_address.ts';   // builder item 790: the one rule for a watched site's address
 
 const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
 
@@ -194,7 +195,7 @@ export async function handleClientTaskDone(_req: Request, site: SiteRow, princip
   const link = await linkForCustomerProject(me, projectId);
   if (!link) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
   const s = link.agency_site_id;
-  const t = rows(await svc(`presence_tasks?id=eq.${taskId}&project_id=eq.${projectId}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&client_action_required=is.true&select=id,title,status,source&limit=1`))[0];
+  const t = rows(await svc(`presence_tasks?id=eq.${taskId}&project_id=eq.${projectId}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&client_action_required=is.true&select=id,title,status,source,milestone_id&limit=1`))[0];
   if (!t) return json({ error: 'not_found', message: 'That to-do isn’t here.' }, 404, cors);
   // 403, not 404: the client CAN see this step, so pretending it doesn't exist
   // would be a lie. Say who ticks it instead.
@@ -203,6 +204,7 @@ export async function handleClientTaskDone(_req: Request, site: SiteRow, princip
   const up = await svc(`presence_tasks?id=eq.${taskId}&site_id=eq.${s}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'done', completed_at: nowIso() }) });
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
   await clientEvent(s, projectId, 'task_done', principal, { title: String(t.title || 'A to-do') });   // checked + retried — this row IS the Inbox feed
+  await followPhase(s, projectId, t.milestone_id, principal);   // builder item 810: their last step in a phase completes it, as the studio's tick does
   return json({ data: { ok: true } }, 200, cors);
 }
 
@@ -335,22 +337,27 @@ export async function handleClientDocuments(_req: Request, site: SiteRow, _princ
   if (!me) return json({ data: { documents: [] } }, 200, cors);
   // sales item 346: a read that failed is never an empty shelf; the portal says it couldn't load
   const papersFailed = () => json({ error: 'read_failed', message: 'Your documents couldn’t load just now. Try again in a moment.' }, 502, cors);
-  const dq = await svc(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null&select=id&limit=50`);
+  const dq = await svc(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null&select=id&limit=51`);
   if (!dq.ok) return papersFailed();
-  const deals = rows(dq);
+  const deals = rows(dq).slice(0, 50);
+  let partial = rows(dq).length > 50;   // PR 712 review S5: a cut list says so, never a quiet partial shelf
   if (!deals.length) return json({ data: { documents: [] } }, 200, cors);
   const ids = deals.map((d) => d.id).join(',');
   const [props, cons, ests] = await Promise.all([
-    svc(`presence_proposals?deal_id=in.(${ids})&status=in.(sent,accepted,declined,superseded)&deleted_at=is.null&select=id,title,status,subtotal_cents,created_at,site_id&order=created_at.desc&limit=100`),
-    svc(`presence_contracts?deal_id=in.(${ids})&status=in.(sent,signed)&deleted_at=is.null&select=id,title,status,signed_at,created_at,site_id&order=created_at.desc&limit=100`),
+    svc(`presence_proposals?deal_id=in.(${ids})&status=in.(sent,accepted,declined,superseded)&deleted_at=is.null&select=id,title,status,subtotal_cents,line_items,page_price:page->price,created_at,site_id&order=created_at.desc&limit=101`),   // sales item 329 (money-r10): the lines and the page's price, for the true total and the plan
+    svc(`presence_contracts?deal_id=in.(${ids})&status=in.(sent,signed)&deleted_at=is.null&select=id,title,status,signed_at,created_at,site_id&order=created_at.desc&limit=101`),
     // item 47: estimates they were sent
-    svc(`presence_estimates?deal_id=in.(${ids})&status=in.(sent,approved,declined)&deleted_at=is.null&select=id,title,status,line_items,created_at,site_id&order=created_at.desc&limit=100`),
+    svc(`presence_estimates?deal_id=in.(${ids})&status=in.(sent,approved,declined)&deleted_at=is.null&select=id,title,status,line_items,created_at,site_id&order=created_at.desc&limit=101`),
   ]);
   if (!props.ok || !cons.ok || !ests.ok) return papersFailed();
+  for (const q of [props, cons, ests]) if (rows(q).length > 100) { partial = true; (q as { json: unknown[] }).json = rows(q).slice(0, 100); }
   const secret = linkSecret();
   const mk = async (kind: DocKind, id: string, siteId: string) => secret ? docViewerUrl(await signDocToken({ t: 'doc', k: kind, id, site_id: String(siteId), exp: Math.floor(Date.now() / 1000) + 30 * 86400 }, secret)) : null;
   const documents: any[] = [];
-  for (const p of rows(props)) documents.push({ kind: 'proposal', id: p.id, title: clean(p.title, 200) || 'Proposal', status: p.status, amount: (Number(p.subtotal_cents) || 0) / 100, created_at: p.created_at, view_url: await mk('proposal', p.id, p.site_id) });
+  // sales item 329 (money-r10): the total after discount and tax (it read the stored subtotal), and the plan a proposal priced by the
+  // month or year is paid by, { cents, every } or null, for the portal to say "$19.99 a month" (it read $0, so nothing)
+  const { linesWithPlan } = await import('../lib/proposal_page.ts');
+  for (const p of rows(props)) { const li = linesWithPlan(p); documents.push({ kind: 'proposal', id: p.id, title: clean(p.title, 200) || 'Proposal', status: p.status, amount: proposalTotals(li).total_cents / 100, plan: acceptedValueCents(li).plan, created_at: p.created_at, view_url: await mk('proposal', p.id, p.site_id) }); }
   for (const e of rows(ests)) documents.push({ kind: 'estimate', id: e.id, title: clean(e.title, 200) || 'Estimate', status: e.status, amount: proposalTotals(e.line_items).total_cents / 100, created_at: e.created_at, view_url: await mk('estimate', e.id, e.site_id) });
   for (const c of rows(cons)) documents.push({ kind: 'contract', id: c.id, title: clean(c.title, 200) || 'Agreement', status: c.status, signed_at: c.signed_at, created_at: c.created_at, view_url: await mk('contract', c.id, c.site_id) });
   documents.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
@@ -358,7 +365,7 @@ export async function handleClientDocuments(_req: Request, site: SiteRow, _princ
   const { portalOffFor } = await import('../lib/portal_settings.ts');
   const off = await portalOffFor(site);
   const shown = documents.filter((d) => !(off.includes('proposals') && (d.kind === 'proposal' || d.kind === 'estimate')) && !(off.includes('agreements') && d.kind === 'contract'));
-  return json({ data: { documents: shown } }, 200, cors);
+  return json({ data: { documents: shown, ...(partial ? { partial: true } : {}) } }, 200, cors);
 }
 
 // ═══ PROJECTS (list + bundle + report) ═══
@@ -400,7 +407,7 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
     // subject_id + due_date (audit change 8): the portal draws the approval on
     // the deliverable's own row, with "due {date}" when the studio set one
     loadApprovals(`project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&order=created_at.desc&limit=100`, 'id,subject_type,subject_id,title,summary,content_hash,status,decided_at'),
-    svc(`presence_surveys?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.active&select=id,title,created_at&order=created_at.desc&limit=50`),
+    svc(`presence_surveys?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.active&select=id,title,created_at,questions&order=created_at.desc&limit=50`),   // builder item 810: questions, so a one-question ask reads as a Question
     // item 179: which of those this person already answered, so an answered one stops asking
     svc(`presence_survey_responses?project_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(readerKey(principal))}&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=100`).catch(() => ({ ok: false, json: [] })),
   ]);
@@ -921,18 +928,9 @@ export async function handleClientSupportMessage(req: Request, site: SiteRow, pr
 // published:false and the portal hides the card entirely. Zero schema change.
 /** Builder item 489: the address of a website the studio marked "Hosted elsewhere": the one it
  *  recorded (presence_monitor_connections, item 258), else its own domain on file; never the host's
- *  own address (a .netlify.app name left from before, which mostly answered "Not Found"). Only the
- *  site's origin, https. '' when there is none. Pure. */
-export function elsewhereUrlOf(recorded: unknown, customDomain: unknown): string {
-  for (const v of [recorded, customDomain]) {
-    const raw = String(v ?? '').trim();
-    if (!raw) continue;
-    let host = '';
-    try { const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`); host = u.hostname.toLowerCase(); } catch { continue; }
-    if (host.includes('.') && !/\.netlify\.app$/.test(host)) return `https://${host}`;
-  }
-  return '';
-}
+ *  own address. Builder item 790: the rule lives in lib/portal_address.ts now, so the Sites card
+ *  shows the same address. Kept here by name for the callers and suites that import it from here. */
+export { elsewhereUrlOf };
 
 export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   // Builder item 258 (Nov 22 review): a site the studio marked "Hosted elsewhere" (edition
@@ -944,23 +942,30 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   const published = elsewhere || publishedOnce(site);   // item 261: the one rule; 258: elsewhere counts too
   if (!published) return json({ data: { published: false, month: null, search: null } }, 200, cors);
   if (elsewhere) {
-    // item 489: the address the studio recorded for it, never the host's own
+    // item 489: the address the studio recorded for it, never the host's own. Builder item 790: a read that
+    // fails is said, never a guess: the record may hold another address than the site's own domain.
     const rec = await svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain,url&limit=1`).catch(() => null);
-    const kept = rec && rec.ok && Array.isArray(rec.json) ? rec.json[0] : null;
-    // builder 696 (review 05 #1): a workspace made only for a customer's portal is a watched one too, with
-    // no website anywhere: no address on file, no domain of its own, never hosted here. It is not live
-    // ("Your website is on its way"), never "Your website is live" with a green pill.
-    const nothing = !String(kept?.domain || kept?.url || '').trim() && !String(site.custom_domain || '').trim() && !site.netlify_site_id && !site.last_published_at;
-    if (nothing) {
-      if (!rec || !rec.ok) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);   // a failed read is never "no website"
-      return json({ data: { published: false, month: null, search: null } }, 200, cors);
+    if (!rec || !rec.ok || !Array.isArray(rec.json)) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);
+    const kept = rec.json[0] || null;
+    const url = elsewhereUrlOf(kept ? (kept.domain || kept.url) : '', site.custom_domain);
+    if (!url) {
+      // builder 696 (review 05 #1): a workspace made only for a customer's portal is a watched one too, with no
+      // website anywhere: never hosted here and not a website on the studio's list. It is not live ("Your
+      // website is on its way"), never "Your website is live" with a green pill.
+      // Builder item 790 (live Dec 14): a website on its own host with no address on file (taken off with Remove
+      // the address, or never given) says so plainly, as its Sites card does ("No address yet"): never "live",
+      // never at an old address, and never "on its way", which promises a website the studio is building.
+      const listQ = await svc(`presence_agency_clients?site_id=eq.${site.id}&status=eq.active&select=portal_only&limit=10`).catch(() => null);
+      if (!listQ || !listQ.ok || !Array.isArray(listQ.json)) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);   // a failed read is never "no website"
+      const aWebsite = !!site.netlify_site_id || !!site.last_published_at || (listQ.json as Array<{ portal_only?: boolean | null }>).some((l) => !!l && l.portal_only !== true);
+      if (!aWebsite) return json({ data: { published: false, month: null, search: null } }, 200, cors);
+      return json({ data: { published: false, elsewhere: true, no_address: true, month: null, search: null, site: { url: null, last_published_at: null } } }, 200, cors);
     }
     const gscE = await (async () => { try { return await readGsc(site.client_id); } catch { return null; } })();
     let searchE: unknown = null;
     if (!gscE || !gscE.ok) searchE = { unavailable: true };
     else if (gscE.hasData) searchE = { clicks: gscE.clicks, impressions: gscE.impressions, period: gscE.period, top_terms: [] };
-    const url = elsewhereUrlOf(kept ? (kept.domain || kept.url) : '', site.custom_domain);
-    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url: url || null, last_published_at: null } } }, 200, cors);
+    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url, last_published_at: null } } }, 200, cors);
   }
   const statNowIso = nowIso();
   const nowMs = Date.parse(statNowIso);
@@ -1128,12 +1133,17 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     let sr = await svc(`presence_sites?id=in.(${ids})&select=id,edition,status,last_published_at,custom_domain,offline_at,uptime_fail_streak`).catch(() => null);
     if (!sr || !sr.ok) sr = await svc(`presence_sites?id=in.(${ids})&select=id,edition,status,last_published_at,custom_domain`).catch(() => null);
     const siteById = new Map(rows(sr || { json: [] }).map((s: any) => [String(s.id), s]));
-    // a workspace only for their portal (builder item 615, 0394) has no website to word; before 0394, none is
-    const po = await svc(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&portal_only=is.true&select=customer_site_id&limit=500`).catch(() => null);
-    const portalOnly = new Set(rows(po || { json: [] }).map((l: any) => String(l.customer_site_id || '')));
+    // a workspace only for their portal (builder item 615, 0394) has no website to word. Review 05 #2 (PR 718 review):
+    // portal_only is on the studio's list (presence_agency_clients, 0394), not on the links, which refused the column
+    // every time, so the set was always empty and such a customer read "Hosted elsewhere". A read that fails is
+    // unknown: a workspace that could be one (watched, no domain of its own) then gets no word, never a wrong one.
+    const po = await svc(`presence_agency_clients?site_id=in.(${ids})&status=eq.active&portal_only=is.true&select=site_id&limit=1000`).catch(() => null);
+    const poRead = !!po && !!po.ok && Array.isArray(po.json);
+    const portalOnly = new Set(poRead ? rows(po).map((l: any) => String(l.site_id || '')) : []);
     for (const row of byCustomer.values()) {
       const s: any = siteById.get(String(row.customer_site_id || ''));
-      if (!s || (portalOnly.has(String(s.id)) && s.edition === 'monitor' && !String(s.custom_domain || '').trim())) continue;
+      const couldBe = !!s && s.edition === 'monitor' && !String(s.custom_domain || '').trim();
+      if (!s || (couldBe && (!poRead || portalOnly.has(String(s.id))))) continue;
       row.site_words = siteState(s, { id: String(s.id), offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null }).words;
     }
   }

@@ -275,9 +275,13 @@ test.describe('Website enquiries (the Inbox’s Enquiries view)', () => {
   });
 
   // ── the triage that moved with the page (Phase 2 + Phase 4) ────────────────
-  test('Make customer sets them up from the enquiry (POST /sales/customers with its id) + an optional deal, then opens their record', async ({ page }) => {
+  // builder item 808 (round ten): Make customer is the one box (customer-add.js), the same as Add a customer and Start
+  // building. It saves them (mode save) with the enquiry's id, a deal ticked as before, and asks before any invite; it used
+  // to post no mode, so the server made a website and emailed a sign-in link with nothing ticked.
+  test('Make customer is the one box: it saves them from the enquiry with its id and a deal, and invites only when ticked', async ({ page }) => {
     await installApp(page, { api: {
-      '/sales/customers': { data: { site_id: 's-new', client_id: 'c-new' } },
+      '/sales/people/check': { data: { matches: [] } },
+      'POST /sales/customers': { data: { mode: 'save', saved: true, created: true, client_id: 'c-new' } },
       '/sales/contacts': { data: { id: 'ct-1' } },
       '/sales/deals': { data: { id: 'd-1' } },
     } });
@@ -286,30 +290,35 @@ test.describe('Website enquiries (the Inbox’s Enquiries view)', () => {
     page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/presence/sales/')) posts.push({ path: new URL(r.url()).pathname.replace(/^.*\/presence/, ''), body: r.postDataJSON() }); });
     const pane = await pick(page, 'Sam Rivera');
     await pane.getByRole('button', { name: 'Make customer' }).click();
-    const dlg = page.locator('dialog#convDlg[open]');
+    const dlg = page.locator('dialog#custDlg[open]');
     await expect(dlg).toBeVisible();
-    await expect(dlg.locator('#conv-biz')).toHaveValue('Sam Rivera');
-    await expect(dlg.locator('#conv-email')).toHaveValue('sam@example.com');
-    await expect(dlg.locator('#conv-deal')).toBeChecked();
-    await dlg.locator('#conv-biz').fill('Rivera Patios');
-    await dlg.getByRole('button', { name: 'Make customer' }).click();
-    await page.waitForURL(/crm\.html\?client=s-new/);
+    await expect(dlg.locator('#cu-name')).toHaveValue('Sam Rivera');
+    await expect(dlg.locator('#cu-email')).toHaveValue('sam@example.com');
+    await expect(dlg.locator('#cu-deal')).toBeChecked();
+    await expect(dlg.locator('#cu-web')).not.toBeChecked();
+    await expect(dlg.locator('#cu-inv')).toBeChecked();   // their email is known: the enquiry's
+    await dlg.locator('#cu-inv').uncheck();
+    await dlg.locator('#cu-biz').fill('Rivera Patios');
+    await dlg.locator('#cu-submit').click();
+    await expect(dlg.locator('#cust-done')).toContainText('Saved to your customers');
     expect(posts.map((p) => p.path)).toEqual(['/sales/customers', '/sales/contacts', '/sales/deals']);
-    expect(posts[0].body).toEqual({ email: 'sam@example.com', name: 'Sam Rivera', business_name: 'Rivera Patios', source_submission_id: 'l1' });
+    expect(posts[0].body).toEqual({ mode: 'connect', save: true, name: 'Sam Rivera', business_name: 'Rivera Patios', email: 'sam@example.com', source_submission_id: 'l1' });
     expect(posts[2].body).toMatchObject({ title: 'Rivera Patios', contact_id: 'ct-1', source: 'website_form', source_submission_id: 'l1' });
+    await expect(dlg.locator('#cu-open')).toHaveAttribute('href', '/crm.html?client_id=c-new');
   });
 
-  test('Make customer without the deal posts only the customer', async ({ page }) => {
-    await installApp(page, { api: { '/sales/customers': { data: { site_id: 's-new' } } } });
+  test('Make customer without the deal or the invite posts only the customer', async ({ page }) => {
+    await installApp(page, { api: { '/sales/people/check': { data: { matches: [] } }, 'POST /sales/customers': { data: { mode: 'save', saved: true, created: true, client_id: 'c-new' } } } });
     await page.goto(ENQ);
     const paths: string[] = [];
     page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/presence/sales/')) paths.push(new URL(r.url()).pathname.replace(/^.*\/presence/, '')); });
     const pane = await pick(page, 'Sam Rivera');
     await pane.getByRole('button', { name: 'Make customer' }).click();
-    const dlg = page.locator('dialog#convDlg[open]');
-    await dlg.locator('#conv-deal').uncheck();
-    await dlg.getByRole('button', { name: 'Make customer' }).click();
-    await page.waitForURL(/crm\.html\?client=s-new/);
+    const dlg = page.locator('dialog#custDlg[open]');
+    await dlg.locator('#cu-deal').uncheck();
+    await dlg.locator('#cu-inv').uncheck();
+    await dlg.locator('#cu-submit').click();
+    await expect(dlg.locator('#cust-done')).toContainText('Saved to your customers');
     expect(paths).toEqual(['/sales/customers']);
   });
 

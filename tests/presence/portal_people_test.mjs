@@ -72,7 +72,7 @@ ok('the client opening their portal stamps last in, after the answer', /if \(isM
 ok('the preview’s context is the client’s, stamps nothing as seen, and ticks the first preview', /export async function handlePortalPreviewContext\(/.test(ws) && /is_managed_client: true/.test(ws) && /preview: \{ site_id: site\.id, name: scope\.name, email:/.test(ws) && /if \(!ps\.previewed_at\) runAfterResponse\(updateReservedJson\(studioSiteId, RESERVED_NAMES\.portalSettings, \(cur\) => markPreviewed/.test(ws)
   && !/stampPortalSeen/.test(ws.slice(ws.indexOf('export async function handlePortalPreviewContext('))));
 const cors = read('supabase/functions/_shared/cors.ts');
-ok('the browser may send the preview header', /x-region, x-dds-preview'/.test(cors));
+ok('the browser may send the preview header', /x-region, x-dds-preview[,']/.test(cors));
 const nav = read('supabase/functions/presence/lib/navigation.ts');
 // builder item 799 (Dec 2026): Client portal is a tab on Customers, so the menu keeps it under Customers as a
 // search-only place (its page lights Customers); still studio level only. Run, not read.

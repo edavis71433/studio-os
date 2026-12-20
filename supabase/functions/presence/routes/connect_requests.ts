@@ -65,6 +65,8 @@ export async function handleStudioRequests(req: Request, route: string, site: Si
     const c = await claimPortfolioSite(String(r.agency_id), site.id, String(r.email));
     if (c === 'owned_elsewhere') return json({ error: 'owned_elsewhere', message: 'Another studio already looks after your website on Studio OS. Ask them to let it go first, then accept this request.' }, 409, cors);
     if (c === 'failed') return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);
+    // builder 783b: a studio's own site (its website and back office) never becomes another studio's client
+    if (c === 'is_home') return json({ error: 'is_home', message: 'This is your studio’s own site, with its website and back office, so another studio can’t look after it. Ask them to connect a different site.' }, 409, cors);
     claimed = c;
   }
   // 2) you become the studio's customer (one studio per customer)

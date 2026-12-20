@@ -153,7 +153,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('343: when the refunds can’t be read, nothing is billed (never a guess)', r.status === 502 && db.tables.presence_invoices.length === 1, JSON.stringify(r.body));
 }
 {
-  const page = read('crm.html'), pipe = read('pipeline.html');
+  const page = read('crm.html'), pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   ok('343: the record’s “+ Invoice” form shows the words in its hint and says it named them', /const back=!dep&&!prop&&!est\?moneyBackWords\(\):\[\];/.test(page) && /\.\.\.back\]\.filter\(Boolean\)\.join\(' '\)/.test(page) && /body\.money_back_seen=true/.test(page));
   ok('343: both pages ask before billing money that went back since the form opened', /why==='money_went_back'/.test(page) && /why==='money_went_back'/.test(pipe));
 }
@@ -264,7 +264,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   const both = PS.planIntoAgreement ? PS.planIntoAgreement(draft, { label: 'care plan', cents: 15000, every: 'month' }, 50000).text : draft;
   ok('349 (04 #2): $500 then $150 a month: the fee clause and the cover say the plan after the one-time fee', /\{\{deal_value\}\} \(flat\), then \$150 a month/.test(both) && /balance is received\. Then the care plan is \$150 a month, paid each month from when it starts\./.test(both), both);
   // the deal page drafts the same words
-  const pipe = read('pipeline.html');
+  const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   const grab = (name) => fnSrc(pipe, name);
   const halfSrc = (pipe.match(/\nconst HALF_PASSAGES=\{[^\n]*\};/) || [''])[0], moneySrc = (pipe.match(/\nconst docMoney=[^\n]*;/) || [''])[0];
   const pagePlan = grab('planIntoAgreement') ? new Function(halfSrc + moneySrc + '\n' + grab('planIntoAgreement') + '\nreturn planIntoAgreement;')() : null;

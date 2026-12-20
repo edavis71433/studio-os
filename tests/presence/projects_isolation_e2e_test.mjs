@@ -46,6 +46,16 @@ ok('B cannot mutate A’s task (404)', bTaskPatch.status === 404);
 const bMilestone = await call(JWTB, SITEB, `/projects/${projectId}/milestones`, 'POST', { title: 'hijack ms' });
 ok('B cannot add a milestone to A’s project (404)', bMilestone.status === 404);
 
+// Builder item 810: the one door to ask a client, the list of what was asked, and Wrap up's review ask
+const bAsks = await call(JWTB, SITEB, `/projects/${projectId}/asks`);
+ok('B cannot READ what A asked its client (404)', bAsks.status === 404);
+const bAsk = await call(JWTB, SITEB, `/projects/${projectId}/asks`, 'POST', { kind: 'question', question: 'hijack?' });
+ok('B cannot ask A’s client anything (404, nothing made)', bAsk.status === 404);
+const bReview = await call(JWTB, SITEB, `/projects/${projectId}/wrap/review`, 'POST', {});
+ok('B cannot send A’s client a review ask (404)', bReview.status === 404);
+const aAsks = await call(JWTA, SITEA, `/projects/${projectId}/asks`);
+ok('control: A reads its own (empty) list of asks, and nothing of B’s', aAsks.ok && Array.isArray(aAsks.body?.data) && aAsks.body.data.length === 0);
+
 // B's project list must not include A's project.
 const bList = await call(JWTB, SITEB, `/projects?q=${tag}`);
 ok('B’s project list does NOT contain A’s project', bList.ok && !(bList.body?.data || []).some((x) => x.id === projectId));

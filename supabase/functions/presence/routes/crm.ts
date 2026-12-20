@@ -18,7 +18,7 @@ import { callerToday } from '../lib/sales_lifecycle.ts';
 import { json } from '../../_shared/http.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { resolveAgencyMember } from '../agency/auth.ts';
+import { studioMember } from '../agency/auth.ts';
 import { loadProfile, loadTimeline, listNotes, addNote, setNotePinned, deleteNote } from '../crm/store.ts';
 import { filterTimeline, relationshipSummary, isAudience, cleanNoteBody } from '../crm/contract.ts';
 import { mapConversationItem, mapSiteEvent, mapDealEvent, mapDoneTask, mergeActivity, buildUpcoming, type ActivityItem } from '../crm/activity.ts';
@@ -59,7 +59,7 @@ async function crmContext(site: SiteRow, studioSiteId: string): Promise<{ deal_i
 /** The studio side sees internal items; the client side sees only shared. */
 async function isStudioSide(jwt: string, principal: Principal): Promise<boolean> {
   if (principal.kind === 'staff' || principal.kind === 'system') return true;
-  try { return !!(await resolveAgencyMember(jwt)); } catch { return false; }
+  try { return !!(await studioMember({ jwt, studioWant: principal.studioWant })); } catch { return false; }
 }
 
 const one = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json[0] : null) as any;
@@ -124,11 +124,11 @@ const siteWord = (s: { status: string; edition: string }) => s.edition === 'moni
 
 /** Staff on a studio they themselves own: that studio's member, so search reads its portfolio. Null for
  *  staff on any other studio, or with no studio of their own. Never throws. */
-async function ownStudioMember(jwt: string, site: SiteRow) {
+async function ownStudioMember(jwt: string, site: SiteRow, principal: Principal) {
   if (!jwt) return null;
   try {
-    const [m, mine] = await Promise.all([resolveAgencyMember(jwt).catch(() => null), resolveSite(jwt).catch(() => null)]);
-    return m && mine && String(mine.id) === String(site.id) ? m : null;
+    const [m, mine] = await Promise.all([studioMember({ jwt, studioWant: principal.studioWant }).catch(() => null), resolveSite(jwt).catch(() => null)]);
+    return m && (m.home_site_id ? m.home_site_id === String(site.id) && !!mine && String(mine.id) === String(site.id) : mine && String(mine.id) === String(site.id)) ? m : null;   // builder 783c: the studio's home
   } catch { return null; }
 }
 
@@ -137,7 +137,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // sales item 299: the platform's owner also owns a studio. On that studio's own site they are its member
   // too, so its websites are found ("greenway" found the customer, their person and their project, never
   // their website); staff looking at another studio still search without them
-  const member = staff ? await ownStudioMember(jwt, site) : await resolveAgencyMember(jwt).catch(() => null);
+  const member = staff ? await ownStudioMember(jwt, site, principal) : await studioMember({ jwt, studioWant: principal.studioWant }).catch(() => null);
   if (!staff && !member) return json({ data: { results: [] } }, 200, cors);
   const u = new URL(req.url);
   const q = cleanSearch(u.searchParams.get('q'));
@@ -350,6 +350,8 @@ export async function handleCrmMessages(req: Request, jwt: string, site: SiteRow
 //     site_id = that site already).
 interface RelScope { scoped: boolean; studioSiteId: string; customerClientId: string; customerSiteId: string; links: Array<{ project_id: string; agency_site_id: string }> }
 async function callerOwnSiteId(jwt: string, principal: Principal): Promise<string> {
+  // builder 783c: a studio member's book is the studio's home, on record; the guess only while it has none
+  try { const m = await studioMember({ jwt, studioWant: principal.studioWant }); if (m?.home_site_id) return m.home_site_id; } catch { /* the guess */ }
   try { const s = await resolveSite(jwt); if (s?.id) return String(s.id); } catch { /* try the seat */ }
   try { const m = await resolveMemberSite(principal as any); if (m?.site?.id) return String(m.site.id); } catch { /* none */ }
   return '';

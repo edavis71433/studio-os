@@ -11,6 +11,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { plusDays } from '../lib/special_dates.ts';   // builder item 744
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
+import { lacksColumn } from '../agency/auth.ts';   // builder 783b
 import { estimateUsageCostUsd } from '../commerce/pricing.ts';
 import { findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, sendEmail } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -716,7 +717,10 @@ async function handleAgencyProvision(req: Request, cors: Record<string, string>)
   //    literal quote characters into the LIKE and never match anything.
   const pat = encodeURIComponent(name.replace(/([\\%_])/g, '\\$1'));
   const AG_COLS = 'id,name,status,seat_limit,client_limit,plan';
-  let agency = (await svc(`presence_agencies?name=ilike.${pat}&select=${AG_COLS}&limit=1`)).json?.[0];
+  // builder 783b: and its home, so a studio found again keeps the one it has (before APPLY-0610, without it)
+  let found = await svc(`presence_agencies?name=ilike.${pat}&select=${AG_COLS},home_site_id&limit=1`);
+  if (lacksColumn(found, 'home_site_id')) found = await svc(`presence_agencies?name=ilike.${pat}&select=${AG_COLS}&limit=1`);
+  let agency = found.json?.[0];
   let createdAgency = false, reactivatedFrom: string | null = null;
   if (agency && agency.status !== 'active') {
     reactivatedFrom = String(agency.status);
@@ -778,6 +782,13 @@ async function handleAgencyProvision(req: Request, cors: Record<string, string>)
   // 3) the agency's own workspace — the ONE idempotent provisioning path
   const prov = await provisionForSignup({ clientId, businessName: name, plan: 'agency', patch: { status: 'active' } as any, actorEmail: ownerEmail, skipHosting: true });
   if (!prov.ok) { const cleared = await rollbackOwner(); await rollbackAgency(); return json({ error: 'provision_incomplete', message: `We created the agency but hit a snag provisioning its workspace.${cleared ? '' : LEFT_BEHIND}` }, 502, cors); }
+
+  // 3b) builder 783b: the workspace is the studio's home, on record (APPLY-0610). A studio found again keeps
+  //     the home it has; before the database step the column isn't there, and the guess stands in for it.
+  if (prov.siteId && !agency.home_site_id) {
+    const h = await svc(`presence_agencies?id=eq.${agency.id}&home_site_id=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ home_site_id: prov.siteId }) }).catch(() => null);
+    if (h && !h.ok && !lacksColumn(h, 'home_site_id')) console.error(`[presence] studio ${agency.id}: its home wasn't recorded (${h.status}); lib/studio_home.ts guesses it until it is`);
+  }
 
   // 4) the owner seat (unique agency_id+email → clean upsert)
   const seat = await svc('presence_agency_members?on_conflict=agency_id,email', {

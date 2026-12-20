@@ -153,6 +153,36 @@ for (const [kind, name] of [
   await rest(`clients?id=eq.${three.client.id}`, 'DELETE');
 }
 
+// ═══ builder 783b (review of PR 711, M2): a studio's home is never on a studio's client list, its own included ═══
+{
+  const bare = async (n) => {
+    const email = `home-${n}-${RUN}@isolation.test`;
+    const client = await made('clients', { name: `Home check ${n}`, email, contact_email: email, tenant_id: TENANT }, `home customer ${n}`);
+    return made('presence_sites', { client_id: client.id, status: 'ready' }, `home website ${n}`);
+  };
+  const [homeA, homeB, listed, ownListed] = [await bare('a'), await bare('b'), await bare('c'), await bare('d')];
+  const A = await made('presence_agencies', { name: `Home A ${RUN}` }, 'studio A');
+  const B = await made('presence_agencies', { name: `Home B ${RUN}` }, 'studio B');
+  const setHome = (ag, siteId) => rest(`presence_agencies?id=eq.${ag.id}`, 'PATCH', { home_site_id: siteId });
+  const link = (ag, siteId) => rest('presence_agency_clients', 'POST', { site_id: siteId, agency_id: ag.id, status: 'active' });
+  const first = await setHome(A, homeA.id);
+  ok('home: a studio names its home', first.ok, `${first.status} ${first.text.slice(0, 200)}`);
+  const other = await link(B, homeA.id);
+  ok('home: another studio can’t put that home on its client list (wall 1)', !other.ok && /presence_home_not_a_client|23514/.test(other.text), `${other.status} ${other.text.slice(0, 200)}`);
+  const own = await link(A, homeA.id);
+  ok('home: …nor can its own studio', !own.ok && /presence_home_not_a_client|23514/.test(own.text), `${own.status} ${own.text.slice(0, 200)}`);
+  await link(B, listed.id);
+  const theirs = await setHome(A, listed.id);
+  ok('home: a site on another studio’s client list can’t become a home (wall 2)', !theirs.ok && /presence_client_not_a_home|23514/.test(theirs.text), `${theirs.status} ${theirs.text.slice(0, 200)}`);
+  await link(B, ownListed.id);
+  const ownList = await setHome(B, ownListed.id);
+  ok('home: …nor can a site on the studio’s own client list (M2)', !ownList.ok && /presence_client_not_a_home|23514/.test(ownList.text), `${ownList.status} ${ownList.text.slice(0, 200)}`);
+  const shared = await setHome(B, homeA.id);
+  ok('home: two studios never share one home', !shared.ok && /23505|duplicate|unique/.test(shared.text), `${shared.status} ${shared.text.slice(0, 200)}`);
+  await rest(`presence_agency_clients?agency_id=in.(${A.id},${B.id})`, 'DELETE');
+  await rest(`presence_agencies?id=in.(${A.id},${B.id})`, 'DELETE');
+}
+
 const failed = results.filter((r) => !r.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 Deno.exit(failed.length ? 1 : 0);

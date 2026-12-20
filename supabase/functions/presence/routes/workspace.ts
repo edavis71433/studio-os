@@ -21,7 +21,7 @@ import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/res
 import { runAfterResponse } from '../lib/after_response.ts';
 import { editionFromPlan, editionFromSite, featuresOf, editionFlags, featureDelta, EDITION_DEFS, type EditionKey } from '../commerce/editions.ts';
 import { nextPlanUp, planWords } from '../commerce/catalog.ts';
-import { resolveAgencyMember } from '../agency/auth.ts';
+import { studioMember } from '../agency/auth.ts';
 import { filterForRole, visibleTo } from '../lib/visibility.ts';
 import { svc, svcCount } from '../lib/db.ts';
 import { displayName } from '../lib/dam.ts';
@@ -169,7 +169,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   const swallow = () => ({ ok: false, json: null as any });
   const [agencyMember, linksQ, ent, nQ, iQ, wQ, fQ, eQ, supQ, seenQ, msgQ, cmQ, liveQ] = await Promise.all([
     // agency membership drives the Agency nav section (reviewers never need it)
-    role !== 'client_reviewer' ? resolveAgencyMember(jwt).catch(() => null) : Promise.resolve(null),
+    role !== 'client_reviewer' ? studioMember({ jwt, studioWant: principal.studioWant }).catch(() => null) : Promise.resolve(null),
     // Bridged-customer links (see isManagedClient below). Fired without waiting on
     // the agency lookup — the old !isAgency guard moved to the CONSUMER, so an
     // agency operator's result is simply discarded, never acted on.
@@ -208,6 +208,8 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     svc(`presence_sites?id=eq.${site.id}&select=offline_at,uptime_fail_streak&limit=1`).catch(swallow),
   ]);
   const isAgency = !!agencyMember;
+  // builder 784a: the studios this person works in, for Switch studio (two or more; [] otherwise)
+  const studiosP = agencyMember ? import('../lib/studio_home.ts').then((m) => m.studiosOf(jwt, String((agencyMember as any).agency_id || ''))).catch(() => []) : Promise.resolve([]);
 
   // Bridged-customer detection (presentation only): the signed-in user is an
   // agency's CLIENT signed into their OWN site (converted from a deal → provisioned
@@ -313,7 +315,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   if (agencyMember && !scopedName && seesFull) {
     try {
       const { keptStudioNeedsTotal } = await import('../agency/routes.ts');
-      const kept = keptStudioNeedsTotal(String((agencyMember as any).agency_id || ''));
+      const kept = keptStudioNeedsTotal(String((agencyMember as any).agency_id || ''), String((agencyMember as any).role || ''));   // builder 783c: per reach
       attention_count = kept ? kept.total : null;
       attention_stale = !kept || !kept.fresh;
     } catch { /* keep the site count */ }
@@ -378,6 +380,8 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     attention_stale,                     // batch B: the shell refreshes a stale or missing studio total behind the page
     studio_requests: await studioReqP,   // final pass S1: studios asking this owner to connect
     businesses,                          // builder item 83: [] unless this person can switch between two or more businesses
+    studios: await studiosP,             // builder 784a: [] unless this person works in two or more studios ({ agency_id, name, role_words, current, default })
+    studio_id: agencyMember ? String((agencyMember as any).agency_id || '') || null : null,   // builder 784a: the studio this request worked in
     business: businesses.find((b) => b.current) || null,   // …and which one this is
     nav: buildNav(navCtx),               // the ONE navigation source of truth, edition- + entitlement-filtered
     platform_notice: (isManagedClient || role === 'client_reviewer') ? await noticeP : null,   // builder item 548: { text, tone } at the top of the portal, or null
@@ -951,7 +955,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, money_week, ...(typeof heldQ === 'number' ? { held: heldQ } : {}), ...(seesFull ? { seen_through: seenThrough } : {}) };   // held: sales item 202; seen_through: sales item 206
   // studio level = an agency member on their own site, not drilled in
   if (seesFull && !principal.scope) {
-    const member = await resolveAgencyMember(jwt).catch(() => null);
+    const member = await studioMember({ jwt, studioWant: principal.studioWant }).catch(() => null);
     if (member) return studioLevelFeed(data);
   }
   return data;
@@ -999,8 +1003,11 @@ export async function handleMembersList(jwt: string, site: SiteRow, principal: P
   const owner = who ? { ...who, signed_in: signedIn === undefined ? null : signedIn !== null, me: !!principal.email && who.email === String(principal.email).toLowerCase() } : null;
   // builder item 220: each seat carries its role's sentence, and a Designer's publish switch
   return json({ data: members.map((m) => ({ ...m, role_words: SEAT_ROLE_WORDS[m.role as SiteRole] || m.role, role_sentence: SEAT_WORDS[m.role as SiteRole]?.sees || '', publish_words: publishWords(m, false) })), owner, studio, transfer: transferSummary(open.row, now), transfer_ready: !open.missing,
-    // builder 783a: the studio's own site says so (the sheet's warning), and is never handed over from here
-    can_transfer: home.home ? null : side, studio_home: home.home, studio_home_checked: home.checked }, 200, { ...cors, 'Cache-Control': 'no-store' });
+    // builder 783a: the studio's own site says so (the sheet's warning), and is never handed over from here;
+    // 783b (review of PR 709, 6): nor while that couldn't be checked
+    can_transfer: home.home || !home.checked ? null : side, studio_home: home.home, studio_home_checked: home.checked,
+    // builder 783g: on a studio's home, its team and what each reaches here by their role (783d), read-only
+    ...(home.home ? { studio_team: home.team } : {}) }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
 /** Builder 783a: on a studio's own site (lib/studio_home.ts: found from that studio's Owner row, never from
@@ -1011,10 +1018,11 @@ export async function handleMembersList(jwt: string, site: SiteRow, principal: P
 async function studioHomeGate(site: SiteRow, principal: Principal, cors: Record<string, string>, role?: unknown): Promise<Response | null> {
   const { studioHomeOf, isStudioOwner } = await import('../lib/studio_home.ts');
   const failed = () => json({ error: 'check_failed', message: 'We couldn’t check this site just now, so nothing changed. Try again in a moment.' }, 502, cors);
-  const h = await studioHomeOf(site);
+  const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
   if (!h.ok) return failed();
   if (!h.studio) return null;
-  const o = await isStudioOwner(h.studio.id, principal);
+  // 783b (review of PR 709, 5): platform staff may change the people there, to end a seat that leaked, say
+  const o = principal.kind === 'staff' ? { ok: true as const, yes: true } : await isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const }));
   if (!o.ok) return failed();
   if (!o.yes) return json({ error: 'owner_only', message: `This is ${h.studio.name}’s own site, which holds every client’s records. Only an Owner of ${h.studio.name} adds or removes people here.` }, 403, cors);
   if (role === 'client_reviewer') return json({ error: 'shared_site', message: ADD_WORDS.shared_site[1] }, 400, cors);
@@ -1022,15 +1030,18 @@ async function studioHomeGate(site: SiteRow, principal: Principal, cors: Record<
 }
 /** Builder 783a: what the People sheet says on a studio's own site: whose it is, whether it is known for
  *  sure (one site of the studio's first owner), and whether the person asking may change its people. */
-async function studioHomeFacts(site: SiteRow, principal: Principal): Promise<{ checked: boolean; home: { studio: string; certain: boolean; can_change: boolean } | null }> {
+async function studioHomeFacts(site: SiteRow, principal: Principal): Promise<{ checked: boolean; home: { studio: string; certain: boolean; can_change: boolean } | null; team: Array<{ email: string; name: string; role_words: string; here: string; seat: string | null }> | null }> {
   const { studioHomeOf, isStudioOwner } = await import('../lib/studio_home.ts');
   const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
-  if (!h.ok) return { checked: false, home: null };
-  if (!h.studio) return { checked: true, home: null };
-  const o = await isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const }));
-  return { checked: true, home: { studio: h.studio.name, certain: h.studio.certain, can_change: o.ok && o.yes } };
+  if (!h.ok) return { checked: false, home: null, team: null };
+  if (!h.studio) return { checked: true, home: null, team: null };
+  const sid = h.studio.id;
+  const [o, team] = await Promise.all([
+    principal.kind === 'staff' ? Promise.resolve({ ok: true as const, yes: true }) : isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const })),   // 783b: platform staff too
+    import('../lib/studio_home.ts').then((m) => m.homeTeam(sid)).catch(() => null),
+  ]);
+  return { checked: true, home: { studio: h.studio.name, certain: h.studio.certain, can_change: o.ok && o.yes }, team };
 }
-
 const ADD_WORDS: Record<string, [number, string]> = {
   bad_email: [400, 'That doesn’t look like an email address.'],
   bad_role: [400, 'Pick a role: Co-owner, Staff, Designer or Reviewer.'],

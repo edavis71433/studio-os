@@ -177,6 +177,14 @@
   .hphone .hpic iframe{width:390px;height:844px;transform:scale(var(--hpk,.3))}
   .hart.dim .hpic iframe.on{opacity:.5}
   @media (min-width:860px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,46%);align-items:center;gap:40px}.hphone{right:-10px;bottom:-18px}}
+  /* builder item 803 (Figma 2:519): on a phone the website's line follows Needs you as a card in the band's colours,
+     without the two frames, as drawn (a live site keeps its See your site button) */
+  .hero.hcard{display:block;background:var(--chrome);color:var(--on-chrome);border-radius:18px;padding:18px 18px 20px;margin-top:34px;box-shadow:var(--shadow)}
+  .hero.hcard[hidden],.hero.hcard .hart,.hero.hcard .hsteps{display:none}   /* hidden until filled, and when the read fails */
+  .hero.hcard .hkick{margin-bottom:6px}
+  .hero.hcard .hline{font-size:25px;line-height:1.15;margin-bottom:8px}
+  .hero.hcard .hsub{font-size:15px}
+  .hero.hcard .hbtns{margin-top:14px}
   /* Needs you as one bold card: the first row is the big one */
   .qcard .qrow:first-child{padding:16px 0 18px;align-items:center}
   .qcard .qrow:first-child .qmain h3{font-size:24px;font-weight:500;margin:6px 0 4px}
@@ -721,6 +729,14 @@
     body.homeview .hcols>#home-studio{grid-column:2;grid-row:2}
     body.homeview .hcols>#home-website:not([hidden])~#home-studio{margin-top:20px}   /* the website card keeps its own 14px below it: 34, as in the left column; with no card the studio's starts level with Needs you */
   }
+  /* "What would you like to do?": the four everyday jobs as plain buttons, two to a row on a phone */
+  .dogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .dogrid .dobtn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);font-size:15px;font-weight:600;text-align:center;line-height:1.25;box-shadow:var(--shadow)}
+  .dogrid .dobtn:hover{border-color:var(--p);color:var(--p)}
+  .dogrid .dobtn .si{width:18px;height:18px;flex:0 0 auto;color:var(--p)}
+  @media (max-width:719px){.dogrid .dobtn .si{display:none}}   /* a phone's half-width button keeps its words on one line, as drawn */
+  #home-do .shelfform{margin-top:12px}
+  @media (max-width:719px){#chg-body{font-size:16px}}   /* Ask for a change: 16px, so an iPhone doesn't zoom into the box */
   /* ── slice 11, now Ask for a service inside Messages (item 179 part three):
      the service card grid and the conversation status chip ── */
   .svcgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -923,7 +939,7 @@
 <div class="wrap">
   <div id="pnotice" class="pnotice" role="status" hidden></div>
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
-  <footer><span id="footby">by your studio</span> — you see only what your studio shares with you.<br><a class="link" href="#" id="signout" style="font-size:12.5px">Sign out</a></footer>
+  <footer><span id="footby">by your studio</span> — you see only what your studio shares with you.<span id="footout" hidden><br><a class="link" href="#" id="signout" style="font-size:12.5px">Sign out</a></span></footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -961,7 +977,10 @@ sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_tok
 const FN_REGION='us-west-2';
 const PREVIEW_MSG='This is a preview: nothing is saved, sent or paid.';
 let PREVIEW_REFUSED=0;
-const H=()=>Object.assign({'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_KEY,'x-dds-user-jwt':TOKEN,'x-dds-scope-site':PREVIEW||(new URLSearchParams(location.search).get('client')||''),'x-region':FN_REGION},PREVIEW?{'x-dds-preview':'1'}:{});
+// builder 784a: a client's own portal works in no studio ('none'), so someone who is both a client and a teammate
+// sees their portal; a studio's preview of it goes out in the studio its tab works in (the shell's pin), or the default
+const studioPin=()=>{try{const v=sessionStorage.getItem('dds-studio')||'';return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)?v:'';}catch(_){return '';}};
+const H=()=>Object.assign({'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_KEY,'x-dds-user-jwt':TOKEN,'x-dds-studio':PREVIEW?studioPin():'none','x-dds-scope-site':PREVIEW||(new URLSearchParams(location.search).get('client')||''),'x-region':FN_REGION},PREVIEW?{'x-dds-preview':'1'}:{});
 // Nov 10 review (G3): no answer at all (no signal, aeroplane mode) used to THROW out
 // of here, so a button switched off before the call stayed grey for good and nothing
 // was said. No answer is now an ordinary failure (status 0, offline, a plain message),
@@ -1051,6 +1070,8 @@ function projectWord(s){s=String(s||'');return({active:'In progress',on_hold:'On
 function todoKind(t){const k=String((t&&t.source)||'').replace(/^checklist:/,'');return k==='questionnaire_returned'?'questionnaire':k==='content_received'?'content':k==='client_review'?'review':'task';}
 const TODO_VERB={questionnaire:'Start',content:'Send',review:'Open',task:'Open'};
 // the studio's questionnaire, when it sent one as a survey
+// builder item 810: one question the studio asked through Ask the client (lib/project_asks.ts QUESTION_KEY)
+function isQuestion(sv){const qs=sv&&Array.isArray(sv.questions)?sv.questions:[];return qs.length===1&&qs[0]&&qs[0].key==='question';}
 function questionnaireOf(surveys){return (surveys||[]).find(s=>s&&/questionnaire|intake|brief/i.test(String(s.title||'')))||null;}
 // PS2: the ONE portal money formatter — the Needs-you invoice row, the Invoices
 // rows and the tab's unpaid-total line all render the same cents the same way
@@ -1110,7 +1131,8 @@ function portalMoment(m){return !!m&&['needs_attention','reminder','opportunity'
 // shows its address with Visit, and its Google search numbers when they are connected.
 // Visits aren't counted there (the counter is on sites published from here), so no numbers
 // are claimed or denied.
-function wsCardState(d){if(!d||d.published!==true)return'hidden';if(d.elsewhere===true)return'elsewhere';const m=d.month;if(!m)return'bare';if(m.has_data===false||!(m.visitors>0))return'empty';return'stats';}
+function wsCardState(d){if(!d||d.published!==true)return'hidden';if(d.elsewhere===true)return wsSiteInfo(d).url?'elsewhere':'hidden';   // builder 790: no Live pill without an address
+  const m=d.month;if(!m)return'bare';if(m.has_data===false||!(m.visitors>0))return'empty';return'stats';}
 // Item 179: the card while the site isn't live yet. Every client site starts here, so
 // Home still leads with the website: where it stands, and the one thing to do.
 // building = nothing to look at yet (or a change was asked for); ready = the studio
@@ -1126,7 +1148,7 @@ function wsBuildHtml(state,draft,waiting,studio){
   if(state==='ready')lead='It isn’t live yet.'+(a.summary?' '+esc(studio)+' asked: “'+esc(a.summary)+'”':' Have a look and tell '+esc(studio)+' what you think.');
   else if(state==='approved')lead=(a.decided_at?esc(rel(a.decided_at))+' · ':'')+esc(studio)+' is getting it ready to go live. You’ll hear here the moment it’s up.';
   else if(a.status&&a.status!=='pending'&&a.status!=='approved')lead='You asked for a change. '+esc(studio)+' is working on it, and the new draft will show up here.';
-  else lead='It isn’t live yet. '+esc(studio)+' is building it. '+(waiting>0?'Next: the '+(waiting===1?'one thing':waiting+' things')+' under Needs you.':'You’ll get a draft to look at here as soon as it’s ready.');
+  else lead='It isn’t live yet. '+esc(studio)+' is building it. '+(waiting>0?'Next: the '+(waiting===1?'one thing that needs you':waiting+' things that need you')+'.':'You’ll get a draft to look at here as soon as it’s ready.');
   const act=draft&&(state==='ready'||state==='approved')?'<button type="button" class="'+(state==='ready'?'approve':'')+' wsreview" data-ws-apr="'+esc(a.id)+'" data-ws-proj="'+esc(draft.pid)+'">'+(state==='ready'?'Review the draft':'See the draft again')+'</button>':'';
   return '<div class="card wscard wsbuild">'+'<div class="wspic'+(state==='building'?' dim':'')+'" id="wspic"><div class="wsini" aria-hidden="true">✦</div></div><div class="wsin"><div class="wsbar"><span class="tag">Your website</span>'+pill+'</div>'
     +'<h3>'+head+'</h3><p class="wslead">'+lead+'</p>'+(act?'<div class="wsfoot">'+act+'</div>':'')+'</div></div>';
@@ -1246,7 +1268,9 @@ let CURRENT_TAB='home';
 let VIEW_SEQ=0;
 // item 179 part three: Requests and Support folded into Messages — one door, five tabs.
 // An old #requests link (an email, a bookmark) lands in Messages.
-const TABS=[['home',si('home'),'Home'],['messages',si('message'),'Messages'],['documents',si('folder'),'Documents'],['help',si('help'),'Help']];
+// Builder item 803 (Figma 2:519): Help becomes Ask (the studio's answers, Ask a question when the studio turned it on,
+// Write to your studio), and the people on the account, the password and the sign-in have their own Account page.
+const TABS=[['home',si('home'),'Home'],['messages',si('message'),'Messages'],['documents',si('folder'),'Documents'],['ask',si('help'),'Ask'],['account',si('user'),'Account']];
 // item 179 part four: Files and Invoices folded into Documents — an old #files or
 // #invoices link opens the shelf on that filter.
 // Builder list items 229, 233 and 238: what the studio shows this client (/portal/context's
@@ -1260,7 +1284,7 @@ function tabShown(t){
   if(t==='documents')return DOC_PARTS.some(partOn)&&PORTAL.papers!==false;   // item 238: unknown counts as something
   return true;
 }
-const TAB_ALIAS={requests:'messages',files:'documents',invoices:'documents','two-step':'help'};   // item 487: the sign-in page's "Turn it back on" opens Help on the two-step row
+const TAB_ALIAS={requests:'messages',files:'documents',invoices:'documents',help:'ask','two-step':'account'};   // item 487: the sign-in page's "Turn it back on" opens Account on the two-step row; builder 803: an old #help link opens Ask
 const SHELF_FROM_TAB={files:'files',invoices:'invoices'};
 const tabOf=(t)=>TAB_ALIAS[t]||t;
 // The context bar's "app name" is the studio's identity. Builder list item 59:
@@ -1284,7 +1308,7 @@ function showNav(){
   const badge=PORTAL.unread?`<span class="badge on" aria-hidden="true">${PORTAL.unread>9?'9+':PORTAL.unread}</span>`:'<span class="badge" aria-hidden="true"></span>';
   nav.innerHTML=`<div class="tabnav-inner">`+
     `<span class="cb-brand">${studioLogo()?`<img class="cb-logo" src="${esc(studioLogo())}" alt="">`:`<span class="cb-mark" aria-hidden="true">${esc(studioInitial())}</span>`}<span class="cb-name">${esc(studioBrand())}</span></span>`+
-    `<div class="cb-tabs">`+TABS.filter(t=>PORTAL.persona==='client'?tabShown(t[0]):(t[0]==='home'||t[0]==='help')).map(t=>`<button class="tab" type="button" data-tab="${t[0]}"><span class="ti" aria-hidden="true">${t[0]==='help'&&PORTAL.persona!=='client'?si('user'):t[1]}</span><span class="tl">${t[0]==='help'&&PORTAL.persona!=='client'?'Account':t[2]}</span></button>`).join('')   // item 355: a reviewer gets Home and their account, never a door the server keeps shut
+    `<div class="cb-tabs">`+TABS.filter(t=>PORTAL.persona==='client'?tabShown(t[0]):(t[0]==='home'||t[0]==='account')).map(t=>`<button class="tab" type="button" data-tab="${t[0]}"><span class="ti" aria-hidden="true">${t[1]}</span><span class="tl">${t[2]}</span></button>`).join('')   // item 355: a reviewer gets Home and their account, never a door the server keeps shut
       +(PORTAL.persona==='client'?quickLinksShown().map(qlinkTabHtml).join(''):'')   // item 280: the studio's quick links, in the menu
       +(PORTAL.persona==='client'&&(quickLinksShown().length||((PAGES&&PAGES.pages)||[]).length)?`<button class="tab moretab" type="button" id="navmore" aria-expanded="false" aria-controls="navmorep" aria-haspopup="true"><span class="ti" aria-hidden="true">⋯</span><span class="tl">More</span></button>`:'')
       +`</div>`+
@@ -1320,7 +1344,7 @@ function showNav(){
   {const na=$('navacct'),ap=$('navacctp');
     const close=()=>{if(ap)ap.hidden=true;if(na)na.setAttribute('aria-expanded','false');};
     if(na&&ap){na.addEventListener('click',()=>{const open=ap.hidden;ap.hidden=!open;na.setAttribute('aria-expanded',open?'true':'false');});
-      $('acctGo').addEventListener('click',()=>{close();showTab('help');setTimeout(()=>{const s=$('sec-you');if(s)s.scrollIntoView({block:'start'});const h=s&&s.querySelector('h2');if(h){h.setAttribute('tabindex','-1');h.focus();}},0);});
+      $('acctGo').addEventListener('click',()=>{close();showTab('account');setTimeout(()=>{const s=$('sec-you');if(s)s.scrollIntoView({block:'start'});const h=s&&s.querySelector('h2');if(h){h.setAttribute('tabindex','-1');h.focus();}},0);});
       $('acctOut').addEventListener('click',()=>{close();if(PREVIEW){PREVIEW_REFUSED=Date.now();toast(PREVIEW_MSG);return;}doSignOut();});
       document.addEventListener('click',(e)=>{if(!ap.hidden&&!ap.contains(e.target)&&e.target!==na&&!na.contains(e.target))close();});
       document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&!ap.hidden){close();na.focus();}});}}
@@ -1333,18 +1357,24 @@ function setActiveTab(tab){const nav=$('tabnav');if(!nav)return;nav.querySelecto
 // narrow. Every view transition passes through here, so it also drops the Messages
 // console's own wrap class (renderMessages re-adds it for the split view).
 function setWide(on){try{document.body.classList.toggle('wide',!!on);document.body.classList.remove('msgsview');document.body.classList.remove('homeview');}catch(_){}}
-let TWO_STEP_FOCUS=false;   // item 487: Help opened from the sign-in page's "Turn it back on"
+let TWO_STEP_FOCUS=false;   // item 487: Account opened from the sign-in page's "Turn it back on"
+let LAST_SHOWN='',ASK_FROM='';   // the tab shown last, and the one Ask was opened from ('' when Ask was the first page)
+const ASK_FROM_WORDS={home:'Home',messages:'Messages',documents:'Documents',account:'Account'};
 function showTab(tab){
   const named=String(tab||'');tab=tabOf(named);
   if(named==='two-step')TWO_STEP_FOCUS=true;
   if(PORTAL.persona==='client'&&!tabShown(tab))tab='home';   // items 229 and 238: a door that isn't there opens Home
+  if(PORTAL.persona!=='client'&&(tab==='messages'||tab==='ask'))tab='account';   // item 355: a reviewer's other doors open their account
   if(tab==='documents')SHELF_CAT=SHELF_FROM_TAB[named]||'all';   // the tab itself opens on All; an old name opens its filter
   VIEW_SEQ++;   // this tab owns #main now — invalidate any in-flight view render
+  if(tab==='ask'&&LAST_SHOWN!=='ask')ASK_FROM=LAST_SHOWN;   // ask-r10: a question sent on from Ask names the page they came from
+  LAST_SHOWN=tab;
   CURRENT_TAB=tab;setActiveTab(tab);setWide(false);try{window.scrollTo(0,0);}catch(_){}
-  try{document.title=({home:'Home',messages:'Messages',documents:'Documents',help:PORTAL.persona==='client'?'Help':'Your account'}[tab]||'Home')+' — '+studioBrand();}catch(_){}   // the walk found "Your updates" on every tab
-  if(tab==='messages'){if(PORTAL.persona!=='client')return renderHelp();return renderMessages();}   // item 355: a reviewer's Messages door opens their account
+  try{document.title=({home:'Home',messages:'Messages',documents:'Documents',ask:'Ask',account:'Account'}[tab]||'Home')+' — '+studioBrand();}catch(_){}   // the walk found "Your updates" on every tab
+  if(tab==='messages')return renderMessages();
   if(tab==='documents')return renderDocuments();
-  if(tab==='help')return renderHelp();
+  if(tab==='ask')return renderAsk();
+  if(tab==='account')return renderAccount();
   return renderHome();
 }
 function goHome(){showTab('home');}
@@ -1628,11 +1658,11 @@ function renderHome(){
   // studio just did and their projects; the right this month's numbers and the studio's card. On a
   // phone it is one column in this order, the studio's card last.
   html+=`<div class="hcols" id="home-cols">`;
-  if(cardOn('website'))html+=P.persona==='client'?`<section id="home-website"><div class="card wscard" aria-hidden="true"><div class="wspic"></div><div class="wsin"><div class="skel" style="margin:0"><div class="l w40"></div><div class="l w80"></div></div></div></div></section>`:`<section id="home-website" hidden></section>`;
   html+=`<div class="hmain" id="home-main">`;
   // builder item 194: a domain that isn't live yet shows its records, where to add them and Check
   html+=`<section id="home-domain" hidden></section>`;
   html+=`<section id="home-needs"><h2 id="needs-h">Needs you</h2><div id="needs-body"><div class="skel"><div class="l w60"></div><div class="l w40"></div></div></div></section>`;
+  if(P.persona==='client')html+=homeDoHtml();   // builder item 803: What would you like to do?
   // Oct 2026 audit change 4: what your studio just did sits right under what needs you
   if(cardOn('updates')){   // item 233: the studio can take this card off Home
   html+=`<section id="home-updates"><h2>From your studio</h2>`;
@@ -1654,10 +1684,16 @@ function renderHome(){
     ?`<p class="muted fload">We couldn’t load your projects just now.</p>`
     :projectCardsHtml(projects)}</section>`;
   html+=`</div>`;   // #home-main
+  // builder item 803 (Figma 2:519): this month's website card comes after what needs them and what they came to do,
+  // in the page itself, so a phone, a screen reader and the keyboard meet them in the order they are drawn; a
+  // computer still shows it beside them, in the right column (placed there, whatever its order)
+  if(cardOn('website'))html+=P.persona==='client'?`<section id="home-website"><div class="card wscard" aria-hidden="true"><div class="wspic"></div><div class="wsin"><div class="skel" style="margin:0"><div class="l w40"></div><div class="l w80"></div></div></div></div></section>`:`<section id="home-website" hidden></section>`;
   if(P.persona==='client')html+=`<section id="home-studio" aria-label="Your studio">${launchCardHtml()}${studioCardHtml()}</section>`;   // direction A: the studio as a card with real reply hours
   html+=`</div>`;   // #home-cols
   html+=welcomeCardHtml();   // the first-visit tour comes after the website and what needs them, never before
   $('main').innerHTML=html;
+  placeHeroSite();   // builder item 803: on a phone the website's line follows Needs you
+  wireHomeDo();
   wireWelcome();
   document.querySelectorAll('[data-proj]').forEach(c=>{const open=()=>openProject(c.getAttribute('data-proj'));c.addEventListener('click',open);c.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});});
   document.querySelectorAll('[data-ask-connect]').forEach(b=>b.addEventListener('click',()=>askConnect(b.getAttribute('data-ask-connect'),b.getAttribute('data-label'),b)));
@@ -1669,6 +1705,64 @@ function renderHome(){
   wireStudioCard();
   loadDomainCard();
   loadHomePage();
+}
+// ── Builder item 803 (Figma 2:519): on a phone, what needs them comes first ──
+// The website's line (where it stands, and its button) sat in the band with the site's picture in two
+// frames, which filled a phone's first screen and pushed Needs you below it. On a phone it now follows
+// Needs you as a card, without the frames, as drawn (a live site keeps its See your site button); on
+// a wider screen it stays in the band. Moved, not drawn twice: loadHeroSite fills it wherever it is.
+const PHONE_MQ=window.matchMedia?matchMedia('(max-width:719px)'):null;
+function phoneNow(){return !!(PHONE_MQ&&PHONE_MQ.matches);}
+function placeHeroSite(){
+  const hs=$('hero-site'),needs=$('home-needs'),band=$('home-hero');if(!hs||!needs||!band)return;
+  if(phoneNow()){if(hs.previousElementSibling!==needs)needs.after(hs);hs.classList.add('hcard');return;}
+  if(hs.parentElement!==band){band.appendChild(hs);if(!hs.hidden&&!hs.querySelector('.hart.dim'))loadHeroThumb();}   // a phone turned wide: the frames get their picture
+  hs.classList.remove('hcard');
+}
+if(PHONE_MQ){const moved=()=>{if(CURRENT_TAB==='home')placeHeroSite();};if(PHONE_MQ.addEventListener)PHONE_MQ.addEventListener('change',moved);else if(PHONE_MQ.addListener)PHONE_MQ.addListener(moved);}
+// "What would you like to do?": the four everyday jobs, one press each. Ask for a change was explained only in
+// Help; Pay a bill opens what they owe; Ask for a call is the studio card's door (item 450); Send a file is the
+// project's own send, right here (the file, the project when there are several, a title, Send). A job the
+// studio turned off, or with nothing to act on, isn't offered.
+function homeDoHtml(){
+  const b=[];
+  if(partOn('messages'))b.push(`<button type="button" class="dobtn" id="do-change">${si('pencil')}<span>Ask for a change</span></button>`);
+  if(partOn('invoices')&&tabShown('documents'))b.push(`<button type="button" class="dobtn" id="do-pay">${si('receipt')}<span>Pay a bill</span></button>`);
+  if(partOn('book'))b.push(`<button type="button" class="dobtn" id="do-call">${si('calendar')}<span class="bdl">${esc(bookDoor().t)}</span></button>`);
+  const send=(PORTAL.projects||[]).length>0&&partOn('files');   // a file goes to a project (item 229: not with Files off)
+  if(send)b.push(`<button type="button" class="dobtn" id="fchoose">${si('upload')}<span>Send a file</span></button>`);
+  if(!b.length)return'';
+  return `<section id="home-do" aria-labelledby="doH"><h2 id="doH">What would you like to do?</h2><div class="dogrid">${b.join('')}</div>`+
+    (send?`<input type="file" id="ffile" class="fshare-file" accept="${SHARE_ACCEPT}" multiple aria-hidden="true" tabindex="-1"><form class="fsend shelfform" id="fsend" aria-live="polite" hidden></form>`:'')+`</section>`;
+}
+function wireHomeDo(){
+  const c=$('do-change');if(c)c.addEventListener('click',openChange);
+  const p=$('do-pay');if(p)p.addEventListener('click',()=>showTab('invoices'));   // Documents, on what they owe
+  const k=$('do-call');if(k){k.addEventListener('click',()=>pressBookDoor(null));bookOpenCheck();}
+  if($('home-do')&&$('fchoose'))wireShareCard({ondone:()=>{if(CURRENT_TAB==='home'){renderHome();const b=$('fchoose');if(b)b.focus();}}});
+}
+// Ask for a change: one box. It goes to the studio as its own request, on their project when they have one, so
+// the studio can see it through and mark it done; their reply comes to Messages, where the request opens.
+function changeSubject(v){return ('Change: '+subjectFromMessage(v)).slice(0,70);}
+function openChange(){
+  const view=++VIEW_SEQ;CURRENT_TAB='home';setActiveTab('home');setWide(false);try{window.scrollTo(0,0);}catch(_){}
+  const studio=studioBrand();
+  $('main').innerHTML=`<p><a class="link" href="#" id="chg-back">‹ Home</a></p><header><h1 tabindex="-1">Ask for a change</h1><p class="sub">Tell ${esc(studioMid())} what you’d like changed. It goes to them as its own request, and their reply comes to you in Messages.</p></header>`+
+    `<section><div class="card"><label for="chg-body" style="display:block;font-weight:600;margin-bottom:6px">What would you like changed?</label><textarea id="chg-body" rows="5" class="fieldin" style="margin-top:0" placeholder="For example: new opening hours, a photo to swap, or a page to add."></textarea><div class="row"><button type="button" class="approve" id="chg-send">Send to ${esc(studio)}</button></div></div></section>`;
+  try{document.title='Ask for a change — '+studio;}catch(_){}
+  $('chg-back').addEventListener('click',(e)=>{e.preventDefault();goHome();const d=$('do-change');if(d)d.focus();});
+  const ta=$('chg-body');if(ta)ta.focus();
+  $('chg-send').addEventListener('click',async()=>{
+    const b=$('chg-send'),box=$('chg-body');const v=String((box&&box.value)||'').trim();
+    if(!v){toast('Say what you’d like changed first.');if(box)box.focus();return;}
+    b.disabled=true;
+    const pid=composeTarget();
+    const r=await api('/client/support','POST',Object.assign({subject:changeSubject(v),body:v,new_request:true},pid?{project_id:pid}:{}));
+    if(view!==VIEW_SEQ)return;   // they moved on while it sent
+    if(r.ok){toast('Sent. '+studio+' will get back to you.');const nid=r.body&&r.body.data&&r.body.data.id;if(nid)return openMessagesTo(nid);return goHome();}
+    if(!r.preview)toast((r.body&&r.body.message)||'That didn’t send. Try again in a moment.');
+    b.disabled=false;
+  });
 }
 // ── items 247 and 335, direction A: the look is the studio's, on every screen ──
 // The server sends the studio's colour (readable on white, lib/brand_kit.ts) and its heading
@@ -1704,7 +1798,14 @@ async function loadHeroSite(){
   if(PORTAL.wstats===undefined){wsStatsStart();PORTAL.wstats=await PORTAL.wstatsFetch;PORTAL.wstatsFetch=null;if(PORTAL.wstats===false)PORTAL.wstats=undefined;}
   const d=PORTAL.wstats;const studio=studioBrand();
   let words='',dim=false,ms=[];
-  if(d&&d.published===true){
+  // builder item 790 (live Dec 14): a website on its own host with no address on file says so, as its Sites card
+  // does ("No address yet"): never "Your website is live" at an old address, and never "on its way". An older
+  // server's live-elsewhere answer with no address reads the same.
+  if(d&&d.elsewhere===true&&(d.no_address===true||(d.published===true&&!wsSiteInfo(d).url))){
+    words=`<p class="hkick">Your website · hosted elsewhere</p><h2 class="hline">No address yet.</h2><p class="hsub">${esc(studio)} hasn’t added your website’s address here, so it isn’t shown in your portal.</p>`+
+      `<div class="hbtns"><button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
+    dim=true;
+  }else if(d&&d.published===true){
     const site=wsSiteInfo(d);
     const when=site.published_at?new Date(site.published_at):null;
     const live=when&&!isNaN(when)?'Live since '+when.toLocaleDateString('en-US',{month:'long',day:'numeric'})+'.':'Your website is live.';
@@ -1720,7 +1821,7 @@ async function loadHeroSite(){
     const p=heroProject();const snap=p?snaps.find(x=>x&&x.id===p.id):null;ms=(snap&&snap.milestones)||[];
     const days=p?daysUntilYmd(p.target_date):null;
     const line=state==='ready'?'Your draft is ready to look at.':state==='approved'?'You approved your website.':days==null||days<0?'Your website is on its way.':days>1?`Launching in ${days} days.`:days===1?'Launching tomorrow.':'Launching today.';
-    const sub=state==='ready'?`${esc(studio)} sent a draft. Have a look and say yes, or tell them what to change.`:state==='approved'?`${esc(studio)} is getting it ready to go live. You’ll hear here the moment it’s up.`:`${esc(studio)} is building it${days!=null&&days>0?` for ${esc(niceDay(p.target_date))}`:''}. ${(snap&&snapWaiting(snap))?`Next: the ${snapWaiting(snap)===1?'one thing':snapWaiting(snap)+' things'} under Needs you.`:'You’ll get a draft to look at here as soon as it’s ready.'}`;
+    const sub=state==='ready'?`${esc(studio)} sent a draft. Have a look and say yes, or tell them what to change.`:state==='approved'?`${esc(studio)} is getting it ready to go live. You’ll hear here the moment it’s up.`:`${esc(studio)} is building it${days!=null&&days>0?` for ${esc(niceDay(p.target_date))}`:''}. ${(snap&&snapWaiting(snap))?`Next: the ${snapWaiting(snap)===1?'one thing that needs you':snapWaiting(snap)+' things that need you'}.`:'You’ll get a draft to look at here as soon as it’s ready.'}`;
     dim=state==='building';
     const a=(draft&&draft.a)||{};
     words=`<p class="hkick">Your website${p&&p.target_date&&days!=null&&days>=0?' · launch '+esc(niceDay(p.target_date)):''}</p><h2 class="hline">${esc(line)}</h2><p class="hsub">${sub}</p>${heroStepsHtml(ms)}`+
@@ -1731,7 +1832,7 @@ async function loadHeroSite(){
   const hm=$('hero-messages');if(hm)hm.addEventListener('click',openMessagesCompose);
   // builder item 576: while it is being built and no draft has been sent, there is no picture of it
   // (the server draws only the live site or the draft the studio sent); the frames keep their sparkle
-  if(!dim)loadHeroThumb();
+  if(!dim&&!phoneNow())loadHeroThumb();   // builder item 803: a phone shows no frames here (placeHeroSite draws them on a turn to wide)
 }
 // the site itself, drawn by the server, in the browser frame and again in the phone frame
 async function loadHeroThumb(){
@@ -1805,7 +1906,7 @@ async function buildNeedsYou(){
   // action buttons get aria-labels that include the row title so repeated
   // "Open" / "Start" names stay distinguishable to a screen reader.
   // Slice 10: each row leads with a type icon (action-feed anatomy).
-  const QICO={Approval:si('thumbsup'),Draft:si('image'),Connected:si('link'),'To-do':si('check'),Survey:si('clipboard'),Invoice:si('receipt')};
+  const QICO={Approval:si('thumbsup'),Draft:si('image'),Connected:si('link'),'To-do':si('check'),Survey:si('clipboard'),Question:si('message'),Invoice:si('receipt')};   // builder item 810: Question
   const row=(kind,cls,unread,title,sub,acts,ico)=>`<div class="qrow${unread?' unread':''}"><span class="qico${cls?' '+cls:''}" aria-hidden="true">${ico||QICO[kind]||si('bell')}</span><div class="qmain"><span class="kchip${cls?' '+cls:''}">${kind}</span><h3>${unread?'<span class="sr-only sr-new">New — </span>':''}${title}</h3>${sub?`<p>${sub}</p>`:''}</div><div class="qact">${acts}</div></div>`;
   // item 179 part two: each row has one verb, and it opens the thing itself
   const TODO_ICO={questionnaire:si('clipboard'),content:si('upload'),review:si('image'),task:si('check')};
@@ -1832,6 +1933,10 @@ async function buildNeedsYou(){
       const verb=byMail?'Send':TODO_VERB[k];
       return row('To-do','todo',seen.has('task-'+t.id)||seen.has('todos-'+s.id),esc(t.title||'A to-do'),esc(((x)=>PORTAL.projects.length>1?(x?x+' · '+s.name:s.name):x)(byMail?'The one your studio emailed you':(TODO_SUB[k]||''))),
         `<button class="${top}" data-open-todo="${esc(t.id)}" data-todo-proj="${esc(s.id)}" aria-label="${verb} — ${esc(t.title||'A to-do')}">${verb}</button>`,TODO_ICO[k]);}
+    // builder item 810: a question the studio asked (Ask the client, A question) reads as one, answered in their words
+    if(it.kind==='survey'&&isQuestion(it.sv)){const s=it.s,sv=it.sv;
+      return row('Question','',seen.has('surveys-'+s.id),esc(sv.title||'A question'),esc(s.name),
+        `<button class="${top}" data-open-survey="${esc(sv.id)}" data-survey-proj="${esc(s.id)}" aria-label="Answer — ${esc(sv.title||'A question')}">Answer</button>`);}
     if(it.kind==='survey'){const s=it.s,sv=it.sv;
       return row('Survey','',seen.has('surveys-'+s.id),esc(sv.title||'A quick survey'),esc(s.name),
         `<button class="${top}" data-open-survey="${esc(sv.id)}" data-survey-proj="${esc(s.id)}" aria-label="Start — ${esc(sv.title||'A quick survey')}">Start</button>`);}
@@ -2837,8 +2942,12 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     }
     const est=d.kind==='estimate';const st=String(d.status||'sent');
     const yes=est?st==='approved':st==='accepted',no=st==='declined',old=st==='superseded',open=!yes&&!no&&!old;
+    // PR 712 (sales 329): a proposal priced by the month or the year carries its plan, worded as the studio's record
+    // words it: "$19.99 a month", or "$2,400, then $150 a month" beside a one-time total
+    const pl=d.plan&&Number(d.plan.cents)>0?fmtMoney(Number(d.plan.cents)/100)+(d.plan.every==='year'?' a year':' a month'):'';
+    const price=pl?(d.amount?amt+', then '+pl:pl):amt;
     rows.push({cat:'proposals',kind:est?'Estimate':'Proposal',title:d.title||(est?'Estimate':'Proposal'),
-      info:[amt,yes?(est?'approved':'accepted'):no?(est?'not now':'declined'):old?'replaced by a newer one':'waiting for your OK'].filter(Boolean).join(' · '),when:String(d.created_at||''),
+      info:[price,yes?(est?'approved':'accepted'):no?(est?'not now':'declined'):old?'replaced by a newer one':'waiting for your OK'].filter(Boolean).join(' · '),when:String(d.created_at||''),
       chip:yes?(est?'Approved':'Accepted'):no?(est?'Not now':'Declined'):old?'Replaced':'Your OK',tone:yes?'sig':open?'ask':'mute',act:view?{verb:open?'Look':'View',href:view}:null});
   }
   for(const sn of (snaps||[])){
@@ -3173,7 +3282,7 @@ function bookZoneWords(tz){tz=String(tz||'America/Los_Angeles');try{const p=new 
 // pressed, as before. The last answer is kept while a new one is read, so the words don't flicker. ──
 let BOOK_OPEN=null,BOOK_OPEN_READ=null;
 function bookDoor(){return BOOK_OPEN===false?{t:'Ask for a call',d:'Your studio will find a time'}:{t:'Book a call',d:'Pick a time to talk'};}
-function bookDoorsPaint(){const w=bookDoor();const s=$('stud-book');const sl=s&&s.querySelector('.bdl');if(sl)sl.textContent=w.t;const m=$('mbook');if(m){const tt=m.querySelector('.mtt'),td=m.querySelector('.mtd');if(tt)tt.textContent=w.t;if(td)td.textContent=w.d;}}
+function bookDoorsPaint(){const w=bookDoor();const s=$('stud-book');const sl=s&&s.querySelector('.bdl');if(sl)sl.textContent=w.t;const dc=$('do-call');const dl=dc&&dc.querySelector('.bdl');if(dl)dl.textContent=w.t;const m=$('mbook');if(m){const tt=m.querySelector('.mtt'),td=m.querySelector('.mtd');if(tt)tt.textContent=w.t;if(td)td.textContent=w.d;}}
 function bookOpenCheck(){
   if(BOOK_OPEN_READ)return BOOK_OPEN_READ;
   // GET /client/book?open=1: the studio's site, and whether it takes bookings now (true, false, or null for can't tell)
@@ -3398,9 +3507,9 @@ function passwordWayOn(){const si=PORTAL.ctx&&PORTAL.ctx.portal&&PORTAL.ctx.port
 // (POST /portal/members, the same seat the studio could add from Sites; it asks for a fresh
 // code first). They sign in at the portal door, see everything the owner sees, and every
 // "needs you" email goes to them too (lib/service_bridge.ts accountPeople).
+function peopleShown(){const role=PORTAL.ctx&&PORTAL.ctx.site_role;return PORTAL.persona==='client'&&!(role&&role!=='business_owner');}   // the account's owner manages its people
 function peopleSectionHtml(){
-  const role=PORTAL.ctx&&PORTAL.ctx.site_role;
-  if(PORTAL.persona!=='client'||(role&&role!=='business_owner'))return'';
+  if(!peopleShown())return'';
   return `<section id="sec-people"><h2>People on your account</h2><div class="card"><p class="muted" style="margin-top:0">Add a partner or someone at your business. They sign in like you, see the same things, and get the same emails when something needs you.</p><ul class="plist" id="plist" aria-live="polite"><li class="muted">Checking…</li></ul>`+
     `<form class="row padd" id="padd" style="margin-top:10px;gap:8px;flex-wrap:wrap"><label for="pemail" class="sr-only">Their email</label><input id="pemail" type="email" autocomplete="off" placeholder="their@email.com" style="flex:1 1 220px;min-height:44px;font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--card);color:var(--ink)"><button class="approve" id="pinvite" type="submit">Add them</button></form><p class="muted" id="pnote" style="font-size:12.5px;margin:8px 0 0"></p></div></section>`;
 }
@@ -3544,11 +3653,13 @@ async function paintTwoStep(){
 // the studio's own articles (lib/faq.ts renderFaq), so the search covers them too.
 const STARTER_FAQ=[
   // builder item 485: a new client has no Documents tab (it shows once there is a paper), so the answer is the project and Messages
-  ['How do I send my studio a file?','Open your project from Home and press Choose a file, or press the paperclip in Messages. You can pick several files at once. Photos (including iPhone HEIC and GIF), PDFs, Word, Pages and RTF documents, spreadsheets (Excel, Numbers or CSV), slides (PowerPoint or Keynote), text files, your logo as SVG, AI or EPS, zips and short videos go straight to your studio. Photos, documents and spreadsheets up to 25MB; slides, videos and zips up to 100MB.'],
-  ['How do I approve something?','Anything waiting for your OK is at the top of Home, under Needs you, and in your project. Press Approve, or Request changes to say what you’d like different. Nothing changes until you approve.'],
+  ['How do I send my studio a file?','On Home, press Send a file. Or open your project and press Choose a file, or press the paperclip in Messages. You can pick several files at once. Photos (including iPhone HEIC and GIF), PDFs, Word, Pages and RTF documents, spreadsheets (Excel, Numbers or CSV), slides (PowerPoint or Keynote), text files, your logo as SVG, AI or EPS, zips and short videos go straight to your studio. Photos, documents and spreadsheets up to 25MB; slides, videos and zips up to 100MB.'],
+  ['How do I approve something?','Anything waiting for your OK is on Home, under Needs you, and in your project. Press Approve, or Request changes to say what you’d like different. Nothing changes until you approve.'],
   ['How do I pay an invoice?','Open Documents: what you owe is at the top, with Pay. You pay on Stripe’s secure page and come straight back here, where the invoice shows Processing and then Paid.'],
+  ['How do I ask for a change to my website?','On Home, press Ask for a change, say what you’d like changed and press Send. It goes to your studio as its own request, and their reply comes to you in Messages.'],
   ['How do I ask for something new?','Open Messages to book a call, ask for one of your studio’s services, or press Write and say what you need. Nothing is charged until your studio replies.'],
-  ['How do I change my password?','Under Your account, further down this page, press Change password and we’ll email you a code to set a new one.'],
+  ['How do I add someone to my account?','Open Account. If the account is yours, type their email under People on your account and press Add them. They get an email with a way in, and see everything you see.'],
+  ['How do I change my password?','Open Account, press Change password, and we’ll email you a code to set a new one.'],
 ];
 // Builder list item 176: the hand-over kit the studio wrote for this client (GET
 // /client/kit) — who to call, how-tos, videos, files and the facts of their
@@ -3600,13 +3711,13 @@ function wirePortalPages(){
   document.querySelectorAll('#sec-qlinks [data-ql]').forEach(b=>b.addEventListener('click',()=>quickLinkGo(b.getAttribute('data-ql'))));
 }
 function openPortalPage(id){
-  const p=((PAGES&&PAGES.pages)||[]).find(x=>x.id===id);if(!p){showTab('help');return;}
-  ++VIEW_SEQ;CURRENT_TAB='help';setActiveTab('help');setWide(false);
+  const p=((PAGES&&PAGES.pages)||[]).find(x=>x.id===id);if(!p){showTab('ask');return;}
+  ++VIEW_SEQ;CURRENT_TAB='ask';setActiveTab('ask');setWide(false);
   const paras=String(p.words||'').split(/\n{2,}/).map(t=>t.trim()).filter(Boolean).map(t=>`<p>${esc(t).replace(/\n/g,'<br>')}</p>`).join('');
   const items=(p.items||[]).map(i=>i.kind==='file'?`<li><button type="button" class="pfile" data-file="${esc(i.media_id)}">⬇ ${esc(i.label)}</button></li>`:`<li><a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${i.kind==='video'?'▶ ':''}${esc(i.label)} ↗</a></li>`).join('');
-  $('main').innerHTML=sheetBackHtml({label:'Help'})+`<article class="ppage"><h1 id="pagehead" tabindex="-1">${esc(p.title)}</h1>${paras}${items?`<ul class="kl">${items}</ul>`:''}</article>`;
+  $('main').innerHTML=sheetBackHtml({label:'Ask'})+`<article class="ppage"><h1 id="pagehead" tabindex="-1">${esc(p.title)}</h1>${paras}${items?`<ul class="kl">${items}</ul>`:''}</article>`;
   document.title=`${p.title} — ${studioBrand()}`;
-  $('sheetBack').addEventListener('click',(e)=>{e.preventDefault();showTab('help');});
+  $('sheetBack').addEventListener('click',(e)=>{e.preventDefault();showTab('ask');});
   document.querySelectorAll('.ppage [data-file]').forEach(b=>b.addEventListener('click',async()=>{
     b.disabled=true;const r=await api('/client/portal-pages/files/'+encodeURIComponent(b.getAttribute('data-file'))+'?page='+encodeURIComponent(p.id));b.disabled=false;
     if(r.ok&&r.body&&r.body.data&&r.body.data.url)window.open(r.body.data.url,'_blank','noopener');else toast((r.body&&r.body.message)||'That file couldn’t open just now. Try again in a moment.');
@@ -3712,7 +3823,8 @@ function wireAskSend(root){
       const id=b.getAttribute('data-asksend');const row=b.closest('.askans');const err=row&&row.querySelector('.askerr');
       if(err)err.hidden=true;
       const was=b.textContent;b.disabled=true;b.textContent='Sending…';
-      const r=await api('/client/ask/'+encodeURIComponent(id)+'/send','POST',{});
+      const from=ASK_FROM_WORDS[ASK_FROM]||'';   // ask-r10: "Sent from Ask a question in my portal, on the Documents page."
+      const r=await api('/client/ask/'+encodeURIComponent(id)+'/send','POST',from?{page:from}:{});
       if(!r.ok){b.disabled=false;b.textContent=was;if(err){err.textContent=(r.body&&r.body.message)||'That didn’t go through. Try again in a moment.';err.hidden=false;}return;}
       const to=askTo();
       const done=document.createElement('div');
@@ -3755,17 +3867,15 @@ function wireAskCard(){
   });
   wireAskSend($('askPast'));
 }
-async function renderHelp(){
+// Builder item 803 (Figma 2:519): Ask, the bottom bar's ?, is where a client gets an answer: the studio's pages and
+// links, the kit, Ask a question when the studio turned it on (item 235), the quick answers, and Write to your studio.
+// The people on the account, the password and the sign-in moved to Account (renderAccount below).
+async function renderAsk(){
   const view=++VIEW_SEQ;   // this render owns #main until something newer bumps the token (renderMessages' contract)
-  const canMessage=PORTAL.persona==='client';
-  if(!canMessage){ // reviewer: /client/faq is 403 server-side — the calm read-only state, ZERO fetches, never an error line (renderMessages' contract)
-    $('main').innerHTML=portalHeader('Your account','Your sign-in, and how this portal looks.')+accountSectionHtml(false);   // item 355: honest, no promise of articles
-    wireAccountSection();
-    return;
-  }
+  if(PORTAL.persona!=='client')return renderAccount();   // item 355: a reviewer's doors open their account (/client/faq is 403 for them)
   $('main').innerHTML=spinnerHtml();
   const answers=partOn('help');   // item 229: the studio's answers and the hand-over kit can be off
-  const pgP=api('/client/portal-pages').catch(()=>null);   // item 234: the studio's pages and quick links, whatever Help answers are
+  const pgP=api('/client/portal-pages').catch(()=>null);   // item 234: the studio's pages and quick links, whatever the answers are
   const askP=api('/client/ask').catch(()=>null);   // item 235: Ask a question, when the studio turned it on
   let r=null,kr=null;if(answers){try{[r,kr]=await Promise.all([api('/client/faq').catch(()=>null),api('/client/kit').catch(()=>null)]);}catch(_){}}
   const [pg,ak]=await Promise.all([pgP,askP]);
@@ -3774,12 +3884,14 @@ async function renderHelp(){
   const faqFailed=!(r&&r.ok);
   const faqHtml=(!faqFailed&&r.body&&r.body.data&&r.body.data.html)||'';
   ASK=null;
-  let html=portalHeader('Help',answers?'Quick answers from your studio.':'Your account.')+whatsNewDoorHtml()+portalPagesHtml()+(answers?kitHtml(kr):'')+askCardHtml(ak&&ak.ok&&ak.body&&ak.body.data);   // item 235: Ask a question, above the quick answers
+  const askCard=askCardHtml(ak&&ak.ok&&ak.body&&ak.body.data);   // item 235: Ask a question, above the quick answers
+  const sub=askCard?'Ask a question, or find a quick answer.':answers?'Quick answers from '+studioMid()+'.':partOn('messages')?'Write to '+studioMid()+'. They’ll get back to you.':'';
+  let html=portalHeader('Ask',sub)+whatsNewDoorHtml()+portalPagesHtml()+(answers?kitHtml(kr):'')+askCard;
   // failed ≠ empty: a failed read says so calmly (nothing was cached, so coming
   // back to the tab retries) — only a genuine ok-empty earns the no-articles copy
   if(answers&&faqFailed)html+=`<div class="card"><p class="muted">We couldn’t load help articles just now — please try again in a moment.</p></div>`;
   else if(answers){
-    if(PAGES&&((PAGES.pages||[]).length||(PAGES.links||[]).length))html+=`<h2 class="hsec">Quick answers</h2>`;   // item 234: under the studio's pages and links
+    if(askCard||(PAGES&&((PAGES.pages||[]).length||(PAGES.links||[]).length)))html+=`<h2 class="hsec">Quick answers</h2>`;   // item 234: under the studio's pages and links
     html+=`<div class="card" style="padding:12px 14px"><input id="faqSearch" type="search" placeholder="Search help…" aria-label="Search help" style="width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px;background:var(--card);color:var(--ink)"></div>`;
     // Nov 10 walk: no articles used to mean an empty box with a red question mark.
     // Until the studio writes its own, the basics of this portal answer instead.
@@ -3787,25 +3899,32 @@ async function renderHelp(){
     html+=`<p id="faqNone" class="muted" hidden style="padding:4px 2px">No answers match that. Try fewer words, or message your studio below.</p>`;
   }
   if(partOn('messages'))html+=`<div class="card"><h3>Still need help?</h3><p class="muted">Can’t find what you’re looking for? Send your studio a message and they’ll get back to you.</p><div class="row"><button class="approve" id="helpMsg">Write to your studio</button></div></div>`;
-  html+=peopleSectionHtml();   // item 339: the people on this account
-  html+=phoneCardHtml();   // item 340: the portal on your phone, and alerts
-  html+=packCardHtml();   // sales item 93: everything, to keep
-  html+=accountSectionHtml(true);
+  else if(!askCard&&!answers)html+=emptyCard('Your studio hasn’t added any answers here yet.','❓');
   $('main').innerHTML=html;
-  wirePeopleSection();wirePhoneCard();
-  wirePackCard();
   wireKitFiles();   // item 200
   const hm=$('helpMsg');if(hm)hm.addEventListener('click',openMessagesCompose);   // item 179 part three: one door
   wireWhatsNewDoor();   // item 128
   wirePortalPages();   // item 234
   wireAskCard();   // item 235
-  wireAccountSection();
   const search=$('faqSearch');
   if(search)search.addEventListener('input',()=>{
     const q=search.value.trim().toLowerCase();const items=document.querySelectorAll('#faqBody .faq-item');let shown=0;
     items.forEach(it=>{const hit=!q||(it.textContent||'').toLowerCase().indexOf(q)>=0;it.hidden=!hit;if(hit)shown++;});
     const none=$('faqNone');if(none)none.hidden=!(q&&shown===0);
   });
+}
+// Builder item 803: Account. Who is signed in, how the portal looks, the password and two-step sign-in, signing
+// out; then, for the account's owner, the people on the account; this portal on their phone; and the hand-over
+// pack. They lived at the foot of Help, where the ease-of-use review (Dec 15) didn't find them.
+function renderAccount(){
+  ++VIEW_SEQ;   // this tab owns #main now
+  const client=PORTAL.persona==='client';
+  $('main').innerHTML=portalHeader('Account',!client?'Your sign-in, and how this portal looks.':peopleShown()?'Your sign-in, the people on your account, and this portal on your phone.':'Your sign-in, and this portal on your phone.')+
+    accountSectionHtml(client)+(client?peopleSectionHtml()+phoneCardHtml()+packCardHtml():'');   // item 355: a reviewer gets their sign-in only
+  wireAccountSection();
+  if(!client)return;
+  wirePeopleSection();wirePhoneCard();   // items 339 and 340
+  wirePackCard();   // sales item 93
 }
 // ── Sales item 93: the hand-over pack. The business's owner can take everything with
 // them whenever they like: the website as plain files, photos and files, the domain and
@@ -3880,6 +3999,8 @@ function welcomeCardHtml(){
     `<p>This is your client portal with your studio. Here's where everything lives:</p>`+
     (tabShown('messages')?step('messages',si('message'),'Messages','Talk to your studio, book a call or ask for a service.'):'')+
     (tabShown('documents')?step('documents',si('folder'),'Documents','Monthly reports, invoices, proposals and files, in one place. Pay what you owe there.'):'')+
+    step('ask',si('help'),'Ask','Quick answers, or a question for your studio.')+   // builder item 803
+    step('account',si('user'),'Account',peopleShown()?'Your sign-in, your password and the people on your account.':'Your sign-in and your password.')+   // PR 718 review: the people are the owner's to manage
     `</div>`;
 }
 function wireWelcome(){
@@ -4626,7 +4747,7 @@ async function openSurvey(sid,pid,ctrl,from){
   const back=from?sheetBack(from):{label:'Back to the project',go:()=>openProject(pid)};
   const sv=r.body.data.survey||{}; const done=r.body.data.my_response&&r.body.data.my_response.status==='submitted';
   const qs=(Array.isArray(sv.questions)?sv.questions:[]).filter(q=>q&&q.key);
-  const chips=`<span class="tag todo">${/questionnaire|intake|brief/i.test(String(sv.title||''))?'To-do':'Survey'}</span><span class="sm">${qs.length} question${qs.length===1?'':'s'}</span>`;
+  const chips=isQuestion(sv)?'<span class="tag todo">Question</span>':`<span class="tag todo">${/questionnaire|intake|brief/i.test(String(sv.title||''))?'To-do':'Survey'}</span><span class="sm">${qs.length} question${qs.length===1?'':'s'}</span>`;   // builder item 810
   if(done||!qs.length){
     $('main').innerHTML=sheetBackHtml(back)+sheetHead(chips,sv.title||'Survey','')+`<div class="card" style="margin-top:16px"><p class="muted">${done?'Thanks — you’ve already answered this survey.':'This survey has no questions yet.'}</p></div>`;
     wireSheet(back);return;
@@ -4732,14 +4853,14 @@ function saveHomeCache(){
     if(!k||CURRENT_TAB!=='home'||!main||!nav||nav.hidden||!main.querySelector('#home-hero')||main.querySelector('#needs-body .skel'))return;
     const m=main.cloneNode(true);m.querySelectorAll('iframe,#welcome').forEach(e=>e.remove());
     const n=nav.cloneNode(true);n.querySelectorAll('.navpanel').forEach(e=>{e.innerHTML='';e.setAttribute('hidden','');});
-    localStorage.setItem(k,JSON.stringify({v:2,at:Date.now(),main:m.innerHTML,nav:n.innerHTML,first:clientName(),title:document.title}));
+    localStorage.setItem(k,JSON.stringify({v:3,at:Date.now(),main:m.innerHTML,nav:n.innerHTML,first:clientName(),title:document.title}));
   }catch(_){}
 }
 function paintHomeCache(){
   try{
     const k=homeCacheKey();if(!k)return false;
     const rec=JSON.parse(localStorage.getItem(k)||'null');
-    if(!rec||rec.v!==2||typeof rec.main!=='string'||typeof rec.nav!=='string'||!(Date.now()-(+rec.at||0)<HOME_CACHE_DAYS*864e5)){if(rec)localStorage.removeItem(k);return false;}
+    if(!rec||rec.v!==3||typeof rec.main!=='string'||typeof rec.nav!=='string'||!(Date.now()-(+rec.at||0)<HOME_CACHE_DAYS*864e5)){if(rec)localStorage.removeItem(k);return false;}
     const main=$('main'),nav=$('tabnav');if(!main||!nav)return false;
     nav.innerHTML=rec.nav;nav.hidden=false;main.innerHTML=rec.main;
     try{document.body.classList.add('homeview');}catch(_){}
@@ -5033,6 +5154,7 @@ async function doSignOut(e){if(e&&e.preventDefault)e.preventDefault();if(PREVIEW
       keepReturn(new URLSearchParams(location.search));   // G2: the project or request an email button was opening
       signedOut();return;
     }
+    {const fo=$('footout');if(fo)fo.hidden=false;}   // builder item 803: Sign out only for someone signed in, never on the signed-out page
     if(landsOnHome()&&!PREVIEW)paintHomeCache();   // item 228 (never in a preview: it's this device's own client)
     await load();
   }catch(_){trouble();}

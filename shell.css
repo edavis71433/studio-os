@@ -1252,8 +1252,8 @@ html.dds-cr-on body{overflow:hidden}
 .cp-tabs{margin:0 0 var(--dds-s4,16px)}
 @media (pointer:coarse){.dds-ph-tabs a{min-height:44px}}   /* a page link in a tab row is a finger-sized target too (builder item 98) */
 /* a tab only a studio has (Prospects, Client portal): shown once this is known to be a studio at its own level, so an
-   owner's page never flashes it (review of PR 715); shell-kit.js sets dds-studio from the visit's kept context, shell.js again */
-html:not(.dds-studio) [data-studio-only]{display:none!important}
+   owner's page never flashes it (review of PR 715); shell-kit.js sets dds-studio-level from the visit's kept context, shell.js again */
+html:not(.dds-studio-level) [data-studio-only]{display:none!important}
 @media (max-width:760.98px){
   .dds-ph{gap:10px;margin-bottom:var(--dds-s4,12px)}
   .dds-ph-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"ic tt dots" "fill fill fill";column-gap:12px;row-gap:10px;align-items:center}

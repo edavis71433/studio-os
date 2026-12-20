@@ -115,7 +115,8 @@ test.describe('one set of tabs', () => {
     await mount(page, '/presence.html');
     // The services tab says "Menu" until the site's details arrive with its own word, so the
     // lists are waited for, not read once (CI read them first on PR 508, Nov 23 2026).
-    const places = ['Overview', 'Pages', 'Styles', 'Files', 'Search', 'Services', 'Questions', 'Testimonials', 'Blog', 'Bookings', 'Reviews', 'Analytics', 'Business details', 'Domain & email', 'Versions', 'Connections', 'Sharing & access', 'See the client’s view'];
+    // builder item 800 (Figma 1:366): Business details first, Look, Google, Visitors; Overview is Website itself, Files under More
+    const places = ['Business details', 'Pages', 'Look', 'Google', 'Services', 'Questions', 'Testimonials', 'Blog', 'Bookings', 'Reviews', 'Visitors', 'Files', 'Domain & email', 'Versions', 'Connections', 'Sharing & access', 'See the client’s view'];
     await expect(page.locator('#nav .navitem')).toHaveText(places);
     await expect(page.locator('#sectionsNav .navitem')).toHaveText(['Edit site', ...places]);     // plus the way into Edit mode
     await page.evaluate(() => (window as any).go('faqs'));
@@ -146,10 +147,10 @@ test.describe('one editor per section', () => {
     await expect(page.locator('#settingsPanel')).not.toHaveClass(/\bon\b/);
   });
 
-  test('Styles is only about how the site looks; the rest is one link away', async ({ page }) => {
+  test('Look is only about how the site looks; the rest is one link away', async ({ page }) => {
     await mount(page, '/presence.html#design');
     await page.locator('#btnSettingsOpen').click();
-    await expect(page.locator('#settingsTitle')).toHaveText('Styles');
+    await expect(page.locator('#settingsTitle')).toHaveText('Look');   // builder item 800: the menu's word
     await expect(page.locator('#designCard')).toBeVisible();
     for (const sel of ['#blocksCard', '#formsCard']) await expect(page.locator(sel)).toBeHidden();
     await page.locator('#btnSettingsClose').click();

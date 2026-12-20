@@ -1,0 +1,44 @@
+name: Live settings check (by hand, reads only)
+
+# Builder item 792, review of PR 714 (M1): the same check a release runs before anything goes out
+# (deploy.yml, settings-gate), on its own, with nothing deployed. Run it from main before the first
+# release that carries the check, and any time a setting at Supabase, Netlify, Resend or Stripe was
+# changed: Actions, Live settings check, Run workflow. It reads and never changes: the sign-in
+# service's public answer, whether the server answers the app's address, the sign-in settings, the
+# database API's row cap and the 15-minute chores (the deploy token), the app's Netlify site (the
+# pages key), the email domain's DNS, Stripe's webhook once STRIPE_WEBHOOK_READ_KEY is set, and then
+# a real sign-in with the test account once its two secrets are set. Only numbers, yes or no and
+# public addresses reach this public log. scripts/service-settings.mjs says how;
+# tests/workflows/service_settings_test.mjs holds this file's shape.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+      - name: The live services agree with the code
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+          STRIPE_WEBHOOK_READ_KEY: ${{ secrets.STRIPE_WEBHOOK_READ_KEY }}
+        run: node scripts/service-settings.mjs gate
+      # The sign-in runs even when a setting disagreed above, so one run says everything it can.
+      - name: A real sign-in with the test account
+        if: ${{ !cancelled() }}
+        env:
+          RELEASE_TEST_EMAIL: ${{ secrets.RELEASE_TEST_EMAIL }}
+          RELEASE_TEST_PASSWORD: ${{ secrets.RELEASE_TEST_PASSWORD }}
+        run: node scripts/service-settings.mjs sign-in

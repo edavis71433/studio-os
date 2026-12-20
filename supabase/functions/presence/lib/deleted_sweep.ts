@@ -18,6 +18,8 @@ const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => 
 
 export interface DeletedSweep { enquiries: number; todos: number; logs: number; deals: number; deals_kept: number; contacts: number; contacts_waiting: number; failed: number; unavailable: number }
 
+/** Sales item 351: how many pages of the oldest deleted rows one day's sweep reads past the ones it keeps. */
+export const SWEEP_PAGES = 10;
 export async function runDeletedSweep(nowIso = new Date().toISOString(), limit = 50): Promise<DeletedSweep> {
   const out: DeletedSweep = { enquiries: 0, todos: 0, logs: 0, deals: 0, deals_kept: 0, contacts: 0, contacts_waiting: 0, failed: 0, unavailable: 0 };
   const cutoff = encodeURIComponent(new Date(Date.parse(nowIso) - DELETED_KEEP_DAYS * 86_400_000).toISOString());
@@ -43,26 +45,43 @@ export async function runDeletedSweep(nowIso = new Date().toISOString(), limit =
   out.logs += await byIds('presence_person_events', `deleted_at=lte.${cutoff}`);
   out.logs += await byIds('presence_deal_events', `kind=eq.note&detail->>activity_kind=eq.removed&detail->>removed_at=lte.${cutoff}`);
 
+  // Sales item 351 (review L05 #8): past the ones it keeps. It read the 50 oldest deleted deals (and contacts) each
+  // day, and a kept one stays first in line for good, so once 50 were kept no newer deleted one was ever removed.
+  // Each page starts after the rows still there (`left`): a removed row drops out of the order, a kept one doesn't.
   // deals: kept when they carry an invoice or a signed agreement
-  const deals = await svc(`presence_deals?deleted_at=lte.${cutoff}&select=id,site_id&order=deleted_at.asc&limit=${n}`).catch(() => null);
-  for (const d of rows(deals)) {
-    const [inv, signed, ev] = await Promise.all([
-      svc(`presence_invoices?deal_id=eq.${d.id}&select=id&limit=1`),
-      svc(`presence_contracts?deal_id=eq.${d.id}&status=eq.signed&select=id&limit=1`),
-      svc(`presence_sign_evidence?deal_id=eq.${d.id}&select=id&limit=1`),
-    ].map((p) => p.catch(() => null)));
-    if (![inv, signed, ev].every((r) => r && r.ok)) { out.failed++; continue; }   // a failed read keeps the deal: nothing is guessed
-    if (rows(inv).length || rows(signed).length || rows(ev).length) { out.deals_kept++; continue; }
-    out.deals += await del(`presence_deals?id=eq.${d.id}&deleted_at=lte.${cutoff}`);
+  for (let page = 0, left = 0; page < SWEEP_PAGES; page++) {
+    const deals = await svc(`presence_deals?deleted_at=lte.${cutoff}&select=id,site_id&order=deleted_at.asc,id.asc&limit=${n}&offset=${left}`).catch(() => null);
+    if (!deals || !deals.ok) { out.failed++; break; }
+    const list = rows(deals);
+    for (const d of list) {
+      const [inv, signed, ev] = await Promise.all([
+        svc(`presence_invoices?deal_id=eq.${d.id}&select=id&limit=1`),
+        svc(`presence_contracts?deal_id=eq.${d.id}&status=eq.signed&select=id&limit=1`),
+        svc(`presence_sign_evidence?deal_id=eq.${d.id}&select=id&limit=1`),
+      ].map((p) => p.catch(() => null)));
+      if (![inv, signed, ev].every((r) => r && r.ok)) { out.failed++; left++; continue; }   // a failed read keeps the deal: nothing is guessed
+      if (rows(inv).length || rows(signed).length || rows(ev).length) { out.deals_kept++; left++; continue; }
+      const gone = await del(`presence_deals?id=eq.${d.id}&deleted_at=lte.${cutoff}`);
+      out.deals += gone;
+      if (!gone) left++;
+    }
+    if (list.length < n) break;
   }
 
   // contacts: once no deal points at them
-  const contacts = await svc(`presence_contacts?deleted_at=lte.${cutoff}&select=id&order=deleted_at.asc&limit=${n}`).catch(() => null);
-  for (const c of rows(contacts)) {
-    const onDeal = await svc(`presence_deals?contact_id=eq.${c.id}&select=id&limit=1`).catch(() => null);
-    if (!onDeal || !onDeal.ok) { out.failed++; continue; }
-    if (rows(onDeal).length) { out.contacts_waiting++; continue; }
-    out.contacts += await del(`presence_contacts?id=eq.${c.id}&deleted_at=lte.${cutoff}`);
+  for (let page = 0, left = 0; page < SWEEP_PAGES; page++) {
+    const contacts = await svc(`presence_contacts?deleted_at=lte.${cutoff}&select=id&order=deleted_at.asc,id.asc&limit=${n}&offset=${left}`).catch(() => null);
+    if (!contacts || !contacts.ok) { out.failed++; break; }
+    const list = rows(contacts);
+    for (const c of list) {
+      const onDeal = await svc(`presence_deals?contact_id=eq.${c.id}&select=id&limit=1`).catch(() => null);
+      if (!onDeal || !onDeal.ok) { out.failed++; left++; continue; }
+      if (rows(onDeal).length) { out.contacts_waiting++; left++; continue; }
+      const gone = await del(`presence_contacts?id=eq.${c.id}&deleted_at=lte.${cutoff}`);
+      out.contacts += gone;
+      if (!gone) left++;
+    }
+    if (list.length < n) break;
   }
   return out;
 }

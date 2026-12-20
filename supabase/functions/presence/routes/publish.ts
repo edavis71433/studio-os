@@ -7,6 +7,7 @@
 import { fetchLibraryFonts, libraryFontsIn } from '../lib/fonts.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
+import { followPublished } from '../lib/one_services.ts';   // builder item 740: booking follows what goes live
 import { getTemplate, renderSnapshot } from '../lib/render.ts';
 import { publishedCspFor, siteHomes } from '../lib/site_csp.ts';
 import { toolOrigins } from '../lib/outside_tools.ts';   // builder item 554
@@ -331,6 +332,8 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
       // separate and best-effort: a database without 0205 never fails the status write above
       await svc(`presence_publishes?id=eq.${pubId}`, { method: 'PATCH', body: JSON.stringify({ unchanged: true, deploy_files: digests }) }).catch(() => {});
       await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'live', last_published_at: done }) });
+      // builder item 740 (review of PR 720, M1): the booking services follow the version that went live, never a draft
+      await followPublished(site.id, (snapshotArg.snapshot.content as { offerings?: unknown } | null)?.offerings).catch(() => 0);
       // Item 243: the host is showing the last live version, so the site isn't Offline, even when
       // it was marked so (an offline page that never went up, or a deploy put back by hand).
       // Before, Bring back online and Publish answered "live" here and left the mark for good.
@@ -367,6 +370,9 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // like offline_at below: a database without 0205 never fails the status write above.
   if (dep.files) await svc(`presence_publishes?id=eq.${pubId}`, { method: 'PATCH', body: JSON.stringify({ deploy_files: dep.files }) }).catch(() => {});
   if (live) await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'live', last_published_at: new Date().toISOString() }) });
+  // builder item 740 (review of PR 720, M1): the booking services follow the version that went live, never a draft. A deploy
+  // the host finishes later follows in lib/deploy_reconcile.ts
+  if (live) await followPublished(site.id, (snapshotArg.snapshot.content as { offerings?: unknown } | null)?.offerings).catch(() => 0);
   // G10: a live deploy of real content IS being online — any publish/restore that
   // goes live lifts the offline veil. Separate best-effort PATCH so a database
   // without 0111 applied never fails the main status write above.

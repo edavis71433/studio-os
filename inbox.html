@@ -212,18 +212,28 @@
   /* margin:auto puts the modal back in the middle (the page's *{margin:0} reset pins it top-left) */
   dialog{margin:auto;border:none;border-radius:var(--dds-r-lg,10px);padding:0;max-width:460px;width:calc(100% - 32px);background:var(--card);color:var(--ink);box-shadow:var(--dds-shadow-pop,0 20px 60px rgba(0,0,0,.25))}
   dialog::backdrop{background:rgba(21,20,26,.4)}
-  #convForm,#newForm{padding:var(--dds-s5,20px) var(--dds-s5,20px)}
-  #convForm h3,#newForm h3{margin:0 0 var(--dds-s1,4px);font-size:16px;font-weight:600}
-  #convForm label,#newForm label{display:block;font-size:12.5px;color:var(--soft);margin:var(--dds-s3,12px) 0 var(--dds-s1,4px)}
-  #convForm label.check,#newForm label.check{display:flex;align-items:center;gap:var(--dds-s2,8px);color:var(--ink);font-size:13.5px;margin-top:var(--dds-s4,16px)}
-  #convForm input[type=text],#convForm input[type=email],#newForm input[type=text],#newForm input[type=email],#newForm input[type=tel],#newForm textarea{width:100%;font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px}
+  /* builder item 808: Make customer is the one box (customer-add.js); this page gives it its fields and buttons */
+  #custDlg{width:min(520px,calc(100% - 32px))}
+  #custDlg .dbody{padding:var(--dds-s5,20px)}
+  #custDlg h3{margin:0 0 var(--dds-s1,4px);font-size:16px;font-weight:600}
+  #custDlg label[for]{display:block;font-size:12.5px;color:var(--soft);margin:var(--dds-s3,12px) 0 var(--dds-s1,4px)}
+  #custDlg input[type=text],#custDlg input[type=email]{width:100%;font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:9px 11px;min-height:40px}
+  #custDlg .btn{font:inherit;font-size:13.5px;font-weight:600;border-radius:999px;padding:0 16px;min-height:40px;border:1px solid var(--p);background:var(--p);color:#fff;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+  #custDlg .btn.ghost{background:var(--card);color:var(--ink);border-color:var(--line)}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #custDlg .btn:not(.ghost){color:#171320}}
+  :root[data-theme="dark"] #custDlg .btn:not(.ghost){color:#171320}
+  #newForm{padding:var(--dds-s5,20px) var(--dds-s5,20px)}
+  #newForm h3{margin:0 0 var(--dds-s1,4px);font-size:16px;font-weight:600}
+  #newForm label{display:block;font-size:12.5px;color:var(--soft);margin:var(--dds-s3,12px) 0 var(--dds-s1,4px)}
+  #newForm label.check{display:flex;align-items:center;gap:var(--dds-s2,8px);color:var(--ink);font-size:13.5px;margin-top:var(--dds-s4,16px)}
+  #newForm input[type=text],#newForm input[type=email],#newForm input[type=tel],#newForm textarea{width:100%;font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px}
   #newForm textarea{min-height:76px;resize:vertical}
-  #convForm input:focus,#newForm input:focus,#newForm textarea:focus{outline:none;border-color:var(--p);box-shadow:0 0 0 3px var(--p-soft)}
-  #convForm .small,#newForm .small{font-size:12.5px;margin-top:10px}
-  #convForm .row2,#newForm .row2{display:flex;gap:var(--dds-s2,8px);justify-content:flex-end;margin-top:var(--dds-s4,16px)}
+  #newForm input:focus,#newForm textarea:focus{outline:none;border-color:var(--p);box-shadow:0 0 0 3px var(--p-soft)}
+  #newForm .small{font-size:12.5px;margin-top:10px}
+  #newForm .row2{display:flex;gap:var(--dds-s2,8px);justify-content:flex-end;margin-top:var(--dds-s4,16px)}
   /* dark mode: the light accent fill needs dark ink (#fff on #b79ceb fails contrast) */
-  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #convForm button.primary,:root:not([data-theme="light"]) #newForm button.primary,:root:not([data-theme="light"]) #newEnq{color:#171320}}
-  :root[data-theme="dark"] #convForm button.primary,:root[data-theme="dark"] #newForm button.primary,:root[data-theme="dark"] #newEnq{color:#171320}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #newForm button.primary,:root:not([data-theme="light"]) #newEnq{color:#171320}}
+  :root[data-theme="dark"] #newForm button.primary,:root[data-theme="dark"] #newEnq{color:#171320}
   .center{text-align:center;padding:56px var(--dds-s5,20px)}
   .center h2{font-family:var(--serif);font-weight:500;font-size:22px;margin:0 0 var(--dds-s2,8px)}
   .allclear{background:var(--good-soft);border:1px solid transparent;border-radius:var(--dds-r-lg,10px);color:var(--good);text-align:center;padding:var(--dds-s6,24px);margin:0 auto;max-width:420px}
@@ -410,21 +420,6 @@
 <body>
 <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
 <div id="sheet-host"></div>
-<!-- Phase 2 (one customer model): Make customer — contact + customer (+ a deal)
-     from ONE enquiry. Moved here with the rest of the old Enquiries page. -->
-<dialog id="convDlg" aria-labelledby="convTitle">
-  <form method="dialog" id="convForm">
-    <h3 id="convTitle">Make them a customer</h3>
-    <p class="muted" id="convWho"></p>
-    <label for="conv-biz">Business name</label>
-    <input id="conv-biz" type="text" maxlength="120" placeholder="e.g. Larkspur Kitchen + Wine Bar">
-    <label for="conv-email">Email <span class="muted">(their sign-in invitation goes here)</span></label>
-    <input id="conv-email" type="email" maxlength="160">
-    <label class="check"><input id="conv-deal" type="checkbox" checked> Also open a deal in the pipeline</label>
-    <p class="muted small">This sets up their workspace and emails them a sign-in link. They land in Customers with the whole relationship in one record.</p>
-    <div class="row2"><button type="button" id="conv-cancel">Not now</button><button type="submit" class="primary" id="conv-go">Make customer</button></div>
-  </form>
-</dialog>
 <!-- "New enquiry" — log someone who reached out by phone or in person. Reuses
      the existing contact + deal routes (POST /sales/contacts, POST /sales/deals
      with source:'manual'); the website form stays the only source of rows in
@@ -447,7 +442,7 @@
     <div class="row2"><button type="button" id="ne-cancel">Not now</button><button type="submit" class="primary" id="ne-go">Log enquiry</button></div>
   </form>
 </dialog>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/customer-add.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 // ── The studio Inbox — a split-view console (Salesforce Split View anatomy,  ──
 // dds skin; redesign slice 2). LEFT: one list pane of every conversation that
@@ -1978,45 +1973,19 @@ async function markSpam(it,btn){
   SPAM=null;   // item 140: the Spam chip reads it again
   leadMarked(it,'spam');
 }
-// Phase 2 (one customer model): Make customer = contact + customer (+ deal) from
-// ONE enquiry, no re-typing. The customer route (POST /sales/customers)
-// provisions the workspace and links the contact; the deal rides on the same
-// contact. Then their record opens.
+// Make customer: the one box (customer-add.js, builder item 808), the same as Home's Add a customer and the
+// client's page's Start building, filled in from the enquiry. It saves them as a customer and asks with
+// ticks: a deal for them (ticked, as Make customer always made one), their website, and the invite to
+// their portal (ticked when they left an email). It made a website and emailed a sign-in link before,
+// with no tick (its POST had no mode, so the server set them up and invited them); nothing is made or
+// sent now unless it is ticked.
+let ADD_BOX=null;
 function openConvert(it){
   const l=it.lead||{},id=it.lead_id;
-  $('convWho').textContent=(l.name||l.email)+(l.message?' — “'+l.message.slice(0,80)+(l.message.length>80?'…':'')+'”':'');
-  $('conv-biz').value=l.name||''; $('conv-email').value=l.email||''; $('conv-deal').checked=true;
-  const dlg=$('convDlg'); if(!dlg.open)dlg.showModal();
-  $('conv-cancel').onclick=()=>dlg.close();
-  $('convForm').onsubmit=async(e)=>{
-    e.preventDefault();
-    const go=$('conv-go'); go.disabled=true; go.textContent='Setting up…';
-    const email=$('conv-email').value.trim(); const biz=$('conv-biz').value.trim()||l.name||'';
-    try{
-      const r=await api('/sales/customers','POST',{email,name:l.name||'',business_name:biz,source_submission_id:id});
-      if(!r.ok){go.disabled=false;go.textContent='Make customer';toast((r.body&&r.body.message)||'Couldn’t set them up just now.','err');return;}
-      const d=r.body&&r.body.data||{};
-      if(d.requested){   // final pass S1: their account isn't yours yet — they're asked, nothing else happens
-        go.disabled=false; go.textContent='Make customer'; dlg.close();
-        toast('They already have a Studio OS account, so we asked them to accept you. They’ll see it the next time they sign in.');
-        return;
-      }
-      let dealId=null;
-      if($('conv-deal').checked){
-        let contactId=null;
-        const fv=foundOf(l),found=fv?{found_via:fv}:{};   // item 89
-        const c=await api('/sales/contacts','POST',{name:l.name||'',email,phone:l.phone||'',...found}); if(c.ok)contactId=c.body&&c.body.data&&c.body.data.id;
-        const dd=await api('/sales/deals','POST',{title:biz||l.name||email,contact_id:contactId,source:'website_form',source_submission_id:id,...found});
-        if(dd.ok)dealId=dd.body&&dd.body.data&&dd.body.data.id;
-      }
-      l.status='converted'; if(dealId){l.converted=true;l.deal_id=dealId;}else l.customer=true;   // C5: no deal → a customer, not "In pipeline"
-      go.disabled=false; go.textContent='Make customer';
-      dlg.close(); toast(d.already_exists?'They already had a workspace — opening their record.':'They’re a customer now. Opening their record.');
-      leadMarked(it,'converted');
-      const href=d.site_id?('/crm.html?client='+encodeURIComponent(d.site_id)):(d.client_id?('/crm.html?client_id='+encodeURIComponent(d.client_id)):'/customers.html');
-      setTimeout(()=>{location.href=href;},800);
-    }catch(_){go.disabled=false;go.textContent='Make customer';toast('Couldn’t set them up just now.','err');}
-  };
+  if(!window.ddsAddCustomer){toast('That box didn’t load just now. Reload the page and try again.','err');return;}
+  if(!ADD_BOX)ADD_BOX=window.ddsAddCustomer.mount({request:(m,path,b)=>api(path,m,b),toast:(msg,bad)=>toast(msg,bad?'err':undefined),done:()=>{}});
+  window.ddsAddCustomer.open({title:'Make them a customer',prefill:{name:l.name||'',email:l.email||'',phone:l.email?'':(l.phone||'')},enquiry:{id,found_via:foundOf(l)||'',phone:l.phone||''},
+    after:(data,done)=>{if(!data||!data.client_id||data.requested)return;l.status='converted';if(done&&done.deal){l.converted=true;l.deal_id=done.deal;}else l.customer=true;leadMarked(it,'converted');}});   // C5: no deal → a customer, not "In pipeline"
 }
 // "New enquiry" — a phone or walk-in enquiry becomes a contact (+ a manual deal)
 // through the routes the page already uses; nothing new server-side.

@@ -41,8 +41,10 @@ ok('crm.html: ?act=invoice opens Billing once the deal is in', /if\(act==='invoi
 ok('crm.html: ?act=message brings the composer forward (and ?act=email its Email tab, sales item 80)', /act==='message'\|\|act==='note'\|\|act==='task'\|\|act==='email'\)setTimeout\(\(\)=>focusComposer\(act\)/.test(crm));
 
 // the enquiry's one-step convert
-ok('inbox.html: Make customer posts /sales/customers with the enquiry id', /api\('\/sales\/customers','POST',\{email,name:l\.name\|\|'',business_name:biz,source_submission_id:id\}\)/.test(inbox) && /const l=it\.lead\|\|\{\},id=it\.lead_id;/.test(inbox));
-ok('inbox.html: the deal is optional', /\$\('conv-deal'\)\.checked/.test(inbox));
+// round ten (builder item 808): Make customer is the one box (customer-add.js), opened with the enquiry. What it posts
+// (mode save, with the enquiry's id) and its optional deal are driven in a browser now, not read here:
+// tests/e2e/crm.spec.ts "Make customer is the one box…" and "…without the deal or the invite…", and
+// tests/e2e/next-step-r10.spec.ts; the server's save marking the enquiry converted in next_job_routes_807_test.mjs.
 // the person → customer link on both rosters
 ok('contacts.html: a linked person links to the customer record', /crm\.html\?client_id=\$\{esc\(c\.client_id\)\}/.test(contacts));
 // item 66: 100 a page (the server's cap) with the total, from offset 0

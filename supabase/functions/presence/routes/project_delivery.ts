@@ -191,13 +191,15 @@ export async function handleApprovalsCreate(req: Request, jwt: string, site: Sit
   if (website) await svc(`presence_approvals?site_id=eq.${site.id}&project_id=eq.${projectId}&subject_type=eq.website&status=eq.pending&id=neq.${a.id}${older}`, { method: 'PATCH', body: JSON.stringify({ status: 'superseded' }) }).catch(() => {});
   await projectEvent(site.id, projectId, 'approval_requested', principal, a.client_visible, { approval_id: a.id, title });
   // An approval that waits on the CLIENT must reach their email — otherwise it
-  // can sit unseen until they happen to open the portal. Best-effort.
+  // can sit unseen until they happen to open the portal. Best-effort, but waited for (builder item 810:
+  // an email started and left could be cut off when the answer went), so the page can say whether it went.
+  let emailed = false;
   if (a.client_visible) {
     const when = a.due_date ? `<p>They’d like your answer by <strong>${dueDateText(String(a.due_date))}</strong>.</p>` : '';
-    emailBridgedCustomer(site.id, projectId, `Needs your OK — ${title}`,
-      `<p>Your studio has something ready for your review: <strong>${title.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string))}</strong>.</p>${when}<p>Nothing goes ahead without you — take a look when you have a minute.</p>`, { approval: a.id }).catch(() => {});
+    emailed = await emailBridgedCustomer(site.id, projectId, `Needs your OK — ${title}`,
+      `<p>Your studio has something ready for your review: <strong>${title.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string))}</strong>.</p>${when}<p>Nothing goes ahead without you — take a look when you have a minute.</p>`, { approval: a.id }).catch(() => false);
   }
-  return json({ data: a }, 201, cors);
+  return json({ data: a, emailed }, 201, cors);
 }
 
 /** Decide an approval. The client reviews; the studio may also decide. Guarded by

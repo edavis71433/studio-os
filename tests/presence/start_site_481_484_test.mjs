@@ -116,8 +116,8 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
 // ═══ A. the answers as words and sections, pure ═══
 {
   eq('A1: up to three services, no repeats, capped; the town; their words; the ticks; four photo ids at most', NS.cleanStart({ about: { services: [' Leak  repair ', 'leak repair', '', 'Water heaters', 'Drain cleaning', 'Fourth'], town: ' Burbank, CA ', different: 'Same\u0007day' }, make: { booking: true, blog: 'yes' }, photos: ['x', 'A0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001'] }),
-    { about: { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], town: 'Burbank, CA', different: 'Same day' }, make: { booking: true, blog: false, draft: false }, photos: ['a0000000-0000-4000-8000-000000000001'] });
-  eq('A2: nothing sent is nothing to put on the site', NS.cleanStart(null), { about: { services: [], town: '', different: '' }, make: { booking: false, blog: false, draft: false }, photos: [] });
+    { about: { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], town: 'Burbank, CA', different: 'Same day' }, make: { booking: true, blog: false, draft: false }, photos: ['a0000000-0000-4000-8000-000000000001'], facts: { phone: '', email: '', where: '', street: '', city: '', region: '', zip: '', area: '', hours: '' } });   // builder item 809: and the facts Publish needs, none sent
+  eq('A2: nothing sent is nothing to put on the site', NS.cleanStart(null), { about: { services: [], town: '', different: '' }, make: { booking: false, blog: false, draft: false }, photos: [], facts: { phone: '', email: '', where: '', street: '', city: '', region: '', zip: '', area: '', hours: '' } });
   eq('A3: a description only from their own words, joined, each as typed', [NS.startDescription(ABOUT), NS.startDescription({ services: ['LED lighting', 'Wiring'], town: '', different: '' }), NS.startDescription({ services: [], town: 'Burbank', different: 'x' })],
     // builder item 772 (review Dec 13, 25 #13): each service as the owner typed it ("botox" read careless)
     ['Leak repair, Water heaters and Drain cleaning in Burbank, CA.', 'LED lighting and Wiring.', '']);
@@ -225,7 +225,7 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const r2 = await newSite({ business_name: 'Long Words Co', about: { services: [], town: '', different: LONG_WORDS } });
   const i2 = live('presence_identity', r2.body.data.site_id)[0] || {};
   ok('D11b: words longer than the line under the name land whole as the opening’s second line, and the line stays empty', r2.status === 201 && i2.opening_more === LONG_WORDS && !i2.tagline && r2.body.data.start.line === true, JSON.stringify(i2));
-  ok('D11: a sheet with nothing typed or ticked puts nothing more on the site', r.status === 201 && JSON.stringify(r.body.data.start) === JSON.stringify({ services: 0, area: false, line: false, description: false, from_record: [], booking: null, blog: null, photos: 0, cover_theirs: false }) && live('presence_offerings', r.body.data.site_id).length === 0);
+  ok('D11: a sheet with nothing typed or ticked puts nothing more on the site', r.status === 201 && JSON.stringify(r.body.data.start) === JSON.stringify({ services: 0, area: false, line: false, description: false, from_record: [], booking: null, blog: null, photos: 0, cover_theirs: false, facts: { contact: [], where: null, hours: null } }) && live('presence_offerings', r.body.data.site_id).length === 0);
 }
 
 // ═══ E. a customer's phone, answers and photos (items 483, 484) ═══

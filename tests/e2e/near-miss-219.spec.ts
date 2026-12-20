@@ -171,7 +171,7 @@ test.describe('Sites: a red drop says why (builder list item 219)', () => {
     await expect(pop.locator('p').first()).toHaveText('389, against 660 in September.');
     await expect(pop.locator('li')).toHaveText(['Google searches−180', 'Straight to the site−62', 'Social media+5']);
     await expect(pop.locator('p.soft')).toHaveText('Fewer people looked them up by name: “bluebird bakery”, 64 clicks from Google, against 140.');
-    await expect(pop.getByRole('link', { name: 'Open the Search tab for Bluebird Bakery ›' })).toHaveAttribute('href', '/presence.html?client=s2#search');
+    await expect(pop.getByRole('link', { name: 'Open the Google tab for Bluebird Bakery ›' })).toHaveAttribute('href', '/presence.html?client=s2#search');
     await expect(line).toHaveAttribute('aria-expanded', 'true');
     await page.keyboard.press('Escape');
     await expect(pop).toHaveCount(0);

@@ -35,7 +35,9 @@ export const PREFLIGHT_MAX_AGE = '86400';
 // secret now can't use it from a page.
 // Review Dec 13 (01 #7): x-dds-tab, the editor tab's own name on what it sends, so "your own late save"
 // means this tab's, not anything this person did on another device. A name, never a credential.
-const ALLOWED_HEADERS = 'authorization, x-client-info, apikey, content-type, x-dds-user-jwt, x-dds-scope-site, if-match, x-dds-tab, x-region, x-dds-preview';   // builder list item 232: a studio's preview of a client's portal (read-only, refused writes)
+// Builder 784a: x-dds-studio, the studio a tab works in (a studio's id, or 'none' from the client portal); the server
+// checks it against the person's own studios, so it grants nothing by itself either.
+const ALLOWED_HEADERS = 'authorization, x-client-info, apikey, content-type, x-dds-user-jwt, x-dds-scope-site, if-match, x-dds-tab, x-region, x-dds-preview, x-dds-studio';   // builder list item 232: a studio's preview of a client's portal (read-only, refused writes)
 
 export function corsFor(req: Request) {
   const origin = req.headers.get('origin') || '';

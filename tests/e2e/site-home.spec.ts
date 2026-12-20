@@ -457,8 +457,8 @@ test.describe('a watch-plan site', () => {
     await open(page);
     const note = page.locator('#ssNote');
     await expect(note).toContainText('Sample Bakery’s website lives somewhere else.');
-    await expect(note.getByRole('button', { name: 'Search and health' })).toBeVisible();
-    await note.getByRole('button', { name: 'Search and health' }).click();
+    await expect(note.getByRole('button', { name: 'Google and health' })).toBeVisible();
+    await note.getByRole('button', { name: 'Google and health' }).click();
     await expect(page.locator('#view-search')).toBeVisible();
   });
   test('the menu lists only what applies', async ({ page }) => {
@@ -828,7 +828,7 @@ test.describe('Pages: every page and the menu in one place', () => {
     await panel.getByRole('button', { name: 'Done' }).click();
     await expect.poll(() => names(page, 'pagesUnlinked')).toContain('About');
     await page.getByRole('button', { name: 'Settings for Home' }).click();
-    await expect(panel).toContainText('search headline and description on the Search tab');
+    await expect(panel).toContainText('search headline and description on the Google tab');
     await expect(panel.getByLabel('Page address')).toHaveCount(0);
     await expect(panel.getByRole('button', { name: 'Duplicate page' })).toBeVisible();
   });

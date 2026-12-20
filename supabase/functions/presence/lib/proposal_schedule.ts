@@ -207,6 +207,8 @@ export function planIntoAgreement(text: string | null | undefined, plan: { label
   const m = formatMoney(cents, cents % 100 !== 0);
   const label = String(plan?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || (every === 'year' ? 'yearly plan' : 'monthly plan');
   const Label = label.charAt(0).toUpperCase() + label.slice(1);
+  // sales item 370: a plan named "The project" (a deal's own package) read "The The project"
+  const the = 'the ' + label.replace(/^the\s+/i, ''), The = 'T' + the.slice(1);
   const per = `${m} a ${every}`;
   const pad = (l: string) => l + ' '.repeat(Math.max(2, 56 - l.length));
   let changed = 0;
@@ -215,13 +217,19 @@ export function planIntoAgreement(text: string | null | undefined, plan: { label
     swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m, () => `Plan:           ${per} (${label})`);
     swap(HALF_PASSAGES.cover, () => `Payment:        ${per}, from when the plan starts. No deposit.`);
     swap(HALF_PASSAGES.table, () => pad(`${Label}, each ${every}`) + m);
-    swap(HALF_PASSAGES.fee, () => `There is no one-time project fee and no deposit. The ${label} is ${per}, paid each ${every} from when it starts.`);
-    swap(HALF_PASSAGES.terms, () => `There is no deposit. The ${label} of ${per} is paid each ${every} in advance.`);
+    swap(HALF_PASSAGES.fee, () => `There is no one-time project fee and no deposit. ${The} is ${per}, paid each ${every} from when it starts.`);
+    swap(HALF_PASSAGES.terms, () => `There is no deposit. ${The} of ${per} is paid each ${every} in advance.`);
     swap(/^Project fee {2,}\$0(\.00)?$/m, () => pad(`${Label}, each ${every}`) + m);
+    // sales item 370 (Dec 14 live check): the ending terms and the kickoff still named a deposit, though the
+    // agreement says three times there is none. Plain facts only; the lawyer's pass has the wording
+    // (reports/lawyer-review-2026-11-30/proposed-changes-dec-13.md)
+    swap('(b) the initial deposit is non-refundable;', () => '(b) plan payments already made are non-refundable;');
+    swap(' If Studio terminates without cause, Client receives a pro-rata refund of any unused deposit.', () => ` If Studio terminates without cause, Client receives a pro-rata refund of the plan payment for the rest of the current ${every}.`);
+    swap(/Agreement signed, deposit received,/g, () => 'Agreement signed, plan started,');
   } else {
     swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m, (hit) => `${hit}, then ${per}`);
-    swap(' The site goes live once the balance is received.', (hit) => `${hit} Then the ${label} is ${per}, paid each ${every} from when it starts.`);
-    swap(' The site goes live once every part due by launch is received.', (hit) => `${hit} Then the ${label} is ${per}, paid each ${every} from when it starts.`);
+    swap(' The site goes live once the balance is received.', (hit) => `${hit} Then ${the} is ${per}, paid each ${every} from when it starts.`);
+    swap(' The site goes live once every part due by launch is received.', (hit) => `${hit} Then ${the} is ${per}, paid each ${every} from when it starts.`);
   }
   return { text: out, changed };
 }

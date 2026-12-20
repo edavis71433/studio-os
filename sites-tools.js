@@ -290,7 +290,7 @@
     const facts=[['Address',f.address?String(f.address).replace(/^https?:\/\//,''):'Not live yet'],['Live since',f.live_since?day(f.live_since):'Not yet'],['Domain renews',f.domain_expires_at?day(f.domain_expires_at)+(f.domain_registrar?' · with '+f.domain_registrar:''):(f.domain?'Not known':'No domain of their own')]];
     const files=(d.files||[]);
     show('kitDlg',`<h3 id="kitDlg-h">Hand-over kit for ${esc(nameOf(KIT.site))}</h3>
-      <p class="lead">What ${esc(who)} sees under Help in their portal: who to call, how to do the everyday things, and the facts of their website.</p>
+      <p class="lead">What ${esc(who)} sees under Ask in their portal: who to call, how to do the everyday things, and the facts of their website.</p>
       <div class="sub">Who to call</div>
       <div class="grid2"><div><label for="kt-name">Name</label><input id="kt-name" maxlength="80" value="${esc(k.contact.name)}"${ro}></div><div><label for="kt-phone">Phone</label><input id="kt-phone" maxlength="40" value="${esc(k.contact.phone)}"${ro}></div>
       <div><label for="kt-email">Email</label><input id="kt-email" type="email" maxlength="254" value="${esc(k.contact.email)}"${ro}></div><div><label for="kt-hours">When to reach you</label><input id="kt-hours" maxlength="120" placeholder="Weekdays 9 to 5" value="${esc(k.contact.hours)}"${ro}></div></div>
@@ -321,13 +321,13 @@
       const r=await apiSend('PUT','/agency/sites/'+encodeURIComponent(KIT.site)+'/kit',k).catch(()=>null);BUSY=false;
       if(!r||!r.ok){b.disabled=false;b.textContent='Save';toast(say(r,'That didn’t save — please try again.'),true);return;}
       KIT.kit=r.body.data.kit;KIT.data.saved=true;KIT.data.kit=KIT.kit;paintKit('#kt-save');refresh(KIT.site);
-      toast(KIT.kit.shown?'Saved. It’s in their portal under Help.':'Saved. It isn’t in their portal until you switch it on.');
+      toast(KIT.kit.shown?'Saved. It’s in their portal under Ask.':'Saved. It isn’t in their portal until you switch it on.');
     });
     const em=$('kt-tell');if(em)em.addEventListener('click',async()=>{
       if(BUSY)return;BUSY=true;em.disabled=true;em.textContent='Sending…';
       const r=await apiSend('POST','/agency/sites/'+encodeURIComponent(KIT.site)+'/kit/email',{}).catch(()=>null);BUSY=false;
       if(!r||!r.ok){em.disabled=false;em.textContent='Tell them it’s ready';toast(say(r,'That didn’t send — please try again.'),true);return;}
-      KIT.kit=r.body.data.kit;paintKit('#kt-save');refresh(KIT.site);toast('Sent. They’ll find it under Help in their portal.');
+      KIT.kit=r.body.data.kit;paintKit('#kt-save');refresh(KIT.site);toast('Sent. They’ll find it under Ask in their portal.');
     });
   }
   function kitNote(d,k){

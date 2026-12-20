@@ -264,9 +264,11 @@ ok('portal: the Home headline is the time-of-day greeting, in the studio-coloure
   && portal.includes('class="phero" id="home-hero"')
   && portal.includes('Here’s where your website and projects stand.')
   && portal.includes('Everything your studio shares with you, in one place.'));
-ok('portal (item 179): the website card leads Home — its slot precedes the Needs-you queue',
-  /id="home-website" hidden[\s\S]*id="home-needs"/.test(portal)
-  && !/id="home-needs"[\s\S]*id="home-website"/.test(portal));
+// builder item 803 (Figma 2:519): what needs them comes first; this month's website card follows the projects in the
+// page's own order (a computer still shows it beside them), and the website's line leads from the band
+ok('portal (builder 803): Needs you comes before this month’s website card in the page’s order',
+  /id="home-needs"[\s\S]*homeDoHtml\(\)[\s\S]*id="home-website" hidden/.test(portal)
+  && !/id="home-website" hidden[\s\S]*id="home-needs"/.test(portal));
 ok('portal (item 179): the at-a-glance strip is GONE — the heading carries the queue\'s own count instead',
   !portal.includes('home-glance') && !portal.includes('glanceTiles(') && !portal.includes('function glanceData(')
   && portal.includes("nh.textContent='Needs you'+(items.length?' · '+items.length:'')"));

@@ -44,24 +44,42 @@
     var $ = function (id) { return document.getElementById(id); };
     function studioName() { var s = PF && PF.studio(); return s ? s.name : ''; }
     function hidePlain() { $('plainWrap').hidden = true; }
+    // Builder item 808, the portal's part (Dec 19): the button opened the sign-in page even for someone signed in to
+    // their portal in this browser, and a sign-in then landed on Home, not the invoice. Signed in here (the portal
+    // keeps its sign-in under 'dds-client-auth', client.html's own storage key), it opens their Invoices at once.
+    // Otherwise it opens the sign-in page, and the sign-in lands on their Invoices: the way back client.html keeps
+    // through a sign-in ('dds-portal-return', its keepReturn), written as the button is pressed.
+    var signedInHere = (function () { try { var s = JSON.parse(localStorage.getItem('dds-client-auth') || 'null'); return !!(s && typeof s.refresh_token === 'string' && s.refresh_token); } catch (e) { return false; } })();
+    function portalButton(cta, what) {
+      if (signedInHere) { cta.textContent = 'See ' + what + ' in your portal →'; cta.href = '/client.html#invoices'; return; }
+      cta.textContent = 'Sign in to see ' + what + ' →';
+      cta.href = '/portal.html';
+      cta.addEventListener('click', function () { try { localStorage.setItem('dds-portal-return', JSON.stringify({ tab: 'invoices', at: Date.now() })); } catch (e) { /* the sign-in still opens the portal */ } });
+    }
+    if (signedInHere) { $('cta').textContent = 'Open your portal →'; $('cta').href = '/client.html'; }
     function paidWords(who, signin) {
       return (who ? who + ' is told right away, and your' : 'Your') + ' invoice shows as paid as soon as Stripe confirms it, usually within a minute.' +
         (signin ? ' Your Invoices tab will show it too.' : ' There’s nothing else to do.');
     }
+    // Sales item 350 (money-r10's server, GET /public/pay/thanks state): a bank payment still settling is on its
+    // way, not received. It takes a few business days; 'paid' and 'open' (a card, confirmed within a minute) read as before.
+    var settling = false;
+    function settlingWords(signin) { return 'Your invoice shows as paid once it lands.' + (signin ? ' Your Invoices tab will show it too.' : ' There’s nothing else to do.'); }
     if (q.get('kind') === 'audit' && PF) PF.paint({ name: 'Davis Digital Studio' });   // an audit buyer is the platform's own customer
     (function () {
       var id = q.get('paid') || '';
       if (!/^[0-9a-zA-Z-]{1,64}$/.test(id)) return;
       hidePlain();
       var cta = $('cta');
-      cta.textContent = 'Sign in to see your invoice →';
-      cta.href = '/portal.html';
-      var remembered = !!(PF && PF.remembered());
+      portalButton(cta, 'your invoice');   // builder 808
+      var remembered = signedInHere || !!(PF && PF.remembered());
       cta.hidden = !remembered;   // a remembered studio was left by a sign-in, so this payer has one
+      // signin: this browser's memory until the server answers, then the server's word alone. PR 718 review: a browser
+      // signed in to another client's portal must not be told this payer's invoice is in "your portal".
       var paintWords = function (signin) {
         var who = studioName();
-        if (who) document.title = 'Payment received | ' + who;
-        $('sub').textContent = paidWords(who, signin);
+        if (who || settling) document.title = (settling ? 'Payment on its way' : 'Payment received') + (who ? ' | ' + who : '');
+        $('sub').textContent = settling ? settlingWords(signin) : paidWords(who, signin);
         cta.hidden = !signin;
       };
       paintWords(remembered);
@@ -79,6 +97,12 @@
             $('facts').hidden = false;
           }
           $('receipt').textContent = typeof d.receipt_to === 'string' && d.receipt_to ? 'Receipt sent to ' + d.receipt_to + '.' : 'You’ll get a receipt by email.';
+          if (d.state === 'processing') {   // sales item 350: on its way, not received
+            settling = true;
+            $('h').textContent = 'Thank you. Your payment is on its way.';
+            $('receipt').textContent = 'Bank payments take a few business days to arrive. You’ll get a receipt by email when it lands.';
+            var big = $('facts').querySelector('.pf-big span'); if (big) big.textContent = 'On its way';
+          }
           paintWords(d.signin === true);
         })
         .catch(function () { /* the page already reads fine without the answer */ });
@@ -93,8 +117,7 @@
       $('receipt').textContent = 'Your card went through securely via Stripe.';
       // sales item 129: it used to promise Stripe's receipt for every charge, and Stripe's receipts are off
       $('sub').textContent = (who ? who + ' is told right away. ' : '') + 'Stripe charges it on the same day each time. You can see every charge, change the card and cancel it under Invoices in your workspace.';
-      $('cta').textContent = 'Sign in to see your retainer →';
-      $('cta').href = '/portal.html';
+      portalButton($('cta'), 'your retainer');   // builder 808
       hidePlain();
     })();
     (function () {

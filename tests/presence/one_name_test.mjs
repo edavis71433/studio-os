@@ -38,7 +38,8 @@ for (const [file, olds] of CHECKS) {
 const presence = editorSource();
 ok('Edit mode’s past-versions button says Versions', /data-dcmode="timewarp"[^>]*><span class="dc-dk-l">Versions<\/span><\/button>/.test(presence));   // the dock item: an icon is drawn in front of the word at run time
 ok('the phone dock’s button is named for the sheet it opens', /data-tab="sections" aria-pressed="false">Sections<\/button>/.test(presence) && /<h2>Sections<\/h2>/.test(presence));
-ok('Find anything takes the places’ names from the menu', /function findPlaces\(\) \{\s*return SITE_TABS\.filter/.test(presence) && /\["design", "Edit site"\]/.test(presence));
+// builder item 800: Overview left the menu (Website itself opens it), so Find names it Website, then the menu's own names
+ok('Find anything takes the places’ names from the menu', /function findPlaces\(\) \{[^}]*?return \[\["today", "Website"\]\]\.concat\(SITE_TABS\.filter/.test(presence) && /\["design", "Edit site"\]/.test(presence));
 
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);

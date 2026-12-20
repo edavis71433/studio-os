@@ -373,11 +373,11 @@ async function openHelp(page: Page, kit: unknown) {
     '/client/faq': { data: { html: '', faq: { items: [] } } },
     '/client/kit': kit,
   } });
-  await page.goto('/client.html#help');
-  await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible();
+  await page.goto('/client.html#ask');   // builder 803: the portal's Help is Ask
+  await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible();
 }
 
-test.describe('The kit under Help in the client’s portal (item 176)', () => {
+test.describe('The kit under Ask in the client’s portal (item 176)', () => {
   test('who to call (call and email), their website, how-tos, videos and files — above the help articles', async ({ page }) => {
     await openHelp(page, KIT);
     const kit = page.locator('#sec-kit');
@@ -395,7 +395,7 @@ test.describe('The kit under Help in the client’s portal (item 176)', () => {
     await noSideScroll(page);
   });
 
-  test('no kit: Help is as it was', async ({ page }) => {
+  test('no kit: Ask is as it was', async ({ page }) => {
     await openHelp(page, { data: null });
     await expect(page.locator('#sec-kit')).toHaveCount(0);
     await expect(page.locator('#faqSearch')).toBeVisible();

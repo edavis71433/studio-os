@@ -168,7 +168,7 @@ test.describe('the record page (crm.html)', () => {
     await page.goto(`/crm.html?client=${CLIENT}`);
     await expect(page.locator('#pathwrap').getByRole('link', { name: 'Convert to customer →' })).toHaveAttribute('href', `/pipeline.html?deal=${DEAL}&client=`);
     await expect(page.locator('#markComplete')).toHaveCount(0);
-    await expect(page.locator('#pathwrap .sn-fact')).toHaveText('They’ve signed. Convert them to a customer to start the project.');
+    await expect(page.locator('#pathwrap .sn-fact')).toHaveText('They’ve signed. Start building: their project, and what else you tick.');   // round ten (builder item 808): Convert is Start building
     await installApp(page, { api: API({ [`/sales/deals/${DEAL}`]: dealRead({ deal: { ...DEAL_ROW, stage: 'won', converted_client_id: 'cl-1' }, contracts: [signed] }) }) });
     await page.goto(`/crm.html?client=${CLIENT}`);
     await expect(page.locator('#pathwrap .pstep').first()).toBeVisible();
@@ -384,7 +384,8 @@ test.describe('pipeline.html, as the record\'s partner', () => {
     await page.goto(`/pipeline.html?deal=${DEAL7}&embed=1&dtab=billing`);
     await page.evaluate(() => { (window as unknown as { __stay: number }).__stay = 1; });
     await page.locator('#convert').click();
-    await page.locator('#convYes').click();
+    await page.locator('#startDlg #st-inv').uncheck();   // round ten (builder item 808): Start building is the one box; nobody emailed here
+    await page.locator('#startDlg #st-go').click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __msgs: Array<{ type?: string }> }).__msgs.filter((m) => m && m.type === 'dds-deal-converted')))
       .toEqual([{ type: 'dds-deal-converted', project_id: 'p-new', site_id: CUSTOMER_SITE, client_id: 'c-marlow' }]);
     // it stays: the same document (no reload, no navigation), still embedded, still on the deal
@@ -406,9 +407,10 @@ test.describe('pipeline.html, as the record\'s partner', () => {
     });
     await page.goto(`/pipeline.html?deal=${DEAL7}&dtab=billing`);
     await page.locator('#convert').click();
-    await page.locator('#convYes').click();
+    await page.locator('#startDlg #st-inv').uncheck();   // round ten (builder item 808): Start building is the one box
+    await page.locator('#startDlg #st-go').click();
     await expect.poll(() => converted).toBe(true);
-    await expect(page.locator('.dds-toast')).toContainText('Converted');
+    await expect(page.locator('#startDlg #st-done')).toContainText('is your customer');
     expect(await page.evaluate(() => (window as unknown as { __msgs: Array<{ type?: string }> }).__msgs.filter((m) => m && m.type === 'dds-deal-converted'))).toEqual([]);
     expect(writes).toEqual([`POST /sales/deals/${DEAL7}/convert`]);
   });

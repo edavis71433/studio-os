@@ -512,6 +512,14 @@ function recurringRow(meta: { recurring?: { label: string; cents: number; every:
   const r = meta?.recurring;
   return r ? `<tr class="sub"><td style="color:var(--soft)">${esc('Then: ' + (r.label || 'Ongoing'))}</td><td style="color:var(--soft)">${esc(money(r.cents, currency) + (r.every === 'year' ? ' a year' : ' a month'))}</td></tr>` : '';
 }
+/** Sales item 329 (Dec 14 live check): a proposal priced only by the month or year, with nothing to pay
+ *  once: its plan, which its copy and PDF lead with ("$19.99 a month"), never "Total $0.00". null when
+ *  there is a one-time total, or no plan. Pure. */
+export function planOnlyOf(meta: { recurring?: { label?: string; cents?: number; every?: string } | null } | null | undefined, totalCents: number): { label: string; words: (currency: string) => string } | null {
+  const r = meta?.recurring;
+  if (!r || !(Number(r.cents) > 0) || totalCents > 0) return null;
+  return { label: String(r.label || 'The plan'), words: (currency: string) => money(r.cents, currency) + (r.every === 'year' ? ' a year' : ' a month') };
+}
 function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | undefined, o: { docLabel: string; heading: string; note: string; pill?: string; details?: string[] }, ctx?: DocContext | null): string {
   const brand = brandOf(brandIn);
   // Unpack the real line items from the reserved discount/tax meta, then recompute
@@ -521,8 +529,10 @@ function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | und
   const t = computeProposalTotals(items, meta);
   // Nov 10 review (G11): a line's amount by the total's own rule (subtotalOf), so a
   // quantity-0 line reads "× 0" and $0.00 instead of a price the total never counted.
+  const only = planOnlyOf(meta, t.total_cents);   // sales item 329: a plan with nothing to pay once leads with the plan
   const rows = items.length
     ? items.map((i) => `<tr><td>${esc(i.label)}${i.qty !== 1 ? ` <span style="color:var(--soft)">× ${i.qty}</span>` : ''}</td><td>${esc(money(subtotalOf([i]), currency))}</td></tr>`).join('')
+    : only ? `<tr><td>${esc(only.label)}</td><td>${esc(only.words(currency))}</td></tr>`
     : `<tr><td colspan="2" style="color:var(--soft)">No line items.</td></tr>`;
   // Show the breakdown ONLY when a discount or tax applies; otherwise the total
   // is the subtotal and one clean Total line is all that's honest to print.
@@ -541,11 +551,11 @@ function renderLineItemsDocument(p: any, brandIn: Partial<DocBrand> | null | und
   const parties = (from.length || partyLines(ctx?.billTo).length || o.details?.length) ? `<div class="parties">${partyBox('From', from)}${partyBox('Prepared for', partyLines(ctx?.billTo))}${o.details?.length ? partyBox('Details', o.details) : ''}</div>` : '';
   const body = `${parties}
     <div class="lbl" style="margin-bottom:8px">What’s included</div>
-    <table><tbody>${rows}${breakdown}<tr class="total"><td>Total</td><td>${esc(money(t.total_cents, currency))}</td></tr>${recurringRow(meta, currency)}</tbody></table>
+    <table><tbody>${rows}${breakdown}<tr class="total"><td>Total</td><td>${esc(only ? only.words(currency) : money(t.total_cents, currency))}</td></tr>${only ? '' : recurringRow(meta, currency)}</tbody></table>
     ${partsHtml}
     ${p?.terms ? `<div class="hr"></div><div class="lbl" style="margin-bottom:8px">Good to know</div><p class="terms">${esc(p.terms)}</p>` : ''}
     <p class="note">${esc(o.note)}</p>`;
-  const total = money(t.total_cents, currency);
+  const total = only ? only.words(currency) : money(t.total_cents, currency);
   const aside = `<div class="lbl">Total</div><div class="n">${esc(total)}</div>${parts ? `<p>${esc(`Paid in ${parts.length} parts.`)}</p>` : ''}${ctx?.pdfUrl ? pdfButton('Download PDF') : `<button type="button" class="btn" onclick="window.print()">Print</button>`}`;
   return shell({ title: `${o.heading} — ${brand.name}`, brand, kickerHtml: kicker(`<div class="doclabel">${esc(o.docLabel)}</div>`, forWhomOf(ctx)), heading: o.heading, figure: { label: 'Total', amount: total, pillHtml: o.pill }, bodyHtml: body, asideHtml: aside, pdfUrl: ctx?.pdfUrl, pdfName: ctx?.pdfName });
 }

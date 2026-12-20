@@ -95,7 +95,7 @@ const BARE = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', n
 // {{token}} in a document they're asked to sign. That hand-mirror, and the
 // shipped agreement text, are pinned here.
 {
-  const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url));
+  const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url)) + '\n' + Deno.readTextFileSync(new URL('../../agreement-kit.js', import.meta.url));   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   ok('pipeline.html mirrors the filler (docPlaceholderValues + fillDocPlaceholders)', /function docPlaceholderValues\(/.test(pipe) && /const fillDocPlaceholders=/.test(pipe));
   ok('the mirror covers every token the server fills', PLACEHOLDER_TOKENS.every((t) => new RegExp(`${t}:`).test(pipe)));
   ok('the mirror degrades identically ([project fee] / [50% deposit] / [50% balance])', /\[project fee\]/.test(pipe) && /\[50% deposit\]/.test(pipe) && /\[50% balance\]/.test(pipe));
@@ -172,7 +172,7 @@ const BARE = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', n
 // but-name-present, zero/null, and an amount past the thousands separators.
 // (Extraction idiom: design_studio_test.mjs — brace-match the source, new Function.)
 {
-  const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url));
+  const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url)) + '\n' + Deno.readTextFileSync(new URL('../../agreement-kit.js', import.meta.url));   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   // `function NAME(...) {...}` — brace-match from its start
   const fn = (name) => {
     const start = pipe.indexOf('function ' + name + '(');

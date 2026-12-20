@@ -622,7 +622,7 @@
     <div class="swrow" id="reportAiRow">
       <button type="button" class="sw" role="switch" id="sw-ai" aria-checked="false" aria-labelledby="sw-ai-l" aria-describedby="aiHow aiCost"></button>
       <div class="t"><b id="sw-ai-l">Check AI answers every month</b>
-        <div class="how" id="aiHow">On the 1st of each month, asks Claude this client’s questions with a web search and keeps what it said, for their Search tab and their report. Nothing runs while this is off.</div>
+        <div class="how" id="aiHow">On the 1st of each month, asks Claude this client’s questions with a web search and keeps what it said, for their Google tab and their report. Nothing runs while this is off.</div>
         <div class="how" id="aiCost"></div>
         <div class="how" id="aiLast"></div></div>
     </div>
@@ -763,7 +763,7 @@
        the top of their Help. Each saves on its own (GET /agency/portal/pages, PUT and DELETE
        /agency/portal/pages/:id and /agency/portal/links/:id). Drawn in Figma first. -->
   <section class="card" id="portalPages" aria-labelledby="portalPagesHead" hidden>
-    <div class="card-h"><h2 id="portalPagesHead" tabindex="-1">Pages for your clients</h2><span class="hint">Each page shows at the top of your clients’ Help; one can sit on their Home too. Quick links go in their menu.</span></div>
+    <div class="card-h"><h2 id="portalPagesHead" tabindex="-1">Pages for your clients</h2><span class="hint">Each page shows at the top of your clients’ Ask page; one can sit on their Home too. Quick links go in their menu.</span></div>
     <div id="portalPageRows"></div>
     <div class="row pgacts"><button type="button" class="btn sm primary" id="portalNewPage">New page</button></div>
     <div class="plabel">Quick links · up to 6</div>
@@ -1210,22 +1210,23 @@ function spySections() {
 const ROLE_WORD = { owner: 'Owner', admin: 'Admin', account_manager: 'Account manager', content_strategist: 'Content strategist', designer: 'Designer', developer: 'Developer', support: 'Support', readonly: 'Read only' };
 // builder item 220: each studio role in one sentence, in the server's words (agency/auth.ts
 // STUDIO_ROLE_WORDS, kept the same by tests/presence/designer_role_test.mjs), with what it reaches:
-// opening a client (lib/scope.ts asks bulk_publish), the team and the brand (manage_members), the plan
+// opening a client (lib/scope.ts asks bulk_publish), the team and the brand (manage_members), the plan, and
+// builder 783f: the studio's own website and back office, its home (lib/site_roles.ts homeSeatRole, 783d)
 const STUDIO_ROLES = {
-  owner: { sees: 'Sees everything: every client, the team, the brand and your plan.', opens: 1, team: 1, plan: 1 },
-  admin: { sees: 'Opens every client and runs the team and the brand; only the owner sees your plan.', opens: 1, team: 1, plan: 0 },
-  account_manager: { sees: 'Opens every client to work on their site, records and messages, and publishes; can’t change the team or the brand.', opens: 1, team: 0, plan: 0 },
-  content_strategist: { sees: 'Sees your client list, notes and what’s waiting, and prepares changes for approval; can’t open a client.', opens: 0, team: 0, plan: 0 },
-  designer: { sees: 'Sees your client list and notes, and works only on the sites you add them to as Designer.', opens: 0, team: 0, plan: 0 },
-  developer: { sees: 'Sees your client list and notes, and prepares add-ons for approval; can’t open a client.', opens: 0, team: 0, plan: 0 },
-  support: { sees: 'Sees your client list and leaves notes; can’t open a client or change anything.', opens: 0, team: 0, plan: 0 },
-  readonly: { sees: 'Sees your client list and nothing else.', opens: 0, team: 0, plan: 0 },
+  owner: { sees: 'Sees everything: every client, the team, the brand and your plan.', opens: 1, team: 1, plan: 1, home: 1 },
+  admin: { sees: 'Opens every client and the studio’s own website and back office, and runs the team and the brand; only the owner sees your plan.', opens: 1, team: 1, plan: 0, home: 1 },
+  account_manager: { sees: 'Opens every client to work on their site, records and messages, and works in the studio’s own pipeline, customers, invoices and inbox; can’t delete there, or change the team or the brand.', opens: 1, team: 0, plan: 0, home: 1 },
+  content_strategist: { sees: 'Sees your client list, notes and what’s waiting, and prepares changes for approval; can’t open a client.', opens: 0, team: 0, plan: 0, home: 0 },
+  designer: { sees: 'Sees your client list and notes, and works only on the sites you add them to as Designer.', opens: 0, team: 0, plan: 0, home: 0 },
+  developer: { sees: 'Sees your client list and notes, and prepares add-ons for approval; can’t open a client.', opens: 0, team: 0, plan: 0, home: 0 },
+  support: { sees: 'Sees your client list and leaves notes; can’t open a client or change anything.', opens: 0, team: 0, plan: 0, home: 0 },
+  readonly: { sees: 'Sees your client list and nothing else.', opens: 0, team: 0, plan: 0, home: 0 },
 };
 function whoSeesHtml() {
   const mk = (on) => `<span class="mk${on ? ' y' : ''}" aria-label="${on ? 'Yes' : 'No'}">${on ? '✓' : '✕'}</span>`;
-  const rows = Object.keys(ROLE_WORD).map((k) => { const r = STUDIO_ROLES[k]; return `<tr data-role="${esc(k)}"><td><b>${esc(ROLE_WORD[k])}</b><span class="s">${esc(r.sees)}</span></td><td data-label="Opens a client">${mk(r.opens)}</td><td data-label="Team and brand">${mk(r.team)}</td><td data-label="Your plan">${mk(r.plan)}</td></tr>`; }).join('');
-  return '<h3 id="whoSeesHead">Who sees what</h3><table aria-labelledby="whoSeesHead"><thead><tr><th scope="col">Role</th><th scope="col">Opens a client</th><th scope="col">Team and brand</th><th scope="col">Your plan</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-    '<p class="note">Inside a client, each person also holds whatever seat that client gave them; a Designer seat there means the website only.</p>';
+  const rows = Object.keys(ROLE_WORD).map((k) => { const r = STUDIO_ROLES[k]; return `<tr data-role="${esc(k)}"><td><b>${esc(ROLE_WORD[k])}</b><span class="s">${esc(r.sees)}</span></td><td data-label="Opens a client">${mk(r.opens)}</td><td data-label="Team and brand">${mk(r.team)}</td><td data-label="Studio’s own pages">${mk(r.home)}</td><td data-label="Your plan">${mk(r.plan)}</td></tr>`; }).join('');
+  return '<h3 id="whoSeesHead">Who sees what</h3><table aria-labelledby="whoSeesHead"><thead><tr><th scope="col">Role</th><th scope="col">Opens a client</th><th scope="col">Team and brand</th><th scope="col">Studio’s own pages</th><th scope="col">Your plan</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<p class="note">Inside a client, each person also holds whatever seat that client gave them; a Designer seat there means the website only. The studio’s own pages are its website and back office: Pipeline, Customers, Invoices and the Inbox.</p>';
 }
 function paintRolePick() {
   const box = $('rolePick'), sel = $('inv-role'); if (!box || !sel) return;
@@ -1932,7 +1933,7 @@ async function togglePart(k) {
   if (REPORT_BUSY || !REPORT_READ) return;
   const d = REPORT || {};
   if (k === 'ai' && !d.ai_checks) { toast('Switch on “Check AI answers every month” below to put AI answers in the report.', true); return; }
-  if (k === 'maps' && !d.maps_on) { toast('Switch the map rank grid on from this client’s Search tab to put it in the report.', true); return; }
+  if (k === 'maps' && !d.maps_on) { toast('Switch the map rank grid on from this client’s Google tab to put it in the report.', true); return; }
   const off = new Set(d.parts_off || []);
   const words = (Array.isArray(d.parts) && d.parts.length ? d.parts.map((p) => p.key) : REPORT_PARTS.map((p) => p[0]));
   if (off.has(k)) off.delete(k); else off.add(k);
@@ -2822,7 +2823,7 @@ function paintSignIn() {
   $('portalSignInRows').innerHTML =
     row('code', 'Emailed code', 'Always on, so nobody is locked out.', true, true, 'Always on') +
     row('google', 'Google', gReady ? 'Shows “Continue with Google” on your clients’ sign-in page.' : 'Not available yet: Google sign-in needs a one-time set-up for Studio OS first.', si.google && gReady, locked || !gReady || PORTAL_BUSY.has('signin:google')) +
-    row('password', 'Password', 'Shows “Use a password instead” on your clients’ sign-in page, and Change password in their Help. Off, both are hidden; a password someone already set still works.', si.password, locked || PORTAL_BUSY.has('signin:password'));   // item 281: the switch hides the option, it doesn’t refuse a password
+    row('password', 'Password', 'Shows “Use a password instead” on your clients’ sign-in page, and Change password on their Account page. Off, both are hidden; a password someone already set still works.', si.password, locked || PORTAL_BUSY.has('signin:password'));   // item 281: the switch hides the option, it doesn’t refuse a password
   $('portalSignInRows').querySelectorAll('[data-signin="google"] .sw, [data-signin="password"] .sw').forEach((b) => b.addEventListener('click', () => {
     if (b.getAttribute('aria-disabled') === 'true') return;
     saveSignIn(b.id.replace('sw-si-', ''), b.getAttribute('aria-checked') !== 'true');
@@ -2966,7 +2967,7 @@ async function savePage() {
   btn.disabled = false;
   if (!r.ok || !r.body || !r.body.data) { $('pgErr').textContent = nice(r.body, 'That didn’t save. Try again in a moment.'); return false; }
   PAGESET.pages = r.body.data.pages; PAGESET.links = r.body.data.links; PG_EDIT.saved = true;
-  paintPortalPages(); closeDlg($('pageDlg')); toast('Saved. It’s at the top of their Help.');
+  paintPortalPages(); closeDlg($('pageDlg')); toast('Saved. It’s at the top of their Ask page.');
   return true;
 }
 async function seePage() {

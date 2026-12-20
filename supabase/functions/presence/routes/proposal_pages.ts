@@ -17,7 +17,7 @@ import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { splitLineItems, packLineItems, subtotalOf, normalizeProposalMeta, type ProposalMeta } from '../lib/sales_lifecycle.ts';
 import { normalizeSchedule } from '../lib/proposal_schedule.ts';
-import { normalizePage, readPage, seedPage, pickServices, pageFromLines, defaultChoice, choiceLines, DESIGN_INFO, SECTION_NAMES, type ProposalPage, type SeedInput } from '../lib/proposal_page.ts';
+import { normalizePage, readPage, seedPage, pickServices, pageFromLines, defaultChoice, lineItemsFor, DESIGN_INFO, SECTION_NAMES, type ProposalPage, type SeedInput } from '../lib/proposal_page.ts';
 import { signThumb, signOriginal } from '../lib/media.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { studioZone } from '../lib/studio_clock.ts';
@@ -116,8 +116,10 @@ export async function handleProposalPagePut(req: Request, site: SiteRow, id: str
     tax_pct: b?.tax_pct !== undefined ? (bodyMeta.tax_pct ?? null) : (prior.tax_pct ?? null),
     revised_from: prior.revised_from ?? null, schedule: sch.parts,
   };
-  const items = choiceLines(n.page, defaultChoice(n.page));
-  const patch: Record<string, unknown> = { page: n.page, line_items: packLineItems(items, meta), subtotal_cents: subtotalOf(items), title: n.page.cover.title || 'Proposal' };
+  // sales item 329: the lines keep the plan the starting package is paid by (each month or year), as the
+  // accept does; without it a proposal priced only by the month read $0 everywhere while it was out
+  const li = lineItemsFor(n.page, defaultChoice(n.page), packLineItems([], meta));
+  const patch: Record<string, unknown> = { page: n.page, line_items: li.line_items, subtotal_cents: subtotalOf(li.items), title: n.page.cover.title || 'Proposal' };
   if (b?.terms !== undefined) patch.terms = String(b.terms ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, 5000);
   const up = await svc(`presence_proposals?id=eq.${id}&site_id=eq.${site.id}&status=eq.draft&deleted_at=is.null&select=id,title,line_items,subtotal_cents,terms,status,page`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok && missingColumnSignal(up.json, up.text, 'page')) return json(NEEDS_UPDATE, 503, cors);
@@ -138,9 +140,9 @@ export async function handleProposalPageCreate(req: Request, site: SiteRow, deal
   // sales item 275: from the deal's value, or the services ticked on Start (an older page sends neither)
   const start = b?.start === 'deal' ? 'deal' as const : Array.isArray(b?.packages) ? 'picked' as const : undefined;
   const page = seedPage({ ...facts, design: b?.design, services: b?.services === false ? [] : services, start, picked: start === 'picked' ? pickServices(services, b.packages) : undefined });
-  const items = choiceLines(page, defaultChoice(page));
+  const li = lineItemsFor(page, defaultChoice(page), []);   // sales item 329: with the starting package's plan, when it has one
   const ins = await svc('presence_proposals', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: site.id, deal_id: dealId, title: page.cover.title || 'Proposal', line_items: packLineItems(items, {}), subtotal_cents: subtotalOf(items), currency: 'usd', terms: '', status: 'draft', page }) });
+    body: JSON.stringify({ site_id: site.id, deal_id: dealId, title: page.cover.title || 'Proposal', line_items: li.line_items, subtotal_cents: subtotalOf(li.items), currency: 'usd', terms: '', status: 'draft', page }) });
   if (!ins.ok && missingColumnSignal(ins.json, ins.text, 'page')) return json(NEEDS_UPDATE, 503, cors);
   const row = rows(ins)[0];
   if (!ins.ok || !row) return json({ error: 'write_failed', message: 'Couldn’t start the proposal just now. Try again.' }, 502, cors);

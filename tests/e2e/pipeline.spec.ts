@@ -1446,13 +1446,13 @@ test.describe('deal drawer — signed fact, renewal hint, deposit mint', () => {
     // item 124: the fact the deal knows rides above the studio's note
     const guide = page.locator('#pathHost .stage-note .sn-fact');
     await expect(guide).toContainText('They’ve signed.');
-    await expect(guide).toContainText('Convert them to a customer');
+    await expect(guide).toContainText('Start building');   // round ten (builder item 808): Convert is Start building
     await expect(page.locator('#pathHost .stage-note')).not.toContainText('Get it signed');   // the contradiction is dead
     // the "Do next" is a live deep-link straight to the convert button
     await page.locator('#guideConvert').click();
     await expect(page.locator('#convert')).toBeFocused();
     // …and the stage to-do presets follow the fact too
-    await expect(page.locator('#dt-preset option', { hasText: 'Convert them to a customer' })).toHaveCount(1);
+    await expect(page.locator('#dt-preset option', { hasText: 'Start building' })).toHaveCount(1);
   });
 
   test('an UNSIGNED sent agreement keeps the current copy', async ({ page }) => {
@@ -2158,14 +2158,17 @@ test.describe('deal page — "Manage their access" carries the customer', () => 
     });
     await page.goto(`/pipeline.html?deal=${DEAL7}&dtab=billing`);
     await expect(accessLink(page)).toHaveCount(0);
-    await page.locator('#convert').click();
-    await page.locator('#convYes').click();
+    await page.locator('#convert').click();   // round ten (builder item 808): Start building, the one box
+    await page.locator('#startDlg #st-inv').uncheck();
+    await page.locator('#startDlg #st-go').click();
+    await page.locator('#startDlg #st-close').click();
     await expect(accessLink(page)).toHaveAttribute('href', `/sharing.html?client=${CUSTOMER_SITE}`);
   });
 
   // Builder item 615 (Eric, Nov 30): "it shouldnt auto create a site when i create a record unless i
   // indicate it". Convert saves the customer and their project, nothing more: no website, no email.
-  test('convert saves the customer with no website: the box and the toast say so, and the deal opens their profile', async ({ page }) => {
+  // Round ten (builder item 808): Convert is Start building, the one box: the ticks decide the rest.
+  test('convert saves the customer with no website: the box says so, and the deal opens their profile', async ({ page }) => {
     let converted = false;
     await installApp(page, { api: { ...API, [`/sales/deals/${DEAL7}/tasks`]: { data: [] } } });
     await page.route((u) => new RegExp(`/presence/sales/deals/${DEAL7}(/convert)?$`).test(u.pathname), (route) => {
@@ -2178,14 +2181,18 @@ test.describe('deal page — "Manage their access" carries the customer', () => 
         : contractDeal(SIGNED_NO_TERM)) });
     });
     await page.goto(`/pipeline.html?deal=${DEAL7}&dtab=billing`);
+    await expect(page.locator('#convWrap')).toContainText('Nothing is made or sent unless you tick it.');
     await page.locator('#convert').click();
-    await expect(page.locator('#convWrap')).toContainText('No website is made and nobody is emailed.');
+    const box = page.locator('#startDlg');
+    await expect(box.locator('#st-web')).not.toBeChecked();
     await expect(page.locator('#convPlan')).toHaveCount(0);   // no "what kind of work" choice: nothing is set up here
-    await page.locator('#convYes').click();
-    const toast = page.locator('.dds-toast').filter({ hasText: 'Converted' });
-    await expect(toast).toContainText('saved as your customer, with their project. No website was made and nobody was emailed.');
-    await expect(toast).not.toContainText('welcome email');
-    await expect(page.locator('#convSaved')).toHaveText('Saved as your customer. No website was made and nobody was emailed. Their profile has Create website, and Invite to their portal for when you’re ready.');
+    await box.locator('#st-inv').uncheck();
+    await box.locator('#st-go').click();
+    await expect(box.locator('#st-done')).toContainText('Nobody was emailed.');
+    await expect(box.locator('#st-done')).toContainText('No website was made.');
+    await expect(box).not.toContainText('welcome email');
+    await box.locator('#st-close').click();
+    await expect(page.locator('#convSaved')).toHaveText('Saved as your customer. No website was made and nobody was emailed. Their page has Start building, for their website and their portal invite when you’re ready.');
     await expect(page.locator('#openProfile')).toHaveAttribute('href', '/crm.html?client_id=c-marlow');
     await expect(accessLink(page)).toHaveCount(0);
   });
@@ -2200,9 +2207,10 @@ test.describe('deal page — "Manage their access" carries the customer', () => 
     });
     await page.goto(`/pipeline.html?deal=${DEAL7}&dtab=billing`);
     await page.locator('#convert').click();
-    await page.locator('#convYes').click();
-    await expect(page.locator('.dds-toast')).toContainText('so we asked them to accept you');
-    await expect(page.locator('#convYes')).toBeEnabled();
+    await page.locator('#startDlg #st-inv').uncheck();
+    await page.locator('#startDlg #st-go').click();
+    await expect(page.locator('#startDlg #st-err')).toContainText('so we asked them to accept you');
+    await expect(page.locator('#startDlg #st-go')).toBeEnabled();
     await expect(accessLink(page)).toHaveCount(0);
   });
 });
@@ -2281,7 +2289,7 @@ test.describe('deal page — one filled button per view', () => {
     await expect(page.locator('#wonInvoice')).toHaveClass(/ghost/);
     await expect(filledIn(page, '#detailInner')).toHaveCount(1);
     await expect(page.locator('#pathHost .pstep.done')).toHaveCount(4);   // every step done — but not terminal
-    await expect(page.locator('#dt-preset option')).toContainText(['Convert them to a customer']);   // the signed guidance's to-dos, not "Open their project"
+    await expect(page.locator('#dt-preset option')).toContainText(['Start building']);   // the signed guidance's to-dos, not "Open their project"
     await page.locator('#pathConvert').click();
     await expect(page.locator('#convert')).toBeFocused();
   });

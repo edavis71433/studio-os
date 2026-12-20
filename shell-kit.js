@@ -51,15 +51,51 @@
   var FN_REGION = 'us-west-2';
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function scopeId() { try { var v = new URLSearchParams(location.search).get('client') || ''; return UUID_RE.test(v) ? v : ''; } catch (_) { return ''; } }
+  // Builder 784a (people-r10): the studio this tab works in, pinned per tab by Switch studio (sessionStorage
+  // 'dds-studio'); none pinned is the server's default. Every call carries it as x-dds-studio, and the server
+  // checks it against the person's studios. A pin the server refuses (they left that team) is dropped, once.
+  // Builder 784b: a new tab starts in the studio this person used last on this device (localStorage
+  // 'dds-last-studio', theirs only), and a link with ?studio=<id> pins its tab once and leaves the address.
+  function subOf(jwt) { try { return JSON.parse(atob(String(jwt).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || ''; } catch (_) { return ''; } }
+  function studioPin(jwt) {
+    try {
+      var v = sessionStorage.getItem('dds-studio') || '';
+      if (UUID_RE.test(v)) return v.toLowerCase();
+      var last = JSON.parse(localStorage.getItem('dds-last-studio') || 'null');
+      if (jwt && last && last.uid && last.uid === subOf(jwt) && UUID_RE.test(String(last.id || ''))) { sessionStorage.setItem('dds-studio', String(last.id).toLowerCase()); return String(last.id).toLowerCase(); }
+    } catch (_) { /* storage may be denied */ }
+    return '';
+  }
+  function dropStudioPin() { try { if (!sessionStorage.getItem('dds-studio')) return false; sessionStorage.removeItem('dds-studio'); localStorage.removeItem('dds-last-studio'); return true; } catch (_) { return false; } }
+  try {
+    var linked = new URLSearchParams(location.search).get('studio') || '';
+    if (UUID_RE.test(linked)) {
+      sessionStorage.setItem('dds-studio', linked.toLowerCase());
+      var u = new URL(location.href); u.searchParams.delete('studio'); history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    }
+  } catch (_) { /* not in a page */ }
+  /** Builder 784b: Switch studio's pick. This tab works in that studio from now on (other tabs keep theirs), it is
+   *  remembered for the next tab and sign-in on this device, and its Home opens. */
+  window.ddsPickStudio = function (id, uid) {
+    if (!UUID_RE.test(String(id || ''))) return;
+    try {
+      sessionStorage.setItem('dds-studio', String(id).toLowerCase());
+      if (uid) localStorage.setItem('dds-last-studio', JSON.stringify({ uid: uid, id: String(id).toLowerCase() }));
+      for (var k in sessionStorage) if (String(k).indexOf('dds-ctx:') === 0) sessionStorage.removeItem(k);   // the menu and the context are the new studio's
+    } catch (_) { /* storage may be denied */ }
+    location.href = '/agency.html';
+  };
+  /** The studio this tab works in, for the few pages that send their own requests (presence-core.js). */
+  window.ddsStudioPin = function () { return studioPin(''); };
   // Builder item 799 (review of PR 715): a page's studio-only tab (data-studio-only, shell.css) shows once this is
-  // known to be a studio at its own level. The visit's kept sign-in context (shell.js keepContext, kept 30 minutes)
+  // known to be a studio at its own level (html.dds-studio-level; 'dds-studio' above is the pinned studio, another thing). The visit's kept sign-in context (shell.js keepContext, kept 30 minutes)
   // says so now, while the page is still being read, so it is there from the first paint; shell.js decides again.
   (function studioFromKept() {
     try {
       var auth = JSON.parse(localStorage.getItem('dds-portal-auth') || 'null'), uid = auth && auth.user && auth.user.id;
       var k = uid ? JSON.parse(sessionStorage.getItem('dds-ctx:' + uid + ':' + (scopeId() || '-')) || 'null') : null;
       var c = k && k.data, age = k ? Date.now() - Number(k.at) : -1;
-      if (c && age >= 0 && age <= 30 * 60000 && c.is_agency && !(c.scope && c.scope.site_id)) document.documentElement.classList.add('dds-studio');
+      if (c && age >= 0 && age <= 30 * 60000 && c.is_agency && !(c.scope && c.scope.site_id)) document.documentElement.classList.add('dds-studio-level');
     } catch (_) { /* the shell decides it when the context comes */ }
   })();
   function onBody(fn) {
@@ -117,6 +153,7 @@
     var h = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SUPABASE_KEY, 'x-dds-user-jwt': jwt, 'x-region': FN_REGION };
     var site = opts.scope !== undefined ? (opts.scope || '') : scopeId();
     if (site) h['x-dds-scope-site'] = site;   // none at all, not an empty one, for the studio's own book
+    var studio = studioPin(jwt); if (studio) h['x-dds-studio'] = studio;   // builder 784a: the studio this tab works in
     if (opts.headers) for (var k in opts.headers) if (opts.headers[k] != null) h[k] = opts.headers[k];
     var init = { method: opts.method || 'GET', headers: h };
     if (opts.body !== undefined && opts.body !== null) init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
@@ -131,6 +168,8 @@
         return r.json().catch(function () { return {}; }).then(function (b) {
           var out = { ok: r.ok, status: r.status, body: (b && typeof b === 'object') ? b : {} };
           if (r.status === 401 && jwt && (!out.body.error || out.body.error === 'unauthorized')) ranOut(out);
+          // builder 784a: the studio this tab was pinned to refused them: the pin goes, and the page opens the default
+          if (r.status === 403 && out.body.error === 'studio_denied' && dropStudioPin()) { try { location.reload(); } catch (_) { /* not in a page */ } }
           return out;
         });
       }, function (e) {
@@ -499,12 +538,19 @@
   // mountSiteNav). Its Analytics and Connections are pages of their own, so inside a
   // client those pages draw the same menu there too, their own item lit, instead of
   // the sidebar losing it. Each item is [view, label]; a named group folds.
+  // Builder item 800 (Figma 1:366, site-r10): Business details, where the hours are, comes first; Search is
+  // Google (it read like the search box above it), Content is "Services and blog" in the business's own word
+  // ("Menu and blog"), Analytics is Visitors, Styles is Look, and what was Site settings folds under More.
+  // Overview isn't listed: Website itself opens it. A fold's third part is its key (data-grp), which stays put
+  // when its words change; the views (data-view) and their #addresses are as they were.
   var SITE_MENU = [
-    [null, [['today', 'Overview'], ['pages', 'Pages'], ['styles', 'Styles'], ['media', 'Files'], ['search', 'Search']]],
-    ['Content', [['offerings', 'Menu'], ['faqs', 'Questions'], ['testimonials', 'Testimonials'], ['updates', 'Blog']]],
-    [null, [['bookings', 'Bookings'], ['reviews', 'Reviews'], ['analytics', 'Analytics']]],
-    ['Site settings', [['business', 'Business details'], ['domain', 'Domain & email'], ['history', 'Versions'], ['connections', 'Connections'], ['sharing', 'Sharing & access'], ['clientview', 'See the client’s view']]]
+    [null, [['business', 'Business details'], ['pages', 'Pages'], ['styles', 'Look'], ['search', 'Google']]],
+    ['Services and blog', [['offerings', 'Menu'], ['faqs', 'Questions'], ['testimonials', 'Testimonials'], ['updates', 'Blog']], 'Content'],
+    [null, [['bookings', 'Bookings'], ['reviews', 'Reviews'], ['analytics', 'Visitors']]],
+    ['More', [['media', 'Files'], ['domain', 'Domain & email'], ['history', 'Versions'], ['connections', 'Connections'], ['sharing', 'Sharing & access'], ['clientview', 'See the client’s view']], 'More']
   ];
+  // a fold's words: the content one says the site's own word for what it offers ("Menu and blog")
+  function groupWords(g, word) { return g[2] === 'Content' ? (word || 'Services') + ' and blog' : g[0]; }
   var SITE_PAGES = { analytics: '/analytics.html?view=website', connections: '/connections.html', sharing: '/sharing.html', clientview: '/client.html' };
   // the tabs about the business, not the website: a Designer never sees them (presence-core.js isBusinessTab)
   var BUSINESS_TABS = ['search', 'bookings', 'reviews', 'analytics', 'domain', 'connections', 'clientview'];
@@ -535,10 +581,10 @@
       nav = document.createElement('nav'); nav.id = 'siteMenu'; nav.className = 'menu site-menu'; nav.setAttribute('aria-label', 'Website sections');
       SITE_MENU.forEach(function (g) {
         var host = nav;
-        if (watch && g[0] === 'Content') return;
+        if (watch && g[2] === 'Content') return;
         if (g[0]) {
-          var fold = document.createElement('div'); fold.className = 'nav-fold';
-          var head = document.createElement('button'); head.type = 'button'; head.className = 'grp'; head.textContent = g[0]; head.setAttribute('aria-expanded', 'false');
+          var fold = document.createElement('div'); fold.className = 'nav-fold'; fold.setAttribute('data-grp', g[2] || g[0]);
+          var head = document.createElement('button'); head.type = 'button'; head.className = 'grp'; head.textContent = groupWords(g, offerWord(client)); head.setAttribute('aria-expanded', 'false');
           head.addEventListener('click', function () { var o = fold.classList.toggle('open'); head.setAttribute('aria-expanded', String(o)); });
           fold.appendChild(head); nav.appendChild(fold); host = fold;
         }
@@ -566,7 +612,7 @@
     var wait = new MutationObserver(function () { var sh = document.getElementById('dds-shell'); if (sh) { wait.disconnect(); startOn(sh); } });
     wait.observe(document.documentElement, { childList: true, subtree: true });
   }
-  window.ddsSiteMenu = { groups: SITE_MENU, href: siteMenuHref, mount: mountSiteMenu, word: offerWord };
+  window.ddsSiteMenu = { groups: SITE_MENU, href: siteMenuHref, mount: mountSiteMenu, word: offerWord, groupWords: groupWords };
 
   window.ddsTheirVoice = theirVoice;
   window.ddsAskReminders = askReminders;

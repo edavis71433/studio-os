@@ -217,10 +217,11 @@ const quiet = async (fn) => { const e = console.error, w = console.warn; console
   const idx = read('supabase/functions/presence/index.ts');
   // builder item 401: the seat is worked out in lib/who_asks.ts (remembered a minute) and stamped by index.ts
   const who = read('supabase/functions/presence/lib/who_asks.ts');
-  ok('who_asks: the studio check is asked first, with the person\'s own businesses as its fallback', /resolveScopedSite\(jwt, scopeReq, audit, \(id\) => resolveHeldBusiness\(jwt, principal, id\)\);/.test(who) && idx.includes('const answer = await resolveSeat(jwt, principal, req.headers.get(\'x-dds-scope-site\')'));
+  ok('who_asks: the studio check is asked first (in the studio this tab works in, builder 784a), with the person\'s own businesses as its fallback', /resolveScopedSite\(jwt, scopeReq, audit, \(id\) => resolveHeldBusiness\(jwt, principal, id\), String\(principal\.studioWant \|\| ''\)\);/.test(who) && idx.includes('const answer = await resolveSeat(jwt, principal, req.headers.get(\'x-dds-scope-site\')'));
   const heldBranch = who.slice(who.indexOf("if ('held' in sc) {"), who.indexOf('} else {', who.indexOf("if ('held' in sc) {")));
   ok('who_asks: a held business sets no studio scope and no client name', heldBranch.includes('seated = sc.held;') && !heldBranch.includes('scope =') && !heldBranch.includes('scopedName'));
-  ok('index: a seat is stamped in one place, for a client caller alone', idx.includes("if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };") && idx.split('principal.member =').length === 2 && who.includes("if (principal.kind === 'client') member = seated.member;"));
+  // builder 783d: and a seat on the studio's home by the team role, which holds platform staff on a studio's team to it too
+  ok('index: a seat is stamped in one place, for a client caller, or a home seat by the team role (builder 783d)', idx.includes("if (seat.member && (principal.kind === 'client' || seat.member.via === 'studio')) principal.member = { ...seat.member };") && idx.split('principal.member =').length === 2 && who.includes("if (principal.kind === 'client' || seated.member?.via === 'studio') member = seated.member;"));
   const scope = read('supabase/functions/presence/lib/scope.ts');
   ok('scope: only "not a studio", "a role that can\'t open clients" and "not your client" fall back to the person\'s own businesses', scope.includes("if (!pre.ok && held && (pre.reason === 'not_agency' || pre.reason === 'role' || pre.reason === 'unauthorized')) {"));
   ok('scope: a held answer must be the site that was asked for', scope.includes('if (own && own.site.id === requestedSiteId) return { ok: true, site: own.site, held: own };'));

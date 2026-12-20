@@ -137,7 +137,7 @@ ok('Project messages and support threads fold the quote (all three lists)', (pro
   ok('sales: all six studio→customer emails (proposal, the one-link send, invoice, retainer, signed copy, portal invite) carry the studio site', withSite === 6, `found ${withSite}`);
   ok('sales: no studio→customer send is left on the human reply-to', !/brand, \{ critical: true \}\)/.test(sales));
   // sales item 74: the invoice reminder always arrives now (critical), and still carries the site
-  ok('lifecycle: the invoice reminder and the proposal/agreement reminder carry the site', /brand, \{ critical: true, asBusiness: true, siteId: inv\.site_id(?:, keep: 'money')? \}\)\.catch/.test(lifecycle) && /brand, \{ siteId: doc\.site_id, asBusiness: true \}\)\.catch/.test(lifecycle));
+  ok('lifecycle: the invoice reminder and the proposal/agreement reminder carry the site', /brand, \{ critical: true, asBusiness: true, siteId: inv\.site_id(?:, keep: 'money')? \}\)\.catch/.test(lifecycle) && /brand, \{ siteId: doc\.site_id, asBusiness: true(?:, result: \w+)? \}\)\.catch/.test(lifecycle));   // PR 712 review M3: it reports what became of it
   ok('operator alerts still never carry siteId (Eric replying to his own alert must not post into a client thread)',
     /await sendEmail\(to, `\$\{headline\}`\.slice\(0, 180\), html, brand, \{ critical: true \}\)/.test(bridge));   // builder 708: the answer is kept, to give the mark back
 }

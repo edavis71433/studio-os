@@ -95,7 +95,7 @@ const ask = async (q) => {
   ok('…the receipt address masked (the deal\'s contact), and the raw address nowhere in the answer', d.receipt_to === 'm•••@juniperfloral.com' && !r.text.includes('maria@') && !r.text.includes('owner@'));
   ok('…and a sign-in, because the customer\'s contact has an auth user', d.signin === true);
   ok('the answer is never cached', r.cache === 'private, no-store');
-  ok('the answer carries nothing else (no ids, no status, no site)', Object.keys(d).sort().join(',') === 'amount,invoice_title,receipt_to,signin,studio' && Object.keys(d.studio).sort().join(',') === 'accent,contact,logo_url,name');
+  ok('the answer carries nothing else (no ids, no site; sales item 350: whether it is paid, so the page thanks a bank payment still on its way truly)', Object.keys(d).sort().join(',') === 'amount,invoice_title,paid,receipt_to,signin,state,studio' && Object.keys(d.studio).sort().join(',') === 'accent,contact,logo_url,name');
   ok('…and the studio\'s own contact for the footer line', d.studio.contact?.email === 'hello@juniperfloral.com' && d.studio.contact?.phone === '(818) 555-0142');
 }
 {

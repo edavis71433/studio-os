@@ -301,8 +301,8 @@
   .nbody{flex:1 1 auto;min-height:0;overflow:auto;display:grid;grid-template-columns:432px minmax(0,1fr);gap:36px;padding:24px 32px 28px;align-items:start}
   .sleft,.sright{display:flex;flex-direction:column;gap:16px;min-width:0}
   .sform label.fl,.sform .fl{display:block;font-size:13px;font-weight:600;color:var(--soft);margin:0 0 6px}
-  .sform input[type="text"],.sform select{width:100%;font-family:inherit;font-size:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:11px 14px;outline:none}
-  .sform input[type="text"]:focus,.sform select:focus{border-color:var(--p)}
+  .sform input[type="text"],.sform input[type="tel"],.sform input[type="email"],.sform select{width:100%;font-family:inherit;font-size:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:11px 14px;outline:none}
+  .sform input[type="text"]:focus,.sform input[type="tel"]:focus,.sform input[type="email"]:focus,.sform select:focus{border-color:var(--p)}
   .sform fieldset{border:none;padding:0;margin:0;min-width:0}
   .sform legend{padding:0;font-size:13px;font-weight:600;color:var(--soft)}
   .shint{font-size:12.5px;color:var(--faint);line-height:1.4;margin:4px 0 10px}
@@ -348,6 +348,22 @@
   .nmk span span{display:block;font-size:12px;color:var(--faint);margin-top:2px;line-height:1.35}
   .nmk:has(input:checked){border:2px solid var(--p);padding:9px 13px;background:var(--p-soft)}
   .nmk:has(input:focus-visible){outline:2px solid var(--p);outline-offset:2px}
+  /* builder item 809: what Publish needs, asked once: a phone or an email, where they are, the hours */
+  .nreach{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .nreach legend{padding:0;margin:0 0 2px}
+  .nreach .shint{margin:0 0 4px}
+  .nreach2,.naddr{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+  .naddr{grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,.8fr)}
+  .naddr .nwide{grid-column:1 / -1}
+  .nreach2>div,.naddr>div{min-width:0}
+  .nreach .fl{margin:4px 0 6px}
+  .nrec{margin:-2px 0 2px!important}
+  .nopts{display:flex;flex-wrap:wrap;gap:8px}
+  .nopt{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
+  .nopt input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+  .nopt:has(input:checked){border:2px solid var(--p);padding:0 15px;background:var(--p-soft);color:var(--p-deep)}
+  .nopt:has(input:focus-visible){outline:2px solid var(--p);outline-offset:2px}
+  @media (max-width:420px){.nreach2{grid-template-columns:minmax(0,1fr)}.naddr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.naddr>div:nth-child(2){grid-column:1 / -1}}
   .npv{display:flex;flex-direction:column;gap:10px;background:var(--bg);padding-bottom:8px}
   .npv-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
   .npv-top h4{grid-column:1}
@@ -432,6 +448,7 @@
   .sfull{flex:1 1 100%;display:flex;align-items:flex-start;gap:12px;background:var(--warn-soft);color:var(--warn);border-radius:12px;padding:14px 16px;font-size:13.5px;line-height:1.45}
   .sfull p{margin:0;flex:1 1 auto} .sfull b{display:block;font-size:14px}
   .sfull .btn.ghost{flex:0 0 auto;background:var(--card)}
+  .serr{flex:1 1 100%;margin:0;background:var(--bad-soft);color:var(--bad);border-radius:12px;padding:12px 16px;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
   .sdone{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;max-width:560px;width:100%;margin:0 auto;max-height:none}
   .sform .btn{min-height:44px;padding:10px 18px;border-radius:10px;font-weight:600}
   /* a phone: the sheet is the whole screen, one column, and Create site stays in reach at the foot */
@@ -607,6 +624,7 @@
     <label for="addrIn">Address</label>
     <input id="addrIn" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="pineandpour.com" required>
     <p class="lverr" id="addrErr" role="alert" hidden></p>
+    <p class="note" id="addrProof" hidden>Removing it also drops the proof that this website is theirs, which its health and speed checks need.</p>
     <div class="row2"><button type="button" class="btn ghost addr-off" id="addr-remove" hidden>Remove the address</button><button type="button" class="btn ghost" id="addr-cancel">Cancel</button><button type="submit" class="btn" id="addr-go">Save</button></div>
   </form>
 </dialog>
@@ -625,8 +643,9 @@
     <div id="tpl-done" style="display:none"></div>
   </form>
 </dialog>
-<!-- + New site (item 135; the gallery, item 198): the business's name and kind, one of the eight
-     built-in designs or a saved template, and a starter kit if you like. Nobody is emailed; the
+<!-- + New site (item 135; the gallery, item 198): the business's name and kind, what Publish needs
+     (item 809), and where it starts from: one of the eight built-in designs, an opening made for the
+     kind, or a saved template, plus saved services and questions if you like. Nobody is emailed; the
      card then offers Invite the owner (POST /agency/sites). Drawn in Figma, "New site gallery". -->
 <dialog id="newDlg" class="sheet" aria-labelledby="newHead">
   <form id="newForm" class="sform" novalidate>
@@ -648,7 +667,7 @@
           <input type="text" id="new-biz" maxlength="120" placeholder="Acme Bakery" autocomplete="off"></div>
           <fieldset id="new-kind-wrap" hidden>
             <legend>What kind of business is it?</legend>
-            <p class="shint">It sets the words the site uses, like Menu or Services, and which designs come first.</p>
+            <p class="shint">It sets the words the site uses, like Menu or Services, and what comes first under Start from.</p>
             <div class="kinds" id="new-kinds"></div>
           </fieldset>
           <div id="new-exact-wrap" hidden><label class="fl" for="new-exact">More exactly (optional)</label><select id="new-exact"></select></div>
@@ -667,6 +686,36 @@
             <label class="fl" for="new-diff">What makes them different</label>
             <textarea id="new-diff" maxlength="300" rows="2" placeholder="In their words: same-day visits, upfront prices, and we clean up after." autocomplete="off"></textarea>
           </fieldset>
+          <!-- builder item 809: what Publish demands (lib/manifest_validate.ts), asked once, so a new site isn't
+               stopped at its first publish for facts the studio knew at the start -->
+          <fieldset id="new-reach-wrap" class="nreach">
+            <legend class="fl">So it can go live</legend>
+            <p class="shint">Publish needs a way for customers to reach them, where they are and their hours. These go on the site, in Business details, where they can change any time. Nobody is emailed.</p>
+            <div class="nreach2">
+              <div><label class="fl" for="new-phone">Phone</label><input type="tel" id="new-phone" maxlength="32" autocomplete="off" inputmode="tel"></div>
+              <div><label class="fl" for="new-email">Email</label><input type="email" id="new-email" maxlength="254" autocomplete="off"></div>
+            </div>
+            <p class="shint nrec" id="new-reach-rec" hidden></p>
+            <p class="fl" id="new-where-l">Where are they?</p>
+            <div class="nopts" role="radiogroup" aria-labelledby="new-where-l">
+              <label class="nopt"><input type="radio" name="newwhere" value="shop"><span>At a shop or office</span></label>
+              <label class="nopt"><input type="radio" name="newwhere" value="goes"><span>They go to their customers</span></label>
+            </div>
+            <div id="new-addr" class="naddr" hidden>
+              <div class="nwide"><label class="fl" for="new-street">Street address</label><input type="text" id="new-street" maxlength="160" autocomplete="off"></div>
+              <div><label class="fl" for="new-city">City</label><input type="text" id="new-city" maxlength="80" autocomplete="off"></div>
+              <div><label class="fl" for="new-region">State</label><input type="text" id="new-region" maxlength="40" autocomplete="off"></div>
+              <div><label class="fl" for="new-zip">ZIP</label><input type="text" id="new-zip" maxlength="16" autocomplete="off" inputmode="numeric"></div>
+            </div>
+            <div id="new-area-w" hidden><label class="fl" for="new-area">Towns they serve</label><input type="text" id="new-area" maxlength="200" placeholder="Burbank, Glendale and Pasadena" autocomplete="off"></div>
+            <p class="fl" id="new-hours-l">Opening hours</p>
+            <div class="nopts" role="radiogroup" aria-labelledby="new-hours-l">
+              <label class="nopt"><input type="radio" name="newhours" value="typical"><span>Monday to Friday, 9 to 5</span></label>
+              <label class="nopt"><input type="radio" name="newhours" value="appointment"><span>By appointment</span></label>
+              <label class="nopt"><input type="radio" name="newhours" value="always"><span>Open 24 hours</span></label>
+            </div>
+            <p class="shint" style="margin:0">Other hours? Pick the closest, then change any day in Business details.</p>
+          </fieldset>
           <!-- builder item 482: a booking page and a blog, made with the site -->
           <fieldset id="new-make-wrap" class="nmake" hidden>
             <legend class="fl">Make with it</legend>
@@ -682,18 +731,19 @@
               <p class="shint" id="new-draft-note">The words land in a private draft for you to change. The voice picked is kept in Business details, under How you sound, for every later draft. Nothing is published and nobody is emailed.</p>
             </div>
           </fieldset>
-          <!-- builder item 481: the look sits with the other choices, so the draft beside them stays in view -->
-          <div class="nlook"><h4>Pick a look</h4><p class="lookline" id="new-lookline">Pick the kind of business and the designs that suit it come first. Your words stay yours; a look can be changed any time in the editor, under Styles.</p></div>
-          <p class="shint" id="new-nodesigns" hidden>The designs couldn’t load just now. The site starts on the usual look, and you can change it in the editor, under Styles.</p>
-          <fieldset id="new-look-wrap" hidden><legend class="sr-only">Pick a look</legend>
-            <div id="new-open-wrap" class="nopen" hidden><p class="ohead" id="new-open-h">Made for this kind of business</p><div class="designs" id="new-openings" role="group" aria-labelledby="new-open-h"></div><p class="ohead" id="new-open-then">Or start from one of the eight designs</p></div>
+          <!-- builder item 481: the look sits with the other choices, so the draft beside them stays in view.
+               Builder item 809: one choice, "Start from", in place of four words for it (template, kit, design, opening) -->
+          <div class="nlook"><h4>Start from</h4><p class="lookline" id="new-lookline">Pick the kind of business and the ones made for it come first. Their words stay theirs, and the look can change any time under Look.</p></div>
+          <p class="shint" id="new-nodesigns" hidden>The places to start from couldn’t load just now. The site starts from the usual look, and it can change any time under Look.</p>
+          <fieldset id="new-look-wrap" hidden><legend class="sr-only">Start from</legend>
+            <div id="new-open-wrap" class="nopen" hidden><p class="ohead" id="new-open-h">Made for this kind of business</p><div class="designs" id="new-openings" role="group" aria-labelledby="new-open-h"></div><p class="ohead" id="new-open-then">Or start from another</p></div>
             <div class="designs" id="new-designs"></div></fieldset>
-          <fieldset id="new-tpl-wrap" hidden><legend class="fl" style="font-size:14px;color:var(--ink)">Or start from one of your templates</legend><div class="tpls" id="new-tpls" style="margin-top:10px"></div></fieldset>
+          <fieldset id="new-tpl-wrap" hidden><legend class="fl" style="font-size:14px;color:var(--ink)">Or start from one you saved</legend><div class="tpls" id="new-tpls" style="margin-top:10px"></div></fieldset>
           <div id="new-kit-wrap" hidden>
             <hr class="srule">
-            <label class="fl" for="new-kit">Bring a starter kit too (optional)</label>
+            <label class="fl" for="new-kit">Also bring saved services and questions, if you like</label>
             <select id="new-kit"></select>
-            <p class="shint" style="margin-bottom:0">A starter kit adds saved services, FAQs, the voice and colors. The look stays the one you pick.</p>
+            <p class="shint" style="margin-bottom:0">They come with the voice and colors saved with them. Where it starts from stays the one picked above.</p>
           </div>
         </div>
         <div class="sright">
@@ -711,6 +761,7 @@
       </div>
       <div class="sfootbar">
         <div class="sfull" id="new-full" role="alert" hidden><p id="new-full-t"></p><button type="button" class="btn ghost" id="new-back">Back to my sites</button></div>
+        <p class="serr" id="new-err" role="alert" hidden></p>
         <div class="ssum"><span class="spic" id="new-sum-pic" aria-hidden="true"></span><span><b id="new-sum-a">Your new site</b><span id="new-sum-b">The usual look · starts private, nothing published</span></span></div>
         <button type="button" class="btn ghost" id="new-cancel">Cancel</button><button type="submit" class="btn" id="new-submit">Create site</button>
       </div>
@@ -799,8 +850,8 @@
 </dialog>
 
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
-<script src="/sites-tools.js?v=176b"></script>
-<script src="/people.js?v=783"></script>
+<script src="/sites-tools.js?v=803"></script>
+<script src="/people.js?v=784"></script>
 <script>
 // ── Sites (builder list items 43 and 45, Nov 2026) ───────────────────────────
 // Every client's website, the way Squarespace's dashboard and Wix's Sites table
@@ -1025,7 +1076,7 @@ function openWhy(btn){
   const pop=document.createElement('div');pop.id='whyPop';pop.className='whypop';pop.setAttribute('role','dialog');pop.setAttribute('aria-labelledby','whyPopH');pop.tabIndex=-1;
   const parts=(d.parts||[]).slice(0,4).map(p=>`<li><span>${esc(p.name)}</span><b class="${p.change<0?'down':'up'}">${p.change>0?'+':'−'}${n1(Math.abs(p.change))}</b></li>`).join('');
   const search=d.search?`<p class="soft">${d.search.own_name?'Fewer people looked them up by name':'The search that lost the most'}: “${esc(d.search.term)}”, ${n1(d.search.now)} click${d.search.now===1?'':'s'} from Google, against ${n1(d.search.was)}.</p>`:'';
-  pop.innerHTML=`<h3 id="whyPopH">Visits fell ${esc(d.pct)}% in ${esc(visitsIn())}</h3><p>${n1(d.now)}, against ${n1(d.was)} in ${esc(visitsPriorWord())}.</p>${parts?`<ul>${parts}</ul>`:''}${search}<a href="/presence.html?client=${encodeURIComponent(id)}#search">Open the Search tab${s.name?' for '+esc(s.name):''} ›</a>`;
+  pop.innerHTML=`<h3 id="whyPopH">Visits fell ${esc(d.pct)}% in ${esc(visitsIn())}</h3><p>${n1(d.now)}, against ${n1(d.was)} in ${esc(visitsPriorWord())}.</p>${parts?`<ul>${parts}</ul>`:''}${search}<a href="/presence.html?client=${encodeURIComponent(id)}#search">Open the Google tab${s.name?' for '+esc(s.name):''} ›</a>`;
   document.body.appendChild(pop);
   // placed on the page under the line (above it near the bottom of the window), so it scrolls with what it explains
   const r=btn.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;
@@ -2001,6 +2052,7 @@ function openAddress(id){
   const had=s.domain||(s.address?hostOf(s.address):'');   // builder item 649: a saved one comes in the box, and can be taken off
   ADDR_FOR=id;$('addrHead').textContent=(s.name||'Their')+'’s website address';$('addrIn').value=had;$('addrErr').hidden=true;$('addr-go').disabled=false;
   const rm=$('addr-remove');rm.hidden=!had;rm.disabled=false;
+  $('addrProof').hidden=!(had&&s.recorded);   // PR 718 review: Remove takes the watched-site record and its ownership proof too
   $('addrDlg').showModal();$('addrIn').focus();
 }
 $('addr-remove').onclick=async()=>{
@@ -2020,7 +2072,8 @@ $('addrForm').addEventListener('submit',async(e)=>{
   const r=await apiSend('POST','/agency/sites/'+encodeURIComponent(id)+'/address',{address:$('addrIn').value.trim()});
   go.disabled=false;
   if(!r.ok){$('addrErr').textContent=(r.body&&r.body.message)||'That didn’t save. Try again in a moment.';$('addrErr').hidden=false;$('addrIn').focus();return;}
-  $('addrDlg').close();toast('Saved. '+((r.body&&r.body.data&&r.body.data.domain)||'Their address')+' is watched from now on.');
+  const sd=(r.body&&r.body.data)||{},sh=sd.domain||'Their address';
+  $('addrDlg').close();toast(sd.proof_needed?'Saved. '+sh+' is checked every 15 minutes from now on. Its health and speed checks start once it is proved theirs, on their website page.':'Saved. '+sh+' is watched from now on.');   // PR 718 review: a moved address needs its proof again
   load(true).then(()=>{const a=document.querySelector('.scard[data-site="'+CSS.escape(id)+'"] .saddr a');if(a)a.focus();});
 });
 function leaveSay(t){const e=$('leaveErr');e.textContent=t;e.hidden=!t;}
@@ -2133,9 +2186,10 @@ function tplSetupWords(s){
   return[s.forms?tplPlural(s.forms,'form'):'',s.booking_types?tplPlural(s.booking_types,'booking type'):'',s.followups?'follow-ups':'',s.review_ask?'the review ask':'',s.todo_lists?tplPlural(s.todo_lists,'to-do list'):'',s.project_templates?tplPlural(s.project_templates,'project checklist'):'',s.proposals?tplPlural(s.proposals,'proposal template'):''].filter(Boolean);
 }
 // a template (item 145) also brings a saved site's pages, sections, photos, menu and look
+// builder item 809: each is named by its own name under "Start from", never as a template or a kit
 const kitHintOf=(k)=>k&&k.kind==='template'
-  ?'Template: '+(k.summary&&k.summary.pages?k.summary.pages+' page'+(k.summary.pages===1?'':'s')+' with their sections and photos':'its pages, sections and photos')+', the menu and the look, plus services, FAQs, voice and colors.'+(tplSetupWords(k.setup).length?' Its set-up: '+tplList(tplSetupWords(k.setup))+'.':'')
-  :'Starter kit: the services, FAQs, voice and colors it was saved with.';
+  ?(k.summary&&k.summary.pages?k.summary.pages+' page'+(k.summary.pages===1?'':'s')+' with their sections and photos':'Its pages, sections and photos')+', the menu and the look, plus services, questions, voice and colors.'+(tplSetupWords(k.setup).length?' Its set-up: '+tplList(tplSetupWords(k.setup))+'.':'')
+  :'The services, questions, voice and colors saved with it.';
 const kindOf=(key)=>((DESIGNS&&DESIGNS.kinds)||[]).find(k=>k.key===key)||null;
 const designOf=(slug)=>((DESIGNS&&DESIGNS.designs)||[]).find(d=>d.slug===slug)||null;
 // item 331: with a kind picked, each design is pictured with that kind's own sample business
@@ -2191,7 +2245,7 @@ function paintDesigns(){
     return `<div class="dcell"><label class="dcard" data-design="${esc(d.slug)}"><input type="radio" name="newlook" value="${esc(d.slug)}"${on?' checked':''}><span class="dpic"><img src="${esc(picOf(d))}" alt="" loading="lazy" width="640" height="440">${badge&&sug.includes(d.slug)?`<span class="dbadge"><span aria-hidden="true">★</span>${esc(badge)}</span>`:''}<span class="dtick" aria-hidden="true">✓</span></span><b>${esc(d.name)}</b><span class="dline">${esc(d.line)}</span></label><button type="button" class="dfull" data-full="${esc(d.slug)}" aria-label="See ${esc(d.name)} full size">See it full size</button></div>`;}).join('');
   const good=badge.replace(/^Good for /,'');
   const opens=openingsOfKind().length;
-  $('new-lookline').textContent=(k?(opens?`Three ways to open made for ${good} come first, then the eight designs.`:k.family==='other'?'Three good places to start come first.':`The three that suit ${good} come first.`):'Pick the kind of business and the designs that suit it come first.')+' Your words stay yours; a look can be changed any time in the editor, under Styles.';
+  $('new-lookline').textContent=(k?(opens?`The three made for ${good} come first, then the others.`:k.family==='other'?'Three good places to start come first.':`The three that suit ${good} come first.`):'Pick the kind of business and the ones made for it come first.')+' Their words stay theirs, and the look can change any time under Look.';
 }
 function paintTemplates(){
   const tpls=KITS.filter(k=>k.kind==='template');
@@ -2235,9 +2289,47 @@ function aboutNow(){
 }
 // what Create sends with the site: the answers, the ticks and their photos (none for a template, which brings its own)
 function startBody(){
-  if(NEWS.tpl)return {};
+  const f=factsNow(),facts=f?{facts:f}:{};   // builder item 809: a saved template brings no business details, so it takes these too
+  if(NEWS.tpl)return facts;
   const a=aboutNow(),booking=$('new-booking').checked,blog=$('new-blog').checked;
-  return {...(a.services.length||a.town||a.different?{about:a}:{}),...(booking||blog?{make:{booking,blog,draft:$('new-draft').checked}}:{}),...(NEWS.photos.length?{photos:NEWS.photos.slice(0,4)}:{})};   // only what was typed or ticked
+  return {...(a.services.length||a.town||a.different?{about:a}:{}),...(booking||blog?{make:{booking,blog,draft:$('new-draft').checked}}:{}),...(NEWS.photos.length?{photos:NEWS.photos.slice(0,4)}:{}),...facts};   // only what was typed or ticked
+}
+// ── Builder item 809: what Publish demands, asked once (lib/manifest_validate.ts) ──
+// New site never asked for the phone, the address and the hours, and Publish then refused without them. The
+// sheet asks once: a phone or an email (their record's filled in), where they are, and the hours in one press.
+// What is said lands in Business details at Create (agency/site_start.ts); nothing is required here.
+function factsNow(){
+  const v=(id)=>$(id).value.replace(/\s+/g,' ').trim();
+  const where=(document.querySelector('input[name="newwhere"]:checked')||{}).value||'';
+  const hours=(document.querySelector('input[name="newhours"]:checked')||{}).value||'';
+  const f={phone:v('new-phone'),email:v('new-email'),where,hours,...(where==='shop'?{street:v('new-street'),city:v('new-city'),region:v('new-region'),zip:v('new-zip')}:{}),...(where==='goes'?{area:v('new-area')}:{})};
+  return Object.values(f).some(Boolean)?f:null;
+}
+function paintWhere(){
+  const w=(document.querySelector('input[name="newwhere"]:checked')||{}).value||'';
+  $('new-addr').hidden=w!=='shop';$('new-area-w').hidden=w!=='goes';
+}
+// the town typed above fills the boxes still empty: their city and state, or the towns they serve. Focus stays on
+// the choice, so a phone's keyboard doesn't open over boxes that may need no typing.
+$('new-reach-wrap').addEventListener('change',(e)=>{
+  const i=e.target.closest('input[name="newwhere"]');if(!i)return;
+  const town=$('new-town').value.replace(/\s+/g,' ').trim();
+  if(i.value==='shop'&&town&&!$('new-city').value.trim()){const m=/^(.*?)(?:,\s*([^,]{2,}))?$/.exec(town);$('new-city').value=((m&&m[1])||town).trim();if(m&&m[2]&&!$('new-region').value.trim())$('new-region').value=m[2].trim();}
+  if(i.value==='goes'&&town&&!$('new-area').value.trim())$('new-area').value=town;
+  paintWhere();
+});
+function resetFacts(){
+  ['new-phone','new-email','new-street','new-city','new-region','new-zip','new-area'].forEach((id)=>{$(id).value='';});
+  document.querySelectorAll('input[name="newwhere"],input[name="newhours"]').forEach((r)=>{r.checked=false;});
+  $('new-reach-rec').hidden=true;$('new-reach-rec').textContent='';paintWhere();
+}
+// their phone and email from their record (GET /agency/customers/:id/start-answers), in the boxes still empty
+function useContact(c){
+  if(!c)return;
+  const said=[];
+  if(c.phone&&!$('new-phone').value.trim()){$('new-phone').value=String(c.phone);said.push('phone');}
+  if(c.email&&!$('new-email').value.trim()){$('new-email').value=String(c.email);said.push('email');}
+  if(said.length){$('new-reach-rec').textContent='Their '+tplList(said)+' came from their customer record.';$('new-reach-rec').hidden=false;}
 }
 // ── Builder item 481: the draft beside the questions ──
 // A believable first draft took 22 presses and 5 to 12 minutes, and the first whole page was seen only in the
@@ -2273,9 +2365,9 @@ async function npvDraw(){
 // what the frame's note says: how it's drawn, what the first draft adds, or why there's nothing to draw
 function npvNote(){
   const theirs=NEWS.photos.length,who=NEW_FOR&&(NEW_FOR.person||NEW_FOR.business);
-  $('new-pv-note').textContent=NEWS.tpl?'A saved template brings its own pages and words, so there’s no draft to draw from these answers.'
-    :!npvSlug()?'The designs couldn’t load just now, so there’s no draft to draw. The site starts on the usual look.'
-    :(theirs?'Drawn from these answers in the look picked, with '+(who?who+'’s':'their')+' own photos.':'Drawn from these answers in the look picked, with stand-in photos where theirs will go.')
+  $('new-pv-note').textContent=NEWS.tpl?'One you saved brings its own pages and words, so there’s no draft to draw from these answers.'
+    :!npvSlug()?'The places to start from couldn’t load just now, so there’s no draft to draw. The site starts from the usual look.'
+    :(theirs?'Drawn from these answers where it starts from, with '+(who?who+'’s':'their')+' own photos.':'Drawn from these answers where it starts from, with stand-in photos where theirs will go.')
       +($('new-draft').checked?' Once the site is made, the first draft writes the story, a line for each service and three answered questions in their voice, and keeps their own words.':' Nothing is saved until you press Create.');
 }
 function npvWrite(html){
@@ -2327,6 +2419,7 @@ async function loadUse(who){
   if(NEW_FOR!==who||!$('newDlg').open||NEW_MADE)return;
   const d=r&&r.ok&&r.body&&r.body.data;
   USE=d&&(d.found||(Array.isArray(d.photos)&&d.photos.length))?d:null;
+  if(d)useContact(d.contact);   // builder item 809
   paintUse();
 }
 function paintUse(){
@@ -2404,19 +2497,25 @@ async function paintGoLive(siteId){
   let r=null;try{r=await siteApi('GET','/changes',undefined,siteId);}catch(_){r=null;}
   const box=$('new-golive');if(!box||box.dataset.site!==siteId)return;   // the sheet has moved on
   if(!r||!r.ok){box.hidden=true;return;}   // a read that failed says nothing; Business details still has it all
-  const list=(r.body&&r.body.data&&Array.isArray(r.body.data.blocker_list))?r.body.data.blocker_list:null;
-  if(!list){box.hidden=true;return;}   // an answer without the list says nothing either way
+  const data=r.body&&r.body.data;
+  // builder item 809: the one list of what's left (GET /changes `left`, lib/site_left.ts), the rows that stop the first
+  // publish, in the editor's own words; a server from before has only the publish check's list
+  const left=data&&data.left&&Array.isArray(data.left.rows)?data.left.rows:null;
+  const list=data&&Array.isArray(data.blocker_list)?data.blocker_list:null;
+  if(!left&&!list){box.hidden=true;return;}   // an answer without the list says nothing either way
   const f=(b)=>String((b&&b.field)||'');
-  const addr=list.some(b=>GL_ADDR.test(f(b))),hours=list.some(b=>GL_HOURS.test(f(b)));   // no location yet: both
-  const rest=list.filter(b=>!GL_ADDR.test(f(b))&&!GL_HOURS.test(f(b)));
+  const stops=left?left.filter((x)=>x&&x.blocks&&!x.done):null;
+  const addr=stops?stops.some((x)=>(x.fix||[]).includes('goes_to_customers')):list.some(b=>GL_ADDR.test(f(b)));
+  const hours=stops?stops.some((x)=>(x.fix||[]).includes('typical_hours')):list.some(b=>GL_HOURS.test(f(b)));   // no location yet: both
+  const rest=stops?stops.filter((x)=>!(x.fix||[]).length).map((x)=>x.title):list.filter(b=>!GL_ADDR.test(f(b))&&!GL_HOURS.test(f(b))).map((b)=>String(b.message||''));
   const editor=scoped('/presence.html',siteId);
   const row=(id,words,btn)=>`<div class="ngl-row"><span>${words}</span><button type="button" class="btn ghost" id="${id}">${btn}</button></div>`;
-  box.innerHTML=(!list.length
+  box.innerHTML=(!(stops?stops.length:list.length)
     ?`<p class="ngl-ok"><b>Nothing stands in the way of its first publish.</b> <a class="btn" id="ngl-publish" href="${esc(editor)}#publish" style="text-decoration:none;display:inline-flex;align-items:center">Look it over and publish</a></p>`
     :`<p class="ngl-t"><b>Before its first publish</b></p>`
-      +(addr?row('ngl-goes','It needs a street address, or to say the business goes to its customers.','We go to our customers'):'')
-      +(hours?row('ngl-hours','It needs its opening hours.','Use typical hours (Mon to Fri, 9 to 5)'):'')
-      +(rest.length?`<p class="ngl-rest">Also needed: ${rest.map(b=>esc(String(b.message||'')).replace(/\.$/,'')).join('; ')}. <a href="${esc(editor)}#business">Open Business details</a></p>`:'')
+      +(addr?row('ngl-goes','Say where the business is: a street address, or that it goes to its customers.','We go to our customers'):'')
+      +(hours?row('ngl-hours','Add its opening hours.','Use typical hours: Monday to Friday, 9 to 5'):'')
+      +(rest.length?`<p class="ngl-rest">Also needed: ${rest.map((m)=>esc(String(m||'')).replace(/\.$/,'')).join('; ')}. <a href="${esc(editor)}#business">Open Business details</a></p>`:'')
       +(addr?`<p class="ngl-rest">It has a shop or an office? <a href="${esc(editor)}#business">Add its address in Business details</a>.</p>`:''));
   box.hidden=false;
   const goes=$('ngl-goes');if(goes)goes.onclick=()=>goLiveFix(siteId,{goes_to_customers:true},goes,'It goes to its customers: the places it serves show where an address would.');
@@ -2438,7 +2537,7 @@ function paintNewSum(){
   const tpl=NEWS.tpl?KITS.find(x=>x.id===NEWS.kit):null,d=tpl?null:designOf(NEWS.look),o=tpl?null:openingOf(NEWS.opening);
   $('new-sum-pic').innerHTML=o?`<img src="${esc(o.picture)}" alt="" width="640" height="440">`:d?`<img src="${esc(picOf(d))}" alt="" width="640" height="440">`:'▤';
   $('new-sum-a').textContent=name+(word?' · '+word:'');
-  $('new-sum-b').textContent=(tpl?'From your “'+tpl.name+'” template':o?o.name:d?d.name+' look':'The usual look')+' · starts private, nothing published';
+  $('new-sum-b').textContent='Starts from '+(tpl?'“'+tpl.name+'”':o?o.name:d?d.name:'the usual look')+' · private, nothing published';   // builder item 809
 }
 // a full plan (item 198): the server's own words when it said so, else the same words from the count
 function paintNewFull(msg){
@@ -2465,10 +2564,11 @@ async function openNewSite(preset,forCustomer){
   NEW_ASK=null;DRAFT_TYPED=false;$('new-draft').checked=false;$('new-town').value='';$('new-tones').innerHTML='';
   // builder items 481 to 483: the questions start empty, the ticks off, no answers offered until they're read
   [0,1,2].forEach(i=>{$('new-svc-'+i).value='';});$('new-diff').value='';$('new-booking').checked=false;$('new-blog').checked=false;
+  resetFacts();   // builder item 809
   USE=null;paintUse();NPV.page='home';NPV.pages=null;NPV.phone=window.innerWidth<761;$('new-pv').hidden=true;$('new-pv-frame').removeAttribute('srcdoc');
   $('new-fields').style.display='';$('new-done').style.display='none';$('new-done').innerHTML='';
   const b=$('new-submit');b.textContent=moving?'Build the new site':NEW_FOR?'Create website':'Create site';
-  paintNewFull('');paintNewSum();
+  paintNewFull('');paintNewSum();newErr('');
   $('newDlg').showModal();$('new-biz').focus();   // at once: a later focus could catch typing already under way
   // the designs and your kits are niceties: none (or a failed read) leaves the name and the usual look
   const [designs,kits]=await Promise.all([loadDesigns(),api('/agency/kits').then(r=>(r.ok&&r.body&&Array.isArray(r.body.data))?r.body.data:[]).catch(()=>[])]);
@@ -2500,14 +2600,14 @@ async function openBig(slug,openingKey){
   const k=kindOf(NEWS.kind),fam=k?k.family:(d.family||'other'),noun=(DESIGNS.sample_nouns||{})[fam]||'business';
   BIG={slug,opening:o?o.key:'',phone:window.innerWidth<761};
   $('bigHead').textContent=o?o.name:d.name;
-  $('bigSub').textContent=`A sample ${noun} ${o?'opening this way, on the '+d.name+' design':'in this design'}. The site’s own words and photos replace it.`;
-  $('bigUse').textContent=o?'Use this look':'Use this design';
+  $('bigSub').textContent=`A sample ${noun}, starting from ${o?o.name:d.name}. The site’s own words and photos replace it.`;   // builder item 809
+  $('bigUse').textContent='Start from this';
   $('bigWait').hidden=false;$('bigWait').textContent='Drawing the sample…';$('bigWrap').style.visibility='hidden';   // one srcdoc write per look: WebKit can stay on the first of two quick writes (item 100)
   $('bigDlg').showModal();paintBig();$('bigX').focus();
   let r=null;try{r=await api('/agency/designs/'+encodeURIComponent(slug)+'/sample?kind='+encodeURIComponent(NEWS.industry||fam)+(o?'&opening='+encodeURIComponent(o.key):''));}catch(_){r=null;}
   if(!BIG||BIG.slug!==slug||BIG.opening!==(o?o.key:'')||!$('bigDlg').open)return;
   const html=r&&r.ok&&r.body&&r.body.data&&r.body.data.html;
-  if(!html){$('bigWait').textContent='We couldn’t draw this design just now. Its picture shows how it starts.';return;}
+  if(!html){$('bigWait').textContent='We couldn’t draw this one just now. Its picture shows how it starts.';return;}
   $('bigFrame').srcdoc=html;$('bigWait').hidden=true;$('bigWrap').style.visibility='';paintBig();
 }
 $('new-designs').addEventListener('click',(e)=>{const b=e.target.closest('[data-full]');if(b)openBig(b.getAttribute('data-full'));});
@@ -2516,6 +2616,7 @@ $('bigDesk').onclick=()=>{if(BIG){BIG.phone=false;paintBig();}};
 $('bigPhone').onclick=()=>{if(BIG){BIG.phone=true;paintBig();}};
 $('bigX').onclick=$('bigBack').onclick=()=>$('bigDlg').close();
 $('bigUse').onclick=()=>{
+  newErr('');   // another place to start from is a change: a failed Create's words go
   const o=BIG&&BIG.opening?openingOf(BIG.opening):null;
   if(o){NEWS.opening=o.key;NEWS.look=o.design;NEWS.chosen=true;NEWS.byHand=false;if(NEWS.tpl){NEWS.tpl=false;NEWS.kit='';}paintDesigns();paintStarter();paintDraft();paintNewSum();}
   else if(BIG&&designOf(BIG.slug)){NEWS.look=BIG.slug;NEWS.opening='';NEWS.chosen=true;NEWS.byHand=true;if(NEWS.tpl){NEWS.tpl=false;NEWS.kit='';}paintDesigns();paintStarter();paintDraft();paintNewSum();}
@@ -2554,13 +2655,13 @@ $('new-draft').addEventListener('change',npvNote);
 function newKitLine(k){
   if(!k)return'';
   const tpl=(KITS.find(x=>x.id===k.id)||{}).kind==='template';
-  if(k.failed)return'The '+esc(k.name)+(tpl?' template':' kit')+' didn’t apply. The site is ready without it.';
+  if(k.failed)return'“'+esc(k.name)+'” didn’t apply. The site is ready without it.';
   const a=k.applied||{},pg=k.layout&&k.layout.applied?k.layout:null,n=(c,w)=>c+' '+w+(c===1?'':'s');
   // item 512: and the set-up that landed (lib/kit_setup.ts), switched off
   const su=(k.setup&&k.setup.applied)||{};
-  const got=[pg?(pg.pages?n(pg.pages,'page')+' and ':'')+n(pg.sections,'section'):'',pg&&pg.photos?n(pg.photos,'photo'):'',a.offerings?n(a.offerings,'service'):'',a.faqs?n(a.faqs,'FAQ'):'',a.voice?'the voice':'',a.colors?'the colors':'',
+  const got=[pg?(pg.pages?n(pg.pages,'page')+' and ':'')+n(pg.sections,'section'):'',pg&&pg.photos?n(pg.photos,'photo'):'',a.offerings?n(a.offerings,'service'):'',a.faqs?n(a.faqs,'question'):'',a.voice?'the voice':'',a.colors?'the colors':'',
     su.types?n(su.types,'booking type'):'',su.words||su.days?'the follow-up words':'',su.todo_lists?n(su.todo_lists,'to-do list'):'',su.project_templates?n(su.project_templates,'project checklist'):'',su.proposals?n(su.proposals,'proposal template'):''].filter(Boolean);
-  return 'It starts from the '+esc(k.name)+(got.length?': '+esc(got.join(', ')):'')+'.';
+  return (tpl?'It starts from “':'It brings “')+esc(k.name)+'”'+(got.length?': '+esc(got.join(', ')):'')+'.';
 }
 // item 512: what the template had on came in switched off, until the studio turns it on
 const WAIT_WORDS={auto_ack_enquiries:'the reply to each new enquiry',enquiry_followups:'follow-ups to quiet enquiries',invoice_reminders:'reminders for unpaid invoices',invoice_overdue_repeat:'one more invoice reminder a week later',quote_expiry_reminders:'the note a week before a quote runs out',review_requests:'the review ask when a project is done',deal_nudges:'the nudge when a deal goes quiet',booking:'online booking'};
@@ -2573,11 +2674,12 @@ function newWaitLine(k){
 // item 198: what the design and the kind came to
 function newLookLine(d){
   const l=d.look;if(!l)return'';
-  if(!l.applied)return'The '+esc(l.name)+' design didn’t save, so it has the usual look. You can change it in the editor, under Styles.';
+  // builder item 809: where it starts from, in the sheet's own words
+  if(!l.applied)return esc(l.name)+' didn’t save, so it starts from the usual look. It can change any time under Look.';
   const o=d.opening&&d.opening.key?d.opening:null;   // one of the openings made for the kind
-  if(o)return o.applied&&o.applied.layout&&o.applied.style?'It starts with the '+esc(l.name)+' design, opening as “'+esc(o.name)+'”. You can change it any time in the editor, under Styles.'
-    :'It starts with the '+esc(l.name)+' design. “'+esc(o.name)+'” didn’t fully save, so it may open the usual way. You can change it in the editor, under Styles.';
-  return 'It starts with the '+esc(l.name)+' design. You can change it any time in the editor, under Styles.';
+  if(o)return o.applied&&o.applied.layout&&o.applied.style?'It starts from '+esc(o.name)+'. The look can change any time under Look.'
+    :'It starts from '+esc(l.name)+'. '+esc(o.name)+' didn’t fully save, so it may open the usual way. It can change any time under Look.';
+  return 'It starts from '+esc(l.name)+'. The look can change any time under Look.';
 }
 // builder item 454: every new site gets a photo to open with; the card says which came, and
 // offers to choose one when none did (or only the stand-in), straight into the editor's chooser
@@ -2598,6 +2700,9 @@ function newStartLine(d,draftFailed,drafted){
   const said=[st.services?n(st.services,'service'):'',st.area?'where they work':'',st.line?'their own words under the name':''].filter(Boolean);
   const out=[];
   if(said.length)out.push((said.length>1?'Their '+tplList(said):'Their '+said[0])+(said.length>1?' are':' is')+' on the site.');
+  // builder item 809: what Publish needs, as it landed
+  const fx=st.facts||{},got=[...(fx.contact||[]).map((k)=>'their '+k),fx.where==='shop'?'their address':fx.where==='goes'?'the towns they serve':'',fx.hours?'their hours':''].filter(Boolean);
+  if(got.length){const w=tplList(got);out.push(w.charAt(0).toUpperCase()+w.slice(1)+(got.length>1?' are':' is')+' in Business details.');}
   if(st.from_record&&st.from_record.length)out.push('Their '+st.from_record.join(' and ')+' from their record '+(st.from_record.length>1?'are':'is')+' in Business details.');
   if(st.booking&&st.booking.page)out.push('Book a visit is made'+(st.booking.types?', and in Bookings its '+n(st.booking.types,'service')+' wait switched off at an hour each: check each length, switch it on, then turn online booking on':'')+'.');
   if(st.blog==='post')out.push('The blog has a first post, a short welcome from their answers.');
@@ -2609,13 +2714,13 @@ function newStartLine(d,draftFailed,drafted){
 function paintNewDone(d,name){
   $('new-fields').style.display='none';
   const done=$('new-done'),kit=d.kit||null,look=newLookLine(d),photo=newPhotoLine(d),start=newStartLine(d);
-  // builder item 522: a move opens on the Search tab, where the move's steps are
+  // builder item 522: a move opens on the Google tab (builder item 800's name for Search), where the move's steps are
   const moving=!!(NEW_FOR&&NEW_FOR.move);
   const open=META.can_open?`<a class="btn" id="new-open" href="${esc(scoped('/presence.html',d.site_id))}${moving?'#search':''}" style="text-decoration:none;display:inline-flex;align-items:center">Open the editor</a>`:'';
   // builder item 241: made for a customer, the way back is their profile, where Invite to their portal is
   const prof=d.for_customer?`<a class="btn" id="new-profile" href="/crm.html?client=${encodeURIComponent(d.site_id)}" style="text-decoration:none;display:inline-flex;align-items:center">Back to their profile</a>`:'';
-  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${start?`<p id="new-start-line">${start}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit)}</p>`:''}${kit&&newWaitLine(kit)?`<p id="new-kit-wait">${newWaitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}${moving?`<p id="new-move-line">Their old address stays on file${NEW_FOR.from?': '+esc(String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,'')):''}. Next, in the editor’s Search tab, keep the old site’s page list while it still shows the old site.</p>`:''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
-    +`<div class="row2">${kit&&kit.failed?'<button type="button" class="btn ghost" id="new-kit-again">Try the kit again</button>':''}${prof?(open?open.replace('class="btn"','class="btn ghost"'):'')+prof:`<button type="button" class="btn${open?' ghost':''}" id="new-close">Done</button>${open}`}</div>`;
+  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${start?`<p id="new-start-line">${start}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit)}</p>`:''}${kit&&newWaitLine(kit)?`<p id="new-kit-wait">${newWaitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}${moving?`<p id="new-move-line">Their old address stays on file${NEW_FOR.from?': '+esc(String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,'')):''}. Next, in the editor’s Google tab, keep the old site’s page list while it still shows the old site.</p>`:''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
+    +`<div class="row2">${kit&&kit.failed?'<button type="button" class="btn ghost" id="new-kit-again">Try “'+esc(kit.name)+'” again</button>':''}${prof?(open?open.replace('class="btn"','class="btn ghost"'):'')+prof:`<button type="button" class="btn${open?' ghost':''}" id="new-close">Done</button>${open}`}</div>`;
   done.style.display='';
   const cl=$('new-close');if(cl)cl.onclick=()=>$('newDlg').close();
   // builder item 566: the first-publish steps, under the card's words (filled by paintGoLive)
@@ -2627,29 +2732,37 @@ function paintNewDone(d,name){
     let r=null;try{r=await apiSend('POST','/agency/kits/'+encodeURIComponent(kit.id)+'/apply',{site_id:d.site_id});}catch(_){r=null;}
     NEW_BUSY=false;
     if(r&&r.ok){const a=(r.body&&r.body.data)||{};$('new-kit-line').innerHTML=newKitLine({name:kit.name,applied:a.applied});ka.remove();toast(kit.name+' applied.');}
-    else{ka.disabled=false;ka.textContent='Try the kit again';toast('The kit didn’t apply this time either.',true);}
+    else{ka.disabled=false;ka.textContent='Try “'+kit.name+'” again';toast('“'+kit.name+'” didn’t apply this time either.',true);}
   };
 }
+// Live check Dec 20, after PR 721: a Create site that failed said why in a toast at the page's foot, half hidden behind
+// the open sheet and gone in about 10 seconds. It says so inside the sheet, above Create site, and the words stay until
+// an answer or the place to start from changes, or the sheet closes.
+function newErr(msg){const p=$('new-err');p.textContent=msg||'';p.hidden=!msg;}
+['input','change'].forEach((t)=>$('newForm').addEventListener(t,()=>newErr('')));
+$('newDlg').addEventListener('close',()=>newErr(''));
 $('newForm').onsubmit=async(e)=>{
   e.preventDefault();if(NEW_BUSY||NEW_MADE)return;
+  newErr('');
   const business_name=$('new-biz').value.trim();
-  if(!business_name){toast('Name the business.',true);$('new-biz').focus();return;}
+  if(!business_name){newErr('Name the business.');$('new-biz').focus();return;}
   if(roomFull()){paintNewFull('');return;}
   const ask=draftAsk();   // item 332: checked before anything is made
-  if(ask&&ask.error){toast(ask.error,true);$('new-svc-0').focus();return;}
+  if(ask&&ask.error){newErr(ask.error);$('new-svc-0').focus();return;}
   NEW_ASK=ask;
   const kit_id=NEWS.kit||'',template_slug=!NEWS.tpl&&NEWS.chosen&&NEWS.look?NEWS.look:'',industry_key=NEWS.industry||'',opening=!NEWS.tpl&&NEWS.chosen&&NEWS.opening?NEWS.opening:'';
   NEW_BUSY=true;const btn=$('new-submit');btn.disabled=true;btn.textContent='Making the site…';
   let r=null;
   try{r=await apiSend('POST','/agency/sites',{business_name,kit_id:kit_id||undefined,template_slug:template_slug||undefined,industry_key:industry_key||undefined,client_id:(NEW_FOR&&NEW_FOR.client_id)||undefined,opening:opening||undefined,move:(NEW_FOR&&NEW_FOR.move)||undefined,...startBody()});}   // builder items 481 to 483: the answers land with the site
+  catch(_){r=null;}
   finally{NEW_BUSY=false;}
-  // no answer at all: the site may or may not have been made
-  if(r&&r.status===0){r=null;toast('We lost the connection, so we can’t tell whether the site was made. Refresh Sites before trying again.',true);}
   if(!r||!r.ok){
     btn.textContent=NEW_FOR&&NEW_FOR.move?'Build the new site':NEW_FOR?'Create website':'Create site';
     // item 198: the plan filled up since the page loaded; say so where Create site is
     if(r&&r.status===409&&r.body&&r.body.error==='client_limit'){if(r.body.room)META.room=r.body.room;paintNewFull(r.body.message||'');return;}
-    if(r)toast((r.body&&r.body.message)||'We couldn’t make the site just now.',true);btn.disabled=false;return;
+    // no answer at all: the site may or may not have been made
+    newErr(!r||r.status===0?'We lost the connection, so we can’t tell whether the site was made. Refresh Sites before trying again.':(r.body&&r.body.message)||'We couldn’t make the site just now.');
+    btn.disabled=false;return;
   }
   NEW_MADE=(r.body&&r.body.data)||{};
   paintNewDone(NEW_MADE,NEW_MADE.name||business_name);

@@ -97,7 +97,7 @@ export function leavingEmail(p: { first: string; studio: string; until: string; 
     subject: `Your website stays up until ${shortDay(p.until)}, and your hand-over pack is ready`,
     html: `<p>${p.first ? `Hi ${esc(p.first)},` : 'Hello,'}</p>`
       + `<p>${esc(p.studio)} will keep your website up and running until <strong>${esc(when)}</strong>, so you have time to move it.</p>`
-      + `<p>Everything you need to run it on your own is ready in one download, drawn from your website as it is live now: every page as plain files, your photos and files, your domain and the records that keep your email working, your customers' enquiries, bookings and reviews, and your invoices. Sign in to your portal, open <strong>Help</strong>, and press <strong>Download your hand-over pack</strong>.</p>`
+      + `<p>Everything you need to run it on your own is ready in one download, drawn from your website as it is live now: every page as plain files, your photos and files, your domain and the records that keep your email working, your customers' enquiries, bookings and reviews, and your invoices. Sign in to your portal, open <strong>Account</strong>, and press <strong>Download your hand-over pack</strong>.</p>`   // builder 803: the pack is on the portal's Account page
       + domain
       + `<p class="cta"><a href="${esc(p.portal)}" style="display:inline-block;background:${esc(p.accent || '#5b3fa0')};color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none">Open your portal</a></p>`,
   };

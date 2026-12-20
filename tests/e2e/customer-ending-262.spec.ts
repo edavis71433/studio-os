@@ -31,7 +31,7 @@ const STEPS = (done: string[] = []): Step[] => {
     s('retainer', 'Retainer cancelled at the period’s end', 'Still running: Oak care plan, $300 a month.', 'Oak care plan ends Jan 5, then nothing more is charged.', [{ how: 'end', label: 'Cancel at the period’s end', confirm: 'It stops at the end of the period they’ve already paid for: nothing more is charged, and nothing is refunded.' }]),
     s('recurring', 'Recurring invoices stopped', '', 'No recurring invoices.', [], true),
     s('report', 'Report and reminders off', 'Their monthly report is on, and reminders about what waits for them are on.', 'Both off. They get no report and no reminders.', [{ how: 'off', label: 'Turn both off' }]),
-    s('pack', 'Hand-over pack sent', 'Not sent yet.', 'Emailed Dec 6. They download it from Help in their portal.', [{ how: 'email', label: 'Email them the pack' }, { how: 'by_hand', label: 'I handed it over myself' }]),
+    s('pack', 'Hand-over pack sent', 'Not sent yet.', 'Emailed Dec 6. They download it from Account in their portal.', [{ how: 'email', label: 'Email them the pack' }, { how: 'by_hand', label: 'I handed it over myself' }]),
     s('site', 'Website up until their last day', 'Sites doesn’t know their last day yet.', 'It stays up until Dec 31.', [{ how: 'keep', label: 'Keep it up until Dec 31' }]),
     s('portal', 'Portal open for the pack for 30 more days', 'Keep it open until Jan 30 so they can download their pack.', 'Open until Jan 30 for their pack.', [{ how: 'keep', label: 'Keep it open until Jan 30' }]),
   ];

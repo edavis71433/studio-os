@@ -123,11 +123,11 @@ test.describe('item 485 — sending files', () => {
     expect(up.asked.map((a) => a.mime)).toEqual(['text/csv', 'application/vnd.apple.pages', 'application/rtf', 'application/vnd.apple.keynote', 'image/gif']);
   });
 
-  test('Help sends them to their project and the paperclip, never a Documents tab they may not have', async ({ page }) => {
+  test('Ask sends them to Home’s Send a file, their project and the paperclip, never a Documents tab they may not have', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/client.html');
-    await page.locator('#tabnav [data-tab="help"]').click();
-    const answer = page.locator('#main').getByText('Open your project from Home and press Choose a file, or press the paperclip in Messages. You can pick several files at once.', { exact: false });
+    await page.locator('#tabnav [data-tab="ask"]').click();
+    const answer = page.locator('#main').getByText('On Home, press Send a file. Or open your project and press Choose a file, or press the paperclip in Messages. You can pick several files at once.', { exact: false });
     await expect(answer).toHaveCount(1);
     await expect(page.locator('#main')).not.toContainText('Open Documents and press Send a file');
     await expect(page.locator('#main')).toContainText('spreadsheets (Excel, Numbers or CSV)');
