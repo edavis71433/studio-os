@@ -12,7 +12,7 @@ import { writeChangeEvent } from '../lib/provenance.ts';
 import { sendEmail, findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, validEmail, undoCustomerAccount } from '../commerce/account.ts';
 import { mintSignInLink } from '../lib/workspace.ts';
 import { holdsSite } from '../lib/workspace.ts';   // sales item 293: is the one looking at a link the studio itself
-import { provisionForSignup } from '../commerce/provision.ts';
+import { provisionForSignup, provisionCode, provisionWords } from '../commerce/provision.ts';   // Dec 19 2026: a failed provision names its step
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { resolveAgencyMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
@@ -4213,8 +4213,10 @@ export async function provisionCustomerAccount(opts: {
   if (!prov.ok) {
     const cleared = createdClient ? await undoCustomerAccount(clientId, createdAuthId) : true;   // roll back only what WE created (cascade drops site+entitlement); item 137: and its old contacts row
     const { LEFT_BEHIND } = await import('../lib/undo_left.ts');
-    const msg = (prov.error === 'hosting_unconfigured' ? 'The account was created but hosting isn’t available in this environment.' : 'We created the account but hit a snag provisioning the workspace.') + (cleared ? '' : LEFT_BEHIND);
-    return { ok: false, error: 'provision_incomplete', message: msg, httpStatus: 502, isNewLogin, alreadyExisted, createdClient, createdAuthId };
+    // Dec 19 2026: the step that stopped it, with Netlify's status at a hosting step ("hosting_create_failed 401"),
+    // in place of one word for every failure; the person reads a plain sentence (commerce/provision.ts provisionWords)
+    const msg = provisionWords(prov) + (cleared ? '' : LEFT_BEHIND);
+    return { ok: false, error: provisionCode(prov), message: msg, httpStatus: 502, isNewLogin, alreadyExisted, createdClient, createdAuthId };
   }
   return { ok: true, clientId, siteId: prov.siteId, hosted: prov.hosted, isNewLogin, alreadyExisted, createdClient, createdAuthId };
 }
