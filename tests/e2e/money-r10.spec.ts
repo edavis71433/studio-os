@@ -162,17 +162,17 @@ test.describe('811: Invoices', () => {
     await expect(chipOf(page, /^Unpaid/)).toContainText('1');
     await expect(chipOf(page, /^Not sent yet/)).toContainText('1');
     await chipOf(page, /^Not sent yet/).click();
-    await expect(page.locator('#ilist').locator('visible=true').getByText('Part 2 of 2').first()).toBeVisible();
+    await expect(page.locator('#ilist').getByText('Part 2 of 2').locator('visible=true').first()).toBeVisible();
     await expect(page.locator('#ilist')).not.toContainText('Brochure site');
     await chipOf(page, /^Unpaid/).click();
     await expect(page.locator('#ilist')).not.toContainText('Part 2 of 2');
     await expect(chipOf(page, /^Repeating/)).toContainText('2');
     await chipOf(page, /^Repeating/).click();
     const list = page.locator('#ilist');
-    await expect(list.locator('visible=true').getByText('$150 every month').first()).toBeVisible();
+    await expect(list.getByText('$150 every month').locator('visible=true').first()).toBeVisible();
     await expect(list).toContainText('Next charge');
     await expect(list).toContainText('Paused');
-    const open = list.locator('visible=true').getByRole('link', { name: 'Open the deal for Care plan' });
+    const open = list.getByRole('link', { name: 'Open the deal for Care plan' }).locator('visible=true').first();
     await expect(open).toHaveAttribute('href', '/pipeline.html?deal=dddddddd-8110-4000-8000-000000000009&dtab=billing');
     expect((await axe(page).analyze()).violations).toEqual([]);
   });
@@ -202,5 +202,30 @@ test.describe('811: the invoice form’s late fee tick', () => {
     await page.locator('#bf-go').click();
     await expect.poll(() => posted.length).toBe(1);
     expect(posted[0].late_fee).toBe(false);
+  });
+});
+
+// ── the changed views in dark mode, with axe ──
+test.describe('round ten money: dark mode', () => {
+  test.use({ colorScheme: 'dark' });
+  test('the accepted plan on the client’s page', async ({ page }) => {
+    await signPage(page, { id: 'p-1', title: 'Website care', status: 'accepted', version: 1, terms: '', page: CARE_PAGE, line_items: [{ __meta__: { recurring: CARE } }], subtotal_cents: 0, decided_at: '2026-12-14T15:09:00Z' });
+    await page.locator('details#step-choose summary').click();
+    await expect(page.locator('details#step-choose table.items .total')).toContainText('$19.99 a month');
+    expect((await axe(page).analyze()).violations).toEqual([]);
+  });
+  test('the record’s money panel for a plan not set up, and its retainer form', async ({ page }) => {
+    await installApp(page, { api: recordApi({ proposals: [ACCEPTED_PLAN] }) as never });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator('#moneyNext').click();
+    await expect(page.locator('#rform #bf-amt')).toHaveValue('19.99');
+    expect((await axe(page).analyze()).violations).toEqual([]);
+  });
+  test('Invoices: Repeating', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/invoices': INVOICES } as never });
+    await page.goto('/invoices.html');
+    await chipOf(page, /^Repeating/).click();
+    await expect(page.locator('#ilist').getByText('$150 every month').locator('visible=true').first()).toBeVisible();
+    expect((await axe(page).analyze()).violations).toEqual([]);
   });
 });
