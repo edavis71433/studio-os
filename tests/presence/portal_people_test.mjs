@@ -73,8 +73,13 @@ ok('the preview’s context is the client’s, stamps nothing as seen, and ticks
   && !/stampPortalSeen/.test(ws.slice(ws.indexOf('export async function handlePortalPreviewContext('))));
 const cors = read('supabase/functions/_shared/cors.ts');
 ok('the browser may send the preview header', /x-region, x-dds-preview'/.test(cors));
-const nav = read('supabase/functions/presence/lib/navigation.ts');
-ok('the menu has Client portal right under Customers, studio level only', /if \(studioLevel && f\.hasRelationship && f\.hasClientPortal\) sections\.push\(\{ key: 'client_portal', label: 'Client portal'/.test(nav) && nav.indexOf("key: 'client_portal'") > nav.indexOf("sections.push({ key: 'customers', label: 'Customers', items: customers });"));
+// builder item 799 (Dec 2026): Client portal is a tab on Customers, so the menu keeps it under Customers as a
+// search-only place (its page lights Customers); still studio level only. Run, not read.
+{
+  const { buildNav } = await import('../../supabase/functions/presence/lib/navigation.ts');
+  const cpOf = (x) => { for (const s of buildNav({ role: 'business_owner', edition: 'presence', capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], isAgency: true, isOperator: false, siteLive: true, ...x })) for (const it of s.items) if (it.key === 'client_portal') return `${s.key}:${it.hidden ? 'tab' : 'drawn'}:${it.href}`; return ''; };
+  ok('the menu has Client portal under Customers as its tab, studio level only', cpOf({}) === 'customers:tab:/client-portal.html' && cpOf({ scoped: true }) === '' && cpOf({ isAgency: false }) === '');
+}
 
 const client = read('client.html');
 ok('the portal asks as the client, drilled in, saying it’s a preview', /'x-dds-scope-site':PREVIEW\|\|/.test(client) && /PREVIEW\?\{'x-dds-preview':'1'\}:\{\}/.test(client));

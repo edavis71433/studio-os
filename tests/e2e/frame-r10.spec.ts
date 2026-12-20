@@ -12,7 +12,7 @@ import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV, CLIENT_NAV, MENU_CHOICES, s
 //   builder 804  search answers everyday words, and ends with Ask for help
 //   builder 801  Create's Invite someone asks who, then opens the place that already does it
 // The menus here are lib/navigation.ts buildNav's own (helpers/nav-fixtures.json). Ask for help opens
-// window.ddsAsk.open(question) from /ask-help.js (ask-r10); until that file exists the press opens
+// window.ddsHelp.open(question) from /ask-help.js (ask-r10); until that file exists the press opens
 // the "How do I…?" panel, which these tests check both ways.
 
 const CLIENT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -27,9 +27,10 @@ const API = { '/identity': { data: { business_name: 'Bright Studio' } }, '/setti
 const isPhone = (page: Page) => (page.viewportSize()?.width || 0) < 761;
 // what the bar shows, in order: each place's word (the count on Inbox left off)
 const barWords = (page: Page) => page.locator('#dds-mbar > a, #dds-mbar > button').evaluateAll((els) => els.map((e) => (e.querySelector('.mlbl')?.firstChild?.textContent || e.textContent || '').trim()));
-// ask-help.js as ask-r10 is to ship it: `open` hung on shell-kit.js's window.ddsAsk prompt
+// ask-help.js as ask-r10 ships it: window.ddsHelp = { open(question) } (the coordinator's seam; window.ddsAsk
+// stays shell-kit.js's prompt box)
 async function withAskHelper(page: Page) {
-  await page.route('**/ask-help.js*', (route) => route.fulfill({ contentType: 'application/javascript', body: 'window.ddsAsk.open = function (q) { window.__askedFor = String(q); };' }));
+  await page.route('**/ask-help.js*', (route) => route.fulfill({ contentType: 'application/javascript', body: 'window.ddsHelp = { open: function (q) { window.__askedFor = String(q); } };' }));
 }
 const askedFor = (page: Page) => page.evaluate(() => (window as unknown as { __askedFor?: string }).__askedFor);
 

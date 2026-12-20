@@ -237,7 +237,8 @@ const world = () => ({
   const caps = ['view_all', 'edit', 'publish', 'connect', 'configure', 'invite'];
   const studio = NAV.buildNav({ role: 'business_owner', edition: 'presence', capabilities: caps, isAgency: true, isOperator: false, siteLive: true });
   const keys = studio.filter((x) => !x.utility).map((x) => x.key);
-  ok('the menu: To-dos right after Inbox, Invoices right after Pipeline', keys.indexOf('todos') === keys.indexOf('inbox') + 1 && keys.indexOf('invoices') === keys.indexOf('pipeline') + 1, keys.join(' · '));
+  // builder item 799 (Figma PC6veAy1hwHicCZCP5SS47 frame 1:2): Sales is Pipeline · Documents · Invoices
+  ok('the menu: To-dos right after Inbox, Invoices with Pipeline under Sales', keys.indexOf('todos') === keys.indexOf('inbox') + 1 && keys.indexOf('invoices') === keys.indexOf('pipeline') + 2 && studio.find((x) => x.key === 'invoices').group === 'sales', keys.join(' · '));
   const item = (k) => studio.flatMap((x) => x.items).find((i) => i.key === k);
   ok('…each opens its page', item('todos').href === '/todos.html' && item('invoices').href === '/invoices.html' && !item('todos').hidden && !item('invoices').hidden);
   const headers = read('_headers'), redirects = read('_redirects');

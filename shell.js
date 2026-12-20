@@ -2592,16 +2592,15 @@
   // ── Ask for help (builder item 799, Figma PC6veAy1hwHicCZCP5SS47 frames 1:2 and 2:310) ──
   // A labelled "Ask for help" at the foot of the menu, above Settings; Ask on a phone's bottom
   // bar; the ? on the website editor's top bar on a phone; the account menu's first row; and the
-  // end of a search that found nothing: each opens the one helper, window.ddsAsk.open(question),
+  // end of a search that found nothing: each opens the one helper, window.ddsHelp.open(question),
   // which ask-help.js brings (builder item 797, ask-r10). That file loads on the first press, the
   // way the shell's other late scripts do. Until it is there, or when it can't load, the press
-  // opens the "How do I…?" panel below, with the question already asked. shell-kit.js's
-  // window.ddsAsk is also the app's small prompt box: ask-help.js hangs `open` on it, so that
-  // prompt keeps working on every page.
+  // opens the "How do I…?" panel below, with the question already asked. (window.ddsAsk is
+  // shell-kit.js's small prompt box, a different thing: the helper never touches it.)
   var ASK_SRC = '/ask-help.js?v=1', askLoad = null, helpFrom = null;
   // everyone the studio's helper is for: not a studio's client looking at what was shared with them
   function askShown() { return !!CTX && !isReviewerCtx(); }
-  function askReady() { return !!(window.ddsAsk && typeof window.ddsAsk.open === 'function'); }
+  function askReady() { return !!(window.ddsHelp && typeof window.ddsHelp.open === 'function'); }
   function loadAsk() {
     if (askReady()) return Promise.resolve(true);
     if (!askLoad) askLoad = new Promise(function (resolve) {
@@ -2618,7 +2617,7 @@
     if (pal && pal.classList.contains('open')) { pal.classList.remove('open'); }
     closeAllLayers();
     return loadAsk().then(function (ok) {
-      if (ok) { try { window.ddsAsk.open(q); return true; } catch (_) { /* the panel below answers instead */ } }
+      if (ok) { try { window.ddsHelp.open(q); return true; } catch (_) { /* the panel below answers instead */ } }
       showHelp(q, opener || null);
       return false;
     });
