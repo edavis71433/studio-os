@@ -340,6 +340,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'POST /approve/send',
     'POST /bookings/types',
     `PATCH /bookings/types/${ID}`,
+    `PUT /offerings/${ID}/booking`,   // builder item 740: "Can be booked online" on a service, like changing a booking service
     `POST /bookings/appointments/${ID}/(confirm|cancel|complete|no_show|move)`,
   'POST /bookings/appointments',   // builder item 544: the business adds a phone booking itself, and moves one, like confirming it
     'POST /reviews/request',

@@ -963,7 +963,8 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // so it gets only the phone and email.
     const { cleanStart, startSite } = await import('./site_start.ts');
     const record = forClient ? await (await import('./first_draft.ts')).recordContact(forClient, studioOwn?.id || null).catch(() => null) : null;
-    const start = await startSite({ siteId: acct.siteId, name, industry: industry || 'generic', ask: cleanStart(own ? {} : b), principal, clientId: forClient || null, ownSiteId: studioOwn?.id || null, record }).catch(() => null);
+    // builder item 809: a saved template never brings business details, so its site still takes the facts Publish needs
+    const start = await startSite({ siteId: acct.siteId, name, industry: industry || 'generic', ask: cleanStart(own ? { facts: (b as { facts?: unknown }).facts } : b), principal, clientId: forClient || null, ownSiteId: studioOwn?.id || null, record }).catch(() => null);
     const cover = own ? null : await (await import('../lib/cover_photo.ts')).ensureCoverPhoto(acct.siteId, industry || 'generic', principal).catch(() => null);
     return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, opening, photo: start?.cover_theirs ? 'theirs' : cover ? cover.photo : null, for_customer: !!forClient, start } }, 201, cors);
   }

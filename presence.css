@@ -314,6 +314,35 @@ dialog.ue-sheet::backdrop{background:color-mix(in srgb,var(--scrim-ink) 42%,tran
 .hb-task .t span{display:block;color:var(--ink-3);font-size:12.5px}
 button.hb-task{cursor:pointer}
 button.hb-task:hover .t b{color:var(--plum)}
+/* builder item 809: one list of what's left; each row is its door, its why and, where there is one, its one-press fix */
+.hb-left .hb-task .t{flex:1 1 auto;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.hb-task-go{appearance:none;-webkit-appearance:none;border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;display:block;width:100%;cursor:pointer;border-radius:6px}
+.hb-task-go:focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+.hb-task-go:hover b{color:var(--plum)}
+.hb-task-go b{font-weight:600;display:block}
+.hb-task-go span{display:block;color:var(--ink-3);font-size:12.5px}
+.hb-task-go .hb-stops{display:inline-flex;align-items:center;gap:6px;margin-top:4px;color:var(--ink-2);font-size:11.5px;font-weight:600}
+.hb-task-go .hb-stops::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--amber)}
+.hb-task.stops .cb{border-color:var(--amber)}
+.hb-task-fix{white-space:normal;text-align:left}
+@media (pointer:coarse){.hb-task-go{min-height:44px}.hb-task-fix{min-height:44px}}
+.rit-left .rit-msg{display:grid;gap:1px}
+.rit-left .rit-msg small{font-size:12.5px;color:var(--ink-2)}
+.rit-left li{flex-wrap:wrap}
+/* builder item 809: the receipt's next steps: a domain and Google after a first publish, Undo after a later one */
+.rit-next{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;margin-top:22px}
+.rit-next-h{flex:1 1 100%;margin:0;text-align:center;font-size:13px;font-weight:600;color:var(--ink-2)}
+.hb-left-ptr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:6px 0 10px}
+/* builder item 740: each service's place in the order (Move up, Move down, drag), and its "Can be booked online" tick */
+.dishrow{display:flex;align-items:center;gap:6px}
+.dishrow>.dish{flex:1 1 auto;min-width:0}
+.dishctl{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.dishgrip{appearance:none;-webkit-appearance:none;border:0;background:none;color:var(--ink-3);cursor:grab;padding:6px;border-radius:6px;touch-action:none;display:grid;place-items:center}
+.dishgrip:active{cursor:grabbing}
+.dishwrap.dragging{opacity:.6}
+.svc-book .chk{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+.svc-book .chk input{width:18px;height:18px;margin:0;accent-color:var(--plum)}
+@media (pointer:coarse){.dishgrip{min-width:44px;min-height:44px}.svc-book .chk{min-height:44px}}
 
 /* ── editorial primitives ── */
 h1.doc{font-family:var(--serif);font-weight:500;font-size:24px;letter-spacing:-.01em;margin-bottom:6px}

@@ -619,7 +619,7 @@
     <div class="swrow" id="reportAiRow">
       <button type="button" class="sw" role="switch" id="sw-ai" aria-checked="false" aria-labelledby="sw-ai-l" aria-describedby="aiHow aiCost"></button>
       <div class="t"><b id="sw-ai-l">Check AI answers every month</b>
-        <div class="how" id="aiHow">On the 1st of each month, asks Claude this client’s questions with a web search and keeps what it said, for their Search tab and their report. Nothing runs while this is off.</div>
+        <div class="how" id="aiHow">On the 1st of each month, asks Claude this client’s questions with a web search and keeps what it said, for their Google tab and their report. Nothing runs while this is off.</div>
         <div class="how" id="aiCost"></div>
         <div class="how" id="aiLast"></div></div>
     </div>
@@ -1929,7 +1929,7 @@ async function togglePart(k) {
   if (REPORT_BUSY || !REPORT_READ) return;
   const d = REPORT || {};
   if (k === 'ai' && !d.ai_checks) { toast('Switch on “Check AI answers every month” below to put AI answers in the report.', true); return; }
-  if (k === 'maps' && !d.maps_on) { toast('Switch the map rank grid on from this client’s Search tab to put it in the report.', true); return; }
+  if (k === 'maps' && !d.maps_on) { toast('Switch the map rank grid on from this client’s Google tab to put it in the report.', true); return; }
   const off = new Set(d.parts_off || []);
   const words = (Array.isArray(d.parts) && d.parts.length ? d.parts.map((p) => p.key) : REPORT_PARTS.map((p) => p[0]));
   if (off.has(k)) off.delete(k); else off.add(k);

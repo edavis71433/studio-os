@@ -131,23 +131,23 @@ const scoped = { data: {
 } };
 test.describe('Inside a client, Analytics and Connections keep the Website menu (builder item 370)', () => {
   test.beforeEach(() => { test.skip(touchScreen(), 'the sidebar is the desktop’s; a phone has the Sections sheet'); });
-  test('Analytics: the menu under Website, Analytics lit, every item a link back into the website', async ({ page }) => {
+  test('Analytics: the menu under Website, Visitors lit, every item a link back into the website', async ({ page }) => {   // builder item 800: Analytics is Visitors there
     await installApp(page, { api: { '/portal/context': scoped } });
     await page.goto(`/analytics.html?view=website&client=${CLIENT}`);
     const menu = page.locator('#dds-shell #siteMenu');
     await expect(menu).toBeVisible();
-    await expect(menu.locator('.navitem.on')).toHaveText('Analytics');
+    await expect(menu.locator('.navitem.on')).toHaveText('Visitors');
     await expect(menu.locator('.navitem.on')).toHaveAttribute('aria-current', 'page');
     await expect(menu.getByRole('link', { name: 'Pages' })).toHaveAttribute('href', `/presence.html?client=${CLIENT}#pages`);
-    await expect(menu.getByRole('link', { name: 'Styles' })).toHaveAttribute('href', `/presence.html?client=${CLIENT}#styles`);
+    await expect(menu.getByRole('link', { name: 'Look' })).toHaveAttribute('href', `/presence.html?client=${CLIENT}#styles`);
     await expect(menu.getByRole('link', { name: 'Connections', includeHidden: true })).toHaveAttribute('href', `/connections.html?client=${CLIENT}`);
   });
-  test('Connections: Site settings opens on its own, Connections lit', async ({ page }) => {
+  test('Connections: More opens on its own, Connections lit', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': scoped } });
     await page.goto(`/connections.html?client=${CLIENT}`);
     const menu = page.locator('#dds-shell #siteMenu');
     await expect(menu.locator('.navitem.on')).toHaveText('Connections');
-    await expect(menu.locator('.nav-fold.open > .grp')).toHaveText('Site settings');
+    await expect(menu.locator('.nav-fold.open > .grp')).toHaveText('More');   // builder item 800: Site settings folds under More
     await expect(menu.locator('.nav-fold.open > .grp')).toHaveAttribute('aria-expanded', 'true');
   });
   test('at studio level there is no client, so no website menu', async ({ page }) => {

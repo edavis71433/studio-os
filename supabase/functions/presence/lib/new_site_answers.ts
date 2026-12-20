@@ -10,7 +10,38 @@ import type { StoredBlock } from './site_blocks.ts';
 
 export interface StartAbout { services: string[]; town: string; different: string }
 export interface StartMake { booking: boolean; blog: boolean; draft: boolean }
-export interface StartAsk { about: StartAbout; make: StartMake; photos: string[] }
+/** Builder item 809: what Publish demands (lib/manifest_validate.ts), asked once in + New site: a phone or an email,
+ *  where the business is (a street address, or the towns it serves when it goes to its customers) and the hours
+ *  (Monday to Friday 9 to 5 in one press, by appointment, or open 24 hours). '' is "not said". */
+export interface StartFacts {
+  phone: string; email: string;
+  where: '' | 'shop' | 'goes';
+  street: string; city: string; region: string; zip: string;
+  area: string;
+  hours: '' | 'typical' | 'appointment' | 'always';
+}
+export interface StartAsk { about: StartAbout; make: StartMake; photos: string[]; facts: StartFacts }
+const NO_FACTS: StartFacts = { phone: '', email: '', where: '', street: '', city: '', region: '', zip: '', area: '', hours: '' };
+/** The longest each fact may be: as Business details takes them (lib/validate.ts, routes/content.ts LOCATION_FIELDS). */
+export const FACTS_MAX = { phone: 32, email: 254, street: 160, city: 80, region: 40, zip: 16, area: 200 } as const;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The facts as + New site sent them, made safe. A bad email is dropped, never saved. Pure. */
+export function cleanFacts(v: unknown): StartFacts {
+  const o = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const email = line(o.email, FACTS_MAX.email);
+  const where = o.where === 'shop' || o.where === 'goes' ? o.where : '';
+  const hours = o.hours === 'typical' || o.hours === 'appointment' || o.hours === 'always' ? o.hours : '';
+  return {
+    phone: line(o.phone, FACTS_MAX.phone), email: EMAIL_RE.test(email) ? email : '',
+    where,
+    street: where === 'shop' ? line(o.street, FACTS_MAX.street) : '', city: where === 'shop' ? line(o.city, FACTS_MAX.city) : '',
+    region: where === 'shop' ? line(o.region, FACTS_MAX.region) : '', zip: where === 'shop' ? line(o.zip, FACTS_MAX.zip) : '',
+    area: where === 'goes' ? line(o.area, FACTS_MAX.area) : '',
+    hours,
+  };
+}
+/** True when the facts say anything at all. Pure. */
+export const factsSaid = (f: StartFacts): boolean => Object.values(f).some((x) => !!x);
 
 /** The longest an answer may be: a service and a town as + New site's boxes take them, their own words a little more. */
 export const START_MAX = { service: 80, town: 80, different: 300 } as const;
@@ -36,6 +67,7 @@ export function cleanStart(b: unknown): StartAsk {
     about: { services, town: line(about.town, START_MAX.town), different: line(about.different, START_MAX.different) },
     make: { booking: make.booking === true, blog: make.blog === true, draft: make.draft === true },
     photos,
+    facts: o.facts === undefined ? { ...NO_FACTS } : cleanFacts(o.facts),
   };
 }
 

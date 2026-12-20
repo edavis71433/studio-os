@@ -15,7 +15,10 @@
 //     a short welcome built only from their own answers, so the Updates page is in the menu (item 482),
 //   · their own photos, sent to their project and picked in + New site from their questionnaire's
 //     answers, copied into the site in place of the stand-ins: the first opens the home page, the
-//     next ones go on the services (item 483).
+//     next ones go on the services (item 483),
+//   · what Publish demands, asked once (item 809): a phone or an email, where they are (a street
+//     address, or the towns they serve when they go to their customers) and their hours (Monday to
+//     Friday 9 to 5, by appointment, or open 24 hours), so a new site isn't stopped for them later.
 // Nothing here calls the AI, emails anyone or publishes anything. Every part is best-effort: a site
 // is never undone for want of one of them, and the ready card says what landed.
 import { svc } from '../lib/db.ts';
@@ -27,6 +30,7 @@ import { kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import { townParts } from './first_draft.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { bookingPageBlocks, listWords, ownWordsPlace, startDescription, welcomePost, START_BOOKING_MIN } from '../lib/new_site_answers.ts';
+import { TYPICAL_HOURS } from '../lib/site_left.ts';   // builder item 809
 import type { StartAsk } from '../lib/new_site_answers.ts';
 export { cleanStart } from '../lib/new_site_answers.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -35,6 +39,8 @@ export interface StartOutcome {
   services: number; area: boolean; line: boolean; description: boolean; from_record: string[];
   booking: { page: boolean; types: number } | null; blog: 'post' | 'draft' | null;
   photos: number; cover_theirs: boolean;
+  /** builder item 809: what Publish demands, as it landed: how to reach them, where they are, the hours */
+  facts: { contact: string[]; where: 'shop' | 'goes' | null; hours: 'typical' | 'appointment' | 'always' | null };
 }
 
 /** Which of these photos may come to the new site: client uploads on the studio's own site, sent by this customer,
@@ -79,8 +85,9 @@ export async function startSite(o: {
   siteId: string; name: string; industry: string; ask: StartAsk; principal: Principal;
   clientId?: string | null; ownSiteId?: string | null; record?: { phone?: string; email?: string } | null;
 }): Promise<StartOutcome> {
-  const out: StartOutcome = { services: 0, area: false, line: false, description: false, from_record: [], booking: null, blog: null, photos: 0, cover_theirs: false };
+  const out: StartOutcome = { services: 0, area: false, line: false, description: false, from_record: [], booking: null, blog: null, photos: 0, cover_theirs: false, facts: { contact: [], where: null, hours: null } };
   const { siteId, ask, principal } = o;
+  const facts = ask.facts || { phone: '', email: '', where: '', street: '', city: '', region: '', zip: '', area: '', hours: '' };
   try {
     // their photos first, so the opening and the services can carry them
     const photos = o.clientId && o.ownSiteId ? await copyTheirPhotos(siteId, o.ownSiteId, o.clientId, ask.photos, o.name, ask.about.services).catch(() => []) : [];
@@ -99,12 +106,18 @@ export async function startSite(o: {
     const own = ownWordsPlace(ask.about.different);
     if (own.tagline && empty('tagline')) fill.tagline = own.tagline;
     if (own.opening_more && empty('opening_more')) fill.opening_more = own.opening_more;
-    if (ask.about.town && empty('service_area')) fill.service_area = ask.about.town;
+    // builder item 809: the towns they serve, as typed, before the town the words are about
+    if (facts.where === 'goes' && facts.area && empty('service_area')) fill.service_area = facts.area;
+    if (ask.about.town && empty('service_area') && !fill.service_area) fill.service_area = ask.about.town;
     const desc = startDescription(ask.about);
     if (desc && empty('description')) fill.description = desc;
+    // builder item 809: the phone and email typed in + New site, else (item 484) their record's
+    if (facts.phone && empty('phone')) fill.phone = facts.phone;
+    if (facts.email && empty('email')) fill.email = facts.email;
+    const typed = (['phone', 'email'] as const).filter((k) => k in fill);
     const rec = o.record || {};
-    if (rec.phone && empty('phone')) fill.phone = String(rec.phone).slice(0, 32);
-    if (rec.email && empty('email') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(rec.email))) fill.email = String(rec.email).slice(0, 254);
+    if (rec.phone && empty('phone') && !fill.phone) fill.phone = String(rec.phone).slice(0, 32);
+    if (rec.email && empty('email') && !fill.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(rec.email))) fill.email = String(rec.email).slice(0, 254);
     if (Object.keys(fill).length && identR?.ok) {
       // the row the site was made with, else a new one with its name: what landed is what is said
       const w = identRow
@@ -112,20 +125,45 @@ export async function startSite(o: {
         : await svc('presence_identity', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, business_name: o.name, description: '', phone: '', email: '', ...fill }) }).catch(() => null);
       if (rowsOf(w).length) {
         out.line = 'tagline' in fill || 'opening_more' in fill; out.area = 'service_area' in fill; out.description = 'description' in fill;
-        out.from_record = (['phone', 'email'] as const).filter((k) => k in fill);
-        const said = [out.line ? 'their own words under the name' : '', out.area ? 'where they work' : '', out.description ? 'a line on what they offer' : '', ...out.from_record.map((k) => `their ${k} from their record`)].filter(Boolean);
+        out.from_record = (['phone', 'email'] as const).filter((k) => k in fill && !typed.includes(k));
+        out.facts.contact = [...typed];
+        const said = [out.line ? 'their own words under the name' : '', out.area ? 'where they work' : '', out.description ? 'a line on what they offer' : '', ...typed.map((k) => `their ${k}`), ...out.from_record.map((k) => `their ${k} from their record`)].filter(Boolean);
         await writeChangeEvent({ siteId, entityType: 'identity', entityId: null, action: 'update', summary: `Added ${listWords(said)} from the new-site questions`, principal, provenance: 'human', fields: Object.keys(fill) }).catch(() => {});
       }
     }
-    // builder item 584: the town is the City (and State) box too, as the first draft does, when they're empty
+    // builder item 584: the town is the City (and State) box too, as the first draft does, when they're empty.
+    // Builder item 809: and where they are and their hours, as + New site asked, so Publish has them: a street
+    // address, or that they go to their customers; Monday to Friday 9 to 5, by appointment, or open 24 hours.
+    // Only what was said, over boxes still empty. A read that fails writes nothing.
     const place = townParts(ask.about.town);
-    if (place.city) {
-      const locR = await svc(`presence_locations?site_id=eq.${siteId}&select=id,city,region&order=created_at.asc&limit=1`).catch(() => null);
-      const loc = rowsOf<{ id?: string; city?: string | null; region?: string | null }>(locR)[0];
-      if (locR?.ok && !String(loc?.city || '').trim()) {
-        const at = { city: place.city, ...(place.region && !String(loc?.region || '').trim() ? { region: place.region } : {}) };
-        await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
-          : svc('presence_locations', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: siteId, ...at }) })).catch(() => null);
+    if (place.city || facts.where || facts.hours) {
+      const locR = await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => null);
+      const loc = rowsOf<Record<string, unknown> & { id?: string }>(locR)[0];
+      if (locR?.ok) {
+        const blank = (k: string) => !String((loc || {})[k] ?? '').trim();
+        const at: Record<string, unknown> = {};
+        if (facts.where === 'shop') {
+          if (facts.street && blank('address_line1')) at.address_line1 = facts.street;
+          if (facts.city && blank('city')) at.city = facts.city;
+          if (facts.region && blank('region')) at.region = facts.region;
+          if (facts.zip && blank('postal_code')) at.postal_code = facts.zip;
+          if (loc?.goes_to_customers === true) at.goes_to_customers = false;
+        } else if (facts.where === 'goes' && loc?.goes_to_customers !== true) at.goes_to_customers = true;
+        if (place.city && blank('city') && !at.city) { at.city = place.city; if (place.region && blank('region') && !at.region) at.region = place.region; }
+        const noWeek = !Array.isArray(loc?.hours) || !(loc!.hours as unknown[]).length;
+        if (facts.hours === 'typical' && noWeek) { at.hours = TYPICAL_HOURS; if (String(loc?.hours_mode || '')) at.hours_mode = ''; }
+        else if ((facts.hours === 'appointment' || facts.hours === 'always') && !String(loc?.hours_mode || '')) at.hours_mode = facts.hours;
+        if (Object.keys(at).length) {
+          const w = await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
+            : svc('presence_locations', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: siteId, ...at }) })).catch(() => null);
+          if (w?.ok) {
+            const addr = ['address_line1', 'postal_code'].some((k) => k in at);
+            out.facts.where = facts.where === 'shop' && addr ? 'shop' : facts.where === 'goes' && 'goes_to_customers' in at ? 'goes' : null;
+            out.facts.hours = 'hours' in at ? 'typical' : at.hours_mode === 'appointment' || at.hours_mode === 'always' ? at.hours_mode as 'appointment' | 'always' : null;
+            const said = [addr ? 'their address' : '', 'goes_to_customers' in at && at.goes_to_customers ? 'that they go to their customers' : '', !addr && 'city' in at ? 'their town' : '', out.facts.hours ? 'their hours' : ''].filter(Boolean);
+            if (said.length && (out.facts.where || out.facts.hours)) await writeChangeEvent({ siteId, entityType: 'location', entityId: null, action: 'update', summary: `Added ${listWords(said)} from the new-site questions`, principal, provenance: 'human', fields: Object.keys(at) }).catch(() => {});
+          }
+        }
       }
     }
     // the services, filed under the trade's word ("Services", "Menu", "Classes")

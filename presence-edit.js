@@ -4938,7 +4938,7 @@ function dcHFMark(which) {
     doc.querySelectorAll("header.site,footer.site,.dds-phonebar").forEach((n) => n.classList.toggle("dc-hf-on", !!which && n.matches(which === "header" ? "header.site" : "footer.site,.dds-phonebar")));
   } catch (_) {}
 }
-const PANEL_TITLES = { styles: "Styles", sections: "All sections", forms: "Forms", header: "Header", footer: "Footer" };
+const PANEL_TITLES = { styles: "Look", sections: "All sections", forms: "Forms", header: "Header", footer: "Footer" };   // builder item 800: the menu calls it Look
 const PANEL_SUBS = { styles: "Changes show as you pick", sections: "Ready-made layouts and saved sections", forms: "Forms on this page", header: "On every page", footer: "On every page" };
 function openSettingsPanel(mode, title) {
   const p = $("settingsPanel"), sc = $("dcScrim"); if (!p) return;
@@ -4948,7 +4948,7 @@ function openSettingsPanel(mode, title) {
   closeTrayPanel(); closeCommentsPanel(); closePagesCard(false);
   PANEL_LASTFOCUS = document.activeElement;
   PANEL_MODE = m; p.dataset.mode = m;
-  const name = title || PANEL_TITLES[m] || "Styles";
+  const name = title || PANEL_TITLES[m] || "Look";
   const t = $("settingsTitle"); if (t) t.textContent = name;
   const sb = $("settingsSub"); if (sb) { sb.textContent = PANEL_SUBS[m] || ""; sb.hidden = !PANEL_SUBS[m]; }
   const iseg = $("inspectorSeg"); if (iseg) iseg.hidden = m !== "section";
@@ -9428,7 +9428,7 @@ function dcInjectCanvas(doc, main, live) {
         bar.appendChild(mkBtn("Move up", "Move this section up", () => dcMoveCore(c.key, -1), { cls: at <= 0 ? "dc-off" : "", icon: "up" }));
         bar.appendChild(mkBtn("Move down", "Move this section down", () => dcMoveCore(c.key, 1), { cls: at >= keys.length - 1 ? "dc-off" : "", icon: "down" }));
       }
-      if (c.key) bar.appendChild(mkBtn("Remove", "Remove this section from the page (bring it back in Styles → Your home page)", () => eeHideKey(c.key), { cls: "dc-danger", icon: "x" }));
+      if (c.key) bar.appendChild(mkBtn("Remove", "Remove this section from the page (bring it back in Look → Your home page)", () => eeHideKey(c.key), { cls: "dc-danger", icon: "x" }));
     }
     chip.textContent = chipName;
     ds.label = chipName + (chipType ? " · " + chipType : "");   // the right-click menu's name for it

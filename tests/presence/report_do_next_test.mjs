@@ -115,7 +115,8 @@ const extras = R.foldExtras({
     }
     if (table === 'presence_identity') return reply([{ business_name: 'Maple & Main Realty' }]);
     if (table === 'presence_agency_clients') return reply([{ site_id: SITE }]);
-    if (table === 'presence_sites') return reply([{ id: SITE, client_id: 'c1', status: 'live', last_published_at: '2026-06-01T00:00:00Z', template_slug: 'x', template_version: '1', custom_domain: 'maple.example', netlify_site_id: 'n', edition: 'presence' }]);
+    // builder item 809: a real template, so the site's one list of what's left (routes/room.ts siteLeftFor) is made for Do next
+    if (table === 'presence_sites') return reply([{ id: SITE, client_id: 'c1', status: 'live', last_published_at: '2026-06-01T00:00:00Z', template_slug: 'business-classic', template_version: '1.0.0', custom_domain: 'maple.example', netlify_site_id: null, edition: 'presence' }]);
     if (table === 'presence_health_days') return reply([{ day: '2026-11-11', issues: [{ type: 'links.internal_broken', severity: 'critical', n: 1 }], critical: 1, warning: 0, fingerprints: [] }]);
     if (table === 'presence_growth_opportunities') { if (m === 'PATCH') { oppPatched = JSON.parse(init.body); return reply([{}]); } return reply([{ id: 'aaaaaaaa-0000-4000-8000-000000000001', opportunity: 'Post the open house', suggested_next_step: 'Write it', timing_phrase: 'This week', handoff: {} }]); }
     if (table === 'presence_reviews') return reply([{ id: 'r1' }]);
@@ -136,7 +137,12 @@ const extras = R.foldExtras({
   const member = { agency_id: 'ag', member_id: 'm1', email: 'eric@studio.example', role: 'owner' };
   const deps = { needs: async () => ({ rows: [{ key: 'enquiry:e1', site_id: SITE, what: 'Reply to an enquiry', when: 'Since Monday', verb: 'Reply', href: '/inbox.html' }, { key: 'money:x', site_id: 'other', what: 'Not theirs', when: '', verb: 'Open', href: '/' }], rest: [] }) };
   const g = await (await N.handleDoNext(new Request('http://x'), `/agency/sites/${SITE}/do-next`, 'GET', member, {}, {}, deps)).json();
-  eq('route: this client’s list, from each source', ['enquiry:e1', 'health:links.internal_broken', 'search:console', 'reviews:pending', 'idea:aaaaaaaa-0000-4000-8000-000000000001'].map((k) => g.data.items.some((i) => i.key === k)), [true, true, true, true, true]);
+  eq('route: this client’s list, from each source', ['enquiry:e1', 'health:links.internal_broken', 'search:contact', 'reviews:pending', 'idea:aaaaaaaa-0000-4000-8000-000000000001'].map((k) => g.data.items.some((i) => i.key === k)), [true, true, true, true, true]);
+  // builder item 809: the website's rows are its one list of what's left, each opening its own place, never the Google tab's list
+  const web = g.data.items.filter((i) => i.source === 'search');
+  eq('route: the website’s rows are the one list’s, what Publish needs first, each opening its own place', web.map((i) => [i.key, i.href]),
+    [['search:contact', `/presence.html?client=${SITE}#business`], ['search:place', `/presence.html?client=${SITE}#business`], ['search:hours', `/presence.html?client=${SITE}#hours`]]);
+  ok('route: the Google tab’s own tasks aren’t Do next’s any more', !g.data.items.some((i) => i.key === 'search:console' || i.key === 'search:llms'));
   eq('route: in order, Needs you first', g.data.items[0].key, 'enquiry:e1');
   ok('route: another client’s Needs you row never shows', !g.data.items.some((i) => i.key === 'money:x'));
   const post = (key, decision) => N.handleDoNext(new Request('http://x', { method: 'POST', body: JSON.stringify({ key, decision, title: 'T' }) }), `/agency/sites/${SITE}/do-next/decide`, 'POST', member, {}, {}, deps);

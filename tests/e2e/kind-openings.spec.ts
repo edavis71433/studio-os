@@ -74,9 +74,9 @@ test.describe('+ New site: the openings made for a kind of business', () => {
     // the openings come before the designs on the page
     const [o, d] = await Promise.all([dlg.locator('#new-openings').boundingBox(), dlg.locator('#new-designs').boundingBox()]);
     expect(o!.y).toBeLessThan(d!.y);
-    await expect(dlg.locator('#new-lookline')).toContainText('Three ways to open made for salons come first, then the eight designs.');
+    await expect(dlg.locator('#new-lookline')).toContainText('The three made for salons come first, then the others.');
     await expect(dlg.locator('#new-sum-pic img')).toHaveAttribute('src', '/thumbs/openings/beauty-panel.jpg');
-    await expect(dlg.locator('#new-sum-b')).toHaveText('Split on a colour panel · Blush · starts private, nothing published');
+    await expect(dlg.locator('#new-sum-b')).toHaveText('Starts from Split on a colour panel · Blush · private, nothing published');
     for (const n of [...NAMES('beauty'), ...NAMES('home'), ...NAMES('food')]) expect(n).not.toMatch(/[—–_]/);
     expect(errors).toEqual([]);
   });
@@ -90,9 +90,9 @@ test.describe('+ New site: the openings made for a kind of business', () => {
     await expect(dlg.locator('#new-openings .dcard').first().locator('b')).toHaveText('Words over the photo · Steady navy');
     await dlg.locator('#new-openings .dcard', { hasText: 'Split, photo first · Night shift' }).click();
     await expect(dlg.locator('#new-openings input:checked')).toHaveValue('op:home-panel');
-    await expect(dlg.locator('#new-sum-b')).toHaveText('Split, photo first · Night shift · starts private, nothing published');
+    await expect(dlg.locator('#new-sum-b')).toHaveText('Starts from Split, photo first · Night shift · private, nothing published');
     await dlg.locator('#new-submit').click();
-    await expect(dlg.locator('#new-look-line')).toHaveText('It starts with the Harbor design, opening as “Split, photo first · Night shift”. You can change it any time in the editor, under Styles.');
+    await expect(dlg.locator('#new-look-line')).toHaveText('It starts from Split, photo first · Night shift. The look can change any time under Look.');
     expect(posts).toEqual([{ business_name: 'Ridge Builders', template_slug: 'harbor', industry_key: 'home_services', opening: 'home-panel' }]);
   });
 
@@ -154,19 +154,19 @@ test.describe('+ New site: the openings made for a kind of business', () => {
     const big = page.locator('#bigDlg');
     await expect(big).toBeVisible();
     await expect(big.locator('#bigHead')).toHaveText('Centred editorial · Golden hour');
-    await expect(big.locator('#bigSub')).toHaveText('A sample salon opening this way, on the Atelier design. The site’s own words and photos replace it.');
+    await expect(big.locator('#bigSub')).toHaveText('A sample salon, starting from Centred editorial · Golden hour. The site’s own words and photos replace it.');
     // the frame shows the page it was given (read from the frame's own srcdoc: WebKit can't always be read
     // inside a frame with no scripts and no origin of its own)
     await expect(big.locator('#bigFrame')).toHaveAttribute('srcdoc', /<h1 id="who">atelier · salon · beauty-editorial<\/h1>/);
     expect(samples).toEqual(['atelier · salon · beauty-editorial']);
-    await expect(big.locator('#bigUse')).toHaveText('Use this look');
+    await expect(big.locator('#bigUse')).toHaveText('Start from this');   // builder item 809
     await big.locator('#bigUse').click();
     await expect(big).toBeHidden();
     await expect(dlg.locator('#new-openings input:checked')).toHaveValue('op:beauty-editorial');
     // a design's own See it full size is as it was
     await dlg.locator('[data-full="harbor"]').click();
     await expect(big.locator('#bigHead')).toHaveText('Harbor');
-    await expect(big.locator('#bigUse')).toHaveText('Use this design');
+    await expect(big.locator('#bigUse')).toHaveText('Start from this');
     await expect(big.locator('#bigFrame')).toHaveAttribute('srcdoc', /<h1 id="who">harbor · salon · no opening<\/h1>/);
   });
 

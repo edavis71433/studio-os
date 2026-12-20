@@ -18,7 +18,7 @@
 
 # The website editor: its page, its core, and Edit mode, which the core loads once the browser is idle.
 editor-page        58172  presence.html
-editor-core       170496  presence-core.js
+editor-core       179259  presence-core.js
 editor-edit-mode  134557  presence-edit.js
 
 # The dashboard: the studio's Home. Its answers about money and sales load on the first question (sales item 249).
