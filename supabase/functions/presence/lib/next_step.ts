@@ -100,8 +100,9 @@ export interface NextFacts {
     website?: { state?: unknown; live?: unknown; site_id?: unknown; in_trash?: unknown; left?: unknown } | null;
   } | null;
   project?: { id?: unknown; status?: unknown } | null;
-  /** a monthly plan already running for them (a retainer, a recurring invoice, a care plan) */
-  care_active?: boolean;
+  /** a monthly plan already running for them (a retainer, a recurring invoice, a care plan); null when the
+   *  read that would say failed, and then the rule says nothing about monthly care */
+  care_active?: boolean | null;
   /** the studio's day, YYYY-MM-DD: an expired proposal is one whose day has passed */
   today?: string;
 }
@@ -328,8 +329,11 @@ function afterSale(f: NextFacts): NextStep {
   const care = !!f.care_active || ['active', 'past_due', 'trialing'].includes(str(deal?.retainer?.status)) || live(f.recurring as Array<{ status?: unknown; deleted_at?: unknown }> | null).some((r) => str(r.status) === 'active');
   // sales item 329: the plan they accepted in the proposal, when there is one, is the monthly care to set up
   const plan = planOf(live(f.proposals).filter((p) => !replaced(p)).find((p) => str(p.status) === 'accepted') || null);
+  const careUnknown = f.care_active === null && !care;   // review M4: never "set up monthly care" from a read that failed
   const lookAfter = (): NextStep => care
     ? make('lookafter', 'done', 'care', 'Their monthly care is running.', 'Nothing waits on you right now.', proj?.id ? { label: 'Open their project', act: 'open_project', id: str(proj.id) } : null, [], 'won', f, [...PATH])
+    : careUnknown
+      ? make('lookafter', 'done', 'unknown', 'Looking after them.', 'Their monthly plan couldn’t be checked just now.', proj?.id ? { label: 'Open their project', act: 'open_project', id: str(proj.id) } : null, [], 'won', f)
     : str(deal?.retainer?.status) === 'pending'
       ? make('lookafter', 'waiting', 'care', 'Their monthly plan is waiting for their yes.', 'They agree to it on Stripe’s page, and you get told when they do.', { label: 'See the plan', act: 'monthly_care' }, [], 'won', f)
       : plan

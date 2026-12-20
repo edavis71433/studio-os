@@ -150,6 +150,44 @@ world({ presence_deals: [], clients: [] });
   ok('808: Add a customer with no enquiry leaves the queue alone', r.status === 201 && T('presence_form_submissions')[0].status === 'new');
 }
 
+// ── review M4: a read that fails is never taken for "none" ──
+world({
+  presence_proposals: [{ id: PROP, site_id: SITE, deal_id: DEAL, title: 'Shop website', line_items: lines(300000), status: 'accepted', version: 1, sent_at: ago(4), decided_at: ago(2), expires_at: ahead(26), created_at: ago(5), deleted_at: null }],
+  presence_contracts: [{ id: CON, site_id: SITE, deal_id: DEAL, title: 'Service agreement', body: 'A deposit of 50% is due when you sign.', content_hash: 'c0'.repeat(32), terms_snapshot: {}, status: 'sent', sent_at: ago(1), created_at: ago(1), deleted_at: null }],
+}, { stage: 'contract', expected_value_cents: 300000 });
+{
+  ok('M4: with the agreement read, the agreement is with them', (await nextJob())?.title === 'The agreement is with them.');
+  db.fail.add('presence_contracts');
+  const n = await nextJob();
+  ok('M4: the agreement read fails: no next job, never "Write the agreement" with Check and send', n === null, JSON.stringify(n));
+  db.fail.delete('presence_contracts');
+  db.fail.add('presence_invoices');
+  ok('M4: the invoices read fails: no next job either', (await nextJob()) === null);
+  db.fail.delete('presence_invoices');
+  db.fail.add('presence_proposals');
+  ok('M4: the proposals read fails: no next job either', (await nextJob()) === null);
+  db.fail.delete('presence_proposals');
+}
+world({
+  presence_sites: [{ id: SITE, client_id: OWNER, status: 'live', edition: 'presence' }, { id: CSITE, client_id: CUST, status: 'live', edition: 'presence', last_published_at: ago(3), custom_domain: null, netlify_site_id: null }],
+  presence_projects: [{ id: PROJ, site_id: SITE, client_id: CUST, deal_id: null, name: 'Juniper Floral', status: 'active', deleted_at: null }],
+  presence_service_links: [{ id: uuid('e'), agency_site_id: SITE, project_id: PROJ, customer_client_id: CUST, customer_site_id: CSITE, deal_id: null, status: 'active', created_at: ago(1) }],
+  clients: [{ id: CUST, name: 'Juniper Floral', email: null, contact_email: null, contact_id: null }],
+}, { stage: 'won', converted_client_id: CUST, converted_site_id: CSITE, retainer: { status: 'active', amount_cents: 15000, interval: 'month' } });
+{
+  const ok1 = await res(await CU.handleCustomerRead(site, owner, CUST, cors));
+  ok('M4: a customer with monthly care running: nothing waits', ok1.body?.data?.next_job?.state === 'done' && ok1.body?.data?.next_job?.key === 'lookafter:care', JSON.stringify(ok1.body?.data?.next_job));
+  db.fail.add('presence_deals');
+  const bad = await res(await CU.handleCustomerRead(site, owner, CUST, cors));
+  ok('M4: the deals read fails: never "Set up monthly care"', bad.status === 200 && bad.body?.data?.next_job?.button?.act !== 'monthly_care' && bad.body?.data?.next_job?.key === 'lookafter:unknown', JSON.stringify(bad.body?.data?.next_job));
+  db.fail.delete('presence_deals');
+  // review S9: an accepted plan names the retainer on the customer's own page too
+  T('presence_deals')[0].retainer = null;
+  T('presence_proposals').push({ id: PROP, site_id: SITE, deal_id: DEAL, title: 'Care', status: 'accepted', line_items: [{ label: 'Website', qty: 1, unit_cents: 300000 }, { __meta__: { recurring: { label: 'Care', cents: 15000, every: 'month' } } }], created_at: ago(9), deleted_at: null });
+  const plan = await res(await CU.handleCustomerRead(site, owner, CUST, cors));
+  ok('S9: a customer’s own page names the plan they accepted: Set up the retainer', plan.body?.data?.next_job?.button?.label === 'Set up the retainer' && /\$150 a month/.test(plan.body?.data?.next_job?.words), JSON.stringify(plan.body?.data?.next_job));
+}
+
 // ── review M1: a request that names no mode saves the customer; only mode 'provision' sets one up ──
 world({ presence_deals: [], clients: [] });
 {

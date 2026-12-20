@@ -1761,7 +1761,9 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     }).catch(() => 'unread' as const);
     const late_fee = lateFeeRead === 'unread' ? null : lateFeeRead;
     // round ten (builder items 807, 812, sales item 369): the deal's one next job, from the one rule
-    const next_job = await dealNextJob(site, principal, deal, { proposals: proposalRows, contracts: conRows, invoices: invoiceRows, recurring: Array.isArray(recurring) ? recurring : [], last_contacted_at, tz: studio_tz });
+    // review M4: a read that failed is not "none": with no sure proposals, agreements or invoices there is no next job
+    const readsOk = (proposals as { ok?: boolean })?.ok !== false && (contracts as { ok?: boolean })?.ok !== false && (invoices as { ok?: boolean })?.ok !== false;
+    const next_job = readsOk ? await dealNextJob(site, principal, deal, { proposals: proposalRows, contracts: conRows, invoices: invoiceRows, recurring: Array.isArray(recurring) ? recurring : [], last_contacted_at, tz: studio_tz }) : null;
     return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at, deposit_next, studio_tz, late_fee, ...(lateFeeRead === 'unread' ? { late_fee_unread: true } : {}), next_job, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {

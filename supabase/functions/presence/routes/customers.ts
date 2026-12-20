@@ -203,11 +203,15 @@ async function customerNextJob(site: SiteRow, clientId: string, links: Link[], w
   const pid = links.find((l) => UUID_RE.test(String(l.project_id || '')))?.project_id || '';
   const [project, deals, tz] = await Promise.all([
     pid ? svc(`presence_projects?id=eq.${pid}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
-    svc(`presence_deals?site_id=eq.${site.id}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=retainer&limit=20`).then(rows).catch(() => [] as any[]),
+    // review M4: a deals read that fails is not "no monthly care": null, and the rule says nothing about care
+    svc(`presence_deals?site_id=eq.${site.id}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=20`).then((r) => (r.ok && Array.isArray(r.json) ? r.json as any[] : null)).catch(() => null),
     studioZone(site.id).catch(() => ''),
   ]);
-  const care = deals.some((d: any) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')));
-  return nextStep({ customer: { client_id: clientId, website }, project, care_active: care, today: todayIn(nowIso(), tz || null) });
+  const care = deals === null ? null : deals.some((d: any) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')));
+  // review S9: the plan accepted on their deals, so a customer's own page names it as the deal's does
+  const ids = (deals || []).map((d: any) => String(d?.id || '')).filter((x: string) => UUID_RE.test(x));
+  const proposals = ids.length ? await svc(`presence_proposals?site_id=eq.${site.id}&deal_id=in.(${ids.join(',')})&status=eq.accepted&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`).then(rows).catch(() => [] as any[]) : [];
+  return nextStep({ customer: { client_id: clientId, website }, project, proposals, care_active: care, today: todayIn(nowIso(), tz || null) });
 }
 
 // ═══ Create website: the site for THEIR record ════════════════════════════════════
