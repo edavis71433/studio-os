@@ -6,8 +6,7 @@
 // plans still wait on the client; publishing runs the one frozen pipeline).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages, svcCount, asUser } from '../lib/db.ts';
-import { studioOwnSite } from '../lib/studio_home.ts';   // review of PR 705, M3; builder 783a
+import { svc, svcPages, svcCount } from '../lib/db.ts';
 import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
 import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
@@ -249,26 +248,9 @@ async function sendTeamInvite(member: AgencyMember, email: string, role: string)
   }).catch(() => false);
 }
 
-// Review of PR 705, M3: the studio's own site, found from its Owner row (lib/studio_home.ts since builder 783a)
-export { studioOwnSite };
-
-/** Builder 783b: the studio's home, as /agency/me?home=1 tells it: on record, else the guess when it is
- *  certain; null when there is none for sure. `mine`: the person's own sign-in owns it (its owner of
- *  record); `seat`: the role of an active seat they hold there, else null. */
-async function homeFor(member: AgencyMember, jwt: string, principal: Principal): Promise<{ site_id: string; name: string; mine: boolean; seat: string | null } | null> {
-  const own = await studioOwnSite(member.agency_id);
-  if (!own.ok || !own.site || !own.certain) return null;
-  const siteId = own.site.id;
-  const { seatFilter } = await import('../lib/workspace.ts');
-  const by = seatFilter(principal);
-  const [mineQ, seatQ] = await Promise.all([
-    jwt ? asUser(jwt, `presence_sites?id=eq.${siteId}&select=id&limit=1`).catch(() => null) : Promise.resolve(null),
-    by ? svc(`presence_site_members?site_id=eq.${siteId}&status=eq.active&${by}&select=role&limit=1`).catch(() => null) : Promise.resolve(null),
-  ]);
-  const mine = !!(mineQ && mineQ.ok && Array.isArray(mineQ.json) && (mineQ.json as Array<{ id?: unknown }>).some((r) => String(r?.id || '') === siteId));
-  const seat = seatQ && seatQ.ok && Array.isArray(seatQ.json) ? String((seatQ.json as Array<{ role?: unknown }>)[0]?.role || '') || null : null;
-  return { site_id: siteId, name: member.agency_name, mine, seat };
-}
+// Review of PR 705, M3: the studio's own site, found from its Owner row (lib/studio_home.ts since builder 783a).
+// Builder 783b: loaded when first needed, not at every wake (tests/presence/cold_start_size_505_test.mjs).
+export async function studioOwnSite(agencyId: string) { return (await import('../lib/studio_home.ts')).studioOwnSite(agencyId); }
 
 /** Builder 781: the seats a teammate holds on this studio's sites: its own site (`own`) and every client
  *  site on its list, whatever the site's state. { ok: false } when a read failed (never "none"). */
@@ -336,8 +318,11 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // controls on yourself). The server guard below is the law; this is the hint.
     // Builder 783b: ?home=1 adds the studio's home and whether it opens for the person asking (Sharing &
     // access offers it only then): `mine` when their sign-in owns it, `seat` their seat's role there.
-    const home = new URL(req.url).searchParams.get('home') === '1' ? await homeFor(member, req.headers.get('x-dds-user-jwt') || '', principal).catch(() => null) : undefined;
-    return json({ data: { agency: member.agency_name, role: member.role, plan: member.plan, branding: member.branding, email: member.email, member_id: member.member_id, ...(home !== undefined ? { home } : {}) } }, 200, cors);
+    const q = new URL(req.url).searchParams;
+    const home = q.get('home') === '1' ? await import('../lib/studio_home.ts').then((m) => m.homeFor(member, req.headers.get('x-dds-user-jwt') || '', principal)).catch(() => null) : undefined;
+    // builder 784a: ?studios=1 adds the studios this person works in, for Switch studio (two or more; else [])
+    const studios = q.get('studios') === '1' ? await import('../lib/studio_home.ts').then((m) => m.studiosOf(req.headers.get('x-dds-user-jwt') || '', member.agency_id)).catch(() => []) : undefined;
+    return json({ data: { agency: member.agency_name, agency_id: member.agency_id, role: member.role, plan: member.plan, branding: member.branding, email: member.email, member_id: member.member_id, ...(home !== undefined ? { home } : {}), ...(studios !== undefined ? { studios } : {}) } }, 200, cors);
   }
 
   // ── item 54: the menu areas this studio hides (Settings › Your menu). Kept once per
@@ -1371,10 +1356,11 @@ export const NEEDS_KEEP_MS = 60_000;
 const needsTotals = new Map<string, { at: number; total: number }>();
 const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
 /** Builder 783c: a kept total is per studio and per reach, so the badge never counts rows a teammate's role
- *  doesn't see (a Designer's Home has no money or deal rows). */
+ *  doesn't see (a Designer's Home has no money or deal rows). The bell passes the role; asked without one, the
+ *  whole book's total, as before. */
 const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}`;
 /** The kept total for a page boot — never computed here. Null when none is kept. */
-export function keptStudioNeedsTotal(agencyId: string, role?: AgencyRole | string | null): { total: number; fresh: boolean } | null {
+export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string | null = 'owner'): { total: number; fresh: boolean } | null {
   const hit = needsTotals.get(needsKey(agencyId, role));
   if (!hit) return null;
   const age = Date.now() - hit.at;

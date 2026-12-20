@@ -109,18 +109,44 @@ const MEMBER_MEMO_MAX = 500;
 /** Forget every remembered member (tests). */
 export function forgetAgencyMembers(): void { memberMemo.clear(); }
 
-/** Resolve an authenticated JWT to an active agency membership. Fail-closed. */
-export async function resolveAgencyMember(jwt: string): Promise<AgencyMember | null> {
-  if (!jwt) return null;
+/** Builder 784a: which studio a request asks for, from its x-dds-studio header. Absent: the default studio;
+ *  'none': no studio at all (the client portal sends it, so someone who is both a client and a teammate always
+ *  sees their own portal there); a studio's id: that studio, and only if the caller is an active member of it.
+ *  Anything else is 'bad', and refused. Pure. */
+export type StudioWant = '' | 'none' | 'bad' | string;
+export function studioWant(header: string | null | undefined): StudioWant {
+  const v = String(header ?? '').trim();
+  if (!v) return '';
+  if (v === 'none') return 'none';
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v.toLowerCase() : 'bad';
+}
+
+/** Builder 784a: the studio member for THIS request: the studio its tab chose (x-dds-studio, checked once in
+ *  index.ts and kept on the principal as studioWant), else the default (their own studio, then the last one
+ *  used, then the oldest). Every caller asks this way, never by the token alone, so a tab working in one
+ *  studio never acts in another (tests/presence/switch_studio_784a_test.mjs holds the callers to it). */
+export function studioMember(principal: { jwt?: string | null; studioWant?: string | null } | null | undefined): Promise<AgencyMember | null> {
+  const jwt = principal?.jwt || '';
+  const want = String(principal?.studioWant || '');
+  if (!jwt || want === 'none' || want === 'bad') return Promise.resolve(null);
+  return resolveAgencyMember(jwt, want);
+}
+
+/** Resolve an authenticated JWT to an active agency membership. Fail-closed. Builder 784a: `want` names the
+ *  studio (an id: that studio or nothing, never another; '': the default), and the answer is kept per token
+ *  and per studio asked for. Callers use studioMember(principal); only index.ts asks with the header itself. */
+export async function resolveAgencyMember(jwt: string, want: string = ''): Promise<AgencyMember | null> {
+  if (!jwt || want === 'none' || want === 'bad') return null;
   const { authEpoch, WHO_ASKS_TTL_MS } = await import('../../_shared/auth.ts');
   const now = Date.now();
   const epoch = authEpoch();
-  const hit = memberMemo.get(jwt);
+  const key = `${jwt}|${want}`;
+  const hit = memberMemo.get(key);
   if (hit && hit.epoch === epoch && now - hit.at < WHO_ASKS_TTL_MS) return hit.p.then((x) => (x ? { ...x } : null));   // each caller its own copy
-  const p = lookupAgencyMember(jwt);
-  memberMemo.set(jwt, { at: now, epoch, p });
+  const p = lookupAgencyMember(jwt, want);
+  memberMemo.set(key, { at: now, epoch, p });
   const m = await p.catch(() => null);
-  if (!m) { if (memberMemo.get(jwt)?.p === p) memberMemo.delete(jwt); return null; }
+  if (!m) { if (memberMemo.get(key)?.p === p) memberMemo.delete(key); return null; }
   if (memberMemo.size > MEMBER_MEMO_MAX) {
     for (const [k, v] of memberMemo) { if (now - v.at >= WHO_ASKS_TTL_MS) memberMemo.delete(k); }
     if (memberMemo.size > MEMBER_MEMO_MAX) memberMemo.delete(memberMemo.keys().next().value as string);
@@ -134,16 +160,26 @@ export async function resolveAgencyMember(jwt: string): Promise<AgencyMember | n
  *  Now it is certain: the studio where they are the owner first, then the oldest membership. A studio
  *  that is paused is passed over (its rows come with `agency` null or not active). One sign-in opens one
  *  studio; a real "switch studio" is a separate decision. Pure. */
-export function membershipOrder<T extends { id?: unknown; role?: unknown; created_at?: unknown; agency?: { status?: unknown } | null }>(rows: T[]): T[] {
+export function membershipOrder<T extends { id?: unknown; role?: unknown; created_at?: unknown; last_seen_at?: unknown; agency?: { status?: unknown } | null }>(rows: T[]): T[] {
   const open = (rows || []).filter((r) => r && (r.agency === undefined || (r.agency && r.agency.status === 'active')));
   const at = (r: T) => { const t = Date.parse(String(r.created_at || '')); return Number.isFinite(t) ? t : Infinity; };
-  return open.sort((a, b) => (a.role === 'owner' ? 0 : 1) - (b.role === 'owner' ? 0 : 1) || at(a) - at(b) || String(a.id || '').localeCompare(String(b.id || '')));
+  // builder 784a: after their own, the studio they used last (presence_agency_members.last_seen_at, 0611)
+  const seen = (r: T) => { const t = Date.parse(String(r.last_seen_at || '')); return Number.isFinite(t) ? t : -Infinity; };
+  return open.sort((a, b) => (a.role === 'owner' ? 0 : 1) - (b.role === 'owner' ? 0 : 1) || seen(b) - seen(a) || at(a) - at(b) || String(a.id || '').localeCompare(String(b.id || '')));
 }
-export function pickMembership<T extends { id?: unknown; role?: unknown; created_at?: unknown; agency?: { status?: unknown } | null }>(rows: T[]): T | null {
+export function pickMembership<T extends { id?: unknown; role?: unknown; created_at?: unknown; last_seen_at?: unknown; agency?: { status?: unknown } | null }>(rows: T[]): T | null {
   return membershipOrder(rows)[0] || null;
 }
 
-async function lookupAgencyMember(jwt: string): Promise<AgencyMember | null> {
+/** Builder 784a: a membership is stamped as used at most once an hour (last_seen_at, 0611), so "the last one
+ *  used" can lead the default. The column is in lib/db.ts NOT_WHO_COLUMNS: the stamp forgets no sign-in. */
+export const LAST_SEEN_EVERY_MS = 60 * 60_000;
+
+/** Every active membership of this sign-in, ordered as the default picks (own studio first, then the last
+ *  used, then the oldest), each with its studio; a paused studio's rows come with `agency` not active.
+ *  Null when the read failed. */
+// deno-lint-ignore no-explicit-any
+export async function membershipsOf(jwt: string): Promise<{ user: { id: string }; rows: any[] } | null> {
   // shared memoized resolver — the auth boundary already validated this JWT
   const { authUser, provenEmail, orValue } = await import('../../_shared/auth.ts');
   const user: { id?: string; email?: string; email_confirmed_at?: string } | null = await authUser(jwt);
@@ -156,26 +192,42 @@ async function lookupAgencyMember(jwt: string): Promise<AgencyMember | null> {
   const by = email ? `or=(user_id.eq.${encodeURIComponent(user.id)},email.eq.${orValue(email)})` : `user_id=eq.${encodeURIComponent(user.id)}`;
   // builder item 500: the studio comes in the same trip, through the member row's link to it
   // Round nine (Dec 13): every active membership, so the one chosen is certain (pickMembership)
-  // Builder 783b: and the studio's home on record; before APPLY-0610 the same read without it
-  const read = (home: boolean) => svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,created_at,agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status${home ? ',home_site_id' : ''})&order=created_at.asc,id.asc&limit=20`);
-  let m = await read(true);
-  if (lacksColumn(m, 'home_site_id')) m = await read(false);
-  // in that order, the first whose studio is active (a paused agency ⇒ its members denied there)
-  let row: any = null, ag: any = null;
-  for (const cand of membershipOrder(Array.isArray(m.json) ? m.json as any[] : [])) {
+  // Builder 783b: and the studio's home on record; 784a: and when each was last used. Before APPLY-0610 or
+  // 0611 the same read without the column the database doesn't have yet.
+  const read = (home: boolean, seen: boolean) => svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,created_at${seen ? ',last_seen_at' : ''},agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status${home ? ',home_site_id' : ''})&order=created_at.asc,id.asc&limit=20`);
+  let home = true, seen = true;
+  let m = await read(home, seen);
+  if (lacksColumn(m, 'last_seen_at')) { seen = false; m = await read(home, seen); }
+  if (lacksColumn(m, 'home_site_id')) { home = false; m = await read(home, seen); }
+  if (!m.ok || !Array.isArray(m.json)) return null;
+  const rows = membershipOrder(m.json as any[]);
+  for (const cand of rows) {
     // a server that didn't embed the studio (no link to follow) is asked for it on its own, as before
-    let a = cand.agency;
-    if (a === undefined) {
-      const one = (home: boolean) => svc(`presence_agencies?id=eq.${cand.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding${home ? ',home_site_id' : ''}&limit=1`);
-      let q = await one(true);
-      if (lacksColumn(q, 'home_site_id')) q = await one(false);
-      a = q.json?.[0];
-    }
-    if (a && (a.status === undefined || a.status === 'active')) { row = cand; ag = a; break; }
+    if (cand.agency !== undefined) continue;
+    const one = (h: boolean) => svc(`presence_agencies?id=eq.${cand.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding${h ? ',home_site_id' : ''}&limit=1`);
+    let q = await one(home);
+    if (lacksColumn(q, 'home_site_id')) q = await one(false);
+    const a = Array.isArray(q.json) ? q.json[0] : undefined;
+    cand.agency = a ? { status: 'active', ...a } : null;
   }
+  return { user: { id: String(user.id) }, rows };
+}
+
+async function lookupAgencyMember(jwt: string, want = ''): Promise<AgencyMember | null> {
+  const got = await membershipsOf(jwt);
+  if (!got) return null;
+  // in that order, the first whose studio is active (a paused agency ⇒ its members denied there);
+  // builder 784a: or the one studio asked for, and only it
+  const row = got.rows.find((r) => r.agency && r.agency.status === 'active' && (!want || String(r.agency_id) === want)) || null;
+  const ag = row?.agency || null;
   if (!row || !ag) return null;
   // learn the user_id on first sight (email-invited members)
-  if (!row.user_id) await svc(`presence_agency_members?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ user_id: user.id }) });
+  if (!row.user_id) await svc(`presence_agency_members?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ user_id: got.user.id }) });
+  // builder 784a: this membership was used; stamped at most hourly, after the answer
+  if ('last_seen_at' in row && !(Date.now() - Date.parse(String(row.last_seen_at || '')) < LAST_SEEN_EVERY_MS)) {
+    const { afterResponseOrNow } = await import('../lib/after_response.ts');
+    afterResponseOrNow(svc(`presence_agency_members?id=eq.${row.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_seen_at: new Date().toISOString() }) }).catch(() => null)).catch(() => {});
+  }
   return {
     agency_id: row.agency_id, member_id: row.id, email: row.email, role: row.role as AgencyRole,
     agency_name: ag.name, seat_limit: ag.seat_limit, client_limit: ag.client_limit, plan: ag.plan,

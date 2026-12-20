@@ -21,7 +21,7 @@ import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/res
 import { runAfterResponse } from '../lib/after_response.ts';
 import { editionFromPlan, editionFromSite, featuresOf, editionFlags, featureDelta, EDITION_DEFS, type EditionKey } from '../commerce/editions.ts';
 import { nextPlanUp, planWords } from '../commerce/catalog.ts';
-import { resolveAgencyMember } from '../agency/auth.ts';
+import { studioMember } from '../agency/auth.ts';
 import { filterForRole, visibleTo } from '../lib/visibility.ts';
 import { svc, svcCount } from '../lib/db.ts';
 import { displayName } from '../lib/dam.ts';
@@ -169,7 +169,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   const swallow = () => ({ ok: false, json: null as any });
   const [agencyMember, linksQ, ent, nQ, iQ, wQ, fQ, eQ, supQ, seenQ, msgQ, cmQ, liveQ] = await Promise.all([
     // agency membership drives the Agency nav section (reviewers never need it)
-    role !== 'client_reviewer' ? resolveAgencyMember(jwt).catch(() => null) : Promise.resolve(null),
+    role !== 'client_reviewer' ? studioMember({ jwt, studioWant: principal.studioWant }).catch(() => null) : Promise.resolve(null),
     // Bridged-customer links (see isManagedClient below). Fired without waiting on
     // the agency lookup — the old !isAgency guard moved to the CONSUMER, so an
     // agency operator's result is simply discarded, never acted on.
@@ -208,6 +208,8 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     svc(`presence_sites?id=eq.${site.id}&select=offline_at,uptime_fail_streak&limit=1`).catch(swallow),
   ]);
   const isAgency = !!agencyMember;
+  // builder 784a: the studios this person works in, for Switch studio (two or more; [] otherwise)
+  const studiosP = agencyMember ? import('../lib/studio_home.ts').then((m) => m.studiosOf(jwt, String((agencyMember as any).agency_id || ''))).catch(() => []) : Promise.resolve([]);
 
   // Bridged-customer detection (presentation only): the signed-in user is an
   // agency's CLIENT signed into their OWN site (converted from a deal → provisioned
@@ -378,6 +380,8 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     attention_stale,                     // batch B: the shell refreshes a stale or missing studio total behind the page
     studio_requests: await studioReqP,   // final pass S1: studios asking this owner to connect
     businesses,                          // builder item 83: [] unless this person can switch between two or more businesses
+    studios: await studiosP,             // builder 784a: [] unless this person works in two or more studios ({ agency_id, name, role_words, current, default })
+    studio_id: agencyMember ? String((agencyMember as any).agency_id || '') || null : null,   // builder 784a: the studio this request worked in
     business: businesses.find((b) => b.current) || null,   // …and which one this is
     nav: buildNav(navCtx),               // the ONE navigation source of truth, edition- + entitlement-filtered
     platform_notice: (isManagedClient || role === 'client_reviewer') ? await noticeP : null,   // builder item 548: { text, tone } at the top of the portal, or null
@@ -951,7 +955,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, money_week, ...(typeof heldQ === 'number' ? { held: heldQ } : {}), ...(seesFull ? { seen_through: seenThrough } : {}) };   // held: sales item 202; seen_through: sales item 206
   // studio level = an agency member on their own site, not drilled in
   if (seesFull && !principal.scope) {
-    const member = await resolveAgencyMember(jwt).catch(() => null);
+    const member = await studioMember({ jwt, studioWant: principal.studioWant }).catch(() => null);
     if (member) return studioLevelFeed(data);
   }
   return data;

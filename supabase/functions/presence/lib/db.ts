@@ -57,7 +57,7 @@ const WHO_ASKS_TABLES = new Set(['memberships', 'tenants', 'contacts', 'clients'
  *  sets only these forgets nothing: the portal's "last opened" stamp (lib/portal_people.ts
  *  stampPortalSeen) goes out on every visit to Home, and it forgot every remembered sign-in and
  *  seat in the worker, everyone's, each time. */
-export const NOT_WHO_COLUMNS: Readonly<Record<string, ReadonlySet<string>>> = { clients: new Set(['portal_seen_at']) };
+export const NOT_WHO_COLUMNS: Readonly<Record<string, ReadonlySet<string>>> = { clients: new Set(['portal_seen_at']), presence_agency_members: new Set(['last_seen_at']) };   // builder 784a: the hourly "last used" stamp
 function onlyColumns(init: RequestInit, cols: ReadonlySet<string> | undefined): boolean {
   if (!cols || (init.method || '').toUpperCase() !== 'PATCH' || typeof init.body !== 'string') return false;
   try {

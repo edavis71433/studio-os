@@ -9,7 +9,7 @@
 // (my_presence_site_ids admits only the owner), so a scope that passes here reads
 // and writes site content through siteDb (lib/db.ts): service role, pinned to this site.
 import { svc } from './db.ts';
-import { resolveAgencyMember, agencySiteIds, isActiveClient, can } from '../agency/auth.ts';
+import { studioMember, agencySiteIds, isActiveClient, can } from '../agency/auth.ts';
 import { afterResponseOrNow } from './after_response.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { SITE_COLS, type SiteRow } from './site.ts';
@@ -153,7 +153,7 @@ export type ScopeResult =
  *  is one of the caller's own businesses: one they own, or hold a seat on. If it is,
  *  that is the answer, as the person themself, never as a studio, and no studio
  *  visit is recorded. If not, the refusal stands and is recorded as before. */
-export async function resolveScopedSite(jwt: string, requestedSiteId: string, audit?: AuditCtx, held?: (siteId: string) => Promise<HeldBusiness | null>): Promise<ScopeResult> {
+export async function resolveScopedSite(jwt: string, requestedSiteId: string, audit?: AuditCtx, held?: (siteId: string) => Promise<HeldBusiness | null>, want: string = ''): Promise<ScopeResult> {
   // helper: compute the decision + agency + client name, then log once, then return.
   // Builder item 209 (review file 06, finding 83): the record is written after the response
   // (EdgeRuntime.waitUntil), not before it, so no request inside a client waits on the ledger.
@@ -172,7 +172,8 @@ export async function resolveScopedSite(jwt: string, requestedSiteId: string, au
     await finish(dec, null, '');
     return { ok: false, status: dec.status, reason: dec.reason };
   }
-  const member = await resolveAgencyMember(jwt);                 // fail-closed: bad token / paused agency / no row → null
+  // builder 784a: the studio this tab works in (want, from x-dds-studio), never another of the caller's
+  const member = await studioMember({ jwt, studioWant: want });   // fail-closed: bad token / paused agency / no row → null
   const agencyId = member ? member.agency_id : null;
   const roleCanManage = !!member && can(member.role, 'bulk_publish');
   // Builder item 209 (finding 83): ask about this one client (an ACTIVE one), not for the list of

@@ -136,7 +136,7 @@ if (W && W.studioLevelFeed) {
 const ag = read('supabase/functions/presence/agency/routes.ts');
 ok('Home\'s route is the shared computation', /route === '\/agency\/needs-you'[\s\S]{0,500}computeStudioNeeds\(member, principal, jwt, now, \{ fresh: /.test(ag));
 ok('…which reads the studio site\'s own Inbox rows from the one feed builder', /buildPortalFeed\(jwt, own, principal\)/.test(ag) && /own: ownFeed \? \{ site_id: own\?\.id \|\| null, enquiries: ownFeed\.enquiries/.test(ag));
-ok('…and keeps its total for the bell (a minute)', /needsTotals\.set\(member\.agency_id/.test(ag) && /NEEDS_TOTAL_TTL_MS = 60_000/.test(ag));
+ok('…and keeps its total for the bell (a minute), per studio and per reach (builder 783c)', /needsTotals\.set\(needsKey\(member\.agency_id, member\.role\)/.test(ag) && /NEEDS_TOTAL_TTL_MS = 60_000/.test(ag));
 const ws = read('supabase/functions/presence/routes/workspace.ts');
 // final pass (Nov 8, batch B): a page boot shows the KEPT total and never builds the list itself
 ok('the bell at studio level is that total — the kept one; a page boot never builds the list', /if \(agencyMember && !scopedName && seesFull\)[\s\S]{0,900}keptStudioNeedsTotal\(/.test(ws) && !/computeStudioNeeds|studioNeedsTotal\(/.test(ws));

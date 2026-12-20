@@ -62,7 +62,7 @@ async function lookupSeat(jwt: string, principal: Principal, scopeReq: string | 
     // SC-2: the operator identity + request metadata, so the drill-in is recorded
     // (allowed AND denied). No token, no body — resolveScopedSite logs only the
     // fields it is handed, best-effort, without gating this decision.
-    const sc = await resolveScopedSite(jwt, scopeReq, audit, (id) => resolveHeldBusiness(jwt, principal, id));
+    const sc = await resolveScopedSite(jwt, scopeReq, audit, (id) => resolveHeldBusiness(jwt, principal, id), String(principal.studioWant || ''));   // builder 784a: in the studio this tab works in
     if (!sc.ok) return { ok: false, status: sc.status, error: 'scope_denied', message: 'You don’t have access to that client.', scoped: true, reason: sc.reason };
     if ('held' in sc) {
       // builder item 83: one of the caller's own businesses, opened as themself, never as a studio
@@ -114,7 +114,7 @@ async function withSiteNow(answer: SeatAnswer & { ok: true }): Promise<SeatAnswe
  *  or shared with a request already looking it up, in which case the studio's visit inside
  *  a client has not yet been recorded for THIS request. */
 export async function resolveSeat(jwt: string, principal: Principal, scopeReq: string | null, audit: AuditCtx): Promise<SeatAnswer> {
-  const key = `${jwt}|${scopeReq || ''}|${principal.kind}`;
+  const key = `${jwt}|${scopeReq || ''}|${principal.kind}|${principal.studioWant || ''}`;   // builder 784a: and the studio asked for, so two studios never share a kept seat
   const now = Date.now();
   const epoch = authEpoch();
   const hit = kept.get(key);

@@ -12,10 +12,11 @@
 // 783a, the stopgap: the owner gives someone a Co-owner or Staff seat there from Sharing & access.
 // A seat there sees every client's records, so only an active Owner of that studio adds, changes or
 // removes one (decision 8 of the plan). A Co-owner seat elsewhere keeps its usual power.
-import { svc } from './db.ts';
+import { svc, asUser } from './db.ts';
 import { seatFilter } from './workspace.ts';
 import { UUID_LOWER_RE as UUID_RE } from './uuid.ts';
-import { lacksColumn } from '../agency/auth.ts';
+import { lacksColumn, membershipsOf, STUDIO_ROLE_WORDS } from '../agency/auth.ts';
+import type { AgencyMember, AgencyRole } from '../agency/auth.ts';
 
 // deno-lint-ignore no-explicit-any
 const rowsOk = (r: { ok?: boolean; json?: unknown } | null): any[] | null => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : null);
@@ -140,4 +141,34 @@ export async function isStudioOwner(agencyId: string, who: { userId?: string | n
   const r = rowsOk(await svc(`presence_agency_members?agency_id=eq.${agencyId}&role=eq.owner&status=eq.active&${by}&select=id&limit=1`).catch(() => null));
   if (!r) return { ok: false };
   return { ok: true, yes: r.length > 0 };
+}
+
+/** Builder 783b: the studio's home, as /agency/me?home=1 tells it: on record, else the guess when it is
+ *  certain; null when there is none for sure. `mine`: the person's own sign-in owns it (its owner of
+ *  record); `seat`: the role of an active seat they hold there, else null. */
+export async function homeFor(member: AgencyMember, jwt: string, principal: { userId: string | null; email: string | null }): Promise<{ site_id: string; name: string; mine: boolean; seat: string | null } | null> {
+  const own = await studioOwnSite(member.agency_id);
+  if (!own.ok || !own.site || !own.certain) return null;
+  const siteId = own.site.id;
+  const by = seatFilter(principal);
+  const [mineQ, seatQ] = await Promise.all([
+    jwt ? asUser(jwt, `presence_sites?id=eq.${siteId}&select=id&limit=1`).catch(() => null) : Promise.resolve(null),
+    by ? svc(`presence_site_members?site_id=eq.${siteId}&status=eq.active&${by}&select=role&limit=1`).catch(() => null) : Promise.resolve(null),
+  ]);
+  const mine = !!(mineQ && mineQ.ok && Array.isArray(mineQ.json) && (mineQ.json as Array<{ id?: unknown }>).some((r) => String(r?.id || '') === siteId));
+  const seat = seatQ && seatQ.ok && Array.isArray(seatQ.json) ? String((seatQ.json as Array<{ role?: unknown }>)[0]?.role || '') || null : null;
+  return { site_id: siteId, name: member.agency_name, mine, seat };
+}
+
+/** Builder 784a: the studios this sign-in works in, for Switch studio: each active membership in an active
+ *  studio, in the default's order, with the person's role there and whether it is the one in hand. Empty
+ *  unless there are two or more. Best-effort: [] when it can't be read. */
+export async function studiosOf(jwt: string, current: string | null): Promise<Array<{ agency_id: string; name: string; role: AgencyRole; role_words: string; current: boolean; default: boolean }>> {
+  if (!jwt) return [];
+  const got = await membershipsOf(jwt).catch(() => null);
+  const rows = (got?.rows || []).filter((r) => r.agency && r.agency.status === 'active');
+  const seen = new Set<string>();
+  const out = rows.filter((r) => { const id = String(r.agency_id); if (seen.has(id)) return false; seen.add(id); return true; })
+    .map((r, i) => ({ agency_id: String(r.agency_id), name: String(r.agency?.name || '').trim() || 'A studio', role: r.role as AgencyRole, role_words: r.role === 'owner' ? 'You own it' : `You’re ${STUDIO_ROLE_WORDS[r.role as AgencyRole]?.name || 'on the team'}`, current: String(r.agency_id) === String(current || ''), default: i === 0 }));
+  return out.length > 1 ? out : [];
 }

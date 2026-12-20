@@ -30,7 +30,7 @@ import { svc, svcCount } from '../lib/db.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { resolveSite, type SiteRow } from '../lib/site.ts';
 import { resolveMemberSite } from '../lib/workspace.ts';
-import { resolveAgencyMember } from '../agency/auth.ts';
+import { studioMember } from '../agency/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { DEFAULT_STAGE_LABEL } from '../lib/stage_names.ts';
 import { emailMatch } from '../lib/contact_email.ts';
@@ -52,7 +52,7 @@ const say = (status: number, error: string, message: string, cors: Record<string
 async function payerOf(jwt: string, site: SiteRow, principal: Principal): Promise<string> {
   if (!principal.scope) return String(site.id);
   // builder 783c: inside a client, the studio's book is its home, on record; the guess only while it has none
-  try { const { resolveAgencyMember } = await import('../agency/auth.ts'); const m = await resolveAgencyMember(jwt); if (m?.home_site_id) return m.home_site_id; } catch { /* the guess */ }
+  try { const m = await studioMember({ jwt, studioWant: principal.studioWant }); if (m?.home_site_id) return m.home_site_id; } catch { /* the guess */ }
   try { const s = await resolveSite(jwt); if (s?.id) return String(s.id); } catch { /* try the seat */ }
   try { const m = await resolveMemberSite(principal as any); if (m?.site?.id) return String(m.site.id); } catch { /* none */ }
   return '';
@@ -66,7 +66,7 @@ async function isStudioOwner(jwt: string, principal: Principal): Promise<boolean
   if (principal.member) return false;
   if (principal.kind === 'staff') return principal.role === 'owner' || principal.role === 'admin';
   if (principal.kind !== 'client') return false;
-  try { const m = await resolveAgencyMember(jwt); return !m || m.role === 'owner'; } catch { return false; }
+  try { const m = await studioMember({ jwt, studioWant: principal.studioWant }); return !m || m.role === 'owner'; } catch { return false; }
 }
 /** Only the owner switches AI help, and only from the studio's own Settings, never from
  *  inside a client. */

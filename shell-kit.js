@@ -51,6 +51,11 @@
   var FN_REGION = 'us-west-2';
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function scopeId() { try { var v = new URLSearchParams(location.search).get('client') || ''; return UUID_RE.test(v) ? v : ''; } catch (_) { return ''; } }
+  // Builder 784a (people-r10): the studio this tab works in, pinned per tab by Switch studio (sessionStorage
+  // 'dds-studio'); none pinned is the server's default. Every call carries it as x-dds-studio, and the server
+  // checks it against the person's studios. A pin the server refuses (they left that team) is dropped, once.
+  function studioPin() { try { var v = sessionStorage.getItem('dds-studio') || ''; return UUID_RE.test(v) ? v.toLowerCase() : ''; } catch (_) { return ''; } }
+  function dropStudioPin() { try { if (!sessionStorage.getItem('dds-studio')) return false; sessionStorage.removeItem('dds-studio'); return true; } catch (_) { return false; } }
   function onBody(fn) {
     if (typeof document === 'undefined') return;   // not in a page (the pure tests)
     if (document.body) { fn(); return; }
@@ -106,6 +111,7 @@
     var h = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SUPABASE_KEY, 'x-dds-user-jwt': jwt, 'x-region': FN_REGION };
     var site = opts.scope !== undefined ? (opts.scope || '') : scopeId();
     if (site) h['x-dds-scope-site'] = site;   // none at all, not an empty one, for the studio's own book
+    var studio = studioPin(); if (studio) h['x-dds-studio'] = studio;   // builder 784a: the studio this tab works in
     if (opts.headers) for (var k in opts.headers) if (opts.headers[k] != null) h[k] = opts.headers[k];
     var init = { method: opts.method || 'GET', headers: h };
     if (opts.body !== undefined && opts.body !== null) init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
@@ -120,6 +126,8 @@
         return r.json().catch(function () { return {}; }).then(function (b) {
           var out = { ok: r.ok, status: r.status, body: (b && typeof b === 'object') ? b : {} };
           if (r.status === 401 && jwt && (!out.body.error || out.body.error === 'unauthorized')) ranOut(out);
+          // builder 784a: the studio this tab was pinned to refused them: the pin goes, and the page opens the default
+          if (r.status === 403 && out.body.error === 'studio_denied' && dropStudioPin()) { try { location.reload(); } catch (_) { /* not in a page */ } }
           return out;
         });
       }, function (e) {

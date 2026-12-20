@@ -109,7 +109,7 @@ const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/service
 const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
 const { handleImportPlan, handleImportBring } = lazyRoutes(() => import('./routes/site_import.ts'));   // builder item 535
 const { handleHostReads } = lazyRoutes(() => import('./routes/host_reads.ts'));   // builder item 374: who reads the site, from the host's own counts
-import { resolveAgencyMember } from './agency/auth.ts';
+import { resolveAgencyMember, studioWant, studioMember } from './agency/auth.ts';   // builder 784a
 import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
 import { handleScopedCommerce } from './routes/commerce_scoped.ts';
@@ -197,13 +197,32 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // 2. authentication (shared resolver; never throws)
   const principal = await resolvePrincipal(req, null);
 
+  // 2b. Builder 784a: which studio this request works in, chosen once here. The x-dds-studio header names one
+  //     of the caller's studios (each tab keeps its own), 'none' (the client portal), or nothing (the default:
+  //     their own studio, then the last one used, then the oldest). A studio they aren't an active member of,
+  //     or anything else, is refused: a wrong id never falls back to another studio. Every caller then asks
+  //     for the studio through agency/auth.ts studioMember(principal).
+  {
+    const want = studioWant(req.headers.get('x-dds-studio'));
+    const jwt = req.headers.get('x-dds-user-jwt') || '';
+    if (want && jwt && (principal.kind === 'client' || principal.kind === 'staff' || principal.kind === 'public')) {
+      if (want === 'bad') return json({ error: 'studio_denied', message: 'That studio couldn’t be opened. Pick it again from Switch studio.' }, 403, cors);
+      if (want !== 'none') {
+        const chosen = await resolveAgencyMember(jwt, want);
+        if (!chosen) return json({ error: 'studio_denied', message: 'You’re not on that studio’s team any more, so it can’t be opened. Your own opens instead.' }, 403, cors);
+        principal.studio = { agency_id: chosen.agency_id, member_id: chosen.member_id, role: chosen.role, home_site_id: chosen.home_site_id };
+      }
+      principal.studioWant = want;
+    }
+  }
+
   // ── M13: /agency routes — a third, explicitly-scoped principal. Members
   //    own no site; membership + role are resolved fail-closed and every
   //    operation inside is fenced to the agency's own linked sites. Staff
   //    and clients continue through the existing boundary untouched.
   if (route === '/agency' || route.startsWith('/agency/')) {
     const agencyJwt = req.headers.get('x-dds-user-jwt') || '';
-    const member = await resolveAgencyMember(agencyJwt);
+    const member = await studioMember({ jwt: agencyJwt, studioWant: principal.studioWant });   // builder 784a: the studio this tab works in
     if (!member) {
       // Distinguish "not signed in" (401 → the door) from "signed in, but this
       // account has no agency" (403 → honest copy) — a valid session must never
@@ -510,7 +529,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
 
   // ── AN-7: agency-scope Analytics — an agency member owns no site, so this is
   //    resolved from the JWT (portfolio rollup) BEFORE caller-site resolution.
-  if (route === '/analytics/portfolio' && method === 'GET') return handleAnalyticsPortfolio(jwt, cors);
+  if (route === '/analytics/portfolio' && method === 'GET') return handleAnalyticsPortfolio(jwt, cors, principal);
 
   // ── HELP-1: in-app "how do I…?" helper — product help grounded in our OWN help
   //    copy. Site-agnostic (every signed-in user gets it, even one who owns no

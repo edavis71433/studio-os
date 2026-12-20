@@ -15,7 +15,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { svc } from '../lib/db.ts';
 import { resolveSiteRoleCached } from '../lib/workspace.ts';
-import { resolveAgencyMember, can } from '../agency/auth.ts';
+import { can, studioMember } from '../agency/auth.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
 import { alertOwner } from '../lib/security_alerts.ts';
@@ -34,7 +34,7 @@ async function sideOf(jwt: string, site: SiteRow, principal: Principal): Promise
   const role = await resolveSiteRoleCached(principal, jwt, site.id);
   let studioCanManage = false, studio = '';
   if (principal.scope) {
-    const am = await resolveAgencyMember(jwt).catch(() => null);
+    const am = await studioMember({ jwt, studioWant: principal.studioWant }).catch(() => null);
     studioCanManage = !!am && can(am.role, 'manage_clients');
     studio = am?.agency_name || '';
   }

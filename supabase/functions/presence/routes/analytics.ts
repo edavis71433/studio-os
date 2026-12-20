@@ -9,7 +9,7 @@
 import { loadStageLabels } from '../lib/stage_names.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { resolveAgencyMember, agencySiteIds, can } from '../agency/auth.ts';
+import { agencySiteIds, can, studioMember } from '../agency/auth.ts';
 import { sharedGather } from '../agency/routes.ts';
 import { buildPortfolio, filterPortfolio } from '../agency/portfolio.ts';
 import {
@@ -149,8 +149,8 @@ async function connectionState(siteId: string): Promise<{ ga: boolean; gsc: bool
 // dashboard and the client portal use them.
 
 
-export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string, string>) {
-  const member = await resolveAgencyMember(jwt);
+export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string, string>, principal?: { studioWant?: string | null }) {
+  const member = await studioMember({ jwt, studioWant: principal?.studioWant });   // builder 784a: the studio this tab works in
   if (!member) return json({ error: 'not_agency', message: 'Analytics across clients is for studio accounts.' }, 403, cors);
   if (!can(member.role, 'read')) return json({ error: 'forbidden', message: 'You don’t have access to the portfolio.' }, 403, cors);
   const nowIso = new Date().toISOString();

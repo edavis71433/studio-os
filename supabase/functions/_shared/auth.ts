@@ -232,6 +232,13 @@ export interface Principal {
    *  when it is a short plain name. Kept with each draft change (lib/provenance.ts), so the editor can
    *  tell its own late save from the same person's change in another tab. Never a credential. */
   tab?: string | null;
+  /** Builder 784a: the studio this request works in, as its tab asked (x-dds-studio): '' for the default,
+   *  'none' for no studio (the client portal), or a studio's id. Stamped once by presence/index.ts, only
+   *  after the caller was found to be an active member of that studio; read through agency/auth.ts
+   *  studioMember, never on its own. */
+  studioWant?: string | null;
+  /** Builder 784a: the studio member that answered for this request (stamped by presence/index.ts). */
+  studio?: { agency_id: string; member_id: string; role: string; home_site_id: string | null } | null;
 }
 
 // Decode the iat (issued-at) claim from a JWT payload WITHOUT signature

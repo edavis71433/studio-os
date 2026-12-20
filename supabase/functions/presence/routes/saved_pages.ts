@@ -16,7 +16,7 @@ import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { guardStaleDraft } from '../lib/optimistic_lock.ts';
-import { resolveAgencyMember, agencySiteIds } from '../agency/auth.ts';
+import { agencySiteIds, studioMember } from '../agency/auth.ts';
 import { inBatches } from '../agency/kit_io.ts';
 import { NOT_SWITCHED_ON, tableMissing } from '../agency/saved_pages.ts';
 import { copyObject } from '../lib/media.ts';
@@ -49,7 +49,7 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
   try { const x = await req.json(); if (x && typeof x === 'object') b = x; } catch { /* answered below */ }
   const savedId = String(b.saved_id || '').toLowerCase();
   if (!UUID_RE.test(savedId)) return json({ error: 'bad_request', message: 'Say which saved page to add.' }, 400, cors);
-  const member = await resolveAgencyMember(req.headers.get('x-dds-user-jwt') || '');
+  const member = await studioMember({ jwt: req.headers.get('x-dds-user-jwt') || '', studioWant: principal.studioWant });   // builder 784a
   if (!member) return json({ error: 'forbidden', message: 'Only your studio can add its saved pages.' }, 403, cors);
   // a client's site the studio is working in, or the studio's own (opened as itself, with no seat)
   const ownSite = !principal.scope && !principal.member;

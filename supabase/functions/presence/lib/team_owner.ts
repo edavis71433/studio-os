@@ -8,7 +8,7 @@
 // team of one: everything is theirs, and the pages show no toggle and no picker.
 import { svc } from './db.ts';
 import { UUID_RE } from './uuid.ts';
-import { resolveAgencyMember } from '../agency/auth.ts';
+import { studioMember } from '../agency/auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 const rows = (r: { json?: unknown } | null) => (r && Array.isArray((r as any).json) ? (r as any).json : []) as any[];
@@ -30,7 +30,7 @@ export function teamFrom(me: string, members: Array<{ user_id?: unknown; role?: 
 export async function teamOf(principal: Principal): Promise<Team> {
   const me = UUID_RE.test(String(principal?.userId || '')) ? String(principal.userId) : '';
   if (!principal?.jwt) return teamFrom(me, []);
-  const m = await resolveAgencyMember(principal.jwt).catch(() => null);
+  const m = await studioMember(principal).catch(() => null);   // builder 784a
   if (!m) return teamFrom(me, []);
   const list = rows(await svc(`presence_agency_members?agency_id=eq.${m.agency_id}&status=eq.active&user_id=not.is.null&select=user_id,role,created_at&order=created_at.asc&limit=200`).catch(() => null));
   return teamFrom(me, list);

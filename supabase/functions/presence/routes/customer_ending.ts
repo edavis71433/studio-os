@@ -27,7 +27,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { resolveAgencyMember, can } from '../agency/auth.ts';
+import { can, studioMember } from '../agency/auth.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { readPortalSettings, normalizePortal, applyClientChange, forgetPortalOff } from '../lib/portal_settings.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
@@ -231,7 +231,7 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
     svc(`presence_deals?site_id=eq.${studioSiteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,title,retainer,updated_at&order=updated_at.desc&limit=50`).then(rows).catch(() => [] as any[]),
     svc(`presence_sites?client_id=eq.${clientId}&select=id,client_id,edition&limit=1`).then(one).catch(() => null),
     svc(`clients?id=eq.${clientId}&select=id,email,contact_email&limit=1`).then(one).catch(() => null),
-    principal.jwt ? resolveAgencyMember(principal.jwt).catch(() => null) : Promise.resolve(null),
+    principal.jwt ? studioMember(principal).catch(() => null) : Promise.resolve(null),
   ]);
   const dealIds = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
   const invPath = dealIds.length ? `or=(deal_id.in.(${dealIds.join(',')}),customer_client_id.eq.${clientId})` : `customer_client_id=eq.${clientId}`;
@@ -339,7 +339,7 @@ async function stop(site: SiteRow, principal: Principal, clientId: string, row: 
   const notes: string[] = [];
   const facts = await endingFacts(site.id, clientId, principal).catch(() => null);
   if (facts?.workspace && facts.on_list && facts.on_list.leaving_until === row.last_day) {
-    const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+    const am = principal.jwt ? await studioMember(principal).catch(() => null) : null;
     if (am && can(am.role, 'manage_clients')) {
       const { leavingRoute } = await import('../agency/client_leaving.ts');
       const r = await leavingRoute(new Request('https://local/leaving', { method: 'DELETE' }), 'DELETE', facts.workspace.id, am, principal, { id: site.id }, {});
@@ -462,7 +462,7 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
 
   if (key === 'site') {
     if (!facts.workspace || !facts.workspace.hosted || !facts.on_list || facts.on_list.status === 'trashed') return answer(row, { said: 'There’s no website of yours to keep up.' });
-    const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+    const am = principal.jwt ? await studioMember(principal).catch(() => null) : null;
     if (!am || !can(am.role, 'manage_clients')) return refused(cors, 403, 'forbidden', 'Only someone who looks after your clients’ sites can set a website’s last day.');
     const { leavingRoute } = await import('../agency/client_leaving.ts');
     // builder item 534's own route, without its email: the pack is its own step here
