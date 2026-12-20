@@ -183,6 +183,8 @@
           </div>
           <p class="hint" id="hoursModeHint" hidden></p>
           <div class="hoursgrid" id="hoursGrid"></div>
+          <!-- hours set in one place (builder items 806 and 809): what online booking does with these hours, and the way to its own -->
+          <p class="hint hours-book" id="hoursBooking" hidden></p>
           <!-- builder item 432: one day closed, or open different hours (presence-core.js renderSpecialDates) -->
           <div class="sd" id="specialDates">
           <p class="sd-h" id="sdH">Special dates</p>
@@ -226,12 +228,12 @@
            of its own, drawn by presence-core.js paintStylesView: the look and its picture beside the
            one button, Change the look, then big color swatches and the two fonts drawn in themselves -->
       <section class="view" id="view-styles">
-        <h1 class="doc" role="heading" aria-level="2">Styles</h1>
+        <h1 class="doc" role="heading" aria-level="2">Look</h1>
         <p class="docsub">The look, colors and fonts of the whole site. You change them in the editor, where you see each page as you go.</p>
         <div class="sty" id="stLook"></div>
       </section>
       <section class="view" id="view-search">
-        <h1 class="doc" role="heading" aria-level="2">Search</h1>
+        <h1 class="doc" role="heading" aria-level="2">Google</h1>
         <p class="docsub">How people find you on Google and in AI answers, and what would help. Checking and connecting never change your website.</p>
         <!-- builder items 522 and 524: a site moving here from its old website, the move's steps in order -->
         <section class="sv-card sv-wide mv-card" aria-labelledby="mvH" id="mvCard" hidden><div class="sv-head"><h3 id="mvH">Moving over</h3><span class="sv-headn" id="mvN"></span></div><div id="mvBody"></div></section>
@@ -422,7 +424,7 @@
         <nav id="dcDock" class="dc-dock" aria-label="Editor tools">
           <button type="button" class="dc-dk" id="dkPages" data-ico="page" aria-haspopup="dialog" aria-controls="pagesCard" aria-expanded="false" title="Your pages"><span class="dc-dk-l">Pages</span></button>
           <button type="button" class="dc-dk" id="btnTrayOpen" data-ico="plus" aria-label="Add section" aria-haspopup="dialog" aria-controls="trayPanel" title="Add a section to this page"><span class="dc-dk-l">Add</span></button>
-          <button type="button" class="dc-dk" id="btnSettingsOpen" data-needs="design" data-ico="spark" aria-haspopup="dialog" aria-controls="settingsPanel" title="Styles: how the whole site looks"><span class="dc-dk-l">Styles</span></button>
+          <button type="button" class="dc-dk" id="btnSettingsOpen" data-needs="design" data-ico="spark" aria-haspopup="dialog" aria-controls="settingsPanel" title="Look: how the whole site looks"><span class="dc-dk-l">Look</span></button>
           <button type="button" class="dc-dk" id="dkPhotos" data-ico="image" aria-haspopup="dialog" aria-controls="trayPanel" title="Your photos and files"><span class="dc-dk-l">Photos</span></button>
           <div class="dc-dock-more" id="dcDockMore">
             <button type="button" class="dc-dk" id="dkLayers" data-ico="layers" aria-haspopup="dialog" aria-controls="trayPanel" title="Layers: every section on this page, and the blocks inside each"><span class="dc-dk-l">Layers</span></button>
@@ -526,8 +528,8 @@
           </aside>
           <!-- on-demand DESIGN SETTINGS (right slide-over with a scrim); cards mount
                into #designHost, id preserved -->
-          <aside id="settingsPanel" class="dc-slideover dc-right" data-mode="styles" role="dialog" aria-modal="true" aria-label="Styles" aria-hidden="true">
-            <div class="dc-panel-head"><div class="dc-panel-tt"><span class="dc-panel-t" id="settingsTitle">Styles</span><span class="dc-panel-sub" id="settingsSub" hidden></span><span id="dcZoomNote" role="status">The whole page · back to full size when you leave Looks</span></div><button type="button" class="dc-close" id="btnSettingsClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+          <aside id="settingsPanel" class="dc-slideover dc-right" data-mode="styles" role="dialog" aria-modal="true" aria-label="Look" aria-hidden="true">
+            <div class="dc-panel-head"><div class="dc-panel-tt"><span class="dc-panel-t" id="settingsTitle">Look</span><span class="dc-panel-sub" id="settingsSub" hidden></span><span id="dcZoomNote" role="status">The whole page · back to full size when you leave Looks</span></div><button type="button" class="dc-close" id="btnSettingsClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
             <!-- the floating studio, part two: one section's inspector has four tabs, and Styles has four of its own -->
             <div class="dc-seg" id="inspectorSeg" role="tablist" aria-label="What to change in this section" hidden>
               <button type="button" role="tab" data-itab="content" aria-selected="true">Content</button>

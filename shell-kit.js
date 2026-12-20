@@ -488,12 +488,19 @@
   // mountSiteNav). Its Analytics and Connections are pages of their own, so inside a
   // client those pages draw the same menu there too, their own item lit, instead of
   // the sidebar losing it. Each item is [view, label]; a named group folds.
+  // Builder item 800 (Figma 1:366, site-r10): Business details, where the hours are, comes first; Search is
+  // Google (it read like the search box above it), Content is "Services and blog" in the business's own word
+  // ("Menu and blog"), Analytics is Visitors, Styles is Look, and what was Site settings folds under More.
+  // Overview isn't listed: Website itself opens it. A fold's third part is its key (data-grp), which stays put
+  // when its words change; the views (data-view) and their #addresses are as they were.
   var SITE_MENU = [
-    [null, [['today', 'Overview'], ['pages', 'Pages'], ['styles', 'Styles'], ['media', 'Files'], ['search', 'Search']]],
-    ['Content', [['offerings', 'Menu'], ['faqs', 'Questions'], ['testimonials', 'Testimonials'], ['updates', 'Blog']]],
-    [null, [['bookings', 'Bookings'], ['reviews', 'Reviews'], ['analytics', 'Analytics']]],
-    ['Site settings', [['business', 'Business details'], ['domain', 'Domain & email'], ['history', 'Versions'], ['connections', 'Connections'], ['sharing', 'Sharing & access'], ['clientview', 'See the client’s view']]]
+    [null, [['business', 'Business details'], ['pages', 'Pages'], ['styles', 'Look'], ['search', 'Google']]],
+    ['Services and blog', [['offerings', 'Menu'], ['faqs', 'Questions'], ['testimonials', 'Testimonials'], ['updates', 'Blog']], 'Content'],
+    [null, [['bookings', 'Bookings'], ['reviews', 'Reviews'], ['analytics', 'Visitors']]],
+    ['More', [['media', 'Files'], ['domain', 'Domain & email'], ['history', 'Versions'], ['connections', 'Connections'], ['sharing', 'Sharing & access'], ['clientview', 'See the client’s view']], 'More']
   ];
+  // a fold's words: the content one says the site's own word for what it offers ("Menu and blog")
+  function groupWords(g, word) { return g[2] === 'Content' ? (word || 'Services') + ' and blog' : g[0]; }
   var SITE_PAGES = { analytics: '/analytics.html?view=website', connections: '/connections.html', sharing: '/sharing.html', clientview: '/client.html' };
   // the tabs about the business, not the website: a Designer never sees them (presence-core.js isBusinessTab)
   var BUSINESS_TABS = ['search', 'bookings', 'reviews', 'analytics', 'domain', 'connections', 'clientview'];
@@ -524,10 +531,10 @@
       nav = document.createElement('nav'); nav.id = 'siteMenu'; nav.className = 'menu site-menu'; nav.setAttribute('aria-label', 'Website sections');
       SITE_MENU.forEach(function (g) {
         var host = nav;
-        if (watch && g[0] === 'Content') return;
+        if (watch && g[2] === 'Content') return;
         if (g[0]) {
-          var fold = document.createElement('div'); fold.className = 'nav-fold';
-          var head = document.createElement('button'); head.type = 'button'; head.className = 'grp'; head.textContent = g[0]; head.setAttribute('aria-expanded', 'false');
+          var fold = document.createElement('div'); fold.className = 'nav-fold'; fold.setAttribute('data-grp', g[2] || g[0]);
+          var head = document.createElement('button'); head.type = 'button'; head.className = 'grp'; head.textContent = groupWords(g, offerWord(client)); head.setAttribute('aria-expanded', 'false');
           head.addEventListener('click', function () { var o = fold.classList.toggle('open'); head.setAttribute('aria-expanded', String(o)); });
           fold.appendChild(head); nav.appendChild(fold); host = fold;
         }
@@ -555,7 +562,7 @@
     var wait = new MutationObserver(function () { var sh = document.getElementById('dds-shell'); if (sh) { wait.disconnect(); startOn(sh); } });
     wait.observe(document.documentElement, { childList: true, subtree: true });
   }
-  window.ddsSiteMenu = { groups: SITE_MENU, href: siteMenuHref, mount: mountSiteMenu, word: offerWord };
+  window.ddsSiteMenu = { groups: SITE_MENU, href: siteMenuHref, mount: mountSiteMenu, word: offerWord, groupWords: groupWords };
 
   window.ddsTheirVoice = theirVoice;
   window.ddsAskReminders = askReminders;

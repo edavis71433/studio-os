@@ -326,3 +326,48 @@ test.describe('after publishing: what comes next, and Undo this publish (builder
     await expect(page.locator('#againScrim #againTitle')).toHaveText('Undo this publish?');
   });
 });
+
+// ── Hours set in one place (builder items 806 and 809; review Dec 15: "Hours are set in two places") ──
+// Business details holds the hours; online booking follows them unless it has hours of its own. Each place now says what
+// the other does, with the way there.
+const OWN_WEEK = [[], [], [{ start: '10:00', end: '16:00' }], [{ start: '10:00', end: '16:00' }], [{ start: '10:00', end: '16:00' }], [{ start: '10:00', end: '16:00' }], [{ start: '10:00', end: '16:00' }]];
+const BIZ_WEEK = [[], [{ start: '09:00', end: '17:00' }], [{ start: '09:00', end: '17:00' }], [{ start: '09:00', end: '17:00' }], [{ start: '09:00', end: '17:00' }], [{ start: '09:00', end: '17:00' }], []];
+const bookings = (o: Record<string, unknown>) => ({
+  '/bookings/settings': { data: { enabled: true, intro: '', closed_dates: [], slot_interval_min: 30, buffer_min: 0, lead_time_hours: 2, max_days_ahead: 60, timezone: 'America/Los_Angeles', auto_confirm: false, self_manage: false, review_asks: false, calendar: null, deposits: null, ...o } },
+  '/bookings/types': { data: { types: [] } }, '/bookings/appointments': { data: { appointments: [], more: 0 } },
+});
+test.describe('hours set in one place (builder items 806 and 809)', () => {
+  test('Business details says online booking has hours of its own, and opens them', async ({ page }) => {
+    await mountEditor(page, { hash: '#business', api: bookings({ weekly: OWN_WEEK, hours_from: 'own' }) });
+    const line = page.locator('#hoursBooking');
+    await expect(line).toContainText('Online booking uses its own hours: Tuesday to Saturday, 10 AM to 4 PM. A change here doesn’t move them.');
+    await line.getByRole('button', { name: 'Change them in Bookings' }).click();
+    await expect(page.locator('#view-bookings')).toBeVisible();
+    await expect(page.locator('#bkHoursCard h3')).toHaveText('Booking hours');
+  });
+
+  test('Business details says online booking follows these hours', async ({ page }) => {
+    await mountEditor(page, { hash: '#business', api: bookings({ weekly: BIZ_WEEK, hours_from: 'business', business_weekly: BIZ_WEEK }) });
+    await expect(page.locator('#hoursBooking')).toHaveText('Online booking follows these hours.');
+  });
+
+  test('with online booking off, the Hours card says nothing about it', async ({ page }) => {
+    await mountEditor(page, { hash: '#business', api: bookings({ enabled: false, weekly: OWN_WEEK, hours_from: 'own' }) });
+    await expect(page.locator('#view-business')).toBeVisible();
+    await expect(page.locator('#hoursBooking')).toBeHidden();
+  });
+
+  test('Bookings shows the business hours it follows, and the way to change them', async ({ page }) => {
+    await mountEditor(page, { hash: '#bookings', api: bookings({ weekly: BIZ_WEEK, hours_from: 'business', business_weekly: BIZ_WEEK }) });
+    const note = page.locator('#bkHoursCard .bk-biz-hours');
+    await expect(note).toContainText('Monday to Friday, 9 AM to 5 PM. Bookings follow your business hours.');
+    await note.getByRole('button', { name: 'Change them in Business details' }).click();
+    await expect(page.locator('#view-business')).toBeVisible();
+  });
+
+  test('By appointment, Bookings names the weekly hours it takes, kept in Business details', async ({ page }) => {
+    await mountEditor(page, { hash: '#bookings', site: {}, api: { ...bookings({ weekly: BIZ_WEEK, hours_from: 'business', business_weekly: BIZ_WEEK }),
+      '/site': { data: { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'n1', last_published_at: null }, identity: { business_name: 'Ridge Bakery' }, location: { hours_mode: 'appointment' } } } } });
+    await expect(page.locator('#bkHoursCard .bk-biz-hours')).toContainText('Your site shows By appointment. Bookings take the weekly hours saved in Business details: Monday to Friday, 9 AM to 5 PM.');
+  });
+});

@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=2"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -818,6 +818,7 @@ function go(view, early) {
   if (view === "styles") paintStylesView();
   if (view === "business" && !TAB_ASKED.monitor) { TAB_ASKED.monitor = true; renderMonitorCard(); }
   if (view === "business") voiceLoad();   // item 328
+  if (view === "business") readHoursBooking(true);   // hours set in one place: what online booking does with them, read fresh (Bookings may have changed it)
   // CP-2.5: the live proof warms on entry. Item 85: already on a drawn canvas (a section's
   // Edit, its cog, a double-click on a picture) nothing has changed, so nothing is drawn
   // again; that full redraw 350 ms later also left sections below a new one resolving one
@@ -985,6 +986,8 @@ function gateSiteMenu() {
   document.querySelectorAll('.navitem[data-link="connections"]').forEach((n) => { n.hidden = !hasFeature("connected"); });   // Business-OS
   document.querySelectorAll('.navitem[data-link="analytics"]').forEach((n) => { n.hidden = !hasFeature("reports"); });
 }
+// Builder item 800: the content fold's words, "Services and blog" in the business's own word ("Menu and blog")
+function contentFoldWords() { try { return ((VOCAB && VOCAB.label) || "Services") + " and blog"; } catch (_) { return "Services and blog"; } }
 function buildSiteTabs() {
   let nav = $("nav");
   if (!nav) { nav = el("nav", "hb-tabs"); nav.id = "nav"; nav.setAttribute("aria-label", "Website sections"); }
@@ -1004,15 +1007,17 @@ function buildSiteTabs() {
     else b.dataset.view = view;   // applyVocab keeps the offerings label (Menu/Services) in sync through this
     return b;
   };
-  SITE_MENU.forEach(([group, items]) => {
-    // a named group folds in the sidebar, and opens on its own when you're in it
+  SITE_MENU.forEach(([group, items, gkey]) => {
+    // a named group folds in the sidebar, and opens on its own when you're in it. Builder item 800: its key stays
+    // put (data-grp) while its words are the menu's: the content fold in the site's own word, "Menu and blog"
     let host = nav;
     if (group) {
-      const fold = el("div", "nav-fold"); fold.dataset.grp = group;
-      const head = el("button", "grp", group); head.type = "button"; head.setAttribute("aria-expanded", "false");
+      const words = gkey === "Content" ? contentFoldWords() : group;
+      const fold = el("div", "nav-fold"); fold.dataset.grp = gkey || group;
+      const head = el("button", "grp", words); head.type = "button"; head.setAttribute("aria-expanded", "false");
       head.addEventListener("click", () => { const open = fold.classList.toggle("open"); head.setAttribute("aria-expanded", String(open)); });
       fold.appendChild(head); nav.appendChild(fold); host = fold;
-      if (sheet) { const g = el("div", "grp", group); g.dataset.grp = group; sheet.appendChild(g); }
+      if (sheet) { const g = el("div", "grp", words); g.dataset.grp = gkey || group; sheet.appendChild(g); }
     }
     items.forEach((t) => {
       const tab = item(t);
@@ -1034,6 +1039,7 @@ function buildSiteTabs() {
   // a rebuild after the shell redraws keeps the site's word for it (Menu/Services);
   // on the first build VOCAB isn't initialized yet, and applyVocab sets it at boot
   try { nav.querySelectorAll('.navitem[data-view="offerings"]').forEach((n) => { n.textContent = VOCAB.label; }); } catch (_) {}
+  try { document.querySelectorAll('[data-grp="Content"] > .grp, .grp[data-grp="Content"]').forEach((n) => { n.textContent = contentFoldWords(); }); } catch (_) {}
   return nav;
 }
 buildSiteTabs();
@@ -1703,6 +1709,7 @@ function renderHoursMode() {
   $("hoursGrid").hidden = !!mode;
   const hint = $("hoursModeHint"); hint.hidden = !mode;
   hint.textContent = mode === "appointment" ? "Your site shows no opening hours and no “Open now”. It says “By appointment” with your phone number to call. Your weekly hours stay saved here." : mode === "always" ? "Your site says “Open 24 hours, every day” and shows “Open now” all day. Special dates below still close a day." : "";
+  try { if (HB_BOOK !== undefined) renderHoursBooking(); } catch (_) { /* drawn before the booking read is declared: nothing to say yet */ }   // what online booking does with them follows the choice
 }
 async function saveHoursMode(mode) {
   const was = (S.location && S.location.hours_mode) || "";
@@ -2321,7 +2328,7 @@ async function paintStylesView() {
   const biz = (S.identity && S.identity.business_name) || "Your business name";
   const name = !read ? "Your template’s look" : now.look ? now.look.name : "Your own look";
   const says = locked ? "These are your template’s. Your role doesn’t change the site’s colors and fonts; the owner or the studio can."
-    : !read ? "Your own colors and fonts couldn’t load just now, so these are your template’s. They load again next time you open Styles."
+    : !read ? "Your own colors and fonts couldn’t load just now, so these are your template’s. They load again next time you open Look."
     : now.look && now.look.key ? "One of the ready-made looks. Its colors, fonts and buttons are made to go together."
     : now.look ? "Your template’s own colors and fonts, as it was made."
     : "Colors and fonts picked one by one, not one of the ready-made looks.";
@@ -3550,7 +3557,8 @@ function findLabel() { try { return (VOCAB && VOCAB.label) || "Menu"; } catch (_
 // Item 92: the places carry the menu's own names and Edit mode its button's. They were written
 // out here a second time and had drifted ("Business & settings", "Design").
 function findPlaces() {
-  return SITE_TABS.filter(([v]) => $("view-" + v)).map(([v, label]) => [v, v === "offerings" ? findLabel() : label]).concat([["design", "Edit site"]]);
+  // builder item 800: Overview left the menu (Website itself opens it), so Find names it as the menu does
+  return [["today", "Website"]].concat(SITE_TABS.filter(([v]) => $("view-" + v)).map(([v, label]) => [v, v === "offerings" ? findLabel() : label])).concat([["design", "Edit site"]]);
 }
 function findDataset() {
   const ds = [];
@@ -3845,6 +3853,44 @@ function bkHoursLine(weekly) {
   const open = runs.filter((r) => r.t).map((r) => (r.from === r.to ? r.from : r.from + " to " + r.to) + ", " + r.t);
   return open.length ? open.join(". ") + "." : "";
 }
+// ── Hours set in one place (builder items 806 and 809; the Dec 15 review: "Hours are set in two places") ──
+// Business details holds the hours. Online booking follows them unless the owner gives it hours of its own (item 291),
+// and the two places never said so of each other: a change in Business details left bookings on their own hours with
+// no word, and Bookings said "Change these in Business details" with no way there, even when Business details hides its
+// week (By appointment). Now the Hours card says what online booking does with these hours, with the way to its own,
+// and Bookings' hours card shows the business hours it follows, with the way to them.
+let HB_BOOK;   // the booking settings as Business details last read them; undefined: not read; null: none to speak of
+function readHoursBooking(force) {
+  if (HB_BOOK !== undefined && !force) { renderHoursBooking(); return; }
+  HB_BOOK = null;
+  api("GET", "/bookings/settings").then((r) => { HB_BOOK = (r && r.data) || null; renderHoursBooking(); }).catch(() => { HB_BOOK = null; renderHoursBooking(); });
+}
+function goBookingHours() {
+  go("bookings");
+  let tries = 12;
+  (function look() { const c = $("bkHoursCard"); if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); const r = c.querySelector(".bk-hours-from:checked") || c.querySelector("input"); if (r) r.focus({ preventScroll: true }); return; } if (--tries > 0) setTimeout(look, 150); })();
+}
+function goBusinessHours() {
+  go("business");
+  setTimeout(() => { const c = $("bizHoursH"); if (!c) return; c.scrollIntoView({ behavior: "smooth", block: "center" }); const f = $("hoursGrid").querySelector("input:not([disabled])") || document.querySelector('#hoursMode input:checked'); if (f) f.focus({ preventScroll: true }); }, 120);
+}
+function renderHoursBooking() {
+  const p = $("hoursBooking"); if (!p) return;
+  const s = HB_BOOK;
+  p.textContent = "";
+  if (!s || !s.enabled) { p.hidden = true; return; }   // online booking off: nothing follows these hours yet
+  const own = s.hours_from === "own" || (Array.isArray(s.weekly) && s.hours_from !== "business" && s.weekly.some((d) => Array.isArray(d) && d.length));
+  if (own) {
+    const line = bkHoursLine(s.weekly);
+    p.appendChild(document.createTextNode("Online booking uses its own hours" + (line ? ": " + line.replace(/\.$/, "") + ". " : ". ") + "A change here doesn’t move them. "));
+    const b = el("button", "textact", "Change them in Bookings"); b.type = "button"; b.id = "hoursBookingGo"; b.addEventListener("click", goBookingHours); p.appendChild(b);
+  } else {
+    const mode = (S.location && S.location.hours_mode) || "";
+    p.appendChild(document.createTextNode(mode === "always" ? "Online booking takes bookings at any hour, as the site says Open 24 hours." : mode === "appointment" ? "Online booking takes bookings in the weekly hours saved here, though the site shows By appointment. " : "Online booking follows these hours. "));
+    if (mode === "appointment") { const b = el("button", "textact", "Give bookings their own hours"); b.type = "button"; b.id = "hoursBookingGo"; b.addEventListener("click", goBookingHours); p.appendChild(b); }
+  }
+  p.hidden = false;
+}
 function bkGatherSettings(root) {
   const g = (sel) => root.querySelector(sel);
   const weekly = [[], [], [], [], [], [], []];
@@ -3904,7 +3950,8 @@ function renderBookings(wrap, appts, more = 0) {
   c1.dataset.needs = "configure"; c1.appendChild(form); wrap.appendChild(c1);
 
   // ── 2. Availability + window ────────────────────────────────────────────────
-  const c2 = bkCard("Your hours", "The days and times you take appointments. Slots are offered inside these hours, minus anything already booked.");
+  const c2 = bkCard("Booking hours", "The days and times you take appointments. Slots are offered inside these hours, minus anything already booked.");   // hours set in one place: the business's own are in Business details
+  c2.id = "bkHoursCard";
   // Item 291: booking hours are the business hours unless the owner sets different ones
   const ownSet = Array.isArray(s.weekly) && s.weekly.some((d) => Array.isArray(d) && d.length);
   const bizLine = bkHoursLine(s.business_weekly);
@@ -3916,10 +3963,14 @@ function renderBookings(wrap, appts, more = 0) {
   };
   pick.append(choice("business", "The same as my business hours"), choice("own", "Different hours for bookings"));
   c2.appendChild(pick);
-  const bizNote = el("p", "hint bk-biz-hours", bizLine
-    ? bizLine + " Change these in Business details, and bookings follow."
-    : "Your business hours aren’t set yet. Add them in Business details, or choose different hours for bookings.");
+  // hours set in one place: the business hours it follows, said as Business details says them, with the way there. By
+  // appointment, Business details hides its week, so the hours bookings take are named as the weekly ones saved there
+  const bizMode = (S.location && S.location.hours_mode) || "";
+  const bizNote = el("p", "hint bk-biz-hours", bizMode === "always" ? "Your business is open 24 hours, so bookings can be taken at any hour. "
+    : bizLine ? (bizMode === "appointment" ? "Your site shows By appointment. Bookings take the weekly hours saved in Business details: " + bizLine + " " : bizLine + " Bookings follow your business hours. ")
+    : "Your business hours aren’t set yet. Add them in Business details, or choose different hours for bookings. ");
   bizNote.style.margin = "0 0 12px";
+  { const go3 = el("button", "textact", "Change them in Business details"); go3.type = "button"; go3.id = "bkBizHoursGo"; go3.addEventListener("click", goBusinessHours); bizNote.appendChild(go3); }
   c2.appendChild(bizNote);
   const grid = el("div"); grid.className = "bk-days"; grid.style.cssText = "display:grid;gap:8px;margin-bottom:14px";
   const showPick = () => {
@@ -5697,8 +5748,8 @@ function pgOpenSettings(startRef) {
     }
     box.appendChild(el("h4", "pg-h", "On Google"));
     if (pg.key === "home") {
-      box.appendChild(el("p", "dc-modal-sub", "Your home page uses the search headline and description on the Search tab. It always shows on Google."));
-      if (inCard) { const go2 = el("button", "dc-modal-cancel", "Open the Search tab"); go2.type = "button"; go2.addEventListener("click", () => pcLeaveTo("search")); const acts = el("div", "pc-acts"); acts.appendChild(go2); box.appendChild(acts); }
+      box.appendChild(el("p", "dc-modal-sub", "Your home page uses the search headline and description on the Google tab. It always shows on Google."));
+      if (inCard) { const go2 = el("button", "dc-modal-cancel", "Open the Google tab"); go2.type = "button"; go2.addEventListener("click", () => pcLeaveTo("search")); const acts = el("div", "pc-acts"); acts.appendChild(go2); box.appendChild(acts); }
     } else {
       const key = custom ? "page:" + slug : PG_SEO_KEY[pg.key];
       box.appendChild(seoNoindexRow(key, pg.title, "Show this page on Google"));
@@ -6556,7 +6607,7 @@ function loadSiteStage(force) {
       const row = el("div", "ssn-acts");
       const go2 = (label, fn) => { const b = el("button", "pillbtn", label); b.type = "button"; b.addEventListener("click", fn); row.appendChild(b); };
       go2("Visitors", () => openSiteTab("analytics"));
-      go2("Search and health", () => go("search"));
+      go2("Google and health", () => go("search"));
       go2("Their address", () => { location.hash = "#monitor"; });
       note.appendChild(row);
     } else {
@@ -10950,6 +11001,7 @@ function applyVocab() {
   paintTradeFields();
   try { const c = new URLSearchParams(location.search).get("client"); if (c && window.ddsSiteMenu) window.ddsSiteMenu.word(c, VOCAB.label); } catch (_) { /* the other pages fall back to a plain word */ }
   document.querySelectorAll('.navitem[data-view="offerings"]').forEach((n) => { n.textContent = VOCAB.label; });   // main tab + sections sheet stay in sync
+  document.querySelectorAll('[data-grp="Content"] > .grp, .grp[data-grp="Content"]').forEach((n) => { n.textContent = contentFoldWords(); });   // builder item 800: "Menu and blog"
   const h = document.querySelector("#view-offerings h1.doc"); if (h) h.textContent = VOCAB.label;
   const sub = document.querySelector("#view-offerings .docsub"); if (sub) sub.textContent = VOCAB.sub;
 }
