@@ -843,7 +843,7 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
    has Ask, and its Menu has the headings (frame 2:367). */
 .dds-nav .ngroup{display:contents}
 .dds-nav .ngh{display:none}
-.dds-ask{display:none}
+.dds-askhelp{display:none}   /* (not .dds-ask: that is shell-kit.js's prompt dialog) */
 @media (min-width:761px){
   html.dds-side .dds-nav .ngroup{display:flex;flex-direction:column;gap:2px;margin-top:var(--dds-s3,12px)}
   html.dds-side .dds-nav .ngroup.more{margin-top:var(--dds-s5,20px)}
@@ -853,16 +853,16 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
      their size, and the foot (Ask for help, Settings) stays in view at the bottom of the list while it scrolls */
   html.dds-side #dds-shell > :not(.dds-nav){flex-shrink:0}
   html.dds-side .dds-nav .dds-util{position:sticky;bottom:0;z-index:1;background:var(--dds-card);padding-bottom:2px}
-  html.dds-side .dds-ask{display:flex;align-items:center;gap:10px;width:100%;height:42px;margin:var(--dds-s1,4px) 0 var(--dds-s1,4px);padding:0 12px;box-sizing:border-box;
+  html.dds-side .dds-askhelp{display:flex;align-items:center;gap:10px;width:100%;height:42px;margin:var(--dds-s1,4px) 0 var(--dds-s1,4px);padding:0 12px;box-sizing:border-box;
     border:1.5px solid var(--dds-p);border-radius:var(--dds-r,12px);background:var(--dds-card);color:var(--dds-p);font:inherit;font-size:14px;font-weight:600;text-align:left;text-decoration:none;cursor:pointer}
-  html.dds-side .dds-ask .nic{display:block;width:18px;height:18px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-  html.dds-side .dds-ask .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  html.dds-side .dds-ask:hover{background:var(--dds-p-soft)}
-  html.dds-side .dds-ask:focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
+  html.dds-side .dds-askhelp .nic{display:block;width:18px;height:18px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  html.dds-side .dds-askhelp .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html.dds-side .dds-askhelp:hover{background:var(--dds-p-soft)}
+  html.dds-side .dds-askhelp:focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
   /* the ? said the same as Ask for help beside it: beside the sidebar it goes */
   html.dds-side #dds-help{display:none}
 }
-@media (pointer:coarse){html.dds-side .dds-ask{min-height:44px}}
+@media (pointer:coarse){html.dds-side .dds-askhelp{min-height:44px}}
 /* a laptop's 800-point-tall screen: the rows sit a little closer so all eleven places and the foot fit
    without scrolling (a touch screen keeps its 44-point rows, from the block above, and scrolls) */
 @media (min-width:761px) and (max-height:860px){
@@ -871,7 +871,7 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
   html.dds-side .dds-nav .ngroup.more{margin-top:var(--dds-s3,12px)}
   html.dds-side .dds-nav .ngh{padding:2px 12px}
   html.dds-side .dds-nav .dds-util{padding-top:var(--dds-s2,8px)}
-  html.dds-side .dds-ask{height:38px}
+  html.dds-side .dds-askhelp{height:38px}
 }
 /* phones and tablets: the bars keep their places; the bottom bar gets icons
    over its words and the current one sits on a soft pill */

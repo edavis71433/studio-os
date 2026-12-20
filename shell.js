@@ -1564,7 +1564,7 @@
     // sits above Settings, Settings last (Figma 1:2).
     var setSecs = UTILS.filter(function (s) { return s.key === 'settings'; }), footSecs = UTILS.filter(function (s) { return s.key !== 'settings'; });
     // a link to the Help page that opens the helper in place, as the ? always did (with scripts off it is still Help)
-    var askHtml = askShown() ? '<a class="dds-ask" id="dds-ask" href="/help.html">' + icon('help') + '<span class="lbl">Ask for help</span></a>' : '';
+    var askHtml = askShown() ? '<a class="dds-askhelp" id="dds-ask" href="/help.html">' + icon('help') + '<span class="lbl">Ask for help</span></a>' : '';
     var footHtml = footSecs.map(secHtml).join('') + askHtml + setSecs.map(secHtml).join('');
     var navHtml = navRuns(primary).map(runHtml).join('') + (footHtml ? '<div class="dds-util">' + footHtml + '</div>' : '');
 
