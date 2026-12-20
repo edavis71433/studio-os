@@ -168,7 +168,7 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   if (!f.workspace || !f.pack) out.push(view('pack', true, true, 'No website or portal here, so there’s no pack.'));
   else {
     const sent = f.pack.sent_at && String(f.pack.sent_at) >= String(e.started_at) ? String(f.pack.sent_at) : '';
-    if (sent) out.push(view('pack', true, false, `Emailed ${shortDay(sent.slice(0, 10))}. They download it from Help in their portal.`));
+    if (sent) out.push(view('pack', true, false, `Emailed ${shortDay(sent.slice(0, 10))}. They download it from Account in their portal.`));   // builder 803: the pack moved to the portal's Account page
     else if (marks.pack?.how === 'by_hand') out.push(view('pack', true, false, 'You handed it over yourself.'));
     else {
       const buttons: StepButton[] = [];
@@ -457,7 +457,7 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
     const r = await handleHandoverPack(new Request('https://local/handover/notify', { method: 'POST' }), { id: wsId, client_id: clientId } as SiteRow, { ...principal, scope: { site_id: wsId, name: '' } } as Principal, {});
     const j = await r.json().catch(() => ({})) as { data?: { to?: string }; message?: string; error?: string };
     if (!r.ok) return refused(cors, r.status === 422 || r.status === 409 ? r.status : 502, j.error || 'send_failed', j.message || 'That email didn’t go out. Try again.');
-    return kept(await mark(row, 'pack', { by, how: 'email', to: j.data?.to || null }), `Sent to ${j.data?.to || 'them'}. They download it from Help in their portal.`);
+    return kept(await mark(row, 'pack', { by, how: 'email', to: j.data?.to || null }), `Sent to ${j.data?.to || 'them'}. They download it from Account in their portal.`);
   }
 
   if (key === 'site') {

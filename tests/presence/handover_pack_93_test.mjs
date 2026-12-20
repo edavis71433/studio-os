@@ -122,7 +122,7 @@ ok('email: nobody on file is a sentence, not a send', r.status === 422 && mail()
 const crm = Deno.readTextFileSync(new URL('../../crm.html', import.meta.url));
 const portal = Deno.readTextFileSync(new URL('../../client.html', import.meta.url));
 ok('crm.html: Hand-over pack sits under More for a customer with a website', /if\(ids\.client&&REC&&REC\.header&&REC\.header\.status==='customer'\)btns\.push\(\{id:'act-handover',label:'Hand-over pack'/.test(crm));
-ok('client.html: Help offers the owner the download', portal.includes("html+=packCardHtml();") && portal.includes('Download your hand-over pack') && /role&&role!=='business_owner'/.test(portal));
+ok('client.html: Account offers the owner the download (builder 803: it was at the foot of Help)', portal.includes("+(client?peopleSectionHtml()+phoneCardHtml()+packCardHtml():'')") && portal.includes('Download your hand-over pack') && /role&&role!=='business_owner'/.test(portal));
 
 globalThis.fetch = realFetch;
 console.log(`\n════ SALES ITEM 93 (hand-over pack): ${pass}/${pass + fail} PASSED ════`);

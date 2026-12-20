@@ -19,7 +19,9 @@ const ok=(n,p)=>{results.push({n,p});console.log(`${p?'PASS':'FAIL'}  ${n}`);};
 
 // ═══ wsCardState — hidden / bare / empty / stats ═══
 // builder item 258 (Nov 22 review): a site hosted elsewhere is live, with no visits counted here
-ok('state: hosted elsewhere → its own card, whatever the month read says', wsCardState({published:true,elsewhere:true,month:null})==='elsewhere' && wsCardState({published:true,elsewhere:true,month:{visitors:0,has_data:false}})==='elsewhere');
+ok('state: hosted elsewhere → its own card, whatever the month read says', wsCardState({published:true,elsewhere:true,month:null,site:{url:'https://bakery.example'}})==='elsewhere' && wsCardState({published:true,elsewhere:true,month:{visitors:0,has_data:false},site:{url:'https://bakery.example'}})==='elsewhere');
+// builder item 790 (live Dec 14): hosted elsewhere with no address on file is never a Live card
+ok('state: hosted elsewhere with no address → no card (no Live pill), as with the server’s no_address answer', wsCardState({published:true,elsewhere:true,month:null})==='hidden' && wsCardState({published:true,elsewhere:true,site:{url:null}})==='hidden' && wsCardState({published:false,elsewhere:true,no_address:true,site:{url:null}})==='hidden');
 ok('state: no payload / route missing / not published → hidden (the card never renders)',
   wsCardState(null)==='hidden' && wsCardState({})==='hidden' && wsCardState({published:false,month:{visitors:9}})==='hidden');
 ok('state: published but the month read FAILED (month:null) → bare — the picture and live link still render, but the card never claims the empty story for a transient DB failure',
@@ -157,7 +159,7 @@ const read=(p)=>Deno.readTextFileSync(new URL(p,ROOT));
 const cd=read('supabase/functions/presence/routes/client_delivery.ts');
 // builder item 258 (Nov 22 review): a site hosted elsewhere
 ok('route: a site of the monitor edition ("Hosted elsewhere") answers published:true and elsewhere:true, with its address',
-  /const elsewhere = site\.edition === 'monitor';/.test(cd) && /const published = elsewhere \|\| publishedOnce\(site\);/.test(cd) && /published: true, elsewhere: true, month: null, search: searchE, site: \{ url: url \|\| null/.test(cd) && /const url = elsewhereUrlOf\(/.test(cd));   // item 489: the address the studio recorded, never the host's own
+  /const elsewhere = site\.edition === 'monitor';/.test(cd) && /const published = elsewhere \|\| publishedOnce\(site\);/.test(cd) && /published: true, elsewhere: true, month: null, search: searchE, site: \{ url(: url \|\| null)?, /.test(cd) && /const url = elsewhereUrlOf\(/.test(cd));   // item 489: the address the studio recorded, never the host's own; builder 790: with no address it says so (driven in remove_address_790_test)
 ok('route: the hosted-elsewhere answer never reads the visit counter (it counts sites published from here)', (() => { const a = cd.indexOf('if (elsewhere) {'); const b = cd.indexOf('const statNowIso = nowIso();', a); return a > 0 && b > a && !/readVisitStats/.test(cd.slice(a, b)); })());
 const vs=read('supabase/functions/presence/lib/visit_stats.ts');
 const idx=read('supabase/functions/presence/index.ts');

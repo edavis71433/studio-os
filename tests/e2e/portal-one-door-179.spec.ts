@@ -69,8 +69,8 @@ test.describe('Client portal part three — one Messages door (item 179)', () =>
     await page.addInitScript(() => { try { localStorage.setItem('dds-portal-papers:e2e-owner', '1'); } catch { /* storage may be denied */ } });   // item 238: a client who has had a paper keeps the Documents door
     await page.goto('/client.html');
     const tabs = page.locator('#tabnav [data-tab]');
-    await expect(tabs).toHaveCount(4);   // part four folded Files and Invoices into Documents
-    expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')))).toEqual(['home', 'messages', 'documents', 'help']);
+    await expect(tabs).toHaveCount(5);   // part four folded Files and Invoices into Documents; builder 803 added Ask and Account
+    expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')))).toEqual(['home', 'messages', 'documents', 'ask', 'account']);   // builder 803: Help became Ask and Account
     await openMessages(page);
     await expect(page).toHaveTitle('Messages — Marlow & Co');
     await expect(page.locator('#mnew')).toHaveText('Write');
@@ -189,10 +189,10 @@ test.describe('Client portal part three — one Messages door (item 179)', () =>
     await expect(page.getByRole('textbox', { name: 'Write to Marlow & Co' })).toBeVisible();   // still open, so you can add to it
   });
 
-  test('Help’s Write to your studio opens the writing pane inside Messages', async ({ page }) => {
+  test('Ask’s Write to your studio opens the writing pane inside Messages', async ({ page }) => {
     await start(page);
     await page.goto('/client.html');
-    await page.locator('#tabnav [data-tab="help"]').click();
+    await page.locator('#tabnav [data-tab="ask"]').click();
     await page.getByRole('button', { name: 'Write to your studio' }).click();
     await expect(page.locator('#tabnav [data-tab="messages"]')).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('#mpane .mpname')).toHaveText('Write to Marlow & Co');

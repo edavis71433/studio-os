@@ -53,7 +53,7 @@ test.describe('sales item 93 — the hand-over pack', () => {
     await page.locator('#act-more').click();
     await page.locator('#act-handover').click();
     await page.getByRole('dialog', { name: 'Hand-over pack for Juniper Floral Co.' }).getByRole('button', { name: 'Email them a link' }).click();
-    await expect(page.getByText('Sent to ivy@juniper.example. They download it from Help in their portal.')).toBeVisible();
+    await expect(page.getByText('Sent to ivy@juniper.example. They download it from Account in their portal.')).toBeVisible();
     expect(asked).toEqual([{ method: 'POST', scope: 'site-juniper' }]);
   });
 
@@ -81,7 +81,7 @@ test.describe('sales item 93 — the hand-over pack', () => {
     } });
     await page.route(/\/functions\/v1\/presence\/handover\/pack$/, (route: Route) => route.fulfill(ZIP));
     await page.goto('/client.html');
-    await page.locator('#tabnav [data-tab="help"]').click();
+    await page.locator('#tabnav [data-tab="account"]').click();   // builder 803: the pack is on Account
     const card = page.locator('#packCard');
     await expect(card.getByRole('heading', { name: 'Take everything with you' })).toBeVisible();
     const dl = page.waitForEvent('download');

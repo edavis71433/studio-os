@@ -137,7 +137,7 @@ test.describe('New in your portal', () => {
       '/client/support': { data: [] }, '/client/faq': { data: { html: '', faq: { items: [] } } }, '/client/kit': { data: null },
     } as never });
     await page.goto('/client.html');
-    await page.locator('#tabnav [data-tab="help"]').click();
+    await page.locator('#tabnav [data-tab="ask"]').click();
     await expect(page.locator('#main header h1')).toBeVisible();
     await settled(page);
     await expect(page.locator('#helpWhatsNew')).toHaveCount(0);

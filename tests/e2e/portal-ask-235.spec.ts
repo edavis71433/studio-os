@@ -75,7 +75,8 @@ function presenceCalls(page: Page) {
   });
   return seen;
 }
-const openHelp = async (page: Page) => { await page.locator('#tabnav [data-tab="help"]').click(); await expect(page.locator('#main header h1')).toHaveText('Help'); };
+const openHelp = async (page: Page) => { await page.locator('#tabnav [data-tab="ask"]').click(); await expect(page.locator('#main header h1')).toHaveText('Ask');   // builder 803: the bar's Ask
+ };
 
 test.describe('item 235 — Ask a question, in the client’s portal', () => {
   test('off until the studio turns it on: Help has no Ask card, and nothing is asked', async ({ page }) => {
@@ -130,7 +131,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
     await page.goto('/client.html');
     await openHelp(page);
     await page.getByRole('textbox', { name: 'Your question' }).fill('When does the next phase start?');
-    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.locator('#askCard').getByRole('button', { name: 'Ask', exact: true }).click();
     const ans = page.locator('#askOut .askans');
     await expect(ans.locator('.askt')).toHaveText(DONT_KNOW);
     await expect(ans.locator('.aimark')).toHaveText('AI');
@@ -166,11 +167,11 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
     await page.goto('/client.html');
     await openHelp(page);
     await page.getByRole('textbox', { name: 'Your question' }).fill('One more?');
-    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.locator('#askCard').getByRole('button', { name: 'Ask', exact: true }).click();
     await expect(page.locator('#askOut [role="alert"]')).toHaveText('That’s 10 questions today, the most for one day. You can ask again tomorrow. You can still write to your studio in Messages.');
     await expect(page.locator('#askLeft')).toHaveText('That’s 10 questions today, the most for one day. You can ask again tomorrow.');
     await expect(page.getByRole('textbox', { name: 'Your question' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();
+    await expect(page.locator('#askCard').getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();
     await expect(page.getByRole('textbox', { name: 'Your question' })).toHaveValue('One more?');   // what they wrote stays
   });
 
@@ -205,7 +206,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
     await page.goto('/client.html');
     await openHelp(page);
     await page.getByRole('textbox', { name: 'Your question' }).fill('Anything?');
-    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.locator('#askCard').getByRole('button', { name: 'Ask', exact: true }).click();
     await expect(page.locator('#askOut .askt')).toHaveText(DONT_KNOW);
     await expect(page.locator('#askOut').getByRole('button', { name: /Send it to/ })).toHaveCount(0);
   });
@@ -215,7 +216,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
     await page.goto('/client.html');
     await openHelp(page);
     await expect(page.locator('#askLeft')).toHaveText('Ask a question isn’t ready yet. You can still write to your studio in Messages.');
-    await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();
+    await expect(page.locator('#askCard').getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();
   });
 
   test('a studio’s preview shows the card as the client sees it, with asking off', async ({ page }) => {
@@ -227,7 +228,7 @@ test.describe('item 235 — Ask a question, in the client’s portal', () => {
     await expect(page.locator('#askNever li')).toHaveText(NEVER);
     await expect(page.locator('#askLeft')).toHaveText('This is a preview: questions aren’t asked from here.');
     await expect(page.getByRole('textbox', { name: 'Your question' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();
+    await expect(page.locator('#askCard').getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();
     expect(seen.filter((s) => s.path.startsWith('/client/ask') && s.method !== 'GET')).toEqual([]);
   });
 });

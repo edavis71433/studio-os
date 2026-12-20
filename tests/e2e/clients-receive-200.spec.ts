@@ -121,8 +121,8 @@ async function openHelp(page: Page, answer: (route: import('@playwright/test').R
   await page.route('**/functions/v1/presence/client/kit/files/**', (route) => { asked.push(new URL(route.request().url()).pathname.replace(/^.*\/presence/, '')); return answer(route) as Promise<void>; });
   // the storage's signed links: a download, so the portal stays where it is
   await page.route('https://files.example/**', (route) => { fetched.push(route.request().url()); return route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'Content-Disposition': 'attachment; filename="Brand colours and fonts.pdf"' }, body: '%PDF-1.4 test' }); });
-  await page.goto('/client.html#help');
-  await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible();
+  await page.goto('/client.html#ask');   // builder 803: the kit is on Ask
+  await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible();
   return { fetched, asked };
 }
 
@@ -134,7 +134,7 @@ test.describe('Hand-over kit files open whenever they are tapped (item 200)', ()
     await link.click();
     await expect.poll(() => fetched).toEqual(['https://files.example/fresh?download=Brand']);
     expect(asked).toEqual([`/client/kit/files/${FILE}`]);
-    await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible();   // a download, not a page change
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible();   // a download, not a page change
     await noSideScroll(page);
   });
 

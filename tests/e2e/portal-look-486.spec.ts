@@ -57,14 +57,15 @@ async function home(page: Page, stats: unknown, over: Record<string, unknown> = 
 const box = (page: Page, sel: string) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top + scrollY), bottom: Math.round(r.bottom + scrollY), left: Math.round(r.left), right: Math.round(r.right) }; });
 
 test.describe('item 486 — Home in two real columns', () => {
-  test('a computer: a short Needs you is followed straight away by From your studio, beside the tall website card', async ({ page }) => {
+  test('a computer: a short Needs you is followed straight away by What would you like to do? and From your studio, beside the tall website card', async ({ page }) => {
     test.skip(!wide(), 'two columns are the computer’s layout');
     await home(page, LIVE({ url: 'https://presence-ab12.netlify.app', temporary: true }));
     await expect(page.locator('#needs-body')).toContainText('You’re all caught up.');
     await expect(page.locator('#home-website .wscard')).toBeVisible();
-    const [needs, updates, projects, site, studio] = await Promise.all(['#home-needs', '#home-updates', '#home-projects', '#home-website', '#home-studio'].map((s) => box(page, s)));
+    const [needs, doBox, updates, projects, site, studio] = await Promise.all(['#home-needs', '#home-do', '#home-updates', '#home-projects', '#home-website', '#home-studio'].map((s) => box(page, s)));
     expect(Math.abs(needs.top - site.top)).toBeLessThan(4);              // Needs you and the website card start level
-    expect(updates.top - needs.bottom).toBeLessThan(60);                  // straight on: the section's own 34px, never a gap
+    expect(doBox.top - needs.bottom).toBeLessThan(60);                    // builder 803: What would you like to do? straight on
+    expect(updates.top - doBox.bottom).toBeLessThan(60);                  // straight on: the section's own 34px, never a gap
     expect(projects.top - updates.bottom).toBeLessThan(60);
     expect(site.bottom).toBeGreaterThan(needs.bottom + 200);              // the card really is the taller one here
     expect(studio.top).toBeGreaterThan(site.bottom);                      // the studio's card sits under the website card
@@ -72,11 +73,12 @@ test.describe('item 486 — Home in two real columns', () => {
     expect(needs.right).toBeLessThan(site.left);
   });
 
-  test('a phone or a tablet: one column, the website card, Needs you, From your studio, the projects, then the studio’s card', async ({ page }) => {
+  // builder item 803 (Figma 2:519): what needs them comes first in one column, then the website card
+  test('a phone or a tablet: one column, Needs you, From your studio, the projects, the website card, then the studio’s card', async ({ page }) => {
     test.skip(wide(), 'one column below 1000px');
     await home(page, LIVE({ url: 'https://presence-ab12.netlify.app', temporary: true }));
     await expect(page.locator('#home-website .wscard')).toBeVisible();
-    const tops = await Promise.all(['#home-website', '#home-needs', '#home-updates', '#home-projects', '#home-studio'].map(async (s) => (await box(page, s)).top));
+    const tops = await Promise.all(['#home-needs', '#home-updates', '#home-projects', '#home-website', '#home-studio'].map(async (s) => (await box(page, s)).top));
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
@@ -138,10 +140,12 @@ test.describe('item 486 — the words about the website', () => {
 
   test('item 489 — hosted elsewhere with only the host’s own address (an older server): no address and no link to it', async ({ page }) => {
     await home(page, { data: { published: true, elsewhere: true, month: null, search: null, site: { url: 'https://presence-ab12.netlify.app', last_published_at: null } } });
-    await expect(page.locator('#hero-site .hkick')).toHaveText('Your website');
+    // builder 790: with no address of its own it says so, never "live" and no Live card
+    await expect(page.locator('#hero-site .hkick')).toHaveText('Your website · hosted elsewhere');
+    await expect(page.locator('#hero-site .hline')).toHaveText('No address yet.');
     await expect(page.locator('#main a[href*="netlify.app"]')).toHaveCount(0);
     expect(await page.locator('#main').evaluate((e) => (e as HTMLElement).innerText)).not.toMatch(/netlify/i);
-    await expect(page.locator('#home-website h3')).toHaveText('Your website is live.');
+    await expect(page.locator('#home-website .wscard')).toHaveCount(0);
   });
 });
 
