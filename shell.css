@@ -1250,6 +1250,7 @@ html.dds-cr-on body{overflow:hidden}
 .dds-ph-tabrow::-webkit-scrollbar{display:none}
 .dds-ph-tabrow > .dds-ph-tabs{flex:0 0 auto;overflow:visible}
 .cp-tabs{margin:0 0 var(--dds-s4,16px)}
+@media (pointer:coarse){.dds-ph-tabs a{min-height:44px}}   /* a page link in a tab row is a finger-sized target too (builder item 98) */
 /* a tab only a studio has (Prospects): gone once the shell knows this is no studio */
 html.dds-not-studio [data-studio-only]{display:none!important}
 @media (max-width:760.98px){

@@ -503,7 +503,7 @@ test.describe('+ Create', () => {
 
 // ── Nov 10 review, bug hunt group A ──
 test.describe('+ Create: the bug hunt fixes (A3, A8, A9)', () => {
-  test('A3 — a studio that hid Pipeline in Your menu keeps the + on a phone: Home · + · Inbox · Menu', async ({ page }) => {
+  test('A3 — a studio that hid Pipeline in Your menu keeps Create on a phone: Home · Inbox · Create · Ask · Menu', async ({ page }) => {
     test.skip(!isPhone(page), 'the phone bar');
     const nav = STUDIO_LEVEL_NAV.map((s) => s.key === 'pipeline' ? { ...s, items: s.items.map((i) => ({ ...i, hidden: true })) } : s);
     await installApp(page, { api: { ...FIXTURES, '/portal/context': { data: { ...STUDIO_CTX.data, nav } } } });
@@ -511,7 +511,7 @@ test.describe('+ Create: the bug hunt fixes (A3, A8, A9)', () => {
     await page.goto('/agency.html');
     const bar = page.locator('#dds-mbar');
     await expect(bar.locator('#dds-mbar-create')).toBeVisible();
-    expect(await bar.locator('> a, > button').evaluateAll((els) => els.map((e) => e.id || (e.textContent || '').trim()))).toEqual(['Home', 'dds-mbar-create', 'Inbox', 'dds-mbar-menu']);   // this menu has no Sites (item 165 puts it second when it does)
+    expect(await bar.locator('> a, > button').evaluateAll((els) => els.map((e) => e.id || (e.textContent || '').trim()))).toEqual(['Home', 'Inbox', 'dds-mbar-create', 'dds-mbar-ask', 'dds-mbar-menu']);   // builder item 799 (Figma 2:310)
     await bar.locator('#dds-mbar-create').click();
     await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
   });

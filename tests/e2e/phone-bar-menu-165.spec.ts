@@ -68,8 +68,9 @@ test.describe('Websites on a phone, without the App Launcher (builder item 165)'
     const sh = (await sheet.locator('.dsheet').boundingBox())!, b = (await page.locator('#dds-mbar').boundingBox())!;
     expect(Math.abs(sh.y + sh.height - b.y)).toBeLessThanOrEqual(1);
     for (const row of await sheet.locator('a.tile').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    // the page above is dimmed: a tap there only closes the sheet (nothing underneath is pressed)
-    await page.mouse.click(20, 80);
+    // the page above is dimmed: a tap there only closes the sheet (nothing underneath is pressed). The tiles'
+    // sheet is taller than the old list (builder item 799), so the tap goes just above wherever it starts
+    await page.mouse.click(20, Math.max(8, sh.y - 12));
     await expect(sheet).toBeHidden();
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
     expect(new URL(page.url()).pathname).toBe('/settings.html');
