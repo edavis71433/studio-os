@@ -99,7 +99,9 @@ globalThis.fetch = async (url) => {
   if (table === 'presence_sites') return reply([{ id: A, client_id: null }, { id: C, client_id: null }]);
   return reply([]);
 };
-const member = { agency_id: AG, member_id: 'm1', email: 'sam@bright.example', role: 'readonly', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} };
+// review of PR 719, S7: the studio's book (its invoices, estimates and recurring invoices, its deals and to-dos) is for the roles
+// that reach it (builder 783c, homeReach 'full'), as on Home; a view-only seat plans the week without it (below)
+const member = { agency_id: AG, member_id: 'm1', email: 'sam@bright.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} };
 const deps = {
   ownSite: async () => ({ id: STUDIO, client_id: null }),
   needs: async () => ({ rows: [needs[0]], rest: [], snoozed: [] }),
@@ -109,11 +111,16 @@ const req = new Request(`http://stub.local/functions/v1/presence/agency/week?tod
 const res = await handleClientTools(req, '/agency/week', 'GET', member, { kind: 'client', userId: 'u1', email: member.email }, {}, deps);
 const body = await res.json();
 const d = body.data;
-ok('route: a view-only seat can plan the week (it only reads)', res.status === 200 && d.today === RT && d.end === W.addDays(RT, 6));
+ok('route: the owner plans the week', res.status === 200 && d.today === RT && d.end === W.addDays(RT, 6));
 ok('route: Needs you’s invoice row, with its due date from the books', d.clients[0].name === 'Maple & Main Realty' && d.clients[0].items[0].when === 'late' && d.clients[0].items[0].late_days === 6);
 ok('route: the estimate joins its client’s card through the deal', d.clients.some((c) => c.name === 'Harbor Dental' && c.items.some((i) => i.key === 'estimate:e1' && i.day === RUNS_OUT)));
 ok('route: the plain list rides along, and nothing failed', typeof d.text === 'string' && d.text.includes('Maple & Main Realty') && d.partial === false);
 ok('route: estimates and recurring invoices are read only inside the week', reads.includes('presence_estimates') && reads.includes('presence_recurring_invoices'));
+reads.length = 0;
+const ro = await handleClientTools(new Request(`http://stub.local/functions/v1/presence/agency/week?today=${RT}`), '/agency/week', 'GET', { ...member, role: 'readonly' }, { kind: 'client', userId: 'u2', email: 'ro@bright.example' }, {}, deps);
+const rd = (await ro.json()).data;
+ok('route: a view-only seat can plan the week (it only reads)', ro.status === 200 && rd.today === RT && rd.end === W.addDays(RT, 6) && rd.partial === false);
+ok('route: …without the studio’s book: no invoices, estimates, recurring invoices, deals or to-dos read or listed (review of PR 719, S7)', !reads.some((t) => ['presence_invoices', 'presence_estimates', 'presence_recurring_invoices', 'presence_deals', 'presence_deal_tasks', 'presence_tasks'].includes(t)) && !rd.clients.some((c) => c.items.some((i) => /^(estimate|recurring|task|ptask):/.test(String(i.key)))), JSON.stringify(reads));
 const noAccess = await handleClientTools(new Request('http://stub.local/x'), '/agency/week', 'GET', { ...member, role: 'nobody' }, { kind: 'client' }, {}, deps);
 ok('route: a role without read is refused', noAccess.status === 403);
 

@@ -1625,7 +1625,10 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       return { kind: t.kind, id: t.id, parent_id: t.parent_id, title: t.title, due: t.due, context: t.context, href: t.href, blocked: t.blocked,
         site_id: d?.converted_site_id || l?.customer_site_id || null, client_id: d?.converted_client_id || l?.customer_client_id || customer };
     });
+    // review of PR 719, S7: the studio's own rows (its book, and the reader's to-dos there) are read for the roles that reach it
+    const bookReach = homeReach(member.role) === 'full';
     const payload = needsYouPayload({
+      book: bookReach,
       nowIso: now, today, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
       nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: j.contact_id ? contactName[j.contact_id] || null : null })) : undefined,
@@ -1644,9 +1647,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // partial = a slot could not be read (the list may be missing rows, never wrong ones); own_site=false = no studio site to read money/support/deals from
     // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was
     // read and the owners' deals read: each says the list may be missing something ("couldn't be checked").
-    // S7: the studio's own rows (its book, and the reader's to-dos there) are read for the roles that reach it; a
-    // Designer's Home never reads them, so their not being read is no gap in it.
-    const bookReach = homeReach(member.role) === 'full';
+    // S7: a Designer's Home never reads the studio's own rows, so their not being read is no gap in it.
     const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
     needsTotals.set(needsKey(member.agency_id, member.role, principal.userId || principal.email || ''), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach; 806: and per reader
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
@@ -1661,7 +1662,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // (the plumber test site, Dec 2) listed in the bell's updates though its alerts had gone
     const liveLinks = new Set((input.links || []).filter((l) => l.status === 'active').map((l) => String(l.site_id)));
     const news = siteNews((input.notices || []).filter((n) => !oldPublished.has(n)), input.clientNames, now, 12, quietSites(notify), liveLinks);
-    return { ...payload, partial, own_site: !!own, update_notices, news, snooze_ready: !!snQ.ok, events_cut: !!ownFeed?.events_cut };   // review S5: the newest 100 messages and files were read
+    return { ...payload, partial, own_site: !!own, update_notices, news, snooze_ready: !!snQ.ok, events_cut: !!ownFeed?.events_cut, reach: homeReach(member.role) };   // S7: the page words an empty list by it   // review S5: the newest 100 messages and files were read
 }
 
 /** Item 47 (pure): the update-tier notices across client sites from the last fourteen days,

@@ -185,6 +185,29 @@ const STUDIO_FEED = { data: { role: 'business_owner', moments: [], pending_appro
 ] } };
 const CLIENT_OWN_FEED = { data: { role: 'business_owner', moments: [], pending_approvals: [], client_messages: [], enquiries: [], notices: [] } };
 
+// review of PR 719, S7: a Designer's Home and week read the clients' sites only, never the studio's to-dos or money, so an
+// empty one never says nothing needs them: to-dos may wait for them on the studio's home
+test.describe('S7: a Home that reads the clients’ sites only says no more than it knows', () => {
+  const DESIGNER_ME = { data: { agency: 'Bright Studio', role: 'designer', reach: 'website', plan: 'agency', branding: {}, member_id: 'm3' } };
+  test('a Designer’s empty Home never says nothing needs them', async ({ page }) => {
+    await installApp(page, { api: { ...HOME_API, '/agency/me': DESIGNER_ME, '/agency/needs-you': { data: { rows: [], rest: [], more: 0, total: 0, partial: false, reach: 'website',
+      empty_line: 'Your Home lists what your clients’ sites need. To-dos and the studio’s money aren’t shown here.' } } } });
+    await page.goto('/agency.html');
+    await expect(page.locator('#needsEmpty .nn')).toHaveText('Nothing on your clients’ sites needs you right now.');
+    await expect(page.locator('#needsEmpty')).toContainText('To-dos and the studio’s money aren’t shown here.');
+    await expect(page.getByText('Nothing needs you.', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/caught up|paid and published/i)).toHaveCount(0);
+  });
+  test('a Designer’s empty week never says nothing is waiting on them', async ({ page }) => {
+    const days = ['late', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'].map((day) => ({ day, count: 0 }));
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/agency/week': { data: { today: '2026-12-19', end: '2026-12-25', late: 0, total: 0, partial: false, text: '', on_home: 0, reach: 'website', days, clients: [] } } } });
+    await page.goto('/week.html');
+    await expect(page.locator('.empty h2')).toHaveText('Nothing on your clients’ sites this week');
+    await expect(page.locator('.empty')).toContainText('To-dos and the studio’s money aren’t shown here.');
+    await expect(page.locator('.empty')).not.toContainText('nothing is waiting on you');
+  });
+});
+
 test.describe('805: a client’s own Messages says what Home says', () => {
   test('inside a client, Messages lists their conversation with the studio, with the same count, and opens it on their record', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': SCOPED_CTX(SITE1, 'Harbor Lane Bakery'), '/forms/inbox': { data: { submissions: [] } } } });

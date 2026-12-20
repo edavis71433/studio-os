@@ -1130,7 +1130,7 @@ function renderTop(){
 // Sales item 91: a brand-new studio (no customers yet, nothing needing it) is told where to start,
 // never "All caught up". The setup steps are sales item 105's card (#setup; it paints after the
 // greeting and says so with 'dds:setup', so the greeting repaints then); Needs you offers the first two things to make.
-function brandNew(){return LOADED_ONCE&&!CLIENTS.length&&!(ARCHIVED&&ARCHIVED.length)&&!!NEEDS&&!Number(NEEDS.total||0)&&!needAll().length;}
+function brandNew(){return LOADED_ONCE&&!(NEEDS&&NEEDS.reach&&NEEDS.reach!=='full')&&!CLIENTS.length&&!(ARCHIVED&&ARCHIVED.length)&&!!NEEDS&&!Number(NEEDS.total||0)&&!needAll().length;}
 function setupStrip(){const el=document.getElementById('setup');return el&&!el.hidden&&el.getClientRects().length?el:null;}
 document.addEventListener('dds:setup',()=>{if(brandNew())paintHero();});
 // Round ten (Figma 1:2): the greeting asks what you need to do; a new studio is welcomed and pointed at the start
@@ -1619,6 +1619,10 @@ function needsPanelHtml(){
   const rows=NEEDS.rows||[],rest=NEEDS.rest||[],more=Number(NEEDS.more||0);
   const partial=(NEEDS.partial?`<p class="pnote">Some of this couldn’t be checked just now — ↻ tries again.</p>`:'')+(NEEDS.events_cut?'<p class="pnote">Messages and files: your newest 100 were read, so an older one still waiting may not be counted.</p>':'');   // review of PR 719 S5
   // sales item 91: day one, the first two things to make
+  // review of PR 719, S7: a Home that reads the clients' sites only never says nothing needs you: the studio's to-dos and
+  // money aren't read for it
+  const siteOnly=!!NEEDS.reach&&NEEDS.reach!=='full';
+  if(!rows.length&&siteOnly)return `<div class="rcard need" id="needsEmpty"><p class="nn">Nothing on your clients’ sites needs you right now.</p><p class="quiet" style="margin:0">${esc(NEEDS.empty_line||'')}</p>${partial}</div>`;
   if(!rows.length&&brandNew())return `<div class="rcard need" id="needsEmpty"><p class="nn">Nothing needs you yet. Your first customer is the place to start.</p><div class="firsts"><button type="button" class="btn" id="firstCust">+ Add a customer</button><a class="btn ghost" href="/sites.html#new">+ New site</a></div>${partial}</div>`;
   if(!rows.length)return `<div class="rcard need" id="needsEmpty"><p class="nn">Nothing needs you.</p><p class="quiet" style="margin:0">${esc(NEEDS.empty_line||'')}</p>${partial}</div>`;
   let shown=NEEDS_EXPANDED?rows.concat(rest):rows;
@@ -1856,7 +1860,7 @@ async function mountNeeds(fresh){
   }
   NEEDS_FAILED=false;
   const d=r.body.data;
-  NEEDS={rows:Array.isArray(d.rows)?d.rows:[],rest:Array.isArray(d.rest)?d.rest:[],more:Number(d.more||0),total:Number(d.total||0),empty_line:String(d.empty_line||''),partial:!!d.partial,next_by_site:d.next_by_site||{},next_by_client:d.next_by_client||{},old:(d.old&&typeof d.old==='object')?d.old:null,
+  NEEDS={rows:Array.isArray(d.rows)?d.rows:[],rest:Array.isArray(d.rest)?d.rest:[],more:Number(d.more||0),total:Number(d.total||0),empty_line:String(d.empty_line||''),partial:!!d.partial,reach:d.reach||null,next_by_site:d.next_by_site||{},next_by_client:d.next_by_client||{},old:(d.old&&typeof d.old==='object')?d.old:null,
     snoozed:Array.isArray(d.snoozed)?d.snoozed:[],snooze_ready:d.snooze_ready===true,events_cut:d.events_cut===true};   // old: item 96's over-a-month count and what Clear changes; snoozed: item 70
   // bug hunt A13: a re-read keeps the list opened out if it was (it used to close it every time)
   // final pass (Nov 8, batch B): the bell's badge is this list's total — hand it over, so the shell doesn't build the list again

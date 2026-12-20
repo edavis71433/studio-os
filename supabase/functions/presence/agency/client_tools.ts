@@ -348,5 +348,5 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
   const plan = buildWeek({ today, things, names: input.clientNames || {}, siteOfClient, snoozed: Object.fromEntries((needs.snoozed || []).map((s) => [s.key, s.until])) });
   // builder 806 (round ten): the week starts from Home's list, and says how many of its things that list holds now
   const needsTotal = Number(needs.total);
-  return json({ data: { ...plan, text: weekAsText(plan), partial, on_home: Number.isFinite(needsTotal) ? needsTotal : needRows.length } }, 200, cors);
+  return json({ data: { ...plan, text: weekAsText(plan), partial, on_home: Number.isFinite(needsTotal) ? needsTotal : needRows.length, reach: homeReach(member.role) } }, 200, cors);   // S7: an empty week is worded by it
 }

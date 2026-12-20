@@ -123,7 +123,9 @@ function render(){
         <div class="dds-ph-more" id="phMore" popover>${p.total?'<button type="button" class="rowact" id="copyBtn">Copy as a list</button>':''}<button type="button" class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻<span class="dds-ph-say" aria-hidden="true">Refresh</span></button></div></div></div></header>`;
   if(p.partial)h+=`<p class="warnline" role="status">Some of it couldn’t be read just now, so this may be missing a thing or two. Refresh in a minute.</p>`;
   if(!p.total){
-    h+=`<div class="empty"><h2>Nothing this week</h2><p>Nothing is due in the next seven days, and nothing is waiting on you. Enjoy it.</p></div>`;
+    // review of PR 719, S7: a week that reads the clients' sites only never says nothing is waiting: the studio's to-dos and money aren't read for it
+    h+=p.reach&&p.reach!=='full'?`<div class="empty"><h2>Nothing on your clients’ sites this week</h2><p>Your week lists what your clients’ sites need. To-dos and the studio’s money aren’t shown here.</p></div>`
+      :`<div class="empty"><h2>Nothing this week</h2><p>Nothing is due in the next seven days, and nothing is waiting on you. Enjoy it.</p></div>`;
   }else{
     h+=`<div class="days" role="group" aria-label="Show one day">${p.days.map(d=>{
       const isToday=d.day===p.today,late=d.day==='late';

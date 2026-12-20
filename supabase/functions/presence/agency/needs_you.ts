@@ -108,6 +108,9 @@ export interface NeedsInput {
   /** builder 806 (round ten): each open deal's next job that is the studio's move (lib/next_step.ts, the rule the
    *  client's page shows; routes.ts keeps the ones on something that happened). Absent when it couldn't be read. */
   nextJobs?: Array<{ deal_id: string; deal_title?: string | null; contact_name?: string | null; key: string; title: string; verb: string; href: string; at?: string | null }>;
+  /** review of PR 719, S7: false for a Home that doesn't read the studio's book (builder 783c reach website or none): no
+   *  to-dos, money or deals were read, so an empty list never says they are all done */
+  book?: boolean;
   /** /sales/receivables items — the SAME rows the roster's Outstanding column and Pipeline's tile use */
   invoices?: Array<{ id: string; title?: string; amount_cents?: number; due_date?: string | null; status?: string; state?: string; processing_since?: string | null; deal_id?: string | null; deal?: string; client_id?: string | null; customer_site_id?: string | null; created_at?: string | null }>;
   /** invoice reminders that went out: period 'invremind:<invoice id>[:slot]' + when */
@@ -740,9 +743,13 @@ export function nextByClient(rows: NeedsRow[]): Record<string, NextLine> {
   return out;
 }
 
+/** review of PR 719, S7: the line under an empty list on a Home that reads the clients' sites only. To-dos the studio gave
+ *  this person may be waiting on the studio's home, which this Home doesn't read, so it never says all is done. */
+export const NO_BOOK_LINE = 'Your Home lists what your clients’ sites need. To-dos and the studio’s money aren’t shown here.';
 /** The one honest line under "Nothing needs you." — the next invoice coming
  *  due when there is one, else the plain truth. */
 export function emptyLine(i: NeedsInput): string {
+  if (i.book === false) return NO_BOOK_LINE;
   const today = i.today || ymdOf(i.nowIso) || '';
   const names = i.clientNames || {}, byClient = i.namesByClient || {};
   const open = (i.invoices || []).filter((v) => String(v.status || 'open') === 'open' && !v.processing_since && v.state !== 'processing' && v.state !== 'paid');
