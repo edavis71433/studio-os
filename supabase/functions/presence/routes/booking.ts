@@ -62,6 +62,7 @@ import { fetchPublic, type FetchLike } from '../../_shared/site_discovery.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
 import { hmacHex } from '../../_shared/hmac.ts';
 import { isHealthPractice, bookableTypes, visitName } from '../lib/health_practice.ts';   // builder item 555
+import { plainCents, BOOKING_MIN } from '../lib/one_services.ts';   // builder item 740
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_DT_RE = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
@@ -778,6 +779,7 @@ const ownerType = (t: any) => {
   const dep = n.ok ? n.type : null;
   return {
     id: t.id, name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active !== false, sort_order: t.sort_order ?? 0,
+    offering_id: t.offering_id || null,   // builder item 740: the service of the site's own list it is (0633)
     price_text: priceText(t.price_cents), pay_url: pay.ok ? pay.url : '', pay_host: pay.ok ? pay.host : '',
     // item 312, part two: its deposit and the rule the customer is shown
     deposit_cents: dep?.deposit_cents ?? null, deposit_refund_hours: dep?.deposit_cents ? dep.deposit_refund_hours ?? null : null,
@@ -849,6 +851,42 @@ export async function handleBookingTypeDelete(site: SiteRow, id: string, _princi
   if (!up.ok) return unavailable(cors);
   if (!rows(up)[0]) return json({ error: 'not_found', message: 'Nothing to remove.' }, 404, cors);
   return json({ data: { ok: true } }, 200, cors);
+}
+
+// ── Builder item 740: "Can be booked online" on a service of the site's own list ──
+// PUT /offerings/:id/booking { bookable, duration_min?, price_cents? }. Ticked, the service's booking service is made or
+// switched back on with its name, its order and its price: a plain price ("$95") is taken as it is, words ("From $95")
+// keep the number asked here. Unticked, it stops new bookings, keeps every booking made, and says how many are still to
+// come. A database before 0633 has no link: it says so and changes nothing.
+export async function handleOfferingBooking(req: Request, site: SiteRow, offeringId: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json', message: 'That didn’t come through. Try again.' }, 400, cors); }
+  if (!UUID_RE.test(offeringId)) return json({ error: 'not_found', message: 'We couldn’t find that service.' }, 404, cors);
+  const offQ = await svc(`presence_offerings?id=eq.${offeringId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,price_text,sort_order&limit=1`).catch(() => null);
+  if (!offQ || !offQ.ok) return unavailable(cors);
+  const off = rows(offQ)[0];
+  if (!off) return json({ error: 'not_found', message: 'We couldn’t find that service.' }, 404, cors);
+  const linkQ = await svc(`presence_appointment_types?site_id=eq.${site.id}&offering_id=eq.${offeringId}&deleted_at=is.null&select=${TYPE_COLS}&limit=1`).catch(() => null);
+  if (!linkQ || !linkQ.ok) return json({ error: 'needs_update', message: 'Booking a service from this list needs one database step first. Bookings works as before meanwhile.' }, 503, cors);
+  const cur = rows(linkQ)[0] || null;
+  const now = new Date().toISOString();
+  if (b.bookable !== true) {
+    if (!cur) return json({ data: { offering_id: offeringId, type: null, future: 0 } }, 200, cors);
+    const up = await svc(`presence_appointment_types?id=eq.${cur.id}&site_id=eq.${site.id}&select=${TYPE_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ active: false, updated_at: now }) });
+    if (!up.ok || !rows(up)[0]) return unavailable(cors);
+    // the bookings already made stay; the owner is told how many are still to come
+    const future = await svcCount(`presence_appointments?site_id=eq.${site.id}&type_id=eq.${cur.id}&status=in.(${TAKEN})&slot_start=gte.${encodeURIComponent(now)}`).catch(() => null);
+    return json({ data: { offering_id: offeringId, type: ownerType(rows(up)[0]), future: typeof future === 'number' ? future : null } }, 200, cors);
+  }
+  const dur = Number.isInteger(b.duration_min) ? Math.min(BOOKING_MIN.max, Math.max(BOOKING_MIN.min, b.duration_min)) : (cur?.duration_min ?? BOOKING_MIN.start);
+  const asked = b.price_cents === null ? null : Number.isInteger(b.price_cents) && b.price_cents >= 0 && b.price_cents <= 10_000_000 ? b.price_cents : undefined;
+  const plain = plainCents(off.price_text);
+  const price = plain !== null ? plain : asked !== undefined ? asked : (cur?.price_cents ?? null);
+  const body = { name: String(off.name || '').slice(0, 120), duration_min: dur, price_cents: price, active: true, sort_order: off.sort_order ?? 0, updated_at: now };
+  const w = cur
+    ? await svc(`presence_appointment_types?id=eq.${cur.id}&site_id=eq.${site.id}&select=${TYPE_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) })
+    : await svc(`presence_appointment_types?select=${TYPE_COLS}`, { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, offering_id: offeringId, description: '', ...body }) });
+  if (!w.ok || !rows(w)[0]) return unavailable(cors);
+  return json({ data: { offering_id: offeringId, type: ownerType(rows(w)[0]), future: 0, price_asked: plain === null } }, cur ? 200 : 201, cors);
 }
 
 /** Upcoming appointments (default) or ?scope=past for history. */

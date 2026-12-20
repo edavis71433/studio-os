@@ -451,6 +451,8 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
       : v.fields.length === 1 && v.fields[0] === 'sort_order' ? 'reorder' : 'update';
     await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: id, action, summary: `Updated ${aNoun(spec.noun)}`, principal, provenance: 'human', fields: v.fields });
     if (oldSlug) await forwardPostRename(site, principal, oldSlug, String(v.cleanBody.slug));
+    // builder item 740: a service's booking service follows its name, its order and a plain price
+    if (spec.table === 'presence_offerings') await (await import('../lib/one_services.ts')).followService(site.id, id, v.cleanBody).catch(() => {});
     return json({ data: w.json[0] }, 200, cors);
   }
 
@@ -462,6 +464,8 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     if (!w.ok) return json({ error: 'write_failed', message: 'That didn’t work — nothing was changed.' }, 502, cors);
     if (!w.json?.[0]) return json({ error: 'not_found', message: `We couldn’t find that ${spec.noun}.` }, 404, cors);
     await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: id, action: 'delete', summary: `Removed a ${spec.noun}`, principal, provenance: 'human' });
+    // builder item 740: a service removed takes no new bookings; the ones made stay
+    if (spec.table === 'presence_offerings') await (await import('../lib/one_services.ts')).followService(site.id, id, 'removed').catch(() => {});
     return json({ data: { ok: true } }, 200, cors);
   }
 
