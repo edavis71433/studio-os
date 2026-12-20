@@ -1799,7 +1799,9 @@ function renderBillingTab(host){
     else if(p.status==='sent'&&!expired&&!replaced)acts+=act(`data-send-prop="${esc(p.id)}" data-resend="1"`,'Copy link');
     if((p.status==='declined'||expired)&&!replaced&&!closed)acts+=`<a class="rbtn" href="${esc(link)}" style="text-decoration:none">Revise in pipeline</a>`;
     acts+=act(`data-doc="proposals:${esc(p.id)}"`,'View / print');
-    const sub=[(p.total_cents!=null||p.subtotal_cents)?fmtC(p.total_cents!=null?p.total_cents:p.subtotal_cents):''];
+    // sales item 329 (money-r10): a plan by the month or year says its price ("$19.99 a month"); it read $0
+    const pl=p.plan&&Number(p.plan.cents)>0?p.plan:null,per=pl?fmtC(pl.cents)+(pl.every==='year'?' a year':' a month'):'';
+    const sub=[pl?(Number(p.total_cents)>0?fmtC(p.total_cents)+', then '+per:per):(p.total_cents!=null||p.subtotal_cents)?fmtC(p.total_cents!=null?p.total_cents:p.subtotal_cents):''];
     if(p.status==='declined'&&!replaced)sub.push('They declined'+(p.decided_at?' on '+atLabel(p.decided_at):''));
     else if(expired&&!replaced)sub.push('Expired'+(p.expires_at?' '+atLabel(p.expires_at):'')+', so the link no longer opens');
     return `<div class="rrow brow"><span class="rt">${esc(p.title||'Proposal')}${p.version>1?' · v'+esc(p.version):''}<span class="s">${esc(sub.filter(Boolean).join(' · '))}</span></span><span class="racts"><span class="schip ${tone}">${esc(w)}</span>${acts}</span></div>`;

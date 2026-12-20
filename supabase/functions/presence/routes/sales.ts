@@ -47,7 +47,7 @@ import { documentPdf, pdfFileName } from '../lib/doc_pdf.ts';   // sales item 82
 import { docContextFor } from '../lib/doc_context.ts';   // sales item 81: from, billed to, dates, part payments
 import { declineReason, declineWords, validSignerEmail, maskEmail, agreementHtml } from '../lib/agreement_layout.ts';   // sales item 88
 import { normalizeSchedule, scheduleView, signingPart, partsAtSigning, partsIntoAgreement, planIntoAgreement, type SchedulePart } from '../lib/proposal_schedule.ts';   // sales items 106, 349
-import { readPage, checkChoice, defaultChoice, lineItemsFor, withChosen, choiceWords, hasChoices } from '../lib/proposal_page.ts';   // sales item 178
+import { readPage, checkChoice, defaultChoice, lineItemsFor, withChosen, choiceWords, hasChoices, linesWithPlan } from '../lib/proposal_page.ts';   // sales item 178; 329: a page's plan
 import { pageForView } from './proposal_pages.ts';   // sales item 178: the page, with its cover photo's link
 import {
   canTransition, undoLostAllowed, isStage, normalizeLineItems, canDecideProposal, contractHash,
@@ -1732,7 +1732,9 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // Sales review B5: one total per proposal, after discount and tax — the
     // record showed the stored pre-discount subtotal while the deal page added
     // up the lines ($0 after a full discount) for the same draft.
-    const proposalRows = rows(proposals).map((p: any) => ({ ...p, total_cents: proposalTotals(p.line_items).total_cents }));
+    // Sales item 329 (Dec 14 live check): with the plan a page's starting package is paid by, as the accept keeps
+    // it, so a proposal priced only by the month reads "$19.99 a month" here and on Pipeline, never $0
+    const proposalRows = rows(proposals).map((p: any) => { const li = linesWithPlan(p); return { ...p, line_items: li, total_cents: proposalTotals(li).total_cents, plan: acceptedValueCents(li).plan }; });
     // item 108 (J4): the retainer's payments, for Paid. null = couldn't read them (never a false $0)
     const retainer_paid = (paidEvents as any)?.ok ? retainerPaid(rows(paidEvents as any)) : null;
     // sales item 191: the read holds the newest 80 lines; history_before is where "Show older" starts (GET /sales/deals/:id/history)
@@ -2061,8 +2063,10 @@ export async function handleSalesServices(req: Request, site: SiteRow, principal
 export async function dealPriceCents(siteId: string, deal: { id?: unknown; expected_value_cents?: unknown } | null): Promise<{ cents: number; from: 'proposal' | 'deal'; proposal_cents: number | null; differs: boolean; plan?: ProposalMeta['recurring'] }> {
   const typed = Math.max(0, Math.trunc(Number(deal?.expected_value_cents)) || 0);
   if (!deal?.id || !UUID_RE.test(String(deal.id))) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
-  const list = rows(await svc(`presence_proposals?deal_id=eq.${deal.id}&site_id=eq.${siteId}&status=in.(accepted,sent)&deleted_at=is.null&select=status,line_items&order=created_at.desc&limit=20`).catch(() => ({ ok: false, json: [] })))
-    .filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  // sales item 329: with the plan a page's starting package is paid by, so an agreement sent while a proposal priced
+  // only by the month is out says the plan and asks no deposit of the deal's typed value
+  const list = rows(await svc(`presence_proposals?deal_id=eq.${deal.id}&site_id=eq.${siteId}&status=in.(accepted,sent)&deleted_at=is.null&select=status,line_items,page_price:page->price&order=created_at.desc&limit=20`).catch(() => ({ ok: false, json: [] })))
+    .filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by).map((x: any) => ({ ...x, line_items: linesWithPlan(x) }));
   const p = list.find((x: any) => x.status === 'accepted') || list.find((x: any) => x.status === 'sent');
   if (!p) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
   const total = Math.min(1_000_000_00, proposalTotals(p.line_items).total_cents);
@@ -3276,7 +3280,11 @@ export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = 
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return { mint: false };
   // sales item 144: the deposit is half of what the agreement printed, the proposal's total when there is one
-  const deposit_cents = first ? first.amount_cents : depositSplit((await dealPriceCents(site.id, deal).catch(() => null))?.cents ?? deal.expected_value_cents).deposit_cents;
+  const price = first ? null : await dealPriceCents(site.id, deal).catch(() => null);
+  const deposit_cents = first ? first.amount_cents : depositSplit(price?.cents ?? deal.expected_value_cents).deposit_cents;
+  // sales items 329, 370: a plan by the month or year with no one-time fee has no deposit, and the deal's value isn't
+  // missing: "set the deal value" was said on the send of an agreement for a plan
+  const planOnly = !!(price && price.from === 'proposal' && price.plan && !(price.cents > 0));
   const label = first ? first.label : 'Deposit';
   // AT MOST ONCE, until the agreement is corrected. An open (or settling) or paid deposit means
   // the deal's deposit story is being told: never a second one. A void one used to block for good
@@ -3296,7 +3304,7 @@ export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = 
     if (!back || !back.ok || !rows(back)[0]) return { mint: false };
     fresh = true;
   }
-  if (deposit_cents < 50) return { mint: false, warning: 'no_value' };         // the doc printed "[50% deposit]" — the deal needs a value
+  if (deposit_cents < 50) return planOnly ? { mint: false } : { mint: false, warning: 'no_value' };         // the doc printed "[50% deposit]" — the deal needs a value
   if (!stripeConfigured()) return { mint: false };
   return { mint: true, amount_cents: deposit_cents, label, ...(fresh ? { fresh: true } : {}), deal };
 }
@@ -3903,7 +3911,8 @@ export async function docRow(kind: DocKind, id: string, siteId: string): Promise
   const one = async (path: string) => { const r = await svc(path); return r.ok ? (rows(r)[0] || null) : undefined; };
   // sales items 183, 184: who said yes (the typed name) and where from, for the printed copy
   const withYes = async (row: any, k: 'proposal' | 'estimate') => (row && row.decided_name ? { ...row, sign_evidence: await evidenceFor(siteId, k, id) } : row) || null;
-  if (kind === 'proposal') return withYes(await one(`presence_proposals?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,deal_id,title,line_items,subtotal_cents,currency,terms,status,sent_at,decided_at,decided_name&limit=1`), 'proposal');
+  // sales item 329: with the plan a page's starting package is paid by, so its copy never prints a $0 total
+  if (kind === 'proposal') { const p = await one(`presence_proposals?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,deal_id,title,line_items,subtotal_cents,currency,terms,status,sent_at,decided_at,decided_name,page_price:page->price&limit=1`); return withYes(p ? { ...p, line_items: linesWithPlan(p) } : p, 'proposal'); }
   if (kind === 'estimate') return withYes(await one(`presence_estimates?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,deal_id,title,line_items,subtotal_cents,currency,terms,status,sent_at,expires_at,decided_at,decided_name&limit=1`), 'estimate');
   // sales item 163: a retainer charge's receipt is the deal event that recorded the charge, drawn as a paid invoice
   if (kind === 'charge') return (await import('../commerce/retainers.ts')).chargeReceiptRow(id, siteId);

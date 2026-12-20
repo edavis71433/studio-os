@@ -8,7 +8,7 @@
 // loads the row, the brand and the context; same input, same bytes.
 import { PdfDoc, rgb, textWidth, wrapText, type PdfFont, type Rgb } from './pdf.ts';
 import {
-  money, utcStamp, invoiceNo, dayLabel, paidLine, partyLines, invoiceLines, invoiceDocLabel, mixHex, invoiceReturnWords, payOtherLines, signedFromLines, yesLine, estimateDetails,
+  money, utcStamp, invoiceNo, dayLabel, paidLine, partyLines, invoiceLines, invoiceDocLabel, mixHex, invoiceReturnWords, payOtherLines, signedFromLines, yesLine, estimateDetails, planOnlyOf,
   type DocBrand, type DocContext, type DocKind,
 } from './documents.ts';
 import { splitLineItems, computeProposalTotals, subtotalOf } from './sales_lifecycle.ts';
@@ -259,18 +259,19 @@ function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: Do
   const tn = tones(brand);
   const { items, meta } = splitLineItems(p?.line_items);
   const t = computeProposalTotals(items, meta);
-  const f = head(pdf, brand, { label: forWhom(ctx) ? `${o.label} for ${forWhom(ctx)}` : o.label, title, figureLabel: 'Total', figure: money(t.total_cents, currency), state: o.state });
+  const only = planOnlyOf(meta, t.total_cents);   // sales item 329: a plan with nothing to pay once leads with the plan, never $0.00
+  const f = head(pdf, brand, { label: forWhom(ctx) ? `${o.label} for ${forWhom(ctx)}` : o.label, title, figureLabel: 'Total', figure: only ? only.words(currency) : money(t.total_cents, currency), state: o.state });
   boxes(f, [{ title: 'From', lines: fromLines(ctx, brand) }, { title: 'Prepared for', lines: partyLines(ctx?.billTo) }, ...(o.details?.length ? [{ title: 'Details', lines: o.details }] : [])]);   // sales item 296: an estimate's number, date and term
   const rows = items.map((i) => ({ label: i.label, qty: i.qty !== 1 ? String(i.qty) : '', amount: money(subtotalOf([i]), currency) }));
-  if (!rows.length) rows.push({ label: 'No line items.', qty: '', amount: '', soft: true } as any);
+  if (!rows.length) rows.push(only ? { label: only.label, qty: '', amount: only.words(currency) } : { label: 'No line items.', qty: '', amount: '', soft: true } as any);
   const totals: Array<{ label: string; amount: string; bold?: boolean }> = [];
   if (t.discount_cents > 0 || t.tax_cents > 0) {
     totals.push({ label: 'Subtotal', amount: money(t.subtotal_cents, currency) });
     if (t.discount_cents > 0) totals.push({ label: meta.discount?.mode === 'percent' ? `Discount (${Number(meta.discount.value)}%)` : 'Discount', amount: '-' + money(t.discount_cents, currency) });
     if (t.tax_cents > 0) totals.push({ label: meta.tax_pct != null ? `Tax (${Number(meta.tax_pct)}%)` : 'Tax', amount: '+' + money(t.tax_cents, currency) });
   }
-  totals.push({ label: 'Total', amount: money(t.total_cents, currency), bold: true });
-  if (meta.recurring) totals.push({ label: 'Then: ' + (meta.recurring.label || 'Ongoing'), amount: money(meta.recurring.cents, currency) + (meta.recurring.every === 'year' ? ' a year' : ' a month') });   // sales item 291
+  totals.push({ label: 'Total', amount: only ? only.words(currency) : money(t.total_cents, currency), bold: true });
+  if (meta.recurring && !only) totals.push({ label: 'Then: ' + (meta.recurring.label || 'Ongoing'), amount: money(meta.recurring.cents, currency) + (meta.recurring.every === 'year' ? ' a year' : ' a month') });   // sales item 291
   table(f, rows, totals, tn.tint, 'WHAT’S INCLUDED');
   // sales item 106: how they'll pay, part by part
   const parts = scheduleView(meta.schedule ?? null, t.total_cents);

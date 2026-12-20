@@ -451,12 +451,20 @@ const pageHtml=(body)=>`<main class="page"><div class="in">${body}</div></main>`
 const forWhom=(client)=>client?(client.business||client.name||''):'';
 const betweenLine=(client)=>STUDIO&&forWhom(client)?`Between ${STUDIO} and ${forWhom(client)}`:'';
 const proposalMeta=(p)=>[p.sent_at?'Prepared '+dayOf(p.sent_at):'',p.expires_at?'Good until '+dayOf(p.expires_at):'',Number(p.version)>1?'Version '+Number(p.version):''];
+// sales item 329 (Dec 14 live check): a plan paid each month or year rides in the lines' meta, never as a line,
+// so a proposal priced only by it read "Proposal accepted — $0 total". Its price is said wherever the total is.
+const planOfT=(T)=>{const r=T&&T.meta&&T.meta.recurring;return r&&Number(r.cents)>0?r:null;};
+const perWords=(r)=>money(r.cents)+(r.every==='year'?' a year':' a month');
+const priceWords=(T)=>{const r=planOfT(T);return r?(T.total>0?money(T.total)+', then ':'')+perWords(r):money(T.total)+' total';};
 function itemsHtml(T,totalWord){
-  const rows=T.items.map(i=>{const q=qtyR(i.qty);return `<tr><td><span class="lbl">${esc(i.label)}</span>${q!==1?`<span class="q"> × ${q}</span>`:''}</td><td>${money(lineCents(i))}</td></tr>`;}).join('');
+  const r=planOfT(T),only=!!r&&!(T.total>0);
+  const rows=T.items.map(i=>{const q=qtyR(i.qty);return `<tr><td><span class="lbl">${esc(i.label)}</span>${q!==1?`<span class="q"> × ${q}</span>`:''}</td><td>${money(lineCents(i))}</td></tr>`;}).join('')
+    +(only&&!T.items.length?`<tr><td><span class="lbl">${esc(r.label||'The plan')}</span></td><td>${perWords(r)}</td></tr>`:'');
   const dLbl=(T.meta.discount&&T.meta.discount.mode==='percent')?`Discount (${+T.meta.discount.value}%)`:'Discount';
   const tLbl=(T.meta.tax_pct!=null)?`Tax (${+T.meta.tax_pct}%)`:'Tax';
   const bd=(T.discount>0||T.tax>0)?`<tr class="sub first"><td>Subtotal</td><td>${money(T.subtotal)}</td></tr>${T.discount>0?`<tr class="sub"><td>${esc(dLbl)}</td><td>−${money(T.discount)}</td></tr>`:''}${T.tax>0?`<tr class="sub"><td>${esc(tLbl)}</td><td>+${money(T.tax)}</td></tr>`:''}`:'';
-  return `<table class="items">${rows}${bd}<tr class="total"><td>${esc(totalWord||'Total')}</td><td>${money(T.total)}</td></tr></table>`;
+  const then=r&&!only?`<tr class="sub first"><td>${esc('Then: '+(r.label||'Ongoing'))}</td><td>${perWords(r)}</td></tr>`:'';
+  return `<table class="items">${rows}${bd}<tr class="total"><td>${esc(totalWord||'Total')}</td><td>${only?perWords(r):money(T.total)}</td></tr>${then}</table>`;
 }
 // sales item 106: how they'll pay, part by part
 function partsHtml(rows,flow){
@@ -483,7 +491,7 @@ function chooseHtml(p,o){
 // sales items 183, 184: a yes takes the name they type, kept with it as their answer
 const nameBoxHtml=(verb)=>`<label for="yesName">Type your full name to ${verb}</label><input id="yesName" autocomplete="name" placeholder="Your full name" maxlength="120">`;
 function yesNameOf(rowId){const nm=$('yesName');const v=nm?nm.value.trim():'';if(!v){softFail('Type your full name first. That’s how you say yes.',$(rowId));if(nm)nm.focus();}return v;}
-const acceptedHtml=(p,T,rows)=>`<details class="card done" id="step-choose"><summary>✓ Proposal accepted — ${money(T.total)} total<span class="tog"></span></summary><div class="inner">${itemsHtml(T)}${partsHtml(rows,true)}${termsHtml(p.terms)}</div></details>`;
+const acceptedHtml=(p,T,rows)=>`<details class="card done" id="step-choose"><summary>✓ Proposal accepted — ${priceWords(T)}<span class="tog"></span></summary><div class="inner">${itemsHtml(T)}${partsHtml(rows,true)}${termsHtml(p.terms)}</div></details>`;
 // the agreement's words as blocks: numbered headings, paragraphs, lettered items
 function blocksHtml(blocks){
   return blocks.map(b=>{
