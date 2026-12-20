@@ -24,6 +24,13 @@ on:
         description: "Urgent fix: don't wait for the browser check (the fast checks, the walls test and the database check still run)"
         type: boolean
         default: false
+      # Builder item 792, review of PR 714 (M1): for a real emergency only, the live settings check can be
+      # skipped by typing its phrase; the release then says so in its summary. An urgent release doesn't
+      # need it to get past a setting that couldn't be read: that is a warning when urgent is ticked.
+      skip_settings_check:
+        description: "A real emergency only: type skip-settings-check to release without checking the live settings"
+        required: false
+        default: ""
 
 env:
   # Pinned, not latest: CLI 3.0.0 (2026-11-02) refuses to deploy without a
@@ -329,9 +336,12 @@ jobs:
   # the code itself. Each disagreement fails the release with a plain message saying where to change
   # it, and only numbers, yes or no, and public addresses reach this public log. A rollback doesn't
   # wait for it: putting back what ran before is the way out. scripts/service-settings.mjs says how;
-  # its test in tests/workflows drives it against stand-in services.
+  # its test in tests/workflows drives it against stand-in services. Review of PR 714: it runs only
+  # for main; an urgent release lets a setting that couldn't be read through as a warning (one that
+  # was read and disagrees still stops it); the typed skip phrase skips it in a real emergency; and
+  # .github/workflows/settings-check.yml runs the same check by hand, with nothing released.
   settings-gate:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -349,6 +359,8 @@ jobs:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
           STRIPE_WEBHOOK_READ_KEY: ${{ secrets.STRIPE_WEBHOOK_READ_KEY }}
+          URGENT: ${{ inputs.urgent }}
+          SKIP_PHRASE: ${{ inputs.skip_settings_check }}
         run: node scripts/service-settings.mjs gate
 
   deploy-production:
@@ -549,17 +561,6 @@ jobs:
         with:
           node-version: "20"
           cache: npm
-      # Builder item 792: a real sign-in, once the new server answers. A test account signs in at the
-      # sign-in service with its password, and the server opens its workspace with that sign-in, as the
-      # sign-in pages do; then it is signed out again. Nothing is sent or changed. It waits behind two
-      # secrets Eric adds (section 1b of the builder list), and without them it is skipped with a
-      # notice. A failure stops the pages from going out and says to try signing in, then the undo.
-      - name: "Smoke test: a real sign-in with the test account"
-        id: sign-in
-        env:
-          RELEASE_TEST_EMAIL: ${{ secrets.RELEASE_TEST_EMAIL }}
-          RELEASE_TEST_PASSWORD: ${{ secrets.RELEASE_TEST_PASSWORD }}
-        run: node scripts/service-settings.mjs sign-in
       - name: Publish the pages with this release
         env:
           SHA: ${{ github.sha }}
@@ -611,3 +612,17 @@ jobs:
           files_too "privacy page smoke FAILED" https://tools.davisdigitalstudio.com/privacy '<h1>Privacy policy</h1>' || exit 1
           files_too "AI disclaimer page smoke FAILED" https://tools.davisdigitalstudio.com/ai-disclaimer '>AI disclaimer</h1>' || exit 1
           echo "Free Tools pages smoke passed (site-review, ai-visibility, report shell, privacy and the AI disclaimer with their files)."
+
+      # Builder item 792: a real sign-in, the last check of a release, once the server and the pages are
+      # live (review of PR 714, S5: never between them, so a failure can't leave a half release). A test
+      # account signs in at the sign-in service with its password, and the server opens its workspace
+      # with that sign-in, as the sign-in pages do; then it is signed out again. Nothing is sent or
+      # changed. It waits behind two secrets Eric adds (section 1b of the builder list): without them it
+      # is skipped with a notice, and with one it says which is missing. A failure fails the release
+      # loudly and says to sign in, then use the undo.
+      - name: "After the release: a real sign-in with the test account"
+        id: sign-in
+        env:
+          RELEASE_TEST_EMAIL: ${{ secrets.RELEASE_TEST_EMAIL }}
+          RELEASE_TEST_PASSWORD: ${{ secrets.RELEASE_TEST_PASSWORD }}
+        run: node scripts/service-settings.mjs sign-in

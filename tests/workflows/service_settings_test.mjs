@@ -8,7 +8,7 @@
 // every event the webhook reads is on its Stripe list; nothing is written to a service and no secret
 // reaches the log; and deploy.yml waits for the check and runs the sign-in smoke test where it should.
 import {
-  readCode, RETURNS, STRIPE_EVENTS, globToRegExp, returnAllowed, judgeAuthConfig, judgePublicSettings, judgeServerOrigin,
+  readCode, readReturns, everyMinutes, SKIP_PHRASE, STRIPE_EVENTS, globToRegExp, returnAllowed, judgeAuthConfig, judgePublicSettings, judgeServerOrigin,
   judgeRestConfig, judgeCron, cronQueries, judgeNetlifySite, judgeMailDns, judgeStripeWebhooks, gate, signIn,
 } from '../../scripts/service-settings.mjs';
 import { fileURLToPath } from 'node:url';
@@ -63,10 +63,12 @@ for (const f of serverFiles) {
   for (const m of text.matchAll(/generateSetPasswordLink\([^,()]+,\s*`\$\{base\}([^`$]+)`/g)) asked.push({ where: f, path: m[1] });
   if (/sendInviteLink\(/.test(text)) for (const m of text.matchAll(/\bnext:\s*([^,}]+)/g)) for (const p of m[1].matchAll(/['`](\/[^'`$]+)/g)) asked.push({ where: f, path: p[1] });
 }
+const RETURNS = CODE.returns;
+ok('the return addresses are one list beside the pages, sign-in-returns.json, with ids made concrete', RETURNS.length === 9 && readReturns().length === 9 && RETURNS.some((r) => r.path.includes('studio=00000000-0000-4000-8000-000000000000')) && !RETURNS.some((r) => r.path.includes('<id>')));
 const listed = (p) => RETURNS.some((r) => r.path === p || r.path.startsWith(p));
 const loose = asked.filter((a) => !listed(a.path));
 ok('finds the return addresses the code asks for, on the pages and on the server', asked.length >= 14 && asked.some((a) => a.where === 'transfer.html') && asked.some((a) => a.where.endsWith('lib/site_transfer.ts')) && asked.some((a) => a.where.endsWith('routes/admin.ts')), `${asked.length}: ${asked.map((a) => `${a.where} ${a.path}`).join('; ')}`);
-ok('every return address the code asks for is on the script\'s list (RETURNS)', !loose.length, loose.map((a) => `${a.where} asks for ${a.path}`).join('; '));
+ok('every return address the code asks for is on the list in sign-in-returns.json', !loose.length, loose.map((a) => `${a.where} asks for ${a.path}`).join('; '));
 const unasked = RETURNS.filter((r) => !asked.some((a) => r.path === a.path || r.path.startsWith(a.path)));
 ok('every address on the list is still asked for somewhere', !unasked.length, unasked.map((r) => r.path).join(', '));
 
@@ -110,7 +112,7 @@ const goodAuth = (o = {}) => ({
 });
 let j = judgeAuthConfig(goodAuth(), CODE);
 ok('production as it should be: no error, no warning', !j.findings.length, JSON.stringify(j.findings));
-ok('…and the summary names the code length and the sender, never a secret or an address', j.rows.some((r) => r[0] === 'Sign-in code length' && r[2] === '8 digits') && j.rows.some((r) => /smtp\.resend\.com, from an address at example\.com/.test(r[2])) && !SECRETS.some((s) => JSON.stringify(j).includes(s)));
+ok('…and the summary names the code length and the sender, never a secret or an address', j.rows.some((r) => r[0] === 'Sign-in code length' && r[2] === '8 digits') && j.rows.some((r) => r[0] === 'Sign-in emails go out through' && r[2] === 'Resend') && !JSON.stringify(j.rows).includes('smtp.resend.com') && !JSON.stringify(j.rows).includes('example.com') && !SECRETS.some((s) => JSON.stringify(j).includes(s)));
 // Dec 14: codes of 8 digits, pages that took 6. Proved against the code as it was, then as it is.
 j = judgeAuthConfig(goodAuth(), BEFORE);
 ok('Dec 14 again: 8-digit codes and pages that take 6 fail the release, saying where to change it', errorsOf(j).length === 1 && /Sign-in codes are 8 digits at Supabase, but the sign-in pages take 6 \(studio\.html:\d+ and portal\.html:\d+\)/.test(errorsOf(j)[0]) && /Set Email OTP Length to 6: Supabase, Authentication, Sign In \/ Providers, Email/.test(errorsOf(j)[0]), errorsOf(j).join(' | '));
@@ -135,7 +137,7 @@ ok('…and an entry with a single * covers none of them', errorsOf(j).some((e) =
 j = judgeAuthConfig(goodAuth({ uri_allow_list: `${APP}/studio.html,${APP}/portal.html**` }), CODE);
 ok('…and a list that covers some names only the others', errorsOf(j).length === 1 && !/\/studio\.html \(/.test(errorsOf(j)[0]) && errorsOf(j)[0].includes('/agency.html'), errorsOf(j)[0]);
 j = judgeAuthConfig(goodAuth({ smtp_max_frequency: 120 }), CODE);
-ok('a new code allowed only every 120 seconds fails it: the pages offer one after 60', errorsOf(j).some((e) => e.includes('only every 120 seconds') && e.includes('after 60 (studio.html:')));
+ok('a new code allowed only every 120 seconds is a warning, saying the pages offer one after 60 (review S4)', !errorsOf(j).length && j.findings.some((f) => f.level === 'warning' && f.text.includes('only every 120 seconds') && f.text.includes('after 60 (studio.html:')));
 j = judgeAuthConfig(goodAuth({ smtp_host: '' }), CODE);
 ok("sign-in emails through Supabase's own test sender fail it", errorsOf(j).some((e) => e.includes("Supabase's own test sender")));
 j = judgeAuthConfig(goodAuth({ mfa_totp_verify_enabled: false }), CODE);
@@ -170,7 +172,12 @@ j = judgeCron(JOB(), [{ vault: 1 }], [{ minutes_since: 7 }], CODE);
 ok('the chore on, every 15 minutes, here, with its secret and a recent run: passes', !j.findings.length && j.rows.some((r) => r[2] === '7 minutes ago'), JSON.stringify(j.findings));
 ok('no chore job fails it', errorsOf(judgeCron(JOB({ jobs: 0, active: false, schedule: '', here: false }), [{ vault: 1 }], [{ minutes_since: 7 }], CODE)).some((e) => e.includes('has no presence-cycle job')));
 ok('the job switched off fails it', errorsOf(judgeCron(JOB({ active: false }), [{ vault: 1 }], [{ minutes_since: 7 }], CODE)).some((e) => e.includes('switched off')));
-ok('the job on another schedule fails it', errorsOf(judgeCron(JOB({ schedule: '0 * * * *' }), [{ vault: 1 }], [{ minutes_since: 7 }], CODE)).some((e) => e.includes('runs on "0 * * * *"')));
+ok('the job once an hour fails it', errorsOf(judgeCron(JOB({ schedule: '0 * * * *' }), [{ vault: 1 }], [{ minutes_since: 7 }], CODE)).some((e) => e.includes('runs only every 60 minutes')));
+for (const [sched, ok15] of [['*/15 * * * *', true], ['0,15,30,45 * * * *', true], ['*/5 * * * *', true], ['* * * * *', true], ['5-59/15 * * * *', true], ['*/20 * * * *', false], ['0,30 * * * *', false]]) {
+  const r = judgeCron(JOB({ schedule: sched }), [{ vault: 1 }], [{ minutes_since: 7 }], CODE);
+  ok(`a job on "${sched}" ${ok15 ? 'passes: every 15 minutes or more often' : 'fails: less often than every 15 minutes'} (review S4)`, ok15 ? !r.findings.length : errorsOf(r).length === 1);
+}
+ok('a schedule this check can\'t read as minutes is a warning', levels(judgeCron(JOB({ schedule: '0 9 * * 1' }), [{ vault: 1 }], [{ minutes_since: 7 }], CODE)).join() === 'warning' && everyMinutes('*/15 * * * *') === 15 && everyMinutes('7,22,37,52 * * * *') === 15 && everyMinutes('nonsense') === null);
 ok('the job calling another project fails it, as on Nov 9', errorsOf(judgeCron(JOB({ here: false }), [{ vault: 1 }], [{ minutes_since: 7 }], CODE)).some((e) => e.includes("doesn't call this project's server")));
 ok('no secret in the vault fails it', errorsOf(judgeCron(JOB(), [{ vault: 0 }], [{ minutes_since: 7 }], CODE)).some((e) => e.includes('no presence_scheduler_secret')));
 j = judgeCron(JOB(), null, [{ minutes_since: 200 }], CODE);
@@ -191,8 +198,10 @@ ok('…with stopped builds while merges publish the pages fails', errorsOf(judge
 ok('…and builds of main while merges publish them passes', !errorsOf(judgeNetlifySite(site({ build_settings: { repo_branch: 'main', stop_builds: false } }), { ...CODE, pagesMode: 'merge' })).length);
 const DNS_GOOD = { 'resend._domainkey.davisdigitalstudio.com': [['p=MIGfMA0GCSqGSIb3DQEB', 'AQUAA4GNADCBiQKBgQC']], 'send.davisdigitalstudio.com': [['v=spf1 include:amazonses.com ~all']] };
 ok('the sending domain signed for Resend passes', !judgeMailDns(DNS_GOOD, ['davisdigitalstudio.com']).findings.length);
-ok('…without its signing key fails', errorsOf(judgeMailDns({ ...DNS_GOOD, 'resend._domainkey.davisdigitalstudio.com': [] }, ['davisdigitalstudio.com'])).some((e) => e.includes('no Resend signing key')));
-ok('…without its return path fails', errorsOf(judgeMailDns({ ...DNS_GOOD, 'send.davisdigitalstudio.com': [['v=spf1 -all']] }, ['davisdigitalstudio.com'])).some((e) => e.includes('no Resend return path')));
+ok("…with no signing key record at all is a warning, as Resend's records can sit elsewhere (review S3)", levels(judgeMailDns({ ...DNS_GOOD, 'resend._domainkey.davisdigitalstudio.com': [] }, ['davisdigitalstudio.com'])).join() === 'warning');
+ok('…and with a record there that holds no key fails', errorsOf(judgeMailDns({ ...DNS_GOOD, 'resend._domainkey.davisdigitalstudio.com': [['k=rsa']] }, ['davisdigitalstudio.com'])).some((e) => e.includes('with no signing key in it')));
+ok('…and a domain read from the live service is named by its label, never printed', !JSON.stringify(judgeMailDns({}, [{ domain: 'secret-sender.example', label: "the sign-in sender's domain" }])).includes('secret-sender'));
+ok('…with a return path record there that names another sender fails', errorsOf(judgeMailDns({ ...DNS_GOOD, 'send.davisdigitalstudio.com': [['v=spf1 -all']] }, ['davisdigitalstudio.com'])).some((e) => e.includes("doesn't name Resend's return path")));
 ok('…and DNS that doesn\'t answer is a warning', levels(judgeMailDns({ ...DNS_GOOD, 'send.davisdigitalstudio.com': null }, ['davisdigitalstudio.com'])).join() === 'warning');
 const HOOK = `https://${CODE.ref}.supabase.co/functions/v1/stripe-webhook`;
 const endpoints = (o = {}) => ({ object: 'list', data: [
@@ -203,7 +212,7 @@ ok('Stripe sending all the events at the code\'s version passes, beside the depo
 ok('…and an endpoint that sends every event passes', !judgeStripeWebhooks({ data: [{ url: HOOK, enabled_events: ['*'], api_version: CODE.stripe.version, status: 'enabled' }] }, CODE, CODE.ref).findings.length);
 j = judgeStripeWebhooks(endpoints({ enabled_events: STRIPE_EVENTS.filter((e) => !e.startsWith('charge.dispute.fund')) }), CODE, CODE.ref);
 ok('…missing two dispute events fails, naming them', errorsOf(j).length === 1 && errorsOf(j)[0].includes('charge.dispute.funds_withdrawn, charge.dispute.funds_reinstated'), errorsOf(j).join(' | '));
-ok('…on another version fails', errorsOf(judgeStripeWebhooks(endpoints({ api_version: '2025-09-30.clover' }), CODE, CODE.ref)).some((e) => e.includes('version 2025-09-30.clover')));
+ok('…on another version is a warning (review S4)', !errorsOf(judgeStripeWebhooks(endpoints({ api_version: '2025-09-30.clover' }), CODE, CODE.ref)).length && judgeStripeWebhooks(endpoints({ api_version: '2025-09-30.clover' }), CODE, CODE.ref).findings.some((f) => f.level === 'warning' && f.text.includes('version 2025-09-30.clover')));
 ok('…disabled fails', errorsOf(judgeStripeWebhooks(endpoints({ status: 'disabled' }), CODE, CODE.ref)).some((e) => e.includes('disabled')));
 ok('…and no endpoint at this project fails', errorsOf(judgeStripeWebhooks({ data: [{ url: 'https://other.supabase.co/functions/v1/stripe-webhook', enabled_events: ['*'] }] }, CODE, CODE.ref)).some((e) => e.includes('no webhook endpoint')));
 
@@ -230,7 +239,7 @@ function services(over = {}) {
     calls.push({ url: u, method, headers: Object.fromEntries(headers), body });
     const route = u.endsWith('/auth/v1/settings') ? 'settings'
       : u.endsWith('/functions/v1/presence/status') && method === 'OPTIONS' ? 'origin'
-        : u.endsWith('/config/auth') ? 'auth' : u.endsWith('/postgrest') ? 'postgrest' : u.endsWith('/database/query') ? 'query'
+        : u.endsWith('/config/auth') ? 'auth' : u.endsWith('/postgrest') ? 'postgrest' : /\/database\/query(\/read-only)?$/.test(u) ? 'query'
           : u.includes('/api/v1/sites/') ? 'netlify' : u.includes('/v1/webhook_endpoints') ? 'stripe'
             : u.includes('/auth/v1/token?grant_type=password') ? 'token' : u.endsWith('/functions/v1/presence/portal/context') ? 'context'
               : u.endsWith('/auth/v1/logout') ? 'logout' : '';
@@ -253,9 +262,9 @@ let code = await gate(ENV, s.io, CODE);
 ok('production as it should be: the release goes on', code === 0 && s.log.at(-1).startsWith('The live services match what this commit\'s code assumes'), s.text());
 ok('…and the release summary holds the table of what was read', /\| Sign-in code length \| 6 to 10 digits \| 8 digits \|/.test(s.summary.join('')) && /\| The 15-minute chores \|/.test(s.summary.join('')) && /\| Events Stripe sends there \| 18 the webhook reads \| all of them \|/.test(s.summary.join('')), s.summary.join(''));
 ok('no secret, password, key, template or email address reaches the log or the summary', !SECRETS.some((x) => s.text().includes(x)) && !s.text().includes(CODE.anonKey) && !s.text().includes('{{ .Token }}</p>') && !/[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(s.text()), SECRETS.filter((x) => s.text().includes(x)).join(', '));
-ok('it only reads: nothing but GET and OPTIONS, and three plain database reads by POST', s.calls.every((c) => c.method === 'GET' || c.method === 'OPTIONS' || (c.method === 'POST' && c.url.endsWith('/database/query') && /^select /.test(JSON.parse(c.body).query))) && s.calls.filter((c) => c.method === 'POST').length === 3, s.calls.map((c) => `${c.method} ${c.url}`).join(' | '));
+ok('it only reads: nothing but GET and OPTIONS, and three plain database reads by POST to the read-only query (review S7)', s.calls.every((c) => c.method === 'GET' || c.method === 'OPTIONS' || (c.method === 'POST' && c.url.endsWith('/database/query/read-only') && /^select /.test(JSON.parse(c.body).query))) && s.calls.filter((c) => c.method === 'POST').length === 3, s.calls.map((c) => `${c.method} ${c.url}`).join(' | '));
 ok('the public answers are asked with the pages\' own public key and the app\'s address, nothing more', s.calls.filter((c) => c.url.includes('qksstlqzbhesadrrofgn.supabase.co')).every((c) => !c.headers.authorization || c.headers.authorization === `Bearer ${CODE.anonKey}`) && s.calls.find((c) => c.url.endsWith('/auth/v1/settings'))?.headers.apikey === CODE.anonKey && s.calls.find((c) => c.method === 'OPTIONS')?.headers.origin === APP);
-ok('Supabase\'s API is asked for this project, with the deploy token', ['config/auth', 'postgrest', 'database/query'].every((p) => s.calls.some((c) => c.url === `https://api.supabase.com/v1/projects/qksstlqzbhesadrrofgn/${p}` && c.headers.authorization === 'Bearer sbp_fakekey')));
+ok('Supabase\'s API is asked for this project, with the deploy token', ['config/auth', 'postgrest', 'database/query/read-only'].every((p) => s.calls.some((c) => c.url === `https://api.supabase.com/v1/projects/qksstlqzbhesadrrofgn/${p}` && c.headers.authorization === 'Bearer sbp_fakekey')));
 ok('Netlify is asked for the app\'s site with the pages key, and Stripe with the read key', s.calls.some((c) => c.url === 'https://api.netlify.com/api/v1/sites/site-123' && c.headers.authorization === 'Bearer nfp_fakekey') && s.calls.some((c) => c.url === 'https://api.stripe.com/v1/webhook_endpoints?limit=100' && c.headers.authorization === 'Bearer rk_live_fakekey'));
 // Dec 14, end to end: the gate run against the pages as they were stops the release.
 s = services();
@@ -285,7 +294,7 @@ s = services({ auth: () => json(200, goodAuth({ smtp_host: 'smtp.privateemail.co
 }
 s = services({ dns: { 'resend._domainkey.davisdigitalstudio.com': 'FAIL', 'send.davisdigitalstudio.com': 'FAIL', 'resend._domainkey.example.com': [['p=x']], 'send.example.com': [['v=spf1 include:amazonses.com ~all']] } });
 code = await gate(ENV, s.io, CODE);
-ok('DNS that doesn\'t answer warns and lets the release go', code === 0 && s.log.some((l) => l.startsWith('::warning') && l.includes("DNS didn't answer for davisdigitalstudio.com")));
+ok('DNS that doesn\'t answer warns and lets the release go', code === 0 && s.log.some((l) => l.startsWith('::warning') && l.includes("DNS didn't answer for the email records of davisdigitalstudio.com")));
 s = services({ origin: () => new Response(null, { status: 200, headers: { 'access-control-allow-origin': 'https://davisdigitalstudio.com' } }), query: (q) => json(201, q.includes('cron.job') ? JOB({ active: false }) : q.includes('vault') ? [{ vault: 1 }] : [{ minutes_since: 7 }]) });
 code = await gate(ENV, s.io, CODE);
 ok('two disagreements are both named in one run', code === 1 && s.log.filter((l) => l.startsWith('::error')).length === 2 && s.log.at(-1).startsWith('2 errors above'));
@@ -304,7 +313,7 @@ ok('…then signs the test session out', s.calls.at(-1)?.url.endsWith('/auth/v1/
 ok('…and neither the email, the password nor the sign-in reaches the log', !s.text().includes(TEST.RELEASE_TEST_EMAIL) && !s.text().includes(TEST.RELEASE_TEST_PASSWORD) && !s.text().includes('fake-access'));
 s = services({ token: () => json(400, { error: 'invalid_grant', error_description: 'Invalid login credentials' }) });
 code = await signIn(TEST, s.io, CODE);
-ok('a refused password stops the pages going out, says what to do, and asks the server nothing', code === 1 && !s.calls.some((c) => c.url.endsWith('/portal/context')) && s.log.some((l) => l.startsWith('::error title=Sign-in check::A real sign-in failed: the sign-in service refused') && l.includes('rollback.yml')));
+ok('a refused password fails the release loudly, says what to do, and asks the server nothing', code === 1 && !s.calls.some((c) => c.url.endsWith('/portal/context')) && s.log.some((l) => l.startsWith('::error title=Sign-in check::A real sign-in failed after the release went out: the sign-in service refused') && l.includes('rollback.yml')));
 s = services({ context: () => json(401, { error: 'unauthorized' }) });
 code = await signIn(TEST, s.io, CODE);
 ok('the server refusing the sign-in service\'s own token stops it, and the session is still signed out', code === 1 && s.log.some((l) => l.includes("the server refused the sign-in service's own token")) && s.calls.at(-1).url.endsWith('/auth/v1/logout'));
@@ -356,7 +365,7 @@ const DEPLOY = read('.github/workflows/deploy.yml');
 const ROLLBACK = read('.github/workflows/rollback.yml');
 const JOBS = Object.fromEntries([...DEPLOY.slice(DEPLOY.indexOf('\njobs:\n')).matchAll(/^ {2}([\w-]+):\n((?:(?: {4}.*)?\n)*)/gm)].map((m) => [m[1], m[2]]));
 const GATE = JOBS['settings-gate'] || '';
-ok('deploy.yml has the settings check, for every production release', /^ {4}if: github\.event_name == 'workflow_dispatch'$/m.test(GATE) && /run: node scripts\/service-settings\.mjs gate$/m.test(GATE));
+ok('deploy.yml has the settings check, for every production release', /^ {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'$/m.test(GATE) && /run: node scripts\/service-settings\.mjs gate$/m.test(GATE));
 ok('…and production waits for it', /^ {4}needs: \[[^\]]*\bsettings-gate\b[^\]]*\]$/m.test(JOBS['deploy-production'] || ''));
 ok('…which may read the code and nothing else from GitHub', /^ {4}permissions:\n {6}contents: read\n(?! {6})/m.test(GATE));
 const handed = [...GATE.matchAll(/\$\{\{ (secrets|vars)\.([A-Z_]+) \}\}/g)].map((m) => `${m[1]}.${m[2]}`).sort();
@@ -364,9 +373,57 @@ ok('…handed only the keys the release already has, and the optional Stripe rea
 ok('…on the Node the release uses, pinned', /uses: actions\/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4\.4\.0\n {8}with:\n {10}node-version: "20"/.test(GATE));
 const at = (s) => DEPLOY.indexOf(s);
 const SIGN = DEPLOY.match(/id: sign-in\n((?: {8}.*\n)+)/)?.[1] || '';
-ok('the real sign-in runs once the server says it is this release, and before the pages go out', at('id: sign-in') > at('id: server-version') && at('id: sign-in') > at('- uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0\n        with:\n          node-version: "20"\n          cache: npm') && at('id: sign-in') < at('- name: Publish the pages with this release') && at('id: server-version') > 0);
+ok('the real sign-in runs last, after the pages are live and checked, so a failure leaves no half release (review S5)', at('id: sign-in') > at('- name: Publish the pages with this release') && at('id: sign-in') > at('Free Tools pages smoke passed') && DEPLOY.trimEnd().endsWith('run: node scripts/service-settings.mjs sign-in'));
 ok('…handed the test account\'s two secrets and nothing else', [...SIGN.matchAll(/\$\{\{ secrets\.([A-Z_]+) \}\}/g)].map((m) => m[1]).sort().join() === 'RELEASE_TEST_EMAIL,RELEASE_TEST_PASSWORD' && /run: node scripts\/service-settings\.mjs sign-in$/m.test(SIGN));
 ok('a rollback runs neither: putting back what ran before is the way out', !/service-settings|settings-gate/.test(ROLLBACK));
+
+// ── Review of PR 714: urgent, the skip phrase, one missing secret, the server's words, the check by hand ──
+{
+  s = services({ auth: () => json(503, {}), postgrest: () => json(503, {}) });
+  code = await gate({ ...ENV, URGENT: 'true' }, s.io, CODE);
+  ok('urgent: settings that couldn\'t be read are warnings, and the release goes on (M1)', code === 0 && s.log.some((l) => l.startsWith("::warning title=Service settings::Urgent release, so this didn't stop it: Supabase's sign-in settings couldn't be read")), s.text());
+  s = services({ auth: () => json(200, goodAuth({ mailer_otp_length: undefined })) });
+  code = await gate({ ...ENV, URGENT: 'true' }, s.io, CODE);
+  ok('…and so is a field Supabase renamed', code === 0 && s.log.some((l) => l.includes('came back without mailer_otp_length')));
+  s = services({ auth: () => json(200, goodAuth({ mailer_otp_length: 4 })) });
+  code = await gate({ ...ENV, URGENT: 'true' }, s.io, CODE);
+  ok('…but a setting that was read and disagrees still stops an urgent release', code === 1 && s.log.some((l) => l.startsWith('::error title=Service settings::Sign-in codes are 4 digits')));
+  s = services({ auth: () => json(503, {}) });
+  code = await gate({ ...ENV, URGENT: 'false' }, s.io, CODE);
+  ok('…and without urgent, a setting that couldn\'t be read stops it, as before', code === 1);
+  s = services({ auth: () => json(200, goodAuth({ mailer_otp_length: 4 })) });
+  code = await gate({ ...ENV, SKIP_PHRASE: SKIP_PHRASE }, s.io, CODE);
+  ok('the typed phrase skips the check, asks nothing, and says so in the summary (M1)', code === 0 && !s.calls.length && s.log[0].startsWith('::warning title=Service settings::Skipped by the typed phrase') && s.summary.join('').includes('not checked'));
+  s = services();
+  code = await gate({ ...ENV, SKIP_PHRASE: 'skip settings check' }, s.io, CODE);
+  ok('…and a phrase that doesn\'t match checks as usual, and says the phrase didn\'t match', code === 0 && s.calls.length > 5 && s.log.some((l) => l.includes("The skip phrase didn't match")));
+  s = services();
+  code = await signIn({ RELEASE_TEST_EMAIL: 'release-test@example.com' }, s.io, CODE);
+  ok('one of the two test secrets missing: skipped, naming the missing one (S5)', code === 0 && !s.calls.length && s.log[0] === "::warning title=Sign-in check::Skipped: RELEASE_TEST_PASSWORD isn't set, though the test account's other secret is. Add it as section 1b of the builder list says.");
+  s = services({ context: () => json(403, { message: 'Seat for someone@example.com was removed' }) });
+  code = await signIn({ RELEASE_TEST_EMAIL: 'release-test@example.com', RELEASE_TEST_PASSWORD: 'test-password-1234' }, s.io, CODE);
+  ok('a 403 from the server prints its status, never its words (S1)', code === 1 && s.text().includes('HTTP 403') && !s.text().includes('someone@example.com') && !s.text().includes('Seat for'));
+  s = services({ query: (q, calls) => (calls.at(-1).url.endsWith('/read-only') ? json(403, { message: 'permission denied' }) : json(201, q.includes('cron.job') ? JOB() : q.includes('vault.secrets') ? [{ vault: 1 }] : [{ minutes_since: 7 }])) });
+  code = await gate(ENV, s.io, CODE);
+  ok('if the read-only query refuses, the same read goes through the general query, and a notice says so (S7)', code === 0 && s.calls.filter((c) => c.url.endsWith('/database/query')).length === 3 && s.log.some((l) => l.startsWith("::notice title=Service settings::Supabase's read-only query refused")));
+  s = services({ auth: () => json(200, goodAuth({ mailer_otp_length: 4 })) });
+  s.io.log = ((orig) => (line) => orig(line))(s.io.log);
+  const odd = judgeAuthConfig(goodAuth({ mailer_otp_length: 4 }), { ...CODE, code: { ...CODE.code, at: 'studio.html:1%2\nportal.html:3' } });
+  s = services({ auth: () => json(200, goodAuth({ mailer_otp_length: 4 })) });
+  code = await gate(ENV, s.io, { ...CODE, code: { ...CODE.code, at: 'studio.html:1%2\nportal.html:3' } });
+  ok('a message is escaped for GitHub: % and a new line can\'t end or change the command (nit)', odd.findings.length && s.log.some((l) => l.startsWith('::error') && l.includes('studio.html:1%252%0Aportal.html:3')) && !s.log.some((l) => l.startsWith('::error') && l.includes('\n')));
+}
+{
+  const CHECK = read('.github/workflows/settings-check.yml');
+  const onCheck = CHECK.slice(CHECK.indexOf('\non:\n'), CHECK.indexOf('\npermissions:'));
+  ok('the check can run by hand on its own, with nothing released (M1)', /^on:\n {2}workflow_dispatch:\n/m.test(CHECK.slice(CHECK.indexOf('\non:\n') + 1)) && !/^ {2}(push|pull_request|pull_request_target|schedule|workflow_call):/m.test(onCheck) && /run: node scripts\/service-settings\.mjs gate$/m.test(CHECK) && /run: node scripts\/service-settings\.mjs sign-in$/m.test(CHECK) && !/deploy|supabase functions|publish-pages/.test(CHECK.replace(/^#.*$/gm, '')));
+  ok('…only from main, reading the code and nothing else from GitHub', /^ {4}if: github\.ref == 'refs\/heads\/main'$/m.test(CHECK) && /^permissions:\n {2}contents: read\n(?! {2})/m.test(CHECK));
+  const handedCheck = [...CHECK.matchAll(/\$\{\{ (secrets|vars)\.([A-Z_]+) \}\}/g)].map((m) => `${m[1]}.${m[2]}`).sort();
+  ok('…with the same keys as the release\'s check, and the test account\'s two', handedCheck.join() === 'secrets.NETLIFY_AUTH_TOKEN,secrets.RELEASE_TEST_EMAIL,secrets.RELEASE_TEST_PASSWORD,secrets.STRIPE_WEBHOOK_READ_KEY,secrets.SUPABASE_ACCESS_TOKEN,secrets.SUPABASE_PROJECT_REF_PROD,vars.NETLIFY_SITE_ID', handedCheck.join());
+  ok('the release\'s check runs only for main (S6)', /^ {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'$/m.test(GATE));
+  ok('…and gets the urgent switch and the skip phrase as data, never pasted into a script (M1)', GATE.includes('URGENT: ${{ inputs.urgent }}') && GATE.includes('SKIP_PHRASE: ${{ inputs.skip_settings_check }}') && !/run:.*inputs\./.test(GATE));
+  ok('…the skip phrase is a typed text that starts empty, named in the form', /^ {6}skip_settings_check:\n {8}description: "A real emergency only: type skip-settings-check to release without checking the live settings"\n {8}required: false\n {8}default: ""$/m.test(DEPLOY) && SKIP_PHRASE === 'skip-settings-check');
+}
 
 const failed = results.filter((r) => !r.p);
 console.log(`\n════ SERVICE SETTINGS: ${results.length - failed.length}/${results.length} PASSED ════`);

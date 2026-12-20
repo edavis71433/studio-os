@@ -34,20 +34,17 @@ const readRepo = (p) => readFileSync(new URL(p, ROOT), 'utf8');
 const lineAt = (text, index) => (index < 0 ? 0 : text.slice(0, index).split('\n').length);
 const SAMPLE_ID = '00000000-0000-4000-8000-000000000000';
 
-/** Every address the sign-in service is asked to send someone back to, and the code that asks.
- *  The service sends anyone else to its Site URL, the marketing home page, where nobody is signed
- *  in. tests/workflows/service_settings_test.mjs fails when the code asks for one not listed here. */
-export const RETURNS = [
-  { path: '/studio.html', from: 'studio.html, the emailed code and link; lib/workspace.ts, a seat that sees the website' },
-  { path: '/portal.html', from: 'portal.html, the emailed code and link; routes/sales.ts, the client portal welcome' },
-  { path: `/portal.html?studio=${SAMPLE_ID}`, from: 'portal.html, Continue with Google; lib/workspace.ts, a co-owner invite' },
-  { path: '/agency.html', from: 'agency/routes.ts, a team invite' },
-  { path: `/transfer.html?id=${SAMPLE_ID}`, from: 'transfer.html and lib/site_transfer.ts, handing a site over' },
-  { path: '/set-password.html', from: 'studio.html, Forgot your password' },
-  { path: '/set-password.html?next=/portal.html', from: 'portal.html, Forgot your password; client.html, Change password' },
-  { path: '/set-password.html?next=/client.html', from: 'routes/sales.ts, the set-password fallback of the portal welcome' },
-  { path: '/set-password.html?next=/agency.html', from: 'routes/admin.ts, a new studio owner' },
-];
+/** Every address the sign-in service is asked to send someone back to, and where the code asks: the
+ *  list in sign-in-returns.json, beside the pages that ask (review of PR 714, S4). The service sends
+ *  anyone else to its Site URL, the main site's home page, where nobody is signed in.
+ *  tests/workflows/service_settings_test.mjs fails when the code asks for one the list lacks. */
+export function readReturns(read = readRepo) {
+  const list = JSON.parse(read('sign-in-returns.json')).returns;
+  if (!Array.isArray(list) || !list.length || !list.every((r) => typeof r.path === 'string' && r.path.startsWith('/') && typeof r.from === 'string')) {
+    throw new Error('sign-in-returns.json holds no list of return addresses');
+  }
+  return list.map((r) => ({ path: r.path.replace(/<id>/g, SAMPLE_ID), from: r.from }));
+}
 
 /** The events the main Stripe endpoint must send: the list stripe-webhook/index.ts asks for at its
  *  top. The webhook also reads the older invoice.payment_succeeded, which invoice.paid covers. The
@@ -117,7 +114,7 @@ export function readCode(read = readRepo) {
     appHost: app.m[1], appAt: app.at, toolsHost: tools.m[1], toolsAt: tools.at,
     code, resendWait, passwordMin: { n: Number(pw.m[1]), at: pw.at }, dbMaxRows: { n: Number(rows.m[1]), at: rows.at },
     cron: { name: cron.m[1], schedule: cron.m[2], at: cron.at }, mailDomain: { domain: from.m[1], at: from.at },
-    stripe: { version: version.m[1], at: version.at, events: STRIPE_EVENTS }, pagesMode: mode, templates,
+    stripe: { version: version.m[1], at: version.at, events: STRIPE_EVENTS }, pagesMode: mode, templates, returns: readReturns(read),
   };
 }
 
@@ -181,13 +178,15 @@ export function returnAllowed(url, siteUrl, allowList) {
 // a row is one line of the release summary: [setting, what the code needs, what production has].
 
 const has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined;
+/** A setting that couldn't be read, as against one that disagrees: an urgent release lets it through as a warning. */
+const cannot = (text) => ({ level: 'error', kind: 'unreadable', text });
 const hole = (name) => new RegExp(`\\{\\{\\s*\\.${name}\\s*\\}\\}`);
 
 /** The sign-in service's public answer (GET /auth/v1/settings with the public key). */
 export function judgePublicSettings(s, code) {
   const findings = [], rows = [];
   if (!s || typeof s !== 'object' || !s.external || typeof s.external !== 'object') {
-    findings.push({ level: 'error', text: "The sign-in service's public settings couldn't be read, so nothing was released. Try again in a few minutes." });
+    findings.push(cannot("The sign-in service's public settings couldn't be read. Try again in a few minutes."));
     return { findings, rows };
   }
   rows.push(['Sign in by email', 'on', s.external.email === true ? 'on' : 'off']);
@@ -207,7 +206,8 @@ export function judgePublicSettings(s, code) {
 export function judgeServerOrigin(allowOrigin, code) {
   const ok = allowOrigin === code.appHost;
   return {
-    findings: ok ? [] : [{ level: 'error', text: `The server doesn't answer the app's own address ${code.appHost}${allowOrigin ? `: it answers ${allowOrigin} instead` : ''}, so every page's call to it is blocked by the browser. Add ${code.appHost} to the function secret ALLOWED_ORIGINS (Supabase, Edge Functions, Secrets). supabase/functions/_shared/cors.ts reads it.` }],
+    findings: ok ? [] : !allowOrigin ? [cannot(`The server didn't answer whether it takes calls from the app's own address ${code.appHost}. Try again in a few minutes.`)]
+      : [{ level: 'error', text: `The server doesn't answer the app's own address ${code.appHost}: it answers ${allowOrigin} instead, so every page's call to it is blocked by the browser. Add ${code.appHost} to the function secret ALLOWED_ORIGINS (Supabase, Edge Functions, Secrets). supabase/functions/_shared/cors.ts reads it.` }],
     rows: [["The server answers the app's address", code.appHost, allowOrigin ? (ok ? 'yes' : `no, ${allowOrigin}`) : 'no answer']],
   };
 }
@@ -218,14 +218,14 @@ export function judgeAuthConfig(cfg, code) {
   const err = (text) => findings.push({ level: 'error', text });
   const warn = (text) => findings.push({ level: 'warning', text });
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) {
-    err("Supabase's sign-in settings couldn't be read, so nothing was released. Try again in a few minutes.");
+    findings.push(cannot("Supabase's sign-in settings couldn't be read. Try again in a few minutes."));
     return { findings, rows };
   }
   // These the check can't do without: a missing one means Supabase changed its answer.
   const core = ['mailer_otp_length', 'site_url', 'uri_allow_list'];
   const lost = core.filter((k) => !has(cfg, k));
   if (lost.length) {
-    err(`Supabase's sign-in settings came back without ${lost.join(', ')}, so this check can't tell whether sign-in still matches the code. Supabase may have renamed them: update scripts/service-settings.mjs, then release again.`);
+    findings.push(cannot(`Supabase's sign-in settings came back without ${lost.join(', ')}, so this check can't tell whether sign-in still matches the code. Supabase may have renamed them: update scripts/service-settings.mjs.`));
     return { findings, rows };
   }
 
@@ -261,8 +261,9 @@ export function judgeAuthConfig(cfg, code) {
     }
   }
   // 4. Every return address is allowed.
-  const refused = RETURNS.filter((r) => !returnAllowed(code.appHost + r.path, cfg.site_url, cfg.uri_allow_list));
-  rows.push(['Return addresses allowed', `${RETURNS.length} pages on ${code.appHost}`, refused.length ? `${RETURNS.length - refused.length} of ${RETURNS.length}` : `all ${RETURNS.length}`]);
+  const returns = code.returns;
+  const refused = returns.filter((r) => !returnAllowed(code.appHost + r.path, cfg.site_url, cfg.uri_allow_list));
+  rows.push(['Return addresses allowed', `${returns.length} pages on ${code.appHost}`, refused.length ? `${returns.length - refused.length} of ${returns.length}` : `all ${returns.length}`]);
   if (refused.length) {
     err(`The sign-in service won't send people back to ${refused.length} of the app's pages: ${refused.map((r) => `${r.path.replace(SAMPLE_ID, '<id>')} (${r.from})`).join('; ')}. It sends them to its Site URL instead, ${hostOf(cfg.site_url) || 'which is not set'}, where nobody is signed in. Add ${code.appHost}/** to Redirect URLs: Supabase, Authentication, URL Configuration.`);
   }
@@ -271,12 +272,12 @@ export function judgeAuthConfig(cfg, code) {
   if (has(cfg, 'smtp_max_frequency')) {
     const gap = Number(cfg.smtp_max_frequency);
     rows.push(['A new code can be sent after', `${code.resendWait.secs} seconds or less`, `${gap} seconds`]);
-    if (gap > code.resendWait.secs) err(`Supabase sends a new code only every ${gap} seconds, but the sign-in pages offer "Send a new code" after ${code.resendWait.secs} (${code.resendWait.at}), so that press would fail. Set the minimum interval between emails to ${code.resendWait.secs} seconds or less: Supabase, Authentication, Rate Limits.`);
+    if (gap > code.resendWait.secs) warn(`Supabase sends a new code only every ${gap} seconds, but the sign-in pages offer "Send a new code" after ${code.resendWait.secs} (${code.resendWait.at}), so a press before then is refused. Set the minimum interval between emails to ${code.resendWait.secs} seconds or less (Supabase, Authentication, Rate Limits), or make the pages wait as long.`);
   } else warn("Supabase's answer has no smtp_max_frequency, so this check can't tell whether \"Send a new code\" works after the pages' wait.");
   // 7. Sign-in emails go through a real sender, not Supabase's own test sender.
   const smtpOn = typeof cfg.smtp_host === 'string' && cfg.smtp_host.trim() !== '';
   const sender = typeof cfg.smtp_admin_email === 'string' && cfg.smtp_admin_email.includes('@') ? cfg.smtp_admin_email.split('@').pop().toLowerCase() : '';
-  rows.push(['Sign-in emails go out through', "the studio's own sender", smtpOn ? `${cfg.smtp_host.trim()}${sender ? `, from an address at ${sender}` : ''}` : "Supabase's test sender"]);
+  rows.push(['Sign-in emails go out through', "the studio's own sender", smtpOn ? (/resend/i.test(cfg.smtp_host) ? 'Resend' : 'another sender') : "Supabase's test sender"]);
   if (!smtpOn) err("Sign-in emails go out through Supabase's own test sender, which sends only a few an hour, so most people would never get their code. Set the studio's own sender again: Supabase, Authentication, Emails, SMTP Settings.");
   // 8. Two-step sign-in with an authenticator app (builder item 191; fresh-code.js enrolls and checks).
   const totp = [cfg.mfa_totp_enroll_enabled, cfg.mfa_totp_verify_enabled];
@@ -308,7 +309,7 @@ export function judgeAuthConfig(cfg, code) {
 export function judgeRestConfig(cfg, code) {
   const findings = [], rows = [];
   if (!cfg || typeof cfg !== 'object' || !has(cfg, 'max_rows')) {
-    findings.push({ level: 'error', text: "The database API's settings couldn't be read, so nothing was released. Try again in a few minutes." });
+    findings.push(cannot("The database API's settings couldn't be read. Try again in a few minutes."));
     return { findings, rows };
   }
   const max = Number(cfg.max_rows), need = code.dbMaxRows.n;
@@ -342,24 +343,46 @@ export function cronQueries(ref, name) {
 
 const one = (rowsIn) => (Array.isArray(rowsIn) && rowsIn.length === 1 && rowsIn[0] && typeof rowsIn[0] === 'object' ? rowsIn[0] : null);
 
+/** The longest gap in minutes between runs of a cron schedule that runs every hour of every day: a step of
+ *  15 in the minutes, or the list 0,15,30,45, both give 15. Null when the schedule isn't that kind. Pure. */
+export function everyMinutes(schedule) {
+  const parts = String(schedule || '').trim().split(/\s+/);
+  if (parts.length !== 5 || parts.slice(1).some((p) => p !== '*')) return null;
+  const minutes = new Set();
+  for (const item of parts[0].split(',')) {
+    const m = /^(\*|\d{1,2}(?:-\d{1,2})?)(?:\/(\d{1,2}))?$/.exec(item);
+    if (!m) return null;
+    const [lo, hi] = m[1] === '*' ? [0, 59] : m[1].includes('-') ? m[1].split('-').map(Number) : [Number(m[1]), m[2] ? 59 : Number(m[1])];
+    const step = m[2] ? Number(m[2]) : 1;
+    if (!(step >= 1) || lo > hi || hi > 59) return null;
+    for (let x = lo; x <= hi; x += step) minutes.add(x);
+  }
+  const sorted = [...minutes].sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  let gap = 60 - sorted[sorted.length - 1] + sorted[0];   // from the last run in an hour to the first in the next
+  for (let i = 1; i < sorted.length; i += 1) gap = Math.max(gap, sorted[i] - sorted[i - 1]);
+  return gap;
+}
+
 /** jobIn, vaultIn, tickIn: each query's rows, or null when it couldn't be read. */
 export function judgeCron(jobIn, vaultIn, tickIn, code) {
   const findings = [], rows = [];
   const r = one(jobIn);
   if (!r || typeof r.jobs !== 'number') {
-    findings.push({ level: 'error', text: "Whether the 15-minute chores are switched on couldn't be read, so nothing was released. Try again in a few minutes." });
+    findings.push(cannot("Whether the 15-minute chores are switched on couldn't be read. Try again in a few minutes."));
     return { findings, rows };
   }
   const v = one(vaultIn), t = one(tickIn);
   if (v) r.vault = v.vault;
   if (t) r.minutes_since = t.minutes_since;
-  const what = `every 15 minutes, ${code.cron.schedule}`;
-  rows.push(['The 15-minute chores', what, r.jobs === 0 ? 'no job' : `${r.active ? 'on' : 'off'}, ${r.schedule}${r.here ? '' : ', calling another address'}`]);
+  const every = everyMinutes(r.schedule);
+  rows.push(['The 15-minute chores', 'every 15 minutes or more often', r.jobs === 0 ? 'no job' : `${r.active ? 'on' : 'off'}, ${r.schedule}${r.here ? '' : ', calling another address'}`]);
   const fix = `Run supabase/ops/schedule-presence-cron.sql again on production, or switch the job on: Supabase, Integrations, Cron.`;
   if (r.jobs === 0) findings.push({ level: 'error', text: `Production has no ${code.cron.name} job, so reminders, emails and scheduled publishes would never run. ${fix}` });
   else {
     if (r.active !== true) findings.push({ level: 'error', text: `Production's ${code.cron.name} job is switched off, so reminders, emails and scheduled publishes don't run. ${fix}` });
-    if (r.schedule !== code.cron.schedule) findings.push({ level: 'error', text: `Production's ${code.cron.name} job runs on "${r.schedule}", not every 15 minutes as the code expects (${code.cron.at}). ${fix}` });
+    if (every === null) findings.push({ level: 'warning', text: `Production's ${code.cron.name} job runs on "${r.schedule}", which this check can't read as a number of minutes. The code expects every 15 minutes (${code.cron.at}).` });
+    else if (every > 15) findings.push({ level: 'error', text: `Production's ${code.cron.name} job runs only every ${every} minutes, on "${r.schedule}", but the code expects every 15 minutes or more often (${code.cron.at}). ${fix}` });
     if (r.here !== true) findings.push({ level: 'error', text: `Production's ${code.cron.name} job doesn't call this project's server, so the chores run somewhere else (as on Nov 9, when it called staging). ${fix}` });
   }
   if (!v) findings.push({ level: 'warning', text: "Whether production's vault holds the chores' secret couldn't be read." });
@@ -375,7 +398,7 @@ export function judgeCron(jobIn, vaultIn, tickIn, code) {
 export function judgeNetlifySite(site, code) {
   const findings = [], rows = [];
   if (!site || typeof site !== 'object' || !('custom_domain' in site)) {
-    findings.push({ level: 'error', text: "The app's Netlify site couldn't be read, so nothing was released. Try again in a few minutes." });
+    findings.push(cannot("The app's Netlify site couldn't be read. Try again in a few minutes."));
     return { findings, rows };
   }
   const hosts = new Set([site.custom_domain, ...(Array.isArray(site.domain_aliases) ? site.domain_aliases : [])].filter(Boolean).map((h) => String(h).toLowerCase()));
@@ -394,18 +417,27 @@ export function judgeNetlifySite(site, code) {
   return { findings, rows };
 }
 
-/** The sending domain's records at the email service (Resend): its signing key and return path. */
+/** The sending domains' records at the email service (Resend): its signing key and return path.
+ *  domains: [{ domain, label }]; the label names it in the log (a domain read from the live service is
+ *  never printed). A record that isn't there is a warning: Resend's records can sit elsewhere, and the
+ *  release goes on (review of PR 714, S3). One that is there and wrong is an error. */
 export function judgeMailDns(answers, domains) {
   const findings = [], rows = [];
-  for (const domain of domains) {
-    const dkim = answers[`resend._domainkey.${domain}`], spf = answers[`send.${domain}`];
-    const read = (a) => (a === null ? null : Array.isArray(a) ? a.map((parts) => (Array.isArray(parts) ? parts.join('') : String(parts))) : []);
-    const k = read(dkim), s = read(spf);
-    const signed = k && k.some((t) => /(^|;)\s*p=/.test(t)), path = s && s.some((t) => /^v=spf1\b/.test(t) && /amazonses\.com/.test(t));
-    rows.push([`Email from ${domain} is signed for Resend`, 'yes', k === null || s === null ? "DNS didn't answer" : signed && path ? 'yes' : 'no']);
-    if (k === null || s === null) { findings.push({ level: 'warning', text: `DNS didn't answer for ${domain}'s email records, so this check couldn't see whether its email is signed.` }); continue; }
-    if (!signed) findings.push({ level: 'error', text: `${domain} has no Resend signing key in DNS (resend._domainkey.${domain}), so email from it would be refused or land in spam: sign-in codes, invitations and invoices. Put the record back at the domain company, as Resend's Domains page shows it.` });
-    if (!path) findings.push({ level: 'error', text: `${domain} has no Resend return path in DNS (send.${domain}, v=spf1 include:amazonses.com), so email from it would fail its checks. Put the record back at the domain company, as Resend's Domains page shows it.` });
+  for (const d of domains) {
+    const { domain, label } = typeof d === 'string' ? { domain: d, label: d } : d;
+    const read = (a) => (a === null || a === undefined ? null : Array.isArray(a) ? a.map((parts) => (Array.isArray(parts) ? parts.join('') : String(parts))) : []);
+    const k = read(answers[`resend._domainkey.${domain}`]), s = read(answers[`send.${domain}`]);
+    if (k === null || s === null) {
+      rows.push([`Email from ${label} is signed for Resend`, 'yes', "DNS didn't answer"]);
+      findings.push({ level: 'warning', text: `DNS didn't answer for the email records of ${label}, so this check couldn't see whether its email is signed.` });
+      continue;
+    }
+    const signed = k.some((t) => /(^|;)\s*p=/.test(t)), path = s.some((t) => /^v=spf1\b/.test(t) && /amazonses\.com/.test(t));
+    rows.push([`Email from ${label} is signed for Resend`, 'yes', signed && path ? 'yes' : 'no']);
+    if (!k.length) findings.push({ level: 'warning', text: `${label} has no Resend signing key in DNS at resend._domainkey. If Resend's records for it sit elsewhere, this is fine; if not, email from it would be refused or land in spam.` });
+    else if (!signed) findings.push({ level: 'error', text: `${label} has a record at resend._domainkey with no signing key in it, so email from it would be refused or land in spam: sign-in codes, invitations and invoices. Put the record back at the domain company, as Resend's Domains page shows it.` });
+    if (!s.length) findings.push({ level: 'warning', text: `${label} has no Resend return path in DNS at send. If Resend's records for it sit elsewhere, this is fine; if not, email from it would fail its checks.` });
+    else if (!path) findings.push({ level: 'error', text: `${label} has a record at send. that doesn't name Resend's return path (v=spf1 include:amazonses.com), so email from it would fail its checks. Put the record back at the domain company, as Resend's Domains page shows it.` });
   }
   return { findings, rows };
 }
@@ -415,7 +447,7 @@ export function judgeStripeWebhooks(list, code, ref) {
   const findings = [], rows = [];
   const url = `https://${ref}.supabase.co/functions/v1/stripe-webhook`;
   if (!list || !Array.isArray(list.data)) {
-    findings.push({ level: 'error', text: "Stripe's webhook endpoints couldn't be read, so nothing was released. Try again in a few minutes, or check that STRIPE_WEBHOOK_READ_KEY can read Webhook Endpoints." });
+    findings.push(cannot("Stripe's webhook endpoints couldn't be read. Try again in a few minutes, or check that STRIPE_WEBHOOK_READ_KEY can read Webhook Endpoints."));
     return { findings, rows };
   }
   const here = list.data.filter((e) => e && e.url === url);
@@ -430,7 +462,7 @@ export function judgeStripeWebhooks(list, code, ref) {
   rows.push(['Events Stripe sends there', `${code.stripe.events.length} the webhook reads`, missing.length ? `missing ${missing.length}` : 'all of them']);
   if (missing.length) findings.push({ level: 'error', text: `Stripe's webhook doesn't send ${missing.join(', ')}, which supabase/functions/stripe-webhook/index.ts reads, so those payments, refunds or disputes would go unrecorded. Add them: Stripe, Developers, Webhooks, the endpoint, Edit.` });
   rows.push(["The webhook's Stripe version", code.stripe.version, String(best.api_version || 'unknown')]);
-  if (best.api_version !== code.stripe.version) findings.push({ level: 'error', text: `Stripe's webhook sends events in version ${best.api_version || 'unknown'}, but the code reads ${code.stripe.version} (${code.stripe.at}), so fields may have moved. Make a new endpoint on ${code.stripe.version}, or change the code first.` });
+  if (best.api_version !== code.stripe.version) findings.push({ level: 'warning', text: `Stripe's webhook sends events in version ${best.api_version || 'unknown'}, but the code reads ${code.stripe.version} (${code.stripe.at}), so fields may have moved. Make a new endpoint on ${code.stripe.version}, or change the code first.` });
   if (best.status && best.status !== 'enabled') findings.push({ level: 'error', text: "Stripe's webhook to this project is disabled, so no payment would be recorded. Enable it: Stripe, Developers, Webhooks." });
   if (best.livemode === false) findings.push({ level: 'warning', text: 'The key in STRIPE_WEBHOOK_READ_KEY is a test key, so this read test mode, not live payments.' });
   return { findings, rows };
@@ -439,6 +471,10 @@ export function judgeStripeWebhooks(list, code, ref) {
 // ── Running it ────────────────────────────────────────────────────────────────────────────
 
 const SUMMARY_HEAD = '| Setting | The code needs | Production has |\n|---|---|---|';
+/** The phrase typed into the release form to skip the check in an emergency (deploy.yml, skip_settings_check). */
+export const SKIP_PHRASE = 'skip-settings-check';
+/** GitHub's workflow commands end at a newline and read %, so those are escaped in a message. */
+const escCommand = (t) => String(t).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 const cell = (s) => String(s).replace(/\|/g, '/').replace(/\n/g, ' ');
 
 /** Asks one address, a few times when nothing or a server error answers. Never logs the answer. */
@@ -471,7 +507,15 @@ async function dnsAnswers(io, names) {
 
 /** The checks run before anything goes out. Returns the exit code. */
 export async function gate(env, io, code = readCode()) {
+  // Review of PR 714, M1: for a real emergency, the typed phrase skips the whole check, and says so.
+  const phrase = String(env.SKIP_PHRASE || '').trim();
+  if (phrase === SKIP_PHRASE) {
+    io.log(`::warning title=Service settings::Skipped by the typed phrase. This release went out without checking the live settings against the code; run the Live settings check by hand once it is out.`);
+    io.summary('**Live settings:** not checked. The release was started with the skip phrase, for an emergency.');
+    return 0;
+  }
   const findings = [], rows = [];
+  if (phrase) findings.push({ level: 'warning', text: `The skip phrase didn't match "${SKIP_PHRASE}", so the settings were checked as usual.` });
   const add = (r) => { findings.push(...r.findings); rows.push(...r.rows); };
   const ref = String(env.PROJECT_REF || '').trim();
   if (ref && ref !== code.ref) {
@@ -490,7 +534,7 @@ export async function gate(env, io, code = readCode()) {
   const token = String(env.SUPABASE_ACCESS_TOKEN || '');
   let senderDomain = '';
   if (!token || !ref) {
-    findings.push({ level: 'error', text: "The repository secret SUPABASE_ACCESS_TOKEN or SUPABASE_PROJECT_REF_PROD isn't set, so the sign-in settings couldn't be read (docs/RUN-SHEET.md, Change a secret)." });
+    findings.push(cannot("The repository secret SUPABASE_ACCESS_TOKEN or SUPABASE_PROJECT_REF_PROD isn't set, so the sign-in settings couldn't be read (docs/RUN-SHEET.md, Change a secret)."));
   } else {
     const api = `${(env.SUPABASE_MGMT_API || 'https://api.supabase.com').replace(/\/$/, '')}/v1/projects/${ref}`;
     const auth = { Authorization: `Bearer ${token}` };
@@ -502,12 +546,18 @@ export async function gate(env, io, code = readCode()) {
     add(judgeRestConfig(rest.status === 200 && rest.body ? { max_rows: rest.body.max_rows, db_schema: rest.body.db_schema } : null, code));
     let qs = null;
     try { qs = cronQueries(ref, code.cron.name); } catch { /* a project ref of an unexpected shape: judged as unreadable below */ }
+    // Review of PR 714, S7: asked through Supabase's read-only query (run as supabase_read_only_user),
+    // so the service itself refuses anything but a read; the general one only if that refuses.
+    let general = false;
     const query = async (sql) => {
       if (!sql) return null;
-      const q = await ask(io, `${api}/database/query`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: sql }) });
+      const init = { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: sql }) };
+      let q = await ask(io, `${api}/database/query/read-only`, init);
+      if (!(q.status === 200 || q.status === 201)) { q = await ask(io, `${api}/database/query`, init); if (q.status === 200 || q.status === 201) general = true; }
       return q.status === 200 || q.status === 201 ? q.body : null;
     };
     add(judgeCron(await query(qs?.job), await query(qs?.vault), await query(qs?.tick), code));
+    if (general) findings.push({ level: 'notice', text: "Supabase's read-only query refused one of the three reads about the chores, so it was asked through the general query, with the same plain read." });
   }
 
   // Netlify, with the pages key.
@@ -519,9 +569,9 @@ export async function gate(env, io, code = readCode()) {
   }
 
   // The email domains' records, from public DNS: the code's sending domain and the sign-in sender's.
-  const domains = [code.mailDomain.domain];
-  if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(senderDomain) && !domains.includes(senderDomain)) domains.push(senderDomain);
-  add(judgeMailDns(await dnsAnswers(io, domains.flatMap((d) => [`resend._domainkey.${d}`, `send.${d}`])), domains));
+  const domains = [{ domain: code.mailDomain.domain, label: code.mailDomain.domain }];
+  if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(senderDomain) && senderDomain !== code.mailDomain.domain) domains.push({ domain: senderDomain, label: "the sign-in sender's domain" });
+  add(judgeMailDns(await dnsAnswers(io, domains.flatMap((d) => [`resend._domainkey.${d.domain}`, `send.${d.domain}`])), domains));
 
   // Stripe, only with a key that can read webhooks.
   if (env.STRIPE_WEBHOOK_READ_KEY) {
@@ -531,17 +581,26 @@ export async function gate(env, io, code = readCode()) {
     findings.push({ level: 'notice', text: "Stripe's webhook wasn't read: STRIPE_WEBHOOK_READ_KEY isn't set. Section 1b of the builder list says how to add a key that can only read webhooks." });
   }
 
+  // Review of PR 714, M1: an urgent release isn't held up by a setting that couldn't be read, or a field
+  // Supabase renamed; a setting that was read and disagrees with the code still stops it.
+  if (env.URGENT === 'true') {
+    for (const f of findings) if (f.level === 'error' && f.kind === 'unreadable') { f.level = 'warning'; f.text = `Urgent release, so this didn't stop it: ${f.text}`; }
+  }
   return report(io, 'Live services against the code', findings, rows,
     (n) => `The live services match what this commit's code assumes (${n} settings read).`,
     (n) => `${n === 1 ? 'One error' : `${n} errors`} above, so nothing was released: a live setting disagrees with this commit's code, or couldn't be read. Each error says what to change.`);
 }
 
-/** A real sign-in with the test account, once the new server answers. Returns the exit code. */
+/** A real sign-in with the test account, once the release is out: the last check of a release, loud if it
+ *  fails, so a failure can't leave a half release (review of PR 714, S5). Returns the exit code. */
 export async function signIn(env, io, code = readCode()) {
   const email = String(env.RELEASE_TEST_EMAIL || ''), password = String(env.RELEASE_TEST_PASSWORD || '');
   if (!email || !password) {
-    io.log("::notice title=Sign-in check::Skipped: the test account's secrets RELEASE_TEST_EMAIL and RELEASE_TEST_PASSWORD aren't set. Section 1b of the builder list says how to add them.");
-    io.summary('**Sign-in check:** skipped, the test account is not set up yet.');
+    const missing = [!email && 'RELEASE_TEST_EMAIL', !password && 'RELEASE_TEST_PASSWORD'].filter(Boolean);
+    io.log(missing.length === 2
+      ? "::notice title=Sign-in check::Skipped: the test account's secrets RELEASE_TEST_EMAIL and RELEASE_TEST_PASSWORD aren't set. Section 1b of the builder list says how to add them."
+      : `::warning title=Sign-in check::Skipped: ${missing[0]} isn't set, though the test account's other secret is. Add it as section 1b of the builder list says.`);
+    io.summary(`**Sign-in check:** skipped, ${missing.length === 2 ? 'the test account is not set up yet' : `${missing[0]} is missing`}.`);
     return 0;
   }
   const base = (env.SUPABASE_URL_OVERRIDE || code.supabaseUrl).replace(/\/$/, '');
@@ -553,7 +612,7 @@ export async function signIn(env, io, code = readCode()) {
     const why = t.status === 400 || t.status === 401 || t.status === 422
       ? "the sign-in service refused the test account's email and password. If they were changed, save the new ones as RELEASE_TEST_EMAIL and RELEASE_TEST_PASSWORD; if not, signing in with a password may be broken for everyone"
       : `the sign-in service didn't answer${t.status ? ` (HTTP ${t.status})` : ''}`;
-    findings.push({ level: 'error', text: `A real sign-in failed: ${why}. The new server is live and the pages were not published. Sign in yourself at ${code.appHost}/studio.html; if you can't, use the undo (rollback.yml).` });
+    findings.push({ level: 'error', text: `A real sign-in failed after the release went out: ${why}. The new server and pages are live. Sign in yourself at ${code.appHost}/studio.html now; if you can't, use the undo (rollback.yml).` });
   } else {
     const c = await ask(io, `${base}/functions/v1/presence/portal/context`, { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${code.anonKey}`, 'x-dds-user-jwt': token, 'x-region': code.region } });
     const landing = c.status === 200 && c.body && c.body.data && typeof c.body.data.landing === 'string' ? c.body.data.landing : '';
@@ -561,9 +620,9 @@ export async function signIn(env, io, code = readCode()) {
     if (!landing) {
       const why = c.status === 401
         ? "the server refused the sign-in service's own token, so nobody could get past the sign-in page. If the test account has two-step sign-in on, turn it off for that account; otherwise the server and the sign-in service no longer agree on how tokens are signed"
-        : c.status === 403 ? `the server refused the test account: ${String(c.body?.message || 'no reason given').slice(0, 200)}`
+        : c.status === 403 ? 'the server refused the test account (HTTP 403); its reason is on the server, not printed in this public log'
           : `the server didn't open the test account's workspace (${c.status ? `HTTP ${c.status}` : 'no answer'})`;
-      findings.push({ level: 'error', text: `A real sign-in failed: ${why}. The new server is live and the pages were not published. Sign in yourself at ${code.appHost}/studio.html; if you can't, use the undo (rollback.yml).` });
+      findings.push({ level: 'error', text: `A real sign-in failed after the release went out: ${why}. The new server and pages are live. Sign in yourself at ${code.appHost}/studio.html now; if you can't, use the undo (rollback.yml).` });
     }
     // Sign the test session out again, so a release leaves nothing signed in.
     const out = await ask(io, `${base}/auth/v1/logout`, { method: 'POST', headers: { apikey: code.anonKey, Authorization: `Bearer ${token}` } });
@@ -571,11 +630,11 @@ export async function signIn(env, io, code = readCode()) {
   }
   return report(io, 'A real sign-in', findings, rows,
     () => 'A real sign-in worked: the sign-in service let the test account in and the server opened its workspace.',
-    () => 'A real sign-in failed, so the pages were not published.');
+    () => 'A real sign-in failed after this release went out. Sign in yourself now, and use the undo if you can\'t.');
 }
 
 function report(io, title, findings, rows, good, bad) {
-  for (const f of findings) io.log(`::${f.level} title=${title === 'A real sign-in' ? 'Sign-in check' : 'Service settings'}::${f.text}`);
+  for (const f of findings) io.log(`::${f.level} title=${title === 'A real sign-in' ? 'Sign-in check' : 'Service settings'}::${escCommand(f.text)}`);
   const errors = findings.filter((f) => f.level === 'error').length;
   const line = errors ? bad(errors) : good(rows.length);
   io.log(line);
@@ -603,8 +662,9 @@ if (isMain) {
   const env = process.env;
   let code;
   try { code = readCode(); } catch (e) {
-    console.log(`::error title=Service settings::The check couldn't read what the code assumes: ${e.message}. The code moved; update scripts/service-settings.mjs to follow it.`);
-    process.exit(1);
+    const urgent = mode === 'gate' && env.URGENT === 'true';
+    console.log(`::${urgent ? 'warning' : 'error'} title=Service settings::${urgent ? 'Urgent release, so this didn\'t stop it: ' : ''}The check couldn't read what the code assumes: ${escCommand(e.message)}. The code moved; update scripts/service-settings.mjs to follow it.`);
+    process.exit(urgent ? 0 : 1);
   }
   const io = defaultIo(env);
   if (mode === 'gate') process.exitCode = await gate(env, io, code);
