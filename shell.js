@@ -69,7 +69,7 @@
   // Oct 2026 nav cut: `hidden: true` items are ⌘K destinations the menu does not
   // draw. flatten keeps them (the palette reaches every page); visibleItems is
   // what the sidebar, the drawer and the account menu draw.
-  function flatten(nav) { var o = []; (nav || []).forEach(function (s) { (s.items || []).forEach(function (i) { o.push({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || "", words: i.words || "", hidden: !!i.hidden }); }); }); return o; }
+  function flatten(nav) { var o = []; (nav || []).forEach(function (s) { (s.items || []).forEach(function (i) { o.push({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || "", words: i.words || SR_WORDS[i.key] || "", hidden: !!i.hidden }); }); }); return o; }
   function visibleItems(sec) { return ((sec && sec.items) || []).filter(function (i) { return i && !i.hidden; }); }
 
   /* search-pure:start — no DOM; tests/presence/frame_r10_test.mjs runs this exact text */
@@ -81,6 +81,59 @@
   // everyday words lib/navigation.ts gives it (`words`), then its section and line. A
   // place has to hold every word (one may be missing once three or more are typed), and
   // the best come first.
+  // the everyday words people type for each place, by its key (lib/navigation.ts): "opening hours" finds Business
+  // details, "teammate" the Team. A plural reads as its singular, so each word is written once.
+  var SR_WORDS = {
+    home: 'home start dashboard today overview what needs me back studio',
+    today: 'home start dashboard today overview what needs me',
+    overview: 'home overview start today what needs me',
+    week: 'week plan calendar schedule upcoming due',
+    inbox: 'message email reply enquiry lead approval notice conversation',
+    broadcasts: 'newsletter announcement email everyone mass mailing bulk list',
+    todos: 'task reminder todo list follow up',
+    customers: 'client people crm account',
+    add_client: 'new client add customer onboard',
+    contacts: 'people person contact phone number email',
+    client_portal: 'portal invite client sign in login access share',
+    sites: 'website site web',
+    domains: 'domain url web address dns www connect',
+    kits: 'template starter kit',
+    usage: 'usage cost netlify storage visit publish',
+    changes: 'change history who changed edit activity log',
+    new_site: 'new website build create make start',
+    projects: 'work job task milestone checklist delivery',
+    pipeline: 'deal sale lead stage board',
+    billing: 'who owes me owe owed money unpaid outstanding billing',
+    prospects: 'prospect find business pitch cold outreach lead near me',
+    documents: 'proposal estimate quote agreement contract sign',
+    invoices: 'invoice bill billing who owes me owed money unpaid paid payment cancel void refund',
+    files_all: 'photo picture image logo upload document library brand',
+    files_visual: 'make image ai picture generate design graphic',
+    analytics: 'number stat statistic visitor traffic report chart',
+    content: 'website site web page',
+    business_info: 'hour opening open closed holiday phone address name email contact detail location',
+    design: 'edit change word text page design',
+    add_page: 'new page add page',
+    photos: 'photo picture image logo icon hero cover gallery',
+    google: 'google search seo show up ranking rank console business profile map found connect',
+    domain: 'domain url web address dns www email record padlock ssl connect',
+    publish: 'publish go live launch put website make push',
+    history: 'undo restore go back earlier version history unpublish',
+    site_health: 'health broken check problem',
+    connections: 'google yelp booking email connect integration calendar account',
+    settings: 'setting preference account option',
+    plan: 'plan billing subscription upgrade price',
+    team: 'teammate team staff employee colleague people seat role invite member',
+    deleted: 'deleted trash restore undo bin removed',
+    care: 'retainer monthly care plan this month maintenance',
+    sharing: 'sharing access invite people role reviewer link share',
+    developer: 'code css html developer',
+    password: 'password reset forgot sign in login',
+    help: 'help how do i question support guide',
+    record: 'record detail customer profile deal contact information',
+    project: 'work job task milestone approval',
+    messages: 'inbox message email reply conversation request'
+  };
   var SR_STOP = ' a an the my our your their me i im we you us to of for on in at by with from about and or how do does did can could would should will where what which is are was be it its this that these those please want need change edit set setup update upload add make put get go see find show open use using have has there here ';
   // the words in a text, lower case, "to-do" as one word
   function srSplit(text) {

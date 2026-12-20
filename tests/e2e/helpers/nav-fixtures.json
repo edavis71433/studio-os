@@ -8,16 +8,14 @@
      "key": "home",
      "label": "Home",
      "href": "/agency.html",
-     "desc": "Your studio’s home — every client, what needs you today, your money and your numbers.",
-     "words": "home start dashboard today overview what needs me needs you"
+     "desc": "Your studio’s home — every client, what needs you today, your money and your numbers."
     },
     {
      "key": "week",
      "label": "Plan my week",
      "href": "/week.html",
      "desc": "Every client in the order they need you over the next seven days: what’s late, what’s due and what’s coming.",
-     "hidden": true,
-     "words": "week plan calendar schedule upcoming due"
+     "hidden": true
     }
    ]
   },
@@ -29,16 +27,14 @@
      "key": "inbox",
      "label": "Inbox",
      "href": "/inbox.html",
-     "desc": "The one place for everything that needs you — messages, approvals, notices, and new enquiries.",
-     "words": "messages message email emails reply replies enquiries enquiry leads approvals notices conversations"
+     "desc": "The one place for everything that needs you — messages, approvals, notices, and new enquiries."
     },
     {
      "key": "broadcasts",
      "label": "Send an update",
      "href": "/broadcasts.html",
      "desc": "Send an update (a broadcast) to many customers at once.",
-     "hidden": true,
-     "words": "newsletter announcement email everyone mass mailing bulk list"
+     "hidden": true
     }
    ]
   },
@@ -50,8 +46,7 @@
      "key": "todos",
      "label": "To-dos",
      "href": "/todos.html",
-     "desc": "Everything you have to do, for anyone: a person, a customer or a deal. Overdue, today, this week, later.",
-     "words": "tasks task reminders reminder todo list follow up"
+     "desc": "Everything you have to do, for anyone: a person, a customer or a deal. Overdue, today, this week, later."
     }
    ]
   },
@@ -64,32 +59,28 @@
      "key": "customers",
      "label": "Customers",
      "href": "/customers.html",
-     "desc": "Every customer — each client and the people behind them — with their deal, project, files and messages in one place.",
-     "words": "clients client people crm accounts"
+     "desc": "Every customer — each client and the people behind them — with their deal, project, files and messages in one place."
     },
     {
      "key": "add_client",
      "label": "Add a customer",
      "href": "/agency.html#add",
      "desc": "Save a new customer or client. Their website and their portal invite come later, from their profile.",
-     "hidden": true,
-     "words": "new client add customer onboard"
+     "hidden": true
     },
     {
      "key": "contacts",
      "label": "Contacts",
      "href": "/contacts.html",
      "desc": "The people — one may belong to a customer. Also the People tab on Customers.",
-     "hidden": true,
-     "words": "people person contact phone numbers emails"
+     "hidden": true
     },
     {
      "key": "client_portal",
      "label": "Client portal",
      "href": "/client-portal.html",
      "desc": "Your clients’ portal: its address to share, who has joined, what they see, and a short list to set it up. A tab on Customers.",
-     "hidden": true,
-     "words": "portal invite client clients sign in login access their portal share"
+     "hidden": true
     }
    ]
   },
@@ -102,48 +93,42 @@
      "key": "sites",
      "label": "Sites",
      "href": "/sites.html",
-     "desc": "Every client’s website as a card: a live picture, its address, when it renews and who can edit.",
-     "words": "websites website site web"
+     "desc": "Every client’s website as a card: a live picture, its address, when it renews and who can edit."
     },
     {
      "key": "domains",
      "label": "Domains",
      "href": "/domains.html",
      "desc": "Every domain your clients use: its status, where it’s registered, and when it expires.",
-     "hidden": true,
-     "words": "domain domains url web address dns www connect a domain"
+     "hidden": true
     },
     {
      "key": "kits",
      "label": "Templates and starter kits",
      "href": "/templates.html",
      "desc": "Every template and starter kit you saved: what each brings and where it came from. Rename or remove them.",
-     "hidden": true,
-     "words": "templates template starter kit kits"
+     "hidden": true
     },
     {
      "key": "usage",
      "label": "Usage",
      "href": "/usage.html",
      "desc": "What each client uses this month: publishes and what they cost at Netlify, storage and visits.",
-     "hidden": true,
-     "words": "usage cost costs netlify storage visits publishes"
+     "hidden": true
     },
     {
      "key": "changes",
      "label": "Changes",
      "href": "/changes.html",
      "desc": "Who changed what on every client’s site, and when: the week by who made the changes, then each change in a sentence.",
-     "hidden": true,
-     "words": "changes history who changed edits activity log"
+     "hidden": true
     },
     {
      "key": "new_site",
      "label": "New site",
      "href": "/sites.html#new",
      "desc": "Make a site from a business name and, if you like, a template or starter kit. Nobody is emailed until you invite the owner.",
-     "hidden": true,
-     "words": "new website build create make start"
+     "hidden": true
     }
    ]
   },
@@ -155,8 +140,7 @@
     {
      "key": "projects",
      "label": "Projects",
-     "href": "/projects.html",
-     "words": "work jobs job tasks milestones checklist delivery"
+     "href": "/projects.html"
     }
    ]
   },
@@ -169,24 +153,21 @@
      "key": "pipeline",
      "label": "Pipeline",
      "href": "/pipeline.html",
-     "desc": "Deals by stage — proposals, agreements and payments move through here.",
-     "words": "deals deal sales leads stages board"
+     "desc": "Deals by stage — proposals, agreements and payments move through here."
     },
     {
      "key": "billing",
      "label": "Who owes you",
      "href": "/pipeline.html#outstanding",
      "desc": "Invoices not paid yet, deposits and payment schedules: money owed to you (billing).",
-     "hidden": true,
-     "words": "who owes me owes owed money unpaid outstanding billing"
+     "hidden": true
     },
     {
      "key": "prospects",
      "label": "Prospects",
      "href": "/prospects.html",
      "desc": "Find local businesses to pitch — each scored by how much they need a website. Nothing is emailed from here. A tab on Pipeline.",
-     "hidden": true,
-     "words": "prospect prospects find businesses pitch cold outreach leads near me"
+     "hidden": true
     }
    ]
   },
@@ -199,8 +180,7 @@
      "key": "documents",
      "label": "Documents",
      "href": "/documents.html",
-     "desc": "Every proposal, estimate and agreement: which are still out, opened, accepted, signed or expired, with Remind.",
-     "words": "proposals proposal estimates estimate quotes quote agreements agreement contracts contract sign"
+     "desc": "Every proposal, estimate and agreement: which are still out, opened, accepted, signed or expired, with Remind."
     }
    ]
   },
@@ -213,8 +193,7 @@
      "key": "invoices",
      "label": "Invoices",
      "href": "/invoices.html",
-     "desc": "Every invoice you have sent: what is owed to you, what is overdue, what is paid (billing, money).",
-     "words": "invoice invoices bill bills billing who owes me owed money unpaid paid payments cancel void refund"
+     "desc": "Every invoice you have sent: what is owed to you, what is overdue, what is paid (billing, money)."
     }
    ]
   },
@@ -226,16 +205,14 @@
     {
      "key": "files_all",
      "label": "Files",
-     "href": "/files.html",
-     "words": "photos photo pictures picture images image logo uploads documents library brand"
+     "href": "/files.html"
     },
     {
      "key": "files_visual",
      "label": "Visual Studio",
      "href": "/visual-studio.html",
      "desc": "Make an image for your site or a post.",
-     "hidden": true,
-     "words": "make an image ai picture generate design graphic"
+     "hidden": true
     }
    ]
   },
@@ -248,8 +225,7 @@
      "key": "analytics",
      "label": "Analytics",
      "href": "/analytics.html",
-     "desc": "All your numbers — visitors, enquiries, money — in plain English.",
-     "words": "numbers stats statistics visitors traffic reports charts"
+     "desc": "All your numbers — visitors, enquiries, money — in plain English."
     }
    ]
   },
@@ -261,87 +237,76 @@
      "key": "content",
      "label": "Your website",
      "href": "/presence.html",
-     "desc": "Your site at a glance: the draft, what’s live, and what’s left before it can go live.",
-     "words": "websites website site web"
+     "desc": "Your site at a glance: the draft, what’s live, and what’s left before it can go live."
     },
     {
      "key": "business_info",
      "label": "Business details",
      "href": "/presence.html#business",
      "desc": "Your business’s name, phone, address and opening hours, as your website shows them.",
-     "hidden": true,
-     "words": "hours opening hours open closed holiday holidays phone address name email contact details location"
+     "hidden": true
     },
     {
      "key": "design",
      "label": "Edit site",
      "href": "/presence.html#design",
-     "hidden": true,
-     "words": "edit change words text page pages design"
+     "hidden": true
     },
     {
      "key": "add_page",
      "label": "Add a page",
      "href": "/presence.html#addpage",
      "desc": "A new page on your site — pick a layout or start blank.",
-     "hidden": true,
-     "words": "new page add page"
+     "hidden": true
     },
     {
      "key": "photos",
      "label": "Photos and logo",
      "href": "/presence.html#media",
      "desc": "The website’s photos: set the logo, the main picture and the one shown when it’s shared.",
-     "hidden": true,
-     "words": "photo photos picture pictures image images logo icon hero cover gallery"
+     "hidden": true
     },
     {
      "key": "domain",
      "label": "Domain & email",
      "href": "/presence.html#domain",
      "desc": "Put your site on your own domain (yourbusiness.com); email records and the padlock.",
-     "hidden": true,
-     "words": "domain url web address dns www email records padlock ssl connect"
+     "hidden": true
     },
     {
      "key": "publish",
      "label": "Publish",
      "href": "/presence.html#publish",
      "desc": "Publish now, or schedule it to go live on its own — and see or cancel what’s scheduled.",
-     "hidden": true,
-     "words": "publish go live live launch put website live make live push"
+     "hidden": true
     },
     {
      "key": "changes",
      "label": "Changes",
      "href": "/changes.html",
      "desc": "Who changed what on this website, and when, in sentences: saves, publishes, invites and checkpoints.",
-     "hidden": true,
-     "words": "changes history who changed edits activity log"
+     "hidden": true
     },
     {
      "key": "history",
      "label": "Versions",
      "href": "/presence.html#history",
      "desc": "Every version of the website: go back to an earlier one, or undo a publish.",
-     "hidden": true,
-     "words": "undo restore go back earlier version versions history unpublish"
+     "hidden": true
     },
     {
      "key": "google",
      "label": "Google",
      "href": "/presence.html#search",
      "desc": "How the website shows up on Google: in search, and its Google Business Profile.",
-     "hidden": true,
-     "words": "google search seo show up ranking rank search console business profile maps found connect"
+     "hidden": true
     },
     {
      "key": "site_health",
      "label": "Health check",
      "href": "/presence.html#search",
      "desc": "Is the site healthy: what’s broken or missing, and its address. On the website’s Google tab (health).",
-     "hidden": true,
-     "words": "health broken check problems"
+     "hidden": true
     }
    ],
    "utility": true
@@ -355,8 +320,7 @@
      "label": "Connections",
      "href": "/connections.html",
      "desc": "The services connected to your business — Google, Yelp, booking, email.",
-     "hidden": true,
-     "words": "google yelp booking email connect integrations calendar accounts"
+     "hidden": true
     }
    ],
    "utility": true
@@ -368,64 +332,56 @@
     {
      "key": "settings",
      "label": "Settings",
-     "href": "/settings.html",
-     "words": "settings preferences account options"
+     "href": "/settings.html"
     },
     {
      "key": "plan",
      "label": "Your plan",
      "href": "/settings.html#billing",
      "desc": "Your Studio OS plan, when it renews, and how to change it — not the invoices you send.",
-     "hidden": true,
-     "words": "plan billing subscription upgrade price"
+     "hidden": true
     },
     {
      "key": "team",
      "label": "Team",
      "href": "/settings.html#team",
      "desc": "Who is on your studio’s team, their roles, and the seats your plan covers. Invite a teammate here.",
-     "hidden": true,
-     "words": "teammate teammates team staff employee employees colleague people seats roles invite members"
+     "hidden": true
     },
     {
      "key": "deleted",
      "label": "Recently deleted",
      "href": "/recently-deleted.html",
      "desc": "Deals, contacts and to-dos deleted in the last 30 days, each with Restore (trash, undo).",
-     "hidden": true,
-     "words": "deleted trash restore undo bin removed"
+     "hidden": true
     },
     {
      "key": "care",
      "label": "Monthly care",
      "href": "/care.html",
      "desc": "Your monthly care clients: their website, what they asked for, and what you did this month (retainers).",
-     "hidden": true,
-     "words": "retainer retainers monthly care plan this month maintenance"
+     "hidden": true
     },
     {
      "key": "sharing",
      "label": "Sharing & access",
      "href": "/sharing.html",
      "desc": "Who can sign in — your team, what clients can see, reviewer links.",
-     "hidden": true,
-     "words": "sharing access invite people roles reviewer link share"
+     "hidden": true
     },
     {
      "key": "developer",
      "label": "Developer tools",
      "href": "/developer.html",
      "desc": "Your site’s colors and type, your own styles (CSS) and a block of your own HTML.",
-     "hidden": true,
-     "words": "code css html developer"
+     "hidden": true
     },
     {
      "key": "password",
      "label": "Change your password",
      "href": "/set-password.html",
      "desc": "Choose a new password for signing in.",
-     "hidden": true,
-     "words": "password reset forgot sign in login"
+     "hidden": true
     }
    ],
    "utility": true
@@ -438,8 +394,7 @@
      "key": "help",
      "label": "Help",
      "href": "/help.html",
-     "hidden": true,
-     "words": "help how do i questions support guide"
+     "hidden": true
     }
    ],
    "utility": true
@@ -454,8 +409,7 @@
      "key": "overview",
      "label": "Home",
      "href": "/today.html",
-     "desc": "This client’s Home — what’s changed and what needs you for them.",
-     "words": "home overview start today what needs me"
+     "desc": "This client’s Home — what’s changed and what needs you for them."
     }
    ]
   },
@@ -467,87 +421,76 @@
      "key": "content",
      "label": "Website",
      "href": "/presence.html",
-     "desc": "Your site at a glance: the draft, what’s live, and what’s left before it can go live.",
-     "words": "websites website site web"
+     "desc": "Your site at a glance: the draft, what’s live, and what’s left before it can go live."
     },
     {
      "key": "business_info",
      "label": "Business details",
      "href": "/presence.html#business",
      "desc": "Your business’s name, phone, address and opening hours, as your website shows them.",
-     "hidden": true,
-     "words": "hours opening hours open closed holiday holidays phone address name email contact details location"
+     "hidden": true
     },
     {
      "key": "design",
      "label": "Edit site",
      "href": "/presence.html#design",
-     "hidden": true,
-     "words": "edit change words text page pages design"
+     "hidden": true
     },
     {
      "key": "add_page",
      "label": "Add a page",
      "href": "/presence.html#addpage",
      "desc": "A new page on your site — pick a layout or start blank.",
-     "hidden": true,
-     "words": "new page add page"
+     "hidden": true
     },
     {
      "key": "photos",
      "label": "Photos and logo",
      "href": "/presence.html#media",
      "desc": "The website’s photos: set the logo, the main picture and the one shown when it’s shared.",
-     "hidden": true,
-     "words": "photo photos picture pictures image images logo icon hero cover gallery"
+     "hidden": true
     },
     {
      "key": "domain",
      "label": "Domain & email",
      "href": "/presence.html#domain",
      "desc": "Put your site on your own domain (yourbusiness.com); email records and the padlock.",
-     "hidden": true,
-     "words": "domain url web address dns www email records padlock ssl connect"
+     "hidden": true
     },
     {
      "key": "publish",
      "label": "Publish",
      "href": "/presence.html#publish",
      "desc": "Publish now, or schedule it to go live on its own — and see or cancel what’s scheduled.",
-     "hidden": true,
-     "words": "publish go live live launch put website live make live push"
+     "hidden": true
     },
     {
      "key": "changes",
      "label": "Changes",
      "href": "/changes.html",
      "desc": "Who changed what on this website, and when, in sentences: saves, publishes, invites and checkpoints.",
-     "hidden": true,
-     "words": "changes history who changed edits activity log"
+     "hidden": true
     },
     {
      "key": "history",
      "label": "Versions",
      "href": "/presence.html#history",
      "desc": "Every version of the website: go back to an earlier one, or undo a publish.",
-     "hidden": true,
-     "words": "undo restore go back earlier version versions history unpublish"
+     "hidden": true
     },
     {
      "key": "google",
      "label": "Google",
      "href": "/presence.html#search",
      "desc": "How the website shows up on Google: in search, and its Google Business Profile.",
-     "hidden": true,
-     "words": "google search seo show up ranking rank search console business profile maps found connect"
+     "hidden": true
     },
     {
      "key": "site_health",
      "label": "Health check",
      "href": "/presence.html#search",
      "desc": "Is the site healthy: what’s broken or missing, and its address. On the website’s Google tab (health).",
-     "hidden": true,
-     "words": "health broken check problems"
+     "hidden": true
     }
    ]
   },
@@ -559,16 +502,14 @@
      "key": "record",
      "label": "Customer details",
      "href": "/crm.html",
-     "desc": "This client’s details — their deal, invoices, details and activity on one page.",
-     "words": "record details customer profile deal contact information"
+     "desc": "This client’s details — their deal, invoices, details and activity on one page."
     },
     {
      "key": "billing",
      "label": "Invoices",
      "href": "/crm.html?tab=billing",
      "desc": "This client’s invoices, deposits and payment schedule (their billing).",
-     "hidden": true,
-     "words": "invoice invoices bill bills billing who owes me owed money unpaid paid payments cancel void refund"
+     "hidden": true
     }
    ]
   },
@@ -580,8 +521,7 @@
      "key": "project",
      "label": "Project",
      "href": "/projects.html",
-     "desc": "The work you’re doing for this client — tasks, milestones, approvals.",
-     "words": "work jobs tasks milestones approvals"
+     "desc": "The work you’re doing for this client — tasks, milestones, approvals."
     }
    ]
   },
@@ -593,8 +533,7 @@
      "key": "messages",
      "label": "Messages",
      "href": "/inbox.html",
-     "desc": "Everything this client has sent or is waiting on — messages, approvals, requests.",
-     "words": "inbox messages email reply conversations requests"
+     "desc": "Everything this client has sent or is waiting on — messages, approvals, requests."
     }
    ]
   },
@@ -606,16 +545,14 @@
      "key": "files_all",
      "label": "Files",
      "href": "/files.html",
-     "desc": "This client’s photos, brand and documents — including the files private to them.",
-     "words": "photos photo pictures picture images image logo uploads documents library brand"
+     "desc": "This client’s photos, brand and documents — including the files private to them."
     },
     {
      "key": "files_visual",
      "label": "Visual Studio",
      "href": "/visual-studio.html",
      "desc": "Make an image for their site.",
-     "hidden": true,
-     "words": "make an image ai picture generate design graphic"
+     "hidden": true
     }
    ]
   },
@@ -628,30 +565,26 @@
      "label": "Studio home",
      "href": "/agency.html",
      "desc": "Back to your studio — every client, what needs you today, and your money.",
-     "hidden": true,
-     "words": "back studio all clients home"
+     "hidden": true
     },
     {
      "key": "customers",
      "label": "All customers",
      "href": "/customers.html",
-     "hidden": true,
-     "words": "clients client people crm accounts"
+     "hidden": true
     },
     {
      "key": "pipeline",
      "label": "Pipeline",
      "href": "/pipeline.html",
      "desc": "Deals by stage — proposals, agreements and payments move through here.",
-     "hidden": true,
-     "words": "deals deal sales leads stages board"
+     "hidden": true
     },
     {
      "key": "analytics",
      "label": "Analytics",
      "href": "/analytics.html",
-     "hidden": true,
-     "words": "numbers stats statistics visitors traffic reports charts"
+     "hidden": true
     }
    ]
   },
@@ -663,15 +596,13 @@
      "key": "settings",
      "label": "Settings",
      "href": "/settings.html",
-     "hidden": true,
-     "words": "settings preferences account options"
+     "hidden": true
     },
     {
      "key": "sharing",
      "label": "Sharing & access",
      "href": "/sharing.html",
-     "hidden": true,
-     "words": "sharing access invite people roles reviewer link share"
+     "hidden": true
     }
    ],
    "utility": true
@@ -684,16 +615,14 @@
      "key": "help",
      "label": "Help",
      "href": "/help.html",
-     "hidden": true,
-     "words": "help how do i questions support guide"
+     "hidden": true
     },
     {
      "key": "password",
      "label": "Change your password",
      "href": "/set-password.html",
      "desc": "Choose a new password for signing in.",
-     "hidden": true,
-     "words": "password reset forgot sign in login"
+     "hidden": true
     }
    ],
    "utility": true

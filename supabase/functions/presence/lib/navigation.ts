@@ -15,8 +15,7 @@ import { editionFlags, type EditionKey, type EditionFlags } from '../commerce/ed
 // cut: the sidebar lists eight places; every deeper page stays one search away
 // and is reachable from the place that owns it). The shell skips them in the
 // sidebar, the drawer and the account menu; `flatten` (the palette) keeps them.
-// `words` (builder item 804, Dec 2026) are the everyday words people type for a place
-// ("opening hours", "teammate", "who owes me"): search matches them, nobody sees them.
+// `words` (builder item 804): more everyday words for search to match; the shell keeps them by key (shell.js SR_WORDS).
 export interface NavItem { key: string; label: string; href: string; desc?: string; hidden?: boolean; words?: string; }
 // `utility: true` sections are the account/overflow items (Settings, Connections,
 // Help). They are composed the same way (Edition × Role) but the shell renders
@@ -96,78 +95,25 @@ function reviewerNav(): NavSection[] {
  *  not even as a search entry. Publish and Versions only for a seat that may publish.
  *  Builder item 495: a Developer's menu is the same, plus Developer tools. */
 function designerNav(c: NavContext): NavSection[] {
-  const hid = (key: string, label: string, href: string, desc?: string, words?: string): NavItem => ({ key, label, href, desc, hidden: true, words });
+  const hid = (key: string, label: string, href: string, desc?: string): NavItem => ({ key, label, href, desc, hidden: true });
   const sections: NavSection[] = [];
   if (flagsOf(c).hasWebsite) {
-    const site: NavItem[] = [{ key: 'content', label: 'Website', href: '/presence.html', desc: 'The website you work on: its pages, styles and photos.', words: 'site web pages' }];
-    if (c.edition !== 'monitor') site.push(hid('design', 'Edit site', '/presence.html#design', undefined, W.design), hid('add_page', 'Add a page', '/presence.html#addpage', 'A new page on the site — pick a layout or start blank.', W.add_page), hid('photos', 'Photos and logo', '/presence.html#media', PHOTOS_DESC, W.photos));
-    if (canPublish(c)) site.push(hid('publish', 'Publish', '/presence.html#publish', 'Publish now, or schedule it to go live on its own — and see or cancel what’s scheduled.', W.publish));
-    site.push(hid('history', 'Versions', '/presence.html#history', VERSIONS_DESC, W.history));
+    const site: NavItem[] = [{ key: 'content', label: 'Website', href: '/presence.html', desc: 'The website you work on: its pages, styles and photos.' }];
+    if (c.edition !== 'monitor') site.push(hid('design', 'Edit site', '/presence.html#design'), hid('add_page', 'Add a page', '/presence.html#addpage', 'A new page on the site — pick a layout or start blank.'), hid('photos', 'Photos and logo', '/presence.html#media', PHOTOS_DESC));
+    if (canPublish(c)) site.push(hid('publish', 'Publish', '/presence.html#publish', 'Publish now, or schedule it to go live on its own — and see or cancel what’s scheduled.'));
+    site.push(hid('history', 'Versions', '/presence.html#history', VERSIONS_DESC));
     sections.push({ key: 'website', label: 'Website', items: site });
-    sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html', words: W.files }] });   // no Visual Studio: keeping an AI image is an approval
+    sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html' }] });   // no Visual Studio: keeping an AI image is an approval
   }
-  if (flagsOf(c).hasDeveloper && has(c, 'use_developer_mode')) sections.push({ key: 'code', label: 'Code', items: [{ key: 'developer', label: 'Developer tools', href: '/developer.html', desc: 'Your site’s colors and type, your own styles (CSS) and a block of your own HTML.', words: W.developer }] });   // builder item 495
-  sections.push({ key: 'help', label: 'Help', items: [hid('help', 'Help', '/help.html', undefined, W.help), passwordItem()], utility: true });
+  if (flagsOf(c).hasDeveloper && has(c, 'use_developer_mode')) sections.push({ key: 'code', label: 'Code', items: [{ key: 'developer', label: 'Developer tools', href: '/developer.html', desc: 'Your site’s colors and type, your own styles (CSS) and a block of your own HTML.' }] });   // builder item 495
+  sections.push({ key: 'help', label: 'Help', items: [hid('help', 'Help', '/help.html'), passwordItem()], utility: true });
   return sections;
 }
 
-/** Builder item 804 (Dec 2026, the ease-of-use review): the words people type for each
- *  place, so search answers them. "Opening hours" found nothing and "invite" offered no
- *  way to invite anyone. Lower case, any order; search reads them with the label and the
- *  line under it. Keep a word only where that place really does the job. */
-const W = {
-  home: 'home start dashboard today overview what needs me needs you',
-  today: 'home start dashboard today overview what needs me needs you',
-  overview: 'home overview start today what needs me',
-  week: 'week plan calendar schedule upcoming due',
-  inbox: 'messages message email emails reply replies enquiries enquiry leads approvals notices conversations',
-  broadcasts: 'newsletter announcement email everyone mass mailing bulk list',
-  todos: 'tasks task reminders reminder todo list follow up',
-  customers: 'clients client people crm accounts',
-  add_client: 'new client add customer onboard',
-  contacts: 'people person contact phone numbers emails',
-  client_portal: 'portal invite client clients sign in login access their portal share',
-  sites: 'websites website site web',
-  domains: 'domain domains url web address dns www connect a domain',
-  kits: 'templates template starter kit kits',
-  usage: 'usage cost costs netlify storage visits publishes',
-  changes: 'changes history who changed edits activity log',
-  new_site: 'new website build create make start',
-  projects: 'work jobs job tasks milestones checklist delivery',
-  pipeline: 'deals deal sales leads stages board',
-  billing: 'who owes me owes owed money unpaid outstanding billing',
-  prospects: 'prospect prospects find businesses pitch cold outreach leads near me',
-  documents: 'proposals proposal estimates estimate quotes quote agreements agreement contracts contract sign',
-  invoices: 'invoice invoices bill bills billing who owes me owed money unpaid paid payments cancel void refund',
-  files: 'photos photo pictures picture images image logo uploads documents library brand',
-  files_visual: 'make an image ai picture generate design graphic',
-  analytics: 'numbers stats statistics visitors traffic reports charts',
-  business_info: 'hours opening hours open closed holiday holidays phone address name email contact details location',
-  design: 'edit change words text page pages design',
-  add_page: 'new page add page',
-  photos: 'photo photos picture pictures image images logo icon hero cover gallery',
-  google: 'google search seo show up ranking rank search console business profile maps found connect',
-  domain: 'domain url web address dns www email records padlock ssl connect',
-  publish: 'publish go live live launch put website live make live push',
-  history: 'undo restore go back earlier version versions history unpublish',
-  site_health: 'health broken check problems',
-  connections: 'google yelp booking email connect integrations calendar accounts',
-  settings: 'settings preferences account options',
-  plan: 'plan billing subscription upgrade price',
-  team: 'teammate teammates team staff employee employees colleague people seats roles invite members',
-  deleted: 'deleted trash restore undo bin removed',
-  care: 'retainer retainers monthly care plan this month maintenance',
-  sharing: 'sharing access invite people roles reviewer link share',
-  developer: 'code css html developer',
-  help: 'help how do i questions support guide',
-  record: 'record details customer profile deal contact information',
-  project: 'work jobs tasks milestones approvals',
-  messages: 'inbox messages email reply conversations requests',
-};
 const PHOTOS_DESC = 'The website’s photos: set the logo, the main picture and the one shown when it’s shared.';
 const VERSIONS_DESC = 'Every version of the website: go back to an earlier one, or undo a publish.';
 /** Everyone's own sign-in: a new password, one search away ("password" found nothing). */
-const passwordItem = (): NavItem => ({ key: 'password', label: 'Change your password', href: '/set-password.html', desc: 'Choose a new password for signing in.', hidden: true, words: 'password reset forgot sign in login' });
+const passwordItem = (): NavItem => ({ key: 'password', label: 'Change your password', href: '/set-password.html', desc: 'Choose a new password for signing in.', hidden: true });
 
 /** Build the visible navigation for a caller. Empty sections are dropped, so
  *  every edition/role feels intentionally designed. */
@@ -191,22 +137,17 @@ export function buildNav(c: NavContext): NavSection[] {
   // shouldn't even be there, some is repetitive"): the menu lists the PLACES,
   // and every tool lives on the place that owns it. Nothing is deleted — a
   // page that leaves the menu keeps its URL, a button on its owner page, and
-  // its ⌘K entry (hidden: true). Builder items 799 and 800 (Dec 2026, Figma
-  // PC6veAy1hwHicCZCP5SS47 frame 1:2, Eric's yes Dec 15): the studio's flat list of 14
-  // became 11 under headings; Prospects is a tab on Pipeline and Client portal a tab on
-  // Customers (both stay one search away). The three menus:
-  //   studio level (agency, not scoped) — Home · Inbox · To-dos; Clients: Customers ·
-  //     Sites · Projects; Sales: Pipeline · Documents · Invoices; Files · Analytics; then
-  //     Your website (once live) · Settings, with Ask for help (the shell's) above Settings
-  //   inside a client (agency, scoped) — Home · Website · Customer details · Project ·
-  //     Messages · Files (the client's 6; studio-wide items hide)
-  //   a plain owner — Today · Website · To-dos · Customers · Pipeline · Invoices ·
-  //     Documents · Projects · Inbox · Files · Analytics, then Settings
+  // its ⌘K entry (hidden: true). Builder items 799 and 800 (Figma PC6veAy1hwHicCZCP5SS47 1:2):
+  //   studio level — Home · Inbox · To-dos; Clients: Customers · Sites · Projects; Sales: Pipeline ·
+  //     Documents · Invoices; Files · Analytics; then Your website (once live) · Settings
+  //   inside a client — Home · Website · Customer details · Project · Messages · Files
+  //   a plain owner — Today · Website · To-dos · Customers · Pipeline · Invoices · Documents ·
+  //     Projects · Inbox · Files · Analytics, then Settings
   const f = flagsOf(c);
   const sections: NavSection[] = [];
-  const single = (key: string, label: string, href: string, desc?: string, group?: NavGroup) => sections.push({ key, label, items: [{ key, label, href, desc, words: (W as Record<string, string>)[key] }], ...(group ? { group } : {}) });
+  const single = (key: string, label: string, href: string, desc?: string) => sections.push({ key, label, items: [{ key, label, href, desc }] });
   const utility = (key: string, label: string, href: string, desc?: string) => sections.push({ key, label, items: [{ key, label, href, desc }], utility: true });
-  const hid = (key: string, label: string, href: string, desc?: string, words?: string): NavItem => ({ key, label, href, desc, hidden: true, words: words ?? (W as Record<string, string>)[key] });
+  const hid = (key: string, label: string, href: string, desc?: string): NavItem => ({ key, label, href, desc, hidden: true });
 
   // Phase 1 overhaul / Oct 2026 studio audit: an AGENCY member at studio level
   // (not drilled into a client) lands on agency.html — their home. Drilled into
@@ -247,24 +188,24 @@ export function buildNav(c: NavContext): NavSection[] {
     // Home — their first page (builder item 800: it was "Overview"; the key stays)
     if (f.hasBusinessOS) single('overview', 'Home', '/today.html', 'This client’s Home — what’s changed and what needs you for them.');
     // Website — their builder (one door; the sub-pages stay in ⌘K)
-    if (f.hasWebsite) sections.push({ key: 'website', label: 'Website', items: [{ key: 'content', label: 'Website', href: '/presence.html', desc: WEBSITE_DESC, words: W.sites }, ...websiteSubItems()] });
+    if (f.hasWebsite) sections.push({ key: 'website', label: 'Website', items: [{ key: 'content', label: 'Website', href: '/presence.html', desc: WEBSITE_DESC }, ...websiteSubItems()] });
     // Customer details — deal · billing · details (the shell carries ?client=<site> onto every href).
     // Builder item 800: it was "Record"; the key stays.
     if (f.hasRelationship) sections.push({ key: 'record', label: 'Customer details', items: [
-      { key: 'record', label: 'Customer details', href: '/crm.html', desc: 'This client’s details — their deal, invoices, details and activity on one page.', words: W.record },
+      { key: 'record', label: 'Customer details', href: '/crm.html', desc: 'This client’s details — their deal, invoices, details and activity on one page.' },
       // Oct 2026 audit bug 10: ⌘K "billing" lands on money (the record's Invoices tab), never on Customers.
       // Item 166: money owed to the studio is called Invoices or Who owes you; "billing" stays in the words so search finds it.
-      hid('billing', 'Invoices', '/crm.html?tab=billing', 'This client’s invoices, deposits and payment schedule (their billing).', W.invoices),
+      hid('billing', 'Invoices', '/crm.html?tab=billing', 'This client’s invoices, deposits and payment schedule (their billing).'),
     ] });
     // Project — the work you do for them (projects.html opens the single project directly)
     if (f.hasRelationship) single('project', 'Project', '/projects.html', 'The work you’re doing for this client — tasks, milestones, approvals.');
     // Messages — their conversations (item 166: "Inbox" here read like the studio-wide Inbox, so mail seemed missing)
     single('messages', 'Messages', '/inbox.html', 'Everything this client has sent or is waiting on — messages, approvals, requests.');
     // Files — theirs, including their private files (Visual Studio stays a ⌘K entry + a button on Files)
-    if (f.hasWebsite) sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html', desc: 'This client’s photos, brand and documents — including the files private to them.', words: W.files }, ...(canDraft(c) ? [hid('files_visual', 'Visual Studio', '/visual-studio.html', 'Make an image for their site.')] : [])] });
+    if (f.hasWebsite) sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html', desc: 'This client’s photos, brand and documents — including the files private to them.' }, ...(canDraft(c) ? [hid('files_visual', 'Visual Studio', '/visual-studio.html', 'Make an image for their site.')] : [])] });
     // the studio-wide places are one search away while scoped (never drawn)
     if (f.hasRelationship) sections.push({ key: 'studio', label: 'Studio', items: [
-      hid('home', 'Studio home', '/agency.html', 'Back to your studio — every client, what needs you today, and your money.', 'back studio all clients home'),
+      hid('home', 'Studio home', '/agency.html', 'Back to your studio — every client, what needs you today, and your money.'),
       hid('customers', 'All customers', '/customers.html'),
       hid('pipeline', 'Pipeline', '/pipeline.html', 'Deals by stage — proposals, agreements and payments move through here.'),
       ...(f.hasReports ? [hid('analytics', 'Analytics', '/analytics.html')] : []),
@@ -280,7 +221,7 @@ export function buildNav(c: NavContext): NavSection[] {
   // ── Studio level and the plain owner: the places, built once ───────────────
   // Home (studio) / Today (owner) — the calm home.
   const homeSec = (): NavSection => ({ key: 'home', label: 'Home', items: [
-    { key: 'home', label: 'Home', href: '/agency.html', desc: 'Your studio’s home — every client, what needs you today, your money and your numbers.', words: W.home },
+    { key: 'home', label: 'Home', href: '/agency.html', desc: 'Your studio’s home — every client, what needs you today, your money and your numbers.' },
     // Builder list item 176: ⌘K "week" opens Plan my week (Home's greeting card and the Sites header carry the button)
     hid('week', 'Plan my week', '/week.html', 'Every client in the order they need you over the next seven days: what’s late, what’s due and what’s coming.'),
   ] });
@@ -288,7 +229,7 @@ export function buildNav(c: NavContext): NavSection[] {
   // every domain in one list (Squarespace's dashboard and its Domains tab). One place
   // in the menu; Domains is a tab on the page and one search away.
   const sitesSec = (): NavSection => ({ key: 'sites', label: 'Sites', ...grp('clients'), items: [
-    { key: 'sites', label: 'Sites', href: '/sites.html', desc: 'Every client’s website as a card: a live picture, its address, when it renews and who can edit.', words: W.sites },
+    { key: 'sites', label: 'Sites', href: '/sites.html', desc: 'Every client’s website as a card: a live picture, its address, when it renews and who can edit.' },
     hid('domains', 'Domains', '/domains.html', 'Every domain your clients use: its status, where it’s registered, and when it expires.'),
     // Oct 2026 audit bug 10: ⌘K "kit" finds the starter kits. Item 166: they live on Sites' Templates tab now, with the templates (before New site, whose words say "kit" too)
     hid('kits', 'Templates and starter kits', '/templates.html', 'Every template and starter kit you saved: what each brings and where it came from. Rename or remove them.'),
@@ -302,23 +243,23 @@ export function buildNav(c: NavContext): NavSection[] {
   // Website — one door to the builder (the builder's own rail has its pages).
   // For an agency at studio level their OWN marketing site is a utility item
   // ("Your website", foot of the sidebar); for a plain owner it is their product.
-  const websiteSection = (label: string): NavSection => ({ key: 'website', label, items: [{ key: 'content', label, href: '/presence.html', desc: WEBSITE_DESC, words: W.sites }, ...websiteSubItems()] });
+  const websiteSection = (label: string): NavSection => ({ key: 'website', label, items: [{ key: 'content', label, href: '/presence.html', desc: WEBSITE_DESC }, ...websiteSubItems()] });
   // Inbox — THE ONE place for what needs you: messages, approvals, notices, leads.
   // Broadcasts ("Send an update") is a button in its toolbar + a ⌘K entry.
   const inboxSec = (): NavSection => ({ key: 'inbox', label: 'Inbox', items: [
-    { key: 'inbox', label: 'Inbox', href: '/inbox.html', desc: 'The one place for everything that needs you — messages, approvals, notices, and new enquiries.', words: W.inbox },
+    { key: 'inbox', label: 'Inbox', href: '/inbox.html', desc: 'The one place for everything that needs you — messages, approvals, notices, and new enquiries.' },
     ...(f.hasRelationship ? [hid('broadcasts', 'Send an update', '/broadcasts.html', 'Send an update (a broadcast) to many customers at once.')] : []),
   ] });
   // To-dos — sales item 85 (Nov 2026): a page of its own, for everything the studio has to do,
   // for anyone (a person, a customer, a deal or nobody). Home's card stays the short version.
   const todosSec = (): NavSection => ({ key: 'todos', label: 'To-dos', items: [
-    { key: 'todos', label: 'To-dos', href: '/todos.html', desc: 'Everything you have to do, for anyone: a person, a customer or a deal. Overdue, today, this week, later.', words: W.todos },
+    { key: 'todos', label: 'To-dos', href: '/todos.html', desc: 'Everything you have to do, for anyone: a person, a customer or a deal. Overdue, today, this week, later.' },
   ] });
   // Customers — the relationship area (internally: the CRM): the roster with its
   // People tab and its + Add button. FIX 6: the item opens the ROSTER
   // (customers.html), never the single-client record; a customer opens crm.html.
   const customersSec = (): NavSection => {
-    const customers: NavItem[] = [{ key: 'customers', label: 'Customers', href: '/customers.html', desc: 'Every customer — each client and the people behind them — with their deal, project, files and messages in one place.', words: W.customers }];
+    const customers: NavItem[] = [{ key: 'customers', label: 'Customers', href: '/customers.html', desc: 'Every customer — each client and the people behind them — with their deal, project, files and messages in one place.' }];
     // Oct 2026 studio audit, change 4: onboarding stays findable from ⌘K ("add",
     // "client", "new") — agency.html opens its Add-a-customer dialog on #add.
     if (studioLevel) customers.push(hid('add_client', 'Add a customer', '/agency.html#add', 'Save a new customer or client. Their website and their portal invite come later, from their profile.'));
@@ -332,7 +273,7 @@ export function buildNav(c: NavContext): NavSection[] {
   // Pipeline — the sales deals, as its own top-level outcome (Phase 1 overhaul:
   // it was a sub-item under Customers, which hid where the money lived).
   const pipelineSec = (): NavSection => ({ key: 'pipeline', label: 'Pipeline', ...grp('sales'), items: [
-    { key: 'pipeline', label: 'Pipeline', href: '/pipeline.html', desc: 'Deals by stage — proposals, agreements and payments move through here.', words: W.pipeline },
+    { key: 'pipeline', label: 'Pipeline', href: '/pipeline.html', desc: 'Deals by stage — proposals, agreements and payments move through here.' },
     // Oct 2026 audit bug 10: ⌘K "billing" lands on money — Pipeline's Outstanding ("who owes you"), never on Customers
     hid('billing', 'Who owes you', '/pipeline.html#outstanding', 'Invoices not paid yet, deposits and payment schedules: money owed to you (billing).'),
     // Prospects — the step before the pipeline (Semrush review item 112). Builder item 799: a tab on
@@ -342,23 +283,23 @@ export function buildNav(c: NavContext): NavSection[] {
   ] });
   // Invoices — sales item 85 (Nov 2026): every invoice sent, with what's owed, overdue and paid.
   const invoicesSec = (): NavSection => ({ key: 'invoices', label: 'Invoices', ...grp('sales'), items: [
-    { key: 'invoices', label: 'Invoices', href: '/invoices.html', desc: 'Every invoice you have sent: what is owed to you, what is overdue, what is paid (billing, money).', words: W.invoices },
+    { key: 'invoices', label: 'Invoices', href: '/invoices.html', desc: 'Every invoice you have sent: what is owed to you, what is overdue, what is paid (billing, money).' },
   ] });
   // Documents — sales item 180 (Nov 22 2026 review): every proposal, estimate and agreement in one list.
   const documentsSec = (): NavSection => ({ key: 'documents', label: 'Documents', ...grp('sales'), items: [
-    { key: 'documents', label: 'Documents', href: '/documents.html', desc: 'Every proposal, estimate and agreement: which are still out, opened, accepted, signed or expired, with Remind.', words: W.documents },
+    { key: 'documents', label: 'Documents', href: '/documents.html', desc: 'Every proposal, estimate and agreement: which are still out, opened, accepted, signed or expired, with Remind.' },
   ] });
   // Projects — the service-delivery area (P2-D): the work you do FOR customers.
-  const projectsSec = (): NavSection => ({ key: 'projects', label: 'Projects', ...grp('clients'), items: [{ key: 'projects', label: 'Projects', href: '/projects.html', words: W.projects }] });
+  const projectsSec = (): NavSection => ({ key: 'projects', label: 'Projects', ...grp('clients'), items: [{ key: 'projects', label: 'Projects', href: '/projects.html' }] });
   // Files — the business library (internally: the DAM). Photos, brand, documents,
   // downloads. Visual Studio ("Make an image") is a button on Files + a ⌘K entry.
   const filesSec = (): NavSection => ({ key: 'files', label: 'Files', ...grp('more'), items: [
-    { key: 'files_all', label: 'Files', href: '/files.html', words: W.files },
+    { key: 'files_all', label: 'Files', href: '/files.html' },
     ...(canDraft(c) ? [hid('files_visual', 'Visual Studio', '/visual-studio.html', 'Make an image for your site or a post.')] : []),
   ] });
   // Analytics — a first-class place for everyone: it was one of the things you could
   // only find by searching at studio level.
-  const analyticsSec = (): NavSection => ({ key: 'analytics', label: 'Analytics', ...grp('more'), items: [{ key: 'analytics', label: 'Analytics', href: '/analytics.html', desc: 'All your numbers — visitors, enquiries, money — in plain English.', words: W.analytics }] });
+  const analyticsSec = (): NavSection => ({ key: 'analytics', label: 'Analytics', ...grp('more'), items: [{ key: 'analytics', label: 'Analytics', href: '/analytics.html', desc: 'All your numbers — visitors, enquiries, money — in plain English.' }] });
 
   if (studioLevel) {
     // Figma frame 1:2: Home · Inbox · To-dos; Clients; Sales; then Files · Analytics
@@ -372,7 +313,7 @@ export function buildNav(c: NavContext): NavSection[] {
     // to its portfolio; with it, Home above IS the studio.
     if (f.hasAgency && !f.hasRelationship) single('studio', 'Studio', '/agency.html');
   } else {
-    if (f.hasBusinessOS) single('today', 'Today', '/today.html', undefined);
+    if (f.hasBusinessOS) single('today', 'Today', '/today.html');
     if (f.hasWebsite) sections.push(websiteSection('Website'));
     if (f.hasRelationship) sections.push(todosSec(), customersSec(), pipelineSec(), invoicesSec(), documentsSec(), projectsSec());
     sections.push(inboxSec());
@@ -389,7 +330,7 @@ export function buildNav(c: NavContext): NavSection[] {
   if (f.hasWebsite && studioLevel) {
     if (c.siteLive) sections.push({ ...websiteSection('Your website'), utility: true });
     else sections.push({ key: 'website', label: 'Your website', utility: true, items: [
-      hid('content', 'Your studio’s own site', '/presence.html', 'Build your studio’s own website on Studio OS, if you want it here. Your clients’ sites are on Sites.', ''),
+      hid('content', 'Your studio’s own site', '/presence.html', 'Build your studio’s own website on Studio OS, if you want it here. Your clients’ sites are on Sites.'),
       ...websiteSubItems(),
     ] });
   }
@@ -399,7 +340,7 @@ export function buildNav(c: NavContext): NavSection[] {
 
   // Settings — one item; Sharing & access, Developer and Health are cards on the
   // page (Billing lives here, per the constitution) and ⌘K entries.
-  const settings: NavItem[] = [{ key: 'settings', label: 'Settings', href: '/settings.html', words: W.settings }];
+  const settings: NavItem[] = [{ key: 'settings', label: 'Settings', href: '/settings.html' }];
   // Oct 2026 audit bug 10: ⌘K "plan" and "team" each find their card on Settings
   // (Plan & billing is the owner's / the studio's own; Team is the studio's seats).
   // Builder item 202: only for whoever Settings shows the plan to (the account's owner; staff see all),
@@ -414,7 +355,7 @@ export function buildNav(c: NavContext): NavSection[] {
   if (f.hasDeveloper && has(c, 'use_developer_mode')) settings.push(hid('developer', 'Developer tools', '/developer.html', 'Your site’s colors and type, your own styles (CSS) and a block of your own HTML.'));   // builder item 165: its plain name
   // Oct 2026 audit change 11: the Health Center's door — a status line on the studio's
   // home for platform staff, and ⌘K "health" finds the page itself (staff only).
-  if (c.isOperator) settings.push(hid('health', 'Health Center', '/admin-health.html', 'Every website’s health, and how Studio OS itself is running.', 'health status platform'));
+  if (c.isOperator) settings.push(hid('health', 'Health Center', '/admin-health.html', 'Every website’s health, and how Studio OS itself is running.'));
   settings.push(passwordItem());   // builder item 804: "password" found nothing
   sections.push({ key: 'settings', label: 'Settings', items: settings, utility: true });
 

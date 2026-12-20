@@ -78,11 +78,14 @@ const itemOf = (nav, key) => nav.flatMap((s) => s.items.map((i) => ({ ...i, sect
   const shell = read('shell.js');
   const a = shell.indexOf('/* search-pure:start'), b = shell.indexOf('/* search-pure:end */');
   ok('shell.js has its search block', a > 0 && b > a);
-  const S = new Function(shell.slice(a, b) + '\nreturn { srMatch, srQuery };')();
+  const S = new Function(shell.slice(a, b) + '\nreturn { srMatch, srQuery, SR_WORDS };')();
   const cd = shell.slice(shell.indexOf('var CREATE_DESTS = ['), shell.indexOf('].map(function (d) { d.href = \'#create:\''));
   const CREATE = new Function(cd.replace('var CREATE_DESTS = ', 'return ') + '];')();
   ok('Create’s actions include Invite someone', CREATE.some((d) => d.create === 'invite' && d.label === 'Invite someone'));
-  const flat = (nav) => nav.flatMap((s) => s.items.map((i) => ({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || '', words: i.words || '' })));
+  // as shell.js flatten() has them: a place's own words, else the shell's for its key
+  const flat = (nav) => nav.flatMap((s) => s.items.map((i) => ({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || '', words: i.words || S.SR_WORDS[i.key] || '' })));
+  const keys = new Set([ctx(), ctx({ scoped: true }), ctx({ isAgency: false }), ctx({ role: 'designer', isAgency: false })].flatMap((c) => N.buildNav(c).flatMap((s) => s.items.map((i) => i.key))));
+  eq('every word list in the shell names a place the menu has', Object.keys(S.SR_WORDS).filter((k) => !keys.has(k)), []);
   const dests = flat(N.buildNav(ctx({ siteLive: false }))).concat(CREATE);
   const first = (q) => S.srMatch(dests, q)[0];
   const firstOf = (q) => (first(q) || {}).label;
