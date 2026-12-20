@@ -28,7 +28,7 @@ import { svc } from '../lib/db.ts';
 import { raiseNotice, clearNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { stripeConfigured, retrieveSubscription, searchInvoicePayments, listSubscriptionPaidInvoices, listLinkCompletedSessions, listRecentRefunds, listRecentDisputes } from './stripe.ts';
 import { syncCharge, syncDispute } from './charge_returns.ts';
-import { applyRetainerSync, recordRetainerCharge, retainerStatusNow, retainerStatusFromStripe, retainerDealsPath, type RetainerState } from './retainers.ts';
+import { applyRetainerSync, recordRetainerCharge, retainerStatusNow, retainerStatusFromStripe, retainerDealsPath, RETAINER_DEALS_PAGE, type RetainerState } from './retainers.ts';
 import { subscriptionPeriodEnd } from './stripe_shape.ts';
 
 const enc = encodeURIComponent;
@@ -119,6 +119,16 @@ async function lastChecked(subjects: string[]): Promise<Map<string, number> | nu
   const r = await svc(`presence_stripe_checks?subject=in.(${subjects.map((s) => `"${s}"`).join(',')})&select=subject,checked_at`).catch(() => ({ ok: false, json: null }));
   if (!r.ok) return null;
   for (const row of rowsOf(r)) out.set(String(row.subject), Date.parse(String(row.checked_at)));
+  return out;
+}
+/** lastChecked, 100 subjects a read (a long list made one address too long to send). null when a read fails. */
+async function lastCheckedAll(subjects: string[]): Promise<Map<string, number> | null> {
+  const out = new Map<string, number>();
+  for (let i = 0; i < subjects.length; i += 100) {
+    const part = await lastChecked(subjects.slice(i, i + 100));
+    if (!part) return null;
+    for (const [k, v] of part) out.set(k, v);
+  }
   return out;
 }
 async function ownerOf(siteId: string): Promise<string> {
@@ -286,10 +296,18 @@ async function checkOneRetainer(deal: any, out: StripeCheckResult): Promise<'sam
 
 async function checkRetainers(out: StripeCheckResult, n: number, nowMs: number): Promise<void> {
   if (n <= 0) return;
-  const q = await svc(retainerDealsPath()).catch(() => ({ ok: false, json: null }));   // the first page; the yearly note (sales item 163) shares this read
-  if (!q.ok) { out.errors++; return; }
-  const deals = rowsOf(q).filter((d) => retainerCheckable(d?.retainer, nowMs));
-  const checked = await lastChecked(deals.map((d) => `retainer:${d.id}`));
+  // Sales item 351 (review L03 #6e): every deal with a retainer, a page at a time, as the yearly note reads them (the
+  // first page is shared with it). It read only the first 100 deals that ever had one, ended ones included, so past
+  // 100 a newer retainer was never checked against Stripe.
+  const deals: any[] = [];
+  for (let off = 0; off < RETAINER_DEALS_PAGE * 20; off += RETAINER_DEALS_PAGE) {
+    const q = await svc(retainerDealsPath(off)).catch(() => ({ ok: false, json: null }));
+    if (!q.ok) { if (off === 0) { out.errors++; return; } break; }
+    const page = rowsOf(q);
+    deals.push(...page.filter((d) => retainerCheckable(d?.retainer, nowMs)));
+    if (page.length < RETAINER_DEALS_PAGE) break;
+  }
+  const checked = await lastCheckedAll(deals.map((d) => `retainer:${d.id}`));
   if (!checked) { out.errors++; return; }
   for (const subject of dueSubjects(deals.map((d) => `retainer:${d.id}`), checked, n, nowMs)) {
     const deal = deals.find((d) => `retainer:${d.id}` === subject);
@@ -420,11 +438,15 @@ export async function runStripeCheck(limits: { invoices?: number; retainers?: nu
 // paid_ref is what tells a second, different payment from Stripe repeating itself.
 async function fillPaidRefs(out: StripeCheckResult, n: number, nowMs: number): Promise<void> {
   if (n <= 0) return;
-  const q = await svc(`presence_invoices?status=eq.paid&paid_ref=eq.&paid_method=eq.&payment_for=is.null&deleted_at=is.null&select=id,paid_at&order=paid_at.asc&limit=${n * 4}`).catch(() => ({ ok: false, json: null }));
+  // Sales item 351 (review L03 opt-g): one clean answer of "no payment" is kept (`paidnone:<id>`), and such an
+  // invoice is never asked about again. It was asked every day for good, and the 20 oldest filled the read, so
+  // newer ones waited behind them. The read takes up to 1,000 (ids and dates only); the marks are read 100 at once.
+  const q = await svc(`presence_invoices?status=eq.paid&paid_ref=eq.&paid_method=eq.&payment_for=is.null&deleted_at=is.null&select=id,paid_at&order=paid_at.asc&limit=1000`).catch(() => ({ ok: false, json: null }));
   if (!q.ok) return;   // before 0188 there is no paid_ref to fill
-  const ids = rowsOf(q).map((x) => String(x.id));
-  const checked = await lastChecked(ids.map((id) => `paidref:${id}`));
+  const all = rowsOf(q).map((x) => String(x.id));
+  const checked = await lastCheckedAll(all.flatMap((id) => [`paidref:${id}`, `paidnone:${id}`]));
   if (!checked) { out.errors++; return; }
+  const ids = all.filter((id) => !checked.has(`paidnone:${id}`));
   for (const subject of dueSubjects(ids.map((id) => `paidref:${id}`), checked, n, nowMs)) {
     const id = subject.slice('paidref:'.length);
     let payments: any[] = [];
@@ -434,5 +456,6 @@ async function fillPaidRefs(out: StripeCheckResult, n: number, nowMs: number): P
     let fixed = false;
     if (ref) { const up = await svc(`presence_invoices?id=eq.${enc(id)}&paid_ref=eq.&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ paid_ref: ref }) }).catch(() => ({ ok: false, json: null })); fixed = !!(up.ok && rowsOf(up).length); }
     if (!(await stamp(subject, fixed ? 'fixed' : 'same', nowMs))) out.errors++;
+    if (!paid.length && !(await stamp(`paidnone:${id}`, 'same', nowMs))) out.errors++;   // Stripe holds no payment for it: asked once
   }
 }

@@ -301,6 +301,92 @@ const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
   ok('350 (L15 #2): a second studio reply within 15 minutes is emailed too (it was never sent)', second.status === 201 && replies.length === 1 && /logo by Friday/.test(replies[0]?.html || ''), JSON.stringify({ status: second.status, subjects: replies.map((m) => m.subject) }));
 }
 
+// ═══ 351 · sweeps that read the oldest N rows across all sites ═══
+const ago = (days) => new Date(Date.now() - days * 86400_000).toISOString();
+const ahead = (hours) => new Date(Date.now() + hours * 3600_000).toISOString();
+const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const uid = (p, i) => `${p}-0000-4000-8000-${String(i).padStart(12, '0')}`;
+const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222-4222-8222-22222222222b';
+{
+  // 03 #1b: the quiet-deal nudge
+  const off = many(120, (i) => ({ id: uid('aaaaaaaa', i), site_id: STUDIO.id, title: `Old deal ${i}`, stage: 'proposal', contact_id: null, converted_client_id: null, deleted_at: null, updated_at: ago(20 - i / 100), next_step_at: null, created_at: ago(40) }));
+  const mine = { id: uid('bbbbbbbb', 1), site_id: SITE_B, title: 'Quiet proposal', stage: 'proposal', contact_id: null, converted_client_id: null, deleted_at: null, updated_at: ago(5), next_step_at: null, created_at: ago(30) };
+  seed({ tables: { presence_sites: [{ id: STUDIO.id, client_id: STUDIO.client_id }, { id: SITE_B, client_id: CLIENT_B }], presence_deals: [...off, mine], presence_settings: [{ site_id: STUDIO.id, deal_nudges: false }, { site_id: SITE_B, deal_nudges: true, deal_nudge_days: 3 }], presence_deal_tasks: [] } });
+  const r = await quiet(() => LC.runDealFollowups(20)); await settle();
+  ok('351 (03 #1b): a quiet deal on a site that turned the nudge on is nudged, though 120 older deals sit on a site with it off (it read the oldest 100 of every site)', r.nudged === 1 && notices().some((n) => n.period.startsWith(`deal:${mine.id}:`)), JSON.stringify(r));
+}
+{
+  // L03 #6c and #13: booking reminders
+  const appt = (i, hours) => ({ id: uid('cccccccc', i), site_id: STUDIO.id, type_name: 'Haircut', status: 'confirmed', slot_start: ahead(hours), slot_end: ahead(hours + 1), slot_start_local: '2026-12-20T09:00', duration_min: 60, price_cents: null, customer_name: `Guest ${i}`, customer_email: `guest${i}@example.org`, updated_at: ago(2), created_at: ago(3) });
+  const reminded = many(55, (i) => appt(i, 10));
+  const ledger = reminded.map((a) => ({ id: crypto.randomUUID(), site_id: STUDIO.id, client_id: STUDIO.client_id, kind: 'booking_reminder', period: `remind:${a.id}:day_before`, status: 'dismissed', headline: 'Reminder sent', body: 'x', created_at: ago(0.1) }));
+  const fresh = appt(99, 12);
+  seed({ notices: ledger, tables: { presence_appointments: [...reminded, fresh] } });
+  const r = await quiet(() => LC.runBookingReminders(50)); await settle();
+  ok('351 (L03 #6c): the 56th booking of the day gets its day-before note (it read the next 50 across every site)', r.reminded === 1 && world.mail.some((m) => m.to === 'guest99@example.org'), JSON.stringify({ r, to: world.mail.map((m) => m.to) }));
+  seed({ tables: { presence_appointments: [fresh] } });
+  db.failMethod.set('presence_plan_notices', 'GET');
+  const crashed = await quiet(() => LC.runBookingReminders(50).then(() => false, () => true));
+  db.failMethod.delete('presence_plan_notices');
+  ok('351 (L03 #13): a failed read of the booking reminders’ own ledger stops the run calmly (it threw)', crashed === false && !world.mail.length);
+}
+{
+  // L03 #6b: "Send it?" about an unsent part
+  const today = '2026-12-19';
+  const old = many(110, (i) => ({ id: uid('dddddddd', i), site_id: STUDIO.id, deal_id: DEAL, title: `Part ${i}`, amount_cents: 10000, purpose: 'service', status: 'open', due_date: '2026-10-01', stripe_url: null, first_sent_at: null, link_gen: 0, processing_since: null, payment_for: null, send_on_due: false, deleted_at: null, created_at: ago(90) }));
+  const asked = old.map((d) => ({ id: crypto.randomUUID(), site_id: STUDIO.id, client_id: STUDIO.client_id, kind: 'deal_followup', period: LC.draftNudgePeriod(d.id, '2026-10-01'), status: 'active', headline: 'x', body: 'x', created_at: ago(60) }));
+  const next = { ...old[0], id: uid('dddddddd', 999), title: 'Part 2 of 2', due_date: '2026-12-20' };
+  seed({ invoices: [...old, next], notices: asked });
+  const r = await quiet(() => LC.runDraftInvoiceNudges(Date.now(), 20)); await settle();
+  ok('351 (L03 #6b): a part due tomorrow is asked about, though 110 older ones were asked already (it read the 100 oldest)', r.raised === 1 && notices().some((n) => n.period === LC.draftNudgePeriod(next.id, '2026-12-20')), JSON.stringify(r) + today);
+}
+{
+  // L05 #8: the 30-day sweep
+  const DS = await import(`${P}/lib/deleted_sweep.ts`);
+  const kept = many(55, (i) => ({ id: uid('eeeeeeee', i), site_id: STUDIO.id, title: `Kept ${i}`, contact_id: null, deleted_at: ago(60 - i / 100), created_at: ago(90) }));
+  const gone = { id: uid('eeeeeeee', 999), site_id: STUDIO.id, title: 'Never billed', contact_id: null, deleted_at: ago(35), created_at: ago(90) };
+  seed({ invoices: kept.map((d, i) => ({ id: uid('ffffffff', i), site_id: STUDIO.id, deal_id: d.id, amount_cents: 100, status: 'paid', deleted_at: null })), tables: { presence_deals: [...kept, gone] } });
+  const r = await quiet(() => DS.runDeletedSweep(new Date().toISOString(), 50));
+  ok('351 (L05 #8): a deleted deal past its 30 days is removed, though 55 older ones must be kept (it read the 50 oldest)', r.deals === 1 && !db.tables.presence_deals.some((d) => d.id === gone.id) && db.tables.presence_deals.length === 55, JSON.stringify(r));
+}
+{
+  // L07 #15: the waiting-booking reminder
+  const OA = await import(`${P}/lib/owner_alerts.ts`);
+  const pend = (i, made) => ({ id: uid('abababab', i), site_id: STUDIO.id, type_name: 'Consult', status: 'pending', slot_start: ahead(72), slot_start_local: '2026-12-22T10:00', customer_name: `Guest ${i}`, customer_email: `g${i}@example.org`, timezone: 'America/Los_Angeles', created_at: made });
+  const older = many(55, (i) => pend(i, ago(4 - i / 100)));
+  const ledger = older.map((a) => ({ id: crypto.randomUUID(), site_id: STUDIO.id, client_id: STUDIO.client_id, kind: 'new_booking', period: `waiting:${a.id}`, status: 'dismissed', headline: 'x', body: 'x', created_at: ago(3) }));
+  const fresh = pend(99, ago(1.2));
+  seed({ notices: ledger, tables: { presence_appointments: [...older, fresh] } });
+  const r = await quiet(() => OA.runBookingWaitingNudges(50)); await settle();
+  ok('351 (L07 #15): a booking waiting since yesterday is reminded, though 55 older ones were (it read the oldest 50)', r.nudged === 1 && notices().some((n) => n.period === `waiting:${fresh.id}`), JSON.stringify(r));
+}
+{
+  // L05 #15e: client reminders
+  const CRM = await import(`${P}/lib/client_reminders.ts`);
+  const PROJ = uid('12121212', 1);
+  const loose = many(60, (i) => ({ id: uid('34343434', i), site_id: STUDIO.id, project_id: null, title: `Loose ${i}`, status: 'todo', client_visible: true, client_action_required: true, deleted_at: null, asked_at: ago(10 - i / 100), created_at: ago(10), last_reminded_at: null }));
+  const real = { id: uid('34343434', 999), site_id: STUDIO.id, project_id: PROJ, title: 'Send us your logo', status: 'todo', client_visible: true, client_action_required: true, deleted_at: null, asked_at: ago(4), created_at: ago(4), last_reminded_at: null };
+  seed({ tables: { presence_tasks: [...loose, real], presence_projects: [{ id: PROJ, site_id: STUDIO.id, status: 'active', client_visible: true, deleted_at: null }] } });
+  await quiet(() => CRM.runClientReminders(50, new Date().toISOString())); await settle();
+  ok('351 (L05 #15e): a client’s to-do on a project is reminded, though 60 older to-dos with no project can never be (it read the 50 oldest)', !!db.tables.presence_tasks.find((t) => t.id === real.id).last_reminded_at, JSON.stringify(db.tables.presence_tasks.find((t) => t.id === real.id)));
+}
+{
+  // L03 #6e and opt-g: the daily Stripe check
+  const SC = await import(`${P}/commerce/stripe_check.ts`);
+  const ended = many(110, (i) => ({ id: uid('56565656', i), site_id: STUDIO.id, title: `Ended ${i}`, contact_id: null, retainer: { status: 'canceled', amount_cents: 10000 }, deleted_at: null, created_at: ago(400 - i) }));
+  const live = { id: uid('56565656', 999), site_id: STUDIO.id, title: 'Monthly care', contact_id: null, retainer: { status: 'active', amount_cents: 1999, interval: 'month', stripe_subscription_id: 'sub_r10live' }, deleted_at: null, created_at: ago(5) };
+  seed({ tables: { presence_deals: [...ended, live], presence_stripe_checks: [] } });
+  await quiet(() => SC.runStripeCheck({ invoices: 0, processing: 0, retainers: 3, receipts: 0, returns: 0, refs: 0 }, Date.now()));
+  ok('351 (L03 #6e): a running retainer is checked against Stripe, though 110 older deals had one that ended (it read the first 100 ever)', world.stripe.some((c) => c.path.includes('sub_r10live')), JSON.stringify(world.stripe.map((c) => c.path).slice(0, 5)));
+  const OLDPAID = uid('78787878', 1);
+  seed({ invoices: [{ id: OLDPAID, site_id: STUDIO.id, deal_id: DEAL, title: 'Old', amount_cents: 5000, purpose: 'service', status: 'paid', paid_ref: '', paid_method: '', payment_for: null, paid_at: '2026-10-01T00:00:00Z', deleted_at: null }], tables: { presence_stripe_checks: [] } });
+  world.stripeAnswer = (method, path) => (method === 'GET' && path.includes('search') ? jres(200, { object: 'search_result', data: [], has_more: false }) : null);
+  await quiet(() => SC.runStripeCheck({ invoices: 0, processing: 0, retainers: 0, receipts: 0, returns: 0, refs: 5 }, Date.now()));
+  await quiet(() => SC.runStripeCheck({ invoices: 0, processing: 0, retainers: 0, receipts: 0, returns: 0, refs: 5 }, Date.now() + 2 * 86400_000));
+  const asks = world.stripe.filter((c) => c.path.includes('search')).length;
+  ok('351 (L03 opt-g): an old paid invoice Stripe holds no payment for is asked about once, not every day', asks === 1, `asked ${asks} times`);
+}
+
 restoreClock();
 const failed = results.filter((x) => !x.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
