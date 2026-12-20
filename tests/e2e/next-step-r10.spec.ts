@@ -175,6 +175,17 @@ test.describe('builder 807: the path and one button that does the job, here', ()
     await expect.poll(() => calls).toEqual(['send']);
   });
 
+  test('Home’s link opens the page on its next step, through the customer’s own address', async ({ page }) => {
+    const rec = record() as { data: Record<string, unknown> };
+    rec.data.canonical = { key: 'client', value: CLIENT };
+    rec.data.identity = { contact_id: CID, deal_id: DEAL, client_id: null, customer_site_id: CLIENT, project_id: null };
+    await installApp(page, { api: { ...API({ stage: 'proposal' }, { proposals: [ACCEPTED], next_job: NEXT.accepted }), '/crm/record': rec } });
+    await page.goto(`/crm.html?deal=${DEAL}&next=1`);   // lib/next_step.ts nextHref
+    await expect(card(page).locator('#nxGo')).toBeFocused();
+    expect(new URL(page.url()).searchParams.get('client')).toBe(CLIENT);
+    await expect.poll(() => new URL(page.url()).searchParams.get('next')).toBeNull();   // once: a reload doesn't jump again
+  });
+
   test('moving the stage by hand is under More, not the page’s button', async ({ page }) => {
     await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [ACCEPTED], next_job: NEXT.accepted }) });
     await page.goto(`/crm.html?deal=${DEAL}`);
