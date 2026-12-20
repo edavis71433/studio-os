@@ -97,3 +97,28 @@ test.describe('builder 808: after paying, the button opens their portal', () => 
     await expect(page.getByRole('link', { name: 'Back to Davis Digital Studio →' })).toBeVisible();
   });
 });
+
+// Sales item 350 (money-r10's server adds `state` to GET /public/pay/thanks): a bank payment that is still
+// settling is on its way, not received; a card payment ('open', confirmed within a minute) and a paid one read as before.
+test.describe('sales 350: a bank payment still on its way', () => {
+  test('processing: on its way, a few business days, a receipt when it lands', async ({ page }) => {
+    await installApp(page, { session: null, api: { '/public/pay/thanks': { data: { ...THANKS, state: 'processing', paid: false } } } });
+    await page.goto(`/payment-success.html?paid=${INV}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Thank you. Your payment is on its way.');
+    await expect(page.locator('#receipt')).toHaveText('Bank payments take a few business days to arrive. You’ll get a receipt by email when it lands.');
+    await expect(page.locator('#sub')).toHaveText('Your invoice shows as paid once it lands. Your Invoices tab will show it too.');
+    await expect(page).toHaveTitle('Payment on its way | Juniper Floral');
+    await expect(page.locator('.pf-big span').first()).toHaveText('On its way');
+  });
+
+  for (const state of ['paid', 'open', undefined]) {
+    test(`${state || 'no state (an older server)'}: received, as before`, async ({ page }) => {
+      await installApp(page, { session: null, api: { '/public/pay/thanks': { data: { ...THANKS, ...(state ? { state, paid: state === 'paid' } : {}) } } } });
+      await page.goto(`/payment-success.html?paid=${INV}`);
+      await expect(page.locator('#amount')).toHaveText('$1,200.00');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Payment received. Thank you.');
+      await expect(page.locator('#receipt')).toHaveText('Receipt sent to m•••@juniperfloral.example.');
+      await expect(page).toHaveTitle('Payment received | Juniper Floral');
+    });
+  }
+});

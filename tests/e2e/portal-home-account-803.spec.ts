@@ -108,7 +108,8 @@ test.describe('builder 803: what needs them first, and what they came to do', ()
     await expect(page.locator('#hero-site')).toBeHidden();
   });
 
-  test('a phone or a tablet: one column, Needs you first, then the jobs, then the website card, the studio’s news, the projects, the studio', async ({ page }) => {
+  // @layout: on a pull request the tablet runs this too (e2e.yml runs only @touch and @layout there)
+  test('a phone or a tablet: one column, Needs you first, then the jobs, then the website card, the studio’s news, the projects, the studio @layout', async ({ page }) => {
     test.skip(wide(), 'one column below 1000px');
     await home(page, { '/client/website-stats': LIVE });
     await expect(page.locator('#home-website .wscard')).toBeVisible();
@@ -216,6 +217,22 @@ test.describe('the bar: Home, Messages, Documents, Ask, Account', () => {
     await expect(page.locator('#askCard')).toBeVisible();
     await expect(page.locator('main, #main').locator('header .sub').first()).toHaveText('Ask a question, or find a quick answer.');
     expect(await top(page, '#askCard')).toBeLessThan(await top(page, '#faqBody'));
+  });
+
+  test('Ask: a question sent on to the studio names the page they came from (ask-r10’s server)', async ({ page }) => {
+    const sent: unknown[] = [];
+    await home(page, {
+      '/client/ask': { data: { on: true, ready: true, left_today: 9, day_limit: 10, reads: 'It reads only what this portal shows you.', never: ['Other clients'], can_send: true, mark: 'Answered by AI. It can be wrong.',
+        mine: [{ id: 'q1', question: 'When is my next invoice due?', answer: null, known: false, outcome: 'unknown', sent: false, at: '2026-12-19T17:00:00Z' }] } },
+      'POST /client/ask/q1/send': (b: unknown) => { sent.push(b); return { data: { ok: true } }; },
+    });
+    await page.locator('#tabnav .tab[data-tab="documents"]').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Documents');
+    await page.locator('#tabnav .tab[data-tab="ask"]').click();
+    await page.locator('#askPast summary').click();
+    await page.getByRole('button', { name: 'Send it to Marlow & Co' }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual({ page: 'Documents' });
   });
 
   test('Account: the sign-in first, then the people, the phone and the pack', async ({ page }) => {

@@ -3091,7 +3091,7 @@ function openHandover(){
   d.innerHTML=`<form method="dialog"><h2 id="hoH" tabindex="-1">Hand-over pack for ${esc(name)}</h2><p class="hosub">Everything they need if they move on, in one download. Making it changes nothing: their site stays live until you pause it.</p>
     <ul>${HO_ITEMS.map(([i,t,s])=>`<li><span class="hoic" aria-hidden="true">${hoIco(i)}</span><div><b>${esc(t)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>
     <p class="hoerr" id="hoErr" role="alert" hidden></p>
-    <div class="hofoot"><span class="note">The email asks them to sign in and download it from Help in their portal.</span><button type="button" class="abtn" id="hoMail">Email them a link</button><button type="button" class="abtn primary" id="hoGet">Download the pack</button></div></form>`;
+    <div class="hofoot"><span class="note">The email asks them to sign in and download it from Account in their portal.</span><button type="button" class="abtn" id="hoMail">Email them a link</button><button type="button" class="abtn primary" id="hoGet">Download the pack</button></div></form>`;
   const err=(m)=>{const e=$('hoErr');e.textContent=m;e.hidden=false;};
   $('hoGet').addEventListener('click',async()=>{
     const b=$('hoGet');b.disabled=true;b.textContent='Gathering everything…';$('hoErr').hidden=true;
@@ -3109,7 +3109,7 @@ function openHandover(){
     const r=await api('/handover/notify','POST',{});
     b.disabled=false;
     if(!r.ok)return err((r.body&&r.body.message)||'That email didn’t go out. Try again.');
-    d.close();toast('Sent to '+((r.body&&r.body.data&&r.body.data.to)||'them')+'. They download it from Help in their portal.','ok');
+    d.close();toast('Sent to '+((r.body&&r.body.data&&r.body.data.to)||'them')+'. They download it from Account in their portal.','ok');   // builder 803: the pack is on the portal's Account page
   });
   d.showModal();$('hoH').focus();   // the top of the dialog, read out first, on a phone too
 }

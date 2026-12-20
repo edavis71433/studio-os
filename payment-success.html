@@ -61,6 +61,10 @@
       return (who ? who + ' is told right away, and your' : 'Your') + ' invoice shows as paid as soon as Stripe confirms it, usually within a minute.' +
         (signin ? ' Your Invoices tab will show it too.' : ' There’s nothing else to do.');
     }
+    // Sales item 350 (money-r10's server, GET /public/pay/thanks state): a bank payment still settling is on its
+    // way, not received. It takes a few business days; 'paid' and 'open' (a card, confirmed within a minute) read as before.
+    var settling = false;
+    function settlingWords(signin) { return 'Your invoice shows as paid once it lands.' + (signin ? ' Your Invoices tab will show it too.' : ' There’s nothing else to do.'); }
     if (q.get('kind') === 'audit' && PF) PF.paint({ name: 'Davis Digital Studio' });   // an audit buyer is the platform's own customer
     (function () {
       var id = q.get('paid') || '';
@@ -72,8 +76,8 @@
       cta.hidden = !remembered;   // a remembered studio was left by a sign-in, so this payer has one
       var paintWords = function (signin) {
         var who = studioName();
-        if (who) document.title = 'Payment received | ' + who;
-        $('sub').textContent = paidWords(who, signin || signedInHere);
+        if (who || settling) document.title = (settling ? 'Payment on its way' : 'Payment received') + (who ? ' | ' + who : '');
+        $('sub').textContent = settling ? settlingWords(signin || signedInHere) : paidWords(who, signin || signedInHere);
         cta.hidden = !(signin || signedInHere);   // signed in here, they have a portal whatever the answer
       };
       paintWords(remembered);
@@ -91,6 +95,12 @@
             $('facts').hidden = false;
           }
           $('receipt').textContent = typeof d.receipt_to === 'string' && d.receipt_to ? 'Receipt sent to ' + d.receipt_to + '.' : 'You’ll get a receipt by email.';
+          if (d.state === 'processing') {   // sales item 350: on its way, not received
+            settling = true;
+            $('h').textContent = 'Thank you. Your payment is on its way.';
+            $('receipt').textContent = 'Bank payments take a few business days to arrive. You’ll get a receipt by email when it lands.';
+            var big = $('facts').querySelector('.pf-big span'); if (big) big.textContent = 'On its way';
+          }
           paintWords(d.signin === true);
         })
         .catch(function () { /* the page already reads fine without the answer */ });

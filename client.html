@@ -1362,6 +1362,8 @@ function setActiveTab(tab){const nav=$('tabnav');if(!nav)return;nav.querySelecto
 // console's own wrap class (renderMessages re-adds it for the split view).
 function setWide(on){try{document.body.classList.toggle('wide',!!on);document.body.classList.remove('msgsview');document.body.classList.remove('homeview');}catch(_){}}
 let TWO_STEP_FOCUS=false;   // item 487: Account opened from the sign-in page's "Turn it back on"
+let LAST_SHOWN='',ASK_FROM='';   // the tab shown last, and the one Ask was opened from ('' when Ask was the first page)
+const ASK_FROM_WORDS={home:'Home',messages:'Messages',documents:'Documents',account:'Account'};
 function showTab(tab){
   const named=String(tab||'');tab=tabOf(named);
   if(named==='two-step')TWO_STEP_FOCUS=true;
@@ -1369,6 +1371,8 @@ function showTab(tab){
   if(PORTAL.persona!=='client'&&(tab==='messages'||tab==='ask'))tab='account';   // item 355: a reviewer's other doors open their account
   if(tab==='documents')SHELF_CAT=SHELF_FROM_TAB[named]||'all';   // the tab itself opens on All; an old name opens its filter
   VIEW_SEQ++;   // this tab owns #main now — invalidate any in-flight view render
+  if(tab==='ask'&&LAST_SHOWN!=='ask')ASK_FROM=LAST_SHOWN;   // ask-r10: a question sent on from Ask names the page they came from
+  LAST_SHOWN=tab;
   CURRENT_TAB=tab;setActiveTab(tab);setWide(false);try{window.scrollTo(0,0);}catch(_){}
   try{document.title=({home:'Home',messages:'Messages',documents:'Documents',ask:'Ask',account:'Account'}[tab]||'Home')+' — '+studioBrand();}catch(_){}   // the walk found "Your updates" on every tab
   if(tab==='messages')return renderMessages();
@@ -3812,7 +3816,8 @@ function wireAskSend(root){
       const id=b.getAttribute('data-asksend');const row=b.closest('.askans');const err=row&&row.querySelector('.askerr');
       if(err)err.hidden=true;
       const was=b.textContent;b.disabled=true;b.textContent='Sending…';
-      const r=await api('/client/ask/'+encodeURIComponent(id)+'/send','POST',{});
+      const from=ASK_FROM_WORDS[ASK_FROM]||'';   // ask-r10: "Sent from Ask a question in my portal, on the Documents page."
+      const r=await api('/client/ask/'+encodeURIComponent(id)+'/send','POST',from?{page:from}:{});
       if(!r.ok){b.disabled=false;b.textContent=was;if(err){err.textContent=(r.body&&r.body.message)||'That didn’t go through. Try again in a moment.';err.hidden=false;}return;}
       const to=askTo();
       const done=document.createElement('div');
