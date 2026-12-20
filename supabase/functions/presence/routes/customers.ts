@@ -154,7 +154,7 @@ export async function websiteFactsFor(clientId: string, principal: Principal): P
   if (!q.ok || !Array.isArray(q.json)) throw new Error('read failed');
   const ws = (q.json[0] || null) as { id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null } | null;
   const elsewhere = ws && ws.edition === 'monitor' ? await elsewhereAddress(ws.id) : '';
-  const am = ws && principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+  const am = ws ? await studioMember(principal).catch(() => null) : null;   // builder 784a (PR 711): the studio the person chose, never the token alone
   const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
   return { state: websiteState(ws, elsewhere), live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' };
 }
