@@ -182,17 +182,22 @@ test.describe('builder 803: what needs them first, and what they came to do', ()
     await expect(page.locator('#fchoose')).toBeFocused();
   });
 
-  test('light and dark: Home and the change page pass axe', async ({ page }) => {
-    for (const scheme of ['light', 'dark'] as const) {
+  // one page and one scheme a test: four axe passes in one test ran past 30 s on a busy machine
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`${scheme}: Home passes axe`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await home(page, { '/client/website-stats': LIVE });
       await page.waitForLoadState('networkidle');
       await axe(page);
+    });
+    test(`${scheme}: the change page passes axe`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await home(page);
       await page.locator('#do-change').click();
       await expect(page.locator('#chg-body')).toBeVisible();
       await axe(page);
-    }
-  });
+    });
+  }
 });
 
 test.describe('the bar: Home, Messages, Documents, Ask, Account', () => {
@@ -275,18 +280,16 @@ test.describe('the bar: Home, Messages, Documents, Ask, Account', () => {
     await expect(page.locator('#sec-people, #packCard')).toHaveCount(0);
   });
 
-  test('light and dark: Ask and Account pass axe', async ({ page }) => {
-    for (const scheme of ['light', 'dark'] as const) {
+  for (const scheme of ['light', 'dark'] as const) for (const t of ['ask', 'account']) {
+    test(`${scheme}: ${t === 'ask' ? 'Ask' : 'Account'} passes axe`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await home(page);
-      for (const t of ['ask', 'account']) {
-        await page.locator(`#tabnav .tab[data-tab="${t}"]`).click();
-        await expect(page.getByRole('heading', { level: 1 })).toHaveText(t === 'ask' ? 'Ask' : 'Account');
-        await page.waitForLoadState('networkidle');
-        await axe(page);
-      }
-    }
-  });
+      await page.locator(`#tabnav .tab[data-tab="${t}"]`).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t === 'ask' ? 'Ask' : 'Account');
+      await page.waitForLoadState('networkidle');
+      await axe(page);
+    });
+  }
 });
 
 test.describe('signing out', () => {

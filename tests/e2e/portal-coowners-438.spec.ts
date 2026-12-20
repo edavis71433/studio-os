@@ -134,7 +134,7 @@ test('in a studio’s preview, the card says its list isn’t shown there, and n
   page.on('request', (r) => { if (/\/functions\/v1\/presence\/portal\/members/.test(r.url())) asked.push(r.method()); });
   const SITE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
   await installApp(page, { api: { ...API, '/portal/context': { data: { ...CTX.data, preview: { site_id: SITE, name: 'Harbor Dental', email: 'maria@harbor.example' } } } } });
-  await page.goto(`/client.html?preview=${SITE}&back=%2Fclient-portal.html#help`);
+  await page.goto(`/client.html?preview=${SITE}&back=%2Fclient-portal.html#account`);   // builder 803: People on your account is on Account
   await expect(page.locator('#pvbar')).toContainText('You’re seeing Harbor Dental’s portal');
   const people = page.locator('#sec-people');
   await expect(people.getByRole('heading', { name: 'People on your account' })).toBeVisible();

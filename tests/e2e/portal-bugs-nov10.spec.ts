@@ -439,12 +439,12 @@ test.describe('the live walk — what a client sees', () => {
     await expect(page.locator('#main h1')).toHaveText('Project questionnaire');
   });
 
-  test('Help: no articles yet → the basics, searchable — never an empty box', async ({ page }) => {
+  test('Ask: no articles yet → the basics, searchable — never an empty box', async ({ page }) => {
     await installApp(page, { api: { ...CLIENT_API, '/client/faq': { data: { html: '', faq: { items: [] } } } } });
     await page.goto('/client.html');
-    await tab(page, 'help');
+    await tab(page, 'ask');   // builder 803: Help became Ask
     await expect(page.locator('#faqStarter')).toHaveCount(0);   // item 352: no "hasn’t added" line; the basics simply are the answers
-    await expect(page.locator('#faqBody .faq-item')).toHaveCount(5);
+    await expect(page.locator('#faqBody .faq-item')).toHaveCount(7);   // builder 803: two more
     await page.locator('#faqSearch').fill('password');
     await expect(page.locator('#faqBody .faq-item:visible')).toHaveCount(1);
     await expect(page.locator('#faqBody .faq-item:visible summary')).toHaveText('How do I change my password?');
