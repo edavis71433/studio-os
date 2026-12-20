@@ -254,7 +254,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (method === 'POST') { const rows = (Array.isArray(body) ? body : [body]).map((r, n) => ({ id: `${table}-${(T[table] || []).length + n + 1}`, ...r })); (T[table] = T[table] || []).push(...rows); return reply(rows, 201); }
   return reply([]);
 };
-const asMember = (over = {}) => ({ agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, ...over });
+const asMember = (over = {}) => ({ agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', home_site_id: OWN, branding: {}, ...over });
 const PRINCIPAL = { kind: 'client', userId: UID, email: 'eric@studio.example' };
 async function call(member, method, route, body, { jwt = 'jwt-studio', principal = PRINCIPAL } = {}) {
   const req = new Request('http://stub.local/functions/v1/presence' + route, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': jwt } });
@@ -280,7 +280,9 @@ async function call(member, method, route, body, { jwt = 'jwt-studio', principal
   ok('sites: a view-only member reads the page but isn\'t offered Duplicate, nor a door into a client', ro.status === 200 && ro.body.can_duplicate === false && ro.body.can_open === false && r.body.can_open === true);
   const roS1 = ro.body.data.find((x) => x.site_id === S1);
   ok('sites: …and, unable to open a client, doesn\'t get the client\'s own people by name (the studio\'s team stays named)', roS1.team.filter((m) => m.side === 'client').every((m) => m.who === 'Someone on their side' && m.email === '') && roS1.team.filter((m) => m.side === 'client').length === 2 && roS1.team.some((m) => m.email === 'eric@studio.example'));
-  const noOwn = await call(asMember(), 'GET', '/agency/sites', null, { jwt: 'jwt-nobody' });
+  // privacy-r10: the studio's own site comes from the studio (its home on record, else its one certain site), never
+  // from whoever is asking; a studio with neither has no site to keep pins on
+  const noOwn = await call(asMember({ home_site_id: null }), 'GET', '/agency/sites', null, { jwt: 'jwt-nobody' });
   ok('sites: with no studio site to keep pins on, Pin isn\'t offered', noOwn.status === 200 && noOwn.body.can_pin === false && noOwn.body.data.length === 4);
   // builder item 53: who owns each site, said on the card, and the studio's role said once
   ok('owners: each card names its owner (the contact holds no name here, so the email)', by[S1].owner && by[S1].owner.email === 'owner@bistro.example' && by[S1].owner.name === 'owner@bistro.example');
@@ -306,7 +308,7 @@ async function call(member, method, route, body, { jwt = 'jwt-studio', principal
   ok('pin: unpinning answers an empty list and leaves the other member\'s pin', off.status === 200 && off.body.data.pins.length === 0 && JSON.parse(T.presence_sales_templates[0].body)[PAT].join(',') === S1);
   ok('pin: "pinned" must be true or false', (await call(asMember(), 'PUT', `/agency/sites/${S1}/pin`, { pinned: 'yes' })).status === 400);
   ok('pin: a site that isn\'t yours (or is archived) is not found', (await call(asMember(), 'PUT', `/agency/sites/${STRANGER}/pin`, { pinned: true })).status === 404 && (await call(asMember(), 'PUT', `/agency/sites/${ARCH}/pin`, { pinned: true })).status === 404);
-  ok('pin: no studio site → an honest 409, nothing written', (await call(asMember(), 'PUT', `/agency/sites/${S1}/pin`, { pinned: true }, { jwt: 'jwt-nobody' })).status === 409);
+  ok('pin: no studio site → an honest 409, nothing written', (await call(asMember({ home_site_id: null }), 'PUT', `/agency/sites/${S1}/pin`, { pinned: true }, { jwt: 'jwt-nobody' })).status === 409);
   ok('pin: the reserved name stays out of the templates list (it is in RESERVED_NAMES)', Object.values(RESERVED_NAMES).includes('__site_pins__'));
 }
 
