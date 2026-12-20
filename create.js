@@ -332,7 +332,8 @@
     if (k === 'team') return '/settings.html#team';
     if (k === 'business') return CLIENT ? '/sharing.html?client=' + encodeURIComponent(CLIENT.site_id) : '/sharing.html';
     if (CLIENT) return '/crm.html?client=' + encodeURIComponent(CLIENT.site_id) + '&invite=1';
-    if (row && row.site_id) return '/crm.html?client=' + encodeURIComponent(row.site_id) + '&invite=1';
+    // review of PR 715: a client already in their portal has no invite to open, so their page opens as it is
+    if (row && row.site_id) return '/crm.html?client=' + encodeURIComponent(row.site_id) + (row.state === 'joined' ? '' : '&invite=1');
     if (row && row.client_id) return '/crm.html?client_id=' + encodeURIComponent(row.client_id) + '&invite=1';
     return '/client-portal.html';
   }
@@ -368,7 +369,7 @@
   }
   // which client, from the same list the Client portal page shows (GET /agency/portal/overview):
   // the studio's clients with where each stands, and the customers with no portal yet
-  var PORTAL_STATE = { none: 'Not invited yet', waiting: 'Invited, hasn’t signed in yet', expired: 'Their invite ran out', joined: 'In their portal' };
+  var PORTAL_STATE = { none: 'Not invited yet', waiting: 'Invited, hasn’t signed in yet', expired: 'Their invite ran out', joined: 'In their portal already' };
   function pickPortalClient() {
     mode = 'invite-portal';
     show('menu');
@@ -377,7 +378,7 @@
       '<div class="cr-menu cr-inv" tabindex="-1">' +
         (tiles ? '<div class="cr-grab" aria-hidden="true"></div>' : '') +
         '<h2 id="dds-cr-title" class="cr-h">Which client?</h2>' +
-        '<p class="cr-else" id="cr-inv-q">Their page opens with Invite to their portal ready. Nothing is sent until you press Send.</p>' +
+        '<p class="cr-else" id="cr-inv-q">Their page opens at their portal invite. Nothing is sent until you press Send.</p>' +
         '<input id="cr-inv-find" class="cr-in" type="search" autocomplete="off" spellcheck="false" placeholder="Type a client’s name…" aria-label="Find a client" aria-controls="cr-inv-list">' +
         '<div class="cr-hint" id="cr-inv-hint" role="status">Loading your clients…</div>' +
         '<div id="cr-inv-list" class="cr-list" role="list" aria-label="Your clients"></div>' +

@@ -316,7 +316,10 @@ test.describe('Create › Invite someone (builder 801)', () => {
     await expect(page.locator('#dds-cr #dds-cr-title')).toHaveText('Which client?');
     const rows = page.locator('#dds-cr .cr-opt-row');
     await expect(rows.locator('b')).toHaveText(['Joe’s Plumbing', 'Harbor Bakery', 'Quill Books']);
-    await expect(rows.locator('small')).toHaveText(['Not invited yet', 'In their portal', 'Not invited yet']);
+    await expect(rows.locator('small')).toHaveText(['Not invited yet', 'In their portal already', 'Not invited yet']);
+    // review of PR 715: one already in their portal has no invite to open; their page opens as it is
+    await expect(rows.nth(1)).toHaveAttribute('href', '/crm.html?client=bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb');
+    await expect(rows.first()).toHaveAttribute('href', `/crm.html?client=${CLIENT}&invite=1`);
     await page.locator('#cr-inv-find').fill('quill');
     await expect(rows).toHaveCount(1);
     await rows.first().click();
