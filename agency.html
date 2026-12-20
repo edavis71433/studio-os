@@ -39,7 +39,6 @@
   .lsec h2{font-size:16px;font-weight:600;letter-spacing:-.005em;margin:0;flex:1 1 auto;min-width:0}
   .lsec + .lmeta{margin:0 0 var(--dds-s4,16px)}
   .lsec .allc{font-size:13.5px;font-weight:600;color:var(--p);text-decoration:none;white-space:nowrap}   /* sales item 91: All customers → */
-  .hchip.start{background:#fff;color:#3d2185;border-color:#fff;font-weight:600;text-decoration:none;cursor:pointer}
   #needsEmpty .firsts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
   #needsEmpty .firsts .btn{text-decoration:none;display:inline-flex;align-items:center;min-height:40px}
   .lbtn{flex:0 0 auto;font:inherit;border:none;background:none;color:var(--soft);font-size:15px;border-radius:var(--dds-r,8px);padding:var(--dds-s1,4px) var(--dds-s2,8px);cursor:pointer}
@@ -135,25 +134,18 @@
   .need .qmore{margin:var(--dds-s2,8px) 0 0}
   .linkbtn{font:inherit;font-size:12.5px;font-weight:500;color:var(--p);background:none;border:none;padding:0;cursor:pointer}
   .linkbtn:hover{text-decoration:underline}
-  /* sales item 105: the setup strip under the greeting */
-  .setup{margin:0 0 16px;padding:18px 20px 20px;border-radius:18px;border:1px solid color-mix(in srgb,var(--p) 22%,var(--line));background:linear-gradient(135deg,var(--p-soft),var(--card) 70%);box-shadow:var(--shadow)}
-  .setup .shead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-  .setup h2{margin:0;font-size:19px;font-weight:700;color:var(--ink)}
-  .setup .sprog{font-size:12.5px;font-weight:600;color:var(--p);background:var(--card);border-radius:999px;padding:3px 10px}
-  .setup .sbar{flex:0 1 160px;height:8px;border-radius:4px;background:color-mix(in srgb,var(--p) 18%,transparent);overflow:hidden}
-  .setup .sbar span{display:block;height:100%;background:var(--p);border-radius:4px}
-  .setup .shide{margin-left:auto;font-size:13px;color:var(--soft);min-height:44px;padding:0 6px}
-  .setup .ssteps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-  .setup .sstep{display:flex;flex-direction:column;gap:6px;align-items:flex-start;background:var(--card);border:1px solid color-mix(in srgb,var(--p) 25%,var(--line));border-radius:14px;padding:12px 14px}
-  .setup .sstep.done{border-color:var(--line);opacity:.85}
-  .setup .smark{width:28px;height:28px;border-radius:999px;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--p-soft);color:var(--p)}
-  .setup .sstep.done .smark{background:var(--good-soft,#e6f5ec);color:var(--good,#11744a)}
-  .setup .smark svg{width:14px;height:14px}
-  .setup .sstep b{font-size:14px;color:var(--ink)}
-  .setup .swhy{font-size:12.5px;color:var(--soft);line-height:1.4;flex:1 1 auto}
-  .setup .sdone{font-size:12.5px;font-weight:600;color:var(--good,#11744a)}
-  .setup .sstep .btn{font-size:13px;padding:8px 14px;min-height:40px;display:inline-flex;align-items:center;text-decoration:none}
-  @media (max-width:640px){.setup{padding:16px}.setup .shead{gap:8px;margin-bottom:12px}.setup h2{font-size:17px}.setup .sbar{display:none}.setup .ssteps{grid-template-columns:1fr;gap:8px}.setup .sstep{flex-direction:row;flex-wrap:wrap;align-items:center}.setup .sstep b{flex:1 1 50%}.setup .swhy{flex:1 1 100%;order:3;margin-left:38px}.setup .sstep .btn,.setup .sdone{order:2}.setup .sstep.done{padding:8px 12px}.setup .sstep.done .swhy{display:none}}   /* a phone: the count says how far, a done step is one line */
+  /* sales item 105, builder 802 (round ten): Finish setting up, the next three steps, in the column beside Needs you */
+  .setup .shead{display:flex;align-items:center;gap:10px}
+  .setup h2{margin:0;font-size:18px;font-weight:650;color:var(--ink);flex:1 1 auto}
+  .setup .shide{font-size:13px;color:var(--soft);min-height:44px;padding:0 6px}
+  .setup .snext{font-size:13.5px;color:var(--soft);margin:2px 0 8px}
+  .setup .slist{list-style:none;margin:0;padding:0}
+  .setup .slist a{display:flex;align-items:flex-start;gap:12px;padding:9px 0;min-height:44px;box-sizing:border-box;color:var(--ink);text-decoration:none;border-radius:var(--dds-r,8px)}
+  .setup .slist a:hover b{color:var(--p)}
+  .setup .slist a:focus-visible{outline:2px solid var(--p);outline-offset:2px}
+  .setup .sdot{width:18px;height:18px;margin-top:2px;border-radius:50%;border:2px solid var(--dds-line-strong,#cfcadb);flex:0 0 auto;box-sizing:border-box}
+  .setup .slist b{display:block;font-size:15px;font-weight:600}
+  .setup .swhy{display:block;font-size:12.5px;color:var(--soft);line-height:1.4;margin-top:1px}
   .need .pnote{font-size:12px;color:var(--faint);margin:var(--dds-s2,8px) 0 0}
   .need .qold{font-size:12.5px;color:var(--soft);margin:0 0 var(--dds-s2,8px)}   /* item 96: the over-a-month line and its Clear */
   /* status words on the roster: Needs you · Archived · else the one live rule's (Live · Not live yet · Offline · Not answering · Paused · Hosted elsewhere) */
@@ -292,27 +284,6 @@
   .btn{background:var(--dds-grad-btn);color:var(--dds-on-p,#fff);border-radius:999px;font-weight:600;padding:9px 18px;box-shadow:0 6px 16px -8px color-mix(in srgb,var(--p) 70%,transparent)}
   .btn.ghost{background:var(--card);border:1px solid var(--dds-line-strong,#d6d4e2);color:var(--ink);box-shadow:none}
   .btn:focus-visible{outline:2px solid var(--p);outline-offset:2px}
-  /* the greeting */
-  .top.hero{position:relative;display:block;background:var(--dds-grad);color:#fff;border-radius:var(--dds-r-xl,20px);padding:24px 28px 22px;margin-bottom:var(--dds-s6,24px);overflow:hidden;box-shadow:0 22px 44px -24px rgba(74,44,140,.7)}
-  .top.hero::before{content:"";position:absolute;right:-90px;top:-120px;width:340px;height:340px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,255,255,.20),rgba(255,255,255,0));pointer-events:none}
-  .hero .hrow{position:relative;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .hero .brand{font-family:var(--sans);font-size:13.5px;font-weight:600;color:#fff}
-  .hero .rolebadge{background:rgba(255,255,255,.16);color:#fff;font-size:12px;padding:3px 10px}
-  .hero .hi{position:relative;font-family:var(--serif);font-weight:600;font-size:36px;line-height:1.08;letter-spacing:-.02em;margin:14px 0 6px;color:#fff}
-  .hero .hsub{position:relative;font-size:14px;color:rgba(255,255,255,.9)}
-  .hero .hchips{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--dds-s2,8px);margin-top:var(--dds-s4,16px)}
-  .hero .hchips:empty{display:none}
-  .hchip{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:6px 13px;text-decoration:none;white-space:nowrap}
-  a.hchip:hover{background:rgba(255,255,255,.26)}
-  .hchip .hn{font-weight:700}
-  .hgo{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#3d2185;background:#fff;border-radius:999px;padding:7px 15px;text-decoration:none;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-  .hgo:hover{background:#f3eefe}
-  .hero a:focus-visible,.hero button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-  @media (max-width:759px){
-    .top.hero{padding:20px 18px 18px;border-radius:var(--dds-r-lg,16px)}
-    .hero .hi{font-size:28px;margin-top:10px}
-    .hchip,.hgo{min-height:44px}
-  }
   /* section headings read as headings now */
   .qhead{font-size:16px;color:var(--ink);font-weight:600;letter-spacing:-.005em;margin:0 0 var(--dds-s3,12px)}
   .numbers .nhead .qhead{margin-bottom:var(--dds-s3,12px)}
@@ -376,29 +347,10 @@
   .search{border-radius:999px;padding-left:18px}
 
   /* ══ The bold redesign of Home (sales list item 70, Nov 2026) ══════════════
-     The greeting and a Today card side by side; then one list with tabs (Needs
-     you · My to-dos · Waiting on them · Snoozed), each row with its own verb and
-     Snooze and Done; "Go through them" shows the list one at a time. */
-  #top.has-today .tgrid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:var(--dds-s4,16px);align-items:stretch;margin-bottom:var(--dds-s5,20px)}
-  #top.has-today .top.hero{margin-bottom:0}
-  @media (max-width:1099px){#top.has-today .tgrid{grid-template-columns:1fr}}
-  @media (max-width:760px){#top .todaycard{display:none}}
-  .hero .hrow .hdate{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.78)}
-  .hero .hrow .sep{color:rgba(255,255,255,.5)}
-  .hero .hi{margin-top:10px}
-  button.hchip{font:inherit;font-size:13px;cursor:pointer}
-  button.hchip:hover{background:rgba(255,255,255,.26)}
-  .hchip[aria-pressed="true"]{background:#fff;color:#3d2185;border-color:#fff}
-  button.hgo{font:inherit;font-size:14px;font-weight:650;border:0;cursor:pointer;padding:10px 20px;box-shadow:0 10px 24px -12px rgba(0,0,0,.5)}
-  .todaycard{background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-xl,20px);box-shadow:var(--shadow);padding:18px 20px;display:flex;flex-direction:column;gap:6px;min-width:0}
-  .todaycard h2{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:650;margin:0 0 6px}
-  .todaycard h2 svg{width:18px;height:18px;stroke:var(--p);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-  .todaycard a{display:flex;gap:12px;align-items:baseline;font-size:13px;color:var(--ink);text-decoration:none;padding:5px 0;line-height:1.35}
-  .todaycard a:hover .tt{color:var(--p)}
-  .todaycard .tw{flex:0 0 56px;font-weight:600;color:var(--p);font-size:12.5px}
-  .todaycard .tw.late{color:var(--bad)}
-  .todaycard .tt{min-width:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-  .todaycard .tq{font-size:13px;color:var(--soft);margin:2px 0 0}
+     One list with tabs (Needs you · My to-dos · Waiting on them · Snoozed), each
+     row with its own verb and Snooze and Done; "Go through them" shows the list
+     one at a time. (Round ten: the greeting card and Today's card gave way to
+     the "What do you need to do?" box and the column beside the list.) */
   /* the list */
   .qcard{background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-xl,20px);box-shadow:var(--shadow);padding:12px 20px 14px}
   .qbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:2px 0 10px;border-bottom:1px solid var(--line)}
@@ -434,10 +386,7 @@
   .need a.rowact.primary{background:var(--dds-grad-btn,var(--p));color:var(--dds-on-p,#fff);border-color:transparent;box-shadow:0 8px 18px -10px color-mix(in srgb,var(--p) 85%,transparent)}
   .need .row .until{font-size:12.5px;color:var(--soft);white-space:nowrap}
   @media (max-width:760px){
-    /* a phone's greeting is the greeting, the count and Go through them (the list is right below) */
-    .hero .hrow .rolebadge,.hero .hchips button.hchip{display:none}
-    .hero .hchips{margin-top:14px}
-    button.hgo{width:100%;justify-content:center;min-height:48px}
+    /* a phone: the list keeps each row's verb; Snooze and Done live in Go through them, under the rows */
     .qtabs{display:flex;width:100%;box-sizing:border-box}
     .qtabs [role=tab]{flex:1 0 auto;padding:7px 6px;font-size:12.5px}   /* the tabs grow into any spare room; tight padding keeps "My to-dos" and its neighbours on a 375px phone */
     .need .t .what{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -501,6 +450,65 @@
     .fswipe{display:block;margin-top:auto}
   }
   @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .need a.rowact.primary,:root:not([data-theme="light"]) .facts .fgo{color:var(--dds-on-p,#171320)}}
+
+  /* ══ Round ten (builder 806, 802, 812; Figma 1:2 and 2:310, Eric's yes Dec 15) ═══════════
+     "What do you need to do?" first, then the one list of what needs you, and beside it what is
+     owed and the next three set-up steps. The numbers, the pipeline and the customers follow. */
+  .hbox{margin:0 0 var(--dds-s5,20px);padding:28px 32px 26px;border:0;border-radius:var(--dds-r-xl,20px);background:var(--dds-grad,#4a2c8c);color:#fff;box-shadow:0 22px 44px -24px rgba(74,44,140,.7)}
+  .hbox h2{font-family:var(--serif);font-weight:600;font-size:34px;line-height:1.15;letter-spacing:-.015em;color:#fff;margin:0 0 18px}
+  .hbox .askbox{display:flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:6px 6px 6px 18px}
+  .hbox .askbox:focus-within{outline:2px solid #fff;outline-offset:3px}
+  .hbox .askbox svg{flex:0 0 auto;width:20px;height:20px;fill:none;stroke:#55526a;stroke-width:2;stroke-linecap:round}
+  .hbox .askbox input{flex:1;min-width:0;border:0;background:transparent;padding:10px 4px;font-family:inherit;font-size:16px;color:#171522}
+  .hbox .askbox input::placeholder{color:#69667d}
+  .hbox .askbox input:focus{outline:none;border:0}
+  .hbox .askbox button{flex:0 0 auto;font:inherit;font-size:15px;font-weight:600;border:0;border-radius:999px;background:#6d3fd4;color:#fff;padding:0 20px;min-height:44px;cursor:pointer}
+  .hbox .askbox button:hover{background:#5b32bd}
+  .hbox .askbox button:focus-visible{outline:2px solid #3d2185;outline-offset:2px}
+  .hbox .hsugg{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+  .hbox .hsugg button{font:inherit;font-size:14px;font-weight:500;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);border-radius:999px;padding:8px 16px;min-height:40px;cursor:pointer}
+  .hbox .hsugg button:hover{background:rgba(255,255,255,.26)}
+  .hbox .hsugg button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .hbox .answer:not(:empty){margin-top:16px;background:var(--card);color:var(--ink)}
+  .hbox .hstart{display:inline-flex;align-items:center;min-height:44px;margin-top:14px;font-size:14px;font-weight:600;color:#3d2185;background:#fff;border-radius:999px;padding:0 18px;text-decoration:none}
+  .hgrid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:var(--dds-s5,20px);align-items:start;margin-bottom:var(--dds-s6,24px)}
+  .hgrid #needs{margin-bottom:0;min-width:0}
+  .hside{display:flex;flex-direction:column;gap:var(--dds-s4,16px);min-width:0}
+  .scard{background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-xl,20px);box-shadow:var(--shadow);padding:20px 24px}
+  .owed a.oall{display:block;color:inherit;text-decoration:none;border-radius:var(--dds-r,8px)}
+  .owed a.oall:hover .ov{color:var(--p)}
+  .owed a.oall:focus-visible{outline:2px solid var(--p);outline-offset:4px}
+  .owed .ok{font-size:14.5px;font-weight:500;color:var(--soft);margin:0}
+  .owed .ov{font-family:var(--serif);font-size:36px;font-weight:600;letter-spacing:-.01em;line-height:1.15;margin:4px 0 2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .owed .os{font-size:13.5px;color:var(--soft);margin:0}
+  .owed .os.late{color:var(--bad)}
+  .owed .nsy{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13.5px}
+  .owed .nsy a{color:var(--p);font-weight:600;text-decoration:underline;text-underline-offset:2px}   /* a link inside words is underlined, not told by colour alone */
+  .qgo{font:inherit;font-size:13px;font-weight:600;color:var(--p);background:var(--p-soft);border:0;border-radius:999px;padding:7px 14px;min-height:36px;cursor:pointer}
+  .qgo:hover{filter:brightness(.97)}
+  .qgo-foot{margin:8px 0 0;text-align:right}   /* round ten: Go through them sits under the list (the greeting card that held it gave way to the box) */
+  .need button.rowact{font-size:13.5px;padding:8px 18px;min-height:38px}
+  .need button.rowact.primary{background:var(--dds-grad-btn,var(--p));color:var(--dds-on-p,#fff);border-color:transparent}
+  .need .t a.tlink{color:inherit;text-decoration:none}
+  .need .t a.tlink:hover b{color:var(--p)}
+  @media (max-width:1099px){.hgrid{grid-template-columns:1fr}}
+  @media (max-width:760px){
+    /* a phone (Figma 2:310): the greeting and the box, then Needs you; the suggestions wait for a bigger screen */
+    .hbox{padding:0;background:none;box-shadow:none;color:var(--ink);border-radius:0}
+    .hbox h2{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}   /* the box's own words ask it (its placeholder), under Home's title */
+    .hbox .askbox{border:1px solid var(--dds-line-strong,#d6d4e2);background:var(--card);padding:4px 4px 4px 16px}
+    .hbox .askbox:focus-within{outline:2px solid var(--p);outline-offset:2px}
+    .hbox .askbox svg{stroke:var(--soft)}
+    .hbox .askbox input{color:var(--ink)}
+    .hbox .askbox input::placeholder{color:var(--faint)}
+    .hbox .hsugg{display:none}
+    .hbox .hstart{background:var(--p);color:var(--dds-on-p,#fff)}
+    .scard{padding:16px 18px;border-radius:var(--dds-r-lg,16px)}
+    .owed .ov{font-size:30px}
+    .qgo-foot .qgo{width:100%;min-height:44px}   /* a phone: full width (Snooze and Done live there) */
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .need button.rowact.primary{color:var(--dds-on-p,#171320)}}
+  :root[data-theme="dark"] .need button.rowact.primary{color:var(--dds-on-p,#171320)}
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
 </head>
@@ -510,19 +518,27 @@
        re-renders #main.innerHTML per keystroke and must never wipe them -->
   <!-- sales item 91 put the title at the top; builder item 165's one header (drawn first in #top) is that title -->
   <div id="top"></div>
-  <!-- sales item 105: the setup strip, until its steps are done or someone hides it -->
-  <section id="setup" class="setup" aria-labelledby="setupHead" hidden data-needs="configure"></section>
-  <!-- the bold redesign (sales item 70): what needs you comes first, as one list
-       with its actions on each row; the numbers and the pipeline follow -->
-  <section id="needs" aria-label="Needs you" hidden></section>
-  <section id="studio" aria-label="Your studio" hidden></section>
-  <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
-  <section class="ask" id="askSec" aria-labelledby="askHead" hidden>
-    <h2 id="askHead">Have a question?</h2>
-    <p>Ask in your own words about your money, your deals or your website. It only speaks to what’s actually true of your studio.</p>
-    <div class="askbox"><input id="q" type="text" placeholder="e.g. who owes me?" aria-label="Ask a question"><button type="button" id="askBtn">Ask</button></div>
+  <!-- round ten (builder 806, Figma 1:2): "What do you need to do?" comes first. It answers money questions here
+       and hands the rest to Ask for help (ask-help.js) when that is on the page; Send an invoice opens Create's form -->
+  <section class="ask hbox" id="askSec" aria-labelledby="askHead" hidden>
+    <h2 id="askHead">What do you need to do?</h2>
+    <div class="askbox"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="text" placeholder="Type anything, like “who owes me?”" aria-label="What do you need to do?" autocomplete="off"><button type="button" id="askBtn">Go</button></div>
+    <div class="hsugg" id="askSugg" role="group" aria-label="Things people often do">
+      <button type="button" data-sugg="invoice">Send an invoice</button><button type="button" data-sugg="ask">Change opening hours</button><button type="button" data-sugg="ask">Invite someone</button><button type="button" data-sugg="ask">Change a photo</button>
+    </div>
     <div class="answer" id="askAns" aria-live="polite"></div>
   </section>
+  <div class="hgrid" id="hgrid">
+    <!-- the one list (sales item 70, builder 806): what needs you, each row with the one button that does it -->
+    <section id="needs" aria-label="Needs you" hidden></section>
+    <aside class="hside" aria-label="Owed to you and set-up">
+      <section id="owed" class="scard owed" aria-labelledby="owedHead" hidden></section>
+      <!-- sales item 105, builder 802: the next three set-up steps, until they're done or someone hides them -->
+      <section id="setup" class="scard setup" aria-labelledby="setupHead" hidden data-needs="configure"></section>
+    </aside>
+  </div>
+  <section id="studio" aria-label="Your studio" hidden></section>
+  <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
 </div>
 <!-- the one open ⋯ menu lives here, outside the table (a sticky cell is its own
      stacking context and would paint over a menu drawn inside the row) -->
@@ -729,7 +745,8 @@ function siteCount(){
 function headLine(){
   if(!LOADED_ONCE)return'';
   const n=customerCount(),need=NEEDS?Number(NEEDS.total||0):0;
-  return n?`${n} customer${n===1?'':'s'} you look after${need?` · ${need} thing${need===1?' needs':'s need'} you`:''}`:'No customers yet';
+  // round ten: what needs you is said even before the first customer (the studio's own enquiries, to-dos, invoices)
+  return (n?`${n} customer${n===1?'':'s'} you look after`:'No customers yet')+(need?` · ${need} thing${need===1?' needs':'s need'} you`:'');
 }
 function paintHeadLine(){const l=$('phLine');if(l)l.textContent=headLine();}
 function chipsHtml(){
@@ -1074,8 +1091,8 @@ async function load(soft){
         attention:0,leads_waiting:0,search_issues:0,billing_issue:false,domain:null,domain_registrar:null,domain_expires_at:null,open_support:Number(c.open_support||0),project_count:Number(c.project_count||0),bridge_only:true});
     });
   }
-  if(ar&&ar.ok&&ar.body&&ar.body.data&&Array.isArray(ar.body.data.items)){OWED=groupReceivables(ar.body.data.items);AR_ITEMS=ar.body.data.items;}   // a failed read keeps the last good totals
-  if(AR_ITEMS){paintToday();if(NEEDS||NEEDS_FAILED||MYTASKS)paintNeeds();}   // item 70: Today and Waiting on them read the same invoices
+  if(ar&&ar.ok&&ar.body&&ar.body.data&&Array.isArray(ar.body.data.items)){OWED=groupReceivables(ar.body.data.items);AR_ITEMS=ar.body.data.items;AR_DATA=ar.body.data;}   // a failed read keeps the last good totals
+  if(AR_ITEMS){paintOwed();if(NEEDS||NEEDS_FAILED||MYTASKS)paintNeeds();}   // item 70: Waiting on them reads the same invoices
   applyOwed();
   LOADED_ONCE=true;LOADED_AT=Date.now();
   if(!CLIENTS.length&&NEEDS)paintNeeds();   // sales item 91: an empty studio's greeting and Needs you say where to start
@@ -1083,91 +1100,69 @@ async function load(soft){
   paintHero();
 }
 
-// ── the top row: who you are, + Add a customer. Item 96: platform health moved to
-//    the account menu (staff only), and the role reads as words, not its code ──
-const ROLE_WORDS={owner:'Owner',admin:'Admin',account_manager:'Account manager',content_strategist:'Content strategist',designer:'Designer',developer:'Developer',support:'Support',readonly:'View only'};
-const roleWords=(r)=>ROLE_WORDS[r]||(r?String(r).replace(/_/g,' ').replace(/^\w/,(c)=>c.toUpperCase()):'Member');
+// ── the top: Home's one header, then "What do you need to do?" (round ten; item 96's platform health stays
+//    in the account menu, staff only) ──
 // Look refresh E (Nov 2026): the top row is a greeting card — the studio and the
 // role, the day, how many customers and how many things need you, what kinds
 // they are (each a link down to Needs you) and the first one as a button. All
 // of it comes from the reads the page already makes; nothing is guessed.
 // an enquiry row can hold several enquiries ("3 new enquiries"), so the rows that
 // want a reply (enquiries, support, messages) count as conversations, together
-const HERO_KIND={reply:['to reply to','to reply to'],booking:['booking to confirm','bookings to confirm'],money:['unpaid invoice','unpaid invoices'],deal:['deal waiting on you','deals waiting on you'],broken:['site problem','site problems'],plan:['plan to apply','plans to apply'],publish:['site to publish','sites to publish'],account:['account item','account items'],notice:['notice','notices']};
+const HERO_KIND={reply:['to reply to','to reply to'],booking:['booking to confirm','bookings to confirm'],money:['unpaid invoice','unpaid invoices'],unsent:['invoice not sent yet','invoices not sent yet'],deal:['deal waiting on you','deals waiting on you'],task:['to-do due','to-dos due'],broken:['site problem','site problems'],plan:['plan to apply','plans to apply'],publish:['site to publish','sites to publish'],account:['account item','account items'],notice:['notice','notices']};   // round ten: unsent (builder 812), task (builder 806)
 const heroKind=(k)=>(k==='enquiry'||k==='support'||k==='message')?'reply':(HERO_KIND[k]?k:'notice');
 function greetWord(){const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening';}
 function todayWords(){try{return new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});}catch(_){return'';}}
 function renderTop(){
   const t=$('top');if(!t)return;
-  t.classList.add('has-today');
-  // builder item 165: the one page header (shell.css .dds-ph) leads the page: Home, its line with the real
-  // counts, Plan my week behind ⋯ on a phone and + Add a customer the one filled action; the greeting card follows
+  // builder item 165: the one page header (shell.css .dds-ph) leads the page: Home and its line with the real counts.
+  // Round ten (builder 802, Figma 1:2): Plan my week and + Add a customer sit beside it, behind ⋯ on a phone, so
+  // "What do you need to do?" and Needs you come first; Create adds a customer from anywhere
   t.innerHTML=`<header class="dds-ph"><div class="dds-ph-row"><span class="dds-ph-ic" data-ic="home" aria-hidden="true"></span>
       <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Home</h1></div><p class="dds-ph-line" id="phLine">${esc(headLine())}</p></div>
       <div class="dds-ph-acts"><button type="button" class="dds-ph-dots" popovertarget="phMore" aria-label="More actions" title="More actions">⋯</button>
-        <div class="dds-ph-more" id="phMore" popover><a class="btn ghost" id="weekBtn" href="/week.html" data-noscope="1">Plan my week</a></div>
-        <button type="button" class="btn primary dds-ph-fill" id="addCust" title="Save a customer. Their website and their portal invite come later, from their profile.">+ Add a customer</button></div></div></header>
-    <div class="tgrid"><div class="top hero"><div class="hrow"><span class="hdate">${esc(todayWords())}</span><span class="sep" aria-hidden="true">·</span><div class="brand">${esc((ME&&ME.agency)||'Your agency')}</div><span class="rolebadge">● ${esc(roleWords(ME&&ME.role))}</span></div>
-    <p class="hi">${esc(greetWord())}</p><p class="hsub" id="heroSub"></p><div class="hchips" id="heroChips"></div></div>
-    <aside class="todaycard" id="todayCard" aria-labelledby="todayHead"><h2 id="todayHead"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Today</h2><div id="todayRows"><p class="tq">Looking…</p></div></aside></div>`;
-  const ac=$('addCust');if(ac)ac.addEventListener('click',openAddCustomer);
-  paintHero();paintToday();
+        <div class="dds-ph-more" id="phMore" popover><a class="btn ghost" id="weekBtn" href="/week.html" data-noscope="1">Plan my week</a><button type="button" class="btn ghost" id="addCust" title="Save a customer. Their website and their portal invite come later, from their profile.">+ Add a customer</button></div></div></div></header>`;
+  const ac=$('addCust');if(ac)ac.addEventListener('click',()=>{const m=$('phMore');try{if(m&&m.matches(':popover-open'))m.hidePopover();}catch(_){}openAddCustomer();});
+  const box=$('askSec');if(box)box.hidden=false;
+  // round ten (Figma 2:310): on a phone the box asks the question itself, under Home's title
+  const qi=$('q');if(qi&&window.matchMedia&&window.matchMedia('(max-width:760px)').matches)qi.placeholder='What do you need to do?';
+  paintHero();paintOwed();
 }
-// Item 70: the greeting says how many things need you and how many are money,
-// each kind is a chip that narrows the list below to it, and "Go through them"
-// opens the list one at a time.
 // Sales item 91: a brand-new studio (no customers yet, nothing needing it) is told where to start,
-// never "All caught up". The setup steps are sales item 105's strip (#setup; it paints after the
-// greeting and says so with 'dds:setup', so the greeting repaints then);
-// while it shows, the chip leads there, and Needs you offers the first two things to make.
+// never "All caught up". The setup steps are sales item 105's card (#setup; it paints after the
+// greeting and says so with 'dds:setup', so the greeting repaints then); Needs you offers the first two things to make.
 function brandNew(){return LOADED_ONCE&&!CLIENTS.length&&!(ARCHIVED&&ARCHIVED.length)&&!!NEEDS&&!Number(NEEDS.total||0)&&!needAll().length;}
 function setupStrip(){const el=document.getElementById('setup');return el&&!el.hidden&&el.getClientRects().length?el:null;}
 document.addEventListener('dds:setup',()=>{if(brandNew())paintHero();});
+// Round ten (Figma 1:2): the greeting asks what you need to do; a new studio is welcomed and pointed at the start
 function paintHero(){
-  const sub=$('heroSub'),chips=$('heroChips');if(!sub||!chips)return;
-  if(!NEEDS){sub.textContent=NEEDS_FAILED?'':'Checking what needs you…';chips.innerHTML='';return;}
-  const hi=document.querySelector('.hero .hi');
+  const h=$('askHead');if(!h)return;
+  const old=$('startHere');if(old)old.remove();
   if(brandNew()){
-    if(hi)hi.textContent='Welcome to Studio OS';
-    sub.textContent='Nothing needs you yet. Here’s where to start.';
-    chips.innerHTML=setupStrip()?'<a class="hchip start" id="startHere" href="#setup">Start here ↓</a>':'<a class="hchip start" id="startHere" href="#add">Start here: add your first customer</a>';
-    const sh=$('startHere');
-    if(sh)sh.addEventListener('click',(e)=>{e.preventDefault();const st=setupStrip();if(st){st.scrollIntoView({behavior:'smooth',block:'start'});const f=st.querySelector('a[href],button');if(f)f.focus({preventScroll:true});}else openAddCustomer();});
+    h.textContent='Welcome to Studio OS. Where would you like to start?';
+    const a=document.createElement('a');a.className='hstart';a.id='startHere';a.href=setupStrip()?'#setup':'#add';a.textContent=setupStrip()?'Start with your set-up':'Add your first customer';
+    a.addEventListener('click',(e)=>{e.preventDefault();const st=setupStrip();if(st){st.scrollIntoView({behavior:'smooth',block:'start'});const f=st.querySelector('a[href],button');if(f)f.focus({preventScroll:true});}else openAddCustomer();});
+    h.insertAdjacentElement('afterend',a);
     return;
   }
-  if(hi&&hi.textContent==='Welcome to Studio OS')hi.textContent=greetWord();
-  const total=Number(NEEDS.total||0),all=needAll();
-  const money=all.filter(r=>r.kind==='money').length;
-  sub.textContent=total?(total+(total===1?' thing needs you':' things need you')+(money&&all.length>=total?'. '+(money===total?(total===1?'It’s money.':'All of them are money.'):money+(money===1?' is':' are')+' money.'):'.')):'Nothing needs you right now.';
-  if(!all.length){chips.innerHTML='<span class="hchip">All caught up</span>';return;}
-  let h=`<button type="button" class="hgo" id="goThrough">Go through them →</button>`;
-  // per-kind counts only when the payload holds every row; otherwise the total says it
-  if(all.length>=total){
-    const counts={},order=[];
-    all.forEach(r=>{const k=heroKind(r.kind);if(!counts[k]){counts[k]=0;order.push(k);}counts[k]++;});
-    // a chip for every kind, so they add up to the total (the fourth kind had none: a staff-only crash row read 6 of 7)
-    h+=order.map(k=>{const n=counts[k],w=HERO_KIND[k];return `<button type="button" class="hchip" data-kind="${esc(k)}" aria-pressed="${QKIND===k?'true':'false'}" aria-controls="needs"><span class="hn">${n}</span> ${esc(n===1?w[0]:w[1])}</button>`;}).join('');
-  }
-  chips.innerHTML=h;
-  const go=$('goThrough');if(go)go.addEventListener('click',(e)=>openFocus(go,e.detail===0));
-  chips.querySelectorAll('button.hchip').forEach(b=>b.addEventListener('click',()=>{
-    const k=b.getAttribute('data-kind');QKIND=QKIND===k?'':k;QTAB='needs';NEEDS_EXPANDED=QKIND?true:NEEDS_EXPANDED;
-    paintNeeds();paintHero();
-    const host=$('needs');if(host&&host.scrollIntoView)host.scrollIntoView({block:'start',behavior:'smooth'});
-  }));
+  h.textContent=greetWord()+'. What do you need to do?';
 }
-// The Today card: what is due today or already late (your next steps, to-dos
-// and project tasks), then money coming due this week. Dates only: nothing here
-// has a time of day.
-function paintToday(){
-  const el=$('todayRows');if(!el)return;
-  if(!MYTASKS&&!AR_ITEMS){el.innerHTML=STUDIO_DONE?'<p class="tq">Nothing is due today.</p>':'<p class="tq">Looking…</p>';return;}
-  const today=localYmd(),rows=[];
-  (MYTASKS?MYTASKS.items:[]).forEach(t=>{const d=t.due?daysBetween(today,t.due):null;if(d==null||d>0)return;rows.push({d,w:d<0?'Late':'Today',late:d<0,txt:t.title+(t.context?' · '+t.context:''),href:t.href});});
-  (AR_ITEMS||[]).forEach(v=>{if(!openInvoice(v)||!v.due_date)return;const d=daysBetween(today,v.due_date);if(d==null||d<0||d>7)return;rows.push({d:d+0.5,w:d===0?'Today':'In '+d+(d===1?' day':' days'),late:false,txt:'Invoice '+money(v.amount_cents)+' due · '+invoiceWho(v),href:invoiceHref(v)});});
-  rows.sort((a,b)=>a.d-b.d);
-  if(!rows.length){el.innerHTML='<p class="tq">Nothing is due today.</p>';return;}
-  el.innerHTML=rows.slice(0,5).map(r=>`<a href="${esc(r.href)}" data-noscope="1"><span class="tw${r.late?' late':''}">${esc(r.w)}</span><span class="tt">${esc(r.txt)}</span></a>`).join('')+(rows.length>5?`<p class="tq">+ ${rows.length-5} more under My to-dos</p>`:'');
+// Round ten (builder 805, 812, Figma 1:2): what is owed, the same rows and formula as Invoices and the roster's
+// Outstanding (GET /sales/receivables: sent and not paid), and the invoices written but not sent yet, which owe
+// nothing until they go and are on Needs you with Send
+let AR_DATA=null;
+function paintOwed(){
+  const host=$('owed');if(!host)return;
+  if(!AR_DATA){host.hidden=true;host.innerHTML='';return;}   // a failed read shows nothing, never $0
+  // review of PR 719 S8: the counts from the buckets when they came, else from the invoices themselves, never "nothing" beside a total
+  const b=AR_DATA.buckets,open=(AR_ITEMS||[]).filter(openInvoice);
+  const n=b?(Number(b.upcoming&&b.upcoming.count)||0)+(Number(b.overdue&&b.overdue.count)||0):open.length,late=b?Number(b.overdue&&b.overdue.count)||0:open.filter(v=>v.state==='overdue'||v.overdue===true).length;
+  const total=typeof AR_DATA.total_cents==='number'?AR_DATA.total_cents:(AR_ITEMS||[]).filter(openInvoice).reduce((a,v)=>a+(Number(v.amount_cents)||0),0);
+  const line=n?`${n} invoice${n===1?'':'s'}, ${late?late+' late':'nothing late'}`:'Nothing is owed right now';
+  const unsent=needAll().filter(r=>r.kind==='unsent');
+  const nsy=unsent.length?`<p class="os nsy">${unsent.length===1?'1 more is':unsent.length+' more are'} written but not sent yet. <a href="${esc(unsent[0].href)}" data-noscope="1">${unsent.length===1?'Send it':'See them'}</a></p>`:'';
+  host.innerHTML=`<a class="oall" href="/invoices.html" data-noscope="1"><p class="ok" id="owedHead">Owed to you</p><p class="ov">${esc(money(total))}</p><p class="os${late?' late':''}">${esc(line)}</p></a>${nsy}`;
+  const go=host.querySelector('.nsy a');if(go&&unsent.length>1)go.setAttribute('href','#needs'),go.addEventListener('click',(e)=>{e.preventDefault();QTAB='needs';QKIND='unsent';NEEDS_EXPANDED=true;paintNeeds();const nh=$('needs');if(nh&&nh.scrollIntoView)nh.scrollIntoView({block:'start',behavior:'smooth'});});
+  host.hidden=false;
 }
 
 // ── the studio strip (one home, Oct 2026 studio audit change 3): the money tiles,
@@ -1225,7 +1220,7 @@ function sparkSvg(vals){
 function statTiles(s,deals){
   const t=[];const plur=(n,w)=>n+' '+w+(n===1?'':'s');
   if(!s||typeof s!=='object')return t;
-  const ar=s.ar,complete=Array.isArray(deals)&&deals.length<DEAL_PAGE;
+  const complete=Array.isArray(deals)&&deals.length<DEAL_PAGE;
   if(s.won_month&&typeof s.won_month.value_cents==='number'){
     const n=Number(s.won_month.count)||0,ser=wonSeries(deals,s.won_month.value_cents);
     let chip=null,spark=null;
@@ -1250,10 +1245,8 @@ function statTiles(s,deals){
     if(complete){const wk=Date.now()-7*86400000;const fresh=deals.filter(d=>d&&OPEN_STAGES.indexOf(d.stage)>=0&&!isWonDeal(d)&&Date.parse(String(d.created_at||''))>=wk).length;if(fresh)chip={txt:'+'+fresh+' this week',cls:'up'};}
     t.push({id:'stat-open',k:'Open deals',v:String(n),s:n?money(s.open.value_cents)+' in play':'Pipeline is clear',tone:'',href:'/pipeline.html',chip});
   }
-  if(ar&&typeof ar.outstanding_cents==='number'){
-    const n=Number(ar.count)||0,od=Number(ar.overdue_count)||0;
-    t.push({id:'stat-owed',k:'Outstanding',v:money(ar.outstanding_cents),s:n?plur(n,'invoice'):'All paid up',tone:ar.outstanding_cents>0?'warn':'',href:'/pipeline.html',chip:od?{txt:od+' overdue',cls:'warn'}:null});
-  }
+  // round ten (builder 806, rule 1: one home for each thing): what is owed is the Owed to you card beside Needs you,
+  // read from the same invoices; the tile here said the same figure a second time
   return t;
 }
 function statHtml(t){
@@ -1315,7 +1308,7 @@ function myTasksHtml(){
 }
 function paintMyTasks(){
   if(!$('my-tasks')||!MYTASKS)return;
-  paintNeeds();paintToday();   // item 70: My to-dos is a tab of the list
+  paintNeeds();   // item 70: My to-dos is a tab of the list
 }
 function wireMyTasks(){
   const card=$('my-tasks');if(!card)return;
@@ -1358,7 +1351,7 @@ async function mountStudio(){
   if(gen!==SSEQ)return;
   MYTASKS=(mine&&Array.isArray(mine.items))?{items:mine.items,total:Number(mine.total)||mine.items.length,now:typeof mine.now==='number'?mine.now:undefined,partial:!!mine.partial}:null;   // item 158: now
   DEALS=Array.isArray(deals)?deals:null;DEALS_CUT=Array.isArray(deals)&&deals.length>=100;STUDIO_DONE=true;
-  paintNeeds();paintToday();   // item 70: My to-dos and Waiting on them are tabs of the list now
+  paintNeeds();   // item 70: My to-dos and Waiting on them are tabs of the list now
   const tiles=statTiles(summary,deals);const strip=pipelineStripHtml(summary,deals);const todos=MYTASKS?[]:weekTodos(deals);const top=strip?[]:keyDeals(deals);const wins=recentWins(deals);
   const goal=goalCardHtml(summary);
   if(!goal&&!tiles.length&&!todos.length&&!top.length&&!wins.length){host.hidden=true;host.innerHTML='';return;}
@@ -1415,6 +1408,7 @@ async function boot(){
     if(!me.ok){trouble();return;}
     ME=me.body.data||{};
     renderTop();
+    mountAsk();      // round ten: the "What do you need to do?" box is the first thing on Home, so it works at once
     openFromHash();   // ⌘K → /agency.html#add
     loadSetup();     // sales item 105: the setup strip reads on its own; nothing waits on it
     const needs=mountNeeds();   // what needs the studio — reads alongside the roster; re-paints Status/Next when it lands
@@ -1426,7 +1420,6 @@ async function boot(){
     await needs;
     await studio;
     EARLY.clear();
-    mountAsk();      // and the Ask box (sales review item 23)
     mountTwoStepNudge().catch(()=>{});   // builder item 191
   }catch(_){EARLY.clear();trouble();}
 }
@@ -1447,9 +1440,13 @@ function paintSetup(){
   // item 91 (Menus session): a brand-new studio's greeting points here while it shows; it hears each paint
   const said=(shows)=>{try{document.dispatchEvent(new CustomEvent('dds:setup',{detail:{shows:shows}}));}catch(_){}};
   if(!d||!d.shows||!steps.length){host.hidden=true;host.innerHTML='';said(false);return;}
-  const done=steps.filter(s=>s.done).length,next=steps.findIndex(s=>!s.done);
-  host.innerHTML=`<div class="shead"><h2 id="setupHead">Finish setting up</h2><span class="sprog">${done} of ${steps.length} done</span><span class="sbar" aria-hidden="true"><span style="width:${Math.round(100*done/steps.length)}%"></span></span><button type="button" class="linkbtn shide" id="setupHide" data-needs="configure">Hide</button></div>`
-    +`<ol class="ssteps">${steps.map((s,i)=>`<li class="sstep${s.done?' done':''}"><span class="smark" aria-hidden="true">${s.done?SETUP_TICK:i+1}</span><b>${esc(s.title)}</b><span class="swhy">${esc(s.why)}</span>${s.done?'<span class="sdone">Done</span>':`<a class="btn${i===next?'':' ghost'}" href="${esc(s.href)}">${esc(s.act)}</a>`}</li>`).join('')}</ol>`;
+  // builder 802 (round ten, Figma 1:2): the next three steps, not ten cards at once; the server says which (`next`)
+  // and how many are left; an older server's list gives the first three still to do
+  const todo=steps.filter(s=>!s.done);
+  const next=Array.isArray(d.next)?d.next:todo.slice(0,3),left=typeof d.left==='number'?d.left:todo.length;
+  const line=left>next.length?`The next ${next.length} of ${left}.`:left===1?'One step left.':`The last ${left}.`;
+  host.innerHTML=`<div class="shead"><h2 id="setupHead">Finish setting up</h2><button type="button" class="linkbtn shide" id="setupHide" data-needs="configure">Hide</button></div><p class="snext">${esc(line)}</p>`
+    +`<ol class="slist">${next.map(s=>`<li><a href="${esc(s.href)}" data-noscope="1" data-step="${esc(s.key)}"><span class="sdot" aria-hidden="true"></span><span><b>${esc(s.title)}</b><span class="swhy">${esc(s.why)}</span></span></a></li>`).join('')}</ol>`;
   host.hidden=false;
   // sales item 299: one ask for two-step sign-in, not two; while the strip asks, the card beside it goes
   if(steps.some(s=>s.key==='twostep'&&!s.done)){const t=$('tsNudge');if(t)t.remove();}
@@ -1490,18 +1487,26 @@ function homeAsk(){
   return HOME_ASK;
 }
 const homeAskReads=()=>({get:apiNow,recvPath:RECV_PATH(),summaryPath:SUMMARY_PATH(),today:localYmd(),dayOf:localDayOf,customers:()=>CUST_LIST&&!CUST_FAILED?{count:customerCount(),list:CUST_LIST}:null});
-async function ask(){
+// Round ten (builder 806, Figma 1:2): "What do you need to do?" takes any words. A money or sales question is
+// answered here, from Home's own reads; anything else goes to Ask for help (ask-help.js, window.ddsAsk), which
+// can show where to go, and only while that isn't on the page to the website's helper as before.
+async function ask(preset){
   const q=$('q'),box=$('askAns'),btn=$('askBtn');
-  const question=(q.value||'').trim();if(!question)return;
+  if(typeof preset==='string')q.value=preset;
+  const question=(q.value||'').trim();if(!question){q.focus();return;}
   btn.disabled=true;btn.textContent='…';box.textContent='Thinking…';
+  const done=()=>{btn.disabled=false;btn.textContent='Go';};
   const home=await homeAsk().catch(()=>null);
   if(home&&home.kind(question)){
     try{home.paint(box,await home.answer(question,homeAskReads()));}catch(_){box.textContent='I couldn’t answer just now. Nothing’s wrong; please try again in a moment.';}
-    btn.disabled=false;btn.textContent='Ask';return;
+    done();return;
   }
-  try{const r=await apiSend('POST','/concierge/ask',{question});paintAnswer(box,r.ok?(r.body&&r.body.data):null,r.ok?'I don’t have anything measured on that yet, and I’d rather say so than guess. About your money and sales, ask me who owes you, which proposals are still out, or how many customers you have.':'I couldn’t answer just now — nothing’s wrong, please try again in a moment.');}
-  catch(_){box.textContent='I couldn’t answer just now — nothing’s wrong, please try again in a moment.';}
-  btn.disabled=false;btn.textContent='Ask';
+  if(window.ddsAsk&&typeof window.ddsAsk.open==='function'){
+    try{box.textContent='';window.ddsAsk.open(question);done();return;}catch(_){/* the helper as before */}
+  }
+  try{const r=await apiSend('POST','/concierge/ask',{question});paintAnswer(box,r.ok?(r.body&&r.body.data):null,r.ok?'I don’t have anything measured on that yet, and I’d rather say so than guess. About your money and sales, ask me who owes you, which proposals are still out, or how many customers you have.':'I couldn’t answer just now. Nothing’s wrong; please try again in a moment.');}
+  catch(_){box.textContent='I couldn’t answer just now. Nothing’s wrong; please try again in a moment.';}
+  done();
 }
 // ── Builder list item 191: until this person's own sign-in has two-step sign-in on, Home
 // asks for it (Figma B4). "Not now" hides it for 14 days; it goes for good once it's on.
@@ -1521,15 +1526,20 @@ async function mountTwoStepNudge(){
     `<div class="tsn-words"><p class="tsn-eye">${esc(n?`Your studio looks after ${n} customer${n===1?'':'s'}`:'Sign-in and security')}</p><h2 id="tsNudgeHead">Turn on two-step <span class="tsn-nw">sign-in.</span></h2>`+
     `<p class="tsn-line">With a code from your phone, a stolen password isn’t enough to get into your studio, your clients’ sites or their money.${nudgeDays()===1?' Your seat can change everything here, so this asks again tomorrow.':''}</p></div>`+
     `<div class="tsn-acts"><a class="tsn-on" href="/settings.html#security" data-noscope="1">Turn it on</a><button type="button" class="tsn-later">Not now</button></div>`;
-  ($('needs')||$('top')).insertAdjacentElement('afterend',sec);
+  ($('hgrid')||$('needs')||$('top')).insertAdjacentElement('afterend',sec);   // round ten: under the list and its column
   sec.querySelector('.tsn-later').addEventListener('click',()=>{try{localStorage.setItem(NUDGE_KEY,String(Date.now()));}catch(_){}sec.remove();});
 }
 function mountAsk(){
   const sec=$('askSec');if(!sec||sec.dataset.on)return;
   sec.dataset.on='1';sec.hidden=false;
-  $('askBtn').addEventListener('click',ask);
+  $('askBtn').addEventListener('click',()=>ask());
   $('q').addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefault();ask();}});
   $('q').addEventListener('focus',()=>{homeAsk().catch(()=>{});},{once:true});   // sales item 249: ready by the time they ask
+  // round ten (Figma 1:2): the suggestions. Send an invoice opens Create's invoice form; the others ask in those words
+  sec.querySelectorAll('[data-sugg]').forEach(b=>b.addEventListener('click',(e)=>{
+    if(b.getAttribute('data-sugg')==='invoice'&&window.ddsCreate&&typeof window.ddsCreate.open==='function'){window.ddsCreate.open('invoice',b,e.detail===0);return;}
+    ask(b.textContent.trim());
+  }));
 }
 
 // ── Needs you (Oct 2026 home rebuild): ONE list of the studio's own work from
@@ -1544,7 +1554,7 @@ let NSEQ=0,NEEDS=null,NEEDS_EXPANDED=false,NEEDS_FAILED=false;
 let QTAB='needs',QKIND='',DEALS=null,DEALS_CUT=false,AR_ITEMS=null,STUDIO_DONE=false;   // DEALS_CUT: the read stopped at its 100 (bug hunt A12)
 const initials=(n)=>String(n||'?').trim().split(/\s+/).filter(w=>/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(w)).slice(0,2).map(w=>{const ch=Array.from(w)[0]||'';const up=ch.toUpperCase();return up.length===1?up:ch;}).join('')||'?';   // batch C: an emoji or "ß" stays whole; item 70: "&" or "—" is not a word
 const cap1=(t)=>{t=String(t||'');return t?t.charAt(0).toUpperCase()+t.slice(1):t;};
-const KIND_CHIP={money:['Money','bad'],enquiry:['Enquiry','violet'],booking:['Booking','violet'],support:['Support','info'],message:['Message','violet'],deal:['Deal','warn'],broken:['Website','bad'],plan:['Plan','info'],publish:['Website','warn'],account:['Account',''],notice:['Notice','']};
+const KIND_CHIP={money:['Money','bad'],unsent:['Not sent yet','warn'],enquiry:['Enquiry','violet'],booking:['Booking','violet'],support:['Support','info'],message:['Message','violet'],deal:['Deal','warn'],task:['To-do','info'],broken:['Website','bad'],plan:['Plan','info'],publish:['Website','warn'],account:['Account',''],notice:['Notice','']};   // round ten: unsent (builder 812: "Not sent yet", the one word for it), task (806)
 const needAll=()=>NEEDS?(NEEDS.rows||[]).concat(NEEDS.rest||[]):[];
 const SNOOZE_DAYS=2;
 const snoozeOk=()=>!!(NEEDS&&NEEDS.snooze_ready);
@@ -1559,14 +1569,22 @@ function doneOf(r){
   if(m)return{title:'Marks the next step done.',run:()=>apiSend('PATCH','/sales/deals/'+encodeURIComponent(m[1]),{next_step:'',next_step_at:'',step_done:true})};
   m=/^notice:([0-9a-f-]{36})$/i.exec(r.key||'');
   if(m)return{title:'Clears it from your list.',run:()=>apiSend('POST','/commerce/notices/dismiss',{id:m[1]})};
+  // round ten (builder 806): a to-do due now is done by its own route, as My to-dos and To-dos do it
+  if(r.task&&r.task.id){const t=r.task;return{title:'Marks the to-do done.',run:()=>t.kind==='project_task'?apiSend('PATCH','/projects/'+encodeURIComponent(t.parent_id)+'/tasks/'+encodeURIComponent(t.id),{status:'done'}):apiSend('PATCH','/sales/deal-tasks/'+encodeURIComponent(t.id),{status:'done'})};}
+  // builder 812: a client's approval needs seeing, not a reply: Done marks their conversation seen
+  if(r.seen&&r.seen.thread_key)return{title:'Marks it seen. It stays in their conversation.',run:()=>apiSend('POST','/threads/read',{thread_key:r.seen.thread_key})};
   return null;
 }
 function needLine(r){return cap1(r.what)+(r.when?' · '+r.when:'');}
 function needRowHtml(r,i){
   const chip=KIND_CHIP[r.kind]||['',''],done=doneOf(r);
+  // round ten (builder 806): a to-do's one button is its Done, as in the drawing ("Call … · Due today · Done");
+  // its words open it. Every other row's one button is its link.
+  const doneMain=!!(done&&r.task&&r.verb==='Done');
+  const who=`<b>${esc(r.name)}</b>`;
   return `<div class="row" data-need="${esc(r.key)}"><span class="av" aria-hidden="true">${esc(initials(r.name))}</span>
-    <div class="t"><span class="nm"><b>${esc(r.name)}</b>${chip[0]?` <span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</span><span class="what">${esc(needLine(r))}</span></div>
-    <div class="ra">${snoozeOk()?`<button type="button" class="qlink" data-snooze="${esc(r.key)}" aria-label="${esc('Snooze for '+SNOOZE_DAYS+' days: '+r.name)}">Snooze</button>`:''}${done?`<button type="button" class="qlink" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.name)}">Done</button>`:''}<a class="rowact${i===0?' primary':''}" href="${esc(r.href)}" data-noscope="1">${esc(r.verb)}</a></div></div>`;
+    <div class="t"><span class="nm">${doneMain?`<a class="tlink" href="${esc(r.href)}" data-noscope="1">${who}</a>`:who}${chip[0]?` <span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</span><span class="what">${esc(needLine(r))}</span></div>
+    <div class="ra">${snoozeOk()?`<button type="button" class="qlink" data-snooze="${esc(r.key)}" aria-label="${esc('Snooze for '+SNOOZE_DAYS+' days: '+r.name)}">Snooze</button>`:''}${done&&!doneMain?`<button type="button" class="qlink" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.name)}">Done</button>`:''}${doneMain?`<button type="button" class="rowact${i===0?' primary':''}" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.what)}">Done</button>`:`<a class="rowact${i===0?' primary':''}" href="${esc(r.href)}" data-noscope="1">${esc(r.verb)}</a>`}</div></div>`;
 }
 // Waiting on them: proposals and agreements out, and invoices sent but not yet
 // late (a late one is under Needs you). The deals and invoices the page already read.
@@ -1599,7 +1617,7 @@ function wakeWords(iso){const t=Date.parse(String(iso||''));if(!Number.isFinite(
 function needsPanelHtml(){
   if(!NEEDS)return NEEDS_FAILED?`<div class="qfail">Needs you wouldn’t load just now.<button id="needsRetry" type="button">Try again</button></div>`:'<p class="quiet">Checking what needs you…</p>';
   const rows=NEEDS.rows||[],rest=NEEDS.rest||[],more=Number(NEEDS.more||0);
-  const partial=NEEDS.partial?`<p class="pnote">Some of this couldn’t be checked just now — ↻ tries again.</p>`:'';
+  const partial=(NEEDS.partial?`<p class="pnote">Some of this couldn’t be checked just now — ↻ tries again.</p>`:'')+(NEEDS.events_cut?'<p class="pnote">Messages and files: your newest 100 were read, so an older one still waiting may not be counted.</p>':'');   // review of PR 719 S5
   // sales item 91: day one, the first two things to make
   if(!rows.length&&brandNew())return `<div class="rcard need" id="needsEmpty"><p class="nn">Nothing needs you yet. Your first customer is the place to start.</p><div class="firsts"><button type="button" class="btn" id="firstCust">+ Add a customer</button><a class="btn ghost" href="/sites.html#new">+ New site</a></div>${partial}</div>`;
   if(!rows.length)return `<div class="rcard need" id="needsEmpty"><p class="nn">Nothing needs you.</p><p class="quiet" style="margin:0">${esc(NEEDS.empty_line||'')}</p>${partial}</div>`;
@@ -1638,10 +1656,13 @@ function paintNeeds(){
   if(!tabs.some(x=>x.k===QTAB))QTAB='needs';
   const kindWords=QKIND&&HERO_KIND[QKIND]?HERO_KIND[QKIND][1]:'';
   const panel=QTAB==='tasks'?myTasksHtml():QTAB==='wait'?waitPanelHtml():QTAB==='snoozed'?snoozedPanelHtml():needsPanelHtml();
+  // round ten: Go through them sits in the list's own bar (the greeting card that held it gave way to the box)
+  const go=QTAB==='needs'&&needAll().length?`<p class="qgo-foot"><button type="button" class="qgo" id="goThrough">Go through them</button></p>`:'';
   host.innerHTML=`<div class="qcard" id="queue"><div class="qbar"><div class="qtabs" role="tablist" aria-label="Your list">${tabs.map(x=>`<button type="button" role="tab" id="qt-${x.k}" aria-controls="qp-${x.k}" aria-selected="${x.k===QTAB?'true':'false'}" tabindex="${x.k===QTAB?'0':'-1'}">${esc(x.label)}${x.n!=null?` <span class="qn">${x.n}</span>`:''}</button>`).join('')}</div>${
     QTAB==='needs'&&QKIND?`<span class="qfilter">Only ${esc(kindWords)} <button type="button" id="qfilterOff">Show all</button></span>`:''}</div>
-    <div class="qpanel" role="tabpanel" id="qp-${QTAB}" aria-labelledby="qt-${QTAB}">${panel}</div></div>`;
+    <div class="qpanel" role="tabpanel" id="qp-${QTAB}" aria-labelledby="qt-${QTAB}">${panel}</div>${go}</div>`;
   wireQueue();
+  paintOwed();   // round ten: Owed to you names the invoices not sent yet from this list
 }
 function wireQueue(){
   const host=$('needs');if(!host)return;
@@ -1654,6 +1675,7 @@ function wireQueue(){
     });
   });
   const off=$('qfilterOff');if(off)off.addEventListener('click',()=>{QKIND='';NEEDS_EXPANDED=false;paintNeeds();const t=$('qt-needs');if(t)t.focus();});
+  const gt=$('goThrough');if(gt)gt.addEventListener('click',(e)=>openFocus(gt,e.detail===0));
   const qr=$('needsRetry');if(qr)qr.addEventListener('click',()=>mountNeeds());
   const fc=$('firstCust');if(fc)fc.addEventListener('click',openAddCustomer);
   const mb=$('needsMore');if(mb)mb.addEventListener('click',()=>{const n=(NEEDS.rows||[]).length;NEEDS_EXPANDED=true;paintNeeds();const l=$('needsList');if(l){const a=l.querySelector('div.row:nth-of-type('+(n+1)+') a');if(a)a.focus();}});
@@ -1764,7 +1786,7 @@ function paintFocus(){
     <div class="fmid"><article class="fcard" aria-live="polite">
       <div class="fwho"><span class="av" aria-hidden="true">${esc(initials(r.name))}</span><div><b>${esc(r.name)}</b>${r.when?`<small>${esc(r.when)}</small>`:''}</div>${chip[0]?`<span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</div>
       <h2 class="fwhat">${esc(cap1(r.what))}.</h2>
-      <div class="facts"><a class="fgo" href="${esc(r.href)}" data-noscope="1">${esc(r.verb)}</a>${done?`<button type="button" class="fdone" title="${esc(done.title)}">Mark done</button>`:''}</div>
+      <div class="facts"><a class="fgo" href="${esc(r.href)}" data-noscope="1">${esc(r.task?'Open':r.verb)}</a>${done?`<button type="button" class="fdone" title="${esc(done.title)}">Mark done</button>`:''}</div>
       <div class="ffoot">${snoozeOk()?`<button type="button" class="fsnooze">Snooze ${SNOOZE_DAYS} days</button>`:''}<button type="button" class="fskip">Skip for now</button>${next?`<button type="button" class="fnext">Next: ${esc(next.name)} — ${esc(next.what)} →</button>`:''}</div>
     </article>${next?`<div class="fpeek" aria-hidden="true">${esc(next.name)} — ${esc(next.what)}</div>`:''}</div>
     <p class="fswipe">Swipe left to skip${done?', right when it’s done':''}</p></div>`;
@@ -1835,7 +1857,7 @@ async function mountNeeds(fresh){
   NEEDS_FAILED=false;
   const d=r.body.data;
   NEEDS={rows:Array.isArray(d.rows)?d.rows:[],rest:Array.isArray(d.rest)?d.rest:[],more:Number(d.more||0),total:Number(d.total||0),empty_line:String(d.empty_line||''),partial:!!d.partial,next_by_site:d.next_by_site||{},next_by_client:d.next_by_client||{},old:(d.old&&typeof d.old==='object')?d.old:null,
-    snoozed:Array.isArray(d.snoozed)?d.snoozed:[],snooze_ready:d.snooze_ready===true};   // old: item 96's over-a-month count and what Clear changes; snoozed: item 70
+    snoozed:Array.isArray(d.snoozed)?d.snoozed:[],snooze_ready:d.snooze_ready===true,events_cut:d.events_cut===true};   // old: item 96's over-a-month count and what Clear changes; snoozed: item 70
   // bug hunt A13: a re-read keeps the list opened out if it was (it used to close it every time)
   // final pass (Nov 8, batch B): the bell's badge is this list's total — hand it over, so the shell doesn't build the list again
   try{if(window.ddsBellSet)window.ddsBellSet(NEEDS.total);}catch(_){}

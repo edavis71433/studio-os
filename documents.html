@@ -56,7 +56,7 @@
   .kind{display:block;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
   .ttl{font-weight:600}.ver{font-size:12.5px;color:var(--soft);font-weight:500}
   .biz{font-weight:600}.per{display:block;font-size:13px;color:var(--soft)}
-  .amt{font-weight:700}
+  .amt{font-weight:700;overflow-wrap:normal;word-break:normal}   /* builder 805 (round ten): shell.css lets a .card break anywhere, so "$1,950" broke into "$1,9" and "50" on a phone; an amount breaks only between words */
   .st{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:3px 10px;white-space:nowrap;background:var(--tag);color:var(--soft)}
   .st.good{background:var(--good-soft);color:var(--good)}.st.wait{background:var(--info-soft);color:var(--info)}.st.bad{background:var(--bad-soft);color:var(--bad)}
   .when{display:block;font-size:12.5px;color:var(--soft);margin-top:3px}

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
-<title>This month — Studio OS</title>
+<title>Monthly care — Studio OS</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Your retainer clients this month: their website, what they asked, and what you did.">
 <link rel="stylesheet" href="/fonts/brand.css">
 <!-- ═════════════════════════════════════════════════════════════════
-  This month (sales item 261, Nov 30 2026). One row for each running retainer: the client, their
+  Monthly care (sales item 261, Nov 30 2026; round ten, builder 806: it was "This month", a name that said nothing). One row for each running retainer: the client, their
   website's health, what they asked for this month, and a box "What I did". Saving it keeps it for
   the month, puts a line in the client's portal the first time, and goes into their next monthly
   report. From the 20th, Home's Needs you says who has nothing yet (lib/care_month.ts).
@@ -97,7 +97,7 @@ const monthWords=(m)=>{const t=Date.parse(m+'-15T12:00:00Z');return isFinite(t)?
 const dayWords=(iso)=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('en-US',{month:'short',day:'numeric'});};
 function header(line){
   return `<header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a href="/customers.html">Customers</a><span aria-hidden="true">›</span></nav>
-    <div class="dds-ph-row"><div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">This month</h1></div><p class="dds-ph-line">${esc(line)}</p></div></div></header>`;
+    <div class="dds-ph-row"><div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Monthly care</h1></div><p class="dds-ph-line">${esc(line)}</p></div></div></header>`;
 }
 function stateWords(r){return r.done_at?'Done '+esc(dayWords(r.done_at)):'Nothing yet';}
 function sumWords(rows){const left=rows.filter(r=>!r.done_at).length;return left?`${left} of ${rows.length} still need something this month.`:`All ${rows.length} done for ${esc(monthWords(MONTH))}.`;}
@@ -151,7 +151,7 @@ async function save(id,b){
   }
   b.focus();
 }
-function trouble(m){$('main').innerHTML=`<div class="center"><h2>${esc(m||'This month couldn’t load just now.')}</h2><p class="muted" style="margin-bottom:16px">It’s probably a brief hiccup.</p><button id="retry" class="btn" type="button">Try again</button></div>`;const rt=$('retry');if(rt)rt.addEventListener('click',()=>load());}
+function trouble(m){$('main').innerHTML=`<div class="center"><h2>${esc(m||'Monthly care couldn’t load just now.')}</h2><p class="muted" style="margin-bottom:16px">It’s probably a brief hiccup.</p><button id="retry" class="btn" type="button">Try again</button></div>`;const rt=$('retry');if(rt)rt.addEventListener('click',()=>load());}
 function signedOut(){$('main').innerHTML=`<div class="center"><h2>Sign in to see this month.</h2><p style="margin-top:18px"><a class="link" href="/studio.html">Sign in →</a></p></div>`;}
 let SEQ=0;
 async function load(soft){

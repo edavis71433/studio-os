@@ -1,5 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { headerAction } from './helpers/page-header';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
 import { galleryPayload } from '../../supabase/functions/presence/lib/design_gallery.ts';
 
@@ -212,7 +213,7 @@ test.describe('the plan\'s count (builder item 198)', () => {
     let sent: unknown = null;
     await installApp(page, { api: { 'POST /sales/customers': (b: unknown) => { sent = b; return { data: { mode: 'save', saved: true, created: true, client_id: 'cccccccc-4444-4444-8444-cccccccccccc' } }; } } });
     await page.goto('/agency.html');
-    await page.locator('#top').getByRole('button', { name: '+ Add a customer' }).click();
+    await (await headerAction(page, '#addCust')).click();   // round ten: beside the title, behind ⋯ on a phone
     const dlg = page.locator('#custDlg');
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('#cu-name')).toBeFocused();

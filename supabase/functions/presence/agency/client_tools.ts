@@ -38,7 +38,7 @@ import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 export interface ClientToolsDeps {
   ownSite: () => Promise<SiteRow | null>;
   /** Home's Needs you, as computeStudioNeeds answers it */
-  needs: () => Promise<{ rows?: any[]; rest?: any[]; snoozed?: Array<{ key: string; until: string }> }>;
+  needs: () => Promise<{ rows?: any[]; rest?: any[]; total?: number; snoozed?: Array<{ key: string; until: string }> }>;
   /** the portfolio gather (names of the clients' sites) */
   gather: (agencyId: string, nowIso: string) => Promise<{ links: Array<{ site_id: string; status: string }>; clientNames: Record<string, string> }>;
 }
@@ -329,11 +329,11 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
   }
   const invoiceDue: Record<string, string | null> = {};
   for (const v of (recv?.items || []) as Array<{ id: string; due_date: string | null }>) invoiceDue[String(v.id)] = v.due_date || null;
-  const stepDue: Record<string, string | null> = {};
-  for (const t of taskList) if (t.kind === 'next_step') stepDue[t.parent_id] = t.due;
+  const stepDue: Record<string, string | null> = {}, taskDue: Record<string, string | null> = {};
+  for (const t of taskList) if (t.kind === 'next_step') stepDue[t.parent_id] = t.due; else taskDue[t.id] = t.due;   // round ten: taskDue, Home's to-do rows
   const needRows = [...(needs.rows || []), ...(needs.rest || [])];
   const things: WeekThing[] = [
-    ...thingsFromNeeds(needRows, { invoiceDue, stepDue }, today),
+    ...thingsFromNeeds(needRows, { invoiceDue, stepDue, taskDue }, today),
     ...thingsFromTasks(taskList, { deal: deals, project: projects }, today),
     ...thingsFromEstimates(estimates, deals),
     ...thingsFromRecurring(recurring, deals),
@@ -342,5 +342,7 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
     ...thingsFromBookings(rowsOf<any>(apptQ).filter((b) => !quiet.has(String(b.site_id).toLowerCase())), today),   // builder item 569
   ];
   const plan = buildWeek({ today, things, names: input.clientNames || {}, siteOfClient, snoozed: Object.fromEntries((needs.snoozed || []).map((s) => [s.key, s.until])) });
-  return json({ data: { ...plan, text: weekAsText(plan), partial } }, 200, cors);
+  // builder 806 (round ten): the week starts from Home's list, and says how many of its things that list holds now
+  const needsTotal = Number(needs.total);
+  return json({ data: { ...plan, text: weekAsText(plan), partial, on_home: Number.isFinite(needsTotal) ? needsTotal : needRows.length } }, 200, cors);
 }

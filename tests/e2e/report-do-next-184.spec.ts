@@ -223,10 +223,12 @@ test.describe('The client’s Overview: one Do next list (builder list item 184)
       return route.fulfill(json({ data: { items: ITEMS, more: 0, decided: [] } }));
     });
     const card = page.locator('#do-next');
-    await card.getByRole('button', { name: 'Done: Reply to 2 enquiries' }).click();
+    // round ten (builder 806): a row from Home's list has no Done here (Home does it), so the health row is marked
+    await expect(card.getByRole('button', { name: 'Done: Reply to 2 enquiries' })).toHaveCount(0);
+    await card.getByRole('button', { name: 'Done: Links to pages that aren’t there' }).click();
     await expect(page.locator('.dds-toast').last()).toContainText('That didn’t save.');
     await expect(card.locator('.dn-list li')).toHaveCount(6);
-    await expect(card.getByRole('button', { name: 'Done: Reply to 2 enquiries' })).toBeEnabled();
+    await expect(card.getByRole('button', { name: 'Done: Links to pages that aren’t there' })).toBeEnabled();
     expect(calls).toBe(2);
   });
 
@@ -259,7 +261,7 @@ test.describe('The client’s Overview: one Do next list (builder list item 184)
 
   test('phone width: each row stacks, the buttons are big enough to tap, nothing wider than the screen', async ({ page }) => {
     await openOverview(page, null);
-    const row = page.locator('#do-next .dn-list li').first();
+    const row = page.locator('#do-next .dn-list li').nth(1);   // round ten: the first is Home's row, with no Done here
     await expect(row).toBeVisible();
     await noSideScroll(page);
     if ((page.viewportSize()?.width || 1280) <= 700) {

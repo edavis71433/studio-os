@@ -47,8 +47,8 @@ test.describe('Analytics counts what needs you from Home’s own list (item 517 
   });
 });
 
-test.describe('Home’s greeting chips add up to its total (sales 231 follow-up)', () => {
-  test('a chip for every kind, the crash row’s too', async ({ page }) => {
+test.describe('Home’s list says its total, every kind counted (sales 231 follow-up; round ten: the list itself, the greeting chips gave way to the box)', () => {
+  test('the crash row counts too', async ({ page }) => {
     await installApp(page, { api: {
       '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {} } },
       '/agency/portfolio': { data: [], counts: { customers: 3, sites: 3 } },
@@ -56,10 +56,8 @@ test.describe('Home’s greeting chips add up to its total (sales 231 follow-up)
       '/agency/kits': { data: [] }, '/studio/customers': { data: [] },
     } as never });
     await page.goto('/agency.html');
-    await expect(page.locator('#heroSub')).toContainText('5 things need you');
-    const chips = page.locator('#heroChips button.hchip');
-    await expect(chips).toHaveCount(4);   // to reply to, booking to confirm, site to publish, account item
-    const nums = (await chips.locator('.hn').allTextContents()).map(Number);
-    expect(nums.reduce((a, b) => a + b, 0)).toBe(5);
+    await expect(page.locator('#qt-needs')).toHaveText('Needs you 5');
+    await expect(page.locator('#needsList .row')).toHaveCount(5);   // to reply to, booking to confirm, site to publish, account item: each a row
+    await expect(page.locator('#phLine')).toContainText('5 things need you');
   });
 });

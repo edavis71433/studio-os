@@ -50,14 +50,17 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // ── the sources → things ──
 const DOMAIN_WORDS: Record<string, string> = { domain: 'their domain to renew', padlock: 'their padlock to look at', publish: 'a publish that failed', conn: 'a connection to fix' };
 /** Home's Needs you rows. `dates` puts a day on the ones that have one. */
-export function thingsFromNeeds(rows: Array<{ key: string; kind: string; site_id: string | null; client_id: string | null; name: string; what: string; verb: string; href: string }>, dates: { invoiceDue: Record<string, string | null>; stepDue: Record<string, string | null> }, today: string): WeekThing[] {
+export function thingsFromNeeds(rows: Array<{ key: string; kind: string; site_id: string | null; client_id: string | null; name: string; what: string; verb: string; href: string }>, dates: { invoiceDue: Record<string, string | null>; stepDue: Record<string, string | null>; taskDue?: Record<string, string | null> }, today: string): WeekThing[] {
   return (rows || []).filter((r) => r && r.key).map((r) => {
     let day: string | null = null;
     const id = r.key.split(':')[1] || '';
     if (r.kind === 'money') day = dayOf(dates.invoiceDue[id]);
     else if (r.kind === 'deal' && r.key.split(':').length === 2) day = dayOf(dates.stepDue[id]);
+    else if (r.kind === 'task') day = dayOf(dates.taskDue?.[id]);   // round ten (builder 806): a to-do due now is one of Home's rows
     const late = !!day && day < today;
     const short = r.kind === 'money' ? (late ? 'a late invoice' : day && day > today ? `an invoice due ${dow(day)}` : 'an invoice due today')
+      : r.kind === 'unsent' ? 'an invoice to send'   // builder 812
+      : r.kind === 'task' ? (late ? 'a late to-do' : 'a to-do today')
       : r.kind === 'enquiry' ? 'an enquiry to answer' : r.kind === 'support' ? 'a request to answer' : r.kind === 'message' ? 'a message to answer'
       : r.kind === 'deal' ? (late ? 'a deal step that’s late' : 'a deal waiting on you') : r.kind === 'broken' ? (DOMAIN_WORDS[r.key.split(':')[1] || ''] || 'a site problem')
       : r.kind === 'plan' ? 'a plan to apply' : r.kind === 'publish' ? 'changes to publish' : r.kind === 'account' ? 'an account item'
@@ -171,7 +174,7 @@ export function thingsFromBookings(rows: Array<{ id: string; site_id: string; ty
 }
 
 // ── things → the plan ──
-const KIND_RANK: Record<string, number> = { money: 0, broken: 1, enquiry: 2, support: 2, message: 2, booking: 2, intake: 3, deal: 4, task: 4, estimate: 5, recurring: 6, report: 7, publish: 8, plan: 8, account: 9, notice: 9 };
+const KIND_RANK: Record<string, number> = { money: 0, unsent: 0, broken: 1, enquiry: 2, support: 2, message: 2, booking: 2, intake: 3, deal: 4, task: 4, estimate: 5, recurring: 6, report: 7, publish: 8, plan: 8, account: 9, notice: 9 };
 
 export function buildWeek(input: { today: string; things: WeekThing[]; names: Record<string, string>; siteOfClient?: Record<string, string>; snoozed?: Record<string, string> }): WeekPlan {
   const today = input.today, end = addDays(today, WEEK_DAYS - 1);

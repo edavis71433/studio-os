@@ -5,6 +5,9 @@
 // button that does it. It goes by itself once every step is done, and Hide puts it
 // away for the whole studio (a reserved row, lib/reserved_store.ts). A step whose
 // check couldn't be read is left off rather than shown as not done. Pure.
+// Builder 802 (round ten, Dec 2026): Home shows the next three steps, not ten at once (Figma 1:2), and a step
+// that is only a switch isn't set-up: the follow-ups and AI help are choices in Settings, where they stay. Ten
+// cards pushed the customers off the first screen (the Dec 15 ease-of-use review).
 
 export type SetupKey = 'business' | 'logo' | 'services' | 'contact' | 'deal' | 'goal' | 'followups' | 'ai' | 'portal' | 'twostep';
 export interface SetupStep { key: SetupKey; title: string; why: string; act: string; href: string; done: boolean }
@@ -17,9 +20,8 @@ export const SETUP_STEPS: ReadonlyArray<Omit<SetupStep, 'done'>> = [
   { key: 'contact', title: 'Your first contact', why: 'Add one, or bring in a list', act: 'Add a contact', href: '/contacts.html?add=1' },
   { key: 'deal', title: 'Your first deal', why: 'Pipeline follows it to Won', act: 'Add a deal', href: '/pipeline.html' },
   { key: 'goal', title: 'A monthly goal', why: 'Home and Pipeline track it for you', act: 'Set a goal', href: '/settings.html#goal' },   // sales item 94
-  // sales item 209: the switches that make it work for you, which stay off until someone turns them on
-  { key: 'followups', title: 'Turn on your follow-ups', why: 'About a minute. Quiet enquiries and late invoices get a short follow-up in your words', act: 'Turn them on', href: '/settings.html#automations' },
-  { key: 'ai', title: 'Turn on AI help', why: 'About 1 cent a press. It drafts a reply and sums a person up', act: 'Turn it on', href: '/settings.html#goal' },
+  // builder 802: sales item 209's two switches (Turn on your follow-ups, Turn on AI help) left the strip: a switch is a
+  // choice in Settings, not something to set up, and they made ten steps
   { key: 'portal', title: 'Your client portal', why: 'A welcome note and what clients see, before they do', act: 'Set it up', href: '/client-portal.html' },   // builder item 342
   { key: 'twostep', title: 'Add two-step sign-in', why: 'A code from your phone as well as your password, so a password alone gets nobody in', act: 'Add it', href: '/settings.html#security' },   // sales item 209
 ];
@@ -49,6 +51,14 @@ export function setupSteps(facts: Partial<Record<SetupKey, boolean | null>>): Se
     if (f === true || f === false) out.push({ ...s, done: f });
   }
   return out;
+}
+
+/** Builder 802: how many steps Home shows at once. */
+export const SETUP_NEXT_SHOWN = 3;
+/** Builder 802: the steps still to do, in order: the first SETUP_NEXT_SHOWN, and how many are left in all. Pure. */
+export function setupNext(steps: SetupStep[]): { next: SetupStep[]; left: number } {
+  const todo = steps.filter((s) => !s.done);
+  return { next: todo.slice(0, SETUP_NEXT_SHOWN), left: todo.length };
 }
 
 /** Whether Home shows the strip: something is left to do and nobody hid it. */

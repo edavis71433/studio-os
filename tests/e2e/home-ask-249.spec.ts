@@ -54,9 +54,9 @@ function watch(page: Page) {
 }
 async function ask(page: Page, q: string) {
   const sec = page.locator('#askSec');
-  await sec.getByLabel('Ask a question').fill(q);
-  await sec.getByRole('button', { name: 'Ask' }).click();
-  await expect(page.locator('#askBtn')).toHaveText('Ask');   // it has answered
+  await sec.getByLabel('What do you need to do?').fill(q);   // round ten: the box at the top of Home asks it (Figma 1:2)
+  await sec.getByRole('button', { name: 'Go' }).click();
+  await expect(page.locator('#askBtn')).toHaveText('Go');   // it has answered
 }
 
 test.describe('Home answers money and sales questions (sales item 249)', () => {
@@ -65,7 +65,7 @@ test.describe('Home answers money and sales questions (sales item 249)', () => {
     await installApp(page, { api: HOME });
     await page.goto('/agency.html');
     await expect(page.locator('#askSec')).toBeVisible();
-    await expect(page.locator('#askSec').getByLabel('Ask a question')).toHaveAttribute('placeholder', 'e.g. who owes me?');
+    await expect(page.locator('#askSec').getByLabel('What do you need to do?')).toHaveAttribute('placeholder', (page.viewportSize()?.width || 0) < 761 ? 'What do you need to do?' : 'Type anything, like “who owes me?”');
     await page.waitForLoadState('networkidle');
     const seen = watch(page);
     await ask(page, 'Who owes me?');

@@ -48,7 +48,7 @@ export function nudgeWords(names: string[], month: string): { headline: string; 
   const list = names.slice(0, 4).join(', ') + (n > 4 ? ` and ${n - 4} more` : '');
   return {
     headline: `${n} retainer ${n === 1 ? 'client has' : 'clients have'} nothing yet for ${monthWords(month)}`,
-    body: `${list}. Open This month and write what you did for each, so they see it in their portal and their next report.`,
+    body: `${list}. Open Monthly care and write what you did for each, so they see it in their portal and their next report.`,   // round ten: the page's name
   };
 }
 

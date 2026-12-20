@@ -16,7 +16,9 @@ import { noticeTier, stalePublishedNotices } from '../lib/inbox_feed.ts';
 import { can, agencySiteIds, STUDIO_ROLE_WORDS, homeReach } from './auth.ts';
 import { buildPortfolio, filterPortfolio, buildQueues, buildPatterns } from './portfolio.ts';
 import { planWords } from '../commerce/catalog.ts';   // builder item 426
-import { needsYouPayload, dealNoticeIds, staleDealNotices, snoozeUntil, SNOOZE_KEY_RE, SNOOZE_MAX_DAYS } from './needs_you.ts';
+// round ten (home-r10): the list builder (agency/needs_you.ts, 66 kB) loads when Home's list or a snooze is asked for,
+// not at every wake; Sites and Health take their dates from agency/needs_dates.ts
+const needsYouMod = () => import('./needs_you.ts');
 import { readStudioSiteEnquiries } from './site_enquiries.ts';   // builder item 562: the client sites' enquiries, whatever their state (sales item 206: read side by side)
 import { clearNotice } from '../lib/notice.ts';
 import { healSupportOwners, supportActivity } from '../lib/service_bridge.ts';
@@ -738,6 +740,24 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     return json({ data: d }, 200, cors);
   }
 
+  // ── Builder 805 (round ten, review of PR 719 S3): one client's conversation with the studio, for that client's own
+  //    Messages. The conversation lives on the studio's own site, so it is read there and only this client's rows go
+  //    back: by their site, or for a customer whose link names no site, by the customer who owns that site. ──
+  if (route === '/agency/client-conversation' && method === 'GET') {
+    if (!can(member.role, 'read')) return forbid(cors);
+    const siteId = String(new URL(req.url).searchParams.get('site') || '').toLowerCase();
+    if (!UUID_RE.test(siteId) || !(await agencySiteIds(member.agency_id, true)).map((x) => String(x).toLowerCase()).includes(siteId)) return json({ error: 'not_found', message: 'That client isn’t one of yours.' }, 404, cors);
+    const jwt = req.headers.get('x-dds-user-jwt') || '';
+    const own = await ownSiteOf(jwt, principal);
+    if (!own) return json({ error: 'no_studio_site', message: 'Your conversations are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
+    const [feed, owner] = await Promise.all([buildPortalFeed(jwt, own, principal).catch(() => null), svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`).catch(() => null)]);
+    if (!feed || !owner || !owner.ok) return json({ error: 'read_failed', message: 'Your conversation with them couldn’t be checked just now.' }, 502, cors);
+    const clientId = String(((owner.json as Array<{ client_id?: string | null }>) || [])[0]?.client_id || '');
+    const rows = ((feed.client_messages || []) as Array<{ customer_site_id?: string | null; client_id?: string | null }>)
+      .filter((m) => m && (String(m.customer_site_id || '').toLowerCase() === siteId || (!m.customer_site_id && !!clientId && String(m.client_id || '') === clientId)));
+    return json({ data: { rows, partial: !!feed.conversations_partial, cut: !!feed.client_messages_more } }, 200, cors);
+  }
+
   // ── Builder item 562: every enquiry on the client sites the studio looks after, whatever its
   //    state, for the studio's Inbox (agency/site_enquiries.ts). Done on Home marks one read; it
   //    stays here, waiting for a reply, until someone replies. ──
@@ -760,6 +780,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'read')) return forbid(cors);
     const b = await body();
     const key = String(b?.key ?? '');
+    const { SNOOZE_KEY_RE, snoozeUntil, SNOOZE_MAX_DAYS } = await needsYouMod();
     if (!SNOOZE_KEY_RE.test(key)) return json({ error: 'bad_request', message: 'That item can’t be snoozed.' }, 400, cors);
     const wake = route.endsWith('/wake');
     const until = wake ? null : snoozeUntil(now, b?.days);
@@ -772,7 +793,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const missing = r.status === 404 || /presence_needs_snoozes/.test(String(r.text || ''));
       return json({ error: missing ? 'unavailable' : 'write_failed', message: missing ? 'Snooze isn’t switched on yet — it needs one database step.' : 'That didn’t save — please try again.' }, missing ? 503 : 502, cors);
     }
-    forgetAgencyReads(member.agency_id); for (const k of [...needsTotals.keys()]) if (k.startsWith(member.agency_id + '|')) needsTotals.delete(k);   // the next read (and the bell) recounts
+    forgetAgencyReads(member.agency_id); for (const k of [...needsTotals.keys()]) if (k.startsWith(member.agency_id + '|')) needsTotals.delete(k);   // the next read (and the bell) recounts, everyone's
     return json({ data: { key, until } }, 200, cors);
   }
 
@@ -1357,15 +1378,64 @@ export const NEEDS_KEEP_MS = 60_000;
 const needsTotals = new Map<string, { at: number; total: number }>();
 const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
 /** Builder 783c: a kept total is per studio and per reach, so the badge never counts rows a teammate's role
- *  doesn't see (a Designer's Home has no money or deal rows). The bell passes the role; asked without one, the
- *  whole book's total, as before. */
-const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}`;
+ *  doesn't see (a Designer's Home has no money or deal rows). Builder 806 (round ten): and per reader, since the
+ *  list holds the reader's own to-dos, so a teammate's total is theirs. The bell passes the role and the reader. */
+const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined, reader: string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}|${String(reader || '')}`;
 /** The kept total for a page boot — never computed here. Null when none is kept. */
-export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string | null = 'owner'): { total: number; fresh: boolean } | null {
-  const hit = needsTotals.get(needsKey(agencyId, role));
+export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string | null = 'owner', reader = ''): { total: number; fresh: boolean } | null {
+  const hit = needsTotals.get(needsKey(agencyId, role, reader));
   if (!hit) return null;
   const age = Date.now() - hit.at;
   return age > NEEDS_TOTAL_KEEP_MS ? null : { total: hit.total, fresh: age < NEEDS_TOTAL_TTL_MS };
+}
+/** Builder 812 (round ten): the studio's open invoices that never went out: no pay link, no first-sent day, no
+ *  earlier link (lib/money_state.ts invoiceNotSent decides; the filter only narrows the read). Oldest first, 200 at
+ *  most: past that the list is long enough to say so another way. Null when it can't be read, so the list says it
+ *  may be missing something rather than that nothing waits; before APPLY-0188 (first_sent_at, link_gen) and
+ *  APPLY-0452 (send_on_due) the narrower shapes are tried in turn. */
+export async function readUnsentInvoices(siteId: string): Promise<{ rows: Array<{ id: string; title: string | null; amount_cents: number | null; deal_id: string | null; created_at: string | null; status: string; stripe_url: string | null; first_sent_at: string | null; link_gen: number | null; processing_since: string | null; payment_for: string | null; recurring_id: string | null; send_on_due: boolean | null; customer_client_id: string | null; customer_site_id: string | null }>; cut: boolean } | null> {
+  const { readAll } = await import('../lib/db.ts');
+  const base = 'id,title,amount_cents,deal_id,created_at,status,stripe_url,processing_since,payment_for,recurring_id,customer_client_id,customer_site_id';
+  // review of PR 719, S8: every one, a page at a time (readAll), and `cut` when there were more than it reads
+  const path = (sel: string) => `presence_invoices?site_id=eq.${siteId}&deleted_at=is.null&status=eq.open&stripe_url=is.null&processing_since=is.null&payment_for=is.null&first_sent_at=is.null&select=${sel}`;
+  for (const sel of [`${base},first_sent_at,link_gen,send_on_due`, `${base},first_sent_at,link_gen`]) {
+    try { return await readAll<any>(path(sel), { order: 'created_at.asc', what: 'invoices not sent yet', max: 2000 }); } catch { /* the older shape, then none */ }
+  }
+  return null;   // before APPLY-0188 an invoice can't say it went out, so none is called unsent
+}
+/** Builder 806 (round ten, with sales-r10's lib/next_step.ts, the one rule the client's page shows): each open deal's
+ *  next job, read in batches (readAll, 150 deals a read), never one read per deal. Only the studio's own move on
+ *  something that happened is a row on Home: a proposal written and not sent, declined or run out, an agreement to
+ *  write or send, building to start once they signed or paid (within a month, or with a signature). Writing the
+ *  first proposal for every lead stays on Pipeline. Null when it can't be read: the deal notices stand in, as before. */
+export const NEXT_JOB_KEYS: ReadonlySet<string> = new Set(['proposal:send', 'proposal:declined', 'proposal:expired', 'agreement:write', 'agreement:send', 'agreement:remake', 'build:start']);
+export async function readNextJobs(siteId: string, today: string, nowIso: string): Promise<Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; verb: string; href: string; at: string | null }> | null> {
+  try {
+    const [{ readAll }, { nextStep, nextHref }, { agreementWaitsFor }, { invoiceNotSent: notSent }] = await Promise.all([import('../lib/db.ts'), import('../lib/next_step.ts'), import('../routes/sales.ts'), import('../lib/money_state.ts')]);
+    const deals = (await readAll<any>(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&converted_client_id=is.null&stage=in.(lead,qualified,proposal,contract,won)&select=id,title,stage,expected_value_cents,converted_client_id,created_project_id,contact_id,updated_at`, { order: 'updated_at.desc', what: 'deals' })).rows;
+    const ids = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
+    if (!ids.length) return [];
+    const chunks: string[][] = [];
+    for (let k = 0; k < ids.length; k += 150) chunks.push(ids.slice(k, k + 150));
+    const byDeal = (table: string, sel: string) => Promise.all(chunks.map((c) => readAll<any>(`${table}?site_id=eq.${siteId}&deleted_at=is.null&deal_id=in.(${c.join(',')})&select=${sel}`, { order: 'created_at.desc', what: table }).then((r) => r.rows)))
+      .then((x) => { const m = new Map<string, any[]>(); for (const r of x.flat()) { const k = String(r.deal_id); const l = m.get(k) || []; l.push(r); m.set(k, l); } return m; });
+    const [props, cons, invs] = await Promise.all([
+      byDeal('presence_proposals', 'id,deal_id,status,line_items,expires_at,first_viewed_at,decided_at,page,created_at,deleted_at'),
+      byDeal('presence_contracts', 'id,deal_id,status,created_at,deleted_at'),
+      byDeal('presence_invoices', 'id,deal_id,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at'),
+    ]);
+    const monthAgo = new Date(Date.parse(nowIso) - 30 * 86_400_000).toISOString();
+    const out: Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; verb: string; href: string; at: string | null }> = [];
+    for (const d of deals) {
+      const id = String(d.id), p = props.get(id) || [], c = cons.get(id) || [];
+      const step = nextStep({ deal: d, proposals: p, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k)),
+        invoices: (invs.get(id) || []).map((v) => ({ ...v, not_sent: notSent(v) })), today });
+      if (!step || step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)) continue;
+      if (step.key === 'build:start' && !c.some((k) => k.status === 'signed') && String(d.updated_at || '') < monthAgo) continue;   // an old win never made a customer stays on Pipeline
+      out.push({ deal_id: id, deal_title: String(d.title || ''), contact_id: d.contact_id ? String(d.contact_id) : null, key: step.key, title: step.title, verb: step.button?.label || 'Open', href: nextHref({ deal: d }), at: d.updated_at ? String(d.updated_at) : null });
+    }
+    return out;
+  } catch { return null; }
 }
 /** sales item 151: a YYYY-MM-DD the page sent, within a day or so of the clock's; else nothing. Pure. */
 export function callerDay(v: unknown, nowIso = new Date().toISOString()): string | undefined {
@@ -1416,6 +1486,7 @@ function crashesForList(principal: Principal, now: string): Promise<number | nul
   return svcCount(`ops_errors?created_at=gte.${encodeURIComponent(new Date(Date.parse(now) - 24 * 3600_000).toISOString())}`).catch(() => null);
 }
 async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, today?: string) {
+    const { needsYouPayload, dealNoticeIds, staleDealNotices } = await needsYouMod();   // round ten: loaded on first use
     const hostingP = hostingForList(principal, now);   // side by side with the reads below
     const crashesP = crashesForList(principal, now);   // builder item 460: platform staff only, beside it
     // builder 783c (plan 2.7, 2): the studio's own rows (money, deals, requests, its Inbox) are for the roles that
@@ -1431,6 +1502,11 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
     const bookingSites = ids;
+    // builder 812 + 806 (round ten): the invoices written but never sent, and My to-dos, read beside the rest
+    const unsentP = own ? readUnsentInvoices(own.id) : Promise.resolve(null);
+    const tasksP = own ? Promise.all([import('../routes/sales.ts'), import('../lib/team_owner.ts')]).then(async ([m, t]) => m.loadMyTasks(own.id, principal.userId || null, await t.teamOf(principal).catch(() => null))).catch(() => null) : Promise.resolve(null);
+    // builder 806: each deal's next job, by the client page's own rule (lib/next_step.ts)
+    const nextP = own ? readNextJobs(own.id, today || now.slice(0, 10), now) : Promise.resolve(null);
     const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, notify] = await Promise.all([
       own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
@@ -1466,11 +1542,29 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const invoices = (recv?.items ?? []) as Array<{ client_id: string | null; deal_id: string | null }>;
     const serviceLinks = rowsOf<{ project_id: string | null; customer_client_id: string | null; customer_site_id: string | null }>(slinkQ);
     const deals = rowsOf<{ id: string; title: string; stage: string; next_step: string | null; next_step_at: string | null; contact_id: string | null; converted_client_id: string | null; converted_site_id: string | null }>(dealsQ);
+    // builder 812 + 806: whose each unsent invoice and each to-do is. An invoice names its customer when it was
+    // written after the deal became one; otherwise, and for a deal's to-do, the deal says (one batched read)
+    const [unsentRead, myTasks, nextJobs] = await Promise.all([unsentP, tasksP, nextP]);
+    const unsent = unsentRead ? unsentRead.rows : null, unsentCut = !!unsentRead?.cut;
+    const unsentRows = unsent ?? [];
+    const taskRows = (myTasks?.all ?? []).filter((t) => t.kind === 'deal_task' || t.kind === 'project_task');
+    const dealIdsWanted = [...new Set([
+      ...unsentRows.filter((v) => !v.customer_client_id && !v.customer_site_id).map((v) => String(v.deal_id || '')),
+      ...unsentRows.map((v) => String(v.deal_id || '')),
+      ...taskRows.filter((t) => t.kind === 'deal_task' && (t.for || 'deal') === 'deal').map((t) => String(t.parent_id || '')),
+    ].filter((x) => UUID_RE.test(x)))];
+    let ownerDealsFailed = false;
+    const ownerBatches: string[][] = [];
+    for (let k = 0; k < dealIdsWanted.length; k += 100) ownerBatches.push(dealIdsWanted.slice(k, k + 100));   // review S8: short addresses
+    const ownerDeals = own && ownerBatches.length ? (await Promise.all(ownerBatches.map((b) => svc(`presence_deals?site_id=eq.${own.id}&id=in.(${b.join(',')})&select=id,title,converted_client_id,converted_site_id,contact_id&limit=100`).catch(swallow))))
+      .flatMap((q) => { if (!q.ok) ownerDealsFailed = true; return rowsOf<{ id: string; title: string | null; converted_client_id: string | null; converted_site_id: string | null; contact_id: string | null }>(q); }) : [];
+    const ownerDeal = new Map(ownerDeals.map((d) => [String(d.id), d]));
     // names the portfolio does not know by site: bridged-only customers (by client id) and deal contacts — two batched reads
     const clientIds = [...new Set([
       ...invoices.map((v) => v.client_id), ...serviceLinks.map((l) => l.customer_client_id), ...deals.map((d) => d.converted_client_id), ...supportRows.map((r) => r.client_id),
+      ...unsentRows.map((v) => v.customer_client_id), ...ownerDeals.map((d) => d.converted_client_id),
     ].filter((x): x is string => !!x && UUID_RE.test(x)))];
-    const contactIds = [...new Set(deals.map((d) => d.contact_id).filter((x): x is string => !!x && UUID_RE.test(x)))];
+    const contactIds = [...new Set([...deals.map((d) => d.contact_id), ...ownerDeals.map((d) => d.contact_id), ...(nextJobs || []).map((j) => j.contact_id)].filter((x): x is string => !!x && UUID_RE.test(x)))];
     const [cnQ, ctQ] = await Promise.all([
       clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name,email&limit=1000`).catch(swallow) : none,
       contactIds.length ? svc(`presence_contacts?id=in.(${contactIds.join(',')})&select=id,name,email&limit=1000`).catch(swallow) : none,
@@ -1478,6 +1572,12 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const namesByClient = Object.fromEntries(rowsOf<{ id: string; name: string | null; email: string | null }>(cnQ).map((c) => [c.id, String(c.name || c.email || '')]).filter(([, n]) => n));
     const contactName = Object.fromEntries(rowsOf<{ id: string; name: string | null; email: string | null }>(ctQ).map((c) => [c.id, String(c.name || c.email || '')]));
     const ownFeed = await ownFeedP;
+    // builder 812: the titles of the approvals the conversations name ("approved “Homepage”"), read beside the deals below
+    const approvalIds = [...new Set(((ownFeed?.client_messages || []) as Array<{ asks?: { decisions?: Array<{ approval_id?: string }> } }>)
+      .flatMap((m) => (m?.asks?.decisions || []).map((d) => String(d?.approval_id || ''))).filter((x) => UUID_RE.test(x)))];
+    const approvalTitlesP: Promise<Record<string, string>> = own && approvalIds.length
+      ? svc(`presence_approvals?site_id=eq.${own.id}&id=in.(${approvalIds.join(',')})&select=id,title&limit=1000`).then((r) => Object.fromEntries(rowsOf<{ id: string; title: string | null }>(r).map((a) => [String(a.id), String(a.title || '').trim()]).filter(([, t]) => t))).catch(() => ({}))
+      : Promise.resolve({});
     // the deals the studio's deal notices name — a notice about a deal since
     // converted, lost or deleted is not a row, and it is cleared here
     let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }> | undefined;
@@ -1499,8 +1599,24 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
         }
       }
     }
+    // builder 812 + 806: each unsent invoice and to-do with its customer, the deal's when the invoice doesn't say
+    const projectCustomer = new Map(serviceLinks.filter((l) => l.project_id).map((l) => [String(l.project_id), l]));
+    const unsentIn = unsentRows.map((v) => {
+      const d = ownerDeal.get(String(v.deal_id || ''));
+      return { ...v, customer_client_id: v.customer_client_id || d?.converted_client_id || null, customer_site_id: v.customer_site_id || d?.converted_site_id || null,
+        deal: d?.title || null, contact_name: d?.contact_id ? contactName[d.contact_id] || null : null };
+    });
+    const tasksIn = taskRows.map((t) => {
+      const d = t.kind === 'deal_task' && (t.for || 'deal') === 'deal' ? ownerDeal.get(String(t.parent_id)) : undefined;
+      const l = t.kind === 'project_task' ? projectCustomer.get(String(t.parent_id)) : undefined;
+      const customer = t.kind === 'deal_task' && t.for === 'customer' && UUID_RE.test(String(t.parent_id || '')) ? String(t.parent_id) : null;   // a to-do for a customer
+      return { kind: t.kind, id: t.id, parent_id: t.parent_id, title: t.title, due: t.due, context: t.context, href: t.href, blocked: t.blocked,
+        site_id: d?.converted_site_id || l?.customer_site_id || null, client_id: d?.converted_client_id || l?.customer_client_id || customer };
+    });
     const payload = needsYouPayload({
       nowIso: now, today, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
+      unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
+      nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: j.contact_id ? contactName[j.contact_id] || null : null })) : undefined,
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
       enquiries: input.enquiries, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
@@ -1514,8 +1630,10 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       crashes: await crashesP,   // builder item 460
     });
     // partial = a slot could not be read (the list may be missing rows, never wrong ones); own_site=false = no studio site to read money/support/deals from
-    const partial = !own || !recv || !ownFeed || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
-    needsTotals.set(needsKey(member.agency_id, member.role), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach
+    // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was
+    // read and the owners' deals read: each says the list may be missing something ("couldn't be checked")
+    const partial = !own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || ownerDealsFailed || !!ownFeed?.conversations_partial || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
+    needsTotals.set(needsKey(member.agency_id, member.role, principal.userId || principal.email || ''), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach; 806: and per reader
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
     // have sent, so opening the bell is one call, not two feeds
     const update_notices = ownFeed ? (ownFeed.notices || []).filter((n: { tier?: string }) => n && n.tier === 'update') : [];
@@ -1528,7 +1646,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // (the plumber test site, Dec 2) listed in the bell's updates though its alerts had gone
     const liveLinks = new Set((input.links || []).filter((l) => l.status === 'active').map((l) => String(l.site_id)));
     const news = siteNews((input.notices || []).filter((n) => !oldPublished.has(n)), input.clientNames, now, 12, quietSites(notify), liveLinks);
-    return { ...payload, partial, own_site: !!own, update_notices, news, snooze_ready: !!snQ.ok };
+    return { ...payload, partial, own_site: !!own, update_notices, news, snooze_ready: !!snQ.ok, events_cut: !!ownFeed?.events_cut };   // review S5: the newest 100 messages and files were read
 }
 
 /** Item 47 (pure): the update-tier notices across client sites from the last fourteen days,

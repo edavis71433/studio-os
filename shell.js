@@ -2638,9 +2638,11 @@
       // updates page — never the owner Inbox.
       var foot = notif.querySelector('.foot');
       if (!foot) { foot = el('<a class="row foot" style="text-align:center;font-weight:600;color:var(--dds-accent,#5b3fa0)"></a>'); notif.appendChild(foot); }
-      foot.setAttribute('href', revr ? '/client.html' : withScope('/inbox.html'));
+      // builder 806 (round ten, home-r10): at studio level the bell's Needs you is Home's list, so its foot opens Home
+      foot.setAttribute('href', revr ? '/client.html' : studioLevel ? '/agency.html' : withScope('/inbox.html'));
+      if (studioLevel) foot.setAttribute('data-noscope', '1');
       // builder item 202: inside a client that page is their Messages, the name their menu uses
-      foot.textContent = revr ? 'See all your updates →' : (CTX && CTX.scope && CTX.scope.name ? 'See everything in Messages →' : 'See everything in your Inbox →');
+      foot.textContent = revr ? 'See all your updates →' : studioLevel ? 'See what needs you on Home →' : (CTX && CTX.scope && CTX.scope.name ? 'See everything in Messages →' : 'See everything in your Inbox →');
       if (wasIn && !notif.contains(document.activeElement)) { var tab = notif.querySelector('.tabs [role=tab][aria-selected="true"]'); if (tab) tab.focus(); }   // a row they were on was drawn again
     });
   }

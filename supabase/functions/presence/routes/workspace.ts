@@ -315,7 +315,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   if (agencyMember && !scopedName && seesFull) {
     try {
       const { keptStudioNeedsTotal } = await import('../agency/routes.ts');
-      const kept = keptStudioNeedsTotal(String((agencyMember as any).agency_id || ''), String((agencyMember as any).role || ''));   // builder 783c: per reach
+      const kept = keptStudioNeedsTotal(String((agencyMember as any).agency_id || ''), String((agencyMember as any).role || ''), String(principal.userId || principal.email || ''));   // builder 783c: per reach; 806: the reader's own list
       attention_count = kept ? kept.total : null;
       attention_stale = !kept || !kept.fresh;
     } catch { /* keep the site count */ }
@@ -645,10 +645,10 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     // spans the conversation, not only its messages.
     // `kind` rides the select (R-fix F6): the shaper has to tell a widened kind
     // apart from a plain message to know whether it awaits a studio reply.
-    seesFull ? svc(`presence_project_events?site_id=eq.${site.id}&kind=in.(message,approval_decided,client_upload,task_done)&select=project_id,kind,detail,created_at&order=created_at.desc&limit=100`).catch(swallow) : noEnq,
+    seesFull ? svc(`presence_project_events?site_id=eq.${site.id}&kind=in.(message,approval_decided,client_upload,task_done)&select=project_id,kind,detail,created_at,client_visible&order=created_at.desc&limit=100`).catch(swallow) : noEnq,   // client_visible: review of PR 719 S4, an internal note isn't the studio's reply
     // the Agency–Client Bridge for THIS studio (agency_site_id = my site) — the
     // authoritative "who are my customers" list + project→customer mapping.
-    seesFull ? svc(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&select=project_id,customer_client_id&limit=200`).catch(swallow) : noEnq,
+    seesFull ? svc(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&select=project_id,customer_client_id,customer_site_id&limit=200`).catch(swallow) : noEnq,   // customer_site_id: builder 805, so a client's own Messages finds its conversation
     // G11: open client feedback on the shared draft (owner-only; one HEAD count;
     // null on any failure — incl. a database without 0112 yet — so no row shows).
     seesFull ? svcCount(`presence_section_comments?site_id=eq.${site.id}&author_kind=eq.client&status=eq.open&deleted_at=is.null`) : Promise.resolve(0),
@@ -771,7 +771,8 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       const projToClient: Record<string, string> = {};
       const clientToProject: Record<string, string> = {};  // client id → one of their projects (to open their profile)
       const clientIds = new Set<string>();
-      for (const l of links) { const pid = String(l.project_id || ''); const cid = String(l.customer_client_id || ''); if (cid) { clientIds.add(cid); if (pid) { projToClient[pid] = cid; if (!clientToProject[cid]) clientToProject[cid] = pid; } } }
+      const projToSite: Record<string, string> = {}, siteOfClient: Record<string, string> = {};   // builder 805: the customer's own site, by project and by customer
+      for (const l of links) { const pid = String(l.project_id || ''); const cid = String(l.customer_client_id || ''); if (pid && l.customer_site_id) projToSite[pid] = String(l.customer_site_id); if (cid && l.customer_site_id && !siteOfClient[cid]) siteOfClient[cid] = String(l.customer_site_id); if (cid) { clientIds.add(cid); if (pid) { projToClient[pid] = cid; if (!clientToProject[cid]) clientToProject[cid] = pid; } } }
       for (const pid of pids) { const cid = projById[pid]?.client_id; if (cid) clientIds.add(cid); }
       // F3: rows stamped at write time name their client directly — make sure the
       // name lookup below covers them even when no bridge/project ties them in
@@ -817,8 +818,8 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       // NAME. Stamping the id makes the lens whole. Purely additive: the page
       // falls back to matching a support row by project name when this is absent
       // (an older function build), so neither deploy order drops a row.
-      for (const r of sup) { const pid = r.project_id ? String(r.project_id) : ''; const c = clientFor(pid, String(r.requester || ''), r.client_id ? String(r.client_id) : ''); const profilePid = pid || (c.client_id ? clientToProject[c.client_id] || '' : ''); const tk = `support:${r.id}`; client_messages.push({ type: 'support', id: r.id, subject: String(r.subject || 'Support request').slice(0, 120), status: String(r.status || 'open'), priority: String(r.priority || 'normal'), assigned_to: r.assigned_to ? String(r.assigned_to) : null, project: pid ? (projById[pid]?.name || '') : '', project_id: pid, client_id: c.client_id, client: c.client || owners.nameOf[String(r.id)] || owners.emailOf[String(r.id)] || '', created_at: supWhen(r), thread_key: tk, unread: threadUnread(supLatestClient(r), markFor(tk), true), needs_reply: supNeedsReply(r), href: profilePid ? `/crm.html?project=${profilePid}&tab=messages` : `/projects.html?support=${r.id}` }); }
-      for (const [pid, cv] of convo) { const c = clientFor(pid, ''); const needsReply = cv.needsReply; const tk = c.client_id ? `client:${c.client_id}` : `client:${pid}`; client_messages.push({ type: 'message', project: projById[pid]?.name || '', project_id: pid, client_id: c.client_id, client: c.client, created_at: cv.latest.created_at, needs_reply: needsReply, count: cv.count, thread_key: tk, unread: threadUnread(cv.latestClientAt, markFor(tk), needsReply), href: `/crm.html?project=${pid}&tab=messages` }); }
+      for (const r of sup) { const pid = r.project_id ? String(r.project_id) : ''; const c = clientFor(pid, String(r.requester || ''), r.client_id ? String(r.client_id) : ''); const profilePid = pid || (c.client_id ? clientToProject[c.client_id] || '' : ''); const tk = `support:${r.id}`; client_messages.push({ type: 'support', id: r.id, subject: String(r.subject || 'Support request').slice(0, 120), status: String(r.status || 'open'), priority: String(r.priority || 'normal'), assigned_to: r.assigned_to ? String(r.assigned_to) : null, project: pid ? (projById[pid]?.name || '') : '', project_id: pid, client_id: c.client_id, client: c.client || owners.nameOf[String(r.id)] || owners.emailOf[String(r.id)] || '', created_at: supWhen(r), thread_key: tk, unread: threadUnread(supLatestClient(r), markFor(tk), true), needs_reply: supNeedsReply(r), href: profilePid ? `/crm.html?project=${profilePid}&tab=messages` : `/projects.html?support=${r.id}`, customer_site_id: (pid && projToSite[pid]) || (c.client_id && siteOfClient[c.client_id]) || null }); }
+      for (const [pid, cv] of convo) { const c = clientFor(pid, ''); const needsReply = cv.needsReply; const tk = c.client_id ? `client:${c.client_id}` : `client:${pid}`; client_messages.push({ type: 'message', project: projById[pid]?.name || '', project_id: pid, client_id: c.client_id, client: c.client, created_at: cv.latest.created_at, needs_reply: needsReply, count: cv.count, thread_key: tk, unread: threadUnread(cv.latestClientAt, markFor(tk), needsReply), href: `/crm.html?project=${pid}&tab=messages`, asks: cv.asks, seen_at: markFor(tk), customer_site_id: projToSite[pid] || (c.client_id && siteOfClient[c.client_id]) || null }); }   // asks, seen_at, customer_site_id: builder 805 + 812 (round ten, home-r10): one count of what waits
       client_messages.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       client_messages_more = client_messages.length > FEED_CONVERSATIONS;   // C15: the Inbox says it shows the newest only
       client_messages = client_messages.slice(0, FEED_CONVERSATIONS).map((r) => ({ ...r, tier: (r.type === 'support' ? (r.status === 'open' || r.status === 'in_progress') : !!r.needs_reply) ? 'needs_you' : 'update', priority: false }));
@@ -952,7 +953,9 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       money_week = { cents: Math.max(0, gross - gone), count: pays.length, at: pays.length ? new Date(Math.max(...pays.map((x) => x.t))).toISOString() : '', ...(gone ? { back_cents: gone } : {}) };
     }
   }
-  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, money_week, ...(typeof heldQ === 'number' ? { held: heldQ } : {}), ...(seesFull ? { seen_through: seenThrough } : {}) };   // held: sales item 202; seen_through: sales item 206
+  const data = { role, moments, notices, pending_approvals: pending, last_published: last, client_messages, enquiries, client_messages_more, enquiries_more, money_week, ...(typeof heldQ === 'number' ? { held: heldQ } : {}), ...(seesFull ? { seen_through: seenThrough } : {}),
+    // review of PR 719 S5: a failed read of the conversations is never "nothing waiting", and the newest 100 were read
+    ...(seesFull ? { conversations_partial: !evR.ok, events_cut: Array.isArray(evR.json) && evR.json.length >= 100 } : {}) };   // held: sales item 202; seen_through: sales item 206
   // studio level = an agency member on their own site, not drilled in
   if (seesFull && !principal.scope) {
     const member = await studioMember({ jwt, studioWant: principal.studioWant }).catch(() => null);

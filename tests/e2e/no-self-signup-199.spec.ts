@@ -30,7 +30,7 @@ const EDITOR_API = {
 test('Home: Add a customer saves them and nothing else; no sign-up wording, link or price page (items 199, 241)', async ({ page }) => {
   await installApp(page);
   await page.goto('/agency.html');
-  await page.locator('#top').getByRole('button', { name: '+ Add a customer' }).click();
+  await (await headerAction(page, '#addCust')).click();   // round ten: beside the title, behind ⋯ on a phone
   const dlg = page.locator('#custDlg');
   await expect(dlg).toBeVisible();
   await expect(dlg.locator('#cu-signup, a[href*="pricing"]')).toHaveCount(0);

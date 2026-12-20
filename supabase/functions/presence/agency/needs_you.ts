@@ -7,9 +7,11 @@
 // (when / since) and ONE button with a verb.
 //
 //   a. money       open invoices: overdue first, then due within 7 days
+//   a2. unsent     an invoice written but not sent yet (builder 812: Send opens it; nothing goes by itself)
 //   b. enquiry     unanswered website enquiries on a client's site
 //   c. support     open support requests
-//   d. deal        a deal whose next step is past its date
+//   d. deal        a deal whose next step is due today or past its date
+//   d1. task       a to-do or project step due today or late (builder 806: To-dos feeds Home's list)
 //   e. broken      publish failed · domain expiring ≤30d · a connection
 //                  expired/error/revoked · SSL missing / infrastructure criticals
 //   f. plan        approved plans the agency has not applied
@@ -28,6 +30,8 @@ import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: t
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
+import { invoiceNotSent } from '../lib/money_state.ts';   // builder 812: the one rule for an invoice nobody sent yet
+import { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate, ymdOf } from './needs_dates.ts';
 
 // Builder item 358: why a publish failed, in plain words, by the stage it stopped at. The host's
 // raw error stays on the publish row for whoever looks into it; Home never shows it.
@@ -44,7 +48,7 @@ export function publishFailWords(error: string | null | undefined): string {
   return hit ? hit[1] : '';
 }
 
-export type NeedsKind = 'money' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
+export type NeedsKind = 'money' | 'unsent' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'task' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
 
 export interface NeedsRow {
   key: string;                 // stable: '<kind>:<row id>'
@@ -65,6 +69,12 @@ export interface NeedsRow {
   since?: string | null;
   /** item 96: how "Clear" puts it away: an enquiry is marked read, a support request closed */
   clear?: { kind: 'enquiry' | 'support'; site_id: string | null; ids: string[] };
+  /** builder 805: how many things the client sent since the studio last wrote (the Inbox's number) */
+  waiting?: number;
+  /** builder 806: a to-do's own Done (the route that owns it), for Home's button */
+  task?: { kind: 'deal_task' | 'project_task'; id: string; parent_id: string };
+  /** builder 812: a decision that only needs seeing is put away by marking its conversation seen */
+  seen?: { thread_key: string };
 }
 
 export interface NeedsInput {
@@ -86,6 +96,18 @@ export interface NeedsInput {
     domain_statuses?: string[] | null;
     /** builder item 553 (0355): the record that keeps the padlock off, in words, and each domain that forwards here as the daily round saw it */
     cert_blocked_by?: string | null; forward_checks?: unknown }>;
+  /** builder 812: the studio's open invoices that never went out (no link, no first-sent day), each with
+   *  its customer when the invoice or its deal names one; routes.ts reads them, this decides */
+  unsent?: Array<{ id: string; title?: string | null; amount_cents?: number | null; deal_id?: string | null; created_at?: string | null; status?: string | null;
+    stripe_url?: string | null; first_sent_at?: string | null; link_gen?: number | null; processing_since?: string | null; payment_for?: string | null;
+    recurring_id?: string | null; send_on_due?: boolean | null; customer_client_id?: string | null; customer_site_id?: string | null; deal?: string | null; contact_name?: string | null }>;
+  /** builder 806: My to-dos (lib/my_tasks.ts, the same rows To-dos lists), each with its customer when known */
+  tasks?: Array<{ kind: string; id: string; parent_id: string; title: string; due: string | null; context?: string; href: string; blocked?: boolean; site_id?: string | null; client_id?: string | null }>;
+  /** builder 812: the approvals the conversations name, id → title */
+  approvalTitles?: Record<string, string>;
+  /** builder 806 (round ten): each open deal's next job that is the studio's move (lib/next_step.ts, the rule the
+   *  client's page shows; routes.ts keeps the ones on something that happened). Absent when it couldn't be read. */
+  nextJobs?: Array<{ deal_id: string; deal_title?: string | null; contact_name?: string | null; key: string; title: string; verb: string; href: string; at?: string | null }>;
   /** /sales/receivables items — the SAME rows the roster's Outstanding column and Pipeline's tile use */
   invoices?: Array<{ id: string; title?: string; amount_cents?: number; due_date?: string | null; status?: string; state?: string; processing_since?: string | null; deal_id?: string | null; deal?: string; client_id?: string | null; customer_site_id?: string | null; created_at?: string | null }>;
   /** invoice reminders that went out: period 'invremind:<invoice id>[:slot]' + when */
@@ -120,7 +142,10 @@ export interface NeedsInput {
   own?: {
     site_id?: string | null;
     enquiries?: Array<{ id: string; name?: string | null; email?: string | null; form_kind?: string | null; status?: string | null; tier?: string | null; created_at?: string | null }>;
-    messages?: Array<{ type?: string | null; tier?: string | null; client_id?: string | null; client?: string | null; project?: string | null; count?: number | null; created_at?: string | null; href?: string | null; thread_key?: string | null }>;
+    messages?: Array<{ type?: string | null; tier?: string | null; client_id?: string | null; client?: string | null; project?: string | null; project_id?: string | null; count?: number | null; created_at?: string | null; href?: string | null; thread_key?: string | null;
+      /** builder 805 + 812: what the client sent since the studio's last word (lib/inbox_feed.ts), when this reader last
+       *  opened the conversation, and the customer's own site */
+      asks?: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }>; waiting?: number; newest?: string } | null; seen_at?: string | null; customer_site_id?: string | null }>;
     notices?: Array<{ id?: string | null; kind?: string | null; period?: string | null; headline?: string | null; body?: string | null; href?: string | null; tier?: string | null }>;
     /** the deals those notices name (id → the deal now), so a notice about a deal
      *  since converted, lost or deleted is not a row (dealNoticeIds / staleDealNotices) */
@@ -149,20 +174,9 @@ export interface NeedsInput {
 export const NEEDS_YOU_CAP = 8;
 /** rows beyond the cap still travel (for "+N more") up to this many */
 export const NEEDS_YOU_REST = 40;
-export const DOMAIN_SOON_DAYS = 30;
-/** item 134: Home asks when a padlock ends within this, or has been stuck this long (lib/domain_health.ts) */
-export const PADLOCK_SOON_DAYS = 14, PADLOCK_STUCK_HOURS = 24;
+export { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate } from './needs_dates.ts';   // round ten: their own small file (needs_dates.ts)
 export const MONEY_SOON_DAYS = 7;
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const ymdOf = (s: unknown): string | null => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? '')); return m ? m[0] : null; };
-const utcDay = (ymd: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd)!; return Date.UTC(+m[1], +m[2] - 1, +m[3]); };
-/** whole days from a → b (y-m-d text, UTC); null when either is not a date */
-export function daysBetween(a: unknown, b: unknown): number | null {
-  const x = ymdOf(a), y = ymdOf(b);
-  if (!x || !y) return null;
-  return Math.round((utcDay(y) - utcDay(x)) / 86400000);
-}
 /** Builder item 588: when a publish set for later goes, in the site's own time: "at 11:10 PM",
  *  "tomorrow at 9:00 AM" or "on Mon, Dec 7 at 9:00 AM". '' for a time that can't be read. Pure. */
 export function publishTimeWords(atIso: string, tz: string | null | undefined, nowIso: string): string {
@@ -176,18 +190,6 @@ export function publishTimeWords(atIso: string, tz: string | null | undefined, n
   if (gap === 0) return `at ${time}`;
   if (gap === 1) return `tomorrow at ${time}`;
   return `on ${new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(at)} at ${time}`;
-}
-/** "Nov 3". Builder item 650: a moment, not a plain calendar date, is dated on the studio's clock,
- *  Pacific unless a zone is given, as Domains dates it: example.com's renewal at 4 AM UTC on Aug 13
- *  read "Aug 13" here and "Aug 12" there. A date with no time, like an invoice's due date, stays. */
-export function shortDate(s: unknown, tz = 'America/Los_Angeles'): string {
-  const raw = String(s ?? '');
-  let y = ymdOf(raw); if (!y) return '';
-  if (/^\d{4}-\d{2}-\d{2}T\d/.test(raw) && !Number.isNaN(Date.parse(raw))) {
-    try { y = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(raw)); } catch { /* an unknown zone keeps the written day */ }
-  }
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(y)!;
-  return `${MONTHS[+m[2] - 1]} ${+m[3]}`;
 }
 /** "today" · "yesterday" · "3 days ago" · "3 weeks ago" · "2 months ago" · "over a year ago".
  *  Item 96: beyond two weeks it said only the date ("Aug 8"), so an enquiry from
@@ -210,6 +212,32 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const PROVIDER_LABEL: Record<string, string> = { google_search_console: 'Google Search Console', gsc: 'Google Search Console', ga4: 'Google Analytics', google_analytics: 'Google Analytics', google_business: 'Google Business Profile', gbp: 'Google Business Profile', stripe: 'Stripe', mailchimp: 'Mailchimp' };
 const providerLabel = (k: string) => PROVIDER_LABEL[k] || k.replace(/[_-]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
+/** Builder 812: a clean approval the studio hasn't seen stays on the list this many days at most. */
+export const APPROVAL_NEW_DAYS = 14;
+/** Builder 805 + 812: what the client sent since the studio's last word, in a few words after their name:
+ *  "sent you 2 messages and a file", "asked for changes to “Homepage”", "approved “Homepage”". Pure. */
+export function askWords(asks: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }> }, approved: Array<{ approval_id?: string }>, titles: Record<string, string>): string {
+  const n = (x: unknown) => Math.max(0, Math.floor(Number(x) || 0));
+  const one = (k: number, w: string) => (k === 1 ? `a ${w}` : `${k} ${w}s`);
+  const named = (list: Array<{ approval_id?: string }>) => {
+    if (list.length !== 1) return `${list.length} things`;
+    const t = String(titles[String(list[0].approval_id || '')] || '').trim();
+    return t ? `“${t}”` : 'what you sent';
+  };
+  const parts: string[] = [];
+  const decided = (asks.decisions || []).filter((d) => d && d.decision);
+  const changes = decided.filter((d) => d.decision === 'changes_requested'), noes = decided.filter((d) => d.decision === 'rejected');
+  if (changes.length) parts.push(`asked for changes to ${named(changes)}`);
+  if (noes.length) parts.push(`said no to ${named(noes)}`);
+  const other = decided.filter((d) => d.decision !== 'approved' && d.decision !== 'changes_requested' && d.decision !== 'rejected');
+  if (other.length) parts.push(`answered ${named(other)}`);   // review N3: a decision of a kind not named here yet still says something
+  const sent = [n(asks.messages) ? one(n(asks.messages), 'message') : '', n(asks.files) ? one(n(asks.files), 'file') : ''].filter(Boolean);
+  if (sent.length) parts.push(`sent you ${sent.join(' and ')}`);
+  if (approved.length) parts.push(`approved ${named(approved)}`);
+  if (parts.length > 2) return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return parts.join(' and ');
+}
+
 /** The whole list, in the fixed order above. Every row names a customer and
  *  carries exactly one verb. Archived clients never appear. */
 export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
@@ -224,6 +252,11 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // builder item 517: the customer behind a client site, so a row from their site is theirs (the
   // Inbox's client filter, Customers' Needs you filter and the roster find them by it too)
   const clientOfSite = new Map((i.sites || []).filter((x) => x && x.id && x.client_id).map((x) => [String(x.id), String(x.client_id)]));
+  // builder 805: and back, a customer's own site from their client id (the active ones), so a row that knows only the
+  // customer (a conversation, an invoice, a to-do) is still theirs on the roster, in Plan my week and in their Messages
+  const siteOfClient = new Map<string, string>();
+  for (const [sid, cid] of clientOfSite) if (active.has(sid) && !siteOfClient.has(cid)) siteOfClient.set(cid, sid);
+  const siteFor = (siteId?: string | null, clientId?: string | null) => (siteId && !archivedSites.has(siteId) ? siteId : null) || (clientId ? siteOfClient.get(String(clientId)) || null : null);
   const out: NeedsRow[] = [];
   const seen = new Set<string>();
   const push = (r: NeedsRow) => { if (!seen.has(r.key)) { seen.add(r.key); out.push(r); } };
@@ -263,6 +296,22 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
         name: nameOf(siteId, v.client_id, v.deal || 'A customer'), what, when,
         verb: reminded || !v.deal_id ? 'Open record' : 'Resend', href });
     }
+  }
+
+  // ── a2. builder 812: an invoice written but not sent yet. It owes nothing until it goes, so the money rows
+  //       above leave it out, and it sat on its deal unseen. Send opens it where Send is pressed; nothing is
+  //       sent from here. A plan part set to go by itself, and a repeating invoice (it sends itself), aren't asked
+  //       about; the morning "Send it?" reminder for a dated one is this row's (ownNotices leaves it out). ──
+  for (const v of [...(i.unsent || [])].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))) {
+    if (!v || !v.id || !invoiceNotSent({ ...v, status: v.status || 'open' }) || v.recurring_id || v.send_on_due === true || v.payment_for) continue;
+    if (v.customer_site_id && archivedSites.has(v.customer_site_id)) continue;
+    const siteId = siteFor(v.customer_site_id, v.customer_client_id);
+    push({ key: `unsent:${v.id}`, kind: 'unsent', site_id: siteId, client_id: v.customer_client_id || (siteId ? clientOfSite.get(siteId) || null : null),
+      name: nameOf(siteId, v.customer_client_id, String(v.contact_name || v.deal || '').trim() || 'A customer'),
+      what: `send your invoice: ${money(v.amount_cents)}, written but not sent yet`,
+      when: v.created_at ? `Written ${shortDate(v.created_at)}` : '',
+      verb: 'Send', href: v.deal_id ? `/crm.html?deal=${encodeURIComponent(String(v.deal_id))}&tab=billing` : '/invoices.html',
+      at: v.created_at || null, since: v.created_at || null });
   }
 
   // ── b. unanswered enquiries on the clients' sites (oldest first); none from a site the
@@ -341,15 +390,32 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     }
   }
 
-  // ── c2. client conversations waiting for the studio's reply (the Inbox's own rows) ──
+  // ── c2. client conversations waiting on the studio (the Inbox's own rows). Builder 805: the words say what the
+  //       client sent since the studio last wrote ("sent you 2 messages"), the number the Inbox and the client's
+  //       own Messages show; it said "N messages are waiting" with N every line of the conversation, the studio's
+  //       own included. Builder 812: a file reads as a file, a change request as one, and a clean approval (which
+  //       waits for no reply) is a row too until the studio has seen it, for two weeks at most. ──
   for (const m of (i.own?.messages || [])) {
-    if (String(m.type || '') !== 'message' || m.tier !== 'needs_you') continue;
-    const n = Number(m.count || 0);
-    push({ key: `message:${m.thread_key || m.client_id || m.project || ''}`, kind: 'message', site_id: null, client_id: m.client_id || null,
-      name: String(m.client || '').trim() || nameOf(null, m.client_id || null, String(m.project || '').trim() || 'A customer'),
-      what: n > 1 ? `${n} messages are waiting for your reply` : 'is waiting for your reply',
-      when: ago(m.created_at, today).replace(/^\w/, (c) => c.toUpperCase()),
-      verb: 'Reply', href: String(m.href || '/inbox.html'), since: m.created_at || null });
+    if (String(m.type || '') !== 'message') continue;
+    const asks = m.asks && typeof m.asks === 'object' ? m.asks : null;
+    const seenAt = String(m.seen_at || '');
+    const seenMs = seenAt ? Date.parse(seenAt) : NaN;   // review N1: moments compared as moments (+00:00 and Z alike)
+    const approvedNew = (asks?.decisions || []).filter((d) => { const t = Date.parse(String(d?.at || '')); return !!d && d.decision === 'approved' && Number.isFinite(t) && (!Number.isFinite(seenMs) || t > seenMs) && t >= nowMs - APPROVAL_NEW_DAYS * 86_400_000; });
+    const replyWaits = m.tier === 'needs_you';
+    if (!replyWaits && !approvedNew.length) continue;
+    const tk = String(m.thread_key || m.client_id || m.project || '');
+    const siteId = siteFor(m.customer_site_id, m.client_id);
+    const words = asks ? askWords(asks, approvedNew, i.approvalTitles || {}) : '';
+    const pid = String(m.project_id || '');
+    push({ key: `message:${tk}`, kind: 'message', site_id: siteId, client_id: m.client_id || null,
+      name: String(m.client || '').trim() || nameOf(siteId, m.client_id || null, String(m.project || '').trim() || 'A customer'),
+      what: words || (Number(m.count || 0) > 1 && !asks ? `${Number(m.count)} messages are waiting for your reply` : 'is waiting for your reply'),
+      when: ago((replyWaits ? asks?.newest : approvedNew[0]?.at) || m.created_at, today).replace(/^\w/, (c) => c.toUpperCase()),
+      verb: replyWaits ? 'Reply' : 'Open',
+      href: replyWaits || !pid ? String(m.href || '/inbox.html') : `/crm.html?project=${encodeURIComponent(pid)}&tab=delivery`,
+      since: (asks?.newest || m.created_at) || null,
+      ...(asks ? { waiting: Number(asks.waiting) || 0 } : {}),
+      ...(!replyWaits && /^client:/.test(String(m.thread_key || '')) ? { seen: { thread_key: String(m.thread_key) } } : {}) });
   }
 
   // ── d. deals whose next step is past its date (most late first) ──
@@ -360,15 +426,33 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       // contract") is already cleared by routes/sales.ts via nextStepStaleAfter
       .filter((d) => OPEN.has(String(d.stage || '')) && String(d.next_step || '').trim())
       .map((d) => ({ d, days: daysBetween(d.next_step_at, today) }))
-      .filter((x) => x.days !== null && (x.days as number) > 0)
+      .filter((x) => x.days !== null && (x.days as number) >= 0)   // builder 806: due today too, as My to-dos and To-dos say
       .sort((a, b) => (b.days as number) - (a.days as number));
     for (const { d, days } of late) {
       const siteId = d.converted_site_id || null;
       const name = nameOf(siteId, d.converted_client_id, String(d.contact_name || d.title || 'A deal'));
       push({ key: `deal:${d.id}`, kind: 'deal', site_id: siteId, client_id: d.converted_client_id || null, name,
-        what: `next step “${String(d.next_step).trim()}” is ${plural(days as number, 'day')} late`,
+        what: days === 0 ? `next step “${String(d.next_step).trim()}” is due today` : `next step “${String(d.next_step).trim()}” is ${plural(days as number, 'day')} late`,
         when: `On the deal${d.title ? ' ' + d.title : ''} · due ${shortDate(d.next_step_at)}`,
         verb: 'Open deal', href: `/crm.html?deal=${encodeURIComponent(d.id)}`, since: d.next_step_at || null });
+    }
+  }
+
+  // ── d1. builder 806: a to-do or a project step due today or late (My to-dos, the same rows To-dos lists), with
+  //       its own Done. A deal's next step is row d. A blocked step can't be ticked from here: it opens. ──
+  {
+    const due = (i.tasks || []).filter((t) => t && t.id && (t.kind === 'deal_task' || t.kind === 'project_task') && String(t.title || '').trim())
+      .map((t) => ({ t, days: daysBetween(today, t.due) }))
+      .filter((x) => x.days !== null && (x.days as number) <= 0)
+      .sort((a, b) => (a.days as number) - (b.days as number) || String(a.t.title).localeCompare(String(b.t.title)));
+    for (const { t, days } of due) {
+      const step = t.kind === 'project_task';
+      const siteId = siteFor(t.site_id, t.client_id);
+      push({ key: `${step ? 'ptask' : 'task'}:${t.id}`, kind: 'task', site_id: siteId, client_id: t.client_id || (siteId ? clientOfSite.get(siteId) || null : null),
+        name: nameOf(siteId, t.client_id, String(t.context || '').trim() || 'Your to-dos'),
+        what: String(t.title).trim(), when: days === 0 ? 'Due today' : `${plural(-(days as number), 'day')} late`,
+        verb: t.blocked ? 'Open' : 'Done', href: String(t.href || '/todos.html'),
+        ...(t.blocked ? {} : { task: { kind: t.kind as 'deal_task' | 'project_task', id: String(t.id), parent_id: String(t.parent_id || '') } }) });
     }
   }
 
@@ -381,14 +465,38 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     return who ? { name: who, when: title && title !== 'A deal' ? title : when, named: true } : { name: title, when, named: false };
   };
   const row = (o: Omit<NeedsRow, 'name' | 'when'>, w: { name: string; when: string }): NeedsRow => ({ ...o, name: w.name, when: w.when }) as NeedsRow;
+  // round ten (builder 806): a deal's next job, in the words its own page shows, keyed on the deal and the job so a
+  // snooze wakes when the job changes. A deal with one has no "accepted" or "signed" notice row besides.
+  const nextDeals = new Set<string>();
+  // sales item 370 (with money-r10): a plan they chose rides along, from the acceptance notice's own words
+  const planOf = new Map<string, string>();
+  for (const n of ownNotices(i)) {
+    const mm = /^accepted:(.+)$/.exec(String(n.period || ''));
+    if (String(n.kind || '') === 'deal_signed' && mm && /set up the retainer/i.test(String(n.body || ''))) planOf.set(mm[1].toLowerCase(), (/(\$[\d,]+(?:\.\d{1,2})?) a (month|year)/.exec(String(n.body || '')) || [''])[0]);
+  }
+  for (const j of i.nextJobs || []) {
+    if (!j || !j.deal_id || !j.key) continue;
+    const title = String(j.deal_title || '').trim() || 'A deal', who = String(j.contact_name || '').trim();
+    const dk = String(j.deal_id).toLowerCase(), plan = planOf.get(dk);
+    nextDeals.add(dk);
+    push({ key: `next:${j.deal_id}:${j.key}`, kind: 'deal', site_id: null, client_id: null, name: who || title,
+      what: String(j.title || '').replace(/^\w/, (c) => c.toLowerCase()),
+      when: [who ? title : '', plan !== undefined && j.key.startsWith('agreement:') ? `Set up the ${plan ? plan + ' ' : ''}retainer too` : ''].filter(Boolean).join(' · '),
+      verb: String(j.verb || 'Open'), href: String(j.href || `/crm.html?deal=${encodeURIComponent(j.deal_id)}`), since: j.at || null });
+  }
   for (const n of ownNotices(i)) {
     const kind = String(n.kind || ''); const p = String(n.period || ''); const head = String(n.headline || '').trim();
     let m: RegExpExecArray | null;
     if (kind === 'deal_signed' && (m = /^(signed|accepted):(.+)$/.exec(p))) {
       const signed = m[1] === 'signed'; const dealId = m[2];
+      if (nextDeals.has(dealId.toLowerCase())) continue;   // round ten: its next job is the row
       const title = head.replace(/^Agreement signed — ready to convert\s*/, '').replace(/^Proposal accepted —\s*/, '').trim() || 'A deal';
+      // sales item 370 (round ten, with money-r10): a proposal accepted with a monthly or yearly plan says so, as the
+      // notice's own words do ("Set up the retainer from the deal"); it read "send the agreement", and the retainer
+      // was asked for nowhere
+      const plan = !signed && /set up the retainer/i.test(String(n.body || '')) ? (/(\$[\d,]+(?:\.\d{1,2})?) a (month|year)/.exec(String(n.body || '')) || [''])[0] || 'a' : '';
       push(row({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null,
-        what: signed ? 'signed the agreement — make them a customer' : 'accepted your proposal — send the agreement',
+        what: signed ? 'signed the agreement — make them a customer' : plan ? `chose ${plan === 'a' ? 'a plan' : `a ${plan} plan`}: set up the retainer and send the agreement` : 'accepted your proposal — send the agreement',
         verb: signed ? 'Convert' : 'Open deal',
         href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: Convert lands on the Convert step
     } else if (kind === 'deal_signed' && (m = /^estimate:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(p))) {

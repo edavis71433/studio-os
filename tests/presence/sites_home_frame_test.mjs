@@ -39,7 +39,7 @@ const read = (p) => Deno.readTextFileSync(new URL('../../' + p, import.meta.url)
 }
 {
   const ny = read('supabase/functions/presence/agency/needs_you.ts');
-  ok('message, failed publish, unpublished changes, late steps and support carry `since`', ['since: m.created_at', 'since: p.created_at', 'since: lc', 'since: d.next_step_at', 'since: s.last_activity_at'].every((x) => ny.includes(x)));
+  ok('message, failed publish, unpublished changes, late steps and support carry `since`', ['since: (asks?.newest || m.created_at)', 'since: p.created_at', 'since: lc', 'since: d.next_step_at', 'since: s.last_activity_at'].every((x) => ny.includes(x)));
   ok('a support request’s `since` is its last message only (a stamp also moves updated_at)', !/since: s\.last_activity_at \?\? s\.updated_at/.test(ny));
   const routes = read('supabase/functions/presence/agency/routes.ts');
   ok('the snooze read carries when each was made', /presence_needs_snoozes\?agency_id=eq\.\$\{member\.agency_id\}&until=gt\.[^`]*&select=row_key,until,created_at/.test(routes) && /snoozedAt: Object\.fromEntries/.test(routes));

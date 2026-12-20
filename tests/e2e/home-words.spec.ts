@@ -49,12 +49,12 @@ const recordWrites = async (page: Page) => {
 const openMenu = async (page: Page) => { await page.locator('#dds-profile').click(); return page.locator('.dds-pop'); };
 
 test.describe('item 96 — Home', () => {
-  test('Home is titled Home, the role reads in words, and the platform line is gone', async ({ page }) => {
+  test('Home is titled Home, no role codes on it, and the platform line is gone', async ({ page }) => {
     await installApp(page, { api: { ...HOME, '/admin/health-center': HEALTH } });
     await page.goto('/agency.html');
     await expect(page.locator('#needs')).toContainText('Harbor Cafe');
     await expect(page).toHaveTitle('Home — Studio OS');
-    await expect(page.locator('.rolebadge')).toHaveText('● Account manager');
+    await expect(page.locator('#top')).not.toContainText('account_manager');   // round ten: the greeting card with the role gave way to the box (Figma 1:2)
     await expect(page.locator('#top')).not.toContainText('Platform');
     await expect(page.locator('#healthDoor')).toHaveCount(0);
   });

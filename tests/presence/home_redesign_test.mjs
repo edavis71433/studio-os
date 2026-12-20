@@ -145,11 +145,10 @@ let basePartial = null;
   ok('the tabs follow the keyboard pattern (arrows, Home, End)', /if\(e\.key==='ArrowRight'\)j=\(i\+1\)%tabs\.length;else if\(e\.key==='ArrowLeft'\)/.test(home) && /aria-selected="\$\{x\.k===QTAB\?'true':'false'\}" tabindex="\$\{x\.k===QTAB\?'0':'-1'\}"/.test(home));
   ok('Go through them: → skips, Esc leaves, focus goes back to where it was', /if\(e\.key==='ArrowRight'&&!\(e\.target&&/.test(home) && /d\.addEventListener\('close',\(\)=>\{/.test(home) && /const back=op&&document\.contains\(op\)\?op:\$\('goThrough'\);if\(back\)back\.focus\(\);/.test(home));
   ok('…and on a phone a swipe left skips', /if\(dx<0\)skip\(\);else if\(dn\)take\(doneRow,dn\);/.test(home));
-  ok('…a keyboard lands on the verb, a tap on the view (no button looks pressed)', /const g=FOCUS\.keys\?\(d\.querySelector\('\.fgo'\)\|\|d\.querySelector\('\.fend'\)\):d\.querySelector\('\.fwrap'\);/.test(home) && /openFocus\(go,e\.detail===0\)/.test(home));
-  const phoneBlock = (home.match(/@media \(max-width:760px\)\{\s*\/\* a phone's greeting[\s\S]*?\n  \}/) || [''])[0];
+  ok('…a keyboard lands on the verb, a tap on the view (no button looks pressed)', /const g=FOCUS\.keys\?\(d\.querySelector\('\.fgo'\)\|\|d\.querySelector\('\.fend'\)\):d\.querySelector\('\.fwrap'\);/.test(home) && /openFocus\(gt,e\.detail===0\)/.test(home));   // round ten: Go through them sits in the list's bar (and under the rows on a phone)
+  const phoneBlock = (home.match(/@media \(max-width:760px\)\{\s*\/\* a phone: the list keeps each row's verb[\s\S]*?\n  \}/) || [''])[0];   // round ten
   ok('on a phone the rows keep only their verb; Snooze and Done live in Go through them', /\.need \.ra \.qlink\{display:none\}/.test(phoneBlock));
-  ok('…and the greeting is the count and Go through them (the kinds are the list right below)', /\.hero \.hrow \.rolebadge,\.hero \.hchips button\.hchip\{display:none\}/.test(phoneBlock) && /button\.hgo\{width:100%;/.test(phoneBlock));
-  ok('Today reads dates only: what is due or late, then money due this week', /if\(d==null\|\|d<0\|\|d>7\)return;rows\.push\(\{d:d\+0\.5,w:d===0\?'Today':'In '/.test(home));
+  ok('…and Go through them sits under the rows, full width on a phone (round ten: the greeting is the box)', /<p class="qgo-foot"><button type="button" class="qgo" id="goThrough">/.test(home) && /\.qgo-foot \.qgo\{width:100%;min-height:44px\}/.test(home));
   ok('"&" or "—" is not a word for initials', /filter\(w=>\/\[\\p\{L\}\\p\{N\}\\p\{Extended_Pictographic\}\]\/u\.test\(w\)\)/.test(home));
 }
 

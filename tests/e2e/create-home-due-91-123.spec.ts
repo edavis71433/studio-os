@@ -169,7 +169,7 @@ test.describe('Home (sales 91)', () => {
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1#pagehead')).toHaveText('Home');
     if (testInfo.project.name !== 'mobile') {
-      const title = await page.locator('h1#pagehead').boundingBox(), hero = await page.locator('.top.hero').boundingBox();
+      const title = await page.locator('h1#pagehead').boundingBox(), hero = await page.locator('#askSec').boundingBox();   // round ten: the box under the title
       expect(title && hero && title.y < hero.y).toBeTruthy();
     }
     // builder item 165: the title is the one page header's; the table keeps a small bar of its own (.lsec) and its count line
@@ -177,15 +177,14 @@ test.describe('Home (sales 91)', () => {
     await expect(page.locator('.lsec .allc')).toHaveAttribute('href', '/customers.html');
     await expect(page.locator('#lmeta')).toContainText('1 site · 0 customers ·');   // sales item 231: each count by its own word (this studio has a site and no customer on its list)
     await expect(page.getByLabel('Search customers')).toBeVisible();
-    await expect(page.locator('#heroChips')).toContainText('All caught up');   // a studio with customers and nothing waiting
+    await expect(page.locator('#needsEmpty .nn')).toHaveText('Nothing needs you.');   // a studio with customers and nothing waiting
   });
 
   test('a brand-new studio is told where to start, never "All caught up"', async ({ page }) => {
     await installApp(page, { api: { ...HOME, '/portal/context': ctx(), '/sales/my-tasks': { data: { items: [] } } } });
     await page.goto('/agency.html');
-    await expect(page.locator('.hero .hi')).toHaveText('Welcome to Studio OS');
-    await expect(page.locator('#heroSub')).toHaveText('Nothing needs you yet. Here’s where to start.');
-    await expect(page.locator('#heroChips')).not.toContainText('All caught up');
+    await expect(page.locator('#askHead')).toHaveText('Welcome to Studio OS. Where would you like to start?');   // round ten: the box's heading
+    await expect(page.locator('#needs')).not.toContainText('All caught up');
     await expect(page.locator('#needsEmpty .nn')).toHaveText('Nothing needs you yet. Your first customer is the place to start.');
     await expect(page.locator('#needsEmpty').getByRole('link', { name: '+ New site' })).toHaveAttribute('href', '/sites.html#new');
     // with no setup strip on the page, Start here opens Add a customer
@@ -197,7 +196,7 @@ test.describe('Home (sales 91)', () => {
     await page.keyboard.press('Escape');
     // once the setup steps (sales item 105, #setup) are on the page and say so, Start here leads to them
     await page.evaluate(() => { const st = document.createElement('section'); st.id = 'setup'; st.innerHTML = '<a href="/settings.html#studio">Your business details</a>'; document.getElementById('top')!.after(st); document.dispatchEvent(new CustomEvent('dds:setup', { detail: { shows: true } })); });
-    await expect(page.locator('#startHere')).toHaveText('Start here ↓');
+    await expect(page.locator('#startHere')).toHaveText('Start with your set-up');
     await page.locator('#startHere').click();
     await expect(page.locator('#custDlg')).toBeHidden();
     await expect(page.locator('#setup a')).toBeFocused();
