@@ -300,7 +300,8 @@ export function judgeAuthConfig(cfg, code) {
   for (const [k, label] of [['rate_limit_otp', 'Codes the sign-in service sends an hour'], ['rate_limit_email_sent', 'Other sign-in emails an hour']]) {
     if (has(cfg, k)) rows.push([label, 'enough for a busy hour', String(cfg[k])]);
   }
-  return { findings, rows, senderDomain: smtpOn ? sender : '' };
+  // Its domain is checked for Resend's records only when it sends through Resend.
+  return { findings, rows, senderDomain: smtpOn && /resend/i.test(cfg.smtp_host) ? sender : '' };
 }
 
 /** The database API's settings (GET /v1/projects/{ref}/postgrest): its row cap, and the schema. */

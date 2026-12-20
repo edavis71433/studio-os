@@ -276,6 +276,13 @@ ok('without the Stripe read key, Stripe isn\'t asked and a notice says how to ad
 s = services();
 code = await gate({ ...ENV, SUPABASE_ACCESS_TOKEN: '' }, s.io, CODE);
 ok('without the deploy token the release stops: the sign-in settings can\'t be read', code === 1 && !s.calls.some((c) => c.url.includes('api.supabase.com')));
+s = services({ auth: () => json(200, goodAuth({ smtp_host: 'smtp.privateemail.com', smtp_admin_email: 'sign-in@example.org' })) });
+{
+  const looked = [], asked = s.io.resolveTxt;
+  s.io.resolveTxt = async (n) => { looked.push(n); return asked(n); };
+  code = await gate(ENV, s.io, CODE);
+  ok("a sign-in sender that doesn't go through Resend isn't looked up in Resend's records", code === 0 && !looked.some((n) => n.endsWith('example.org')) && looked.includes('resend._domainkey.davisdigitalstudio.com'), looked.join());
+}
 s = services({ dns: { 'resend._domainkey.davisdigitalstudio.com': 'FAIL', 'send.davisdigitalstudio.com': 'FAIL', 'resend._domainkey.example.com': [['p=x']], 'send.example.com': [['v=spf1 include:amazonses.com ~all']] } });
 code = await gate(ENV, s.io, CODE);
 ok('DNS that doesn\'t answer warns and lets the release go', code === 0 && s.log.some((l) => l.startsWith('::warning') && l.includes("DNS didn't answer for davisdigitalstudio.com")));
