@@ -118,7 +118,9 @@
     '.nx-p{margin:6px 0 0;font-size:15px;line-height:1.5;color:var(--dds-soft,#55526a)}',
     '.nx-mine{margin:10px 0 0;font-size:13.5px;color:var(--dds-soft,#55526a)}',
     '.nx-mine b{color:var(--dds-ink,#171522);font-weight:600}',
-    '.nx-go{flex:0 0 auto;font:inherit;font-size:16px;font-weight:600;border:0;border-radius:999px;padding:14px 26px;min-height:48px;cursor:pointer;background:var(--dds-p,#6d3fd4);color:var(--dds-on-p,#fff)}',
+    '.nx-go{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;font:inherit;font-size:16px;font-weight:600;border:0;border-radius:999px;padding:14px 26px;min-height:48px;cursor:pointer;background:var(--dds-p,#6d3fd4);color:var(--dds-on-p,#fff);text-decoration:none}',
+    '.jcard.nopath{padding:0;border:0;background:none}',
+    '.jcard.nopath .nx{margin-top:0}',
     '.nx-go:hover{filter:brightness(1.06)}',
     '.nx-go:focus-visible{outline:3px solid var(--dds-ink,#171522);outline-offset:3px}',
     '.nx-go[disabled]{opacity:.6;cursor:progress}',
@@ -250,9 +252,10 @@
     var of = closed ? 'Closed' : 'Step ' + (at + 1) + ' of ' + PATH.length + ': ' + PATH_LABEL[n.step];
     var b = n.button && n.button.label ? n.button : null;
     var mine = o && o.mine && o.mine.text ? '<p class="nx-mine" id="nxMine">You noted: <b>' + esc(o.mine.text) + '</b>' + (o.mine.when ? ' · ' + esc(o.mine.when) : '') + '</p>' : '';
-    return '<section class="jcard' + (closed ? ' closed' : '') + '" id="' + esc((o && o.id) || 'jcard') + '" aria-labelledby="nxTitle" data-step="' + esc(n.step) + '" data-state="' + esc(n.state) + '">'
-      + '<p class="jstep-of" aria-hidden="true">' + esc(of) + '</p>'
-      + '<ol class="jpath" aria-label="' + esc(closed ? 'Their path, closed' : 'Their path, ' + of) + '">' + items + '</ol>'
+    return '<section class="jcard' + (closed ? ' closed' : '') + (o && o.noPath ? ' nopath' : '') + '" id="' + esc((o && o.id) || 'jcard') + '" aria-labelledby="nxTitle" data-step="' + esc(n.step) + '" data-state="' + esc(n.state) + '">'
+      // o.noPath: the Pipeline's deal has its own stage bar right above, so there the card stands alone
+      + (o && o.noPath ? '' : '<p class="jstep-of" aria-hidden="true">' + esc(of) + '</p>'
+      + '<ol class="jpath" aria-label="' + esc(closed ? 'Their path, closed' : 'Their path, ' + of) + '">' + items + '</ol>')
       + '<div class="nx nx-' + esc(n.state) + '"><div class="nx-words"><p class="nx-k">' + esc(KICKER[n.state] || 'Next step') + '</p><h2 class="nx-t" id="nxTitle">' + esc(n.title) + '</h2>'
       + (n.words ? '<p class="nx-p">' + esc(n.words) + '</p>' : '') + mine + '</div>'
       + (b ? '<button type="button" class="nx-go" id="nxGo" data-act="' + esc(b.act) + '"' + (b.id ? ' data-id="' + esc(b.id) + '"' : '') + '>' + esc(b.label) + '</button>' : '')

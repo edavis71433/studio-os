@@ -3033,7 +3033,7 @@ async function openDeal(id,opts){
     // (lib/next_step.ts on the deal read); its button does the job there, where the job's home is
     const NJ=data.next_job||null;
     const nextCardHtml=(n)=>{
-      const card=ddsDealPath.journey({next:n,id:'dealNext'}).replace(/<button type="button" class="nx-go" id="nxGo"[^>]*>([\s\S]*?)<\/button>/,(_m,label)=>`<a class="nx-go" id="nxGo" href="/crm.html?deal=${encodeURIComponent(id)}&amp;next=go${scope()?'&amp;client='+encodeURIComponent(scope()):''}">${label}</a>`);
+      const card=ddsDealPath.journey({next:n,id:'dealNext',noPath:true}).replace(/<button type="button" class="nx-go" id="nxGo"[^>]*>([\s\S]*?)<\/button>/,(_m,label)=>`<a class="nx-go" id="nxGo" href="/crm.html?deal=${encodeURIComponent(id)}&amp;next=go${scope()?'&amp;client='+encodeURIComponent(scope()):''}">${label}</a>`);
       const tipStage=n.note_stage&&STAGE_NOTES&&STAGE_NOTES[n.note_stage]?n.note_stage:'';
       const tips=tipStage?`<details class="jtips" id="jtips"${NOTE_EDIT?' open':''}><summary>Tips for this step</summary>${ddsDealPath.noteHtml({stage:tipStage,label:stageLabel(tipStage),text:STAGE_NOTES[tipStage],mine:!!(STAGE_NOTES_CUSTOM&&STAGE_NOTES_CUSTOM[tipStage]),editing:NOTE_EDIT,bare:true,buttons:{save:'btn',cancel:'btn ghost'}})}</details>`:'';
       const after=ddsDealPath.after({next:n});
