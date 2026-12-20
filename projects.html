@@ -1337,7 +1337,7 @@ function askForm(kind){
   else if(kind==='ok')fields=`<label for="ask-title">What needs their OK?</label><input id="ask-title" maxlength="200" autocomplete="off"><label for="ask-details">Details <span class="mut">(optional)</span></label><textarea id="ask-details" maxlength="2000"></textarea>${due('reminders follow')}`;
   else if(kind==='website')fields=`<label for="ask-title">What should we call it?</label><input id="ask-title" maxlength="200" value="Your website draft" autocomplete="off"><label for="ask-details">A question for them <span class="mut">(optional)</span></label><textarea id="ask-details" maxlength="2000" placeholder="Does this feel like your business?"></textarea>${due('reminders follow')}`;
   else if(kind==='file')fields=`<fieldset><legend>Which file?</legend><label class="chk"><input type="radio" name="ask-fwhich" id="ask-fwhich-new" value="new" checked> A new one</label>${c.files.length?'<label class="chk"><input type="radio" name="ask-fwhich" id="ask-fwhich-old" value="old"> One already shared</label>':''}</fieldset>
-    <div id="ask-fnew"><label for="ask-file">Choose a file</label><input id="ask-file" type="file"><label for="ask-ftitle">File name <span class="mut">(optional)</span></label><input id="ask-ftitle" maxlength="200" autocomplete="off"><label class="chk"><input type="checkbox" id="ask-fok" checked> Needs their OK</label></div>
+    <div id="ask-fnew"><label for="ask-file">Choose a file</label><input id="ask-file" type="file"><label for="ask-ftitle">File name <span class="mut">(optional)</span></label><input id="ask-ftitle" maxlength="200" autocomplete="off"><label class="chk"><input type="checkbox" id="ask-fok"> Needs their OK</label></div>
     ${c.files.length?`<div id="ask-fold" hidden><label for="ask-fpick">Which one</label><select id="ask-fpick">${c.files.map(f=>`<option value="${esc(f.id)}">${esc(f.title||'A file')}</option>`).join('')}</select></div>`:''}
     <div id="ask-fmore"><label for="ask-details">A note for them <span class="mut">(optional)</span></label><textarea id="ask-details" maxlength="2000"></textarea>${due()}</div>`;
   else fields=`<p>They get the New website questionnaire: what they offer, where, what makes them different and how the site should sound. Reminders follow after 3 and 7 days, and Create website can use their answers.</p>`;
@@ -1448,12 +1448,17 @@ function wrapHtml(p,reviewAt,care,siteId){
 // way to change it or tell them on Sites. A read that fails leaves the press as it is.
 function kitShown(siteId,at){
   const row=$('wrapKitRow'),b=$('wrapKit');if(!row)return;
+  const t=row.querySelector('.wrap-t span');if(t)t.textContent='Who to call and how to do the everyday things, under Help in their portal.';   // the kit is in: no "none saved yet" any more
   const html=`<span class="wrap-done">In their portal${at?' since '+esc(ddsDate.short(at)):''}</span> <a class="linkbtn" href="/sites.html#kit=${encodeURIComponent(siteId)}" data-noscope="1">Change it or tell them</a>`;
   if(b)b.outerHTML=`<span class="wrap-kit">${html}</span>`;
 }
 async function wrapKitState(siteId){
-  try{const r=await api('/agency/sites/'+encodeURIComponent(siteId)+'/kit');const k=r&&r.data&&r.data.kit;if(k&&k.shown)kitShown(siteId,k.shown_at);}
-  catch(_){/* the press stays; it reads again when pressed */}
+  try{const r=await api('/agency/sites/'+encodeURIComponent(siteId)+'/kit');const k=r&&r.data&&r.data.kit;
+    if(k&&k.shown){kitShown(siteId,k.shown_at);return;}
+    // review of PR 716: none saved for them yet, so the press puts the studio's standard one in: say so first
+    const t=document.querySelector('#wrapKitRow .wrap-t span');
+    if(k&&r.data.saved===false&&t)t.innerHTML=`No kit saved for them yet, so this puts your standard one under Help in their portal: your contact details and three how-tos. <a class="linkbtn" href="/sites.html#kit=${encodeURIComponent(siteId)}" data-noscope="1">Change it first</a>`;
+  }catch(_){/* the press stays; it reads again when pressed */}
 }
 
 async function openProject(id,opts){
@@ -1486,7 +1491,7 @@ async function openProject(id,opts){
     // builder item 810: the one progress list, and whether every step is done (the Wrap up card)
     const {steps,count}=stepsOf(data);
     const wrapReady=STUDIO&&count.total>0&&count.done===count.total&&p.status!=='archived';
-    const reviewAt=((data.events||[]).find(e=>e&&e.kind==='review_asked')||{}).created_at||'';
+    const reviewAt=data.review_asked_at||((data.events||[]).find(e=>e&&e.kind==='review_asked')||{}).created_at||'';   // review of PR 716: read by its kind
     const custRow=(CUSTROWS||[]).find(c=>String(c.client_id)===String(p.client_id||''))||null;
     const custSite=custRow&&custRow.customer_site_id?String(custRow.customer_site_id):'';
     const whoAsk=String((custRow&&custRow.person_name)||'').trim().split(/\s+/)[0]||((cust&&cust!=='—'&&cust!=='Internal')?cust:'');
@@ -1776,12 +1781,13 @@ async function openStudioSupport(rid,pid,opts){
     // nothing goes into an attribute; the <select> only carries escaped titles.
     const replies=((srRes&&srRes.data&&srRes.data.replies)||[]); const replyMap={}; replies.forEach(x=>{replyMap[x.id]=x.body;});
     const pickerHtml=replies.length?`<select id="sr-canned-${rid}" aria-label="Insert a saved reply" style="margin-bottom:6px"><option value="">Insert a saved reply…</option>${replies.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('')}</select>`:'';
-    host.innerHTML=`<div class="item"><div class="t">${esc(rq.subject||'Support request')} <span class="tag">${esc(rq.status||'open')}</span></div><button class="btn ghost sm" data-supback>← All requests</button></div>${rowsHtml}${resolved?'<div class="empty">This request is resolved.</div>':`<form class="mini" data-supreply><label for="sr-body-${rid}">Reply to the client</label>${pickerHtml}<textarea id="sr-body-${rid}" data-dds-draft="1" placeholder="Write a reply…"></textarea><div class="row2" style="justify-content:flex-end"><button class="btn sm" type="submit">Send reply</button>${(rq.status!=='resolved'&&rq.status!=='closed')?'<button class="btn ghost sm" type="button" data-supres>Resolve</button>':''}</div></form>`}`;
+    host.innerHTML=`<div class="item"><div class="t">${esc(rq.subject||'Support request')} <span class="tag">${esc(rq.status||'open')}</span></div><button class="btn ghost sm" data-supback>← All requests</button></div>${rowsHtml}${resolved?'<div class="empty">This request is resolved.</div>':`<form class="mini" data-supreply><label for="sr-body-${rid}">Reply to the client</label>${pickerHtml}<textarea id="sr-body-${rid}" data-dds-draft="1" placeholder="Write a reply…"></textarea><div class="row2" style="justify-content:flex-end"><button class="btn sm" type="submit">Send reply</button>${(rq.status!=='resolved'&&rq.status!=='closed')?'<button class="btn ghost sm" type="button" data-supres>Resolve</button><label class="chk"><input type="checkbox" data-askhow> Ask them how we did</label>':''}</div></form>`}`;
     host.querySelector('[data-supback]').onclick=()=>back();
     const sta=$('sr-body-'+rid); if(sta&&window.ddsDraftRestore)window.ddsDraftRestore(sta); // a half-written reply survives an accidental close/refresh
     const cn=$('sr-canned-'+rid); if(cn)cn.onchange=()=>{const b=replyMap[cn.value]; if(b&&sta){const cur=sta.value; sta.value=cur?(cur.replace(/\s*$/,'')+'\n\n'+b):b; sta.focus();} cn.value='';};
     const rf=host.querySelector('[data-supreply]'); if(rf)rf.onsubmit=async(e)=>{e.preventDefault();const f=e.currentTarget;if(f.dataset.busy)return;const body=sta.value.trim();if(!body)return;f.dataset.busy='1';const sb_=f.querySelector('button[type=submit],button:not([type])');if(sb_)sb_.disabled=true;try{await api('/support/'+rid+'/messages','POST',{body});if(window.ddsDraftClear)window.ddsDraftClear(sta);openStudioSupport(rid,pid,opts);}catch(err){toast(nice(err),true);}finally{delete f.dataset.busy;if(sb_)sb_.disabled=false;}};   // builder 708: one send per press
-    const rb=host.querySelector('[data-supres]'); if(rb)rb.onclick=async()=>{try{await api('/support/'+rid,'PATCH',{status:'resolved'});toast('Resolved');back();}catch(e){toast(nice(e),true);}};
+    // review of PR 716 (S5): "How did we do?" goes only when ticked; Resolve alone sends nothing
+    const rb=host.querySelector('[data-supres]'); if(rb)rb.onclick=async()=>{const ah=host.querySelector('[data-askhow]');try{await api('/support/'+rid,'PATCH',ah&&ah.checked?{status:'resolved',ask_how_we_did:true}:{status:'resolved'});toast('Resolved');back();}catch(e){toast(nice(e),true);}};
   }catch(e){ toast('Couldn’t open that request.',true); }
 }
 
@@ -1832,13 +1838,13 @@ async function openStudioSupportFull(rid){
         </div>
       </div>
       <div class="dbody"><div class="rsec"><h3>Conversation</h3>${rowsHtml}
-      ${resolved?'<div class="empty">This request is resolved.</div>':`<form class="mini" id="srf-reply"><label for="srf-body-${rid}">Reply to the client</label>${pickerHtml}<textarea id="srf-body-${rid}" data-dds-draft="1" placeholder="Write a reply…"></textarea><div class="row2" style="justify-content:flex-end"><button class="btn sm" type="submit">Send reply</button><button class="btn ghost sm" type="button" id="srf-res">Resolve</button></div></form>`}</div></div>`;
+      ${resolved?'<div class="empty">This request is resolved.</div>':`<form class="mini" id="srf-reply"><label for="srf-body-${rid}">Reply to the client</label>${pickerHtml}<textarea id="srf-body-${rid}" data-dds-draft="1" placeholder="Write a reply…"></textarea><div class="row2" style="justify-content:flex-end"><button class="btn sm" type="submit">Send reply</button><button class="btn ghost sm" type="button" id="srf-res">Resolve</button><label class="chk"><input type="checkbox" id="srf-askhow"> Ask them how we did</label></div></form>`}</div></div>`;
     $('closeDetail').onclick=closeProjectDetail;
     const t=$('dtitle'); if(t)t.focus();
     const sta=$('srf-body-'+rid); if(sta&&window.ddsDraftRestore)window.ddsDraftRestore(sta);
     const cn=$('srf-canned-'+rid); if(cn)cn.onchange=()=>{const b=replyMap[cn.value]; if(b&&sta){const cur=sta.value; sta.value=cur?(cur.replace(/\s*$/,'')+'\n\n'+b):b; sta.focus();} cn.value='';};
     const rf=$('srf-reply'); if(rf)rf.onsubmit=async(e)=>{e.preventDefault();const f=e.currentTarget;if(f.dataset.busy)return;const body=sta.value.trim();if(!body)return;f.dataset.busy='1';const sb_=f.querySelector('button[type=submit],button:not([type])');if(sb_)sb_.disabled=true;try{await api('/support/'+rid+'/messages','POST',{body});if(window.ddsDraftClear)window.ddsDraftClear(sta);openStudioSupportFull(rid);}catch(err){toast(nice(err),true);}finally{delete f.dataset.busy;if(sb_)sb_.disabled=false;}};   // builder 708: one send per press
-    const rb=$('srf-res'); if(rb)rb.onclick=async()=>{try{await api('/support/'+rid,'PATCH',{status:'resolved'});toast('Resolved');closeProjectDetail();}catch(e){toast(nice(e),true);}};
+    const rb=$('srf-res'); if(rb)rb.onclick=async()=>{const ah=$('srf-askhow');try{await api('/support/'+rid,'PATCH',ah&&ah.checked?{status:'resolved',ask_how_we_did:true}:{status:'resolved'});toast('Resolved');closeProjectDetail();}catch(e){toast(nice(e),true);}};
   }catch(e){ $('detailInner').innerHTML='<div class="rsec"><p class="mut">'+esc(nice(e))+'</p><p style="margin-top:10px"><button class="btn ghost sm" onclick="closeProjectDetail()">← Back to projects</button></p></div>'; }
 }
 

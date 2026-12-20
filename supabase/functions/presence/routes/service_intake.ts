@@ -236,9 +236,9 @@ export async function handleSupportOne(req: Request, jwt: string, site: SiteRow,
     }
     if (resolvedNow && reqRow.project_id) {
       await projectEvent(site.id, reqRow.project_id, 'support_resolved', principal, true, { request_id: id });
-      // service edge #1: on resolve, offer the client a one-question CSAT (reuses
-      // the survey spine; idempotent per ticket; emails the bridged customer).
-      await offerCsat({ agencySiteId: site.id, projectId: reqRow.project_id, source: 'support', sourceId: id });
+      // service edge #1: on resolve, offer the client a one-question CSAT (reuses the survey spine; idempotent per
+      // ticket; emails the bridged customer). Review of PR 716 (S5): only when the studio ticked "Ask them how we did"
+      if (b.ask_how_we_did === true) await offerCsat({ agencySiteId: site.id, projectId: reqRow.project_id, source: 'support', sourceId: id });
     }
     return json({ data: rows(up)[0] }, 200, cors);
   }

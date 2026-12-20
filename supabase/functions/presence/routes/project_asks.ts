@@ -64,7 +64,9 @@ export async function handleProjectAsks(req: Request, jwt: string, site: SiteRow
   const common = { title: clean(b.title, 200) || undefined, summary: clean(b.summary, 2000) || undefined, ...(b.due_date ? { due_date: b.due_date } : {}) };
   if (kind === 'ok') {
     if (!common.title) return json({ error: 'validation', message: 'Say what needs their OK.' }, 422, cors);
-    return relay(await handleApprovalsCreate(inner({ subject_type: 'project', subject_id: projectId, ...common }), jwt, site, principal, projectId, cors), common.title);
+    // review of PR 716 (S7): its own ask each time ('custom'), so a second OK never quietly sets the first aside
+    // (an approval on the project itself replaced the one before it)
+    return relay(await handleApprovalsCreate(inner({ subject_type: 'custom', ...common }), jwt, site, principal, projectId, cors), common.title);
   }
   if (kind === 'file') {
     if (!UUID_RE.test(String(b.deliverable_id || ''))) return json({ error: 'validation', message: 'Pick the file they should look at.' }, 422, cors);

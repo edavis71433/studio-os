@@ -11,6 +11,19 @@ import type { Principal } from '../../_shared/auth.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 
+/** The Wrap up card's facts, read only when every step is done: whether the client has a monthly plan running,
+ *  and when the review was last asked (by its kind, so fifty later events never hide it). A read that fails
+ *  gives null for that fact: nothing is offered on a guess. */
+export async function wrapFacts(siteId: string, project: { id: string; client_id?: unknown }): Promise<{ care: { has_plan: boolean } | null; review_asked_at: string | null }> {
+  const cid = String(project.client_id || '');
+  const [care, ev] = await Promise.all([
+    UUID_RE.test(cid) ? carePlanOf(siteId, cid) : Promise.resolve(null),
+    svc(`presence_project_events?project_id=eq.${project.id}&site_id=eq.${siteId}&kind=eq.review_asked&select=created_at&order=created_at.desc&limit=1`).catch(() => null),
+  ]);
+  const at = ev && ev.ok ? rows(ev)[0]?.created_at : null;
+  return { care, review_asked_at: at ? String(at) : null };
+}
+
 /** Builder item 810: whether this customer has a monthly plan running with the studio: a retainer on any of
  *  their deals (active, past due or in a trial), or an active recurring invoice: the rule the client's own
  *  page uses for its next step (lib/next_step.ts, "Set up their monthly care"). null when a read fails. */
@@ -40,6 +53,11 @@ export async function handleProjectWrapReview(req: Request, jwt: string, site: S
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
   const cid = String(project.client_id || '');
   if (!UUID_RE.test(cid)) return json({ error: 'no_client', message: 'This project has no client to ask.' }, 422, cors);
+  // the client is reached through this studio's own link to this project, as every email to them is (service_bridge.ts)
+  const lq = await svc(`presence_service_links?project_id=eq.${id}&agency_site_id=eq.${site.id}&customer_client_id=eq.${cid}&status=eq.active&select=customer_site_id&limit=1`);
+  if (!lq.ok || !Array.isArray(lq.json)) return json({ error: 'read_failed', message: 'Their details couldn’t be read just now, so nothing was sent. Try again.' }, 502, cors);
+  const link = rows(lq)[0];
+  if (!link) return json({ error: 'no_client', message: 'This project isn’t linked to their portal, so there’s nobody to ask from here.' }, 422, cors);
   const cq = await svc(`clients?id=eq.${cid}&select=name,email,contact_email&limit=1`);
   if (!cq.ok || !Array.isArray(cq.json)) return json({ error: 'read_failed', message: 'Their details couldn’t be read just now, so nothing was sent. Try again.' }, 502, cors);
   const client = rows(cq)[0];
@@ -48,7 +66,6 @@ export async function handleProjectWrapReview(req: Request, jwt: string, site: S
   // greet the person when the record knows one ("Hi Ivy,"), never the business ("Hi Harbor Bakery,")
   let name = '';
   try {
-    const link = rows(await svc(`presence_service_links?project_id=eq.${id}&agency_site_id=eq.${site.id}&select=customer_site_id&limit=1`))[0];
     const { loadCustomerNames, greetingName } = await import('../lib/customer_names.ts');
     const names = await loadCustomerNames(site.id, [{ clientId: cid, clientName: client.name, customerSiteId: link?.customer_site_id || null }], async (path) => rows(await svc(path)));
     name = greetingName(names[cid]);

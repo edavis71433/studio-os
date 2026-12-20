@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Request } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
 // Builder item 810 (the Dec 15 whole-app trace, "Work with them"): a project page had five ways to ask
@@ -10,6 +10,10 @@ import { pinClock } from './helpers/clock';
 // when the last step was done, and New project picked a customer but couldn't invite them. Now: one
 // "Ask the client" button and one list of what was asked, a file shared with "Needs their OK" in one
 // press, one progress list, a Wrap up card, and the invite offered on New project. Names are made up.
+// Many tests end on the write they check while the page goes on to read the record again: wait for it to go
+// quiet first, so no read is left to leave this machine once the test's answers are gone.
+test.afterEach(async ({ page }) => { await settled(page).catch(() => { /* a page that never quiets is the test's own failure */ }); });
+
 // The Wrap up tests read days against today ("Asked Nov 20"), so they hold the clock (PINNED_NOW, Nov 22 2026);
 // the rest assert nothing that moves with the date (the server's own words for late and due are in the fixtures).
 
@@ -139,6 +143,11 @@ test.describe('B810: one way to ask the client', () => {
     await open(page);
     await page.locator('#askClient').click();
     await page.locator('#askDlg [data-kind="file"]').click();
+    // review of PR 716 (S8): nothing is pre-ticked; a new file goes only as a share until Needs their OK is ticked
+    await expect(page.locator('#ask-fok')).not.toBeChecked();
+    await expect(page.locator('#askSend')).toHaveText('Share');
+    await page.locator('#ask-fok').check();
+    await expect(page.locator('#askSend')).toHaveText('Send');
     await page.locator('#ask-fwhich-old').check();
     await expect(page.locator('#ask-fpick option')).toHaveText(['Logo files']);   // shared files only
     const req = posted(page, '/projects/p1/asks');
@@ -277,6 +286,7 @@ test.describe('B810: Wrap up when the last step is done', () => {
     await expect(card.locator('h3')).toHaveText('Every step is done. Wrap up');
     await expect(card.locator('#wrapReview')).toHaveText('Ask for a review');
     await expect(card.locator('#wrapKit')).toHaveText('Put it in their portal');
+    await expect(card.locator('#wrapKitRow')).toContainText('No kit saved for them yet, so this puts your standard one under Help in their portal');
     // no monthly plan yet: Set up monthly care, on their page's next step
     await expect(card.locator('#wrapCare')).toHaveAttribute('href', '/crm.html?client_id=c-harbor&next=1');
     // a client who is leaving: End our work together (which carries the hand-over pack) sits apart, quieter, at the foot
@@ -298,7 +308,8 @@ test.describe('B810: Wrap up when the last step is done', () => {
   });
 
   test('a review asked before reads "Asked Nov 20" and offers no second press', async ({ page }) => {
-    await open(page, { '/projects/p1': { data: { ...allDone().data, events: [{ kind: 'review_asked', created_at: '2026-11-20T17:00:00Z', client_visible: false, detail: {} }] } } });
+    // the server reads it by its kind (review of PR 716), so later events never hide it
+    await open(page, { '/projects/p1': { data: { ...allDone().data, review_asked_at: '2026-11-20T17:00:00Z', events: [] } } });
     await expect(page.locator('#wrapCard')).toContainText('Asked Nov 20');
     await expect(page.locator('#wrapReview')).toHaveCount(0);
   });
@@ -489,4 +500,23 @@ test.describe('B810: the client sees a question as a Question', () => {
     await expect(sv.locator('.kchip')).toHaveText('Survey');
     await expect(sv.getByRole('button')).toHaveText('Start');
   });
+});
+
+// review of PR 716 (S5): resolving a client's request sends "How did we do?" only when "Ask them how we did" is ticked
+test.describe('B810: Resolve asks how we did only when ticked', () => {
+  const SR = { id: 'sr1', subject: 'New photos for the menu page', status: 'open', project_id: 'p1', updated_at: '2026-11-20T00:00:00Z' };
+  const detailSR = { data: { request: { ...SR, body: 'Here they are.', requester_kind: 'client', created_at: '2026-11-20T00:00:00Z' }, messages: [] } };
+  for (const ticked of [false, true]) {
+    test(ticked ? 'ticked: the resolve carries the ask' : 'unticked: Resolve alone, nothing asked', async ({ page }) => {
+      await open(page, { '/support': { data: [SR] }, '/support/sr1': detailSR, '/service/saved-replies': { data: { replies: [] } },
+        'PATCH /support/sr1': (sent: Record<string, unknown>) => ({ data: { ...SR, ...sent } }) });
+      await page.locator('[data-sopen="sr1"]').click();
+      const box = page.locator('#supList [data-askhow]');
+      await expect(box).not.toBeChecked();
+      if (ticked) await box.check();
+      const req = posted(page, '/support/sr1', 'PATCH');
+      await page.locator('#supList [data-supres]').click();
+      expect((await req).postDataJSON()).toEqual(ticked ? { status: 'resolved', ask_how_we_did: true } : { status: 'resolved' });
+    });
+  }
 });

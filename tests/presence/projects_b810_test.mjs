@@ -182,6 +182,20 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   ok('a removed step or milestone is not in the list', deleted.steps.length === 0, JSON.stringify(deleted.steps));
 }
 
+// ═══ 1b. review of PR 716 (M1): a failed read never reads as "every step is done" ═══
+{
+  fresh();
+  for (const m of db.tables.presence_milestones) if (m.project_id === PA) { m.status = 'complete'; m.completed_at = T0; }
+  failWhen = (m, url) => m === 'GET' && url.includes('/rest/v1/presence_tasks?project_id=eq.' + PA);
+  const r = await call(H.get(as('jwt-a'), PA, '?today=2026-12-19'));
+  failWhen = null;
+  ok('the steps read fails on a project whose milestones are all complete: a 502 that says so, no list, no Wrap up facts', r.status === 502 && r.body?.error === 'read_failed' && !('steps' in (r.body?.data || {})) && !('care' in (r.body?.data || {})) && /couldn.t be read/.test(r.body?.message || ''), JSON.stringify(r.body));
+  failWhen = (m, url) => m === 'GET' && url.includes('/rest/v1/presence_milestones?project_id=eq.' + PA);
+  const r2 = await call(H.get(as('jwt-a'), PA, '?today=2026-12-19'));
+  failWhen = null;
+  ok('…and so does a failed milestones read', r2.status === 502 && r2.body?.error === 'read_failed', JSON.stringify(r2.body));
+}
+
 // ═══ 2. a phase follows its steps ═══
 {
   fresh();
@@ -191,11 +205,23 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   const two = await call(H.task(A, PA, T4, { status: 'done' }));
   ok('the last step of a phase done: the phase is complete by itself', two.status === 200 && row('presence_milestones', M1).status === 'complete' && !!row('presence_milestones', M1).completed_at, JSON.stringify(row('presence_milestones', M1)));
   ok('…and the client hears it, as when a milestone was marked by hand', eventsOf(PA).filter((k) => k === 'milestone_completed').length === 1, JSON.stringify(eventsOf(PA)));
+  // review of PR 716 (S2): a tick completes an open phase; it never takes a completed one back
   const back = await call(H.task(A, PA, T3, { status: 'todo' }));
-  ok('a step reopened reopens its phase', back.status === 200 && row('presence_milestones', M1).status === 'open' && row('presence_milestones', M1).completed_at === null, JSON.stringify(row('presence_milestones', M1)));
+  ok('a step reopened leaves its completed phase complete (the client\'s path never takes back a done step)', back.status === 200 && row('presence_milestones', M1).status === 'complete' && !!row('presence_milestones', M1).completed_at, JSON.stringify(row('presence_milestones', M1)));
   const add = await call(H.addTask(A, PA, { title: 'Pick the fonts', milestone_id: M1 }));
+  ok('…and so does a step added to it', add.status === 201 && row('presence_milestones', M1).status === 'complete', JSON.stringify(row('presence_milestones', M1)));
+  ok('…with one "completed" for the client, never a second', eventsOf(PA).filter((k) => k === 'milestone_completed').length === 1, JSON.stringify(eventsOf(PA)));
+  // an open phase with a new step stays open until that step is done too
+  fresh();
   await call(H.task(A, PA, T3, { status: 'done' }));
-  ok('a new step added to a phase keeps it open until that step is done too', add.status === 201 && row('presence_milestones', M1).status === 'open', JSON.stringify(row('presence_milestones', M1)));
+  const add2 = await call(H.addTask(A, PA, { title: 'Pick the fonts', milestone_id: M1 }));
+  await call(H.task(A, PA, T4, { status: 'done' }));
+  ok('an open phase with a step still to do stays open', add2.status === 201 && row('presence_milestones', M1).status === 'open', JSON.stringify(row('presence_milestones', M1)));
+  // a phase the studio marked complete by hand, with a step still open, stays complete when another step is ticked
+  fresh();
+  Object.assign(row('presence_milestones', M1), { status: 'complete', completed_at: T0 });
+  await call(H.task(A, PA, T3, { status: 'done' }));
+  ok('a phase completed by hand stays complete, whatever its steps say', row('presence_milestones', M1).status === 'complete' && row('presence_milestones', M1).completed_at === T0, JSON.stringify(row('presence_milestones', M1)));
   // a failed read never moves a phase
   fresh();
   failWhen = (m, url) => m === 'GET' && url.includes('/rest/v1/presence_tasks?') && url.includes('milestone_id=eq.');
@@ -235,7 +261,11 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   ok('the questionnaire: the ready New website questionnaire, once (a second press sends nothing twice)', qn.status === 201 && qn.body?.data?.kind === 'questionnaire' && again.status === 409 && (db.tables.presence_surveys || []).filter((s) => /questionnaire/i.test(s.title)).length === 1, JSON.stringify([qn.body, again.body]));
   const okAsk = await call(H.ask(A, PA, { kind: 'ok', title: 'The sitemap', summary: 'Five pages, the menu as drawn.', due_date: '2026-12-30' }));
   const a1 = (db.tables.presence_approvals || []).find((a) => a.title === 'The sitemap') || {};
-  ok('an OK on something: an approval they answer with Approve or Ask for a change, dated', okAsk.status === 201 && okAsk.body?.data?.kind === 'ok' && a1.subject_type === 'project' && a1.subject_id === PA && a1.status === 'pending' && a1.due_date === '2026-12-30' && a1.summary === 'Five pages, the menu as drawn.', JSON.stringify(a1));
+  ok('an OK on something: an approval of its own they answer with Approve or Ask for a change, dated', okAsk.status === 201 && okAsk.body?.data?.kind === 'ok' && a1.subject_type === 'custom' && !a1.subject_id && a1.status === 'pending' && a1.due_date === '2026-12-30' && a1.summary === 'Five pages, the menu as drawn.', JSON.stringify(a1));
+  // review of PR 716 (S7): a second OK while the first waits never quietly sets it aside
+  const okAsk2 = await call(H.ask(A, PA, { kind: 'ok', title: 'The colours' }));
+  const oks = (db.tables.presence_approvals || []).filter((a) => a.subject_type === 'custom');
+  ok('…and a second OK while the first waits leaves both waiting', okAsk2.status === 201 && oks.length === 2 && oks.every((a) => a.status === 'pending'), JSON.stringify(oks.map((a) => [a.title, a.status])));
   const file = await call(H.ask(A, PA, { kind: 'file', deliverable_id: DL1 }));
   const a2 = (db.tables.presence_approvals || []).find((a) => a.subject_type === 'deliverable') || {};
   ok('a file to look at: an OK bound to that file, named after it', file.status === 201 && file.body?.data?.kind === 'file' && a2.subject_id === DL1 && a2.title === 'Logo files', JSON.stringify(a2));
@@ -301,8 +331,35 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   ok('…and the record keeps when it was asked (for the card to say), never shown to the client', (db.tables.presence_project_events || []).some((e) => e.project_id === PA && e.kind === 'review_asked' && e.client_visible === false));
   const twice = await call(H.review(A, PA));
   ok('a second press within the month sends nothing, and says why', twice.status === 429 && emails.length === 1 && /month/i.test(twice.body?.message || ''), JSON.stringify(twice.body));
+  // the record says when, read by its kind: fifty later events never hide it
+  for (const t of db.tables.presence_tasks) if (t.project_id === PA) t.status = 'done';
+  for (const m of db.tables.presence_milestones) if (m.project_id === PA) m.status = 'complete';
+  for (let i = 0; i < 60; i++) db.tables.presence_project_events.push({ id: rid('9', i + 1), site_id: SITE_A, project_id: PA, kind: 'message', detail: {}, actor: 'x', actor_kind: 'client', client_visible: true, created_at: `2026-12-19T2${Math.floor(i / 60)}:${String(i % 60).padStart(2, '0')}:00Z` });
+  const rec = await call(H.get(A, PA, '?today=2026-12-19'));
+  ok('the record says when the review was asked, past fifty later events', rec.status === 200 && typeof rec.body?.data?.review_asked_at === 'string' && !(rec.body?.data?.events || []).some((e) => e.kind === 'review_asked'), JSON.stringify([rec.body?.data?.review_asked_at, (rec.body?.data?.events || []).length]));
+  // the client is reached through this studio's own link to the project, as every email to them is
+  db.tables.presence_service_links = db.tables.presence_service_links.filter((l) => l.project_id !== PA);
+  rate = {};
+  const unlinked = await call(H.review(A, PA));
+  ok('a project not linked to their portal sends nothing, and says why', unlinked.status === 422 && unlinked.body?.error === 'no_client' && emails.length === 1, JSON.stringify(unlinked.body));
   const internal = await call(H.review(A, PI));
   ok('a project with no client says there\'s nobody to ask, and sends nothing', internal.status === 422 && emails.length === 1 && /client|customer/i.test(internal.body?.message || ''), JSON.stringify(internal.body));
+}
+
+// ═══ 5a. review of PR 716 (S5): resolving a support request asks "How did we do?" only when ticked ═══
+{
+  fresh();
+  const SI = await import('../../supabase/functions/presence/routes/service_intake.ts');
+  const SR1 = rid('4', 1), SR2 = rid('4', 2);
+  const request = (id) => ({ id, site_id: SITE_A, project_id: PA, subject: 'New photos for the menu page', body: 'Here they are.', status: 'open', priority: 'normal', requester: 'ivy@harbor.example', requester_kind: 'client', assigned_to: null, resolved_at: null, created_at: T0, updated_at: T0, deleted_at: null });
+  db.tables.presence_support_requests = [request(SR1), request(SR2)];
+  db.tables.presence_support_messages = [];
+  const A = as('jwt-a');
+  const resolve = (id, b) => call(SI.handleSupportOne(req('PATCH', `/support/${id}`, b), A.jwt, A.site, A.principal, id, cors));
+  const plain = await resolve(SR1, { status: 'resolved' });
+  ok('Resolve alone resolves, and sends nothing and asks nothing', plain.status === 200 && row('presence_support_requests', SR1).status === 'resolved' && emails.length === 0 && (db.tables.presence_surveys || []).length === 0, JSON.stringify([plain.body, emails.map((e) => e.subject)]));
+  const asked = await resolve(SR2, { status: 'resolved', ask_how_we_did: true });
+  ok('with "Ask them how we did" ticked: the one-question survey in their portal, and one email', asked.status === 200 && (db.tables.presence_surveys || []).length === 1 && emails.length === 1 && /How did we do/.test(emails[0]?.subject || ''), JSON.stringify([emails.map((e) => e.subject), db.tables.presence_surveys?.map((x) => x.title)]));
 }
 
 // ═══ 5b. "Add a step" for the client (last: its email holds the project's ten-minute ask window) ═══
@@ -364,12 +421,12 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   const readOr = (p) => { try { return read(p); } catch { return ''; } };
   const sql = readOr('supabase/migrations/0637_one_progress_list.sql');
   ok('0637 inserts a step only for a live milestone with no live step of its own (so running it twice adds nothing)', /insert into public\.presence_tasks/i.test(sql) && /not exists\s*\(\s*select 1 from public\.presence_tasks/i.test(sql) && /deleted_at is null/i.test(sql));
-  ok('…carrying the milestone\'s title, state, date and who may see it, and marking where it came from', /'milestone'/.test(sql) && /m\.title/.test(sql) && /m\.due_date/.test(sql) && /m\.client_visible/.test(sql) && /case when m\.status\s*=\s*'complete' then 'done' else 'todo' end/i.test(sql));
+  ok('…carrying the milestone\'s title, state and date, hidden from the client, marking where it came from, and never putting back a step removed since', /'milestone'/.test(sql) && /m\.title/.test(sql) && /m\.due_date/.test(sql) && /'normal', false, false, m\.due_date/.test(sql) && /t\.deleted_at is null or t\.source = 'milestone'/.test(sql) && /case when m\.status\s*=\s*'complete' then 'done' else 'todo' end/i.test(sql));
   ok('…and it ends with the ledger note', /select public\.presence_ledger_note\(637, 'one_progress_list'\);/.test(sql));
   const pack = readOr('docs/presence/APPLY-0637-prod.sql');
   ok('the APPLY pack carries the same change and the ledger note', pack.includes('presence_ledger_note(637') && /insert into public\.presence_tasks/i.test(pack));
   const ledger = read('supabase/functions/presence/lib/schema_ledger.ts');
-  ok('the code expects 637 at least', /CODE_NEWEST_CHANGE = (6[3-9]\d|[7-9]\d\d)/.test(ledger));
+  ok('the code expects 637 at least', Number((ledger.match(/CODE_NEWEST_CHANGE = (\d+)/) || [])[1]) >= 637, (ledger.match(/CODE_NEWEST_CHANGE = (\d+)/) || [])[0]);
 }
 
 const failed = results.filter((r) => !r.p);
