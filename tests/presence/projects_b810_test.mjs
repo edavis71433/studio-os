@@ -16,6 +16,10 @@
 //   6  the walls: another studio's project is a 404 at every new door; a client seat changes nothing
 //   7  migration 0637 maps a milestone with no steps into the one list, once
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+// the fixtures stand on Dec 19 2026, and the routes read the studio's day against the clock (callerToday):
+// the clock stands still there, so the checks mean the same on every day they run, moved ahead or not
+pinClock('2026-12-19T20:00:00Z');
 
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const rid = (k, n) => `${k}${String(n).padStart(7, '0')}-0000-4000-8000-000000000000`;
@@ -161,7 +165,11 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   ok('a standard step says which, and whether it ticks itself; only a client\'s own manual step is theirs to tick', by('Agreement signed').standard === 'agreement_signed' && by('Agreement signed').ticks_itself === true && by('Send your content and photos').client_may_tick === false && by('Share your logo').client_may_tick === true && by('Order the printer paper').client_may_tick === false, JSON.stringify(steps.map((s) => [s.title, s.standard, s.ticks_itself, s.client_may_tick])));
   const sum = r.body?.data?.step_count;
   ok('the list counts itself: 3 of 8 done (the milestone with no steps counts as one)', sum && sum.done === 3 && sum.total === 8 && sum.pct === 38, JSON.stringify(sum));
-  ok('a step past its date is said overdue on the studio\'s day', by('Logo approved').overdue === false && (await (async () => { const rr = await call(H.get(as('jwt-a'), PA, '?today=2026-12-21')); return (rr.body?.data?.steps || []).find((s) => s.id === M2)?.overdue; })()) === true);
+  // two days on, the studio's own day (?today=) is past the milestone's date
+  const later = pinClock('2026-12-21T20:00:00Z');
+  let lateNow = null;
+  try { lateNow = (await call(H.get(as('jwt-a'), PA, '?today=2026-12-21'))).body?.data?.steps?.find((x) => x.id === M2)?.overdue; } finally { later(); }
+  ok('a step past its date is said overdue on the studio\'s day', by('Logo approved').overdue === false && lateNow === true, String(lateNow));
   const cv = await call(H.get(as('jwt-rev'), PA));
   const ct = (cv.body?.data?.steps || []).map((s) => s.title);
   ok('the client side gets only what it may see: client-visible steps and milestones', cv.status === 200 && JSON.stringify(ct) === JSON.stringify(['Share your logo', 'Logo approved', 'Send your content and photos', 'Write the about page']), JSON.stringify(ct));
