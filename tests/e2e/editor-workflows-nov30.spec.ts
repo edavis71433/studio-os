@@ -84,15 +84,33 @@ const EDITOR = {
 };
 
 // ── 567: booking services from the site's services ───────────────────────────
+// Builder item 740 (round ten): a service of the site's own list is made bookable through its one link,
+// PUT /offerings/:id/booking, never as a second, unlinked copy; a database before 0633 makes the copy as before.
+async function bookingWrites(page: Page, { before0633 = false } = {}) {
+  const w = { puts: [] as Array<{ id: string; body: any }>, patches: [] as any[], posts: [] as any[] };
+  await page.route(/\/functions\/v1\/presence\/offerings\/[a-z0-9-]+\/booking$/, (route: Route) => {
+    const id = new URL(route.request().url()).pathname.split('/').slice(-2)[0], b = route.request().postDataJSON();
+    w.puts.push({ id, body: b });
+    if (before0633) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'unavailable', message: 'This needs one database step first.' }) });
+    const name = (EDITOR['/offerings'].data as Array<{ id: string; name: string }>).find((o) => o.id === id)!.name;
+    return route.fulfill(json({ offering_id: id, type: { id: 'tb-' + id, offering_id: id, name, duration_min: b.duration_min, price_cents: b.price_cents ?? null, active: true, sort_order: 4 }, future: 0 }, 201));
+  });
+  await page.route(/\/functions\/v1\/presence\/bookings\/types\/tb-[a-z0-9]+$/, (route: Route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    w.patches.push(route.request().postDataJSON());
+    return route.fulfill(json({}));
+  });
+  await page.route('**/functions/v1/presence/bookings/types', (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const b = route.request().postDataJSON(); w.posts.push(b);
+    return route.fulfill(json({ id: 'new-' + w.posts.length, ...b }, 201));
+  });
+  return w;
+}
 test.describe('Bookings offers the site’s own services (item 567)', () => {
   test('each service not yet bookable, filled in with 60 minutes to check; one at a time or all at once', async ({ page }) => {
     await installApp(page, { api: EDITOR as never });
-    const posts: any[] = [];
-    await page.route('**/functions/v1/presence/bookings/types', (route: Route) => {
-      if (route.request().method() !== 'POST') return route.fallback();
-      const b = route.request().postDataJSON(); posts.push(b);
-      return route.fulfill(json({ id: 'new-' + posts.length, ...b }, 201));
-    });
+    const w = await bookingWrites(page);
     await page.goto('/presence.html#bookings');
     const offer = page.locator('#bkFromSite');
     await expect(offer).toContainText('Your site already lists these services.');
@@ -104,21 +122,31 @@ test.describe('Bookings offers the site’s own services (item 567)', () => {
     await expect(form.locator('input[type="number"]')).toHaveValue('60');
     await expect(form.locator('input[placeholder^="Price"]')).toHaveValue('75');
     await form.getByRole('button', { name: 'Add service' }).click();
-    await expect.poll(() => posts.length).toBe(1);
-    expect(posts[0]).toEqual({ name: 'Yard check-up visit', duration_min: 60, description: 'We walk the yard with you.', price_cents: 7500 });
+    await expect.poll(() => w.patches.length).toBe(1);
+    expect(w.puts).toEqual([{ id: 'o1', body: { bookable: true, duration_min: 60, price_cents: 7500 } }]);
+    // its description rides on the booking service it got, which keeps the service's place in the order
+    expect(w.patches[0]).toEqual({ description: 'We walk the yard with you.', name: 'Yard check-up visit', duration_min: 60, sort_order: 4, price_cents: 7500 });
+    expect(w.posts).toEqual([]);
   });
   test('Add them all: every one at 60 minutes, a price only where the service has one amount', async ({ page }) => {
     await installApp(page, { api: EDITOR as never });
-    const posts: any[] = [];
-    await page.route('**/functions/v1/presence/bookings/types', (route: Route) => {
-      if (route.request().method() !== 'POST') return route.fallback();
-      const b = route.request().postDataJSON(); posts.push(b);
-      return route.fulfill(json({ id: 'new-' + posts.length, ...b }, 201));
-    });
+    const w = await bookingWrites(page);
     await page.goto('/presence.html#bookings');
     await page.locator('#bkFromSite').getByRole('button', { name: 'Add them all at 60 minutes' }).click();
     await expect(toast(page, '2 services added at 60 minutes each.')).toBeVisible();
-    expect(posts).toEqual([
+    expect(w.puts).toEqual([
+      { id: 'o1', body: { bookable: true, duration_min: 60, price_cents: 7500 } },
+      { id: 'o2', body: { bookable: true, duration_min: 60 } },
+    ]);
+    expect(w.posts).toEqual([]);
+  });
+  test('a database before 0633: each one is made as its own booking service, as before', async ({ page }) => {
+    await installApp(page, { api: EDITOR as never });
+    const w = await bookingWrites(page, { before0633: true });
+    await page.goto('/presence.html#bookings');
+    await page.locator('#bkFromSite').getByRole('button', { name: 'Add them all at 60 minutes' }).click();
+    await expect(toast(page, '2 services added at 60 minutes each.')).toBeVisible();
+    expect(w.posts).toEqual([
       { name: 'Yard check-up visit', duration_min: 60, description: 'We walk the yard with you.', price_cents: 7500 },
       { name: 'Lawn care and mowing', duration_min: 60, description: '' },
     ]);

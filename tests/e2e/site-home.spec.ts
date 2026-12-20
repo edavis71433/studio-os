@@ -828,7 +828,7 @@ test.describe('Pages: every page and the menu in one place', () => {
     await panel.getByRole('button', { name: 'Done' }).click();
     await expect.poll(() => names(page, 'pagesUnlinked')).toContain('About');
     await page.getByRole('button', { name: 'Settings for Home' }).click();
-    await expect(panel).toContainText('search headline and description on the Search tab');
+    await expect(panel).toContainText('search headline and description on the Google tab');
     await expect(panel.getByLabel('Page address')).toHaveCount(0);
     await expect(panel.getByRole('button', { name: 'Duplicate page' })).toBeVisible();
   });

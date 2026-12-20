@@ -395,7 +395,8 @@ test.describe('one services list (builder item 740)', () => {
   test('a service is ticked bookable on its own row: how long, and a price only when its price is in words', async ({ page }) => {
     const { sent } = await svcTab(page, (b, id) => ({ data: { offering_id: id, type: { id: 't2', offering_id: id, name: 'Water heaters', duration_min: b.duration_min, price_cents: b.price_cents ?? null, active: true }, future: 0 } }));
     await expect(page.locator('[data-offering="o1"] .svc-booktag')).toBeVisible();
-    await expect(page.locator('[data-offering="o2"] .svc-booktag')).toBeHidden();
+    await expect(page.locator('[data-offering="o2"] .svc-booktag')).toHaveCount(0);
+    await expect(page.locator('[data-offering="o2"] .dn')).toHaveText('Water heaters');   // no hidden mark in a name's text: finding a service by its name finds it
     await page.locator('[data-offering="o2"] .dish').click();
     const ed = page.locator('[data-offering="o2"] .editor');
     await expect(ed.getByLabel('Price to book Water heaters online')).toBeHidden();   // shown once ticked
@@ -417,6 +418,8 @@ test.describe('one services list (builder item 740)', () => {
     await page.locator('[data-offering="o1"] .dish').click();
     await page.locator('[data-offering="o1"] .editor').getByText('Can be booked online').click();
     await expect(page.locator('.dds-toast').filter({ hasText: 'Online booking is off for Leak repair. The 2 bookings already made stay.' }).first()).toBeVisible();
+    await expect(page.locator('[data-offering="o1"] .svc-booktag')).toHaveCount(0);
+    await expect(page.locator('[data-offering="o1"] .dn')).toHaveText('Leak repair');
   });
 
   test('Move up and Move down choose the order, which Bookings follows', async ({ page }) => {

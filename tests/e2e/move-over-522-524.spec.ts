@@ -88,7 +88,7 @@ test.describe('item 522: Move this website here', () => {
     await dlg.locator('#new-submit').click();
     await expect.poll(() => sent && sent.client_id).toBe(CID);
     expect(sent).toMatchObject({ business_name: 'Acme Bakery', client_id: CID, move: true });
-    await expect(dlg.locator('#new-move-line')).toHaveText(`Their old address stays on file: ${OLD}. Next, in the editor’s Search tab, keep the old site’s page list while it still shows the old site.`);
+    await expect(dlg.locator('#new-move-line')).toHaveText(`Their old address stays on file: ${OLD}. Next, in the editor’s Google tab, keep the old site’s page list while it still shows the old site.`);
     await expect(dlg.locator('#new-open')).toHaveAttribute('href', /\/presence\.html\?client=.*#search$/);
   });
 });

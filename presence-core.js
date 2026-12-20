@@ -1895,6 +1895,7 @@ function renderOfferings() {
 let SVC_BOOK;
 const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim());
+const svcBookTag = () => Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" });
 async function readSvcBook() {
   try {
     const r = await api("GET", "/bookings/types");
@@ -1914,7 +1915,8 @@ async function svcBook(o, want, ed) {
     if (SVC_BOOK instanceof Map) { if (t) SVC_BOOK.set(o.id, t); else SVC_BOOK.delete(o.id); }
     if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
     else toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.`);
-    const tag = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .svc-booktag`); if (tag) tag.hidden = !want;
+    const nmEl = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish .dn`), tag = nmEl && nmEl.querySelector(".svc-booktag");
+    if (want && nmEl && !tag) nmEl.appendChild(svcBookTag()); else if (!want && tag) tag.remove();
     return true;
   } catch (err) { toast(nice(err), true); return false; }
 }
@@ -1963,10 +1965,9 @@ function dishLine(o, wash) {
   const left = el("span");
   const nm = el("span", "dn", o.name);
   if (o.is_visible === false) nm.appendChild(Object.assign(el("span", "smalltag", VOCAB.offTag), { style: "margin-left:10px;text-decoration:none;display:inline-block" }));
-  // builder item 740: a service that can be booked online says so
+  // builder item 740: a service that can be booked online says so. Only then: a hidden mark would sit in the name's own text
   const bt = SVC_BOOK instanceof Map ? SVC_BOOK.get(o.id) : null;
-  const tag = Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" }); tag.hidden = !(bt && bt.active !== false);
-  nm.appendChild(tag);
+  if (bt && bt.active !== false) nm.appendChild(svcBookTag());
   left.appendChild(nm);
   if (o.description) left.appendChild(el("div", "dd", o.description));
   row.append(left, el("span", "lead"), el("span", "dp", o.price_text || "—"));
@@ -4351,7 +4352,8 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
     if (!body.name) { toast("Give the service a name", true); return; }
     save.disabled = true;
     try {
-      if (t && t.id) await api("PATCH", "/bookings/types/" + t.id, body); else if (t && t.offering_id) await bkMakeBookable({ ...body, offering_id: t.offering_id }, true); else await api("POST", "/bookings/types", body);
+      // builder item 740: a service from the list keeps its place in the order and its tick; an Edit here changes neither
+      if (t && t.id) await api("PATCH", "/bookings/types/" + t.id, t.offering_id ? { ...body, active: t.active !== false, ...(Number.isInteger(t.sort_order) ? { sort_order: t.sort_order } : {}) } : body); else if (t && t.offering_id) await bkMakeBookable({ ...body, offering_id: t.offering_id }, true); else await api("POST", "/bookings/types", body);
       toast("Saved"); loadBookings();
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
@@ -4391,7 +4393,8 @@ async function bkMakeBookable(b, more) {
   catch (err) { if (err && err.status === 503) { const { offering_id: _o, ...plain } = b; return api("POST", "/bookings/types", plain); } throw err; }
   const id = r && r.data && r.data.type && r.data.type.id;
   const { offering_id: _o, name: _n, duration_min: _d, price_cents: _p, ...rest } = b;
-  if (more && id && Object.keys(rest).some((k) => rest[k] !== "" && rest[k] != null)) await api("PATCH", "/bookings/types/" + id, { ...b, name: r.data.type.name, ...(r.data.type.price_cents != null && b.price_cents == null ? { price_cents: r.data.type.price_cents } : {}) });
+  // its place in the order stays the service's: a save that names none would put it first
+  if (more && id && Object.keys(rest).some((k) => rest[k] !== "" && rest[k] != null)) await api("PATCH", "/bookings/types/" + id, { ...rest, name: r.data.type.name, duration_min: r.data.type.duration_min, ...(Number.isInteger(r.data.type.sort_order) ? { sort_order: r.data.type.sort_order } : {}), ...(b.price_cents != null ? { price_cents: b.price_cents } : r.data.type.price_cents != null ? { price_cents: r.data.type.price_cents } : {}) });
   return r;
 }
 function bkFromSite(offs) {

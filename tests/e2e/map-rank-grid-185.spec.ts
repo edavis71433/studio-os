@@ -314,7 +314,7 @@ test.describe('The map rank grid in the monthly report (builder list item 185)',
     await expect(maps).toHaveClass(/off/);
     await expect(maps).toHaveAttribute('aria-pressed', 'false');
     await maps.click();
-    await expect(page.locator('.dds-toast').last()).toContainText('Switch the map rank grid on from this client’s Search tab');
+    await expect(page.locator('.dds-toast').last()).toContainText('Switch the map rank grid on from this client’s Google tab');
     expect(puts).toEqual([]);
     // with the grid and the AI check both off, the last of the other seven can't go
     for (const p of ['Visits', 'Enquiries', 'On Google', 'Reviews', 'Website health', 'Most read pages']) { await sec.getByRole('button', { name: p, exact: true }).click(); await expect(sec.getByRole('button', { name: p, exact: true })).toHaveAttribute('aria-pressed', 'false'); }
