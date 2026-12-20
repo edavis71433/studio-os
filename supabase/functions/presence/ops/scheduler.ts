@@ -28,7 +28,21 @@ import { schedulerPrincipal } from '../lib/actor_kind.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { asItGoesOut, isResend, newerVersionLiveSince, sameSiteBesidesPosts } from '../lib/held_publish.ts';   // review Dec 13 (01 #2): the held copy as it goes, one rule
 
-const DEFAULT_LIMIT = 40;               // sites per invocation — cron cadence covers the rest
+// Builder 793, the load rehearsal of Dec 20 2026 (scripts/load-rehearsal.sh): with 50 sites due at once,
+// one 15-minute run took 40 of them in a row, went past Supabase's 2 seconds of CPU a request and was
+// stopped part way, and every site it had fetched was marked checked whether it ran or not, so the ones
+// past the first 40 waited a day. Now a run takes at most CYCLE_LIMIT sites, stops starting new ones once
+// its time is used (CYCLE_BUDGET_MS) or the runtime says it is shutting down (its `beforeunload`, which
+// names the reason: CPU time, memory or the wall clock), and marks a site only as it starts it. The
+// sites it didn't reach stay due, so the next run, 15 minutes later, carries on where it stopped.
+// In production a site's check takes about 2.5 s, mostly waiting on the network (Dec 20, last 7 days),
+// so the budget usually stops a run at five or six; the cap stops it on a fast machine, where the time
+// is all CPU. 96 runs a day still check several hundred sites a day.
+export const CYCLE_LIMIT = 10;          // the most sites one 15-minute run starts
+export const CYCLE_BUDGET_MS = 15_000;  // a run starts no new site after this long: a tenth of the 150 s request limit
+const COACH_LIMIT = 40;                 // the coach run, asked for by hand, keeps its old reach and has no budget
+let shutdowns = 0;                      // the runtime's `beforeunload` signals so far; a run notes the count it began with
+try { globalThis.addEventListener('beforeunload', () => { shutdowns += 1; }); } catch { /* no event target here */ }
 // builder item 759 (review L11 #18k): no personal address in the public code; the other alerts read the
 // same setting and send nothing when it is unset (commerce/lifecycle.ts, monitor/heartbeat.ts)
 const OPS_ALERT_EMAIL = (Deno.env.get('OPS_ALERT_EMAIL') || '').trim();
@@ -37,6 +51,8 @@ export interface SiteRunResult { site_id: string; ok: boolean; steps: Record<str
 export interface CycleResult {
   ok: boolean; run_type: string; considered: number; ran: number; failures: number;
   results: SiteRunResult[]; note?: string;
+  /** builder 793: sites this run picked but didn't start, and why it stopped ('time', 'shutdown' or ''). They stay due. */
+  left?: number; stopped?: '' | 'time' | 'shutdown';
 }
 
 // Active sites = serviceable ones: status ready/live, backed by an active
@@ -63,11 +79,13 @@ async function activeSites(limit: number, nowMs = Date.now(), dueOnly = true): P
   let sr = await svc(`presence_sites?status=in.(ready,live)${dueOnly ? `&or=(last_observed_at.is.null,last_observed_at.lt.${checkDueBefore(nowMs)})` : ''}&select=${SITE_COLS}&order=last_observed_at.asc.nullsfirst&limit=${limit * 3}`);
   const fetched = (sr.ok && Array.isArray(sr.json) ? sr.json : []) as SiteRow[];
   const sites = fetched.filter((s: any) => activeClients.has(String(s.client_id))).slice(0, limit);
-  // Stamp EVERY row fetched, not just the selected ones: a ready/live site whose
-  // client has no active entitlement would otherwise sit unstamped at the
-  // nulls-first front of the window forever and (past limit*3 of them) starve
-  // the active sites — the exact defect this cursor exists to fix.
-  await stampCursor('presence_sites', 'id', fetched.map((s) => s.id), { last_observed_at: new Date(nowMs).toISOString() });
+  // Stamp the rows that will never run here at once: a ready/live site whose client has no active
+  // entitlement would otherwise sit unstamped at the nulls-first front of the window forever and
+  // (past limit*3 of them) starve the active sites, the defect this cursor exists to fix. Builder
+  // 793: an active site is stamped only as the cycle starts it, so one this run doesn't reach (past
+  // the limit, or after the run's time ran out) stays due and the next run takes it first.
+  const idle = fetched.filter((s: any) => !activeClients.has(String(s.client_id)));
+  await stampCursor('presence_sites', 'id', idle.map((s) => s.id), { last_observed_at: new Date(nowMs).toISOString() });
   return sites;
 }
 
@@ -389,12 +407,21 @@ async function ledgerClose(id: string | null, ok: boolean, result: unknown, erro
 }
 
 // The main cycle: run each active site that is due a check, ledger each, alert on failures.
-export async function runOperationsCycle(opts: { limit?: number; withCoach?: boolean } = {}): Promise<CycleResult> {
-  const limit = opts.limit ?? DEFAULT_LIMIT;
+export async function runOperationsCycle(opts: { limit?: number; withCoach?: boolean; budgetMs?: number; clock?: () => number } = {}): Promise<CycleResult> {
   const withCoach = opts.withCoach ?? false;
+  const limit = opts.limit ?? (withCoach ? COACH_LIMIT : CYCLE_LIMIT);
+  const budget = withCoach ? Infinity : (opts.budgetMs ?? CYCLE_BUDGET_MS);
+  const clock = opts.clock ?? (() => performance.now());
+  const began = clock(), signals = shutdowns;
   const sites = await activeSites(limit, Date.now(), !withCoach);
   const results: SiteRunResult[] = [];
+  let stopped: '' | 'time' | 'shutdown' = '';
   for (const site of sites) {
+    // builder 793: start no new site once the runtime has said it is shutting down, or once this run's
+    // time is used (it always starts one); the rest stay due for the next run
+    if (shutdowns !== signals) { stopped = 'shutdown'; break; }
+    if (results.length > 0 && clock() - began >= budget) { stopped = 'time'; break; }
+    await stampCursor('presence_sites', 'id', [site.id], { last_observed_at: new Date().toISOString() });
     const runId = await ledgerOpen('cycle', site.id);
     const res = await runSiteCycle(site, withCoach);
     await ledgerClose(runId, res.ok, { steps: res.steps }, res.error || (res.ok ? '' : 'one or more steps failed'));
@@ -404,7 +431,7 @@ export async function runOperationsCycle(opts: { limit?: number; withCoach?: boo
   }
   const failures = results.filter((r) => !r.ok).length;
   if (failures > 0) await alertFailures('cycle', failures, results.length, results.filter((r) => !r.ok));
-  return { ok: failures === 0, run_type: 'cycle', considered: sites.length, ran: results.length, failures, results };
+  return { ok: failures === 0, run_type: 'cycle', considered: sites.length, ran: results.length, failures, results, left: sites.length - results.length, stopped };
 }
 
 // Retry queue: pick up failed runs still under their attempt ceiling and re-run

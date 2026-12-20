@@ -1,0 +1,14 @@
+{
+  "why": "Every page of the app the sign-in service is asked to send someone back to, and the code that asks. Supabase lets one through only if its Redirect URLs allow it; otherwise it sends the person to its Site URL, where nobody is signed in. Each release checks Supabase against this list (scripts/service-settings.mjs, builder 792), and tests/workflows/service_settings_test.mjs fails when the code asks for a page this list lacks. A new emailRedirectTo, redirectTo, or link made by mintSignInLink or generateSetPasswordLink needs its line here. <id> stands for a uuid. Not published: scripts/build-public.sh copies only the files it names.",
+  "returns": [
+    { "path": "/studio.html", "from": "studio.html, the emailed code and link; lib/workspace.ts, a seat that sees the website" },
+    { "path": "/portal.html", "from": "portal.html, the emailed code and link; routes/sales.ts, the client portal welcome" },
+    { "path": "/portal.html?studio=<id>", "from": "portal.html, Continue with Google; lib/workspace.ts, a co-owner invite" },
+    { "path": "/agency.html", "from": "agency/routes.ts, a team invite" },
+    { "path": "/transfer.html?id=<id>", "from": "transfer.html and lib/site_transfer.ts, handing a site over" },
+    { "path": "/set-password.html", "from": "studio.html, Forgot your password" },
+    { "path": "/set-password.html?next=/portal.html", "from": "portal.html, Forgot your password; client.html, Change password" },
+    { "path": "/set-password.html?next=/client.html", "from": "routes/sales.ts, the set-password fallback of the portal welcome" },
+    { "path": "/set-password.html?next=/agency.html", "from": "routes/admin.ts, a new studio owner" }
+  ]
+}

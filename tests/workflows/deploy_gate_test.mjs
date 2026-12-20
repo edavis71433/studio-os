@@ -24,7 +24,7 @@ const JOBS = jobsOf(DEPLOY);
 ok('the pre-deploy gate is ci.yml itself', /^ {4}uses: \.\/\.github\/workflows\/ci\.yml$/m.test(JOBS.test || '') && !/^ {4}steps:/m.test(JOBS.test || ''));
 ok('ci.yml can be called by another workflow', /^on:\n(?: {2}.*\n|(?: {4}.*\n))*? {2}workflow_call:/m.test(CI));
 ok('the deploy has no test loop or typecheck of its own to drift', !/deno check|_test\.mjs|setup-deno/.test(DEPLOY));
-ok('production waits for the gate, the browser check, the walls between studios, the database changes and the keys', /^ {4}needs: \[test, browser-gate, isolation, ledger-gate, keys-gate\]$/m.test(JOBS['deploy-production'] || ''));
+ok('production waits for the gate, the browser check, the walls between studios, the database changes, the keys and the live settings', /^ {4}needs: \[test, browser-gate, isolation, ledger-gate, keys-gate, settings-gate\]$/m.test(JOBS['deploy-production'] || ''));
 // Builder item 212: the suites that prove one studio can't read another's data run with every
 // deploy, on a scratch database (isolation.yml; tests/workflows/isolation_scope_test.mjs holds its shape).
 ok('every deploy checks the walls between studios with isolation.yml itself', /^ {4}uses: \.\/\.github\/workflows\/isolation\.yml$/m.test(JOBS.isolation || '') && !/^ {4}(steps|if):/m.test(JOBS.isolation || ''));
@@ -119,7 +119,7 @@ const notUrgent = await gate(['completed failure'], { URGENT: 'false' });
 ok('…while a release that isn\'t urgent still stops on a failed browser check', notUrgent.code === 1);
 ok('the switch is a yes/no that starts at no', /^ {6}urgent:\n {8}description: .+\n {8}type: boolean\n {8}default: false$/m.test(DEPLOY));
 ok('…and arrives as data, never pasted into the script', (JOBS['browser-gate'] || '').includes('URGENT: ${{ inputs.urgent }}'));
-ok('…and an urgent release still needs the fast checks, the walls between studios, the database changes and the keys', /^ {4}needs: \[test, browser-gate, isolation, ledger-gate, keys-gate\]$/m.test(JOBS['deploy-production'] || '') && !/urgent/.test((JOBS.test || '') + (JOBS.isolation || '') + (JOBS['ledger-gate'] || '') + (JOBS['keys-gate'] || '')));
+ok('…and an urgent release still needs the fast checks, the walls between studios, the database changes, the keys and the live settings', /^ {4}needs: \[test, browser-gate, isolation, ledger-gate, keys-gate, settings-gate\]$/m.test(JOBS['deploy-production'] || '') && !/urgent/.test((JOBS.test || '') + (JOBS.isolation || '') + (JOBS['ledger-gate'] || '') + (JOBS['keys-gate'] || '')));   // settings-gate reads urgent on purpose: service_settings_test.mjs holds what it does with it
 const flaky = await gate(['FAIL', 'FAIL', 'completed success']);
 ok('a failed read of the checks is tried again', flaky.code === 0 && flaky.calls.length === 3 && flaky.log.includes("Couldn't read the checks"));
 const forever = await gate(['in_progress '], { WAIT_MINUTES: '0' });
