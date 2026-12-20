@@ -187,8 +187,6 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   const add = await call(H.addTask(A, PA, { title: 'Pick the fonts', milestone_id: M1 }));
   await call(H.task(A, PA, T3, { status: 'done' }));
   ok('a new step added to a phase keeps it open until that step is done too', add.status === 201 && row('presence_milestones', M1).status === 'open', JSON.stringify(row('presence_milestones', M1)));
-  const added = await call(H.addTask(A, PA, { title: 'Check the menu', client_action_required: true }));
-  ok('"Add a step" for the client: shared with them and theirs to do', added.status === 201 && added.body?.data?.client_action_required === true && added.body?.data?.client_visible === true);
   // a failed read never moves a phase
   fresh();
   failWhen = (m, url) => m === 'GET' && url.includes('/rest/v1/presence_tasks?') && url.includes('milestone_id=eq.');
@@ -200,6 +198,17 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   fresh();
   const wrong = await call(H.task(as('jwt-b'), PA, T3, { status: 'done' }));
   ok('another studio can\'t tick a step here, and the phase is untouched', wrong.status === 404 && row('presence_milestones', M1).status === 'open' && row('presence_tasks', T3).status === 'todo', `${wrong.status}`);
+}
+
+// ═══ 2b. the client's own tick completes a phase too (routes/client_delivery.ts) ═══
+{
+  fresh();
+  const CD = await import('../../supabase/functions/presence/routes/client_delivery.ts');
+  db.tables.presence_tasks.find((t) => t.id === T4).status = 'done';   // the studio's step in the phase is done
+  db.tables.presence_sites.find((s) => s.id === SITE_C).client_id = CUST;
+  const client = { kind: 'client', userId: uuid('6'), email: 'ivy@harbor.example', jwt: 'jwt-cust', role: 'client', tenantId: 'tenant-1', requestId: 't' };
+  const r = await call(CD.handleClientTaskDone(req('POST', `/client/projects/${PA}/tasks/${T3}/done`, {}), { ...db.tables.presence_sites.find((s) => s.id === SITE_C) }, client, PA, T3, cors));
+  ok('the client ticks their last step in a phase: the phase is complete, as when the studio ticks it', r.status === 200 && row('presence_tasks', T3).status === 'done' && row('presence_milestones', M1).status === 'complete', JSON.stringify([r.body, row('presence_milestones', M1).status]));
 }
 
 // ═══ 3. one door to ask the client ═══
@@ -269,6 +278,13 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   ok('a second press within the month sends nothing, and says why', twice.status === 429 && emails.length === 1 && /month/i.test(twice.body?.message || ''), JSON.stringify(twice.body));
   const internal = await call(H.review(A, PI));
   ok('a project with no client says there\'s nobody to ask, and sends nothing', internal.status === 422 && emails.length === 1 && /client|customer/i.test(internal.body?.message || ''), JSON.stringify(internal.body));
+}
+
+// ═══ 5b. "Add a step" for the client (last: its email holds the project's ten-minute ask window) ═══
+{
+  fresh();
+  const added = await call(H.addTask(as('jwt-a'), PA, { title: 'Check the menu', client_action_required: true }));
+  ok('"Add a step" for the client: shared with them and theirs to do, and they are told', added.status === 201 && added.body?.data?.client_action_required === true && added.body?.data?.client_visible === true, JSON.stringify(added.body));
 }
 
 // ═══ 6. the walls ═══

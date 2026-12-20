@@ -22,7 +22,7 @@ import { normalizeAnswers, isSupportPriority, composeServiceBrief } from '../lib
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
-import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue } from './projects.ts';
+import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
@@ -195,7 +195,7 @@ export async function handleClientTaskDone(_req: Request, site: SiteRow, princip
   const link = await linkForCustomerProject(me, projectId);
   if (!link) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
   const s = link.agency_site_id;
-  const t = rows(await svc(`presence_tasks?id=eq.${taskId}&project_id=eq.${projectId}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&client_action_required=is.true&select=id,title,status,source&limit=1`))[0];
+  const t = rows(await svc(`presence_tasks?id=eq.${taskId}&project_id=eq.${projectId}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&client_action_required=is.true&select=id,title,status,source,milestone_id&limit=1`))[0];
   if (!t) return json({ error: 'not_found', message: 'That to-do isn’t here.' }, 404, cors);
   // 403, not 404: the client CAN see this step, so pretending it doesn't exist
   // would be a lie. Say who ticks it instead.
@@ -204,6 +204,7 @@ export async function handleClientTaskDone(_req: Request, site: SiteRow, princip
   const up = await svc(`presence_tasks?id=eq.${taskId}&site_id=eq.${s}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'done', completed_at: nowIso() }) });
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
   await clientEvent(s, projectId, 'task_done', principal, { title: String(t.title || 'A to-do') });   // checked + retried — this row IS the Inbox feed
+  await followPhase(s, projectId, t.milestone_id, principal);   // builder item 810: their last step in a phase completes it, as the studio's tick does
   return json({ data: { ok: true } }, 200, cors);
 }
 
