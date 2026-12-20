@@ -202,35 +202,7 @@ html.dds-embed #detailWrap{padding-top:0}
   @media (pointer:coarse){.pb-chip{min-height:44px}}
   /* builder item 98: "see who →" in the Outstanding tile is a 44px tap on a touch screen; the tile stays its size */
   @media (pointer:coarse){#arOpen{position:relative;z-index:1;padding:16px 0}}
-  /* sales item 178: Start a proposal, from one of the saved designs */
-  dialog.pp-start{border:0;border-radius:20px;padding:0;width:min(760px,calc(100% - 32px));box-shadow:0 24px 64px rgba(23,21,34,.3);background:var(--dds-card,#fff);color:var(--dds-ink,#171522)}
-  dialog.pp-start::backdrop{background:rgba(13,11,20,.5)}
-  .pp-start-in{padding:24px}
-  .pp-start h2{font-size:22px;margin:0 0 6px}
-  .pp-designs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border:0;padding:0;margin:16px 0}
-  .pp-design{position:relative;display:flex;flex-direction:column;gap:6px;border:1.5px solid var(--dds-line,#e7e6ef);border-radius:16px;padding:10px;cursor:pointer;font-size:13.5px;color:var(--dds-soft,#55526a)}
-  .pp-design b{font-size:15px;color:var(--dds-ink,#171522)}
-  .pp-design:has(input:checked){border:2.5px solid var(--dds-p,#6d3fd4)}
-  .pp-design:focus-within{outline:3px solid var(--dds-p,#6d3fd4);outline-offset:2px}
-  .pp-design input{position:absolute;opacity:0;width:1px;height:1px}
-  .pp-design-look{display:block;height:96px;border-radius:10px}
-  .pp-look-photo{background:linear-gradient(180deg,#8a7a66,#2b2433)}
-  .pp-look-colour{background:#22306B}
-  .pp-look-letter{background:#f7f5f1;border:1px solid #e7e6ef}
-  .pp-ai{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;margin-top:6px;min-height:44px;cursor:pointer}
-  .pp-ai input{width:20px;height:20px;margin-top:2px;flex:none}
-  .pp-ai:has(input:disabled){cursor:default;color:var(--dds-soft,#55526a)}
-  .pp-ai-why{font-size:13px;margin:2px 0 0 30px}
-  /* sales item 275: what the price starts from */
-  .pp-from{border:0;padding:0;margin:4px 0 12px;display:grid;gap:6px}
-  .pp-from legend{font-size:14px;font-weight:600;margin-bottom:6px;padding:0}
-  .pp-from label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14.5px;cursor:pointer}
-  .pp-from input{width:20px;height:20px;flex:none;margin:0}
-  .pp-svcs{display:grid;gap:2px;margin:0 0 4px 30px;max-height:220px;overflow:auto}
-  .pp-svcs[hidden]{display:none}
-  .pp-svcs label{min-height:40px}
-  .pp-svcs .pr{color:var(--dds-soft,#55526a);margin-left:auto;font-variant-numeric:tabular-nums}
-  @media (max-width:640px){.pp-designs{grid-template-columns:minmax(0,1fr)}.pp-design-look{height:56px}}
+  /* sales item 178: Start a proposal's look is the box's own now (deal-path.js, round ten: the client's page opens it too) */
   /* sales item 301: a date box keeps to its column on a phone. On an iPhone, Safari's own date box takes its
      width for its inside and adds its padding and border on top, whatever box-sizing and max-width say:
      Expected close ran 18 points past its column. Without Safari's own look (appearance:none) it sizes like
@@ -1064,41 +1036,12 @@ async function api(path,method,body){
 // When the client can choose (two packages or any add-on), the agreement goes after they accept.
 const pageChoices=(p)=>!!(p&&p.page&&p.page.price&&(((p.page.price.packages||[]).length>1)||((p.page.price.addons||[]).length>0)));
 const pageEditorUrl=(pid,dealId,extra)=>'/proposal.html?id='+encodeURIComponent(pid)+'&deal='+encodeURIComponent(dealId)+(scope()?'&client='+encodeURIComponent(scope()):'')+(extra||'');
-const PAGE_DESIGNS=[['photo','Photo cover','Their business in a big photo, editorial words, numbered sections.'],['colour','Studio colour','Your colour across the top, big type, bold cards.'],['letter','Simple letter','A short letter from you, then the price. Calm and quick.']];
-// sales item 275: it starts from the deal (one package at its value) or from the services ticked here,
-// not the first six services in the catalogue, whatever the deal was for. Sales item 276: the first
-// draft box is ticked only while AI help is on; while it is off the box says so (the draft used to fail
-// unseen). opts: { value } (the deal's value, cents).
+// sales items 178, 275, 276, 334: the Start a proposal box. Round ten (builder item 807): it is deal-path.js's
+// own now, so the client's page opens the same box for its Write the proposal; this page keeps its api,
+// its services catalog and its editor link.
 function startProposal(dealId,fallback,opts){
   opts=opts||{};
-  const value=Math.max(0,Math.trunc(Number(opts.value))||0);
-  const svcs=(SERVICES||[]).filter(s=>s&&String(s.name||'').trim());
-  const fromHtml=`<fieldset class="pp-from"><legend>It starts with</legend><label><input type="radio" name="ppFrom" value="deal" checked><span>${value?`One package at the deal’s value, ${esc(money(value))}`:'One package, priced on the page'}</span></label>${svcs.length?`<label><input type="radio" name="ppFrom" value="services"><span>Packages from your services</span></label><div class="pp-svcs" id="ppSvcs" role="group" aria-label="Services that become packages, up to four" hidden>${svcs.map((s,i)=>`<label><input type="checkbox" name="ppSvc" value="${i}"><span>${esc(s.name)}</span><span class="pr">${esc(money(s.price_cents)||'$0')}</span></label>`).join('')}</div>`:''}</fieldset>`;
-  const d=document.createElement('dialog');d.className='pp-start';d.setAttribute('aria-labelledby','ppStartT');
-  d.innerHTML=`<form method="dialog" class="pp-start-in"><h2 id="ppStartT">Start a proposal</h2><p class="mut">Pick a design. You change the words, the prices and the design on the page afterwards.</p><fieldset class="pp-designs"><legend class="sr-only">Design</legend>${PAGE_DESIGNS.map(([k,n,b],i)=>`<label class="pp-design"><input type="radio" name="ppDesign" value="${k}"${i===0?' checked':''}><span class="pp-design-look pp-look-${k}" aria-hidden="true"></span><b>${esc(n)}</b><span>${esc(b)}</span></label>`).join('')}</fieldset>${fromHtml}<label class="pp-ai"><input type="checkbox" id="ppAi" disabled><span>Write the first draft of the words from their enquiry, your call notes and the packages on the page. About 1 cent. You read it before anything is sent.</span></label><p class="mut pp-ai-why" id="ppAiWhy" role="status">Checking AI help…</p><div class="row2" style="margin-top:14px"><button type="button" class="btn ghost" id="ppPlain">A plain price list instead</button><span style="flex:1"></span><button type="button" class="btn ghost" id="ppStartCancel">Cancel</button><button type="submit" class="btn" id="ppStartGo">Start</button></div></form>`;
-  let plain=false;   // the price list as before opens once the dialog is gone, so focus lands in it
-  document.body.appendChild(d);d.addEventListener('close',()=>{d.remove();if(plain)fallback();});d.showModal();
-  $('ppStartCancel').onclick=()=>d.close();
-  $('ppPlain').onclick=()=>{plain=true;d.close();};   // the price list as before (the estimate editor's)
-  // the services to tick show when that start is picked; four at most (a page holds four packages)
-  d.querySelectorAll('input[name="ppFrom"]').forEach(r=>r.addEventListener('change',()=>{const box=$('ppSvcs');if(box)box.hidden=d.querySelector('input[name="ppFrom"]:checked').value!=='services';}));
-  d.addEventListener('change',(e)=>{if(e.target&&e.target.name==='ppSvc'){const on=[...d.querySelectorAll('input[name="ppSvc"]:checked')];d.querySelectorAll('input[name="ppSvc"]').forEach(x=>{x.disabled=!x.checked&&on.length>=4;});}});
-  // sales item 276: ticked only while AI help is on; off, it says why and where to switch it on
-  api('/sales/goal-ai').then((r)=>{const ai=$('ppAi'),why=$('ppAiWhy');if(!ai||!why)return;const g=(r&&r.data)||{};
-    // sales item 334: the box is the person's own tick. It used to tick itself when this read landed, so a box that read
-    // unticked a moment before Start could ask for the paid draft (about 1 cent) anyway
-    if(g.ai_on&&g.ready!==false){ai.disabled=false;why.hidden=true;why.textContent='';}
-    else if(g.ai_on){why.textContent='AI help isn’t ready just now, so the words start empty.';}
-    else{why.innerHTML=g.can_switch===false?'AI help is off, so the words start empty. The studio’s owner can switch it on.':'AI help is off, so the words start empty. <a href="/settings.html#goal" data-noscope>Switch it on in Settings</a>, under Goal and AI help.';}
-  }).catch(()=>{const ai=$('ppAi'),why=$('ppAiWhy');if(ai)ai.disabled=false;if(why){why.hidden=true;why.textContent='';}});
-  d.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const go=$('ppStartGo');
-    const design=d.querySelector('input[name="ppDesign"]:checked').value,ai=$('ppAi').checked&&!$('ppAi').disabled;
-    const from=(d.querySelector('input[name="ppFrom"]:checked')||{}).value||'deal';
-    const picked=[...d.querySelectorAll('input[name="ppSvc"]:checked')].map(x=>svcs[+x.value]&&svcs[+x.value].name).filter(Boolean);
-    if(from==='services'&&!picked.length){toast('Tick the services that become packages, or start with one package.',true);const f=d.querySelector('input[name="ppSvc"]');if(f)f.focus();return;}
-    go.disabled=true;
-    try{const r=await api('/sales/deals/'+dealId+'/proposals/page','POST',from==='services'?{design,packages:picked}:{design,start:'deal'});d.close();location.assign(pageEditorUrl(r.data.id,dealId,ai?'&ai=1':''));}
-    catch(err){go.disabled=false;if(err.body&&err.body.error==='needs_update'){toast('Proposal pages need a quick database update first, so this one opens the simple way.',true);plain=true;d.close();return;}toast(nice(err),true);}};
+  return ddsDealPath.startProposal({dealId,value:opts.value,services:SERVICES,request:(m,p,b)=>apiR(p,m,b),toast:(m,bad)=>toast(m,bad),fallback,editorUrl:(pid,ai)=>pageEditorUrl(pid,dealId,ai?'&ai=1':'')});
 }
 
 // The studio's own name (for the starter agreement's sign-off) — fetched once,
@@ -3039,7 +2982,7 @@ async function openDeal(id,opts){
           <div class="row2" style="margin-top:8px"${d.stage==='lost'?' hidden':''}><button class="btn ghost" id="setupRecurring">Set up a recurring invoice</button></div><div id="recForm"></div>
         </div>`:''}
         <div class="sec"><h3>Convert to customer</h3>
-          ${d.converted_client_id&&!customerSite(d)?`<div class="mut" id="convSaved">Saved as your customer. No website was made and nobody was emailed. Their profile has Create website, and Invite to their portal for when you’re ready.</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" id="openProfile" href="/crm.html?client_id=${esc(encodeURIComponent(d.converted_client_id))}">Open their profile</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Give ${esc(c.email)} their sign-in and email them the link to their portal">Invite to their portal</button>`:''}</div>`:   // builder item 615: no site yet
+          ${d.converted_client_id&&!customerSite(d)?`<div class="mut" id="convSaved">Saved as your customer. No website was made and nobody was emailed. Their page has Start building, for their website and their portal invite when you’re ready.</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" id="openProfile" href="/crm.html?client_id=${esc(encodeURIComponent(d.converted_client_id))}">Open their profile</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Give ${esc(c.email)} their sign-in and email them the link to their portal">Invite to their portal</button>`:''}</div>`:   // builder item 615: no site yet
           d.converted_client_id?`<div class="mut">They’re your customer, with their workspace. Converting emails nobody: their page says whether they’re in their portal${c&&c.email?', and Send the portal invite emails '+esc(c.email)+' their sign-in link':''}.</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" href="/sharing.html${customerSite(d)?'?client='+esc(encodeURIComponent(customerSite(d))):''}">Manage their access →</a><a class="btn ghost" href="/crm.html?client_id=${esc(encodeURIComponent(d.converted_client_id))}">Open their page</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Give ${esc(c.email)} their sign-in and email them the link to their portal">Send the portal invite</button>`:''}</div>`:
             canConvert?`<div id="convWrap"><button class="btn" id="convert">Start building</button><div class="mut" style="margin-top:8px">${convExplain}</div></div>`:
             (draftContract&&conHeld(draftContract))?`<div class="mut">${conHeld(draftContract)==='choose_first'?`They choose first. Once they accept, you draft the agreement from their choice, and once it’s signed you can add ${whoName} as your customer.`:`Your agreement was written before they chose, so make it again from their choice under Agreement, then send it. Once it’s signed you can add ${whoName} as your customer.`}</div>`:   // sales item 269
@@ -3103,7 +3046,7 @@ async function openDeal(id,opts){
       // the four sales steps: one shared bar (deal-path.js, builder item 102), the same as the record's
       const steps=ddsDealPath.steps({stage,next:BOARD_NEXT,label:stageLabel,guideOpen:GUIDE_OPEN});
       // item 124: the one fact the deal knows (signed, so convert) rides above the studio's note
-      const fact=((stage==='contract'&&signedNow)||(stage==='won'&&!d.converted_client_id))?{tip:'They’ve signed.',action:'Convert them to a customer to start the project',convert:true}:null;
+      const fact=((stage==='contract'&&signedNow)||(stage==='won'&&!d.converted_client_id))?{tip:'They’ve signed.',action:'Start building: their project, and what else you tick',convert:true}:null;
       const fwd=(BOARD_NEXT[stage]||[])[0];
       const fwdOk=fwd&&fwd!=='lost'&&PATH_STEPS.indexOf(fwd)>curIdx;
       let side='';
@@ -3810,7 +3753,10 @@ async function openDeal(id,opts){
     if(WANT_PROPOSAL){WANT_PROPOSAL=false;if(draftProp){const sb=SEND_BOTH?$('sendBothBtn'):$('detailInner').querySelector('[data-send-proposal="'+draftProp.id+'"]');if(sb){if(sb.scrollIntoView)sb.scrollIntoView({block:'center'});sb.focus({preventScroll:true});}toast('This deal already has a draft proposal — here it is, ready to send.');}else{const ap=$('addProp');if(ap)ap.click();}}
     const conv=$('convert'); if(conv&&window.ddsAddCustomer&&window.ddsAddCustomer.start) conv.onclick=()=>{
       window.ddsAddCustomer.start({request:(m,path,b)=>apiR(path,m,b),toast:(msg,bad)=>toast(msg,bad),back:conv,mode:'deal',deal_id:id,
-        name:(c&&c.company)||(c&&c.name)||d.title||'',email:(c&&c.email)||'',has:{},onClose:()=>{openDeal(id);load();}});
+        name:(c&&c.company)||(c&&c.name)||d.title||'',email:(c&&c.email)||'',has:{},
+        // "Won stays put": inside the client record (?embed=1) the record is told, as Convert always told it
+        onDone:(res)=>{if(EMBED&&res&&res.converted){try{window.parent.postMessage({type:'dds-deal-converted',project_id:res.project_id||'',site_id:res.site_id||'',client_id:res.client_id||''},location.origin);}catch(_){}}},
+        onClose:()=>{openDeal(id);load();}});
     };
     else if(conv) conv.onclick=()=>{
       // two-step confirm (no confirm() dialog). Service language, not SaaS: the

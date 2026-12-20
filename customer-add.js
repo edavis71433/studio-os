@@ -165,7 +165,11 @@
     // Name is the box's first field, so showModal already focuses it; the late nudge never
     // pulls focus back from a field someone has moved to (item 199's focus race)
     var d = $('custDlg'); d.showModal();
-    setTimeout(function () { var a = document.activeElement; if (!d.contains(a) || a === d) $('cu-name').focus(); }, 20);
+    // builder item 808: with the ticks the box can be taller than the screen, and a scrolling box is
+    // focusable itself, so showModal lands on the form; the name field takes it (never a field moved to)
+    var onBox = function (a) { return !d.contains(a) || a === d || a === $('custForm'); };
+    if (onBox(document.activeElement)) $('cu-name').focus();
+    setTimeout(function () { if (onBox(document.activeElement)) $('cu-name').focus(); }, 20);
   }
 
   function submit(e) {
@@ -391,7 +395,7 @@
       if (deal) chain = chain.then(function () {
         return req('POST', '/sales/deals/' + encodeURIComponent(o.deal_id) + '/convert', {}).then(function (r) {
           if (!r || !r.ok) { var x = new Error((r && r.body && r.body.message) || 'That didn’t go through. Nothing changed.'); x.stop = true; throw x; }
-          var x = (r.body && r.body.data) || {}; res.client_id = String(x.client_id || ''); res.converted = true; res.project_id = x.project_id || null;
+          var x = (r.body && r.body.data) || {}; res.client_id = String(x.client_id || ''); res.converted = true; res.project_id = x.project_id || null; res.site_id = x.site_id || null;
         });
       });
       chain = chain.then(function () {
@@ -427,7 +431,8 @@
       });
     };
     d.showModal();
-    setTimeout(function () { var f = !$('st-t-web').hidden ? $('st-web') : $('st-go'); var a = document.activeElement; if (f && (!d.contains(a) || a === d)) f.focus(); }, 20);
+    var first = function () { var f = !$('st-t-web').hidden ? $('st-web') : $('st-go'); var a = document.activeElement; if (f && (!d.contains(a) || a === d || a === $('st-form'))) f.focus(); };
+    first(); setTimeout(first, 20);
     return d;
   }
 

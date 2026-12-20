@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { installApp, onAsk } from './helpers/app';
 
 // Round ten (Dec 19 2026), drawn in Figma (2:2, 2:233, 2:466) and approved by Eric on Dec 15: "i want
@@ -239,3 +240,57 @@ test('808: the Pipeline no longer says a welcome email went to a converted custo
   await expect(page.locator('#detailInner')).toContainText('They’re your customer');
   await expect(page.locator('#detailInner')).not.toContainText(/welcome email/i);
 });
+
+// ── axe, light and dark (desktop once): the card, What happens after, both boxes and the Pipeline's card ──
+const axeBad = async (page: Page, ...within: string[]) => {
+  let b = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']);
+  for (const w of within) b = b.include(w);
+  const r = await b.analyze();
+  return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.map((n) => n.target.join(' ') + ' ' + String(n.any[0]?.message || '').slice(0, 160)).join(' | ')}`);
+};
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`axe (${scheme})`, () => {
+    test.beforeEach(async ({ page }, info) => { test.skip(info.project.name !== 'desktop-chromium', 'axe once, on desktop'); await page.emulateMedia({ colorScheme: scheme }); });
+    test('the client page: the path, the next step and What happens after; then Check and send', async ({ page }) => {
+      await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [ACCEPTED], next_job: NEXT.accepted }) });
+      await page.goto(`/crm.html?deal=${DEAL}`);
+      await expect(card(page).locator('.nx-t')).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      expect(await axeBad(page, '#pathwrap')).toEqual([]);
+      await card(page).locator('#nxGo').click();
+      await expect(page.locator('#conDlg #conText')).toHaveValue(/PROJECT SUMMARY/);
+      expect(await axeBad(page, '#conDlg')).toEqual([]);
+    });
+    test('the Start building box', async ({ page }) => {
+      await installApp(page, { api: API({ stage: 'won' }, { contracts: [{ ...SENT_CON, status: 'signed' }], next_job: NEXT.paidWon }) });
+      await page.goto(`/crm.html?deal=${DEAL}`);
+      await card(page).locator('#nxGo').click();
+      await expect(page.locator('#startDlg #st-go')).toBeVisible();
+      expect(await axeBad(page, '#startDlg')).toEqual([]);
+    });
+    test('the Pipeline’s deal, with the same next step', async ({ page }) => {
+      await installApp(page, { api: {
+        [`/sales/deals/${DEAL}`]: dealRead({ stage: 'contract' }, { proposals: [ACCEPTED], contracts: [SENT_CON], invoices: [DEPOSIT], next_job: NEXT.agreementOut }),
+        [`/sales/deals/${DEAL}/tasks`]: { data: [] }, '/sales/deals': { data: [{ ...DEAL_ROW, stage: 'contract' }] },
+        '/sales/stages': { data: { notes: STAGE_NOTES, notes_custom: {} } },
+        '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 300000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], ar: {} } },
+        '/sales/contacts': { data: [] }, '/sales/templates': { data: [] }, '/sales/services': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } },
+        '/identity': { data: { business_name: 'Test Studio' } },
+      } });
+      await page.goto(`/pipeline.html?deal=${DEAL}`);
+      const pc = page.locator('#pathHost .jcard');
+      await expect(pc.locator('.nx-t')).toHaveText('The agreement is with them.');
+      await expect(pc.locator('#nxGo')).toHaveAttribute('href', new RegExp(`/crm\\.html\\?deal=${DEAL}&next=go`));
+      await page.waitForLoadState('networkidle');
+      expect(await axeBad(page, '#pathHost')).toEqual([]);
+    });
+    test('the Inbox’s Make customer box', async ({ page }) => {
+      await installApp(page, { api: { '/sales/people/check': { data: { matches: [] } } } });
+      await page.goto('/inbox.html#enquiries');
+      await page.locator('#rows [role=option]').filter({ hasText: 'Sam Rivera' }).click();
+      await page.locator('#rpane').getByRole('button', { name: 'Make customer' }).click();
+      await expect(page.locator('#custDlg #cu-submit')).toBeVisible();
+      expect(await axeBad(page, '#custDlg')).toEqual([]);
+    });
+  });
+}

@@ -933,7 +933,8 @@ function renderCustSteps(){
   const w=CUST.website, p=CUST.portal, o=CUST.offers||{}, biz=CUST.business_name||(REC&&REC.header&&REC.header.name)||'them';
   let web='';
   if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
-  else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.</p>${o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>'}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We keep the address so their search numbers can arrive. Nothing is published, and nobody is emailed.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
+  // round ten (builder item 812): when the next step card is Start building, it is the one button for their website
+  else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?`Start building, above, makes it when you tick it. Their name and business are already filled in.`:`Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.`}</p>${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?'':(o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>')}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We keep the address so their search numbers can arrive. Nothing is published, and nobody is emailed.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
   // builder item 522: Move this website here builds their new site here and keeps this address on file
   else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">Hosted elsewhere</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
   else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
@@ -1223,7 +1224,7 @@ async function loadPanels(){
   const ids=idParams(); const s=(REC&&REC.sections)||{};
   const jobs=[];
   if(s.overview)jobs.push(api('/crm/profile').then(r=>{if(r.ok)PROFILE=r.body.data||null;renderHighlights();renderDetailsCard();if(TAB==='details')showTab(TAB,true);}));
-  if(ids.deal){DEAL_READY=apiAg('/sales/deals/'+encodeURIComponent(ids.deal)).then(r=>{DEAL=r.ok?(r.body.data||null):{error:true};renderHighlights();renderPath();renderActions();renderSummaryCards();if(TAB==='deal'||TAB==='billing'||TAB==='files')showTab(TAB,true);});jobs.push(DEAL_READY);}
+  if(ids.deal){DEAL_READY=apiAg('/sales/deals/'+encodeURIComponent(ids.deal)).then(r=>{DEAL=r.ok?(r.body.data||null):{error:true};renderHighlights();renderPath();renderActions();renderSummaryCards();renderCustSteps();if(TAB==='deal'||TAB==='billing'||TAB==='files')showTab(TAB,true);});jobs.push(DEAL_READY);}
   if(ids.project)jobs.push(apiAg('/projects/'+encodeURIComponent(ids.project)).then(r=>{PROJ=r.ok?(r.body.data||null):{error:true};renderPath();renderHighlights();renderSummaryCards();if(TAB==='delivery'||TAB==='files')showTab(TAB,true);}));
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
   const cid=REC&&REC.identity&&REC.identity.client_id;
@@ -1460,7 +1461,7 @@ function renderJourney(host,n){
 async function doNext(act,id,btn){
   const d=(DEAL&&DEAL.deal)||null;
   if(act==='reply'){focusComposer(canEmail()?'email':(hasPerson()?'logcall':'message'));return;}
-  if(act==='write_proposal'){openBilling('proposal');return;}
+  if(act==='write_proposal'){await writeProposal(btn);return;}
   if(act==='send_proposal'){await sendProposalNow(id,btn);return;}
   if(act==='see_proposal'){seeRow(`[data-prop-row="${id}"]`);return;}
   if(act==='revise_proposal'){await reviseProposal(id,btn);return;}
@@ -1604,6 +1605,18 @@ function startBuilding(btn){
     has:{website:!!(w&&(w.state==='ours'||w.state==='elsewhere')&&!w.in_trash),portal:!!(p&&p.state&&p.state!=='none')},
     // what changed is read again once the box is closed (a customer's record reads from their own address)
     onClose:()=>{loadRecord();}});
+}
+// Write the proposal: the Pipeline's own Start a proposal box (deal-path.js): a design, what the price starts
+// from, and the first draft of the words from their enquiry when AI help is on. The proposal's editor brings
+// them back here (from=crm). The plain price list is the record's own proposal form.
+async function writeProposal(btn){
+  const d=DEAL&&DEAL.deal;
+  if(!d||!window.ddsDealPath||!ddsDealPath.startProposal){openBilling('proposal');return;}
+  if(btn)btn.disabled=true;
+  const sv=await apiAg('/sales/services').then(r=>(r.ok&&r.body&&Array.isArray(r.body.data))?r.body.data:[]).catch(()=>[]);
+  if(btn)btn.disabled=false;
+  ddsDealPath.startProposal({dealId:d.id,value:d.expected_value_cents,services:sv,own:true,request:(m,path,b)=>apiAg(path,m,b),toast:(m,bad)=>toast(m,bad?'err':undefined),fallback:()=>openBilling('proposal'),
+    editorUrl:(pid,ai)=>'/proposal.html?id='+encodeURIComponent(pid)+'&deal='+encodeURIComponent(d.id)+(ownBusiness()?'&client='+encodeURIComponent(ownBusiness()):'')+(ai?'&ai=1':'')+'&from=crm'});
 }
 // a declined or expired proposal: its next version, in the proposal's own editor, which brings them back here
 async function reviseProposal(id,btn){
