@@ -1750,7 +1750,12 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       ? await depositPlanFor(site, { ...draftCon, deal_id: id }).then(({ deal: _deal, ...plan }) => ({ contract_id: String(draftCon.id), ...plan })).catch(() => null) : null;
     // sales item 270: the studio's time zone, so an agreement drafted on the page is dated the studio's day, as the server dates one
     const studio_tz = await studioZone(site.id).catch(() => '');
-    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, studio_tz, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
+    // builder item 811: the studio's late fee, for the invoice form's tick (null: none set, or it couldn't be read)
+    const late_fee = await svc(`presence_settings?site_id=eq.${site.id}&select=late_fee_mode,late_fee_value,late_fee_days&limit=1`).then((r) => {
+      const x = r.ok ? rows(r)[0] : null; const mode = String(x?.late_fee_mode || 'off');
+      return x && (mode === 'flat' || mode === 'percent') && Number(x.late_fee_value) > 0 ? { mode, value: Math.trunc(Number(x.late_fee_value)), days: Math.max(1, Math.min(90, Math.trunc(Number(x.late_fee_days)) || 7)) } : null;
+    }).catch(() => null);
+    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, studio_tz, late_fee, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -2421,6 +2426,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   if (!inv) {
     const newRow: Record<string, unknown> = { site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title, description, amount_cents: amountCents, currency: 'usd', purpose, status: 'open', due_date: dueDate, created_by: principal.email || principal.userId || 'system' };
     if (lines && lines.length > 1) newRow.lines = lines;
+    // Builder item 811: the form's late fee tick, its default from Settings. Unticked, this invoice is made with its
+    // fee waived ahead (late_fee_waived_at, APPLY-0297), so the late fee run never adds one; ticked, as before.
+    if (b.late_fee === false) newRow.late_fee_waived_at = nowIso();
     let ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(newRow) });
     if (!ins.ok && 'lines' in newRow && missingInsertColumns(ins.json, ins.text, ['lines']).length) {   // before APPLY-0167: the invoice, without its lines
       delete newRow.lines;

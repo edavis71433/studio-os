@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp } from './helpers/app';
+import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
 // Round ten money (Dec 19 2026). The server's half is tests/presence/money_r10_test.mjs.
@@ -133,5 +133,74 @@ test.describe('370: a plan-only deal says the plan isn’t set up, and the retai
     await expect(page.locator('#ret-amt')).toHaveValue('19.99');
     await expect(page.locator('#ret-int')).toHaveValue('month');
     await expect(page.locator('#retForm')).toContainText('From the plan they accepted: Website care.');
+  });
+});
+
+// ── builder 811: Invoices shows the repeating bills; Not sent yet; Refund in Stripe; the late fee tick ──
+const STUDIO_CTX = { data: {
+  site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
+  is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false,
+  capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'],
+  landing: '/agency.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null,
+} };
+const IV = (n: number) => `eeeeeeee-8110-4000-8000-00000000000${n}`;
+const ibase = { processing: false, deal_id: 'dddddddd-8110-4000-8000-000000000001', business: 'Harbor Yoga', person: 'Sam Ortiz', first: 'Sam', has_email: true, returned: [], paid_at: null, paid_method: '', payment_for: null, refunded_cents: 0, status: 'open', state: 'upcoming', not_sent: false, has_link: true, went_out: true };
+const INVOICES = { data: { today: '2026-12-19', partial: false, items: [
+  { ...ibase, id: IV(1), number_label: '#0090', title: 'Brochure site', amount_cents: 70000, due_date: '2027-01-02', issued_at: '2026-12-18T10:00:00Z', pay_url: 'https://pay.example/0090' },
+  { ...ibase, id: IV(2), number_label: '', title: 'Part 2 of 2', amount_cents: 50000, due_date: '2027-01-10', issued_at: '2026-12-17T10:00:00Z', has_link: false, went_out: false, not_sent: true, state: 'draft' },
+  { ...ibase, id: IV(3), number_label: '#0088', title: 'Logo', amount_cents: 30000, due_date: '2026-12-01', issued_at: '2026-11-20T10:00:00Z', status: 'paid', state: 'paid', paid_at: '2026-12-02T10:00:00Z', stripe_payment: 'pi_r10card' },
+], repeating: [
+  { kind: 'retainer', id: 'dddddddd-8110-4000-8000-000000000009', deal_id: 'dddddddd-8110-4000-8000-000000000009', title: 'Care plan', amount_cents: 15000, every: 'month', status: 'active', next_on: '2027-01-03', business: 'Plan Bakery', person: 'Monty Plan', deal_title: 'Care plan' },
+  { kind: 'recurring', id: 'eeeeeeee-8110-4000-8000-0000000000aa', deal_id: 'dddddddd-8110-4000-8000-000000000001', title: 'Hosting', amount_cents: 4000, every: 'month', status: 'paused', next_on: null, business: 'Harbor Yoga', person: 'Sam Ortiz', deal_title: 'Harbor Yoga site' },
+] } };
+const chipOf = (page: Page, name: RegExp) => page.locator('[data-show]').filter({ hasText: name });
+
+test.describe('811: Invoices', () => {
+  test('Repeating lists the retainer and the recurring invoice, each opening its deal; a draft is Not sent yet, never Unpaid', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/invoices': INVOICES } as never });
+    await page.goto('/invoices.html');
+    await expect(chipOf(page, /^Unpaid/)).toContainText('1');
+    await expect(chipOf(page, /^Not sent yet/)).toContainText('1');
+    await chipOf(page, /^Not sent yet/).click();
+    await expect(page.locator('#ilist').locator('visible=true').getByText('Part 2 of 2').first()).toBeVisible();
+    await expect(page.locator('#ilist')).not.toContainText('Brochure site');
+    await chipOf(page, /^Unpaid/).click();
+    await expect(page.locator('#ilist')).not.toContainText('Part 2 of 2');
+    await expect(chipOf(page, /^Repeating/)).toContainText('2');
+    await chipOf(page, /^Repeating/).click();
+    const list = page.locator('#ilist');
+    await expect(list.locator('visible=true').getByText('$150 every month').first()).toBeVisible();
+    await expect(list).toContainText('Next charge');
+    await expect(list).toContainText('Paused');
+    const open = list.locator('visible=true').getByRole('link', { name: 'Open the deal for Care plan' });
+    await expect(open).toHaveAttribute('href', '/pipeline.html?deal=dddddddd-8110-4000-8000-000000000009&dtab=billing');
+    expect((await axe(page).analyze()).violations).toEqual([]);
+  });
+
+  test('a card payment Stripe took: the row says “Refund a card payment in Stripe” and opens it there', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/invoices': INVOICES } as never });
+    await page.addInitScript(() => { (window as unknown as { __opened: string[] }).__opened = []; window.open = ((u: string) => { (window as unknown as { __opened: string[] }).__opened.push(String(u)); return null; }) as typeof window.open; });
+    await page.goto('/invoices.html');
+    await page.getByRole('button', { name: 'More for invoice #0088' }).locator('visible=true').click();
+    await page.getByRole('menuitem', { name: 'Refund a card payment in Stripe' }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(['https://dashboard.stripe.com/payments/pi_r10card']);
+  });
+});
+
+test.describe('811: the invoice form’s late fee tick', () => {
+  test('it starts ticked with the Settings fee, and unticked the invoice goes without one', async ({ page }) => {
+    const posted: Array<Record<string, unknown>> = [];
+    await installApp(page, { api: recordApi({ late_fee: { mode: 'flat', value: 2500, days: 7 } }) as never });
+    await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/invoice`, (route) => { posted.push(route.request().postDataJSON()); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'inv-new', status: 'open', amount_cents: 50000 }, emailed: false }) }); });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+    const tick = page.locator('#bf-late');
+    await expect(tick).toBeChecked();
+    await expect(page.locator('.bf-late')).toContainText('$25 after 7 days, from Settings');
+    await tick.uncheck();
+    await page.locator('#bf-lines .dl-a').first().fill('500');
+    await page.locator('#bf-go').click();
+    await expect.poll(() => posted.length).toBe(1);
+    expect(posted[0].late_fee).toBe(false);
   });
 });

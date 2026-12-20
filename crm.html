@@ -2046,6 +2046,8 @@ function planOnDeal(){
   return {cents:Math.round(Number(rec.cents)),every,per:fmtC(rec.cents)+' a '+every,live:!!(r&&r.status&&r.status!=='canceled')};
 }
 const planWaitWords=()=>{const p=planOnDeal();return p&&!p.live?`The ${p.per} plan isn’t set up yet`:'';};
+// builder item 811 (money-r10): the late fee Settings adds, in words for the invoice form's tick ("$25 after 7 days")
+const lateFeeWords=(f)=>(f.mode==='percent'?(+f.value)+'%':fmtC(f.value))+' after '+(+f.days||7)+' day'+((+f.days||7)===1?'':'s');
 // sales item 225: each sum given back by hand on this invoice, with an Undo of its own
 function handBacks(v){
   const act=(attrs,label,title)=>`<button type="button" class="rbtn" ${attrs} title="${esc(title)}">${esc(label)}</button>`;
@@ -2252,7 +2254,7 @@ function billingForm(kind){
       <label class="docf-title">Title<input type="text" id="bf-title" maxlength="200" placeholder="${dep?'Deposit':prop?'e.g. Website for Maple & Rye':est?'e.g. Logo refresh':'e.g. Balance at launch'}" value="${dep?'Deposit':''}"></label>
       <div class="docf-lines" id="bf-lines">${docLine(first,0,true)}</div>
       <button type="button" class="link-btn" id="bf-add">+ another line</button>
-      ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><label>Due<input type="date" id="bf-due" min="${today}"></label><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="300" placeholder="e.g. Thank you for choosing us"></label></div>`}
+      ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><label>Due<input type="date" id="bf-due" min="${today}"></label><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="300" placeholder="e.g. Thank you for choosing us"></label></div>`}${!prop&&!est&&!dep&&DEAL.late_fee?`<label class="bf-late" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:13.5px"><input type="checkbox" id="bf-late" checked style="width:18px;height:18px;margin-top:2px"><span>Add the late fee if it’s paid late: ${esc(lateFeeWords(DEAL.late_fee))}, from Settings</span></label>`:''}
       ${(prop||est)?`<label class="docf-title" style="margin-top:10px">Good to know (optional)<input type="text" id="bf-terms" maxlength="2000" placeholder="e.g. Good for 30 days. Two rounds of changes included."></label>`:''}
       <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
@@ -2305,6 +2307,7 @@ function billingForm(kind){
     if(ls.length>1)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
     const due=$('bf-due').value; if(due)body.due_date=due;
     const note=($('bf-note').value||'').trim(); if(note)body.description=note;
+    {const lf=$('bf-late');if(lf)body.late_fee=lf.checked;}   // builder item 811 (money-r10): unticked, this invoice gets no late fee
     if(ev&&ev.detail&&ev.detail.save)body.send=false;   // saved as a draft: not sent, and numbered only once it goes out (sales items 141, 296)
     if(!dep&&moneyBackWords().length)body.money_back_seen=true;   // sales item 343: the form named the money that went back
     await sendMoney(body,host);

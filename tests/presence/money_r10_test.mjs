@@ -387,6 +387,38 @@ const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222
   ok('351 (L03 opt-g): an old paid invoice Stripe holds no payment for is asked about once, not every day', asks === 1, `asked ${asks} times`);
 }
 
+// ═══ builder 811 · Invoices shows the repeating bills; the late fee tick; Refund in Stripe ═══
+{
+  const IL = await import(`${P}/routes/invoices_list.ts`);
+  const REC = uid('9a9a9a9a', 1), RDEAL = uid('9b9b9b9b', 1), ENDED = uid('9b9b9b9b', 2);
+  seed({
+    recurring: [{ id: REC, site_id: STUDIO.id, deal_id: DEAL, title: 'Hosting', amount_cents: 4000, currency: 'usd', every: 'month', next_on: '2027-01-01', status: 'active', deleted_at: null, created_at: ago(40) }],
+    invoices: [{ id: uid('9c9c9c9c', 1), site_id: STUDIO.id, deal_id: DEAL, title: 'Website build', amount_cents: 100000, purpose: 'service', status: 'paid', paid_at: ago(3), paid_method: '', paid_ref: 'pi_r10card', created_at: ago(10), deleted_at: null, number: 21 }],
+    tables: { presence_deals: [
+      { id: DEAL, site_id: STUDIO.id, title: 'Monthly care', stage: 'won', contact_id: CONTACT, expected_value_cents: 0, converted_client_id: null, retainer: null, deleted_at: null, created_at: ago(60) },
+      { id: RDEAL, site_id: STUDIO.id, title: 'Care plan', stage: 'won', contact_id: CONTACT, converted_client_id: null, retainer: { status: 'active', amount_cents: 15000, interval: 'month', current_period_end: '2027-01-03T00:00:00Z' }, deleted_at: null, created_at: ago(50) },
+      { id: ENDED, site_id: STUDIO.id, title: 'Old plan', stage: 'won', contact_id: CONTACT, converted_client_id: null, retainer: { status: 'canceled', amount_cents: 9000, interval: 'month' }, deleted_at: null, created_at: ago(400) },
+    ] },
+  });
+  const r = await res(await IL.handleSalesInvoicesList(req('GET', '/sales/invoices?today=2026-12-19'), site, cors));
+  const rep = r.body?.data?.repeating || [];
+  const rec = rep.find((x) => x.kind === 'recurring'), ret = rep.find((x) => x.kind === 'retainer');
+  ok('811: Invoices gets the bills that repeat, a recurring invoice and a running retainer, with who they are for (it had none)', r.status === 200 && rep.length === 2 && rec?.id === REC && rec.every === 'month' && rec.next_on === '2027-01-01' && ret?.deal_id === RDEAL && ret.amount_cents === 15000 && ret.next_on === '2027-01-03' && ret.business === 'Plan Bakery', JSON.stringify(rep));
+  const paidRow = (r.body?.data?.items || []).find((x) => x.status === 'paid');
+  ok('811: a paid invoice Stripe took carries its payment, for “Refund a card payment in Stripe”', paidRow?.stripe_payment === 'pi_r10card', JSON.stringify(paidRow));
+  // the invoice form's late fee tick
+  seed({ settings: [{ site_id: STUDIO.id, late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 }] });
+  const d = await res(await S.handleSalesDeal(req('GET', `/sales/deals/${DEAL}`), site, owner, DEAL, cors));
+  ok('811: the deal read says the studio’s late fee, for the form’s tick', JSON.stringify(d.body?.data?.late_fee) === JSON.stringify({ mode: 'flat', value: 2500, days: 7 }), JSON.stringify(d.body?.data?.late_fee));
+  const made = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', amount_cents: 50000, title: 'Logo', late_fee: false, send: false }), site, owner, DEAL, cors)));
+  const inv = (db.tables.presence_invoices || []).find((i) => i.title === 'Logo');
+  ok('811: an invoice made with the late fee unticked never gets one (its fee is waived ahead)', made.status >= 200 && made.status < 300 && !!inv?.late_fee_waived_at && LC.lateFeeDue({ ...inv, stripe_url: 'https://pay.example/1', due_date: '2026-11-01' }, { late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 }, '2026-12-19') === 0, JSON.stringify({ status: made.status, body: made.body, inv }));
+  seed({ settings: [{ site_id: STUDIO.id, late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 }] });
+  const made2 = await quiet(async () => res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', amount_cents: 60000, title: 'Photos', late_fee: true, send: false }), site, owner, DEAL, cors)));
+  const inv2 = (db.tables.presence_invoices || []).find((i) => i.title === 'Photos');
+  ok('811: …and ticked, it is as before', made2.status >= 200 && made2.status < 300 && !!inv2 && !inv2.late_fee_waived_at, JSON.stringify({ status: made2.status, body: made2.body }));
+}
+
 restoreClock();
 const failed = results.filter((x) => !x.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
