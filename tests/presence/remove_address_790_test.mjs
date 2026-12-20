@@ -113,6 +113,7 @@ const stats = async (id) => { const r = await quiet(() => CD.handleClientWebsite
   const ch = await call(MOVED, 'POST', { address: 'new-shop.example' });
   ok('C1: the new address is saved as the site’s domain', ch.status === 200 && site(MOVED).custom_domain === 'new-shop.example', JSON.stringify(ch.body));
   ok('C2: the record holds the new address too, waiting to be checked again', record(MOVED)?.domain === 'new-shop.example' && record(MOVED)?.url === 'https://new-shop.example/' && record(MOVED)?.status === 'pending' && record(MOVED)?.verified_at === null, JSON.stringify(record(MOVED)));
+  ok('C2b: the answer says its proof is needed again, so the card says so', ch.body.data?.proof_needed === true, JSON.stringify(ch.body));
   const portal = await stats(MOVED);
   ok('C3: the portal shows the new address, never the old', portal.body.data?.site?.url === 'https://new-shop.example', JSON.stringify(portal.body));
   const held = JSON.stringify(record(MOVED));
@@ -121,16 +122,24 @@ const stats = async (id) => { const r = await quiet(() => CD.handleClientWebsite
   // a site with no record gets none made: the address is its domain, as item 361 keeps it
   const plain = await call(ONLYREC, 'DELETE');
   const add = await call(ONLYREC, 'POST', { address: 'maple-lane.example' });
-  ok('C5: saving an address where there is no record keeps it as the domain, and makes no record', plain.status === 200 && add.status === 200 && site(ONLYREC).custom_domain === 'maple-lane.example' && !record(ONLYREC));
+  ok('C5: saving an address where there is no record keeps it as the domain, and makes no record, and needs no proof', plain.status === 200 && add.status === 200 && site(ONLYREC).custom_domain === 'maple-lane.example' && !record(ONLYREC) && add.body.data?.proof_needed === undefined);
 }
 
 // ═══ D. A read or a write that fails stops, nothing half done ═══
 {
   db.reset(world());
+  // PR 718 review: the domain first (it can be put back), then the record (its ownership proof can't)
+  db.failMethod.set('presence_sites', 'PATCH');
+  const noDomain = await call(ELSE, 'DELETE');
+  db.failMethod.delete('presence_sites');
+  ok('D0: the domain can’t be saved: nothing changes, the record and its proof are kept', noDomain.status === 502 && site(ELSE).custom_domain === 'hosted-elsewhere.example' && !!record(ELSE) && record(ELSE).status === 'verified', JSON.stringify(noDomain.body));
   db.failMethod.set('presence_monitor_connections', 'DELETE');
   const off = await call(ELSE, 'DELETE');
   db.failMethod.delete('presence_monitor_connections');
-  ok('D1: the record can’t be removed: nothing changes, and it says so', off.status === 502 && site(ELSE).custom_domain === 'hosted-elsewhere.example' && !!record(ELSE), JSON.stringify(off.body));
+  ok('D1: the record can’t be removed after the domain went: it says so, and the record is still read first', off.status === 502 && site(ELSE).custom_domain === null && !!record(ELSE) && (await stats(ELSE)).body.data?.site?.url === 'https://hosted-elsewhere.example', JSON.stringify(off.body));
+  const again = await call(ELSE, 'DELETE');
+  ok('D1b: …and pressing Remove again finishes it', again.status === 200 && again.body.data?.removed === 'hosted-elsewhere.example' && !record(ELSE) && site(ELSE).custom_domain === null, JSON.stringify(again.body));
+  db.reset(world());
   db.failMethod.set('presence_monitor_connections', 'GET');
   const off2 = await call(ELSE, 'DELETE');
   const portal = await stats(ELSE);
@@ -161,6 +170,29 @@ const stats = async (id) => { const r = await quiet(() => CD.handleClientWebsite
   site(ELSE).netlify_site_id = 'nf-old';
   const once = await stats(ELSE);
   ok('E4: one hosted here before, now on its own host with no address: the same plain words, never "live"', once.body.data?.no_address === true && once.body.data?.published === false && once.body.data?.site?.url === null, JSON.stringify(once.body));
+}
+
+// ═══ F. The fences the route relies on (PR 718 review item 6) ═══
+{
+  const OTHER = uuid('7'), TWIN = uuid('8');
+  const w = world();
+  // another studio's watched site, with its own address and proof
+  w.presence_sites.push(watched(OTHER, { client_id: uuid('f'), custom_domain: 'other-studio.example' }));
+  w.presence_monitor_connections.push(rec(OTHER, 'other-studio.example'));
+  w.presence_agency_clients.push({ site_id: OTHER, agency_id: 'ag-other', status: 'active', portal_only: false, tags: [], owner_email: '', assigned: [], notes: '', onboarded_at: '2026-11-01T00:00:00Z' });
+  // one of ours whose record holds the same address as ELSE's
+  w.presence_sites.push(watched(TWIN, { client_id: uuid('b') }));
+  w.presence_monitor_connections.push(rec(TWIN, 'hosted-elsewhere.example'));
+  w.presence_agency_clients.push({ site_id: TWIN, agency_id: AG, status: 'active', portal_only: false, tags: [], owner_email: '', assigned: [], notes: '', onboarded_at: '2026-11-01T00:00:00Z' });
+  db.reset(w);
+  const del = await call(OTHER, 'DELETE');
+  const post = await call(OTHER, 'POST', { address: 'taken-over.example' });
+  ok('F1: another studio’s site: Remove and Change are refused as not yours', del.status === 404 && post.status === 404, JSON.stringify([del.body, post.body]));
+  ok('F2: …and its address, domain and proof are untouched', site(OTHER).custom_domain === 'other-studio.example' && record(OTHER)?.domain === 'other-studio.example' && record(OTHER)?.status === 'verified');
+  const off = await call(ELSE, 'DELETE');
+  ok('F3: two of ours with one address: Remove on one takes only its own record', off.status === 200 && !record(ELSE) && record(TWIN)?.domain === 'hosted-elsewhere.example' && record(TWIN)?.status === 'verified', JSON.stringify(record(TWIN)));
+  const twin = await stats(TWIN);
+  ok('F4: …and the other’s portal still shows the address', twin.body.data?.site?.url === 'https://hosted-elsewhere.example');
 }
 
 console.log(`\n════ REMOVE THE ADDRESS AND THE PORTAL (builder 790): ${pass}/${pass + fail} PASSED ════`);

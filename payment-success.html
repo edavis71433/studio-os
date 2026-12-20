@@ -74,11 +74,13 @@
       portalButton(cta, 'your invoice');   // builder 808
       var remembered = signedInHere || !!(PF && PF.remembered());
       cta.hidden = !remembered;   // a remembered studio was left by a sign-in, so this payer has one
+      // signin: this browser's memory until the server answers, then the server's word alone. PR 718 review: a browser
+      // signed in to another client's portal must not be told this payer's invoice is in "your portal".
       var paintWords = function (signin) {
         var who = studioName();
         if (who || settling) document.title = (settling ? 'Payment on its way' : 'Payment received') + (who ? ' | ' + who : '');
-        $('sub').textContent = settling ? settlingWords(signin || signedInHere) : paidWords(who, signin || signedInHere);
-        cta.hidden = !(signin || signedInHere);   // signed in here, they have a portal whatever the answer
+        $('sub').textContent = settling ? settlingWords(signin) : paidWords(who, signin);
+        cta.hidden = !signin;
       };
       paintWords(remembered);
       if (!PF) return;

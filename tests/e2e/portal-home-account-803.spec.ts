@@ -336,3 +336,24 @@ test.describe('builder 790: a website on its own host with no address', () => {
     await expect(page.locator('#home-website')).toContainText('Your website is live at bakery.example.');
   });
 });
+
+// PR 718 review item 2: PR 712 sends each proposal's plan in the portal's documents; the shelf words it as the
+// studio's record does. Live once PR 712 is merged; until then no plan arrives and the row reads as before.
+test.describe('the Documents shelf: a proposal priced by the month or year', () => {
+  test('"$19.99 a month", "$2,400, then $150 a month", "$240 a year", and a one-time price as before', async ({ page }) => {
+    const doc = (id: string, title: string, status: string, amount: number, plan: unknown, day: string) => ({ kind: 'proposal', id, title, status, amount, plan, created_at: `2026-12-${day}T00:00:00Z`, view_url: null });
+    await home(page, { '/client/documents': { data: { documents: [
+      doc('pr1', 'Monthly care', 'sent', 0, { cents: 1999, every: 'month' }, '18'),
+      doc('pr2', 'New website', 'sent', 2400, { cents: 15000, every: 'month' }, '17'),
+      doc('pr3', 'Hosting', 'accepted', 0, { cents: 24000, every: 'year' }, '16'),
+      doc('pr4', 'Logo', 'accepted', 600, null, '15'),
+    ] } } });
+    await page.locator('#tabnav .tab[data-tab="documents"]').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Documents');
+    const info = (t: string) => page.locator('#shelf .srow', { has: page.locator('.fname', { hasText: t }) }).locator('.sinfo');
+    await expect(info('Monthly care')).toHaveText('$19.99 a month · waiting for your OK');
+    await expect(info('New website')).toHaveText('$2,400, then $150 a month · waiting for your OK');
+    await expect(info('Hosting')).toHaveText('$240 a year · accepted');
+    await expect(info('Logo')).toHaveText('$600 · accepted');
+  });
+});

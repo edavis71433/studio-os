@@ -607,6 +607,7 @@
     <label for="addrIn">Address</label>
     <input id="addrIn" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="pineandpour.com" required>
     <p class="lverr" id="addrErr" role="alert" hidden></p>
+    <p class="note" id="addrProof" hidden>Removing it also drops the proof that this website is theirs, which its health and speed checks need.</p>
     <div class="row2"><button type="button" class="btn ghost addr-off" id="addr-remove" hidden>Remove the address</button><button type="button" class="btn ghost" id="addr-cancel">Cancel</button><button type="submit" class="btn" id="addr-go">Save</button></div>
   </form>
 </dialog>
@@ -2001,6 +2002,7 @@ function openAddress(id){
   const had=s.domain||(s.address?hostOf(s.address):'');   // builder item 649: a saved one comes in the box, and can be taken off
   ADDR_FOR=id;$('addrHead').textContent=(s.name||'Their')+'’s website address';$('addrIn').value=had;$('addrErr').hidden=true;$('addr-go').disabled=false;
   const rm=$('addr-remove');rm.hidden=!had;rm.disabled=false;
+  $('addrProof').hidden=!(had&&s.recorded);   // PR 718 review: Remove takes the watched-site record and its ownership proof too
   $('addrDlg').showModal();$('addrIn').focus();
 }
 $('addr-remove').onclick=async()=>{
@@ -2020,7 +2022,8 @@ $('addrForm').addEventListener('submit',async(e)=>{
   const r=await apiSend('POST','/agency/sites/'+encodeURIComponent(id)+'/address',{address:$('addrIn').value.trim()});
   go.disabled=false;
   if(!r.ok){$('addrErr').textContent=(r.body&&r.body.message)||'That didn’t save. Try again in a moment.';$('addrErr').hidden=false;$('addrIn').focus();return;}
-  $('addrDlg').close();toast('Saved. '+((r.body&&r.body.data&&r.body.data.domain)||'Their address')+' is watched from now on.');
+  const sd=(r.body&&r.body.data)||{},sh=sd.domain||'Their address';
+  $('addrDlg').close();toast(sd.proof_needed?'Saved. '+sh+' is checked every 15 minutes from now on. Its health and speed checks start once it is proved theirs, on their website page.':'Saved. '+sh+' is watched from now on.');   // PR 718 review: a moved address needs its proof again
   load(true).then(()=>{const a=document.querySelector('.scard[data-site="'+CSS.escape(id)+'"] .saddr a');if(a)a.focus();});
 });
 function leaveSay(t){const e=$('leaveErr');e.textContent=t;e.hidden=!t;}

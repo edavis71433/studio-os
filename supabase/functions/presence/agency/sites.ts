@@ -779,10 +779,16 @@ export async function handleAgencySites(req: Request, route: string, method: str
       contacts: rowsOf<{ id: string; name?: string | null }>(contactQ), transfers,
     });
     // builder item 790: a website on its own host whose address is only in the watched-site record (saved from
-    // their profile, or Add a customer) shows it, as their portal does; the card's Change and Remove then reach it
-    const noDomain = rows.filter((r) => r.edition === 'monitor' && !r.address).map((r) => r.site_id);
-    const recorded = noDomain.length ? await recordedHostsFor(noDomain) : new Map<string, string>();
-    if (recorded) for (const r of rows) { const h = recorded.get(r.site_id); if (h && r.edition === 'monitor' && !r.address) r.address = `https://${h}`; }
+    // their profile, or Add a customer) shows it, as their portal does; the card's Change and Remove then reach it.
+    // `recorded` says a record is there, so the address box can say its ownership proof goes with Remove.
+    const watchedIds = rows.filter((r) => r.edition === 'monitor').map((r) => r.site_id);
+    const recorded = watchedIds.length ? await recordedHostsFor(watchedIds) : new Map<string, string>();
+    if (recorded) for (const r of rows) {
+      const h = recorded.get(r.site_id);
+      if (!h || r.edition !== 'monitor') continue;
+      (r as typeof r & { recorded?: boolean }).recorded = true;
+      if (!r.address) r.address = `https://${h}`;
+    }
     const partial = [extraQ, planQ, seatQ, ownerQ, linkQ, studioQ, openQ, copiedQ].some((q) => (q as { ok?: boolean }).ok === false) || !pins.ok || !recorded;
     // builder 668: the cards' days are the studio's own calendar day, not London's
     const studioDay = await studioToday(now, (await deps.ownSite().catch(() => null))?.id);
@@ -1245,11 +1251,13 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const kept = await readRecordedAddress(siteId);
     if (kept === 'failed') return json({ error: 'read_failed', message: 'We couldn’t check their address just now, so nothing changed. Try again in a moment.' }, 502, cors);
     if (method === 'DELETE') {
-      if (kept && !(await forgetRecordedAddress(siteId))) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+      // PR 718 review: the domain first, then the record, whose ownership proof can't be put back. If the record
+      // can't go after that, it is still read first everywhere, and pressing Remove again finishes it.
       if (before) {
         const off = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ custom_domain: null, ...OLD_ADDRESS_FACTS }) }).catch(() => null);
         if (!off || !off.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
       }
+      if (kept && !(await forgetRecordedAddress(siteId))) return json({ error: 'write_failed', message: 'That didn’t save. Press Remove the address again in a moment.' }, 502, cors);
       return json({ data: { site_id: siteId, domain: null, address: null, removed: before || recordedHost(kept) || null } }, 200, cors);
     }
     let b: { address?: unknown } = {}; try { b = await req.json(); } catch { /* checked below */ }
@@ -1263,9 +1271,12 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (taken) return json({ error: 'taken_here', message: 'That address is already on another website here.' }, 409, cors);
     const w = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(host === before ? { custom_domain: host, domain_checked_at: null } : { custom_domain: host, ...OLD_ADDRESS_FACTS }) }).catch(() => null);
     if (!w || !w.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
-    // builder item 790: a record of another address moves to this one (a press again finishes it); none is made here
-    if (kept && recordedHost(kept) !== host && !(await moveRecordedAddress(siteId, host))) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
-    return json({ data: { site_id: siteId, domain: host, address: `https://${host}` } }, 200, cors);
+    // builder item 790: a record of another address moves to this one (a press again finishes it); none is made here.
+    // PR 718 review: the proof was for the old address, so the checks that wait for one (health, speed, its pages)
+    // wait again; the answer says so, and the card's words with it. The 15-minute check carries on meanwhile.
+    const moved = !!kept && recordedHost(kept) !== host;
+    if (moved && !(await moveRecordedAddress(siteId, host))) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
+    return json({ data: { site_id: siteId, domain: host, address: `https://${host}`, ...(moved ? { proof_needed: true } : {}) } }, 200, cors);
   }
 
   // ── Client is leaving (builder item 534): the website stays up until a last day, the client

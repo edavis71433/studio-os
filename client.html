@@ -2933,8 +2933,12 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     }
     const est=d.kind==='estimate';const st=String(d.status||'sent');
     const yes=est?st==='approved':st==='accepted',no=st==='declined',old=st==='superseded',open=!yes&&!no&&!old;
+    // PR 712 (sales 329): a proposal priced by the month or the year carries its plan, worded as the studio's record
+    // words it: "$19.99 a month", or "$2,400, then $150 a month" beside a one-time total
+    const pl=d.plan&&Number(d.plan.cents)>0?fmtMoney(Number(d.plan.cents)/100)+(d.plan.every==='year'?' a year':' a month'):'';
+    const price=pl?(d.amount?amt+', then '+pl:pl):amt;
     rows.push({cat:'proposals',kind:est?'Estimate':'Proposal',title:d.title||(est?'Estimate':'Proposal'),
-      info:[amt,yes?(est?'approved':'accepted'):no?(est?'not now':'declined'):old?'replaced by a newer one':'waiting for your OK'].filter(Boolean).join(' · '),when:String(d.created_at||''),
+      info:[price,yes?(est?'approved':'accepted'):no?(est?'not now':'declined'):old?'replaced by a newer one':'waiting for your OK'].filter(Boolean).join(' · '),when:String(d.created_at||''),
       chip:yes?(est?'Approved':'Accepted'):no?(est?'Not now':'Declined'):old?'Replaced':'Your OK',tone:yes?'sig':open?'ask':'mute',act:view?{verb:open?'Look':'View',href:view}:null});
   }
   for(const sn of (snaps||[])){
@@ -3494,9 +3498,9 @@ function passwordWayOn(){const si=PORTAL.ctx&&PORTAL.ctx.portal&&PORTAL.ctx.port
 // (POST /portal/members, the same seat the studio could add from Sites; it asks for a fresh
 // code first). They sign in at the portal door, see everything the owner sees, and every
 // "needs you" email goes to them too (lib/service_bridge.ts accountPeople).
+function peopleShown(){const role=PORTAL.ctx&&PORTAL.ctx.site_role;return PORTAL.persona==='client'&&!(role&&role!=='business_owner');}   // the account's owner manages its people
 function peopleSectionHtml(){
-  const role=PORTAL.ctx&&PORTAL.ctx.site_role;
-  if(PORTAL.persona!=='client'||(role&&role!=='business_owner'))return'';
+  if(!peopleShown())return'';
   return `<section id="sec-people"><h2>People on your account</h2><div class="card"><p class="muted" style="margin-top:0">Add a partner or someone at your business. They sign in like you, see the same things, and get the same emails when something needs you.</p><ul class="plist" id="plist" aria-live="polite"><li class="muted">Checking…</li></ul>`+
     `<form class="row padd" id="padd" style="margin-top:10px;gap:8px;flex-wrap:wrap"><label for="pemail" class="sr-only">Their email</label><input id="pemail" type="email" autocomplete="off" placeholder="their@email.com" style="flex:1 1 220px;min-height:44px;font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--card);color:var(--ink)"><button class="approve" id="pinvite" type="submit">Add them</button></form><p class="muted" id="pnote" style="font-size:12.5px;margin:8px 0 0"></p></div></section>`;
 }
@@ -3906,7 +3910,7 @@ async function renderAsk(){
 function renderAccount(){
   ++VIEW_SEQ;   // this tab owns #main now
   const client=PORTAL.persona==='client';
-  $('main').innerHTML=portalHeader('Account',client?'Your sign-in, the people on your account, and this portal on your phone.':'Your sign-in, and how this portal looks.')+
+  $('main').innerHTML=portalHeader('Account',!client?'Your sign-in, and how this portal looks.':peopleShown()?'Your sign-in, the people on your account, and this portal on your phone.':'Your sign-in, and this portal on your phone.')+
     accountSectionHtml(client)+(client?peopleSectionHtml()+phoneCardHtml()+packCardHtml():'');   // item 355: a reviewer gets their sign-in only
   wireAccountSection();
   if(!client)return;
@@ -3987,7 +3991,7 @@ function welcomeCardHtml(){
     (tabShown('messages')?step('messages',si('message'),'Messages','Talk to your studio, book a call or ask for a service.'):'')+
     (tabShown('documents')?step('documents',si('folder'),'Documents','Monthly reports, invoices, proposals and files, in one place. Pay what you owe there.'):'')+
     step('ask',si('help'),'Ask','Quick answers, or a question for your studio.')+   // builder item 803
-    step('account',si('user'),'Account','Your sign-in, your password and the people on your account.')+
+    step('account',si('user'),'Account',peopleShown()?'Your sign-in, your password and the people on your account.':'Your sign-in and your password.')+   // PR 718 review: the people are the owner's to manage
     `</div>`;
 }
 function wireWelcome(){
@@ -4840,14 +4844,14 @@ function saveHomeCache(){
     if(!k||CURRENT_TAB!=='home'||!main||!nav||nav.hidden||!main.querySelector('#home-hero')||main.querySelector('#needs-body .skel'))return;
     const m=main.cloneNode(true);m.querySelectorAll('iframe,#welcome').forEach(e=>e.remove());
     const n=nav.cloneNode(true);n.querySelectorAll('.navpanel').forEach(e=>{e.innerHTML='';e.setAttribute('hidden','');});
-    localStorage.setItem(k,JSON.stringify({v:2,at:Date.now(),main:m.innerHTML,nav:n.innerHTML,first:clientName(),title:document.title}));
+    localStorage.setItem(k,JSON.stringify({v:3,at:Date.now(),main:m.innerHTML,nav:n.innerHTML,first:clientName(),title:document.title}));
   }catch(_){}
 }
 function paintHomeCache(){
   try{
     const k=homeCacheKey();if(!k)return false;
     const rec=JSON.parse(localStorage.getItem(k)||'null');
-    if(!rec||rec.v!==2||typeof rec.main!=='string'||typeof rec.nav!=='string'||!(Date.now()-(+rec.at||0)<HOME_CACHE_DAYS*864e5)){if(rec)localStorage.removeItem(k);return false;}
+    if(!rec||rec.v!==3||typeof rec.main!=='string'||typeof rec.nav!=='string'||!(Date.now()-(+rec.at||0)<HOME_CACHE_DAYS*864e5)){if(rec)localStorage.removeItem(k);return false;}
     const main=$('main'),nav=$('tabnav');if(!main||!nav)return false;
     nav.innerHTML=rec.nav;nav.hidden=false;main.innerHTML=rec.main;
     try{document.body.classList.add('homeview');}catch(_){}

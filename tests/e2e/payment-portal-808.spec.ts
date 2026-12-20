@@ -58,6 +58,17 @@ test.describe('builder 808: after paying, the button opens their portal', () => 
     await expect(page.locator('#sub')).toContainText('Your Invoices tab will show it too.');
   });
 
+  // PR 718 review: signed in to another client's portal in this browser, paying an invoice whose payer has no sign-in
+  test('signed in here to someone else’s portal: once the server says this payer has none, no button and no promise', async ({ page }) => {
+    await installApp(page, { session: null, api: { '/public/pay/thanks': { data: { ...THANKS, signin: false } } } });
+    await storeSignIn(page);
+    await page.goto(`/payment-success.html?paid=${INV}`);
+    await expect(page.locator('#amount')).toHaveText('$1,200.00');
+    await expect(page.locator('#cta')).toBeHidden();
+    await expect(page.getByRole('link', { name: /in your portal|Sign in/ })).toHaveCount(0);
+    await expect(page.locator('#sub')).toHaveText('Juniper Floral is told right away, and your invoice shows as paid as soon as Stripe confirms it, usually within a minute. There’s nothing else to do.');
+  });
+
   test('not signed in here, with a portal sign-in: Sign in to see your invoice, and the sign-in lands on their Invoices', async ({ page }) => {
     await pinClock(page, '2026-12-19T18:00:00Z');
     await installApp(page, { session: null, api: CLIENT_API });

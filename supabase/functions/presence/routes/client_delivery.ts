@@ -1127,12 +1127,17 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     let sr = await svc(`presence_sites?id=in.(${ids})&select=id,edition,status,last_published_at,custom_domain,offline_at,uptime_fail_streak`).catch(() => null);
     if (!sr || !sr.ok) sr = await svc(`presence_sites?id=in.(${ids})&select=id,edition,status,last_published_at,custom_domain`).catch(() => null);
     const siteById = new Map(rows(sr || { json: [] }).map((s: any) => [String(s.id), s]));
-    // a workspace only for their portal (builder item 615, 0394) has no website to word; before 0394, none is
-    const po = await svc(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&portal_only=is.true&select=customer_site_id&limit=500`).catch(() => null);
-    const portalOnly = new Set(rows(po || { json: [] }).map((l: any) => String(l.customer_site_id || '')));
+    // a workspace only for their portal (builder item 615, 0394) has no website to word. Review 05 #2 (PR 718 review):
+    // portal_only is on the studio's list (presence_agency_clients, 0394), not on the links, which refused the column
+    // every time, so the set was always empty and such a customer read "Hosted elsewhere". A read that fails is
+    // unknown: a workspace that could be one (watched, no domain of its own) then gets no word, never a wrong one.
+    const po = await svc(`presence_agency_clients?site_id=in.(${ids})&status=eq.active&portal_only=is.true&select=site_id&limit=1000`).catch(() => null);
+    const poRead = !!po && !!po.ok && Array.isArray(po.json);
+    const portalOnly = new Set(poRead ? rows(po).map((l: any) => String(l.site_id || '')) : []);
     for (const row of byCustomer.values()) {
       const s: any = siteById.get(String(row.customer_site_id || ''));
-      if (!s || (portalOnly.has(String(s.id)) && s.edition === 'monitor' && !String(s.custom_domain || '').trim())) continue;
+      const couldBe = !!s && s.edition === 'monitor' && !String(s.custom_domain || '').trim();
+      if (!s || (couldBe && (!poRead || portalOnly.has(String(s.id))))) continue;
       row.site_words = siteState(s, { id: String(s.id), offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null }).words;
     }
   }
