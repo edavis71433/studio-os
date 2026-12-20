@@ -207,12 +207,18 @@
     const answer = o.answer != null ? o.answer : `<div class="pp-answer" aria-hidden="true"><label>Type your full name to accept</label><input disabled placeholder="Their full name" tabindex="-1"><button type="button" class="pp-btn go" disabled tabindex="-1">Accept · <span data-pp-accept-total>${acceptWords(page, choice, T.total)}</span></button></div>`;
     return `<section class="pp-sec pp-price${alt ? ' alt' : ''}" id="pp-price" data-sec="${i}" data-kind="price"><div class="pp-in pp-price-in"><div class="pp-choices">${label(n, LABEL.price)}${W(o, `sections.${i}.title`, head, 'Choose your package', 'h2', 'pp-h')}${sub ? `<p class="pp-subh">${esc(sub)}</p>` : ''}${pkgs}${addsHtml(page, o, choice)}${linesHtml}${partsHtml(meta, T.total)}${know}</div><aside class="pp-project" aria-labelledby="ppProjT"><div class="pp-proj-head"><h2 id="ppProjT">Your project</h2>${hasChoices(page) && !o.locked ? '<span class="pp-live-tag">Updates as you choose</span>' : ''}</div><div data-pp-card>${cardInner(page, meta, choice, o)}</div>${answer}</aside></div></section>`;
   }
+  /** The cover card's figure: with two or more packages where the price starts, else what is paid ("$1 a month").
+   *  Sales item 329, live check Dec 20: the page load drew it one way and the editor's redraw another ("$0" for one
+   *  monthly package until a reload), so both call this. */
+  function glanceWords(page, meta, choice, total) {
+    return pkgsOf(page).length > 1 ? fromWords(page, meta) : acceptWords(page, choice || defaultChoice(page), total);
+  }
   function coverHtml(page, o, T, meta, choice) {
     const c = page.cover || {};
     const photo = page.design === 'photo' && /^https:\/\//.test(String(c.photo_url || '')) ? ` style="--pp-photo:url('${esc(String(c.photo_url).replace(/'/g, '%27'))}')"` : '';
     const pk = pkgsOf(page);
     const k = pk.length > 1 ? `${cap(WORDS[pk.length] || String(pk.length))} packages` : 'Your total';
-    const v = pk.length > 1 ? fromWords(page, meta) : acceptWords(page, choice || defaultChoice(page), T.total);   // sales item 291: "From $150 a month" when every package is monthly; 329: one monthly package reads "$1 a month", not $0
+    const v = glanceWords(page, meta, choice, T.total);   // sales item 291: "From $150 a month" when every package is monthly; 329: one monthly package reads "$1 a month", not $0
     const lb = liveBy(page);
     return `<section class="pp-cover${photo ? ' has-photo' : ''}"${photo}><div class="pp-in pp-cover-in"><div>${W(o, 'cover.eyebrow', c.eyebrow, 'A proposal for their business', 'p', 'pp-eyebrow')}${W(o, 'cover.title', c.title, 'The headline, like A new website for Corner Café', 'h1', 'pp-title')}${W(o, 'cover.sub', c.sub, 'Prepared for them by you, and the date', 'p', 'pp-sub')}</div><div class="pp-glance"><p class="k">${esc(k)}</p><p class="v" data-pp-glance>${esc(v)}</p>${lb ? `<p class="live">${esc('Live by ' + lb)}</p>` : ''}</div></div></section>`;
   }
@@ -258,6 +264,7 @@
       q('[data-pp-total]').forEach((x) => { x.textContent = money(T.total); });
       q('[data-pp-all]').forEach((x) => { x.textContent = acceptWords(page, choice, T.total); });   // sales item 329: the bars say what is paid, monthly too
       q('[data-pp-words]').forEach((x) => { x.textContent = choiceWords(page, choice) || 'Your total'; });
+      q('[data-pp-glance]').forEach((x) => { x.textContent = glanceWords(page, meta, choice, T.total); });   // sales item 329: the cover's figure follows too
       const parts = partsFor(meta, T.total); const pl = el.querySelector('[data-pp-parts]');
       if (parts && pl) pl.querySelectorAll('.pa').forEach((x, i) => { if (parts[i]) x.textContent = money(parts[i].amount_cents); });
       q('.pp-answer [data-pp-accept-total]').forEach((x) => { x.textContent = acceptWords(page, choice, T.total); });   // sales item 291: and what follows each month
@@ -273,5 +280,5 @@
     document.body.classList.toggle('has-pp-bar', !!el.querySelector('.pp-bar'));
     return { choice: () => choice, totals: () => totals(choiceLines(page, choice), meta) };
   }
-  root.ProposalPage = { render, wire, cardInner, money, esc, totals, splitLI, defaultChoice, cleanChoice, choiceLines, fromCents, fromPrice, fromWords, choiceRecurring, acceptWords, everyOf, choiceWords, hasChoices, scheduleAmounts, partWhen, partsFor, qtyR, lineCents };
+  root.ProposalPage = { render, wire, cardInner, money, esc, totals, splitLI, defaultChoice, cleanChoice, choiceLines, fromCents, fromPrice, fromWords, glanceWords, choiceRecurring, acceptWords, everyOf, choiceWords, hasChoices, scheduleAmounts, partWhen, partsFor, qtyR, lineCents };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1874,6 +1874,7 @@ function renderOfferings() {
     wrap.appendChild(head);
     S.offerings.filter((o) => (o.category || VOCAB.label) === cat).forEach((o) => wrap.appendChild(dishLine(o, wash)));
     const add = el("button", "addline", `＋ Add a ${VOCAB.one} to ${cat}`);
+    add.dataset.cat = cat;   // builder item 740: the Add form comes back here after a re-draw
     add.addEventListener("click", () => addDishLine(add, cat));
     wrap.appendChild(add);
   });
@@ -1920,13 +1921,19 @@ async function svcBook(o, want, ed) {
     return true;
   } catch (err) { toast(nice(err), true); return false; }
 }
-// the services of one section in the order shown, and a new order written as each one's place (only those that moved)
+// Builder item 740, live check Dec 20: services added before this were all saved with order 0, and a move swapped
+// two equal numbers, so nothing moved. The whole list is now numbered 0 to n-1 in the order shown, with the one
+// section's new order in its place, and only the services whose number changed are written: an old tie heals on
+// the first move. A tie sorts as the server reads the list and as the site draws it: order, then created, then id.
+const svcByOrder = (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0);
+const svcNextOrder = () => S.offerings.reduce((m, o) => Math.max(m, Number.isInteger(o.sort_order) ? o.sort_order + 1 : 0), 0);
 async function svcReorder(cat, ids) {
-  const inCat = S.offerings.filter((x) => (x.category || VOCAB.label) === cat);
-  const slots = inCat.map((x) => x.sort_order).sort((a, b) => a - b);
+  const of = (c) => S.offerings.filter((x) => (x.category || VOCAB.label) === c);
+  const shown = categoriesInOrder().flatMap((c) => (c === cat ? ids.map((id) => S.offerings.find((x) => x.id === id)).filter(Boolean) : of(c)));
+  shown.push(...S.offerings.filter((x) => !shown.includes(x)));
   const moved = [];
-  ids.forEach((id, i) => { const o = inCat.find((x) => x.id === id); const want = slots[i] != null ? slots[i] : i; if (o && o.sort_order !== want) { o.sort_order = want; moved.push(o); } });
-  S.offerings.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  shown.forEach((o, i) => { if (o.sort_order !== i) { o.sort_order = i; moved.push(o); } });
+  S.offerings.sort(svcByOrder);
   renderOfferings();
   try { for (const o of moved) await api("PATCH", `/offerings/${o.id}`, { sort_order: o.sort_order }); if (moved.length) scheduleChangesRefresh(); }
   catch (err) { toast(nice(err), true); }
@@ -2063,8 +2070,12 @@ function addDishLine(afterNode, cat) {
     const price = ed.querySelector('[data-k="price_text"]').value.trim();
     const category = cat || (ed.querySelector('[data-k="category"]')?.value.trim() || "");
     if (!name || !category) { toast(`A ${VOCAB.one} needs a name and a section.`, true); return; }
-    try { const r = await api("POST", "/offerings", { name, category, price_text: price });
-      S.offerings.push(r.data); renderOfferings(); toast(VOCAB.added); scheduleChangesRefresh(); }
+    try { const r = await api("POST", "/offerings", { name, category, price_text: price, sort_order: svcNextOrder() });   // builder item 740: after the last, never a second 0
+      S.offerings.push(r.data); renderOfferings(); toast(VOCAB.added); scheduleChangesRefresh();
+      // builder item 740: the form empties for the next one, with the name ready to type, in its section's place
+      if (!ed.isConnected) { const at = [...document.querySelectorAll("#offeringsWrap .addline")].find((b) => b.dataset.cat === category); if (at) at.after(ed); }
+      ed.querySelector('[data-k="name"]').value = ""; ed.querySelector('[data-k="price_text"]').value = "";
+      if (ed.isConnected) ed.querySelector('[data-k="name"]').focus(); }
     catch (err) { toast(nice(err), true); }
   });
   afterNode.parentNode ? afterNode.parentNode.insertBefore(ed, afterNode.nextSibling) : afterNode.appendChild(ed);

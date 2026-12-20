@@ -176,8 +176,10 @@ export function fnv(s: string): string {
 
 const DAY_LABEL: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+// builder item 740: a tie keeps the order the list was read in, which the serializer reads as the editor does
+// (order, then created, then id); an id order here drew two services tied at 0 the other way round from the editor
 const bySort = <T extends { sort_order?: number; id?: string }>(arr: T[]): T[] =>
-  [...arr].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.id).localeCompare(String(b.id)));
+  [...arr].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 
 function fmtTime(t: string): string {
   const [h, m] = t.split(':').map(Number);

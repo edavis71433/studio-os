@@ -130,7 +130,7 @@ test.describe('item 42 — Customers cards show a fact', () => {
     const beta = page.locator('.cust').filter({ hasText: 'Beta Salon' });
     await expect(beta.locator('.facts')).toHaveCount(0);                                  // a payment on its way isn't owed
     await expect(page.locator('#listZone')).not.toContainText('all clear');
-    await expect(acme.getByRole('button', { name: 'Open record' })).toHaveCount(1);
+    await expect(acme.getByRole('button', { name: 'Customer details' })).toHaveCount(1);
     await expect(acme.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
   });
 });

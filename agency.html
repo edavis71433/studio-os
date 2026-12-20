@@ -783,7 +783,7 @@ function tableHtml(list){
       <td>${statusPill(c)}</td>
       <td class="next">${n?`<span class="nx">${esc(n.what)}</span>`:'<span class="muted">Nothing — all quiet</span>'}</td>
       <td class="money">${owedCell(c)}</td>
-      <td class="acts"><button class="rowact" data-rec="${esc(c.site_id)}">Open record</button>${menuBtnHtml(c,'rowact ghost')}</td>
+      <td class="acts"><button class="rowact" data-rec="${esc(c.site_id)}">Customer details</button>${menuBtnHtml(c,'rowact ghost')}</td>
     </tr>${HK_OPEN===c.site_id?`<tr class="hk" data-hkrow="${esc(c.site_id)}"><td colspan="${COLS.length+1}">${hkFormHtml(c)}</td></tr>`:''}`;
   }).join('');
   return `<div class="tscroll"><table aria-label="Clients"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
@@ -796,7 +796,7 @@ function cardsHtml(list){
       <span><span class="n">${esc(c.name||'(unnamed)')}</span>${c.email?`<br><span class="m">${esc(c.email)}</span>`:''}<br><span class="bitln" style="color:var(--soft)">Next: ${esc(nextText(c))}</span></span>
       <span class="badge ${({needs:'wait',down:'down',live:'ok'})[statusTone(c,w)]||'quiet'}">${esc(w)}</span></button>`;
     // opening a client goes to their record; everything else sits behind ⋯
-    h+=`<div class="managerow"><button data-rec="${esc(c.site_id)}">Open record →</button>${c.bridge_only?'':`<span class="cardmenu">${menuBtnHtml(c,'')}</span>`}</div>`;
+    h+=`<div class="managerow"><button data-rec="${esc(c.site_id)}">Customer details →</button>${c.bridge_only?'':`<span class="cardmenu">${menuBtnHtml(c,'')}</span>`}</div>`;
     if(HK_OPEN===c.site_id)h+=`<div class="cardhk" data-hkrow="${esc(c.site_id)}">${hkFormHtml(c)}</div>`;
     h+=`</div>`;
   }

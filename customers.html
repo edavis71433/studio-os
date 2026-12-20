@@ -582,7 +582,7 @@ function tableHtml(list){
     return `<tr data-open="${esc(c.client_id)}" tabindex="0" aria-label="Preview ${esc(c.name||'Customer')}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.client_id)}" aria-label="Select ${esc(c.name||'Customer')}"${PICKED.has(String(c.client_id))?' checked':''}></td>
       ${shownCols().map(([k])=>CELL[k]()).join('')}
-      <td class="acts"><button class="rowact" data-rec="${esc(c.client_id)}">Open record</button>${c.customer_site_id?`<button class="rowact ghost" data-web="${esc(c.client_id)}">Their website</button>`:''}</td>
+      <td class="acts"><button class="rowact" data-rec="${esc(c.client_id)}">Customer details</button>${c.customer_site_id?`<button class="rowact ghost" data-web="${esc(c.client_id)}">Their website</button>`:''}</td>
     </tr>`;
   }).join('');
   return `<div class="tscroll"><table aria-label="Customers"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
@@ -605,7 +605,7 @@ function cardsHtml(list){
       <button type="button" class="who nlink" data-prev="${id}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span><span class="m">${esc(c.person_name||c.email||'No email on file')}</span></button>
       <span class="what"><span class="m1">${esc(c.project_name||'No project yet')}${c.project_count>1?' · '+c.project_count+' projects':''}</span><span class="m"><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>${c.site_words?`<span class="sitew">Website: ${esc(c.site_words)}</span>`:''}</span></span>
       ${facts?`<span class="facts">${facts}</span>`:'<span class="nofacts"></span>'}
-      <span class="cacts"><button class="rowact" data-rec="${id}">Open record</button>${c.customer_site_id?`<button class="rowact ghost" data-web="${id}">Their website</button>`:''}</span>
+      <span class="cacts"><button class="rowact" data-rec="${id}">Customer details</button>${c.customer_site_id?`<button class="rowact ghost" data-web="${id}">Their website</button>`:''}</span>
     </div>`;
   }).join('');
   return `<div class="clist">${rows}</div>`;
@@ -947,7 +947,7 @@ function pvPaint(){
       <h3 class="cp-l">Latest</h3>
       ${loading?`<div class="cp-wait" role="status" aria-label="Loading">${skel}</div>`:failed?`<p class="cp-none">We couldn’t load the latest just now. <button type="button" class="cp-retry" data-pv-retry data-k="retry">Try again</button></p>`:latest.length?`<ul class="cp-latest">${latest.map(i=>`<li><span>${esc(i.title)}</span><time datetime="${esc(i.at||'')}">${esc(pvAgo(i.at))}</time></li>`).join('')}</ul>`:'<p class="cp-none">Nothing yet — a call, a message or an invoice shows up here.</p>'}
     </div>
-    <div class="cp-foot"><a class="cp-open" href="${esc(s.href)}" data-noscope="1" data-k="open">Open full record <span aria-hidden="true">→</span></a>${s.cust?'<button type="button" class="cp-del" data-pv-del data-needs="delete" data-k="del">Delete customer…</button>':''}</div>`;
+    <div class="cp-foot"><a class="cp-open" href="${esc(s.href)}" data-noscope="1" data-k="open">Open customer details <span aria-hidden="true">→</span></a>${s.cust?'<button type="button" class="cp-del" data-pv-del data-needs="delete" data-k="del">Delete customer…</button>':''}</div>`;
   if(fk){const n=box.querySelector(`[data-k="${fk}"]`)||$('cprev-h');if(n)n.focus({preventScroll:true});}
 }
 function pvMode(){

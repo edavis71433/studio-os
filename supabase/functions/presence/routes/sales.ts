@@ -7,7 +7,7 @@
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount, svcPages } from '../lib/db.ts';
+import { svc, svcCount, svcPages, readAll } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { sendEmail, findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, validEmail, undoCustomerAccount } from '../commerce/account.ts';
 import { mintSignInLink } from '../lib/workspace.ts';
@@ -53,7 +53,7 @@ import {
   canTransition, undoLostAllowed, isStage, normalizeLineItems, canDecideProposal, contractHash,
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
-  summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter,
+  summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter, dealWorth, DEAL_WORTH_INVOICES,
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
@@ -1157,15 +1157,21 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
   // fabricated whole-set sum.
   const CAP = 2000;
   const moneyInP = readMoneyIn(site, nowIso()).catch(() => null);   // sales item 215: side by side with the reads below; a failed read sends none
+  const invoicedP = readAll(`presence_invoices?site_id=eq.${site.id}&deal_id=not.is.null&${DEAL_WORTH_INVOICES}&select=deal_id,amount_cents`, { order: 'created_at.asc', what: 'invoices' })
+    .then((x) => x.rows.reduce((m: Map<string, number>, i: any) => m.set(String(i.deal_id), (m.get(String(i.deal_id)) || 0) + (Number(i.amount_cents) || 0)), new Map<string, number>()))
+    .catch(() => null);   // builder item 812, used below
   const [r, invR] = await Promise.all([
-    svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=stage,expected_value_cents,converted_client_id,converted_at,updated_at&limit=${CAP}`),
+    svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,stage,expected_value_cents,converted_client_id,converted_at,updated_at&limit=${CAP}`),
     // AR rollup — "who owes me money" across every deal, in one place (a Salesforce
     // gap: invoices were only ever visible one-deal-at-a-time). Open invoices only;
     // processing_since (migration 0132) with the pre-0132 fallback.
     (async () => { let q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&${SENT_INVOICE_FILTER}&select=amount_cents,due_date,processing_since&limit=1000`); /* sales item 141: an invoice nobody sent is not owed yet; before APPLY-0188 the plain reads */ if (!q.ok) q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&select=amount_cents,due_date,processing_since&limit=1000`); if (!q.ok) q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&select=amount_cents,due_date&limit=1000`); return q; })(),
   ]);
   if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t total your pipeline just now.' }, 502, cors);
-  const deals = rows(r);
+  // builder item 812: a deal with no value is worth its invoices (lib/sales_lifecycle.ts dealWorth), as the list and its
+  // cards say; when they can't be read the totals keep each deal's own value, as before
+  const invoiced = await invoicedP;
+  const deals = rows(r).map((d: any) => (invoiced ? { ...d, expected_value_cents: dealWorth(d.expected_value_cents, invoiced.get(String(d.id))).cents } : d));
   // item 65: overdue against the page's local day (?today=), the UTC day without it
   const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
   // Oct 2026 (item 2): the SAME formula as /sales/receivables' total — outstanding
@@ -1554,6 +1560,19 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
             for (const i of rows(ir)) if (!i.processing_since) owed[i.deal_id] = (owed[i.deal_id] || 0) + (Number(i.amount_cents) || 0);
             for (const d of deals) d.owes_cents = owed[d.id] || 0;
           } catch { for (const d of deals) d.owes_cents = null; }
+        })(),
+        // builder item 812 (live check Dec 20): every invoice tied to each deal, however it was made (an unsent one too:
+        // the read above counts sent ones only), so Pipeline's worth, its card and its panel never read $0 beside one.
+        // null = couldn't tell: the page then keeps the deal's own value
+        (async () => {
+          try {
+            const ids = deals.map((d: any) => d.id).filter(Boolean);
+            const ir = await svc(`presence_invoices?site_id=eq.${site.id}&deal_id=in.(${ids.join(',')})&${DEAL_WORTH_INVOICES}&select=id,deal_id,title,number,amount_cents,status,purpose,stripe_url,first_sent_at,link_gen,processing_since&order=created_at.asc,id.asc&limit=1000`);
+            if (!ir.ok) throw new Error('invoices');
+            const by: Record<string, any[]> = {};
+            for (const i of rows(ir)) (by[i.deal_id] = by[i.deal_id] || []).push({ id: i.id, title: i.title || null, number: i.number ?? null, amount_cents: Number(i.amount_cents) || 0, status: i.status, purpose: i.purpose || null, not_sent: invoiceNotSent(i), processing: !!i.processing_since });
+            for (const d of deals) { const l = by[d.id] || []; d.invoices = l; d.invoiced_cents = l.reduce((a: number, i: any) => a + i.amount_cents, 0); }
+          } catch { for (const d of deals) { d.invoices = null; d.invoiced_cents = null; } }
         })(),
         // sales item 298: Home names each deal by the person it's with (with=names), not by its title with
         // the title's initials; one read for the page's people. Pipeline reads its contacts itself.

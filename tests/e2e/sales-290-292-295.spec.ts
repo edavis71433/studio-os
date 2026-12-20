@@ -137,3 +137,18 @@ test.describe('295: small editor faults', () => {
     await expect(page.locator('#phUse')).toBeEnabled();
   });
 });
+
+// Sales item 329, live check Dec 20: right after one package was switched to monthly, the top bar still said its old total
+// and the cover card "$0", though the page said Saved just now; only a reload drew "$19.99 a month". The editor's redraw
+// now uses the words the page load uses.
+test.describe('329: a package switched to monthly redraws its totals at once', () => {
+  test('the cover card and the top bar read the monthly price without a reload', async ({ page }) => {
+    const one = { ...PAGE, price: { lines: [], packages: [{ id: 'p1', name: 'Website care', blurb: '', cents: 1999, points: [], badge: '', starts: true }], addons: [] } };
+    await open(page, editorRead({ page: one, pricing: { discount: null, tax_pct: null, schedule: null } }));
+    await expect(page.locator('[data-pp-glance]')).toHaveText('$19.99');
+    await expect(page.locator('.pp-top [data-pp-all]')).toHaveText('$19.99');
+    await page.getByLabel('How often Website care is paid').selectOption('month');
+    await expect(page.locator('[data-pp-glance]')).toHaveText('$19.99 a month');
+    await expect(page.locator('.pp-top [data-pp-all]')).toHaveText('$19.99 a month');
+  });
+});
