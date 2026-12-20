@@ -370,7 +370,7 @@ Anything on this list can be added to the project, or handled later under a sepa
 
 5. WHAT YOU PROVIDE
 
-The project cannot move without these. They are listed in full in the checklist that came with your welcome email.
+The project cannot move without these. They are listed below.
 
 - All written content and business information: hours, address, phone, service details, and the story behind the business.
 - All photography, including images of the space, the work, and the team.

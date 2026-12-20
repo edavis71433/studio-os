@@ -52,6 +52,7 @@
     // the Start building box brings its whole look, so it reads the same on the client's page and the Pipeline
     '#startDlg{max-width:540px;width:calc(100% - 32px);margin:auto;border:none;border-radius:20px;padding:0;background:var(--dds-card,#fff);color:var(--dds-ink,#1b1525);box-shadow:0 24px 60px rgba(26,13,64,.25);max-height:calc(100dvh - 32px);overflow:auto}',
     '#startDlg::backdrop{background:rgba(23,21,34,.42)}',
+    '#startDlg [hidden],.cu-ticks[hidden]{display:none!important}',   // the box's own display rules never undo hidden (review S8)
     '#startDlg form{padding:24px 24px 20px}',
     '#startDlg input[type=email]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid var(--dds-line,#eee9e0);border-radius:10px;padding:10px 12px;min-height:44px;background:var(--dds-bg,#faf8f5);color:var(--dds-ink,#1b1525)}',
     '#startDlg .row2{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}',
@@ -356,6 +357,7 @@
   function start(o) {
     css();
     o = o || {};
+    var unknown = o.has === null && o.mode !== 'deal';   // review S8: their read failed, so what they have is not known
     var has = o.has || {}, deal = o.mode === 'deal';
     var who = String(o.name || '').trim() || 'them';
     var old = $('startDlg'); if (old) old.remove();
@@ -363,19 +365,27 @@
     var em = String(o.email || '').trim();
     d.innerHTML = '<form class="dbody" method="dialog" id="st-form">'
       + '<h3 id="st-title">Start building for ' + esc(who) + '</h3>'
-      + '<p class="st-lead">' + (deal ? 'Saves them as your customer, with their project and the usual steps to work through. ' : '') + 'Nothing is made or sent unless you tick it.</p>'
+      + (unknown ? '<p class="st-lead">We couldn’t check what they already have just now, so nothing is offered. Try again in a moment.</p>'
+        : '<p class="st-lead">' + (deal ? 'Saves them as your customer, with their project and the usual steps to work through. ' : '') + 'Nothing is made or sent unless you tick it.</p>')
       + TICKS('st')
+      + '<p class="st-lead" id="st-when" hidden></p>'
       + '<div id="st-em-wrap" hidden><label class="st-em" for="st-email">Their email</label><input id="st-email" type="email" maxlength="160" autocomplete="off" value="' + esc(em) + '"></div>'
       + '<p class="st-err" id="st-err" role="alert" hidden></p>'
       + '<div class="row2"><button type="button" class="btn ghost" id="st-cancel">Cancel</button><button type="submit" class="btn" id="st-go">' + (deal ? 'Start building' : 'Do it') + '</button></div>'
       + '<div id="st-done" hidden></div>'
       + '</form>';
     document.body.appendChild(d);
-    $('st-t-web').hidden = !!has.website; $('st-t-inv').hidden = !!has.portal;
+    $('st-t-web').hidden = !!has.website || unknown; $('st-t-inv').hidden = !!has.portal || unknown;
+    if (unknown) { $('st-ticks').hidden = true; $('st-go').hidden = true; }
     $('st-web').checked = false;
     inviteTick('st', !!em && !has.portal);
     var emWrap = $('st-em-wrap');
-    var showEm = function () { emWrap.hidden = !$('st-inv').checked || !!em; };
+    // review S7: while the invite is ticked, the box says it goes on the press, where the button is
+    var showEm = function () {
+      emWrap.hidden = !$('st-inv').checked || !!em;
+      var w = $('st-when'), on = $('st-inv').checked && !$('st-t-inv').hidden;
+      w.hidden = !on; w.textContent = on ? 'The invite email goes ' + (em ? 'to ' + em + ' ' : '') + 'when you press ' + (deal ? 'Start building' : 'Do it') + '.' : '';
+    };
     $('st-inv').addEventListener('change', showEm); showEm();
     $('st-email').addEventListener('input', function () { inviteTick('st', false, true); });
     var opener = o.back || document.activeElement, RES = null;

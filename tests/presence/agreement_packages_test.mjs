@@ -32,6 +32,9 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 
 const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url)) + '\n' + Deno.readTextFileSync(new URL('../../agreement-kit.js', import.meta.url));   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
 const SCOPE = Deno.readTextFileSync(new URL('./fixtures/scope-growth.txt', import.meta.url)).replace(/\n+$/, '');
+// round ten (Dec 19 2026, the review of PR 713): one sentence in §5 differs from the published scope on purpose.
+// It said the list came "with your welcome email"; no welcome email goes now (builder item 808: nothing is sent
+// unless ticked), and the list is right below it, so it says "They are listed below." The rest stays word for word.
 
 // ═══ 0. Extract + execute the package block ═══
 const START = '/* ==== agreement packages: start';
@@ -169,6 +172,7 @@ const coverAndScopeOf = (k) => PKGS[k].body.slice(0, PKGS[k].body.indexOf('PROJE
 {
   const g = PKGS.growth.body;
   ok('the Growth body contains the scope of work verbatim, in one piece', g.includes(SCOPE), `scope ${SCOPE.length} chars`);
+  ok('no package tells the client a welcome email came: none goes now (builder 808, the review of PR 713)', KEYS.every((k) => !/welcome email/i.test(PKGS[k].body)), KEYS.filter((k) => /welcome email/i.test(PKGS[k].body)).join(','));
   ok('the scope sits BETWEEN the cover and the legal terms — one document, one signature', (() => {
     const s = g.indexOf(SCOPE), l = g.indexOf('PROJECT AGREEMENT\n\n');
     return s > 0 && l > s && g.slice(0, s).includes('Package:        Growth');

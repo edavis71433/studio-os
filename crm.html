@@ -1472,6 +1472,7 @@ async function doNext(act,id,btn){
   if(act==='see_invoice'){seeRow(`[data-inv-row="${id}"]`);return;}
   if(act==='send_invoice'){await sendInvoiceNow(id,btn);return;}
   if(act==='remind_invoice'){await remindInvoiceNow(id,btn);return;}
+  if(act==='request_deposit'){openBilling('deposit');return;}   // review S5: the deposit the agreement asks for
   if(act==='start_building'){startBuilding(btn);return;}
   if(act==='finish_site'){location.assign(id?'/presence.html?client='+encodeURIComponent(id):'/sites.html');return;}
   if(act==='monthly_care'){const r=d&&d.retainer;if(r&&r.status&&r.status!=='canceled'){seeRow('#bRecurring');return;}openBilling('retainer');return;}   // a plan already set up: where it stands
@@ -1632,7 +1633,8 @@ function startBuilding(btn){
   const deal=!!(d&&!d.converted_client_id);
   window.ddsAddCustomer.start({request:(m,path,b)=>apiAg(path,m,b),toast,back:btn,mode:deal?'deal':'customer',deal_id:d?d.id:'',
     client_id:(d&&d.converted_client_id)||(CUST&&CUST.client_id)||'',name:hd.name||c.company||c.name||'',email:c.email||hd.email||(p&&p.email)||'',
-    has:{website:!!(w&&(w.state==='ours'||w.state==='elsewhere')&&!w.in_trash),portal:!!(p&&p.state&&p.state!=='none')},
+    // review S8: a customer whose read failed: what they already have is unknown, so the box offers nothing
+    has:deal?{}:(CUST?{website:!!(w&&(w.state==='ours'||w.state==='elsewhere')&&!w.in_trash),portal:!!(p&&p.state&&p.state!=='none')}:null),
     // what changed is read again once the box is closed (a customer's record reads from their own address)
     onClose:()=>{loadRecord();}});
 }

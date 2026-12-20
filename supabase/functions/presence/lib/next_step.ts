@@ -42,12 +42,13 @@ export type NextAct =
   | 'see_invoice'       // the invoice that waits on them
   | 'send_invoice'      // an invoice written and not sent yet
   | 'remind_invoice'    // an invoice past its due day: one reminder now (the row's Remind now)
+  | 'request_deposit'   // signed, and the deposit the agreement asks for isn't on the deal: the deposit form
   | 'start_building'    // the one box: project, website, portal invite, each a tick
   | 'finish_site'       // their website, where what is left before publishing is listed
   | 'monthly_care'      // set up their monthly plan
   | 'open_project'      // their project, where the work is
   | 'open_trash';       // their website is in the Sites Trash, where it can be restored
-export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'remind_invoice', 'start_building', 'finish_site', 'monthly_care', 'open_project', 'open_trash'];
+export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'remind_invoice', 'request_deposit', 'start_building', 'finish_site', 'monthly_care', 'open_project', 'open_trash'];
 
 export type NextState = 'todo' | 'waiting' | 'done' | 'closed';
 export interface NextButton { label: string; act: NextAct; id?: string | null }
@@ -75,7 +76,7 @@ export interface NextStep {
 
 // ── the facts ───────────────────────────────────────────────────────────────
 export interface NextProposal { id?: unknown; status?: unknown; line_items?: unknown; expires_at?: unknown; first_viewed_at?: unknown; total_cents?: unknown; deleted_at?: unknown; plan?: unknown }
-export interface NextContract { id?: unknown; status?: unknown; deleted_at?: unknown; waits?: { error?: unknown } | null }
+export interface NextContract { id?: unknown; status?: unknown; deleted_at?: unknown; waits?: { error?: unknown } | null; body?: unknown }
 export interface NextInvoice { id?: unknown; number?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown }
 export interface NextFacts {
   /** the deal, when there is one (a customer added on their own has none) */
@@ -241,6 +242,17 @@ function pathStep(f: NextFacts): NextStep | null {
     if (plan && !proposalCents(accepted as NextProposal) && !retainerSet(deal)) {
       return make('deposit', 'todo', 'retainer', 'They signed. Set up their monthly plan.', `They accepted ${planWords(plan)} in the proposal. Nothing is charged until they agree to it on Stripe’s page.`, { label: 'Set up the retainer', act: 'monthly_care' }, ['They agree to it: you get told, and the button becomes Start building.'], null, f);
     }
+    // review S5: the agreement asks for a deposit and none is on the deal (it was voided, or never made): say so.
+    // As the server decides it (depositPlanFor): a schedule's first part when they sign, else the signed words
+    // asking for a deposit, and a one-time price to take it from.
+    const signedCon = cons.find((c) => str(c.status) === 'signed') || null;
+    const sched = accepted ? splitLineItems(accepted.line_items).meta.schedule : null;
+    const asks = Array.isArray(sched) && sched.length ? str((sched[0] as { when?: unknown })?.when) === 'sign'
+      : /deposit/i.test(str(signedCon?.body)) && !/\bno deposit\b/i.test(str(signedCon?.body));
+    const priced = accepted ? proposalCents(accepted) > 0 : cents(deal?.expected_value_cents) > 0;
+    if (!deposit && asks && priced) {
+      return make('deposit', 'todo', 'missing', 'They signed. No deposit invoice is on this deal.', 'Their agreement asks for a deposit. Request it, or start building without one.', { label: 'Request a deposit', act: 'request_deposit' }, [AFTER_PAY, AFTER_BOX], null, f);
+    }
     const paidDeposit = deposit && str(deposit.status) === 'paid';
     return make('build', 'todo', 'start', paidDeposit ? 'They paid the deposit. Start building.' : 'They signed. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['Their project gets the usual steps, ready to work through.', 'A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
   }
@@ -286,7 +298,7 @@ function pathStep(f: NextFacts): NextStep | null {
   // the proposal
   const newest = props.find((p) => ['sent', 'declined', 'draft', 'withdrawn'].includes(str(p.status))) || null;
   if (newest && str(newest.status) === 'declined') {
-    return make('proposal', 'todo', 'declined', 'They declined the proposal.', 'Revise it and send it again, or mark the deal not a fit under More.', { label: 'Revise the proposal', act: 'revise_proposal', id: str(newest.id) || null }, ['You send the new version: they get the same link, now showing it.'], null, f);
+    return make('proposal', 'todo', 'declined', 'They declined the proposal.', 'Revise it and send it again, or close the deal as not a fit on the Pipeline.', { label: 'Revise the proposal', act: 'revise_proposal', id: str(newest.id) || null }, ['You send the new version: they get the same link, now showing it.'], null, f);
   }
   const sent = props.find((p) => str(p.status) === 'sent') || null;
   if (sent) {

@@ -158,6 +158,20 @@ ok('nothing to say with no deal and no customer', N.nextStep({}) === null);
   ok('329: a retainer waiting for their yes: waiting, See the plan', pend.state === 'waiting' && pend.button.label === 'See the plan');
 }
 
+// ── review S4, S5: true words, and a deposit the agreement asks for that isn't on the deal ──
+{
+  ok('S4: a declined proposal points at where Not a fit lives', /not a fit on the Pipeline/.test(N.nextStep(base({ deal: { stage: 'proposal' }, proposals: [{ id: P1, status: 'declined' }] })).words));
+  const acc = { id: P1, status: 'accepted', total_cents: 300000, line_items: lines(300000) };
+  const signed = { id: K1, status: 'signed', body: 'A deposit of 50% is due when you sign.' };
+  const s = N.nextStep(base({ deal: { stage: 'won' }, proposals: [acc], contracts: [signed] }));
+  ok('S5: signed, the agreement asks for a deposit, none on the deal: says so, Request a deposit', s.step === 'deposit' && s.state === 'todo' && /No deposit invoice/.test(s.title) && s.button.act === 'request_deposit', JSON.stringify(s));
+  ok('S5: …a voided one counts as none', N.nextStep(base({ deal: { stage: 'won' }, proposals: [acc], contracts: [signed], invoices: [{ id: I1, status: 'void', purpose: 'deposit', amount_cents: 150000 }] })).button.act === 'request_deposit');
+  ok('S5: words that ask for no deposit: Start building', N.nextStep(base({ deal: { stage: 'won' }, proposals: [acc], contracts: [{ ...signed, body: 'There is no one-time project fee and no deposit.' }] })).button.act === 'start_building');
+  ok('S5: a schedule whose first part isn’t at signing: Start building', N.nextStep(base({ deal: { stage: 'won' }, proposals: [{ ...acc, line_items: [...lines(300000), { __meta__: { schedule: [{ pct: 50, when: 'done' }, { pct: 50, when: 'date', date: '2027-02-01' }] } }] }], contracts: [signed] })).button.act === 'start_building');
+  ok('S5: a schedule whose first part is at signing asks, whatever the words', N.nextStep(base({ deal: { stage: 'won' }, proposals: [{ ...acc, line_items: [...lines(300000), { __meta__: { schedule: [{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }] } }] }], contracts: [{ ...signed, body: 'Payment in two parts.' }] })).button.act === 'request_deposit');
+  ok('S5: the deposit paid: Start building', N.nextStep(base({ deal: { stage: 'won' }, proposals: [acc], contracts: [signed], invoices: [{ id: I1, status: 'paid', purpose: 'deposit', amount_cents: 150000 }] })).button.act === 'start_building');
+}
+
 // ── closed, keys and links ──
 {
   const lost = N.nextStep(base({ deal: { stage: 'lost' } }));

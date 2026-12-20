@@ -278,6 +278,10 @@ test.describe('builder 808: one box to bring a client in, nothing made or sent u
     await box.locator('#st-go').click();
     await expect(box.locator('#st-done')).toContainText('Nobody was emailed.');
     await expect(box.locator('#st-done')).toContainText('No website was made.');
+    // done: what happened shows, and the ticks and the pressed button are gone
+    await expect(box.locator('#st-ticks')).toBeHidden();
+    await expect(box.locator('#st-go')).toBeHidden();
+    await expect(box.locator('#st-cancel')).toBeHidden();
     expect(calls).toEqual(['convert']);
   });
 
@@ -322,6 +326,80 @@ test.describe('builder 808: one box to bring a client in, nothing made or sent u
   });
 });
 
+test.describe('review S5 to S8: the deposit, the invite and what they have, said truly', () => {
+  test('S5: signed with no deposit invoice on the deal: the page says so, and its button opens the deposit request here', async ({ page }) => {
+    const missing = { step: 'deposit', done: ['enquiry', 'proposal', 'agreement'], state: 'todo', key: 'deposit:missing', title: 'They signed. No deposit invoice is on this deal.', words: 'Their agreement asks for a deposit. Request it, or start building without one.', button: { label: 'Request a deposit', act: 'request_deposit' }, after: [AFTER_PAY, AFTER_BOX], note_stage: 'won', value_cents: 300000 };
+    await installApp(page, { api: API({ stage: 'won' }, { proposals: [ACCEPTED], contracts: [{ ...SENT_CON, status: 'signed', body: 'A deposit of 50% is due when you sign.' }], next_job: missing }) });
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await expect(card(page).locator('.nx-t')).toHaveText('They signed. No deposit invoice is on this deal.');
+    await card(page).locator('#nxGo').click();
+    await expect(page.locator('#bf-h')).toContainText('Deposit request');
+    await expect(page.locator('#bf-go')).toHaveText('Request deposit');   // nothing goes before that press
+  });
+
+  test('S7: while the invite is ticked, the box says it goes when you press Start building', async ({ page }) => {
+    await installApp(page, { api: API({ stage: 'won' }, { contracts: [{ ...SENT_CON, status: 'signed' }], invoices: [{ ...DEPOSIT, status: 'paid' }], next_job: NEXT.paidWon }) });
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const box = page.locator('#startDlg');
+    await expect(box.locator('#st-inv')).toBeChecked();
+    await expect(box.locator('#st-when')).toHaveText('The invite email goes to ivy@juniper.example when you press Start building.');
+    await box.locator('#st-inv').uncheck();
+    await expect(box.locator('#st-when')).toBeHidden();
+    await box.locator('#st-inv').check();
+    await expect(box.locator('#st-when')).toBeVisible();
+  });
+
+  test('S8: a customer whose read failed: the box offers no ticks, since what they have isn’t known', async ({ page }) => {
+    const calls: string[] = [];
+    const rec = record(); (rec.data.identity as Record<string, unknown>).client_id = CUSTOMER;
+    const next = { ...NEXT.paidWon, key: 'build:website', title: 'Make their website when you’re ready.' };
+    await installApp(page, { api: { ...API({ stage: 'won', converted_client_id: CUSTOMER }, { contracts: [{ ...SENT_CON, status: 'signed' }], invoices: [{ ...DEPOSIT, status: 'paid' }], next_job: next }), '/crm/record': rec,
+      [`POST /sales/customers/${CUSTOMER}/invite`]: () => { calls.push('invite'); return { data: { invited: true } }; } } });
+    await page.route(`**/functions/v1/presence/sales/customers/${CUSTOMER}`, (route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'read_failed', message: 'That didn’t load.' }) }) : route.fallback());
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const box = page.locator('#startDlg');
+    await expect(box).toContainText('We couldn’t check what they already have just now, so nothing is offered.');
+    await expect(box.locator('#st-ticks')).toBeHidden();
+    await expect(box.locator('#st-go')).toBeHidden();
+    await box.locator('#st-cancel').click();
+    await expect(box).toBeHidden();
+    expect(calls).toEqual([]);
+  });
+
+  const pipeApi = (over: Record<string, unknown>) => ({
+    [`/sales/deals/${DEAL}`]: dealRead({ stage: 'proposal' }, over),
+    [`/sales/deals/${DEAL}/tasks`]: { data: [] },
+    '/sales/deals': { data: [{ ...DEAL_ROW }] },
+    '/sales/stages': { data: { notes: STAGE_NOTES, notes_custom: {} } },
+    '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 300000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: 0, won: 0, lost: 0 }, by_stage: [], ar: {} } },
+    '/sales/contacts': { data: [] }, '/sales/templates': { data: [] }, '/sales/services': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } },
+    '/identity': { data: { business_name: 'Test Studio' } },
+  });
+  const DRAFTS = { proposals: [{ ...ACCEPTED, status: 'draft', decided_at: null }], contracts: [{ ...SENT_CON, status: 'draft' }] };
+
+  test('S6: on the Pipeline, a deal with its deposit invoice on it offers no second deposit, as on the client’s page', async ({ page }) => {
+    await installApp(page, { api: pipeApi({ ...DRAFTS, invoices: [DEPOSIT] }) });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await expect(page.locator('#sendInvoice')).toBeVisible();
+    await expect(page.locator('#sendDeposit')).toHaveCount(0);
+    await page.locator('#sendMore').click();
+    await expect(page.locator('#sendMoreMenu')).toBeVisible();
+    await expect(page.locator('#sendMoreMenu [data-send-contract]')).toBeVisible();
+    await expect(page.locator('#moreDeposit')).toHaveCount(0);
+  });
+
+  test('S6: …and a voided deposit doesn’t count: Request a deposit is offered', async ({ page }) => {
+    await installApp(page, { api: pipeApi({ ...DRAFTS, invoices: [{ ...DEPOSIT, status: 'void' }] }) });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await expect(page.locator('#sendDeposit')).toBeVisible();
+    await page.locator('#sendMore').click();
+    await expect(page.locator('#moreDeposit')).toBeVisible();
+  });
+});
+
 test('807 and 808: a customer saved with no deal: their page’s next step is Start building, for what they lack', async ({ page }) => {
   const CID2 = 'cccccccc-2410-4241-8241-cccccccccccc';
   const calls: string[] = [];
@@ -343,6 +421,7 @@ test('807 and 808: a customer saved with no deal: their page’s next step is St
   const box = page.locator('#startDlg');
   await expect(box.locator('#st-title')).toHaveText('Start building for Willow & Ash Bakery');
   await expect(box.locator('#st-inv')).toBeChecked();
+  await expect(box.locator('#st-when')).toHaveText('The invite email goes to maya@willowash.example when you press Do it.');
   await box.locator('#st-inv').uncheck();
   await box.locator('#st-web').check();
   await box.locator('#st-go').click();
