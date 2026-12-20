@@ -75,10 +75,10 @@ test.describe('This month (sales item 261)', () => {
     await expect(head.getByRole('heading', { level: 1, name: 'Customers' })).toBeVisible();
     const dots = head.locator('.dds-ph-dots');
     if (await dots.isVisible()) {   // a phone: it waits in the sheet, so it never squeezes the title
-      await expect(head.getByRole('link', { name: 'This month' })).toBeHidden();
+      await expect(head.getByRole('link', { name: 'Monthly care' })).toBeHidden();
       await dots.click();
     }
-    await head.getByRole('link', { name: 'This month' }).click();
+    await head.getByRole('link', { name: 'Monthly care' }).click();   // builder item 800: the link's name (it was This month)
     await expect(page).toHaveURL(/\/care\.html$/);
     await expect(page.getByRole('heading', { level: 1, name: 'This month' })).toBeVisible();
   });

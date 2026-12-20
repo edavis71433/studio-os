@@ -329,7 +329,7 @@ test.describe('+ Create: keys', () => {
     const menuHrefs = new Set(STUDIO_LEVEL_NAV.flatMap((s) => s.items.map((i) => i.href)));
     const jobs = listed.filter((r) => r.job).map((r) => r.job);
     const firstJob = listed.findIndex((r) => r.job), lastMenuPage = listed.map((r) => menuHrefs.has(r.href)).lastIndexOf(true);
-    expect(jobs).toEqual(['call', 'deal', 'invoice', 'proposal', 'todo', 'project']);
+    expect(jobs).toEqual(['call', 'deal', 'invoice', 'proposal', 'todo', 'project', 'invite']);   // builder item 801: Invite someone
     expect(lastMenuPage).toBeGreaterThanOrEqual(0);
     expect(firstJob).toBeGreaterThan(lastMenuPage);                                     // a page's own name still comes first
     await page.locator('.dds-palette input').fill('invoice');

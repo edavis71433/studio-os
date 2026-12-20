@@ -131,8 +131,9 @@ test.describe('+ Create', () => {
       await expect(page.locator('#dds-create')).toBeHidden();
       const bar = page.locator('#dds-mbar');
       await expect(bar.locator('> a, > button')).toHaveCount(5);
-      expect(await bar.locator('> a, > button').evaluateAll((els) => els.map((e) => e.id || (e.textContent || '').trim()))).toEqual(['Home', 'Sites', 'dds-mbar-create', 'Inbox', 'dds-mbar-menu']);
-      await expect(bar.locator('#dds-mbar-create')).toHaveAttribute('aria-label', 'Create');
+      // builder item 799 (Figma 2:310): Home · Inbox · Create · Ask · Menu, Create one of five even places
+      expect(await bar.locator('> a, > button').evaluateAll((els) => els.map((e) => e.id || (e.textContent || '').trim()))).toEqual(['Home', 'Inbox', 'dds-mbar-create', 'dds-mbar-ask', 'dds-mbar-menu']);
+      await expect(bar.locator('#dds-mbar-create')).toHaveAccessibleName('Create');
       await expect(bar.locator('#dds-mbar-menu')).toHaveText('Menu');   // builder item 165: the rest of the menu, Pipeline and Customers included
       await expect(page.locator('#dds-waffle')).toBeHidden();
     } else {
