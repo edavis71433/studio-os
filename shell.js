@@ -2671,7 +2671,7 @@
   // way the shell's other late scripts do. Until it is there, or when it can't load, the press
   // opens the "How do I…?" panel below, with the question already asked. (window.ddsAsk is
   // shell-kit.js's small prompt box, a different thing: the helper never touches it.)
-  var ASK_SRC = '/ask-help.js?v=f0c83d75', askLoad = null, helpFrom = null;
+  var ASK_SRC = '/ask-help.js?v=e4407fc4', askLoad = null, helpFrom = null;
   // everyone the studio's helper is for: not a studio's client looking at what was shared with them
   function askShown() { return !!CTX && !isReviewerCtx(); }
   function askReady() { return !!(window.ddsHelp && typeof window.ddsHelp.open === 'function'); }

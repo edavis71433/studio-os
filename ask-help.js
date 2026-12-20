@@ -212,11 +212,13 @@
       '<p class="foot">Answers come from Studio OS help. If it can’t match your words, an AI helper reads your question to pick an answer, up to 30 a day, so don’t type a customer’s details.</p>';
     document.body.appendChild(panel);
     panel.querySelector('.x').addEventListener('click', function () { close(true); });
-    // Escape closes it from inside it, or from the page itself (a press left focus there)
+    // Escape inside it closes it and goes no further (an open file or dialog under it stays open);
+    // with focus left on the page itself (a press there), Escape closes it too
+    panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape' || !isOpen() || e.defaultPrevented) return;
       var a = document.activeElement;
-      if (a && a !== document.body && !panel.contains(a)) return;
+      if (a && a !== document.body) return;
       e.preventDefault(); close(true);
     });
     panel.querySelector('#dds-ask-form').addEventListener('submit', function (e) { e.preventDefault(); var i = panel.querySelector('#dds-ask-q'); run(i.value, { press: true }); });
