@@ -4,7 +4,7 @@
 // third, explicitly-scoped principal that exists ONLY inside /agency routes.
 // Fail-closed exactly like verifyStaff: no row, bad token, revoked, paused
 // agency — all deny.
-import { svc } from '../lib/db.ts';
+import { svc, ReadFailed } from '../lib/db.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -25,6 +25,13 @@ export interface AgencyMember {
    *  migration 0610). Null while the studio has none on record, or before APPLY-0610: lib/studio_home.ts
    *  then stands in with its guess. */
   home_site_id: string | null;
+}
+
+/** Review of PR 711 (S3): the database's answer names this column as one it doesn't have. Pure. */
+export function namesColumn(r: { ok?: boolean; json?: unknown } | null | undefined, column: string): boolean {
+  if (!r || r.ok || !column) return false;
+  const j = (r.json && typeof r.json === 'object' ? r.json : {}) as { message?: unknown; details?: unknown; hint?: unknown };
+  return `${String(j.message ?? '')} ${String(j.details ?? '')} ${String(j.hint ?? '')}`.toLowerCase().includes(column.toLowerCase());
 }
 
 /** Builder 783b: PostgREST's answer when a read names a column the database doesn't have yet (the code went
@@ -126,27 +133,32 @@ export function studioWant(header: string | null | undefined): StudioWant {
  *  index.ts and kept on the principal as studioWant), else the default (their own studio, then the last one
  *  used, then the oldest). Every caller asks this way, never by the token alone, so a tab working in one
  *  studio never acts in another (tests/presence/switch_studio_784a_test.mjs holds the callers to it). */
-export function studioMember(principal: { jwt?: string | null; studioWant?: string | null } | null | undefined): Promise<AgencyMember | null> {
+export function studioMember(principal: { jwt?: string | null; studioWant?: string | null } | null | undefined, opts: { stopOnFail?: boolean } = {}): Promise<AgencyMember | null> {
   const jwt = principal?.jwt || '';
   const want = String(principal?.studioWant || '');
   if (!jwt || want === 'none' || want === 'bad') return Promise.resolve(null);
-  return resolveAgencyMember(jwt, want);
+  return resolveAgencyMember(jwt, want, opts);
 }
 
 /** Resolve an authenticated JWT to an active agency membership. Fail-closed. Builder 784a: `want` names the
  *  studio (an id: that studio or nothing, never another; '': the default), and the answer is kept per token
- *  and per studio asked for. Callers use studioMember(principal); only index.ts asks with the header itself. */
-export async function resolveAgencyMember(jwt: string, want: string = ''): Promise<AgencyMember | null> {
+ *  and per studio asked for. Callers use studioMember(principal); only index.ts asks with the header itself.
+ *  Review of PR 711 (M3, M4): a read that failed is not "not a member". With stopOnFail it throws ReadFailed
+ *  (the request answers 502 read_failed), so a blip never moves a tab to another studio or to the person's own
+ *  business; without it, a failure is null, as before, for the callers where null refuses. */
+export async function resolveAgencyMember(jwt: string, want: string = '', opts: { stopOnFail?: boolean } = {}): Promise<AgencyMember | null> {
   if (!jwt || want === 'none' || want === 'bad') return null;
   const { authEpoch, WHO_ASKS_TTL_MS } = await import('../../_shared/auth.ts');
   const now = Date.now();
   const epoch = authEpoch();
   const key = `${jwt}|${want}`;
+  const failed = (e: unknown) => { if (opts.stopOnFail && e instanceof ReadFailed) throw e; return null; };
   const hit = memberMemo.get(key);
-  if (hit && hit.epoch === epoch && now - hit.at < WHO_ASKS_TTL_MS) return hit.p.then((x) => (x ? { ...x } : null));   // each caller its own copy
+  if (hit && hit.epoch === epoch && now - hit.at < WHO_ASKS_TTL_MS) return hit.p.then((x) => (x ? { ...x } : null), failed);   // each caller its own copy
   const p = lookupAgencyMember(jwt, want);
   memberMemo.set(key, { at: now, epoch, p });
-  const m = await p.catch(() => null);
+  let m: AgencyMember | null;
+  try { m = await p; } catch (e) { if (memberMemo.get(key)?.p === p) memberMemo.delete(key); return failed(e); }
   if (!m) { if (memberMemo.get(key)?.p === p) memberMemo.delete(key); return null; }
   if (memberMemo.size > MEMBER_MEMO_MAX) {
     for (const [k, v] of memberMemo) { if (now - v.at >= WHO_ASKS_TTL_MS) memberMemo.delete(k); }
@@ -195,12 +207,19 @@ export async function membershipsOf(jwt: string): Promise<{ user: { id: string }
   // Round nine (Dec 13): every active membership, so the one chosen is certain (pickMembership)
   // Builder 783b: and the studio's home on record; 784a: and when each was last used. Before APPLY-0610 or
   // 0611 the same read without the column the database doesn't have yet.
-  const read = (home: boolean, seen: boolean) => svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,created_at${seen ? ',last_seen_at' : ''},agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status${home ? ',home_site_id' : ''})&order=created_at.asc,id.asc&limit=20`);
-  let home = true, seen = true;
-  let m = await read(home, seen);
-  if (lacksColumn(m, 'last_seen_at')) { seen = false; m = await read(home, seen); }
-  if (lacksColumn(m, 'home_site_id')) { home = false; m = await read(home, seen); }
-  if (!m.ok || !Array.isArray(m.json)) return null;
+  // Review of PR 711 (S3): each optional column the database doesn't have yet is dropped as it is named, in any order
+  const opt = ['last_seen_at', 'home_site_id'];
+  const read = () => svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,created_at${opt.includes('last_seen_at') ? ',last_seen_at' : ''},agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status${opt.includes('home_site_id') ? ',home_site_id' : ''})&order=created_at.asc,id.asc&limit=20`);
+  let m = await read();
+  for (let i = 0; i < 2 && !m.ok; i++) {
+    const gone = opt.find((c) => namesColumn(m, c)) ?? (lacksColumn(m, '') && opt.length ? opt[opt.length - 1] : undefined);
+    if (!gone) break;
+    opt.splice(opt.indexOf(gone), 1);
+    m = await read();
+  }
+  const home = opt.includes('home_site_id');
+  // review of PR 711 (M3): a read that failed is never "no studio"
+  if (!m.ok || !Array.isArray(m.json)) throw new ReadFailed('your studio memberships');
   const rows = membershipOrder(m.json as any[]);
   for (const cand of rows) {
     // a server that didn't embed the studio (no link to follow) is asked for it on its own, as before
@@ -208,7 +227,8 @@ export async function membershipsOf(jwt: string): Promise<{ user: { id: string }
     const one = (h: boolean) => svc(`presence_agencies?id=eq.${cand.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding${h ? ',home_site_id' : ''}&limit=1`);
     let q = await one(home);
     if (lacksColumn(q, 'home_site_id')) q = await one(false);
-    const a = Array.isArray(q.json) ? q.json[0] : undefined;
+    if (!q.ok || !Array.isArray(q.json)) throw new ReadFailed('your studio');
+    const a = q.json[0];
     cand.agency = a ? { status: 'active', ...a } : null;
   }
   return { user: { id: String(user.id) }, rows };

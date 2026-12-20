@@ -37,13 +37,15 @@ Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('SITE_URL', 'https://app.test');
 const mails = [];
 // Before APPLY-0610 the column isn't there: PostgREST answers 400 42703 for a read or filter naming it.
-let noColumn = false;
+let noColumn = false, noBoth = false;
 { const inner = globalThis.fetch; globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   if (u.hostname === 'api.resend.com') { mails.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ id: 'm' + mails.length }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   // a new studio owner's sign-in, made by the platform (POST /auth/v1/admin/users)
   if (u.pathname === '/auth/v1/admin/users' && String(init.method || 'GET').toUpperCase() === 'POST') { const b = JSON.parse(String(init.body || '{}')); return new Response(JSON.stringify({ id: crypto.randomUUID(), email: b.email }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   if (noColumn && decodeURIComponent(u.pathname + u.search).includes('home_site_id')) return new Response(JSON.stringify({ code: '42703', message: 'column presence_agencies.home_site_id does not exist' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+  // review of PR 711 (S3): neither column there yet, and the answer names home_site_id first, with no code
+  if (noBoth) { const q = decodeURIComponent(u.pathname + u.search); const named = q.includes('home_site_id') ? 'home_site_id' : q.includes('last_seen_at') ? 'last_seen_at' : ''; if (named) return new Response(JSON.stringify({ message: `column ${named} does not exist` }), { status: 400, headers: { 'Content-Type': 'application/json' } }); }
   return inner(url, init);
 }; }
 const W = await import('../../supabase/functions/presence/lib/workspace.ts');
@@ -86,7 +88,7 @@ const world = ({ home = true } = {}) => ({
   presence_identity: [{ site_id: HOME_A, business_name: 'Pine Studio' }, { site_id: BOB_BIZ, business_name: 'Bob’s Bakes' }],
   presence_sites: [HOME_A, HOME_B, BOB_BIZ, C1, OTHER].map(site),
 });
-const reset = (w) => { db.reset(w); forgetAgencyMembers(); forgetWhoAsks(); mails.length = 0; noColumn = false; };
+const reset = (w) => { db.reset(w); forgetAgencyMembers(); forgetWhoAsks(); mails.length = 0; noColumn = false; noBoth = false; };
 const person = (jwt, seatOn, extra = {}) => ({ kind: 'client', userId: USERS[jwt].id, email: USERS[jwt].email, jwt, role: 'client', tenantId: 'tenant-1', requestId: 't',
   member: seatOn ? (() => { const s = db.tables.presence_site_members.find((m) => m.site_id === seatOn && m.email === USERS[jwt].email && m.status === 'active'); return s ? { site_id: seatOn, role: s.role, can_publish: false } : null; })() : null, ...extra });
 const staff = () => ({ kind: 'staff', userId: uid(9), email: 'help@platform.example', jwt: 'jwt-staff', role: 'admin', tenantId: 'tenant-1', requestId: 't' });
@@ -248,6 +250,21 @@ for (const t of ['contacts', 'clients', 'presence_sites']) {
   const body = await res.json().catch(() => null);
   const ag = db.tables.presence_agencies[0];
   ok('24: a studio made by the platform has its own site as its home, on record', res.status === 200 && !!body?.data?.site_id && ag?.home_site_id === body.data.site_id, JSON.stringify([res.status, body, ag]));
+}
+
+// ═══ review of PR 711 ═══
+{ // S3: before both packs, whichever missing column the database names first
+  reset(world()); noBoth = true;
+  for (const a of db.tables.presence_agencies) delete a.home_site_id;
+  const m = await resolveAgencyMember('jwt-admin');
+  ok('25 (S3): with neither new column there yet, a member still signs in, whichever the database names first', !!m && m.agency_id === AG_A, JSON.stringify(m));
+}
+{ // S2: Download everything on a home with no home on record, from a Staff seat given there
+  reset(world({ home: false }));
+  giveSeat(HOME_A, 'books@ledger.example', 'business_staff', uid(9));
+  const { handleSalesExport } = await import('../../supabase/functions/presence/routes/sales_export.ts');
+  const r = await handleSalesExport(site(HOME_A), { kind: 'client', userId: uid(9), email: 'books@ledger.example', jwt: 'jwt-staff', member: { site_id: HOME_A, role: 'business_staff' } }, {});
+  ok('26 (S2): a Staff seat on a studio’s own site can’t download everything, with or without the home on record', r.status === 403, String(r.status));
 }
 
 const passed = results.filter(Boolean).length;

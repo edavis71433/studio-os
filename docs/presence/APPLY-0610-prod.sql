@@ -23,6 +23,10 @@
 --  be its home, set it by hand:
 --    update public.presence_agencies set home_site_id = '<site id>' where id = '<studio id>';
 --
+--  Read both checks BEFORE the deploy (review of PR 711, S9): until this pack has run, the code can't tell a
+--  home and the database rules aren't there. A site on a client list, its own studio's included, gets no home:
+--  the second check lists an Owner's own site on a list; it needs to come off the list before it can be one.
+--
 --  If the deploy went first: nothing breaks. The code reads the column only when it is there, and
 --  guesses the home as before until it is.
 --
@@ -58,15 +62,15 @@ drop trigger if exists presence_agency_clients_not_a_home on public.presence_age
 create trigger presence_agency_clients_not_a_home before insert or update of site_id, agency_id on public.presence_agency_clients
   for each row execute function public.presence_agency_clients_not_a_home();
 
--- wall 2: a site on another studio's client list never becomes a home
+-- wall 2: a site on any studio's client list, its own studio's included, never becomes a home (review of PR 711, M2)
 create or replace function public.presence_agencies_home_not_a_client() returns trigger
   language plpgsql security definer set search_path = public
   as $$
 begin
   if new.home_site_id is not null and exists (
-    select 1 from public.presence_agency_clients c where c.site_id = new.home_site_id and c.agency_id <> new.id
+    select 1 from public.presence_agency_clients c where c.site_id = new.home_site_id
   ) then
-    raise exception 'presence_client_not_a_home: site % is on another studio''s client list, so it can''t be a studio''s own site', new.home_site_id
+    raise exception 'presence_client_not_a_home: site % is on a studio''s client list, so it can''t be a studio''s own site', new.home_site_id
       using errcode = '23514';
   end if;
   return new;
@@ -106,12 +110,10 @@ from one_site
 where a.id = one_site.agency_id
   and one_site.site_id in (select site_id from not_shared)
   and a.home_site_id is null
-  and not exists (select 1 from public.presence_agency_clients c where c.site_id = one_site.site_id and c.agency_id <> a.id)
+  and not exists (select 1 from public.presence_agency_clients c where c.site_id = one_site.site_id)
   and not exists (select 1 from public.presence_agencies x where x.home_site_id = one_site.site_id);
 
 notify pgrst, 'reload schema';
-
-select public.presence_ledger_note(610, 'studio_home_site');
 
 -- ── check (read only): each studio, its home, and whether anything clashes ──
 select a.name as studio, a.status, a.home_site_id,
@@ -126,3 +128,13 @@ select a.name as studio, a.status, a.home_site_id,
        ) end as first_owner_sites_when_no_home
 from public.presence_agencies a
 order by a.created_at;
+
+-- ── check (read only): an Owner's own site that is on a client list gets no home until it comes off the list ──
+select a.name as studio, c.site_id as listed_site, (c.agency_id = a.id) as on_its_own_list, c.status as link_status
+from public.presence_agency_clients c
+  join public.presence_sites s on s.id = c.site_id
+  join public.clients cl on cl.id = s.client_id
+  join public.presence_agency_members m on lower(trim(m.email)) = lower(trim(coalesce(cl.email, ''))) and m.role = 'owner' and m.status = 'active'
+  join public.presence_agencies a on a.id = m.agency_id;
+
+select public.presence_ledger_note(610, 'studio_home_site');

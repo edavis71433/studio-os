@@ -159,6 +159,18 @@ const studioOf = (r) => r.body?.data?.agency;
   ok('17: removed from a team, that studio is refused at once in this worker, and their own still opens', rm.status === 200 && pineTab.status === 403 && pineTab.body?.error === 'studio_denied' && oakTab.status === 200 && studioOf(oakTab) === 'Oak Studio', JSON.stringify([rm.status, pineTab, oakTab.status]));
 }
 
+// ═══ review of PR 711, M3: a failed read is not "not on that team"; an expired sign-in is a sign-in to renew ═══
+{
+  reset();
+  db.failMethod.set('presence_agency_members', 'GET');
+  const r = await call('jwt-sam', '/agency/me', { studio: AG_A });
+  db.failMethod.delete('presence_agency_members');
+  ok('18 (M3): a failed membership read answers 502 read_failed, so the tab keeps its studio', r.status === 502 && r.body?.error === 'read_failed', JSON.stringify(r));
+  const expired = await call('jwt-expired', '/agency/me', { studio: AG_A });
+  const site = await call('jwt-expired', '/portal/context', { studio: AG_A });
+  ok('19 (M3): an expired sign-in with a studio picked gets 401, never studio_denied', expired.status === 401 && site.status === 401, JSON.stringify([expired, site]));
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ ONE STUDIO PER REQUEST (builder 784a): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 Deno.exit(passed === results.length ? 0 : 1);

@@ -66,7 +66,8 @@ async function isStudioOwner(jwt: string, principal: Principal): Promise<boolean
   if (principal.member) return false;
   if (principal.kind === 'staff') return principal.role === 'owner' || principal.role === 'admin';
   if (principal.kind !== 'client') return false;
-  try { const m = await studioMember({ jwt, studioWant: principal.studioWant }); return !m || m.role === 'owner'; } catch { return false; }
+  // review of PR 711 (S7): a read that failed throws, and refuses; only a clean "no studio" is the business's own owner
+  try { const m = await studioMember({ jwt, studioWant: principal.studioWant }, { stopOnFail: true }); return !m || m.role === 'owner'; } catch { return false; }
 }
 /** Only the owner switches AI help, and only from the studio's own Settings, never from
  *  inside a client. */

@@ -3,8 +3,8 @@
 -- live on one site, its home. It was guessed on every request from the studio's oldest Owner's sign-in
 -- (lib/studio_home.ts); now the studio's row names it. reports/people-access-plan-2026-12-13.md, 2.2.
 --   1. presence_agencies.home_site_id, unique: one home per studio, one studio per home
---   2. the two walls: a studio's home never goes on a studio's client list, and a site on another
---      studio's client list never becomes a home. A studio that could open another studio's book as a
+--   2. the two walls: a studio's home never goes on a studio's client list, and a site on any studio's
+--      client list, its own studio's included, never becomes a home. A studio that could open another studio's book as a
 --      client would read every one of that studio's clients.
 --   3. filled in for each studio whose first active Owner's sign-in owns exactly one site (the rule the
 --      code used, lib/studio_home.ts firstOwnerSites: their contact, or their address on the business);
@@ -38,15 +38,15 @@ drop trigger if exists presence_agency_clients_not_a_home on public.presence_age
 create trigger presence_agency_clients_not_a_home before insert or update of site_id, agency_id on public.presence_agency_clients
   for each row execute function public.presence_agency_clients_not_a_home();
 
--- wall 2: a site on another studio's client list never becomes a home
+-- wall 2: a site on any studio's client list, its own studio's included, never becomes a home (review of PR 711, M2)
 create or replace function public.presence_agencies_home_not_a_client() returns trigger
   language plpgsql security definer set search_path = public
   as $$
 begin
   if new.home_site_id is not null and exists (
-    select 1 from public.presence_agency_clients c where c.site_id = new.home_site_id and c.agency_id <> new.id
+    select 1 from public.presence_agency_clients c where c.site_id = new.home_site_id
   ) then
-    raise exception 'presence_client_not_a_home: site % is on another studio''s client list, so it can''t be a studio''s own site', new.home_site_id
+    raise exception 'presence_client_not_a_home: site % is on a studio''s client list, so it can''t be a studio''s own site', new.home_site_id
       using errcode = '23514';
   end if;
   return new;
@@ -86,7 +86,7 @@ from one_site
 where a.id = one_site.agency_id
   and one_site.site_id in (select site_id from not_shared)
   and a.home_site_id is null
-  and not exists (select 1 from public.presence_agency_clients c where c.site_id = one_site.site_id and c.agency_id <> a.id)
+  and not exists (select 1 from public.presence_agency_clients c where c.site_id = one_site.site_id)
   and not exists (select 1 from public.presence_agencies x where x.home_site_id = one_site.site_id);
 
 notify pgrst, 'reload schema';

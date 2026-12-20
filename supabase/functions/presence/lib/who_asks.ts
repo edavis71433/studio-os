@@ -25,7 +25,7 @@
 import type { Principal } from '../../_shared/auth.ts';
 import { authEpoch, WHO_ASKS_TTL_MS } from '../../_shared/auth.ts';
 import { resolveSiteOrStop, SITE_COLS, type SiteRow } from './site.ts';
-import { svc, mustRows, asUser } from './db.ts';
+import { svc, mustRows, asUser, ReadFailed } from './db.ts';
 import { studioMember } from '../agency/auth.ts';
 import { homeSeatRole } from './site_roles.ts';
 import { resolveScopedSite, recordScopedVisit, type AuditCtx } from './scope.ts';
@@ -68,11 +68,13 @@ async function lookupSeat(jwt: string, principal: Principal, scopeAsked: string 
   // as before: their own business, else their oldest seat.
   let homeMine: SiteRow | null = null;
   if (principal.studioWant !== 'none' && (principal.kind === 'client' || principal.kind === 'staff')) {
-    const mate = await studioMember(principal).catch(() => null);
+    // review of PR 711 (M4): a membership read that failed stops the request (502), never "no studio"
+    const mate = await studioMember(principal, { stopOnFail: true });
     const homeId = mate?.home_site_id || null;
     if (mate && homeId && (!scopeReq || scopeReq === homeId)) {
-      // the owner of record: their own sign-in owns the home under the row rules (RLS), read by its id
-      homeMine = mustRows<SiteRow>(await asUser(jwt, `presence_sites?id=eq.${homeId}&select=${SITE_COLS}&limit=1`), 'your studio’s own site').find((r) => r && r.id === homeId) || null;
+      // the owner of record: their own sign-in owns the home under the row rules (RLS), read by its id; review of
+      // PR 711 (S1): that is the owner's path only while they are an Owner of the studio, else their role's seat
+      if (mate.role === 'owner') homeMine = mustRows<SiteRow>(await asUser(jwt, `presence_sites?id=eq.${homeId}&select=${SITE_COLS}&limit=1`), 'your studio’s own site').find((r) => r && r.id === homeId) || null;
       const role = homeSeatRole(mate.role);
       if (homeMine) scopeReq = null;
       else if (role) {
@@ -110,6 +112,22 @@ async function lookupSeat(jwt: string, principal: Principal, scopeAsked: string 
     // platform staff operate as the owner already.
     if (!site && (principal.userId || principal.email)) {
       try { seated = await resolveMemberSite(principal); } catch { /* fail closed to no_site */ }
+    }
+  }
+  // Review of PR 711 (S1): a site found as the caller's own (the row rules) that is a studio's home opens as its owner
+  // only for an active Owner of that studio; anyone else, a demoted or removed owner of record say, gets their team
+  // role's seat there, or nothing. Before APPLY-0610 a home can't be told, and nothing changes.
+  if (site && !seated && !scope && !homeMine) {
+    const { studioOfHome } = await import('./studio_home.ts');
+    const h = await studioOfHome(site.id);
+    if (!h.ok) throw new ReadFailed('your studio’s own site');
+    if (h.studio) {
+      const mine = await studioMember({ jwt, studioWant: h.studio.id }, { stopOnFail: true });   // their membership of that studio
+      if (!mine || mine.role !== 'owner') {
+        const role = mine ? homeSeatRole(mine.role) : null;
+        if (!role) return { ok: false, status: 403, error: 'not_on_team', message: `This is ${h.studio.name}’s own site. It opens for its Owners, Admins and Account managers, and you’re not one of them now.`, scoped: false, reason: 'not_on_team' };
+        seated = { site, member: { site_id: site.id, role, can_publish: false, via: 'studio' } };
+      }
     }
   }
   let member: Seat['member'] = null;

@@ -205,10 +205,12 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   {
     const want = studioWant(req.headers.get('x-dds-studio'));
     const jwt = req.headers.get('x-dds-user-jwt') || '';
-    if (want && jwt && (principal.kind === 'client' || principal.kind === 'staff' || principal.kind === 'public')) {
-      if (want === 'bad') return json({ error: 'studio_denied', message: 'That studio couldn’t be opened. Pick it again from Switch studio.' }, 403, cors);
+    // review of PR 711 (M3): only a sign-in that is good gets here (an expired one is 'public', and meets the 401
+    // below); a read that failed throws ReadFailed, answered 502 read_failed, so the tab keeps its studio
+    if (want && jwt && (principal.kind === 'client' || principal.kind === 'staff')) {
+      if (want === 'bad') return json({ error: 'studio_denied', message: 'That studio couldn’t be opened.' }, 403, cors);
       if (want !== 'none') {
-        const chosen = await resolveAgencyMember(jwt, want);
+        const chosen = await resolveAgencyMember(jwt, want, { stopOnFail: true });
         if (!chosen) return json({ error: 'studio_denied', message: 'You’re not on that studio’s team any more, so it can’t be opened. Your own opens instead.' }, 403, cors);
         principal.studio = { agency_id: chosen.agency_id, member_id: chosen.member_id, role: chosen.role, home_site_id: chosen.home_site_id };
       }

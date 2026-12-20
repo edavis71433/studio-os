@@ -23,8 +23,6 @@
 --  Covers: supabase/migrations/0611_studio_last_used.sql
 -- ===========================================================================
 
-alter table public.presence_agency_members drop column if exists last_seen_at;
-
 alter table public.presence_agency_members add column if not exists last_seen_at timestamptz;
 comment on column public.presence_agency_members.last_seen_at is
   'Builder 784a (Dec 2026): when this membership was last used, at most hourly. With nothing picked, a sign-in opens their own studio, then the last used, then the oldest.';
@@ -32,8 +30,8 @@ create index if not exists presence_agency_members_user_active on public.presenc
 
 notify pgrst, 'reload schema';
 
-select public.presence_ledger_note(611, 'studio_last_used');
-
 -- ── check (read only): the column is there, and how many people work in more than one studio ──
 select (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'presence_agency_members' and column_name = 'last_seen_at') as has_last_seen_at,
        (select count(*) from (select user_id from public.presence_agency_members where status = 'active' and user_id is not null group by user_id having count(*) > 1) t) as people_in_two_or_more_studios;
+
+select public.presence_ledger_note(611, 'studio_last_used');

@@ -149,6 +149,41 @@ ok('1: the seat each studio role gives on the home', typeof homeSeatRole === 'fu
   ok('18: …and another studio’s home lists its own team, never this one', c.status === 200 && (c.body?.studio_team || []).every((t) => /oak\.example$/.test(t.email)), JSON.stringify(c.body?.studio_team));
 }
 
+// ═══ review of PR 711 ═══
+{ // M4: a membership read that fails stops the request; it never carries on in their own shop
+  reset();
+  db.failMethod.set('presence_agency_members', 'GET');
+  const r = await call('jwt-am', '/portal/context');
+  db.failMethod.delete('presence_agency_members');
+  ok('19 (M4): a failed membership read answers 502, never the Account manager’s own shop', r.status === 502 && r.body?.error === 'read_failed', JSON.stringify([r.status, r.body?.error, ctx(r).site_role]));
+}
+{ // S1: the owner of record opens the home as its owner only while an Owner of the studio
+  reset();
+  const me = db.tables.presence_agency_members.find((m) => m.email === 'owner@pine.example');
+  me.role = 'designer'; forgetAgencyMembers();
+  const asDesigner = await call('jwt-owner', '/sales/deals');
+  me.role = 'account_manager'; forgetAgencyMembers(); forgetSeats();
+  const asAm = await call('jwt-owner', '/sales/deals');
+  const del = await call('jwt-owner', `/sales/deals/${DEAL_A}`, { method: 'DELETE' });
+  me.status = 'revoked'; forgetAgencyMembers(); forgetSeats();
+  const gone = await call('jwt-owner', '/sales/deals');
+  ok('20 (S1): the owner of record made a Designer reaches nothing of the home', asDesigner.status === 403 && asDesigner.body?.error === 'not_on_team', JSON.stringify([asDesigner.status, asDesigner.body?.error]));
+  ok('21 (S1): …made an Account manager, works there as Staff: no delete', asAm.status === 200 && deals(asAm).includes(DEAL_A) && del.status === 403 && db.tables.presence_deals.find((d) => d.id === DEAL_A).deleted_at === null, JSON.stringify([asAm.status, del.status]));
+  ok('22 (S1): …removed from the team, the home is closed to them', gone.status === 403 && gone.body?.error === 'not_on_team', JSON.stringify([gone.status, gone.body?.error]));
+}
+{ // S8: the bookkeeper's export of the home's books is for Owners and Admins
+  reset();
+  const am = await call('jwt-am', '/sales/export/accounting');
+  ok('23 (S8): an Account manager can’t download the studio’s books for a bookkeeper either', am.status === 403, JSON.stringify([am.status, am.body?.error]));
+}
+{ // S6: a teammate with no business of their own against the client portal's own reads
+  reset();
+  const proj = await call('jwt-des', '/client/projects');
+  const feed = await call('jwt-des', '/portal/feed');
+  const supFeed = await call('jwt-sup', '/portal/feed');
+  ok('24 (S6): a Designer or Support with no business reaches no client portal reads', [proj, feed, supFeed].every((r) => r.status === 404 && r.body?.error === 'no_site'), JSON.stringify([proj.status, feed.status, supFeed.status]));
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ TEAMMATES REACH THE HOME BY ROLE (builder 783d): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 Deno.exit(passed === results.length ? 0 : 1);

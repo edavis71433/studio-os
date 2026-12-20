@@ -61,6 +61,13 @@ export async function handleAccountingExport(req: Request, site: SiteRow, princi
   if (role && (!isSiteRole(role) || !siteCan(role, 'export') || !siteCan(role, 'view_all'))) {
     return json({ error: 'forbidden', message: 'The export for your bookkeeper is for the studio’s owner.' }, 403, cors);
   }
+  // Review of PR 711 (S8): on a studio's own site the books are every client's, so as with Download everything
+  // (decision 4), only an Owner or Admin (a Co-owner seat there) downloads them. A check that can't be read refuses.
+  if (role && role !== 'business_owner') {
+    const { studioHomeOf } = await import('../lib/studio_home.ts');
+    const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
+    if (!h.ok || h.studio) return json({ error: 'forbidden', message: 'The bookkeeper’s export of the studio’s own books is for its Owners and Admins.' }, 403, cors);
+  }
   const u = new URL(req.url);
   const today = callerToday(u.searchParams.get('today'), new Date().toISOString());
   const tzo = Math.max(-840, Math.min(840, Math.trunc(Number(u.searchParams.get('tzo')) || 0)));

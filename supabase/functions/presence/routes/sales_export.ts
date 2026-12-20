@@ -205,8 +205,9 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   // Owner or Admin (a Co-owner seat there) downloads everything; a Staff seat, by role or given, doesn't. A check
   // that can't be read refuses.
   if (role && role !== 'business_owner') {
-    const { studioOfHome } = await import('../lib/studio_home.ts');
-    const h = await studioOfHome(site.id).catch(() => ({ ok: false as const }));
+    // review of PR 711 (S2): the home on record, else the guess for a studio with none, as the other gates read it
+    const { studioHomeOf } = await import('../lib/studio_home.ts');
+    const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
     if (!h.ok || h.studio) return new Response(JSON.stringify({ error: 'forbidden', message: 'Downloading everything from the studio’s own site is for its Owners and Admins.' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
   const id = site.id;
