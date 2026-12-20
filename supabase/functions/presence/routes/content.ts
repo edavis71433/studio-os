@@ -32,6 +32,8 @@ import { OPEN_STAGES } from '../lib/sales_lifecycle.ts';
 import { GOOGLE_TAG_RE, META_PIXEL_RE } from '../lib/ad_tags.ts';
 import { cleanMailing, mailingLooksFull } from '../lib/mailing_address.ts';   // builder item 531
 import { isHeroLayout } from '../lib/template_openings.ts';
+import { cleanFooterLinks, cleanPrivacyUrl, oneLine, ownParagraphs, FOOTER_LINE_MAX, PRIVACY_WORDS_MAX } from '../lib/footer_words.ts';   // builder item 529
+import { hostedName } from '../lib/site.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
@@ -78,7 +80,9 @@ function clean(s: string): string {
   return out.trim();
 }
 
-type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true };
+type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing' | 'footer_words'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true;
+  /** builder item 529: which of the footer and privacy words this is (lib/footer_words.ts) */
+  words?: 'line' | 'links' | 'privacy' | 'privacy_url' };
 // Item 72: a JSON field's limits. Without them a 40 MB pages list was stored and then re-read
 // on every load, preview, publish, hash and sweep. The size is the saved text's length; the
 // shape checks only what every reader assumes (a list of objects, an object), never a
@@ -207,6 +211,10 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   sections_hidden: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 200 } }, sections_order: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 200 } },
   footer_hours: { kind: 'bool' }, footer_social: { kind: 'bool' },
   footer_columns: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 3 } },   // builder item 622 (0401): made safe at publish, lib/footer_columns.ts
+  // builder item 529 (0645): the footer's own line and links, the privacy page's own words, and the owner's own privacy
+  // page elsewhere, each checked here with a sentence that says what to change (lib/footer_words.ts)
+  footer_line: { kind: 'footer_words', words: 'line' }, footer_links: { kind: 'footer_words', words: 'links' },
+  privacy_words: { kind: 'footer_words', words: 'privacy' }, privacy_url: { kind: 'footer_words', words: 'privacy_url' },
   // Phase SD: search visibility as human questions
   pages_noindex: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 200 } }, page_seo: { kind: 'json', json: { bytes: 256 * KB, shape: 'object' } },
   // Phase T-BLOCKS: structured content blocks (validated + capped at serialize time)
@@ -265,6 +273,16 @@ function validateFields(payload: Record<string, unknown>, spec: Record<string, F
       const m = cleanMailing(v);
       if (m && !mailingLooksFull(m)) { errors.push({ field: key, plain: true, message: 'Add the street address or P.O. box, with the town, state and ZIP.' }); continue; }
       cleanBody[key] = m || null; fields.push(key); continue;
+    }
+    // builder item 529: the footer's own line and links and the privacy page's own words, in plain sentences
+    if (rule.kind === 'footer_words') {
+      if (rule.words === 'links') { const r = cleanFooterLinks(v); if (r.problem) { errors.push({ field: key, plain: true, message: r.problem }); continue; } cleanBody[key] = r.links; fields.push(key); continue; }
+      if (rule.words === 'privacy_url') { const r = cleanPrivacyUrl(v); if (r.problem) { errors.push({ field: key, plain: true, message: r.problem }); continue; } cleanBody[key] = r.url; fields.push(key); continue; }
+      if (v !== null && v !== undefined && typeof v !== 'string') { errors.push({ field: key, plain: true, message: 'That couldn’t be read. Nothing was changed.' }); continue; }
+      const text = rule.words === 'line' ? oneLine(v) : ownParagraphs(v);
+      const max = rule.words === 'line' ? FOOTER_LINE_MAX : PRIVACY_WORDS_MAX;
+      if (text.length > max) { errors.push({ field: key, plain: true, message: rule.words === 'line' ? `Your footer line is ${text.length} characters. Keep it to ${max}, about one line.` : `Your own words for the privacy page are ${text.length.toLocaleString('en-US')} characters. Keep them to ${max.toLocaleString('en-US')}.` }); continue; }
+      cleanBody[key] = text; fields.push(key); continue;
     }
     if (rule.kind === 'int') { const n = Number(v); if (!Number.isFinite(n)) { errors.push({ field: key, message: `${key} must be a number.` }); continue; } const t = Math.trunc(n); if ((rule.min !== undefined && t < rule.min) || (rule.max !== undefined && t > rule.max)) { errors.push({ field: key, message: `${key} must be between ${rule.min ?? '…'} and ${rule.max ?? '…'}.` }); continue; } cleanBody[key] = t; fields.push(key); continue; }
     if (rule.kind === 'uuid') { if (v === null || v === '') { cleanBody[key] = null; fields.push(key); continue; } if (!UUID_RE.test(String(v))) { errors.push({ field: key, message: `${key} isn’t a valid reference.` }); continue; } cleanBody[key] = v; fields.push(key); continue; }
@@ -583,10 +601,12 @@ const TOOLS_SETTINGS_COLS = 'outside_tools';
 const REMINDER_WORDS_SETTINGS_COLS = 'invoice_reminder_before_message,invoice_reminder_due_message,invoice_reminder_after_message,invoice_reminder_again_message';
 // The 0401 column (builder item 622: up to three titled columns of links in the footer).
 const FOOTER_SETTINGS_COLS = 'footer_columns';
+// The 0645 columns (builder item 529: the footer's own line and links, the privacy page's own words and page).
+const FOOTER_WORDS_SETTINGS_COLS = 'footer_line,footer_links,privacy_words,privacy_url';
 // Newest apply pack first. A database without a pack's columns 400s the widened select,
 // so a read or a save steps down one pack at a time; Settings never goes dark ahead of one.
 // (0255's column sits right after 0184's: it is only ever in the location's read, which holds no icon or invoice column, so it steps down first there all the same)
-const OPTIONAL_SETTINGS_COLS = [REMINDER_WORDS_SETTINGS_COLS, HOURS_SETTINGS_COLS, FOOTER_SETTINGS_COLS, TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
+const OPTIONAL_SETTINGS_COLS = [FOOTER_WORDS_SETTINGS_COLS, REMINDER_WORDS_SETTINGS_COLS, HOURS_SETTINGS_COLS, FOOTER_SETTINGS_COLS, TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
 function selectSteps(select: string): string[] {
   const out = [select];
   let s = select;
@@ -600,7 +620,7 @@ function selectSteps(select: string): string[] {
 const SETTINGS_CFG = {
   table: 'presence_settings', entityType: 'settings', noun: 'site settings', fields: SETTINGS_FIELDS,
   select: 'site_id,category_order,cover_media_id,logo_media_id,og_media_id,announcement_text,announcement_url,announcement_expires_at,industry_key,google_site_verification,bing_site_verification,hero_layout,nav_style,sections_hidden,sections_order,footer_hours,footer_social,pages_noindex,page_seo,blocks,pages,nav,updated_at'
-    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS + ',' + TOOLS_SETTINGS_COLS + ',' + FOOTER_SETTINGS_COLS + ',' + REMINDER_WORDS_SETTINGS_COLS,
+    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS + ',' + TOOLS_SETTINGS_COLS + ',' + FOOTER_SETTINGS_COLS + ',' + REMINDER_WORDS_SETTINGS_COLS + ',' + FOOTER_WORDS_SETTINGS_COLS,
   conflict: 'site_id', summary: 'Updated site settings',
 } as const;
 
@@ -709,6 +729,11 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
   // comes (lib/section_lock.ts); the studio itself and platform staff are never stopped.
   // Builder item 554: only the studio names the outside tools a site may show; each is added to the site's
   // safety rule. Saved made safe (lib/outside_tools.ts), so the list the editor reads back is the one that counts.
+  // builder item 529: an own privacy page "on another website" that is this website is one of its own pages
+  if (payload && typeof payload.privacy_url === 'string' && payload.privacy_url.trim()) {
+    const r = cleanPrivacyUrl(payload.privacy_url, [site.custom_domain, `${hostedName(site.id)}.netlify.app`]);
+    if (r.problem) return json({ error: 'validation_failed', message: r.problem, fields: [{ field: 'privacy_url', message: r.problem }] }, 422, cors);
+  }
   if (payload && 'outside_tools' in payload) {
     if (publishActorKind(principal) === 'client') return json({ error: 'forbidden', message: 'Your studio names the outside tools this site may show. Ask them to add one.' }, 403, cors);
     payload.outside_tools = normalizeTools(payload.outside_tools);

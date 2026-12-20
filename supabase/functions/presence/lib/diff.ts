@@ -335,6 +335,11 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   // ── the menu and how pages show on Google ──
   if (!jeq(ds.nav || [], ls.nav || [])) out.push({ section: 'site', sentence: 'Your menu changes.' });
   if (!jeq(ds.footer?.columns || [], ls.footer?.columns || [])) out.push({ section: 'site', sentence: (ds.footer?.columns || []).length ? 'The links in your footer change.' : 'The links in your footer are taken off.' });   // builder item 622
+  // builder item 529: the footer's own line and links, and the privacy page's own words or own page
+  if ((ds.footer?.line || '') !== (ls.footer?.line || '')) out.push({ section: 'site', sentence: ds.footer?.line ? (ls.footer?.line ? 'The line of your own at the foot of every page changes.' : 'Every page’s footer shows a line of your own.') : 'The line of your own at the foot of every page is taken off.' });
+  if (!jeq(ds.footer?.links || [], ls.footer?.links || [])) out.push({ section: 'site', sentence: (ds.footer?.links || []).length ? 'The links beside Privacy and Accessibility in your footer change.' : 'The links beside Privacy and Accessibility in your footer are taken off.' });
+  if ((ds.privacy?.url || '') !== (ls.privacy?.url || '')) out.push({ section: 'site', sentence: ds.privacy?.url ? 'Your footer’s Privacy link opens your own privacy page, and ours is no longer published.' : 'Your footer’s Privacy link opens the privacy page we write for you again.' });
+  if ((ds.privacy?.words || '') !== (ls.privacy?.words || '')) out.push({ section: 'site', sentence: ds.privacy?.words ? (ls.privacy?.words ? 'Your own words on the privacy page change.' : 'Your privacy page adds your own words under ours.') : 'Your own words come off the privacy page.' });
   if (!jeq([...(ds.pages_noindex || [])].sort(), [...(ls.pages_noindex || [])].sort())) out.push({ section: 'site', sentence: 'Which pages show on Google changes.' });
   if (!jeq(sortedKeys(ds.page_seo || {}), sortedKeys(ls.page_seo || {}))) out.push({ section: 'site', sentence: 'How your pages read on Google changes.' });
 

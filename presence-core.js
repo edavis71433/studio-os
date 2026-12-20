@@ -1777,6 +1777,240 @@ $("visitSwitch").addEventListener("change", async () => {
     toast(nice(err), true);
   }
 });
+// ── Builder item 529: the footer's own line and links, and the privacy page's own words or own page ──
+// One card in Business details, shown once the database keeps them (0645: the settings read names
+// footer_line), and never for a watched website. Each part saves as it's typed, like the rest of this
+// page, and reaches the live site with the next publish. The card draws the footer's last lines and the
+// end of the privacy page as the site will; "See it" opens the draft in Preview. An own page of this site
+// stands in for the privacy page the way the Pages card's Privacy and accessibility does (item 623); a
+// page on another website is privacy_url. The server checks every address again (lib/footer_words.ts).
+const FP_MAX = 3;
+const fpKnown = () => !!(S.settings && "footer_line" in S.settings);
+let FP_LINKS = null, FP_DIRTY = false, FP_OWN_OPEN = false;
+const FP_TIMERS = {};
+const fpOne = (v) => String(v || "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+const fpParas = (v) => String(v || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+// an address the site can link to: one of its pages, or https (the server's linkHref, which has the last word)
+const fpOwnPath = (v) => /^\/((?:[a-z0-9_-]+\/)*[a-z0-9_-]+\/?)?(#[a-z0-9_-]{1,60})?$/i.test(String(v || "").trim());
+function fpHttps(v) {
+  const t = String(v || "").trim();
+  if (!/^https:\/\//i.test(t) || /[\s"'<>`\\^{}|]/.test(t) || t.length > 500) return false;
+  try { const u = new URL(t); return u.protocol === "https:" && !u.username && !u.password && /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*[a-z0-9]$/i.test(u.hostname); } catch (_) { return false; }
+}
+const fpLinkOk = (v) => fpOwnPath(v) || fpHttps(v);
+// as the server keeps it: a page's address in lower case with its last slash ("/Terms" is "/terms/")
+function fpNorm(v) {
+  const t = String(v || "").trim(), m = /^\/((?:[a-z0-9_-]+\/)*[a-z0-9_-]+\/?)?(#[a-z0-9_-]{1,60})?$/i.exec(t);
+  if (m) return ("/" + (m[1] ? m[1].replace(/\/?$/, "/") : "")).toLowerCase() + (m[2] || "").toLowerCase();
+  return fpHttps(t) ? "https://" + t.slice(8) : t;
+}
+// "example.com/terms" is meant as https://example.com/terms
+const fpGuess = (v) => { const t = String(v || "").trim(); return t && !/^[a-z][a-z0-9+.-]*:/i.test(t) && !t.startsWith("/") && /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(t) ? "https://" + t : t; };
+function fpTargets() {
+  const out = [["/", "Home"]];
+  hbStandardPages().forEach((p) => { if (p.key !== "home") out.push([p.path, p.title]); });
+  dcPagesArr().forEach((p) => { if (p && p.slug && p.access !== "private" && !dcCompanionKey(p.slug)) out.push(["/" + p.slug + "/", p.title || p.slug]); });
+  return out;
+}
+function fpPrivState() {
+  const url = String((S.settings && S.settings.privacy_url) || "");
+  const page = dcPagesArr().find((p) => p && p.serves === "privacy" && !p.access);
+  return url ? { own: true, url } : page ? { own: true, slug: page.slug, title: page.title || page.slug } : { own: false };
+}
+function renderFootPrivacy() {
+  const card = $("footPrivacy"); if (!card) return;
+  card.hidden = !!(S.site && S.site.edition === "monitor") || !fpKnown();
+  if (card.hidden) return;
+  const s = S.settings || {};
+  if (document.activeElement !== $("f-footer_line")) $("f-footer_line").value = s.footer_line || "";
+  if (document.activeElement !== $("f-privacy_words")) $("f-privacy_words").value = s.privacy_words || "";
+  if (!FP_LINKS || !FP_DIRTY) FP_LINKS = (Array.isArray(s.footer_links) ? s.footer_links : []).map((l) => ({ label: String((l && l.label) || ""), href: String((l && l.href) || ""), other: false }));
+  paintFpLinks(); paintFpPriv(); paintFpPreview();
+}
+function fpErr(id, msg) { const n = $(id); if (!n) return; n.textContent = msg || ""; n.hidden = !msg; }
+function paintFpLinks() {
+  const host = $("fpLinks"); host.textContent = "";
+  const targets = fpTargets(), own = new Set(targets.map((t) => t[0]));
+  FP_LINKS.forEach((l, n) => {
+    const row = el("div", "fp-link"); row.dataset.n = String(n);
+    const words = el("input", "fp-words"); words.type = "text"; words.maxLength = 40; words.value = l.label; words.placeholder = "Words, like Terms";
+    words.setAttribute("aria-label", "Link " + (n + 1) + ", its words");
+    const to = el("select", "fp-to"); to.setAttribute("aria-label", "Link " + (n + 1) + " goes to");
+    targets.forEach(([href, name]) => { const o = el("option", null, name); o.value = href; to.appendChild(o); });
+    const elsewhere = el("option", null, "A page on another website…"); elsewhere.value = ""; to.appendChild(elsewhere);
+    const url = el("input", "fp-url"); url.type = "url"; url.maxLength = 500; url.placeholder = "https://"; url.setAttribute("aria-label", "Link " + (n + 1) + ", its address");
+    const mine = !l.other && (!l.href || own.has(l.href));
+    if (mine && !l.href) l.href = "/";
+    to.value = mine ? l.href : ""; url.value = mine ? "" : l.href; url.hidden = mine;
+    words.addEventListener("input", () => { l.label = words.value; fpLinksQueue(800, true); });
+    to.addEventListener("change", () => {
+      if (to.value) { l.href = to.value; l.other = false; url.hidden = true; fpLinksQueue(0, false); }
+      else { l.other = true; l.href = url.value.trim(); url.hidden = false; url.focus(); }
+    });
+    url.addEventListener("input", () => { l.href = url.value.trim(); fpLinksQueue(800, true); });
+    url.addEventListener("change", () => { const g = fpGuess(url.value); if (g !== url.value.trim()) { url.value = g; l.href = g; } fpLinksQueue(0, false); });
+    const rm = el("button", "biz-rm fp-rm", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove link " + (n + 1) + (l.label.trim() ? ", " + l.label.trim() : ""));
+    rm.addEventListener("click", () => { FP_LINKS.splice(n, 1); paintFpLinks(); fpLinksQueue(0, false); const next = $("fpLinks").querySelector(".fp-words") || $("fpAddLink"); if (next) next.focus(); });
+    row.append(words, to, url, rm);
+    host.appendChild(row);
+  });
+  $("fpAddLink").hidden = FP_LINKS.length >= FP_MAX;
+}
+// typing: a save from a pause in typing, which says nothing about an address not finished yet
+function fpLinksQueue(delay, typing) {
+  FP_DIRTY = true; whisper("save-footpriv", "unsaved"); paintFpPreview();
+  clearTimeout(FP_TIMERS.links); FP_TIMERS.links = setTimeout(() => fpSaveLinks(typing), delay);
+}
+async function fpSaveLinks(typing) {
+  clearTimeout(FP_TIMERS.links);
+  const rows = FP_LINKS.map((l) => ({ label: fpOne(l.label), href: fpNorm(fpGuess(l.href)) }));
+  const done = rows.filter((l) => l.label && l.href);
+  // a row still being filled in waits for its words and its address; one going somewhere the site can't link says so
+  const bad = done.find((l) => !fpLinkOk(l.href));
+  if (bad) { if (!typing) fpErr("fpLinksErr", "“" + bad.label + "” can’t go to that address. Pick one of your pages, or use an address that starts with https://."); whisper("save-footpriv", "unsaved"); return; }
+  fpErr("fpLinksErr", "");
+  const saved = Array.isArray(S.settings && S.settings.footer_links) ? S.settings.footer_links : [];
+  if (JSON.stringify(done) === JSON.stringify(saved.map((l) => ({ label: l.label, href: l.href })))) { FP_DIRTY = done.length !== rows.length; whisper("save-footpriv", FP_DIRTY ? "unsaved" : ""); return; }
+  saveLanded("settings:footer_links");
+  whisper("save-footpriv", "saving"); whisper("topWhisper", "saving");
+  try {
+    await settingsPut({ footer_links: done.length ? done : null });
+    FP_DIRTY = done.length !== rows.length;
+    whisper("save-footpriv", FP_DIRTY ? "unsaved" : "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); paintFpPreview();
+  } catch (err) {
+    // builder item 442: a refusal has nothing to send again ("Not saved"); anything else waits for Try again
+    const refused = !!(err && err.status === 422);
+    whisper("save-footpriv", refused ? "notsent" : "failed"); whisper("topWhisper", refused ? "notsent" : "failed"); fpErr("fpLinksErr", nice(err));
+    if (!refused) saveWaits("settings:footer_links", () => fpSaveLinks(false));
+  }
+}
+function fpTextQueue(field) {
+  whisper("save-footpriv", "unsaved"); paintFpPreview();
+  clearTimeout(FP_TIMERS[field]); FP_TIMERS[field] = setTimeout(() => fpSaveText(field), 800);
+}
+async function fpSaveText(field) {
+  clearTimeout(FP_TIMERS[field]);
+  const box = $(field === "footer_line" ? "f-footer_line" : "f-privacy_words");
+  const v = field === "footer_line" ? fpOne(box.value) : fpParas(box.value);
+  if (v === String((S.settings && S.settings[field]) || "")) { whisper("save-footpriv", ""); return; }
+  saveLanded("settings:" + field);
+  whisper("save-footpriv", "saving"); whisper("topWhisper", "saving");
+  try { await settingsPut({ [field]: v }); whisper("save-footpriv", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); paintFpPreview(); }
+  catch (err) {
+    const refused = !!(err && err.status === 422);   // builder item 442: a refusal has nothing to send again
+    whisper("save-footpriv", refused ? "notsent" : "failed"); whisper("topWhisper", refused ? "notsent" : "failed"); toast(nice(err), true);
+    if (!refused) saveWaits("settings:" + field, () => fpSaveText(field));
+  }
+}
+$("f-footer_line").addEventListener("input", () => fpTextQueue("footer_line"));
+$("f-footer_line").addEventListener("change", () => fpSaveText("footer_line"));
+$("f-privacy_words").addEventListener("input", () => fpTextQueue("privacy_words"));
+$("f-privacy_words").addEventListener("change", () => fpSaveText("privacy_words"));
+$("fpAddLink").addEventListener("click", () => {
+  if (FP_LINKS.length >= FP_MAX) return;
+  FP_LINKS.push({ label: "", href: "/", other: false }); FP_DIRTY = true; paintFpLinks(); paintFpPreview();
+  const w = $("fpLinks").querySelectorAll(".fp-words"); if (w.length) w[w.length - 1].focus();
+});
+// the privacy page: the written one (with their words under it), or theirs, one of the site's pages or elsewhere
+function paintFpPriv() {
+  const st = fpPrivState(), own = st.own || FP_OWN_OPEN;
+  document.querySelectorAll('#footPrivacy input[name="fpPriv"]').forEach((r) => { r.checked = r.value === (own ? "own" : "ours"); });
+  $("fpOurs").hidden = own; $("fpOwn").hidden = !own;
+  const pick = $("fpOwnPick"); pick.textContent = "";
+  const first = el("option", null, "Choose where it is"); first.value = ""; pick.appendChild(first);
+  dcPagesArr().filter((p) => p && p.slug && !p.access && !dcCompanionKey(p.slug) && p.serves !== "accessibility")
+    .forEach((p) => { const o = el("option", null, "My page “" + (p.title || p.slug) + "”"); o.value = "page:" + p.slug; pick.appendChild(o); });
+  const away = el("option", null, "A page on another website"); away.value = "url"; pick.appendChild(away);
+  const urlOpen = !!st.url || pick.dataset.want === "url";
+  pick.value = st.slug ? "page:" + st.slug : urlOpen ? "url" : "";
+  $("fpOwnUrlF").hidden = pick.value !== "url";
+  if (document.activeElement !== $("fpOwnUrl")) $("fpOwnUrl").value = st.url || "";
+}
+// One write: the page that stands in for /privacy/ (or none) and the address elsewhere (or none). A refusal
+// of an address is said under its box (the server's sentence: on this very website, say), anything else as a toast.
+function fpSetPrivacy(slug, url) {
+  return pgTurn(async () => {
+    if (!(await dcSavePendingEdits())) return false;
+    saveLanded("settings:privacy");
+    whisper("save-footpriv", "saving"); whisper("topWhisper", "saving");
+    try {
+      await settingsPut(() => {
+        const body = { privacy_url: url || "" };
+        const pages = dcPagesArr();
+        if (pages.some((x) => (slug && x.slug === slug) ? x.serves !== "privacy" : x.serves === "privacy")) body.pages = pages.map((x) => { const nx = { ...x }; if (slug && x.slug === slug) nx.serves = "privacy"; else if (nx.serves === "privacy") delete nx.serves; return nx; });
+        return body;
+      });
+      whisper("save-footpriv", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh();
+      if (typeof renderPagesBar === "function") renderPagesBar();
+      return true;
+    } catch (err) {
+      const refused = !!(err && err.status === 422);   // builder item 442: a refusal has nothing to send again
+      whisper("save-footpriv", refused ? "notsent" : "failed"); whisper("topWhisper", refused ? "notsent" : "failed");
+      if (url && refused) fpErr("fpOwnErr", nice(err)); else toast(nice(err), true);
+      if (!refused) saveWaits("settings:privacy", () => fpSetPrivacy(slug, url));
+      return false;
+    }
+    finally { paintFpPriv(); paintFpPreview(); }
+  });
+}
+$("footPrivacy").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t && t.name === "fpPriv") {
+    if (t.value === "own") { FP_OWN_OPEN = true; paintFpPriv(); paintFpPreview(); $("fpOwnPick").focus(); return; }
+    FP_OWN_OPEN = false; $("fpOwnPick").dataset.want = ""; fpErr("fpOwnErr", "");
+    if (fpPrivState().own) fpSetPrivacy("", ""); else { paintFpPriv(); paintFpPreview(); }
+  }
+});
+$("fpOwnPick").addEventListener("change", () => {
+  const v = $("fpOwnPick").value;
+  $("fpOwnPick").dataset.want = v === "url" ? "url" : "";
+  fpErr("fpOwnErr", "");
+  if (v.startsWith("page:")) { fpSetPrivacy(v.slice(5), ""); return; }
+  $("fpOwnUrlF").hidden = v !== "url";
+  if (v === "url") $("fpOwnUrl").focus();
+});
+async function fpSaveOwnUrl() {
+  const box = $("fpOwnUrl"), g = fpGuess(box.value);
+  if (g !== box.value.trim()) box.value = g;
+  if (!g) { fpErr("fpOwnErr", ""); return; }
+  if (!fpHttps(g)) { fpErr("fpOwnErr", "Your page’s address has to start with https://, like https://example.com/privacy."); return; }
+  fpErr("fpOwnErr", "");
+  if (g === String((S.settings && S.settings.privacy_url) || "") && !fpPrivState().slug) return;
+  await fpSetPrivacy("", g);
+}
+$("fpOwnUrl").addEventListener("change", fpSaveOwnUrl);
+$("fpOwnUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); fpSaveOwnUrl(); } });
+// how the footer and the privacy page's end will look, from what's typed (the live site's year is the publish's)
+function paintFpPreview() {
+  const card = $("footPrivacy"); if (!card || card.hidden) return;
+  const i = S.identity || {}, name = fpOne(i.business_name) || "Your business";
+  const foot = $("fpPrevFoot"); foot.textContent = "";
+  const line = fpOne($("f-footer_line").value);
+  if (line) foot.appendChild(el("p", "fp-foot-line", line));
+  const row = el("p", "fp-foot-row"); row.appendChild(el("span", null, "© " + new Date().getFullYear() + " " + name));
+  const links = el("span", "fp-foot-links");
+  ["Privacy", "Accessibility"].concat((FP_LINKS || []).filter((l) => fpOne(l.label) && fpLinkOk(fpGuess(l.href))).map((l) => fpOne(l.label)))
+    .forEach((t, k) => { if (k) links.appendChild(document.createTextNode(" · ")); links.appendChild(el("span", "fp-foot-a", t)); });
+  row.appendChild(links); foot.appendChild(row);
+  const page = $("fpPrevPriv"); page.textContent = "";
+  const st = fpPrivState(), see = $("fpSeePriv");
+  if (st.url) { page.appendChild(el("p", "fp-page-own", "Your footer’s Privacy link opens your page at " + st.url + ". We don’t publish ours.")); see.textContent = "Open your page"; return; }
+  see.textContent = "See the whole page";
+  if (st.slug) { page.appendChild(el("p", "fp-page-own", "Your page “" + st.title + "” shows at /privacy/, where your footer’s Privacy link goes. We don’t publish ours.")); return; }
+  page.appendChild(el("p", "fp-page-h", "Your choices"));
+  page.appendChild(el("p", "fp-page-p", "If you’ve sent us a message and would like to see, correct, or delete it, contact us using the details above and we’ll take care of it."));
+  const words = fpParas($("f-privacy_words").value);
+  if (!words) { page.appendChild(el("p", "fp-page-none", "Your own words show here, under ours, once you add them.")); return; }
+  page.appendChild(el("p", "fp-page-h", "Our own words"));
+  // a long text shows its start here; See the whole page shows all of it
+  (words.length > 700 ? words.slice(0, 700).replace(/\s+\S*$/, "") + " …" : words).split("\n\n").forEach((para) => { const p = el("p", "fp-page-p"); para.split("\n").forEach((ln, k) => { if (k) p.appendChild(el("br")); p.appendChild(document.createTextNode(ln)); }); page.appendChild(p); });
+}
+$("fpSeeFoot").addEventListener("click", () => { PV.page = "/"; openPreview("draft"); });
+$("fpSeePriv").addEventListener("click", () => {
+  const st = fpPrivState();
+  if (st.url) { window.open(st.url, "_blank", "noopener"); return; }
+  PV.page = "/privacy/"; openPreview("draft");
+});
 // List item 175: one switch for AI assistants. Off, the next publish asks the known AI
 // crawlers to stay out in robots.txt; Google and Bing search are not affected.
 function renderAiCrawlSwitch() {
@@ -9051,6 +9285,7 @@ function fillSingles() {
   if ($("f-gsv")) $("f-gsv").value = (S.settings && S.settings.google_site_verification) || "";
   if ($("f-bsv")) $("f-bsv").value = (S.settings && S.settings.bing_site_verification) || "";
   renderVisitSwitch();
+  renderFootPrivacy();   // builder item 529
   renderAiCrawlSwitch();
   const l = S.location || {};
   [["f-address_line1","address_line1"],["f-city","city"],["f-region","region"],["f-postal_code","postal_code"],["f-locphone","phone"]]

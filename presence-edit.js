@@ -23,9 +23,11 @@ const LEGAL_NAMES = { privacy: "privacy page", accessibility: "accessibility pag
 function pgSetLegal(kind, slug) {
   return pgTurn(async () => {
     if (!(await dcSavePendingEdits())) return false;
-    const build = () => ({ pages: dcPagesArr().map((x) => { const nx = { ...x }; if (slug && x.slug === slug) nx.serves = kind; else if (nx.serves === kind) delete nx.serves; return nx; }) });
+    // builder item 529: for privacy, a page here (or the written one) also takes off an own page on another website
+    const build = () => ({ pages: dcPagesArr().map((x) => { const nx = { ...x }; if (slug && x.slug === slug) nx.serves = kind; else if (nx.serves === kind) delete nx.serves; return nx; }), ...(kind === "privacy" && S.settings && S.settings.privacy_url ? { privacy_url: "" } : {}) });
     try {
       await settingsPut(build); renderPagesBar(); scheduleChangesRefresh();
+      if (typeof renderFootPrivacy === "function") renderFootPrivacy();
       toast(slug ? "Your " + LEGAL_NAMES[kind] + " is now “" + ((dcPageObj(slug) || {}).title || slug) + "”. Publish to apply." : "Your " + LEGAL_NAMES[kind] + " is the one written for you again. Publish to apply.");
       return true;
     } catch (err) { toast(nice(err), true); return false; }
@@ -5767,6 +5769,8 @@ function pcHeadFoot() {
     box.appendChild(el("p", "pc-note", "Your address, phone, email, opening hours and social links, from your business details, with links to your privacy and accessibility pages."));
     const biz = el("button", "dc-modal-cancel", "Change the business details"); biz.type = "button"; biz.addEventListener("click", () => pcLeaveTo("business"));
     const a2 = el("div", "pc-acts"); a2.appendChild(biz); box.appendChild(a2);
+    // builder item 529: a line of the owner's own and up to three links beside Privacy and Accessibility, in Business details
+    if (S.settings && "footer_line" in S.settings) box.appendChild(el("p", "pc-note", "A line of your own, like a licence number, and up to three links beside Privacy and Accessibility are in Business details, under Footer and privacy."));
     // builder item 622: the footer's own columns of links, once the database keeps them (0401)
     if (S.settings && "footer_columns" in S.settings) {
       box.appendChild(el("h4", "pg-h", "Columns of links"));
@@ -5884,20 +5888,26 @@ function pcLegal() {
     pick.textContent = "";
     const own = dcPagesArr().filter((p) => p && p.slug && !p.access);
     [["privacy", "Privacy page", "/privacy/"], ["accessibility", "Accessibility page", "/accessibility/"]].forEach(([kind, title, at]) => {
-      const cur = (own.find((p) => p.serves === kind) || {}).slug || "";
+      // builder item 529: an own privacy page on another website, set in Business details, wins over both
+      const away = kind === "privacy" ? String((S.settings && S.settings.privacy_url) || "") : "";
+      const cur = away ? "" : (own.find((p) => p.serves === kind) || {}).slug || "";
       const free = own.filter((p) => !p.serves || p.serves === kind);   // a page stands in for one of the two, never both
       pick.appendChild(el("h4", "pg-h", title));
       const seg = el("div", "dc-seg pc-nf-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", title); seg.id = "pcLegalSeg-" + kind;
       [["", "Written for you"], ["own", "One of my pages"]].forEach(([v, name]) => {
-        const b = el("button", null, name); b.type = "button"; b.dataset.v = v || "written"; b.setAttribute("aria-pressed", String((cur ? "own" : "") === v));
+        const b = el("button", null, name); b.type = "button"; b.dataset.v = v || "written"; b.setAttribute("aria-pressed", String(!away && (cur ? "own" : "") === v));
         if (v && !free.length) { b.disabled = true; b.title = "Add a page of your own first"; }
-        b.addEventListener("click", async () => { if ((cur ? "own" : "") === v) return; if (await pgSetLegal(kind, v ? free[0].slug : "")) paint(); });
+        b.addEventListener("click", async () => { if (!away && (cur ? "own" : "") === v) return; if (await pgSetLegal(kind, v ? free[0].slug : "")) paint(); });
         seg.appendChild(b);
       });
       pick.appendChild(seg);
+      if (away) {
+        pick.appendChild(el("p", "pc-note", "Your footer’s Privacy link opens your own page on another website, " + away + ", and we don’t publish ours. Change it in Business details, under Footer and privacy."));
+        return;
+      }
       if (!cur) {
         pick.appendChild(el("p", "pc-note", kind === "privacy"
-          ? "Ours says what your site collects and why: the messages people send, the visit counter, and anything you add, like booking, a mailing list or ad tags. It changes by itself when your site does."
+          ? "Ours says what your site collects and why: the messages people send, the visit counter, and anything you add, like booking, a mailing list or ad tags. It changes by itself when your site does." + (S.settings && "privacy_words" in S.settings ? " You can add your own words under it in Business details, under Footer and privacy." : "")
           : "Ours says how your site is built to work for everyone, and how someone can tell you about a problem."));
         return;
       }

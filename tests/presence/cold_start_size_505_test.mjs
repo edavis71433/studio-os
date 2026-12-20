@@ -37,7 +37,12 @@
 // home, index.ts checks x-dds-studio once, and _shared/auth.ts signs a teammate with no business in. The studio-home
 // code itself (lib/studio_home.ts: the home on record, the studio-only frame, the team list) loads when first
 // needed. The figure is 5.38 MB, 7.5 kB over what loads.
-const MAX_COLD_START_BYTES = 5_380_000;
+// Dec 20, builder item 529 (the footer's own line and links, the privacy page's own words and own page): main
+// (a979e4c0) loads 5.378 MB; the branch 5.401 MB in 386 files. What grew, about 22.5 kB at every wake: lib/footer_words.ts
+// (14 kB: the address rule, the save's sentences, the publish check's), which the publish's snapshot, its check, the
+// privacy page and the settings save all read, so it can't wait until first needed, and their few lines each.
+// The figure is 5.405 MB, about 4.5 kB over.
+const MAX_COLD_START_BYTES = 5_405_000;
 const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts'];
 
 const results = [];

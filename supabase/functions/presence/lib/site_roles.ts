@@ -141,6 +141,9 @@ export const SETTINGS_CONTENT_FIELDS: ReadonlySet<string> = new Set([
   'message_bubble',   // builder item 514: the "Message us" button is content, like the pop-up
   'hero_layout', 'nav_style', 'sections_hidden', 'sections_order', 'footer_hours', 'footer_social',
   'footer_columns',   // builder item 622: the footer's columns of links are content, like the menu
+  // builder item 529: the footer's own line and links, and the privacy page's own words or own page, are the
+  // website's words like the business details (PUT /identity needs 'edit' too), so whoever edits those edits these
+  'footer_line', 'footer_links', 'privacy_words', 'privacy_url',
   'pages_noindex', 'page_seo', 'blocks', 'pages', 'nav',
   'post_categories', 'post_authors',   // builder list item 40: the blog's categories and authors are content
 ]);

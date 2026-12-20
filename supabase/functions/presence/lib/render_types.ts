@@ -96,7 +96,14 @@ export interface SnapshotContent {
     hero_layout?: string;
     nav_style?: string;
     sections?: { hidden: string[]; order: string[] };
-    footer?: { hours: boolean; social: boolean; columns?: Array<{ title: string; links: Array<{ label: string; href: string }> }> };   // columns: builder item 622
+    footer?: { hours: boolean; social: boolean; columns?: Array<{ title: string; links: Array<{ label: string; href: string }> }>;   // columns: builder item 622
+      /** Builder item 529 (0645): one line of the owner's own words and up to three links beside Privacy and
+       *  Accessibility, each only when set (lib/footer_words.ts). A link is as saved: drawing leaves out one it can't use. */
+      line?: string; links?: Array<{ label: string; href: string }> };
+    /** Builder item 529 (0645): the privacy page's own words, drawn under the written text, and the owner's own
+     *  privacy page on another website (https), which the footer's Privacy link then opens in its place. Absent
+     *  when neither is set, so the snapshot is unchanged. */
+    privacy?: { words?: string; url?: string };
     /** Builder item 749: the map drawn of the main address (lib/place_map.ts), for the Contact page and a Map section with no picture of its own. */
     place_map?: { image: MediaRef; address: string };
     /** Item 61: false when the owner turned the visit counter off. Absent means on:

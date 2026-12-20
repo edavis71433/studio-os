@@ -65,7 +65,8 @@ test.afterEach(async ({ page }) => {
 test.describe('Business details: where each field shows', () => {
   test('four cards, and a sentence under each field saying where it shows', async ({ page }) => {
     await open(page);
-    await expect(page.locator('#view-business .biz-card > h5.rune')).toHaveText([/About your business/, 'Contact', /Locations/, /Hours/, /Privacy/]);
+    // builder item 529: Footer and privacy sits between Hours and Privacy (shown once the database keeps its words, APPLY-0645)
+    await expect(page.locator('#view-business .biz-card > h5.rune')).toHaveText([/About your business/, 'Contact', /Locations/, /Hours/, /Footer and privacy/, /Privacy/]);
     await expect(page.locator('[data-shows="business_name"]')).toHaveText('Shows at the top of every page, in the browser tab, in Google results and on the emails you send.');
     await expect(page.locator('[data-shows="story"]')).toHaveText('Shows on your About page.');
     await expect(page.locator('[data-shows="address"]')).toContainText('Get directions');

@@ -32,6 +32,7 @@ import { normalizeAuthors, normalizeCategories, postExtras, type PostAuthor, typ
 import { secondLocationContent } from './second_location.ts';
 import { photoMark } from './photo_files.ts';
 import { normalizeFooterColumns } from './footer_columns.ts';   // builder item 622
+import { footerWordsOf, privacyChoiceOf } from './footer_words.ts';   // builder item 529
 
 export const CONTENT_CONTRACT_VERSION = 1;
 
@@ -518,7 +519,10 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       // Editable global nav — only present when the owner set one (absent = default nav).
       ...(customNav.length ? { nav: customNav } : {}),
       // builder item 622 (0401): the footer's columns of links, made safe, only when there are some
-      footer: { hours: settings.footer_hours !== false, social: settings.footer_social !== false, ...(normalizeFooterColumns(settings.footer_columns).length ? { columns: normalizeFooterColumns(settings.footer_columns) } : {}) },
+      // builder item 529 (0645): the owner's own line and links at the foot of every page, only when set
+      footer: { hours: settings.footer_hours !== false, social: settings.footer_social !== false, ...(normalizeFooterColumns(settings.footer_columns).length ? { columns: normalizeFooterColumns(settings.footer_columns) } : {}), ...footerWordsOf(settings) },
+      // builder item 529 (0645): the privacy page's own words and the owner's own privacy page elsewhere, only when set
+      ...(privacyChoiceOf(settings) ? { privacy: privacyChoiceOf(settings)! } : {}),
       // builder item 749: the map of the main address, when one is drawn for it as it is now
       ...((): { place_map?: { image: MediaRef; address: string } } => {
         let note: unknown = null; try { note = JSON.parse(String((rows.presence_sales_templates || [])[0]?.body || 'null')); } catch { /* none */ }

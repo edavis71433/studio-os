@@ -204,6 +204,32 @@
           <div class="field" style="margin-top:10px"><input type="text" id="f-closednote" aria-label="A short note for customers while you’re closed" placeholder="A short note for customers (optional)" maxlength="200" hidden></div>
           <div class="hint biz-hours-hint" data-shows="hours"></div>
           </section>
+          <!-- builder item 529: the footer's own line and links, and the privacy page's own words or the owner's own page,
+               with how they'll look; saved as typed, live with the next publish (presence-core.js renderFootPrivacy; shown once 0645 is in) -->
+          <section class="biz-card fp-card" id="footPrivacy" aria-labelledby="fpH" hidden>
+          <h5 class="rune" id="fpH">Footer and privacy <span class="biz-new">New</span> <span class="whisper" id="save-footpriv"></span></h5>
+          <div class="field"><label for="f-footer_line">A line of your own</label><input type="text" id="f-footer_line" maxlength="140" placeholder="e.g. Licensed and insured. CSLB #1012345" aria-describedby="fpLineHint"><div class="hint" id="fpLineHint">At the foot of every page, under your details: a licence number or a short disclaimer.</div></div>
+          <p class="fp-k" id="fpLinksH">Links in your footer</p>
+          <p class="hint" id="fpLinksHint">Up to three, beside Privacy and Accessibility. Each goes to one of your pages, or to a page on another website, like your terms.</p>
+          <div class="fp-links" id="fpLinks" role="group" aria-labelledby="fpLinksH" aria-describedby="fpLinksHint"></div>
+          <p class="fp-err" id="fpLinksErr" role="alert" hidden></p>
+          <button type="button" class="biz-add" id="fpAddLink">Add a link</button>
+          <div class="fp-prev" role="group" aria-labelledby="fpPrevK"><span class="fp-prev-k" id="fpPrevK">How your footer will look</span><div class="fp-foot" id="fpPrevFoot"></div><button type="button" class="quietact fp-see" id="fpSeeFoot">See it on your site</button></div>
+          <p class="fp-k" id="fpPrivH">Your privacy page</p>
+          <div class="biz-seg" role="radiogroup" aria-labelledby="fpPrivH">
+          <label><input type="radio" name="fpPriv" value="ours"> The one we write for you</label>
+          <label><input type="radio" name="fpPriv" value="own"> My own page</label>
+          </div>
+          <div id="fpOurs">
+          <div class="field"><label for="f-privacy_words">Your own words</label><textarea id="f-privacy_words" maxlength="4000" rows="4" aria-describedby="fpWordsHint"></textarea><div class="hint" id="fpWordsHint">Added under the privacy text we write for you, for anything your business must also say. It changes by itself when your site does; your words stay as you write them.</div></div>
+          </div>
+          <div id="fpOwn" hidden>
+          <div class="field"><label for="fpOwnPick">Where your page is</label><select id="fpOwnPick" aria-describedby="fpOwnHint"></select></div>
+          <div class="field" id="fpOwnUrlF" hidden><label for="fpOwnUrl">Its address</label><input type="url" id="fpOwnUrl" maxlength="500" placeholder="https://" aria-describedby="fpOwnErr"><p class="fp-err" id="fpOwnErr" role="alert" hidden></p></div>
+          <p class="hint" id="fpOwnHint">Your footer’s Privacy link goes to your page, and we don’t publish ours. Have a lawyer read it before you publish: it has to say what your site collects and why, and it doesn’t change by itself when you add a form, booking or ad tags.</p>
+          </div>
+          <div class="fp-prev" role="group" aria-labelledby="fpPrivPrevK"><span class="fp-prev-k" id="fpPrivPrevK">How your privacy page will end</span><div class="fp-page" id="fpPrevPriv"></div><button type="button" class="quietact fp-see" id="fpSeePriv">See the whole page</button></div>
+          </section>
           <section class="biz-card" id="privacyWrap" data-needs="configure">
           <h5 class="rune">Privacy <span class="whisper" id="save-privacy"></span></h5>
           <label class="closedrow" style="margin-top:var(--dds-s3,12px)"><input type="checkbox" id="visitSwitch" aria-describedby="visitHint"> Count visits to your site</label>
