@@ -225,6 +225,14 @@
     <p class="muted">Opening your workspace…</p>
   </div>
 
+  <!-- Builder 796: someone who is a studio's client and also works in a business here picks where to go -->
+  <div id="bizPanel" class="panel">
+    <h2 id="bizH">Where do you want to work?</h2>
+    <p class="muted">You work in more than one place here. Pick one; you can switch any time from the menu.</p>
+    <div role="list" aria-labelledby="bizH" id="bizList"></div>
+    <p class="muted"><a id="bizPortal" href="/portal.html" style="color:var(--p)">Or open your client portal</a></p>
+  </div>
+
   <!-- SIGNED IN, NO WORKSPACE CONNECTED (honest state — never a dead spinner) -->
   <div id="noWorkspace" class="panel">
     <h2>You're signed in ✓</h2>
@@ -272,7 +280,7 @@ if (typeof supabase !== "undefined") {
   sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'dds-portal-auth', persistSession: true, autoRefreshToken: true } });
 }
 var $ = function(id){ return document.getElementById(id); };
-function show(id){ ['loginPanel','codePanel','stepPanel','backOnPanel','routing','noWorkspace','resetSent'].forEach(function(p){ $(p).style.display = p===id ? 'block' : 'none'; }); $('main-door').classList.toggle('step2', id === 'stepPanel'); }
+function show(id){ ['loginPanel','codePanel','stepPanel','backOnPanel','routing','bizPanel','noWorkspace','resetSent'].forEach(function(p){ $(p).style.display = p===id ? 'block' : 'none'; }); $('main-door').classList.toggle('step2', id === 'stepPanel'); }
 function errIn(id, m){ var e=$(id); e.textContent=m; e.style.display='block'; }
 function clearErr(id){ var e=$(id); e.textContent=''; e.style.display='none'; }
 function err(m){ errIn('err', m); }
@@ -327,6 +335,15 @@ function landingFor(d, picked){
   if (!held && !studio) return land;
   return land + (land.indexOf('?') >= 0 ? '&' : '?') + 'client=' + encodeURIComponent(picked);
 }
+// Builder 796: the businesses this person works in, each opened from this door as itself (?client=), as Switch business does
+function pickBusiness(list){
+  var esc = function(x){ return String(x == null ? '' : x).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); };
+  $('bizList').innerHTML = list.map(function(b){
+    var role = b.role_words === 'Owner' ? 'You own it' : 'You’re ' + (b.role_words || 'on its team');
+    return '<a class="qbtn" role="listitem" style="display:block;text-align:left;margin:8px 0;border-radius:12px" href="/studio.html?client=' + encodeURIComponent(b.site_id) + '"><strong>' + esc(b.name) + '</strong><br><span class="muted">' + esc(role) + '</span></a>';
+  }).join('');
+  show('bizPanel');
+}
 async function route(token){
   show('routing');
   var networkTrouble = false;
@@ -353,6 +370,17 @@ async function route(token){
       var operatorCapable = d.is_agency || d.is_operator || (d.sees_full_workspace === true && !d.is_managed_client);
       if (d.landing === '/client.html' && operatorCapable) {
         landTo(onward(d.is_agency ? '/agency.html' : '/today.html')); return;
+      }
+      // Builder 796: a studio's client who also works in another business here (a seat on the studio's own site,
+      // say) would land on the client page, which keeps its sign-in apart and so asks them to sign in again.
+      // This is the studio door: open the one business they work in, or let them pick when there are several.
+      if (d.landing === '/client.html' && !picked) {
+        var work = (d.businesses || []).filter(function(b){ return b && !b.current && b.role && b.role !== 'client_reviewer'; });
+        if (work.length === 1) {
+          var w1 = await ask(work[0].site_id);
+          var wj = await w1.json().catch(function(){ return {}; });
+          if (w1.ok && wj && wj.data && wj.data.landing && wj.data.landing !== '/client.html') { landTo(onward(landingFor(wj.data, work[0].site_id))); return; }
+        } else if (work.length > 1) { pickBusiness(work); return; }
       }
       landTo(onward(landingFor(d, picked))); return;
     }
