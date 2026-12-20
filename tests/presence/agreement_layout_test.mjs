@@ -61,7 +61,7 @@ Client:         Corner Café
 
 // ═══ 2. the studio's own agreements lay out cleanly, every word kept ═══
 {
-  const pipe = read('pipeline.html');
+  const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   const m = pipe.match(/const DDS_AGREEMENT_LEGAL=`([\s\S]*?)`;/);
   ok('the studio agreement text was found', !!m);
   if (m) {
@@ -104,7 +104,7 @@ Client:         Corner Café
   ok('history: a decline says why', describeSystemEvent({ kind: 'proposal_decided', detail: { decision: 'declined', reason: 'timing', note: 'Spring?' } }) === 'Proposal declined — The timing: “Spring?”' && describeSystemEvent({ kind: 'proposal_decided', detail: { decision: 'declined' } }) === 'Proposal declined');
   ok('history: a signature names the countersigner', describeSystemEvent({ kind: 'contract_signed', detail: { signer: 'Sam Lee', countersigned_by: 'Alex Rivera' } }) === 'Agreement signed — Sam Lee, countersigned by Alex Rivera');
   ok('history: a question reads as one, cut at 140', describeSystemEvent({ kind: 'client_question', detail: { on: 'contract', text: 'Can we start in May?' } }) === 'They asked about the agreement: “Can we start in May?”' && describeSystemEvent({ kind: 'client_question', detail: { text: 'x'.repeat(200) } }).endsWith('…”'));
-  const pipe = read('pipeline.html');
+  const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   const src = (name) => { const mm = pipe.match(new RegExp('function ' + name + '\\([^)]*\\)\\{.*?\\n', 's')); return mm ? mm[0] : ''; };
   const mirror = new Function('DECLINE_REASONS', src('declineWords') + ';return declineWords;')(DECLINE_REASONS);
   ok('pipeline.html mirrors declineWords', [['timing', 'Spring'], ['price', ''], ['', 'x'], ['', '']].every(([r, n]) => mirror(r, n) === declineWords(r, n)));
@@ -143,7 +143,7 @@ Client:         Corner Café
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const sample = `PROJECT AGREEMENT\n\n1. SCOPE OF WORK\nWords.\n\n2. PAYMENT TERMS\n(a) one\nb) two\n- three\n• four\n\n11. Severability.  If any provision is held invalid, the rest stands.\n\nTHE SITE BUILD\nStudio:   Brightline Studio\r\nClient:   Corner Café\n\n3. The client pays within 14 days.`;
   ok('mirror: the same blocks as the server, the sample and the edges', [sample, '', null, 'Just words', '1. SCOPE\n\n(a) x', '\r\n\r\n'].every((b) => same(P.agreementBlocks(b), agreementBlocks(b))));
-  const pipe = read('pipeline.html');
+  const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   const start = pipe.indexOf('const DDS_AGREEMENT_LEGAL=`');
   const end = pipe.indexOf('\n', pipe.indexOf('Object.keys(DDS_AGREEMENT_PACKAGES).forEach'));
   const PK = new Function(pipe.slice(start, end) + '\nreturn DDS_AGREEMENT_PACKAGES;')();

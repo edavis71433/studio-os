@@ -120,7 +120,8 @@ test.describe('the deal page’s one filled button', () => {
     expect(w.unplanned).toEqual([]);
   });
 
-  test('a converted deal: Open their project and Resend welcome email are quiet, and Resend sends it again', async ({ page }) => {
+  // round ten (builder item 808): Convert emails nobody, so the button names what it sends: the portal invite
+  test('a converted deal: Open their project and Send the portal invite are quiet, and it sends the invite', async ({ page }) => {
     const converted = dealDetail({ stage: 'won', converted_client_id: 'c-larkspur', converted_site_id: WORKSPACE, created_project_id: PROJECT }, { contracts: [{ id: 'k-1', title: 'Service agreement', status: 'signed', signer_name: 'Jordan Ellis', signed_at: past(5), version: 1, terms_snapshot: null, body: 'Agreed.' }] });
     await installApp(page, { api: API(converted) });
     const w = await guardWrites(page, [{ method: 'POST', path: new RegExp(`^/sales/deals/${DEAL}/resend-invite$`), answer: (r) => r.fulfill(json({ data: { sent: true, email: 'jordan@larkspur.example' } })) }]);
@@ -129,12 +130,12 @@ test.describe('the deal page’s one filled button', () => {
     await expect(project).toHaveClass(/ghost/);
     await expect(project).toHaveAttribute('href', `/projects.html?project=${PROJECT}`);
     const resend = page.locator('#resendInvite');
-    await expect(resend).toHaveText('Resend welcome email');
+    await expect(resend).toHaveText('Send the portal invite');
     await expect(resend).toHaveClass(/ghost/);
     await expect(resend).toHaveAttribute('title', /jordan@larkspur\.example/);
     await resend.click();
     await expect.poll(() => w.sent.map((s) => s.path)).toEqual([`/sales/deals/${DEAL}/resend-invite`]);
-    await expect(page.locator('.dds-toast').filter({ hasText: 'Welcome email sent to jordan@larkspur.example' })).toBeVisible();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Portal invite sent to jordan@larkspur.example' })).toBeVisible();
     expect(w.unplanned).toEqual([]);
   });
 
@@ -143,7 +144,7 @@ test.describe('the deal page’s one filled button', () => {
     await installApp(page, { api: API(converted) });
     const w = await guardWrites(page, []);
     await openBilling(page);
-    await expect(page.locator('#dpanel-billing')).toContainText('There was no client email on this deal, so no sign-in invitation was sent');
+    await expect(page.locator('#dpanel-billing')).toContainText('They’re your customer, with their workspace. Converting emails nobody');
     await expect(page.locator('#resendInvite')).toHaveCount(0);
     expect(w.unplanned).toEqual([]);
   });

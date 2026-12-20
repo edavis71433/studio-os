@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Record — Studio OS</title>
+<title>Customer details — Studio OS</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="One client record — the whole relationship from first enquiry through delivery, in one place.">
 <link rel="stylesheet" href="/fonts/brand.css">
@@ -181,6 +181,27 @@
   .end-err{margin:4px 0 0;font-size:13px;color:var(--dds-bad,#b42318)}
   .statuschip.leaving,.statuschip.ended{background:var(--warn-soft,#fdf3dc);color:var(--warn,#7a5a12)}
   .statuschip.past{background:var(--line);color:var(--soft)}
+  /* round ten (builder item 807): Check and send, the agreement drafted here from the accepted proposal */
+  #conDlg{margin:auto;border:none;border-radius:20px;padding:0;width:min(760px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(26,13,64,.25)}
+  #conDlg::backdrop{background:rgba(23,21,34,.42)}
+  #conDlg form{padding:24px 24px 20px;display:flex;flex-direction:column;gap:10px}
+  #conDlg h2{margin:0;font-size:21px;font-weight:700}
+  #conDlg h2:focus{outline:none}
+  #conDlg .consub{margin:0;color:var(--soft);font-size:14.5px;line-height:1.5}
+  #conDlg label{font-size:13px;font-weight:600;color:var(--soft)}
+  #conDlg input,#conDlg textarea{font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--ink)}
+  #conDlg input{min-height:44px}
+  #conDlg textarea{min-height:46vh;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;line-height:1.55;resize:vertical}
+  #conDlg .conerr{color:var(--dds-bad,#b42318);font-size:13.5px;margin:0}
+  #conDlg .confoot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:6px}
+  #conDlg .confoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
+  @media (max-width:640px){#conDlg{width:100%;max-width:none;max-height:100dvh;border-radius:0}#conDlg .confoot .abtn{flex:1 1 100%}}
+  .brow.lit,tr.brow.lit td{background:var(--p-soft);transition:background var(--dds-t-base,200ms) var(--dds-ease,ease-out)}
+  .nx-mine-edit{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+  .nx-mine-edit label{flex:1 1 100%;font-size:13px;font-weight:600;color:var(--soft)}
+  .nx-mine-edit input{flex:1 1 260px;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px;background:var(--card);color:var(--ink)}
+  .nx-mine-edit button{min-height:44px;border-radius:999px;padding:0 16px;font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+  .nx-mine-edit button.primary{background:var(--p);color:#fff;border-color:var(--p)}
   #endDlg{margin:auto;border:none;border-radius:20px;padding:0;width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(26,13,64,.25)}
   #endDlg::backdrop{background:rgba(23,21,34,.42)}
   #endDlg form{padding:24px 24px 20px;display:flex;flex-direction:column;gap:10px}
@@ -663,8 +684,8 @@ const PIPELINE_GUIDANCE={
     todos:['Send the proposal','Confirm scope and budget','Set a decision date']},
   proposal:{tip:'Your proposal is with them — a gentle nudge often seals it.',action:'Follow up, then send the agreement once they say yes',
     todos:['Follow up on the proposal','Answer their questions','Send the agreement once they say yes']},
-  contract:{tip:'Agreement’s out — once they sign, they can pay right away.',action:'Get it signed, then request the deposit',
-    todos:['Follow up on the agreement','Request the deposit','Book the kickoff call']},
+  contract:{tip:'Agreement’s out — once they sign, they pay the deposit right away.',action:'Get it signed; the deposit invoice went with it',
+    todos:['Follow up on the agreement','Book the kickoff call','Collect content and access']},
   won:{tip:'They’re your customer now. Time to do great work.',action:'Open their project and kick things off',
     todos:['Open their project','Send the welcome + kickoff details','Collect content and access']},
   lost:{tip:'Not every deal fits — the door stays open for later.',action:'Keep the relationship warm; reopen if things change',
@@ -787,6 +808,8 @@ async function loadRecord(){
     if(q0.get('deal')||q0.get('project')){if(id.deal_id)to.set('deal',id.deal_id);if(id.project_id)to.set('project',id.project_id);}
     const t=q0.get('tab')||REC.default_tab||''; if(t)to.set('tab',t);
     if(q0.get('act'))to.set('act',q0.get('act'));
+    if(q0.get('next'))to.set('next',q0.get('next'));   // round ten: Home's and the Pipeline's way to the next step rides the hop too
+    if(q0.get('then'))to.set('then',q0.get('then'));   // builder item 810: a project's Wrap up link (?then=end) rides it too, or End our work together never opened
     location.replace(location.pathname+'?'+to.toString()); return;
   }
   const want=QP().get('tab');
@@ -857,10 +880,10 @@ function renderShell(){
       ${recWhoHtml()}
       <div id="actbar" class="actbar" role="toolbar" aria-label="Actions for this client"></div>
     </div>
+    <div id="pathwrap"></div>
     <div id="hlpanel"></div>
     <div id="custsteps"></div>
     <div id="ending"></div>
-    <div id="pathwrap"></div>
     <div class="body">
       <div class="col-main">
         <div id="aicardMain"></div>
@@ -912,7 +935,8 @@ function renderCustSteps(){
   const w=CUST.website, p=CUST.portal, o=CUST.offers||{}, biz=CUST.business_name||(REC&&REC.header&&REC.header.name)||'them';
   let web='';
   if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
-  else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.</p>${o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>'}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We keep the address so their search numbers can arrive. Nothing is published, and nobody is emailed.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
+  // round ten (builder item 812): when the next step card is Start building, it is the one button for their website
+  else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?`Start building, above, makes it when you tick it. Their name and business are already filled in.`:`Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.`}</p>${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?'':(o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>')}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We keep the address so their search numbers can arrive. Nothing is published, and nobody is emailed.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
   // builder item 522: Move this website here builds their new site here and keeps this address on file
   else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">Hosted elsewhere</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
   else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
@@ -1029,8 +1053,10 @@ function renderSummaryCards(){
     out.push(`<section class="card sc" aria-labelledby="sc-proj"><div class="sc-h"><h2 id="sc-proj">${esc(pj.name||'Project')}</h2>${pct!=null?`<b class="sc-pct">${pct}%</b>`:''}</div>${pct!=null?`<div class="sc-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>`:''}${sub?`<p class="muted sc-sub">${esc(sub)}</p>`:''}<button type="button" class="sc-link" data-sc="delivery">Open the project →</button></section>`);
   }
   if(d&&d.id){
-    const ch=STAGE_CHANCE[d.stage];
-    const rows=[['Value',fmtC(d.expected_value_cents)],['Stage',stageLabel(d.stage)],(ch!=null&&d.stage!=='won'&&d.stage!=='lost')?['Chance',ch+'%']:null,d.expected_close?['Closes',dueLabel(d.expected_close)]:null,SC_SOURCE[String(d.source||'').toLowerCase()]?['Came from',SC_SOURCE[String(d.source||'').toLowerCase()]]:null].filter(Boolean);
+    const ch=STAGE_CHANCE[d.stage], nx=nextJob();
+    // builder item 812: worth what it bills, never $0, and its step on the path rather than New lead
+    const step=nx&&nx.state!=='closed'?ddsDealPath.PATH_LABEL[nx.step]:'';
+    const rows=[['Value',fmtC(d.expected_value_cents||(nx&&nx.value_cents)||0)],step?['Step',step]:['Stage',stageLabel(d.stage)],(ch!=null&&d.stage!=='won'&&d.stage!=='lost'&&(!nx||['enquiry','proposal','agreement'].indexOf(nx.step)>=0))?['Chance',ch+'%']:null,d.expected_close?['Closes',dueLabel(d.expected_close)]:null,SC_SOURCE[String(d.source||'').toLowerCase()]?['Came from',SC_SOURCE[String(d.source||'').toLowerCase()]]:null].filter(Boolean);
     out.push(`<section class="card sc" aria-labelledby="sc-deal"><div class="sc-h"><h2 id="sc-deal">${esc(d.title||'The deal')}</h2></div><dl class="sc-dl">${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><button type="button" class="sc-link" data-sc="deal">Open the deal →</button></section>`);
   }
   host.innerHTML=out.join('');
@@ -1100,13 +1126,14 @@ function renderActions(){
   // drafted on an open deal, the headline act is "Send proposal & agreement" —
   // one email, one page. The per-document sends sit under More.
   const both=!!(d&&sendBothDocs());
+  const nx=nextJob();   // round ten: the next step card wears the page's one filled button
   if(ids.deal){
-    if(both)btns.push({id:'act-send-both',label:'Send proposal & agreement',primary:true,on:()=>openBilling('both')});
+    if(both)btns.push({id:'act-send-both',label:'Send proposal & agreement',primary:!nx,on:()=>openBilling('both')});
     // One filled button per record (experience review #4): the Path's next step
     // wears it, so Send invoice is outlined unless the Path has nothing to offer
     // (no forward step — a won, lost or terminal deal).
-    btns.push({id:'act-invoice',label:'Send invoice',primary:!both&&!pathHasAction(d),on:()=>openBilling('invoice')});
-    btns.push({id:'act-deposit',label:'Request deposit',on:()=>openBilling('deposit')});
+    btns.push({id:'act-invoice',label:'Send invoice',primary:!nx&&!both&&!pathHasAction(d),on:()=>openBilling('invoice')});
+    if(!liveDeposit())btns.push({id:'act-deposit',label:'Request deposit',on:()=>openBilling('deposit')});   // builder item 812: one already went out (with the agreement), so never a second
     const draft=d&&(DEAL.proposals||[]).find(p=>p.status==='draft');
     const stage=d&&d.stage;
     // stage-aware: a won deal never pushes an unsent proposal as the headline act
@@ -1125,6 +1152,16 @@ function renderActions(){
   if(ids.client&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-handover',label:'Hand-over pack',on:()=>openHandover()});
   // sales item 262: a customer who is leaving gets one list, begun with their last day (under More)
   if(CUST&&ENDING&&!ENDING.unavailable&&!ENDING.ending&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-end',label:'End our work together…',on:()=>openEndDialog()});
+  // round ten (builder item 807): moving the stage by hand, and the deal's own next step, are under More
+  if(nx&&d&&d.stage){
+    const st=String(d.stage), fwd=(BOARD_NEXT[st]||[])[0], back=(BOARD_NEXT[st]||[]).find(x=>x!=='lost'&&PATH_STEPS.indexOf(x)>=0&&PATH_STEPS.indexOf(x)<PATH_STEPS.indexOf(st));
+    if(fwd&&fwd!=='lost'&&PATH_STEPS.indexOf(fwd)>PATH_STEPS.indexOf(st))btns.push({id:'act-move',label:'Move to '+stageLabel(fwd),on:()=>moveStage(fwd,null)});
+    if(back)btns.push({id:'act-back',label:'Move back to '+stageLabel(back),on:async()=>{if(await ddsConfirm('Move this deal back to '+stageLabel(back)+'?',null,'Move back'))moveStage(back,null);}});
+    if(st==='lost')btns.push({id:'act-reopen',label:'Reopen the deal',on:()=>reopenDeal()});
+    // review S5: their agreement asks for a deposit and none is on the deal: the card requests it, and starting without one is here
+    if(nx.key==='deposit:missing'&&!d.converted_client_id)btns.push({id:'act-start',label:'Start building without a deposit',on:()=>startBuilding($('act-more'))});
+    btns.push({id:'act-mine',label:d.next_step?'Change your own next step':'Write your own next step',on:()=>{MINE_EDIT=true;renderPath();}});
+  }
   // builder item 241: a customer added by mistake can go (their website to the Trash or kept)
   if(CUST&&CUST.offers&&CUST.offers.delete)btns.push({id:'act-delete',label:'Delete customer…',danger:true,needs:'delete',on:()=>openDeleteCustomer()});
   // visual refresh: one filled verb, two quiet ones, the rest under "More"
@@ -1164,6 +1201,8 @@ function sendBothDocs(){
   const con=(DEAL.contracts||[]).find(k=>k.status==='draft');
   return (prop&&con)?{prop,con}:null;
 }
+// builder item 812: the deal's deposit invoice, open or paid (sending the agreement made it), when it has one
+function liveDeposit(){return ((DEAL&&DEAL.invoices)||[]).find(v=>v&&v.purpose==='deposit'&&!v.payment_for&&(v.status==='open'||v.status==='paid'))||null;}
 // Switch to Billing and open one of its inline forms (invoice · deposit ·
 // proposal:<id> · contract:<id> · both). The form opens once the tab has rendered.
 let BILLING_OPEN='';
@@ -1189,11 +1228,11 @@ async function loadPanels(){
   const ids=idParams(); const s=(REC&&REC.sections)||{};
   const jobs=[];
   if(s.overview)jobs.push(api('/crm/profile').then(r=>{if(r.ok)PROFILE=r.body.data||null;renderHighlights();renderDetailsCard();if(TAB==='details')showTab(TAB,true);}));
-  if(ids.deal){DEAL_READY=apiAg('/sales/deals/'+encodeURIComponent(ids.deal)).then(r=>{DEAL=r.ok?(r.body.data||null):{error:true};renderHighlights();renderPath();renderActions();renderSummaryCards();if(TAB==='deal'||TAB==='billing'||TAB==='files')showTab(TAB,true);});jobs.push(DEAL_READY);}
+  if(ids.deal){DEAL_READY=apiAg('/sales/deals/'+encodeURIComponent(ids.deal)).then(r=>{DEAL=r.ok?(r.body.data||null):{error:true};renderHighlights();renderPath();renderActions();renderSummaryCards();renderCustSteps();if(TAB==='deal'||TAB==='billing'||TAB==='files')showTab(TAB,true);});jobs.push(DEAL_READY);}
   if(ids.project)jobs.push(apiAg('/projects/'+encodeURIComponent(ids.project)).then(r=>{PROJ=r.ok?(r.body.data||null):{error:true};renderPath();renderHighlights();renderSummaryCards();if(TAB==='delivery'||TAB==='files')showTab(TAB,true);}));
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
   const cid=REC&&REC.identity&&REC.identity.client_id;
-  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();}));
+  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();if(!ids.deal){renderPath();renderHighlights();}}));
   if(cid&&!ownBusiness())jobs.push(loadEnding(cid));   // sales item 262
   jobs.push(loadActivity());
   await Promise.allSettled(jobs);
@@ -1230,7 +1269,9 @@ function renderHighlights(){
   const owed=DEAL&&DEAL.deal?openInv.reduce((a,b)=>a+(b.amount_cents||0),0):(hl.owed_cents||0);
   // the four states, one formula (item 2): the tile's sub-line names them
   const mb=moneyBuckets(inv,recTodayYmd());
-  const value=d.expected_value_cents||hl.value_cents; if(value)tiles.push({k:'Deal value',v:esc(fmtC(value)),ico:'value',tone:'',s:esc(d.stage?stageLabel(d.stage)+((STAGE_CHANCE[d.stage]!=null&&d.stage!=='won'&&d.stage!=='lost')?' · '+STAGE_CHANCE[d.stage]+'% chance':''):(d.title&&d.title!==((REC.header||{}).name||'')?d.title:''))});   // bold redesign: where it is and its chance (the title is the path's and the Deal tab's)
+  const nx=nextJob();
+  // builder item 812: a deal with an invoice on it is worth what it bills, never $0; and it reads its step on the path, not New lead
+  const value=d.expected_value_cents||(nx&&nx.value_cents)||hl.value_cents; if(value)tiles.push({k:'Deal value',v:esc(fmtC(value)),ico:'value',tone:'',s:esc(nx&&nx.step&&nx.state!=='closed'?'Step '+(ddsDealPath.PATH.indexOf(nx.step)+1)+' of 7: '+ddsDealPath.PATH_LABEL[nx.step]:d.stage?stageLabel(d.stage)+((STAGE_CHANCE[d.stage]!=null&&d.stage!=='won'&&d.stage!=='lost')?' · '+STAGE_CHANCE[d.stage]+'% chance':''):(d.title&&d.title!==((REC.header||{}).name||'')?d.title:''))});   // bold redesign: where it is and its chance (the title is the path's and the Deal tab's)
   // item 108 (J4): retainer payments are paid money too — counted, and named in the sub-line
   if(d.id){const last=paid.slice().sort((a,b)=>String(b.paid_at||'').localeCompare(String(a.paid_at||'')))[0]; const rp=retainerPaidNow();
     const lastSub=last?(last.title||'Payment')+(last.paid_at?' · '+atLabel(last.paid_at):''):'';
@@ -1243,7 +1284,7 @@ function renderHighlights(){
   // own "do next" (a won deal says "open their project", never a blank dash)
   const suggested=(d.id&&!ns&&d.stage)?guideNow(d.stage).action:'';
   // sales item 194: a suggestion is the step itself, in full, with "Suggested" small under it (it was the big word, the step cut off)
-  if(d.id||ns)tiles.push({k:'Next step',v:esc(ns||suggested||'—'),wrap:!!(ns||suggested),ico:'next',tone:'info',edit:!!d.id,s:(ns&&d.next_step_at)?esc(dueLabel(d.next_step_at)):(ns?'':(suggested?'Suggested, not set yet':'Set one'))});   // inline-editable when a real deal field backs it
+  if(!nx&&(d.id||ns))tiles.push({k:'Next step',v:esc(ns||suggested||'—'),wrap:!!(ns||suggested),ico:'next',tone:'info',edit:!!d.id,s:(ns&&d.next_step_at)?esc(dueLabel(d.next_step_at)):(ns?'':(suggested?'Suggested, not set yet':'Set one'))});   // inline-editable when a real deal field backs it
   // bold redesign: the fifth fact — when you last spoke (the deal's last contact). item 98 (B4): the
   // date comes BESIDE the deal in the deal read (as the Deal tab reads it), never inside the deal row,
   // so looking for it there said "Nothing logged yet" on every record
@@ -1279,7 +1320,7 @@ function renderHighlights(){
 function stageFact(stage,d,signed){
   const out=(stage!=='won'&&stage!=='lost')?proposalOutcome():null;
   if(out)return out.state==='declined'?{tip:'They declined your proposal.',action:'Revise it and send it again, or mark the deal not a fit.'}:{tip:'Your proposal expired before they answered.',action:'Revise it and send it again.'};
-  if(stage==='contract'&&signed&&!d.converted_client_id)return{tip:'They’ve signed.',action:'Convert them to a customer to start the project.'};
+  if(stage==='contract'&&signed&&!d.converted_client_id)return{tip:'They’ve signed.',action:'Start building: their project, and what else you tick.'};
   if(stage==='won'){
     const proj=(PROJ&&PROJ.project)||null, pct=Number(PROJ&&PROJ.progress&&PROJ.progress.pct)||0;
     if(proj&&proj.status==='complete')return{tip:'Their project is done.',action:'Check in with them, or ask for a review.'};
@@ -1322,6 +1363,7 @@ function pathHasAction(d){
 }
 function renderPath(){
   const host=$('pathwrap'); if(!host)return;
+  const nx=nextJob(); if(nx){renderJourney(host,nx);return;}   // round ten (builder item 807): the path and one next step
   const d=DEAL&&DEAL.deal; if(!d||!d.stage){host.innerHTML='';return;}
   const stage=String(d.stage);
   const signed=(DEAL.contracts||[]).some(c=>c.status==='signed');
@@ -1378,6 +1420,255 @@ function renderPath(){
   const bg=$('backGo'); if(bg)bg.addEventListener('click',()=>{const to=PENDING_BACK;PENDING_BACK='';moveStage(to,bg);});
   const bn=$('backNo'); if(bn)bn.addEventListener('click',()=>{PENDING_BACK='';renderPath();});
 }
+// ── Round ten (builder items 807 and 812, sales item 369): the client's path and their ONE next step ──
+// Eric, Dec 15: "i want this whole thing to be intuitive and have them not need help as much as
+// possible." Drawn in Figma (2:2, 2:233, 2:466): the path Enquiry, Proposal, Agreement, Deposit,
+// Build, Go live, Look after, and one button named for the job, which does it. The job comes from
+// the server (lib/next_step.ts, next_job on the deal read, or the customer read for a customer with
+// no deal), so this page, Pipeline's deal and Home's Needs you never disagree. The tips, the Next
+// step tile and the Invoices tab's "What's next" each said their own next step; they don't now.
+// Moving a stage by hand is under More. Sending is always the person's own press, with its confirm.
+// An older server sends no next_job: the stage bar and its note below stay, as before.
+function nextJob(){
+  if(idParams().deal)return (DEAL&&!DEAL.error&&DEAL.next_job)||null;   // a record with a deal waits for the deal's own
+  return (CUST&&CUST.next_job)||null;
+}
+let NEXT_SHOWN=false, MINE_EDIT=false;
+function renderJourney(host,n){
+  const d=(DEAL&&DEAL.deal)||null;
+  const typed=d?liveNextStep(d):'';
+  const mine=typed?{text:typed,when:d.next_step_at?dueLabel(d.next_step_at):''}:null;
+  const tipStage=n.note_stage&&STAGE_NOTES&&STAGE_NOTES[n.note_stage]?n.note_stage:'';
+  const tips=tipStage?`<details class="jtips" id="jtips"${NOTE_EDIT?' open':''}><summary>Tips for this step</summary>${ddsDealPath.noteHtml({stage:tipStage,label:stageLabel(tipStage),text:STAGE_NOTES[tipStage],mine:!!(STAGE_NOTES_CUSTOM&&STAGE_NOTES_CUSTOM[tipStage]),editing:NOTE_EDIT,bare:true,buttons:{save:'primary',cancel:''}})}</details>`:'';
+  const after=ddsDealPath.after({next:n});
+  host.innerHTML=ddsDealPath.journey({next:n,mine})
+    +(MINE_EDIT&&d?`<form class="nx-mine-edit" id="mineForm"><label for="mineText">Your own next step</label><input id="mineText" type="text" maxlength="200" value="${esc(d.next_step||'')}" placeholder="Call them Tuesday"><button type="submit" class="primary">Save</button><button type="button" id="mineNo">Cancel</button></form>`:'')
+    +(after||tips?`<div class="jrow${after&&tips?' two':''}">${after}${tips}</div>`:'');
+  const go=$('nxGo');
+  if(go)go.addEventListener('click',()=>doNext(go.getAttribute('data-act')||'',go.getAttribute('data-id')||'',go));
+  if(tipStage)wireStageNote(tipStage);
+  const mf=$('mineForm');
+  if(mf){const inp=$('mineText');inp.focus();
+    mf.addEventListener('submit',async(e)=>{e.preventDefault();const v=inp.value.trim();const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id),'PATCH',{next_step:v});if(r.ok){DEAL.deal=r.body.data||DEAL.deal;toast(v?'Saved.':'Cleared.');MINE_EDIT=false;renderPath();renderActions();}else toast((r.body&&r.body.message)||'Couldn’t save.','err');});
+    $('mineNo').addEventListener('click',()=>{MINE_EDIT=false;renderPath();});
+    inp.addEventListener('keydown',(e)=>{if(e.key==='Escape'){MINE_EDIT=false;renderPath();}});}
+  // Home's row (lib/next_step.ts nextHref) opens the page on its next step: once, then the address forgets it.
+  // The Pipeline's card (next=go) also presses it, for the jobs that open a box or a form here, which still
+  // ask before anything goes; an invoice send or a reminder waits for the person's own press.
+  const nq=QP().get('next');
+  if(!NEXT_SHOWN&&(nq==='1'||nq==='go')){NEXT_SHOWN=true;const q=QP();q.delete('next');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q.toString():''));
+    const c=$('jcard');if(c)c.scrollIntoView({block:'start'});if(go)go.focus({preventScroll:true});
+    const act=go?go.getAttribute('data-act')||'':'';
+    if(nq==='go'&&go&&['reply','write_proposal','write_agreement','send_agreement','send_proposal','send_both','start_building','see_proposal','see_agreement','see_invoice','monthly_care'].indexOf(act)>=0)setTimeout(()=>{if(go.isConnected)go.click();},60);}
+}
+// Each button does its job here, on the client's page.
+async function doNext(act,id,btn){
+  const d=(DEAL&&DEAL.deal)||null;
+  if(act==='reply'){focusComposer(canEmail()?'email':(hasPerson()?'logcall':'message'));return;}
+  if(act==='write_proposal'){await writeProposal(btn);return;}
+  if(act==='send_proposal'){await sendProposalNow(id,btn);return;}
+  if(act==='see_proposal'){seeRow(`[data-prop-row="${id}"]`);return;}
+  if(act==='revise_proposal'){await reviseProposal(id,btn);return;}
+  if(act==='write_agreement'||act==='send_agreement'){await checkAgreement(act,id,btn);return;}
+  if(act==='send_both'){await sendBothNow(btn);return;}
+  if(act==='see_agreement'){seeRow(`[data-con-row="${id}"]`);return;}
+  if(act==='see_invoice'){seeRow(`[data-inv-row="${id}"]`);return;}
+  if(act==='send_invoice'){await sendInvoiceNow(id,btn);return;}
+  if(act==='remind_invoice'){await remindInvoiceNow(id,btn);return;}
+  if(act==='request_deposit'){openBilling('deposit');return;}   // review S5: the deposit the agreement asks for
+  if(act==='start_building'){startBuilding(btn);return;}
+  if(act==='finish_site'){location.assign(id?'/presence.html?client='+encodeURIComponent(id):'/sites.html');return;}
+  if(act==='monthly_care'){const r=d&&d.retainer;if(r&&r.status&&r.status!=='canceled'){seeRow('#bRecurring');return;}openBilling('retainer');return;}   // a plan already set up: where it stands
+  if(act==='open_project'){if(id)location.assign(agHref('projects.html','project='+encodeURIComponent(id)));else if(availTabs().includes('delivery'))showTab('delivery');return;}
+  if(act==='open_trash'){location.assign('/sites.html#trash');return;}
+  if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)));   // a job this page doesn't know yet: the deal has it
+}
+// the Invoices tab, open on one row, which is lit for a moment
+function seeRow(sel){
+  if(TAB!=='billing')showTab('billing');
+  const tb=$('tabbody');
+  const find=()=>tb&&tb.querySelector(sel);
+  const show=(row)=>{row.scrollIntoView({block:'center'});row.classList.add('lit');setTimeout(()=>row.classList.remove('lit'),2400);const f=row.querySelector('button,a');if(f)f.focus({preventScroll:true});};
+  const row=find(); if(row){show(row);return;}
+  if(tb)tb.scrollIntoView({block:'start'});
+}
+// the sends, each with the confirm its own button asks (sales item 266), from wherever it is pressed
+const askSendOf=(what)=>{const c=(DEAL&&DEAL.contact)||(REC&&REC.header)||{};return window.ddsSendAsk?ddsSendAsk({name:c.person||c.name,email:c.email,what}):ddsConfirm('Send this to them?',null,'Send');};
+async function sendProposalNow(id,btn){
+  if(!(await askSendOf('proposal')))return;
+  if(btn)btn.disabled=true;const r=await billingSend('/sales/proposals/'+encodeURIComponent(id)+'/send','Proposal sent');
+  if(r)reloadDeal();else if(btn)btn.disabled=false;
+}
+async function sendBothNow(btn){
+  const both=sendBothDocs(); if(!both||!DEAL||!DEAL.deal)return;
+  const k=both.con;
+  if(typeof k.body==='string'&&/\[[^\]]{1,40}\]/.test(k.body)&&!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement still has fill-in blanks in square brackets.',yes:'Send as it stands',danger:true})))return;
+  if(!(await askSendOf('both')))return;
+  if(btn)btn.disabled=true;const r=await billingSend('/sales/deals/'+DEAL.deal.id+'/send','Proposal and agreement sent',{proposal_id:both.prop.id,contract_id:both.con.id});
+  if(r)reloadDeal();else if(btn)btn.disabled=false;
+}
+async function sendInvoiceNow(id,btn){   // as the invoice row's own Send: its press is the send
+  const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===id);
+  if(btn)btn.disabled=true;const r=await billingSend('/sales/invoices/'+encodeURIComponent(id)+'/send',v&&v.stripe_url?'Invoice re-sent':'Invoice sent');
+  if(r)reloadDeal();else if(btn)btn.disabled=false;
+}
+async function remindInvoiceNow(id,btn){
+  if(btn)btn.disabled=true;
+  const r=await apiAg('/sales/invoices/'+encodeURIComponent(id)+'/remind?today='+recTodayYmd(),'POST',{});
+  if(r.ok){const x=(r.body&&r.body.data)||{};toast('Reminder emailed to '+(x.to_first||'the client')+'.');}else toast((r.body&&r.body.message)||'The reminder didn’t go out.','err');
+  if(btn)btn.disabled=false;
+}
+// ── Check and send: the agreement, drafted on this page from the proposal they accepted (builder
+// item 807, sales item 369). The words come from agreement-kit.js, the one copy the Pipeline uses
+// too (sales item 277's agreement from the accepted proposal, its parts and plan wording, the
+// placeholders). Nothing is saved or sent until a press: Send runs the same four checks the
+// Pipeline runs, then asks who it goes to (sales item 266); Save as a draft only saves it.
+let KIT=null;
+function agreementKit(){
+  if(window.agreementFromProposal)return Promise.resolve(true);
+  if(KIT)return KIT;
+  KIT=new Promise((res)=>{const sc=document.createElement('script');sc.src='/agreement-kit.js';sc.onload=()=>res(!!window.agreementFromProposal);sc.onerror=()=>{KIT=null;res(false);};document.head.appendChild(sc);});
+  return KIT;
+}
+async function checkAgreement(act,id,btn){
+  const d=DEAL&&DEAL.deal; if(!d)return;
+  const label=btn?btn.textContent:'';
+  if(btn){btn.disabled=true;btn.textContent='Writing it…';}
+  const back=()=>{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=label;}};
+  if(!(await agreementKit())){back();toast('The agreement couldn’t be written just now. Check your connection and try again.','err');return;}
+  const props=DEAL.proposals||[], c=DEAL.contact||{};
+  // a draft to check and send; or (review S2) one written before they chose, which can't be sent and is written again
+  const draft=(DEAL.contracts||[]).find(k=>k.id===id&&k.status==='draft')||null;
+  const stale=!!(draft&&draft.waits&&draft.waits.error==='agreement_before_choice');
+  const acc=acceptedProposal(props);
+  let text='',title='';
+  if(draft&&typeof draft.body==='string'&&draft.body&&(act==='send_agreement'||stale)){text=draft.body;title=draft.title||'';}
+  else if(acc){
+    const biz=await apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
+    const plan=dealParts(props), T=propTotals(acc.line_items), recur=(T.meta||{}).recurring||null;
+    const raw=planIntoAgreement(plan?partsIntoAgreement(agreementFromProposal(acc),plan.parts,plan.total).text:agreementFromProposal(acc),recur,T.total).text;
+    text=fillDocPlaceholders(raw,docPlaceholderValues(dealForDocs(d,props),c,biz,undefined,docTz(DEAL)));
+    const who=String(c.name||d.title||'').trim(); title=who?'Service agreement — '+who:'Service agreement';
+  }
+  back();
+  if(!text){location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'&dtab=billing'));return;}   // nothing to write it from here: the deal's own editor
+  openConDlg({draft:text===(draft&&draft.body)?draft:null,stale:stale&&text===(draft&&draft.body),acc,text,title});
+}
+// Review S1: whether a deposit invoice goes with the agreement, from what the server will do (the deal read's
+// deposit_next for a saved draft after a corrected one) or the accepted price and its parts, never the words
+function depositWords(o){
+  const n=DEAL.deposit_next;
+  if(o.draft&&n&&n.contract_id===o.draft.id){
+    if(n.mint)return ' A deposit invoice for '+fmtC(n.amount_cents)+' goes with it.';
+    if(n.open)return ' The deposit invoice already open, '+fmtC(n.open.amount_cents)+', goes with it as it is.';
+    return '';
+  }
+  const once=o.acc?propTotals(o.acc.line_items).total:(Number(DEAL.deal&&DEAL.deal.expected_value_cents)||0);
+  const parts=dealParts(DEAL.proposals||[]);
+  if(!(once>0)||(parts&&parts.parts&&parts.parts[0]&&parts.parts[0].when!=='sign'))return '';
+  return ' The deposit invoice goes with it.';
+}
+function openConDlg(o){
+  const d=DEAL.deal, c=DEAL.contact||{};
+  let dlg=$('conDlg');
+  if(!dlg){dlg=document.createElement('dialog');dlg.id='conDlg';dlg.setAttribute('aria-labelledby','conH');document.body.appendChild(dlg);}
+  const when=o.acc&&o.acc.decided_at?' on '+atLabel(o.acc.decided_at):'';
+  const deposit=depositWords(o);
+  // a draft already saved is sent as it is (agreements have no edit); its words change by writing it again,
+  // which removes the never-sent draft first, as the Pipeline's Make it again does (sales item 269)
+  const fixed=!!o.draft;
+  dlg.innerHTML=`<form method="dialog" id="conForm"><h2 id="conH" tabindex="-1">Check the agreement</h2>
+    <p class="consub">${o.stale?'This draft was written before they chose, so it can’t be sent. Write it again from what they accepted.':fixed?'Your drafted agreement. Read it, then send it for their signature.'+esc(deposit):`Written from the proposal they accepted${esc(when)}. Read it and change any words, then send it for their signature.${esc(deposit)}`}</p>
+    <label for="conTitle">Title</label><input id="conTitle" maxlength="200" value="${esc(o.title)}"${fixed?' readonly':''}>
+    <label for="conText">The agreement</label><textarea id="conText" spellcheck="true"${fixed?' readonly':''}>${esc(o.text)}</textarea>
+    <p class="conerr" id="conErr" role="alert" hidden></p>
+    <div class="confoot"><button type="button" class="abtn" id="conNo">Cancel</button>${fixed?(o.acc?'<button type="button" class="abtn" data-needs="delete" id="conRemake">Write it again from the proposal</button>':''):'<button type="button" class="abtn" id="conSave">Save as a draft</button>'}${o.stale?'':'<button type="submit" class="abtn primary" id="conSend">Send for signature</button>'}</div></form>`;
+  const err=(m)=>{const e=$('conErr');e.textContent=m;e.hidden=false;};
+  const busy=(on)=>{['conSend','conSave','conNo','conRemake'].forEach(i=>{const b=$(i);if(b)b.disabled=on;});};
+  let made=false;   // review S3: a draft saved here is on the deal now, even when its send failed
+  dlg.addEventListener('close',()=>{if(made)reloadDeal();},{once:true});
+  // the draft that goes: the one already saved, else this one, saved now
+  const save=async()=>{
+    if(o.draft)return o.draft.id;
+    const title=($('conTitle').value||'').trim()||'Service agreement', text=$('conText').value||'';
+    if(!text.trim())throw new Error('Add the agreement’s words first.');
+    const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id)+'/contracts','POST',{title,body:text,proposal_id:o.acc?o.acc.id:undefined});
+    if(!r.ok||!r.body||!r.body.data||!r.body.data.id)throw new Error((r.body&&r.body.message)||'The agreement didn’t save just now. Nothing was sent.');
+    o.draft={id:r.body.data.id,body:text,title};made=true;
+    return r.body.data.id;
+  };
+  $('conNo').addEventListener('click',()=>dlg.close());
+  const sv=$('conSave'); if(sv)sv.addEventListener('click',async()=>{busy(true);$('conErr').hidden=true;
+    try{await save();dlg.close();toast('Agreement saved as a draft. Send it when you’re ready.');}
+    catch(x){err(x&&x.message?x.message:'That didn’t save.');busy(false);}});
+  const rm=$('conRemake'); if(rm)rm.addEventListener('click',async()=>{
+    if(!(await ddsConfirm({title:'Write it again from the proposal?',text:'This draft was never sent, so it is removed, and the agreement is written again from the proposal they accepted.',yes:'Write it again'})))return;
+    busy(true);$('conErr').hidden=true;
+    const r=await apiAg('/sales/contracts/'+encodeURIComponent(o.draft.id),'DELETE');
+    if(!r.ok){busy(false);err((r.body&&r.body.message)||'That draft couldn’t be removed just now. Nothing changed.');return;}
+    const gone=o.draft.id;dlg.close();DEAL.contracts=(DEAL.contracts||[]).filter(k=>k.id!==gone);
+    checkAgreement('write_agreement',o.acc.id,null);});
+  $('conForm').addEventListener('submit',async(e)=>{e.preventDefault();$('conErr').hidden=true;
+    const text=$('conText').value||'';
+    // the four checks the Pipeline's Save & send runs, in its order, then who it goes to
+    if(!(await confirmBlanks(text)))return err('Not sent. Fill in the blanks, then send it.');
+    if(!(await confirmMoneyBlanks(text)))return err('Not sent. Set the deal value in Details first.');
+    if(!(await confirmHalfAndHalf(text,dealParts(DEAL.proposals||[]))))return err('Not sent. Make the payment wording match the parts first.');
+    if(!(await confirmPriceMismatch(d,DEAL.proposals||[])))return err('Not sent. Make the deal’s value and the proposal agree first.');
+    // review M2: after an agreement was taken back, what sending this one does about its deposit (sales item 228)
+    if(o.draft&&!(await askCorrectedDeposit(DEAL.deposit_next,o.draft.id)))return err('Not sent. Nothing changed.');
+    if(!(await askSendOf('agreement')))return;
+    busy(true);
+    let cid='';try{cid=await save();}catch(x){err(x&&x.message?x.message:'That didn’t save. Nothing was sent.');busy(false);return;}
+    const r=await billingSend('/sales/contracts/'+encodeURIComponent(cid)+'/send','Agreement sent');
+    if(!r){busy(false);err('It’s saved as a draft, and it didn’t send. Try Send again.');return;}
+    made=true;dlg.close();
+  });
+  dlg.showModal();$('conH').focus();
+}
+// ── Start building (builder items 807 and 808): the one box, the same as Home's Add a customer and the
+// Inbox's Make customer (customer-add.js): a won deal becomes their customer with its project, then the
+// ticks, the invite (ticked when their email is known) and their website (New site opens for them).
+function startBuilding(btn){
+  const d=DEAL&&DEAL.deal, c=(DEAL&&DEAL.contact)||{}, hd=(REC&&REC.header)||{};
+  if(!window.ddsAddCustomer||!window.ddsAddCustomer.start){if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'#convert'));return;}
+  const w=CUST&&CUST.website, p=CUST&&CUST.portal;
+  const deal=!!(d&&!d.converted_client_id);
+  window.ddsAddCustomer.start({request:(m,path,b)=>apiAg(path,m,b),toast,back:btn,mode:deal?'deal':'customer',deal_id:d?d.id:'',
+    client_id:(d&&d.converted_client_id)||(CUST&&CUST.client_id)||'',name:hd.name||c.company||c.name||'',email:c.email||hd.email||(p&&p.email)||'',
+    // review S8: a customer whose read failed: what they already have is unknown, so the box offers nothing
+    has:deal?{}:(CUST?{website:!!(w&&(w.state==='ours'||w.state==='elsewhere')&&!w.in_trash),portal:!!(p&&p.state&&p.state!=='none')}:null),
+    // what changed is read again once the box is closed (a customer's record reads from their own address)
+    onClose:()=>{loadRecord();}});
+}
+// Write the proposal: the Pipeline's own Start a proposal box (deal-path.js): a design, what the price starts
+// from, and the first draft of the words from their enquiry when AI help is on. The proposal's editor brings
+// them back here (from=crm). The plain price list is the record's own proposal form.
+async function writeProposal(btn){
+  const d=DEAL&&DEAL.deal;
+  if(!d||!window.ddsDealPath||!ddsDealPath.startProposal){openBilling('proposal');return;}
+  if(btn)btn.disabled=true;
+  const sv=await apiAg('/sales/services').then(r=>(r.ok&&r.body&&Array.isArray(r.body.data))?r.body.data:[]).catch(()=>[]);
+  if(btn)btn.disabled=false;
+  ddsDealPath.startProposal({dealId:d.id,value:d.expected_value_cents,services:sv,own:true,request:(m,path,b)=>apiAg(path,m,b),toast:(m,bad)=>toast(m,bad?'err':undefined),fallback:()=>openBilling('proposal'),
+    editorUrl:(pid,ai)=>'/proposal.html?id='+encodeURIComponent(pid)+'&deal='+encodeURIComponent(d.id)+(ownBusiness()?'&client='+encodeURIComponent(ownBusiness()):'')+(ai?'&ai=1':'')+'&from=crm'});
+}
+// a declined or expired proposal: its next version, in the proposal's own editor, which brings them back here
+async function reviseProposal(id,btn){
+  const d=DEAL&&DEAL.deal; const p=((DEAL&&DEAL.proposals)||[]).find(x=>x.id===id);
+  if(!d)return;
+  if(p&&p.page){if(btn)btn.disabled=true;const r=await apiAg('/sales/proposals/'+encodeURIComponent(id)+'/revise','POST',{});
+    if(r.ok&&r.body&&r.body.data&&r.body.data.id){location.assign('/proposal.html?id='+encodeURIComponent(r.body.data.id)+'&deal='+encodeURIComponent(d.id)+'&from=crm'+(ownBusiness()?'&client='+encodeURIComponent(ownBusiness()):''));return;}
+    if(btn)btn.disabled=false;toast((r.body&&r.body.message)||'That didn’t go through.','err');return;}
+  location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'&dtab=billing'));   // a price list proposal is revised in its deal's editor
+}
+// sales item 311's reopen, from the record: back at the stage it closed from (the server says which)
+async function reopenDeal(){
+  if(!DEAL||!DEAL.deal)return;
+  const r=await apiAg('/sales/deals/'+encodeURIComponent(DEAL.deal.id)+'/stage','POST',{to:'lead',reopen:true});
+  if(r.ok){const at=(r.body&&r.body.data&&r.body.data.stage)||'lead';toast('Reopened at '+stageLabel(at)+'.');reloadDeal();loadActivity();}
+  else toast((r.body&&r.body.message)||'Couldn’t reopen it.','err');
+}
 async function moveStage(to,btn){
   if(!to||!DEAL||!DEAL.deal)return;
   if(btn)btn.disabled=true;
@@ -1387,6 +1678,7 @@ async function moveStage(to,btn){
     PENDING_BACK='';   // any pending back-confirm strip is now against the OLD stage — drop it
     NOTE_EDIT=false;   // item 124: a half-written note was for the stage it left
     toast('Moved to '+stageLabel(to)+'.');
+    if(nextJob()){reloadDeal();loadActivity();return;}   // round ten: the next step is worked out again, on the server
     renderHighlights();renderPath();renderSummaryCards();   // B12: the Deal card beside it kept the old stage and chance
     if(TAB==='deal')showTab(TAB,true);   // the Deal pane shows stage/next-step — keep it honest
     loadActivity();
@@ -1585,8 +1877,10 @@ function renderDealTab(host){
   const conChip=(s)=>s==='signed'?'good':s==='sent'?'':'warn';
   let html=`<section><div class="card"><div class="card-h"><span class="t">${esc(d.title?'Deal · '+d.title:'Deal')}</span><a class="link" href="${esc(link)}">Open in pipeline →</a></div><div class="kv">`;
   const rows=[];
-  if(d.expected_value_cents)rows.push(['Value',fmtC(d.expected_value_cents)]);
-  if(d.stage)rows.push(['Stage',stageLabel(d.stage)]);
+  const nxd=nextJob();   // builder item 812: worth what it bills, and its step on the path
+  if(d.expected_value_cents||(nxd&&nxd.value_cents))rows.push(['Value',fmtC(d.expected_value_cents||nxd.value_cents)]);
+  if(nxd&&nxd.state!=='closed')rows.push(['Step',ddsDealPath.PATH_LABEL[nxd.step]]);
+  else if(d.stage)rows.push(['Stage',stageLabel(d.stage)]);
   if(d.expected_close)rows.push(['Expected close',dueLabel(d.expected_close)||d.expected_close]);   // B21: "Nov 30", as the Deal card says it — it showed 2026-11-30
   if(d.next_step)rows.push(['Next step',d.next_step+(d.next_step_at?' · '+dueLabel(d.next_step_at):'')]);
   // sales item 242: the top tile's one rule (sales item 155), so the two never disagree (it said "4 months ago" under "3 weeks")
@@ -1612,11 +1906,11 @@ function renderDealTab(host){
     const p=outcome.p; const day=outcome.state==='declined'?(p.decided_at?' on '+atLabel(p.decided_at):''):(p.expires_at?' on '+atLabel(p.expires_at):'');
     now=(outcome.state==='declined'?`They declined your proposal${esc(day)}.`:`Your proposal expired${esc(day)} before they answered, so its link no longer opens.`)+` Revise it and send it again. <a class="link" href="${esc(link)}">Revise in pipeline →</a>`;
   }else if(d.stage==='contract'){
-    now=signed?'Agreement signed. Request the deposit, then convert them to a customer.':'The agreement is out for signature.';
+    now=signed?'Agreement signed. Once the deposit is paid, start building.':'The agreement is out for signature. The deposit invoice went with it.';   // builder item 812: never "request the deposit" after one went out
     now+=` <button class="link-btn" data-go="billing">Open Invoices →</button>`;
   }else if(d.stage==='proposal'){ now='Your proposal is with them. <button class="link-btn" data-go="billing">See proposals →</button>'; }
   else if(d.stage==='lost'){ now='Marked not a fit. The record stays so you can pick it back up.'; }
-  if(now)html+=`<section><h2>What now</h2><div class="card"><p style="font-size:14.5px;margin:0">${now}</p></div></section>`;
+  if(now&&!nextJob())html+=`<section><h2>What now</h2><div class="card"><p style="font-size:14.5px;margin:0">${now}</p></div></section>`;   // round ten: the next step card says it, once
   // sales item 170: each link says where it goes (they all read "Invoices")
   const sum=(label,n,extra)=>`<div class="rrow"><span class="rt">${label}<span class="s">${extra}</span></span><button class="link-btn" data-go="billing">${esc(label==='Invoices'?'Invoices':label==='Recurring invoice'?'Ongoing':label+(label.endsWith('s')?'':''))} →</button></div>`;
   // item 107 (J9): the total leaves voided invoices out, as the Money card does
@@ -1710,11 +2004,11 @@ function renderBillingTab(host){
       <div class="mp-f${overdue.length?' late':''}"><span class="mp-k">Owed</span><b class="mp-v">${esc(fmtC(owed))}</b><span class="mp-s">${esc(owedLine)}</span></div>
       ${(()=>{const lb=leftToBill();return lb&&lb.left>=50?`<div class="mp-f" id="mpUnbilled"><span class="mp-k">Not billed yet</span><b class="mp-v">${esc(fmtC(lb.left))}</b><span class="mp-s">of ${esc(fmtC(lb.total))} agreed</span></div>`:'';})()}
     </div>
-    <div class="mp-next"><span class="mp-k">What’s next</span><p class="mp-why">${esc(next.why)}</p>
-      <span class="racts" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><button type="button" class="rbtn primary" id="${both?'sendBothBtn':'moneyNext'}" data-next="${esc(next.act)}"${both?` data-send-both="1" data-prop="${esc(both.prop.id)}" data-con="${esc(both.con.id)}"`:''}>${esc(next.label)}</button>
+    <div class="mp-next">${nextJob()?`<span class="mp-k">New</span>`:`<span class="mp-k">What’s next</span><p class="mp-why">${esc(next.why)}</p>`}
+      <span class="racts" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap">${nextJob()?(both?`<button type="button" class="rbtn" id="sendBothBtn" data-send-both="1" data-prop="${esc(both.prop.id)}" data-con="${esc(both.con.id)}">Send proposal &amp; agreement</button>`:`<button type="button" class="rbtn" data-bform="invoice" id="moneyNew">+ Invoice</button>`):`<button type="button" class="rbtn primary" id="${both?'sendBothBtn':'moneyNext'}" data-next="${esc(next.act)}"${both?` data-send-both="1" data-prop="${esc(both.prop.id)}" data-con="${esc(both.con.id)}"`:''}>${esc(next.label)}</button>`}
       <span class="more"><button type="button" class="rbtn" id="sendMore" aria-haspopup="true" aria-expanded="false" aria-controls="sendMoreMenu">More ▾</button><div class="more-menu" id="sendMoreMenu" hidden>
         <button type="button" class="abtn" data-bform="invoice">+ Invoice</button>
-        <button type="button" class="abtn" data-bform="deposit">Request a deposit</button>
+        ${liveDeposit()?'':'<button type="button" class="abtn" data-bform="deposit">Request a deposit</button>'}
         <button type="button" class="abtn" data-bform="proposal">+ Proposal</button>
         <button type="button" class="abtn" data-bform="estimate">+ Estimate</button>
         ${both?`<button type="button" class="abtn" data-send-prop="${esc(both.prop.id)}">Send the proposal only</button><button type="button" class="abtn" data-send-con="${esc(both.con.id)}">Send the agreement only</button>`:''}
@@ -1805,14 +2099,14 @@ function renderBillingTab(host){
     const sub=[pl?(Number(p.total_cents)>0?fmtC(p.total_cents)+', then '+per:per):(p.total_cents!=null||p.subtotal_cents)?fmtC(p.total_cents!=null?p.total_cents:p.subtotal_cents):''];
     if(p.status==='declined'&&!replaced)sub.push('They declined'+(p.decided_at?' on '+atLabel(p.decided_at):''));
     else if(expired&&!replaced)sub.push('Expired'+(p.expires_at?' '+atLabel(p.expires_at):'')+', so the link no longer opens');
-    return `<div class="rrow brow"><span class="rt">${esc(p.title||'Proposal')}${p.version>1?' · v'+esc(p.version):''}<span class="s">${esc(sub.filter(Boolean).join(' · '))}</span></span><span class="racts"><span class="schip ${tone}">${esc(w)}</span>${acts}</span></div>`;
+    return `<div class="rrow brow" data-prop-row="${esc(p.id)}"><span class="rt">${esc(p.title||'Proposal')}${p.version>1?' · v'+esc(p.version):''}<span class="s">${esc(sub.filter(Boolean).join(' · '))}</span></span><span class="racts"><span class="schip ${tone}">${esc(w)}</span>${acts}</span></div>`;
   }).join(''):`<p class="muted" style="font-size:13.5px;margin:0">No proposals yet. “+ Proposal” under More drafts one here.</p>`);
   papers+=paper('Agreement',cons.length?cons.map(k=>{
     let acts='';
     if(k.status==='draft'&&!both)acts+=act(`data-send-con="${esc(k.id)}"`,'Send for signature');
     else if(k.status==='sent')acts+=act(`data-send-con="${esc(k.id)}" data-resend="1"`,'Copy signing link');
     acts+=act(`data-doc="contracts:${esc(k.id)}"`,k.status==='signed'?'View signed copy':'View / print');
-    return `<div class="rrow brow"><span class="rt">${esc(k.title||'Agreement')}<span class="s">${k.signer_name?'Signed by '+esc(k.signer_name)+(k.signed_at?' on '+esc(atLabel(k.signed_at)):''):(k.status==='sent'?'Out for signature':'Draft')}</span></span><span class="racts"><span class="schip ${conChip(k.status)}">${esc(k.status==='voided'?'withdrawn':(k.status||'draft'))}</span>${acts}</span></div>`;
+    return `<div class="rrow brow" data-con-row="${esc(k.id)}"><span class="rt">${esc(k.title||'Agreement')}<span class="s">${k.signer_name?'Signed by '+esc(k.signer_name)+(k.signed_at?' on '+esc(atLabel(k.signed_at)):''):(k.status==='sent'?'Out for signature':'Draft')}</span></span><span class="racts"><span class="schip ${conChip(k.status)}">${esc(k.status==='voided'?'withdrawn':(k.status||'draft'))}</span>${acts}</span></div>`;
   }).join(''):`<p class="muted" style="font-size:13.5px;margin:0">No agreement yet. <a class="link" href="${esc(link)}">Draft one in the pipeline →</a></p>`);
   html+=`<section><h2>Proposals and papers</h2><div class="card papers">${papers}</div></section>`;
   // ── ongoing money: the retainer and the recurring invoice, in one card ──

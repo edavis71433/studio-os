@@ -16,8 +16,9 @@ export const NOTE_MAX_LINES = 8, NOTE_MAX_LINE = 160;
 export const STAGE_NOTE_DEFAULTS: Record<NoteStage, string> = {
   lead: 'Reply the same day. A quick call beats an email.\nAsk what they need, by when, and roughly what they want to spend.\nLook at their current website before you talk.',
   qualified: 'Agree what is in and what is not: pages, photos and words.\nConfirm the budget and the day they will decide.\nSend the proposal while it is fresh.',
-  proposal: 'Follow up two days after it goes out. A quick call beats another email.\nAsk what they’d change: the price, the timing or the pages?\nThe day they say yes, send the agreement and ask for the deposit.',
-  contract: 'Check they’ve signed, and nudge them after two days.\nAsk for the deposit as soon as it is signed.\nBook the kickoff call.',
+  // builder item 812 (round ten): sending the agreement makes the deposit invoice, so no tip asks for one
+  proposal: 'Follow up two days after it goes out. A quick call beats another email.\nAsk what they’d change: the price, the timing or the pages?\nThe day they say yes, send the agreement. The deposit invoice goes with it.',
+  contract: 'Check they’ve signed, and nudge them after two days.\nThey pay the deposit right after signing: its invoice went with the agreement.\nBook the kickoff call.',
   won: 'Send the welcome and the kickoff details.\nCollect their words, photos and logins.\nPut the launch date in their project.',
   lost: 'Note why it didn’t fit.\nSet a reminder to check back in three months.',
 };

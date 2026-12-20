@@ -70,7 +70,7 @@ test.describe('Add a customer on Contacts (sales routes, item 212)', () => {
     const dlg = page.locator('#custDlg');
     await expect(dlg).toBeVisible();
     await expect(page.locator('#cu-name')).toBeFocused();   // the box's own focus lands a beat after it opens
-    await expect(dlg).toContainText('No website is made and nobody is emailed.');
+    await expect(dlg).toContainText('Nothing is made or sent unless you tick it below.');   // round ten (builder item 808): the one box's ticks
     expect((await dlg.textContent()) || '').not.toMatch(/subscription|SaaS|per month|\/mo\b/i);
     // each label names its field: filling by the words on screen reaches the right input
     await dlg.getByLabel('Their name').fill('Jane Doe');

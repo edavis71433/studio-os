@@ -103,13 +103,14 @@ test.describe('deal drawer: a signed deal and its renewal', () => {
     const seen = await writesTo(page, { [`POST /sales/deals/${DEAL}/tasks`]: () => ({ status: 201, json: { data: { id: 't-1' } } }) });
     await page.goto(`/pipeline.html?deal=${DEAL}`);
     const preset = page.locator('#dt-preset');
-    await expect(preset.locator('option')).toHaveText(['Pick a to-do for this stage…', 'Convert them to a customer', 'Request the deposit', 'Book the kickoff call', 'Something else…']);
-    await preset.selectOption({ label: 'Convert them to a customer' });
-    await expect(page.locator('#dt-title')).toHaveValue('Convert them to a customer');
+    // round ten (builder items 808 and 812): Convert is Start building, and the deposit went with the agreement, so it is never asked for again
+    await expect(preset.locator('option')).toHaveText(['Pick a to-do for this stage…', 'Start building', 'Book the kickoff call', 'Collect content and access', 'Something else…']);
+    await preset.selectOption({ label: 'Start building' });
+    await expect(page.locator('#dt-title')).toHaveValue('Start building');
     await expect(page.locator('#dt-title')).toBeFocused();
     expect(seen).toEqual([]);                                                           // a preset only fills the box
     await page.locator('#dt-add').click();
-    await expect.poll(() => seen).toEqual([{ method: 'POST', path: `/sales/deals/${DEAL}/tasks`, body: { title: 'Convert them to a customer' } }]);
+    await expect.poll(() => seen).toEqual([{ method: 'POST', path: `/sales/deals/${DEAL}/tasks`, body: { title: 'Start building' } }]);
   });
 
   test('the renewal hint says the date is only filled in, and nothing is set until Save', async ({ page }) => {

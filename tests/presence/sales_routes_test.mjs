@@ -741,7 +741,9 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
 // ═══ 7. Add a customer: set up now, already set up, connect by email ═══
 {
   const EMAIL = 'dana@willow-yoga.example';
-  const add = (b, who = studioA, where = siteA) => res(S.handleSalesAddCustomer(req('POST', '/sales/customers', b), where, who, cors));
+  // round ten (review M1): setting them up now is asked for by name (+ New site's Duplicate sends mode 'provision');
+  // a request with no mode saves them (next_job_routes_807_test.mjs), so these set-up cases name it
+  const add = (b, who = studioA, where = siteA) => res(S.handleSalesAddCustomer(req('POST', '/sales/customers', b.mode === undefined ? { mode: 'provision', ...b } : b), where, who, cors));
   const PROVISIONING = ['clients', 'contacts', 'presence_entitlements', 'presence_sites', 'presence_identity', 'presence_brand_profile', 'presence_first_run'];
   const provisioned = () => PROVISIONING.filter((t) => wrote(t, 'POST').length);
   const nothingMade = () => authCreates().length === 0 && provisioned().filter((t) => t !== 'contacts').length === 0 && !wrote('presence_projects', 'POST').length && mailTo(EMAIL).length === 0;
@@ -751,7 +753,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   const r = await add({ name: 'Dana Wills', business_name: 'Willow Yoga', email: EMAIL });
   const acct = db.tables.clients.find((c) => c.email === EMAIL);
   const site = acct && db.tables.presence_sites.find((s) => s.client_id === acct.id);
-  ok('with no mode it sets them up now: 201 created, a sign-in for their email and the one provisioning (plan, workspace, starter records)', r.status === 201 && r.body.data.created === true && signIns.has(EMAIL) && JSON.stringify(provisioned()) === JSON.stringify(PROVISIONING), r.text.slice(0, 300));
+  ok('mode provision sets them up now: 201 created, a sign-in for their email and the one provisioning (plan, workspace, starter records)', r.status === 201 && r.body.data.created === true && signIns.has(EMAIL) && JSON.stringify(provisioned()) === JSON.stringify(PROVISIONING), r.text.slice(0, 300));
   ok('the answer names the new workspace\'s site, the one the dialog applies a starter kit to', !!site && r.body.data.site_id === site.id && r.body.data.client_id === acct.id);
   ok('the plan is active access on the default Presence plan, with no Stripe subscription and no Stripe call', db.tables.presence_entitlements.some((e) => e.client_id === acct.id && e.status === 'active' && e.plan === 'presence' && !e.stripe_subscription_id && !e.stripe_customer_id) && !outside.some((o) => o.to === 'stripe'));
   ok('the invitation goes to them once', r.body.data.invited === true && mailTo(EMAIL).length === 1);
@@ -782,7 +784,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   // connect by email: record them, provision nothing
   world();
   const odd2 = await add({ email: EMAIL, mode: 'whatever' });
-  ok('a mode that is not "connect" is the usual set-up', odd2.status === 201 && odd2.body.data.created === true);
+  ok('a mode it doesn\'t know saves them and sets nothing up (round ten, review M1)', odd2.status === 201 && odd2.body.data.mode === 'save' && authCreates().length === 0 && !wrote('presence_sites', 'POST').length && mailTo(EMAIL).length === 0, JSON.stringify(odd2.body));
   world();
   const pending = await add({ name: 'Dana Wills', email: EMAIL, mode: 'connect' });
   ok('connect, no account yet: pending, not connected, and they are saved as Juniper\'s contact', pending.status === 200 && pending.body.data.pending === true && pending.body.data.connected === false && db.tables.presence_contacts.some((c) => c.site_id === SITE_A && c.email === EMAIL), pending.text.slice(0, 200));
@@ -975,7 +977,8 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
     ok('ui: saving sends who they are, as connect with save (builder item 241: the customer and nothing else)', /var body = \{ mode: 'connect', save: true, name: name \|\| undefined, business_name: business_name \|\| undefined, email: email \|\| undefined, phone: phone \|\| undefined \};/.test(box) && !/mode: 'provision'/.test(box));   // sales item 150: a phone does instead of an email
     ok('ui: distinct outcomes — request sent / connected again / already yours / saved', /heading = 'Request sent'/.test(box) && /heading = 'Connected again'/.test(box) && /heading = 'Already your customer'/.test(box) && /heading = 'Saved to your customers'/.test(box));
     ok('the box: no "set their password" and no set-up or plan anywhere in it', !/set their password|Set up \+ invite|never pay for software/.test(dlg));
-    ok('the box says what saving does', /Saves them to your customers\. No website is made and nobody is emailed\. Their profile has Create website and Invite to their portal for when you’re ready\./.test(dlg));
+    // round ten (builder item 808): the one box says nothing is made or sent unless it is ticked, and its two ticks are the website and the invite
+    ok('the box says what saving does', /Saves them to your customers, with a page for your work for them\. Nothing is made or sent unless you tick it below\./.test(dlg) && /TICKS\('cu'\)/.test(dlg) && /Make their website/.test(box) && /Invite them to their portal now/.test(box));
     for (const p of ['agency.html', 'customers.html', 'contacts.html']) ok(`${p}: no sign-up wording, sign-up link or price page (builder item 199)`, !/cu-signup|cu-connect-only|sign up themselves|pricing\.html/.test(read(p)));
     ok('the box: no starter kit (a kit starts a website, from New site)', !/cu-kit/.test(dlg));
   }

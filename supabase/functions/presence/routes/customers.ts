@@ -145,6 +145,20 @@ export function customerOffers(w: WebsiteState, portal: string): { create_websit
   return { create_website: w === 'none' || w === 'workspace', move_here: w === 'elsewhere', invite: portal === 'none', invite_again: portal === 'waiting' || portal === 'expired' };
 }
 
+/** Round ten (builder item 807): a customer's website as lib/next_step.ts reads it: what it is,
+ *  whether it is live, its site and whether it went to the Sites Trash. Throws when their
+ *  workspace can't be read, so the caller leaves the fact unknown rather than "no website". */
+export async function websiteFactsFor(clientId: string, principal: Principal): Promise<{ state: WebsiteState; live: boolean; site_id: string | null; in_trash: boolean }> {
+  if (!UUID_RE.test(clientId)) throw new Error('bad client');
+  const q = await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,offline_at,uptime_fail_streak&limit=1`);
+  if (!q.ok || !Array.isArray(q.json)) throw new Error('read failed');
+  const ws = (q.json[0] || null) as { id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null } | null;
+  const elsewhere = ws && ws.edition === 'monitor' ? await elsewhereAddress(ws.id) : '';
+  const am = ws ? await studioMember(principal).catch(() => null) : null;   // builder 784a (PR 711): the studio the person chose, never the token alone
+  const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
+  return { state: websiteState(ws, elsewhere), live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' };
+}
+
 /** GET /sales/customers/:id: what the profile's two steps show. */
 export async function handleCustomerRead(site: SiteRow, principal: Principal, clientId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(clientId)) return notYours(cors);
@@ -165,8 +179,11 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   // the Trash: a website that went there (Delete customer, or Sites) says so on the profile
   const am = await studioMember(principal).catch(() => null);
   const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
+  // round ten (builder item 807): their one next job, for a record with no deal on it (a deal's comes with the deal read)
+  const next_job = await customerNextJob(site, clientId, links, { state: website, live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' }).catch(() => null);
   return json({ data: {
     client_id: clientId,
+    next_job,
     business_name: String(client.name || ''),
     person: person ? { name: String(person.name || ''), email: String(person.email || ''), company: String(person.company || '') } : null,
     // item 458: state_words is the one live rule's (Live, Offline, Not answering, Not live yet), as on Sites and Home
@@ -175,6 +192,26 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     portal: { state: portalState, email: pp?.email || String(client.email || client.contact_email || '') || (person ? String(person.email || '') : ''), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null },
     offers: { ...customerOffers(website, portalState), delete: true, can_manage_sites: !!(am && can(am.role, 'manage_clients')) },
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+}
+
+/** Round ten: a customer's next job from lib/next_step.ts, with their project and any monthly
+ *  plan on their deals. */
+async function customerNextJob(site: SiteRow, clientId: string, links: Link[], website: { state: WebsiteState; live: boolean; site_id: string | null; in_trash: boolean }) {
+  const { nextStep } = await import('../lib/next_step.ts');
+  const { todayIn } = await import('../lib/special_dates.ts');
+  const { studioZone } = await import('../lib/studio_clock.ts');
+  const pid = links.find((l) => UUID_RE.test(String(l.project_id || '')))?.project_id || '';
+  const [project, deals, tz] = await Promise.all([
+    pid ? svc(`presence_projects?id=eq.${pid}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
+    // review M4: a deals read that fails is not "no monthly care": null, and the rule says nothing about care
+    svc(`presence_deals?site_id=eq.${site.id}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=20`).then((r) => (r.ok && Array.isArray(r.json) ? r.json as any[] : null)).catch(() => null),
+    studioZone(site.id).catch(() => ''),
+  ]);
+  const care = deals === null ? null : deals.some((d: any) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')));
+  // review S9: the plan accepted on their deals, so a customer's own page names it as the deal's does
+  const ids = (deals || []).map((d: any) => String(d?.id || '')).filter((x: string) => UUID_RE.test(x));
+  const proposals = ids.length ? await svc(`presence_proposals?site_id=eq.${site.id}&deal_id=in.(${ids.join(',')})&status=eq.accepted&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`).then(rows).catch(() => [] as any[]) : [];
+  return nextStep({ customer: { client_id: clientId, website }, project, proposals, care_active: care, today: todayIn(nowIso(), tz || null) });
 }
 
 // ═══ Create website: the site for THEIR record ════════════════════════════════════

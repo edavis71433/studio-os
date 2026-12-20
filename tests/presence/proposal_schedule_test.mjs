@@ -68,7 +68,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 
 // ═══ 4. the editor's mirror ═══
 {
-  const pipe = read('pipeline.html');
+  const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   const grab = (re) => { const m = pipe.match(re); return m ? m[0] : ''; };
   const src = grab(/function schedAmounts\(parts,total\)\{.*?\n/s) + grab(/const PART_MONTHS=.*?\n/s) + grab(/function partWhen\(p\)\{.*?\n/s);
   const mirror = new Function(src + ';return {schedAmounts,partWhen};')();
@@ -121,7 +121,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 
 // ═══ 7. the agreement says the same as the parts ═══
 {
-  const pipe = read('pipeline.html');
+  const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
   const a = pipe.indexOf('/* ==== agreement packages: start'), b = pipe.indexOf('/* ==== agreement packages: end ==== */');
   const PKGS = new Function(pipe.slice(a, b) + '\nreturn DDS_AGREEMENT_PACKAGES;')();
   const keys = Object.keys(PKGS);
