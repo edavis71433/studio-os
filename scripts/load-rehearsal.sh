@@ -44,6 +44,14 @@ case "${LOAD_CUSTOMERS:-500}" in ''|*[!0-9]*) fail "LOAD_CUSTOMERS must be a who
 # ── 1. A scratch database with production's migrations ──────────────────────────
 say "Setting up a scratch project in $WORK"
 supabase init < /dev/null > /dev/null
+# Whatever happens next, the stack, the server and the stand-in stop with the script.
+SERVE_PID=""; MAIL_PID=""
+cleanup() { [ -n "$SERVE_PID" ] && kill "$SERVE_PID" 2>/dev/null; [ -n "$MAIL_PID" ] && kill "$MAIL_PID" 2>/dev/null; supabase stop --no-backup > /dev/null 2>&1 || true; }
+trap cleanup EXIT
+# How the local server gives requests their workers decides how its CPU limits count: "oneshot", the
+# default, starts each request on a fresh worker, so a limit it reports is that one request's.
+POLICY=$(awk '/^\[edge_runtime\]/{f=1;next} /^\[/{f=0} f && /^[[:space:]]*policy[[:space:]]*=/' "$WORK/supabase/config.toml" | sed -E 's/.*=[[:space:]]*"?([a-z_]+)"?.*/\1/' | head -1)
+echo "local server request policy: ${POLICY:-not set, so the default of the CLI}"
 sed -i.bak "s/^project_id = .*/project_id = \"$PROJECT\"/" "$WORK/supabase/config.toml" && rm -f "$WORK/supabase/config.toml.bak"
 scratch_ports "$WORK/supabase/config.toml" || fail "Couldn't move the scratch database off the ports the machine's own connections use (above)."
 mkdir -p "$WORK/supabase/migrations"
@@ -95,8 +103,6 @@ SCHEDULER_SECRET="$(openssl rand -hex 32)"
 say "Serving presence"
 supabase functions serve --no-verify-jwt --env-file "$WORK/functions.env" > "$LOG" 2>&1 &
 SERVE_PID=$!
-cleanup() { kill "$SERVE_PID" "$MAIL_PID" 2>/dev/null || true; supabase stop --no-backup > /dev/null 2>&1 || true; }
-trap cleanup EXIT
 ready=""
 for _ in $(seq 1 120); do
   p=$(curl -s -o /dev/null -w '%{http_code}' "$API_URL/functions/v1/presence/commerce/plans" || true)
@@ -130,7 +136,7 @@ errors=$(grep -ciE 'error|threw|uncaught' "$LOG" || true)
 said=$(grep -iE 'error|threw|uncaught|limit|cpu|memory|cancel|terminat|boot|shutdown|isolate|wall ?clock|early drop' "$LOG" | tail -25 | cut -c1-300 || true)
 {
   echo
-  echo "The scratch database held $size when the timing ended. The server's log has $errors lines that mention an error."
+  echo "The scratch database held $size when the timing ended. The server's log has $errors lines that mention an error. The local server's request policy was ${POLICY:-the default of the CLI}."
   if [ -n "$said" ]; then
     echo
     echo "What the server logged about errors and limits:"

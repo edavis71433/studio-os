@@ -292,6 +292,37 @@ export async function time(env, io, state) {
     return { status: r.status, ms: r.ms, bytes: r.bytes, calls: 1, error: r.status >= 400 ? String(r.body?.error || r.body?.message || r.text).slice(0, 120) : '' };
   };
 
+  // The 15-minute chores first, while the server is fresh: the scheduler's own call (POST /system/run).
+  // The first run of a day also does every hourly and daily chore, and here all the sites are new, so
+  // all are due at once. The runs go on, as the scheduler's would every 15 minutes, until one checks no
+  // site; then every chore is made due again, as at the start of a day, and the first run is tried once
+  // more, now with the daily chores alone. Each run's start is kept, to match the server's own lines.
+  const svc = { apikey: env.SCRATCH_SERVICE_KEY, Authorization: `Bearer ${env.SCRATCH_SERVICE_KEY}` };
+  const order = chainOrder(io.readSystem());
+  const chores = [];
+  const runChain = async (which) => {
+    const startedAt = iso(io.clock());
+    const r = await call('/functions/v1/presence/system/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: SECRET }) });
+    const data = r.body?.data && typeof r.body.data === 'object' ? r.body.data : {};
+    const code = r.headers && typeof r.headers.get === 'function' ? (r.headers.get('sb-error-code') || '') : '';
+    const rows = await call('/rest/v1/presence_scheduled_runs?run_type=eq.tick&select=status,started_at,finished_at,last_error,result&order=created_at.desc&limit=1', { headers: svc });
+    const tick = Array.isArray(rows.body) && rows.body[0] ? readTick(rows.body[0], order) : null;
+    chores.push({
+      which, startedAt, status: r.status, ms: r.ms, error: r.status >= 400 ? String(r.body?.error || r.body?.msg || r.body?.message || r.text).slice(0, 160) : '', code,
+      sweeps: Object.keys(data).length, ran: Number.isFinite(data.ran) ? data.ran : null, left: Number.isFinite(data.left) ? data.left : null, stopped: typeof data.stopped === 'string' ? data.stopped : '', tick,
+    });
+  };
+  await runChain('first run of the day');
+  for (let k = 2; k <= 10; k += 1) {
+    const last = chores.at(-1);
+    if (last.status === 200 && last.ran === 0) break;
+    await runChain(`run ${k}`);
+  }
+  const stillDue = await call('/rest/v1/presence_sites?status=in.(ready,live)&last_observed_at=is.null&select=id', { headers: svc });
+  const reset = await call('/rest/v1/presence_chore_runs?chore=not.is.null', { method: 'PATCH', headers: { ...svc, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ claimed_slot: null, claimed_at: null, finished_slot: null, finished_at: null }) });
+  if (reset.status < 300) await runChain('first run of the day, again');
+  const ticks = chores.map((c) => c.tick).filter(Boolean);
+
   const pages = {};
   for (const [page, paths] of Object.entries(pageReads({ today, contactId: state.contactId }))) {
     const reads = {};
@@ -314,27 +345,7 @@ export async function time(env, io, state) {
     pages[page] = { reads, whole: { ...summarize(opened.map((x) => x.ms)), allOk: opened.every((x) => x.ok) } };
   }
 
-  // The 15-minute chores: the scheduler's own call (POST /system/run). The first run of a day also
-  // does every hourly and daily chore; the next does only the every-run ones. Then every chore is
-  // made due again, as at the start of a day, and the first run is tried once more, so a result
-  // that repeats is told from a one-time start-up.
-  const svc = { apikey: env.SCRATCH_SERVICE_KEY, Authorization: `Bearer ${env.SCRATCH_SERVICE_KEY}` };
-  const order = chainOrder(io.readSystem());
-  const chores = [];
-  const runChain = async (which) => {
-    const r = await call('/functions/v1/presence/system/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: SECRET }) });
-    const progress = r.body?.data && typeof r.body.data === 'object' ? r.body.data : {};
-    const code = r.headers && typeof r.headers.get === 'function' ? (r.headers.get('sb-error-code') || '') : '';
-    const rows = await call('/rest/v1/presence_scheduled_runs?run_type=eq.tick&select=status,started_at,finished_at,last_error,result&order=created_at.desc&limit=1', { headers: svc });
-    const tick = Array.isArray(rows.body) && rows.body[0] ? readTick(rows.body[0], order) : null;
-    chores.push({ which, status: r.status, ms: r.ms, error: r.status >= 400 ? String(r.body?.error || r.body?.msg || r.body?.message || r.text).slice(0, 160) : '', code, sweeps: Object.keys(progress).length, tick });
-  };
-  await runChain('first run of the day');
-  await runChain('the next run');
-  const reset = await call('/rest/v1/presence_chore_runs?chore=not.is.null', { method: 'PATCH', headers: { ...svc, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ claimed_slot: null, claimed_at: null, finished_slot: null, finished_at: null }) });
-  if (reset.status < 300) await runChain('first run of the day, again');
-  const ticks = chores.map((c) => c.tick).filter(Boolean);
-  return { at: iso(io.clock()), today, sites: state.sites, customers: state.customers, counts: state.counts, seedMs: state.seedMs, repeats, pages, chores, ticks };
+  return { at: iso(io.clock()), today, sites: state.sites, customers: state.customers, counts: state.counts, seedMs: state.seedMs, repeats, pages, chores, ticks, stillDue: Array.isArray(stillDue.body) ? stillDue.body.length : null };
 }
 
 // ── The report ────────────────────────────────────────────────────────────────────────────
@@ -363,15 +374,17 @@ export function reportMarkdown(res) {
     for (const [path, r] of Object.entries(p.reads)) out.push(`| ${page}: ${path === 'board' ? 'the board, open deals 100 at a time' : path.split('?')[0]} | ${sec(r.first)} | ${sec(r.p50)} | ${sec(r.max)} | ${r.kb} kB | ${r.calls}${r.rows !== null && r.rows !== undefined ? `, ${r.rows} deals` : ''} |`);
   }
   out.push('');
-  out.push('| The 15-minute chores | Took | Answer | What it wrote about itself |');
-  out.push('|---|---|---|---|');
+  out.push('| The 15-minute chores | Started, UTC | Took | Answer | Sites checked | What it wrote about itself |');
+  out.push('|---|---|---|---|---|---|');
   for (const ch of res.chores) {
     const t = ch.tick;
     const said = !t ? 'nothing' : t.status === 'running'
       ? `stopped part way: ${t.recorded} of ${t.of} chores recorded, the last ${t.last || 'none'}, the next ${t.next || 'unknown'}`
       : `${t.status}, ${t.recorded} of ${t.of} chores recorded${t.ms !== null ? ` in ${sec(t.ms)}` : ''}`;
-    out.push(`| ${ch.which} | ${sec(ch.ms)} | ${ch.status}${ch.code ? ` ${ch.code}` : ''}${ch.error ? `, ${ch.error}` : ''} | ${said} |`);
+    const sites = ch.ran === null ? 'unknown' : `${ch.ran}${ch.stopped ? `, stopped for ${ch.stopped === 'time' ? 'its time' : 'a shutdown'} with ${ch.left} left` : ''}`;
+    out.push(`| ${ch.which} | ${String(ch.startedAt || '').slice(11, 23)} | ${sec(ch.ms)} | ${ch.status}${ch.code ? ` ${ch.code}` : ''}${ch.error ? `, ${ch.error}` : ''} | ${sites} | ${said} |`);
   }
+  if (res.stillDue !== null && res.stillDue !== undefined) out.push('', res.stillDue === 0 ? 'Every website had its check by the last run.' : `${res.stillDue} websites were still due after the last run.`);
   const failed = [...new Set((res.ticks || []).flatMap((x) => x.failed))];
   const issues = [...new Set((res.ticks || []).map((x) => x.issues).filter(Boolean))];
   out.push('');

@@ -7,8 +7,8 @@ name: Load rehearsal (scratch database, by hand only)
 # 15-minute chores twice. scripts/load-rehearsal.sh says how; the report is the run's summary,
 # and its files are kept 30 days as an artifact of made-up data only.
 #
-# By hand only: Actions, Load rehearsal, Run workflow. It runs for about 15 to 25 minutes and is
-# never part of a pull request or a release. No repository secret, on purpose: the scratch
+# By hand only: Actions, Load rehearsal, Run workflow. It runs for about 5 minutes and is never part
+# of a pull request or a release. No repository secret, on purpose: the scratch
 # database's keys are its own and gone with the machine. tests/workflows/load_rehearsal_test.mjs
 # holds this file's shape in place.
 

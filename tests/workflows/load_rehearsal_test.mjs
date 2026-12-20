@@ -87,7 +87,8 @@ function standIn() {
   const TICKS = [
     { status: 'running', started_at: '2026-12-19T18:00:00Z', finished_at: null, last_error: '', result: { progress: { stale_runs: {}, cycle: { ok: true } } } },
     { status: 'done', started_at: '2026-12-19T18:01:00Z', finished_at: '2026-12-19T18:01:04Z', last_error: '', result: { progress: { stale_runs: {}, cycle: {}, invoice_nudges: { ok: false } } } },
-    { status: 'done', started_at: '2026-12-19T18:02:00Z', finished_at: '2026-12-19T18:02:20Z', last_error: 'invoice_nudges: no', result: { progress: Object.fromEntries(CHAIN.map((c) => [c, {}])) } },
+    { status: 'done', started_at: '2026-12-19T18:02:00Z', finished_at: '2026-12-19T18:02:01Z', last_error: '', result: { progress: Object.fromEntries(CHAIN.map((c) => [c, {}])) } },
+    { status: 'done', started_at: '2026-12-19T18:03:00Z', finished_at: '2026-12-19T18:03:20Z', last_error: 'invoice_nudges: no', result: { progress: Object.fromEntries(CHAIN.map((c) => [c, {}])) } },
   ];
   const fetch = async (url, init = {}) => {
     const u = new URL(String(url)), method = (init.method || 'GET').toUpperCase(), body = typeof init.body === 'string' ? init.body : '';
@@ -95,11 +96,12 @@ function standIn() {
     if (u.origin !== API) return new Response('nope', { status: 599 });
     const j = (s, b) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json' } });
     if (u.pathname === '/rest/v1/presence_chore_runs' && method === 'PATCH') { resets += 1; return new Response(null, { status: 204 }); }
+    if (u.pathname === '/rest/v1/presence_sites' && method === 'GET') return j(200, []);
     if (u.pathname.startsWith('/rest/v1/presence_scheduled_runs')) return j(200, [TICKS[Math.max(0, ticks - 1)]]);
     if (u.pathname.startsWith('/rest/v1/')) { const t = u.pathname.slice(9); const rows = JSON.parse(body || '[]'); tables[t] = (tables[t] || 0) + (Array.isArray(rows) ? rows.length : 1); return new Response(null, { status: 201 }); }
     if (u.pathname === '/auth/v1/admin/users') return j(200, { id: '20000000-0000-4000-8000-000000000001' });
     if (u.pathname === '/auth/v1/token') return j(200, { access_token: 'scratch.jwt' });
-    if (u.pathname === '/functions/v1/presence/system/run') { ticks += 1; return ticks === 1 ? new Response('', { status: 503, headers: { 'sb-error-code': 'WORKER_RESOURCE_LIMIT' } }) : j(200, { data: { cycle: {}, invoice_nudges: {} } }); }
+    if (u.pathname === '/functions/v1/presence/system/run') { ticks += 1; return ticks === 1 ? new Response('', { status: 503, headers: { 'sb-error-code': 'WORKER_RESOURCE_LIMIT' } }) : j(200, { data: { ran: ticks === 2 ? 10 : 0, left: 0, stopped: '', invoice_nudges: {} } }); }
     if (u.pathname === '/functions/v1/presence/sales/deals' && u.searchParams.get('open') === '1') return j(200, { data: page(Number(u.searchParams.get('offset')) >= 300 ? 42 : 100) });
     if (u.pathname.startsWith('/functions/v1/presence/')) return j(200, { data: {} });
     return j(404, {});
@@ -120,16 +122,19 @@ const timed = s.calls.slice(before);
 ok('it signs the made-up owner in, and asks as the pages do: the public key and the sign-in', timed[0].url === `${API}/auth/v1/token?grant_type=password` && timed.filter((c) => c.url.includes('/functions/v1/presence/') && !c.url.endsWith('/system/run')).every((c) => c.headers.authorization === 'Bearer scratch-anon' && c.headers['x-dds-user-jwt'] === 'scratch.jwt'));
 ok('each read runs three times on its own and three times with its page', Object.entries(READS).every(([page, paths]) => paths.every((p) => p === 'board' || timed.filter((c) => c.url === `${API}/functions/v1/presence${p}`).length === 6)) && Object.keys(res.pages).length === 5);
 ok('the board keeps reading until a page comes back short: 4 calls for 342 open deals', res.pages.Pipeline.reads.board.calls === 4 && res.pages.Pipeline.reads.board.rows === 342);
-ok('the chores run three times through the scheduler\'s own call, the secret in the body and never in the address', s.ticks() === 3 && timed.filter((c) => c.url.endsWith('/system/run')).every((c) => JSON.parse(c.body).secret === 'scratch-secret' && !c.url.includes('secret')));
+ok('the chores run until a run checks no site, then once more after every chore is made due, through the scheduler\'s own call, the secret in the body and never in the address', s.ticks() === 4 && res.chores.map((c) => c.which).join() === 'first run of the day,run 2,run 3,first run of the day, again' && timed.filter((c) => c.url.endsWith('/system/run')).every((c) => JSON.parse(c.body).secret === 'scratch-secret' && !c.url.includes('secret')), res.chores.map((c) => c.which).join());
 {
   const runs = timed.map((c, i) => [c, i]).filter(([c]) => c.url.endsWith('/system/run')).map(([, i]) => i);
   const reset = timed.findIndex((c) => c.method === 'PATCH' && c.url.endsWith('/rest/v1/presence_chore_runs?chore=not.is.null'));
-  ok('…every chore is made due again between the second run and the third, and nothing is deleted', s.resets() === 1 && reset > runs[1] && reset < runs[2] && JSON.stringify(JSON.parse(timed[reset].body)) === JSON.stringify({ claimed_slot: null, claimed_at: null, finished_slot: null, finished_at: null }) && !timed.some((c) => c.method === 'DELETE'));
+  const firstRead = timed.findIndex((c) => c.url.includes('/functions/v1/presence/') && !c.url.endsWith('/system/run'));
+  ok('…every chore is made due again before the last run, and nothing is deleted', s.resets() === 1 && reset > runs[2] && reset < runs[3] && JSON.stringify(JSON.parse(timed[reset].body)) === JSON.stringify({ claimed_slot: null, claimed_at: null, finished_slot: null, finished_at: null }) && !timed.some((c) => c.method === 'DELETE'));
+  ok('…all before the pages are timed, so the chores run on a fresh server', runs.every((i) => i < firstRead));
 }
-ok('a run the server ends part way is told apart, with where it stopped', res.chores[0].status === 503 && res.chores[0].code === 'WORKER_RESOURCE_LIMIT' && res.chores[0].tick.status === 'running' && res.chores[0].tick.last === 'cycle' && res.chores[0].tick.next === CHAIN[2]);
-ok('…and a run that finishes says how long it took and names a chore that failed', res.chores[1].tick.ms === 4000 && res.chores[1].tick.failed.includes('invoice_nudges') && res.chores[2].which === 'first run of the day, again' && res.chores[2].tick.recorded === CHAIN.length);
+ok('a run the server ends part way is told apart, with where it stopped', res.chores[0].status === 503 && res.chores[0].code === 'WORKER_RESOURCE_LIMIT' && res.chores[0].tick.status === 'running' && res.chores[0].tick.last === 'cycle' && res.chores[0].tick.next === CHAIN[2] && res.chores[0].ran === null);
+ok('…each run says how many sites it checked, and the runs stop at one that checks none', res.chores[1].ran === 10 && res.chores[2].ran === 0 && res.chores[1].tick.ms === 4000 && res.chores[1].tick.failed.includes('invoice_nudges'));
+ok('…and the last run, with the daily chores alone, finishes', res.chores[3].which === 'first run of the day, again' && res.chores[3].tick.recorded === CHAIN.length && res.stillDue === 0);
 const md = reportMarkdown(res);
-ok('the report says what was filled and how long each page and chore took, in plain words', md.startsWith('### Load rehearsal: 50 client websites and 500 customers') && md.includes('| Home |') && md.includes("| A client's page |") && md.includes(`| first run of the day | 7 ms | 503 WORKER_RESOURCE_LIMIT | stopped part way: 2 of ${CHAIN.length} chores recorded, the last cycle, the next ${CHAIN[2]} |`) && md.includes('Chores that failed in these runs: invoice_nudges.'), md.slice(0, 2400));
+ok('the report says what was filled and how long each page and chore took, in plain words', md.startsWith('### Load rehearsal: 50 client websites and 500 customers') && md.includes('| Home |') && md.includes("| A client's page |") && md.includes(`| first run of the day | 18:00:00.000 | 7 ms | 503 WORKER_RESOURCE_LIMIT | unknown | stopped part way: 2 of ${CHAIN.length} chores recorded, the last cycle, the next ${CHAIN[2]} |`) && md.includes('| run 2 | 18:00:00.000 | 7 ms | 200 | 10 |') && md.includes('Every website had its check by the last run.') && md.includes('Chores that failed in these runs: invoice_nudges.'), md.slice(0, 3000));
 ok('…with no em-dash or arrow in it', !/[—→]/.test(md));
 let refused = '';
 try { await seed({ ...ENV, SCRATCH_API: 'https://qksstlqzbhesadrrofgn.supabase.co' }, standIn().io); } catch (e) { refused = e.message; }
