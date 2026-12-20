@@ -144,6 +144,16 @@ export function siteLeft(f: LeftFacts): LeftList {
   return { rows, left, total: rows.length, blocking: rows.filter((r) => r.blocks && !r.done).length };
 }
 
+/** Builder item 809: the rows as the client's Do next takes them (lib/do_next.ts `search`): the open ones in the list's
+ *  order, what stops a publish and Publish itself first, the nice-to-haves left for the website's own list, each with
+ *  its door (`go`: the place inside the website, or the live contact page). Pure. */
+export function leftForDoNext(rows: readonly LeftRow[]): Array<{ key: string; priority: 'critical' | 'high' | 'medium'; done: boolean; title: string; sub: string; go: string }> {
+  return rows.filter((r) => !r.done).map((r) => ({
+    key: r.key, priority: r.blocks || r.stage === 'publish' ? 'critical' : r.stage === 'after' ? 'high' : 'medium',
+    done: false, title: r.title, sub: r.why, go: r.href,
+  }));
+}
+
 /** Typical hours, one press: Monday to Friday, 9 to 5, the weekend closed (Business details' hours shape). Pure. */
 export const TYPICAL_HOURS: ReadonlyArray<{ day: string; closed: boolean; intervals: Array<{ open: string; close: string }> }> =
   ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => (day === 'sat' || day === 'sun'

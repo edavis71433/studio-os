@@ -97,7 +97,8 @@ export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<strin
   }
   for (const t of (f.search || []).filter((t) => !t.done && t.priority !== 'medium').slice(0, 3)) {
     if (t.key.startsWith('health:') && healthTypes.has(t.key.slice(7))) continue;
-    add({ key: `search:${t.key}`, source: 'search', title: t.title, sub: t.sub, verb: 'Open', href: `${ws}#search` });
+    // builder item 809: a row of the site's one list opens its own place (#hours, #domain, the live contact page)
+    add({ key: `search:${t.key}`, source: 'search', title: t.title, sub: t.sub, verb: 'Open', href: /^#[a-z][\w-]*$/.test(String(t.go || '')) ? `${ws}${t.go}` : /^https:\/\//.test(String(t.go || '')) ? String(t.go) : `${ws}#search` });
   }
   if (f.reviews?.googleUnreplied) add({ key: 'reviews:google', source: 'reviews', title: f.reviews.googleUnreplied === 1 ? 'Reply to a Google review' : `Reply to ${f.reviews.googleUnreplied} Google reviews`, sub: 'Replies show under the review on Google.', verb: 'Reply', href: `${ws}#search` });
   if (f.reviews?.pending) add({ key: 'reviews:pending', source: 'reviews', title: f.reviews.pending === 1 ? 'Approve a new review' : `Approve ${f.reviews.pending} new reviews`, sub: 'They show on the site once approved.', verb: 'Review', href: `${ws}#reviews` });
