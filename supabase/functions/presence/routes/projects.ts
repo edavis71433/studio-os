@@ -321,7 +321,10 @@ export async function handleProject(req: Request, jwt: string, site: SiteRow, pr
     // each row a step with who does it and where it stands (lib/project_checklist.ts progressSteps).
     // The client side gets the steps and milestones it may see, as with the rest of this answer.
     const list = progressSteps({ tasks: forViewer(tasksAll, studio), milestones }, now);
-    return json({ data: { project, milestones, tasks, events, deliverables, approvals, progress, steps: list.steps, step_count: { done: list.done, total: list.total, pct: list.pct }, checklist, is_studio_view: studio, customer_saas } }, 200, cors);
+    // builder item 810: once every step is done, the Wrap up card offers "Set up monthly care" only to a
+    // client with no monthly plan running (read only then; a read that fails offers nothing: care null)
+    const care = studio && list.total > 0 && list.done === list.total && UUID_RE.test(String(project.client_id || '')) ? await carePlanOf(site.id, String(project.client_id)) : null;
+    return json({ data: { project, milestones, tasks, events, deliverables, approvals, progress, steps: list.steps, step_count: { done: list.done, total: list.total, pct: list.pct }, checklist, care, is_studio_view: studio, customer_saas } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     if (!studio) return studioDenied(cors);
@@ -625,6 +628,21 @@ export async function handleProjectChecklist(req: Request, jwt: string, site: Si
 
   const state = checklistState(await heldChecklist(site.id, projectId));
   return json({ data: { added: addedKeys.length, added_keys: addedKeys, skipped_keys: skipped, reconciled, checklist: state } }, addedKeys.length ? 201 : 200, cors);
+}
+
+/** Builder item 810: whether this customer has a monthly plan running with the studio: a retainer on any of
+ *  their deals (active, past due or in a trial), or an active recurring invoice: the rule the client's own
+ *  page uses for its next step (lib/next_step.ts, "Set up their monthly care"). null when a read fails. */
+export async function carePlanOf(siteId: string, clientId: string): Promise<{ has_plan: boolean } | null> {
+  const dq = await svc(`presence_deals?site_id=eq.${siteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=100`);
+  if (!dq.ok || !Array.isArray(dq.json)) return null;
+  const deals = rows(dq);
+  if (deals.some((d) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')))) return { has_plan: true };
+  const ids = deals.map((d) => String(d.id || '')).filter((x) => UUID_RE.test(x));
+  if (!ids.length) return { has_plan: false };
+  const rq = await svc(`presence_recurring_invoices?site_id=eq.${siteId}&deal_id=in.(${ids.join(',')})&status=eq.active&deleted_at=is.null&select=id&limit=1`);
+  if (!rq.ok || !Array.isArray(rq.json)) return null;
+  return { has_plan: rows(rq).length > 0 };
 }
 
 // ═══ A PHASE FOLLOWS ITS STEPS (builder item 810) ═══

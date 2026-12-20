@@ -287,6 +287,32 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   ok('"Add a step" for the client: shared with them and theirs to do, and they are told', added.status === 201 && added.body?.data?.client_action_required === true && added.body?.data?.client_visible === true, JSON.stringify(added.body));
 }
 
+// ═══ 5c. Wrap up offers monthly care only to a client with no monthly plan (lib/next_step.ts's rule) ═══
+{
+  fresh();
+  const A = as('jwt-a');
+  const open = await call(H.get(A, PA));
+  ok('while a step is open the record reads no monthly plan at all (care is for Wrap up)', open.status === 200 && open.body?.data?.care === null, JSON.stringify(open.body?.data?.care));
+  for (const t of db.tables.presence_tasks) if (t.project_id === PA) { t.status = 'done'; }
+  for (const m of db.tables.presence_milestones) if (m.project_id === PA) { m.status = 'complete'; }
+  db.tables.presence_deals = [{ id: rid('7', 1), site_id: SITE_A, title: 'Harbor Bakery website', converted_client_id: CUST, retainer: null, deleted_at: null }];
+  db.tables.presence_recurring_invoices = [];
+  const none = await call(H.get(A, PA));
+  ok('every step done, no retainer and no recurring invoice: no monthly plan, so Wrap up can offer one', none.body?.data?.care?.has_plan === false, JSON.stringify(none.body?.data?.care));
+  db.tables.presence_deals[0].retainer = { status: 'active', amount_cents: 15000, interval: 'month' };
+  const ret = await call(H.get(A, PA));
+  ok('a running retainer is a monthly plan', ret.body?.data?.care?.has_plan === true, JSON.stringify(ret.body?.data?.care));
+  db.tables.presence_deals[0].retainer = { status: 'canceled' };
+  db.tables.presence_recurring_invoices = [{ id: rid('8', 1), site_id: SITE_A, deal_id: rid('7', 1), status: 'active', deleted_at: null }];
+  const rec = await call(H.get(A, PA));
+  ok('…so is an active recurring invoice', rec.body?.data?.care?.has_plan === true, JSON.stringify(rec.body?.data?.care));
+  db.failMethod.set('presence_recurring_invoices', 'GET');
+  db.tables.presence_deals[0].retainer = null;
+  const failed = await call(H.get(A, PA));
+  ok('a read that fails offers nothing (care null), never "no plan"', failed.status === 200 && failed.body?.data?.care === null, JSON.stringify(failed.body?.data?.care));
+  db.failMethod.delete('presence_recurring_invoices');
+}
+
 // ═══ 6. the walls ═══
 {
   fresh();

@@ -341,6 +341,76 @@ html.dds-embed #detailWrap{padding-top:0}
     .pcol-h{margin:0 2px 8px;font-size:14px}
     .card.pc{padding:14px 16px}
   }
+
+  /* ══ Builder item 810: one progress list, one list of what was asked, Wrap up, one "Ask the client" ══ */
+  .steps,.asks,.wrap-list{list-style:none;margin:0;padding:0}
+  .pbar{height:7px;border-radius:999px;background:var(--line);overflow:hidden;margin:2px 0 var(--dds-s2,8px)}
+  .pbar>i{display:block;height:100%;background:var(--dds-grad-btn,var(--p));border-radius:999px}
+  .step{display:flex;gap:10px;align-items:flex-start;padding:var(--dds-s2,8px) 0;border-bottom:1px solid var(--line);min-width:0}
+  .step:last-child{border-bottom:none}
+  .step input[type=checkbox]{accent-color:var(--p);width:18px;height:18px;flex:0 0 auto;margin:2px 0 0}
+  .step .smain{flex:1;min-width:0}
+  .step .st{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+  .step .st.donetext{color:var(--faint);text-decoration:line-through}
+  .step .s{display:block;color:var(--faint);font-size:12.5px}
+  .step .sside{display:flex;align-items:center;gap:6px;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end}
+  .own,.sstate,.akind,.astate{font-size:12px;font-weight:600;padding:2px var(--dds-s2,8px);border-radius:999px;white-space:nowrap}
+  .own.studio{background:var(--line);color:var(--soft)}
+  .own.client{background:var(--p-soft);color:var(--p)}
+  .sstate{color:var(--soft);font-weight:500}
+  .sstate.waiting{color:var(--warn);background:var(--warn-soft)}
+  .sstate.blocked{color:var(--bad);background:var(--warn-soft)}
+  .sstate.doing{color:var(--p);background:var(--p-soft)}
+  .sstate.done{color:var(--good);background:var(--good-soft)}
+  .phase-h{font-size:12.5px;font-weight:600;color:var(--soft);padding:var(--dds-s3,12px) 0 var(--dds-s1,4px);border-bottom:1px solid var(--line)}
+  .phase-h:first-child{padding-top:2px}
+  .phase-h .n{color:var(--faint);font-weight:500;margin-left:4px}
+  .smore{position:relative}
+  .smore>summary{list-style:none;cursor:pointer;min-width:32px;min-height:32px;display:grid;place-items:center;border-radius:var(--dds-r,8px);color:var(--soft);font-weight:700;letter-spacing:1px}
+  .smore>summary::-webkit-details-marker{display:none}
+  .smore>summary:hover,.smore[open]>summary{background:var(--p-soft);color:var(--p)}
+  .smore-b{position:absolute;right:0;top:calc(100% + 4px);z-index:25;display:flex;flex-direction:column;gap:4px;min-width:200px;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow);padding:6px}
+  .smore-b .btn{text-align:left;justify-content:flex-start}
+  .ask{display:flex;gap:10px;align-items:flex-start;padding:var(--dds-s2,8px) 0;border-bottom:1px solid var(--line);min-width:0}
+  .ask:last-child{border-bottom:none}
+  .akind{background:var(--line);color:var(--soft);flex:0 0 auto;margin-top:1px}
+  .ask .amain{flex:1;min-width:0}
+  .ask .at{display:block;font-size:14px;overflow-wrap:anywhere}
+  .ask .s{display:block;color:var(--faint);font-size:12.5px}
+  .ask .aans{margin:4px 0 0;font-size:13.5px;color:var(--ink);overflow-wrap:anywhere}
+  .astate{flex:0 0 auto;background:var(--line);color:var(--soft)}
+  .astate.waiting{background:var(--warn-soft);color:var(--warn)}
+  .astate.overdue{color:var(--bad)}
+  .astate.answered,.astate.approved{background:var(--good-soft);color:var(--good)}
+  .astate.changes,.astate.declined{background:var(--warn-soft);color:var(--bad)}
+  .wrapcard{border-color:var(--good);margin-top:var(--dds-s4,16px)}
+  .wrapcard h3{font-size:16px}
+  .wrap-sub{margin:0 0 4px}
+  .wrap-list li{display:flex;gap:8px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+  .wrap-t{flex:1 1 240px;min-width:0}
+  .wrap-t b{display:block;font-size:14px}
+  .wrap-t span{display:block;font-size:13px;color:var(--soft)}
+  .wrap-done{font-size:13px;font-weight:600;color:var(--good)}
+  .wrap-list .btn{text-decoration:none;white-space:nowrap}
+  .wrap-foot{justify-content:flex-end;margin-top:8px}
+  .wrap-kit{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+  .wrap-leave{margin:10px 0 0;font-size:13px;border-top:1px solid var(--line);padding-top:10px}
+  #askDlg{max-width:520px}
+  #askDlg h2{font-family:var(--serif);font-size:20px;font-weight:500;margin:0 0 6px}
+  #askDlg h2:focus{outline:none}
+  .ask-pick{display:grid;gap:8px;margin:10px 0}
+  .ask-k{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:var(--dds-r-lg,10px);padding:10px 14px;min-height:44px;width:100%;cursor:pointer}
+  .ask-k:hover:not(:disabled){border-color:var(--p)}
+  .ask-k b{font-size:14.5px}
+  .ask-k span{font-size:12.5px;color:var(--soft)}
+  .ask-k:disabled{cursor:default;background:var(--bg)}
+  .ask-foot{margin:10px 0 0;font-size:12.5px}
+  #askDlg fieldset,.sf-who{border:none;padding:0;margin:6px 0 2px;min-width:0}
+  #askDlg legend,.sf-who legend{font-size:12.5px;color:var(--soft);padding:0;margin-bottom:4px}
+  #askDlg .chk,.sf-who .chk{margin:4px 0;min-height:28px}
+  .np-invite{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);background:var(--bg)}
+  .np-invite .mut{margin:4px 0 0}
+  @media (pointer:coarse){.smore>summary{min-width:44px;min-height:44px}.step input[type=checkbox]{width:22px;height:22px}#askDlg .chk,.sf-who .chk,.np-invite .chk{min-height:44px}}
 </style>
 <script src="/shell.js" defer></script>
 </head>
@@ -376,6 +446,8 @@ html.dds-embed #detailWrap{padding-top:0}
     <input id="np-target" type="date">
     <label for="np-customer" style="margin-top:10px">For an existing customer <span class="mut">(optional — they'll see this project in their workspace)</span></label>
     <select id="np-customer"><option value="">Just my studio (internal)</option></select>
+    <!-- builder item 810: offered only for a customer with an email and no portal yet; ticked only by the person -->
+    <div id="np-invite-row" class="np-invite" hidden><label class="chk"><input type="checkbox" id="np-invite"> Invite them to their portal now</label><p class="mut" id="np-invite-note"></p></div>
     <label for="np-template" style="margin-top:10px">Start from</label>
     <select id="np-template"><option value="">Empty project</option><option value="website">Website build — a ready-made checklist</option></select>
     <!-- sales item 106: the studio's own saved templates (Save as a template on any project) -->
@@ -385,6 +457,12 @@ html.dds-embed #detailWrap{padding-top:0}
       <button type="submit" class="btn">Create project</button>
     </div>
   </form>
+</dialog>
+
+<!-- builder item 810: one "Ask the client" in place of five buttons. It asks what for, then the few
+     words that kind needs; nothing goes to the client until Send is pressed. -->
+<dialog id="askDlg" aria-labelledby="askH">
+  <form id="askForm" novalidate><div id="askBody"></div></form>
 </dialog>
 
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
@@ -951,7 +1029,26 @@ async function loadCustomerOptions(){
   sel.innerHTML='<option value="">Just my studio (internal)</option>'+rows.map(c=>`<option value="${esc(c.client_id)}">${esc(c.name||'Customer')}</option>`).join('');
   if(keep&&rows.some(c=>String(c.client_id)===keep))sel.value=keep;
 }
-function openNew(){ $('np-name').value='';$('np-desc').value='';$('np-target').value='';if($('np-customer'))$('np-customer').value='';if($('np-template'))$('np-template').value=''; $('newDlg').showModal(); loadCustomerOptions(); loadTemplateOptions(); $('np-name').focus(); }
+function openNew(){ $('np-name').value='';$('np-desc').value='';$('np-target').value='';if($('np-customer'))$('np-customer').value='';if($('np-template'))$('np-template').value=''; inviteOffer(); $('newDlg').showModal(); loadCustomerOptions(); loadTemplateOptions(); $('np-name').focus(); }
+// Builder item 810: New project picked a customer but couldn't invite them, and only afterwards said they
+// couldn't see their project. A customer with an email on file and no portal yet is offered "Invite them to
+// their portal now", never ticked for them (round ten's rule 6). Read from their profile (GET
+// /sales/customers/:id, as the record's "They can't see it yet" note reads it); a read that fails offers nothing.
+let INVITE_SEQ=0;
+async function inviteOffer(){
+  const row=$('np-invite-row'),box=$('np-invite'),sel=$('np-customer');if(!row||!box)return;
+  const seq=++INVITE_SEQ;row.hidden=true;box.checked=false;row.dataset.cid='';
+  const cid=sel?sel.value:'';if(!cid||!STUDIO)return;
+  try{
+    const r=await api('/sales/customers/'+encodeURIComponent(cid));
+    if(seq!==INVITE_SEQ)return;   // they picked someone else meanwhile
+    const d=(r&&r.data)||{},pt=d.portal||{},email=String(pt.email||'').trim();
+    if(!(d.offers&&d.offers.invite)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return;
+    $('np-invite-note').textContent='We’ll email '+email+' a link to sign in. They’ll see this project there.';
+    row.dataset.cid=cid;row.dataset.email=email;row.hidden=false;
+  }catch(_){/* nothing offered: they can be invited from their record */}
+}
+if($('np-customer'))$('np-customer').addEventListener('change',inviteOffer);
 // sales item 106: the studio's own project templates in the Start from list, each removable
 let TPLS=null;
 async function loadTemplateOptions(){
@@ -974,7 +1071,16 @@ $('newForm').onsubmit=async(e)=>{
   const body={name,description:$('np-desc').value.trim(),target_date:$('np-target').value||undefined};
   const cust=$('np-customer')&&$('np-customer').value; if(cust)body.customer_client_id=cust;
   const tmpl=$('np-template')&&$('np-template').value; if(tmpl)body.template=tmpl;
-  try{ const r=await api('/projects','POST',body); $('newDlg').close(); toast(r.templated?(tmpl==='website'?'Project created with a starter checklist':'Project created from your template'):'Project created'); await load(); openProject(r.data.id); }
+  const row=$('np-invite-row'),invite=!!(cust&&row&&!row.hidden&&row.dataset.cid===cust&&$('np-invite').checked);   // builder item 810
+  try{ const r=await api('/projects','POST',body); $('newDlg').close();
+    const made=r.templated?(tmpl==='website'?'Project created with a starter checklist':'Project created from your template'):'Project created';
+    // builder item 810: the invitation goes only once the project is made, so they find it when they sign in
+    if(invite){
+      try{ const iv=await api('/sales/customers/'+encodeURIComponent(cust)+'/invite','POST',{}); const d=(iv&&iv.data)||{};
+        toast(d.invited?made+', and the invitation went to '+(d.email||row.dataset.email||'them')+'.':made+'. Their portal is ready, but the invitation email didn’t go out. Send it again from their record.',!d.invited); }
+      catch(e){ toast(made+'. The invitation didn’t go out: '+nice(e)+' Invite them from their record.',true); }
+    } else toast(made);
+    await load(); openProject(r.data.id); }
   catch(err){ toast(nice(err),true); } finally{ if(btn)btn.disabled=false; }
 };
 
@@ -1088,7 +1194,7 @@ let PROJ_SEQ=0;
 // those. The side lists (messages, surveys, support requests, general messages) were read
 // again each time, the studio's support list included: nine reads for one tick. They now stay
 // as they are, with anything typed in them; one that hadn't finished loading is read again.
-const SIDES={messages:['msgList','msgForm'],surveys:['svList'],support:['supList'],general:['genHead','genList']};
+const SIDES={messages:['msgList','msgForm'],asks:['askList','askCount'],support:['supList'],general:['genHead','genList']};   // builder item 810: what was asked, in place of the surveys
 let SIDES_DONE=new Set(),SIDES_FOR='';
 const sideDone=(id,name)=>{if(SIDES_FOR===id)SIDES_DONE.add(name);};
 function takeSides(){
@@ -1110,25 +1216,241 @@ function putSides(kept){
 const qInput=$('q');
 if(qInput)qInput.addEventListener('input',debounce(()=>{Q=qInput.value;renderRoster();}));
 
-// ── the Path = the project's milestones in order (chevron bar) ───────────────
-// Rendered ONLY when the project has milestones; completed steps ✓ tinted, the
-// single current step highlighted (aria-current="step"), future steps muted.
-// Steps are presentational (an <ol>) — the ONE action is the studio-side
-// "Mark Milestone Complete" button, wired to the existing milestone PATCH.
-function pathHtml(milestones){
-  if(!milestones.length)return '';   // no Path when the project has no milestones
-  const curIdx=milestones.findIndex(m=>m.status!=='complete');
-  const steps=milestones.map((m,i)=>{
-    const done=m.status==='complete';
-    const current=i===curIdx;
-    const cls=done?'done':(current?'current':'todo');
-    const state=done?'complete':(current?'current milestone':'upcoming');
-    return `<li class="pstep ${cls}"${current?' aria-current="step"':''} title="${esc(m.title)} — ${state}">${done?'✓ ':''}${esc(m.title)}</li>`;
-  }).join('');
-  let side='';
-  if(curIdx===-1)side='<span class="terminal-chip won">All milestones complete ✓</span>';
-  else if(STUDIO)side=`<button class="btn sm" id="msComplete" data-ms="${esc(milestones[curIdx].id)}">Mark milestone complete</button>`;
-  return `<div class="pathcard"><div class="pathrow"><ol class="path" aria-label="Milestones">${steps}</ol><div class="path-side">${side}</div></div></div>`;
+// ── Builder item 810: one progress list ─────────────────────────────────────
+// The record had three progress lists: the standard steps, Tasks and Milestones, with "Mark milestone
+// complete" on a bar above them and "Mark complete" on each milestone. Now one list: each row a step,
+// who does it (Studio or Client) and where it stands, with one tick. A milestone with steps of its own
+// is their phase (a heading here, done when they are: the server keeps it so); a milestone with no
+// steps of its own is a step itself, ticked as the milestone it is. The server makes the list
+// (data.steps, lib/project_checklist.ts progressSteps); an older server's answer is made into it here.
+const STEP_WORDS={todo:'To do',doing:'Doing',blocked:'Blocked',waiting:'Waiting on them',done:'Done'};
+const countSteps=(steps)=>{const total=steps.length,done=steps.filter(s=>s.state==='done').length;return {done,total,pct:total?Math.round(done*100/total):0};};
+function stepsOf(data){
+  if(Array.isArray(data.steps))return {steps:data.steps,count:data.step_count||countSteps(data.steps)};
+  const ms=data.milestones||[],ts=data.tasks||[],steps=[];
+  const fromTask=(t,m)=>{const own=t.client_action_required?'client':'studio',st=String(t.status||'todo');
+    return {id:t.id,kind:'task',title:t.title,owner:own,status:st,state:st==='done'?'done':st==='blocked'?'blocked':st==='in_progress'?'doing':own==='client'?'waiting':'todo',due_date:t.due_date||null,overdue:!!(t.derived&&t.derived.overdue),client_visible:!!t.client_visible,phase:m?{id:m.id,title:m.title}:null,standard:null,ticks_itself:false,client_may_tick:false};};
+  for(const m of ms){const mine=ts.filter(t=>t.milestone_id===m.id);
+    if(mine.length)mine.forEach(t=>steps.push(fromTask(t,m)));
+    else steps.push({id:m.id,kind:'milestone',title:m.title,owner:'studio',status:m.status==='complete'?'complete':'open',state:m.status==='complete'?'done':'todo',due_date:m.due_date||null,overdue:false,client_visible:!!m.client_visible,phase:null});}
+  ts.filter(t=>!ms.some(m=>m.id===t.milestone_id)).forEach(t=>steps.push(fromTask(t,null)));
+  return {steps,count:countSteps(steps)};
+}
+// the phases a new step can join: milestones that already hold steps (one with none is a step itself)
+function phasesOf(steps){const seen=new Map();for(const s of steps)if(s.phase&&s.phase.id&&!seen.has(s.phase.id))seen.set(s.phase.id,s.phase);return [...seen.values()];}
+function stepMoreHtml(s){
+  // the rarer moves sit under ⋯ (round ten's rule 5); the tick does done ⇄ not done
+  const moves=(T_NEXT[s.status]||[]).filter(x=>x!=='done'&&!(s.status==='done'&&x==='todo')).map(x=>`<button type="button" class="btn ghost sm" data-task="${esc(s.id)}" data-to="${x}">${esc(x==='in_progress'?'Doing':statusLabel(x))}</button>`).join('');
+  // who does it: a standard step's owner is the step's own, so only a free step changes hands
+  const owner=s.standard?'':(s.owner==='client'
+    ?`<button type="button" class="btn ghost sm" data-own="studio" data-own-task="${esc(s.id)}">Your studio does it</button>`
+    :`<button type="button" class="btn ghost sm" data-own="client" data-own-task="${esc(s.id)}" title="They’ll see it on their Home and get an email">The client does it</button>`);
+  if(!moves&&!owner)return '';
+  return `<details class="smore"><summary aria-label="More for ${esc(s.title||'this step')}">⋯</summary><div class="smore-b">${moves}${owner}</div></details>`;
+}
+function stepRow(s,unseen){
+  const done=s.state==='done',isM=s.kind==='milestone',name=esc(s.title||'A step');
+  const canBox=isM||done||s.status!=='blocked';
+  const box=STUDIO?`<input type="checkbox" ${isM?`data-mdone="${esc(s.id)}"`:`data-tdone="${esc(s.id)}"`}${done?' checked':''}${canBox?'':' disabled'} aria-label="${canBox?(done?'Not done yet: ':'Done: ')+name:name+' is blocked: move it to To do or Doing first'}">`:'';
+  const meta=[s.due_date?'due '+esc(niceDay(s.due_date)):'',s.ticks_itself&&!done?'ticks itself':'',s.owner==='client'&&!done&&s.last_reminded_at?'reminder sent '+esc(ddsDate.short(s.last_reminded_at)):''].filter(Boolean).join(' · ');
+  const tags=(s.overdue&&!done?'<span class="tag overdue">Overdue</span>':'')+(unseen&&s.owner==='client'&&!done?UNSEEN_TAG:'');
+  return `<li class="step${done?' done':''}" data-step="${esc(s.id)}">${box}<div class="smain"><span class="st${done?' donetext':''}">${name}</span>${tags}${meta?`<span class="s">${meta}</span>`:''}</div><div class="sside"><span class="own ${s.owner==='client'?'client':'studio'}">${s.owner==='client'?'Client':'Studio'}</span><span class="sstate ${esc(s.state)}">${esc(STEP_WORDS[s.state]||'To do')}</span>${STUDIO&&!isM?stepMoreHtml(s):''}</div></li>`;
+}
+function stepsHtml(steps,unseen){
+  let html='',at='';
+  for(const s of steps){
+    const ph=(s.phase&&s.phase.id)||'';
+    if(ph!==at){at=ph;
+      if(ph){const mates=steps.filter(x=>x.phase&&x.phase.id===ph);
+        // a phase whose one step carries its own name (a milestone mapped into the list) needs no heading
+        if(!(mates.length===1&&mates[0].title===s.phase.title))html+=`<li class="phase-h">${esc(s.phase.title)} <span class="n">${mates.filter(x=>x.state==='done').length} of ${mates.length}</span></li>`;}}
+    html+=stepRow(s,unseen);
+  }
+  return html;
+}
+// + Add a step: the step, who does it, when, and its phase; the standard steps under the same button
+function addStepForm(id,phases,CHK){
+  const host=$('stepForm');if(!host)return;
+  const missing=(CHK||[]).filter(s=>!s.present).length;
+  host.innerHTML=`<form class="mini" id="sfForm" aria-label="Add a step">
+    <label for="sf-title">What needs doing?</label><input id="sf-title" maxlength="200" autocomplete="off">
+    <fieldset class="sf-who"><legend>Who does it?</legend><label class="chk"><input type="radio" name="sf-who" id="sf-who-studio" value="studio" checked> Your studio</label><label class="chk"><input type="radio" name="sf-who" id="sf-who-client" value="client"> The client</label><p class="mut" id="sf-who-note" hidden>They’ll see it on their Home and get an email.</p></fieldset>
+    <label for="sf-due">Due <span class="mut">(optional)</span></label><input id="sf-due" type="date">
+    ${phases.length?`<label for="sf-phase">Part of</label><select id="sf-phase"><option value="">No phase</option>${phases.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select>`:''}
+    <div class="row2" style="justify-content:flex-end">${missing?`<button type="button" class="linkbtn" id="sfStandard" style="margin-right:auto">Or pick from the ${missing} standard step${missing===1?'':'s'}</button>`:''}<button type="button" class="btn ghost sm" id="sfCancel">Cancel</button><button type="submit" class="btn sm" id="sfAdd">Add step</button></div>
+  </form>`;
+  const f=$('sfForm');
+  f.querySelectorAll('input[name="sf-who"]').forEach(r=>r.addEventListener('change',()=>{$('sf-who-note').hidden=!$('sf-who-client').checked;}));
+  $('sfCancel').onclick=()=>{host.innerHTML='';const b=$('addStepBtn');if(b)b.focus();};
+  const std=$('sfStandard');if(std)std.onclick=()=>stepPicker(host,id,CHK);
+  f.onsubmit=async(e)=>{e.preventDefault();const save=$('sfAdd');if(save.disabled)return;
+    const title=$('sf-title').value.trim();if(!title){toast('Say what needs doing.',true);$('sf-title').focus();return;}
+    const body={title,client_action_required:$('sf-who-client').checked};
+    if($('sf-due').value)body.due_date=$('sf-due').value;
+    const ph=$('sf-phase');if(ph&&ph.value)body.milestone_id=ph.value;
+    save.disabled=true;
+    try{await api('/projects/'+id+'/tasks','POST',body);host.innerHTML='';toast(body.client_action_required?'Step added. They’ll see it on their Home.':'Step added.');openProject(id,{keepSides:true});}
+    catch(err){toast(nice(err),true);save.disabled=false;}};
+  $('sf-title').focus();
+}
+
+// ── Builder item 810: one "Ask the client" ──────────────────────────────────
+// Five buttons asked a client for something (+ Request, Send the website draft, + Survey, + New website
+// questionnaire, and each file's Ask them to approve). One button now asks what for, then the few words
+// that kind needs; each goes through one door (POST /projects/:id/asks), which makes the request the old
+// button made, so the client sees it on their Home under Needs you, by email, with the reminders.
+const ASK_KINDS=[
+  ['question','A question','They answer in their own words.'],
+  ['file','A file to look at','Share a file, or pick one already shared. They give their OK or ask for a change.'],
+  ['ok','An OK on something','A plan, a price, some words: they press Approve or ask for a change.'],
+  ['website','The website draft','They see the draft page by page, and approve it or leave notes.'],
+  ['questionnaire','The questionnaire','The New website questionnaire: what they offer and how the site should sound.'],
+];
+let ASK_CTX=null,ASKS=null,ASKS_FOR='';
+const seesIt=(who)=>who?who+' sees it':'They see it';
+function openAsk(ctx){
+  ASK_CTX=ctx;askChooser();
+  const d=$('askDlg');if(!d.open)d.showModal();
+  const first=d.querySelector('.ask-k:not([disabled])');if(first)first.focus();
+}
+function askClose(){const d=$('askDlg');if(d.open)d.close();}
+$('askDlg').addEventListener('close',()=>{const b=$('askClient');if(b&&b.isConnected)b.focus();});
+function askChooser(){
+  const c=ASK_CTX;
+  $('askBody').innerHTML=`<h2 id="askH" tabindex="-1">Ask ${esc(c.who||'the client')}</h2><p class="mut">What would you like from them?</p>
+    <div class="ask-pick" role="group" aria-labelledby="askH">${ASK_KINDS.map(([k,t,d])=>{
+      const off=k==='website'&&!c.hasWebsite?'They have no website here yet, so there’s no draft to send.':(k==='questionnaire'&&c.hasQuestionnaire?'Already sent. Their answers come back under Asked of them.':'');
+      return `<button type="button" class="ask-k" data-kind="${k}"${off?' disabled':''}><b>${t}</b><span>${off||d}</span></button>`;}).join('')}</div>
+    <p class="mut ask-foot">They see it on their Home and by email. Nothing goes to them until you press Send.</p>
+    <div class="row2" style="justify-content:flex-end"><button type="button" class="btn ghost sm" id="askCancel">Cancel</button></div>`;
+  $('askBody').querySelectorAll('.ask-k').forEach(b=>b.onclick=()=>askForm(b.dataset.kind));
+  $('askCancel').onclick=askClose;
+}
+function askForm(kind){
+  const c=ASK_CTX,t=ASK_KINDS.find(x=>x[0]===kind)||ASK_KINDS[0];
+  const due=(hint)=>`<label for="ask-due">Answer by <span class="mut">(optional${hint?'; '+hint:''})</span></label><input id="ask-due" type="date">`;
+  let fields='';
+  if(kind==='question')fields=`<label for="ask-question">Your question</label><textarea id="ask-question" maxlength="300" placeholder="Which day suits the photo shoot?"></textarea>`;
+  else if(kind==='ok')fields=`<label for="ask-title">What needs their OK?</label><input id="ask-title" maxlength="200" autocomplete="off"><label for="ask-details">Details <span class="mut">(optional)</span></label><textarea id="ask-details" maxlength="2000"></textarea>${due('reminders follow')}`;
+  else if(kind==='website')fields=`<label for="ask-title">What should we call it?</label><input id="ask-title" maxlength="200" value="Your website draft" autocomplete="off"><label for="ask-details">A question for them <span class="mut">(optional)</span></label><textarea id="ask-details" maxlength="2000" placeholder="Does this feel like your business?"></textarea>${due('reminders follow')}`;
+  else if(kind==='file')fields=`<fieldset><legend>Which file?</legend><label class="chk"><input type="radio" name="ask-fwhich" id="ask-fwhich-new" value="new" checked> A new one</label>${c.files.length?'<label class="chk"><input type="radio" name="ask-fwhich" id="ask-fwhich-old" value="old"> One already shared</label>':''}</fieldset>
+    <div id="ask-fnew"><label for="ask-file">Choose a file</label><input id="ask-file" type="file"><label for="ask-ftitle">File name <span class="mut">(optional)</span></label><input id="ask-ftitle" maxlength="200" autocomplete="off"><label class="chk"><input type="checkbox" id="ask-fok" checked> Needs their OK</label></div>
+    ${c.files.length?`<div id="ask-fold" hidden><label for="ask-fpick">Which one</label><select id="ask-fpick">${c.files.map(f=>`<option value="${esc(f.id)}">${esc(f.title||'A file')}</option>`).join('')}</select></div>`:''}
+    <div id="ask-fmore"><label for="ask-details">A note for them <span class="mut">(optional)</span></label><textarea id="ask-details" maxlength="2000"></textarea>${due()}</div>`;
+  else fields=`<p>They get the New website questionnaire: what they offer, where, what makes them different and how the site should sound. Reminders follow after 3 and 7 days, and Create website can use their answers.</p>`;
+  $('askBody').innerHTML=`<h2 id="askH" tabindex="-1">${esc(t[1])}</h2>${fields}<p class="mut ask-foot">${esc(seesIt(c.who))} on their Home and by email.</p>
+    <div class="row2" style="justify-content:flex-end"><button type="button" class="btn ghost sm" id="askBack">Back</button><button type="submit" class="btn sm" id="askSend">${kind==='questionnaire'?'Send the questionnaire':'Send'}</button></div>`;
+  $('askBack').onclick=()=>{askChooser();const b=$('askBody').querySelector('.ask-k[data-kind="'+kind+'"]');if(b)b.focus();};
+  if(kind==='file'){
+    const sync=()=>{const old=!!($('ask-fwhich-old')&&$('ask-fwhich-old').checked),ok=old||$('ask-fok').checked;$('ask-fnew').hidden=old;if($('ask-fold'))$('ask-fold').hidden=!old;$('ask-fmore').hidden=!ok;$('askSend').textContent=ok?'Send':'Share';};
+    $('askBody').querySelectorAll('input[name="ask-fwhich"],#ask-fok').forEach(x=>x.addEventListener('change',sync));
+    sync();
+  }
+  $('askForm').onsubmit=(e)=>{e.preventDefault();askSend(kind);};
+  const first=$('askBody').querySelector('textarea,input:not([type=radio]):not([type=checkbox]),select');
+  if(first&&kind!=='file')first.focus();else $('askH').focus();
+}
+// the share both "+ Share" and "A file to look at" make: the file up to the one media store, then shared
+async function shareUpload(id,file,title){
+  const up=await api('/projects/'+id+'/deliverables/upload-url','POST',{mime:file.type,bytes:file.size,title});
+  const put=await fetch(up.data.upload_url,{method:'PUT',headers:{'Content-Type':file.type,'x-upsert':'true'},body:file}); if(!put.ok)throw new Error('Upload failed.');
+  return api('/projects/'+id+'/deliverables','POST',{media_id:up.data.media_id,title,status:'shared'});
+}
+async function askSend(kind){
+  const c=ASK_CTX,id=c.id,send=$('askSend');if(!send||send.disabled)return;
+  const val=(x)=>{const el=$(x);return el?el.value.trim():'';};
+  const body={kind};
+  if(kind==='question'){body.question=val('ask-question');if(!body.question){toast('Write the question you want them to answer.',true);$('ask-question').focus();return;}}
+  if(kind==='ok'||kind==='website'){const ti=val('ask-title');if(!ti&&kind==='ok'){toast('Say what needs their OK.',true);$('ask-title').focus();return;}if(ti)body.title=ti;}
+  if(kind!=='question'&&kind!=='questionnaire'){const d=val('ask-details');if(d)body.summary=d;const dd=val('ask-due');if(dd)body.due_date=dd;}
+  send.disabled=true;
+  try{
+    let sharedOnly=false;
+    if(kind==='file'){
+      if($('ask-fwhich-old')&&$('ask-fwhich-old').checked)body.deliverable_id=$('ask-fpick').value;
+      else{
+        const f=$('ask-file').files&&$('ask-file').files[0];if(!f){toast('Pick a file first.',true);send.disabled=false;return;}
+        const made=await shareUpload(id,f,val('ask-ftitle')||f.name);
+        if(!$('ask-fok').checked)sharedOnly=true;
+        else body.deliverable_id=made&&made.data&&made.data.id;
+      }
+      // the order the door reads them in
+      const ordered={kind:'file',deliverable_id:body.deliverable_id};if(body.summary)ordered.summary=body.summary;if(body.due_date)ordered.due_date=body.due_date;
+      if(!sharedOnly)Object.keys(body).forEach(k=>delete body[k]),Object.assign(body,ordered);
+    }
+    if(sharedOnly){askClose();toast('Shared. It’s in their Files'+UNSEEN_TOAST(id)+'.');openProject(id,{keepSides:true});return;}
+    const r=await api('/projects/'+id+'/asks','POST',body);
+    askClose();
+    // item 563: a customer with no portal and no email can't see it yet, and the toast says so instead
+    toast(PROJ_UNSEEN===id?'Saved for them. '+(c.who||'They')+' can’t see it until they’re invited to their portal or have an email.':'Sent. '+seesIt(c.who)+' on their Home'+(r&&r.emailed?', and an email went to them':'')+'.');
+    loadAsks(id);openProject(id,{keepSides:true});
+  }catch(err){toast(nice(err),true);if(send.isConnected)send.disabled=false;if(err&&err.status===409)loadAsks(id);}
+}
+
+// ── Builder item 810: what was asked comes back as one list (GET /projects/:id/asks) ──
+const ASK_WORD={question:'Question',file:'File',ok:'OK',website:'Website draft',questionnaire:'Questionnaire',rating:'Rating',survey:'Survey'};
+const ASK_STATE={waiting:'Waiting',answered:'Answered',approved:'Approved',changes:'Changes asked',declined:'Declined',closed:'Closed'};
+async function loadAsks(id){
+  const seq=PROJ_SEQ;   // stale-guard: bail if another record took over meanwhile
+  const host=$('askList');if(!host)return;
+  try{
+    const r=await api('/projects/'+id+'/asks?today='+todayYmd());
+    if(seq!==PROJ_SEQ)return;
+    ASKS=Array.isArray(r&&r.data)?r.data:[];ASKS_FOR=id;
+    paintAsks(id);sideDone(id,'asks');
+  }catch(e){
+    if(seq!==PROJ_SEQ)return;
+    // a read that fails says so: never "nothing asked yet"
+    const h2=$('askList');if(!h2)return;
+    h2.innerHTML='<li class="empty">What you asked them couldn’t load just now. <button type="button" class="linkbtn" id="askRetry">Try again</button></li>';
+    const rt=$('askRetry');if(rt)rt.onclick=()=>loadAsks(id);
+  }
+}
+function paintAsks(id){
+  const host=$('askList'),count=$('askCount');if(!host)return;
+  const list=ASKS||[],waiting=list.filter(a=>a.state==='waiting').length;
+  if(count)count.textContent=list.length?(waiting?waiting+' waiting':'all answered'):'';
+  host.innerHTML=list.length?list.map(a=>{
+    const wait=a.state==='waiting';
+    const st=wait&&a.overdue?'Overdue':(ASK_STATE[a.state]||'Waiting');
+    const when=[a.asked_at?'Asked '+ddsDate.short(a.asked_at):'',wait&&a.due_date?'answer by '+niceDay(a.due_date):'',wait&&a.reminded_at?'reminder sent '+ddsDate.short(a.reminded_at):'',!wait&&a.answered_at?'answered '+ddsDate.short(a.answered_at):''].filter(Boolean).join(' · ');
+    const more=(a.kind==='questionnaire'||a.kind==='survey')&&Number(a.answers)>0?`<button type="button" class="linkbtn" data-sv="${esc(a.id)}">See their answers</button>`:'';
+    return `<li class="ask${wait?' waiting':''}" data-ask-id="${esc(a.id)}"><span class="akind">${esc(ASK_WORD[a.kind]||'Ask')}</span><div class="amain"><span class="at">${esc(a.title||'')}</span>${when?`<span class="s">${esc(when)}</span>`:''}${a.answer?`<p class="aans">“${esc(a.answer)}”</p>`:''}${more}</div><span class="astate ${esc(a.state)}${wait&&a.overdue?' overdue':''}">${esc(st)}</span>${PROJ_UNSEEN===id&&wait?UNSEEN_TAG:''}</li>`;
+  }).join(''):'<li class="empty">Nothing asked of them yet. Ask the client sends a question, a file, an OK, the website draft or the questionnaire.</li>';
+  host.querySelectorAll('[data-sv]').forEach(b=>b.onclick=async()=>{
+    const box=b.closest('.ask');const ex=box&&box.querySelector('.resp');if(ex){ex.remove();return;}
+    try{const r=await api('/surveys/'+b.dataset.sv);const resp=(r.data&&r.data.responses)||[];const d=document.createElement('div');d.className='resp mut';d.innerHTML=resp.length?resp.map(x=>'<div>'+Object.values(x.answers||{}).map(esc).join(' · ')+'</div>').join(''):'No answers yet.';b.after(d);}catch(e){toast(nice(e),true);}
+  });
+}
+
+// ── Builder item 810: Wrap up, when the last step is done ───────────────────
+// Nothing helped close a project. When every step is done the record offers what a client who stays
+// needs, each one press away and nothing sent by itself (Dec 19, the coordinator's call): their website
+// kit put in their portal (builder item 176: who to call and how-tos, under Help), the one review ask,
+// and, when they have no monthly plan running, Set up monthly care on their page's next step. For a
+// client who is leaving, End our work together (which carries the hand-over pack) sits apart, quieter.
+function wrapHtml(p,reviewAt,care,siteId){
+  const cid=p.client_id?encodeURIComponent(p.client_id):'';
+  const open=p.status==='active'||p.status==='on_hold';
+  const items=[];
+  if(cid&&siteId)items.push(`<li id="wrapKitRow"><span class="wrap-t"><b>Their website kit</b><span>Who to call and how to do the everyday things, under Help in their portal.</span></span><button type="button" class="btn ghost sm" id="wrapKit">Put it in their portal</button></li>`);
+  if(cid)items.push(`<li><span class="wrap-t"><b>Ask for a review</b><span>One email asking how it went, pointing to your Google reviews when you have them.</span></span>${reviewAt?`<span class="wrap-done" id="wrapAsked">Asked ${esc(ddsDate.short(reviewAt))}</span>`:'<button type="button" class="btn ghost sm" id="wrapReview">Ask for a review</button>'}</li>`);
+  if(cid&&care&&care.has_plan===false)items.push(`<li><span class="wrap-t"><b>Monthly care</b><span>They have no monthly plan yet. A plan keeps their site looked after, with a report each month. Nothing is charged until they agree to it.</span></span><a class="btn ghost sm" id="wrapCare" href="/crm.html?client_id=${cid}&next=1" data-noscope="1">Set up monthly care</a></li>`);
+  return `<section class="rsec wrapcard" id="wrapCard" aria-labelledby="wrapH"><h3 id="wrapH">Every step is done. Wrap up</h3>
+    <p class="mut wrap-sub">${cid?'Each is one press, and nothing goes to them until you press it.':'Nothing else is waiting.'}</p>${items.length?`<ul class="wrap-list">${items.join('')}</ul>`:''}
+    ${open?'<div class="row2 wrap-foot"><button type="button" class="btn" id="wrapDone">Mark the project complete</button></div>':''}
+    ${cid?`<p class="wrap-leave mut">Moving on instead? <a id="wrapEnd" href="/crm.html?client_id=${cid}&then=end" data-noscope="1">End our work together</a> on their page: their last day, the final invoice and their hand-over pack.</p>`:''}</section>`;
+}
+// the kit as it stands (GET /agency/sites/:id/kit): one already in their portal says since when, with the
+// way to change it or tell them on Sites. A read that fails leaves the press as it is.
+function kitShown(siteId,at){
+  const row=$('wrapKitRow'),b=$('wrapKit');if(!row)return;
+  const html=`<span class="wrap-done">In their portal${at?' since '+esc(ddsDate.short(at)):''}</span> <a class="linkbtn" href="/sites.html#kit=${encodeURIComponent(siteId)}" data-noscope="1">Change it or tell them</a>`;
+  if(b)b.outerHTML=`<span class="wrap-kit">${html}</span>`;
+}
+async function wrapKitState(siteId){
+  try{const r=await api('/agency/sites/'+encodeURIComponent(siteId)+'/kit');const k=r&&r.data&&r.data.kit;if(k&&k.shown)kitShown(siteId,k.shown_at);}
+  catch(_){/* the press stays; it reads again when pressed */}
 }
 
 async function openProject(id,opts){
@@ -1156,8 +1478,15 @@ async function openProject(id,opts){
     if(seq!==PROJ_SEQ)return;
     const cust=customerName(p);
     const unseen=!!(reach&&reach.unseen&&p.client_visible!==false);   // item 563: nothing shared here reaches them
-    PROJ_UNSEEN=unseen?id:'';   // the surveys, drawn after, say it too
+    PROJ_UNSEEN=unseen?id:'';   // the asks, drawn after, say it too
     const nextP=(P_NEXT[p.status]||[]);
+    // builder item 810: the one progress list, and whether every step is done (the Wrap up card)
+    const {steps,count}=stepsOf(data);
+    const wrapReady=STUDIO&&count.total>0&&count.done===count.total&&p.status!=='archived';
+    const reviewAt=((data.events||[]).find(e=>e&&e.kind==='review_asked')||{}).created_at||'';
+    const custRow=(CUSTROWS||[]).find(c=>String(c.client_id)===String(p.client_id||''))||null;
+    const custSite=custRow&&custRow.customer_site_id?String(custRow.customer_site_id):'';
+    const whoAsk=String((custRow&&custRow.person_name)||'').trim().split(/\s+/)[0]||((cust&&cust!=='—'&&cust!=='Internal')?cust:'');
 
     // ── record header: breadcrumb · 📁 · serif title · status chip · actions ──
     const statusDd=(STUDIO&&nextP.length)?`<div class="statusdd">
@@ -1167,8 +1496,10 @@ async function openProject(id,opts){
     // Phase 1 overhaul: the project links straight to its customer's record hub
     // (deal · billing · files · messages) — billing is never more than a click away.
     const recLink=(STUDIO&&p.client_id)?`<a class="btn ghost sm" href="/crm.html?project=${encodeURIComponent(p.id)}&client_id=${encodeURIComponent(p.client_id)}&tab=billing" data-noscope="1" style="text-decoration:none">Customer record →</a>`:'';
+    // builder item 810: "Ask the client" is the record's one filled button, until Wrap up's own is the next job
+    const askBtn=(STUDIO&&p.client_id&&p.status!=='archived')?`<button type="button" class="btn ${wrapReady?'ghost ':''}sm" id="askClient">Ask the client</button>`:'';
     // sales item 106: Save as a template — this project's milestones and steps, dated from its start
-    const acts=STUDIO?`<div class="rhead-acts">${statusDd}${recLink}<button class="btn ghost sm" id="renameProj">Rename</button><button class="btn ghost sm" id="quickTask">+ Task</button><button class="btn ghost sm" id="saveTpl" title="Start future projects from this one's milestones and steps">Save as a template</button></div>`:'';
+    const acts=STUDIO?`<div class="rhead-acts">${askBtn}${statusDd}${recLink}<button class="btn ghost sm" id="renameProj">Rename</button><button class="btn ghost sm" id="saveTpl" title="Start future projects from this one's milestones and steps">Save as a template</button></div>`:'';
 
     // ── highlights: Customer · Target date · Progress · Waiting on them · Files
     //    (+ the old overview's remaining stats: open client actions when any
@@ -1176,7 +1507,8 @@ async function openProject(id,opts){
     const hl=[
       ['Customer',esc(cust)],
       ['Target date',p.target_date?esc(niceDay(p.target_date)):'—'],
-      ['Progress',rp&&rp.progress?`${Number(rp.progress.pct||0)}% <span style="font-family:var(--sans);font-size:12px;color:var(--soft)">· ${Number(rp.progress.done||0)}/${Number(rp.progress.total||0)} tasks</span>`:'—'],
+      // builder item 810: the one list's own count, so the tile and the list never disagree
+      ['Progress',count.total?`${count.pct}% <span style="font-family:var(--sans);font-size:12px;color:var(--soft)">· ${count.done}/${count.total} steps</span>`:'—'],
       ['Waiting on them',(rp?String(Number(rp.pending_approvals||0))+(Number(rp.pending_approvals||0)===1?' approval':' approvals'):'—')+(unseen?'<span class="hl-unseen">They can’t see it yet</span>':'')],
       ['Files',rp?String(Number(rp.shared_files||0))+' shared':'—'],
     ];
@@ -1195,18 +1527,10 @@ async function openProject(id,opts){
     };
     // item 563: said once in full under the tiles, with the way to fix it
     const who=esc((reach&&reach.name)||cust||'This customer');
-    const unseenNote=unseen?`<div class="unseen-note" role="note" id="unseenNote"><span>${who} hasn’t been invited to their portal and has no email on file, so they can’t see the tasks, files, approvals or questionnaires you share here yet.</span><a class="btn sm" id="inviteThem" href="/crm.html?client_id=${encodeURIComponent(p.client_id)}&invite=1" data-noscope="1">Invite them</a></div>`:'';
+    const unseenNote=unseen?`<div class="unseen-note" role="note" id="unseenNote"><span>${who} hasn’t been invited to their portal and has no email on file, so they can’t see the steps, files or anything you ask them here yet.</span><a class="btn sm" id="inviteThem" href="/crm.html?client_id=${encodeURIComponent(p.client_id)}&invite=1" data-noscope="1">Invite them</a></div>`:'';
     const hlHtml=unseenNote+`<div class="hl-panel">${hl.map(t=>{const ic=HLI[t[0]]||['','<circle cx="12" cy="12" r="9"/>'];return `<div class="hl"><span class="ico ${ic[0]}" aria-hidden="true"><svg viewBox="0 0 24 24">${ic[1]}</svg></span><div class="hl-main"><div class="hl-k">${t[0]}</div><div class="hl-v">${t[1]}</div></div></div>`;}).join('')}</div>`;
 
     // ── related lists ──
-    const ms=(data.milestones||[]).map(m=>`<div class="item"><div class="t">${esc(m.title)}${m.client_visible?'':'<span class="tag">internal</span>'}${m.due_date?`<span class="s">due ${esc(niceDay(m.due_date))}</span>`:''}</div><div class="row2" style="margin-top:0">${m.status==='complete'?'<span class="pill complete">done</span>':(STUDIO?`<button class="btn ghost sm" data-mdone="${m.id}">Mark complete</button>`:'<span class="mut">open</span>')}</div></div>`).join('')||'<div class="empty">No milestones yet — map the journey with + Add.</div>';
-    const ts=(data.tasks||[]).map(t=>{
-      const d=t.derived||{}; const done=t.status==='done';
-      const canBox=done||(T_NEXT[t.status]||[]).includes('done');
-      const box=STUDIO?`<input type="checkbox" data-tdone="${t.id}"${done?' checked':''}${canBox?'':' disabled'} aria-label="${canBox?(done?'Reopen':'Mark done')+': '+esc(t.title):esc(t.title)+' is blocked — move it to to-do or in progress first'}">`:'';
-      const others=STUDIO?(T_NEXT[t.status]||[]).filter(s=>s!=='done'&&!(done&&s==='todo')).map(s=>`<button class="btn ghost sm" data-task="${t.id}" data-to="${s}">${esc(statusLabel(s))}</button>`).join(''):'';
-      return `<div class="titem">${box}<div class="tmain"><div class="t${done?' donetext':''}">${esc(t.title)}${t.client_visible?'<span class="tag client">Shared</span>':''}${t.client_action_required?'<span class="tag action">Waiting on the client</span>':''}${unseen&&!done&&(t.client_visible||t.client_action_required)?UNSEEN_TAG:''}${d.overdue?'<span class="tag overdue">Overdue</span>':''}</div><div class="row2"><span class="mut">${esc(statusLabel(t.status))}${t.due_date?' · due '+esc(niceDay(t.due_date)):''}${t.client_action_required&&!done?remindedLine(t):''}</span>${others}</div></div></div>`;
-    }).join('')||'<div class="empty">No tasks yet — add the first one.</div>';
     // the ten standard delivery steps, as the SERVER sees them for this project
     // (absent on the client side, and on any response that predates the field)
     const CHK=(STUDIO&&Array.isArray(data.checklist))?data.checklist:[];
@@ -1217,6 +1541,9 @@ async function openProject(id,opts){
     // has, so a signed + paid project lands on 20%, not on a fresh zero.
     const chkNudge=(STUDIO&&CHK.length&&chkMissing===CHK.length)
       ? `<div class="stepnudge"><span class="sn-t">None of the ${CHK.length} standard delivery steps are on this project yet — there is nothing for progress to count.</span><button class="btn sm" id="addAllSteps">Add all ${CHK.length} standard steps</button></div>` : '';
+    const progressCard=`<div class="rsec" id="progressCard"><h3>Progress <span class="n">${count.total?`${count.done} of ${count.total} done`:''}</span> ${STUDIO?'<button class="btn ghost sm" id="addStepBtn" type="button">+ Add a step</button>':''}</h3>
+      ${count.total?`<div class="pbar" role="img" aria-label="${count.pct}% of the steps done"><i style="width:${count.pct}%"></i></div>`:''}${chkNudge}
+      ${steps.length?`<ol class="steps" id="stepList">${stepsHtml(steps,unseen)}</ol>`:'<div class="empty" id="stepList">No steps yet — add the first one.</div>'}<div id="stepForm"></div></div>`;
     // Origin honesty (the portal's "You shared" treatment, mirrored): a client
     // upload is marked by the server-stamped note ('Uploaded by the client.' —
     // client_delivery.ts handleClientUploadCreate; PREFIX match so a studio
@@ -1225,17 +1552,19 @@ async function openProject(id,opts){
     // studio can tell what the client sent from what it shared.
     const isClientUpload=(x)=>!!x&&(x.client_upload===true||String(x.note||'').startsWith('Uploaded by the client'));
     // audit change 8: the approval that binds THIS file (approvals arrive newest
-    // first, so the first match is the one that counts). Pending → chip, no ask
-    // button; decided → the chip stays and the studio may ask again.
+    // first, so the first match is the one that counts). Builder item 810: a file's OK is asked through
+    // Ask the client ("A file to look at") or with "+ Share"'s Needs their OK; the row keeps its chip.
     const apFor=(did)=>(data.approvals||[]).find(a=>a&&a.subject_type==='deliverable'&&a.subject_id===did)||null;
     const AP_CHIP={pending:['Awaiting approval','awaiting'],approved:['Approved','approved'],changes_requested:['Changes requested','changes'],rejected:['Declined','changes']};
     const dl=(data.deliverables||[]).map(x=>{const fromClient=isClientUpload(x);const a=apFor(x.id);const ch=a&&AP_CHIP[a.status];
       const late=approvalOverdue(a);
       const chip=ch?`<span class="tag ap ${ch[1]}${late?' overdue':''}" data-apchip="${x.id}">${late?'Overdue':ch[0]}${(a.status==='pending'&&a.due_date)?' · due '+esc(niceDay(a.due_date)):''}</span>`:'';
-      const ask=(STUDIO&&x.status==='shared'&&!(a&&a.status==='pending'))?`<button class="btn ghost sm" data-ask="${x.id}" data-asktitle="${esc(x.title)}">Ask them to approve</button>`:'';
-      return `<div class="item"><div class="t">${esc(x.title)}${fromClient?'<span class="tag fromclient">From client</span>':''}${x.status==='shared'?'<span class="tag client">Shared</span>':'<span class="tag">Draft</span>'}${chip}${unseen&&x.status==='shared'&&!fromClient?UNSEEN_TAG:''}${fromClient?'<span class="s">Uploaded by the client</span>':''}</div><div class="row2" style="margin-top:0;flex-wrap:nowrap">${ask}<button class="btn ghost sm" data-dl="${x.id}">Download</button></div></div>`;
-    }).join('')||'<div class="empty">No files yet — share the first deliverable.</div>';
-    const ap=(data.approvals||[]).map(a=>`<div class="item"><div class="t">${esc(a.title)} <span class="tag">${esc(a.status)}</span>${unseen&&a.status==='pending'?UNSEEN_TAG:''}${approvalOverdue(a)?'<span class="tag overdue">overdue</span>':''}${(a.status==='pending'&&a.due_date)?`<span class="s">due ${esc(niceDay(a.due_date))}</span>`:''}</div>${(!STUDIO&&a.status==='pending')?`<div class="row2" style="margin-top:0"><button class="btn sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="approved">Approve</button><button class="btn ghost sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="changes_requested">Changes</button></div>`:''}</div>`).join('')||'<div class="empty">Nothing waiting on an approval — request one when work is ready to review.</div>';
+      return `<div class="item"><div class="t">${esc(x.title)}${fromClient?'<span class="tag fromclient">From client</span>':''}${x.status==='shared'?'<span class="tag client">Shared</span>':'<span class="tag">Draft</span>'}${chip}${unseen&&x.status==='shared'&&!fromClient?UNSEEN_TAG:''}${fromClient?'<span class="s">Uploaded by the client</span>':''}</div><div class="row2" style="margin-top:0;flex-wrap:nowrap"><button class="btn ghost sm" data-dl="${x.id}">Download</button></div></div>`;
+    }).join('')||'<div class="empty">No files yet — share the first one.</div>';
+    // the client's own view keeps its Approve buttons (a client seat on the studio's site)
+    const ap=(data.approvals||[]).filter(a=>a.status==='pending').map(a=>`<div class="item"><div class="t">${esc(a.title)}${(a.due_date)?`<span class="s">due ${esc(niceDay(a.due_date))}</span>`:''}</div><div class="row2" style="margin-top:0"><button class="btn sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="approved">Approve</button><button class="btn ghost sm" data-approve="${a.id}" data-hash="${esc(a.content_hash)}" data-dec="changes_requested">Changes</button></div></div>`).join('')||'<div class="empty">Nothing is waiting for your OK.</div>';
+    // builder item 810: what the studio asked of them, as one list (studio side)
+    const asksCard=STUDIO?`<div class="rsec" id="asksCard"><h3>Asked of them <span class="n" id="askCount"></span></h3><ul class="asks" id="askList"><li class="mut">Loading…</li></ul></div>`:`<div class="rsec"><h3>Waiting for your OK</h3><div id="apList">${ap}</div></div>`;
 
     const kept=again?takeSides():null;   // H8: the side lists as they stand, before the record is drawn again
     if(!kept){SIDES_DONE=new Set();SIDES_FOR=id;}
@@ -1251,16 +1580,14 @@ async function openProject(id,opts){
       </div>
       <div id="tplForm"></div>
       ${hlHtml}
-      ${pathHtml(data.milestones||[])}
+      ${wrapReady?wrapHtml(p,reviewAt,data.care,custSite):''}
       <div class="dbody"><div class="dgrid">
         <div class="dmain">
-          <div class="rsec"><h3>Tasks${rp&&rp.progress?`<span class="n">${Number(rp.progress.done||0)}/${Number(rp.progress.total||0)}</span>`:''} ${STUDIO?`${chkMissing?'<button class="btn ghost sm" id="addStep">+ Standard step</button>':''}<button class="btn ghost sm" id="addTask">+ Add</button>`:''}</h3>${chkNudge}<div id="tsList">${ts}</div><div id="tsForm"></div></div>
-          <div class="rsec"><h3>Approvals ${STUDIO?'<button class="btn ghost sm" id="addAppr">+ Request</button><button class="btn ghost sm" id="askDraft">Send the website draft</button>':''}</h3><div id="apList">${ap}</div><div id="apForm"></div></div>
-          ${STUDIO?`<div class="rsec"><h3>Surveys <button class="btn ghost sm" id="addSurvey">+ Survey</button> <button class="btn ghost sm" id="addSiteQ" title="The ready questions about their business: what they offer, where, what makes them different and how the site should sound. New site can use the answers.">+ New website questionnaire</button></h3><div id="svList" class="mut">Loading…</div><div id="svForm"></div></div>`:''}
+          ${progressCard}
+          ${asksCard}
           <div class="rsec msgs"><h3>Messages</h3><div id="msgList" class="mut">Loading…</div><div id="msgForm"></div></div>
         </div>
         <aside class="dside">
-          <div class="rsec"><h3>Milestones ${STUDIO?'<button class="btn ghost sm" id="addMs">+ Add</button>':''}</h3><div id="msList">${ms}</div><div id="msForm"></div></div>
           <div class="rsec"><h3>Files ${STUDIO?'<button class="btn ghost sm" id="addFile">+ Share</button>':''}</h3><div id="dlList">${dl}</div><div id="dlForm"></div></div>
           ${STUDIO?`<div class="rsec"><h3>Support requests</h3><div id="supList" class="mut">Loading…</div><div class="subhead" id="genHead">General messages</div><div id="genList" class="mut"></div></div>`:''}
         </aside>
@@ -1309,91 +1636,82 @@ async function openProject(id,opts){
       $('tplForm').innerHTML='';TPLS=null;
       toast('Saved “'+((r.data&&r.data.name)||v.name)+'” with '+((r.data&&r.data.steps)||0)+' steps. Pick it under Start from on + New project.');
     });
-    // + Task (highlights action) opens the same add form as the Tasks card
-    const taskForm=()=>miniForm($('tsForm'),[{name:'title',label:'Task title'},{name:'due_date',label:'Due date (optional)',type:'date'},{name:'client_action_required',label:'Needs the client to act (shares it with them)',type:'checkbox'}],async v=>{await api('/projects/'+id+'/tasks','POST',{title:v.title,due_date:v.due_date||undefined,client_action_required:!!v.client_action_required});reopen();});
-    if($('addTask'))$('addTask').onclick=taskForm;
-    if($('quickTask'))$('quickTask').onclick=()=>{taskForm();const f=$('tsForm');if(f)f.scrollIntoView({block:'center'});};
-    // + Standard step → the picker, in the SAME host as the free-text form, so
-    // only one of the two ways to add a task is ever open. Free-text tasks are
-    // untouched: they stay source='manual' and Eric's own to tick.
-    if($('addStep'))$('addStep').onclick=()=>{stepPicker($('tsForm'),id,CHK);const f=$('tsForm');if(f)f.scrollIntoView({block:'nearest'});};
+    // builder item 810: + Add a step — one form for a new step, its owner, its date and its phase; the
+    // standard steps sit under the same button (the picker below, in the same host)
+    if($('addStepBtn'))$('addStepBtn').onclick=()=>{addStepForm(id,phasesOf(steps),CHK);const f=$('stepForm');if(f)f.scrollIntoView({block:'nearest'});};
     if($('addAllSteps'))$('addAllSteps').onclick=async()=>{
       const b=$('addAllSteps'); b.disabled=true;
       try{const r=await api('/projects/'+id+'/checklist','POST',{all:true});toast(addedMsg(r));reopen();}
       catch(e){toast(nice(e),true);reopen();}   // a race → show the truth
     };
-    // milestones
-    if($('addMs'))$('addMs').onclick=()=>miniForm($('msForm'),[{name:'title',label:'Milestone title'},{name:'due_date',label:'Due date (optional)',type:'date'}],async v=>{await api('/projects/'+id+'/milestones','POST',{title:v.title,due_date:v.due_date||undefined});reopen();});
-    const mdone=async(mid)=>{await api('/projects/'+id+'/milestones/'+mid,'PATCH',{status:'complete'});toast('Milestone complete');reopen();};
-    $('detailInner').querySelectorAll('[data-mdone]').forEach(b=>b.onclick=once(b,()=>mdone(b.dataset.mdone)));
-    const mc=$('msComplete'); if(mc)mc.onclick=once(mc,()=>mdone(mc.dataset.ms));   // the Path action = the current milestone
-    // tasks: checkbox toggles done ⇄ todo (the ladder's legal moves); the small
-    // buttons carry the other transitions (in progress / blocked / back)
+    // the one tick: a step done ⇄ not done (the task's ladder: done ⇄ todo); a milestone that is a step
+    // of its own, complete ⇄ open. The rarer moves (Doing, Blocked, who does it) sit under each row's ⋯.
     $('detailInner').querySelectorAll('[data-tdone]').forEach(cb=>cb.onchange=async()=>{cb.disabled=true;try{await api('/projects/'+id+'/tasks/'+cb.dataset.tdone,'PATCH',{status:cb.checked?'done':'todo'});reopen();}catch(e){toast(nice(e),true);cb.checked=!cb.checked;cb.disabled=false;}});
+    $('detailInner').querySelectorAll('[data-mdone]').forEach(cb=>cb.onchange=async()=>{cb.disabled=true;try{await api('/projects/'+id+'/milestones/'+cb.dataset.mdone,'PATCH',{status:cb.checked?'complete':'open'});reopen();}catch(e){toast(nice(e),true);cb.checked=!cb.checked;cb.disabled=false;}});
     $('detailInner').querySelectorAll('[data-task]').forEach(b=>b.onclick=once(b,async()=>{await api('/projects/'+id+'/tasks/'+b.dataset.task,'PATCH',{status:b.dataset.to});reopen();}));
+    $('detailInner').querySelectorAll('[data-own]').forEach(b=>b.onclick=once(b,async()=>{const theirs=b.dataset.own==='client';await api('/projects/'+id+'/tasks/'+b.dataset.ownTask,'PATCH',{client_action_required:theirs});toast(theirs?'It’s theirs now. They see it on their Home and get an email.':'Your studio does it now.');reopen();}));
     // deliverables
     if($('addFile'))$('addFile').onclick=()=>shareFile(id);
     $('detailInner').querySelectorAll('[data-dl]').forEach(b=>b.onclick=async()=>{try{const r=await api('/projects/'+id+'/deliverables/'+b.dataset.dl+'/download');window.open(r.data.url,'_blank','noopener');}catch(e){toast(nice(e),true);}});
-    // approvals
-    if($('addAppr'))$('addAppr').onclick=()=>miniForm($('apForm'),[{name:'title',label:'What needs approval?'},{name:'summary',label:'Details (optional)',type:'textarea'},{name:'due_date',label:'Answer by (optional)',type:'date'}],async v=>{await api('/projects/'+id+'/approvals','POST',{subject_type:'project',subject_id:id,title:v.title,summary:v.summary,due_date:v.due_date||undefined});reopen();});
-    // builder list item 179: send the client's website draft for their OK. The server
-    // captures the draft as it stands now and the client sees exactly that version in
-    // the portal, page by page, with Approve, Ask for a change and notes on its parts.
-    if($('askDraft'))$('askDraft').onclick=()=>miniForm($('apForm'),[{name:'title',label:'What should we call it?',value:'Your website draft'},{name:'summary',label:'A question for them (optional)',type:'textarea',placeholder:'Does this feel like your business?'},{name:'due_date',label:'Answer by (optional)',type:'date'}],async v=>{await api('/projects/'+id+'/approvals','POST',{subject_type:'website',title:v.title||undefined,summary:v.summary||undefined,due_date:v.due_date||undefined});toast('The draft is with them. They can approve it or leave notes from their portal.');reopen();});
-    // audit change 8: ask the client to approve ONE file — subject_type
-    // 'deliverable' binds the decision to that file's exact version; the title
-    // defaults to the file's; the date is what the reminders chase.
-    $('detailInner').querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>askApproval(id,b.dataset.ask,b.dataset.asktitle||''));
+    // the client side's own decisions (a client seat on the studio's site)
     $('detailInner').querySelectorAll('[data-approve]').forEach(b=>b.onclick=once(b,async()=>{await api('/approvals/'+b.dataset.approve+'/decide','POST',{decision:b.dataset.dec,presented_hash:b.dataset.hash});toast('Decision recorded');reopen();}));
-    // surveys + support (studio triage/review)
-    // builder item 593: the form closed only on Cancel; after a save it stayed with its words and a greyed Save
-    // builder item 483: the ready New website questionnaire in one press; its answers fill + New site's boxes
-    if($('addSiteQ'))$('addSiteQ').onclick=async()=>{const b=$('addSiteQ');if(b.disabled)return;b.disabled=true;
-      try{const r=await api('/projects/'+id+'/surveys','POST',{ready:'new_website'});
-        toast(r&&r.emailed?'The New website questionnaire is on its way: they were emailed just now, and reminders follow after 3 and 7 days while it waits. Once they answer it, Create website can use their answers.'
-          :'The New website questionnaire is on their portal, but nobody was emailed just now, so tell them it’s there. Once they answer it, Create website can use their answers.');loadSurveys(id);}
-      catch(e){toast(nice(e),true);if(e&&e.status===409)loadSurveys(id);}finally{b.disabled=false;}};
-    if($('addSurvey'))$('addSurvey').onclick=()=>miniForm($('svForm'),[{name:'title',label:'Survey title'},{name:'q',label:'A question to ask'}],async v=>{await api('/projects/'+id+'/surveys','POST',{title:v.title,questions:[{label:v.q||'Your feedback',type:'text'}]});$('svForm').innerHTML='';toast('Survey added.');loadSurveys(id);const b=$('addSurvey');if(b)b.focus();});
+    // builder item 810: one "Ask the client"
+    if($('askClient'))$('askClient').onclick=async()=>{
+      if(ASKS_FOR!==id)await loadAsks(id);   // what was asked already decides what's offered (the questionnaire goes once)
+      if(PROJ_SEQ!==seq)return;
+      openAsk({id,who:whoAsk,hasWebsite:!!custSite,
+      hasQuestionnaire:ASKS_FOR===id&&(ASKS||[]).some(a=>a.kind==='questionnaire'),
+      files:(data.deliverables||[]).filter(x=>x.status==='shared'&&!isClientUpload(x)&&!(apFor(x.id)&&apFor(x.id).status==='pending')).map(x=>({id:x.id,title:x.title}))});
+    };
+    // builder item 810: Wrap up — the review ask on its press; the project complete on its own
+    if($('wrapReview'))$('wrapReview').onclick=once($('wrapReview'),async()=>{
+      const r=await api('/projects/'+id+'/wrap/review','POST',{});const d=(r&&r.data)||{};
+      if(d.sent){toast('Asked '+(d.email||'them')+' for a review.');const b=$('wrapReview');if(b)b.outerHTML='<span class="wrap-done" id="wrapAsked">Asked for a review just now</span>';}
+      else toast(d.reason==='opted_out'?'They opted out of emails like this, so nothing was sent.':'That email didn’t go out. Try again.',true);
+    });
+    // the kit goes in their portal as it stands (saved, or the studio's ready one) on one press; nobody is emailed
+    if($('wrapKit')){wrapKitState(custSite);$('wrapKit').onclick=once($('wrapKit'),async()=>{
+      const r=await api('/agency/sites/'+encodeURIComponent(custSite)+'/kit');const k=r&&r.data&&r.data.kit;
+      if(!k)throw new Error('Their kit couldn’t be read just now. Try again.');
+      if(k.shown){kitShown(custSite,k.shown_at);return;}
+      const sv=await api('/agency/sites/'+encodeURIComponent(custSite)+'/kit','PUT',{contact:k.contact,guides:k.guides||[],videos:k.videos||[],files:k.files||[],shown:true});
+      kitShown(custSite,(sv&&sv.data&&sv.data.kit&&sv.data.kit.shown_at)||'');
+      toast('Their kit is in their portal, under Help. Nobody was emailed.');
+    });}
+    if($('wrapDone'))$('wrapDone').onclick=once($('wrapDone'),async()=>{await api('/projects/'+id+'/status','POST',{to:'complete'});toast('Project complete. Nothing was sent to them.');reopen();});
     if(kept)putSides(kept);   // H8: kept as they were; only a list still loading is read again
     if(!(kept&&kept.messages))loadMessages(id);
-    if(STUDIO){if(!(kept&&kept.surveys))loadSurveys(id);if(!(kept&&kept.support))loadSupport(id);if(!(kept&&kept.general))loadClientGeneral(id);}
+    if(STUDIO){if(!(kept&&kept.asks))loadAsks(id);else if(ASKS_FOR===id)paintAsks(id);if(!(kept&&kept.support))loadSupport(id);if(!(kept&&kept.general))loadClientGeneral(id);}
     // a11y: the re-render replaced whatever control had focus — land on the title
     if(wasOpen){const t=$('dtitle');if(t)t.focus();}
   }catch(e){ $('detailInner').innerHTML='<div class="rsec"><p class="mut">'+esc(nice(e))+'</p><p style="margin-top:10px"><button class="btn ghost sm" onclick="closeProjectDetail()">← Back to projects</button></p></div>'; }
 }
 
-// audit change 8: the per-file approval request (the Files card's "Ask them to
-// approve", and "+ Share" with its checkbox ticked). ONE POST shape:
-// subject_type 'deliverable' + the file id; the title defaults to the file's;
-// due_date only when given (the reminders key off it).
-function askApproval(id,did,title){
-  miniForm($('dlForm'),[{name:'title',label:'What needs approval?',value:title},{name:'summary',label:'A note for them (optional)',type:'textarea'},{name:'due_date',label:'Answer by (optional)',type:'date'}],async v=>{
-    await postDeliverableApproval(id,did,v.title||title,v.summary,v.due_date); toast('Approval requested'); openProject(id,{keepSides:true}); });
-}
-function postDeliverableApproval(id,did,title,summary,due){
-  const body={subject_type:'deliverable',subject_id:did,title:title||undefined,summary:summary||undefined};
-  if(due)body.due_date=due;
-  return api('/projects/'+id+'/approvals','POST',body);
-}
+// builder item 810: "+ Share" with a "Needs their OK" tick — one press shares the file and asks for their
+// OK on it (the same ask as Ask the client's "A file to look at"); the date shows only with the tick.
 async function shareFile(id){
   const host=$('dlForm');
-  miniForm(host,[{name:'title',label:'File name'},{name:'file',label:'Choose a file',type:'file'},{name:'ask',label:'Ask them to approve it',type:'checkbox'},{name:'due_date',label:'Answer by (optional — only when asking)',type:'date'}],async()=>{});
+  miniForm(host,[{name:'title',label:'File name'},{name:'file',label:'Choose a file',type:'file'},{name:'ask',label:'Needs their OK',type:'checkbox'},{name:'due_date',label:'Answer by (optional)',type:'date'}],async()=>{});
   const fileInput=host.querySelector('#mf-file'); const titleInput=host.querySelector('#mf-title'); const askBox=host.querySelector('#mf-ask'); const dueInput=host.querySelector('#mf-due_date');
+  // a date only means something with the OK: it shows with the tick
+  const dueLabel=host.querySelector('label[for="mf-due_date"]');
+  const syncDue=()=>{const on=!!(askBox&&askBox.checked);if(dueInput)dueInput.hidden=!on;if(dueLabel)dueLabel.hidden=!on;};
+  if(askBox)askBox.addEventListener('change',syncDue); syncDue();
   // bug hunt H4 (Nov 10): this handler replaces miniForm's, so it keeps Save off while the file
   // goes up itself; a second press used to upload and share the file twice (and ask twice)
   const save=host.querySelector('form button[type="submit"]');
+  if(save)save.textContent='Share';
   host.querySelector('form').onsubmit=async(e)=>{e.preventDefault();if(save&&save.disabled)return;const file=fileInput.files&&fileInput.files[0];if(!file){toast('Pick a file first.',true);return;}
     const title=titleInput.value.trim()||file.name;
     if(save)save.disabled=true;
-    try{ const up=await api('/projects/'+id+'/deliverables/upload-url','POST',{mime:file.type,bytes:file.size,title});
-      const put=await fetch(up.data.upload_url,{method:'PUT',headers:{'Content-Type':file.type,'x-upsert':'true'},body:file}); if(!put.ok)throw new Error('Upload failed.');
-      const made=await api('/projects/'+id+'/deliverables','POST',{media_id:up.data.media_id,title,status:'shared'});
-      // the approval rides right behind the share — same step, no second trip
-      // to the record. A failed ask leaves the file shared and says so.
+    try{ const made=await shareUpload(id,file,title);
+      // the OK rides right behind the share — same press, no second trip. A failed ask leaves the file
+      // shared and says so.
       if(askBox&&askBox.checked&&made&&made.data&&made.data.id){
-        try{ await postDeliverableApproval(id,made.data.id,title,'',dueInput?dueInput.value:''); toast('File shared — approval requested'+UNSEEN_TOAST(id)); }
-        catch(err){ toast('File shared, but the approval request didn’t go through — ask from the file’s row.',true); }
-      } else toast('File shared'+UNSEEN_TOAST(id));
+        const body={kind:'file',deliverable_id:made.data.id};if(dueInput&&dueInput.value)body.due_date=dueInput.value;
+        try{ await api('/projects/'+id+'/asks','POST',body); toast('Shared, and their OK asked'+UNSEEN_TOAST(id)+'.'); loadAsks(id); }
+        catch(err){ toast('Shared, but asking for their OK didn’t go through. Use Ask the client, A file to look at.',true); }
+      } else toast('Shared'+UNSEEN_TOAST(id)+'.');
       openProject(id,{keepSides:true});
     }catch(err){ toast(nice(err),true); if(save)save.disabled=false; } };
 }
@@ -1413,20 +1731,6 @@ async function loadMessages(id){
     host.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const f=e.currentTarget;if(f.dataset.busy)return;const body=ta.value.trim();if(!body)return;const internal=f.querySelector('#mm-internal');f.dataset.busy='1';const sb_=f.querySelector('button[type=submit],button:not([type])');if(sb_)sb_.disabled=true;try{await api('/projects/'+id+'/messages','POST',{body,audience:(internal&&internal.checked)?'internal':'client'});if(window.ddsDraftClear)window.ddsDraftClear(ta);loadMessages(id);}catch(err){toast(nice(err),true);}finally{delete f.dataset.busy;if(sb_)sb_.disabled=false;}};   // builder 708: one send per press
     sideDone(id,'messages');
   }catch(e){ $('msgList').innerHTML='<div class="empty">Couldn’t load messages.</div>'; }
-}
-async function loadSurveys(id){
-  const seq=PROJ_SEQ;   // stale-guard: bail if another record took over meanwhile
-  try{
-    const {data}=await api('/projects/'+id+'/surveys');
-    if(seq!==PROJ_SEQ)return;
-    const items=data||[];
-    // builder item 483: a project has one questionnaire, so its ready one is offered only while there is none
-    {const q=$('addSiteQ');if(q)q.style.display=items.some(s=>/questionnaire|intake|brief/i.test(String(s.title||'')))?'none':'';}
-    $('svList').innerHTML=items.length?items.map(s=>`<div class="item"><div class="t">${esc(s.title)} <span class="tag">${esc(s.status)}</span>${PROJ_UNSEEN===id&&s.status==='active'?UNSEEN_TAG:''}${s.status==='active'&&remindedLine(s)?`<span class="s">${remindedLine(s).replace(/^ · /,'')}</span>`:''}</div><button class="btn ghost sm" data-sv="${s.id}">Responses</button></div>`).join(''):'<div class="empty">No surveys yet — <button class="linkbtn" id="emptySurvey">send a check-in →</button></div>';
-    const es=$('emptySurvey'); if(es&&$('addSurvey'))es.onclick=()=>$('addSurvey').click();
-    sideDone(id,'surveys');
-    $('svList').querySelectorAll('[data-sv]').forEach(b=>b.onclick=async()=>{try{const r=await api('/surveys/'+b.dataset.sv);const resp=(r.data&&r.data.responses)||[];const box=b.closest('.item');const ex=box.querySelector('.resp');if(ex){ex.remove();return;}const d=document.createElement('div');d.className='resp mut';d.style.flexBasis='100%';d.innerHTML=resp.length?resp.map(x=>'<div>'+Object.values(x.answers||{}).map(esc).join(' · ')+'</div>').join(''):'No responses yet.';box.appendChild(d);}catch(e){toast(nice(e),true);}});
-  }catch(e){ $('svList').innerHTML='<div class="empty">Couldn’t load surveys.</div>'; }
 }
 const when=(iso)=>ddsDate.since(iso);   // "just now", "5 min ago", "3 hours ago", then calendar days ("1d ago" counted 24-hour blocks)
 async function loadSupport(id,focusRid){

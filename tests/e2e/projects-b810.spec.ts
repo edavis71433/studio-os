@@ -10,7 +10,8 @@ import { pinClock } from './helpers/clock';
 // when the last step was done, and New project picked a customer but couldn't invite them. Now: one
 // "Ask the client" button and one list of what was asked, a file shared with "Needs their OK" in one
 // press, one progress list, a Wrap up card, and the invite offered on New project. Names are made up.
-test.beforeEach(async ({ page }) => { await pinClock(page); });   // PINNED_NOW, Nov 22 2026: the fixtures hold dates
+// The Wrap up tests read days against today ("Asked Nov 20"), so they hold the clock (PINNED_NOW, Nov 22 2026);
+// the rest assert nothing that moves with the date (the server's own words for late and due are in the fixtures).
 
 const LIST = { data: [
   { id: 'p1', name: 'Harbor Bakery website', status: 'active', client_visible: true, client_id: 'c-harbor', deal_id: null, start_date: null, target_date: '2026-12-20', updated_at: '2026-11-20T00:00:00Z' },
@@ -73,6 +74,7 @@ const api = (over: Record<string, unknown> = {}) => ({
   '/sales/customers/c-willow': PROFILE('joined', 'ana@willow.example'),
   '/sales/customers/c-reed': PROFILE('none', ''),
   '/support': { data: [] },
+  '/agency/sites/site-harbor/kit': { data: { kit: { v: 1, contact: { name: 'Studio A', email: 'hello@studio-a.example', phone: '', hours: '' }, guides: [], videos: [], files: [], shown: false, shown_at: null }, saved: false } },
   'POST /projects/p1/asks': (sent: Record<string, unknown>) => ({ data: { kind: sent.kind, id: 'new-ask', title: String(sent.question || sent.title || 'New website questionnaire') }, emailed: true }),
   'PATCH /projects/p1/tasks': (sent: Record<string, unknown>) => ({ data: { id: 't3', ...sent } }),
   'PATCH /projects/p1/milestones': (sent: Record<string, unknown>) => ({ data: { id: 'm2', ...sent } }),
@@ -80,11 +82,10 @@ const api = (over: Record<string, unknown> = {}) => ({
   'POST /projects/p1/checklist': () => ({ data: { added: 1, added_keys: ['deposit_paid'], skipped_keys: [], checklist: [] } }),
   'POST /projects/p1/status': (sent: Record<string, unknown>) => ({ data: { id: 'p1', status: sent.to } }),
   'POST /projects/p1/wrap/review': () => ({ data: { sent: true, email: 'ivy@harbor.example', destination: 'google' } }),
-  'POST /projects': (sent: Record<string, unknown>) => ({ data: { id: 'p1', ...sent }, templated: false, bridged: true }),
   'POST /sales/customers/c-harbor/invite': () => ({ data: { invited: true, email: 'ivy@harbor.example' } }),
   ...over,
 });
-const allDone = () => detail({ steps: STEPS.map((s) => ({ ...s, state: 'done', status: s.kind === 'milestone' ? 'complete' : 'done' })), step_count: { done: 7, total: 7, pct: 100 } });
+const allDone = () => detail({ steps: STEPS.map((s) => ({ ...s, state: 'done', status: s.kind === 'milestone' ? 'complete' : 'done' })), step_count: { done: 7, total: 7, pct: 100 }, care: { has_plan: false } });
 const open = async (page: Page, over: Record<string, unknown> = {}) => {
   await installApp(page, { api: api(over) as never });
   await page.goto('/projects.html?project=p1');
@@ -261,6 +262,7 @@ test.describe('B810: one progress list', () => {
 });
 
 test.describe('B810: Wrap up when the last step is done', () => {
+  test.beforeEach(async ({ page }) => { await pinClock(page, undefined, { ticking: true }); });
   test('no Wrap up card while a step is open', async ({ page }) => {
     await open(page);
     await expect(page.locator('#wrapCard')).toHaveCount(0);
@@ -274,8 +276,12 @@ test.describe('B810: Wrap up when the last step is done', () => {
     await expect(card).toBeVisible();
     await expect(card.locator('h3')).toHaveText('Every step is done. Wrap up');
     await expect(card.locator('#wrapReview')).toHaveText('Ask for a review');
-    await expect(card.locator('#wrapEnd')).toHaveAttribute('href', /crm\.html\?client_id=c-harbor&then=end/);
-    await expect(card.locator('#wrapHandover')).toBeVisible();
+    await expect(card.locator('#wrapKit')).toHaveText('Put it in their portal');
+    // no monthly plan yet: Set up monthly care, on their page's next step
+    await expect(card.locator('#wrapCare')).toHaveAttribute('href', '/crm.html?client_id=c-harbor&next=1');
+    // a client who is leaving: End our work together (which carries the hand-over pack) sits apart, quieter, at the foot
+    await expect(card.locator('.wrap-leave #wrapEnd')).toHaveAttribute('href', '/crm.html?client_id=c-harbor&then=end');
+    await expect(card.locator('#wrapEnd')).not.toHaveClass(/\bbtn\b/);
     expect(sent.filter((p) => !/notifications|threads|page-error/.test(p))).toEqual([]);
     // the card's one filled button is the next job; Ask the client steps back
     await expect(card.locator('#wrapDone')).toHaveClass(/\bbtn\b(?!.*ghost)/);
@@ -295,6 +301,26 @@ test.describe('B810: Wrap up when the last step is done', () => {
     await open(page, { '/projects/p1': { data: { ...allDone().data, events: [{ kind: 'review_asked', created_at: '2026-11-20T17:00:00Z', client_visible: false, detail: {} }] } } });
     await expect(page.locator('#wrapCard')).toContainText('Asked Nov 20');
     await expect(page.locator('#wrapReview')).toHaveCount(0);
+  });
+
+  test('their website kit goes in their portal on one press, as it stands, and nobody is emailed', async ({ page }) => {
+    const KIT = { v: 1, contact: { name: 'Studio A', email: 'hello@studio-a.example', phone: '', hours: '' }, guides: [{ title: 'Change a photo or some words', body: 'Send it in Messages.' }], videos: [], files: [], shown: false, shown_at: null, emailed_at: null, updated_at: null, updated_by: null };
+    await open(page, { '/projects/p1': allDone(), '/agency/sites/site-harbor/kit': { data: { kit: KIT, saved: false } },
+      'PUT /agency/sites/site-harbor/kit': (sent: Record<string, unknown>) => ({ data: { kit: { ...KIT, ...sent, shown_at: '2026-11-22T18:00:00Z' } } }) });
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/agency/sites/site-harbor/kit'));
+    await page.locator('#wrapKit').click();
+    const sent = (await put).postDataJSON();
+    expect(sent).toMatchObject({ shown: true, contact: KIT.contact, guides: KIT.guides });
+    await expect(page.locator('#wrapKitRow')).toContainText('In their portal');
+    await expect(page.locator('#wrapKitRow a')).toHaveAttribute('href', '/sites.html#kit=site-harbor');
+  });
+
+  test('a kit already in their portal says so; a client with a monthly plan isn\'t offered one', async ({ page }) => {
+    await open(page, { '/projects/p1': { data: { ...allDone().data, care: { has_plan: true } } },
+      '/agency/sites/site-harbor/kit': { data: { kit: { v: 1, contact: { name: 'Studio A', email: '', phone: '', hours: '' }, guides: [], videos: [], files: [], shown: true, shown_at: '2026-11-20T17:00:00Z' }, saved: true } } });
+    await expect(page.locator('#wrapKitRow')).toContainText('In their portal since Nov 20');
+    await expect(page.locator('#wrapKit')).toHaveCount(0);
+    await expect(page.locator('#wrapCare')).toHaveCount(0);
   });
 
   test('Mark the project complete is the card\'s last press', async ({ page }) => {
@@ -325,6 +351,10 @@ test.describe('B810: New project offers the portal invite', () => {
     const invites: string[] = [];
     page.on('request', (r) => { if (r.method() === 'POST' && /\/invite$/.test(r.url())) invites.push(r.url()); });
     await installApp(page, { api: api() as never });
+    // the create answers as the server does (the '/projects' list fixture would answer a POST to its exact path)
+    await page.route((u) => u.pathname.endsWith('/functions/v1/presence/projects'), (route) => route.request().method() === 'POST'
+      ? route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'p1', name: 'Harbor Bakery website', status: 'active', client_id: 'c-harbor' }, templated: false, bridged: true }) })
+      : route.fallback());
     await page.goto('/projects.html');
     await page.locator('#newProject').click();
     await page.locator('#np-name').fill('Harbor Bakery menu page');
@@ -335,7 +365,8 @@ test.describe('B810: New project offers the portal invite', () => {
     await page.locator('#newForm button[type="submit"]').click();
     expect((await made).postDataJSON()).toMatchObject({ name: 'Harbor Bakery menu page', customer_client_id: 'c-harbor' });
     await inv;
-    await expect(page.locator('.dds-toast').filter({ hasText: 'invitation' }).first()).toBeVisible();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'and the invitation went to ivy@harbor.example' }).first()).toBeVisible();
+    await expect(page.locator('#dtitle')).toHaveText('Harbor Bakery website');
     // again, unticked
     await page.goto('/projects.html');
     await page.locator('#newProject').click();
@@ -377,5 +408,43 @@ test.describe('B810: accessibility and phones', () => {
     const box = await page.locator('#askDlg').boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 375).toBeTruthy();
     for (const b of await page.locator('#askDlg [data-kind]').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+// the customer page's side of Wrap up's foot link (one small change in crm.html, builder item 810):
+// ?then=end opens End our work together once the record and its leaving list have loaded, nothing else
+test.describe('B810: "End our work together" opens on the customer page in one press', () => {
+  const CID = 'cccccccc-8100-4810-8810-cccccccccccc';
+  const RECORD = { data: {
+    identity: { contact_id: null, deal_id: null, client_id: CID, customer_site_id: null, project_id: null },
+    header: { name: 'Harbor Bakery', person: 'Ivy Moss', company: 'Harbor Bakery', email: 'ivy@harbor.example', phone: '', status: 'customer' },
+    highlights: {}, sections: { overview: false, messages: true, deal: false, delivery: false, details: false },
+    default_tab: 'details', canonical: { key: 'contact', value: '' }, related_projects: [], related_deals: [],
+  } };
+  const api2 = (ending: unknown) => ({
+    '/crm/record': RECORD,
+    '/crm/activity': { data: { items: [], upcoming: [], project_id: null, deal_id: null, reply_to: null, reply_support_to: null } },
+    '/sales/stages': { data: { chances: {} } },
+    [`/sales/customers/${CID}`]: { data: { ...PROFILE('joined', 'ivy@harbor.example').data, client_id: CID } },
+    [`/sales/customers/${CID}/ending`]: ending,
+  });
+  test.beforeEach(async ({ page }) => { await pinClock(page, '2026-12-06T18:00:00Z', { ticking: true }); });
+
+  test('the link opens the dialog that asks for their last day; nothing is sent', async ({ page }) => {
+    const sent: string[] = [];
+    page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/functions/v1/presence/') && !/notifications|threads|page-error/.test(r.url())) sent.push(r.method() + ' ' + new URL(r.url()).pathname); });
+    await installApp(page, { api: api2({ data: { ending: null, status: { key: 'customer', words: 'Customer' }, steps: [], left: 0, today: '2026-12-06' } }) as never });
+    await page.goto(`/crm.html?client_id=${CID}&then=end`);
+    const dlg = page.locator('#endDlg');
+    await expect(dlg).toBeVisible();
+    await expect(dlg).toContainText('Nothing is sent or cancelled until you do.');
+    expect(sent).toEqual([]);
+  });
+
+  test('a list already begun is shown instead of a second start', async ({ page }) => {
+    await installApp(page, { api: api2({ data: { ending: { last_day: '2026-12-31', last_day_words: 'Thursday, December 31', portal_until: null, started_at: '2026-12-06T18:00:00Z' }, status: { key: 'leaving', words: 'Leaving Dec 31' }, steps: [], left: 0, today: '2026-12-06' } }) as never });
+    await page.goto(`/crm.html?client_id=${CID}&then=end`);
+    await expect(page.locator('#ending')).toContainText('Thursday, December 31');
+    await expect(page.locator('#endDlg')).toHaveCount(0);
   });
 });
