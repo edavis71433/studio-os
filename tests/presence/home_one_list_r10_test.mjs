@@ -64,7 +64,7 @@ function world(over = {}) {
   ];
   const inv = (o) => ({ site_id: SITE, deal_id: D3, currency: 'usd', purpose: 'service', status: 'open', deleted_at: null, due_date: null, stripe_url: null, first_sent_at: null, link_gen: 0, processing_since: null, payment_for: null, recurring_id: null, send_on_due: false, created_at: ago(60 * 24), ...o });
   return {
-    presence_agencies: [{ id: AGENCY, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} }],
+    presence_agencies: [{ id: AGENCY, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, home_site_id: SITE }],
     presence_agency_members: [{ id: 'm1', agency_id: AGENCY, email: 'owner@studio.test', user_id: ME, role: 'owner', status: 'active', created_at: ago(99999) }],
     presence_agency_clients: links, presence_sites: sites, clients, contacts: [], presence_contacts: [], presence_identity: [],
     presence_service_links: serviceLinks, presence_projects: projects, presence_project_events: events,
@@ -89,7 +89,7 @@ function world(over = {}) {
 
 const A = await import('../../supabase/functions/presence/agency/routes.ts');
 const principal = { kind: 'client', userId: ME, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' };
-const member = { agency_id: AGENCY, member_id: 'm1', email: 'owner@studio.test', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} };
+const member = { agency_id: AGENCY, member_id: 'm1', email: 'owner@studio.test', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, home_site_id: SITE };   // privacy-r10: the studio's home on record (APPLY-0610)
 const req = (path, method = 'GET', body) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'x-dds-user-jwt': 'jwt-owner', 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
 const route = (path) => path.split('?')[0];
 const call = async (path, method = 'GET', body) => quiet(async () => { const r = await A.handleAgency(req(path, method, body), route(path), method, member, principal, {}); return { status: r.status, body: await r.json().catch(() => null) }; });

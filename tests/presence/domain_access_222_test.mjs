@@ -122,7 +122,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (method === 'POST') { const rows = (Array.isArray(body) ? body : [body]).map((r) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), deleted_at: null, ...r })); (T[table] = T[table] || []).push(...rows); return reply(rows, 201); }
   return reply([]);
 };
-const asMember = (over = {}) => ({ agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Davis Digital Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, ...over });
+const asMember = (over = {}) => ({ agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Davis Digital Studio', seat_limit: 5, client_limit: 25, plan: 'agency', home_site_id: OWN, branding: {}, ...over });
 const PRINCIPAL = { kind: 'client', userId: UID, email: 'eric@studio.example', tenantId: null, role: 'client', jwt: 'jwt-studio', requestId: 't' };
 async function call(member, method, route, body) {
   const req = new Request('http://stub.local/functions/v1/presence' + route, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': 'jwt-studio' } });

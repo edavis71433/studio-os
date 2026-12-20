@@ -40,7 +40,7 @@ for (let n = 1; n <= 12; n++) subs.push({ id: id('f0000000', n), site_id: SITE, 
 for (let n = 1; n <= 8; n++) subs.push({ id: id('f1000000', n), site_id: id('5ee00000', 1 + (n % 4)), form_kind: 'contact', name: `Visitor ${n}`, email: `v${n}@mail.test`, phone: '', message: 'Hi', status: 'new', spam: false, created_at: iso(n * 100), fields: {} });
 const NOTICE_A = id('a0000000', 1), NOTICE_B = id('a0000000', 2);
 const world = () => ({
-  presence_agencies: [{ id: AGENCY, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} }],
+  presence_agencies: [{ id: AGENCY, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, home_site_id: SITE }],
   presence_agency_members: [{ id: 'm1', agency_id: AGENCY, email: 'owner@studio.test', user_id: ME, role: 'owner', status: 'active', created_at: iso(99999) }],
   presence_agency_clients: links, presence_sites: sites, clients, contacts: [], presence_contacts: [], presence_identity: idents,
   presence_service_links: serviceLinks, presence_projects: projects, presence_project_events: events,
@@ -78,7 +78,7 @@ const P = await import('../../supabase/functions/presence/routes/project_comms.t
 const F = await import('../../supabase/functions/presence/lib/inbox_feed.ts');
 const principal = { kind: 'client', userId: ME, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' };
 const site = sites[0];
-const member = { agency_id: AGENCY, member_id: 'm1', email: 'owner@studio.test', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} };
+const member = { agency_id: AGENCY, member_id: 'm1', email: 'owner@studio.test', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, home_site_id: SITE };   // privacy-r10: the studio's home on record (APPLY-0610)
 const req = (path, method = 'GET', body) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'x-dds-user-jwt': 'jwt-owner', 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 // ═══ 1. the three reads ═══

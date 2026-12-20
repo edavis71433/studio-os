@@ -426,3 +426,16 @@ test.describe('item 235 — Ask a question, on Usage', () => {
     await expect(page.locator('.ca.ask')).toHaveCount(0);
   });
 });
+
+// ── privacy-r10 (L1): the clients' questions are for the roles that see the studio's whole book ──
+test.describe('Questions clients asked, by role (privacy-r10)', () => {
+  test('a teammate the server doesn’t show the questions to sees no Questions block, not “couldn’t load”', async ({ page }) => {
+    const OVERVIEW = { data: { address: 'https://app.example/portal.html?studio=x', slug: '', counts: { active: 1, waiting: 0, expired: 0, recent: 1, joined: 1, none: 0 },
+      clients: [{ site_id: S2, name: 'Harbor Dental', state: 'joined', invited_at: '2026-11-02T17:00:00Z', seen_at: '2026-12-05T15:00:00Z', linked: true }], setup: [], can_edit: false } };
+    await installApp(page, { api: { '/portal/context': AGENCY_CTX(), '/agency/portal/overview': OVERVIEW } });
+    await page.route('**/functions/v1/presence/agency/portal/asks**', (route: Route) => route.fulfill(json(403, { error: 'forbidden', message: 'Your role doesn’t include this.' })));
+    await page.goto('/client-portal.html');
+    await expect(page.locator('#asks')).toBeHidden();
+    await expect(page.locator('body')).not.toContainText('Your clients’ questions couldn’t load just now');
+  });
+});
