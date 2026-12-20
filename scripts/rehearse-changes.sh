@@ -95,7 +95,17 @@ for f in "$REPO"/docs/presence/APPLY-[0-9][0-9][0-9][0-9]-prod.sql; do
   packs+=("$f")
 done
 echo "apply packs from $FIRST_LEDGER on, not yet on production: ${#packs[@]}"
+# A pack may bring its own rehearsal (builder item 810): tests/rehearsal/NNNN_*.sql seeds a few made-up rows
+# above the line "-- the pack runs here", the pack runs twice on them, and the part below that line checks
+# what it did (an exception there fails the rehearsal) and removes the rows.
+MARK='-- the pack runs here'
 for f in ${packs[@]+"${packs[@]}"}; do
+  check="$(ls "$REPO"/tests/rehearsal/"$(basename "$f" | sed -E 's/^APPLY-([0-9]{4})-prod\.sql$/\1/')"_*.sql 2>/dev/null | head -1 || true)"
+  if [ -n "$check" ]; then
+    grep -qxF -- "$MARK" "$check" || fail "$(basename "$check") has no line \"$MARK\" between its rows and its checks."
+    say "$(basename "$check"): its rows"
+    if ! sed "/^$MARK\$/,\$d" "$check" | psql_ > "$WORK/check.log" 2>&1; then tail -20 "$WORK/check.log"; fail "$(basename "$check") couldn't seed its rows (the lines above say where)."; fi
+  fi
   for run in 1 2; do
     say "$(basename "$f"), run $run of 2"
     if ! psql_ < "$f" > "$WORK/pack.log" 2>&1; then
@@ -103,6 +113,10 @@ for f in ${packs[@]+"${packs[@]}"}; do
       fail "$(basename "$f") failed on run $run (the lines above say where). A pack has to run cleanly on a database that already has the change."
     fi
   done
+  if [ -n "$check" ]; then
+    say "$(basename "$check"): what the pack did"
+    if ! sed "1,/^$MARK\$/d" "$check" | psql_ > "$WORK/check.log" 2>&1; then tail -20 "$WORK/check.log"; fail "$(basename "$check") found the pack did the wrong thing to its rows (above)."; fi
+  fi
 done
 
 # ── 3. The ledger says what the release will ask ─────────────────────────────────

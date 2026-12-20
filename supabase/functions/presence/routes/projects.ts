@@ -11,7 +11,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { svc, svcAll } from '../lib/db.ts';
 import { resolveSiteRoleCached } from '../lib/workspace.ts';
 import { ensureProjectForDeal, ensureBridge, reconcileChecklistFacts } from '../lib/service_bridge.ts';
-import { offerCsat, csatRatingsForProject } from '../lib/csat.ts';
+import { csatRatingsForProject } from '../lib/csat.ts';
 import { templateByKey, templateChoices, templateFromProject, savedTemplates, templateStepCount, dueFromStart, MAX_SAVED_PROJECT_TEMPLATES, type ProjectTemplate, type SavedProjectTemplate } from '../lib/project_templates.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';   // sales item 106
 import {
@@ -284,6 +284,9 @@ export async function handleProject(req: Request, jwt: string, site: SiteRow, pr
       svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,note,status,client_visible,media_id,created_at&order=created_at.desc&limit=200`),
       loadApprovals(`project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&order=created_at.desc&limit=100`, 'id,subject_type,subject_id,title,summary,content_hash,status,client_visible,requested_at,decided_at,decision_note'),
     ]);
+    // review of PR 716 (M1): the steps and milestones are the one progress list, and a list read as empty after a
+    // failed read could say "Every step is done": a read that fails stops the record instead
+    if (!ms.ok || !ts.ok || !Array.isArray(ms.json) || !Array.isArray(ts.json)) return json({ error: 'read_failed', message: 'This project couldn’t be read just now. Try again in a moment.' }, 502, cors);
     const now = overdueLine(req);   // C11: each task's derived.overdue on the caller's day
     const milestones = forViewer(rows(ms), studio).sort(compareOrder);
     const tasksAll = rows(ts);
@@ -317,7 +320,15 @@ export async function handleProject(req: Request, jwt: string, site: SiteRow, pr
     // a fact about rows, not about the browser. Studio-only: the client never
     // picks steps, and the catalog is not theirs to see.
     const checklist = studio ? checklistState(tasksAll) : null;
-    return json({ data: { project, milestones, tasks, events, deliverables, approvals, progress, checklist, is_studio_view: studio, customer_saas } }, 200, cors);
+    // builder item 810: ONE progress list — the standard steps, the free tasks and the milestones,
+    // each row a step with who does it and where it stands (lib/project_steps.ts progressSteps).
+    // The client side gets the steps and milestones it may see, as with the rest of this answer.
+    const { progressSteps } = await import('../lib/project_steps.ts');   // loads with the first record opened, not at every wake
+    const list = progressSteps({ tasks: forViewer(tasksAll, studio), milestones }, now);
+    // builder item 810: once every step is done, the Wrap up card offers "Set up monthly care" only to a
+    // client with no monthly plan running (read only then; a read that fails offers nothing: care null)
+    const wrap = studio && list.total > 0 && list.done === list.total ? await (await import('./project_wrap.ts')).wrapFacts(site.id, project) : { care: null, review_asked_at: null };
+    return json({ data: { project, milestones, tasks, events, deliverables, approvals, progress, steps: list.steps, step_count: { done: list.done, total: list.total, pct: list.pct }, checklist, care: wrap.care, review_asked_at: wrap.review_asked_at, is_studio_view: studio, customer_saas } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     if (!studio) return studioDenied(cors);
@@ -432,9 +443,10 @@ export async function handleProjectStatus(req: Request, jwt: string, site: SiteR
     await svc('presence_project_messages', { method: 'POST', headers: { Prefer: 'return=minimal' },
       body: JSON.stringify({ site_id: site.id, project_id: id, audience: 'internal', body: `${word}: ${reason}`, author: principal.email || principal.userId || 'system', author_kind: principal.kind }) }).catch(() => {});
   }
-  // service edge #1: a completed project offers the client a one-question CSAT
-  // (reuses the survey spine; idempotent per project; emails the bridged customer).
-  if (to === 'complete') await offerCsat({ agencySiteId: site.id, projectId: id, source: 'project', sourceId: id });
+  // Builder item 810: marking a project complete sends nothing by itself. It used to put a "How did we do?"
+  // survey in the client's portal and email them (service edge #1), from a press that says only "Mark
+  // complete", and from Customers' "Mark as" for many at once (round ten's rule 6: nothing is sent to a
+  // client until the person presses or ticks it). The Wrap up card's "Ask for a review" asks, on its press.
   return json({ data: rows(up)[0] }, 200, cors);
 }
 
@@ -493,6 +505,7 @@ export async function handleTask(req: Request, jwt: string, site: SiteRow, princ
       const up = await svc(`presence_tasks?id=eq.${taskId}&site_id=eq.${site.id}&status=eq.${task.status}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
       if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That task just changed — refresh and try again.' }, 409, cors);
       await projectEvent(site.id, projectId, 'task_status_change', principal, task.client_visible, { task_id: taskId, from: task.status, to });
+      if (to === 'done') await followPhase(site.id, projectId, task.milestone_id, principal);   // builder item 810: the last step done completes its phase
       return json({ data: rows(up)[0] }, 200, cors);
     }
   }
@@ -509,6 +522,8 @@ export async function handleTask(req: Request, jwt: string, site: SiteRow, princ
   if (!Object.keys(patch).length) return json({ error: 'empty_update' }, 400, cors);
   const up = await svc(`presence_tasks?id=eq.${taskId}&site_id=eq.${site.id}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed' }, 502, cors);
+  // builder item 810: a step moved out of a phase may leave it with every remaining step done
+  if ('milestone_id' in patch && String(patch.milestone_id ?? '') !== String(task.milestone_id ?? '')) await followPhase(site.id, projectId, task.milestone_id, principal);
   // B1: a task newly flagged as a client action → tell the client (an activity event)
   if (task.client_action_required !== true && rows(up)[0].client_action_required === true) {
     await projectEvent(site.id, projectId, 'client_action', principal, true, { task_id: taskId, title: rows(up)[0].title });
@@ -613,6 +628,34 @@ export async function handleProjectChecklist(req: Request, jwt: string, site: Si
 
   const state = checklistState(await heldChecklist(site.id, projectId));
   return json({ data: { added: addedKeys.length, added_keys: addedKeys, skipped_keys: skipped, reconciled, checklist: state } }, addedKeys.length ? 201 : 200, cors);
+}
+
+// ═══ A PHASE FOLLOWS ITS STEPS (builder item 810) ═══
+/** A phase (a milestone with steps of its own) is done when every one of its steps is, so nobody
+ *  marks it a second time: the last step done completes it, and a step reopened (or a new one added)
+ *  opens it again. The client hears a phase completed as they did when it was marked by hand, and
+ *  the portal's path, the customer page and the board read the same status. A read that fails, or
+ *  a phase with no steps, changes nothing. Exported for the client's own tick (routes/client_delivery.ts).
+ *  Never throws: the step is already saved, and the phase catches up on its next change. */
+export async function followPhase(siteId: string, projectId: string, milestoneId: unknown, principal: Principal): Promise<void> {
+  const mid = String(milestoneId ?? '');
+  if (!UUID_RE.test(mid) || !UUID_RE.test(projectId)) return;
+  try {
+    const [mq, tq] = await Promise.all([
+      svc(`presence_milestones?id=eq.${mid}&project_id=eq.${projectId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,status,client_visible&limit=1`),
+      svc(`presence_tasks?milestone_id=eq.${mid}&project_id=eq.${projectId}&site_id=eq.${siteId}&deleted_at=is.null&select=status&limit=500`),
+    ]);
+    if (!mq.ok || !tq.ok || !Array.isArray(mq.json) || !Array.isArray(tq.json)) return;   // a failed read moves nothing
+    const m = rows(mq)[0], steps = rows(tq);
+    if (!m || !steps.length) return;
+    // review of PR 716 (S2): a tick only completes an open phase. It never reopens one: a phase the studio completed
+    // by hand under the old Milestones card stays complete, and the client's path never takes back a done step.
+    if (m.status !== 'complete' && steps.every((t) => t.status === 'done')) {
+      const up = await svc(`presence_milestones?id=eq.${mid}&site_id=eq.${siteId}&status=eq.open&select=id,title,client_visible`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'complete', completed_at: nowIso() }) });
+      const done = up.ok ? rows(up)[0] : null;
+      if (done) await projectEvent(siteId, projectId, 'milestone_completed', principal, done.client_visible === true, { milestone_id: mid, title: done.title, by_steps: true });
+    }
+  } catch { /* the step is saved; its phase follows on the next change */ }
 }
 
 // ═══ MILESTONES ═══

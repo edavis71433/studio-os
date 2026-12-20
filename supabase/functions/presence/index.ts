@@ -1243,6 +1243,11 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && (method === 'PATCH' || method === 'DELETE')) return handleDeliverable(req, jwt, site, principal, m[1], m[2], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/approvals$/);
     if (m && method === 'POST') return handleApprovalsCreate(req, jwt, site, principal, m[1], cors);
+    // builder item 810: one door to ask the client, and the one list of what was asked; Wrap up's review ask
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/asks$/);
+    if (m && (method === 'GET' || method === 'POST')) return (await import('./routes/project_asks.ts')).handleProjectAsks(req, jwt, site, principal, m[1], cors);
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/wrap\/review$/);
+    if (m && method === 'POST') return (await import('./routes/project_wrap.ts')).handleProjectWrapReview(req, jwt, site, principal, m[1], cors);
     m = route.match(/^\/approvals\/([0-9a-f-]{36})\/decide$/);
     if (m && method === 'POST') return handleApprovalDecide(req, jwt, site, principal, m[1], cors);
     // P2-D-3: project messages

@@ -1070,6 +1070,8 @@ function projectWord(s){s=String(s||'');return({active:'In progress',on_hold:'On
 function todoKind(t){const k=String((t&&t.source)||'').replace(/^checklist:/,'');return k==='questionnaire_returned'?'questionnaire':k==='content_received'?'content':k==='client_review'?'review':'task';}
 const TODO_VERB={questionnaire:'Start',content:'Send',review:'Open',task:'Open'};
 // the studio's questionnaire, when it sent one as a survey
+// builder item 810: one question the studio asked through Ask the client (lib/project_asks.ts QUESTION_KEY)
+function isQuestion(sv){const qs=sv&&Array.isArray(sv.questions)?sv.questions:[];return qs.length===1&&qs[0]&&qs[0].key==='question';}
 function questionnaireOf(surveys){return (surveys||[]).find(s=>s&&/questionnaire|intake|brief/i.test(String(s.title||'')))||null;}
 // PS2: the ONE portal money formatter — the Needs-you invoice row, the Invoices
 // rows and the tab's unpaid-total line all render the same cents the same way
@@ -1904,7 +1906,7 @@ async function buildNeedsYou(){
   // action buttons get aria-labels that include the row title so repeated
   // "Open" / "Start" names stay distinguishable to a screen reader.
   // Slice 10: each row leads with a type icon (action-feed anatomy).
-  const QICO={Approval:si('thumbsup'),Draft:si('image'),Connected:si('link'),'To-do':si('check'),Survey:si('clipboard'),Invoice:si('receipt')};
+  const QICO={Approval:si('thumbsup'),Draft:si('image'),Connected:si('link'),'To-do':si('check'),Survey:si('clipboard'),Question:si('message'),Invoice:si('receipt')};   // builder item 810: Question
   const row=(kind,cls,unread,title,sub,acts,ico)=>`<div class="qrow${unread?' unread':''}"><span class="qico${cls?' '+cls:''}" aria-hidden="true">${ico||QICO[kind]||si('bell')}</span><div class="qmain"><span class="kchip${cls?' '+cls:''}">${kind}</span><h3>${unread?'<span class="sr-only sr-new">New — </span>':''}${title}</h3>${sub?`<p>${sub}</p>`:''}</div><div class="qact">${acts}</div></div>`;
   // item 179 part two: each row has one verb, and it opens the thing itself
   const TODO_ICO={questionnaire:si('clipboard'),content:si('upload'),review:si('image'),task:si('check')};
@@ -1931,6 +1933,10 @@ async function buildNeedsYou(){
       const verb=byMail?'Send':TODO_VERB[k];
       return row('To-do','todo',seen.has('task-'+t.id)||seen.has('todos-'+s.id),esc(t.title||'A to-do'),esc(((x)=>PORTAL.projects.length>1?(x?x+' · '+s.name:s.name):x)(byMail?'The one your studio emailed you':(TODO_SUB[k]||''))),
         `<button class="${top}" data-open-todo="${esc(t.id)}" data-todo-proj="${esc(s.id)}" aria-label="${verb} — ${esc(t.title||'A to-do')}">${verb}</button>`,TODO_ICO[k]);}
+    // builder item 810: a question the studio asked (Ask the client, A question) reads as one, answered in their words
+    if(it.kind==='survey'&&isQuestion(it.sv)){const s=it.s,sv=it.sv;
+      return row('Question','',seen.has('surveys-'+s.id),esc(sv.title||'A question'),esc(s.name),
+        `<button class="${top}" data-open-survey="${esc(sv.id)}" data-survey-proj="${esc(s.id)}" aria-label="Answer — ${esc(sv.title||'A question')}">Answer</button>`);}
     if(it.kind==='survey'){const s=it.s,sv=it.sv;
       return row('Survey','',seen.has('surveys-'+s.id),esc(sv.title||'A quick survey'),esc(s.name),
         `<button class="${top}" data-open-survey="${esc(sv.id)}" data-survey-proj="${esc(s.id)}" aria-label="Start — ${esc(sv.title||'A quick survey')}">Start</button>`);}
@@ -4741,7 +4747,7 @@ async function openSurvey(sid,pid,ctrl,from){
   const back=from?sheetBack(from):{label:'Back to the project',go:()=>openProject(pid)};
   const sv=r.body.data.survey||{}; const done=r.body.data.my_response&&r.body.data.my_response.status==='submitted';
   const qs=(Array.isArray(sv.questions)?sv.questions:[]).filter(q=>q&&q.key);
-  const chips=`<span class="tag todo">${/questionnaire|intake|brief/i.test(String(sv.title||''))?'To-do':'Survey'}</span><span class="sm">${qs.length} question${qs.length===1?'':'s'}</span>`;
+  const chips=isQuestion(sv)?'<span class="tag todo">Question</span>':`<span class="tag todo">${/questionnaire|intake|brief/i.test(String(sv.title||''))?'To-do':'Survey'}</span><span class="sm">${qs.length} question${qs.length===1?'':'s'}</span>`;   // builder item 810
   if(done||!qs.length){
     $('main').innerHTML=sheetBackHtml(back)+sheetHead(chips,sv.title||'Survey','')+`<div class="card" style="margin-top:16px"><p class="muted">${done?'Thanks — you’ve already answered this survey.':'This survey has no questions yet.'}</p></div>`;
     wireSheet(back);return;

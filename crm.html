@@ -3151,7 +3151,19 @@ async function loadEnding(cid){
   const d=r.ok&&r.body&&r.body.data;
   ENDING=d&&typeof d==='object'&&'ending' in d?d:(r.status===503?{unavailable:true}:null);
   renderEnding();renderActions();paintEndChip();
+  openThen();   // builder item 810
 }
+// Builder item 810: a project's Wrap up card links here with ?then=end, so End our work together opens in one
+// press, once the record and the leaving list have loaded (once only). A list already begun is shown instead.
+let THEN_TRIES=0;
+function openThen(){
+  if(QP_THEN()!=='end'||THEN_TRIES<0)return;
+  if(!(CUST&&ENDING&&REC)){if(++THEN_TRIES<25)setTimeout(openThen,200);return;}
+  THEN_TRIES=-1;
+  if(ENDING.ending){const h=$('ending');if(h&&h.scrollIntoView)h.scrollIntoView({block:'center'});return;}
+  if(!ENDING.unavailable&&REC.header&&REC.header.status==='customer')openEndDialog();
+}
+const QP_THEN=()=>new URLSearchParams(location.search).get('then')||'';
 const endPath=(more)=>'/sales/customers/'+encodeURIComponent((CUST&&CUST.client_id)||(REC&&REC.identity&&REC.identity.client_id)||'')+'/ending'+(more||'');
 function endStepHtml(x){
   const state=x.done?(x.none?'Nothing to do.':'Done.'):'To do.';

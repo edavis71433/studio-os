@@ -339,7 +339,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'POST /sales/todo-templates',   // sales item 106: saving a deal's to-dos as a list
     `POST /sales/deals/${ID}/tasks/from-template`,   // sales item 106: adding a saved list's to-dos to a deal
     `PATCH /projects/${ID}`,
-    `POST /projects/${ID}/(status|tasks|checklist|milestones|approvals|surveys|deliverables|deliverables/upload-url)`,
+    `POST /projects/${ID}/(status|tasks|checklist|milestones|approvals|surveys|deliverables|deliverables/upload-url|asks|wrap/review)`,   // builder item 810: Ask the client, and Wrap up's review ask (the same email as POST /reviews/request)
     `PATCH /projects/${ID}/(tasks|milestones|deliverables)/${ID}`,
     `POST /client/projects/${ID}/tasks/${ID}/done`,
     `POST /client/projects/${ID}/(upload-url|uploads)`,
