@@ -665,6 +665,8 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
   // own studio site; unscoped → the studio site itself, and only its own ids.
   const rs = await rsP;
   const AS = rs.studioSiteId;
+  // builder item 794: inside a client, the client's own customer opens on the client's site (routes/erase_person.ts)
+  if (rs.scoped && contactId && site.id !== AS) { const own = await (await import('./erase_person.ts')).clientPersonRecord(site.id, contactId); if (own) return json(own, 200, cors); }
   if (rs.scoped) {
     clientId = rs.customerClientId; customerSiteId = rs.customerSiteId;
     if (!projectId && rs.links[0]) projectId = String(rs.links[0].project_id || '');

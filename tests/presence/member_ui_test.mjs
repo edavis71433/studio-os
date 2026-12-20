@@ -36,8 +36,8 @@ const CONTROLS = [
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id),'DELETE')`, ['class="rowact danger" data-needs="delete" data-del=', 'class="danger" data-needs="delete" data-del=']],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, []],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, ['id="bulkDel" data-needs="delete"']],   // sales item 90: Delete for the people picked
-  ['DELETE /sales/contacts/:id', 'crm.html', `apiAg('/sales/contacts/'+cid,'DELETE')`, ['id="ec-del" data-needs="delete"']],
-  ['DELETE /sales/contacts/:id', 'crm.html', `apiAg('/sales/contacts/'+cid+'?confirm=1','DELETE')`, []],
+  ['DELETE /sales/contacts/:id', 'crm.html', `apiP('/sales/contacts/'+cid,'DELETE')`, ['id="ec-del" data-needs="delete"']],
+  ['DELETE /sales/contacts/:id', 'crm.html', `apiP('/sales/contacts/'+cid+'?confirm=1','DELETE')`, []],
   ['DELETE /sales/deals/:id', 'pipeline.html', `api('/sales/deals/'+id,'DELETE')`, ['<div class="sec" data-needs="delete"']],
   ['DELETE /sales/proposals/:id', 'pipeline.html', `api('/sales/proposals/'+b.dataset.delProp,'DELETE')`, ['data-needs="delete" data-del-prop=']],
   ['DELETE /sales/contracts/:id', 'pipeline.html', `api('/sales/contracts/'+b.dataset.delCon,'DELETE')`, ['data-needs="delete" data-del-con=']],
@@ -55,7 +55,9 @@ const CONTROLS = [
   ['DELETE /sales/estimates/:id', 'pipeline.html', `api('/sales/estimates/'+b.dataset.delEst,'DELETE')`, ['data-needs="delete" data-del-est=']],   // sales review item 47
   ['DELETE /sales/prospects/:id', 'prospects.html', `api('/sales/prospects/'+b.dataset.remove,'DELETE')`, ['data-needs="delete" data-remove=']],   // sales review item 112
   ['DELETE /forms/inbox/:id', 'inbox.html', `api('/forms/inbox/'+encodeURIComponent(it.lead_id),'DELETE')`, ['id="leadDel" class="quiet" data-needs="delete"']],   // builder list item 203
-  ['POST /sales/contacts/:id/erase', 'crm.html', `apiAg('/sales/contacts/'+cid+'/erase','POST',{confirm:typed})`, ['id="ec-erase" data-needs="delete"']],   // builder item 546: Erase this person
+  ['POST /sales/contacts/:id/erase', 'crm.html', `ddsPersonData.erase({get:path,post:path,scope:personScope()`, ['id="ec-erase" data-needs="delete"', 'id="pd-erase" data-needs="delete"']],   // builder item 546: Erase this person (builder item 794: the dialog is person-data.js; Their data has the button too)
+  ['POST /people/erase', 'settings.html', `ddsPersonData.erase({ get: '/people/erase?email='`, ['id="pdErase" data-needs="delete"']],   // builder item 794: someone found by their email, in Settings
+  ['POST /people/erasures/:id/again', 'settings.html', `ddsPersonData.again({ id: btn.getAttribute('data-again')`, ['data-again="${esc(x.id)}" data-needs="delete"']],   // builder item 794: Erase again after a restore
   ['POST /sales/recurring/:id/stop', 'pipeline.html', `api('/sales/recurring/'+sid+'/'+act,'POST',{})`, ['data-needs="delete" data-rec-stop=']],
   // sales review items 86 + 105: undoing an import, and merging two records (the dry run, the merge, its undo)
   ['POST /sales/contacts/imports/:id/undo', 'contacts.html', `api('/sales/contacts/imports/'+encodeURIComponent(IMPORT.id)+'/undo','POST',{})`, ['id="undoImport" data-needs="delete"']],
@@ -172,7 +174,7 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   const decided = read('tests/presence/member_capability_test.mjs');
   const listed = (name) => [...decided.split('const DECIDED = {')[1].split(`\n  ${name}: [`)[1].split('\n  ],')[0].matchAll(/'((?:DELETE|POST|PUT|PATCH) [^']+)'/g)].map((m) => m[1]);
   const routes = [...listed('delete'), ...listed('configure')];
-  ok('the decided delete and configure lists were read', routes.length === 72, String(routes.length));   // sales item 321 added Withdraw on a proposal   // builder item 550 added the records screen; 519, eleven for a domain bought here   // builder item 546 added Erase this person   // sales item 225 added Undo of money given back   // sales item 181 added Take it back   // sales items 165, 176 added Give money back and removing a cost   // builder list item 241 added Delete customer   // builder list item 218 added Delete for good; builder list item 221 added the welcome email and its test   // builder item 158 added the Coming soon page; builder item 203 added the enquiry delete; sales item 94 added the month's goal; sales item 105 added Home's setup strip; item 47 added two; item 104 took away the seven DNS document and zone writes; item 58 added two; item 112 added the prospect delete; item 115 added the Google review link; item 175 the visitor password; item 77 the payment undo; item 174 added the two domain forwards; items 86 + 105 added three (import undo, merge, unmerge); item 106 the project template and saved to-do list removals; sales item 117 the client's retainer cancel
+  ok('the decided delete and configure lists were read', routes.length === 74, String(routes.length));   // sales item 321 added Withdraw on a proposal   // builder item 550 added the records screen; 519, eleven for a domain bought here   // builder item 546 added Erase this person   // sales item 225 added Undo of money given back   // sales item 181 added Take it back   // sales items 165, 176 added Give money back and removing a cost   // builder list item 241 added Delete customer   // builder list item 218 added Delete for good; builder list item 221 added the welcome email and its test   // builder item 158 added the Coming soon page; builder item 203 added the enquiry delete; sales item 94 added the month's goal; sales item 105 added Home's setup strip; item 47 added two; item 104 took away the seven DNS document and zone writes; item 58 added two; item 112 added the prospect delete; item 115 added the Google review link; item 175 the visitor password; item 77 the payment undo; item 174 added the two domain forwards; items 86 + 105 added three (import undo, merge, unmerge); item 106 the project template and saved to-do list removals; sales item 117 the client's retainer cancel
   const covered = new Set(CONTROLS.map(([r]) => r));
   const open = routes.filter((r) => !covered.has(r) && !NO_CONTROL[r] && !PORTAL_OWNER_ONLY[r]);
   for (const [route, c] of Object.entries(PORTAL_OWNER_ONLY)) {
@@ -209,7 +211,7 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
     `api('/sales/contacts/'+encodeURIComponent(id)+'/other-emails/'+encodeURIComponent(b.getAttribute('data-oe')),'DELETE')`,
   ];
   // both spellings the pages use: api("DELETE", route) and api(route, 'DELETE')
-  const deletes = /\bapi\(\s*"DELETE"\s*,[^)\n]*\)|\b(?:api|apiAg)\(['`][^;\n]*?,\s*'DELETE'\)/g;
+  const deletes = /\bapi\(\s*"DELETE"\s*,[^)\n]*\)|\b(?:api|apiAg|apiP)\(['`][^;\n]*?,\s*'DELETE'\)/g;   // builder item 794: apiP, the record's own person, on the site they live on
   const sent = (page) => SOURCE[page].match(deletes) || [];
   for (const page of PAGES) {
     const fresh = sent(page).filter((call) => !known(page).includes(call));

@@ -1,0 +1,191 @@
+// ── Builder item 794: what a business keeps about one person, as a file a person can read ──────
+// A client's customer asks the business what it keeps about them (reports/data-requests-2026-12-19.md,
+// option A). "Download what we keep" gathers it on one business (routes/erase_person.ts gatherPerson)
+// and this writes it as one zip: READ-ME.txt in plain words, a spreadsheet for each kind of thing, and
+// everything.json with all of it. Also here: the keyed fingerprints an erase keeps so "Erase again"
+// can find the person after a restore brings their rows back, and the words for the list of erases.
+// Pure, apart from reading the server's key for the fingerprints.
+import { toCsv, zipStore } from './zip_csv.ts';
+import { filesOf } from './form_files.ts';
+import { linkKey, linkRoots, deriveLinkKey, hmacSha256 } from '../../_shared/link_keys.ts';
+
+/** An email address as the forms keep it: trimmed, lower case; '' when it isn't one. */
+export function cleanEmail(v: unknown): string {
+  const e = String(v ?? '').trim().toLowerCase();
+  return e.length <= 320 && /^[^\s@,;()<>"]+@[^\s@,;()<>"]+\.[^\s@,;()<>"]+$/.test(e) ? e : '';
+}
+
+// ── the fingerprints ──────────────────────────────────────────────────────────
+// An erase keeps no detail of the person. To erase them again after a restore, it keeps their
+// addresses and phone as HMAC-SHA256 fingerprints under a key the database never holds (the server's
+// link root, as its own kind, _shared/link_keys.ts), so a copy of the database alone can't tell who
+// was erased, while this server can still recognise them when their rows come back.
+const utf8 = (s: string) => new TextEncoder().encode(s);
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const digitsOf = (p: unknown) => { const d = String(p ?? '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : ''; };
+export const markOf = (key: string, value: string) => hex(hmacSha256(utf8(key), utf8(`studio-os/erase-mark/v1/${value}`))).slice(0, 40);
+/** The fingerprints for one person: each address, and their phone's digits. Empty when the server holds no key. */
+export function eraseMarks(emails: string[], phone: string, key = linkKey('erase_mark')): string[] {
+  if (!key) return [];
+  const vals = [...new Set(emails.map(cleanEmail).filter(Boolean).map((e) => `e:${e}`).concat(digitsOf(phone) ? [`p:${digitsOf(phone)}`] : []))];
+  return vals.map((v) => markOf(key, v));
+}
+/** Every key a fingerprint may have been made with: the one used now, then the same kind from the
+ *  server's other roots, so setting LINK_SECRET later still finds people erased before. */
+export function markKeys(): string[] {
+  return [...new Set([linkKey('erase_mark'), ...linkRoots().map((r) => deriveLinkKey(r, 'erase_mark'))].filter(Boolean))];
+}
+/** Pure: which of these values (`e:<email>` or `p:<digits>`) carry one of the marks, under any key. */
+export function marked(values: string[], marks: string[], keys: string[] = markKeys()): string[] {
+  const want = new Set(marks);
+  return [...new Set(values)].filter((v) => keys.some((k) => want.has(markOf(k, v))));
+}
+export const emailValue = (e: string) => `e:${cleanEmail(e)}`;
+export const phoneValue = (p: unknown) => (digitsOf(p) ? `p:${digitsOf(p)}` : '');
+
+// ── the words for the list of erases (Settings) ──────────────────────────────
+const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+const ERASED_WORDS: Array<[string, string, string]> = [
+  ['enquiries', 'message', 'messages'], ['bookings', 'booking', 'bookings'], ['reviews', 'review', 'reviews'],
+  ['sent_emails', 'email sent to them', 'emails sent to them'], ['held_emails', 'email from them', 'emails from them'],
+  ['newsletters', 'newsletter sent to them', 'newsletters sent to them'], ['threads', 'conversation', 'conversations'],
+  ['outbox', 'waiting email', 'waiting emails'], ['timeline', 'note or call on their timeline', 'notes and calls on their timeline'],
+  ['deal_notes', 'note on a deal', 'notes on deals'], ['todos', 'to-do', 'to-dos'], ['other_addresses', 'other address', 'other addresses'],
+  ['merged', 'older record', 'older records'], ['testimonials', 'testimonial', 'testimonials'], ['google_reviews', 'Google review copy', 'Google review copies'],
+  ['ai_summaries', 'AI summary', 'AI summaries'], ['deleted_customers', 'line on the list of deleted customers', 'lines on the list of deleted customers'],
+];
+/** Pure: one erase in a line of counts, never who it was. "Their record, 2 messages and 1 booking." */
+export function erasureWords(counts: Record<string, unknown> | null | undefined): string {
+  const c = counts && typeof counts === 'object' ? counts : {};
+  const num = (k: string) => Math.max(0, Math.floor(Number((c as Record<string, unknown>)[k]) || 0));
+  const parts = ERASED_WORDS.filter(([k]) => num(k) > 0).map(([k, one, many]) => n(num(k), one, many));
+  const rec = (c as Record<string, unknown>).record;   // 0: found by an email alone, with no record; absent on the erases before builder item 794, which all had one
+  const head = rec === 0 || rec === false ? [] : ['their record'];
+  const all = [...head, ...parts];
+  if (!all.length) return 'Nothing was left to erase.';
+  const line = all.length === 1 ? all[0] : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
+  return line.charAt(0).toUpperCase() + line.slice(1) + '.';
+}
+
+// ── the copy ──────────────────────────────────────────────────────────────────
+/** What gatherPerson read, plus what only the copy needs. Rows are as the database keeps them. */
+export interface PersonCopy {
+  business: string; made: string; zone?: string;
+  name: string; email: string; emails: string[]; phone: string;
+  contact: Record<string, any> | null; merged: Array<Record<string, any>>;
+  enquiries: any[]; deletedEnquiries: any[]; bookings: any[]; reviews: any[];
+  sentEmails: any[]; heldEmails: any[]; newsletters: Array<Record<string, any>>; threads: Array<Record<string, any>>; outbox: any[];
+  timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; signing: any[];
+  doNotEmail: { reason: string; since: string } | null;
+  more: boolean;
+}
+
+const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+const day = (iso: unknown) => s(iso).slice(0, 10);
+const when = (iso: unknown) => { const t = s(iso); return t ? t.slice(0, 16).replace('T', ' ') : ''; };
+const money = (cents: unknown) => (Number.isFinite(Number(cents)) && cents !== null && cents !== '' ? (Number(cents) / 100).toFixed(2) : '');
+/** The answers a form kept beside name, email, phone and message, without the business's own keys. */
+function otherAnswers(fields: unknown): string {
+  if (!fields || typeof fields !== 'object') return '';
+  return Object.entries(fields as Record<string, unknown>).filter(([k, v]) => !k.startsWith('__') && v !== null && v !== '' && typeof v !== 'object')
+    .map(([k, v]) => `${k}: ${s(v)}`).join('; ');
+}
+const repliesOf = (fields: any): Array<{ body: string; at: string }> => Array.isArray(fields?.__studio_replies) ? fields.__studio_replies.filter((r: any) => r && typeof r.body === 'string').map((r: any) => ({ body: String(r.body), at: s(r.at) })) : [];
+const noteOf = (fields: any): string => (fields?.__studio_note && typeof fields.__studio_note.body === 'string' ? String(fields.__studio_note.body) : '');
+const enquiryFields = (e: any) => (e && typeof e.fields === 'object' && e.fields ? e.fields : {});
+const ACTIVITY = (d: any) => s(d?.activity_kind || d?.kind || 'note');
+
+/** Pure: the person's copy as the files that go in the zip. */
+export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array }> {
+  const enc = new TextEncoder();
+  const msgs = [...c.enquiries.map((e) => ({ e, gone: false })), ...c.deletedEnquiries.map((g) => ({ e: g.row || {}, gone: true }))];
+  const messages = msgs.map(({ e, gone }) => {
+    const f = enquiryFields(e);
+    return [when(e.created_at), s(e.name), s(e.email), s(e.phone), s(e.message), otherAnswers(f),
+      filesOf(f).map((x) => `${x.name} (${Math.max(1, Math.round(x.size / 1024))} KB)`).join('; '),
+      repliesOf(f).map((r) => `${when(r.at)}: ${r.body}`).join('\n\n'), gone ? 'Deleted lately' : s(e.status), noteOf(f)];
+  });
+  const bookings = c.bookings.map((b) => [s(b.slot_start_local).replace('T', ' ') || when(b.slot_start), s(b.type_name), s(b.status), s(b.customer_name), s(b.customer_email), s(b.customer_phone), s(b.note), money(b.price_cents), when(b.created_at)]);
+  const reviews = c.reviews.map((r) => [when(r.created_at), s(r.rating), s(r.body), r.status === 'approved' ? 'Yes' : 'No', s(r.owner_reply)]);
+  const emails: unknown[][] = [
+    ...c.sentEmails.map((m) => [when(m.sent_at || m.created_at), 'To them', s(m.subject), '', m.opened_at ? `Opened ${when(m.opened_at)}` : '']),
+    ...msgs.flatMap(({ e }) => repliesOf(enquiryFields(e)).map((r) => [when(r.at), 'To them, a reply to their message', '', r.body, ''])),
+    ...c.heldEmails.map((m) => [when(m.created_at), 'From them, held back', s(m.subject), s(m.body), m.status === 'let_in' ? 'Let in' : 'Held']),
+    ...c.newsletters.map((m) => [when(m.created_at), 'To them, a newsletter', s(m.subject), '', m.status === 'sent' ? 'Sent' : 'Not sent']),
+    ...c.threads.flatMap((t) => [[when(t.created_at), 'From them, a conversation', s(t.subject), s(t.body), s(t.status)],
+      ...(Array.isArray(t.messages) ? t.messages : []).map((m: any) => [when(m.created_at), m.author_kind === 'client' ? 'From them' : 'To them', s(t.subject), s(m.body), ''])]),
+    ...c.outbox.map((m) => [when(m.created_at), 'To them, waiting to go', s(m.subject), '', s(m.status)]),
+  ];
+  const history: unknown[][] = [
+    ...c.timeline.map((x) => [when(x.occurred_at || x.created_at), s(x.kind), s(x.subject), s(x.body)]),
+    ...c.dealNotes.map((x) => [when(x.created_at), `${ACTIVITY(x.detail)} on a deal`, s(x.detail?.subject), s(x.detail?.body ?? x.detail?.note ?? x.detail?.text)]),
+    ...c.todos.map((x) => [day(x.due_date) || when(x.created_at), 'to-do', s(x.title), s(x.status)]),
+  ];
+  const records: unknown[][] = [
+    ...c.deals.map((d) => ['Deal', s(d.title), money(d.expected_value_cents), s(d.stage), when(d.created_at), '']),
+    ...c.invoices.map((i) => ['Invoice', s(i.title), money(i.amount_cents), s(i.status), day(i.paid_at) || day(i.due_date), '']),
+    ...c.agreements.map((k) => ['Agreement', s(k.title), '', s(k.status), when(k.signed_at || k.sent_at || k.created_at), [s(k.signer_name), s(k.signer_email)].filter(Boolean).join(', ')]),
+    ...c.signing.map((g) => ['Signing record', s(g.doc_kind), '', 'Signed', when(g.created_at), [s(g.signer_name), g.ip ? `from ${s(g.ip)}` : ''].filter(Boolean).join(' ')]),
+  ];
+  const counted = (k: number, one: string, many: string) => (k ? [`  ${n(k, one, many)}`] : []);
+  const who = c.name && c.name !== c.email ? `${c.name}${c.email ? ` (${c.email})` : ''}` : c.email || c.name || 'this person';
+  const readme = [
+    `What ${c.business || 'this business'} keeps about ${who}.`,
+    `Made ${when(c.made)} (UTC).`,
+    '',
+    'In this copy:',
+    ...(c.contact ? ['  their record: name, addresses, phone and the details typed about them'] : ['  no record of them, only what they sent or what was sent to them']),
+    ...counted(msgs.length, 'message they sent through the website', 'messages they sent through the website'),
+    ...counted(c.bookings.length, 'booking', 'bookings'),
+    ...counted(c.reviews.length, 'review', 'reviews'),
+    ...counted(emails.length, 'email to or from them', 'emails to or from them'),
+    ...counted(history.length, 'call, note or to-do about them', 'calls, notes and to-dos about them'),
+    ...counted(records.length, 'deal, invoice or agreement', 'deals, invoices and agreements'),
+    ...(c.doNotEmail ? [`  they are on the do-not-email list since ${day(c.doNotEmail.since)}`] : []),
+    '',
+    'The files:',
+    '  messages.csv, bookings.csv, reviews.csv, emails.csv, history.csv and records.csv open in Excel, Numbers or Google Sheets.',
+    '  everything.json holds all of it in one file, for a computer to read.',
+    '  Files they sent with a message are named in messages.csv. They are kept with the message in your Inbox.',
+    '',
+    'Before you send this to them, read it through: it includes notes your team wrote about them.',
+    'Invoices and signed agreements are kept even when someone asks to be erased, because they are the business’s own records.',
+    'Copies in the daily backups go by themselves within 35 days.',
+    ...(c.more ? ['', 'They have a great deal kept here, so this copy holds the first 500 of each kind. Download again after erasing to see what is left, or ask for help.'] : []),
+  ].join('\r\n') + '\r\n';
+  // the site's own keys, hashes, a stored file's path and a waiting email's inner payload stay out, at any depth
+  const strip = (row: any): any => {
+    if (Array.isArray(row)) return row.map(strip);
+    if (!row || typeof row !== 'object') return row ?? null;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row)) if (!/^(site_id|ip_hash|.*_token|.*secret.*|payload|path)$/.test(k)) out[k] = strip(v);
+    return out;
+  };
+  const everything = {
+    made: c.made, business: c.business, person: { name: c.name, email: c.email, other_emails: c.emails.filter((e) => e !== c.email), phone: c.phone },
+    record: strip(c.contact), older_records: c.merged.map(strip),
+    messages: c.enquiries.map(strip), messages_deleted_lately: c.deletedEnquiries.map((g) => strip(g.row || {})),
+    bookings: c.bookings.map(strip), reviews: c.reviews.map(strip),
+    emails_sent_to_them: c.sentEmails.map(strip), emails_from_them_held: c.heldEmails.map(strip), newsletters: c.newsletters.map(strip),
+    conversations: c.threads.map(strip), emails_waiting: c.outbox.map(strip),
+    timeline: c.timeline.map(strip), to_dos: c.todos.map(strip), deals: c.deals.map(strip), notes_on_deals: c.dealNotes.map(strip),
+    invoices: c.invoices.map(strip), agreements: c.agreements.map(strip), signing_records: c.signing.map(strip),
+    do_not_email: c.doNotEmail,
+  };
+  return [
+    { name: 'READ-ME.txt', data: enc.encode(readme) },
+    { name: 'messages.csv', data: enc.encode(toCsv(['Sent', 'Name', 'Email', 'Phone', 'Message', 'Other answers', 'Files', 'Your replies', 'Status', 'Your team’s note'], messages)) },
+    { name: 'bookings.csv', data: enc.encode(toCsv(['When', 'Service', 'Status', 'Name', 'Email', 'Phone', 'Note', 'Price', 'Booked on'], bookings)) },
+    { name: 'reviews.csv', data: enc.encode(toCsv(['Written', 'Stars', 'Words', 'Shown on the website', 'Your reply'], reviews)) },
+    { name: 'emails.csv', data: enc.encode(toCsv(['When', 'Which way', 'Subject', 'Words', 'Status'], emails)) },
+    { name: 'history.csv', data: enc.encode(toCsv(['When', 'What', 'Subject', 'Words'], history)) },
+    { name: 'records.csv', data: enc.encode(toCsv(['Kind', 'Title', 'Amount', 'Status', 'Date', 'Signed by'], records)) },
+    { name: 'everything.json', data: enc.encode(JSON.stringify(everything, null, 2)) },
+  ];
+}
+
+/** Pure: the zip and its file name, from the person's name or address and the day. */
+export function copyZip(c: PersonCopy, now = new Date()): { name: string; bytes: Uint8Array } {
+  const slug = (c.name || c.email || 'person').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'person';
+  return { name: `what-we-keep-${slug}-${now.toISOString().slice(0, 10)}.zip`, bytes: zipStore(copyFiles(c), now) };
+}
