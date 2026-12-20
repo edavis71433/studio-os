@@ -12,7 +12,6 @@ const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
 
 const h = read('projects.html');
-const nav = read('supabase/functions/presence/lib/navigation.ts');
 
 ok('shell: loads the ONE shared shell (shell.js + shell.css)', /src="\/shell\.js"/.test(h) && /href="\/shell\.css"/.test(h));
 ok('auth: uses the portal auth realm (dds-portal-auth) + supabase-js', /storageKey:'dds-portal-auth'/.test(h) && /supabase-js[-@]2\.45\.4/.test(h)); // [-@]: the pinned 2.45.4 build is now vendored (/vendor/supabase-js-2.45.4.js), no longer the CDN @-URL
@@ -33,7 +32,13 @@ ok('ux: shared/internal tags reflect visibility; each step says who does it (Stu
 ok('ux: write controls are hidden for the client view (STUDIO gate)', /STUDIO\?/.test(h) && /NEW_OK=STUDIO&&!LOADED_IN/.test(h) && /\$\{NEW_OK\?'<button class="btn primary dds-ph-fill" id="newProject"/.test(h));
 ok('slice 9: record body is the two-column related-list layout (main + rail)', /class="dgrid/.test(h) && /class="dside"/.test(h) && /class="dmain"/.test(h) && /#detailWrap\{max-width/.test(h));
 ok('FIX B: a customer’s general (project-less) messages surface inside their view', /loadClientGeneral/.test(h) && /\/client-messages/.test(h) && /id="genList"/.test(h));
-ok('nav: Projects is a primary outcome, gated to the relationship area', /single\('projects', 'Projects', '\/projects\.html'\)/.test(nav) && /if \(f\.hasRelationship\) single\('projects'/.test(nav));
+// builder item 799 (Dec 2026): checked by running buildNav, not by reading its text (the menu is built differently now)
+{
+  const { buildNav } = await import('../../supabase/functions/presence/lib/navigation.ts');
+  const drawnKeys = (editionKey, isAgency = false) => buildNav({ role: 'business_owner', edition: 'presence', capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], isAgency, isOperator: false, editionKey, siteLive: true })
+    .filter((s) => !s.utility && s.items.some((i) => !i.hidden)).map((s) => s.key);
+  ok('nav: Projects is a primary outcome, gated to the relationship area', drawnKeys('studio_os').includes('projects') && drawnKeys('agency', true).includes('projects') && !drawnKeys('cms_only').includes('projects') && !drawnKeys('monitor').includes('projects'));
+}
 
 // ── slice 9: the Lightning roster + record anatomy ──────────────────────────
 ok('builder item 165: the one page header — the projects icon, #pagehead H1, refresh, the count line and the meta under it', /<header class="dds-ph">/.test(h) && /data-ic="projects"/.test(h) && /id="pagehead" tabindex="-1"/.test(h) && /id="refreshBtn"/.test(h) && /id="phLine"/.test(h) && /updatedLabel\(\)/.test(h));

@@ -146,7 +146,7 @@ test.describe('Create (sales 91)', () => {
     await page.locator(isPhone(page) ? '#dds-mbar-create' : '#dds-create').click();
     const dlg = page.locator('dialog#dds-cr');
     await expect(dlg.locator('#dds-cr-title')).toHaveText('Create for Joe’s Plumbing');
-    await expect(dlg.locator('.cr-item b')).toHaveText(['Log a call', 'Send an invoice', 'Send a proposal', 'Add a to-do', 'New project', 'New deal']);
+    await expect(dlg.locator('.cr-item b')).toHaveText(['Log a call', 'Send an invoice', 'Send a proposal', 'Add a to-do', 'New project', 'New deal', 'Invite someone']);   // builder item 801
     await dlg.locator('.cr-item', { hasText: 'Add a to-do' }).click();
     await expect(dlg.locator('#cr-picked')).toContainText('Joe Park');   // already picked: their deal
     await dlg.locator('#cr-what').fill('Send the logo files');

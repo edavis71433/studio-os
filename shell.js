@@ -69,8 +69,100 @@
   // Oct 2026 nav cut: `hidden: true` items are ⌘K destinations the menu does not
   // draw. flatten keeps them (the palette reaches every page); visibleItems is
   // what the sidebar, the drawer and the account menu draw.
-  function flatten(nav) { var o = []; (nav || []).forEach(function (s) { (s.items || []).forEach(function (i) { o.push({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || "", hidden: !!i.hidden }); }); }); return o; }
+  function flatten(nav) { var o = []; (nav || []).forEach(function (s) { (s.items || []).forEach(function (i) { o.push({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || "", words: i.words || SR_WORDS[i.key] || "", hidden: !!i.hidden }); }); }); return o; }
   function visibleItems(sec) { return ((sec && sec.items) || []).filter(function (i) { return i && !i.hidden; }); }
+
+  /* search-pure:start — no DOM; tests/presence/frame_r10_test.mjs runs this exact text */
+  // Builder item 804 (Dec 2026, the ease-of-use review): search answers everyday words.
+  // "Opening hours" found nothing and "invite" offered no way to invite anyone: a place
+  // matched only when the whole of what was typed sat inside its name or its line. Now
+  // what's typed is read as words, the filler dropped ("how do I change my …"), and a
+  // word counts when one of a place's words starts with it: its name first, then the
+  // everyday words lib/navigation.ts gives it (`words`), then its section and line. A
+  // place has to hold every word (one may be missing once three or more are typed), and
+  // the best come first.
+  // the everyday words people type for each place, by its key (lib/navigation.ts): "opening hours" finds Business
+  // details, "teammate" the Team. A plural reads as its singular, so each word is written once.
+  var SR_WORDS = {
+    home: 'home start dashboard today overview what needs me back studio',
+    today: 'home start dashboard today overview what needs me',
+    overview: 'home overview start today what needs me',
+    week: 'week plan calendar schedule upcoming due',
+    inbox: 'message email reply enquiry lead approval notice conversation',
+    broadcasts: 'newsletter announcement email everyone mass mailing bulk list',
+    todos: 'task reminder todo list follow up',
+    customers: 'client people crm account',
+    add_client: 'new client add customer onboard',
+    contacts: 'people person contact phone number email',
+    client_portal: 'portal invite client sign in login access share',
+    sites: 'website site web',
+    domains: 'domain url web address dns www connect',
+    kits: 'template starter kit',
+    usage: 'usage cost netlify storage visit publish',
+    changes: 'change history who changed edit activity log',
+    new_site: 'new website build create make start',
+    projects: 'work job task milestone checklist delivery',
+    pipeline: 'deal sale lead stage board',
+    billing: 'who owes me owe owed money unpaid outstanding billing',
+    prospects: 'prospect find business pitch cold outreach lead near me',
+    documents: 'proposal estimate quote agreement contract sign',
+    invoices: 'invoice bill billing who owes me owed money unpaid paid payment cancel void refund',
+    files_all: 'photo picture image logo upload document library brand',
+    files_visual: 'make image ai picture generate design graphic',
+    analytics: 'number stat statistic visitor traffic report chart',
+    content: 'website site web page',
+    business_info: 'hour opening open closed holiday phone address name email contact detail location',
+    design: 'edit change word text page design',
+    add_page: 'new page add page',
+    photos: 'photo picture image logo icon hero cover gallery',
+    google: 'google search seo show up ranking rank console business profile map found connect',
+    domain: 'domain url web address dns www email record padlock ssl connect',
+    publish: 'publish go live launch put website make push',
+    history: 'undo restore go back earlier version history unpublish',
+    site_health: 'health broken check problem',
+    connections: 'google yelp booking email connect integration calendar account',
+    settings: 'setting preference account option',
+    plan: 'plan billing subscription upgrade price',
+    team: 'teammate team staff employee colleague people seat role invite member',
+    deleted: 'deleted trash restore undo bin removed',
+    care: 'retainer monthly care plan this month maintenance',
+    sharing: 'sharing access invite people role reviewer link share',
+    developer: 'code css html developer',
+    password: 'password reset forgot sign in login',
+    help: 'help how do i question support guide',
+    record: 'record detail customer profile deal contact information',
+    project: 'work job task milestone approval',
+    messages: 'inbox message email reply conversation request'
+  };
+  var SR_STOP = ' a an the my our your their me i im we you us to of for on in at by with from about and or how do does did can could would should will where what which is are was be it its this that these those please want need change edit set setup update upload add make put get go see find show open use using have has there here ';
+  // the words in a text, lower case, "to-do" as one word
+  function srSplit(text) {
+    var t = String(text == null ? '' : text).toLowerCase().replace(/[’']/g, '').replace(/\bto[\s-]?dos?\b/g, 'todo').replace(/[^a-z0-9]+/g, ' ').trim();
+    return t ? t.split(' ') : [];
+  }
+  // a plural's s left off, so "hours" meets "hour" and "invoices" meets "invoice"
+  function srStem(w) { return w.length > 3 && w.charAt(w.length - 1) === 's' && w.charAt(w.length - 2) !== 's' ? w.slice(0, -1) : w; }
+  function srWords(text) { return srSplit(text).map(srStem); }
+  function srQuery(q) { return srSplit(q).filter(function (w) { return SR_STOP.indexOf(' ' + w + ' ') < 0; }).map(srStem); }
+  // how well a typed word meets a list of words: 3 one of them, 2 the start of one, 0 neither
+  function srHit(list, w) { var best = 0; for (var i = 0; i < list.length; i++) { if (list[i] === w) return 3; if (list[i].indexOf(w) === 0) best = 2; } return best; }
+  // the places that answer what was typed, the best first; nothing typed lists them all
+  function srMatch(dests, q) {
+    var raw = String(q || '').trim().toLowerCase();
+    if (!raw) return (dests || []).slice();
+    var words = srQuery(raw);
+    if (!words.length) return (dests || []).filter(function (d) { return [d.label, d.section, d.desc].some(function (v) { return String(v || '').toLowerCase().indexOf(raw) >= 0; }); });
+    var need = words.length >= 3 ? words.length - 1 : words.length, found = [];
+    (dests || []).forEach(function (d, at) {
+      var name = srWords(d.label), more = srWords(d.words), rest = srWords((d.section || '') + ' ' + (d.desc || ''));
+      var got = 0, score = 0;
+      words.forEach(function (w) { var s = Math.max(srHit(name, w) * 3, srHit(more, w) * 2, srHit(rest, w)); if (s) { got++; score += s; } });
+      if (got >= need) found.push({ d: d, got: got, score: score, at: at });
+    });
+    found.sort(function (a, b) { return b.got - a.got || b.score - a.score || a.at - b.at; });
+    return found.map(function (x) { return x.d; });
+  }
+  /* search-pure:end */
 
   // ── recent records (slice 7): the last ~5 records the operator opened, cached
   // locally for the Customers caret's "Recent" group. Written from (1) a ⌘K
@@ -923,7 +1015,7 @@
       var k = key(o.ids), mine = String(++seq);
       host.setAttribute('data-dm', mine);
       var live = function () { return host.isConnected && host.getAttribute('data-dm') === mine; };
-      if (!k) { host.innerHTML = '<p class="dm-say">Open their record to email them.</p>'; return; }
+      if (!k) { host.innerHTML = '<p class="dm-say">Open their Customer details to email them.</p>'; return; }   // builder item 800: the page's name
       var c = INFO[k];
       if (c && c.r) { draw(c.r); return; }   // read before: drawn at once, so a redraw keeps what's typed
       if (!c) c = INFO[k] = { p: Promise.resolve(req('/sales/email?' + k)).then(function (r) { if (r && r.ok && r.body && r.body.data) c.r = r; else delete INFO[k]; return r; }, function () { delete INFO[k]; return { ok: false, status: 0, body: {} }; }) };
@@ -1148,6 +1240,18 @@
     prospects: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.5"/>'   // builder item 428: local businesses to pitch, a pin (it fell back to the small dot)
   };
   function icon(key, cls) { return '<svg class="' + (cls || 'nic') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (ICON[key] || ICON.dot) + '</svg>'; }
+  // builder item 800: a client's first page is their Home now (it was Overview); its key stays
+  function navIcon(key) { return key === 'overview' ? 'home' : key; }
+  // builder item 799 (Figma PC6veAy1hwHicCZCP5SS47, 1:2 and 2:367): the headings over the studio's
+  // menu. lib/navigation.ts says which group each place is in; "more" is a gap beside the sidebar
+  // and the "More" row of a phone's tiles, where Settings joins it.
+  var GROUP_WORDS = { clients: 'Clients', sales: 'Sales', more: 'More' };
+  // runs of places that share a group, in the menu's order: [[group, [sections]], …]
+  function navRuns(secs) {
+    var runs = [];
+    (secs || []).forEach(function (s) { var g = s.group || ''; if (!runs.length || runs[runs.length - 1][0] !== g) runs.push([g, []]); runs[runs.length - 1][1].push(s); });
+    return runs;
+  }
   // ── What's new (builder list item 128) ─────────────────────────────────────
   // Beside the bell: each week's changes to the tools, a picture and a sentence each
   // (whats-new.js reads /whats-new.json). A studio reads every entry, a business running
@@ -1426,6 +1530,8 @@
     { key: 'create_proposal', create: 'proposal', label: 'Send a proposal', section: 'Create', desc: 'new proposal quote' },
     { key: 'create_todo', create: 'todo', label: 'Add a to-do', section: 'Create', desc: 'new task reminder' },
     { key: 'create_project', create: 'project', label: 'New project', section: 'Create', desc: 'add a project checklist work' },   // sales item 91
+    // builder item 801: one Invite someone, which asks who they are and opens the right place
+    { key: 'create_invite', create: 'invite', label: 'Invite someone', section: 'Create', desc: 'invite a teammate, a client to their portal, or someone at a client’s business', words: 'invite add teammate team staff employee colleague client portal someone person people access share' },
   ].map(function (d) { d.href = '#create:' + d.create; return d; });
   var SETTINGS_DESTS = [
     { key: 'set_stages', label: 'Deal stages', section: 'Settings', desc: 'stage names rename pipeline chance', href: '/settings.html#stages' },
@@ -1433,7 +1539,7 @@
   ];
   // "#create" or "#create:call" in the address (a link from another page, a
   // bookmark) opens it once; the hash is cleared so a reload doesn't reopen it
-  var CREATE_HASH = /^#create(?::(call|deal|invoice|proposal|todo|project|site|customer|update))?$/;
+  var CREATE_HASH = /^#create(?::(call|deal|invoice|proposal|todo|project|site|customer|update|invite))?$/;
   function createFromHash() {
     var m = CREATE_HASH.exec(location.hash || '');
     if (!m || !canCreate()) return;
@@ -1444,6 +1550,9 @@
 
   function render() {
     var nav = (CTX && CTX.nav) || [];
+    // builder item 799: a page's studio-only tab (Prospects on Pipeline, Client portal on Customers) is for a studio
+    // at studio level alone; shell-kit.js said so from the kept context before the page drew (studioLevel there)
+    try { document.documentElement.classList.toggle('dds-studio-level', !!CTX && !!CTX.is_agency && !(CTX.scope && CTX.scope.site_id)); } catch (_) { /* */ }
     var activeKey = activeItemKey(location.pathname, nav);
     // Slice 7 (context bar): crm.html is never IN the nav (records open from
     // rosters/⌘K), but a record page is Customers work — activeSectionKey keeps
@@ -1486,19 +1595,32 @@
       var hasItem = vis.some(function (i) { return i.key === activeKey; });           // item-level: a genuine, DRAWN href match
       if (single) {
         var it = vis[0];
-        return '<div class="sec' + (isActive ? ' active' : '') + '"><a class="it" data-href="' + esc(it.href) + '" href="' + esc(withScope(it.href)) + '"' + (hasItem ? ' aria-current="page"' : '') + '>' + icon(sec.key) + '<span class="lbl">' + esc(sec.label) + '</span></a></div>';
+        return '<div class="sec' + (isActive ? ' active' : '') + '"><a class="it" data-href="' + esc(it.href) + '" href="' + esc(withScope(it.href)) + '"' + (hasItem ? ' aria-current="page"' : '') + '>' + icon(navIcon(sec.key)) + '<span class="lbl">' + esc(sec.label) + '</span></a></div>';
       }
       // Visual refresh (sidebar ≥761px): a multi-item section's menu is an INLINE
       // list under its item, not a flyout — and the section you are IN starts
       // expanded (pinned: see pinnedSec), with the current page's row lit.
       var startOpen = isActive && sidebarMode();
-      return '<div class="sec' + (isActive ? ' active' : '') + (startOpen ? ' open' : '') + '"><button class="it" data-sec="' + esc(sec.key) + '" aria-haspopup="true" aria-expanded="' + (startOpen ? 'true' : 'false') + '"' + (hasItem ? ' aria-current="true"' : '') + '>' + icon(sec.key) + '<span class="lbl">' + esc(sec.label) + '</span> <span class="car" aria-hidden="true">▾</span></button><div class="menu">' + sectionMenuHtml(sec, activeKey) + '</div></div>';
+      return '<div class="sec' + (isActive ? ' active' : '') + (startOpen ? ' open' : '') + '"><button class="it" data-sec="' + esc(sec.key) + '" aria-haspopup="true" aria-expanded="' + (startOpen ? 'true' : 'false') + '"' + (hasItem ? ' aria-current="true"' : '') + '>' + icon(navIcon(sec.key)) + '<span class="lbl">' + esc(sec.label) + '</span> <span class="car" aria-hidden="true">▾</span></button><div class="menu">' + sectionMenuHtml(sec, activeKey) + '</div></div>';
+    };
+    // Builder item 799 (Figma 1:2): the studio's places under their headings, Clients and
+    // Sales, each run a group a screen reader names; "more" (Files, Analytics) is a gap.
+    var runHtml = function (run) {
+      var g = run[0], inner = run[1].map(secHtml).join('');
+      if (!g) return inner;
+      if (g === 'more') return '<div class="ngroup more" role="group" aria-label="' + esc(GROUP_WORDS.more) + '">' + inner + '</div>';
+      return '<div class="ngroup" role="group" aria-labelledby="dds-ng-' + esc(g) + '"><p class="ngh" id="dds-ng-' + esc(g) + '">' + esc(GROUP_WORDS[g] || g) + '</p>' + inner + '</div>';
     };
     // Oct 2026 nav cut: the utilities (Your website · Settings · Get started until
     // live) are drawn at the FOOT of the sidebar, under a rule; on the top-bar
     // layout (phones, the website builder) shell.css hides the group and the
-    // account menu lists them, as before.
-    var navHtml = primary.map(secHtml).join('') + (UTILS.length ? '<div class="dds-util">' + UTILS.map(secHtml).join('') + '</div>' : '');
+    // account menu lists them, as before. Builder item 799: a labelled Ask for help
+    // sits above Settings, Settings last (Figma 1:2).
+    var setSecs = UTILS.filter(function (s) { return s.key === 'settings'; }), footSecs = UTILS.filter(function (s) { return s.key !== 'settings'; });
+    // a link to the Help page that opens the helper in place, as the ? always did (with scripts off it is still Help)
+    var askHtml = askShown() ? '<a class="dds-askhelp" id="dds-ask" href="/help.html">' + icon('help') + '<span class="lbl">Ask for help</span></a>' : '';
+    var footHtml = footSecs.map(secHtml).join('') + askHtml + setSecs.map(secHtml).join('');
+    var navHtml = navRuns(primary).map(runHtml).join('') + (footHtml ? '<div class="dds-util">' + footHtml + '</div>' : '');
 
     // SC-1: the breadcrumb — "Studio › {client}" whenever an operator is scoped.
     var scope = CTX && CTX.scope;
@@ -1521,7 +1643,9 @@
       '<div class="dds-right">' +
         '<button class="dds-ic" id="dds-bell" aria-label="' + esc(bellLabel(att)) + '" aria-haspopup="true" aria-expanded="false">' + bellInner(att) + '</button>' +
         (whatsNewWho() ? '<button class="dds-ic" id="dds-new" aria-label="What’s new" aria-haspopup="dialog">' + icon('spark') + '</button>' : '') +
-        '<a class="dds-ic" href="/help.html" id="dds-help" aria-label="Help — how do I…?" aria-haspopup="true" aria-expanded="false">' + icon('help') + '</a>' +
+        // builder item 799: the ? is Ask for help too; it shows only where nothing else says Ask (the
+        // website editor on a phone, which keeps its own dock instead of the bottom bar)
+        (askShown() ? '<a class="dds-ic" href="/help.html" id="dds-help" aria-label="Ask for help" aria-haspopup="true" aria-expanded="false">' + icon('help') + '</a>' : '') +
         '<button class="dds-ic" id="dds-profile" aria-label="Account" aria-haspopup="true" aria-expanded="false">' + icon('account') + '</button>' +
       '</div>';
 
@@ -1548,8 +1672,8 @@
     if (biz) { mountBusinessBar(biz); return; }
     if (!scope || !scope.name || !CTX || !CTX.is_agency) { document.documentElement.classList.remove('dds-has-ctxbar'); return; }
     // Oct 2026 nav cut: the card carries WHO (initials + name) and the way out.
-    // Their record, Today and website are the client's own menu items now
-    // (Record · Overview · Website), not links here. Item 96: "Switch client" and
+    // Their details, Home and website are the client's own menu items now
+    // (Customer details · Home · Website, builder item 800), not links here. Item 96: "Switch client" and
     // "Exit to studio" both opened Home, so it is one "Back to studio" until a
     // real client switcher exists.
     var initials = String(scope.name).split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || 'C';
@@ -1832,24 +1956,23 @@
 
   // ── mobile bottom bar (≤760px). presence.html keeps its own dock, so we stay
   //    out of its way. ──
-  // Builder item 165 (Nov 2026, drawn in Figma 296:29): websites are a third of the
-  // product and were two taps away, behind a nine-dot button screen readers called
-  // "App Launcher". The bar is now, everywhere it shows:
-  //   a studio at studio level   Home · Sites · + · Inbox · Menu
-  //   a studio inside a client   Overview · Website · Messages · Menu
-  //   an owner, their own site   Home · Website · Inbox · Menu (the + too, once owners may create)
+  // Builder item 165 (Nov 2026, drawn in Figma 296:29) put the websites on the bar. Builder item
+  // 799 (Dec 2026, Figma PC6veAy1hwHicCZCP5SS47 frame 2:310, Eric's yes Dec 15) makes it the same
+  // five everywhere, with Ask for help on every screen:
+  //   a studio at studio level   Home · Inbox · Create · Ask · Menu
+  //   a studio inside a client   Home · Messages · Create · Ask · Menu (their Home, their Messages)
+  //   an owner, their own site   Home · Inbox · Website · Ask · Menu (Website where Create would be)
   //   a studio's client          Updates · Menu
-  // Menu opens the whole list as a sheet: the same places as the sidebar on a
-  // computer, Pipeline and Customers included. A place the menu doesn't draw (the
-  // studio hid it in Settings › Your menu) isn't on the bar either, and the + shows
-  // only for whoever may create.
+  // Menu opens every place as tiles under the menu's headings, Settings among them (frame 2:367).
+  // A place the menu doesn't draw (the studio hid it in Settings › Your menu) isn't on the bar
+  // either, and Create shows only for whoever may create.
   function mountMobileBar(nav, activeKey, att) {
     if (location.pathname.indexOf('/presence') === 0) return;
     var isReviewer = (CTX && CTX.site_role === 'client_reviewer') || (CTX && CTX.is_managed_client);
     var old = document.getElementById('dds-mbar'); if (old) old.remove();
     var bar = document.createElement('nav');
     bar.id = 'dds-mbar'; bar.setAttribute('aria-label', 'Quick navigation');
-    // Inside a client the first item is the client's (Overview) and the inbox is their
+    // Inside a client the first item is the client's (their Home) and the inbox is their
     // Messages; at studio level / for an owner it is Home (the landing) · Inbox.
     var scopedNow = !!(CTX && CTX.scope && CTX.scope.name && CTX.is_agency);
     var studioLevel = !!(CTX && CTX.is_agency) && !scopedNow;
@@ -1868,27 +1991,29 @@
       : { href: (CTX && CTX.landing) || '/today.html', label: 'Home' };
     // the fallback stands in for a menu that names no Inbox at all, never for one the studio hid
     var inbox = isReviewer || window.ddsLacks('business') ? null : inboxItem ? { href: inboxItem.href, label: inboxItem.label } : inboxHidden ? null : { href: '/inbox.html', label: 'Inbox' };   // item 220: none for a Designer
-    // the websites: every client's site (Sites) for a studio, the one site (Website) for
-    // an owner or inside a client. A studio's own site is a utility, never this place.
-    var siteItem = isReviewer ? null : studioLevel ? first('sites') : first('website');
-    var site = siteItem ? { href: siteItem.href, label: studioLevel ? siteItem.label : 'Website', key: studioLevel ? 'sites' : 'website' } : null;
     var herePath = normalizePath(location.pathname);
     var cur = function (href) { return normalizePath(href) === herePath ? ' aria-current="page"' : ''; };
     // Look refresh E: an icon over each word (the words stay the names)
     var homeA = '<a data-mbar="home" href="' + esc(withScope(home.href)) + '"' + cur(home.href) + '>' + icon(isReviewer ? 'messages' : 'home') + '<span class="mlbl">' + esc(home.label) + '</span></a>';
-    var siteA = site ? '<a data-mbar="' + site.key + '" href="' + esc(withScope(site.href)) + '"' + cur(site.href) + '>' + icon(site.key) + '<span class="mlbl">' + esc(site.label) + '</span></a>' : '';
     var inboxA = inbox ? '<a data-mbar="inbox" href="' + esc(withScope(inbox.href)) + '"' + cur(inbox.href) + '>' + icon('inbox') + '<span class="mlbl">' + esc(inbox.label) + (att > 0 ? ' <span class="mdot">' + (att > 9 ? '9+' : att) + '</span>' : '') + '</span></a>' : '';
-    // The + opens Create, in the middle; bug hunt A3: a studio that hid Pipeline or
-    // Customers in Your menu still creates, and on a phone the + is its only Create button
+    // the middle: Create for whoever may create (bug hunt A3: a studio that hid Pipeline or Customers
+    // still creates, and on a phone this is its only Create button); else the website, an owner's
+    // own (a studio's sites are on Menu). A studio's own site is a utility, never this place.
     var plusHere = canCreate();
-    var plusB = plusHere ? '<button type="button" id="dds-mbar-create" class="mplus" aria-label="Create" aria-haspopup="dialog" aria-expanded="false">' + icon('plus') + '</button>' : '';
+    var siteItem = plusHere || isReviewer || studioLevel ? null : first('website');
+    var middle = plusHere ? '<button type="button" id="dds-mbar-create" aria-haspopup="dialog" aria-expanded="false">' + icon('plus') + '<span class="mlbl">Create</span></button>'
+      : siteItem ? '<a data-mbar="website" href="' + esc(withScope(siteItem.href)) + '"' + cur(siteItem.href) + '>' + icon('website') + '<span class="mlbl">Website</span></a>' : '';
+    // builder item 799: Ask, on every screen a studio or an owner works on (a client's portal has its own)
+    // (a link to the Help page that opens the helper in place, like the menu's Ask for help)
+    var askB = !isReviewer && askShown() ? '<a id="dds-mbar-ask" data-mbar="ask" href="/help.html" aria-label="Ask for help">' + icon('help') + '<span class="mlbl">Ask</span></a>' : '';
     // "Menu", the word, for screen readers too (never "App Launcher")
     var menuB = '<button type="button" id="dds-mbar-menu" aria-expanded="false" aria-controls="dds-drawer" aria-haspopup="true">' + icon('menu') + '<span class="mlbl">Menu</span></button>';
-    if (plusHere) bar.className = 'plus';
-    bar.innerHTML = homeA + siteA + plusB + inboxA + menuB;
+    bar.innerHTML = homeA + inboxA + middle + askB + menuB;
     document.body.appendChild(bar);
     var plus = document.getElementById('dds-mbar-create');
     if (plus) plus.addEventListener('click', function (e) { e.stopPropagation(); openCreate('', plus, e.detail === 0); });
+    var askM = document.getElementById('dds-mbar-ask');
+    if (askM) askM.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAsk('', askM); });
     var mb = document.getElementById('dds-mbar-menu');
     if (mb) mb.addEventListener('click', function (e) {
       e.stopPropagation(); toggleDrawer(nav, 'dds-mbar-menu');
@@ -1994,8 +2119,11 @@
     }
     // in-app help (HELP-1): the "?" opens a grounded "how do I…?" panel; the href
     // stays a real fallback to the full Help page if JS is off.
+    // Builder item 799: the menu's labelled Ask for help, and the ? where it still shows, open the one helper
     var helpTrig = document.getElementById('dds-help');
-    if (helpTrig) helpTrig.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); toggleHelp(); });
+    if (helpTrig) helpTrig.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAsk('', helpTrig); });
+    var askTrig = document.getElementById('dds-ask');
+    if (askTrig) askTrig.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAsk('', askTrig); });
     // waffle App Launcher — CLICK-invoked; the panel is the drawer element
     document.getElementById('dds-waffle').addEventListener('click', function (e) { e.stopPropagation(); toggleDrawer(nav, 'dds-waffle'); });
     // create the (closed) panel now so aria-controls="dds-drawer" always
@@ -2039,13 +2167,16 @@
     if (window.ddsCreate && window.ddsCreate.isOpen()) window.ddsCreate.close();
     closeAllLayers();   // the palette is the front-most layer — no stacking under it
     if (!pal) {
-      pal = el('<div class="dds-palette"><div class="box" role="dialog" aria-modal="true" aria-label="Search Studio OS"><div class="inrow">' + icon('search', 'pic') + '<input placeholder="Search people, websites, deals, messages…" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="dds-pal-list" aria-autocomplete="list"><button type="button" class="pclose">Cancel</button></div><div class="results" id="dds-pal-list" role="listbox" aria-label="Results"></div><p class="hint" aria-hidden="true"></p></div></div>');
+      pal = el('<div class="dds-palette"><div class="box" role="dialog" aria-modal="true" aria-label="Search Studio OS"><div class="inrow">' + icon('search', 'pic') + '<input placeholder="Search people, websites, deals, messages…" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="dds-pal-list" aria-autocomplete="list"><button type="button" class="pclose">Cancel</button></div><div class="pstat"></div><div class="results" id="dds-pal-list" role="listbox" aria-label="Results"></div><p class="hint" aria-hidden="true"></p></div></div>');
       document.body.appendChild(pal);
       pal.addEventListener('click', function (e) {
         if (e.target === pal) return closePalette();
         if (e.target && e.target.closest && e.target.closest('.pclose')) return closePalette();   // a phone fills the screen with search: Cancel closes it
         var cr = e.target && e.target.closest ? e.target.closest('a.res[data-create]') : null;
         if (cr) { e.preventDefault(); openCreate(cr.getAttribute('data-create'), document.getElementById('dds-create')); return; }
+        // builder item 804: the last row hands what was typed to Ask for help
+        var ak = e.target && e.target.closest ? e.target.closest('a.res[data-ask]') : null;
+        if (ak) { e.preventDefault(); openAsk(pal.querySelector('input').value, document.getElementById('dds-search')); return; }
         // item 84: "Open website" on a website row opens the live site, not the row's own place
         var alt = e.target && e.target.closest ? e.target.closest('.res [data-alt-href]') : null;
         if (alt) { e.preventDefault(); e.stopPropagation(); window.open(alt.getAttribute('data-alt-href'), '_blank', 'noopener'); return; }
@@ -2058,6 +2189,7 @@
         var sel = pal.querySelector('.res.sel');
         if (e.key === 'Escape') return closePalette();
         if (e.key === 'Enter' && sel && sel.hasAttribute('data-create')) { e.preventDefault(); openCreate(sel.getAttribute('data-create'), document.getElementById('dds-create'), true); return; }
+        if (e.key === 'Enter' && sel && sel.hasAttribute('data-ask')) { e.preventDefault(); openAsk(e.target.value, document.getElementById('dds-search')); return; }
         // Shift+Enter on a website row opens the site itself (its "Open website")
         if (e.key === 'Enter' && sel && e.shiftKey && sel.querySelector('[data-alt-href]')) { e.preventDefault(); window.open(sel.querySelector('[data-alt-href]').getAttribute('data-alt-href'), '_blank', 'noopener'); return; }
         if (e.key === 'Enter' && sel) {
@@ -2141,20 +2273,38 @@
     h.textContent = '↑ ↓ to move · Enter to open · Esc to close' + (sel && sel.querySelector('[data-alt-href]') ? ' · Shift+Enter opens the website' : '');
   }
   var fileSearchTok = 0;
+  // builder item 804: every search ends with Ask for help, which is handed what was typed; with
+  // nothing else found it is the one answer (alone), and once the whole search has answered it is
+  // already chosen (chosen), so Enter asks
+  function palAsk(q, alone, chosen) {
+    return '<div class="grp pask" role="group" aria-label="Ask for help">' + (alone ? '' : '<div class="gh" aria-hidden="true">Not what you need?</div>') +
+      '<a class="res ask' + (chosen ? ' sel' : '') + '" id="dds-res-ask" role="option" aria-selected="' + (chosen ? 'true' : 'false') + '" href="/help.html" data-ask="1">' +
+      '<span class="ri" aria-hidden="true">' + icon('help', 'pic') + '</span><span class="rt"><span class="rl">Ask for help</span><span class="rs">' + esc('\u201c' + String(q || '').trim() + '\u201d') + '</span></span><span class="s">Ask</span></a></div>';
+  }
+  function palNone(q) { return '<div class="none">Nothing matches \u201c' + esc(q) + '\u201d.</div>'; }
+  // review of PR 715 (M1): what shows while records and files are still being read, where "Nothing matches" will go
+  // (a line like it, no role: a results list holds only its groups and rows)
+  function palWait() { return '<div class="none wait">Searching\u2026</div>'; }
   function paintResults(q) {
     var qq = String(q || '').trim().toLowerCase();
-    var list = qq ? DESTS.filter(function (d) { return d.label.toLowerCase().indexOf(qq) >= 0 || d.section.toLowerCase().indexOf(qq) >= 0 || (d.desc && d.desc.toLowerCase().indexOf(qq) >= 0); }) : DESTS;
+    // builder item 804: everyday words find their place (srMatch, above), the best first
+    var list = srMatch(DESTS, qq);
     var box = pal.querySelector('.results');
     var places = list.map(function (d) { return { kind: d.create ? 'action' : 'place', label: d.label, sub: d.section, href: d.href, create: d.create || '', raw: !!d.create, own: d.key === 'content' }; });
     var placesHtml = palGroups([['places', places]], q);
-    box.innerHTML = placesHtml;
-    var inp0 = pal.querySelector('input'); if (inp0) inp0.setAttribute('aria-activedescendant', placesHtml ? 'dds-res-0' : '');
+    var asks = qq && askShown();
+    // review of PR 715 (M1): until the records and files answer, nothing is "Nothing matches" yet and Ask for help waits
+    // unchosen, so Enter never hands what was typed (a client's name, their email) to the helper before their record could
+    var reading = qq.length >= 2 && (hasFiles() || hasCrm());
+    box.innerHTML = (qq && !places.length ? (reading ? palWait() : palNone(q)) : '') + placesHtml + (asks ? palAsk(q, !places.length, !places.length && !reading) : '');
+    var stat = pal.querySelector('.pstat'); if (stat) stat.innerHTML = '';
+    var inp0 = pal.querySelector('input'), sel0 = box.querySelector('.res.sel'); if (inp0) inp0.setAttribute('aria-activedescendant', sel0 ? sel0.id : '');
     palHint();
     // ── Records + Files: global search across CRM records (GET /crm/search) AND
     //    files (GET /assets?q=) — the Salesforce global-search pattern. Both join the
     //    SAME listbox contract as nav rows (role=option + id + aria-selected).
     var tok = ++fileSearchTok;
-    if (qq.length >= 2 && (hasFiles() || hasCrm())) {
+    if (reading) {
       var enc = encodeURIComponent(qq);
       // finding A15: both searches went out on every key press, so a seven-letter name sent
       // fourteen. Wait for a short pause in the typing; a newer key press cancels this one.
@@ -2166,22 +2316,26 @@
         var crm = res[0], files = res[1];
         var recs = crm.results || [];
         var cur = pal.querySelector('.results'); if (!cur) return;
-        // a search that couldn't run says so, above whatever places still match
-        var note = crm.failed ? '<div class="pnote" role="status">' + icon('overview', 'pic') + '<span>We couldn’t search just now. Try again in a moment.</span></div>' : '';
-        if (!recs.length && !files.length && !note) { if (!places.length) cur.innerHTML = '<div class="none">Nothing matches “' + esc(q) + '”.</div>'; return; }
+        // a search that couldn't run says so, above whatever places still match: just above the list, since a
+        // results list holds only its groups and rows (review of PR 715)
+        var note = crm.failed ? '<div class="pnote" role="status">' + icon('overview', 'pic') + '<span>We couldn\u2019t search just now. Try again in a moment.</span></div>' : '';
+        if (!recs.length && !files.length && !note && !crm.partial && places.length) return;   // the places and Ask for help are drawn already
         var byGroup = {};
         recs.forEach(function (r) { var g = r.group || (r.kind === 'action' ? 'actions' : 'people'); (byGroup[g] = byGroup[g] || []).push({ kind: r.kind, label: r.label, sub: r.sub, href: r.href, snippet: r.snippet, alt: r.alt, rec: true }); });
         var order = ['places', 'people', 'websites', 'enquiries', 'deals', 'money', 'projects', 'todos', 'messages', 'notes', 'files', 'actions'];
         byGroup.places = places;
-        byGroup.files = files.map(function (a) { return { kind: 'file', label: a.name || 'File', sub: a.in_use ? 'Files · on your site' : 'Files', href: '/files.html?focus=' + a.id }; });
-        cur.innerHTML = note + palGroups(order.map(function (k) { return [k, byGroup[k] || []]; }), q)
-          + (crm.partial ? '<p class="pnote quiet">Some places couldn’t be searched just now.</p>' : '');
+        byGroup.files = files.map(function (a) { return { kind: 'file', label: a.name || 'File', sub: a.in_use ? 'Files \u00b7 on your site' : 'Files', href: '/files.html?focus=' + a.id }; });
+        var found = palGroups(order.map(function (k) { return [k, byGroup[k] || []]; }), q);
+        // review of PR 715 (S1): a search that couldn't run says only that, never "Nothing matches"; Ask is chosen for
+        // Enter only when the whole search answered and found nothing
+        if (stat) stat.innerHTML = note;
+        cur.innerHTML = (found ? found : crm.failed ? '' : palNone(q))
+          + (crm.partial ? '<p class="pnote quiet">Some places couldn\u2019t be searched just now.</p>' : '')
+          + (askShown() ? palAsk(q, !found, !found && !crm.failed && !crm.partial) : '');
         var inpF = pal.querySelector('input'); var firstSel = cur.querySelector('.res.sel');
         if (inpF) inpF.setAttribute('aria-activedescendant', firstSel ? firstSel.id : '');
         palHint();
       });
-    } else if (!list.length) {
-      box.innerHTML = '<div class="none">Nothing matches “' + esc(q) + '”.</div>';
     }
   }
   function hasCrm() { return (CTX && CTX.nav || []).some(function (s) { return s.key === 'customers' || s.key === 'record'; }); }
@@ -2501,11 +2655,58 @@
   var HELP_IN = 'width:100%;box-sizing:border-box;margin:var(--dds-s2,8px) 0;padding:var(--dds-s2,8px) 10px;border:1px solid var(--dds-line,#e5e5e5);border-radius:var(--dds-r,8px);font:inherit;font-size:14px;background:var(--dds-card,#fff);color:inherit';
   var HELP_CHIP = 'font:inherit;font-size:12.5px;margin:var(--dds-s1,4px) var(--dds-s1,4px) 0 0;padding:var(--dds-s1,4px) var(--dds-s3,12px);border-radius:999px;border:1px solid var(--dds-line,#ddd);background:transparent;color:inherit;cursor:pointer';
   var HELP_LINK = 'display:inline-block;margin:6px var(--dds-s2,8px) 0 0;font-weight:600;font-size:13px;color:var(--dds-accent,#5b3fa0);text-decoration:none';
+  // ── Ask for help (builder item 799, Figma PC6veAy1hwHicCZCP5SS47 frames 1:2 and 2:310) ──
+  // A labelled "Ask for help" at the foot of the menu, above Settings; Ask on a phone's bottom
+  // bar; the ? on the website editor's top bar on a phone; the account menu's first row; and the
+  // end of a search that found nothing: each opens the one helper, window.ddsHelp.open(question),
+  // which ask-help.js brings (builder item 797, ask-r10). That file loads on the first press, the
+  // way the shell's other late scripts do. Until it is there, or when it can't load, the press
+  // opens the "How do I…?" panel below, with the question already asked. (window.ddsAsk is
+  // shell-kit.js's small prompt box, a different thing: the helper never touches it.)
+  var ASK_SRC = '/ask-help.js?v=1', askLoad = null, helpFrom = null;
+  // everyone the studio's helper is for: not a studio's client looking at what was shared with them
+  function askShown() { return !!CTX && !isReviewerCtx(); }
+  function askReady() { return !!(window.ddsHelp && typeof window.ddsHelp.open === 'function'); }
+  function loadAsk() {
+    if (askReady()) return Promise.resolve(true);
+    // review of PR 715: one script tag a page, whatever becomes of it (a press used to add another each time
+    // the helper hadn't come); without the helper, the panel below answers every press
+    if (!askLoad) askLoad = new Promise(function (resolve) {
+      var sc = document.createElement('script');
+      sc.src = ASK_SRC; sc.async = true;
+      sc.onload = sc.onerror = function () { resolve(); };
+      document.head.appendChild(sc);
+    });
+    return askLoad.then(askReady);
+  }
+  function openAsk(question, opener) {
+    var q = String(question || '').trim();
+    if (pal && pal.classList.contains('open')) { pal.classList.remove('open'); }
+    closeAllLayers();
+    return loadAsk().then(function (ok) {
+      if (ok) { try { window.ddsHelp.open(q); return true; } catch (_) { /* the panel below answers instead */ } }
+      showHelp(q, opener || null);
+      return false;
+    });
+  }
+  window.ddsOpenAsk = openAsk;   // a page's own "Ask for help" link opens the same helper
+  // today's "How do I…?" panel, opened (never toggled shut), asked the question when there is one
+  function showHelp(q, opener) {
+    if (!(help && help.classList.contains('open'))) togglePanel();
+    helpFrom = opener && opener.focus ? opener : null;
+    if (q) { var i = help.querySelector('#dds-help-q'); if (i) i.value = q; askHelp(q); }
+  }
+  // the account menu's Ask for help row calls this: the panel shuts if it is open, else the helper opens
   function toggleHelp() {
+    if (help && help.classList.contains('open')) { closeHelp(); return; }
+    openAsk('', document.getElementById('dds-profile'));
+  }
+  // today's "How do I…?" panel itself (Ask for help's stand-in until ask-help.js is there)
+  function togglePanel() {
     if (help && help.classList.contains('open')) { closeHelp(); return; }
     closeAllLayers();
     if (!help) {
-      help = el('<div class="dds-pop" role="region" aria-label="Help — how do I…?"><h4>How do I…?</h4>' +
+      help = el('<div class="dds-pop" role="region" aria-label="Ask for help"><h4>How do I…?</h4>' +
         '<input id="dds-help-q" type="text" placeholder="Ask a question — e.g. change my hours" aria-label="Ask a how-to question" autocomplete="off" style="' + HELP_IN + '">' +
         '<div class="body" id="dds-help-body"></div>' +
         '<a class="row" href="/help.html" style="text-align:center;font-weight:600;color:var(--dds-accent,#5b3fa0)">Open full Help →</a></div>');
@@ -2520,8 +2721,11 @@
     setTimeout(function () { var i = help.querySelector('#dds-help-q'); if (i) i.focus(); }, 20);
   }
   function closeHelp() { if (help) help.classList.remove('open'); setExpanded('dds-help', false); }
-  // where focus goes back to: the ? button, or on a phone (no room for it) the account menu that holds Help
-  function helpButton() { var t = document.getElementById('dds-help'); return (t && t.getClientRects().length) ? t : document.getElementById('dds-profile'); }
+  // where focus goes back to: what opened it (Ask for help, a phone's Ask), else the ? button, else the account menu
+  function helpButton() {
+    if (helpFrom && helpFrom.isConnected && helpFrom.getClientRects().length) return helpFrom;
+    var t = document.getElementById('dds-help'); return (t && t.getClientRects().length) ? t : document.getElementById('dds-profile');
+  }
   function helpSuggest() {
     var body = help.querySelector('#dds-help-body');
     var qs = ['Change my hours', 'Publish my changes', 'Set up booking', 'Send an update', 'Connect a service'];
@@ -2570,8 +2774,9 @@
     var planW = CTX ? ('plan_words' in CTX ? CTX.plan_words : CTX.edition_name) : '';
     var plan = (planW && role !== 'client_reviewer') ? planW + ' plan' : '';
     // builder item 201: Help first. A phone (under 420px) has no room for the ? button, and the
-    // first-day tour has always said help lives in this menu.
-    var rows = '<a class="row" href="/help.html" id="dds-help-row">Help<span class="sub">Ask how to do something, or open Help</span></a>';
+    // first-day tour has always said help lives in this menu. Builder item 799: it is Ask for help,
+    // the same helper as the menu's button.
+    var rows = askShown() ? '<a class="row" href="/help.html" id="dds-help-row">Ask for help<span class="sub">Type what you need in your own words</span></a>' : '';
     if (CTX && CTX.is_agency) rows += '<a class="row" href="/agency.html">Studio</a>' +
       // item 44: the Sites page in one click, from anywhere
       '<a class="row" href="/sites.html" id="dds-all-sites">All sites<span class="sub">Every website you look after</span></a>';
@@ -2870,15 +3075,22 @@
     // /crm.html record pages), item aria-current only on a genuine href match
     var secKey = activeSectionKey(nav, activeKey);
     // Oct 2026 nav cut: the drawer follows the menu's lists — hidden (⌘K-only)
-    // items are not drawn, and a group with ONE item of the same name needs no
-    // heading over it (eight "Today / Today" pairs read as noise on a phone);
-    // such a row carries its place's icon, as the sidebar does.
-    var html = (nav || []).map(function (s) {
-      var vis = visibleItems(s);
-      if (!vis.length) return '';
-      var one = vis.length === 1 && vis[0].label === s.label;
-      var heading = one ? '' : '<p class="t">' + esc(s.label) + '</p>';
-      return '<div class="g' + (s.key === secKey ? ' active' : '') + (s.utility ? ' util' : '') + '">' + heading + vis.map(function (i) { return '<a href="' + esc(withScope(i.href)) + '" class="' + (i.key === activeKey ? 'here' : '') + '"' + (i.key === activeKey ? ' aria-current="page"' : '') + '>' + (one ? icon(s.key) : '') + '<span class="dl">' + esc(i.label) + '</span></a>'; }).join('') + '</div>';
+    // items are not drawn. Builder item 799 (Figma PC6veAy1hwHicCZCP5SS47 frame 2:367):
+    // every place is a tile, three to a row, under the menu's headings (Clients, Sales),
+    // and the foot's places (Your website, Settings) join the last row, "More" in a
+    // studio's menu, so Settings is on the first screen of a phone.
+    var drawnSecs = (nav || []).filter(function (s) { return visibleItems(s).length; });
+    var prim = drawnSecs.filter(function (s) { return !s.utility; }), util = drawnSecs.filter(function (s) { return s.utility; });
+    var runs = navRuns(prim);
+    if (util.length) { var last = runs[runs.length - 1]; if (last && last[0] === 'more') last[1] = last[1].concat(util); else runs.push(['more', util]); }
+    var tile = function (s, i, solo) {
+      return '<a class="tile' + (i.key === activeKey ? ' here' : '') + '" href="' + esc(withScope(i.href)) + '"' + (i.key === activeKey ? ' aria-current="page"' : '') + '>' + icon(solo ? navIcon(s.key) : navIcon(i.key)) + '<span class="dl">' + esc(solo ? s.label : i.label) + '</span></a>';
+    };
+    var html = runs.map(function (run, n) {
+      var g = run[0], tiles = run[1].map(function (s) { var vis = visibleItems(s); return vis.map(function (i) { return tile(s, i, vis.length === 1); }).join(''); }).join('');
+      var head = g ? '<p class="t" id="dds-tg-' + esc(g) + '-' + n + '">' + esc(GROUP_WORDS[g] || g) + '</p>' : '';
+      var act = run[1].some(function (s) { return s.key === secKey; }) ? ' active' : '';
+      return '<div class="g tg' + act + '"' + (g ? ' role="group" aria-labelledby="dds-tg-' + esc(g) + '-' + n + '"' : '') + '>' + head + '<div class="tgrid">' + tiles + '</div></div>';
     }).join('');
     ensureDrawer();
     drawer.querySelector('.dlist').innerHTML = (sidebarMode() ? '' : roleCardHtml(true)) + html;   // builder item 220: a phone's Menu says the role too
@@ -3137,13 +3349,15 @@
       { sel: ['#dds-create', '#dds-mbar-create'], title: 'Create', text: 'Log a call, add a deal, send an invoice or a proposal — from any page. You pick who inside the form, so there’s no hunting for their page first.' },
       // builder item 165: on a phone the website is on the bar (Website; a studio's Sites)
       { sel: ['.dds-nav .sec > button[data-sec="website"]', '.dds-nav .sec > [data-href^="/presence"]', '#dds-mbar a[data-mbar="website"]'], title: 'Your website', text: 'Everything about your website lives behind this one door — edit pages, update business info, and publish. Nothing goes live without your OK.' },
-      { sel: ['.dds-nav .sec > button[data-sec="customers"]', '.dds-nav .sec > [data-href^="/customers"]'], title: 'Customers', text: 'Your customers and the people behind them — their deal, billing, project, files and messages on one record.' },
+      { sel: ['.dds-nav .sec > button[data-sec="customers"]', '.dds-nav .sec > [data-href^="/customers"]'], title: 'Customers', text: 'Your customers and the people behind them — their deal, billing, project, files and messages on one page.' },
       // sales item 91: a studio's tour stops at Sites too; on a phone, the bar's Sites (builder item 165)
       { sel: ['.dds-nav .sec > [data-href^="/sites"]', '#dds-mbar a[data-mbar="sites"]'], title: 'Sites', text: 'Every client’s website is a card here. + New site starts one in private; nobody is emailed until you invite the owner.' },
       // …and Menu is called Menu, here and for screen readers (it was "App Launcher")
+      // builder item 799: Ask for help, at the foot of the menu (a phone's Ask)
+      { sel: ['#dds-ask', '#dds-mbar-ask', '#dds-help'], title: 'Ask for help', text: 'Not sure where something is? Type what you need in your own words, like “change opening hours”. It’s here on every page.' },
       { sel: ['#dds-waffle', '#dds-mbar-menu'], title: 'Menu', text: 'Menu opens the whole list of places in one go — the same list as the menu down the side.', mtext: 'Menu opens the whole list of places — the same list as the menu down the side on a computer.' },
       { sel: ['#dds-bell'], title: 'The bell', text: 'The bell gathers what needs you — approvals, new enquiries, anything worth a look. Quiet means you’re all caught up.' },
-      { sel: ['#dds-profile'], title: 'Your account', text: 'Notifications, light or dark appearance, settings, and help live here — and you can take this tour again any time.' }
+      { sel: ['#dds-profile'], title: 'Your account', text: 'Notifications, light or dark appearance and your sign-in live here — and you can take this tour again any time.' }
     ];
   }
   // resolve a step to a VISIBLE element (selectors in order; later = fallback)

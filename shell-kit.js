@@ -87,6 +87,17 @@
   };
   /** The studio this tab works in, for the few pages that send their own requests (presence-core.js). */
   window.ddsStudioPin = function () { return studioPin(''); };
+  // Builder item 799 (review of PR 715): a page's studio-only tab (data-studio-only, shell.css) shows once this is
+  // known to be a studio at its own level (html.dds-studio-level; 'dds-studio' above is the pinned studio, another thing). The visit's kept sign-in context (shell.js keepContext, kept 30 minutes)
+  // says so now, while the page is still being read, so it is there from the first paint; shell.js decides again.
+  (function studioFromKept() {
+    try {
+      var auth = JSON.parse(localStorage.getItem('dds-portal-auth') || 'null'), uid = auth && auth.user && auth.user.id;
+      var k = uid ? JSON.parse(sessionStorage.getItem('dds-ctx:' + uid + ':' + (scopeId() || '-')) || 'null') : null;
+      var c = k && k.data, age = k ? Date.now() - Number(k.at) : -1;
+      if (c && age >= 0 && age <= 30 * 60000 && c.is_agency && !(c.scope && c.scope.site_id)) document.documentElement.classList.add('dds-studio-level');
+    } catch (_) { /* the shell decides it when the context comes */ }
+  })();
   function onBody(fn) {
     if (typeof document === 'undefined') return;   // not in a page (the pure tests)
     if (document.body) { fn(); return; }

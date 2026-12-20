@@ -105,7 +105,7 @@ type Open = (page: Page) => Promise<void>;
 type Want = Parameters<typeof expectOneHeader>[1];
 const PAGES: Array<{ name: string; open: Open; want: Want; ready?: string }> = [
   { name: 'Customers', open: async (page) => { await installApp(page, { api: CUST_API }); await page.goto('/customers.html'); },
-    want: { title: 'Customers', icon: 'customers', line: /^3 customers · \$2,000 owed to you · Updated just now/, picker: 'All customers', filled: '+ Add a customer', tabs: ['Customers', /^People/] as unknown as string[] } },
+    want: { title: 'Customers', icon: 'customers', line: /^3 customers · \$2,000 owed to you · Updated just now/, picker: 'All customers', filled: '+ Add a customer', tabs: ['Customers', /^People/, 'Client portal'] as unknown as string[] } },   // builder item 799: Client portal is a tab
   { name: 'Customers, the People tab', open: async (page) => { await installApp(page, { api: CUST_API }); await page.goto('/customers.html?tab=people'); },
     want: { title: 'Customers', icon: 'customers', line: '2 people · 1 not a customer yet', filled: null } },
   { name: 'Contacts', open: async (page) => { await installApp(page, { api: { '/sales/contacts': CONTACTS } }); await page.goto('/contacts.html'); },

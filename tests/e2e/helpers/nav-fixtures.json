@@ -1,0 +1,697 @@
+{
+ "studio_level": [
+  {
+   "key": "home",
+   "label": "Home",
+   "items": [
+    {
+     "key": "home",
+     "label": "Home",
+     "href": "/agency.html",
+     "desc": "Your studio’s home — every client, what needs you today, your money and your numbers."
+    },
+    {
+     "key": "week",
+     "label": "Plan my week",
+     "href": "/week.html",
+     "desc": "Every client in the order they need you over the next seven days: what’s late, what’s due and what’s coming.",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "inbox",
+   "label": "Inbox",
+   "items": [
+    {
+     "key": "inbox",
+     "label": "Inbox",
+     "href": "/inbox.html",
+     "desc": "The one place for everything that needs you — messages, approvals, notices, and new enquiries."
+    },
+    {
+     "key": "broadcasts",
+     "label": "Send an update",
+     "href": "/broadcasts.html",
+     "desc": "Send an update (a broadcast) to many customers at once.",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "todos",
+   "label": "To-dos",
+   "items": [
+    {
+     "key": "todos",
+     "label": "To-dos",
+     "href": "/todos.html",
+     "desc": "Everything you have to do, for anyone: a person, a customer or a deal. Overdue, today, this week, later."
+    }
+   ]
+  },
+  {
+   "key": "customers",
+   "label": "Customers",
+   "group": "clients",
+   "items": [
+    {
+     "key": "customers",
+     "label": "Customers",
+     "href": "/customers.html",
+     "desc": "Every customer — each client and the people behind them — with their deal, project, files and messages in one place."
+    },
+    {
+     "key": "add_client",
+     "label": "Add a customer",
+     "href": "/agency.html#add",
+     "desc": "Save a new customer or client. Their website and their portal invite come later, from their profile.",
+     "hidden": true
+    },
+    {
+     "key": "contacts",
+     "label": "Contacts",
+     "href": "/contacts.html",
+     "desc": "The people — one may belong to a customer. Also the People tab on Customers.",
+     "hidden": true
+    },
+    {
+     "key": "client_portal",
+     "label": "Client portal",
+     "href": "/client-portal.html",
+     "desc": "Your clients’ portal: its address to share, who has joined, what they see, and a short list to set it up. A tab on Customers.",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "sites",
+   "label": "Sites",
+   "group": "clients",
+   "items": [
+    {
+     "key": "sites",
+     "label": "Sites",
+     "href": "/sites.html",
+     "desc": "Every client’s website as a card: a live picture, its address, when it renews and who can edit."
+    },
+    {
+     "key": "domains",
+     "label": "Domains",
+     "href": "/domains.html",
+     "desc": "Every domain your clients use: its status, where it’s registered, and when it expires.",
+     "hidden": true
+    },
+    {
+     "key": "kits",
+     "label": "Templates and starter kits",
+     "href": "/templates.html",
+     "desc": "Every template and starter kit you saved: what each brings and where it came from. Rename or remove them.",
+     "hidden": true
+    },
+    {
+     "key": "usage",
+     "label": "Usage",
+     "href": "/usage.html",
+     "desc": "What each client uses this month: publishes and what they cost at Netlify, storage and visits.",
+     "hidden": true
+    },
+    {
+     "key": "changes",
+     "label": "Changes",
+     "href": "/changes.html",
+     "desc": "Who changed what on every client’s site, and when: the week by who made the changes, then each change in a sentence.",
+     "hidden": true
+    },
+    {
+     "key": "new_site",
+     "label": "New site",
+     "href": "/sites.html#new",
+     "desc": "Make a site from a business name and, if you like, a template or starter kit. Nobody is emailed until you invite the owner.",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "projects",
+   "label": "Projects",
+   "group": "clients",
+   "items": [
+    {
+     "key": "projects",
+     "label": "Projects",
+     "href": "/projects.html"
+    }
+   ]
+  },
+  {
+   "key": "pipeline",
+   "label": "Pipeline",
+   "group": "sales",
+   "items": [
+    {
+     "key": "pipeline",
+     "label": "Pipeline",
+     "href": "/pipeline.html",
+     "desc": "Deals by stage — proposals, agreements and payments move through here."
+    },
+    {
+     "key": "billing",
+     "label": "Who owes you",
+     "href": "/pipeline.html#outstanding",
+     "desc": "Invoices not paid yet, deposits and payment schedules: money owed to you (billing).",
+     "hidden": true
+    },
+    {
+     "key": "prospects",
+     "label": "Prospects",
+     "href": "/prospects.html",
+     "desc": "Find local businesses to pitch — each scored by how much they need a website. Nothing is emailed from here. A tab on Pipeline.",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "documents",
+   "label": "Documents",
+   "group": "sales",
+   "items": [
+    {
+     "key": "documents",
+     "label": "Documents",
+     "href": "/documents.html",
+     "desc": "Every proposal, estimate and agreement: which are still out, opened, accepted, signed or expired, with Remind."
+    }
+   ]
+  },
+  {
+   "key": "invoices",
+   "label": "Invoices",
+   "group": "sales",
+   "items": [
+    {
+     "key": "invoices",
+     "label": "Invoices",
+     "href": "/invoices.html",
+     "desc": "Every invoice you have sent: what is owed to you, what is overdue, what is paid (billing, money)."
+    }
+   ]
+  },
+  {
+   "key": "files",
+   "label": "Files",
+   "group": "more",
+   "items": [
+    {
+     "key": "files_all",
+     "label": "Files",
+     "href": "/files.html"
+    },
+    {
+     "key": "files_visual",
+     "label": "Visual Studio",
+     "href": "/visual-studio.html",
+     "desc": "Make an image for your site or a post.",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "analytics",
+   "label": "Analytics",
+   "group": "more",
+   "items": [
+    {
+     "key": "analytics",
+     "label": "Analytics",
+     "href": "/analytics.html",
+     "desc": "All your numbers — visitors, enquiries, money — in plain English."
+    }
+   ]
+  },
+  {
+   "key": "website",
+   "label": "Your website",
+   "items": [
+    {
+     "key": "content",
+     "label": "Your website",
+     "href": "/presence.html",
+     "desc": "Your site at a glance: the draft, what’s live, and what’s left before it can go live."
+    },
+    {
+     "key": "business_info",
+     "label": "Business details",
+     "href": "/presence.html#business",
+     "desc": "Your business’s name, phone, address and opening hours, as your website shows them.",
+     "hidden": true
+    },
+    {
+     "key": "design",
+     "label": "Edit site",
+     "href": "/presence.html#design",
+     "hidden": true
+    },
+    {
+     "key": "add_page",
+     "label": "Add a page",
+     "href": "/presence.html#addpage",
+     "desc": "A new page on your site — pick a layout or start blank.",
+     "hidden": true
+    },
+    {
+     "key": "photos",
+     "label": "Photos and logo",
+     "href": "/presence.html#media",
+     "desc": "The website’s photos: set the logo, the main picture and the one shown when it’s shared.",
+     "hidden": true
+    },
+    {
+     "key": "domain",
+     "label": "Domain & email",
+     "href": "/presence.html#domain",
+     "desc": "Put your site on your own domain (yourbusiness.com); email records and the padlock.",
+     "hidden": true
+    },
+    {
+     "key": "publish",
+     "label": "Publish",
+     "href": "/presence.html#publish",
+     "desc": "Publish now, or schedule it to go live on its own — and see or cancel what’s scheduled.",
+     "hidden": true
+    },
+    {
+     "key": "changes",
+     "label": "Changes",
+     "href": "/changes.html",
+     "desc": "Who changed what on this website, and when, in sentences: saves, publishes, invites and checkpoints.",
+     "hidden": true
+    },
+    {
+     "key": "history",
+     "label": "Versions",
+     "href": "/presence.html#history",
+     "desc": "Every version of the website: go back to an earlier one, or undo a publish.",
+     "hidden": true
+    },
+    {
+     "key": "google",
+     "label": "Google",
+     "href": "/presence.html#search",
+     "desc": "How the website shows up on Google: in search, and its Google Business Profile.",
+     "hidden": true
+    },
+    {
+     "key": "site_health",
+     "label": "Health check",
+     "href": "/presence.html#search",
+     "desc": "Is the site healthy: what’s broken or missing, and its address. On the website’s Google tab (health).",
+     "hidden": true
+    }
+   ],
+   "utility": true
+  },
+  {
+   "key": "connections",
+   "label": "Connections",
+   "items": [
+    {
+     "key": "connections",
+     "label": "Connections",
+     "href": "/connections.html",
+     "desc": "The services connected to your business — Google, Yelp, booking, email.",
+     "hidden": true
+    }
+   ],
+   "utility": true
+  },
+  {
+   "key": "settings",
+   "label": "Settings",
+   "items": [
+    {
+     "key": "settings",
+     "label": "Settings",
+     "href": "/settings.html"
+    },
+    {
+     "key": "plan",
+     "label": "Your plan",
+     "href": "/settings.html#billing",
+     "desc": "Your Studio OS plan, when it renews, and how to change it — not the invoices you send.",
+     "hidden": true
+    },
+    {
+     "key": "team",
+     "label": "Team",
+     "href": "/settings.html#team",
+     "desc": "Who is on your studio’s team, their roles, and the seats your plan covers. Invite a teammate here.",
+     "hidden": true
+    },
+    {
+     "key": "deleted",
+     "label": "Recently deleted",
+     "href": "/recently-deleted.html",
+     "desc": "Deals, contacts and to-dos deleted in the last 30 days, each with Restore (trash, undo).",
+     "hidden": true
+    },
+    {
+     "key": "care",
+     "label": "Monthly care",
+     "href": "/care.html",
+     "desc": "Your monthly care clients: their website, what they asked for, and what you did this month (retainers).",
+     "hidden": true
+    },
+    {
+     "key": "sharing",
+     "label": "Sharing & access",
+     "href": "/sharing.html",
+     "desc": "Who can sign in — your team, what clients can see, reviewer links.",
+     "hidden": true
+    },
+    {
+     "key": "developer",
+     "label": "Developer tools",
+     "href": "/developer.html",
+     "desc": "Your site’s colors and type, your own styles (CSS) and a block of your own HTML.",
+     "hidden": true
+    },
+    {
+     "key": "password",
+     "label": "Change your password",
+     "href": "/set-password.html",
+     "desc": "Choose a new password for signing in.",
+     "hidden": true
+    }
+   ],
+   "utility": true
+  },
+  {
+   "key": "help",
+   "label": "Help",
+   "items": [
+    {
+     "key": "help",
+     "label": "Help",
+     "href": "/help.html",
+     "hidden": true
+    }
+   ],
+   "utility": true
+  }
+ ],
+ "client": [
+  {
+   "key": "overview",
+   "label": "Home",
+   "items": [
+    {
+     "key": "overview",
+     "label": "Home",
+     "href": "/today.html",
+     "desc": "This client’s Home — what’s changed and what needs you for them."
+    }
+   ]
+  },
+  {
+   "key": "website",
+   "label": "Website",
+   "items": [
+    {
+     "key": "content",
+     "label": "Website",
+     "href": "/presence.html",
+     "desc": "Your site at a glance: the draft, what’s live, and what’s left before it can go live."
+    },
+    {
+     "key": "business_info",
+     "label": "Business details",
+     "href": "/presence.html#business",
+     "desc": "Your business’s name, phone, address and opening hours, as your website shows them.",
+     "hidden": true
+    },
+    {
+     "key": "design",
+     "label": "Edit site",
+     "href": "/presence.html#design",
+     "hidden": true
+    },
+    {
+     "key": "add_page",
+     "label": "Add a page",
+     "href": "/presence.html#addpage",
+     "desc": "A new page on your site — pick a layout or start blank.",
+     "hidden": true
+    },
+    {
+     "key": "photos",
+     "label": "Photos and logo",
+     "href": "/presence.html#media",
+     "desc": "The website’s photos: set the logo, the main picture and the one shown when it’s shared.",
+     "hidden": true
+    },
+    {
+     "key": "domain",
+     "label": "Domain & email",
+     "href": "/presence.html#domain",
+     "desc": "Put your site on your own domain (yourbusiness.com); email records and the padlock.",
+     "hidden": true
+    },
+    {
+     "key": "publish",
+     "label": "Publish",
+     "href": "/presence.html#publish",
+     "desc": "Publish now, or schedule it to go live on its own — and see or cancel what’s scheduled.",
+     "hidden": true
+    },
+    {
+     "key": "changes",
+     "label": "Changes",
+     "href": "/changes.html",
+     "desc": "Who changed what on this website, and when, in sentences: saves, publishes, invites and checkpoints.",
+     "hidden": true
+    },
+    {
+     "key": "history",
+     "label": "Versions",
+     "href": "/presence.html#history",
+     "desc": "Every version of the website: go back to an earlier one, or undo a publish.",
+     "hidden": true
+    },
+    {
+     "key": "google",
+     "label": "Google",
+     "href": "/presence.html#search",
+     "desc": "How the website shows up on Google: in search, and its Google Business Profile.",
+     "hidden": true
+    },
+    {
+     "key": "site_health",
+     "label": "Health check",
+     "href": "/presence.html#search",
+     "desc": "Is the site healthy: what’s broken or missing, and its address. On the website’s Google tab (health).",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "record",
+   "label": "Customer details",
+   "items": [
+    {
+     "key": "record",
+     "label": "Customer details",
+     "href": "/crm.html",
+     "desc": "This client’s details — their deal, invoices, details and activity on one page."
+    },
+    {
+     "key": "billing",
+     "label": "Invoices",
+     "href": "/crm.html?tab=billing",
+     "desc": "This client’s invoices, deposits and payment schedule (their billing).",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "project",
+   "label": "Project",
+   "items": [
+    {
+     "key": "project",
+     "label": "Project",
+     "href": "/projects.html",
+     "desc": "The work you’re doing for this client — tasks, milestones, approvals."
+    }
+   ]
+  },
+  {
+   "key": "messages",
+   "label": "Messages",
+   "items": [
+    {
+     "key": "messages",
+     "label": "Messages",
+     "href": "/inbox.html",
+     "desc": "Everything this client has sent or is waiting on — messages, approvals, requests."
+    }
+   ]
+  },
+  {
+   "key": "files",
+   "label": "Files",
+   "items": [
+    {
+     "key": "files_all",
+     "label": "Files",
+     "href": "/files.html",
+     "desc": "This client’s photos, brand and documents — including the files private to them."
+    },
+    {
+     "key": "files_visual",
+     "label": "Visual Studio",
+     "href": "/visual-studio.html",
+     "desc": "Make an image for their site.",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "studio",
+   "label": "Studio",
+   "items": [
+    {
+     "key": "home",
+     "label": "Studio home",
+     "href": "/agency.html",
+     "desc": "Back to your studio — every client, what needs you today, and your money.",
+     "hidden": true
+    },
+    {
+     "key": "customers",
+     "label": "All customers",
+     "href": "/customers.html",
+     "hidden": true
+    },
+    {
+     "key": "pipeline",
+     "label": "Pipeline",
+     "href": "/pipeline.html",
+     "desc": "Deals by stage — proposals, agreements and payments move through here.",
+     "hidden": true
+    },
+    {
+     "key": "analytics",
+     "label": "Analytics",
+     "href": "/analytics.html",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "key": "settings",
+   "label": "Settings",
+   "items": [
+    {
+     "key": "settings",
+     "label": "Settings",
+     "href": "/settings.html",
+     "hidden": true
+    },
+    {
+     "key": "sharing",
+     "label": "Sharing & access",
+     "href": "/sharing.html",
+     "hidden": true
+    }
+   ],
+   "utility": true
+  },
+  {
+   "key": "help",
+   "label": "Help",
+   "items": [
+    {
+     "key": "help",
+     "label": "Help",
+     "href": "/help.html",
+     "hidden": true
+    },
+    {
+     "key": "password",
+     "label": "Change your password",
+     "href": "/set-password.html",
+     "desc": "Choose a new password for signing in.",
+     "hidden": true
+    }
+   ],
+   "utility": true
+  }
+ ],
+ "hideable": [
+  {
+   "key": "inbox",
+   "label": "Inbox",
+   "what": "Messages, approvals, notices and new enquiries."
+  },
+  {
+   "key": "todos",
+   "label": "To-dos",
+   "what": "Everything you have to do, for anyone, by the day it’s due."
+  },
+  {
+   "key": "customers",
+   "label": "Customers",
+   "what": "Your customers and the people at each. Client portal is a tab there.",
+   "group": "clients"
+  },
+  {
+   "key": "sites",
+   "label": "Sites",
+   "what": "Every client’s website as a card, and their domains.",
+   "group": "clients"
+  },
+  {
+   "key": "projects",
+   "label": "Projects",
+   "what": "The work you do for each client.",
+   "group": "clients"
+  },
+  {
+   "key": "pipeline",
+   "label": "Pipeline",
+   "what": "Deals by stage, from enquiry to won. Prospects is a tab there.",
+   "group": "sales"
+  },
+  {
+   "key": "documents",
+   "label": "Documents",
+   "what": "Every proposal, estimate and agreement, and where each stands.",
+   "group": "sales"
+  },
+  {
+   "key": "invoices",
+   "label": "Invoices",
+   "what": "Every invoice: what’s owed to you, what’s late and what’s paid.",
+   "group": "sales"
+  },
+  {
+   "key": "files",
+   "label": "Files",
+   "what": "Photos, brand files and documents.",
+   "group": "more"
+  },
+  {
+   "key": "analytics",
+   "label": "Analytics",
+   "what": "Your numbers: visitors, enquiries and money.",
+   "group": "more"
+  },
+  {
+   "key": "website",
+   "label": "Your website",
+   "what": "Your studio’s own website, once it’s live here.",
+   "group": "more"
+  }
+ ]
+}

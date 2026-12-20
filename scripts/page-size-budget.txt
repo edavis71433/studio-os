@@ -35,6 +35,6 @@ portal             98326  client.html portal.html backup-codes.js
 
 # The shared scripts and styles: the frame every studio page names; the scripts more than one area
 # names, or the frame loads once the browser is idle (Create, What's new); and the sign-in library.
-shared             65492  shell.js shell.css shell-kit.js fonts/brand.css
-shared-scripts     32680  fresh-code.js customer-add.js create.js whats-new.js page-errors.js
+shared             72051  shell.js shell.css shell-kit.js fonts/brand.css
+shared-scripts     33913  fresh-code.js customer-add.js create.js whats-new.js page-errors.js
 sign-in-library    27459  vendor/supabase-js-2.45.4.js
