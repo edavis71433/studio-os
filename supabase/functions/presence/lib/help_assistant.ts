@@ -281,7 +281,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         { text: 'Press Analytics in the menu', marks: [{ page: '*', target: MENU('/analytics.html'), title: 'Press Analytics' }] },
         { text: 'Find the client under Customer by customer, and press their name', marks: [{ page: '/analytics.html', target: 'tr[data-drill]', title: 'Press the client', tip: 'Their visits, and how people found them.', press: true }] },
       ],
-      client: [{ text: 'Press Analytics in the website’s menu', marks: [{ page: '/presence.html', target: '#nav button.navitem[data-link="analytics"]', title: 'Press Analytics' }] }],
+      client: [{ text: 'Press Visitors in the website’s menu', marks: [{ page: '/presence.html', target: '#nav button.navitem[data-link="analytics"]', title: 'Press Visitors' }] }],
       site: [
         { text: 'Press Analytics in the menu', marks: [{ page: '*', target: MENU('/analytics.html'), title: 'Press Analytics' }] },
         { text: 'Visits is the first number', marks: [{ page: '/analytics.html', target: '#siteStats .stat:first-child', title: 'Your visits', tip: 'Change the days it counts with the buttons above it.' }] },
@@ -387,6 +387,27 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: { studio: { href: '/settings.html#team', label: 'Open Team' }, client: { href: '/settings.html#team', label: 'Open Team' }, site: { href: '/sharing.html', label: 'Open Team & access' } },
   },
   {
+    // frame-r10 (PR 715): Create's Invite someone asks who, and opens the right invite
+    id: 'invite',
+    q: 'How do I invite someone?',
+    a: 'Press Create, then Invite someone, and pick who: someone on your team, a client to their portal, or someone at a client’s business. It opens the right invite, and nothing is sent until you press its own Send.',
+    links: [{ href: '/settings.html#team', label: 'Open Team' }],
+    signals: [{ all: ['access', 'someone'], w: 3 }, { all: ['access'] }],
+    not: ['teammate', 'customer', 'password'],
+    steps: {
+      studio: [
+        { text: 'Press Create', marks: [{ page: '*', target: CREATE, title: 'Press Create' }] },
+        { text: 'Press Invite someone', marks: [{ page: '*', target: '#dds-cr .cr-item[data-kind="invite"]', title: 'Press Invite someone' }] },
+        { text: 'Pick who: someone on your team, a client, or someone at a client’s business' },
+      ],
+      site: [
+        { text: 'Open Settings, then Team & access', marks: [{ page: '*', target: MENU('/settings.html'), title: 'Press Settings' }, { page: '/settings.html', target: SETTINGS_CARD('team'), title: 'Press Team & access' }] },
+        { text: 'Press + Invite someone, type their email, and send it' },
+      ],
+    },
+    go: { studio: { href: '/agency.html#create:invite', label: 'Invite someone' }, client: { href: '/agency.html#create:invite', label: 'Invite someone' }, site: { href: '/sharing.html', label: 'Open Team & access' } },
+  },
+  {
     id: 'invite_client',
     q: 'How do I invite a client to their portal?',
     a: 'Open the customer’s page from Customers and press Invite to their portal. They get an email to set up their sign-in, and they see only their own portal: their website, what waits on their OK, messages, documents and invoices.',
@@ -421,7 +442,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'domain',
     q: 'How do I connect my own domain?',
-    a: 'A website’s domain is connected from its own menu: Domain & email, under Site settings. Say you already have one, type it, and press Connect it. The steps then show what to change where you bought it. A studio also sees every client’s domain on Sites, Domains.',
+    a: 'A website’s domain is connected from its own menu: Domain & email, under More. Say you already have one, type it, and press Connect it. The steps then show what to change where you bought it. A studio also sees every client’s domain on Sites, Domains.',
     links: [{ href: '/presence.html#domain', label: 'Open Domain & email' }],
     signals: [{ all: ['domain'], w: 3 }, { all: ['connect', 'domain'] }],
     not: ['emails', 'off'],
@@ -433,12 +454,12 @@ export const HELP_TOPICS: HelpTopic[] = [
       ],
       client: [
         OPEN_WEBSITE,
-        { text: 'Press Domain & email, under Site settings', marks: [{ page: '/presence.html', target: '#nav button.navitem[title^="Your domain"]', title: 'Press Domain & email' }] },
+        { text: 'Press Domain & email, under More', marks: [{ page: '/presence.html', target: '#nav button.navitem[title^="Your domain"]', title: 'Press Domain & email' }] },
         { text: 'Press I already have a domain, type it, and press Connect it' },
       ],
       site: [
         OPEN_WEBSITE,
-        { text: 'Press Domain & email, under Site settings', marks: [{ page: '/presence.html', target: '#nav button.navitem[title^="Your domain"]', title: 'Press Domain & email' }] },
+        { text: 'Press Domain & email, under More', marks: [{ page: '/presence.html', target: '#nav button.navitem[title^="Your domain"]', title: 'Press Domain & email' }] },
         { text: 'Press I already have a domain, type it, and press Connect it' },
       ],
     },
@@ -569,10 +590,10 @@ const HOWTO_MARKS: Readonly<Record<string, ReadonlyArray<HelpMark[] | null>>> = 
   'edit-words': [[{ page: '/presence.html', target: EDIT_SITE, title: 'Press Edit site' }], [{ page: '/presence.html', target: '#designPreview', title: 'Double-click the words' }], null, [{ page: '/presence.html', target: PUBLISH, title: 'Press Publish' }]],
   'add-section': [[{ page: '/presence.html', target: EDIT_SITE, title: 'Press Edit site' }, { page: '/presence.html', target: '#btnTrayOpen', title: 'Press Add' }], null, null, null],
   'move-section': [[{ page: '/presence.html', target: EDIT_SITE, title: 'Press Edit site' }, { page: '/presence.html', target: '#designPreview', title: 'Point at the section', tip: 'On a phone, tap it.' }], null, null, null],
-  'colours-fonts': [[{ page: '/presence.html', target: EDIT_SITE, title: 'Press Edit site' }, { page: '/presence.html', target: '#btnSettingsOpen', title: 'Press Styles' }], [{ page: '/presence.html', target: '#stylesSeg', title: 'Pick a tab' }], null, null],
+  'colours-fonts': [[{ page: '/presence.html', target: EDIT_SITE, title: 'Press Edit site' }, { page: '/presence.html', target: '#btnSettingsOpen', title: 'Press Look' }], [{ page: '/presence.html', target: '#stylesSeg', title: 'Pick a tab' }], null, null],
   'special-date': [[{ page: '/presence.html', target: WEB('business'), title: 'Press Business details' }, { page: '/presence.html', target: '#specialDates', title: 'Special dates', tip: 'Under your week’s hours.' }], null, null, null],
   undo: [[{ page: '/presence.html', target: '#btnUndo, #btnUndoTop', title: 'Press Undo', tip: 'Or Ctrl or ⌘ and Z.' }], [{ page: '/presence.html', target: WEB('history'), title: 'Press Versions' }], [{ page: '/presence.html', target: '#pubList', title: 'Pick a version', tip: 'Press Look to check it, then Bring back to draft.', press: true }], null],
-  logo: [[{ page: '/presence.html', target: EDIT_SITE, title: 'Press Edit site' }, { page: '/presence.html', target: '#btnSettingsOpen', title: 'Press Styles' }, { page: '/presence.html', target: '#stylesSeg [data-stab="colours"]', title: 'Press Colours' }], [{ page: '/presence.html', target: '#brandKitCard', title: 'Press Choose logo', tip: 'Or Change logo, if there is one.' }], null, null],
+  logo: [[{ page: '/presence.html', target: EDIT_SITE, title: 'Press Edit site' }, { page: '/presence.html', target: '#btnSettingsOpen', title: 'Press Look' }, { page: '/presence.html', target: '#stylesSeg [data-stab="colours"]', title: 'Press Colours' }], [{ page: '/presence.html', target: '#brandKitCard', title: 'Press Choose logo', tip: 'Or Change logo, if there is one.' }], null, null],
 };
 
 // The full-help fallback destination + a real person — used when nothing matches,

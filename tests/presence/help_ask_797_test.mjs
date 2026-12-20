@@ -180,7 +180,7 @@ const say = (g) => `${g.right.length} right, ${g.wrong.length} wrong, ${g.none.l
     ok(`the panel’s starter question "${chip}" is answered surely`, given(c), JSON.stringify({ id: c.id, sure: c.sure }));
   }
   const who = await ask('invite someone');
-  ok('"invite someone" asks which: a teammate or a client, never a guess', !given(who) && ['team', 'invite_client'].every((id) => who.near.some((n) => n.id === id)), JSON.stringify(who.near));
+  ok('"invite someone" is Create\'s Invite someone, which asks who (PR 715)', given(who) && who.id === 'invite' && who.steps.some((s) => (s.marks || []).some((m) => m.target.includes('[data-kind="invite"]'))) && who.go.href === '/agency.html#create:invite', JSON.stringify({ id: who.id }));
   ok('…"invite a client" is the portal invite, "invite my bookkeeper" a teammate', (await ask('invite a client')).id === 'invite_client' && (await ask('invite my bookkeeper')).id === 'team');
   const d = await ask('photo');
   ok('a passing word is "not sure", with the closest answers to offer', d.sure === false && d.near.length >= 1 && d.near.every((n) => n.id && n.q), JSON.stringify(d.near));
@@ -312,6 +312,9 @@ const UNCLEAR = 'my clients keep asking where they stand';
   ok('the portal’s AI is given the portal’s own help, as data, so "how do I pay?" has an answer', /<<<HELP\n[\s\S]*How do I pay an invoice\? Open Documents[\s\S]*HELP>>>/.test(m.user) && /portal help/.test(m.system) && m.user.indexOf('<<<HELP') < m.user.indexOf('<<<QUESTION'));
   const offM = L.askMessages(facts(['invoices', 'messages']), 'how do I pay?');
   ok('…but never help about a part the studio turned off for them', !/pay an invoice/.test(offM.user) && !/book a call/.test(offM.user) && /change my password/.test(offM.user));
+  const helpOf = (msg) => (/<<<HELP\n([\s\S]*?)\nHELP>>>/.exec(msg.user) || [])[1] || '';
+  const noPw = L.askMessages({ ...facts([]), password_way: false }, 'how do I sign in?');
+  ok('…and no password answer where the portal offers no password (PR 717 review), in PR 718\'s words', !/password/i.test(helpOf(noPw)) && /Open Account, press Change password/.test(helpOf(m)) && /Request changes/.test(helpOf(m)) && /On Home, press Ask for a change/.test(helpOf(m)));
   ok('Send carries the portal page it came from, when the portal says it', L.sendWords({ question: 'Q?', answer: null, outcome: 'unknown' }, 'Documents').body.endsWith('Sent from Ask a question in my portal, on the Documents page.') && L.sendWords({ question: 'Q?', answer: null, outcome: 'unknown' }).body.endsWith('in my portal.'));
   ok('…as a plain page name, never anything else', L.cleanPortalPage('Documents') === 'Documents' && L.cleanPortalPage('Your account') === 'Your account' && [null, '', '<b>x</b>', 'https://x.test', 'A'.repeat(60), 7].every((v) => L.cleanPortalPage(v) === null));
 }

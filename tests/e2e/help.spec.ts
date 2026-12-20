@@ -64,19 +64,21 @@ test.describe('Help (ask in your own words)', () => {
   const ANSWER = { data: { matched: true, id: 'deleted', question: 'How do I bring back a customer I deleted?',
     answer: 'Undo, in the message that follows a delete, brings it straight back. After that, Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days, each with Restore.',
     links: [{ href: '/recently-deleted.html', label: 'Open Recently deleted' }, { href: '/help.html', label: 'Open full Help' }, { href: 'mailto:support@davisdigitalstudio.com', label: 'Email a person' }] } };
-  test('the ? box says Open full Help once, and an answer leads to Recently deleted', async ({ page }) => {
+  test('the ? opens Ask for help: an answer leads to Recently deleted, never to Help itself', async ({ page }) => {
     await installApp(page);
     await page.route('**/functions/v1/presence/help/ask', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ANSWER) }));
     await page.goto('/today.html');
     // the shell draws the ? after the page loads; on a phone it sits in the account menu, so it is pressed
     // here as a page script would, once it is there (it wasn't yet, 5 times on GitHub in Dec 2026)
     await page.locator('#dds-help').dispatchEvent('click');
-    await page.locator('#dds-help-q').fill('bring back a deleted customer');
-    const box = page.locator('.dds-pop.open');
+    // builder item 797: the ? opens Ask for help (ask-help.js), which asks on a press of Ask
+    const box = page.getByRole('dialog', { name: 'Ask for help' });
+    await page.locator('#dds-ask-q').fill('bring back a deleted customer');
+    await page.locator('#dds-ask-go').click();
     await expect(box).toContainText('Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days');
-    await expect(box.getByRole('link', { name: 'Open Recently deleted →' })).toHaveAttribute('href', '/recently-deleted.html');
-    await expect(box.getByRole('link', { name: /Open full Help/ })).toHaveCount(1);
-    await expect(box.getByRole('link', { name: 'Email a person →' })).toBeVisible();
+    await expect(box.getByRole('link', { name: 'Open Recently deleted' })).toHaveAttribute('href', '/recently-deleted.html');
+    await expect(box.getByRole('link', { name: /Open full Help/ })).toHaveCount(0);
+    await expect(box.getByRole('link', { name: 'Send my question' })).toBeVisible();
   });
   test('on the full Help page an answer doesn’t offer the page itself; the page says customers come back too', async ({ page }) => {
     await installApp(page);

@@ -58,7 +58,7 @@
     return null;
   }
   function anyThere(sel) { try { var e = document.querySelector(sel); return e && !inOwnUi(e) ? e : null; } catch (_) { return null; } }
-  function inOwnUi(el) { return !!(el.closest && el.closest('#dds-showme-tip,#dds-ask')); }
+  function inOwnUi(el) { return !!(el.closest && el.closest('#dds-showme-tip,#dds-askhelp')); }
   /** The visible button that opens whatever holds `el`: one that names its box (aria-controls: the
    *  phone menu, a closed panel), or a folded group's own heading button (the website menu's Site
    *  settings), the closest first. */

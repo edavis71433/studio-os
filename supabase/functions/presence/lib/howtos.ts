@@ -102,13 +102,13 @@ export const HOWTOS: Howto[] = [
   {
     id: 'colours-fonts', title: 'Change your colours and fonts', group: 'The look',
     steps: [
-      'Press Edit site, then Styles in the editor’s tools.',
+      'Press Edit site, then Look in the editor’s tools.',
       'Pick a tab: Looks for a ready-made look, Colours, or Fonts.',
       'Tap a choice. The page shows it at once, and it saves by itself.',
       'Nothing goes live until you publish.',
     ],
     kw: ['change colours', 'change colors', 'change the colours', 'change the colors', 'change the font', 'change fonts', 'colours', 'colour', 'colors', 'color', 'font', 'fonts', 'style', 'look', 'theme', 'typeface'],
-    alt: 'The Styles card in the editor, open on its Colours tab.',
+    alt: 'The Look card in the editor, open on its Colours tab.',
     go: { href: '/presence.html#styles', label: 'Open Styles' },
   },
   {
@@ -162,13 +162,13 @@ export const HOWTOS: Howto[] = [
   {
     id: 'logo', title: 'Add or change your logo', group: 'The look',
     steps: [
-      'Press Edit site, then Styles, and open the Colours tab.',
+      'Press Edit site, then Look, and open the Colours tab.',
       'Under Logo and brand colour, press Choose logo, or Change logo.',
       'Pick your logo from your photos, or press ＋ Upload photos.',
       'It saves at once. Publish to show it on your site.',
     ],
     kw: ['logo', 'my logo', 'upload a logo', 'change the logo', 'brand mark', 'emblem'],
-    alt: 'Logo and brand colour in the Styles card, with the Choose logo button.',
+    alt: 'Logo and brand colour in the Look card, with the Choose logo button.',
     go: { href: '/presence.html#design', label: 'Open the editor', here: 'Go to Edit site' },
   },
 ];

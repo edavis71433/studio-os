@@ -32,7 +32,7 @@ async function loadAsk(page: Page) {
   await page.waitForFunction(() => typeof (window as unknown as { ddsHelp?: { open?: unknown } }).ddsHelp?.open === 'function');
 }
 const openAsk = (page: Page, q?: string) => page.evaluate((question) => (window as unknown as { ddsHelp: { open: (q?: string) => void } }).ddsHelp.open(question), q);
-const panel = (page: Page) => page.locator('#dds-ask');
+const panel = (page: Page) => page.locator('#dds-askhelp');
 const tip = (page: Page) => page.locator('#dds-showme-tip');
 /** The ring is drawn around the element, give or take its 5px margin. */
 async function ringsAround(page: Page, sel: string) {
@@ -277,12 +277,34 @@ test.describe('Ask for help (builder 797)', () => {
       await loadAsk(page);
       await openAsk(page, 'who owes me money');
       await expect(panel(page).locator('.dds-ask-steps li')).toHaveCount(2);
-      const inPanel = await new AxeBuilder({ page }).include('#dds-ask').withTags(['wcag2a', 'wcag2aa']).analyze();
+      const inPanel = await new AxeBuilder({ page }).include('#dds-askhelp').withTags(['wcag2a', 'wcag2aa']).analyze();
       expect(inPanel.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id} (${v.nodes.length})`)).toEqual([]);
       await panel(page).getByRole('button', { name: 'Show me' }).click();
       await expect(tip(page)).toBeVisible();
       const inTip = await new AxeBuilder({ page }).include('#dds-showme-tip').withTags(['wcag2a', 'wcag2aa']).analyze();
       expect(inTip.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id} (${v.nodes.length})`)).toEqual([]);
+    });
+  }
+});
+
+// PR 719 made Home read only the clients' sites for a teammate whose role reaches no further
+// (reach 'website' or 'none'). The bell's empty Needs you tab says what it read, as Home does, so
+// a Designer is never told nothing needs them when the studio's to-dos and money weren't read.
+test.describe('The bell’s empty Needs you follows Home’s reach (PR 719)', () => {
+  const EMPTY = (reach: string) => ({ data: { rows: [], rest: [], more: 0, total: 0, empty_line: '', partial: false, reach, news: [], next_by_site: {}, next_by_client: {}, client_sites: [] } });
+  for (const [who, reach] of [['an owner', 'full'], ['a Designer', 'website']] as const) {
+    test(`${who}: the empty Needs you tab says what was read`, async ({ page }) => {
+      await installApp(page, { api: { ...STUDIO, '/agency/needs-you': EMPTY(reach) } as never });
+      await page.goto('/agency.html');
+      await page.locator('#dds-bell').click();
+      const pop = page.locator('.dds-bell-pop');
+      await pop.getByRole('tab', { name: 'Needs you' }).click();
+      if (reach === 'full') {
+        await expect(pop.locator('.body')).toHaveText('Nothing needs you right now.');
+      } else {
+        await expect(pop.locator('.body')).toContainText('Nothing on your clients’ sites needs you right now.');
+        await expect(pop.locator('.body')).toContainText('To-dos and the studio’s money aren’t shown here.');
+      }
     });
   }
 });

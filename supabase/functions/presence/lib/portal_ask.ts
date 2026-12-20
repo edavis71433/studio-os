@@ -47,12 +47,16 @@ export const AI_MARK = 'Answered by AI from your portal. It can be wrong, so che
  *  its buttons, read Dec 19 2026), so "how do I pay?" or "how do I ask for a change?" gets an
  *  answer, not "ask your studio". Each names the portal part it needs; a part the studio turned
  *  off for this client is left out, as its facts are. */
+//  (PR 718's words: the Help tab became Ask, and an Account page holds the password and people.)
+//  The password line is left out when the studio turned sign-in by password off (client.html passwordWayOn).
 export const PORTAL_HELP: ReadonlyArray<{ part: string; q: string; a: string }> = Object.freeze([
   { part: 'invoices', q: 'How do I pay an invoice?', a: 'Open Documents: what you owe is at the top, with Pay. You pay on Stripe’s secure page and come straight back here, where the invoice shows Processing and then Paid.' },
-  { part: '', q: 'How do I approve something, or ask for a change to it?', a: 'Anything waiting for your OK is at the top of Home, under Needs you, and in your project. Press Approve, or Ask for a change and say what you’d like different. Nothing changes until you approve.' },
-  { part: '', q: 'How do I send my studio a file or photos?', a: 'Open your project from Home and press Choose a file, or press the paperclip in Messages. You can pick several files at once.' },
-  { part: 'messages', q: 'How do I ask for something new, or a call?', a: 'Open Messages to book a call, ask for one of your studio’s services, or press Write and say what you need. Nothing is charged until your studio replies.' },
-  { part: '', q: 'How do I change my password?', a: 'Under Your account, on the Help page, press Change password and we’ll email you a code to set a new one.' },
+  { part: '', q: 'How do I approve something?', a: 'Anything waiting for your OK is on Home, under Needs you, and in your project. Press Approve, or Request changes to say what you’d like different. Nothing changes until you approve.' },
+  { part: '', q: 'How do I ask for a change to my website?', a: 'On Home, press Ask for a change, say what you’d like changed and press Send. It goes to your studio as its own request, and their reply comes to you in Messages.' },
+  { part: '', q: 'How do I send my studio a file?', a: 'On Home, press Send a file. Or open your project and press Choose a file, or press the paperclip in Messages. You can pick several files at once.' },
+  { part: 'messages', q: 'How do I ask for something new?', a: 'Open Messages to book a call, ask for one of your studio’s services, or press Write and say what you need. Nothing is charged until your studio replies.' },
+  { part: '', q: 'How do I add someone to my account?', a: 'Open Account. If the account is yours, type their email under People on your account and press Add them. They get an email with a way in, and see everything you see.' },
+  { part: 'password', q: 'How do I change my password?', a: 'Open Account, press Change password, and we’ll email you a code to set a new one.' },
 ]);
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
@@ -207,6 +211,7 @@ export interface AskFacts {
   files_shown: boolean;             // whether Files is on in this client's portal
   off: string[];                    // the portal's parts off for this client, by name
   parts_off?: string[];             // builder item 797: the same, by the portal's own keys (messages too)
+  password_way?: boolean;           // builder item 797: false when the studio turned sign-in by password off
 }
 
 /** The client's day: their own (`today`, as the page sends it) when it is a real day within two
@@ -378,7 +383,7 @@ export function askMessages(f: AskFacts, question: string): { system: string; us
 /** Builder item 797: the portal's own help this client's portal shows, as lines. Pure. */
 export function portalHelpText(f: AskFacts): string {
   const off = Array.isArray(f.parts_off) ? f.parts_off : [];
-  return PORTAL_HELP.filter((h) => !h.part || !off.includes(h.part)).map((h) => `- ${h.q} ${h.a}`).join('\n');
+  return PORTAL_HELP.filter((h) => (h.part === 'password' ? f.password_way !== false : !h.part || !off.includes(h.part))).map((h) => `- ${h.q} ${h.a}`).join('\n');
 }
 
 /** The reply as the client reads it: plain text, no markdown, one paragraph, at most ANSWER_MAX

@@ -6,7 +6,8 @@
  * offers the closest answers. "Not what you needed? Send my question" writes to Studio OS support
  * with the page it came from, in the person's own email, so a person answers.
  *
- *   window.ddsHelp.open(question?)   opens the panel; with a question, asks it at once
+ *   window.ddsHelp.open(question?, opener?)   opens the panel; with a question, asks it at once;
+ *                                             Escape and × give focus back to `opener`
  *
  * The menu's Ask for help button (frame-r10, shell.js) loads this file on its first press and calls
  * window.ddsHelp.open(); "dds:help-ready" says it is here. window.ddsAsk is a different thing,
@@ -17,7 +18,7 @@
   'use strict';
   if (window.__ddsAskHelp) return;
   window.__ddsAskHelp = true;
-  var SHOW_ME = '/show-me.js?v=7b5231cd';
+  var SHOW_ME = '/show-me.js?v=caf37e1e';
   var SUPPORT = 'support@davisdigitalstudio.com';
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   /** One of our own pages: a path on this site, never another site or a script (PR 717 review). */
@@ -166,42 +167,42 @@
     if (document.getElementById('dds-ask-css')) return;
     var st = document.createElement('style'); st.id = 'dds-ask-css';
     st.textContent =
-      '#dds-ask{position:fixed;top:12px;right:12px;bottom:12px;width:430px;max-width:calc(100vw - 24px);z-index:2147483003;display:flex;flex-direction:column;background:var(--dds-card,#fff);color:var(--dds-ink,#171522);border:1px solid var(--dds-line,#e7e6ef);border-radius:18px;box-shadow:var(--dds-shadow-pop,0 20px 48px -12px rgba(23,21,34,.24));font-family:var(--dds-sans,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);font-size:15px;line-height:1.5;box-sizing:border-box}' +
-      '#dds-ask[hidden]{display:none}' +
-      '#dds-ask .hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:20px 20px 8px 24px}' +
-      '#dds-ask h2{font-family:var(--dds-serif,Fraunces,Georgia,serif);font-size:26px;font-weight:600;line-height:1.2;margin:0;color:var(--dds-ink,#171522)}' +
-      '#dds-ask .x{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--dds-soft,#55526a);font-size:24px;line-height:1;border-radius:999px;cursor:pointer}' +
-      '#dds-ask .x:hover{background:var(--dds-bg,#f3f3f8);color:var(--dds-ink,#171522)}' +
-      '#dds-ask .bd{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 24px 16px}' +
-      '#dds-ask .intro{margin:4px 0 12px;color:var(--dds-soft,#55526a)}' +
+      '#dds-askhelp{position:fixed;top:12px;right:12px;bottom:12px;width:430px;max-width:calc(100vw - 24px);z-index:2147483003;display:flex;flex-direction:column;background:var(--dds-card,#fff);color:var(--dds-ink,#171522);border:1px solid var(--dds-line,#e7e6ef);border-radius:18px;box-shadow:var(--dds-shadow-pop,0 20px 48px -12px rgba(23,21,34,.24));font-family:var(--dds-sans,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);font-size:15px;line-height:1.5;box-sizing:border-box}' +
+      '#dds-askhelp[hidden]{display:none}' +
+      '#dds-askhelp .hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:20px 20px 8px 24px}' +
+      '#dds-askhelp h2{font-family:var(--dds-serif,Fraunces,Georgia,serif);font-size:26px;font-weight:600;line-height:1.2;margin:0;color:var(--dds-ink,#171522)}' +
+      '#dds-askhelp .x{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--dds-soft,#55526a);font-size:24px;line-height:1;border-radius:999px;cursor:pointer}' +
+      '#dds-askhelp .x:hover{background:var(--dds-bg,#f3f3f8);color:var(--dds-ink,#171522)}' +
+      '#dds-askhelp .bd{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 24px 16px}' +
+      '#dds-askhelp .intro{margin:4px 0 12px;color:var(--dds-soft,#55526a)}' +
       '.dds-ask-q{margin:8px 0 14px;padding:12px 16px;border-radius:14px;background:var(--dds-p-soft,#f0ebfd);color:var(--dds-p-deep,#3d2185);font-size:15px}' +
       '.dds-ask-a{margin:0 0 10px;color:var(--dds-ink,#171522)}' +
       '.dds-ask-steps{margin:0 0 14px;padding-left:22px}.dds-ask-steps li{margin:0 0 8px;padding-left:2px}' +
       '.dds-ask-acts{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 12px}' +
-      '.dds-ask-fill,.dds-ask-line,.dds-ask-send,#dds-ask .chips button,.dds-ask-near button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:999px;font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;text-decoration:none;box-sizing:border-box}' +
+      '.dds-ask-fill,.dds-ask-line,.dds-ask-send,#dds-askhelp .chips button,.dds-ask-near button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:999px;font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;text-decoration:none;box-sizing:border-box}' +
       '.dds-ask-fill{background:var(--dds-p,#6d3fd4);color:var(--dds-on-p,#fff);border:1px solid var(--dds-p,#6d3fd4)}.dds-ask-fill:hover{filter:brightness(.95)}' +
       '.dds-ask-line,.dds-ask-send{background:var(--dds-card,#fff);color:var(--dds-ink,#171522);border:1px solid var(--dds-line-strong,#d6d4e2)}.dds-ask-line:hover,.dds-ask-send:hover{border-color:var(--dds-p,#6d3fd4)}' +
-      '#dds-ask .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}#dds-ask .chips button,.dds-ask-near button{background:var(--dds-card,#fff);color:var(--dds-ink,#171522);border:1px solid var(--dds-line,#e7e6ef);font-weight:500;font-size:14px;text-align:left;padding:8px 16px}' +
+      '#dds-askhelp .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}#dds-askhelp .chips button,.dds-ask-near button{background:var(--dds-card,#fff);color:var(--dds-ink,#171522);border:1px solid var(--dds-line,#e7e6ef);font-weight:500;font-size:14px;text-align:left;padding:8px 16px}' +
       '.dds-ask-near{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0 0 12px}' +
       '.dds-ask-note{margin:0 0 10px;font-size:13px;color:var(--dds-soft,#55526a)}' +
       '.dds-ask-more{margin:0 0 10px;font-size:14px}.dds-ask-more a{color:var(--dds-p,#6d3fd4);font-weight:600}' +
-      '#dds-ask .send{margin:0 24px 12px;padding:14px 18px;border-radius:14px;background:var(--dds-bg,#f3f3f8)}' +
-      '#dds-ask .send[hidden]{display:none}' +
-      '#dds-ask .send h3{margin:0 0 4px;font-size:15px;font-weight:600}#dds-ask .send p{margin:0 0 10px;font-size:13.5px;color:var(--dds-soft,#55526a)}' +
-      '#dds-ask form{display:flex;align-items:center;gap:6px;margin:0 20px 8px;padding:5px 5px 5px 16px;border:1px solid var(--dds-line-strong,#d6d4e2);border-radius:999px;background:var(--dds-card,#fff)}' +
-      '#dds-ask form:focus-within{border-color:var(--dds-p,#6d3fd4);box-shadow:0 0 0 3px var(--dds-p-soft,#f0ebfd)}' +
-      '#dds-ask input{flex:1;min-width:0;border:0;background:transparent;color:var(--dds-ink,#171522);font:inherit;font-size:16px;padding:10px 0;outline:none}' +
-      '#dds-ask input::placeholder{color:var(--dds-faint,#69667d)}' +
-      '#dds-ask .foot{margin:0 24px 14px;font-size:12px;color:var(--dds-faint,#69667d)}' +
-      '#dds-ask :focus-visible{outline:2px solid var(--dds-p,#6d3fd4);outline-offset:2px}' +
-      '#dds-ask .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}' +
-      '@media (max-width:640px){#dds-ask{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:0;border:0;padding-bottom:env(safe-area-inset-bottom,0px)}#dds-ask .hd{padding:14px 12px 6px 20px}#dds-ask .bd{padding:4px 20px 12px}#dds-ask .send{margin:0 16px 10px}#dds-ask form{margin:0 12px 8px}#dds-ask .foot{margin:0 20px 10px}}';
+      '#dds-askhelp .send{margin:0 24px 12px;padding:14px 18px;border-radius:14px;background:var(--dds-bg,#f3f3f8)}' +
+      '#dds-askhelp .send[hidden]{display:none}' +
+      '#dds-askhelp .send h3{margin:0 0 4px;font-size:15px;font-weight:600}#dds-askhelp .send p{margin:0 0 10px;font-size:13.5px;color:var(--dds-soft,#55526a)}' +
+      '#dds-askhelp form{display:flex;align-items:center;gap:6px;margin:0 20px 8px;padding:5px 5px 5px 16px;border:1px solid var(--dds-line-strong,#d6d4e2);border-radius:999px;background:var(--dds-card,#fff)}' +
+      '#dds-askhelp form:focus-within{border-color:var(--dds-p,#6d3fd4);box-shadow:0 0 0 3px var(--dds-p-soft,#f0ebfd)}' +
+      '#dds-askhelp input{flex:1;min-width:0;border:0;background:transparent;color:var(--dds-ink,#171522);font:inherit;font-size:16px;padding:10px 0;outline:none}' +
+      '#dds-askhelp input::placeholder{color:var(--dds-faint,#69667d)}' +
+      '#dds-askhelp .foot{margin:0 24px 14px;font-size:12px;color:var(--dds-faint,#69667d)}' +
+      '#dds-askhelp :focus-visible{outline:2px solid var(--dds-p,#6d3fd4);outline-offset:2px}' +
+      '#dds-askhelp .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}' +
+      '@media (max-width:640px){#dds-askhelp{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:0;border:0;padding-bottom:env(safe-area-inset-bottom,0px)}#dds-askhelp .hd{padding:14px 12px 6px 20px}#dds-askhelp .bd{padding:4px 20px 12px}#dds-askhelp .send{margin:0 16px 10px}#dds-askhelp form{margin:0 12px 8px}#dds-askhelp .foot{margin:0 20px 10px}}';
     document.head.appendChild(st);
   }
   function build() {
     css();
     panel = document.createElement('div');
-    panel.id = 'dds-ask'; panel.hidden = true;
+    panel.id = 'dds-askhelp'; panel.hidden = true;   // the menu's own Ask for help link is #dds-ask (PR 715)
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'false'); panel.setAttribute('aria-labelledby', 'dds-ask-h');
     panel.innerHTML =
       '<div class="hd"><h2 id="dds-ask-h" tabindex="-1">Ask for help</h2><button type="button" class="x" aria-label="Close Ask for help">×</button></div>' +
@@ -253,9 +254,15 @@
       if (isOpen() && (!a || a === document.body || a === go)) { try { input.focus({ preventScroll: true }); } catch (_) { input.focus(); } }
     });
   }
-  function open(question) {
+  function open(question, from) {
     if (!panel) build();
-    if (panel.hidden) opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    if (panel.hidden && from && from.nodeType === 1) opener = from;   // the shell says what opened it
+    else if (panel.hidden) {
+      // focus goes back to what opened it; a row in a menu goes back to the menu's own button (the account menu's)
+      var a = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+      var inPop = a && a.closest && a.closest('.dds-pop');
+      opener = inPop ? (document.querySelector('[aria-haspopup][aria-expanded="true"]') || a) : a;
+    }
     if (window.ddsShowMe && window.ddsShowMe.active()) window.ddsShowMe.stop();
     panel.hidden = false;
     var q = typeof question === 'string' ? question.trim() : '';

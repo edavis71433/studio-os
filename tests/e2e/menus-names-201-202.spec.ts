@@ -33,10 +33,11 @@ test.describe('The frame (builder 201)', () => {
     const [nameBox, hintBox] = [await menu.locator('#dds-help-row').boundingBox(), await hint.boundingBox()];
     expect(hintBox!.y, 'the hint starts below the row’s first line').toBeGreaterThan(nameBox!.y + 10);
     await menu.locator('#dds-help-row').click();
-    const help = page.getByRole('region', { name: 'Ask for help' });
+    // builder item 797: the row opens Ask for help (ask-help.js), the panel frame-r10's button opens
+    const help = page.getByRole('dialog', { name: 'Ask for help' });
     await expect(help).toBeVisible();
     await expect(menu).toBeHidden();
-    await expect(page.locator('#dds-help-q')).toBeFocused();
+    await expect(page.locator('#dds-ask-q')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(help).toBeHidden();
     // focus goes back to what opened it: the account menu's button

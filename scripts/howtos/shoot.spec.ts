@@ -205,7 +205,7 @@ test('move-section: a section’s own tools, More open on Move up and Move down'
   await picture(page, await region(page, { x: left, y: top, width: right - left, height: bottom - top }), 'move-section');
 });
 
-test('colours-fonts and logo: the Styles card on Colours', async ({ page }) => {
+test('colours-fonts and logo: the Look card on Colours', async ({ page }) => {
   await editor(page);
   await page.locator('#btnSettingsOpen').click();
   const panel = page.locator('#settingsPanel');

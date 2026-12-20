@@ -222,7 +222,7 @@
   }
   // Builder item 797 (ask-r10): "Show me" walks a help answer's presses on the real pages. A walk
   // that opened another page carries on here: show-me.js is loaded only while one is under way.
-  try { if (sessionStorage.getItem('dds-showme')) { var smj = document.createElement('script'); smj.src = '/show-me.js?v=7b5231cd'; smj.async = true; document.head.appendChild(smj); } } catch (_) { /* no storage: nothing to carry on */ }
+  try { if (sessionStorage.getItem('dds-showme')) { var smj = document.createElement('script'); smj.src = '/show-me.js?v=caf37e1e'; smj.async = true; document.head.appendChild(smj); } } catch (_) { /* no storage: nothing to carry on */ }
   // SC-1: the active client scope lives in the URL (?client=<id>) — per-tab,
   // shareable, refresh-safe. It is a REQUEST; the server re-validates it and
   // fails closed. Only send something UUID-shaped (cosmetic guard; server is law).
@@ -2454,7 +2454,7 @@
   // rows every other surface reads; each arrives tagged `tier` and `priority`
   // by routes/workspace.ts. The Inbox stays the one place for conversations —
   // the bell is the glance, and its footer still sends you there.
-  var notif, bellTab = 'all', bellRows = [];
+  var notif, bellTab = 'all', bellRows = [], bellReach = '';
   var BELL_READ_KEY = 'dds-bell-read';
   var NOTICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function bellRead() { try { return JSON.parse(localStorage.getItem(BELL_READ_KEY) || 'null') || null; } catch (_) { return null; } }
@@ -2551,7 +2551,9 @@
     (m && m.ids || []).forEach(function (id) { seenIds[id] = 1; });
     var list = bellRows.filter(function (r) { return bellTab === 'all' || r.tier === bellTab; });
     var out = list.map(function (r) { return bellRowHtml(r, !!seenIds[r.id]); }).join('');
-    var empty = bellTab === 'update' ? 'No updates right now.' : bellTab === 'needs_you' ? 'Nothing needs you right now.' : 'You’re all caught up.';
+    // PR 719's reach: a Home that reads only the clients' sites never says nothing needs you (review of 719, S7)
+    var siteOnly = !!bellReach && bellReach !== 'full';
+    var empty = bellTab === 'update' ? 'No updates right now.' : bellTab === 'needs_you' ? (siteOnly ? 'Nothing on your clients’ sites needs you right now. To-dos and the studio’s money aren’t shown here.' : 'Nothing needs you right now.') : 'You’re all caught up.';
     body.innerHTML = out || '<div class="muted">' + empty + '</div>';
     Array.prototype.forEach.call(notif.querySelectorAll('.tabs [role=tab]'), function (t) {
       var on = t.getAttribute('data-tab') === bellTab;
@@ -2629,6 +2631,7 @@
       // A reviewer's whole world is client.html — every bell row lands THERE
       // (the owner pages these rows normally target are 403 walls for them).
       var revr = (CTX && CTX.site_role === 'client_reviewer') || (CTX && CTX.is_managed_client);
+      bellReach = ny && ny.body && ny.body.data && ny.body.data.reach ? String(ny.body.data.reach) : '';
       bellRows = ny ? studioBellRows(d, (ny.body && ny.body.data) || {}) : shapeBellRows(d, revr);
       // A read lands each time the bell opens. Someone already tabbing through the panel kept
       // their place only if nothing they were on was drawn again: the Inbox link was swapped for
@@ -2668,7 +2671,7 @@
   // way the shell's other late scripts do. Until it is there, or when it can't load, the press
   // opens the "How do I…?" panel below, with the question already asked. (window.ddsAsk is
   // shell-kit.js's small prompt box, a different thing: the helper never touches it.)
-  var ASK_SRC = '/ask-help.js?v=1', askLoad = null, helpFrom = null;
+  var ASK_SRC = '/ask-help.js?v=f0c83d75', askLoad = null, helpFrom = null;
   // everyone the studio's helper is for: not a studio's client looking at what was shared with them
   function askShown() { return !!CTX && !isReviewerCtx(); }
   function askReady() { return !!(window.ddsHelp && typeof window.ddsHelp.open === 'function'); }
@@ -2689,7 +2692,7 @@
     if (pal && pal.classList.contains('open')) { pal.classList.remove('open'); }
     closeAllLayers();
     return loadAsk().then(function (ok) {
-      if (ok) { try { window.ddsHelp.open(q); return true; } catch (_) { /* the panel below answers instead */ } }
+      if (ok) { try { window.ddsHelp.open(q, opener || null); return true; } catch (_) { /* the panel below answers instead */ } }   // builder 797: focus goes back to the opener
       showHelp(q, opener || null);
       return false;
     });

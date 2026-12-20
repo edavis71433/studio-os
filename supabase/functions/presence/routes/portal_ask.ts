@@ -121,6 +121,8 @@ async function askNow(req: Request, site: SiteRow, principal: Principal, cors: R
   const off = await portalOffFor(site);
   const facts = await gatherFacts(site, principal, studio, A.clientDay(b?.today, nowIso), tzo, off);
   if (!facts) return say(502, 'read_failed', 'We couldn’t read your portal just now. Try again in a moment.', cors);
+  // builder item 797 (PR 717 review): the password answer only where the portal offers a password, as client.html's passwordWayOn
+  facts.password_way = await import('../lib/portal_settings.ts').then((m) => m.readPortalSettings(studio)).then((p) => p.signin.password !== false).catch(() => true);
   const m = A.askMessages(facts, q);
   const { askClaude } = await import('./sales_ai.ts');
   const asked = await askClaude(m.system, m.user, A.ANSWER_TOKENS, 20_000);
