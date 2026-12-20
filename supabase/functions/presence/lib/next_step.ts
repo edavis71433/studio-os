@@ -41,12 +41,13 @@ export type NextAct =
   | 'see_agreement'     // it is with them and there is no deposit invoice to show
   | 'see_invoice'       // the invoice that waits on them
   | 'send_invoice'      // an invoice written and not sent yet
+  | 'remind_invoice'    // an invoice past its due day: one reminder now (the row's Remind now)
   | 'start_building'    // the one box: project, website, portal invite, each a tick
   | 'finish_site'       // their website, where what is left before publishing is listed
   | 'monthly_care'      // set up their monthly plan
   | 'open_project'      // their project, where the work is
   | 'open_trash';       // their website is in the Sites Trash, where it can be restored
-export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'start_building', 'finish_site', 'monthly_care', 'open_project', 'open_trash'];
+export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'remind_invoice', 'start_building', 'finish_site', 'monthly_care', 'open_project', 'open_trash'];
 
 export type NextState = 'todo' | 'waiting' | 'done' | 'closed';
 export interface NextButton { label: string; act: NextAct; id?: string | null }
@@ -75,7 +76,7 @@ export interface NextStep {
 // ── the facts ───────────────────────────────────────────────────────────────
 export interface NextProposal { id?: unknown; status?: unknown; line_items?: unknown; expires_at?: unknown; first_viewed_at?: unknown; total_cents?: unknown; deleted_at?: unknown }
 export interface NextContract { id?: unknown; status?: unknown; deleted_at?: unknown; waits?: { error?: unknown } | null }
-export interface NextInvoice { id?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown }
+export interface NextInvoice { id?: unknown; number?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown }
 export interface NextFacts {
   /** the deal, when there is one (a customer added on their own has none) */
   deal?: {
@@ -116,6 +117,11 @@ const live = <T extends { deleted_at?: unknown }>(list: T[] | null | undefined):
 const replaced = (p: NextProposal): boolean => !!splitLineItems(p.line_items).meta.superseded_by;
 const dayOf = (v: unknown): string => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(str(v)); return m ? m[1] : ''; };
 const before = (step: PathStep): PathStep[] => PATH.slice(0, PATH.indexOf(step)) as PathStep[];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "Dec 3", from a day (no clock, no zone: a due date is a plain day). */
+const shortDay = (ymd: string): string => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}` : ''; };
+/** "Invoice #0012", the way every page names an invoice; "An invoice" with no number. */
+const invoiceName = (i: NextInvoice, start = true): string => { const n = Math.trunc(Number(i.number)); return n > 0 ? `Invoice #${String(n).padStart(4, '0')}` : (start ? 'An invoice' : 'the invoice'); };
 
 /** A proposal's one-time total, after discount and tax. */
 function proposalCents(p: NextProposal): number {
@@ -154,8 +160,38 @@ function remindWords(on: boolean | null | undefined): string {
 }
 
 // ── the rule ────────────────────────────────────────────────────────────────
-/** A client's next job. Null when there is nothing to say (no deal and no customer). Pure. */
+/** A client's next job. Null when there is nothing to say (no deal and no customer). Pure.
+ *  The path decides the job; while the path waits on the client or has nothing left, money
+ *  that needs the studio comes first: an invoice past its due day, then one written and not
+ *  sent. (The Invoices tab had its own "What's next" for these, a second next step.) */
 export function nextStep(f: NextFacts): NextStep | null {
+  const s = pathStep(f);
+  if (!s || s.state === 'todo' || s.state === 'closed') return s;
+  return moneyFirst(f, s) || s;
+}
+
+/** An overdue or unsent invoice, as the one job, on the path's current step. */
+function moneyFirst(f: NextFacts, s: NextStep): NextStep | null {
+  const today = dayOf(f.today);
+  const inv = liveInvoices(f.invoices);
+  const late = inv.filter((i) => waitsOnThem(i) && !!dayOf(i.due_date) && !!today && dayOf(i.due_date) < today)
+    .sort((a, b) => (dayOf(a.due_date) < dayOf(b.due_date) ? -1 : 1))[0];
+  if (late) {
+    const amt = cents(late.amount_cents);
+    return { ...s, state: 'todo', key: `${s.step}:overdue:${str(late.id)}`, title: `${invoiceName(late)} is overdue.`,
+      words: [`${amt ? money(amt) + ' was' : 'It was'} due ${shortDay(dayOf(late.due_date))}.`, remindWords(f.invoice_reminders)].filter(Boolean).join(' '),
+      button: { label: 'Remind them', act: 'remind_invoice', id: str(late.id) || null }, after: ['They pay: you get told.'] };
+  }
+  const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true && !i.processing_since);
+  if (unsent) {
+    const amt = cents(unsent.amount_cents);
+    return { ...s, state: 'todo', key: `${s.step}:unsent:${str(unsent.id)}`, title: `${invoiceName(unsent)} is written and not sent yet.`,
+      words: `${amt ? money(amt) + '. ' : ''}Check it, then send it.`, button: { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, after: ['They pay: you get told.'] };
+  }
+  return null;
+}
+
+function pathStep(f: NextFacts): NextStep | null {
   const deal = f.deal && typeof f.deal === 'object' ? f.deal : null;
   if (!deal && !f.customer) return null;
   const stage = str(deal?.stage);

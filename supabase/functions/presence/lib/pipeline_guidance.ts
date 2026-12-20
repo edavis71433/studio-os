@@ -37,10 +37,11 @@ export const PIPELINE_GUIDANCE: Record<Stage, StageGuidance> = {
     suggested_action: 'Follow up, then send the agreement once they say yes',
     todos: ['Follow up on the proposal', 'Answer their questions', 'Send the agreement once they say yes'],
   },
+  // builder item 812 (round ten): sending the agreement made the deposit invoice, so the deal never asks for one again
   contract: {
-    tip: 'Agreement’s out — once they sign, they can pay right away.',
-    suggested_action: 'Get it signed, then request the deposit',
-    todos: ['Follow up on the agreement', 'Request the deposit', 'Book the kickoff call'],
+    tip: 'Agreement’s out — once they sign, they pay the deposit right away.',
+    suggested_action: 'Get it signed; the deposit invoice went with it',
+    todos: ['Follow up on the agreement', 'Book the kickoff call', 'Collect content and access'],
   },
   won: {
     tip: 'They’re your customer now. Time to do great work.',
@@ -63,10 +64,12 @@ export const PIPELINE_GUIDANCE: Record<Stage, StageGuidance> = {
 //   unsigned            → PIPELINE_GUIDANCE.contract (the copy above)
 //   signed, unconverted → THIS copy: the one thing left to do is convert
 //   converted           → the deal reads as won; the won guidance applies
+// builder items 807 and 808 (round ten): Convert is Start building, the one box, and it opens no portal by
+// itself (an invite goes only when ticked); the deposit went with the agreement
 export const CONTRACT_SIGNED_GUIDANCE: StageGuidance = {
-  tip: 'They’ve signed — convert them to open their portal and start the project.',
-  suggested_action: 'Convert them to a customer',
-  todos: ['Convert them to a customer', 'Request the deposit', 'Book the kickoff call'],
+  tip: 'They’ve signed. Start building: their project, and what else you tick.',
+  suggested_action: 'Start building',
+  todos: ['Start building', 'Book the kickoff call', 'Collect content and access'],
 };
 
 /** The facts the stage ladder can't carry — see guidanceFor. */

@@ -211,6 +211,10 @@
   Cache-Control: no-cache, must-revalidate
 /deal-path.js
   Cache-Control: no-cache, must-revalidate
+# round ten (builder item 807): the agreements and their helpers, one copy for the Pipeline and the
+# client's page (agreement-kit.js); same policy
+/agreement-kit.js
+  Cache-Control: no-cache, must-revalidate
 
 # Canonical extensionless page URLs (generated from sitemap.xml) — the /*.html
 # no-cache rule does not match these, so each gets the same policy explicitly.

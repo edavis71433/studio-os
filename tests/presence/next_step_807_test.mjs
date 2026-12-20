@@ -128,6 +128,22 @@ ok('nothing to say with no deal and no customer', N.nextStep({}) === null);
   ok('a converted deal read without the customer: Open their project', bare.button.act === 'open_project' && bare.button.id === 'p1');
 }
 
+// ── money that needs the studio comes first while the path waits ──
+{
+  const late = { id: I1, number: 12, status: 'open', amount_cents: 120000, due_date: '2026-12-03', not_sent: false };
+  const s = N.nextStep(base({ deal: { stage: 'proposal' }, proposals: [{ id: P1, status: 'sent', expires_at: '2027-01-12' }], invoices: [late], invoice_reminders: false }));
+  ok('an overdue invoice while the proposal waits: Remind them', s.state === 'todo' && s.button.act === 'remind_invoice' && s.button.id === I1 && s.title === 'Invoice #0012 is overdue.' && /\$1,200 was due Dec 3/.test(s.words), JSON.stringify(s));
+  ok('…on the path’s own step, with its own key', s.step === 'proposal' && s.key === `proposal:overdue:${I1}`);
+  ok('…due today is not overdue', N.nextStep(base({ deal: { stage: 'proposal' }, proposals: [{ id: P1, status: 'sent', expires_at: '2027-01-12' }], invoices: [{ ...late, due_date: TODAY }] })).button.act === 'see_proposal');
+  ok('…a payment on its way is not chased', N.nextStep(base({ deal: { stage: 'proposal' }, proposals: [{ id: P1, status: 'sent', expires_at: '2027-01-12' }], invoices: [{ ...late, processing_since: '2026-12-18T00:00:00Z' }] })).button.act === 'see_proposal');
+  const job = N.nextStep(base({ proposals: [{ id: P1, status: 'draft' }], invoices: [late] }));
+  ok('a job of the studio’s own on the path stays first', job.button.act === 'send_proposal');
+  const unsent = N.nextStep(base({ deal: { stage: 'proposal' }, proposals: [{ id: P1, status: 'sent', expires_at: '2027-01-12' }], invoices: [{ ...late, due_date: null, not_sent: true }] }));
+  ok('an invoice written and not sent, while the path waits: Send the invoice', unsent.button.act === 'send_invoice' && /not sent yet/.test(unsent.title));
+  const cust = base({ deal: { stage: 'won', converted_client_id: C1, retainer: { status: 'active' } }, customer: { client_id: C1, website: { state: 'ours', live: true, site_id: S1 } }, invoices: [late] });
+  ok('care running with an overdue invoice: Remind them', N.nextStep(cust).button.act === 'remind_invoice');
+}
+
 // ── closed, keys and links ──
 {
   const lost = N.nextStep(base({ deal: { stage: 'lost' } }));

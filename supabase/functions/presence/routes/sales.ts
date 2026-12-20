@@ -87,6 +87,7 @@ import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, im
 import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 import { publicBase } from '../../_shared/public_base.ts';
+import { nextStep, type NextFacts, type NextStep } from '../lib/next_step.ts';   // round ten, builder items 807 and 812: a client's one next job
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -1750,6 +1751,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       ? await depositPlanFor(site, { ...draftCon, deal_id: id }).then(({ deal: _deal, ...plan }) => ({ contract_id: String(draftCon.id), ...plan })).catch(() => null) : null;
     // sales item 270: the studio's time zone, so an agreement drafted on the page is dated the studio's day, as the server dates one
     const studio_tz = await studioZone(site.id).catch(() => '');
+    const last_contacted_at = lastContactedAt(eventRows);
     // builder item 811: the studio's late fee, for the invoice form's tick (null: none set, or it couldn't be read)
     // PR 712 review S1: a read that fails is 'unread' (the form still shows the tick), never "no late fee"
     const lateFeeRead = await svc(`presence_settings?site_id=eq.${site.id}&select=late_fee_mode,late_fee_value,late_fee_days&limit=1`).then((r) => {
@@ -1758,7 +1760,9 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       return x && (mode === 'flat' || mode === 'percent') && Number(x.late_fee_value) > 0 ? { mode, value: Math.trunc(Number(x.late_fee_value)), days: Math.max(1, Math.min(90, Math.trunc(Number(x.late_fee_days)) || 7)) } : null;
     }).catch(() => 'unread' as const);
     const late_fee = lateFeeRead === 'unread' ? null : lateFeeRead;
-    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, studio_tz, late_fee, ...(lateFeeRead === 'unread' ? { late_fee_unread: true } : {}), invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
+    // round ten (builder items 807, 812, sales item 369): the deal's one next job, from the one rule
+    const next_job = await dealNextJob(site, principal, deal, { proposals: proposalRows, contracts: conRows, invoices: invoiceRows, recurring: Array.isArray(recurring) ? recurring : [], last_contacted_at, tz: studio_tz });
+    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at, deposit_next, studio_tz, late_fee, ...(lateFeeRead === 'unread' ? { late_fee_unread: true } : {}), next_job, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -1863,6 +1867,34 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     return json({ data: { ok: true, deleted: true, withdrawn } }, 200, cors);
   }
   return json({ error: 'method_not_allowed' }, 405, cors);
+}
+
+// ═══ A deal's one next job (round ten, builder items 807 and 812, sales item 369) ═══════════
+/** The facts lib/next_step.ts needs beyond the deal read's own rows: whether the enquiry it came
+ *  from still waits for a reply, the studio's invoice reminder switch, and for a customer their
+ *  website and project. Each read that fails leaves its fact unknown, which only changes the
+ *  words (never "Reply" or "Reminders go on their own" from a read that didn't come back). */
+export async function dealNextJob(site: SiteRow, principal: Principal, deal: any, parts: { proposals: any[]; contracts: any[]; invoices: any[]; recurring: any[]; last_contacted_at: string | null; tz?: string }): Promise<NextStep | null> {
+  try {
+    const sub = String(deal?.source_submission_id || '');
+    const askReply = String(deal?.stage || '') === 'lead' && !parts.last_contacted_at && UUID_RE.test(sub);
+    const converted = UUID_RE.test(String(deal?.converted_client_id || ''));
+    const projectId = String(deal?.created_project_id || '');
+    const [enq, settings, website, project] = await Promise.all([
+      askReply ? svc(`presence_form_submissions?id=eq.${sub}&site_id=eq.${site.id}&select=status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
+      svc(`presence_settings?site_id=eq.${site.id}&select=invoice_reminders&limit=1`).then((r) => (r.ok ? { on: rows(r)[0]?.invoice_reminders === true } : null)).catch(() => null),
+      converted ? import('./customers.ts').then((m) => m.websiteFactsFor(String(deal.converted_client_id), principal)).catch(() => null) : Promise.resolve(null),
+      converted && UUID_RE.test(projectId) ? svc(`presence_projects?id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
+    ]);
+    const facts: NextFacts = {
+      deal, proposals: parts.proposals, contracts: parts.contracts, invoices: parts.invoices, recurring: parts.recurring,
+      awaiting_reply: !!enq && (enq.status === 'new' || enq.status === 'read'),
+      invoice_reminders: settings ? settings.on : null,
+      today: todayIn(nowIso(), parts.tz || null),
+      ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project } : {}),
+    };
+    return nextStep(facts);
+  } catch { return null; }   // the deal read stands without it; the page then shows no card
 }
 
 // ═══ ACTIVITY LOG (quick-log a call / email / meeting / dated note) ═══════════
@@ -4495,6 +4527,13 @@ export async function linkContactToCustomer(siteId: string, contactId: string | 
 }
 // …and the website enquiry that started it all is marked converted, so it leaves
 // the queue and Today the same way a deal conversion does.
+/** Builder item 808 (round ten): the Inbox's Make customer is the one box now, which saves (mode
+ *  'save'), so the enquiry it came from leaves the queue the way the old set-up did, once the
+ *  customer is really saved. Hands the answer back as it was. */
+async function enquiryDone(siteId: string, submissionId: unknown, res: Response): Promise<Response> {
+  if (res.status < 300) await markSubmissionConverted(siteId, submissionId);
+  return res;
+}
 async function markSubmissionConverted(siteId: string, submissionId: unknown): Promise<void> {
   const id = String(submissionId || '');
   if (!UUID_RE.test(id)) return;
@@ -4557,7 +4596,7 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
   // gave a mobile number). Setting them up now (provision) still needs the address their sign-in
   // link goes to. The refusal no longer talks about an invitation that is not sent.
   if (!email || !validEmail(email)) {
-    if (mode === 'save' && !email && phone && name) return (await import('./customers.ts')).saveNewCustomer(site, { email: '', phone, name, businessName: businessNameIn, label: businessNameIn || name }, cors);
+    if (mode === 'save' && !email && phone && name) return enquiryDone(site.id, b.source_submission_id, await (await import('./customers.ts')).saveNewCustomer(site, { email: '', phone, name, businessName: businessNameIn, label: businessNameIn || name }, cors));
     if (mode === 'save') return json({ error: 'validation', message: phone ? 'Enter their name too, so you know who this is.' : 'Enter their email or phone number to save them.' }, 422, cors);
     return json({ error: 'validation', message: mode === 'connect' ? 'Enter their email address.' : 'Enter their email — that’s where their sign-in link goes.' }, 422, cors);
   }
@@ -4591,7 +4630,7 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
       return json({ data: { mode, connected: true, created: false, client_id: clientId, name: existing.name || '', site_id: customerSite?.id || null, project_id: projectId, managed, bridged, owned_elsewhere: ownedElsewhere, portal_url: portalUrl, message: 'Connected to their workspace.' } }, 200, cors);
     }
     // builder item 241: Add a customer saves the customer and nothing else (routes/customers.ts)
-    if (mode === 'save') return (await import('./customers.ts')).saveNewCustomer(site, { email, phone, name, businessName: businessNameIn, label: businessName }, cors);
+    if (mode === 'save') return enquiryDone(site.id, b.source_submission_id, await (await import('./customers.ts')).saveNewCustomer(site, { email, phone, name, businessName: businessNameIn, label: businessName }, cors));
     // No account yet → they're saved to the studio's contacts, and nothing else happens.
     // Nobody signs up by themselves (builder item 199), so the studio sets them up from
     // Add a customer when it's ready; no marker waits for a sign-up.

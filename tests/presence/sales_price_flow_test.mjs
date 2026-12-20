@@ -529,7 +529,7 @@ async function main() {
   // ═══ 2c. Sales item 331: the deal page's own price rules (pipeline.html, run here) ═══
   // A value that counts a plan's first year is no mismatch before Send, and a plan alone fills no project fee.
   {
-    const pipe = read('pipeline.html');
+    const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
     const a = pipe.indexOf("const PROP_META='__meta__';"), b = pipe.indexOf('\n', pipe.indexOf('const propTotals=(raw)=>'));
     const c = pipe.indexOf('function proposalOf(proposals){'), d = pipe.indexOf('\n}\n', pipe.indexOf('async function confirmPriceMismatch(')) + 3;
     let asked = null;
@@ -554,7 +554,8 @@ async function main() {
     ok('agreementSigned: garbage in is false, never a throw', agreementSigned(null) === false && agreementSigned('x') === false && agreementSigned([null, 42]) === false);
     ok('an unsigned agreement stage keeps the stage copy', guidanceFor('contract') === PIPELINE_GUIDANCE.contract && guidanceFor('contract', {}) === PIPELINE_GUIDANCE.contract);
     ok('signed and not converted gets the convert copy, never "Get it signed"', guidanceFor('contract', { agreement_signed: true }) === CONTRACT_SIGNED_GUIDANCE && !/signed/i.test(CONTRACT_SIGNED_GUIDANCE.suggested_action));
-    ok('the signed copy tells him to convert', /convert/i.test(CONTRACT_SIGNED_GUIDANCE.tip) && /convert/i.test(CONTRACT_SIGNED_GUIDANCE.suggested_action));
+    // round ten (builder items 807, 808): Convert is Start building, the one box that saves the customer and asks what else to do
+    ok('the signed copy tells him to start building', /start building/i.test(CONTRACT_SIGNED_GUIDANCE.tip) && /start building/i.test(CONTRACT_SIGNED_GUIDANCE.suggested_action));
     ok('converted falls back to the stage table (the drawer shows such a deal as won)', guidanceFor('contract', { agreement_signed: true, converted: true }) === PIPELINE_GUIDANCE.contract);
     ok('other stages ignore the facts', guidanceFor('proposal', { agreement_signed: true }) === PIPELINE_GUIDANCE.proposal);
     const g = CONTRACT_SIGNED_GUIDANCE;
@@ -562,7 +563,7 @@ async function main() {
       g.tip.length <= 160 && g.suggested_action.length <= 120 && g.todos.length >= 2 && g.todos.length <= 5 && g.todos.every((t) => t.length <= 200 && !/[<>]/.test(t)) && !/[<>]/.test(g.tip + g.suggested_action));
 
     // pipeline.html keeps its own copy of the table and the branch, by hand: run it as the page does
-    const pipe = read('pipeline.html');
+    const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
     const gFrom = pipe.indexOf('const PIPELINE_GUIDANCE={'), gTo = pipe.indexOf('// ── Renewal-term detection');
     let M = null; try { M = new Function(`${pipe.slice(gFrom, gTo)}\nreturn { PIPELINE_GUIDANCE, CONTRACT_SIGNED_GUIDANCE, guidanceFor };`)(); } catch { M = null; }
     const same = (a, b) => !!a && !!b && a.tip === b.tip && a.action === b.suggested_action && JSON.stringify(a.todos) === JSON.stringify(b.todos);
@@ -587,7 +588,7 @@ async function main() {
     ok('absurd terms are refused (0 or over 60 months)', impliedTermMonths('a 99-month term') === null);
 
     // the agreements pipeline.html ships state no operative term, so no default may come from them
-    const pipe = read('pipeline.html');
+    const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
     const a = pipe.indexOf('/* ==== agreement packages: start'), b = pipe.indexOf('/* ==== agreement packages: end ==== */');
     const PKGS = new Function(`${pipe.slice(a, b)}\nreturn DDS_AGREEMENT_PACKAGES;`)();
     for (const k of Object.keys(PKGS)) ok(`the shipped ${k} agreement yields no term (a hint only, no invented default)`, impliedTermMonths(PKGS[k].body) === null);

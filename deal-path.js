@@ -10,6 +10,8 @@
 //   ddsDealPath.noteHtml({ stage, label, text, mine, editing, fact, buttons }) → the note (HTML)
 //   ddsDealPath.wireNote({ stage, repaint, save })          → its Edit, Cancel, Save and keys
 //   ddsDealPath.center(barElement)                          → on a phone, keeps the current step in view
+//   ddsDealPath.journey({ next })                           → round ten: the client's whole path and ONE next step (HTML)
+//   ddsDealPath.after({ next })                             → round ten: "What happens after" (HTML, '' when nothing follows)
 //
 // Only two steps can be pressed: the current one (shows or hides the note) and the ONE
 // legal step back (next[stage] lists it). Everything else is out of the tab order.
@@ -61,6 +63,40 @@
     '.stage-note .sn-acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}',
     '.stage-note .sn-reset{margin-left:auto;font:inherit;font-size:13px;font-weight:600;color:var(--dds-p,#5b3fa0);background:none;border:none;padding:6px 0;cursor:pointer}',
     '@media (max-width:640px){.stage-note{flex-wrap:wrap;gap:12px;padding:16px}.stage-note .sn-ic{width:36px;height:36px}.stage-note .sn-edit{width:100%;min-height:44px}.stage-note .sn-reset{margin-left:0}}',
+    // round ten (builder item 807, Figma 2:2 and 2:466): the whole path, Enquiry to Look after, and one next step
+    '.jcard{margin-top:var(--dds-s4,16px);background:var(--dds-card,#fff);border:1px solid var(--dds-line,#e7e6ef);border-radius:20px;padding:24px 28px 28px}',
+    '.jstep-of{display:none;margin:0 0 10px;font-size:14px;font-weight:600;color:var(--dds-p,#6d3fd4)}',
+    '.jpath{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}',
+    '.jpath .jp{min-width:0}',
+    '.jpath .jp-bar{display:block;height:5px;border-radius:999px;background:var(--dds-line,#e7e6ef)}',
+    '.jpath .jp-t{display:block;margin-top:8px;font-size:13.5px;line-height:1.3;color:var(--dds-faint,#69667d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.jpath .jp.done .jp-bar{background:var(--dds-good,#11744a)}',
+    '.jpath .jp.done .jp-t{color:var(--dds-good,#11744a);font-weight:500}',
+    '.jpath .jp.current .jp-bar{background:var(--dds-p,#6d3fd4)}',
+    '.jpath .jp.current .jp-t{color:var(--dds-p,#6d3fd4);font-weight:600}',
+    '.jcard.closed .jpath .jp-bar{background:var(--dds-line,#e7e6ef)}',
+    '.nx{display:flex;align-items:center;gap:24px;margin-top:22px;padding:24px 28px;border-radius:16px;background:var(--dds-p-soft,#f0ebfd)}',
+    '.nx-words{flex:1;min-width:0}',
+    '.nx-k{margin:0 0 4px;font-size:13.5px;font-weight:600;color:var(--dds-p,#6d3fd4)}',
+    ".nx-t{margin:0;font-family:'Fraunces','Iowan Old Style',Georgia,serif;font-weight:600;font-size:26px;line-height:1.2;color:var(--dds-ink,#171522);overflow-wrap:anywhere}",
+    '.nx-p{margin:6px 0 0;font-size:15px;line-height:1.5;color:var(--dds-soft,#55526a)}',
+    '.nx-mine{margin:10px 0 0;font-size:13.5px;color:var(--dds-soft,#55526a)}',
+    '.nx-mine b{color:var(--dds-ink,#171522);font-weight:600}',
+    '.nx-go{flex:0 0 auto;font:inherit;font-size:16px;font-weight:600;border:0;border-radius:999px;padding:14px 26px;min-height:48px;cursor:pointer;background:var(--dds-p,#6d3fd4);color:var(--dds-on-p,#fff)}',
+    '.nx-go:hover{filter:brightness(1.06)}',
+    '.nx-go:focus-visible{outline:3px solid var(--dds-ink,#171522);outline-offset:3px}',
+    '.nx-go[disabled]{opacity:.6;cursor:progress}',
+    '.jrow{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--dds-s4,16px);margin-top:var(--dds-s4,16px)}',
+    '.jafter{background:var(--dds-card,#fff);border:1px solid var(--dds-line,#e7e6ef);border-radius:20px;padding:20px 24px}',
+    ".jafter h2{margin:0 0 10px;font-size:17px;font-weight:600;color:var(--dds-ink,#171522)}",
+    '.jafter ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}',
+    '.jafter li{font-size:14.5px;line-height:1.5;color:var(--dds-soft,#55526a)}',
+    '.jtips{background:var(--dds-card,#fff);border:1px solid var(--dds-line,#e7e6ef);border-radius:20px;padding:14px 20px}',
+    '.jtips summary{cursor:pointer;font-size:14.5px;font-weight:600;color:var(--dds-ink,#171522);min-height:28px;line-height:28px}',
+    '.jtips .stage-note.bare{display:block;margin-top:10px;padding:0;background:none;border-left:0;box-shadow:none}',
+    '.jtips .sn-edit{margin-top:10px}',
+    '@media (min-width:900px){.jrow.two{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}',
+    '@media (max-width:640px){.jcard{padding:18px 16px 18px;border-radius:16px}.jstep-of{display:block}.jpath{gap:5px}.jpath .jp-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.nx{flex-direction:column;align-items:stretch;gap:16px;margin-top:16px;padding:20px}.nx-t{font-size:22px}.nx-go{width:100%}}',
   ].join('\n');
 
   var FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></svg>';
@@ -100,13 +136,16 @@
     css();
     var text = o.text || '', fact = o.fact || null, label = o.label || '', b = o.buttons || {};
     if (!text && !fact) return '';   // the deal's own fact shows even when the notes couldn't be read
+    if (o.bare && !text) return '';
     var body = !text ? '' : o.editing
       ? '<label class="sr-only" for="snText">What to do now at ' + esc(label) + ', one step a line</label><textarea id="snText" class="sn-text" rows="' + Math.min(9, Math.max(3, text.split('\n').length + 1)) + '">' + esc(text) + '</textarea>'
         + '<p class="sn-help">One step a line, up to eight. Everyone on your team sees this on every deal at ' + esc(label) + '.</p>'
         + '<div class="sn-acts"><button type="button" class="' + esc(b.save || '') + '" id="snSave">Save for every deal</button><button type="button" class="' + esc(b.cancel || '') + '" id="snCancel">Cancel</button>'
         + (o.mine ? '<button type="button" class="sn-reset" id="snReset">Put back the starter note</button>' : '') + '</div>'
       : '<ul class="sn-steps">' + text.split('\n').map(function (l) { return '<li>' + CK + '<span>' + esc(l) + '</span></li>'; }).join('') + '</ul>'
-        + '<p class="sn-foot">' + (o.mine ? 'Your studio’s note' : 'A starter note') + ' for every deal at ' + esc(label) + '. Tap ' + esc(label) + ' on the bar to hide it.</p>';
+        + '<p class="sn-foot">' + (o.mine ? 'Your studio’s note' : 'A starter note') + ' for every deal at ' + esc(label) + '.' + (o.bare ? '' : ' Tap ' + esc(label) + ' on the bar to hide it.') + '</p>';
+    // round ten: the tips under a client's next step, folded (no flag, no heading of their own)
+    if (o.bare) return '<div class="stage-note bare">' + body + (o.editing ? '' : '<button type="button" class="sn-edit" id="snEdit" data-needs="configure">Edit these tips</button>') + '</div>';
     return '<section class="stage-note" aria-labelledby="snHead"><span class="sn-ic">' + FLAG + '</span><div class="sn-body"><div class="sn-head"><h3 id="snHead">What to do now</h3><span class="sn-chip">' + esc(label) + '</span></div>'
       + (fact ? '<p class="sn-fact"><b>' + esc(fact.tip) + '</b> ' + (fact.html != null ? fact.html : esc(fact.action)) + '</p>' : '')
       + body + '</div>' + (o.editing || !text ? '' : '<button type="button" class="sn-edit" id="snEdit" data-needs="configure">Edit note</button>') + '</section>';
@@ -150,5 +189,47 @@
     ['pointerdown', 'touchstart', 'wheel', 'keydown'].forEach(function (t) { bar.addEventListener(t, stop, { passive: true, once: true }); });
   }
 
-  window.ddsDealPath = { STEPS: STEPS.slice(), steps: steps, noteHtml: noteHtml, wireNote: wireNote, center: center, css: css };
+  // ── Round ten (builder item 807): the client's whole path and their one next step ─────
+  // `next` is the server's next_job (lib/next_step.ts, on the deal read and the customer read): one
+  // rule, so the client's page, Pipeline's deal and Home never disagree. The path is a mirror of
+  // lib/next_step.ts PATH and PATH_LABEL (tests/presence/next_step_807_test.mjs runs both).
+  var PATH = ['enquiry', 'proposal', 'agreement', 'deposit', 'build', 'golive', 'lookafter'];
+  var PATH_LABEL = { enquiry: 'Enquiry', proposal: 'Proposal', agreement: 'Agreement', deposit: 'Deposit', build: 'Build', golive: 'Go live', lookafter: 'Look after' };
+  var KICKER = { todo: 'Next step', waiting: 'Waiting on them', done: 'All done for now', closed: 'Closed' };
+  // o: { next, mine: { text, when } (the deal's own next step, typed by someone), id }
+  function journey(o) {
+    css();
+    var n = (o && o.next) || null;
+    if (!n || !n.step) return '';
+    var closed = n.state === 'closed', done = Array.isArray(n.done) ? n.done : [];
+    var at = PATH.indexOf(n.step);
+    var whole = n.state === 'done' && done.length >= PATH.length;
+    var items = PATH.map(function (p, i) {
+      var isDone = !closed && (done.indexOf(p) >= 0 || whole);
+      var isCur = !closed && !isDone && p === n.step;
+      var state = isDone ? 'done' : isCur ? 'now' : 'to come';
+      return '<li class="jp' + (isDone ? ' done' : isCur ? ' current' : '') + '"' + (isCur ? ' aria-current="step"' : '') + '><span class="jp-bar" aria-hidden="true"></span>'
+        + '<span class="jp-t">' + (isDone ? '<span aria-hidden="true">✓ </span>' : '') + esc(PATH_LABEL[p]) + '<span class="sr-only">, ' + state + '</span></span></li>';
+    }).join('');
+    var of = closed ? 'Closed' : 'Step ' + (at + 1) + ' of ' + PATH.length + ': ' + PATH_LABEL[n.step];
+    var b = n.button && n.button.label ? n.button : null;
+    var mine = o && o.mine && o.mine.text ? '<p class="nx-mine" id="nxMine">You noted: <b>' + esc(o.mine.text) + '</b>' + (o.mine.when ? ' · ' + esc(o.mine.when) : '') + '</p>' : '';
+    return '<section class="jcard' + (closed ? ' closed' : '') + '" id="' + esc((o && o.id) || 'jcard') + '" aria-labelledby="nxTitle" data-step="' + esc(n.step) + '" data-state="' + esc(n.state) + '">'
+      + '<p class="jstep-of" aria-hidden="true">' + esc(of) + '</p>'
+      + '<ol class="jpath" aria-label="' + esc(closed ? 'Their path, closed' : 'Their path, ' + of) + '">' + items + '</ol>'
+      + '<div class="nx nx-' + esc(n.state) + '"><div class="nx-words"><p class="nx-k">' + esc(KICKER[n.state] || 'Next step') + '</p><h2 class="nx-t" id="nxTitle">' + esc(n.title) + '</h2>'
+      + (n.words ? '<p class="nx-p">' + esc(n.words) + '</p>' : '') + mine + '</div>'
+      + (b ? '<button type="button" class="nx-go" id="nxGo" data-act="' + esc(b.act) + '"' + (b.id ? ' data-id="' + esc(b.id) + '"' : '') + '>' + esc(b.label) + '</button>' : '')
+      + '</div></section>';
+  }
+  // What happens after, in order: what runs by itself once this job is done (Figma 2:2)
+  function after(o) {
+    css();
+    var n = (o && o.next) || null;
+    var list = n && Array.isArray(n.after) ? n.after.filter(Boolean) : [];
+    if (!list.length) return '';
+    return '<section class="jafter" aria-labelledby="jaTitle"><h2 id="jaTitle">What happens after</h2><ul>' + list.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></section>';
+  }
+
+  window.ddsDealPath = { STEPS: STEPS.slice(), steps: steps, noteHtml: noteHtml, wireNote: wireNote, center: center, css: css, PATH: PATH.slice(), PATH_LABEL: PATH_LABEL, journey: journey, after: after };
 })();

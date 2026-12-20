@@ -30,7 +30,7 @@ import { buildPlaceholderValues, applyPlaceholders, PLACEHOLDER_TOKENS } from '.
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note ? ' — ' + note : ''}`); };
 
-const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url));
+const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url)) + '\n' + Deno.readTextFileSync(new URL('../../agreement-kit.js', import.meta.url));   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
 const SCOPE = Deno.readTextFileSync(new URL('./fixtures/scope-growth.txt', import.meta.url)).replace(/\n+$/, '');
 
 // ═══ 0. Extract + execute the package block ═══

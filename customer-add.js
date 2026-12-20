@@ -16,6 +16,15 @@
 // They talk to POST /sales/customers (mode 'save') and POST /sales/customers/:id/delete
 // (routes/customers.ts). The ids inside (cu-name, cu-submit, cust-done…) are the ones the
 // browser tests have always used.
+//
+// Round ten (builder item 808): bringing a client in is ONE box wherever it starts. Add a customer,
+// the Inbox's Make customer (open({ prefill, enquiry })) and Start building on a won deal or a
+// customer (start({ mode: 'deal' | 'customer', … })) all ask the same two ticks: "Make their
+// website" and "Invite them to their portal now", the second ticked only when an email is known.
+// Nothing is made or sent unless it is ticked, and a website is never made by itself (Eric, Nov 30):
+// ticked, New site opens for them next, where how it starts is picked. The project is always made:
+// a customer on Customers is one with a project (presence_service_links needs one). The invite is the
+// same route their page's Invite uses (POST /sales/customers/:id/invite).
 (function () {
   'use strict';
   if (window.ddsAddCustomer) return;
@@ -28,6 +37,35 @@
     '#custDlg .done p{color:var(--dds-soft,#6b6478);font-size:14px;margin:6px 0 0}',
     '#custDlg .cu-lead{font-size:13.5px;color:var(--dds-soft,#6b6478);margin:0 0 var(--dds-s2,8px);line-height:1.5}',
     '#custDlg .opt{font-weight:500;color:var(--dds-faint,#746b8a)}',
+    // round ten (builder item 808): the two ticks, the same in every door
+    '.cu-ticks{border:0;padding:0;margin:12px 0 4px;display:flex;flex-direction:column;gap:8px}',
+    '.cu-ticks legend{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dds-p,#5b3fa0);margin:0 0 8px;padding:0}',
+    '.cu-tick{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--dds-line,#eee9e0);border-radius:12px;padding:12px 14px;cursor:pointer;font-size:14px;color:var(--dds-ink,#1b1525);background:var(--dds-card,#fff)}',
+    '.cu-tick:has(input:checked){border:2px solid var(--dds-p,#5b3fa0);background:var(--dds-p-soft,#efeafa);padding:11px 13px}',
+    '.cu-tick:has(input:disabled){opacity:.65;cursor:not-allowed}',
+    '.cu-tick input{width:auto;min-height:0;margin-top:3px;accent-color:var(--dds-p,#5b3fa0)}',
+    '.cu-tick strong{display:block;font-weight:600;font-size:14.5px}',
+    '.cu-tick span span{display:block;font-size:13px;color:var(--dds-soft,#6b6478);margin-top:2px;line-height:1.45}',
+    '.cu-tick[hidden]{display:none}',
+    '.cu-done-list{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;text-align:left;font-size:14px;color:var(--dds-soft,#6b6478)}',
+    '.cu-done-list li.bad{color:var(--dds-bad,#b42318)}',
+    // the Start building box brings its whole look, so it reads the same on the client's page and the Pipeline
+    '#startDlg{max-width:540px;width:calc(100% - 32px);margin:auto;border:none;border-radius:20px;padding:0;background:var(--dds-card,#fff);color:var(--dds-ink,#1b1525);box-shadow:0 24px 60px rgba(26,13,64,.25);max-height:calc(100dvh - 32px);overflow:auto}',
+    '#startDlg::backdrop{background:rgba(23,21,34,.42)}',
+    '#startDlg form{padding:24px 24px 20px}',
+    '#startDlg input[type=email]{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid var(--dds-line,#eee9e0);border-radius:10px;padding:10px 12px;min-height:44px;background:var(--dds-bg,#faf8f5);color:var(--dds-ink,#1b1525)}',
+    '#startDlg .row2{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}',
+    '#startDlg .btn{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-size:14.5px;font-weight:600;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--dds-p,#5b3fa0);background:var(--dds-p,#5b3fa0);color:var(--dds-on-p,#fff);cursor:pointer;text-decoration:none}',
+    '#startDlg .btn.ghost{background:var(--dds-card,#fff);color:var(--dds-ink,#1b1525);border-color:var(--dds-line,#d6d4e2)}',
+    '#startDlg .btn:disabled{opacity:.6;cursor:progress}',
+    '#startDlg .btn:focus-visible{outline:3px solid var(--dds-ink,#1b1525);outline-offset:2px}',
+    "#startDlg h3{margin:0 0 6px;font-family:'Fraunces','Iowan Old Style',Georgia,serif;font-weight:600;font-size:21px;line-height:1.25;overflow-wrap:anywhere}",
+    '#startDlg .st-lead{font-size:14px;color:var(--dds-soft,#6b6478);line-height:1.5;margin:0 0 6px}',
+    '#startDlg .st-err{margin:10px 0 0;font-size:13.5px;color:var(--dds-bad,#b42318)}',
+    '#startDlg label.st-em{display:block;font-size:13px;font-weight:600;color:var(--dds-soft,#6b6478);margin:8px 0 4px}',
+    '#startDlg .done{text-align:center;padding:var(--dds-s2,8px) 0 var(--dds-s1,4px)}',
+    '#startDlg .done .tick{width:48px;height:48px;border-radius:50%;background:var(--dds-good-soft,#e7f1ea);color:var(--dds-good,#33664b);display:flex;align-items:center;justify-content:center;font-size:22px;margin:0 auto var(--dds-s3,12px)}',
+    '@media (max-width:640px){#startDlg{margin:auto 0 0;width:100%;max-width:none;border-radius:20px 20px 0 0}#startDlg .row2{flex-direction:column-reverse}#startDlg .row2 .btn{width:100%;min-height:48px}}',
     // the Delete customer box (item 241)
     '#custDelDlg{max-width:520px;margin:auto}',   // sales item 318: a page's *{margin:0} reset (crm.html) took the modal's own centring away, as in builder 637
     '#custDlg{margin:8vh auto}',   // the same guard for the Add customer box, at the 8vh its pages give it, so a page without a dialog rule can't leave it top-left
@@ -50,12 +88,20 @@
     '@media (max-width:640px){#custDelDlg{margin:auto 0 0;width:100%;max-width:none;border-radius:20px 20px 0 0}#custDelDlg .row2{flex-direction:column-reverse}#custDelDlg .row2 .btn{width:100%;min-height:48px}}',
   ].join('\n');
 
+  // the ticks, one markup for every door: p is the box's prefix (cu, st)
+  function TICKS(p) {
+    return '<fieldset class="cu-ticks" id="' + p + '-ticks"><legend>What to do now</legend>'
+      + '<label class="cu-tick" id="' + p + '-t-deal" hidden><input type="checkbox" id="' + p + '-deal"><span><strong>Start a deal for them</strong><span>Their page then has the proposal, the agreement and invoices.</span></span></label>'
+      + '<label class="cu-tick" id="' + p + '-t-web"><input type="checkbox" id="' + p + '-web"><span><strong>Make their website</strong><span>New site opens for them next, with their name and business filled in. Nothing is published until you press Publish.</span></span></label>'
+      + '<label class="cu-tick" id="' + p + '-t-inv"><input type="checkbox" id="' + p + '-inv"><span><strong>Invite them to their portal now</strong><span id="' + p + '-inv-why">We email them a link to sign in to their portal.</span></span></label>'
+      + '</fieldset>';
+  }
   var ADD_MARKUP = ''
     + '<dialog id="custDlg" aria-label="Add a customer">'
     + '<form id="custForm" class="dbody">'
     + '<div id="cust-fields">'
     + '<h3>Add a customer</h3>'
-    + '<p class="cu-lead">Saves them to your customers. No website is made and nobody is emailed. Their profile has Create website and Invite to their portal for when you’re ready.</p>'
+    + '<p class="cu-lead">Saves them to your customers, with a page for your work for them. Nothing is made or sent unless you tick it below.</p>'
     + '<label for="cu-name">Their name</label>'
     + '<input id="cu-name" maxlength="120" placeholder="Jane Doe" autocomplete="off">'
     + '<label for="cu-biz">Business name <span class="opt">(optional)</span></label>'
@@ -64,6 +110,7 @@
     // It keeps the email box's id, which the browser tests have always filled.
     + '<label for="cu-email">Email or phone</label>'
     + '<input id="cu-email" type="text" maxlength="160" placeholder="jane@acmebakery.com or (555) 123-4567" autocomplete="off" autocapitalize="off" spellcheck="false">'
+    + TICKS('cu')
     + '<div class="row2"><button type="button" class="btn ghost" id="cu-cancel">Cancel</button><button type="submit" class="btn" id="cu-submit">Save customer</button></div>'
     + '</div>'
     + '<div id="cust-same" role="group" aria-label="Someone you already have?" style="display:none"></div>'
@@ -83,6 +130,15 @@
     if (s.replace(/\D/g, '').length >= 7 && /^[0-9+()\s.\-–\/#a-z]*$/i.test(s) && !/[a-wyz]/i.test(s.replace(/\b(?:ext|x)\b/gi, ''))) return { email: '', phone: s.slice(0, 40) };
     return { bad: 'Enter their email, or a phone number with its area code.' };
   }
+  // The invite tick starts ticked only when an email is known as the box opens (a deal's person, an
+  // enquiry's sender); an email typed into Add a customer never ticks it. Its words say where the
+  // link goes, as the email is typed.
+  function inviteTick(p, known, keep) {
+    var t = $(p + '-inv'), why = $(p + '-inv-why'); if (!t) return;
+    var em = p === 'cu' ? (contactOf($('cu-email').value).email || '') : ($(p + '-email') ? String($(p + '-email').value || '').trim() : '');
+    if (!keep) t.checked = !!known;
+    if (why) why.textContent = em ? 'We email ' + em + ' a link to sign in to their portal, on your studio’s brand.' : (p === 'cu' ? 'Type their email above, and we email them a link to sign in to their portal.' : 'We email them a link to sign in to their portal.');
+  }
   function toastWith(o, m, bad, action) { try { if (o && o.toast) o.toast(m, bad, action); else if (window.ddsToast) window.ddsToast(m, bad ? 'err' : 'ok', action); } catch (_) { /* a toast is never worth an error */ } }
   function css() {
     if (document.getElementById('dds-custdlg-css')) return;
@@ -91,9 +147,18 @@
   }
   var profileHref = function (clientId) { return '/crm.html?client_id=' + encodeURIComponent(clientId); };
 
-  function open() {
+  var OPEN = {};   // this opening's own: { prefill, enquiry: { id, found_via, phone }, after(data) }
+  function open(o) {
     ensure();
-    $('cu-name').value = ''; $('cu-biz').value = ''; $('cu-email').value = '';
+    OPEN = o && typeof o === 'object' && !o.target ? o : {};   // a click event is no option
+    var pf = OPEN.prefill || {};
+    $('cu-name').value = pf.name || ''; $('cu-biz').value = pf.business_name || ''; $('cu-email').value = pf.email || pf.phone || '';
+    // builder item 808: the two ticks start clear, the invite ticked only when an email is known; an
+    // enquiry also offers its deal (ticked, as Make customer always made one)
+    $('cu-t-deal').hidden = !OPEN.enquiry; $('cu-deal').checked = !!OPEN.enquiry;
+    $('cu-web').checked = false;
+    inviteTick('cu', !!contactOf($('cu-email').value).email);
+    var h3 = document.querySelector('#cust-fields h3'); if (h3) h3.textContent = OPEN.title || 'Add a customer';
     $('cust-fields').style.display = ''; $('cust-done').style.display = 'none'; $('cust-done').innerHTML = '';
     $('cust-same').style.display = 'none'; $('cust-same').innerHTML = ''; SAME_OK = false;
     var sb = $('cu-submit'); if (sb) { sb.disabled = false; sb.textContent = 'Save customer'; }
@@ -128,13 +193,20 @@
     // before item 241 reads every mode but 'connect' as "set up their website and invite them",
     // so the box asks for 'connect' with save: true. This server saves the customer; an older one
     // only saves them to the contacts and emails nobody.
+    var ticks = { deal: !!OPEN.enquiry && $('cu-deal').checked, web: $('cu-web').checked, inv: $('cu-inv').checked };
+    if (ticks.inv && !email) { toastWith(O, 'Type their email, or untick Invite them to their portal.', true); $('cu-email').focus(); btn.disabled = false; btn.textContent = 'Save customer'; return; }
     var body = { mode: 'connect', save: true, name: name || undefined, business_name: business_name || undefined, email: email || undefined, phone: phone || undefined };
+    if (OPEN.enquiry && OPEN.enquiry.id) body.source_submission_id = OPEN.enquiry.id;   // builder item 808: the enquiry it came from leaves the queue
     return Promise.resolve().then(function () { return O.request('POST', '/sales/customers', body); }).then(function (r) {
       if (!r || !r.ok) {
         failed(r && r.status === 403 ? 'Customers are part of your plan’s business tools — an upgrade adds them.' : (r && r.body && r.body.message) || '');
         return 'stop';
       }
-      showDone((r.body && r.body.data) || {}, name, business_name, email || phone);
+      var data = (r.body && r.body.data) || {};
+      return afterSave(data, ticks, { name: name, business_name: business_name, email: email, phone: phone }).then(function (done) {
+        showDone(data, name, business_name, email || phone, done);
+        if (OPEN.after) try { OPEN.after(data, done); } catch (_) { /* the page's own follow-up never undoes the save */ }
+      });
     }).then(function (how) {
       if (how === 'stop') return;
       // the save SUCCEEDED: the list refresh is best-effort and never repaints that success as
@@ -142,6 +214,32 @@
       return Promise.resolve().then(function () { return O.done ? O.done() : null; })
         .catch(function () { toastWith(O, 'We couldn’t refresh the list just now — Refresh will catch it up.', true); });
     }, function () { failed(''); });
+  }
+
+  // builder item 808: what the ticks asked for, after the customer is saved, each said as it went.
+  // done: { deal: id|null|false, invited: true|false|null, invite_msg, web: client_id|'' }
+  function afterSave(data, ticks, who) {
+    var done = { deal: null, invited: null, invite_msg: '', web: '' };
+    var cid = data && data.client_id && !data.requested ? String(data.client_id) : '';
+    if (!cid) return Promise.resolve(done);
+    var chain = Promise.resolve();
+    if (ticks.deal && OPEN.enquiry) chain = chain.then(function () {
+      var e = OPEN.enquiry, found = e.found_via ? { found_via: e.found_via } : {};
+      return Promise.resolve(O.request('POST', '/sales/contacts', Object.assign({ name: who.name || '', email: who.email || '', phone: who.phone || e.phone || '' }, found))).then(function (c) {
+        var contactId = c && c.ok && c.body && c.body.data ? c.body.data.id : null;
+        return O.request('POST', '/sales/deals', Object.assign({ title: who.business_name || who.name || who.email, contact_id: contactId, source: 'website_form', source_submission_id: e.id }, found));
+      }).then(function (d) { done.deal = d && d.ok && d.body && d.body.data ? d.body.data.id : false; }, function () { done.deal = false; });
+    });
+    if (ticks.inv && who.email && !data.connected) chain = chain.then(function () {
+      return Promise.resolve(O.request('POST', '/sales/customers/' + encodeURIComponent(cid) + '/invite', { email: who.email })).then(function (r) {
+        var x = r && r.body && r.body.data;
+        done.invited = !!(r && r.ok && x && x.invited);
+        if (!(r && r.ok)) done.invite_msg = (r && r.body && r.body.message) || 'The invite didn’t go just now.';
+        else if (!done.invited) done.invite_msg = 'Their portal is ready, but our email didn’t go out.';
+      }, function () { done.invited = false; done.invite_msg = 'The invite didn’t go just now.'; });
+    });
+    if (ticks.web) done.web = cid;
+    return chain.then(function () { return done; });
   }
 
   var SAME_OK = false;
@@ -190,7 +288,8 @@
     $('cu-same-add').focus();
   }
 
-  function showDone(d, name, business_name, email) {
+  function showDone(d, name, business_name, email, done) {
+    done = done || {};
     var who = esc(business_name || name || email);
     var heading, line, openBtn = '';
     if (d.requested) {
@@ -213,13 +312,21 @@
       line = who + ' is in your contacts. No website yet, and nothing was emailed.';
     } else {
       heading = 'Saved to your customers';
-      line = who + ' is on your Customers list. No website yet, and nothing was emailed.';
+      line = who + ' is on your Customers list.' + (done.invited === true ? '' : done.web ? ' Nothing was emailed.' : ' No website yet, and nothing was emailed.');
     }
-    if (d.client_id && !d.requested) openBtn = '<a class="btn" id="cu-open" href="' + esc(profileHref(d.client_id)) + '">' + (d.connected && d.name ? 'Open ' + esc(d.name) : 'Open their profile') + '</a>';
+    // builder item 808: each tick, said as it went
+    var items = [];
+    if (done.deal) items.push('<li>A deal is started for them.</li>'); else if (done.deal === false) items.push('<li class="bad">The deal didn’t start just now. Start it from their page.</li>');
+    if (done.invited === true) items.push('<li>The invite went to ' + esc(email) + '.</li>'); else if (done.invited === false) items.push('<li class="bad">' + esc(done.invite_msg || 'The invite didn’t go.') + ' Invite them from their page.</li>');
+    if (done.web) items.push('<li>Next, their website: New site opens for them, to pick how it starts.</li>');
+    if (items.length) line += '</p><ul class="cu-done-list">' + items.join('') + '</ul><p>';
+    if (d.client_id && !d.requested) openBtn = done.web
+      ? '<a class="btn ghost" id="cu-open-page" href="' + esc(profileHref(d.client_id)) + '">Open their page</a><a class="btn" id="cu-open" href="/sites.html?for=' + encodeURIComponent(done.web) + '">Make their website</a>'
+      : '<a class="btn" id="cu-open" href="' + esc(profileHref(d.client_id)) + '">' + (d.connected && d.name ? 'Open ' + esc(d.name) : 'Open their profile') + '</a>';
     $('cust-fields').style.display = 'none';
     var done = $('cust-done');
     done.innerHTML = '<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">' + heading + '</h3><p>' + line + '</p></div>'
-      + '<div class="row2">' + (openBtn ? '<button type="button" class="btn ghost" id="cu-again">Add another</button>' + openBtn : '<button type="button" class="btn" id="cu-close">Done</button>') + '</div>';
+      + '<div class="row2">' + (openBtn ? (done.web ? '' : '<button type="button" class="btn ghost" id="cu-again">Add another</button>') + openBtn : '<button type="button" class="btn" id="cu-close">Done</button>') + '</div>';
     done.style.display = '';
     var first = $('cu-open') || $('cu-close'); if (first) first.focus();
     var cl = $('cu-close'); if (cl) cl.onclick = function () { $('custDlg').close(); };
@@ -233,12 +340,102 @@
     document.body.appendChild(holder.firstChild);
     $('cu-cancel').onclick = function () { $('custDlg').close(); };
     $('custForm').onsubmit = submit;
+    $('cu-email').addEventListener('input', function () { inviteTick('cu', false, true); });
+  }
+
+  // ── Start building (builder items 807 and 808): the same ticks for a won deal (Convert) or a customer ──
+  // o: { request, toast, mode: 'deal' | 'customer', deal_id, client_id, name, email,
+  //      has: { website, portal } (what they already have), onDone(result), onClose(result) }
+  // A deal is saved as their customer with its project and the usual steps (POST /sales/deals/:id/convert,
+  // which makes no website and emails nobody); then the ticks: the invite (their page's own route), and
+  // their website, which New site makes once its start is picked. A customer gets only what they lack.
+  function start(o) {
+    css();
+    o = o || {};
+    var has = o.has || {}, deal = o.mode === 'deal';
+    var who = String(o.name || '').trim() || 'them';
+    var old = $('startDlg'); if (old) old.remove();
+    var d = document.createElement('dialog'); d.id = 'startDlg'; d.setAttribute('aria-labelledby', 'st-title');
+    var em = String(o.email || '').trim();
+    d.innerHTML = '<form class="dbody" method="dialog" id="st-form">'
+      + '<h3 id="st-title">Start building for ' + esc(who) + '</h3>'
+      + '<p class="st-lead">' + (deal ? 'Saves them as your customer, with their project and the usual steps to work through. ' : '') + 'Nothing is made or sent unless you tick it.</p>'
+      + TICKS('st')
+      + '<div id="st-em-wrap" hidden><label class="st-em" for="st-email">Their email</label><input id="st-email" type="email" maxlength="160" autocomplete="off" value="' + esc(em) + '"></div>'
+      + '<p class="st-err" id="st-err" role="alert" hidden></p>'
+      + '<div class="row2"><button type="button" class="btn ghost" id="st-cancel">Cancel</button><button type="submit" class="btn" id="st-go">' + (deal ? 'Start building' : 'Do it') + '</button></div>'
+      + '<div id="st-done" hidden></div>'
+      + '</form>';
+    document.body.appendChild(d);
+    $('st-t-web').hidden = !!has.website; $('st-t-inv').hidden = !!has.portal;
+    $('st-web').checked = false;
+    inviteTick('st', !!em && !has.portal);
+    var emWrap = $('st-em-wrap');
+    var showEm = function () { emWrap.hidden = !$('st-inv').checked || !!em; };
+    $('st-inv').addEventListener('change', showEm); showEm();
+    $('st-email').addEventListener('input', function () { inviteTick('st', false, true); });
+    var opener = o.back || document.activeElement, RES = null;
+    d.addEventListener('close', function () { d.remove(); if (opener && opener.isConnected && opener.focus) try { opener.focus(); } catch (_) { /* */ } if (RES && o.onClose) try { o.onClose(RES); } catch (_) { /* */ } });
+    $('st-cancel').onclick = function () { d.close(); };
+    var req = function (m, p, b) { return Promise.resolve(o.request(m, p, b)); };
+    $('st-form').onsubmit = function (e) {
+      e.preventDefault();
+      var go = $('st-go'), err = $('st-err');
+      var ticks = { web: !$('st-t-web').hidden && $('st-web').checked, inv: !$('st-t-inv').hidden && $('st-inv').checked };
+      var email = String($('st-email').value || '').trim();
+      if (ticks.inv && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Type their email for the invite, or untick it.'; err.hidden = false; emWrap.hidden = false; $('st-email').focus(); return; }
+      if (!deal && !ticks.web && !ticks.inv) { d.close(); return; }
+      go.disabled = true; go.textContent = deal ? 'Starting…' : 'Working…'; err.hidden = true;
+      var res = { client_id: o.client_id || '', converted: false, invited: null, invite_msg: '', web: '' };
+      var chain = Promise.resolve();
+      if (deal) chain = chain.then(function () {
+        return req('POST', '/sales/deals/' + encodeURIComponent(o.deal_id) + '/convert', {}).then(function (r) {
+          if (!r || !r.ok) { var x = new Error((r && r.body && r.body.message) || 'That didn’t go through. Nothing changed.'); x.stop = true; throw x; }
+          var x = (r.body && r.body.data) || {}; res.client_id = String(x.client_id || ''); res.converted = true; res.project_id = x.project_id || null;
+        });
+      });
+      chain = chain.then(function () {
+        if (!ticks.inv || !res.client_id) return;
+        return req('POST', '/sales/customers/' + encodeURIComponent(res.client_id) + '/invite', { email: email }).then(function (r) {
+          var x = r && r.body && r.body.data;
+          res.invited = !!(r && r.ok && x && x.invited);
+          if (!(r && r.ok)) res.invite_msg = (r && r.body && r.body.message) || 'The invite didn’t go just now.';
+          else if (!res.invited) res.invite_msg = 'Their portal is ready, but our email didn’t go out.';
+        }, function () { res.invited = false; res.invite_msg = 'The invite didn’t go just now.'; });
+      }).then(function () {
+        if (ticks.web && res.client_id) res.web = res.client_id;
+        // what happened, each part said
+        var items = [];
+        if (res.converted) items.push('<li>' + esc(who) + ' is your customer, with their project and its usual steps.</li>');
+        if (res.invited === true) items.push('<li>The invite went to ' + esc(email) + '.</li>');
+        else if (res.invited === false) items.push('<li class="bad">' + esc(res.invite_msg) + ' Invite them from their page.</li>');
+        else items.push('<li>Nobody was emailed.</li>');
+        items.push(res.web ? '<li>Next, their website: New site opens for them, to pick how it starts.</li>' : '<li>No website was made.</li>');
+        $('st-ticks').hidden = true; emWrap.hidden = true; go.parentNode.hidden = true;
+        var lead = d.querySelector('.st-lead'); if (lead) lead.hidden = true;
+        var done = $('st-done');
+        done.innerHTML = '<div class="done"><div class="tick" aria-hidden="true">✓</div><ul class="cu-done-list">' + items.join('') + '</ul></div>'
+          + '<div class="row2">' + (res.web ? '<button type="button" class="btn ghost" id="st-close">Done</button><a class="btn" id="st-site" href="/sites.html?for=' + encodeURIComponent(res.web) + '">Make their website</a>' : '<button type="button" class="btn" id="st-close">Done</button>') + '</div>';
+        done.hidden = false;
+        var first = $('st-site') || $('st-close'); if (first) first.focus();
+        $('st-close').onclick = function () { d.close(); };
+        RES = res;
+        if (o.onDone) try { o.onDone(res); } catch (_) { /* the page's own refresh never undoes what was done */ }
+      }).catch(function (x) {
+        go.disabled = false; go.textContent = deal ? 'Start building' : 'Do it';
+        err.textContent = (x && x.message) || 'That didn’t go through. Nothing changed.'; err.hidden = false;
+      });
+    };
+    d.showModal();
+    setTimeout(function () { var f = !$('st-t-web').hidden ? $('st-web') : $('st-go'); var a = document.activeElement; if (f && (!d.contains(a) || a === d)) f.focus(); }, 20);
+    return d;
   }
 
   window.ddsAddCustomer = {
     // opts: { request(method, path, body) → {ok,status,body}, toast(msg, bad), done() }
     mount: function (opts) { O = opts || {}; ensure(); return { open: open }; },
     open: open,
+    start: start,   // round ten (builder item 808): Start building, the same ticks for a deal or a customer
     contactOf: contactOf,   // builder item 484: what the one box holds (the tests read it)
   };
 
