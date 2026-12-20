@@ -92,7 +92,7 @@
   function TICKS(p) {
     return '<fieldset class="cu-ticks" id="' + p + '-ticks"><legend>What to do now</legend>'
       + '<label class="cu-tick" id="' + p + '-t-deal" hidden><input type="checkbox" id="' + p + '-deal"><span><strong>Start a deal for them</strong><span>Their page then has the proposal, the agreement and invoices.</span></span></label>'
-      + '<label class="cu-tick" id="' + p + '-t-web"><input type="checkbox" id="' + p + '-web"><span><strong>Make their website</strong><span>New site opens for them next, with their name and business filled in. Nothing is published until you press Publish.</span></span></label>'
+      + '<label class="cu-tick" id="' + p + '-t-web"><input type="checkbox" id="' + p + '-web"><span><strong>Make their website</strong><span>New site opens for them next, with their business details filled in. Nothing is published until you press Publish.</span></span></label>'
       + '<label class="cu-tick" id="' + p + '-t-inv"><input type="checkbox" id="' + p + '-inv"><span><strong>Invite them to their portal now</strong><span id="' + p + '-inv-why">We email them a link to sign in to their portal.</span></span></label>'
       + '</fieldset>';
   }

@@ -74,7 +74,7 @@ export interface NextStep {
 }
 
 // ── the facts ───────────────────────────────────────────────────────────────
-export interface NextProposal { id?: unknown; status?: unknown; line_items?: unknown; expires_at?: unknown; first_viewed_at?: unknown; total_cents?: unknown; deleted_at?: unknown }
+export interface NextProposal { id?: unknown; status?: unknown; line_items?: unknown; expires_at?: unknown; first_viewed_at?: unknown; total_cents?: unknown; deleted_at?: unknown; plan?: unknown }
 export interface NextContract { id?: unknown; status?: unknown; deleted_at?: unknown; waits?: { error?: unknown } | null }
 export interface NextInvoice { id?: unknown; number?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown }
 export interface NextFacts {
@@ -122,6 +122,18 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const shortDay = (ymd: string): string => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}` : ''; };
 /** "Invoice #0012", the way every page names an invoice; "An invoice" with no number. */
 const invoiceName = (i: NextInvoice, start = true): string => { const n = Math.trunc(Number(i.number)); return n > 0 ? `Invoice #${String(n).padStart(4, '0')}` : (start ? 'An invoice' : 'the invoice'); };
+
+/** The plan an accepted proposal set (sales items 291, 329): its price each month or year. The deal read
+ *  gives it as `plan` ({ cents, every }); before that, it rides the proposal's line items. Null with none. */
+function planOf(p: NextProposal | null): { cents: number; every: 'month' | 'year' } | null {
+  if (!p) return null;
+  const raw = (p.plan && typeof p.plan === 'object' ? p.plan : splitLineItems(p.line_items).meta.recurring) as { cents?: unknown; every?: unknown } | null | undefined;
+  const c = cents(raw?.cents), every = raw?.every === 'year' ? 'year' : raw?.every === 'month' ? 'month' : null;
+  return c && every ? { cents: c, every } : null;
+}
+const planWords = (pl: { cents: number; every: 'month' | 'year' }): string => `${money(pl.cents)} a ${pl.every}`;
+/** A retainer set up on the deal: running, behind on a payment, or waiting for their yes. */
+const retainerSet = (d: NextFacts['deal']): boolean => ['active', 'past_due', 'trialing', 'pending'].includes(str(d?.retainer?.status));
 
 /** A proposal's one-time total, after discount and tax. */
 function proposalCents(p: NextProposal): number {
@@ -223,6 +235,11 @@ function pathStep(f: NextFacts): NextStep | null {
       if (deposit.processing_since) return make('deposit', 'waiting', 'paying', 'They signed. Their deposit payment is on its way.', `${amt ? money(amt) + ' is' : 'It is'} being paid now. Card and bank payments can take a few days to land.`, { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null }, [AFTER_PAY, AFTER_BOX], null, f);
       return make('deposit', 'waiting', 'deposit', 'They signed. The deposit invoice is waiting for them.', [`It’s for ${amt ? money(amt) : 'the deposit'}, and they were asked to pay it right after signing.`, reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null }, [AFTER_PAY, AFTER_BOX], null, f);
     }
+    // a plan with no one-time price (sales item 329): the retainer is how they start paying
+    const plan = planOf(accepted);
+    if (plan && !proposalCents(accepted as NextProposal) && !retainerSet(deal)) {
+      return make('deposit', 'todo', 'retainer', 'They signed. Set up their monthly plan.', `They accepted ${planWords(plan)} in the proposal. Nothing is charged until they agree to it on Stripe’s page.`, { label: 'Set up the retainer', act: 'monthly_care' }, ['They agree to it: you get told, and the button becomes Start building.'], null, f);
+    }
     const paidDeposit = deposit && str(deposit.status) === 'paid';
     return make('build', 'todo', 'start', paidDeposit ? 'They paid the deposit. Start building.' : 'They signed. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['Their project gets the usual steps, ready to work through.', 'A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
   }
@@ -309,9 +326,15 @@ function afterSale(f: NextFacts): NextStep {
   const proj = f.project || null;
   const projDone = str(proj?.status) === 'complete' || str(proj?.status) === 'archived';
   const care = !!f.care_active || ['active', 'past_due', 'trialing'].includes(str(deal?.retainer?.status)) || live(f.recurring as Array<{ status?: unknown; deleted_at?: unknown }> | null).some((r) => str(r.status) === 'active');
+  // sales item 329: the plan they accepted in the proposal, when there is one, is the monthly care to set up
+  const plan = planOf(live(f.proposals).filter((p) => !replaced(p)).find((p) => str(p.status) === 'accepted') || null);
   const lookAfter = (): NextStep => care
     ? make('lookafter', 'done', 'care', 'Their monthly care is running.', 'Nothing waits on you right now.', proj?.id ? { label: 'Open their project', act: 'open_project', id: str(proj.id) } : null, [], 'won', f, [...PATH])
-    : make('lookafter', 'todo', 'care', 'Set up their monthly care.', 'A monthly plan keeps their site looked after and paid for, with a report each month.', { label: 'Set up monthly care', act: 'monthly_care' }, ['Nothing is charged until they agree to the plan.'], 'won', f);
+    : str(deal?.retainer?.status) === 'pending'
+      ? make('lookafter', 'waiting', 'care', 'Their monthly plan is waiting for their yes.', 'They agree to it on Stripe’s page, and you get told when they do.', { label: 'See the plan', act: 'monthly_care' }, [], 'won', f)
+      : plan
+        ? make('lookafter', 'todo', 'care', 'Set up their monthly plan.', `They accepted ${planWords(plan)} in the proposal. Nothing is charged until they agree to it.`, { label: 'Set up the retainer', act: 'monthly_care' }, ['They agree to it: you get told, and it runs each ' + plan.every + '.'], 'won', f)
+        : make('lookafter', 'todo', 'care', 'Set up their monthly care.', 'A monthly plan keeps their site looked after and paid for, with a report each month.', { label: 'Set up monthly care', act: 'monthly_care' }, ['Nothing is charged until they agree to the plan.'], 'won', f);
 
   // no customer facts (a caller with the deal alone): their page has the rest
   if (!f.customer) {

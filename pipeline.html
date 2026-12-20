@@ -3776,7 +3776,7 @@ async function openDeal(id,opts){
         if(EMBED){try{window.parent.postMessage({type:'dds-deal-converted',project_id:x.project_id||'',site_id:x.site_id||'',client_id:x.client_id||''},location.origin);}catch(_){}}
         openDeal(id);load();}catch(e){toast(nice(e),true);$('convYes').disabled=false;}};
     };
-    const resend=$('resendInvite'); if(resend) resend.onclick=async()=>{resend.disabled=true;const was=resend.textContent;resend.textContent='Sending…';try{const r=await api('/sales/deals/'+id+'/resend-invite','POST',{});toast(((r.data&&r.data.invited)?'Invited to their portal':'Welcome email sent')+((r.data&&r.data.email)?' to '+r.data.email:'')+' ✓');openDeal(id);}catch(e){toast(nice(e),true);resend.disabled=false;resend.textContent=was;}};
+    const resend=$('resendInvite'); if(resend) resend.onclick=async()=>{resend.disabled=true;const was=resend.textContent;resend.textContent='Sending…';try{const r=await api('/sales/deals/'+id+'/resend-invite','POST',{});toast(((r.data&&r.data.invited)?'Invited to their portal':'Portal invite sent')+((r.data&&r.data.email)?' to '+r.data.email:'')+' ✓');openDeal(id);}catch(e){toast(nice(e),true);resend.disabled=false;resend.textContent=was;}};
     // a11y: an in-view action re-rendered the page and dropped focus — land it back
     // on the deal title (a stable, focusable anchor) so keyboard users aren't lost.
     if(keepY!=null){window.scrollTo(0,keepY);const k=$(opts.keep);if(k)k.focus({preventScroll:true});}   // sales item 298

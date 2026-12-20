@@ -1473,7 +1473,7 @@ async function doNext(act,id,btn){
   if(act==='remind_invoice'){await remindInvoiceNow(id,btn);return;}
   if(act==='start_building'){startBuilding(btn);return;}
   if(act==='finish_site'){location.assign(id?'/presence.html?client='+encodeURIComponent(id):'/sites.html');return;}
-  if(act==='monthly_care'){openBilling('retainer');return;}
+  if(act==='monthly_care'){const r=d&&d.retainer;if(r&&r.status&&r.status!=='canceled'){seeRow('#bRecurring');return;}openBilling('retainer');return;}   // a plan already set up: where it stands
   if(act==='open_project'){if(id)location.assign(agHref('projects.html','project='+encodeURIComponent(id)));else if(availTabs().includes('delivery'))showTab('delivery');return;}
   if(act==='open_trash'){location.assign('/sites.html#trash');return;}
   if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)));   // a job this page doesn't know yet: the deal has it

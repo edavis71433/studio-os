@@ -144,6 +144,20 @@ ok('nothing to say with no deal and no customer', N.nextStep({}) === null);
   ok('care running with an overdue invoice: Remind them', N.nextStep(cust).button.act === 'remind_invoice');
 }
 
+// ── sales item 329: a plan they accepted is the monthly care to set up ──
+{
+  const planOnly = { id: P1, status: 'accepted', total_cents: 0, line_items: [{ __meta__: { recurring: { label: 'Care', cents: 15000, every: 'month' } } }] };
+  const s = N.nextStep(base({ deal: { stage: 'won' }, proposals: [planOnly], contracts: [{ id: K1, status: 'signed' }] }));
+  ok('329: a plan-only proposal signed: Set up the retainer, at Deposit', s.step === 'deposit' && s.button.label === 'Set up the retainer' && s.button.act === 'monthly_care' && /\$150 a month/.test(s.words), JSON.stringify(s));
+  ok('329: …the deal read’s own plan field counts the same', N.nextStep(base({ deal: { stage: 'won' }, proposals: [{ id: P1, status: 'accepted', total_cents: 0, plan: { cents: 15000, every: 'month' } }], contracts: [{ id: K1, status: 'signed' }] })).button.label === 'Set up the retainer');
+  ok('329: …a retainer already set up: Start building', N.nextStep(base({ deal: { stage: 'won', retainer: { status: 'pending' } }, proposals: [planOnly], contracts: [{ id: K1, status: 'signed' }] })).button.act === 'start_building');
+  const cust = (extra = {}) => base({ deal: { stage: 'won', converted_client_id: C1, ...extra }, proposals: [{ ...planOnly, total_cents: 300000 }], customer: { client_id: C1, website: { state: 'ours', live: true, site_id: S1 } } });
+  const la = N.nextStep(cust());
+  ok('329: live with a plan accepted: Set up the retainer, named with the plan', la.step === 'lookafter' && la.button.label === 'Set up the retainer' && /\$150 a month/.test(la.words));
+  const pend = N.nextStep(cust({ retainer: { status: 'pending' } }));
+  ok('329: a retainer waiting for their yes: waiting, See the plan', pend.state === 'waiting' && pend.button.label === 'See the plan');
+}
+
 // ── closed, keys and links ──
 {
   const lost = N.nextStep(base({ deal: { stage: 'lost' } }));
