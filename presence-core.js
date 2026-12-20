@@ -572,7 +572,7 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
   const limitT = timed ? setTimeout(() => timed.abort(), Number(window.DDS_SAVE_LIMIT_MS) || SAVE_LIMIT_MS) : null;
   const r = await fetch(FN + route, {
     method,
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": jwt, "x-dds-scope-site": (new URLSearchParams(location.search).get('client')||''),
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": jwt, "x-dds-scope-site": (new URLSearchParams(location.search).get('client')||''), "x-dds-studio": (window.ddsStudioPin ? window.ddsStudioPin() : ""),
       ...REGION_HEADER, ...(mut && version ? { "If-Match": version } : {}), ...(TAB_OK ? { "x-dds-tab": TAB_ID } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     ...(timed ? { signal: timed.signal } : {}),
@@ -666,7 +666,7 @@ function settingsPut(build, landed) {
 async function apiHtml(route) {
   const { data } = await sb.auth.getSession();
   const jwt = data?.session?.access_token;
-  const r = await fetch(FN + route, { headers: { "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": jwt, "x-dds-scope-site": (new URLSearchParams(location.search).get('client')||''), ...REGION_HEADER } });
+  const r = await fetch(FN + route, { headers: { "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": jwt, "x-dds-scope-site": (new URLSearchParams(location.search).get('client')||''), "x-dds-studio": (window.ddsStudioPin ? window.ddsStudioPin() : ""), ...REGION_HEADER } });
   const text = await r.text();
   if (!r.ok) { let j = null; try { j = JSON.parse(text); } catch {} const e = new Error((j && j.message) || "We couldn’t load that page just now."); e.status = r.status; throw e; }
   // A 200 that is not a page (a JSON envelope, an empty body) must never land
@@ -5138,7 +5138,7 @@ const CUTOUT_POLL_MS = 2500, CUTOUT_POLLS = 72;   // three minutes at most
 async function pickerCutout(id) {
   const call = async (path, method) => {
     const { data } = await sb.auth.getSession();
-    return fetch(FN + path, { method, headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": data?.session?.access_token || "", "x-dds-scope-site": (new URLSearchParams(location.search).get('client')||''), ...REGION_HEADER } });
+    return fetch(FN + path, { method, headers: { "Content-Type": "application/json", "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": data?.session?.access_token || "", "x-dds-scope-site": (new URLSearchParams(location.search).get('client')||''), "x-dds-studio": (window.ddsStudioPin ? window.ddsStudioPin() : ""), ...REGION_HEADER } });
   };
   const fail = "The cut-out didn’t come through, so nothing changed. Try again in a moment.";
   let r; try { r = await call("/assets/" + id + "/cutout", "POST"); } catch (_) { return { error: "The cut-out couldn’t start. Check your connection and try again." }; }
@@ -6362,7 +6362,7 @@ async function hmPdf(btn) {
   btn.disabled = true;
   try {
     const { data } = await sb.auth.getSession();
-    const r = await fetch(FN + "/website-health/pdf", { headers: { "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": data?.session?.access_token || "", "x-dds-scope-site": (new URLSearchParams(location.search).get("client") || ""), ...REGION_HEADER } });
+    const r = await fetch(FN + "/website-health/pdf", { headers: { "Authorization": "Bearer " + ENV.anon, "x-dds-user-jwt": data?.session?.access_token || "", "x-dds-scope-site": (new URLSearchParams(location.search).get("client") || ""), "x-dds-studio": (window.ddsStudioPin ? window.ddsStudioPin() : ""), ...REGION_HEADER } });
     if (!r.ok) throw new Error("bad");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await r.blob());

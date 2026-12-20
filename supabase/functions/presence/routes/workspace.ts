@@ -388,6 +388,32 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   } }, 200, cors);
 }
 
+// ── Builder 783d: the studio-only frame. A teammate whose role has no seat on the studio's home (Content
+//    strategist, Designer, Developer for now; Support and Read only, decision 1) and who has no business or seat
+//    of their own got no context at all, so every studio page fell back to the shell's bare frame. They get the
+//    studio's Home and Sites, and Help, with their role in one sentence; nothing of any site's own. ──
+export async function handleStudioOnlyContext(jwt: string, member: { agency_id: string; agency_name: string; role: string }, principal: Principal, cors: Record<string, string>) {
+  const { STUDIO_ROLE_WORDS } = await import('../agency/auth.ts');
+  const words = (STUDIO_ROLE_WORDS as Record<string, { name: string; you: string }>)[member.role] || null;
+  const studios = await import('../lib/studio_home.ts').then((m) => m.studiosOf(jwt, member.agency_id)).catch(() => []);
+  const nav = [
+    { key: 'studio', label: 'Studio', items: [
+      { key: 'home', label: 'Home', href: '/agency.html', desc: 'Your studio’s home: its clients and what needs you today.' },
+      { key: 'sites', label: 'Sites', href: '/sites.html', desc: 'Every client’s website as a card. Open one you work on.' },
+    ] },
+    { key: 'help', label: 'Help', items: [{ key: 'help', label: 'Help', href: '/help.html', hidden: true }], utility: true },
+  ];
+  return json({ data: {
+    site_role: null, capabilities: [], studio_only: true,
+    studio: null, client_first_name: null, portal: null, edition: 'presence', site_live: false, site_state: null,
+    edition_key: null, edition_name: '', plan_words: '', edition_features: [], edition_flags: {}, plan_key: null, upsell: null,
+    is_agency: true, is_operator: false, is_managed_client: false, portal_phase: null, sees_full_workspace: false, is_client_portal: false,
+    my_role: words ? { role: member.role, name: words.name, you: words.you, publish: null, can_publish: null, business: member.agency_name || null } : null,
+    landing: '/agency.html', scope: null, attention_count: null, attention_stale: true, studio_requests: [], businesses: [], business: null,
+    studios, studio_id: member.agency_id || null, nav, platform_notice: null,
+  } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+}
+
 // ── Builder list item 232 (Nov 2026): a client's portal as they see it, for their studio
 //    (client.html?preview=, drilled into the client with x-dds-preview). Only what the portal
 //    reads, built as the client's own context would be; nothing about the studio member, no

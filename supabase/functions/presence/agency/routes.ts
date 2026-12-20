@@ -329,7 +329,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    studio on its own site; every member sees the same menu. Nothing is deleted: a
   //    hidden area keeps its page, its buttons elsewhere and its ⌘K entry. ──
   if (route === '/agency/nav' && (method === 'GET' || method === 'PUT')) {
-    if (!can(member.role, method === 'GET' ? 'read' : 'manage_clients')) return forbid(cors);
+    // builder 783d (plan 2.7, 6; decision 9): hiding menu areas for everyone is the Owners' and Admins' (manage_branding)
+    if (!can(member.role, method === 'GET' ? 'read' : 'manage_branding')) return forbid(cors);
     const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Your menu is kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     if (method === 'PUT') {

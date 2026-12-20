@@ -25,7 +25,9 @@
 import type { Principal } from '../../_shared/auth.ts';
 import { authEpoch, WHO_ASKS_TTL_MS } from '../../_shared/auth.ts';
 import { resolveSiteOrStop, SITE_COLS, type SiteRow } from './site.ts';
-import { svc } from './db.ts';
+import { svc, mustRows, asUser } from './db.ts';
+import { studioMember } from '../agency/auth.ts';
+import { homeSeatRole } from './site_roles.ts';
 import { resolveScopedSite, recordScopedVisit, type AuditCtx } from './scope.ts';
 import { resolveMemberSite, resolveHeldBusiness, resolveSiteRole } from './workspace.ts';
 import type { SiteRole } from './site_roles.ts';
@@ -36,7 +38,7 @@ export interface Seat {
   scopedName: string | null;
   scope: { site_id: string; name: string } | null;
   agencyId: string | null;
-  member: { site_id: string; role: SiteRole; can_publish?: boolean } | null;
+  member: { site_id: string; role: SiteRole; can_publish?: boolean; via?: 'studio' } | null;
   siteRole: SiteRole;
   ent: EntRow;
 }
@@ -50,7 +52,8 @@ const MAX_KEPT = 500;
 /** Forget every remembered seat (tests). */
 export function forgetSeats(): void { kept.clear(); }
 
-async function lookupSeat(jwt: string, principal: Principal, scopeReq: string | null, audit: AuditCtx): Promise<SeatAnswer> {
+async function lookupSeat(jwt: string, principal: Principal, scopeAsked: string | null, audit: AuditCtx): Promise<SeatAnswer> {
+  let scopeReq = scopeAsked;
   let site: SiteRow | null = null;
   let scopedName: string | null = null;
   let scope: Seat['scope'] = null;
@@ -58,7 +61,31 @@ async function lookupSeat(jwt: string, principal: Principal, scopeReq: string | 
   // a seat that admits the caller: their oldest when nothing was picked, or (builder
   // item 83) the business they picked with ?client=
   let seated: { site: SiteRow; member: Seat['member'] } | null = null;
-  if (scopeReq) {
+  // Builder 783d: a teammate's request in their studio (x-dds-studio, or the default; never the portal's 'none')
+  // opens the studio's home with the seat their team role gives (lib/site_roles.ts homeSeatRole), derived here
+  // on every request and never stored. The home's owner of record keeps their own owner path. The home asked
+  // for as a client (?client=<home>) is the home: never a client of anyone. A role with no home seat goes on
+  // as before: their own business, else their oldest seat.
+  let homeMine: SiteRow | null = null;
+  if (principal.studioWant !== 'none' && (principal.kind === 'client' || principal.kind === 'staff')) {
+    const mate = await studioMember(principal).catch(() => null);
+    const homeId = mate?.home_site_id || null;
+    if (mate && homeId && (!scopeReq || scopeReq === homeId)) {
+      // the owner of record: their own sign-in owns the home under the row rules (RLS), read by its id
+      homeMine = mustRows<SiteRow>(await asUser(jwt, `presence_sites?id=eq.${homeId}&select=${SITE_COLS}&limit=1`), 'your studio’s own site').find((r) => r && r.id === homeId) || null;
+      const role = homeSeatRole(mate.role);
+      if (homeMine) scopeReq = null;
+      else if (role) {
+        const home = mustRows<SiteRow>(await svc(`presence_sites?id=eq.${homeId}&select=${SITE_COLS}&limit=1`), 'your studio’s own site')[0];
+        if (!home) return { ok: false, status: 404, error: 'no_site', message: 'No Presence site is set up for this account yet.', scoped: false, reason: 'no_site' };
+        seated = { site: home, member: { site_id: home.id, role, can_publish: false, via: 'studio' } };
+        scopeReq = null;
+      }
+    }
+  }
+  if (seated) { /* the studio's home, by the team role */ }
+  else if (homeMine) site = homeMine;   // the owner of record on their own studio's home, as before
+  else if (scopeReq) {
     // SC-2: the operator identity + request metadata, so the drill-in is recorded
     // (allowed AND denied). No token, no body — resolveScopedSite logs only the
     // fields it is handed, best-effort, without gating this decision.
@@ -88,7 +115,7 @@ async function lookupSeat(jwt: string, principal: Principal, scopeReq: string | 
   let member: Seat['member'] = null;
   if (seated) {
     site = seated.site;
-    if (principal.kind === 'client') member = seated.member;
+    if (principal.kind === 'client' || seated.member?.via === 'studio') member = seated.member;   // 783d: platform staff on a studio's team too
   }
   if (!site) return { ok: false, status: 404, error: 'no_site', message: 'No Presence site is set up for this account yet.', scoped: false, reason: 'no_site' };
   // the plan and the role, read once here and handed to the request's own memos

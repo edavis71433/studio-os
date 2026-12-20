@@ -558,6 +558,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     route, method, requestId: principal.requestId,
     ip: hostIp(req), userAgent: req.headers.get('user-agent') || '',   // builder item 639: the address the host reports
   });
+  // Builder 783d: a teammate with no seat on the studio's home by their role (Content strategist, Designer,
+  // Developer, Support, Read only) and no business or seat of their own still gets a frame: the studio-only
+  // context (Home, Sites, Help), where the shell's minimal frame used to be. Everything else stays refused.
+  if (!answer.ok && answer.error === 'no_site' && route === '/portal/context' && method === 'GET' && principal.studioWant !== 'none') {
+    const mate = await studioMember(principal).catch(() => null);
+    if (mate) return (await import('./routes/workspace.ts')).handleStudioOnlyContext(jwt, mate, principal, cors);
+  }
   if (!answer.ok) return json({ error: answer.error, message: answer.message }, answer.status, cors);
   const { seat } = answer;
   const site: SiteRow = seat.site;
@@ -567,7 +574,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // membership query. Set only here, only after the scope was authorised.
   if (seat.scope) principal.scope = { ...seat.scope };
   // the seat as its row states it; `cleared` is this request's own (memberWriteGate)
-  if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };
+  if (seat.member && (principal.kind === 'client' || seat.member.via === 'studio')) principal.member = { ...seat.member };   // builder 783d: a home seat holds platform staff on a studio's team to their role too
   // review Dec 13 (01 #7): the editor tab's own name, kept with the draft changes it makes
   { const tab = editorTab(req.headers.get('x-dds-tab')); if (tab) principal.tab = tab; }
   seedEntitlement(principal, site.client_id, seat.ent);

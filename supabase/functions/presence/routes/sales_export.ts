@@ -201,6 +201,14 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   if (role && (!isSiteRole(role) || !siteCan(role, 'export'))) {
     return new Response(JSON.stringify({ error: 'forbidden', message: 'Downloading everything is for the studio’s owner.' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
+  // Builder 783d (plan 2.7, 4; decision 4): on a studio's home, every client's records come with it, so only an
+  // Owner or Admin (a Co-owner seat there) downloads everything; a Staff seat, by role or given, doesn't. A check
+  // that can't be read refuses.
+  if (role && role !== 'business_owner') {
+    const { studioOfHome } = await import('../lib/studio_home.ts');
+    const h = await studioOfHome(site.id).catch(() => ({ ok: false as const }));
+    if (!h.ok || h.studio) return new Response(JSON.stringify({ error: 'forbidden', message: 'Downloading everything from the studio’s own site is for its Owners and Admins.' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
+  }
   const id = site.id;
   const labelsP = loadStageLabels(id).catch(() => null);
   const reads = await Promise.all([

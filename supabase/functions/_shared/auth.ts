@@ -227,7 +227,7 @@ export interface Principal {
    *  the business's side, not the studio's, so attribution stays 'client'. `cleared`
    *  is set by memberWriteGate for a write their role allows on this request.
    *  `can_publish` is the seat's own publish switch (builder item 220: a Designer's). */
-  member?: { site_id: string; role: string; cleared?: boolean; can_publish?: boolean } | null;
+  member?: { site_id: string; role: string; cleared?: boolean; can_publish?: boolean; via?: 'studio' } | null;   // via: builder 783d, a seat on the studio's home from the team role
   /** Review Dec 13 (01 #7): the editor tab that sent this, from x-dds-tab, stamped by presence/index.ts
    *  when it is a short plain name. Kept with each draft change (lib/provenance.ts), so the editor can
    *  tell its own late save from the same person's change in another tab. Never a credential. */
@@ -314,6 +314,17 @@ async function lookupIdentity(req: Request, jwt: string): Promise<Identity> {
       const members = mm.ok ? await mm.json() : [];
       if (Array.isArray(members) && members.length) {
         return { kind: 'client', userId: uid, tenantId: TENANT_ID, role: 'client', email: email || null, jwt };
+      }
+      // Builder 783d: a teammate of an active studio, with no business and no seat of their own, signs in the same
+      // way: a client, tenant DDS. What they reach is decided per request from their team row
+      // (presence/lib/who_asks.ts: a seat on the studio's home by role, else the studio-only frame).
+      const tm = await fetch(`${SB_URL}/rest/v1/presence_agency_members?status=eq.active&${seatBy}&select=agency_id&limit=20`, { headers: svc, signal: limited() });
+      const teams = tm.ok ? await tm.json() : [];
+      const ids = (Array.isArray(teams) ? teams : []).map((t: { agency_id?: unknown }) => String(t?.agency_id || '')).filter((x: string) => /^[0-9a-f-]{36}$/i.test(x));
+      if (ids.length) {
+        const ag = await fetch(`${SB_URL}/rest/v1/presence_agencies?id=in.(${[...new Set(ids)].join(',')})&status=eq.active&select=id&limit=1`, { headers: svc, signal: limited() });
+        const open = ag.ok ? await ag.json() : [];
+        if (Array.isArray(open) && open.length) return { kind: 'client', userId: uid, tenantId: TENANT_ID, role: 'client', email: email || null, jwt };
       }
     } catch (_) { /* fall through */ }
 

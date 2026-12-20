@@ -73,7 +73,7 @@ const studioOf = (r) => r.body?.data?.agency;
 
 // ═══ the header is read once and checked ═══
 {
-  ok('1: the header reads as the default, no studio, a studio, or bad', A.studioWant(null) === '' && A.studioWant('') === '' && A.studioWant('none') === 'none' && A.studioWant(AG_A.toUpperCase()) === AG_A && A.studioWant('drop table') === 'bad' && A.studioWant(AG_A + ',' + AG_B) === 'bad');
+  ok('1: the header reads as the default, no studio, a studio, or bad', typeof A.studioWant === 'function' && A.studioWant(null) === '' && A.studioWant('') === '' && A.studioWant('none') === 'none' && A.studioWant(AG_A.toUpperCase()) === AG_A && A.studioWant('drop table') === 'bad' && A.studioWant(AG_A + ',' + AG_B) === 'bad');
   reset();
   const def = await call('jwt-sam', '/agency/me');
   const a = await call('jwt-sam', '/agency/me', { studio: AG_A });
@@ -132,9 +132,10 @@ const studioOf = (r) => r.body?.data?.agency;
 // ═══ every caller asks for the studio of this request ═══
 {
   reset();
-  const pa = await A.studioMember({ jwt: 'jwt-lee', studioWant: AG_A });
-  const pb = await A.studioMember({ jwt: 'jwt-lee', studioWant: AG_B });
-  const pn = await A.studioMember({ jwt: 'jwt-lee', studioWant: 'none' });
+  const sm = typeof A.studioMember === 'function' ? A.studioMember : async () => undefined;
+  const pa = await sm({ jwt: 'jwt-lee', studioWant: AG_A });
+  const pb = await sm({ jwt: 'jwt-lee', studioWant: AG_B });
+  const pn = await sm({ jwt: 'jwt-lee', studioWant: 'none' });
   ok('13: the one helper answers per studio asked for, within the same minute, and none for “none”', pa?.agency_id === AG_A && pa.role === 'admin' && pb?.agency_id === AG_B && pb.role === 'designer' && pn === null, JSON.stringify([pa?.agency_id, pb?.agency_id, pn]));
   const root = 'supabase/functions/presence';
   const direct = [];

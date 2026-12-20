@@ -54,8 +54,39 @@
   // Builder 784a (people-r10): the studio this tab works in, pinned per tab by Switch studio (sessionStorage
   // 'dds-studio'); none pinned is the server's default. Every call carries it as x-dds-studio, and the server
   // checks it against the person's studios. A pin the server refuses (they left that team) is dropped, once.
-  function studioPin() { try { var v = sessionStorage.getItem('dds-studio') || ''; return UUID_RE.test(v) ? v.toLowerCase() : ''; } catch (_) { return ''; } }
-  function dropStudioPin() { try { if (!sessionStorage.getItem('dds-studio')) return false; sessionStorage.removeItem('dds-studio'); return true; } catch (_) { return false; } }
+  // Builder 784b: a new tab starts in the studio this person used last on this device (localStorage
+  // 'dds-last-studio', theirs only), and a link with ?studio=<id> pins its tab once and leaves the address.
+  function subOf(jwt) { try { return JSON.parse(atob(String(jwt).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || ''; } catch (_) { return ''; } }
+  function studioPin(jwt) {
+    try {
+      var v = sessionStorage.getItem('dds-studio') || '';
+      if (UUID_RE.test(v)) return v.toLowerCase();
+      var last = JSON.parse(localStorage.getItem('dds-last-studio') || 'null');
+      if (jwt && last && last.uid && last.uid === subOf(jwt) && UUID_RE.test(String(last.id || ''))) { sessionStorage.setItem('dds-studio', String(last.id).toLowerCase()); return String(last.id).toLowerCase(); }
+    } catch (_) { /* storage may be denied */ }
+    return '';
+  }
+  function dropStudioPin() { try { if (!sessionStorage.getItem('dds-studio')) return false; sessionStorage.removeItem('dds-studio'); localStorage.removeItem('dds-last-studio'); return true; } catch (_) { return false; } }
+  try {
+    var linked = new URLSearchParams(location.search).get('studio') || '';
+    if (UUID_RE.test(linked)) {
+      sessionStorage.setItem('dds-studio', linked.toLowerCase());
+      var u = new URL(location.href); u.searchParams.delete('studio'); history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    }
+  } catch (_) { /* not in a page */ }
+  /** Builder 784b: Switch studio's pick. This tab works in that studio from now on (other tabs keep theirs), it is
+   *  remembered for the next tab and sign-in on this device, and its Home opens. */
+  window.ddsPickStudio = function (id, uid) {
+    if (!UUID_RE.test(String(id || ''))) return;
+    try {
+      sessionStorage.setItem('dds-studio', String(id).toLowerCase());
+      if (uid) localStorage.setItem('dds-last-studio', JSON.stringify({ uid: uid, id: String(id).toLowerCase() }));
+      for (var k in sessionStorage) if (String(k).indexOf('dds-ctx:') === 0) sessionStorage.removeItem(k);   // the menu and the context are the new studio's
+    } catch (_) { /* storage may be denied */ }
+    location.href = '/agency.html';
+  };
+  /** The studio this tab works in, for the few pages that send their own requests (presence-core.js). */
+  window.ddsStudioPin = function () { return studioPin(''); };
   function onBody(fn) {
     if (typeof document === 'undefined') return;   // not in a page (the pure tests)
     if (document.body) { fn(); return; }
@@ -111,7 +142,7 @@
     var h = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SUPABASE_KEY, 'x-dds-user-jwt': jwt, 'x-region': FN_REGION };
     var site = opts.scope !== undefined ? (opts.scope || '') : scopeId();
     if (site) h['x-dds-scope-site'] = site;   // none at all, not an empty one, for the studio's own book
-    var studio = studioPin(); if (studio) h['x-dds-studio'] = studio;   // builder 784a: the studio this tab works in
+    var studio = studioPin(jwt); if (studio) h['x-dds-studio'] = studio;   // builder 784a: the studio this tab works in
     if (opts.headers) for (var k in opts.headers) if (opts.headers[k] != null) h[k] = opts.headers[k];
     var init = { method: opts.method || 'GET', headers: h };
     if (opts.body !== undefined && opts.body !== null) init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);

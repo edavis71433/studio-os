@@ -70,6 +70,18 @@ export function seesSite(role: SiteRole): boolean {
 /** Builder items 220 and 495: a seat on the website alone, a Designer or a Developer. It
  *  reaches only its listed routes (siteSeatAllowed), reads included, sees the website's
  *  surfaces and none of the business, and publishes only when its seat's switch says so. */
+/** Builder 783d (reports/people-access-plan-2026-12-13.md, 2.4): the seat a studio role gives a teammate on the
+ *  studio's home (its own website and back office), derived from their team row on every request, never stored.
+ *  Owner (not the owner of record, who owns it) and Admin: Co-owner. Account manager: Staff. Content strategist,
+ *  Designer and Developer: none yet, because the studio's Files and the editor's photos hold its clients' files
+ *  and their wall (plan 2.7, point 3) isn't built; they work in clients' sites through their own Designer or
+ *  Developer seats there. Support and Read only: none (decision 1). Pure. */
+export function homeSeatRole(studioRole: string | null | undefined): SiteRole | null {
+  if (studioRole === 'owner' || studioRole === 'admin') return 'business_owner';
+  if (studioRole === 'account_manager') return 'business_staff';
+  return null;
+}
+
 export function websiteOnly(role: string | null | undefined): boolean {
   return isSiteRole(String(role || '')) && siteCan(role as SiteRole, 'view_site') && !siteCan(role as SiteRole, 'view_all');
 }
