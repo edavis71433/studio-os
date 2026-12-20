@@ -231,9 +231,10 @@ export function judgeAuthConfig(cfg, code) {
 
   // 1. The code's length (builder item 791).
   const len = Number(cfg.mailer_otp_length);
-  rows.push(['Sign-in code length', `${code.code.min} to ${code.code.max} digits`, `${len} digits`]);
+  const takes = code.code.min === code.code.max ? `${code.code.min}` : `${code.code.min} to ${code.code.max}`;
+  rows.push(['Sign-in code length', `${takes} digits`, `${len} digits`]);
   if (!(len >= code.code.min && len <= code.code.max)) {
-    err(`Sign-in codes are ${len} digits at Supabase, but the sign-in pages take ${code.code.min} to ${code.code.max} (${code.code.at}), so every code sign-in would fail as on Dec 14. Set Email OTP Length to a number from ${code.code.min} to ${code.code.max}: Supabase, Authentication, Sign In / Providers, Email. Or change the pages first.`);
+    err(`Sign-in codes are ${len} digits at Supabase, but the sign-in pages take ${takes} (${code.code.at}), so every code sign-in would fail as on Dec 14. Set Email OTP Length to ${code.code.min === code.code.max ? takes : `a number from ${takes}`}: Supabase, Authentication, Sign In / Providers, Email. Or change the pages first.`);
   }
   // 2. How long a code lasts: the pages promise only "a short while".
   if (has(cfg, 'mailer_otp_exp')) {
@@ -251,9 +252,11 @@ export function judgeAuthConfig(cfg, code) {
       const missing = t.needs.filter((h) => !(typeof body === 'string' && hole(h).test(body)));
       rows.push([`The ${label} carries`, t.needs.map((h) => `{{ .${h} }}`).join(' and '), missing.length ? `not ${missing.map((h) => `{{ .${h} }}`).join(' or ')}` : 'both']);
       if (missing.length) {
-        const why = typeof body === 'string' && body.trim() ? '' : " It is Supabase's own default, which has a link and no code.";
+        const what = typeof body === 'string' && body.trim()
+          ? `has no ${missing.map((h) => `{{ .${h} }}`).join(' and no ')} in it`
+          : "is Supabase's own default, which has a link and no code";
         const tail = name === 'magic_link' ? 'Both sign-in pages ask for the code' : 'set-password.html asks for the code';
-        err(`The ${label} at Supabase has no ${missing.map((h) => `{{ .${h} }}`).join(' and no ')} in it.${why} ${tail}, so people couldn't sign in by code. Paste ${t.file} into its template: Supabase, Authentication, Emails, Templates (supabase/templates/auth/README.md says how).`);
+        err(`The ${label} at Supabase ${what}. ${tail}, so people couldn't sign in by code. Paste ${t.file} into its template: Supabase, Authentication, Emails, Templates (supabase/templates/auth/README.md says how).`);
       }
     }
   }
