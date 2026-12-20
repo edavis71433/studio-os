@@ -10,8 +10,8 @@
 //   1  lib/navigation.ts buildNav: the studio's menu in Figma 1:2's order and groups, Prospects
 //      and Client portal as tabs (search only), inside a client Home and Customer details,
 //      Monthly care, and Your menu able to hide every area but Home and Settings
-//   2  tests/e2e/helpers/nav-fixtures.json, the browser tests' studio and client menus, is what
-//      buildNav makes (--update writes it again)
+//   2  tests/e2e/helpers/nav-fixtures.json, the browser tests' studio and client menus and Your
+//      menu's choices, is what buildNav makes (--update writes it again)
 //   3  shell.js's search (its search-pure block, run as the page runs it) over the real menu
 //      and Create's actions: the everyday words of the review each find their place first
 //   4  routes/crm.ts /crm/search: an invoice nobody sent says "Not sent yet"
@@ -64,7 +64,7 @@ const itemOf = (nav, key) => nav.flatMap((s) => s.items.map((i) => ({ ...i, sect
 
 // ═══ 2. the browser tests' menus are buildNav's ═══
 {
-  const want = { studio_level: N.buildNav(ctx()), client: N.buildNav(ctx({ scoped: true })) };
+  const want = { studio_level: N.buildNav(ctx()), client: N.buildNav(ctx({ scoped: true })), hideable: N.HIDEABLE_SECTIONS };
   const path = new URL('tests/e2e/helpers/nav-fixtures.json', ROOT);
   const text = JSON.stringify(want, null, 1) + '\n';
   if (Deno.args.includes('--update')) Deno.writeTextFileSync(path, text);

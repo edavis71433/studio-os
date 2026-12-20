@@ -14,7 +14,7 @@ const drawn = (nav) => nav.filter((s) => s.items.some((i) => !i.hidden) && !s.ut
 const keysOf = (nav) => nav.flatMap((s) => s.items.map((i) => i.key));
 
 // the choices Settings shows: Home and Settings are never among them
-ok('six hideable areas', HIDEABLE_SECTIONS.length === 6);
+ok('every area but Home and Settings is hideable (builder item 799: it was six)', HIDEABLE_SECTIONS.length === 11);
 ok('Home is not hideable', !HIDEABLE_SECTIONS.some((h) => h.key === 'home'));
 ok('Settings is not hideable', !HIDEABLE_SECTIONS.some((h) => h.key === 'settings'));
 ok('every choice has words', HIDEABLE_SECTIONS.every((h) => h.label && h.what));

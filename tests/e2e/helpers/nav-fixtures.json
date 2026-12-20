@@ -64,7 +64,7 @@
      "key": "customers",
      "label": "Customers",
      "href": "/customers.html",
-     "desc": "Every customer — each client and the people behind them — with their deal, project, files and messages on one page.",
+     "desc": "Every customer — each client and the people behind them — with their deal, project, files and messages in one place.",
      "words": "clients client people crm accounts"
     },
     {
@@ -331,7 +331,7 @@
      "key": "google",
      "label": "Google",
      "href": "/presence.html#search",
-     "desc": "How the website shows up on Google: search, the Google Business Profile and the health check.",
+     "desc": "How the website shows up on Google: in search, and its Google Business Profile.",
      "hidden": true,
      "words": "google search seo show up ranking rank search console business profile maps found connect"
     },
@@ -537,7 +537,7 @@
      "key": "google",
      "label": "Google",
      "href": "/presence.html#search",
-     "desc": "How the website shows up on Google: search, the Google Business Profile and the health check.",
+     "desc": "How the website shows up on Google: in search, and its Google Business Profile.",
      "hidden": true,
      "words": "google search seo show up ranking rank search console business profile maps found connect"
     },
@@ -697,6 +697,72 @@
     }
    ],
    "utility": true
+  }
+ ],
+ "hideable": [
+  {
+   "key": "inbox",
+   "label": "Inbox",
+   "what": "Messages, approvals, notices and new enquiries."
+  },
+  {
+   "key": "todos",
+   "label": "To-dos",
+   "what": "Everything you have to do, for anyone, by the day it’s due."
+  },
+  {
+   "key": "customers",
+   "label": "Customers",
+   "what": "Your customers and the people at each. Client portal is a tab there.",
+   "group": "clients"
+  },
+  {
+   "key": "sites",
+   "label": "Sites",
+   "what": "Every client’s website as a card, and their domains.",
+   "group": "clients"
+  },
+  {
+   "key": "projects",
+   "label": "Projects",
+   "what": "The work you do for each client.",
+   "group": "clients"
+  },
+  {
+   "key": "pipeline",
+   "label": "Pipeline",
+   "what": "Deals by stage, from enquiry to won. Prospects is a tab there.",
+   "group": "sales"
+  },
+  {
+   "key": "documents",
+   "label": "Documents",
+   "what": "Every proposal, estimate and agreement, and where each stands.",
+   "group": "sales"
+  },
+  {
+   "key": "invoices",
+   "label": "Invoices",
+   "what": "Every invoice: what’s owed to you, what’s late and what’s paid.",
+   "group": "sales"
+  },
+  {
+   "key": "files",
+   "label": "Files",
+   "what": "Photos, brand files and documents.",
+   "group": "more"
+  },
+  {
+   "key": "analytics",
+   "label": "Analytics",
+   "what": "Your numbers: visitors, enquiries and money.",
+   "group": "more"
+  },
+  {
+   "key": "website",
+   "label": "Your website",
+   "what": "Your studio’s own website, once it’s live here.",
+   "group": "more"
   }
  ]
 }

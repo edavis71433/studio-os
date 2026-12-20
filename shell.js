@@ -1563,7 +1563,8 @@
     // account menu lists them, as before. Builder item 799: a labelled Ask for help
     // sits above Settings, Settings last (Figma 1:2).
     var setSecs = UTILS.filter(function (s) { return s.key === 'settings'; }), footSecs = UTILS.filter(function (s) { return s.key !== 'settings'; });
-    var askHtml = askShown() ? '<button type="button" class="dds-ask" id="dds-ask">' + icon('help') + '<span class="lbl">Ask for help</span></button>' : '';
+    // a link to the Help page that opens the helper in place, as the ? always did (with scripts off it is still Help)
+    var askHtml = askShown() ? '<a class="dds-ask" id="dds-ask" href="/help.html">' + icon('help') + '<span class="lbl">Ask for help</span></a>' : '';
     var footHtml = footSecs.map(secHtml).join('') + askHtml + setSecs.map(secHtml).join('');
     var navHtml = navRuns(primary).map(runHtml).join('') + (footHtml ? '<div class="dds-util">' + footHtml + '</div>' : '');
 
@@ -1949,7 +1950,8 @@
     var middle = plusHere ? '<button type="button" id="dds-mbar-create" aria-haspopup="dialog" aria-expanded="false">' + icon('plus') + '<span class="mlbl">Create</span></button>'
       : siteItem ? '<a data-mbar="website" href="' + esc(withScope(siteItem.href)) + '"' + cur(siteItem.href) + '>' + icon('website') + '<span class="mlbl">Website</span></a>' : '';
     // builder item 799: Ask, on every screen a studio or an owner works on (a client's portal has its own)
-    var askB = !isReviewer && askShown() ? '<button type="button" id="dds-mbar-ask" aria-haspopup="dialog">' + icon('help') + '<span class="mlbl">Ask</span></button>' : '';
+    // (a link to the Help page that opens the helper in place, like the menu's Ask for help)
+    var askB = !isReviewer && askShown() ? '<a id="dds-mbar-ask" data-mbar="ask" href="/help.html" aria-label="Ask for help">' + icon('help') + '<span class="mlbl">Ask</span></a>' : '';
     // "Menu", the word, for screen readers too (never "App Launcher")
     var menuB = '<button type="button" id="dds-mbar-menu" aria-expanded="false" aria-controls="dds-drawer" aria-haspopup="true">' + icon('menu') + '<span class="mlbl">Menu</span></button>';
     bar.innerHTML = homeA + inboxA + middle + askB + menuB;
@@ -1957,7 +1959,7 @@
     var plus = document.getElementById('dds-mbar-create');
     if (plus) plus.addEventListener('click', function (e) { e.stopPropagation(); openCreate('', plus, e.detail === 0); });
     var askM = document.getElementById('dds-mbar-ask');
-    if (askM) askM.addEventListener('click', function (e) { e.stopPropagation(); openAsk('', askM); });
+    if (askM) askM.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAsk('', askM); });
     var mb = document.getElementById('dds-mbar-menu');
     if (mb) mb.addEventListener('click', function (e) {
       e.stopPropagation(); toggleDrawer(nav, 'dds-mbar-menu');
@@ -2067,7 +2069,7 @@
     var helpTrig = document.getElementById('dds-help');
     if (helpTrig) helpTrig.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAsk('', helpTrig); });
     var askTrig = document.getElementById('dds-ask');
-    if (askTrig) askTrig.addEventListener('click', function (e) { e.stopPropagation(); openAsk('', askTrig); });
+    if (askTrig) askTrig.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAsk('', askTrig); });
     // waffle App Launcher — CLICK-invoked; the panel is the drawer element
     document.getElementById('dds-waffle').addEventListener('click', function (e) { e.stopPropagation(); toggleDrawer(nav, 'dds-waffle'); });
     // create the (closed) panel now so aria-controls="dds-drawer" always

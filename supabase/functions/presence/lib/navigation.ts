@@ -234,7 +234,7 @@ export function buildNav(c: NavContext): NavSection[] {
     if (has(c, 'edit')) items.push(hid('changes', 'Changes', '/changes.html', 'Who changed what on this website, and when, in sentences: saves, publishes, invites and checkpoints.'));
     if (canPublish(c)) items.push(hid('history', 'Versions', '/presence.html#history', VERSIONS_DESC));
     // builder item 804: "Google" finds the website's Google tab (the page's own menu names it so, item 800)
-    items.push(hid('google', 'Google', '/presence.html#search', 'How the website shows up on Google: search, the Google Business Profile and the health check.'));
+    items.push(hid('google', 'Google', '/presence.html#search', 'How the website shows up on Google: in search, and its Google Business Profile.'));
     // builder item 202: ⌘K "health" opens the health check where it lives now, the website's Google tab
     // (item 184 moved it there from the Overview, whose description still sent "health" to it)
     items.push(hid('site_health', 'Health check', '/presence.html#search', 'Is the site healthy: what’s broken or missing, and its address. On the website’s Google tab (health).'));
@@ -318,7 +318,7 @@ export function buildNav(c: NavContext): NavSection[] {
   // People tab and its + Add button. FIX 6: the item opens the ROSTER
   // (customers.html), never the single-client record; a customer opens crm.html.
   const customersSec = (): NavSection => {
-    const customers: NavItem[] = [{ key: 'customers', label: 'Customers', href: '/customers.html', desc: 'Every customer — each client and the people behind them — with their deal, project, files and messages on one page.', words: W.customers }];
+    const customers: NavItem[] = [{ key: 'customers', label: 'Customers', href: '/customers.html', desc: 'Every customer — each client and the people behind them — with their deal, project, files and messages in one place.', words: W.customers }];
     // Oct 2026 studio audit, change 4: onboarding stays findable from ⌘K ("add",
     // "client", "new") — agency.html opens its Add-a-customer dialog on #add.
     if (studioLevel) customers.push(hid('add_client', 'Add a customer', '/agency.html#add', 'Save a new customer or client. Their website and their portal invite come later, from their profile.'));

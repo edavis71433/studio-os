@@ -38,8 +38,10 @@ test.describe('⌘K: everything, in groups (item 84)', () => {
     await page.goto('/agency.html');
     const pal = await openPalette(page);
     await pal.locator('input').fill('harbor');
-    await expect(pal.locator('.gh')).toHaveText(['People', 'Websites', 'Enquiries', 'Deals and documents', 'To-dos', 'Messages', 'Notes']);
-    await expect(pal.locator('.res')).toHaveCount(9);
+    // builder item 804: every search ends with Ask for help (.res.ask), handed what was typed
+    await expect(pal.locator('.grp:not(.pask) .gh')).toHaveText(['People', 'Websites', 'Enquiries', 'Deals and documents', 'To-dos', 'Messages', 'Notes']);
+    await expect(pal.locator('.res:not(.ask)')).toHaveCount(9);
+    await expect(pal.locator('.res').last()).toHaveClass(/ask/);
     await expect(pal.locator('.res').first()).toHaveClass(/sel/);
     await expect(pal.locator('.res').first().locator('.rl b')).toHaveText('Harbor');
     // the enquiry shows the words found inside it, the word in bold there too
@@ -49,7 +51,7 @@ test.describe('⌘K: everything, in groups (item 84)', () => {
     await expect(enq).toHaveAttribute('href', '/inbox.html#enquiries?sel=lead:e-1');
     // every row is an option of the one list, each group named for screen readers
     await expect(pal.locator('[role=group][aria-labelledby]')).toHaveCount(7);
-    await expect(pal.locator('[role=option]')).toHaveCount(9);
+    await expect(pal.locator('[role=option]')).toHaveCount(10);   // the nine, then Ask for help
     await expect(pal.locator('.hint')).toContainText('Enter to open');
   });
 
@@ -81,7 +83,7 @@ test.describe('⌘K: everything, in groups (item 84)', () => {
     await page.goto('/agency.html');
     const pal = await openPalette(page);
     await pal.locator('input').fill('0104410');
-    await expect(pal.locator('.res')).toHaveCount(2);
+    await expect(pal.locator('.res:not(.ask)')).toHaveCount(2);
     await expect(pal.locator('.res').first().locator('.s b')).toHaveText('010-4410');
     await expect(pal.locator('.res').nth(1).locator('.s b')).toHaveText('010 4410');
   });
@@ -94,7 +96,7 @@ test.describe('⌘K: everything, in groups (item 84)', () => {
     await pal.locator('input').fill('deal stages');
     await expect(pal.locator('.pnote')).toContainText('We couldn’t search just now');
     await expect(pal.locator('.none')).toHaveCount(0);
-    await expect(pal.locator('.res', { hasText: 'Deal stages' })).toHaveAttribute('href', '/settings.html#stages');
+    await expect(pal.locator('.res:not(.ask)', { hasText: 'Deal stages' })).toHaveAttribute('href', '/settings.html#stages');
   });
 
   test('a partial answer is said quietly under the results', async ({ page }) => {
@@ -102,7 +104,7 @@ test.describe('⌘K: everything, in groups (item 84)', () => {
     await page.goto('/agency.html');
     const pal = await openPalette(page);
     await pal.locator('input').fill('harbor');
-    await expect(pal.locator('.res')).toHaveCount(2);
+    await expect(pal.locator('.res:not(.ask)')).toHaveCount(2);
     await expect(pal.locator('.pnote.quiet')).toHaveText('Some places couldn’t be searched just now.');
   });
 
@@ -124,7 +126,7 @@ test.describe('⌘K: everything, in groups (item 84)', () => {
     const pal = page.locator('.dds-palette');
     await expect(pal).toBeVisible();
     await pal.locator('input').fill('harbor');
-    await expect(pal.locator('.res')).toHaveCount(9);
+    await expect(pal.locator('.res:not(.ask)')).toHaveCount(9);
     const box = await pal.locator('.box').boundingBox();
     expect(box && box.height).toBeGreaterThan(800);
     await pal.locator('.pclose').click();
@@ -137,6 +139,6 @@ test.describe('⌘K: everything, in groups (item 84)', () => {
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-dds-lacks'));
     const pal = await openPalette(page);
     await pal.locator('input').fill('automations');
-    await expect(pal.locator('.res', { hasText: 'Automations' })).toHaveCount(0);
+    await expect(pal.locator('.res:not(.ask)', { hasText: 'Automations' })).toHaveCount(0);
   });
 });

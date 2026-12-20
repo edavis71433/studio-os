@@ -4,19 +4,16 @@ import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV, CLIENT_NAV } from './helper
 import { installIosFocusSemantics } from './helpers/ios-focus';
 
 // Builder item 165 (Nov 2026; review file 05, finding 8; drawn in Figma 296:29).
-// Websites are a third of the product, and on a phone they were two taps away,
-// behind a nine-dot button that screen readers and the tour called "App Launcher".
-// The bar is now Home · Sites · + · Inbox · Menu for a studio, Overview · Website ·
-// Messages · Menu inside a client, and Home · Website · Inbox · Menu for an owner
-// running their own site (the drawing gives them a + too; Create is a studio's for now). Menu (the word, everywhere) opens the whole list as a sheet:
-// the same places as the sidebar on a computer, Pipeline and Customers included.
+// Websites were two taps away on a phone, behind a nine-dot button that screen readers
+// and the tour called "App Launcher". Menu (the word, everywhere) opens the whole list as
+// a sheet: the same places as the sidebar on a computer, Pipeline and Customers included.
+// Builder item 799 (Dec 2026, Figma PC6veAy1hwHicCZCP5SS47 frames 2:310 and 2:367) made the
+// bar the same five everywhere, Home · Inbox · Create · Ask · Menu (inside a client their Home
+// and their Messages; an owner's Website where Create would be), and the sheet tiles under
+// the menu's headings. tests/e2e/frame-r10.spec.ts has the rest of 799.
 
-const SITES = { key: 'sites', label: 'Sites', items: [
-  { key: 'sites', label: 'Sites', href: '/sites.html' },
-  { key: 'domains', label: 'Domains', href: '/domains.html', hidden: true },
-] };
-// a studio's menu as lib/navigation.ts draws it: Sites second
-const STUDIO_MENU = [STUDIO_LEVEL_NAV[0], SITES, ...STUDIO_LEVEL_NAV.slice(1)];
+// a studio's menu as lib/navigation.ts draws it (helpers/nav-fixtures.json)
+const STUDIO_MENU = STUDIO_LEVEL_NAV;
 const studio = (extra: Record<string, unknown> = {}) => ({ data: {
   site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
   is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false,
@@ -30,15 +27,15 @@ const isPhone = (page: Page) => (page.viewportSize()?.width || 0) < 761;
 const barItems = (page: Page) => page.locator('#dds-mbar > a, #dds-mbar > button').evaluateAll((els) => els.map((e) => e.id || (e.textContent || '').replace(/\s+\d+\+?$/, '').trim()));
 
 test.describe('Websites on a phone, without the App Launcher (builder item 165)', () => {
-  test('a studio’s bar: Home · Sites · + · Inbox · Menu, and the top bar has no second Menu', { tag: '@layout' }, async ({ page }) => {
+  test('a studio’s bar: Home · Inbox · Create · Ask · Menu, and the top bar has no second Menu', { tag: '@layout' }, async ({ page }) => {
     test.skip(!isPhone(page), 'the bottom bar is phones-only');
     await installApp(page, { api: { ...API, '/portal/context': studio() } });
     await page.goto('/settings.html');
     const bar = page.locator('#dds-mbar');
     await expect(bar).toBeVisible();
-    expect(await barItems(page)).toEqual(['Home', 'Sites', 'dds-mbar-create', 'Inbox', 'dds-mbar-menu']);
-    await expect(bar.locator('a[data-mbar="sites"]')).toHaveAttribute('href', '/sites.html');
-    await expect(bar.locator('a[data-mbar="sites"] svg.nic')).toHaveCount(1);
+    expect(await barItems(page)).toEqual(['Home', 'Inbox', 'dds-mbar-create', 'dds-mbar-ask', 'dds-mbar-menu']);
+    await expect(bar.locator('a[data-mbar="inbox"]')).toHaveAttribute('href', '/inbox.html');
+    await expect(bar.locator('> a svg.nic, > button svg.nic')).toHaveCount(5);   // an icon over each word
     await expect(bar.locator('#dds-mbar-menu')).toHaveText('Menu');
     await expect(bar.locator('a[data-mbar="inbox"] .mdot')).toHaveText('3');
     await expect(page.locator('#dds-waffle')).toBeHidden();
@@ -63,14 +60,14 @@ test.describe('Websites on a phone, without the App Launcher (builder item 165)'
     await expect(sheet).toHaveAttribute('aria-label', 'Menu');
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
     await expect(sheet.locator('.dh')).toHaveText('Menu');
-    await expect(sheet.locator('.g a')).toHaveText(['Home', 'Sites', 'Inbox', 'Customers', 'Pipeline', 'Projects', 'Files', 'Your website', 'Settings']);
-    await expect(sheet.locator('.g a svg.nic')).toHaveCount(9);                       // a row per place, each with its icon
-    await expect(sheet.locator('.g a[aria-current="page"]')).toHaveText('Settings');  // where you are
+    await expect(sheet.locator('a.tile')).toHaveText(['Home', 'Inbox', 'To-dos', 'Customers', 'Sites', 'Projects', 'Pipeline', 'Documents', 'Invoices', 'Files', 'Analytics', 'Your website', 'Settings']);
+    await expect(sheet.locator('a.tile svg.nic')).toHaveCount(13);                    // a tile per place, each with its icon
+    await expect(sheet.locator('a.tile[aria-current="page"]')).toHaveText('Settings');  // where you are
     await sheet.locator('.dsheet').evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
     // the sheet rises from the bottom and ends where the bar begins; the bar stays on top
     const sh = (await sheet.locator('.dsheet').boundingBox())!, b = (await page.locator('#dds-mbar').boundingBox())!;
     expect(Math.abs(sh.y + sh.height - b.y)).toBeLessThanOrEqual(1);
-    for (const row of await sheet.locator('.g a').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    for (const row of await sheet.locator('a.tile').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     // the page above is dimmed: a tap there only closes the sheet (nothing underneath is pressed)
     await page.mouse.click(20, 80);
     await expect(sheet).toBeHidden();
@@ -103,37 +100,27 @@ test.describe('Websites on a phone, without the App Launcher (builder item 165)'
     await page.waitForURL(/\/customers\.html/);
   });
 
-  // Whether Create shows inside a client is canCreate()'s to say (sales item 91 turns it on there);
-  // the bar puts the + in the middle either way: Overview · Website · (+) · Messages · Menu
-  test('inside a client: Overview · Website · Messages · Menu, the + in the middle when Create shows there', { tag: '@layout' }, async ({ page }) => {
+  // Create shows inside a client (sales item 91), for that client: Home · Messages · Create · Ask · Menu,
+  // their Home and their Messages; their website is a tile in Menu
+  test('inside a client: Home · Messages · Create · Ask · Menu, theirs', { tag: '@layout' }, async ({ page }) => {
     test.skip(!isPhone(page), 'the bottom bar is phones-only');
     await installApp(page, { api: { ...API, '/portal/context': studio({ nav: CLIENT_NAV, scope: { site_id: CLIENT, name: 'Joe’s Plumbing' } }) } });
     await page.goto(`/today.html?client=${CLIENT}`);
-    await expect(page.locator('#dds-mbar a[data-mbar="website"]')).toHaveAttribute('href', `/presence.html?client=${CLIENT}`);
-    const plus = (await page.locator('#dds-mbar-create').count()) > 0;
-    expect(await barItems(page)).toEqual(plus ? ['Overview', 'Website', 'dds-mbar-create', 'Messages', 'dds-mbar-menu'] : ['Overview', 'Website', 'Messages', 'dds-mbar-menu']);
+    await expect(page.locator('#dds-mbar a[data-mbar="home"]')).toHaveAttribute('href', `/today.html?client=${CLIENT}`);
+    await expect(page.locator('#dds-mbar a[data-mbar="inbox"]')).toHaveAttribute('href', `/inbox.html?client=${CLIENT}`);
+    expect(await barItems(page)).toEqual(['Home', 'Messages', 'dds-mbar-create', 'dds-mbar-ask', 'dds-mbar-menu']);
     await page.locator('#dds-mbar-menu').click();
-    await expect(page.locator('#dds-drawer .g a')).toHaveText(['Overview', 'Website', 'Record', 'Project', 'Messages', 'Files']);
+    await expect(page.locator('#dds-drawer a.tile')).toHaveText(['Home', 'Website', 'Customer details', 'Project', 'Messages', 'Files']);
+    await expect(page.locator('#dds-drawer').getByRole('link', { name: 'Website' })).toHaveAttribute('href', `/presence.html?client=${CLIENT}`);
   });
 
-  test('inside a client with the + too, the five places fit a small phone', { tag: '@layout' }, async ({ page }) => {
+  test('inside a client, the five places fit a small phone', { tag: '@layout' }, async ({ page }) => {
     test.skip(!isPhone(page), 'the bottom bar is phones-only');
     await page.setViewportSize({ width: 360, height: 740 });
     await installApp(page, { api: { ...API, '/portal/context': studio({ nav: CLIENT_NAV, scope: { site_id: CLIENT, name: 'Joe’s Plumbing' } }) } });
     await page.goto(`/today.html?client=${CLIENT}`);
-    await expect(page.locator('#dds-mbar a[data-mbar="website"]')).toBeVisible();
-    // the bar as mountMobileBar draws it when canCreate() is true there: the same + between Website and Messages
-    await page.evaluate(() => {
-      const bar = document.getElementById('dds-mbar')!;
-      if (!document.getElementById('dds-mbar-create')) {
-        const plus = document.createElement('button');
-        plus.type = 'button'; plus.id = 'dds-mbar-create'; plus.className = 'mplus'; plus.setAttribute('aria-label', 'Create');
-        plus.innerHTML = '<svg class="nic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-        bar.insertBefore(plus, bar.querySelector('a[data-mbar="inbox"]'));
-        bar.className = 'plus';
-      }
-    });
-    expect(await barItems(page)).toEqual(['Overview', 'Website', 'dds-mbar-create', 'Messages', 'dds-mbar-menu']);
+    await expect(page.locator('#dds-mbar-create')).toBeVisible();
+    expect(await barItems(page)).toEqual(['Home', 'Messages', 'dds-mbar-create', 'dds-mbar-ask', 'dds-mbar-menu']);
     const vw = page.viewportSize()!.width;
     for (const b of await page.locator('#dds-mbar > a, #dds-mbar > button').all()) {
       const box = (await b.boundingBox())!;
@@ -145,21 +132,21 @@ test.describe('Websites on a phone, without the App Launcher (builder item 165)'
     expect(cut).toEqual([]);
   });
 
-  test('an owner running their own site: Home · Website · Inbox · Menu', { tag: '@layout' }, async ({ page }) => {
+  test('an owner running their own site: Home · Inbox · Website · Ask · Menu', { tag: '@layout' }, async ({ page }) => {
     test.skip(!isPhone(page), 'the bottom bar is phones-only');
     await installApp(page);   // a business owner
     await page.goto('/today.html');
-    expect(await barItems(page)).toEqual(['Home', 'Website', 'Inbox', 'dds-mbar-menu']);
+    expect(await barItems(page)).toEqual(['Home', 'Inbox', 'Website', 'dds-mbar-ask', 'dds-mbar-menu']);
     await expect(page.locator('#dds-mbar a[data-mbar="website"]')).toHaveAttribute('href', '/presence.html');
     await expect(page.locator('#dds-mbar a[data-mbar="home"]')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('a studio that hid Sites in Your menu: no Sites on the bar either', async ({ page }) => {
+  test('a studio that hid Inbox in Your menu: no Inbox on the bar either', async ({ page }) => {
     test.skip(!isPhone(page), 'the bottom bar is phones-only');
-    const nav = STUDIO_MENU.map((s) => s.key === 'sites' ? { ...s, items: s.items.map((i) => ({ ...i, hidden: true })) } : s);
+    const nav = STUDIO_MENU.map((s) => s.key === 'inbox' ? { ...s, items: s.items.map((i) => ({ ...i, hidden: true })) } : s);
     await installApp(page, { api: { ...API, '/portal/context': studio({ nav }) } });
     await page.goto('/settings.html');
-    expect(await barItems(page)).toEqual(['Home', 'dds-mbar-create', 'Inbox', 'dds-mbar-menu']);
+    expect(await barItems(page)).toEqual(['Home', 'dds-mbar-create', 'dds-mbar-ask', 'dds-mbar-menu']);
   });
 
   // builder item 428: the sidebar's Menu button listed these same places again, so beside the sidebar there is none
@@ -170,7 +157,7 @@ test.describe('Websites on a phone, without the App Launcher (builder item 165)'
     await expect(page.locator('.dds-nav')).toBeVisible();
     await expect(page.locator('#dds-waffle')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
-    await expect(page.locator('.dds-nav .sec > .it .lbl')).toHaveText(['Home', 'Sites', 'Inbox', 'Customers', 'Pipeline', 'Projects', 'Files', 'Your website', 'Settings']);
+    await expect(page.locator('.dds-nav .sec > .it .lbl')).toHaveText(['Home', 'Inbox', 'To-dos', 'Customers', 'Sites', 'Projects', 'Pipeline', 'Documents', 'Invoices', 'Files', 'Analytics', 'Your website', 'Settings']);
   });
 
   test('nobody says "App Launcher" any more: the shell, screen readers and the tour say Menu', async ({ page }) => {

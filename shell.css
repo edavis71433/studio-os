@@ -850,7 +850,7 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
   html.dds-side .dds-nav .ngh{display:block;margin:0;padding:4px 12px 4px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--dds-faint);line-height:1.4}
   html.dds-side .dds-nav .dds-util{margin-top:auto;padding-top:var(--dds-s3,12px)}
   html.dds-side .dds-ask{display:flex;align-items:center;gap:10px;width:100%;height:42px;margin:var(--dds-s1,4px) 0 var(--dds-s1,4px);padding:0 12px;box-sizing:border-box;
-    border:1.5px solid var(--dds-p);border-radius:var(--dds-r,12px);background:var(--dds-card);color:var(--dds-p);font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+    border:1.5px solid var(--dds-p);border-radius:var(--dds-r,12px);background:var(--dds-card);color:var(--dds-p);font:inherit;font-size:14px;font-weight:600;text-align:left;text-decoration:none;cursor:pointer}
   html.dds-side .dds-ask .nic{display:block;width:18px;height:18px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
   html.dds-side .dds-ask .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   html.dds-side .dds-ask:hover{background:var(--dds-p-soft)}
@@ -969,13 +969,14 @@ html.dds-app[data-theme="dark"] .seg button[aria-pressed="true"],html.dds-app[da
   .dds-drawer{z-index:2147483000;padding:0;overflow:hidden;background:rgba(15,13,24,.5)}
   .dds-drawer .dsheet{position:absolute;left:0;right:0;bottom:0;max-height:calc(100% - 48px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;
     background:var(--dds-bg);border-radius:var(--dds-r-xl,20px) var(--dds-r-xl,20px) 0 0;padding:18px 16px 14px;box-shadow:0 -10px 30px -12px rgba(15,13,24,.4);animation:dds-sheet-up var(--dds-t-base) var(--dds-ease)}
-  .dds-drawer .dh{margin:0 0 10px;padding:0 2px;font-family:var(--dds-serif);font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.25;color:var(--dds-ink)}
-  .dds-drawer .g{margin-bottom:var(--dds-s3)}
-  .dds-drawer .g .t{margin:0;padding:4px 2px 8px;font-size:14px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--dds-soft)}
+  .dds-drawer .dh{margin:0 0 6px;padding:0 2px;font-family:var(--dds-serif);font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.25;color:var(--dds-ink)}
+  .dds-drawer .g{margin-bottom:10px}
+  .dds-drawer .g .t{margin:0;padding:2px 2px 6px;font-size:13.5px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--dds-soft)}
   .dds-drawer .g.active .t{color:var(--dds-p)}
-  .dds-drawer .tgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-  .dds-drawer .g a.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:78px;padding:12px 6px;box-sizing:border-box;
-    border:1px solid var(--dds-line);border-radius:var(--dds-r-lg,16px);background:var(--dds-card);color:var(--dds-ink);font-size:14px;font-weight:600;line-height:1.2;text-align:center;text-decoration:none}
+  /* sized so every tile, Settings too, fits above the bar on a 664-point-tall phone */
+  .dds-drawer .tgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .dds-drawer .g a.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:64px;padding:9px 6px;box-sizing:border-box;
+    border:1px solid var(--dds-line);border-radius:var(--dds-r-lg,16px);background:var(--dds-card);color:var(--dds-ink);font-size:13.5px;font-weight:600;line-height:1.2;text-align:center;text-decoration:none}
   .dds-drawer .g a.tile .nic{width:22px;height:22px;color:var(--dds-p)}
   .dds-drawer .g a.tile .dl{max-width:100%;overflow-wrap:anywhere}
   .dds-drawer .g a.tile.here{border-color:var(--dds-p);background:var(--dds-p-soft);color:var(--dds-p)}

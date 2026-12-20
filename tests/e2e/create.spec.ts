@@ -113,7 +113,7 @@ const dlg = (page: Page) => page.locator('dialog#dds-cr');
 const settled = (page: Page) => dlg(page).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)).then(() => true));
 async function openMenu(page: Page) {
   await page.locator(isPhone(page) ? '#dds-mbar-create' : '#dds-create').click();
-  await expect(dlg(page).locator('.cr-item')).toHaveCount(9);
+  await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
 }
 async function openForm(page: Page, label: string) {
   await openMenu(page);
@@ -146,7 +146,7 @@ test.describe('+ Create', () => {
       expect(b.height).toBeGreaterThanOrEqual(page.viewportSize()!.width < 1024 ? 44 : 40);   // the iPad is a touch screen
     }
     await openMenu(page);
-    await expect(dlg(page).locator('.cr-item b')).toHaveText(['Log a call', 'New deal', 'Send an invoice', 'Send a proposal', 'Add a customer', 'Add a to-do', 'New project', 'New site', 'Send an update']);
+    await expect(dlg(page).locator('.cr-item b')).toHaveText(['Log a call', 'New deal', 'Send an invoice', 'Send a proposal', 'Add a customer', 'Invite someone', 'Add a to-do', 'New project', 'New site', 'Send an update']);
     const opener = page.locator(isPhone(page) ? '#dds-mbar-create' : '#dds-create');
     await expect(opener).toHaveAttribute('aria-expanded', 'true');
     if (isPhone(page)) {
@@ -384,7 +384,7 @@ test.describe('+ Create', () => {
     await page.goto('/agency.html');
     await expect(page.locator('#dds-create')).toBeVisible();
     await page.locator('body').press('c');
-    await expect(dlg(page).locator('.cr-item')).toHaveCount(9);
+    await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
     await expect(dlg(page).locator('.cr-item').first()).toBeFocused();
     await page.keyboard.press('i');                                                        // a letter in the menu picks its job
     await expect(dlg(page).locator('#dds-cr-title')).toHaveText('Send an invoice');
@@ -421,7 +421,7 @@ test.describe('+ Create', () => {
     await expect(page.locator('#dds-ctxbar')).toBeVisible();
     await page.locator(isPhone(page) ? '#dds-mbar-create' : '#dds-create').click();
     await expect(dlg(page).locator('#dds-cr-title')).toHaveText('Create for Joe’s Plumbing');
-    await expect(dlg(page).locator('.cr-item b')).toHaveText(['Log a call', 'Send an invoice', 'Send a proposal', 'Add a to-do', 'New project', 'New deal']);
+    await expect(dlg(page).locator('.cr-item b')).toHaveText(['Log a call', 'Send an invoice', 'Send a proposal', 'Add a to-do', 'New project', 'New deal', 'Invite someone']);
   });
 
   test('a phone gets a sheet: tiles to pick from, the form’s button above the home bar, nothing wider than the screen', async ({ page }) => {
@@ -512,7 +512,7 @@ test.describe('+ Create: the bug hunt fixes (A3, A8, A9)', () => {
     await expect(bar.locator('#dds-mbar-create')).toBeVisible();
     expect(await bar.locator('> a, > button').evaluateAll((els) => els.map((e) => e.id || (e.textContent || '').trim()))).toEqual(['Home', 'dds-mbar-create', 'Inbox', 'dds-mbar-menu']);   // this menu has no Sites (item 165 puts it second when it does)
     await bar.locator('#dds-mbar-create').click();
-    await expect(dlg(page).locator('.cr-item')).toHaveCount(9);
+    await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
   });
 
   test('A8 — when people and deals won’t load, the box says so with Try again, and typing never turns it into "Loading…"', async ({ page }) => {

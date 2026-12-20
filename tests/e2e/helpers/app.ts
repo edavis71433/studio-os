@@ -92,6 +92,8 @@ export const STUDIO_NAV = [
 type NavJson = Array<{ key: string; label: string; utility?: boolean; group?: string; items: Array<{ key: string; label: string; href: string; desc?: string; hidden?: boolean; words?: string }> }>;
 export const STUDIO_LEVEL_NAV: NavJson = NAV_FIXTURES.studio_level;
 export const CLIENT_NAV: NavJson = NAV_FIXTURES.client;
+/** Settings › Your menu's choices, as GET /agency/nav sends them (lib/navigation.ts HIDEABLE_SECTIONS). */
+export const MENU_CHOICES: Array<{ key: string; label: string; what: string; group?: string }> = NAV_FIXTURES.hideable;
 
 export const ALL_FEATURES = ['website', 'developer', 'forms', 'business_moments', 'connected', 'ai', 'relationship', 'reports', 'client_portal'];
 

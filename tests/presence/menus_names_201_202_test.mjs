@@ -59,7 +59,8 @@ ok('search: inside a client, "health" opens their Search tab too', flat(nav({ sc
 
 // ═══ the frame's words (shell.js) ═══
 ok('the bell says its number', /function bellLabel\(n\)/.test(shell) && /'Notifications, ' \+ n/.test(shell));
-ok('Help sits at the top of the account menu', /var rows = '<a class="row" href="\/help\.html" id="dds-help-row">Help/.test(shell));
+// builder item 799: the row is Ask for help, the same helper as the menu's button (tests/e2e/frame-r10.spec.ts presses it)
+ok('Ask for help sits at the top of the account menu', /var rows = askShown\(\) \? '<a class="row" href="\/help\.html" id="dds-help-row">Ask for help/.test(shell));
 
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);

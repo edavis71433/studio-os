@@ -18,27 +18,29 @@ const studioCtx = (extra: Record<string, unknown> = {}) => ({ data: {
 const inClient = () => studioCtx({ nav: CLIENT_NAV, scope: { site_id: CLIENT, name: 'Joe’s Plumbing' } });
 
 test.describe('The frame (builder 201)', () => {
-  test('Help is the account menu’s first row and opens the how-do-I panel, on a phone too', async ({ page }, testInfo) => {
+  // builder item 799 (Dec 2026): the row is Ask for help, the same helper as the menu's labelled button and a
+  // phone's Ask; until ask-help.js is there it opens the how-do-I panel
+  test('Ask for help is the account menu’s first row and opens the how-do-I panel, on a phone too', async ({ page }, testInfo) => {
     await installApp(page);
     await page.goto('/today.html');
-    if (testInfo.project.name === 'mobile') await expect(page.locator('#dds-help')).toBeHidden();   // no room for the ? button under 420px
+    if (testInfo.project.name === 'mobile') await expect(page.locator('#dds-help')).toBeHidden();   // a phone's Ask is on its bar
     await page.locator('#dds-profile').click();
     const menu = page.getByRole('region', { name: 'Account menu' });
-    await expect(menu.locator('a.row').first()).toContainText('Help');
+    await expect(menu.locator('a.row').first()).toContainText('Ask for help');
     // builder item 283: the hint sits on its own line under the name, never run into it ("HelpAsk how…")
     const hint = menu.locator('#dds-help-row .sub');
     await expect(hint).toHaveCSS('display', 'block');
     const [nameBox, hintBox] = [await menu.locator('#dds-help-row').boundingBox(), await hint.boundingBox()];
     expect(hintBox!.y, 'the hint starts below the row’s first line').toBeGreaterThan(nameBox!.y + 10);
     await menu.locator('#dds-help-row').click();
-    const help = page.getByRole('region', { name: 'Help — how do I…?' });
+    const help = page.getByRole('region', { name: 'Ask for help' });
     await expect(help).toBeVisible();
     await expect(menu).toBeHidden();
     await expect(page.locator('#dds-help-q')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(help).toBeHidden();
-    // focus goes back to whatever opens Help on this screen: the ? button, or on a phone the account menu
-    await expect(page.locator(testInfo.project.name === 'mobile' ? '#dds-profile' : '#dds-help')).toBeFocused();
+    // focus goes back to what opened it: the account menu's button
+    await expect(page.locator('#dds-profile')).toBeFocused();
   });
 
   test('the bell says its number, takes focus when opened from the keyboard, and gives it back', async ({ page }) => {
@@ -254,10 +256,8 @@ test.describe('Names (builder 202)', () => {
   });
 
   test('search lists "Your plan" only for whoever can open it', async ({ page }) => {
-    const nav = [...STUDIO_LEVEL_NAV, { key: 'settings', label: 'Settings', utility: true, items: [
-      { key: 'settings', label: 'Settings', href: '/settings.html' },
-      { key: 'plan', label: 'Your plan', href: '/settings.html#billing', hidden: true },
-    ] }];
+    // the studio's real menu carries Your plan under Settings (helpers/nav-fixtures.json)
+    const nav = STUDIO_LEVEL_NAV;
     // a team member: Settings hides the plan from them, so search doesn't offer it
     await installApp(page, { api: { '/portal/context': studioCtx({ nav, site_role: 'business_staff', capabilities: ['edit', 'view_all'] }) } });
     await page.goto('/agency.html');

@@ -95,7 +95,7 @@ test.describe('App shell', () => {
     await page.keyboard.press('Control+k');
     const pal = page.locator('.dds-palette');
     await pal.locator('input').fill('health');
-    await expect(pal.locator('.res')).toHaveCount(1);
+    await expect(pal.locator('.res:not(.ask)')).toHaveCount(1);   // builder item 804: then Ask for help, last
     await expect(pal.locator('.res.sel')).toHaveAttribute('href', '/presence.html');
     await expect(pal.locator('.res.sel')).toContainText('Website');
   });
@@ -148,7 +148,8 @@ test.describe('App shell', () => {
       await expect(page.locator('#dds-shell .dds-nav')).not.toContainText(gone);
     }
     await expect(page.locator('#dds-settings')).toHaveCount(0);                                   // the gear went with the cut
-    if (testInfo.project.name !== 'mobile') await expect(page.locator('#dds-help')).toBeVisible();   // Help is the ? icon (≤420px: in the account menu)
+    // builder item 799: help is the labelled Ask for help above Settings beside the sidebar (a phone's is on its bar)
+    if (testInfo.project.name !== 'mobile') { await expect(page.locator('#dds-ask')).toBeVisible(); await expect(page.locator('#dds-help')).toBeHidden(); }
     await page.locator('#dds-profile').click();
     const pop = page.locator('.dds-pop');
     await expect(pop).toContainText('Settings');             // the account menu lists the drawn utilities…
@@ -165,43 +166,47 @@ test.describe('App shell', () => {
   });
 
   // ── Oct 2026 nav cut: the three menus ──────────────────────────────────────
-  test('studio level: Home · Inbox · Customers · Pipeline · Projects · Files, then Your website · Settings — eight plain items', async ({ page }, testInfo) => {
+  // builder item 799 (Dec 2026, Figma PC6veAy1hwHicCZCP5SS47 frame 1:2): eleven places, Clients and Sales under headings
+  test('studio level: Home · Inbox · To-dos; Clients; Sales; Files · Analytics, then Your website · Ask for help · Settings', async ({ page }, testInfo) => {
     await installApp(page, { api: { '/portal/context': { data: { ...crmCtx().data, is_agency: true, landing: '/agency.html', nav: STUDIO_LEVEL_NAV } } } });
     await page.goto('/agency.html');
-    await expect(page.locator('#dds-shell .dds-nav > .sec')).toHaveText(['Home', 'Inbox', 'Customers', 'Pipeline', 'Projects', 'Files']);
+    await expect(page.locator('#dds-shell .dds-nav > .sec, #dds-shell .dds-nav > .ngroup > .sec')).toHaveText(['Home', 'Inbox', 'To-dos', 'Customers', 'Sites', 'Projects', 'Pipeline', 'Documents', 'Invoices', 'Files', 'Analytics']);
     await expect(page.locator('#dds-shell .dds-nav .dds-util .sec')).toHaveText(['Your website', 'Settings']);
+    expect(await page.locator('#dds-shell .dds-nav .dds-util > *').evaluateAll((els) => els.map((e) => e.id || e.textContent))).toEqual(['Your website', 'dds-ask', 'Settings']);
     await expect(page.locator('#dds-shell .dds-nav .sec > button[data-sec]')).toHaveCount(0);   // no carets anywhere — every item is a plain link
     await expect(page.locator('.dds-nav .sec.active > a[data-href="/agency.html"]')).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('#dds-ctxbar')).toHaveCount(0);                                     // no client card at studio level
     if (testInfo.project.name === 'mobile') {
-      // builder item 165: a studio's phone bar is Home · Sites · + · Inbox · Menu (this
-      // menu has no Sites, so neither does the bar), and Menu holds the whole list,
-      // Pipeline and Customers included (phone-bar-menu-165.spec.ts draws it with Sites)
+      // builder item 799: a studio's phone bar is Home · Inbox · Create · Ask · Menu, and Menu holds
+      // every place as tiles, Pipeline and Customers included (phone-bar-menu-165.spec.ts, frame-r10.spec.ts)
       const mbar = page.locator('#dds-mbar');
       await expect(mbar.locator('a[href^="/agency"]')).toContainText('Home');
       await expect(mbar.locator('a[href^="/inbox"]')).toContainText('Inbox');
       await expect(mbar.locator('a[href^="/pipeline"]')).toHaveCount(0);
       await expect(mbar.locator('a[href^="/customers"]')).toHaveCount(0);
       await expect(mbar.locator('#dds-mbar-create')).toBeVisible();
+      await expect(mbar.locator('#dds-mbar-ask')).toBeVisible();
       await expect(page.locator('#dds-waffle')).toBeHidden();
       await mbar.locator('#dds-mbar-menu').click();
-      await expect(page.locator('#dds-drawer .g a')).toHaveText(['Home', 'Inbox', 'Customers', 'Pipeline', 'Projects', 'Files', 'Your website', 'Settings']);
+      await expect(page.locator('#dds-drawer a.tile')).toHaveText(['Home', 'Inbox', 'To-dos', 'Customers', 'Sites', 'Projects', 'Pipeline', 'Documents', 'Invoices', 'Files', 'Analytics', 'Your website', 'Settings']);
     }
-    // a hidden child page still lights its owner: Analytics lives under Home, Visual Studio under Files
-    await page.goto('/analytics.html');
-    await expect(page.locator('.dds-nav .sec.active > a[data-href="/agency.html"]')).toHaveCount(1);
+    // a hidden child page still lights its owner: Prospects is a tab on Pipeline (builder item 799)
+    await page.goto('/prospects.html');
+    await expect(page.locator('.dds-nav .sec.active > a[data-href="/pipeline.html"]')).toHaveCount(1);
     await expect(page.locator('.dds-nav .sec.active')).toHaveCount(1);
-    await expect(page.locator('.dds-nav .sec.active > a')).not.toHaveAttribute('aria-current', 'page');   // honest: you are not ON Home
+    await expect(page.locator('.dds-nav .sec.active > a')).not.toHaveAttribute('aria-current', 'page');   // honest: you are not ON Pipeline
   });
 
-  test('inside a client: the card on top, then Overview · Website · Record · Project · Messages · Files; studio-wide items hide', async ({ page }, testInfo) => {
+  // builder item 800: their first page is Home (it was Overview) and their record Customer details (it was Record)
+  test('inside a client: the card on top, then Home · Website · Customer details · Project · Messages · Files; studio-wide items hide', async ({ page }, testInfo) => {
     const CLIENT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
     await installApp(page, { api: { '/portal/context': { data: { ...crmCtx().data, is_agency: true, landing: '/agency.html', nav: CLIENT_NAV, scope: { site_id: CLIENT, name: 'Joe’s Plumbing' } } } } });
     await page.goto(`/today.html?client=${CLIENT}`);
     const items = page.locator('#dds-shell .dds-nav > .sec');
-    await expect(items).toHaveText(['Overview', 'Website', 'Record', 'Project', 'Messages', 'Files']);
-    await expect(page.locator('#dds-shell .dds-nav .dds-util')).toHaveCount(0);                   // nothing under a rule while scoped
-    for (const gone of ['Pipeline', 'Customers', 'Analytics', 'Home', 'Settings']) await expect(page.locator('#dds-shell .dds-nav')).not.toContainText(gone);
+    await expect(items).toHaveText(['Home', 'Website', 'Customer details', 'Project', 'Messages', 'Files']);
+    await expect(page.locator('#dds-shell .dds-nav .dds-util .sec')).toHaveCount(0);              // no place under a rule while scoped…
+    await expect(page.locator('#dds-shell .dds-nav .dds-util #dds-ask')).toHaveCount(1);          // …only Ask for help (builder item 799)
+    for (const gone of ['Pipeline', 'Customers', 'Analytics', 'Studio home', 'Settings', 'Overview', 'Record']) await expect(page.locator('#dds-shell .dds-nav')).not.toContainText(gone);
     // every item carries the client
     expect(await items.locator('> a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual([
       `/today.html?client=${CLIENT}`, `/presence.html?client=${CLIENT}`, `/crm.html?client=${CLIENT}`,
@@ -222,12 +227,12 @@ test.describe('App shell', () => {
     } else {
       // the bottom bar follows the client's list too
       const mbar = page.locator('#dds-mbar');
-      await expect(mbar.locator('a').first()).toHaveText('Overview');
+      await expect(mbar.locator('a').first()).toHaveText('Home');
       await expect(mbar.locator('a').first()).toHaveAttribute('href', `/today.html?client=${CLIENT}`);
-      await expect(mbar.locator('a[data-mbar="website"]')).toHaveAttribute('href', `/presence.html?client=${CLIENT}`);   // item 165: their website, on the bar
       await expect(mbar.locator('a[href^="/inbox"]')).toContainText('Messages');
       await mbar.locator('#dds-mbar-menu').click();
-      await expect(page.locator('#dds-drawer .g a')).toHaveText(['Overview', 'Website', 'Record', 'Project', 'Messages', 'Files']);
+      await expect(page.locator('#dds-drawer a.tile')).toHaveText(['Home', 'Website', 'Customer details', 'Project', 'Messages', 'Files']);
+      await expect(page.locator('#dds-drawer a.tile', { hasText: 'Website' })).toHaveAttribute('href', `/presence.html?client=${CLIENT}`);   // their website, one tap in Menu
     }
     // ⌘K still reaches the studio-wide places
     await page.keyboard.press('Control+k');

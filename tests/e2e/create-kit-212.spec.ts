@@ -96,7 +96,7 @@ const dlg = (page: Page) => page.locator('dialog#dds-cr');
 const opener = (page: Page) => page.locator(isPhone(page) ? '#dds-mbar-create' : '#dds-create');
 async function openForm(page: Page, label: string) {
   await opener(page).click();
-  await expect(dlg(page).locator('.cr-item')).toHaveCount(9);
+  await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
   await dlg(page).locator('.cr-item', { hasText: label }).click();
   await expect(dlg(page).locator('#dds-cr-title')).toHaveText(label);
 }
@@ -252,7 +252,7 @@ test.describe('+ Create: who gets it, and how it loads', () => {
     await expect(dlg(page)).toHaveCount(0);
     await page.unroute('**/create.js');
     await opener(page).click();
-    await expect(dlg(page).locator('.cr-item')).toHaveCount(9);
+    await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
   });
 
   test('every #create:<kind> link opens its own form once and clears the address', async ({ page }) => {
@@ -391,7 +391,7 @@ test.describe('+ Create: the screen it lands on', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.reload();
     await opener(page).click();
-    await expect(dlg(page).locator('.cr-item')).toHaveCount(9);
+    await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
     expect(await moves()).toBe(false);                                                  // the menu or sheet doesn't move
     await dlg(page).locator('.cr-item', { hasText: 'Log a call' }).click();
     await expect(dlg(page).locator('#dds-cr-title')).toHaveText('Log a call');
