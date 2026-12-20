@@ -44,7 +44,7 @@ export function scratchOnly(api) {
 
 // Ids made from a kind and a number, so the rows can point at each other without reading
 // anything back, and every run makes the same ones.
-const KIND = { client: 1, site: 2, contact: 3, deal: 4, invoice: 5, request: 6, message: 7, task: 8, form: 9, event: 10, agency: 11 };
+const KIND = { client: 1, site: 2, contact: 3, deal: 4, invoice: 5, request: 6, message: 7, task: 8, form: 9, event: 10, agency: 11, project: 12, link: 13 };
 export const idOf = (kind, n) => `10000000-0000-4000-8000-${String(KIND[kind]).padStart(2, '0')}${String(n).padStart(10, '0')}`;
 
 /** The same "random" numbers on every run (mulberry32). */
@@ -85,12 +85,14 @@ export function plan({ sites, customers, now }) {
     presence_identity: [{ site_id: studio.site.id, business_name: owner.name }, ...businesses.map((b) => b.identity)],
     presence_agency_clients: businesses.map((b) => b.link),
     presence_contacts: [], presence_deals: [], presence_deal_events: [], presence_invoices: [],
-    presence_deal_tasks: [], presence_form_submissions: [], presence_support_requests: [], presence_support_messages: [],
+    presence_deal_tasks: [], presence_form_submissions: [], presence_projects: [], presence_service_links: [],
+    presence_support_requests: [], presence_support_messages: [],
   };
   const S0 = studio.site.id;
   // One stage for each deal: most open, a quarter won, a tenth lost.
   const STAGES = ['lead', 'lead', 'lead', 'qualified', 'qualified', 'proposal', 'proposal', 'contract', 'won', 'won', 'won', 'lost'];
   let deals = 0, invoices = 0, number = 1000, tasks = 0;
+  const firstDeal = [];   // each client business's won deal, which its project and portal link come from
   for (let i = 1; i <= customers; i += 1) {
     const business = i <= sites ? businesses[i - 1] : null;   // the first ones run the client websites
     const since = 5 + r() * 700;
@@ -107,6 +109,7 @@ export function plan({ sites, customers, now }) {
       const opened = ago(Math.max(1, since - r() * 30));
       const won = stage === 'won';
       const dealId = idOf('deal', deals);
+      if (business && k === 0) firstDeal[i - 1] = dealId;
       rows.presence_deals.push({
         id: dealId, site_id: S0, contact_id: idOf('contact', i), title: `${pick(['Website', 'Redesign', 'Monthly care', 'Booking site', 'Shop'])} for Customer ${i}`,
         stage, expected_value_cents: value, expected_close: ymd(opened + (20 + r() * 60) * DAY), created_at: iso(opened), updated_at: iso(past(opened + r() * 10 * DAY)),
@@ -139,26 +142,32 @@ export function plan({ sites, customers, now }) {
       rows.presence_form_submissions.push({ id: idOf('form', rows.presence_form_submissions.length + 1), site_id: S0, form_kind: 'contact', name: `Customer ${i}`, email: `customer-${i}@load-rehearsal.test`, message: 'I would like a new website.', status: r() < 0.3 ? 'new' : 'read', created_at: iso(ago(r() * 90)) });
     }
   }
-  // Each client writes to the studio from their portal: three requests, each with a reply or two.
+  // Each client business has its project with the studio and the link its portal opens through
+  // (what the studio's Customers list reads), and writes to the studio from the portal: three
+  // requests, each with a reply or two, kept on the studio's own site as the portal keeps them
+  // (routes/client_delivery.ts).
   let reqs = 0, msgs = 0;
-  for (const b of businesses) {
+  businesses.forEach((b, n) => {
+    const projectId = idOf('project', n + 1);
+    rows.presence_projects.push({ id: projectId, site_id: S0, client_id: b.client.id, deal_id: firstDeal[n] || null, name: `Website for ${b.client.name}`, status: r() < 0.7 ? 'active' : 'complete' });
+    rows.presence_service_links.push({ id: idOf('link', n + 1), agency_site_id: S0, project_id: projectId, customer_client_id: b.client.id, customer_site_id: b.site.id, deal_id: firstDeal[n] || null, status: 'active' });
     for (let k = 0; k < 3; k += 1) {
       reqs += 1;
       const opened = ago(r() * 60), open = k === 0;
-      rows.presence_support_requests.push({ id: idOf('request', reqs), site_id: b.site.id, client_id: b.client.id, subject: pick(['Change our hours', 'New photos', 'A question about the invoice']), body: 'Could you help with this?', status: open ? 'open' : 'resolved', requester: b.client.email, requester_kind: 'client', created_at: iso(opened) });
+      rows.presence_support_requests.push({ id: idOf('request', reqs), site_id: S0, project_id: projectId, client_id: b.client.id, subject: pick(['Change our hours', 'New photos', 'A question about the invoice']), body: 'Could you help with this?', status: open ? 'open' : 'resolved', requester: b.client.email, requester_kind: 'client', created_at: iso(opened) });
       for (let m = 0; m < (open ? 1 : 3); m += 1) {
         msgs += 1;
-        rows.presence_support_messages.push({ id: idOf('message', msgs), site_id: b.site.id, request_id: idOf('request', reqs), body: m % 2 ? 'Done, have a look.' : 'Thank you!', author: m % 2 ? owner.email : b.client.email, author_kind: m % 2 ? 'studio' : 'client', created_at: iso(past(opened + m * 3600_000)) });
+        rows.presence_support_messages.push({ id: idOf('message', msgs), site_id: S0, request_id: idOf('request', reqs), body: m % 2 ? 'Done, have a look.' : 'Thank you!', author: m % 2 ? owner.email : b.client.email, author_kind: m % 2 ? 'studio' : 'client', created_at: iso(past(opened + m * 3600_000)) });
       }
     }
-  }
+  });
   return { owner, agencyId, studioSite: S0, businesses: businesses.map((b) => ({ clientId: b.client.id, siteId: b.site.id })), rows };
 }
 
 /** The order rows go in: each after the rows it points at. */
 export const ORDER = ['presence_agencies', 'clients', 'presence_entitlements', 'presence_sites', 'presence_identity', 'presence_agency_clients',
   'presence_contacts', 'presence_deals', 'presence_deal_events', 'presence_deal_tasks', 'presence_invoices', 'presence_form_submissions',
-  'presence_support_requests', 'presence_support_messages'];
+  'presence_projects', 'presence_service_links', 'presence_support_requests', 'presence_support_messages'];
 
 /** What each page asks the server for when it opens, as the page asks it (agency.html, pipeline.html,
  *  invoices.html, crm.html). `today` is the studio's day the pages send. */
@@ -173,18 +182,36 @@ export function pageReads({ today, contactId }) {
   };
 }
 
+/** The chores of the 15-minute chain, in the order routes/system.ts runs them. Pure. */
+export function chainOrder(systemTs) {
+  return [...String(systemTs).matchAll(/await step\('([a-z_0-9]+)'/g)].map((m) => m[1]);
+}
+
+/** What one run of the chain wrote about itself: done or stopped part way, and where. Pure. */
+export function readTick(row, order) {
+  const progress = row?.result?.progress && typeof row.result.progress === 'object' ? row.result.progress : {};
+  const recorded = order.filter((name) => name in progress);
+  const failed = Object.entries(progress).filter(([, v]) => v && typeof v === 'object' && (v.ok === false || v.threw)).map(([k]) => k);
+  const last = recorded.at(-1) || '';
+  const next = order[last ? order.indexOf(last) + 1 : 0] || '';
+  return {
+    status: String(row?.status || ''), ms: row?.started_at && row?.finished_at ? Date.parse(row.finished_at) - Date.parse(row.started_at) : null,
+    recorded: recorded.length, of: order.length, last, next: row?.status === 'running' ? next : '', failed, issues: String(row?.last_error || '').slice(0, 300),
+  };
+}
+
 // ── Talking to the scratch database and its servers ───────────────────────────────────────
 
 function http(io, base) {
   return async (path, init = {}) => {
     const t0 = io.now();
-    let status = 0, body = null, bytes = 0, text = '';
+    let status = 0, body = null, bytes = 0, text = '', headers = null;
     try {
       const r = await io.fetch(`${base}${path}`, init);
-      status = r.status; text = await r.text(); bytes = text.length;
+      status = r.status; headers = r.headers; text = await r.text(); bytes = text.length;
       try { body = text ? JSON.parse(text) : null; } catch { body = null; }
     } catch (e) { text = String(e?.message || e); }
-    return { status, body, bytes, ms: Math.round(io.now() - t0), text };
+    return { status, body, bytes, ms: Math.round(io.now() - t0), text, headers };
   };
 }
 
@@ -287,22 +314,26 @@ export async function time(env, io, state) {
     pages[page] = { reads, whole: { ...summarize(opened.map((x) => x.ms)), allOk: opened.every((x) => x.ok) } };
   }
 
-  // The 15-minute chores: the scheduler's own call (POST /system/run), twice. The first run of the
-  // day also does every hourly and daily chore; the second does only the every-run ones.
+  // The 15-minute chores: the scheduler's own call (POST /system/run). The first run of a day also
+  // does every hourly and daily chore; the next does only the every-run ones. Then every chore is
+  // made due again, as at the start of a day, and the first run is tried once more, so a result
+  // that repeats is told from a one-time start-up.
+  const svc = { apikey: env.SCRATCH_SERVICE_KEY, Authorization: `Bearer ${env.SCRATCH_SERVICE_KEY}` };
+  const order = chainOrder(io.readSystem());
   const chores = [];
-  for (const which of ['first run of the day', 'the next run']) {
+  const runChain = async (which) => {
     const r = await call('/functions/v1/presence/system/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: SECRET }) });
     const progress = r.body?.data && typeof r.body.data === 'object' ? r.body.data : {};
-    chores.push({ which, status: r.status, ms: r.ms, error: r.status >= 400 ? String(r.body?.error || r.text).slice(0, 160) : '', sweeps: Object.keys(progress).length });
-  }
-  // What the chain wrote down about itself, as Settings, Health reads it.
-  const svc = { apikey: env.SCRATCH_SERVICE_KEY, Authorization: `Bearer ${env.SCRATCH_SERVICE_KEY}` };
-  const runs = await call('/rest/v1/presence_scheduled_runs?run_type=eq.tick&select=status,started_at,finished_at,last_error,result&order=created_at.asc', { headers: svc });
-  const ticks = Array.isArray(runs.body) ? runs.body.map((x) => ({
-    status: x.status, ms: x.started_at && x.finished_at ? Date.parse(x.finished_at) - Date.parse(x.started_at) : null,
-    failed: Object.entries(x.result?.progress || {}).filter(([, v]) => v && typeof v === 'object' && (v.ok === false || v.threw)).map(([k]) => k),
-    issues: String(x.last_error || '').slice(0, 300),
-  })) : [];
+    const code = r.headers && typeof r.headers.get === 'function' ? (r.headers.get('sb-error-code') || '') : '';
+    const rows = await call('/rest/v1/presence_scheduled_runs?run_type=eq.tick&select=status,started_at,finished_at,last_error,result&order=created_at.desc&limit=1', { headers: svc });
+    const tick = Array.isArray(rows.body) && rows.body[0] ? readTick(rows.body[0], order) : null;
+    chores.push({ which, status: r.status, ms: r.ms, error: r.status >= 400 ? String(r.body?.error || r.body?.msg || r.body?.message || r.text).slice(0, 160) : '', code, sweeps: Object.keys(progress).length, tick });
+  };
+  await runChain('first run of the day');
+  await runChain('the next run');
+  const reset = await call('/rest/v1/presence_chore_runs?chore=not.is.null', { method: 'PATCH', headers: { ...svc, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ claimed_slot: null, claimed_at: null, finished_slot: null, finished_at: null }) });
+  if (reset.status < 300) await runChain('first run of the day, again');
+  const ticks = chores.map((c) => c.tick).filter(Boolean);
   return { at: iso(io.clock()), today, sites: state.sites, customers: state.customers, counts: state.counts, seedMs: state.seedMs, repeats, pages, chores, ticks };
 }
 
@@ -332,9 +363,15 @@ export function reportMarkdown(res) {
     for (const [path, r] of Object.entries(p.reads)) out.push(`| ${page}: ${path === 'board' ? 'the board, open deals 100 at a time' : path.split('?')[0]} | ${sec(r.first)} | ${sec(r.p50)} | ${sec(r.max)} | ${r.kb} kB | ${r.calls}${r.rows !== null && r.rows !== undefined ? `, ${r.rows} deals` : ''} |`);
   }
   out.push('');
-  out.push('| The 15-minute chores | Took | Answer | Chores in it |');
+  out.push('| The 15-minute chores | Took | Answer | What it wrote about itself |');
   out.push('|---|---|---|---|');
-  for (const ch of res.chores) out.push(`| ${ch.which} | ${sec(ch.ms)} | ${ch.status}${ch.error ? `, ${ch.error}` : ''} | ${ch.sweeps} |`);
+  for (const ch of res.chores) {
+    const t = ch.tick;
+    const said = !t ? 'nothing' : t.status === 'running'
+      ? `stopped part way: ${t.recorded} of ${t.of} chores recorded, the last ${t.last || 'none'}, the next ${t.next || 'unknown'}`
+      : `${t.status}, ${t.recorded} of ${t.of} chores recorded${t.ms !== null ? ` in ${sec(t.ms)}` : ''}`;
+    out.push(`| ${ch.which} | ${sec(ch.ms)} | ${ch.status}${ch.code ? ` ${ch.code}` : ''}${ch.error ? `, ${ch.error}` : ''} | ${said} |`);
+  }
   const failed = [...new Set((res.ticks || []).flatMap((x) => x.failed))];
   const issues = [...new Set((res.ticks || []).map((x) => x.issues).filter(Boolean))];
   out.push('');
@@ -349,7 +386,7 @@ if (import.meta.main) {
   const env = Deno.env.toObject();
   const io = {
     fetch: (...a) => fetch(...a), now: () => performance.now(), clock: () => Date.now(), uuid: () => crypto.randomUUID(),
-    log: (s) => console.log(s),
+    log: (s) => console.log(s), readSystem: () => Deno.readTextFileSync(new URL('../supabase/functions/presence/routes/system.ts', import.meta.url)),
   };
   const stateFile = env.LOAD_STATE || 'load-state.json', out = env.LOAD_OUT || 'load-rehearsal';
   try {

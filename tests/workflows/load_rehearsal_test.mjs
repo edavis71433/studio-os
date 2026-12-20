@@ -6,7 +6,7 @@
 // no secret and refuses any address but its own machine's; the made-up data points at itself and
 // is the same on every run; what it times is what the pages ask for; and a whole seed and timing
 // pass, run against a stand-in database and server in this process, asks what it should.
-import { DEFAULTS, setting, scratchOnly, plan, ORDER, idOf, pageReads, seed, time, reportMarkdown } from '../../scripts/load-rehearsal.mjs';
+import { DEFAULTS, setting, scratchOnly, plan, ORDER, idOf, pageReads, seed, time, reportMarkdown, chainOrder, readTick } from '../../scripts/load-rehearsal.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
@@ -52,6 +52,8 @@ ok('deals at every stage, at least one a customer', R.presence_deals.length >= 5
 const inv = R.presence_invoices;
 ok('invoices paid, open, void and written but not sent', inv.length >= 300 && ['paid', 'open', 'void'].every((s) => inv.some((i) => i.status === s)) && inv.some((i) => i.status === 'open' && !i.first_sent_at) && inv.some((i) => i.status === 'open' && i.first_sent_at && i.due_date < '2026-12-19'), `${inv.length}`);
 ok('to-dos, enquiries, and three conversations from each client with replies', R.presence_deal_tasks.length > 50 && R.presence_form_submissions.length > 50 && R.presence_support_requests.length === 150 && R.presence_support_messages.length > 150);
+ok('each client business has its project and the link its portal opens through, on the studio\'s own site', R.presence_projects.length === 50 && R.presence_service_links.length === 50 && R.presence_service_links.every((l) => l.agency_site_id === P.studioSite && ids('presence_projects').has(l.project_id) && ids('clients').has(l.customer_client_id) && ids('presence_sites').has(l.customer_site_id) && ids('presence_deals').has(l.deal_id)));
+ok('the clients\' messages are kept on the studio\'s own site under their project, as the portal keeps them', R.presence_support_requests.every((q) => q.site_id === P.studioSite && ids('presence_projects').has(q.project_id)) && R.presence_support_messages.every((m) => m.site_id === P.studioSite));
 const every = (t, col, target) => R[t].every((x) => x[col] === null || x[col] === undefined || ids(target).has(x[col]));
 ok('every row points at rows that are there', every('presence_deals', 'contact_id', 'presence_contacts') && every('presence_invoices', 'deal_id', 'presence_deals') && every('presence_deal_events', 'deal_id', 'presence_deals')
   && every('presence_deal_tasks', 'deal_id', 'presence_deals') && every('presence_support_messages', 'request_id', 'presence_support_requests') && every('presence_support_requests', 'site_id', 'presence_sites')
@@ -75,25 +77,35 @@ ok('Pipeline\'s board reads open deals 100 at a time, as pipeline.html does', /c
 
 // ── A whole pass against a stand-in database and server, in this process ──────────────────
 const API = 'http://127.0.0.1:24321';
+const SYSTEM = read('supabase/functions/presence/routes/system.ts');
+const CHAIN = chainOrder(SYSTEM);
+ok('reads the chain of chores in the order the server runs them', CHAIN[0] === 'stale_runs' && CHAIN[1] === 'cycle' && CHAIN.length >= 40 && CHAIN.includes('invoice_nudges'), CHAIN.slice(0, 4).join());
 function standIn() {
   const calls = [], tables = {}, page = (n) => Array.from({ length: n }, (_, i) => ({ id: `d${i}` }));
-  let ticks = 0;
+  let ticks = 0, resets = 0;
+  // the first run is ended by the server part way, as the first rehearsal on GitHub saw (Dec 20, 05:20 UTC)
+  const TICKS = [
+    { status: 'running', started_at: '2026-12-19T18:00:00Z', finished_at: null, last_error: '', result: { progress: { stale_runs: {}, cycle: { ok: true } } } },
+    { status: 'done', started_at: '2026-12-19T18:01:00Z', finished_at: '2026-12-19T18:01:04Z', last_error: '', result: { progress: { stale_runs: {}, cycle: {}, invoice_nudges: { ok: false } } } },
+    { status: 'done', started_at: '2026-12-19T18:02:00Z', finished_at: '2026-12-19T18:02:20Z', last_error: 'invoice_nudges: no', result: { progress: Object.fromEntries(CHAIN.map((c) => [c, {}])) } },
+  ];
   const fetch = async (url, init = {}) => {
     const u = new URL(String(url)), method = (init.method || 'GET').toUpperCase(), body = typeof init.body === 'string' ? init.body : '';
     calls.push({ url: String(url), method, headers: Object.fromEntries(new Headers(init.headers || {})), body });
     if (u.origin !== API) return new Response('nope', { status: 599 });
     const j = (s, b) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json' } });
-    if (u.pathname.startsWith('/rest/v1/presence_scheduled_runs')) return j(200, [{ status: 'done', started_at: '2026-12-19T18:00:00Z', finished_at: '2026-12-19T18:00:20Z', last_error: '', result: { progress: { cycle: { ok: true }, invoice_nudges: { ok: false } } } }, { status: 'done', started_at: '2026-12-19T18:01:00Z', finished_at: '2026-12-19T18:01:04Z', last_error: '', result: { progress: {} } }]);
+    if (u.pathname === '/rest/v1/presence_chore_runs' && method === 'PATCH') { resets += 1; return new Response(null, { status: 204 }); }
+    if (u.pathname.startsWith('/rest/v1/presence_scheduled_runs')) return j(200, [TICKS[Math.max(0, ticks - 1)]]);
     if (u.pathname.startsWith('/rest/v1/')) { const t = u.pathname.slice(9); const rows = JSON.parse(body || '[]'); tables[t] = (tables[t] || 0) + (Array.isArray(rows) ? rows.length : 1); return new Response(null, { status: 201 }); }
     if (u.pathname === '/auth/v1/admin/users') return j(200, { id: '20000000-0000-4000-8000-000000000001' });
     if (u.pathname === '/auth/v1/token') return j(200, { access_token: 'scratch.jwt' });
-    if (u.pathname === '/functions/v1/presence/system/run') { ticks += 1; return j(200, { data: { cycle: {}, invoice_nudges: {} } }); }
+    if (u.pathname === '/functions/v1/presence/system/run') { ticks += 1; return ticks === 1 ? new Response('', { status: 503, headers: { 'sb-error-code': 'WORKER_RESOURCE_LIMIT' } }) : j(200, { data: { cycle: {}, invoice_nudges: {} } }); }
     if (u.pathname === '/functions/v1/presence/sales/deals' && u.searchParams.get('open') === '1') return j(200, { data: page(Number(u.searchParams.get('offset')) >= 300 ? 42 : 100) });
     if (u.pathname.startsWith('/functions/v1/presence/')) return j(200, { data: {} });
     return j(404, {});
   };
   let t = 0;
-  return { calls, tables, ticks: () => ticks, io: { fetch, now: () => (t += 7), clock: () => NOW, uuid: () => 'fixed-uuid', log: () => {} } };
+  return { calls, tables, ticks: () => ticks, resets: () => resets, io: { fetch, now: () => (t += 7), clock: () => NOW, uuid: () => 'fixed-uuid', log: () => {}, readSystem: () => SYSTEM } };
 }
 const ENV = { SCRATCH_API: API, SCRATCH_ANON_KEY: 'scratch-anon', SCRATCH_SERVICE_KEY: 'scratch-service', SCRATCH_SCHEDULER_SECRET: 'scratch-secret', LOAD_SITES: '50', LOAD_CUSTOMERS: '500', LOAD_REPEATS: '3' };
 const s = standIn();
@@ -108,10 +120,16 @@ const timed = s.calls.slice(before);
 ok('it signs the made-up owner in, and asks as the pages do: the public key and the sign-in', timed[0].url === `${API}/auth/v1/token?grant_type=password` && timed.filter((c) => c.url.includes('/functions/v1/presence/') && !c.url.endsWith('/system/run')).every((c) => c.headers.authorization === 'Bearer scratch-anon' && c.headers['x-dds-user-jwt'] === 'scratch.jwt'));
 ok('each read runs three times on its own and three times with its page', Object.entries(READS).every(([page, paths]) => paths.every((p) => p === 'board' || timed.filter((c) => c.url === `${API}/functions/v1/presence${p}`).length === 6)) && Object.keys(res.pages).length === 5);
 ok('the board keeps reading until a page comes back short: 4 calls for 342 open deals', res.pages.Pipeline.reads.board.calls === 4 && res.pages.Pipeline.reads.board.rows === 342);
-ok('the chores run twice, through the scheduler\'s own call, the secret in the body and never in the address', s.ticks() === 2 && timed.filter((c) => c.url.endsWith('/system/run')).every((c) => JSON.parse(c.body).secret === 'scratch-secret' && !c.url.includes('secret')));
-ok('…and what the chain wrote down is read back, naming a chore that failed', res.ticks.length === 2 && res.ticks[0].ms === 20000 && res.ticks[0].failed.includes('invoice_nudges'));
+ok('the chores run three times through the scheduler\'s own call, the secret in the body and never in the address', s.ticks() === 3 && timed.filter((c) => c.url.endsWith('/system/run')).every((c) => JSON.parse(c.body).secret === 'scratch-secret' && !c.url.includes('secret')));
+{
+  const runs = timed.map((c, i) => [c, i]).filter(([c]) => c.url.endsWith('/system/run')).map(([, i]) => i);
+  const reset = timed.findIndex((c) => c.method === 'PATCH' && c.url.endsWith('/rest/v1/presence_chore_runs?chore=not.is.null'));
+  ok('…every chore is made due again between the second run and the third, and nothing is deleted', s.resets() === 1 && reset > runs[1] && reset < runs[2] && JSON.stringify(JSON.parse(timed[reset].body)) === JSON.stringify({ claimed_slot: null, claimed_at: null, finished_slot: null, finished_at: null }) && !timed.some((c) => c.method === 'DELETE'));
+}
+ok('a run the server ends part way is told apart, with where it stopped', res.chores[0].status === 503 && res.chores[0].code === 'WORKER_RESOURCE_LIMIT' && res.chores[0].tick.status === 'running' && res.chores[0].tick.last === 'cycle' && res.chores[0].tick.next === CHAIN[2]);
+ok('…and a run that finishes says how long it took and names a chore that failed', res.chores[1].tick.ms === 4000 && res.chores[1].tick.failed.includes('invoice_nudges') && res.chores[2].which === 'first run of the day, again' && res.chores[2].tick.recorded === CHAIN.length);
 const md = reportMarkdown(res);
-ok('the report says what was filled and how long each page and chore took, in plain words', md.startsWith('### Load rehearsal: 50 client websites and 500 customers') && md.includes('| Home |') && md.includes("| A client's page |") && md.includes('| first run of the day |') && md.includes('Chores that failed in these runs: invoice_nudges.'), md.slice(0, 400));
+ok('the report says what was filled and how long each page and chore took, in plain words', md.startsWith('### Load rehearsal: 50 client websites and 500 customers') && md.includes('| Home |') && md.includes("| A client's page |") && md.includes(`| first run of the day | 7 ms | 503 WORKER_RESOURCE_LIMIT | stopped part way: 2 of ${CHAIN.length} chores recorded, the last cycle, the next ${CHAIN[2]} |`) && md.includes('Chores that failed in these runs: invoice_nudges.'), md.slice(0, 2400));
 ok('…with no em-dash or arrow in it', !/[—→]/.test(md));
 let refused = '';
 try { await seed({ ...ENV, SCRATCH_API: 'https://qksstlqzbhesadrrofgn.supabase.co' }, standIn().io); } catch (e) { refused = e.message; }

@@ -125,9 +125,18 @@ say "Timing the pages and the chores"
 # ── 5. The database's side ───────────────────────────────────────────────────────
 size=$(psql_ -At -c "select pg_size_pretty(pg_database_size(current_database()))" 2>/dev/null || echo unknown)
 errors=$(grep -ciE 'error|threw|uncaught' "$LOG" || true)
+# What the server itself said when something went wrong: a limit it hit, a worker it ended, an error.
+# Made-up data only, so the lines are safe to show; the last 25, each cut to 300 characters.
+said=$(grep -iE 'error|threw|uncaught|limit|cpu|memory|cancel|terminat|boot|shutdown|isolate|wall ?clock|early drop' "$LOG" | tail -25 | cut -c1-300 || true)
 {
   echo
   echo "The scratch database held $size when the timing ended. The server's log has $errors lines that mention an error."
+  if [ -n "$said" ]; then
+    echo
+    echo "What the server logged about errors and limits:"
+    echo
+    printf '%s\n' "$said" | sed -E 's/^/    /'
+  fi
   if [ -n "$stats" ]; then
     echo
     echo "| The database's slowest statements while timing | Calls | Total | Each, usually |"
