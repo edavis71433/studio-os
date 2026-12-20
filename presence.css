@@ -333,6 +333,16 @@ button.hb-task:hover .t b{color:var(--plum)}
 .rit-next{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;margin-top:22px}
 .rit-next-h{flex:1 1 100%;margin:0;text-align:center;font-size:13px;font-weight:600;color:var(--ink-2)}
 .hb-left-ptr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:6px 0 10px}
+/* builder item 740: each service's place in the order (Move up, Move down, drag), and its "Can be booked online" tick */
+.dishrow{display:flex;align-items:center;gap:6px}
+.dishrow>.dish{flex:1 1 auto;min-width:0}
+.dishctl{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.dishgrip{appearance:none;-webkit-appearance:none;border:0;background:none;color:var(--ink-3);cursor:grab;padding:6px;border-radius:6px;touch-action:none;display:grid;place-items:center}
+.dishgrip:active{cursor:grabbing}
+.dishwrap.dragging{opacity:.6}
+.svc-book .chk{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+.svc-book .chk input{width:18px;height:18px;margin:0;accent-color:var(--plum)}
+@media (pointer:coarse){.dishgrip{min-width:44px;min-height:44px}.svc-book .chk{min-height:44px}}
 
 /* ── editorial primitives ── */
 h1.doc{font-family:var(--serif);font-weight:500;font-size:24px;letter-spacing:-.01em;margin-bottom:6px}

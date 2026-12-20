@@ -813,6 +813,7 @@ function go(view, early) {
   if (view === "history") { loadHistory(); hbLoadBoardExtras("history"); }
   if (view === "media") { loadMedia(); if (!TAB_ASKED.knowledge) { TAB_ASKED.knowledge = true; renderKnowledgeDocs(); } }
   if (view === "bookings") loadBookings();
+  if (view === "offerings") readSvcBook();   // builder item 740: which services can be booked online
   if (view === "reviews") loadReviews();
   if (view === "search") { loadSearch(); hbLoadBoardExtras("search"); mountSearchCard(); }
   if (view === "styles") paintStylesView();
@@ -1882,14 +1883,86 @@ function renderOfferings() {
     ns.appendChild(b);
   }
 }
+// ── Builder item 740: one services list ──
+// Each service can be ticked "Can be booked online" (PUT /offerings/:id/booking, migration 0633): Bookings then takes it
+// with its name, its order and its price, so it is typed once. A price in words ("From $95") stays on the site, and the
+// booking asks its number. The order is chosen here, by Move up and Move down or by dragging, and Bookings and the
+// booking form follow it. SVC_BOOK: undefined not read yet; null when bookings can't say (no 0633, or no bookings yet).
+let SVC_BOOK;
+const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
+const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim());
+async function readSvcBook() {
+  try {
+    const r = await api("GET", "/bookings/types");
+    const types = (r && r.data && Array.isArray(r.data.types)) ? r.data.types : null;
+    SVC_BOOK = types && types.some((t) => "offering_id" in t) ? new Map(types.filter((t) => t.offering_id).map((t) => [t.offering_id, t])) : (types && !types.length ? new Map() : null);
+  } catch (_) { SVC_BOOK = null; }
+  if ($("view-offerings") && $("view-offerings").classList.contains("on")) renderOfferings();
+}
+async function svcBook(o, want, ed) {
+  const min = +((ed && ed.querySelector("[data-book-min]")) || {}).value || 60;
+  const pv = ((ed && ed.querySelector("[data-book-price]")) || {}).value || "";
+  const p = parseFloat(String(pv).replace(/^\$/, ""));
+  const body = { bookable: want, duration_min: min, ...(want && !svcPlainPrice(o.price_text) && isFinite(p) && p >= 0 ? { price_cents: Math.round(p * 100) } : {}) };
+  try {
+    const r = await api("PUT", "/offerings/" + o.id + "/booking", body);
+    const t = r && r.data && r.data.type;
+    if (SVC_BOOK instanceof Map) { if (t) SVC_BOOK.set(o.id, t); else SVC_BOOK.delete(o.id); }
+    if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
+    else toast(`${o.name} can be booked online${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.`);
+    const tag = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .svc-booktag`); if (tag) tag.hidden = !want;
+    return true;
+  } catch (err) { toast(nice(err), true); return false; }
+}
+// the services of one section in the order shown, and a new order written as each one's place (only those that moved)
+async function svcReorder(cat, ids) {
+  const inCat = S.offerings.filter((x) => (x.category || VOCAB.label) === cat);
+  const slots = inCat.map((x) => x.sort_order).sort((a, b) => a - b);
+  const moved = [];
+  ids.forEach((id, i) => { const o = inCat.find((x) => x.id === id); const want = slots[i] != null ? slots[i] : i; if (o && o.sort_order !== want) { o.sort_order = want; moved.push(o); } });
+  S.offerings.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  renderOfferings();
+  try { for (const o of moved) await api("PATCH", `/offerings/${o.id}`, { sort_order: o.sort_order }); if (moved.length) scheduleChangesRefresh(); }
+  catch (err) { toast(nice(err), true); }
+}
+function svcMove(o, dir) {
+  const cat = o.category || VOCAB.label;
+  const ids = S.offerings.filter((x) => (x.category || VOCAB.label) === cat).map((x) => x.id);
+  const i = ids.indexOf(o.id), j = i + dir; if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  svcReorder(cat, ids).then(() => { const b = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] [data-move="${dir < 0 ? "up" : "down"}"]`); if (b && !b.disabled) b.focus(); else { const r = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish`); if (r) r.focus(); } });
+}
+// a drag by the handle: the row follows the finger or the mouse, and lands where it is let go, within its section
+function svcDrag(holder, o, e) {
+  const cat = o.category || VOCAB.label, wrap = holder.parentElement;
+  const rows = () => [...wrap.querySelectorAll("[data-offering]")].filter((h) => h.dataset.cat === cat);
+  holder.classList.add("dragging");
+  try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
+  const move = (ev) => {
+    const others = rows().filter((h) => h !== holder);
+    const after = others.find((h) => { const r = h.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+    if (after) wrap.insertBefore(holder, after); else if (others.length) others[others.length - 1].after(holder);
+  };
+  const up = () => {
+    e.target.removeEventListener("pointermove", move); e.target.removeEventListener("pointerup", up); e.target.removeEventListener("pointercancel", up);
+    holder.classList.remove("dragging");
+    svcReorder(cat, rows().map((h) => h.dataset.offering));
+  };
+  e.target.addEventListener("pointermove", move); e.target.addEventListener("pointerup", up); e.target.addEventListener("pointercancel", up);
+}
 function dishLine(o, wash) {
-  const holder = el("div");
+  const holder = el("div", "dishwrap");
   holder.dataset.offering = o.id;   // builder item 439: the publish sheet's Fix opens this one
+  holder.dataset.cat = o.category || VOCAB.label;
   const row = el("button", "dish" + (o.is_visible === false ? " offmenu" : "") + (wash.has(o.id) && o.is_visible !== false ? " washed" : ""));
   row.setAttribute("aria-label", `Edit ${o.name}`);
   const left = el("span");
   const nm = el("span", "dn", o.name);
   if (o.is_visible === false) nm.appendChild(Object.assign(el("span", "smalltag", VOCAB.offTag), { style: "margin-left:10px;text-decoration:none;display:inline-block" }));
+  // builder item 740: a service that can be booked online says so
+  const bt = SVC_BOOK instanceof Map ? SVC_BOOK.get(o.id) : null;
+  const tag = Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" }); tag.hidden = !(bt && bt.active !== false);
+  nm.appendChild(tag);
   left.appendChild(nm);
   if (o.description) left.appendChild(el("div", "dd", o.description));
   row.append(left, el("span", "lead"), el("span", "dp", o.price_text || "—"));
@@ -1898,7 +1971,18 @@ function dishLine(o, wash) {
     if (open) { open.remove(); return; }
     holder.appendChild(dishEditor(o));
   });
-  holder.appendChild(row);
+  const line = el("div", "dishrow"); line.appendChild(row);
+  // builder item 740: its place in the order, by Move up and Move down, or by dragging the handle
+  const sib = S.offerings.filter((x) => (x.category || VOCAB.label) === (o.category || VOCAB.label));
+  const at = sib.findIndex((x) => x.id === o.id);
+  const ctl = el("div", "ctl dishctl");
+  const grip = el("button", "dishgrip"); grip.type = "button"; grip.innerHTML = uiIcon("grip", 14); grip.setAttribute("aria-label", "Drag " + o.name + " to another place"); grip.title = "Drag to another place"; grip.tabIndex = -1;
+  grip.addEventListener("pointerdown", (e) => { e.preventDefault(); svcDrag(holder, o, e); });
+  const up = icoBtn("up", `Move ${o.name} up`, null, 14), dn = icoBtn("down", `Move ${o.name} down`, null, 14);
+  up.dataset.move = "up"; dn.dataset.move = "down"; up.disabled = at <= 0; dn.disabled = at < 0 || at >= sib.length - 1;
+  up.addEventListener("click", () => svcMove(o, -1)); dn.addEventListener("click", () => svcMove(o, +1));
+  ctl.append(grip, up, dn); line.appendChild(ctl);
+  holder.appendChild(line);
   return holder;
 }
 function dishEditor(o) {
@@ -1913,13 +1997,19 @@ function dishEditor(o) {
       <div class="field"><label>Section</label><input type="text" data-k="category" value="${esc(o.category)}" maxlength="60"></div>
       <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none">${o.media_id ? "Change photograph" : "Choose one"}</button></div>
     </div>${!o.media_id && (S.offerings || []).some((x) => x.id !== o.id && x.media_id && x.is_visible !== false) ? `
-    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}
+    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}${SVC_BOOK instanceof Map ? svcBookHtml(o) : ""}
     <div class="eacts">
       <button class="pillbtn" data-act="save">Done</button>
       <button class="textact" data-act="vis" style="background:none">${o.is_visible === false ? VOCAB.putBack : VOCAB.takeOff}</button>
       <span class="spacer"></span>
       <button class="danger" data-act="del" data-needs="delete">Remove for good</button>
     </div>`;
+  const bk = ed.querySelector("[data-book]");
+  if (bk) {
+    const more = ed.querySelector(".svc-book-more");
+    bk.addEventListener("change", async () => { bk.disabled = true; const done = await svcBook(o, bk.checked, ed); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked; bk.disabled = false; });
+    ed.querySelectorAll("[data-book-min],[data-book-price]").forEach((n) => n.addEventListener("change", () => { if (bk.checked) svcBook(o, true, ed); }));
+  }
   ed.querySelector('[data-act="photo"]').addEventListener("click", () => openPicker(async (mediaId) => {
     try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -1936,6 +2026,18 @@ function dishEditor(o) {
     catch (err) { toast(nice(err), true); }
   });
   return ed;
+}
+function svcBookHtml(o) {
+  const t = SVC_BOOK.get(o.id), on = !!(t && t.active !== false), min = (t && t.duration_min) || 60;
+  const opts = (SVC_MINUTES.includes(min) ? SVC_MINUTES : [...SVC_MINUTES, min].sort((a, b) => a - b)).map((m) => `<option value="${m}"${m === min ? " selected" : ""}>${m} minutes</option>`).join("");
+  return `
+    <div class="field svc-book"><label class="chk"><input type="checkbox" data-book${on ? " checked" : ""}> Can be booked online</label>
+      <div class="svc-book-more erow"${on ? "" : " hidden"}>
+        <div class="field" style="max-width:170px"><label>How long it takes</label><select data-book-min aria-label="How long ${esc(o.name)} takes">${opts}</select></div>
+        ${svcPlainPrice(o.price_text) ? "" : `<div class="field" style="max-width:170px"><label>Price to book online</label><input type="text" inputmode="decimal" data-book-price aria-label="Price to book ${esc(o.name)} online" value="${t && t.price_cents != null ? esc(String(t.price_cents / 100)) : ""}" placeholder="95"></div>`}
+      </div>
+      <p class="hint" style="margin:4px 0 0">Bookings takes it with this name${svcPlainPrice(o.price_text) ? " and price" : ", and the price here, since the one on your site is in words"}. Online booking itself is switched on in Bookings.</p>
+    </div>`;
 }
 function addDishLine(afterNode, cat) {
   if (listIsFull("offerings", shownCount(S.offerings), VOCAB.many)) return;   // builder item 527: said, never silently cut
@@ -4049,7 +4151,8 @@ function renderBookings(wrap, appts, more = 0) {
   c3.appendChild(list);
   // builder item 567: the services the site already lists, not yet bookable, offered with their words filled in
   const booked = new Set(BK.types.map((t) => String(t.name || "").trim().toLowerCase()));
-  const fromSite = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim() && !booked.has(String(o.name).trim().toLowerCase()));
+  const linked = new Set(BK.types.map((t) => t.offering_id).filter(Boolean));   // builder item 740
+  const fromSite = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim() && !linked.has(o.id) && !booked.has(String(o.name).trim().toLowerCase()));
   if (fromSite.length) c3.appendChild(bkFromSite(fromSite));
   c3.appendChild(bkServiceAdd());
   wrap.appendChild(c3);
@@ -4189,6 +4292,8 @@ function bkServiceRow(t) {
   const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
   info.appendChild(el("div", null, t.name)).style.cssText = "font-weight:600";
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
+  // builder item 740: one services list. Its name, price and order come from the service on the site's list
+  if (t.offering_id) { const on = el("div", "hint bk-on-list"); on.style.margin = "2px 0 0"; on.appendChild(document.createTextNode("On your services list: its name, a plain price and its order follow it there. ")); const a = el("button", "textact", "Open it"); a.type = "button"; a.addEventListener("click", () => go("offerings")); on.appendChild(a); info.appendChild(on); }
   const edit = el("button", null, "Edit"); edit.style.cssText = BK_BTN;
   const del = el("button", null, "Remove"); del.dataset.needs = "delete"; del.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 631: Cancel puts the row back as it was, with Edit to press again
@@ -4204,6 +4309,7 @@ function bkServiceRow(t) {
 function bkServiceForm(t, onCancel) {   // builder item 583: the name's example is "Consultation", not a salon's "Haircut" on every site
   const box = el("div"); box.className = "bk-sform"; box.style.cssText = "display:grid;gap:8px;padding:12px;border:1px solid var(--plum,#5b3fa0);border-radius:10px";
   const name = el("input"); name.type = "text"; name.placeholder = "Service name (e.g. Consultation)"; name.value = (t && t.name) || ""; name.style.cssText = BK_ICSS;
+  if (t && t.offering_id) { name.readOnly = true; name.title = "Its name follows your services list. Rename it there."; }   // builder item 740
   const dur = el("input"); dur.type = "number"; dur.min = 5; dur.max = 480; dur.placeholder = "Duration (minutes)"; dur.value = (t && t.duration_min) || 30; dur.style.cssText = BK_ICSS;
   const price = el("input"); price.type = "text"; price.placeholder = "Price (optional) — e.g. 40"; price.value = (t && t.price_cents != null) ? (t.price_cents / 100) : ""; price.style.cssText = BK_ICSS;
   const desc = el("input"); desc.type = "text"; desc.placeholder = "Short description (optional)"; desc.value = (t && t.description) || ""; desc.style.cssText = BK_ICSS;
@@ -4239,7 +4345,7 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
     if (!body.name) { toast("Give the service a name", true); return; }
     save.disabled = true;
     try {
-      if (t && t.id) await api("PATCH", "/bookings/types/" + t.id, body); else await api("POST", "/bookings/types", body);
+      if (t && t.id) await api("PATCH", "/bookings/types/" + t.id, body); else if (t && t.offering_id) await bkMakeBookable({ ...body, offering_id: t.offering_id }, true); else await api("POST", "/bookings/types", body);
       toast("Saved"); loadBookings();
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
@@ -4267,9 +4373,20 @@ function bkPriceCents(text) {
   return nums.length === 1 ? Math.round(parseFloat(nums[0]) * 100) : null;
 }
 function bkFromOffering(o) {
-  const t = { name: String(o.name || "").trim().slice(0, 120), duration_min: BK_DEFAULT_MIN, description: String(o.description || "").replace(/\s+/g, " ").trim().slice(0, 200) };
+  const t = { name: String(o.name || "").trim().slice(0, 120), duration_min: BK_DEFAULT_MIN, description: String(o.description || "").replace(/\s+/g, " ").trim().slice(0, 200), offering_id: o.id };   // builder item 740: one services list
   const cents = bkPriceCents(o.price_text); if (cents != null) t.price_cents = cents;
   return t;
+}
+// Builder item 740: a service of the site's own list made bookable through the one link (PUT /offerings/:id/booking), its
+// other booking settings saved on the booking service it gets; a database before 0633 makes a booking service as before
+async function bkMakeBookable(b, more) {
+  let r;
+  try { r = await api("PUT", "/offerings/" + b.offering_id + "/booking", { bookable: true, duration_min: b.duration_min || BK_DEFAULT_MIN, ...(b.price_cents != null ? { price_cents: b.price_cents } : {}) }); }
+  catch (err) { if (err && err.status === 503) { const { offering_id: _o, ...plain } = b; return api("POST", "/bookings/types", plain); } throw err; }
+  const id = r && r.data && r.data.type && r.data.type.id;
+  const { offering_id: _o, name: _n, duration_min: _d, price_cents: _p, ...rest } = b;
+  if (more && id && Object.keys(rest).some((k) => rest[k] !== "" && rest[k] != null)) await api("PATCH", "/bookings/types/" + id, { ...b, name: r.data.type.name, ...(r.data.type.price_cents != null && b.price_cents == null ? { price_cents: r.data.type.price_cents } : {}) });
+  return r;
 }
 function bkFromSite(offs) {
   const box = el("div"); box.id = "bkFromSite"; box.style.cssText = "display:grid;gap:8px;margin:0 0 12px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px";
@@ -4280,7 +4397,7 @@ function bkFromSite(offs) {
     all.addEventListener("click", async () => {
       all.disabled = true; all.textContent = "Adding…";
       let added = 0;
-      try { for (const o of offs) { await api("POST", "/bookings/types", bkFromOffering(o)); added++; } toast(added + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit."); }
+      try { for (const o of offs) { await bkMakeBookable(bkFromOffering(o)); added++; } toast(added + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit."); }
       catch (err) { toast((added ? added + " added, then: " : "") + nice(err), true); }
       loadBookings();
     });

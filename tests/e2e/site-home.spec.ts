@@ -457,8 +457,8 @@ test.describe('a watch-plan site', () => {
     await open(page);
     const note = page.locator('#ssNote');
     await expect(note).toContainText('Sample Bakery’s website lives somewhere else.');
-    await expect(note.getByRole('button', { name: 'Search and health' })).toBeVisible();
-    await note.getByRole('button', { name: 'Search and health' }).click();
+    await expect(note.getByRole('button', { name: 'Google and health' })).toBeVisible();
+    await note.getByRole('button', { name: 'Google and health' }).click();
     await expect(page.locator('#view-search')).toBeVisible();
   });
   test('the menu lists only what applies', async ({ page }) => {

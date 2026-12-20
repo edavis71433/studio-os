@@ -347,7 +347,7 @@ test.describe('hours set in one place (builder items 806 and 809)', () => {
   });
 
   test('Business details says online booking follows these hours', async ({ page }) => {
-    await mountEditor(page, { hash: '#business', api: bookings({ weekly: BIZ_WEEK, hours_from: 'business', business_weekly: BIZ_WEEK }) });
+    await mountEditor(page, { hash: '#business', api: bookings({ weekly: [[], [], [], [], [], [], []], hours_from: 'business', business_weekly: BIZ_WEEK }) });
     await expect(page.locator('#hoursBooking')).toHaveText('Online booking follows these hours.');
   });
 
@@ -358,7 +358,7 @@ test.describe('hours set in one place (builder items 806 and 809)', () => {
   });
 
   test('Bookings shows the business hours it follows, and the way to change them', async ({ page }) => {
-    await mountEditor(page, { hash: '#bookings', api: bookings({ weekly: BIZ_WEEK, hours_from: 'business', business_weekly: BIZ_WEEK }) });
+    await mountEditor(page, { hash: '#bookings', api: bookings({ weekly: [[], [], [], [], [], [], []], hours_from: 'business', business_weekly: BIZ_WEEK }) });
     const note = page.locator('#bkHoursCard .bk-biz-hours');
     await expect(note).toContainText('Monday to Friday, 9 AM to 5 PM. Bookings follow your business hours.');
     await note.getByRole('button', { name: 'Change them in Business details' }).click();
@@ -366,8 +366,74 @@ test.describe('hours set in one place (builder items 806 and 809)', () => {
   });
 
   test('By appointment, Bookings names the weekly hours it takes, kept in Business details', async ({ page }) => {
-    await mountEditor(page, { hash: '#bookings', site: {}, api: { ...bookings({ weekly: BIZ_WEEK, hours_from: 'business', business_weekly: BIZ_WEEK }),
+    await mountEditor(page, { hash: '#bookings', site: {}, api: { ...bookings({ weekly: [[], [], [], [], [], [], []], hours_from: 'business', business_weekly: BIZ_WEEK }),
       '/site': { data: { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'n1', last_published_at: null }, identity: { business_name: 'Ridge Bakery' }, location: { hours_mode: 'appointment' } } } } });
     await expect(page.locator('#bkHoursCard .bk-biz-hours')).toContainText('Your site shows By appointment. Bookings take the weekly hours saved in Business details: Monday to Friday, 9 AM to 5 PM.');
+  });
+});
+
+// ── One services list (builder item 740): a service of the site's own list ticked "Can be booked online", its order
+//    chosen once (Move up, Move down, drag), and Bookings following it ──
+const OFFS = [
+  { id: 'o1', name: 'Leak repair', category: 'Services', price_text: '$95', description: '', is_visible: true, sort_order: 0 },
+  { id: 'o2', name: 'Water heaters', category: 'Services', price_text: 'From $400', description: '', is_visible: true, sort_order: 1 },
+  { id: 'o3', name: 'Drain cleaning', category: 'Services', price_text: '$120', description: '', is_visible: true, sort_order: 2 },
+];
+const TYPES = { data: { types: [{ id: 't1', offering_id: 'o1', name: 'Leak repair', duration_min: 60, price_cents: 9500, active: true, sort_order: 0, price_text: '$95', description: '', pay_url: '', pay_host: '', deposit_cents: null, deposit_text: '' }] } };
+async function svcTab(page: Page, answer: (b: any, id: string) => unknown) {
+  const sent: Array<{ id: string; body: any }> = [];
+  const r = await mountEditor(page, { hash: '#offerings', api: { '/offerings': { data: OFFS.map((o) => ({ ...o })) }, '/bookings/types': TYPES } });
+  await page.route(/\/functions\/v1\/presence\/offerings\/[a-z0-9-]+\/booking$/, (route: Route) => {
+    const id = new URL(route.request().url()).pathname.split('/').slice(-2)[0], b = route.request().postDataJSON();
+    sent.push({ id, body: b });
+    return route.fulfill(json(answer(b, id)));
+  });
+  return { ...r, sent };
+}
+test.describe('one services list (builder item 740)', () => {
+  test('a service is ticked bookable on its own row: how long, and a price only when its price is in words', async ({ page }) => {
+    const { sent } = await svcTab(page, (b, id) => ({ data: { offering_id: id, type: { id: 't2', offering_id: id, name: 'Water heaters', duration_min: b.duration_min, price_cents: b.price_cents ?? null, active: true }, future: 0 } }));
+    await expect(page.locator('[data-offering="o1"] .svc-booktag')).toBeVisible();
+    await expect(page.locator('[data-offering="o2"] .svc-booktag')).toBeHidden();
+    await page.locator('[data-offering="o2"] .dish').click();
+    const ed = page.locator('[data-offering="o2"] .editor');
+    await expect(ed.getByLabel('Price to book Water heaters online')).toBeHidden();   // shown once ticked
+    await ed.getByText('Can be booked online').click();
+    await expect.poll(() => sent.at(-1)?.body).toEqual({ bookable: true, duration_min: 60 });
+    await ed.getByLabel('How long Water heaters takes').selectOption('90');
+    await expect.poll(() => sent.at(-1)?.body).toEqual({ bookable: true, duration_min: 90 });
+    await ed.getByLabel('Price to book Water heaters online').fill('400');
+    await ed.getByLabel('Price to book Water heaters online').press('Tab');
+    await expect.poll(() => sent.at(-1)?.body).toEqual({ bookable: true, duration_min: 90, price_cents: 40000 });
+    await expect(page.locator('[data-offering="o2"] .svc-booktag')).toBeVisible();
+    // a plain price is the booking's price: no price box for it
+    await page.locator('[data-offering="o3"] .dish').click();
+    await expect(page.locator('[data-offering="o3"] .editor [data-book-price]')).toHaveCount(0);
+  });
+
+  test('unticked, it says the bookings already made stay', async ({ page }) => {
+    await svcTab(page, (b, id) => ({ data: { offering_id: id, type: { id: 't1', offering_id: id, name: 'Leak repair', duration_min: 60, price_cents: 9500, active: false }, future: 2 } }));
+    await page.locator('[data-offering="o1"] .dish').click();
+    await page.locator('[data-offering="o1"] .editor').getByText('Can be booked online').click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Online booking is off for Leak repair. The 2 bookings already made stay.' }).first()).toBeVisible();
+  });
+
+  test('Move up and Move down choose the order, which Bookings follows', async ({ page }) => {
+    const { writes } = await svcTab(page, () => ({ data: {} }));
+    await page.getByRole('button', { name: 'Move Drain cleaning up' }).click();
+    await expect.poll(() => writes.filter((w) => w.method === 'PATCH').map((w) => [w.path, w.body.sort_order]).sort()).toEqual([['/offerings/o2', 2], ['/offerings/o3', 1]]);   // the two places that moved, in either order
+    expect(await page.locator('[data-offering] .dn').evaluateAll((ns) => ns.map((n) => (n.firstChild as Text).textContent))).toEqual(['Leak repair', 'Drain cleaning', 'Water heaters']);
+    await expect(page.getByRole('button', { name: 'Move Leak repair up' })).toBeDisabled();
+  });
+
+  test('Bookings: a service from the list says its name follows it there, and the list’s others are made bookable through the link', async ({ page }) => {
+    const { writes } = await mountEditor(page, { hash: '#bookings', api: { ...bookings({ weekly: [[], [], [], [], [], [], []], hours_from: 'business', business_weekly: BIZ_WEEK }), '/offerings': { data: OFFS }, '/bookings/types': TYPES } });
+    await page.route(/\/functions\/v1\/presence\/offerings\/[a-z0-9-]+\/booking$/, (route: Route) => route.fulfill(json({ data: { type: { id: 'tx', name: 'x', duration_min: 60, price_cents: null, active: true }, future: 0 } })));
+    await expect(page.locator('#view-bookings')).toContainText('On your services list: its name, a plain price and its order follow it there.');
+    const from = page.locator('#bkFromSite');
+    await expect(from).toContainText('Water heaters');
+    await expect(from).not.toContainText('Leak repair');   // already bookable, by its link
+    await from.getByRole('button', { name: 'Add them all at 60 minutes' }).click();
+    await expect.poll(() => writes.filter((w) => w.method === 'POST' && w.path === '/bookings/types').length).toBe(0);   // never a second, unlinked copy
   });
 });

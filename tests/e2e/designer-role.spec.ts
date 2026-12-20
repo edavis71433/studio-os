@@ -92,12 +92,12 @@ test.describe('A Designer on the website', () => {
     await ready(page);
     // the editor draws its tabs twice (the sidebar on a computer, the Sections sheet on a phone): count the visible ones
     const all = (label: string) => page.locator('.navitem', { hasText: new RegExp('^' + label + '$') });
-    for (const label of ['Search', 'Bookings', 'Reviews', 'Analytics', 'Domain & email', 'Connections', 'Sharing & access', 'See the client’s view']) {
+    for (const label of ['Google', 'Bookings', 'Reviews', 'Visitors', 'Domain & email', 'Connections', 'Sharing & access', 'See the client’s view']) {   // builder item 800's names
       expect(await all(label).count(), label + ' is drawn (and so hidden by the role, not missing)').toBeGreaterThan(0);
       for (const t of await all(label).all()) expect(await t.evaluate((n) => getComputedStyle(n).display), label + ' is gone').toBe('none');
     }
     // the website's tabs keep their place (on a phone they sit in the Sections sheet, so ask the role's rule, not the screen)
-    for (const label of ['Pages', 'Styles', 'Business details', 'Versions']) {
+    for (const label of ['Pages', 'Look', 'Business details', 'Versions']) {
       expect(await all(label).count(), label + ' is drawn').toBeGreaterThan(0);
       for (const t of await all(label).all()) expect(await t.evaluate((n) => n.matches('[data-needs]')), label + ' stays').toBe(false);
     }
