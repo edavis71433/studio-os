@@ -208,6 +208,24 @@ const itemOf = (nav, key) => nav.flatMap((s) => s.items.map((i) => ({ ...i, sect
     eq('S3: a CMS plan: the enquiry alone', await kinds('cms_only'), ['enquiry']);
     const sales = ['presence_contacts', 'presence_deals', 'presence_proposals', 'presence_estimates', 'presence_contracts', 'presence_invoices', 'presence_deal_tasks', 'presence_tasks', 'presence_projects', 'presence_service_links'];
     ok('S3: …and none of those areas is even read', sales.every((t) => !db.reads(t).length), sales.filter((t) => db.reads(t).length).join(', '));
+
+    // with PR 711: a teammate works on the studio's home with the seat their team role gives (lib/site_roles.ts
+    // homeSeatRole, principal.member via 'studio'); their menu, and so their search, follows that seat
+    const { homeSeatRole } = await import('../../supabase/functions/presence/lib/site_roles.ts');
+    const seatOf = (role) => ({ ...owner, member: { site_id: S, role, can_publish: false, via: 'studio' } });
+    const asSeat = async (who) => {
+      db.reset(world(null));
+      const r4 = await C.handleCrmSearch(new Request('https://fn.test/functions/v1/presence/crm/search?q=deposit'), 'jwt-owner', site, who, {});
+      return [...new Set(((await r4.json()).data?.results || []).map((x) => x.kind))].sort();
+    };
+    eq('S3, PR 711: an Account manager is Staff on the home', homeSeatRole('account_manager'), 'business_staff');
+    db.reset(world(null));   // the studio's own plan again (the check above left a CMS one)
+    eq('S3, PR 711: …whose menu, and so whose search, has every area, Sales included', await SA.searchAreasFor(seatOf(homeSeatRole('account_manager')), 'jwt-owner', site, true), every);
+    eq('S3, PR 711: …and finds the person, the deal, its proposal, the invoices and the enquiry', await asSeat(seatOf(homeSeatRole('account_manager'))), ['contact', 'deal', 'enquiry', 'invoice', 'proposal']);
+    db.reset(world(null));
+    eq('S3: a seat whose menu has no Sales (a Designer\'s, the website alone)', await SA.searchAreasFor(seatOf('designer'), 'jwt-owner', site, true), { people: false, websites: true, inbox: false, deals: false, money: false, projects: false, todos: false });
+    eq('S3: …finds no person, deal, document, invoice or enquiry', await asSeat(seatOf('designer')), []);
+    ok('S3: …and reads none of them', sales.every((t) => !db.reads(t).length) && !db.reads('presence_form_submissions').length, sales.concat('presence_form_submissions').filter((t) => db.reads(t).length).join(', '));
   }
 }
 
