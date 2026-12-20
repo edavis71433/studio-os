@@ -24,11 +24,12 @@ const quiet = async (fn) => { const e = console.error, w = console.warn, l = con
 
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001', AGENCY = 'cccccccc-0000-4000-8000-000000000001';
 const ADMIN = 'aaaaaaaa-0000-4000-8000-000000000002', DESIGNER = 'aaaaaaaa-0000-4000-8000-000000000003';   // review S7: a teammate of each reach
+const AM = 'aaaaaaaa-0000-4000-8000-000000000004', SUPPORT = 'aaaaaaaa-0000-4000-8000-000000000005';
 const SITE = '11111111-1111-4111-8111-111111111111', OWNER_CLIENT = 'c0000000-0000-4000-8000-000000000000';
 const hex = (n) => n.toString(16).padStart(12, '0');
 const id = (p, n) => `${p}-0000-4000-8000-${hex(n)}`;
 const ago = (min) => new Date(Date.parse(NOW) - min * 60_000).toISOString();
-const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' }, 'jwt-admin': { id: ADMIN, email: 'admin@studio.test' }, 'jwt-designer': { id: DESIGNER, email: 'pat@studio.test' } }, ownSite: { 'jwt-owner': SITE } });
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' }, 'jwt-admin': { id: ADMIN, email: 'admin@studio.test' }, 'jwt-designer': { id: DESIGNER, email: 'pat@studio.test' }, 'jwt-am': { id: AM, email: 'am@studio.test' }, 'jwt-support': { id: SUPPORT, email: 'help@studio.test' } }, ownSite: { 'jwt-owner': SITE } });
 
 // four customers, each with a site of theirs and a project on the studio's site
 const CUST = [
@@ -228,43 +229,62 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
 }
 
 // ═══ review of PR 719, S7: each person's own to-dos on Home; the studio's book only for the roles that reach it ═══
+// Reach (builder 783c): full = Owner, Admin, Account manager; website = Content strategist, Designer, Developer; none = Support,
+// Read only. The last two have no seat on the studio's home (lib/site_roles.ts homeSeatRole), so To-dos can't read the
+// studio's to-dos for them today: their Home and their week list none, theirs included, and nothing of the book.
 {
-  const T2 = id('7a000000', 2), T3 = id('7a000000', 3);
-  const team = [
-    { id: 'm1', agency_id: AGENCY, email: 'owner@studio.test', user_id: ME, role: 'owner', status: 'active', created_at: ago(99999) },
-    { id: 'm2', agency_id: AGENCY, email: 'admin@studio.test', user_id: ADMIN, role: 'admin', status: 'active', created_at: ago(99998) },
-    { id: 'm3', agency_id: AGENCY, email: 'pat@studio.test', user_id: DESIGNER, role: 'designer', status: 'active', created_at: ago(99997) },
-  ];
+  const T2 = id('7a000000', 2), T3 = id('7a000000', 3), T4 = id('7a000000', 4), T5 = id('7a000000', 5), T6 = id('7a000000', 6);
+  const EST = id('e5000000', 1), REC = id('4e000000', 9);
+  const mate = (mid, uid, email, role, n) => ({ id: mid, agency_id: AGENCY, email, user_id: uid, role, status: 'active', created_at: ago(99999 - n) });
+  const team = [mate('m1', ME, 'owner@studio.test', 'owner', 0), mate('m2', ADMIN, 'admin@studio.test', 'admin', 1), mate('m3', DESIGNER, 'pat@studio.test', 'designer', 2),
+    mate('m4', AM, 'am@studio.test', 'account_manager', 3), mate('m5', SUPPORT, 'help@studio.test', 'support', 4)];
   const task = (tid, who, title) => ({ id: tid, site_id: SITE, deal_id: D3, contact_id: null, client_id: null, title, due_date: TODAY, status: 'open', assigned_to: who, deleted_at: null, created_at: ago(60 * 24) });
-  // the studio's home on record (builder 783b): since 711 it is every teammate's own site
+  // the studio's home on record (builder 783b): since 711 it is every teammate's own site. This week's book: an estimate
+  // that runs out and a plan invoice that goes out.
   const teamWorld = () => world({ presence_agencies: [{ ...world().presence_agencies[0], home_site_id: SITE }], presence_agency_members: team,
-    presence_deal_tasks: [world().presence_deal_tasks[0], task(T2, ADMIN, 'Send the photos to the printer'), task(T3, ADMIN, 'Book the shoot')] });
+    presence_deal_tasks: [world().presence_deal_tasks[0], task(T2, ADMIN, 'Send the photos to the printer'), task(T3, ADMIN, 'Book the shoot'), task(T4, AM, 'Check the proofs'),
+      task(T5, SUPPORT, 'Answer the question about hours'), task(T6, DESIGNER, 'Send the homepage mockups')],
+    presence_estimates: [{ id: EST, site_id: SITE, deal_id: D3, title: 'Patio menu boards', subtotal_cents: 50000, status: 'sent', expires_at: '2026-12-22', deleted_at: null, created_at: ago(60 * 24 * 5) }],
+    presence_recurring_invoices: [{ id: REC, site_id: SITE, deal_id: D3, title: 'Monthly care', amount_cents: 15000, status: 'active', next_on: '2026-12-23', deleted_at: null, created_at: ago(60 * 24 * 40) }] });
   const as = (jwt, uid, email, role, mid) => ({ jwt, principal: { kind: 'client', userId: uid, email, jwt, requestId: 't' }, member: { ...member, member_id: mid, email, role, home_site_id: SITE } });
   const OWNER = as('jwt-owner', ME, 'owner@studio.test', 'owner', 'm1'), ADM = as('jwt-admin', ADMIN, 'admin@studio.test', 'admin', 'm2'), PAT = as('jwt-designer', DESIGNER, 'pat@studio.test', 'designer', 'm3');
+  const AMG = as('jwt-am', AM, 'am@studio.test', 'account_manager', 'm4'), SUP = as('jwt-support', SUPPORT, 'help@studio.test', 'support', 'm5');
   const callAs = (who, path) => quiet(async () => { const r = await A.handleAgency(new Request(`https://fn.test/functions/v1/presence${path}`, { headers: { 'x-dds-user-jwt': who.jwt } }), route(path), 'GET', who.member, who.principal, {}); return { status: r.status, body: await r.json().catch(() => null) }; });
+  const homeOf = async (who) => (await callAs(who, `/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data || {};
+  const weekOf = async (who) => (await callAs(who, `/agency/week?today=${TODAY}`)).body?.data || {};
   const keysOf = (d) => rowsOf(d).map((r) => r.key);
-  db.reset(teamWorld()); A.forgetKeptNeeds?.();
-  const own = (await callAs(OWNER, `/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data || {};
-  const adm = (await callAs(ADM, `/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data || {};
-  ok('S7: the owner’s Home lists their own to-do, not the Admin’s', keysOf(own).includes(`task:${T1}`) && !keysOf(own).some((k) => k === `task:${T2}` || k === `task:${T3}`), JSON.stringify(keysOf(own)));
-  ok('S7: an Admin’s Home lists their own to-dos, read as To-dos reads them, and not the owner’s', keysOf(adm).includes(`task:${T2}`) && keysOf(adm).includes(`task:${T3}`) && !keysOf(adm).includes(`task:${T1}`), JSON.stringify(keysOf(adm)));
-  const kO = A.keptStudioNeedsTotal(AGENCY, 'owner', ME), kA = A.keptStudioNeedsTotal(AGENCY, 'admin', ADMIN);
-  ok('S7: each one’s bell keeps their own total', !!kO && !!kA && kO.total === own.total && kA.total === adm.total && kA.total !== kO.total, JSON.stringify([kO, own.total, kA, adm.total]));
-  db.log.length = 0;
-  const pat = (await callAs(PAT, `/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data || {};
-  const patReads = db.log.filter((l) => l.method === 'GET').map((l) => decodeURIComponent(l.url));
-  ok('S7: a Designer’s Home lists no to-dos and no deals, invoices or next jobs of the studio’s', !rowsOf(pat).some((r) => ['task', 'unsent', 'deal', 'money'].includes(r.kind) || /^(task|ptask|unsent|next):/.test(String(r.key))), JSON.stringify(keysOf(pat)));
+  const itemsOf = (w) => (w.clients || []).flatMap((c) => c.items || []);
+  const TASKS = [T1, T2, T3, T4, T5, T6];
   // (lib/customer_names.ts reads which person each customer is from their deal, for every role, as on main: no deal's details)
   const book = (u) => u.includes(SITE) && (/presence_(deal_tasks|tasks|invoices|proposals|contracts|estimates|recurring_invoices)\?/.test(u) || (/presence_deals\?/.test(u) && /select=[^&]*\b(title|stage|next_step|expected_value_cents)\b/.test(u)));
-  ok('S7: …and reads none of them (to-dos, deals, invoices) from the studio’s home', !patReads.some(book), JSON.stringify(patReads.filter(book)));
-  ok('S7: …and doesn’t say some of it couldn’t be checked when nothing it reads failed', pat.partial === false, JSON.stringify({ partial: pat.partial }));
+  const reads = () => db.log.filter((l) => l.method === 'GET').map((l) => decodeURIComponent(l.url));
+  db.reset(teamWorld()); A.forgetKeptNeeds?.();
+  const own = await homeOf(OWNER), adm = await homeOf(ADM);
+  ok('S7: the owner’s Home lists their own to-do, not the Admin’s', keysOf(own).includes(`task:${T1}`) && !TASKS.filter((t) => t !== T1).some((t) => keysOf(own).includes(`task:${t}`)), JSON.stringify(keysOf(own)));
+  ok('S7: an Admin’s Home lists their own to-dos, read as To-dos reads them, and not the owner’s', keysOf(adm).includes(`task:${T2}`) && keysOf(adm).includes(`task:${T3}`) && ![T1, T4, T5, T6].some((t) => keysOf(adm).includes(`task:${t}`)), JSON.stringify(keysOf(adm)));
+  const kO = A.keptStudioNeedsTotal(AGENCY, 'owner', ME), kA = A.keptStudioNeedsTotal(AGENCY, 'admin', ADMIN);
+  ok('S7: each one’s bell keeps their own total', !!kO && !!kA && kO.total === own.total && kA.total === adm.total && kA.total !== kO.total, JSON.stringify([kO, own.total, kA, adm.total]));
+  // website and none: nothing of the book and no one's to-dos, on Home and in the week, and no false "couldn't be checked"
+  for (const [who, label, reach] of [[PAT, 'a Designer', 'website'], [SUP, 'a Support teammate', 'none']]) {
+    db.log.length = 0;
+    const h = await homeOf(who), hr = reads();
+    ok(`S7 (${reach}): ${label}’s Home lists no to-dos, theirs included, and no deals, invoices or next jobs of the studio’s`, !rowsOf(h).some((r) => ['task', 'unsent', 'deal', 'money'].includes(r.kind) || /^(task|ptask|unsent|next):/.test(String(r.key))), JSON.stringify(keysOf(h)));
+    ok(`S7 (${reach}): …and reads none of them from the studio’s home`, !hr.some(book), JSON.stringify(hr.filter(book)));
+    ok(`S7 (${reach}): …and doesn’t say some of it couldn’t be checked when nothing it reads failed`, h.partial === false, JSON.stringify({ partial: h.partial }));
+    db.log.length = 0;
+    const w = await weekOf(who), wr = reads();
+    ok(`S7 (${reach}): ${label}’s Plan my week reads none of the studio’s money, deals or to-dos (on main it read them all)`, !wr.some(book), JSON.stringify(wr.filter(book)));
+    ok(`S7 (${reach}): …and lists no to-dos and nothing of the book: no invoices, estimates or recurring invoices`, !itemsOf(w).some((it) => ['task', 'estimate', 'recurring', 'money', 'unsent', 'deal', 'invoice'].includes(String(it.kind))), JSON.stringify(itemsOf(w).map((it) => it.key)));
+    const me = (await callAs(who, '/agency/me')).body?.data || {};
+    ok(`S7 (${reach}): /agency/me says so, and To-dos says "on Home’s list" only where it is`, me.reach === reach, JSON.stringify(me.reach));
+  }
+  // full: the book as Home has it, and their own to-dos only
   db.log.length = 0;
-  const week = (await callAs(PAT, `/agency/week?today=${TODAY}`)).body?.data || {};
-  const weekReads = db.log.filter((l) => l.method === 'GET').map((l) => decodeURIComponent(l.url));
-  ok('S7: a Designer’s Plan my week reads none of the studio’s money, deals or to-dos (it read the home’s invoices and to-dos)', !weekReads.some(book), JSON.stringify(weekReads.filter(book)));
-  ok('S7: …and lists none of them', !(week.clients || []).some((c) => (c.items || []).some((it) => ['task', 'estimate', 'recurring', 'money', 'unsent', 'deal', 'invoice'].includes(String(it.kind)))), JSON.stringify((week.clients || []).flatMap((c) => (c.items || []).map((it) => it.key))));
-  const meO = (await callAs(OWNER, '/agency/me')).body?.data || {}, meP = (await callAs(PAT, '/agency/me')).body?.data || {};
-  ok('S7: /agency/me says how far each Home reaches, so To-dos says "on Home’s list" only where it is', meO.reach === 'full' && meP.reach === 'website', JSON.stringify([meO.reach, meP.reach]));
+  const amHome = await homeOf(AMG), amWeek = await weekOf(AMG), amItems = itemsOf(amWeek);
+  ok('S7 (full): an Account manager’s Plan my week has the studio’s book, as their Home reads it: the estimate that runs out and the plan invoice that goes out', amItems.some((it) => it.key === `estimate:${EST}`) && amItems.some((it) => it.key === `recurring:${REC}`) && reads().some((u) => /presence_invoices\?/.test(u) && u.includes(SITE)), JSON.stringify(amItems.map((it) => it.key)));
+  ok('S7 (full): …and their own to-do, on Home and in the week, and no one else’s', keysOf(amHome).includes(`task:${T4}`) && amItems.some((it) => it.key === `task:${T4}`) && ![T1, T2, T3, T5, T6].some((t) => keysOf(amHome).includes(`task:${t}`) || amItems.some((it) => it.key === `task:${t}`)), JSON.stringify({ home: keysOf(amHome), week: amItems.map((it) => it.key) }));
+  const meA = (await callAs(AMG, '/agency/me')).body?.data || {};
+  ok('S7 (full): /agency/me says full for an Account manager', meA.reach === 'full', JSON.stringify(meA.reach));
 }
 
 // ═══ round ten after 713: the rule's new jobs (they signed: a plan to set up, a deposit asked for), and its money first ═══

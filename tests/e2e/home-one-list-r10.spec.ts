@@ -264,6 +264,14 @@ test.describe('806: the other lists open Home’s or feed it', () => {
     await expect(page.locator('#onHome')).toContainText('Your overdue and due-today to-dos are on Home’s list too');
     await expect(page.locator('#onHome a')).toHaveAttribute('href', '/agency.html');
   });
+
+  // review of PR 719, S7: a role whose Home lists no to-dos (a Designer's Home reaches the website only) isn't told they're there
+  test('To-dos says nothing of Home’s list where Home lists no to-dos', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/agency/me': { data: { agency: 'Bright Studio', role: 'designer', reach: 'website', plan: 'agency', branding: {}, member_id: 'm3' } }, '/sales/tasks': { data: { items: [{ kind: 'deal_task', id: 't1', title: 'Call about the holiday hours', due: '2026-12-01', for: 'me', context: 'Your own to-do', href: '/todos.html', parent_id: null }], done: [], now: 1 } } } as never });
+    await page.goto('/todos.html');
+    await expect(page.getByText('Call about the holiday hours').first()).toBeVisible();
+    await expect(page.locator('#onHome')).toHaveCount(0);
+  });
 });
 
 test.describe('805: on a phone, nothing is cut off', () => {
