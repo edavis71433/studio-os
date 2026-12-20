@@ -9,6 +9,7 @@
 --   3. its presence_sites workspace row (no hosting attached — content/CRM/
 --      projects work immediately; hosting can be connected later)
 --   4. the agency + owner membership (unlocks the Studio portfolio + agency nav)
+--   5. the studio's home on record: its workspace (builder 783b; needs migration 0610)
 -- Safe to re-run. Run in the Supabase SQL editor (prod; harmless on staging).
 
 do $$
@@ -49,6 +50,9 @@ begin
   else
     update public.presence_agencies set status = 'active' where id = v_agency;
   end if;
+
+  -- 5. builder 783b: the workspace is the studio's home, on record (needs migration 0610 first)
+  update public.presence_agencies set home_site_id = v_site where id = v_agency and home_site_id is null;
 
   insert into public.presence_agency_members (agency_id, email, role, status)
   values (v_agency, lower(v_email), 'owner', 'active')

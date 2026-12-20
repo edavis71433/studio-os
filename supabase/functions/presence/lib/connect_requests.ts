@@ -28,7 +28,7 @@ export async function isCustomerOfStudio(studioSiteId: string, clientId: string)
   return rows(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=project_id&limit=1`)).length > 0;
 }
 
-export type PortfolioClaim = 'linked' | 'already' | 'owned_elsewhere' | 'failed';
+export type PortfolioClaim = 'linked' | 'already' | 'owned_elsewhere' | 'is_home' | 'failed';
 
 /** Put a site in an agency's portfolio. Insert-only: a site another agency
  *  already manages is never taken (the old merge-duplicates upsert overwrote
@@ -37,6 +37,13 @@ export type PortfolioClaim = 'linked' | 'already' | 'owned_elsewhere' | 'failed'
 export async function claimPortfolioSite(agencyId: string, siteId: string, ownerEmail: string, opts: { reactivate?: boolean; tags?: string[] } = {}): Promise<PortfolioClaim> {
   if (!UUID_RE.test(String(agencyId)) || !UUID_RE.test(String(siteId))) return 'failed';
   try {
+    // Builder 783b: a studio's home (its own website and back office, with every client's records) is never
+    // a client, of another studio or of its own: a studio that could open it as a client would read that
+    // book. Migration 0610 refuses it in the database too; a check that can't be read adds nothing.
+    const { studioOfHome } = await import('./studio_home.ts');
+    const home = await studioOfHome(siteId);
+    if (!home.ok) return 'failed';
+    if (home.studio) return 'is_home';
     const body: Record<string, unknown> = { site_id: siteId, agency_id: agencyId, status: 'active', owner_email: String(ownerEmail || '').toLowerCase().slice(0, 200) };
     if (opts.tags) body.tags = opts.tags;
     const ins = await svc('presence_agency_clients?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify(body) });

@@ -999,8 +999,9 @@ export async function handleMembersList(jwt: string, site: SiteRow, principal: P
   const owner = who ? { ...who, signed_in: signedIn === undefined ? null : signedIn !== null, me: !!principal.email && who.email === String(principal.email).toLowerCase() } : null;
   // builder item 220: each seat carries its role's sentence, and a Designer's publish switch
   return json({ data: members.map((m) => ({ ...m, role_words: SEAT_ROLE_WORDS[m.role as SiteRole] || m.role, role_sentence: SEAT_WORDS[m.role as SiteRole]?.sees || '', publish_words: publishWords(m, false) })), owner, studio, transfer: transferSummary(open.row, now), transfer_ready: !open.missing,
-    // builder 783a: the studio's own site says so (the sheet's warning), and is never handed over from here
-    can_transfer: home.home ? null : side, studio_home: home.home, studio_home_checked: home.checked }, 200, { ...cors, 'Cache-Control': 'no-store' });
+    // builder 783a: the studio's own site says so (the sheet's warning), and is never handed over from here;
+    // 783b (review of PR 709, 6): nor while that couldn't be checked
+    can_transfer: home.home || !home.checked ? null : side, studio_home: home.home, studio_home_checked: home.checked }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
 /** Builder 783a: on a studio's own site (lib/studio_home.ts: found from that studio's Owner row, never from
@@ -1011,10 +1012,11 @@ export async function handleMembersList(jwt: string, site: SiteRow, principal: P
 async function studioHomeGate(site: SiteRow, principal: Principal, cors: Record<string, string>, role?: unknown): Promise<Response | null> {
   const { studioHomeOf, isStudioOwner } = await import('../lib/studio_home.ts');
   const failed = () => json({ error: 'check_failed', message: 'We couldn’t check this site just now, so nothing changed. Try again in a moment.' }, 502, cors);
-  const h = await studioHomeOf(site);
+  const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
   if (!h.ok) return failed();
   if (!h.studio) return null;
-  const o = await isStudioOwner(h.studio.id, principal);
+  // 783b (review of PR 709, 5): platform staff may change the people there, to end a seat that leaked, say
+  const o = principal.kind === 'staff' ? { ok: true as const, yes: true } : await isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const }));
   if (!o.ok) return failed();
   if (!o.yes) return json({ error: 'owner_only', message: `This is ${h.studio.name}’s own site, which holds every client’s records. Only an Owner of ${h.studio.name} adds or removes people here.` }, 403, cors);
   if (role === 'client_reviewer') return json({ error: 'shared_site', message: ADD_WORDS.shared_site[1] }, 400, cors);
@@ -1027,7 +1029,7 @@ async function studioHomeFacts(site: SiteRow, principal: Principal): Promise<{ c
   const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
   if (!h.ok) return { checked: false, home: null };
   if (!h.studio) return { checked: true, home: null };
-  const o = await isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const }));
+  const o = principal.kind === 'staff' ? { ok: true as const, yes: true } : await isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const }));   // 783b: platform staff too
   return { checked: true, home: { studio: h.studio.name, certain: h.studio.certain, can_change: o.ok && o.yes } };
 }
 

@@ -41,7 +41,8 @@ export async function studioOwnerOfSite(siteId: string): Promise<string | null> 
   if (!UUID_RE.test(String(siteId || ''))) return null;
   const link = rows(await svc(`presence_agency_clients?site_id=eq.${siteId}&select=agency_id&limit=1`).catch(() => null))[0];
   if (!link) return null;
-  const o = rows(await svc(`presence_agency_members?agency_id=eq.${link.agency_id}&role=eq.owner&status=eq.active&user_id=not.is.null&select=user_id&limit=1`).catch(() => null))[0];
+  // builder 783b (plan 2.6, F367): the oldest active Owner, for certain
+  const o = rows(await svc(`presence_agency_members?agency_id=eq.${link.agency_id}&role=eq.owner&status=eq.active&user_id=not.is.null&select=user_id&order=created_at.asc,id.asc&limit=1`).catch(() => null))[0];
   return o && UUID_RE.test(String(o.user_id)) ? String(o.user_id) : null;
 }
 
@@ -65,23 +66,24 @@ export function ownerToSet(team: Team, raw: unknown): { ok: true; value: string 
 // ── Sales item 214: an alert goes to the person whose deal, to-do or request it is ──
 const low = (v: unknown) => String(v ?? '').trim().toLowerCase();
 /** Where an alert about one teammate's deal, to-do or request goes: their own address, when they are an
- *  active seat on the team of the studio this site belongs to (the team whose owner seat has the site
- *  owner's address). Null for the business owner's own, for no owner, or when it can't be told: the
- *  business's address then, as before. */
+ *  active seat on the team of the studio whose home this site is. Builder 783b: the home on record (else, for
+ *  a studio with none, the one site its first owner owns: lib/studio_home.ts); it was any studio with an Owner
+ *  of the site owner's address, so a second Owner's own business counted as the studio's. Null for the
+ *  business owner's own, for no owner, or when it can't be told: the business's address then, as before. */
 export async function teammateAddress(siteId: string, userId: unknown): Promise<{ email: string; name: string } | null> {
   const uid = String(userId ?? '');
   if (!UUID_RE.test(uid) || !UUID_RE.test(String(siteId || ''))) return null;
   const seats = rows(await svc(`presence_agency_members?user_id=eq.${uid}&status=eq.active&select=email,agency_id,role&limit=5`).catch(() => null));
   if (!seats.length) return null;
   const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`).catch(() => null))[0];
-  const owner = site?.client_id ? rows(await svc(`clients?id=eq.${site.client_id}&select=email,contact_email&limit=1`).catch(() => null))[0] : null;
+  if (!site) return null;
+  const { studioHomeOf } = await import('./studio_home.ts');
+  const home = await studioHomeOf({ id: siteId, client_id: site.client_id ? String(site.client_id) : null }).catch(() => ({ ok: false as const }));
+  if (!home.ok || !home.studio) return null;
+  const studio = home.studio.id;
+  const owner = site.client_id ? rows(await svc(`clients?id=eq.${site.client_id}&select=email,contact_email&limit=1`).catch(() => null))[0] : null;
   const ownerEmails = [owner?.email, owner?.contact_email].map(low).filter(Boolean);
-  if (!ownerEmails.length) return null;
-  const agencies = [...new Set(seats.map((m) => String(m.agency_id || '')).filter((x) => UUID_RE.test(x)))];
-  if (!agencies.length) return null;
-  const owners = rows(await svc(`presence_agency_members?agency_id=in.(${agencies.join(',')})&role=eq.owner&status=eq.active&select=agency_id,email&limit=20`).catch(() => null));
-  const studio = owners.find((o) => ownerEmails.includes(low(o.email)))?.agency_id;
-  const seat = studio ? seats.find((m) => m.agency_id === studio) : null;
+  const seat = seats.find((m) => m.agency_id === studio);
   if (!seat || seat.role === 'owner' || ownerEmails.includes(low(seat.email))) return null;
   // the name, once the seat has one (APPLY-0522); before it, the address alone
   const named = rows(await svc(`presence_agency_members?user_id=eq.${uid}&agency_id=eq.${studio}&select=display_name&limit=1`).catch(() => null))[0];

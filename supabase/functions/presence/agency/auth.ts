@@ -21,6 +21,21 @@ export interface AgencyMember {
   client_limit: number;
   plan: string;
   branding: Record<string, unknown>;
+  /** Builder 783b: the studio's own website and back office, on record (presence_agencies.home_site_id,
+   *  migration 0610). Null while the studio has none on record, or before APPLY-0610: lib/studio_home.ts
+   *  then stands in with its guess. */
+  home_site_id: string | null;
+}
+
+/** Builder 783b: PostgREST's answer when a read names a column the database doesn't have yet (the code went
+ *  out before its APPLY pack): 42703 or PGRST204, or a 400 whose words name the column. Pure. */
+export function lacksColumn(r: { ok?: boolean; status?: number; json?: unknown } | null | undefined, column: string): boolean {
+  if (!r || r.ok) return false;
+  const j = (r.json && typeof r.json === 'object' ? r.json : {}) as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
+  const code = String(j.code ?? '');
+  if (code === '42703' || code === 'PGRST204') return true;
+  const words = `${String(j.message ?? '')} ${String(j.details ?? '')} ${String(j.hint ?? '')}`.toLowerCase();
+  return r.status === 400 && words.includes(column.toLowerCase()) && /(column|schema cache|does not exist|could not find)/.test(words);
 }
 
 /* ── the capability table (PURE) — permissions as data, one place ── */
@@ -130,12 +145,21 @@ async function lookupAgencyMember(jwt: string): Promise<AgencyMember | null> {
   const by = email ? `or=(user_id.eq.${encodeURIComponent(user.id)},email.eq.${orValue(email)})` : `user_id=eq.${encodeURIComponent(user.id)}`;
   // builder item 500: the studio comes in the same trip, through the member row's link to it
   // Round nine (Dec 13): every active membership, so the one chosen is certain (pickMembership)
-  const m = await svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,created_at,agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status)&order=created_at.asc,id.asc&limit=20`);
+  // Builder 783b: and the studio's home on record; before APPLY-0610 the same read without it
+  const read = (home: boolean) => svc(`presence_agency_members?status=eq.active&${by}&select=id,agency_id,email,role,user_id,created_at,agency:presence_agencies(id,name,seat_limit,client_limit,plan,branding,status${home ? ',home_site_id' : ''})&order=created_at.asc,id.asc&limit=20`);
+  let m = await read(true);
+  if (lacksColumn(m, 'home_site_id')) m = await read(false);
   // in that order, the first whose studio is active (a paused agency ⇒ its members denied there)
   let row: any = null, ag: any = null;
   for (const cand of membershipOrder(Array.isArray(m.json) ? m.json as any[] : [])) {
     // a server that didn't embed the studio (no link to follow) is asked for it on its own, as before
-    const a = cand.agency !== undefined ? cand.agency : (await svc(`presence_agencies?id=eq.${cand.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding&limit=1`)).json?.[0];
+    let a = cand.agency;
+    if (a === undefined) {
+      const one = (home: boolean) => svc(`presence_agencies?id=eq.${cand.agency_id}&status=eq.active&select=id,name,seat_limit,client_limit,plan,branding${home ? ',home_site_id' : ''}&limit=1`);
+      let q = await one(true);
+      if (lacksColumn(q, 'home_site_id')) q = await one(false);
+      a = q.json?.[0];
+    }
     if (a && (a.status === undefined || a.status === 'active')) { row = cand; ag = a; break; }
   }
   if (!row || !ag) return null;
@@ -145,6 +169,7 @@ async function lookupAgencyMember(jwt: string): Promise<AgencyMember | null> {
     agency_id: row.agency_id, member_id: row.id, email: row.email, role: row.role as AgencyRole,
     agency_name: ag.name, seat_limit: ag.seat_limit, client_limit: ag.client_limit, plan: ag.plan,
     branding: ag.branding || {},
+    home_site_id: typeof ag.home_site_id === 'string' && /^[0-9a-f-]{36}$/i.test(ag.home_site_id) ? ag.home_site_id : null,
   };
 }
 

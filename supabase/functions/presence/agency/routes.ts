@@ -6,7 +6,7 @@
 // plans still wait on the client; publishing runs the one frozen pipeline).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages, svcCount } from '../lib/db.ts';
+import { svc, svcPages, svcCount, asUser } from '../lib/db.ts';
 import { studioOwnSite } from '../lib/studio_home.ts';   // review of PR 705, M3; builder 783a
 import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
 import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
@@ -252,6 +252,24 @@ async function sendTeamInvite(member: AgencyMember, email: string, role: string)
 // Review of PR 705, M3: the studio's own site, found from its Owner row (lib/studio_home.ts since builder 783a)
 export { studioOwnSite };
 
+/** Builder 783b: the studio's home, as /agency/me?home=1 tells it: on record, else the guess when it is
+ *  certain; null when there is none for sure. `mine`: the person's own sign-in owns it (its owner of
+ *  record); `seat`: the role of an active seat they hold there, else null. */
+async function homeFor(member: AgencyMember, jwt: string, principal: Principal): Promise<{ site_id: string; name: string; mine: boolean; seat: string | null } | null> {
+  const own = await studioOwnSite(member.agency_id);
+  if (!own.ok || !own.site || !own.certain) return null;
+  const siteId = own.site.id;
+  const { seatFilter } = await import('../lib/workspace.ts');
+  const by = seatFilter(principal);
+  const [mineQ, seatQ] = await Promise.all([
+    jwt ? asUser(jwt, `presence_sites?id=eq.${siteId}&select=id&limit=1`).catch(() => null) : Promise.resolve(null),
+    by ? svc(`presence_site_members?site_id=eq.${siteId}&status=eq.active&${by}&select=role&limit=1`).catch(() => null) : Promise.resolve(null),
+  ]);
+  const mine = !!(mineQ && mineQ.ok && Array.isArray(mineQ.json) && (mineQ.json as Array<{ id?: unknown }>).some((r) => String(r?.id || '') === siteId));
+  const seat = seatQ && seatQ.ok && Array.isArray(seatQ.json) ? String((seatQ.json as Array<{ role?: unknown }>)[0]?.role || '') || null : null;
+  return { site_id: siteId, name: member.agency_name, mine, seat };
+}
+
 /** Builder 781: the seats a teammate holds on this studio's sites: its own site (`own`) and every client
  *  site on its list, whatever the site's state. { ok: false } when a read failed (never "none"). */
 export async function studioSeatsOf(agencyId: string, own: { id: string } | null, who: { email?: string | null; user_id?: string | null }): Promise<{ ok: true; ids: string[]; siteIds: string[]; clientSites: number; ownSite: boolean } | { ok: false }> {
@@ -316,7 +334,10 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   if (route === '/agency/me' && method === 'GET') {
     // email + member_id: the Team section needs to know which row is YOURS (no
     // controls on yourself). The server guard below is the law; this is the hint.
-    return json({ data: { agency: member.agency_name, role: member.role, plan: member.plan, branding: member.branding, email: member.email, member_id: member.member_id } }, 200, cors);
+    // Builder 783b: ?home=1 adds the studio's home and whether it opens for the person asking (Sharing &
+    // access offers it only then): `mine` when their sign-in owns it, `seat` their seat's role there.
+    const home = new URL(req.url).searchParams.get('home') === '1' ? await homeFor(member, req.headers.get('x-dds-user-jwt') || '', principal).catch(() => null) : undefined;
+    return json({ data: { agency: member.agency_name, role: member.role, plan: member.plan, branding: member.branding, email: member.email, member_id: member.member_id, ...(home !== undefined ? { home } : {}) } }, 200, cors);
   }
 
   // ── item 54: the menu areas this studio hides (Settings › Your menu). Kept once per
@@ -801,6 +822,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const tags = Array.isArray(b.tags) ? b.tags.slice(0, 10).map((t: unknown) => String(t).slice(0, 40)) : [];
     const claim = await claimPortfolioSite(member.agency_id, siteId, member.email, { reactivate: true, tags });
     if (claim === 'owned_elsewhere') return json({ error: 'owned_elsewhere', message: 'Another studio looks after that site.' }, 409, cors);
+    if (claim === 'is_home') return json({ error: 'is_home', message: 'That’s a studio’s own site, with its website and back office, so it can’t be a client.' }, 409, cors);   // builder 783b
     if (claim === 'failed') return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
     const w = await svc(`presence_agency_clients?site_id=eq.${siteId}&agency_id=eq.${member.agency_id}&select=site_id,status,tags,owner_email&limit=1`);
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);

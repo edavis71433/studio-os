@@ -41,6 +41,22 @@ async function sideOf(jwt: string, site: SiteRow, principal: Principal): Promise
   return { side: starterSide({ scoped: !!principal.scope, studioCanManage, kind: principal.kind, seated: !!principal.member, role }), studio };
 }
 
+/** Builder 783b (review of PR 709, 1): a studio's home holds every client's records, so only an active Owner
+ *  of that studio hands it over, or stops a handover there, and only from the owner's side: never a studio
+ *  inside it, and never its first owner once they are no longer an Owner of the studio. Null when the step
+ *  may go on; a failed check refuses, and nothing changes. */
+async function studioHomeStop(site: SiteRow, principal: Principal, side: 'owner' | 'studio', cors: Record<string, string>): Promise<Response | null> {
+  const { studioHomeOf, isStudioOwner } = await import('../lib/studio_home.ts');
+  const failed = () => json({ error: 'check_failed', message: 'We couldn’t check this site just now, so nothing changed. Try again in a moment.' }, 502, cors);
+  const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
+  if (!h.ok) return failed();
+  if (!h.studio) return null;
+  const o = side === 'owner' && !principal.scope ? await isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const })) : { ok: true as const, yes: false };
+  if (!o.ok) return failed();
+  if (!o.yes) return json({ error: 'studio_home', message: `This is ${h.studio.name}’s own site, with every client’s records. Only an Owner of ${h.studio.name} hands it over, from their own sign-in.` }, 403, cors);
+  return null;
+}
+
 /** For the People sheet: whether this caller may start a transfer, and from which side. */
 export async function transferSideFor(jwt: string, site: SiteRow, principal: Principal): Promise<'owner' | 'studio' | null> {
   return (await sideOf(jwt, site, principal)).side;
@@ -60,6 +76,7 @@ export async function handleTransferStart(req: Request, jwt: string, site: SiteR
   const now = new Date().toISOString();
   const { side, studio } = await sideOf(jwt, site, principal);
   if (!side) return json({ error: 'forbidden', message: 'Only the owner can hand this site to someone else. Their studio can ask them to.' }, 403, cors);
+  const home = await studioHomeStop(site, principal, side, cors); if (home) return home;   // builder 783b
   let b: { email?: unknown; keep_owner?: unknown; fresh_code?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
   const to = lower(b.email).slice(0, 254);
   const keepOld = b.keep_owner !== false;
@@ -97,6 +114,7 @@ export async function handleTransferCancel(jwt: string, site: SiteRow, principal
   const now = new Date().toISOString();
   const { side } = await sideOf(jwt, site, principal);
   if (!side) return json({ error: 'forbidden', message: 'Only the owner or their studio can stop a transfer.' }, 403, cors);
+  const home = await studioHomeStop(site, principal, side, cors); if (home) return home;   // builder 783b
   const open = await openTransfer(site.id, now);
   if (open.missing) return json({ error: 'unavailable', message: NEEDS_DB }, 503, cors);
   if (!open.row) return json({ error: 'not_found', message: 'No transfer is waiting on this site.' }, 404, cors);

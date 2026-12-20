@@ -200,11 +200,15 @@ function trouble(){$('main').innerHTML=`<div class="center"><h2>Couldn’t load 
 // builder 783a: the studio's owner also finds the studio's own site here, apart from the clients: its People
 // sheet gives a teammate a seat on the studio's website and back office (?home=1). Only for an Owner of the studio;
 // the server still names the site, from the studio's Owner row, before the sheet opens.
+// builder 783b: the server names the studio's home (/agency/me?home=1) and says whether it opens for this person:
+// their own sign-in owns it, or they hold a Co-owner seat there (opened as that business, &client=). A second
+// Owner it doesn't open for sees no entry, rather than a sheet that can't find the site (review of PR 709, 4).
 async function pickClient(){
   headLine('Each client has their own people and their own switches for what they see. Choose the client.');
   $('main').innerHTML=`<div id="homePick"></div><div class="card" id="pickList"><div class="spin" role="status" aria-label="Loading"></div></div>`;
-  api('/agency/me').then((m)=>{const d=m&&m.ok&&m.body&&m.body.data;const box=$('homePick');if(!box||!d||d.role!=='owner')return;
-    box.innerHTML=`<h2 class="seclab" id="homeH">Your studio’s own site</h2><div class="card" role="list" aria-labelledby="homeH"><a class="rowitem pick" role="listitem" href="/sharing.html?home=1" data-home><span class="grow"><span class="t">${esc(d.agency||'Your studio')}</span><span class="d">Your website and back office. Give a teammate a seat there.</span></span><span aria-hidden="true">›</span></a></div><h2 class="seclab" id="clientsH">Your clients</h2>`;}).catch(()=>{});
+  api('/agency/me?home=1').then((m)=>{const d=m&&m.ok&&m.body&&m.body.data;const box=$('homePick');const h=d&&d.home;if(!box||!d||d.role!=='owner'||!h||!(h.mine||h.seat==='business_owner'))return;
+    const href=h.mine?'/sharing.html?home=1':'/sharing.html?home=1&client='+encodeURIComponent(h.site_id);
+    box.innerHTML=`<h2 class="seclab" id="homeH">Your studio’s own site</h2><div class="card" role="list" aria-labelledby="homeH"><a class="rowitem pick" role="listitem" href="${esc(href)}" data-home><span class="grow"><span class="t">${esc(h.name||d.agency||'Your studio')}</span><span class="d">Your website and back office. Give a teammate a seat there.</span></span><span aria-hidden="true">›</span></a></div><h2 class="seclab" id="clientsH">Your clients</h2>`;}).catch(()=>{});
   const r=await api('/agency/sites').catch(()=>({ok:false}));
   const rows=r.ok&&r.body?(Array.isArray(r.body.data)?r.body.data:(r.body.data&&Array.isArray(r.body.data.sites)?r.body.data.sites:null)):null;   // GET /agency/sites answers {data:[rows]}
   const list=rows?rows.filter(x=>x&&x.site_id&&!x.own):null;
@@ -229,7 +233,9 @@ async function load(){
   const ctx=await (useShared?window.ddsContext().then((d)=>({ok:true,body:{data:d}})):Promise.reject()).catch(()=>api('/portal/context'));if(!ctx.ok){trouble();return;}
   CTX=ctx.body.data||null;
   if(!(ctx.body.data&&ctx.body.data.sees_full_workspace)){notOwner();return;}
-  if(!scopeId()&&CTX&&CTX.is_agency){if(new URLSearchParams(location.search).get('home')==='1'){homePeople();return;}await pickClient();return;}   // item 136: a studio chooses the client first; 783a: or its own site
+  // builder 783b: the studio's home opened through a Co-owner seat there comes as that business (?client=)
+  if(CTX&&CTX.is_agency&&new URLSearchParams(location.search).get('home')==='1'&&(!scopeId()||(CTX.business&&CTX.business.site_id===scopeId()))){homePeople();return;}
+  if(!scopeId()&&CTX&&CTX.is_agency){await pickClient();return;}   // item 136: a studio chooses the client first; 783a: or its own site
   if(!((CTX&&CTX.capabilities)||[]).includes('invite')){notOwner();return;}   // managing people is the invite capability (staff and developers don't have it)
   const sh=await api('/portal/shares');
   if(sh.status===403){notOwner();return;}
