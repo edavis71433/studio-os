@@ -125,8 +125,9 @@ ok('help: a matched answer is grounded — its text lives in the help corpus', (
 })());
 
 ok('help: a single incidental word is a low-confidence (honest-hedge) match', (() => {
-  // "review" alone is a weak signal → matched but flagged low_confidence
-  const m = matchHelp('review');
+  // "photo" alone is a weak signal → matched but flagged low_confidence (builder item 797: "review"
+  // alone now means the Reviews answer, as "testimonial" does)
+  const m = matchHelp('photo');
   return m.matched && m.low_confidence === true;
 })());
 

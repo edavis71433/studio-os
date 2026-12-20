@@ -193,7 +193,7 @@ const A = who(UA, 'owner@garden.example'), A2 = who(UA2, 'partner@garden.example
 const call = async (handler, ...args) => { const res = await handler(...args); return { status: res.status, body: await res.json().catch(() => null) }; };
 const ask = (site, p, question, extra = {}) => call(R.handleClientAsk, new Request('https://x/functions/v1/presence/client/ask', { method: 'POST', body: JSON.stringify({ question, today: new Date(NOW).toISOString().slice(0, 10), tzo: 480, ...extra }) }), site, p, {});
 const look = (site, p) => call(R.handleClientAsk, new Request('https://x/functions/v1/presence/client/ask'), site, p, {});
-const send = (site, p, id) => call(R.handleClientAskSend, new Request(`https://x/functions/v1/presence/client/ask/${id}/send`, { method: 'POST' }), site, p, id, {});
+const send = (site, p, id, body) => call(R.handleClientAskSend, new Request(`https://x/functions/v1/presence/client/ask/${id}/send`, body ? { method: 'POST', body: JSON.stringify(body) } : { method: 'POST' }), site, p, id, {});
 const sent = () => claude.calls.map((c) => c.body.system + '\n' + c.body.messages.map((x) => x.content).join('\n')).join('\n');
 const factsSent = () => { const s = sent(); return s.slice(s.indexOf('<<<FACTS'), s.indexOf('FACTS>>>')); };
 // every read the ask made: never a table outside the portal's own reads, never one of B's ids
@@ -256,9 +256,9 @@ const tableOf = (url) => url.replace(/^\/rest\/v1\//, '').split('?')[0];
   const id = r2.body.data.id;
   ok('walls: another client can’t send A’s question', (await send(siteB, B, id)).status === 404 && db.tables.presence_support_requests.length === 1);
   ok('walls: another person on A’s account can’t send it either', (await send(siteA, A2, id)).status === 404);
-  const s1 = await send(siteA, A, id);
+  const s1 = await send(siteA, A, id, { page: 'Documents' });   // builder item 797: the page it came from goes with it
   const req = db.tables.presence_support_requests.find((x) => x.subject === 'A question');
-  ok('sent on: a message to the studio’s Inbox, from them, in their words', s1.status === 200 && s1.body.data.sent === true && req && req.site_id === STUDIO && req.requester === UA && req.body.startsWith('When does the next phase start?') && req.body.includes('Sent from Ask a question in my portal.'), JSON.stringify(db.tables.presence_support_requests));
+  ok('sent on: a message to the studio’s Inbox, from them, in their words', s1.status === 200 && s1.body.data.sent === true && req && req.site_id === STUDIO && req.requester === UA && req.body.startsWith('When does the next phase start?') && req.body.includes('Sent from Ask a question in my portal, on the Documents page.'), JSON.stringify(db.tables.presence_support_requests));
   const row = db.tables.presence_portal_asks.find((x) => x.id === id);
   ok('…and the kept question says it went, and as which conversation', !!row.sent_at && row.sent_request_id === req.id);
   const s2 = await send(siteA, A, id);

@@ -220,6 +220,9 @@
       document.head.appendChild(s);
     });
   }
+  // Builder item 797 (ask-r10): "Show me" walks a help answer's presses on the real pages. A walk
+  // that opened another page carries on here: show-me.js is loaded only while one is under way.
+  try { if (sessionStorage.getItem('dds-showme')) { var smj = document.createElement('script'); smj.src = '/show-me.js?v=7b5231cd'; smj.async = true; document.head.appendChild(smj); } } catch (_) { /* no storage: nothing to carry on */ }
   // SC-1: the active client scope lives in the URL (?client=<id>) — per-tab,
   // shareable, refresh-safe. It is a REQUEST; the server re-validates it and
   // fails closed. Only send something UUID-shaped (cosmetic guard; server is law).

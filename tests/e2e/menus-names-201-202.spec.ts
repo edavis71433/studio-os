@@ -284,8 +284,9 @@ test.describe('Names (builder 202)', () => {
     await page.goto('/help.html');
     await page.locator('#suggest button', { hasText: 'Where do enquiries go?' }).click();
     await expect(page.locator('#ans')).toContainText('A new enquiry from your website lands in your Inbox');
-    await expect(page.locator('#ans .links a')).toHaveText(['Open your enquiries →', 'Open Customers →']);   // never a link that isn't one of our pages
-    await expect(page.locator('#ans .links a').first()).toHaveAttribute('href', '/inbox.html#enquiries');
+    // builder item 797: Ask for help's drawing; an answer with nowhere to take them shows its own places
+    await expect(page.locator('#ans .dds-ask-more a')).toHaveText(['Open your enquiries', 'Open Customers']);   // never a link that isn't one of our pages
+    await expect(page.locator('#ans .dds-ask-more a').first()).toHaveAttribute('href', '/inbox.html#enquiries');
     expect(asked).toEqual(['Where do enquiries go?']);
     expect(concierge).toBe(0);
   });

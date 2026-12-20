@@ -10,7 +10,6 @@ const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note ? ' — ' + note : ''}`); };
 Deno.env.set('ANTHROPIC_KEY', 'sk-test');
 Deno.env.set('CONCIERGE_POLISH', 'on');
-Deno.env.set('HELP_POLISH', 'on');
 Deno.env.set('SUPABASE_URL', 'https://db.test'); Deno.env.set('SERVICE_ROLE_KEY', 'svc'); Deno.env.set('SUPABASE_ANON_KEY', 'anon');
 
 const { SMALL_MODEL, SMALL_EFFORT, SMALL_MODEL_PRICE } = await import('../../supabase/functions/_shared/ai_model.ts');
@@ -27,6 +26,10 @@ globalThis.fetch = async (url, init = {}) => {
     const text = body.messages?.[0]?.content && typeof body.messages[0].content === 'string' && body.messages[0].content.includes('<<<NOTE') ? body.messages[0].content.replace(/<<<NOTE\n|\nNOTE>>>/g, '') : '{"options":[],"missing_facts":[],"assumptions":[]}';
     return new Response(JSON.stringify({ model: body.model, content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
+  // builder item 797: Ask for help counts its presses, writes the press first, and checks the spend cap
+  if (u.includes('/rest/v1/presence_help_asks') && init.method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': '*/0' } });
+  if (u.includes('/rest/v1/presence_help_asks') && init.method === 'POST') return new Response('[{"id":"aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"}]', { status: 201, headers: { 'Content-Type': 'application/json' } });
+  if (u.includes('/rest/v1/rpc/tool_spend_today')) return new Response('0', { status: 200, headers: { 'Content-Type': 'application/json' } });
   return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
 };
 const last = () => sent[sent.length - 1]?.body || {};
@@ -53,13 +56,17 @@ const small = (b) => b.model === 'claude-haiku-5-5' && b.output_config?.effort =
   const r = await polish('Your site is live and doing well.', 'Your site is live and doing well.');
   ok('concierge polish: the call names the small model at low effort, reword-only prompt kept', small(last()) && last().system.includes('Reword ONLY') && r.polished === true, JSON.stringify(last()).slice(0, 160));
 }
-// ═══ 4. the help box ═══
+// ═══ 4. the help box (builder item 797: AI picks one written answer; nothing rewords one) ═══
 {
   const { handleHelpAsk } = await import('../../supabase/functions/presence/routes/help.ts');
-  const before = sent.length;
-  const res = await handleHelpAsk(new Request('https://fn.test/help/ask', { method: 'POST', body: JSON.stringify({ question: 'How do I publish my site?' }) }), {});
-  const j = await res.json();
-  ok('help: a matched question is polished on the small model at low effort', res.status === 200 && j.data?.matched === true && sent.length === before + 1 && small(last()) && last().system.includes('Reword ONLY'), `${res.status} matched=${j.data?.matched} calls=${sent.length - before} ${JSON.stringify(last()).slice(0, 120)}`);
+  const who = { kind: 'client', userId: '11111111-2222-4333-8444-555555555555' };
+  const ask = (q) => handleHelpAsk(new Request('https://fn.test/help/ask', { method: 'POST', body: JSON.stringify({ question: q, ask: 'press' }) }), {}, who);
+  let before = sent.length;
+  const plain = await (await ask('How do I publish my site?')).json();
+  ok('help: a question the written help answers by its words calls no model at all', plain.data?.matched === true && sent.length === before);
+  before = sent.length;
+  const res = await ask('my clients keep asking where they stand');
+  ok('help: one it can\'t place, on a press, asks the small model at low effort for an id', res.status === 200 && sent.length === before + 1 && small(last()) && last().max_tokens === 40 && last().system.includes('{"id":"<id>"}'), `${res.status} calls=${sent.length - before} ${JSON.stringify(last()).slice(0, 120)}`);
 }
 // ═══ 5. the free tools read the same constant; nothing in-app names the old model ═══
 {

@@ -127,6 +127,9 @@ jobs:
               supabase/functions/presence/lib/design_gallery.ts) run=true ;;
               # howtos-325.spec.ts imports the how-tos' own words from this (builder item 325).
               supabase/functions/presence/lib/howtos.ts) run=true ;;
+              # ask-help-797.spec.ts answers as the server does, from the written help and its reading of words (builder item 797).
+              supabase/functions/presence/lib/help_assistant.ts) run=true ;;
+              supabase/functions/presence/lib/help_words.ts) run=true ;;
               # style-looks-333.spec.ts loads the looks' faces from the library and draws a page with the looks' own layer (builder item 333).
               supabase/functions/presence/lib/fonts.ts) run=true ;;
               supabase/functions/presence/lib/site_looks.ts) run=true ;;

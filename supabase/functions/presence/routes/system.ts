@@ -119,7 +119,6 @@ const SECRET_GROUPS: Record<string, SecretDef[]> = {
     { name: 'VISUAL_MODEL_KEY', required: false, enables: 'AI Visual Studio image generation (gated off without it)' },
     { name: 'REPLICATE_API_TOKEN', required: false, enables: 'the photo editor’s “Cut out the subject” (Replicate; without it the button doesn’t show)' },
     { name: 'CONCIERGE_POLISH', required: false, enables: 'AI polish of the concierge’s answers (set to on; off by default)' },
-    { name: 'HELP_POLISH', required: false, enables: 'AI polish of the help answers (set to on; off by default)' },
   ],
   photos: [
     { name: 'PEXELS_API_KEY', required: false, enables: 'the stock photo search (Pexels; without it the search is off)' },

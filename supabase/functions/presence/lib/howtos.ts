@@ -140,7 +140,7 @@ export const HOWTOS: Howto[] = [
     steps: [
       'Press Publish at the top right. It may say how many changes are waiting.',
       'Read the list under Here’s what changes. Anything to fix first has a Fix link.',
-      'Press Publish these changes, or Not yet to keep them in your draft.',
+      'Press its Publish button, such as Publish these 3 changes, or Not yet to keep them in your draft.',
       'When it’s done, press See your live site to look at it.',
     ],
     kw: ['publish my changes', 'publish changes', 'publish the changes', 'publish', 'go live', 'put it live', 'make it live', 'update my site', 'changes not showing', 'live site'],
@@ -152,11 +152,11 @@ export const HOWTOS: Howto[] = [
     steps: [
       'Press Undo at the top of the editor, or Ctrl or ⌘ and Z. Redo puts it back.',
       'Undo lasts while you’re here. For an older version, open Versions.',
-      'On a version, press View to check it, then Restore to draft.',
-      'Press Restore to my draft, look it over, then publish.',
+      'Pick a version, press Look to check it, then Bring back to draft.',
+      'Press Bring back to my draft, look it over, then publish.',
     ],
     kw: ['undo a change', 'undo changes', 'undo', 'go back', 'earlier version', 'old version', 'older version', 'restore', 'revert', 'mistake', 'by accident', 'roll back'],
-    alt: 'The Versions page, with a version’s View and Restore to draft buttons.',
+    alt: 'The Versions page, with a version’s Look and Bring back to draft buttons.',
     go: { href: '/presence.html#versions', label: 'Open Versions' },
   },
   {

@@ -537,7 +537,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   //    copy. Site-agnostic (every signed-in user gets it, even one who owns no
   //    site), so it sits BEFORE the caller-site gate. Distinct from the site-aware
   //    Concierge; deterministic-first, honest fallback, no invented features.
-  if (route === '/help/ask' && method === 'POST') return handleHelpAsk(req, cors);
+  if (route === '/help/ask' && method === 'POST') return handleHelpAsk(req, cors, principal);   // builder item 797: who asks, for their daily AI limit
 
   // ── Builder item 53: a transfer of ownership, answered by the person an email
   //    reached. Before any site is resolved: the new owner has no site here yet, and

@@ -48,8 +48,10 @@ test.describe('Help (ask in your own words)', () => {
     await page.goto('/help.html');
     await page.getByLabel('Ask a question').fill('How do I publish?');
     await page.getByRole('button', { name: 'Ask' }).click();
-    await expect(page.locator('#ans')).toHaveText('Publish from the website builder — nothing goes live until you press Publish.');
+    await expect(page.locator('#ans .dds-ask-a')).toHaveText('Publish from the website builder — nothing goes live until you press Publish.');
     await expect.poll(() => asked).toEqual(['How do I publish?']);
+    // builder item 797: then Send my question, to a person at Studio OS, with the question in it
+    await expect(page.locator('#ans #sendQ')).toHaveAttribute('href', /^mailto:support@davisdigitalstudio\.com\?subject=Studio%20OS%20question%3A%20How%20do%20I%20publish%3F&body=My%20question%3A%20How%20do%20I%20publish%3F/);
     await page.locator('#suggest button', { hasText: 'Where do enquiries go?' }).click();
     await expect.poll(() => asked).toEqual(['How do I publish?', 'Where do enquiries go?']);
     await expect(page.getByLabel('Ask a question')).toHaveValue('Where do enquiries go?');
@@ -82,7 +84,10 @@ test.describe('Help (ask in your own words)', () => {
     await page.goto('/help.html');
     await page.getByLabel('Ask a question').fill('bring back a deleted customer');
     await page.getByRole('button', { name: 'Ask' }).click();
-    await expect(page.locator('.answer .links a')).toHaveText(['Open Recently deleted →', 'Email a person →']);
+    // builder item 797: its own place, never Help itself; a person is Send my question
+    await expect(page.locator('.answer .dds-ask-more a')).toHaveText(['Open Recently deleted']);
+    await expect(page.locator('.answer a[href^="/help"]')).toHaveCount(0);
+    await expect(page.locator('.answer #sendQ')).toHaveText('Send my question');
     await expect(page.locator('body')).toContainText('keeps customers, enquiries, deals, contacts and to-dos for 30 days, each with Restore. A customer comes back with their website');
   });
 
