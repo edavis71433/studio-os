@@ -126,6 +126,21 @@ const reset = (w) => { db.reset(w); forgetAgencyMembers(); forgetWhoAsks(); forg
   ok('seats: …and an outside bookkeeper keeps the Staff seat they were given', books.ok && books.seat.site.id === HOME && books.seat.siteRole === 'business_staff', JSON.stringify(books.ok ? books.seat.member : books));
 }
 
+// ═══ F (older than 711): the clients' bookings, forms and enquiries in Plan my week and on Home ═══
+{
+  const withVisitors = () => { const w = world(); w.presence_appointments = [
+    { id: 'e3000000-0000-4000-8000-000000000001', site_id: C1, type_name: 'Cleaning', slot_start: '2026-12-22T17:00:00Z', slot_start_local: '2026-12-22T09:00:00', customer_name: 'Pat Visitor', status: 'pending', created_at: '2026-12-19T10:00:00Z', timezone: 'America/Los_Angeles' }];
+    w.presence_form_submissions = [{ id: 'e4000000-0000-4000-8000-000000000001', site_id: C1, name: 'Robin Writer', email: 'robin@visitor.example', form_kind: 'contact', status: 'new', spam: false, created_at: '2026-12-19T11:00:00Z' }];
+    w.presence_sales_templates = []; w.presence_locations = []; return w; };
+  reset(withVisitors());
+  const [desWeek, amWeek] = [await call('jwt-des', 'GET', '/agency/week?today=2026-12-20'), await call('jwt-am', 'GET', '/agency/week?today=2026-12-20')];
+  ok('F: a Designer’s Plan my week has no client’s bookings or their customers’ names; an Account manager’s still does', desWeek.status === 200 && !JSON.stringify(desWeek.body).includes('Pat Visitor') && amWeek.status === 200 && JSON.stringify(amWeek.body).includes('Pat Visitor'), JSON.stringify([desWeek.status, amWeek.status]));
+  reset(withVisitors());
+  const [desHome, amHome] = [await call('jwt-des', 'GET', '/agency/needs-you?fresh=1'), await call('jwt-am', 'GET', '/agency/needs-you?fresh=1')];
+  const has = (r, w) => JSON.stringify(r.body).includes(w);
+  ok('F: …nor on a Designer’s Home: no waiting booking or visitor’s enquiry, named; an Account manager’s Home has both', desHome.status === 200 && !has(desHome, 'Pat Visitor') && !has(desHome, 'Robin Writer') && amHome.status === 200 && has(amHome, 'Pat Visitor') && has(amHome, 'Robin Writer'), JSON.stringify([desHome.status, amHome.status, has(amHome, 'Pat Visitor'), has(amHome, 'Robin Writer')]));
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ THE STUDIO'S HOME REACHED BY ROLE (privacy-r10): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 Deno.exit(passed === results.length ? 0 : 1);

@@ -1518,7 +1518,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const swallow = () => ({ ok: false, json: null as unknown });
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
-    const bookingSites = ids;
+    // privacy-r10 (F): a waiting booking names the client's customer, so it is for the roles that reach the whole book
+    const bookingSites = homeReach(member.role) === 'full' ? ids : [];
     // builder 812 + 806 (round ten): the invoices written but never sent, and My to-dos, read beside the rest
     const unsentP = own ? readUnsentInvoices(own.id) : Promise.resolve(null);
     const tasksP = own ? Promise.all([import('../routes/sales.ts'), import('../lib/team_owner.ts')]).then(async ([m, t]) => m.loadMyTasks(own.id, principal.userId || null, await t.teamOf(principal).catch(() => null))).catch(() => null) : Promise.resolve(null);
@@ -1638,7 +1639,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
       nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: j.contact_id ? contactName[j.contact_id] || null : null })) : undefined,
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
-      enquiries: input.enquiries, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
+      // privacy-r10 (F): visitors' enquiries on the clients' sites name the people who wrote, so whole-book roles only
+      enquiries: homeReach(member.role) === 'full' ? input.enquiries : [], bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
       scheduled: (() => { const tz = Object.fromEntries(rowsOf<{ site_id: string; timezone?: string | null }>(tzQ).map((l) => [l.site_id, l.timezone || null])); return rowsOf<{ site_id: string; scheduled_for: string; created_at?: string | null }>(schedQ).map((x) => ({ ...x, tz: tz[x.site_id] || null })); })(),   // builder item 588
@@ -1711,7 +1713,7 @@ async function ownSiteOf(jwt: string, principal: Principal, member?: AgencyMembe
 }
 
 /** privacy-r10 (D): the Needs you rows a website-only or no-reach role's list carries: its clients' websites. */
-const WEBSITE_ROW_KINDS: ReadonlySet<string> = new Set(['publish', 'broken', 'booking']);
+const WEBSITE_ROW_KINDS: ReadonlySet<string> = new Set(['publish', 'broken']);   // F: bookings name the clients' customers
 
 /** Dispatch one existing engine per site, sequentially, each outcome recorded.
  *  Reversibility is inherited: observation/proposal engines change nothing;
