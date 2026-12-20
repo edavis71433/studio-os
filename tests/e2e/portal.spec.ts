@@ -940,12 +940,12 @@ test.describe('Client portal — the "Your website" card', () => {
   test('leads Home: picture slot, LIVE pill, live link, published-when, then the stats', async ({ page }) => {
     await installApp(page, { api: WS_API });
     await page.goto('/client.html');
-    // placement (item 179): the website card comes FIRST — before the Needs-you queue
+    // placement: builder item 803 (Figma 2:519) puts what needs them first; this month's card follows Needs you
     const card = page.locator('#home-website .wscard');
     await expect(card).toBeVisible();
     expect(await page.evaluate(() => {
       const ws = document.getElementById('home-website'), nq = document.getElementById('home-needs');
-      return !!ws && !!nq && !!(ws.compareDocumentPosition(nq) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return !!ws && !!nq && !!(nq.compareDocumentPosition(ws) & Node.DOCUMENT_POSITION_FOLLOWING);
     })).toBe(true);
     // the site's own facts: LIVE pill · the live address (new tab) · published-when
     await expect(card.locator('.pill-live')).toHaveText('Live');
@@ -954,7 +954,8 @@ test.describe('Client portal — the "Your website" card', () => {
     await expect(dom).toHaveAttribute('href', WS_SITE.url);
     await expect(dom).toHaveAttribute('target', '_blank');
     await expect(card.locator('.wswhen')).toContainText('Published');
-    await expect(page.locator('#hero-site #hpic-b')).toBeVisible();   // items 247/335: the picture leads the hero in the band
+    if (/mobile/.test(test.info().project.name)) await expect(page.locator('#hero-site #hpic-b')).toBeHidden();   // builder 803: a phone shows no frames, as drawn
+    else await expect(page.locator('#hero-site #hpic-b')).toBeVisible();   // items 247/335: the picture leads the hero in the band
     await expect(card.getByRole('link', { name: 'See your site' })).toHaveAttribute('href', WS_SITE.url);
     await expect(card.getByRole('heading', { name: 'People are finding you.' })).toBeVisible();
     // the lead sentence carries the real numbers, bolded
@@ -1095,6 +1096,7 @@ test.describe('Client portal — the "Your website" card', () => {
   });
 
   test('the picture: the server-drawn home page lands in a sandboxed, script-less frame', async ({ page }) => {
+    test.skip(/mobile/.test(test.info().project.name), 'builder 803: a phone shows no frames (Figma 2:519)');
     await installApp(page, { api: WS_API });
     await page.goto('/client.html');
     const frame = page.locator('#hpic-b iframe');   // items 247/335: the hero's browser frame
@@ -1106,6 +1108,7 @@ test.describe('Client portal — the "Your website" card', () => {
   });
 
   test('a failed picture draw keeps the quiet placeholder — the card and its stats still stand', async ({ page }) => {
+    test.skip(/mobile/.test(test.info().project.name), 'builder 803: a phone shows no frames (Figma 2:519)');
     await installApp(page, { api: { ...CLIENT_API, '/client/website-stats': WS_STATS } });
     await page.route('**/functions/v1/presence/client/website-thumb**', (route) =>
       route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'render_failed' }) }));

@@ -178,7 +178,7 @@
   .hart.dim .hpic iframe.on{opacity:.5}
   @media (min-width:860px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,46%);align-items:center;gap:40px}.hphone{right:-10px;bottom:-18px}}
   /* builder item 803 (Figma 2:519): on a phone the website's line follows Needs you as a card in the band's colours,
-     without the two frames (a live site's picture is in its own card further down) */
+     without the two frames, as drawn (a live site keeps its See your site button) */
   .hero.hcard{display:block;background:var(--chrome);color:var(--on-chrome);border-radius:18px;padding:18px 18px 20px;margin-top:34px;box-shadow:var(--shadow)}
   .hero.hcard[hidden],.hero.hcard .hart,.hero.hcard .hsteps{display:none}   /* hidden until filled, and when the read fails */
   .hero.hcard .hkick{margin-bottom:6px}
@@ -728,15 +728,6 @@
     body.homeview .hcols>#home-website{grid-column:2;grid-row:1}
     body.homeview .hcols>#home-studio{grid-column:2;grid-row:2}
     body.homeview .hcols>#home-website:not([hidden])~#home-studio{margin-top:20px}   /* the website card keeps its own 14px below it: 34, as in the left column; with no card the studio's starts level with Needs you */
-  }
-  /* builder item 803 (Figma 2:519): in one column (a phone or a tablet) what needs them comes first: Needs you, the
-     website's line (a phone's card), What would you like to do?, this month's website card, From your studio, the
-     projects, the studio's card. The left column's box steps aside so its sections take their places in the one list. */
-  @media (max-width:999px){
-    body.homeview .hcols{display:flex;flex-direction:column}
-    body.homeview .hcols>.hmain{display:contents}
-    body.homeview #home-domain{order:1}body.homeview #home-needs{order:2}body.homeview #hero-site{order:3}body.homeview #home-do{order:4}
-    body.homeview #home-website{order:5}body.homeview #home-updates{order:6}body.homeview #home-projects{order:7}body.homeview #home-studio{order:8}
   }
   /* "What would you like to do?": the four everyday jobs as plain buttons, two to a row on a phone */
   .dogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
@@ -1662,7 +1653,6 @@ function renderHome(){
   // studio just did and their projects; the right this month's numbers and the studio's card. On a
   // phone it is one column in this order, the studio's card last.
   html+=`<div class="hcols" id="home-cols">`;
-  if(cardOn('website'))html+=P.persona==='client'?`<section id="home-website"><div class="card wscard" aria-hidden="true"><div class="wspic"></div><div class="wsin"><div class="skel" style="margin:0"><div class="l w40"></div><div class="l w80"></div></div></div></div></section>`:`<section id="home-website" hidden></section>`;
   html+=`<div class="hmain" id="home-main">`;
   // builder item 194: a domain that isn't live yet shows its records, where to add them and Check
   html+=`<section id="home-domain" hidden></section>`;
@@ -1689,6 +1679,10 @@ function renderHome(){
     ?`<p class="muted fload">We couldn’t load your projects just now.</p>`
     :projectCardsHtml(projects)}</section>`;
   html+=`</div>`;   // #home-main
+  // builder item 803 (Figma 2:519): this month's website card comes after what needs them and what they came to do,
+  // in the page itself, so a phone, a screen reader and the keyboard meet them in the order they are drawn; a
+  // computer still shows it beside them, in the right column (placed there, whatever its order)
+  if(cardOn('website'))html+=P.persona==='client'?`<section id="home-website"><div class="card wscard" aria-hidden="true"><div class="wspic"></div><div class="wsin"><div class="skel" style="margin:0"><div class="l w40"></div><div class="l w80"></div></div></div></div></section>`:`<section id="home-website" hidden></section>`;
   if(P.persona==='client')html+=`<section id="home-studio" aria-label="Your studio">${launchCardHtml()}${studioCardHtml()}</section>`;   // direction A: the studio as a card with real reply hours
   html+=`</div>`;   // #home-cols
   html+=welcomeCardHtml();   // the first-visit tour comes after the website and what needs them, never before
@@ -1710,7 +1704,7 @@ function renderHome(){
 // ── Builder item 803 (Figma 2:519): on a phone, what needs them comes first ──
 // The website's line (where it stands, and its button) sat in the band with the site's picture in two
 // frames, which filled a phone's first screen and pushed Needs you below it. On a phone it now follows
-// Needs you as a card, without the frames (a live site's picture is in its own card further down); on
+// Needs you as a card, without the frames, as drawn (a live site keeps its See your site button); on
 // a wider screen it stays in the band. Moved, not drawn twice: loadHeroSite fills it wherever it is.
 const PHONE_MQ=window.matchMedia?matchMedia('(max-width:719px)'):null;
 function phoneNow(){return !!(PHONE_MQ&&PHONE_MQ.matches);}

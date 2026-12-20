@@ -109,11 +109,13 @@ test.describe('builder 803: what needs them first, and what they came to do', ()
   });
 
   // @layout: on a pull request the tablet runs this too (e2e.yml runs only @touch and @layout there)
-  test('a phone or a tablet: one column, Needs you first, then the jobs, then the website card, the studio’s news, the projects, the studio @layout', async ({ page }) => {
+  test('a phone or a tablet: one column, Needs you first, then the jobs, the studio’s news, the projects, this month’s website card, the studio @layout', async ({ page }) => {
     test.skip(wide(), 'one column below 1000px');
     await home(page, { '/client/website-stats': LIVE });
     await expect(page.locator('#home-website .wscard')).toBeVisible();
-    const tops = await Promise.all(['#home-needs', '#home-do', '#home-website', '#home-updates', '#home-projects', '#home-studio'].map((s) => top(page, s)));
+    const tops = await Promise.all(['#home-needs', '#home-do', '#home-updates', '#home-projects', '#home-website', '#home-studio'].map((s) => top(page, s)));
+    // the page's own order is the drawn order, so a screen reader and the keyboard meet them the same way
+    expect(await page.locator('#home-cols section[id^="home-"]').evaluateAll((els) => els.map((e) => e.id).filter((id) => ['home-needs', 'home-do', 'home-updates', 'home-projects', 'home-website', 'home-studio'].includes(id)))).toEqual(['home-needs', 'home-do', 'home-updates', 'home-projects', 'home-website', 'home-studio']);
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
