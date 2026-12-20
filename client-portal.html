@@ -148,7 +148,9 @@ function render(){
   const d=DATA,n=d.counts||{},steps=d.setup||[],done=steps.filter(s=>s.done).length,clients=d.clients||[];
   // builder item 451: a client with no project has no portal to see (the preview answered 409), so See it is for the rest
   const seeable=clients.filter(c=>c.linked!==false);
-  let html=`<header class="phead"><div class="pt"><h1 id="pagehead" tabindex="-1">Client portal</h1><p class="sub">What your clients see, and who has joined.</p></div>`+
+  // builder item 799 (round ten, frame-r10): a tab on Customers, so the tabs lead back
+  let html=`<nav class="dds-ph-tabs cp-tabs" aria-label="Customers pages"><a href="/customers.html">Customers</a><a href="/customers.html?tab=people">People</a><a href="/client-portal.html" aria-current="page">Client portal</a></nav>`+
+    `<header class="phead"><div class="pt"><h1 id="pagehead" tabindex="-1">Client portal</h1><p class="sub">What your clients see, and who has joined.</p></div>`+
     `<div class="acts"><button type="button" class="sbtn" id="seeOne"${seeable.length||clients.length||(d.no_portal||[]).length?'':' disabled'}>See a client’s portal</button>${d.can_edit!==false?'<a class="sbtn main" href="/agency.html#add">Invite a client</a>':''}</div></header>`;
   html+=`<section class="card" aria-labelledby="addrH"><h2 id="addrH">Your portal’s address</h2><p class="sub">Clients sign in here. Invited clients get this link by email.</p>`+
     `<div class="addr"><input id="addr" type="text" readonly value="${esc(d.address)}" aria-label="Your portal’s address"><button type="button" class="sbtn" id="copyAddr">Copy</button><a class="sbtn" href="${esc(d.address)}" target="_blank" rel="noopener">Open</a></div>`+

@@ -330,7 +330,8 @@ function render(){
     <header class="dds-ph"><div class="dds-ph-row"><span class="dds-ph-ic" data-ic="prospects" aria-hidden="true"></span>
       <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Prospects</h1></div><p class="dds-ph-line" id="phLine">${esc(headLine())}</p></div>
       <div class="dds-ph-acts"><button type="button" class="dds-ph-dots" popovertarget="phMore" aria-label="More actions" title="More actions">⋯</button>
-        <div class="dds-ph-more" id="phMore" popover><button class="btn ghost" id="exportBtn" ${SAVED.length?'':'disabled'}>Download CSV</button></div></div></div></header>
+        <div class="dds-ph-more" id="phMore" popover><button class="btn ghost" id="exportBtn" ${SAVED.length?'':'disabled'}>Download CSV</button></div></div></div>
+      <nav class="dds-ph-tabs" aria-label="Pipeline or prospects"><a href="/pipeline.html">Pipeline</a><a href="/prospects.html" aria-current="page">Prospects</a></nav></header>
     <section class="card" aria-label="Find businesses">
       <h2>Find businesses</h2>
       <p class="hint">Say a trade and a town; Google’s listings answer with phone, website and address — and each gets a quick website check.</p>

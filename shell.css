@@ -836,6 +836,29 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
   html.dds-side .dds-pop{left:calc(var(--dds-side-w) + var(--dds-side-gap) * 2 + 8px)}
   html.dds-side .dds-drawer{top:calc(var(--dds-side-gap) + 44px);left:calc(var(--dds-side-w) + var(--dds-side-gap) * 2 + 8px)}
 }
+/* ══ The grouped menu and Ask for help (builder item 799, Figma PC6veAy1hwHicCZCP5SS47 frame 1:2) ══
+   The studio's places sit in runs under small headings, Clients and Sales; Files and Analytics
+   follow after a gap. The foot holds Your website (once live), a labelled Ask for help, then
+   Settings, at the bottom of the column. The top bar (phones) draws none of it: the bottom bar
+   has Ask, and its Menu has the headings (frame 2:367). */
+.dds-nav .ngroup{display:contents}
+.dds-nav .ngh{display:none}
+.dds-ask{display:none}
+@media (min-width:761px){
+  html.dds-side .dds-nav .ngroup{display:flex;flex-direction:column;gap:2px;margin-top:var(--dds-s3,12px)}
+  html.dds-side .dds-nav .ngroup.more{margin-top:var(--dds-s5,20px)}
+  html.dds-side .dds-nav .ngh{display:block;margin:0;padding:4px 12px 4px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--dds-faint);line-height:1.4}
+  html.dds-side .dds-nav .dds-util{margin-top:auto;padding-top:var(--dds-s3,12px)}
+  html.dds-side .dds-ask{display:flex;align-items:center;gap:10px;width:100%;height:42px;margin:var(--dds-s1,4px) 0 var(--dds-s1,4px);padding:0 12px;box-sizing:border-box;
+    border:1.5px solid var(--dds-p);border-radius:var(--dds-r,12px);background:var(--dds-card);color:var(--dds-p);font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+  html.dds-side .dds-ask .nic{display:block;width:18px;height:18px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  html.dds-side .dds-ask .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html.dds-side .dds-ask:hover{background:var(--dds-p-soft)}
+  html.dds-side .dds-ask:focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
+  /* the ? said the same as Ask for help beside it: beside the sidebar it goes */
+  html.dds-side #dds-help{display:none}
+}
+@media (pointer:coarse){html.dds-side .dds-ask{min-height:44px}}
 /* phones and tablets: the bars keep their places; the bottom bar gets icons
    over its words and the current one sits on a soft pill */
 @media (max-width:760.98px){
@@ -924,38 +947,39 @@ html.dds-app[data-theme="dark"] .seg button[aria-pressed="true"],html.dds-app[da
   html.dds-side .dds-create{height:44px}
   html.dds-side .dds-create kbd,html .dds-search kbd,html.dds-side #dds-search kbd{display:none}
 }
-/* the phone bar (builder item 165, Figma 296:29): a studio's is Home · Sites · + ·
-   Inbox · Menu, an owner's Home · Website · + · Inbox · Menu; .plus marks a bar
-   with the + in it (it was the studio's Home · Inbox · + · Pipeline · Customers) */
+/* the phone bar (builder item 799, Figma PC6veAy1hwHicCZCP5SS47 frame 2:310): Home · Inbox ·
+   Create · Ask · Menu, five even places, each an icon over its word (it was builder item 165's
+   Home · Sites · + · Inbox · Menu, the + a raised circle) */
 @media (max-width:760.98px){
-  #dds-mbar.plus{align-items:center}
-  #dds-mbar > a,#dds-mbar > button:not(.mplus){min-width:0}
+  #dds-mbar > a,#dds-mbar > button{min-width:0}
   #dds-mbar .mlbl{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* the count sits on the icon's corner, so five places keep their words whole on a 360-wide
      phone ("Messages 3" was cut short inside a client with the + in the bar) */
   #dds-mbar > a{position:relative}
   #dds-mbar .mlbl .mdot{position:absolute;top:2px;left:calc(50% + 5px);margin:0;vertical-align:0}
-  #dds-mbar .mplus{flex:0 0 auto;width:54px;height:54px;margin:-20px 6px 0;padding:0;border-radius:50%;display:grid;place-items:center;
-    background:var(--dds-grad-btn);color:var(--dds-on-p);box-shadow:0 0 0 4px var(--dds-card),0 12px 24px -10px color-mix(in srgb,var(--dds-p) 80%,transparent)}
-  #dds-mbar .mplus .nic{width:26px;height:26px;stroke-width:2.4}
-  #dds-mbar .mplus:active{background:var(--dds-grad-btn);filter:brightness(.94)}
-  #dds-mbar .mplus:focus-visible{outline:2px solid var(--dds-p);outline-offset:3px}
+  #dds-mbar #dds-mbar-create[aria-expanded="true"]{color:var(--dds-p);background:var(--dds-p-soft)}
   /* one Menu on a phone, the bottom bar's: the top bar's button stays only where
      there is no bottom bar (the website builder keeps its own dock) */
   html.dds-app #dds-waffle{display:none}
-  /* the Menu sheet (Figma 296:109): the page dims down to the bar, and the list
-     rises from the bottom under a serif "Menu", a row per place with its icon */
+  /* …and one Ask: the bar's. The top bar's ? stays only where there is no bottom bar */
+  html:has(#dds-mbar) #dds-help{display:none}
+  /* the Menu sheet (builder item 799, Figma 2:367): the page dims down to the bar, and the
+     places rise from the bottom under a serif "Menu" as tiles, three to a row, under the
+     menu's headings; the foot's places (Settings) are tiles too, so none is below the fold */
   .dds-drawer{z-index:2147483000;padding:0;overflow:hidden;background:rgba(15,13,24,.5)}
   .dds-drawer .dsheet{position:absolute;left:0;right:0;bottom:0;max-height:calc(100% - 48px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;
-    background:var(--dds-card);border-radius:var(--dds-r-xl,20px) var(--dds-r-xl,20px) 0 0;padding:18px 16px 10px;box-shadow:0 -10px 30px -12px rgba(15,13,24,.4);animation:dds-sheet-up var(--dds-t-base) var(--dds-ease)}
-  .dds-drawer .dh{margin:0 0 4px;padding:0 8px;font-family:var(--dds-serif);font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.25;color:var(--dds-ink)}
+    background:var(--dds-bg);border-radius:var(--dds-r-xl,20px) var(--dds-r-xl,20px) 0 0;padding:18px 16px 14px;box-shadow:0 -10px 30px -12px rgba(15,13,24,.4);animation:dds-sheet-up var(--dds-t-base) var(--dds-ease)}
+  .dds-drawer .dh{margin:0 0 10px;padding:0 2px;font-family:var(--dds-serif);font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.25;color:var(--dds-ink)}
   .dds-drawer .g{margin-bottom:var(--dds-s3)}
-  .dds-drawer .g:not(:has(.t)){margin-bottom:0}
-  .dds-drawer .g .t{margin:0;padding:10px 8px 4px}
-  .dds-drawer .g a{gap:12px;min-height:44px;padding:0 8px;font-size:15px;font-weight:500}
-  .dds-drawer .g a .nic{width:20px;height:20px;color:var(--dds-soft)}
-  .dds-drawer .g a.here .nic{color:var(--dds-p)}
-  .dds-drawer .g .t ~ a{padding-left:40px}   /* a titled group's rows line up with the words of the rows with icons */
+  .dds-drawer .g .t{margin:0;padding:4px 2px 8px;font-size:14px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--dds-soft)}
+  .dds-drawer .g.active .t{color:var(--dds-p)}
+  .dds-drawer .tgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .dds-drawer .g a.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:78px;padding:12px 6px;box-sizing:border-box;
+    border:1px solid var(--dds-line);border-radius:var(--dds-r-lg,16px);background:var(--dds-card);color:var(--dds-ink);font-size:14px;font-weight:600;line-height:1.2;text-align:center;text-decoration:none}
+  .dds-drawer .g a.tile .nic{width:22px;height:22px;color:var(--dds-p)}
+  .dds-drawer .g a.tile .dl{max-width:100%;overflow-wrap:anywhere}
+  .dds-drawer .g a.tile.here{border-color:var(--dds-p);background:var(--dds-p-soft);color:var(--dds-p)}
+  .dds-drawer .g a.tile:active{background:var(--dds-p-soft)}
   html.dds-menu-on body{overflow:hidden}
   #dds-mbar #dds-mbar-menu[aria-expanded="true"]{color:var(--dds-p);background:var(--dds-p-soft)}   /* the bar says which of its places is open */
 }
@@ -1149,6 +1173,11 @@ html.dds-cr-on body{overflow:hidden}
   .dds-palette .pclose{display:inline-flex;align-items:center}
 }
 @media (pointer:coarse){.dds-palette .res .alt{min-height:36px;display:inline-flex;align-items:center}}
+/* builder item 804: every search ends with Ask for help, handed what was typed */
+.dds-palette .res.ask .ri{background:var(--dds-p-soft);color:var(--dds-p)}
+.dds-palette .res.ask .rl{font-weight:600;color:var(--dds-p)}
+.dds-palette .none + .pask{border-top:0}
+.dds-palette .none{padding:var(--dds-s5,20px) var(--dds-s6,24px) var(--dds-s2,8px)}
 
 /* ══ One page header, on every page (builder item 165, Figma 295:3) ═════════════
    A page's title came in three designs: a dot or an emoji with a heavy serif, a lighter
@@ -1200,6 +1229,14 @@ html.dds-cr-on body{overflow:hidden}
 .dds-ph-tabs a:hover,.dds-ph-tabs button:hover{color:var(--dds-ink)}
 .dds-ph-tabs [aria-current="page"],.dds-ph-tabs [aria-selected="true"]{color:var(--dds-ink);font-weight:600}
 .dds-ph-tabs [aria-current="page"]::after,.dds-ph-tabs [aria-selected="true"]::after{content:"";position:absolute;left:4px;right:4px;bottom:0;height:3px;border-radius:2px;background:var(--dds-p)}
+/* builder item 799: a page of its own sits in a row of tabs (Client portal beside Customers | People,
+   Prospects beside Pipeline): in-page tabs and page links side by side, one row */
+.dds-ph-tabrow{display:flex;gap:22px;min-width:0;overflow-x:auto;scrollbar-width:none}
+.dds-ph-tabrow::-webkit-scrollbar{display:none}
+.dds-ph-tabrow > .dds-ph-tabs{flex:0 0 auto;overflow:visible}
+.cp-tabs{margin:0 0 var(--dds-s4,16px)}
+/* a tab only a studio has (Prospects): gone once the shell knows this is no studio */
+html.dds-not-studio [data-studio-only]{display:none!important}
 @media (max-width:760.98px){
   .dds-ph{gap:10px;margin-bottom:var(--dds-s4,12px)}
   .dds-ph-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"ic tt dots" "fill fill fill";column-gap:12px;row-gap:10px;align-items:center}
@@ -1295,6 +1332,19 @@ html.dds-cr-on body{overflow:hidden}
 @media (max-width:760.98px){
   .dds-due-pop{left:0;right:0;top:auto;bottom:0;width:auto;max-width:none;border-radius:22px 22px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:80vh;max-height:80dvh;z-index:2147483002}
 }
+/* builder item 801: Invite someone asks who, then (for a client's portal) which client */
+.dds-cr .cr-inv{padding:12px 10px 10px}
+.dds-cr .cr-inv .cr-h{margin:2px 10px 2px;font-family:var(--dds-serif);font-size:19px;font-weight:600;letter-spacing:-.01em;line-height:1.3}
+.dds-cr .cr-inv .cr-else{padding:2px 10px 8px}
+.dds-cr .cr-inv .cr-else a,.dds-cr .cr-inv .cr-hint a{color:var(--dds-p);font-weight:600;text-transform:none;letter-spacing:0}
+.dds-cr .cr-inv .cr-in{margin:2px 0 6px}
+.dds-cr .cr-inv .cr-hint{text-transform:none;letter-spacing:0;font-weight:500;font-size:13px;margin:2px 10px 4px}
+.dds-cr .cr-inv .cr-hint:empty{display:none}
+.dds-cr .cr-inv .cr-list{max-height:min(46vh,320px)}
+.dds-cr .cr-inv a.cr-opt-row{text-decoration:none;color:var(--dds-ink)}
+.dds-cr.sheet .cr-inv{padding:0 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.dds-cr.sheet .cr-inv .cr-h{margin:12px 2px 4px;font-size:21px}
+@media (pointer:coarse){.dds-cr .cr-inv .cr-else a{display:inline-flex;align-items:center;min-height:44px}}
 /* sales item 91: Create inside a client says who it is for; New project's small parts */
 .dds-cr .cr-for{display:flex;align-items:center;gap:10px;padding:8px 10px 10px}
 .dds-cr .cr-for b{display:block;font-size:14.5px;font-weight:600;color:var(--dds-ink)}

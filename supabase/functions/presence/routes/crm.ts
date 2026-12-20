@@ -23,7 +23,7 @@ import { loadProfile, loadTimeline, listNotes, addNote, setNotePinned, deleteNot
 import { filterTimeline, relationshipSummary, isAudience, cleanNoteBody } from '../crm/contract.ts';
 import { mapConversationItem, mapSiteEvent, mapDealEvent, mapDoneTask, mergeActivity, buildUpcoming, type ActivityItem } from '../crm/activity.ts';
 import { svc } from '../lib/db.ts';
-import { SENT_INVOICE_FILTER } from '../lib/money_state.ts';
+import { SENT_INVOICE_FILTER, invoiceNotSent } from '../lib/money_state.ts';
 import { linksForCustomer, healUnstampedSupport } from '../lib/service_bridge.ts';
 import { resolveSite } from '../lib/site.ts';
 import { resolveMemberSite } from '../lib/workspace.ts';
@@ -143,7 +143,9 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const q = cleanSearch(u.searchParams.get('q'));
   if (q.length < 2) return json({ data: { results: [] } }, 200, cors);
   const S = site.id, eq = encodeURIComponent(q), like = `ilike.*${eq}*`, ql = q.toLowerCase();
-  const INV_SEL = 'id,title,amount_cents,status,deal_id,number,payment_for';   // number and payment_for: APPLY-0167
+  // number and payment_for: APPLY-0167. Builder item 804: stripe_url, first_sent_at, link_gen (APPLY-0188) and
+  // processing_since (0132) say whether an invoice ever went out, by the rule Invoices uses (invoiceNotSent)
+  const INV_SEL = 'id,title,amount_cents,status,deal_id,number,payment_for,stripe_url,first_sent_at,link_gen,processing_since';
   const hit = (s: unknown) => String(s || '').toLowerCase().includes(ql);
   // sales item 120 (code pass finding 55): an invoice by its number. "#0013", "0013" and
   // "invoice 13" mean invoice 13 and never an amount; plain "13" may be either
@@ -249,7 +251,9 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // the number on every invoice found (sales item 120): what the client reads off their copy; its cents when it
   // has any (sales item 343, L12 #14: $1,249.50 read "$1,250")
   const usdCents = (cents: unknown) => { const c = Math.max(0, Math.round(Number(cents) || 0)); return '$' + Math.floor(c / 100).toLocaleString('en-US') + (c % 100 ? '.' + String(c % 100).padStart(2, '0') : ''); };
-  for (const v of invoices) add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — ${usdCents(v.amount_cents)}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), v.status === 'open' ? 'awaiting payment' : String(v.status || '')].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
+  // builder item 804 (the ease-of-use review): an invoice nobody sent is "Not sent yet", never "awaiting payment"
+  const invState = (v: any) => v.status === 'open' ? (invoiceNotSent(v) ? 'Not sent yet' : 'awaiting payment') : String(v.status || '');
+  for (const v of invoices) add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — ${usdCents(v.amount_cents)}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), invState(v)].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
   // item 76 rides along: Pipeline listens for #outstanding — #receivables opened the board and stopped
   if (moneyWord) add({ kind: 'page', group: 'money', label: 'Who owes you', sub: 'Pipeline · outstanding invoices', href: '/pipeline.html#outstanding' });
   for (const p of projects) add({ kind: 'project', group: 'projects', label: String(p.name || 'Project'), sub: 'Project', href: `/crm.html?project=${p.id}&tab=delivery` });

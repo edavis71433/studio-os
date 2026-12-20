@@ -136,6 +136,8 @@
     { kind: 'invoice', icon: 'receipt', label: 'Send an invoice', sub: 'Who, how much — they get a Pay button', key: 'i' },
     { kind: 'proposal', icon: 'doc', label: 'Send a proposal', sub: 'Pick the deal; it opens ready to fill', key: 'p' },
     { kind: 'customer', icon: 'customers', label: 'Add a customer', sub: 'Their workspace and sign-in', key: 'c' },
+    // builder item 801: one door for inviting anyone; it asks who they are and opens the right place
+    { kind: 'invite', icon: 'invite', label: 'Invite someone', sub: 'A teammate, a client, or someone at their business', key: 'v' },
     { kind: 'todo', icon: 'check', label: 'Add a to-do', sub: 'For you, with a date', key: 't' },
     // sales item 91: Create knew sales but not projects or websites
     { kind: 'project', icon: 'folder', label: 'New project', sub: 'A checklist for a customer’s work', key: 'j' },
@@ -148,8 +150,8 @@
   // for them, each form opens with them already picked, every read and write goes to the studio's
   // own book (no client in the request), and what was made opens on their record, inside the client.
   var CLIENT = null;
-  var CLIENT_KINDS = ['call', 'invoice', 'proposal', 'todo', 'project', 'deal'];
-  var CLIENT_SUBS = { call: 'With them — jot what you said', invoice: 'On their deal; they get a Pay button', proposal: 'Opens on their deal, ready to fill', todo: 'For them, with a date', project: 'A checklist for their work', deal: 'Another piece of work with them' };
+  var CLIENT_KINDS = ['call', 'invoice', 'proposal', 'todo', 'project', 'deal', 'invite'];
+  var CLIENT_SUBS = { call: 'With them — jot what you said', invoice: 'On their deal; they get a Pay button', proposal: 'Opens on their deal, ready to fill', todo: 'For them, with a date', project: 'A checklist for their work', deal: 'Another piece of work with them', invite: 'To their portal, or someone at their business' };
   var STAGE = { lead: 'New lead', qualified: 'Qualified', proposal: 'Proposal sent', contract: 'Agreement out', won: 'Won', lost: 'Not a fit' };
   var PATHS = {
     phone: '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
@@ -161,6 +163,10 @@
     megaphone: '<path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>',
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+    invite: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/>',
+    team: '<circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2 20a6 6 0 0 1 12 0"/><path d="M10 20a6 6 0 0 1 12 0"/>',
+    portal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><circle cx="12" cy="13.5" r="2"/><path d="M8.5 19a3.5 3.5 0 0 1 7 0"/>',
+    store: '<path d="M4 10v10h16V10"/><path d="M3 10l2-6h14l2 6z"/><path d="M10 20v-5h4v5"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
   };
   var svg = function (k) { return '<svg class="cr-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (PATHS[k] || '') + '</svg>'; };
@@ -304,13 +310,111 @@
   }
   function pick(kind) {
     if (LINKS[kind]) { close(); location.assign(LINKS[kind]); return; }
+    if (kind === 'invite') { openInvite(); return; }
     openForm(kind);
+  }
+
+  // ── Invite someone (builder item 801, the ease-of-use review: four doors) ──
+  // Inviting had four doors: Settings › Team, Sharing & access, a site's People and the Client
+  // portal. Create asks who they are, then opens the place that already does it:
+  //   someone on your team          Settings › Team, its Invite by email
+  //   a client, to their portal     their page with Invite to their portal open (?invite=1),
+  //                                 after picking which client (inside a client: that one)
+  //   someone at a client's business that client's Sharing & access, its people and roles
+  //                                 (at studio level the page asks which client itself)
+  // Nothing is sent from here: each place has its own Send.
+  var WHO_KINDS = [
+    { k: 'team', icon: 'team', label: 'Someone on your team', sub: 'They work with you and sign in to your studio' },
+    { k: 'portal', icon: 'portal', label: 'A client, to their portal', sub: 'They see their project, files and invoices' },
+    { k: 'business', icon: 'store', label: 'Someone at a client’s business', sub: 'Their own staff, to help with their website' },
+  ];
+  function inviteHref(k, row) {
+    if (k === 'team') return '/settings.html#team';
+    if (k === 'business') return CLIENT ? '/sharing.html?client=' + encodeURIComponent(CLIENT.site_id) : '/sharing.html';
+    if (CLIENT) return '/crm.html?client=' + encodeURIComponent(CLIENT.site_id) + '&invite=1';
+    if (row && row.site_id) return '/crm.html?client=' + encodeURIComponent(row.site_id) + '&invite=1';
+    if (row && row.client_id) return '/crm.html?client_id=' + encodeURIComponent(row.client_id) + '&invite=1';
+    return '/client-portal.html';
+  }
+  function go(href) { close(); location.assign(href); }
+  function openInvite() {
+    mode = 'invite';
+    show('menu');
+    var tiles = phone();
+    dlg.innerHTML =
+      '<div class="cr-menu cr-inv" tabindex="-1">' +
+        (tiles ? '<div class="cr-grab" aria-hidden="true"></div>' : '') +
+        '<h2 id="dds-cr-title" class="cr-h">Invite someone</h2>' +
+        '<p class="cr-else" id="cr-inv-q">' + (CLIENT ? 'Who are you inviting? ' + esc(CLIENT.name) + ' is picked already.' : 'Who are you inviting?') + '</p>' +
+        '<div class="cr-items" role="menu" aria-labelledby="dds-cr-title" aria-describedby="cr-inv-q">' +
+          WHO_KINDS.map(function (w) {
+            return '<button type="button" role="menuitem" class="cr-item" data-invite="' + w.k + '"><span class="cr-tile">' + svg(w.icon) + '</span>' +
+              '<span class="cr-tx"><b>' + esc(w.label) + '</b><small>' + esc(w.sub) + '</small></span></button>';
+          }).join('') +
+        '</div></div>';
+    if (!tiles) place();
+    var items = [].slice.call(dlg.querySelectorAll('.cr-item'));
+    items.forEach(function (b) { b.addEventListener('click', function () {
+      var k = b.getAttribute('data-invite');
+      if (k === 'portal' && !CLIENT) pickPortalClient(); else go(inviteHref(k));
+    }); });
+    dlg.querySelector('.cr-items').addEventListener('keydown', function (e) {
+      var i = items.indexOf(document.activeElement), n = items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + n) % n].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); items[n - 1].focus(); }
+    });
+    setTimeout(function () { if (KEYS && items[0]) items[0].focus(); else { var m = dlg.querySelector('.cr-menu'); if (m) m.focus(); } }, 0);
+  }
+  // which client, from the same list the Client portal page shows (GET /agency/portal/overview):
+  // the studio's clients with where each stands, and the customers with no portal yet
+  var PORTAL_STATE = { none: 'Not invited yet', waiting: 'Invited, hasn’t signed in yet', expired: 'Their invite ran out', joined: 'In their portal' };
+  function pickPortalClient() {
+    mode = 'invite-portal';
+    show('menu');
+    var tiles = phone();
+    dlg.innerHTML =
+      '<div class="cr-menu cr-inv" tabindex="-1">' +
+        (tiles ? '<div class="cr-grab" aria-hidden="true"></div>' : '') +
+        '<h2 id="dds-cr-title" class="cr-h">Which client?</h2>' +
+        '<p class="cr-else" id="cr-inv-q">Their page opens with Invite to their portal ready. Nothing is sent until you press Send.</p>' +
+        '<input id="cr-inv-find" class="cr-in" type="search" autocomplete="off" spellcheck="false" placeholder="Type a client’s name…" aria-label="Find a client" aria-controls="cr-inv-list">' +
+        '<div class="cr-hint" id="cr-inv-hint" role="status">Loading your clients…</div>' +
+        '<div id="cr-inv-list" class="cr-list" role="list" aria-label="Your clients"></div>' +
+        '<p class="cr-else"><a href="/agency.html#add" id="cr-inv-new">Someone new? Add them as a customer first</a></p>' +
+      '</div>';
+    if (!tiles) place();
+    var find = dlg.querySelector('#cr-inv-find'), list = dlg.querySelector('#cr-inv-list'), hint = dlg.querySelector('#cr-inv-hint');
+    var rows = null;
+    var paint = function () {
+      if (!rows) return;
+      var q = String(find.value || '').trim().toLowerCase();
+      var shown = rows.filter(function (r) { return !q || String(r.name || '').toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
+      hint.textContent = rows.length ? (shown.length ? '' : 'No client matches that.') : 'No clients yet.';
+      list.innerHTML = shown.map(function (r, i) {
+        return '<div role="listitem"><a class="cr-opt-row" href="' + esc(inviteHref('portal', r)) + '" data-row="' + i + '">' +
+          '<span class="cr-av" aria-hidden="true">' + esc(initials(r.name)) + '</span>' +
+          '<span class="cr-ot"><b>' + esc(r.name || 'A customer') + '</b><small>' + esc(PORTAL_STATE[r.state] || PORTAL_STATE.none) + '</small></span></a></div>';
+      }).join('');
+    };
+    find.addEventListener('input', paint);
+    list.addEventListener('click', function (e) { var a = e.target && e.target.closest ? e.target.closest('a.cr-opt-row') : null; if (a) { e.preventDefault(); go(a.getAttribute('href')); } });
+    setTimeout(function () { find.focus(); }, 0);
+    api('/agency/portal/overview').then(function (r) {
+      if (mode !== 'invite-portal' || !dlg || !dlg.open) return;
+      var d = r && r.ok && r.body && r.body.data;
+      if (!d) { hint.innerHTML = 'Your clients didn’t load just now. <a href="/client-portal.html">Open Client portal</a> to invite from there.'; return; }
+      rows = (Array.isArray(d.clients) ? d.clients.map(function (c) { return { site_id: c.site_id, name: c.name, state: c.state }; }) : [])
+        .concat(Array.isArray(d.no_portal) ? d.no_portal.map(function (c) { return { client_id: c.client_id, name: c.name, state: 'none' }; }) : []);
+      paint();
+      if (!tiles) place();   // taller now: kept on screen beside the button
+    }, function () { if (mode === 'invite-portal') hint.innerHTML = 'Your clients didn’t load just now. <a href="/client-portal.html">Open Client portal</a> to invite from there.'; });
   }
 
   // ── the forms ──
   var S = null;   // the open form's state
   var TITLES = {
-    call: ['Log a call', 'From anywhere — no need to open their record first'],
+    call: ['Log a call', 'From anywhere — no need to open their page first'],
     deal: ['New deal', 'It starts as a new lead on your board'],
     invoice: ['Send an invoice', 'They get an email with a Pay button — card or bank'],
     todo: ['Add a to-do', 'It shows in My to-dos on Home'],
@@ -960,6 +1064,7 @@
       opener = from || document.activeElement || null;
       if (opener && opener.setAttribute) opener.setAttribute('aria-expanded', 'true');
       if (kind && LINKS[kind]) { location.assign(LINKS[kind]); return; }
+      if (kind === 'invite') { openInvite(); return; }   // builder item 801
       if (kind) openForm(kind, preset); else openMenu();
     },
     close: close,
