@@ -293,6 +293,8 @@ const METHOD={check:'check',cash:'cash',bank_transfer:'bank transfer',zelle:'Zel
 const isPart=(i)=>!!i.payment_for;
 const sameName=(a,b)=>String(a||'').toLowerCase().replace(/\s+/g,' ').trim()===String(b||'').toLowerCase().replace(/\s+/g,' ').trim();   // sales item 170: one name, not twice
 const kindOf=(i)=>i.status==='void'||i.status==='canceled'?'void':i.status==='paid'?'paid':'unpaid';
+// builder item 811: an invoice written but not sent is "Not sent yet" everywhere: its own chip, and never under Unpaid
+const isDraft=(i)=>i.not_sent===true||i.state==='draft';
 // the status in plain words, on the local day
 function statusChip(i,today){
   if(kindOf(i)==='void')return'<span class="st">Void</span>';
@@ -386,7 +388,8 @@ function filtered(today){
   const q=Q.trim().toLowerCase();
   return DATA.items.filter(i=>!isPart(i)).filter(i=>{
     const k=kindOf(i);
-    if(SHOW==='unpaid'&&k!=='unpaid')return false;
+    if(SHOW==='unpaid'&&(k!=='unpaid'||isDraft(i)))return false;
+    if(SHOW==='notsent'&&!(k==='unpaid'&&isDraft(i)))return false;   // builder item 811
     if(SHOW==='overdue'&&!(k==='unpaid'&&!(i.processing||i.state==='processing')&&!(i.not_sent===true||i.state==='draft')&&i.due_date&&dayDiff(i.due_date.slice(0,10),today)<0))return false;
     if(SHOW==='paid'&&k!=='paid')return false;
     if(SHOW==='void'&&k!=='void')return false;
@@ -400,7 +403,7 @@ function render(focusSel){
   const today=DATA.today||ymd();
   const t=totals(DATA.items,today);
   const all=DATA.items.filter(i=>!isPart(i));
-  const n=(k)=>k==='all'?all.length:k==='overdue'?all.filter(i=>kindOf(i)==='unpaid'&&!(i.processing||i.state==='processing')&&!(i.not_sent===true||i.state==='draft')&&i.due_date&&dayDiff(i.due_date.slice(0,10),today)<0).length:all.filter(i=>kindOf(i)===k).length;
+  const n=(k)=>k==='repeating'?(DATA.repeating||[]).length:k==='notsent'?all.filter(i=>kindOf(i)==='unpaid'&&isDraft(i)).length:k==='unpaid'?all.filter(i=>kindOf(i)==='unpaid'&&!isDraft(i)).length:k==='all'?all.length:k==='overdue'?all.filter(i=>kindOf(i)==='unpaid'&&!(i.processing||i.state==='processing')&&!(i.not_sent===true||i.state==='draft')&&i.due_date&&dayDiff(i.due_date.slice(0,10),today)<0).length:all.filter(i=>kindOf(i)===k).length;
   const months=[...new Set(all.map(i=>localDay(i.issued_at).slice(0,7)).filter(Boolean))].sort().reverse();
   const ageingOn=SHOW==='ageing';
   // builder item 165: the one page header (shell.css .dds-ph); its line counts every invoice sent and what is owed,
@@ -415,7 +418,7 @@ function render(focusSel){
         <button type="button" class="pill go dds-ph-fill" id="sendBtn">Send an invoice</button></div></div></header>
     ${wallHtml(t,today)}${homeCardsHtml(today)}`;
   if(DATA.partial)h+=`<p class="partial" role="status">Only your newest invoices are here, so the totals may be short of everything.</p>`;
-  h+=`<div class="bar"><div class="chips" role="group" aria-label="Show">${[['all','All',''],['unpaid','Unpaid',''],['overdue','Overdue','over'],['paid','Paid',''],['void','Void','']].map(([k,l,c])=>`<button type="button" class="chip ${c}" data-show="${k}" aria-pressed="${SHOW===k?'true':'false'}">${l} <b>${n(k)}</b></button>`).join('')}<button type="button" class="chip" data-show="ageing" aria-pressed="${ageingOn?'true':'false'}" title="Who owes what, and how old it is">Who owes</button></div><span class="grow"></span>
+  h+=`<div class="bar"><div class="chips" role="group" aria-label="Show">${[['all','All',''],['unpaid','Unpaid',''],['overdue','Overdue','over'],['notsent','Not sent yet',''],['paid','Paid',''],['void','Void',''],['repeating','Repeating','']].filter(([k])=>(k!=='notsent'&&k!=='repeating')||SHOW===k||n(k)>0||(k==='repeating'&&DATA.repeating===null)).map(([k,l,c])=>`<button type="button" class="chip ${c}" data-show="${k}" aria-pressed="${SHOW===k?'true':'false'}">${l} <b>${n(k)}</b></button>`).join('')}<button type="button" class="chip" data-show="ageing" aria-pressed="${ageingOn?'true':'false'}" title="Who owes what, and how old it is">Who owes</button></div><span class="grow"></span>
     <label class="sr-only" for="find">Find an invoice or customer</label><input type="search" class="find" id="find" placeholder="Find an invoice or customer" value="${esc(Q)}" autocomplete="off">
     <label class="sr-only" for="month">Which month they were sent</label><select class="month" id="month"><option value="">All months</option>${months.map(m=>`<option value="${m}"${MONTH===m?' selected':''}>${esc(new Date(+m.slice(0,4),+m.slice(5,7)-1,1).toLocaleDateString('en-US',{month:'long',year:'numeric'}))}</option>`).join('')}</select></div>`;
   h+=`<div class="list" id="ilist">${listHtml()}</div>`;
@@ -443,6 +446,7 @@ function ageingHtml(today){
 function listHtml(){
   const today=DATA.today||ymd(),all=DATA.items.filter(i=>!isPart(i));
   if(SHOW==='ageing')return ageingHtml(today);
+  if(SHOW==='repeating')return repeatingHtml();   // builder item 811
   const list=filtered(today),shown=list.slice(0,LIMIT),parts=DATA.items.filter(isPart);
   let h='';
   if(!list.length){
@@ -462,6 +466,29 @@ function listHtml(){
     h+=`<div class="foot"><span><b>${plural(list.length,'invoice')} · ${money(billed)} billed · ${money(unpaid)} unpaid</b>${voids?` <span class="muted">· the ${voids===1?'void one isn’t':voids+' void ones aren’t'} counted</span>`:''}</span>${list.length>shown.length?`<span class="muted">Showing the newest ${shown.length} · <button type="button" class="more" id="moreBtn">Show more</button></span>`:''}</div>`;
   }
   return h;
+}
+// builder item 811 (the Dec 15 whole-app review): the bills that repeat, each recurring invoice and each retainer,
+// with the invoices. Each is started, changed and stopped on its deal, so its row opens the deal's Billing.
+const EVERY={month:'every month',quarter:'every 3 months',year:'every year'};
+function repeatingHtml(){
+  const list=DATA.repeating;
+  if(!Array.isArray(list))return`<div class="empty"><p>The repeating ones couldn’t load just now. Reload the page to try again.</p></div>`;
+  const q=Q.trim().toLowerCase();
+  const shown=list.filter(r=>!q||[r.title,r.business,r.person,r.deal_title].join(' ').toLowerCase().includes(q));
+  if(!shown.length)return list.length?`<div class="empty"><p>Nothing repeating matches that.</p></div>`:`<div class="empty"><h2>Nothing repeats yet</h2><p>A retainer or a recurring invoice is set up on a deal, under Billing. It shows here while it runs.</p></div>`;
+  const kind=(r)=>r.kind==='retainer'?'Retainer':'Recurring invoice';
+  const how=(r)=>money(r.amount_cents)+' '+(EVERY[r.every]||EVERY.month);
+  const where=(r)=>r.kind==='retainer'
+    ?(r.status==='active'?['st paid',r.next_on?'Next charge '+niceDay(r.next_on):'Running']:r.status==='past_due'?['st over','Payment overdue']:['st','Waiting for them to approve it'])
+    :(r.status==='paused'?['st','Paused']:['st paid',r.next_on?'Next one goes '+niceDay(r.next_on):'Running']);
+  const who=(r)=>`<div class="biz">${esc(r.business||r.person||r.deal_title||'—')}</div>${r.business&&r.person&&!sameName(r.business,r.person)?`<div class="per">${esc(r.person)}</div>`:''}`;
+  const chip=(r)=>{const [c,w]=where(r);return`<span class="${c}">${esc(w)}</span>`;};
+  const open=(r)=>r.deal_id?`<a class="link" href="/pipeline.html?deal=${encodeURIComponent(r.deal_id)}&dtab=billing" aria-label="Open the deal for ${esc(r.title)}">Open the deal</a>`:'';
+  return`<table aria-label="Repeating bills"><thead><tr><th scope="col">What</th><th scope="col">Customer</th><th scope="col" class="num">How much</th><th scope="col">Where it stands</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead><tbody>`
+    +shown.map(r=>`<tr><td><div class="biz">${esc(r.title)}</div><div class="per">${kind(r)}</div></td><td>${who(r)}</td><td class="num amt">${esc(how(r))}</td><td>${chip(r)}</td><td>${open(r)}</td></tr>`).join('')
+    +`</tbody></table><div class="cards">`
+    +shown.map(r=>`<div class="card"><div class="top"><span class="biz">${esc(r.business||r.person||r.deal_title||'—')}</span>${chip(r)}</div><div class="what">${esc(r.title)} · ${kind(r)}</div><div class="bot"><span class="amt">${esc(how(r))}</span>${open(r)}</div></div>`).join('')
+    +`</div><div class="foot"><span><b>${plural(shown.length,'repeating bill')}</b> <span class="muted">· started, changed and stopped on each deal</span></span></div>`;
 }
 function renderList(){const l=$('ilist');if(!l)return;l.innerHTML=listHtml();wireList();}
 // sales item 157: an invoice's amount is the WHOLE invoice. The row's own amount_cents is what is
@@ -520,6 +547,8 @@ function openMenu(btn){
     if((i.not_sent===true||i.state==='draft')&&i.due_date)items.push(['byitself',i.send_on_due?'Don’t send it by itself':'Send it by itself before its date']);   // sales item 238
     items.push(['edit','Change it']);
   }
+  // builder item 811: a payment Stripe took is refunded in Stripe; the row says so and opens it there
+  if(i.status==='paid'&&!i.paid_method&&i.stripe_payment)items.push(['stripe','Refund a card payment in Stripe']);
   if(i.status==='paid'&&i.paid_method){
     items.push(['back','Give money back']);
     // sales item 225: money given back by hand, recorded by mistake, comes off on its own line
@@ -537,6 +566,7 @@ function openMenu(btn){
   m.addEventListener('click',async(e)=>{
     const a=e.target.closest('[data-act]');if(!a)return;const act=a.getAttribute('data-act');closeMenus();
     if(act==='deal')location.href='/pipeline.html?deal='+encodeURIComponent(i.deal_id)+'&dtab=billing';
+    else if(act==='stripe'){window.open('https://dashboard.stripe.com/payments/'+encodeURIComponent(i.stripe_payment),'_blank','noopener');toast('Stripe opened in a new tab. Press Refund there; the invoice here updates on its own when Stripe says so.');}   // builder item 811
     else if(act==='pdf'){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/document');const u=r.ok&&r.body&&r.body.pdf_url;if(u)window.open(u,'_blank','noopener');else toast((r.body&&r.body.message)||'The PDF couldn’t be made just now. Try again in a moment.',true);btn.focus();}
     else if(act==='pay')openPay(i,btn);
     else if(act==='confirm'){openPay(i,btn);const sp=i.client_says_paid||{};if(sp.method&&METHOD[sp.method])$('payHow').value=sp.method;if(sp.on)$('payOn').value=String(sp.on).slice(0,10);}

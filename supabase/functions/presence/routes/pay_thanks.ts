@@ -84,7 +84,10 @@ async function hasSignIn(inv: Record<string, unknown>): Promise<boolean> {
 export async function handlePayThanks(req: Request, cors: Record<string, string>): Promise<Response> {
   const id = String(new URL(req.url).searchParams.get('paid') || '').trim();
   if (!UUID.test(id)) return json({ error: 'bad_request', message: 'That link is missing the invoice it is for.' }, 400, { ...cors, ...NO_STORE });
-  const inv = row(await svc(`presence_invoices?id=eq.${id}&deleted_at=is.null&select=id,site_id,deal_id,customer_client_id,title,amount_cents,currency,status,paid_ref&limit=1`));
+  // sales item 350 (review L13 #14k): processing_since says a bank payment is still on its way (APPLY-0132)
+  let iq = await svc(`presence_invoices?id=eq.${id}&deleted_at=is.null&select=id,site_id,deal_id,customer_client_id,title,amount_cents,currency,status,paid_ref,processing_since&limit=1`);
+  if (!iq.ok) iq = await svc(`presence_invoices?id=eq.${id}&deleted_at=is.null&select=id,site_id,deal_id,customer_client_id,title,amount_cents,currency,status,paid_ref&limit=1`);
+  const inv = row(iq);
   if (!inv || inv.status === 'void') return json({ error: 'not_found', message: 'That invoice isn’t here.' }, 404, { ...cors, ...NO_STORE });
   // sales item 236: what was paid, which on a rare day is not what the invoice asked (lib/paid_amount.ts)
   const paidCents = inv.status === 'paid' ? paidCentsFromStripe(String(inv.paid_ref || '')).catch(() => null) : Promise.resolve(null);
@@ -96,6 +99,11 @@ export async function handlePayThanks(req: Request, cors: Record<string, string>
       invoice_title: String(inv.title || '').trim().slice(0, 120),
       receipt_to: maskEmail(email) || null,
       signin,
+      // Sales item 350 (review L13 #14k): the page thanked every payer the same, a bank payment still on its way
+      // too. paid: the invoice is paid; state: 'paid', 'processing' (a bank payment settling, which takes days)
+      // or 'open' (Stripe hasn't told us yet, usually within a minute of a card payment)
+      paid: inv.status === 'paid',
+      state: inv.status === 'paid' ? 'paid' : inv.processing_since ? 'processing' : 'open',
     },
   }, 200, { ...cors, ...NO_STORE });
 }

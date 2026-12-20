@@ -21,6 +21,7 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { splitLineItems, proposalTotals, callerToday, acceptedValueCents } from '../lib/sales_lifecycle.ts';
+import { linesWithPlan } from '../lib/proposal_page.ts';   // sales item 329: a page's plan
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand } from '../lib/email_brand.ts';
 import { localClock, studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
@@ -177,7 +178,7 @@ async function emailReminder(siteId: string, dealId: string, kind: DocKind, url:
 }
 
 const COLS: Record<DocKind, string> = {
-  proposal: 'id,deal_id,title,line_items,status,version,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at,remind_count',
+  proposal: 'id,deal_id,title,line_items,status,version,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at,remind_count,page_price:page->price',   // sales item 329: the page's price, for its plan
   estimate: 'id,deal_id,title,line_items,status,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at,remind_count',
   contract: 'id,deal_id,title,status,sent_at,first_viewed_at,signed_at,signer_name,created_at,reminded_at,remind_count',
 };
@@ -201,7 +202,8 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
   const read = (k: DocKind) => svc(`${TABLE[k]}?site_id=eq.${site.id}&deleted_at=is.null&select=${COLS[k]}&order=created_at.desc&limit=${DOCS_MAX}`);
   const [p, e, c] = await Promise.all([read('proposal'), read('estimate'), read('contract')]);
   if (!p.ok || !c.ok) return json({ error: 'read_failed', message: 'Your documents couldn’t load just now.' }, 502, cors);
-  const props = rows(p), ests = e.ok ? rows(e) : [], cons = rows(c);   // estimates: [] if that read fails, as the deal page does
+  // sales item 329: a page proposal's lines with the plan its starting package is paid by (a page saved before the fix kept none)
+  const props = rows(p).map((x: any) => ({ ...x, line_items: linesWithPlan(x) })), ests = e.ok ? rows(e) : [], cons = rows(c);   // estimates: [] if that read fails, as the deal page does
   const dealIds = [...new Set([...props, ...ests, ...cons].map((x) => String(x.deal_id || '')).filter((x) => UUID_RE.test(x)))];
   const chunks: string[][] = []; for (let i = 0; i < dealIds.length; i += 100) chunks.push(dealIds.slice(i, i + 100));
   const deals = (await Promise.all(chunks.map((ids) => svc(`presence_deals?id=in.(${ids.join(',')})&site_id=eq.${site.id}&select=id,title,contact_id,stage,expected_value_cents,deleted_at`).then(rows).catch(() => [] as any[])))).flat();
@@ -213,10 +215,13 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
   const byDeal = (list: any[]) => { const m = new Map<string, any[]>(); for (const x of list) { const k = String(x.deal_id || ''); if (!m.has(k)) m.set(k, []); m.get(k)!.push(x); } return m; };
   const sameDeal: Record<DocKind, Map<string, any[]>> = { proposal: byDeal(props), estimate: byDeal(ests), contract: byDeal(cons) };
   // an agreement carries no price of its own: the deal's accepted proposal, else its open one, else the deal's value
-  const priceOf = (dealId: string) => {
+  // sales item 329: and its plan, so an agreement for a plan priced only by the month reads "$19.99 a month", never $0
+  const priceOf = (dealId: string): { cents: number; plan: { cents: number; every: 'month' | 'year' } | null; value_cents: number | null } => {
     const mine = props.filter((x) => String(x.deal_id) === dealId && !splitLineItems(x.line_items).meta.superseded_by);
     const pick = mine.find((x) => x.status === 'accepted') || mine.find((x) => x.status === 'sent');
-    return pick ? proposalTotals(pick.line_items).total_cents : Math.max(0, Number(dealBy.get(dealId)?.expected_value_cents) || 0);
+    if (!pick) return { cents: Math.max(0, Number(dealBy.get(dealId)?.expected_value_cents) || 0), plan: null, value_cents: null };
+    const v = acceptedValueCents(pick.line_items);
+    return { cents: proposalTotals(pick.line_items).total_cents, plan: v.plan, value_cents: v.plan ? v.value_cents : null };
   };
   const now = nowIso();
   const one = (kind: DocKind, x: any) => {
@@ -227,12 +232,13 @@ export async function handleDocumentsList(req: Request, site: SiteRow, cors: Rec
     // client's page and the deal). It carries its plan, and value_cents is what an accept makes the
     // deal's value (its one-time total plus the plan's first year), as Home's Won this month counts it
     const v = kind === 'proposal' ? acceptedValueCents(x.line_items) : null;
+    const price = kind === 'contract' ? priceOf(String(x.deal_id || '')) : null;
     return {
       kind, id: x.id, deal_id: x.deal_id, deal_title: String(d?.title || ''), deal_gone: !d || !!d.deleted_at,
       title: String(x.title || (kind === 'contract' ? 'Agreement' : kind === 'estimate' ? 'Estimate' : 'Proposal')), version: Number(x.version) || 1,
       business: String(who?.company || ''), person: String(who?.name || ''),
-      amount_cents: kind === 'contract' ? priceOf(String(x.deal_id || '')) : proposalTotals(x.line_items).total_cents,
-      plan: v ? v.plan : null, value_cents: v ? v.value_cents : null,
+      amount_cents: price ? price.cents : proposalTotals(x.line_items).total_cents,
+      plan: v ? v.plan : price ? price.plan : null, value_cents: v ? v.value_cents : price ? price.value_cents : null,
       state, replaced_by: state === 'replaced' ? (replaced || 'version') : null,
       sent_at: x.sent_at || null, opened_at: x.first_viewed_at || null, expires_at: x.expires_at || null,
       decided_at: x.decided_at || x.signed_at || null, created_at: x.created_at,

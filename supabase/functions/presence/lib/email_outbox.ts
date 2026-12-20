@@ -70,7 +70,7 @@ export function refusedForGood(status: number): boolean {
 export interface OutboxAbout { invoice_id: string; status: 'open' | 'paid'; url?: string | null; amount_cents?: number | null }
 /** What the outbox needs besides the message: who it's to, the subject, the site it's from, and
  *  what it says about an invoice (sales item 237). */
-export interface KeptMeta { to: string; subject: string; siteId?: string | null; about?: OutboxAbout | null }
+export interface KeptMeta { to: string; subject: string; siteId?: string | null; about?: OutboxAbout | null; result?: { state?: 'sent' | 'queued' | 'refused' } }   // sales item 350: what became of it
 
 /** Sales item 237: does a waiting email still say something true about its invoice? `inv` is the
  *  invoice as it is now (null when it is gone). Pure. */
@@ -123,15 +123,18 @@ export async function sendKept(kind: OutboxKind, payload: Record<string, unknown
     // no outbox (before 0268, or the database didn't answer): once, the way it always went
     const r = await outboxDeps.post(payload);
     if (!r.ok) console.error(`[email] Resend ${r.status} to ${maskEmail(meta.to)}: ${r.said} (not kept: the outbox couldn't be written)`);
+    if (meta.result) meta.result.state = r.ok ? 'sent' : 'refused';
     return r.ok;
   }
   const r = await outboxDeps.post(payload, outboxKey(id));
-  if (r.ok) { await finish(id, 'sent', null); return true; }
+  if (r.ok) { await finish(id, 'sent', null); if (meta.result) meta.result.state = 'sent'; return true; }
   if (refusedForGood(r.status)) {
     console.error(`[email] Resend ${r.status} to ${maskEmail(meta.to)}: ${r.said} (refused, not tried again)`);
     await finish(id, 'failed', `Refused (${r.status}): ${r.said}`);
+    if (meta.result) meta.result.state = 'refused';
     return false;
   }
+  if (meta.result) meta.result.state = 'queued';   // sales item 350 (L02 #19f): waiting to be tried again, not sent
   console.warn(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(meta.to)}: ${r.said}; kept, tried again in 15 minutes`);
   await svc(`email_outbox?id=eq.${id}&status=eq.queued`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_error: short(`${r.status || 'no answer'}: ${r.said}`) }) }).catch(() => {});
   return true;

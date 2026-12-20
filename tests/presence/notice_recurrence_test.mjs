@@ -105,6 +105,7 @@ const TERMINAL_OK = [
   { kind: 'retainer_status', marker: 'clientcancel:', why: 'retainer:<deal>:clientcancel:<day> — a client cancels a retainer once; one set up again and cancelled later is on a later day' },
   { kind: 'deal_followup', marker: 'recuremail:', why: 'one row per invoice DATE whose email failed; that invoice is resent by hand, and next month’s has a new date, so a new key' },
   { kind: 'deal_followup', marker: 'remind:', why: 'the unsigned-doc reminder is deliberately once-ever (a silent ledger row)' },
+  { kind: 'deal_followup', marker: 'remindfail:', why: 'sales item 350: the one "Reminder didn\'t send" line for a document, raised once after three failed tries (the reminder itself is once-ever), cleared when the document is decided' },
   { kind: 'deal_followup', marker: 'declined:', why: 'a proposal is declined once; period is per-deal — see the adjacent-finding note' },
   { kind: 'deal_signed', marker: '${event}:', why: 'signing/acceptance is terminal per deal; the clear (convert) is terminal too' },
   { kind: 'deletion_requested', marker: 'del:', why: 'a cancelled deletion request that is re-requested mints a NEW request id' },
@@ -358,7 +359,7 @@ const restore = () => { globalThis.fetch = realFetch; };
   const orig = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
-    if (url.includes('presence_settings?') && url.includes('deal_nudges')) return jr([{ deal_nudges: true, deal_nudge_days: 3 }]);
+    if (url.includes('presence_settings?') && url.includes('deal_nudges')) return jr([{ site_id: SITE, deal_nudges: true, deal_nudge_days: 3 }]);   // sales item 351: the sweep reads the switched-on sites first
     if (url.includes('presence_deals?') && url.includes('stage=in.(qualified,proposal,contract)')) return jr([stale]);
     if (url.includes('presence_deal_tasks')) return jr([]);
     if (url.includes('presence_deals?') && url.includes('next_step_at')) return jr([]);

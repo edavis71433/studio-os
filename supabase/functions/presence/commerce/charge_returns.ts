@@ -250,9 +250,11 @@ const dealHref = (dealId: string | null) => {
 
 /** What the studio reads about one refund. Says what happened to the money and what
  *  was, or wasn't, done about it, so nothing is claimed that didn't happen. Pure. */
-export function refundLineCopy(p: { applies: Applies; what: string; who: string; amount: number; counted: number; full: boolean; whole?: boolean; month: string; emailed: boolean; hasEmail: boolean; bank: boolean; pending: boolean; partLeft: number }): { headline: string; body: string } {
+export function refundLineCopy(p: { applies: Applies; what: string; who: string; amount: number; counted: number; full: boolean; whole?: boolean; month: string; emailed: boolean | 'queued'; hasEmail: boolean; bank: boolean; pending: boolean; partLeft: number }): { headline: string; body: string } {
   const money = usd(p.amount);
-  const told = p.emailed ? `We emailed ${p.who || 'them'} to say so.` : p.hasEmail ? 'Our email to them didn’t go out, so a quick note from you helps.' : 'There’s no email for them on the deal, so let them know yourself.';
+  // sales item 350 (review L02 #19f): an email the service hasn't taken yet is waiting, not sent
+  const told = p.emailed === 'queued' ? `Our email to ${p.who || 'them'} is waiting to go out. It’s tried again every 15 minutes for a day.`
+    : p.emailed ? `We emailed ${p.who || 'them'} to say so.` : p.hasEmail ? 'Our email to them didn’t go out, so a quick note from you helps.' : 'There’s no email for them on the deal, so let them know yourself.';
   const way = p.bank ? (p.pending ? ' It takes a few business days to reach their bank.' : '') : '';
   if (p.applies === 'extra') return { headline: `Refunded an extra payment: ${p.what} (${money})`, body: `${money} went back to ${p.who || 'them'}. The invoice stays paid, and nothing was counted twice.${way} ${told}` };
   // the invoice's own payment, but only what they paid over the invoice: never counted, so nothing comes off
@@ -299,7 +301,7 @@ export function disputeClosedCopy(p: { what: string; who: string; amount: number
 }
 
 /** The client's email about their refund: what, how much, where it goes, how long. */
-async function emailRefund(m: Match, p: People, refund: { amount: number; full: boolean }, bank: boolean, paidCents: number): Promise<boolean> {
+async function emailRefund(m: Match, p: People, refund: { amount: number; full: boolean }, bank: boolean, paidCents: number): Promise<'sent' | 'queued' | false> {
   if (!p.email) return false;
   try {
     const [{ sendEmail }, { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts }, { firstNameOf }] = await Promise.all([
@@ -327,7 +329,9 @@ async function emailRefund(m: Match, p: People, refund: { amount: number; full: 
       + `<p>${studio} ${has} ${said}</p>` + facts
       + `<p>${where}</p>`
       + `<p style="color:#6b6478;font-size:14px;margin-top:14px">Questions about it? Just reply to this email.</p>`;
-    return await sendEmail(p.email, `Your refund of ${money} is on its way`, html, brand, { critical: true, asBusiness: true, siteId: m.siteId, keep: 'money' });   // their own money = transactional; an answer lands in the Inbox
+    const result: { state?: 'sent' | 'queued' | 'refused' } = {};   // sales item 350: sent, or only waiting to be tried again
+    const ok = await sendEmail(p.email, `Your refund of ${money} is on its way`, html, brand, { critical: true, asBusiness: true, siteId: m.siteId, keep: 'money', result });   // their own money = transactional; an answer lands in the Inbox
+    return ok ? (result.state === 'queued' ? 'queued' : 'sent') : false;
   } catch (e) { console.warn(`[charge-returns] refund email failed: ${String((e as Error)?.message || e)} (non-fatal)`); return false; }
 }
 
@@ -441,12 +445,13 @@ async function tellRefunds(m: Match, charge: any, all: any[], paid: number, bank
     const full = m.applies === 'invoice' ? n(m.inv?.refunded_cents) >= n(m.inv?.amount_cents) && n(m.inv?.amount_cents) > 0 : whole;
     // a client already emailed about it (a run cut off before the line) isn't emailed twice; PR 696 review:
     // the email is claimed on the row first, so charge.refunded and refund.updated arriving together send one
-    let emailed = row.client_emailed === true;
+    let emailed: boolean | 'queued' = row.client_emailed === true;
     if (!emailed) {
       const claim = await svc(`presence_money_returns?id=eq.${row.id}&client_emailed=not.is.true&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ client_emailed: true }) }).catch(() => null);
       if (claim && claim.ok && rows(claim).length) {
-        emailed = await emailRefund(m, p, { amount, full: whole }, bank, paid);
-        if (!emailed) await svc(`presence_money_returns?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ client_emailed: false }) }).catch(() => {});   // let the next message try
+        const got = await emailRefund(m, p, { amount, full: whole }, bank, paid);
+        emailed = got === 'queued' ? 'queued' : !!got;   // sales item 350 (L02 #19f): waiting to go out is said so
+        if (!got) await svc(`presence_money_returns?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ client_emailed: false }) }).catch(() => {});   // let the next message try
       } else emailed = !!(claim && claim.ok);   // the other run holds it and is emailing them
     }
     const copy = refundLineCopy({ applies: m.applies, what, who: p.who, amount, counted: n(row.counted_cents), full, whole, month: monthOf(row.counted_at, await studioZone(m.siteId)), emailed, hasEmail: !!p.email, bank, pending: row.status === 'pending', partLeft: n(m.inv?.refunded_cents) });

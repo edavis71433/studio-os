@@ -137,15 +137,35 @@ export async function runBookingWaitingNudges(limit = 50, nowMs = Date.now()): P
   try {
     const nowIso = new Date(nowMs).toISOString();
     const from = new Date(nowMs - 8 * 86_400_000).toISOString();
-    const q = await svc(`presence_appointments?status=eq.pending&slot_start=gt.${encodeURIComponent(nowIso)}&created_at=gte.${encodeURIComponent(from)}&select=${WAITING_BOOKING_SELECT}&order=created_at.asc&limit=${limit}`);
-    const list = rows(q);
-    if (!q.ok || !list.length) return { nudged };
+    // Sales item 351 (review L07 #15): every booking still waiting, a page at a time, less the ones already
+    // reminded. It read the oldest 50 across every site, and a reminded booking stays pending, so past 50 waiting
+    // bookings a newer one was never reminded. `limit` is now how many one run reminds.
+    const waiting: any[] = [];
+    for (let page = 0; page < 5; page++) {
+      const q = await svc(`presence_appointments?status=eq.pending&slot_start=gt.${encodeURIComponent(nowIso)}&created_at=gte.${encodeURIComponent(from)}&select=${WAITING_BOOKING_SELECT}&order=created_at.asc,id.asc&limit=200&offset=${page * 200}`);
+      if (!q.ok) { if (page === 0) return { nudged }; break; }
+      const got = rows(q);
+      waiting.push(...got);
+      if (got.length < 200) break;
+      if (page === 4) console.error('[booking-waiting] 1,000 bookings waiting: the rest wait for a later run');   // PR 712 review S4
+    }
+    if (!waiting.length) return { nudged };
+    const told = new Set<string>();
+    for (let i = 0; i < waiting.length; i += 100) {
+      const periods = waiting.slice(i, i + 100).map((a) => `"waiting:${a.id}"`).join(',');
+      const seen = await svc(`presence_plan_notices?kind=eq.new_booking&period=in.(${periods})&select=period&limit=200`);
+      if (!seen.ok) return { nudged };   // a read that fails reminds nobody this run
+      for (const r of rows(seen)) told.add(String(r.period || ''));
+    }
+    const list = waiting.filter((a) => !told.has(`waiting:${a.id}`));
+    if (!list.length) return { nudged };
     const zones = await studioZones([...new Set(list.map((a) => String(a.site_id)))]);
     const { siteAlertRecipient, alertForStudio } = await import('./service_bridge.ts');
     const { sendEmail } = await import('../commerce/account.ts');
     const { loadEmailBrand } = await import('./email_brand.ts');
     const { appBase } = await import('../../_shared/app_url.ts');
     for (const a of list) {
+      if (nudged >= limit) break;
       const tz = String(a.timezone || '') || zones.get(String(a.site_id)) || null;
       if (!bookingWaitingDue(a, tz, nowMs)) continue;
       const who = await siteAlertRecipient(String(a.site_id));

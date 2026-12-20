@@ -198,21 +198,39 @@ export async function runClientReminders(limit = 50, nowIso = new Date().toISOSt
   const window = (col: string) => `${col}=lte.${encodeURIComponent(before)}&${col}=gt.${encodeURIComponent(from)}`;
   const out = { reminded: 0, skipped_off: 0, skipped_no_email: 0, emails: 0 };
   const reads: Array<[ClientAskKind, string]> = [
-    ['todo', `presence_tasks?status=in.(todo,in_progress,blocked)&client_visible=is.true&client_action_required=is.true&deleted_at=is.null&${window('asked_at')}&${quiet}&select=id,site_id,project_id,title,asked_at,created_at,last_reminded_at,status,client_visible&order=asked_at.asc&limit=${limit}`],
-    ['questionnaire', `presence_surveys?status=eq.active&client_visible=is.true&deleted_at=is.null&${window('asked_at')}&${quiet}&select=id,site_id,project_id,title,asked_at,created_at,last_reminded_at,status,client_visible&order=asked_at.asc&limit=${limit}`],
-    ['approval', `presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=is.null&${window('created_at')}&${quiet}&select=id,site_id,project_id,title,created_at,last_reminded_at,status,client_visible,due_date&order=created_at.asc&limit=${limit}`],
+    ['todo', `presence_tasks?project_id=not.is.null&status=in.(todo,in_progress,blocked)&client_visible=is.true&client_action_required=is.true&deleted_at=is.null&${window('asked_at')}&${quiet}&select=id,site_id,project_id,title,asked_at,created_at,last_reminded_at,status,client_visible&order=asked_at.asc,id.asc`],
+    ['questionnaire', `presence_surveys?project_id=not.is.null&status=eq.active&client_visible=is.true&deleted_at=is.null&${window('asked_at')}&${quiet}&select=id,site_id,project_id,title,asked_at,created_at,last_reminded_at,status,client_visible&order=asked_at.asc,id.asc`],
+    ['approval', `presence_approvals?project_id=not.is.null&status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=is.null&${window('created_at')}&${quiet}&select=id,site_id,project_id,title,created_at,last_reminded_at,status,client_visible,due_date&order=created_at.asc,id.asc`],
   ];
   const table: Record<ClientAskKind, string> = { todo: 'presence_tasks', questionnaire: 'presence_surveys', approval: 'presence_approvals' };
   const due: Due[] = [];
+  // Sales item 351 (review L05 #15e): each kind a page at a time, and only rows with a project (one without can
+  // never be sent). It read the 50 oldest of each, and rows that can never go (no project, a client with reminders
+  // off) took those places every day for 11 days, so newer ones waited behind them.
   for (const [kind, path] of reads) {
-    const q = await svc(path).catch(() => ({ ok: false, json: null }));
-    if (!q.ok) continue;   // pre-0305 (no asked_at on the table yet): a clean no-op for that kind
-    let list = rows(q) as AskRow[];
+    let list: AskRow[] = [];
+    let none = false;
+    for (let page = 0; page < 5; page++) {
+      const q = await svc(`${path}&limit=200&offset=${page * 200}`).catch(() => ({ ok: false, json: null }));
+      if (!q.ok) { none = page === 0; break; }   // pre-0305 (no asked_at on the table yet): a clean no-op for that kind
+      const got = rows(q) as AskRow[];
+      list.push(...got);
+      if (got.length < 200) break;
+      if (page === 4) console.error(`[client-reminders] 1,000 ${kind} rows in one read: the rest wait for a later run`);   // PR 712 review S4
+    }
+    if (none) continue;
     if (kind === 'questionnaire' && list.length) {
-      // answered questionnaires are done, whatever their status says
-      const ids = list.map((s) => s.id).join(',');
-      const done = new Set(rows(await svc(`presence_survey_responses?survey_id=in.(${ids})&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=1000`).catch(() => ({ json: [] }))).map((r) => String(r.survey_id)));
-      list = list.filter((s) => !done.has(String(s.id)));
+      // answered questionnaires are done, whatever their status says (asked 100 at a time)
+      // PR 712 review M4: a read that fails, or comes back full, drops questionnaires this run (it read as "none answered")
+      const done = new Set<string>();
+      let readOk = true;
+      for (let i = 0; i < list.length && readOk; i += 100) {
+        const ids = list.slice(i, i + 100).map((s) => s.id).join(',');
+        const r = await svc(`presence_survey_responses?survey_id=in.(${ids})&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=1000`).catch(() => null);
+        if (!r || !r.ok || !Array.isArray(r.json) || r.json.length >= 1000) { readOk = false; break; }
+        for (const x of r.json as Array<{ survey_id?: unknown }>) done.add(String(x.survey_id));
+      }
+      list = readOk ? list.filter((s) => !done.has(String(s.id))) : [];
     }
     for (const a of list) {
       // an approval is put to the client when it is made; a to-do or questionnaire has its own stamp

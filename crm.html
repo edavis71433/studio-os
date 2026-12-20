@@ -1236,7 +1236,7 @@ function renderHighlights(){
     const lastSub=last?(last.title||'Payment')+(last.paid_at?' · '+atLabel(last.paid_at):''):'';
     const sub=rp.cents?(got?'Incl. '+fmtC(rp.cents)+' retainer':'Retainer')+(rp.last_at?' · '+atLabel(rp.last_at):''):lastSub;
     tiles.push({k:'Paid',v:esc(fmtC(got+rp.cents)),ico:'paid',tone:'good',s:sub?esc(sub):'Nothing yet'});}
-  const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':'All paid up';})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
+  const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':(planWaitWords()||'All paid up');})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
   if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed)),ico:'owed',tone:owed?'warn':(mb.processing.count?'info':''),s:esc(owedSub)});
   const ns=(d.id?liveNextStep(d):hl.next_step)||'';
   // Phase 3 (stage-aware): with no next step set, the tile suggests the stage's
@@ -1677,6 +1677,7 @@ function nextMoneyStep(){
   const lp=leftToBill();
   if(lp&&lp.from==='deal'&&lp.left>=50)return{label:'Bill what’s left ('+fmtC(lp.left)+')',act:'invoice',why:`${fmtC(lp.left)} of the agreed ${fmtC(lp.total)} isn’t billed yet.`};   // sales item 242
   if(lp&&lp.left>=50)return{label:lp.billed?'Bill what’s left ('+fmtC(lp.left)+')':'Request the deposit',act:lp.billed?'invoice':'deposit',why:lp.billed?`${fmtC(lp.left)} of the accepted ${fmtC(lp.total)} proposal is still to bill.`:`The proposal was accepted for ${fmtC(lp.total)}. Ask for the deposit to start.`};
+  {const pl=planOnDeal();if(pl&&!pl.live)return{label:'Set up the retainer',act:'retainer',why:`They accepted a plan of ${pl.per}. Set up the retainer so it charges each ${pl.every}; nothing is charged until they authorize it.`};}
   if(d.stage==='won'||d.converted_client_id)return{label:'Send an invoice',act:'invoice',why:'Nothing is owed. Send the next invoice when a milestone lands.'};
   if(!(DEAL.proposals||[]).length)return{label:'Draft a proposal',act:'proposal',why:'Nothing is agreed yet. A proposal is the first step.'};
   return{label:'Send an invoice',act:'invoice',why:'Nothing is waiting on them.'};
@@ -1704,7 +1705,7 @@ function renderBillingTab(host){
   const both=sendBothDocs();
   html+=`<section id="moneyPanel"><div class="card mp">
     <div class="mp-facts">
-      <div class="mp-f"><span class="mp-k">Agreed</span><b class="mp-v">${agreed?esc(fmtC(agreed)):'—'}</b><span class="mp-s">${esc(agreedHow||'no proposal yet')}</span></div>
+      <div class="mp-f"><span class="mp-k">Agreed</span><b class="mp-v">${agreed?esc(fmtC(agreed)):planOnDeal()?esc(planOnDeal().per):'—'}</b><span class="mp-s">${esc((agreedHow||'no proposal yet')+(agreed&&planOnDeal()?', then '+planOnDeal().per:''))}</span></div>
       <div class="mp-f"><span class="mp-k">Paid</span><b class="mp-v">${esc(fmtC(got))}</b><span class="mp-s">${paid.length?`${paid.length} payment${paid.length===1?'':'s'}`:''}${rp.cents?`${paid.length?' · ':''}${esc(fmtC(rp.cents))} from the retainer`:''}${!paid.length&&!rp.cents?'nothing yet':''}</span></div>
       <div class="mp-f${overdue.length?' late':''}"><span class="mp-k">Owed</span><b class="mp-v">${esc(fmtC(owed))}</b><span class="mp-s">${esc(owedLine)}</span></div>
       ${(()=>{const lb=leftToBill();return lb&&lb.left>=50?`<div class="mp-f" id="mpUnbilled"><span class="mp-k">Not billed yet</span><b class="mp-v">${esc(fmtC(lb.left))}</b><span class="mp-s">of ${esc(fmtC(lb.total))} agreed</span></div>`:'';})()}
@@ -1799,7 +1800,9 @@ function renderBillingTab(host){
     else if(p.status==='sent'&&!expired&&!replaced)acts+=act(`data-send-prop="${esc(p.id)}" data-resend="1"`,'Copy link');
     if((p.status==='declined'||expired)&&!replaced&&!closed)acts+=`<a class="rbtn" href="${esc(link)}" style="text-decoration:none">Revise in pipeline</a>`;
     acts+=act(`data-doc="proposals:${esc(p.id)}"`,'View / print');
-    const sub=[(p.total_cents!=null||p.subtotal_cents)?fmtC(p.total_cents!=null?p.total_cents:p.subtotal_cents):''];
+    // sales 329: a plan says its price
+    const pl=p.plan&&Number(p.plan.cents)>0?p.plan:null,per=pl?fmtC(pl.cents)+(pl.every==='year'?' a year':' a month'):'';
+    const sub=[pl?(Number(p.total_cents)>0?fmtC(p.total_cents)+', then '+per:per):(p.total_cents!=null||p.subtotal_cents)?fmtC(p.total_cents!=null?p.total_cents:p.subtotal_cents):''];
     if(p.status==='declined'&&!replaced)sub.push('They declined'+(p.decided_at?' on '+atLabel(p.decided_at):''));
     else if(expired&&!replaced)sub.push('Expired'+(p.expires_at?' '+atLabel(p.expires_at):'')+', so the link no longer opens');
     return `<div class="rrow brow"><span class="rt">${esc(p.title||'Proposal')}${p.version>1?' · v'+esc(p.version):''}<span class="s">${esc(sub.filter(Boolean).join(' · '))}</span></span><span class="racts"><span class="schip ${tone}">${esc(w)}</span>${acts}</span></div>`;
@@ -1843,7 +1846,7 @@ function renderBillingTab(host){
   // the one main button does the next step
   const nx=host.querySelector('#moneyNext'); if(nx)nx.addEventListener('click',async()=>{
     const a=nx.getAttribute('data-next')||'';   // 'both' never lands here: that button is #sendBothBtn, which wireBilling's [data-send-both] handles
-    if(a==='invoice'||a==='deposit'||a==='proposal'||a==='estimate'){billingForm(a);return;}
+    if(a==='invoice'||a==='deposit'||a==='proposal'||a==='estimate'||a==='retainer'){billingForm(a);return;}
     const [kind,id]=a.split(':');
     const find=(sel)=>host.querySelector(`[${sel}="${id}"]`);
     if(kind==='prop'){const b=find('data-send-prop');if(b)b.click();}
@@ -2031,6 +2034,18 @@ function leftToBill(){
   const billed=billedOnDeal();
   return {total:v,billed,left:Math.max(0,v-billed),from:'deal'};
 }
+// sales 370: the plan they accepted, and whether a retainer runs it
+function planOnDeal(){
+  const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
+  if(!acc)return null;
+  const rec=acc.plan&&Number(acc.plan.cents)>0?acc.plan:null;
+  if(!rec)return null;
+  const r=((DEAL&&DEAL.deal)||{}).retainer,every=rec.every==='year'?'year':'month';
+  return {cents:Math.round(Number(rec.cents)),every,per:fmtC(rec.cents)+' a '+every,live:!!(r&&r.status&&r.status!=='canceled')};
+}
+const planWaitWords=()=>{const p=planOnDeal();return p&&!p.live?`The ${p.per} plan isn’t set up yet`:'';};
+// builder 811: the Settings late fee, in words
+const lateFeeWords=(f)=>(f.mode==='percent'?(+f.value)+'%':fmtC(f.value))+' after '+(+f.days||7)+' day'+((+f.days||7)===1?'':'s');
 // sales item 225: each sum given back by hand on this invoice, with an Undo of its own
 function handBacks(v){
   const act=(attrs,label,title)=>`<button type="button" class="rbtn" ${attrs} title="${esc(title)}">${esc(label)}</button>`;
@@ -2237,7 +2252,7 @@ function billingForm(kind){
       <label class="docf-title">Title<input type="text" id="bf-title" maxlength="200" placeholder="${dep?'Deposit':prop?'e.g. Website for Maple & Rye':est?'e.g. Logo refresh':'e.g. Balance at launch'}" value="${dep?'Deposit':''}"></label>
       <div class="docf-lines" id="bf-lines">${docLine(first,0,true)}</div>
       <button type="button" class="link-btn" id="bf-add">+ another line</button>
-      ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><label>Due<input type="date" id="bf-due" min="${today}"></label><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="300" placeholder="e.g. Thank you for choosing us"></label></div>`}
+      ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><label>Due<input type="date" id="bf-due" min="${today}"></label><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="300" placeholder="e.g. Thank you for choosing us"></label></div>`}${!prop&&!est&&!dep&&(DEAL.late_fee||DEAL.late_fee_unread)?`<label class="bf-late" style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="bf-late" checked><span>Add the late fee if it’s paid late: ${DEAL.late_fee?esc(lateFeeWords(DEAL.late_fee))+', from Settings':'the one in Settings'}</span></label>`:''}
       ${(prop||est)?`<label class="docf-title" style="margin-top:10px">Good to know (optional)<input type="text" id="bf-terms" maxlength="2000" placeholder="e.g. Good for 30 days. Two rounds of changes included."></label>`:''}
       <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
@@ -2290,6 +2305,7 @@ function billingForm(kind){
     if(ls.length>1)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
     const due=$('bf-due').value; if(due)body.due_date=due;
     const note=($('bf-note').value||'').trim(); if(note)body.description=note;
+    {const lf=$('bf-late');if(lf)body.late_fee=lf.checked;}
     if(ev&&ev.detail&&ev.detail.save)body.send=false;   // saved as a draft: not sent, and numbered only once it goes out (sales items 141, 296)
     if(!dep&&moneyBackWords().length)body.money_back_seen=true;   // sales item 343: the form named the money that went back
     await sendMoney(body,host);

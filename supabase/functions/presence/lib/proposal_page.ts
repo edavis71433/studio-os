@@ -13,7 +13,7 @@
 // export and the PDF all read the chosen price, with no change to any of them. A proposal
 // without a page reads exactly as it did. Pure: no database, no network. proposal-page.js
 // mirrors the choice and total rules for the page (tests/presence/proposal_page_test.mjs).
-import { quarterQty, readQty, packLineItems, splitLineItems, computeProposalTotals, type LineItem, type ProposalMeta, type ProposalTotals } from './sales_lifecycle.ts';
+import { quarterQty, readQty, packLineItems, splitLineItems, computeProposalTotals, normalizeRecurring, type LineItem, type ProposalMeta, type ProposalTotals } from './sales_lifecycle.ts';
 /** Sales item 291: how often a package is paid. A monthly care plan read "one time". */
 export type Every = 'once' | 'month' | 'year';
 export const everyOf = (v: unknown): Every => (v === 'month' || v === 'year' ? v : 'once');
@@ -208,6 +208,35 @@ export function lineItemsFor(page: ProposalPage, choice: Choice, rawLineItems: u
   const meta: ProposalMeta = { ...kept, recurring: choiceRecurring(page, choice) };
   if (!meta.recurring) delete meta.recurring;
   return { line_items: packLineItems(items, meta), items, meta };
+}
+
+/** Sales item 329 (Dec 14 live check): the plan the page's starting package is paid by, read from the
+ *  page's price alone (a list can ask for just `page->price`): its name, price and how often, or null
+ *  for a one-time package or none. The same answer as choiceRecurring(page, defaultChoice(page)) on a
+ *  page as it is stored. Pure. */
+export function startingPlan(price: unknown): { label: string; cents: number; every: 'month' | 'year' } | null {
+  const pk = Array.isArray((price as { packages?: unknown })?.packages) ? (price as { packages: any[] }).packages : [];
+  const start = pk.find((x) => x && x.starts) || pk[0];
+  const every = start ? everyOf(start.every) : 'once';
+  if (!start || every === 'once') return null;
+  return normalizeRecurring({ label: String(start.name ?? ''), cents: start.cents, every }) || null;
+}
+
+/** Sales item 329: a page proposal's lines with the plan its starting package is paid by. A page saved
+ *  before Dec 19 2026 kept only its one-time lines, and the plan reached them only when the client
+ *  accepted, so a proposal priced only by the month read $0 while it was out: on the deal's Billing
+ *  row, the record's Proposals list, Documents and its printed copy, and the agreement sent with it
+ *  asked a deposit of the deal's typed value. An accepted one keeps what the client chose, as the
+ *  accept wrote it; a proposal without a page, or one whose lines already say a plan, is as it was.
+ *  `page_price` is the page's price alone, as a list reads it; `page` the whole page. Pure. */
+export function linesWithPlan(p: { status?: unknown; line_items?: unknown; page?: unknown; page_price?: unknown } | null | undefined): unknown {
+  const raw = p?.line_items;
+  if (!p || p.status === 'accepted') return raw;
+  const { items, meta } = splitLineItems(raw);
+  if (normalizeRecurring(meta?.recurring)) return raw;
+  const price = p.page_price !== undefined && p.page_price !== null ? p.page_price : (p.page && typeof p.page === 'object' ? (p.page as { price?: unknown }).price : null);
+  const plan = startingPlan(price);
+  return plan ? packLineItems(items, { ...meta, recurring: plan }) : raw;
 }
 
 /** The total a choice comes to, after the stored discount and tax. Pure. */

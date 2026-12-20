@@ -121,7 +121,7 @@ export function retainerNoticePeriodPrefix(dealId: string): string { return `ret
  *  check changed a deal in between. Keep the two on this one path. */
 export const RETAINER_DEALS_PAGE = 100;
 export function retainerDealsPath(offset = 0): string {
-  return `presence_deals?retainer=not.is.null&deleted_at=is.null&select=id,site_id,title,contact_id,retainer,created_at&order=created_at.asc&limit=${RETAINER_DEALS_PAGE}${offset > 0 ? `&offset=${offset}` : ''}`;
+  return `presence_deals?retainer=not.is.null&deleted_at=is.null&select=id,site_id,title,contact_id,retainer,created_at&order=created_at.asc,id.asc&limit=${RETAINER_DEALS_PAGE}${offset > 0 ? `&offset=${offset}` : ''}`;
 }
 export function retainerNoticePeriod(dealId: string, transition: 'past_due' | 'canceled', nowMs: number): string {
   const w = Number.isFinite(nowMs) ? Math.floor(nowMs / (7 * 86400_000)) : 0;

@@ -79,12 +79,9 @@ const sr = intake.slice(srStart, srEnd);
 ok('support-reply: the literal-email branch is kept (email-native requesters unchanged)', /if \(EMAIL_RE\.test\(requester\)\)/.test(sr) && /sendEmail\(requester, subject, replyHtml, brand, \{ critical: true, asBusiness: true, siteId: site\.id \}\)/.test(sr) && /`A reply from \$\{brand\.name\}`/.test(sr));
 ok('support-reply: an auth-uid requester is RESOLVED, not skipped — F3 stamp first, else clientIdForRequester', /reqRow\?\.client_id && UUID_RE\.test\(String\(reqRow\.client_id\)\)/.test(sr) && /clientIdForRequester\(site\.id, \{ userId: requester \}\)/.test(sr));
 ok('support-reply: the resolved client is emailed via the ONE bridge channel', /emailCustomerByClient\(site\.id, clientId, subject, replyHtml, \{ support: String\(reqRow\.id\) \}\)/.test(sr));
-ok('support-reply: the 15-minute throttle guards BOTH branches (probe precedes them)', (() => {
-  const throttle = sr.indexOf('15 * 60 * 1000');
-  const emailBranch = sr.indexOf('EMAIL_RE.test(requester))');
-  const uidBranch = sr.indexOf('clientIdForRequester');
-  return throttle > 0 && emailBranch > throttle && uidBranch > throttle;
-})());
+// sales item 350 (review L15 #2): the 15-minute skip is gone, on purpose: a second reply within 15 minutes was never
+// emailed. Every reply reaches the client (driven in tests/presence/money_r10_test.mjs)
+ok('support-reply: no 15-minute skip: every studio reply is emailed', !sr.includes('15 * 60 * 1000') && sr.includes('EMAIL_RE.test(requester))') && sr.includes('clientIdForRequester'));
 ok('support-reply: no reachable inbox ⇒ LOUD warn, never silence', /console\.warn\(`\[support-reply\]/.test(sr) && !/skip silently/.test(sr));
 ok('support-reply: still best-effort (never blocks or fails the studio’s reply)', /catch \(e\)/.test(sr) && /non-fatal/.test(sr));
 
