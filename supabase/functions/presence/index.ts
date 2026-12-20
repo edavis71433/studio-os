@@ -43,8 +43,8 @@ import { handlePreview, handlePreviewSection } from './routes/preview.ts';
 import { handlePreviewStatus, handlePreviewPublish, handlePreviewPromote, handlePreviewSettings, handlePublicPreview, handlePublicPreviewOpen, handleSignedPreview, handlePreviewShareLink } from './routes/preview_env.ts';
 const { handleDealTasksList, handleDealTaskCreate, handleDealTaskUpdate, handleSalesDeleted, handleSalesRestoreDeal, handlePeopleCheck } = lazyRoutes(() => import('./routes/sales.ts'));
 const { handleSalesSummary, handleSalesMyTasks, handleSalesReports, handleSalesViews, handleSalesStages, handleSalesReceivables, handleSalesContacts, handleSalesContact, handleSalesContactRestore, handleSalesContactFields, handleSalesDeals, handleSalesDeal, handleSalesDealStage, handleSalesDealActivity, handleSalesProposalCreate, handleSalesProposalSend, handleSalesDealSend, handleSalesProposalRevise, handleSalesProposalDecide, handleSalesProposalDelete, handleSalesContractCreate, handleSalesContractSend, handleSalesContractSign, handleSalesContractDelete, handleSalesContractWithdraw, handleSalesProposalEdit, handleSalesConvert, handleSalesResendInvite, handleSalesAddCustomer, handleSalesInvoice, handleSalesSchedule, handleSalesInvoiceSend, handleSalesInvoiceVoid, handleSalesRetainer, handleSalesRetainerCancel, handleSalesContractTerm, handleSalesTemplates, handleSalesTemplateDelete, handleSalesServices, handleSalesPublicView, handleSalesDocument, handleSalesDocumentLink } = lazyRoutes(() => import('./routes/sales.ts'));
-import { handleProjects, handleProject, handleProjectReport, handleProjectsProgress, handleProjectStatus, handleTasksCreate, handleTask, handleProjectChecklist, handleMilestonesCreate, handleMilestone, handleProjectTemplates, handleProjectWrapReview } from './routes/projects.ts';
-import { handleDeliverableUploadUrl, handleDeliverablesCreate, handleDeliverable, handleDeliverableDownload, handleApprovalsCreate, handleApprovalDecide, handleProjectAsks } from './routes/project_delivery.ts';
+import { handleProjects, handleProject, handleProjectReport, handleProjectsProgress, handleProjectStatus, handleTasksCreate, handleTask, handleProjectChecklist, handleMilestonesCreate, handleMilestone, handleProjectTemplates } from './routes/projects.ts';
+import { handleDeliverableUploadUrl, handleDeliverablesCreate, handleDeliverable, handleDeliverableDownload, handleApprovalsCreate, handleApprovalDecide } from './routes/project_delivery.ts';
 import { handleMessages, handleNotifications, handleNotificationsRead, handleProjectClientMessages, handleThreadRead } from './routes/project_comms.ts';
 import { handleProjectSurveys, handleSurvey, handleSurveyRespond, handleSupport, handleSupportOne, handleSupportMessage } from './routes/service_intake.ts';
 const { handleClientProjects, handleClientProject, handleClientReport, handleClientMessages, handleClientDeliverableDownload, handleClientApprovalDecide, handleClientSurvey, handleClientSurveyRespond, handleClientNotifications, handleClientNotificationsRead, handleClientSupport, handleClientSupportOne, handleClientSupportMessage, handleClientBilling, handleClientDocuments, handleClientBook, handleClientTaskDone, handleClientUploadUrl, handleClientUploadCreate, handleClientServices, handleClientWebsiteStats, handleClientWebsiteThumb, handleStudioCustomers } = lazyRoutes(() => import('./routes/client_delivery.ts'));
@@ -1217,9 +1217,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleApprovalsCreate(req, jwt, site, principal, m[1], cors);
     // builder item 810: one door to ask the client, and the one list of what was asked; Wrap up's review ask
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/asks$/);
-    if (m && (method === 'GET' || method === 'POST')) return handleProjectAsks(req, jwt, site, principal, m[1], cors);
+    if (m && (method === 'GET' || method === 'POST')) return (await import('./routes/project_asks.ts')).handleProjectAsks(req, jwt, site, principal, m[1], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/wrap\/review$/);
-    if (m && method === 'POST') return handleProjectWrapReview(req, jwt, site, principal, m[1], cors);
+    if (m && method === 'POST') return (await import('./routes/project_wrap.ts')).handleProjectWrapReview(req, jwt, site, principal, m[1], cors);
     m = route.match(/^\/approvals\/([0-9a-f-]{36})\/decide$/);
     if (m && method === 'POST') return handleApprovalDecide(req, jwt, site, principal, m[1], cors);
     // P2-D-3: project messages

@@ -49,8 +49,9 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const P = await import('../../supabase/functions/presence/routes/projects.ts');
-const D = await import('../../supabase/functions/presence/routes/project_delivery.ts');
-const C = await import('../../supabase/functions/presence/lib/project_checklist.ts');
+const D = await import('../../supabase/functions/presence/routes/project_asks.ts');   // the one door, loaded when first used
+const W = await import('../../supabase/functions/presence/routes/project_wrap.ts');   // Wrap up's reads and review ask
+const C = await import('../../supabase/functions/presence/lib/project_steps.ts');     // the one progress list
 
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
@@ -139,7 +140,7 @@ const H = {
   status: (who, id, b) => P.handleProjectStatus(req('POST', `/projects/${id}/status`, b), who.jwt, who.site, who.principal, id, cors),
   asks: (who, id) => !D.handleProjectAsks ? missing() : D.handleProjectAsks(req('GET', `/projects/${id}/asks?today=2026-12-19`), who.jwt, who.site, who.principal, id, cors),
   ask: (who, id, b) => !D.handleProjectAsks ? missing() : D.handleProjectAsks(req('POST', `/projects/${id}/asks`, b), who.jwt, who.site, who.principal, id, cors),
-  review: (who, id) => !P.handleProjectWrapReview ? missing() : P.handleProjectWrapReview(req('POST', `/projects/${id}/wrap/review`, {}), who.jwt, who.site, who.principal, id, cors),
+  review: (who, id) => !W.handleProjectWrapReview ? missing() : W.handleProjectWrapReview(req('POST', `/projects/${id}/wrap/review`, {}), who.jwt, who.site, who.principal, id, cors),
 };
 const row = (table, id) => (db.tables[table] || []).find((r) => r.id === id);
 const writesTo = (...tables) => db.log.filter((c) => c.method !== 'GET' && c.method !== 'HEAD' && tables.some((t) => c.url.startsWith(`/rest/v1/${t}`)));

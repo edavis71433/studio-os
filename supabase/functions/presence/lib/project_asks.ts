@@ -9,7 +9,7 @@
 // makes the same request each old button made, and reads one list back here, the answers in it.
 // Pure: the route reads the rows, this says what the list is.
 import { isQuestionnaireTitle } from './starter_questionnaire.ts';
-import { remindedSince } from './project_checklist.ts';   // builder item 437's rule: a reminder counts since it was last asked
+import { remindedSince } from './project_steps.ts';   // builder item 437's rule: a reminder counts since it was last asked
 
 /** What the one door takes. */
 export const ASK_KINDS = ['question', 'file', 'ok', 'website', 'questionnaire'] as const;

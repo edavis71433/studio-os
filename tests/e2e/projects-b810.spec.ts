@@ -384,6 +384,7 @@ test.describe('B810: accessibility and phones', () => {
   for (const scheme of ['light', 'dark'] as const) {
     test(`no serious/critical axe violations: the record, the Ask dialog and Wrap up (${scheme})`, async ({ page }, testInfo) => {
       test.skip(testInfo.project.name !== 'desktop-chromium', 'axe once, on desktop');
+      test.slow();   // two full axe passes over a long record
       await page.emulateMedia({ colorScheme: scheme });
       await open(page, { '/projects/p1': allDone() });
       await expect(page.locator('#wrapCard')).toBeVisible();

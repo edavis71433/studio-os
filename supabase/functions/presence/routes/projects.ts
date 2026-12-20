@@ -16,7 +16,7 @@ import { templateByKey, templateChoices, templateFromProject, savedTemplates, te
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';   // sales item 106
 import {
   checklistState, checklistRowsFor, checklistStep, checklistKeyOf, isChecklistSource,
-  DELIVERY_CHECKLIST, checklistStageOf, progressSteps,
+  DELIVERY_CHECKLIST, checklistStageOf,
 } from '../lib/project_checklist.ts';
 import {
   isProjectStatus, canProjectTransition, isTaskStatus, canTaskTransition, isTaskPriority,
@@ -318,12 +318,13 @@ export async function handleProject(req: Request, jwt: string, site: SiteRow, pr
     // picks steps, and the catalog is not theirs to see.
     const checklist = studio ? checklistState(tasksAll) : null;
     // builder item 810: ONE progress list — the standard steps, the free tasks and the milestones,
-    // each row a step with who does it and where it stands (lib/project_checklist.ts progressSteps).
+    // each row a step with who does it and where it stands (lib/project_steps.ts progressSteps).
     // The client side gets the steps and milestones it may see, as with the rest of this answer.
+    const { progressSteps } = await import('../lib/project_steps.ts');   // loads with the first record opened, not at every wake
     const list = progressSteps({ tasks: forViewer(tasksAll, studio), milestones }, now);
     // builder item 810: once every step is done, the Wrap up card offers "Set up monthly care" only to a
     // client with no monthly plan running (read only then; a read that fails offers nothing: care null)
-    const care = studio && list.total > 0 && list.done === list.total && UUID_RE.test(String(project.client_id || '')) ? await carePlanOf(site.id, String(project.client_id)) : null;
+    const care = studio && list.total > 0 && list.done === list.total && UUID_RE.test(String(project.client_id || '')) ? await (await import('./project_wrap.ts')).carePlanOf(site.id, String(project.client_id)) : null;
     return json({ data: { project, milestones, tasks, events, deliverables, approvals, progress, steps: list.steps, step_count: { done: list.done, total: list.total, pct: list.pct }, checklist, care, is_studio_view: studio, customer_saas } }, 200, cors);
   }
   if (req.method === 'PATCH') {
@@ -630,21 +631,6 @@ export async function handleProjectChecklist(req: Request, jwt: string, site: Si
   return json({ data: { added: addedKeys.length, added_keys: addedKeys, skipped_keys: skipped, reconciled, checklist: state } }, addedKeys.length ? 201 : 200, cors);
 }
 
-/** Builder item 810: whether this customer has a monthly plan running with the studio: a retainer on any of
- *  their deals (active, past due or in a trial), or an active recurring invoice: the rule the client's own
- *  page uses for its next step (lib/next_step.ts, "Set up their monthly care"). null when a read fails. */
-export async function carePlanOf(siteId: string, clientId: string): Promise<{ has_plan: boolean } | null> {
-  const dq = await svc(`presence_deals?site_id=eq.${siteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=100`);
-  if (!dq.ok || !Array.isArray(dq.json)) return null;
-  const deals = rows(dq);
-  if (deals.some((d) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')))) return { has_plan: true };
-  const ids = deals.map((d) => String(d.id || '')).filter((x) => UUID_RE.test(x));
-  if (!ids.length) return { has_plan: false };
-  const rq = await svc(`presence_recurring_invoices?site_id=eq.${siteId}&deal_id=in.(${ids.join(',')})&status=eq.active&deleted_at=is.null&select=id&limit=1`);
-  if (!rq.ok || !Array.isArray(rq.json)) return null;
-  return { has_plan: rows(rq).length > 0 };
-}
-
 // ═══ A PHASE FOLLOWS ITS STEPS (builder item 810) ═══
 /** A phase (a milestone with steps of its own) is done when every one of its steps is, so nobody
  *  marks it a second time: the last step done completes it, and a step reopened (or a new one added)
@@ -717,41 +703,4 @@ export async function handleMilestone(req: Request, jwt: string, site: SiteRow, 
   if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed' }, 502, cors);
   if (completed) await projectEvent(site.id, projectId, 'milestone_completed', principal, rows(up)[0].client_visible, { milestone_id: mid, title: rows(up)[0].title });
   return json({ data: rows(up)[0] }, 200, cors);
-}
-
-// ═══ WRAP UP (builder item 810) ═══
-/** POST /projects/:id/wrap/review — the Wrap up card's "Ask for a review", sent on its press. It is
- *  the one review ask (routes/reviews.ts: the same email as Settings' automatic ask after a project is
- *  done), to this project's client, pointing at the studio's Google review box when it has one, else
- *  its own review page. The ask's own rules answer as they do there: once a month a person, and an
- *  address that opted out gets nothing. The record keeps when it went (an internal event, never shown
- *  to the client) so the card can say "Asked Dec 20". Studio side only. */
-export async function handleProjectWrapReview(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
-  if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
-  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors);
-  const project = await loadProject(site.id, id);
-  if (!project) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
-  if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
-  const cid = String(project.client_id || '');
-  if (!UUID_RE.test(cid)) return json({ error: 'no_client', message: 'This project has no client to ask.' }, 422, cors);
-  const cq = await svc(`clients?id=eq.${cid}&select=name,email,contact_email&limit=1`);
-  if (!cq.ok || !Array.isArray(cq.json)) return json({ error: 'read_failed', message: 'Their details couldn’t be read just now, so nothing was sent. Try again.' }, 502, cors);
-  const client = rows(cq)[0];
-  const email = String(client?.email || client?.contact_email || '').trim().toLowerCase();
-  if (!client || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'no_email', message: 'There’s no email on their customer page to send it to. Add one there first.' }, 422, cors);
-  // greet the person when the record knows one ("Hi Ivy,"), never the business ("Hi Harbor Bakery,")
-  let name = '';
-  try {
-    const link = rows(await svc(`presence_service_links?project_id=eq.${id}&agency_site_id=eq.${site.id}&select=customer_site_id&limit=1`))[0];
-    const { loadCustomerNames, greetingName } = await import('../lib/customer_names.ts');
-    const names = await loadCustomerNames(site.id, [{ clientId: cid, clientName: client.name, customerSiteId: link?.customer_site_id || null }], async (path) => rows(await svc(path)));
-    name = greetingName(names[cid]);
-  } catch { name = ''; }
-  const { handleReviewRequest } = await import('./reviews.ts');
-  const ask = (destination: 'google' | 'site') => handleReviewRequest(new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, destination }) }), site, principal, cors);
-  let r = await ask('google');
-  if (r.status === 409) r = await ask('site');   // no Google review box yet: the studio's own review page
-  const body = await r.json().catch(() => null) as { data?: { sent?: boolean; destination?: string } } | null;
-  if (r.ok && body?.data?.sent === true) await projectEvent(site.id, id, 'review_asked', principal, false, { to: email, destination: body.data.destination || '' });
-  return json(body ?? { error: 'failed', message: 'That didn’t go out. Try again.' }, r.status, cors);
 }

@@ -866,8 +866,8 @@ test.describe('Project record — the standard-step picker', () => {
     installChecklistProject(page, { signedAndPaid: true });   // registered AFTER installApp, so it wins
     await page.goto('/projects.html?project=p7');
     await expect(page.locator('#dtitle')).toContainText('Larkspur');
-    // the honest, useless number this whole feature exists to move
-    await expect(page.locator('.hl-panel')).toContainText('0%');
+    // builder item 810: with no step at all the Progress tile says so plainly (—), never "0% of 0"
+    await expect(page.locator('.hl', { hasText: 'Progress' }).locator('.hl-v')).toHaveText('—');
     await expect(page.locator('#stepList')).toContainText('No steps yet');
     // the affordance is unmissable, and only offered because NONE are present
     const nudge = page.locator('.stepnudge');
