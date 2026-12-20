@@ -2284,13 +2284,14 @@ export async function emailInvoice(siteId: string, dealId: string, title: string
     const what = (isDeposit ? `a deposit request${no ? ' ' + no : ''}` : (no ? `invoice ${no}` : 'an invoice')) + (title && !/^(invoice|deposit)$/i.test(title.trim()) ? ` (${escH(title)})` : '');
     // A branded, printable copy of the invoice (a keepable record alongside the pay link).
     const doc = invoiceId ? await docLink('invoice', invoiceId, siteId) : null;
-    const docLine = doc ? `<p style="margin-top:6px">The ${isDeposit ? 'request' : 'invoice'} is attached as a PDF. <a href="${doc}" style="color:${brand.accentDark}">View it online →</a></p>` : '';
+    const pdf = row ? (() => { try { const { deal_id: _d, ...data } = row; return documentPdf('invoice', data, brand, ctx); } catch { return null; } })() : null;
+    // sales item 350 (review L15 #13a): "attached as a PDF" only when one is (it was said whenever the link was made)
+    const docLine = doc ? `<p style="margin-top:6px">${pdf ? `The ${isDeposit ? 'request' : 'invoice'} is attached as a PDF. ` : ''}<a href="${doc}" style="color:${brand.accentDark}">View it online →</a></p>` : '';
     const noteLine = note ? `<p>${escH(note)}</p>` : '';
     // sales item 168: how else to pay, under the button
     const { payOtherLines } = await import('../lib/documents.ts');
     const other = payOtherLines(ctx?.payOther);
     const otherLine = other.length ? `<p style="color:#6b6478;font-size:14px;margin-top:10px"><b style="color:#1b1525">Other ways to pay:</b> ${other.map(escH).join(' · ')}${no ? `. Please quote ${no}.` : ''}</p>` : '';
-    const pdf = row ? (() => { try { const { deal_id: _d, ...data } = row; return documentPdf('invoice', data, brand, ctx); } catch { return null; } })() : null;
     return await sendEmail(String(email), `${title}${no ? ' ' + no : ''} — ${amount}`,
       `${emailBand(`${isDeposit ? 'Deposit request' : 'Invoice'}${no ? ' ' + no : ''}`, title)}<p>${first ? `Hi ${escH(first)},` : 'Hi there,'}</p><p>${who ? `${who} has sent you` : 'Here is'} ${what} for <strong>${amount}</strong>, ${due}. You can pay securely here — nothing else needed.</p>${noteLine}${emailFacts([['Due', row?.due_date ? dayLabel(row.due_date, ctx?.tz) : 'On receipt'], ['Amount due', amount]], { big: true })}<p class="cta">${btn}</p>${otherLine}${docLine}`,
       brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(invoiceId ? { about: { invoice_id: invoiceId, status: 'open' as const, url, amount_cents: amountCents } } : {}), ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // a payment link = transactional; their answer lands in the Inbox; sales item 237: what it says, checked again if it waits
@@ -2922,6 +2923,7 @@ async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' 
     // stays for the rows raised BEFORE it — those are still active, and this is
     // the only thing that takes them down. Delete it once none can be left.
     if (docId) await clearNotice(site.client_id, 'deal_followup', `remind:${docId}`);
+    if (docId) await clearNotice(site.client_id, 'deal_followup', `remindfail:${docId}`);   // sales item 350: its "Reminder didn't send" is settled too
     // THE SEND-ONCE GATE, handed back to the caller. raiseNotice returns true only
     // when a NEW row was inserted (lib/notice.ts) — the whole codebase's
     // "do the out-of-band thing exactly once" primitive. This helper used to
@@ -3324,12 +3326,16 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
     if (!ins.ok && missingInsertColumns(ins.json, ins.text, ['mint_key']).length) { delete row.mint_key; ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }); }   // before 0601
     const inv = rows(ins)[0];
     if (!inv) return { minted: false };
+    let linked = false;
     try {
       const link = await createServicePaymentLink({ amountCents: deposit_cents, currency: 'usd', description, invoiceId: inv.id });
-      await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+      const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+      linked = !!(up && up.ok);
       await stampFirstSent(inv.id, site.id, nowIso());   // it goes out with the agreement
     } catch { /* the row stands; the drawer's Send repairs the link under the same idempotency key */ }
-    await dealEvent(site.id, dealId, 'invoice_sent', principal, { detail: { invoice_id: inv.id, amount_cents: deposit_cents, purpose: 'deposit', auto: 'contract_send', ...(planned.fresh ? { fresh: true } : {}) } });
+    // sales item 350 (review L15 #13d): "Invoice sent" in the history only when its pay link was made. It was written
+    // either way, so the Billing tab said Not sent while the history said Sent; the drawer's Send writes it later
+    if (linked) await dealEvent(site.id, dealId, 'invoice_sent', principal, { detail: { invoice_id: inv.id, amount_cents: deposit_cents, purpose: 'deposit', auto: 'contract_send', ...(planned.fresh ? { fresh: true } : {}) } });
     return { minted: true, amount_cents: deposit_cents, invoice_id: inv.id, ...(planned.fresh ? { fresh: true } : {}) };
   } catch { return { minted: false }; }
 }
@@ -3565,24 +3571,6 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // Recipient is studioRecipient's fallback chain (identity email → the owner's
   // own clients row → OPS_ALERT_EMAIL), never the bare presence_identity.email
   // that is blank on this very site.
-  if (signedIsNews) {
-    try {
-      const signedDeal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title,assigned_to&limit=1`))[0];   // assigned_to: sales item 214
-      const dealTitle = String(signedDeal?.title || 'a deal');
-      const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-      const base = appBase();
-      await emailOperator(tok.site_id,
-        `Signed — ${dealTitle}`,
-        `<p><b>${esc(signerName)}</b> signed <b>${esc(String(c.title || 'the service agreement'))}</b>.</p>` +
-        `<table style="margin:8px 0;border-collapse:collapse">` +
-        `<tr><td style="padding:2px 12px 2px 0;color:#666">Deal</td><td><b>${esc(dealTitle)}</b></td></tr>` +
-        `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed by</td><td>${esc(signerName)}${signerEmail ? ` · ${esc(signerEmail)}` : ''}</td></tr>` +
-        `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed at</td><td>${signedAt.slice(0, 19).replace('T', ' ')} UTC</td></tr>` +
-        `</table>` +
-        `<p>Their signed copy is already on its way to them. Convert them to a customer when you're ready — that provisions their workspace and starts the delivery checklist.</p>`,
-        'contract_signed', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: signedDeal?.assigned_to });   // sales item 214: to the deal's owner
-    } catch { /* the signature stands; its echo is best-effort */ }
-  }
 
   // Sales item 106: paid in parts — signing makes the later parts as invoices, each with its due
   // date (a "days after you sign" part counts from today). They wait on the Billing tab for the
@@ -3601,6 +3589,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // for a copy" — now they don't have to ask). Full agreement text + signature
   // facts, on the studio's brand, to the signer (falls back to the deal contact).
   let copyEmailed = false;
+  let copyState: 'sent' | 'queued' | 'refused' = 'refused';   // sales item 350: what became of their copy
   try {
     let to = signerEmail;
     if (!to) {
@@ -3624,6 +3613,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
       // only facts this request already holds; deliberately no IP or device data.
       // sales item 88: the agreement laid out with its headings and numbered sections, signed by both
       const counterLine = counter && counter.name ? `Countersigned for ${escHtml(counter.business || 'the studio')} by: <strong>${escHtml(counter.name)}</strong>${counter.title ? ', ' + escHtml(counter.title) : ''}<br>` : '';
+      const copyResult: { state?: 'sent' | 'queued' | 'refused' } = {};
       copyEmailed = await sendEmail(to, `Your signed copy — ${c.title || 'Service agreement'}`,
         emailBand('Signed agreement', 'Your signed copy') +
         `<p>Here's your copy of the agreement, exactly as signed${counter && counter.name ? ' by both of you' : ''}. Keep this email — it's your record.</p>` +
@@ -3634,9 +3624,35 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
         `Signed at: ${signedAt.slice(0, 19).replace('T', ' ')} UTC<br>` +
         `Document fingerprint: <span style="font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere">${String(c.content_hash || '')}</span></div>` +
         docLine + (signedPdf ? `<p style="font-size:13px;color:#6b6478;margin:8px 0 0">The signed agreement is attached as a PDF.</p>` : ''),
-        brand, { critical: true, asBusiness: true, siteId: tok.site_id, keep: 'agreement', ...(signedPdf ? { attachments: [signedPdf] } : {}) }).catch(() => false);   // their signed legal record = transactional; their answer lands in the Inbox
+        brand, { critical: true, asBusiness: true, siteId: tok.site_id, keep: 'agreement', result: copyResult, ...(signedPdf ? { attachments: [signedPdf] } : {}) }).catch(() => false);   // their signed legal record = transactional; their answer lands in the Inbox
+      copyState = copyEmailed ? (copyResult.state === 'queued' ? 'queued' : 'sent') : 'refused';
     }
   } catch { /* the signature stands; the copy email is best-effort */ }
+
+  // Sales item 350 (review L15 #13b): the studio hears about the signature AFTER the client's signed copy was sent,
+  // in words from what really happened to it. It said "Their signed copy is already on its way to them" first,
+  // and whether or not the copy went.
+  const copyWords = copyState === 'sent' ? 'Their signed copy went to them by email.'
+    : copyState === 'queued' ? 'Their signed copy is waiting to go out by email. It’s tried again every 15 minutes for a day.'
+    : 'Their signed copy didn’t go out by email, so send it to them from the deal: View / print.';
+  if (signedIsNews) {
+    try {
+      const signedDeal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title,assigned_to&limit=1`))[0];   // assigned_to: sales item 214
+      const dealTitle = String(signedDeal?.title || 'a deal');
+      const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+      const base = appBase();
+      await emailOperator(tok.site_id,
+        `Signed — ${dealTitle}`,
+        `<p><b>${esc(signerName)}</b> signed <b>${esc(String(c.title || 'the service agreement'))}</b>.</p>` +
+        `<table style="margin:8px 0;border-collapse:collapse">` +
+        `<tr><td style="padding:2px 12px 2px 0;color:#666">Deal</td><td><b>${esc(dealTitle)}</b></td></tr>` +
+        `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed by</td><td>${esc(signerName)}${signerEmail ? ` · ${esc(signerEmail)}` : ''}</td></tr>` +
+        `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed at</td><td>${signedAt.slice(0, 19).replace('T', ' ')} UTC</td></tr>` +
+        `</table>` +
+        `<p>${copyWords} Convert them to a customer when you're ready — that provisions their workspace and starts the delivery checklist.</p>`,
+        'contract_signed', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: signedDeal?.assigned_to });   // sales item 214: to the deal's owner
+    } catch { /* the signature stands; its echo is best-effort */ }
+  }
 
   // SIGN → PAY, one session: if a deposit is already waiting on this deal, hand
   // its payment link straight back — the moment of "yes" is the moment to pay.

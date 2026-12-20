@@ -22,7 +22,9 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 
-const world = { stripe: [], mail: [], mailFail: null };
+// mailAnswer(b) → a status for that email (500: the service didn't take it, kept mail waits to be tried again;
+// 422: refused for good), or nothing for a normal send. stripeAnswer(method, path, body) → a Response, or nothing.
+const world = { stripe: [], mail: [], mailAnswer: null, stripeAnswer: null };
 const fakeDb = globalThis.fetch;
 let linkN = 0;
 globalThis.fetch = async (input, init = {}) => {
@@ -31,14 +33,16 @@ globalThis.fetch = async (input, init = {}) => {
   if (u.hostname === 'api.stripe.com') {
     const path = u.pathname.replace('/v1/', '');
     world.stripe.push({ method, path, body: String(init.body || '') });
+    if (world.stripeAnswer) { const a = world.stripeAnswer(method, path, String(init.body || '')); if (a) return a; }
     if (method === 'POST' && path === 'payment_links') { linkN++; return jres(200, { id: `plink_${linkN}`, url: `https://pay.example/${linkN}` }); }
     if (method === 'POST' && path === 'prices') return jres(200, { id: `price_${linkN + 1}` });
     return jres(200, { id: 'x' });
   }
   if (u.hostname === 'api.resend.com') {
     const b = JSON.parse(String(init.body || '{}'));
-    world.mail.push({ to: String(b.to), subject: b.subject, html: b.html, attachments: b.attachments || [] });
-    if (world.mailFail && world.mailFail(b)) return jres(500, { message: 'mail down' });
+    const status = world.mailAnswer ? world.mailAnswer(b) : null;
+    world.mail.push({ to: String(b.to), subject: b.subject, html: b.html, from: b.from, attachments: b.attachments || [], status: status || 200 });
+    if (status) return jres(status, { message: 'mail service said no' });
     return jres(200, { id: 'm' + world.mail.length });
   }
   return fakeDb(input, init);
@@ -74,7 +78,7 @@ function seed(o = {}) {
     presence_recurring_invoices: o.recurring || [], presence_money_returns: o.returns || [],
     ...(o.tables || {}),
   });
-  world.stripe.length = 0; world.mail.length = 0; world.mailFail = null;
+  world.stripe.length = 0; world.mail.length = 0; world.mailAnswer = null; world.stripeAnswer = null;
 }
 
 // ═══ 329 · a proposal priced only by the month reads its plan everywhere, not $0 ═══
@@ -153,6 +157,148 @@ const pageProp = (over = {}) => ({ id: PROP, site_id: STUDIO.id, deal_id: DEAL, 
   seed({ proposals: [acceptedPlan] });
   const dp = await S.depositPlanFor(site, { id: CON, deal_id: DEAL, body: bodies[0][1] });
   ok('370: sending a plan-only agreement asks no deposit and doesn’t say the deal needs a value (was warning “no_value”)', dp.mint === false && !dp.warning, JSON.stringify(dp));
+}
+
+// ═══ 350 · money and sales emails say what really happened ═══
+const LC = await import(`${P}/commerce/lifecycle.ts`);
+const C = await import(`${P}/routes/commerce.ts`);
+const CR = await import(`${P}/commerce/charge_returns.ts`);
+const PT = await import(`${P}/routes/pay_thanks.ts`);
+const SI = await import(`${P}/routes/service_intake.ts`);
+const notices = () => db.tables.presence_plan_notices || [];
+const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+{
+  // L03 #3b: the "Still there for you" reminder
+  const DOC = '66666666-6666-4666-8666-666666666662';
+  const sentProp = { id: DOC, site_id: STUDIO.id, deal_id: DEAL, title: 'Website care', line_items: [], status: 'sent', version: 1, sent_at: '2026-12-14T15:08:00Z', expires_at: '2027-01-13T15:08:00Z', created_at: '2026-12-14T15:00:00Z', deleted_at: null, reminded_at: null, remind_count: 0 };
+  const claim = () => notices().find((n) => n.period === `remind:${DOC}`);
+  const sends = () => world.mail.filter((m) => /^Still there for you/.test(m.subject)).length;
+  seed({ proposals: [sentProp] });
+  world.mailAnswer = (b) => (/^Still there for you/.test(b.subject) ? 500 : null);
+  const r1 = await quiet(() => LC.runSalesDocReminders(20)); await settle();
+  ok('350 (L03 #3b): a “Still there for you” email that didn’t go isn’t counted, and its once-only mark comes off to try again (was counted, its one reminder spent)', r1.reminded === 0 && !claim() && notices().some((n) => n.period === `retry:1:remind:${DOC}`), JSON.stringify({ r1, periods: notices().map((n) => n.period) }));
+  await quiet(() => LC.runSalesDocReminders(20)); await quiet(() => LC.runSalesDocReminders(20)); await settle();
+  const fail = notices().find((n) => n.period === `remindfail:${DOC}`);
+  ok('350 (L03 #3b): after three tries the studio is told in true words, and it stops trying', sends() === 3 && !!fail && fail.status === 'active' && /didn’t send/.test(fail.headline) && !!claim() && !/^Reminder sent/.test(claim().headline), JSON.stringify({ sends: sends(), fail, claim: claim() }));
+  await quiet(() => LC.runSalesDocReminders(20)); await settle();
+  ok('350 (L03 #3b): …and no fourth try', sends() === 3);
+  seed({ proposals: [sentProp] });
+  const r2 = await quiet(() => LC.runSalesDocReminders(20)); await settle();
+  ok('350 (L03 #3b): one that goes is counted, once', r2.reminded === 1 && sends() === 1 && /^Reminder sent/.test(claim()?.headline || ''), JSON.stringify(r2));
+}
+{
+  // L03 #7: a no-card trial that runs out
+  const TC = '99999999-9999-4999-8999-999999999991', TS = '99999999-9999-4999-8999-999999999992';
+  db.reset({
+    presence_entitlements: [{ client_id: TC, product: 'presence', status: 'active', trial_ends_at: '2026-12-18T18:00:00Z', stripe_subscription_id: null, updated_at: '2026-12-01T00:00:00Z', grace_until: null, note: null, lapsed_at: null, last_swept_at: null }],
+    presence_sites: [{ id: TS, client_id: TC, status: 'live' }],
+    clients: [{ id: TC, email: 'trial@bakery.example', name: 'Trial Bakery' }],
+    presence_plan_notices: [],
+  });
+  world.mail.length = 0; world.mailAnswer = null;
+  await quiet(() => LC.runLifecycleSweep(5)); await settle();
+  const kinds = () => notices().filter((n) => n.client_id === TC).map((n) => n.kind);
+  ok('350 (L03 #7): a trial that runs out is told “Your trial has ended” (was “Your subscription has ended”)', kinds().includes('trial_ended') && !kinds().includes('account_lapsed') && world.mail.some((m) => /trial has ended/.test(m.subject)) && !world.mail.some((m) => /subscription has ended/.test(m.subject)), JSON.stringify({ kinds: kinds(), subjects: world.mail.map((m) => m.subject) }));
+  db.tables.presence_entitlements[0].last_swept_at = null;
+  await quiet(() => LC.runLifecycleSweep(5)); await settle();
+  ok('350 (L03 #7): …and the next run doesn’t follow it with “Your subscription has ended”', !kinds().includes('account_lapsed') && !world.mail.some((m) => /subscription has ended/.test(m.subject)) && world.mail.filter((m) => /trial has ended/.test(m.subject)).length === 1, JSON.stringify(world.mail.map((m) => m.subject)));
+}
+{
+  // 04 #13a and L12 #15: the studio's "Deposit received" email
+  const INV = '55555555-5555-4555-8555-555555555551';
+  const paid = { id: INV, site_id: STUDIO.id, deal_id: DEAL, title: 'Deposit', amount_cents: 120000, purpose: 'deposit', status: 'paid', paid_ref: '', stripe_payment_link_id: null, receipt_sent_at: null, paid_at: '2026-12-19T17:55:00Z', deleted_at: null };
+  const line = (at) => ({ id: crypto.randomUUID(), site_id: STUDIO.id, client_id: STUDIO.client_id, kind: 'invoice_paid', period: `paid:${INV}`, status: 'active', headline: 'Deposit — Deposit ($1,200.00)', body: 'The deposit landed. You can start the work.', created_at: at, updated_at: at });
+  const studioMail = () => world.mail.filter((m) => m.to === 'owner@studio.example' && /received/.test(m.subject));
+  seed({ invoices: [paid] });
+  await quiet(() => C.invoicePaidEcho(INV)); await settle();
+  ok('350 (04 #13a): a deposit paid with nothing signed says “They’ve paid”, never “They’ve signed and paid”', studioMail().length === 1 && !/signed and paid/.test(studioMail()[0].html) && /They’ve paid/.test(studioMail()[0].html), studioMail()[0]?.html?.slice(0, 400));
+  seed({ invoices: [paid], contracts: [{ id: CON, site_id: STUDIO.id, deal_id: DEAL, title: 'Agreement', status: 'signed', signed_at: '2026-12-18T00:00:00Z', deleted_at: null, created_at: '2026-12-17T00:00:00Z' }] });
+  await quiet(() => C.invoicePaidEcho(INV)); await settle();
+  ok('350 (04 #13a): …and with the agreement signed it says “They’ve signed and paid”', /signed and paid/.test(studioMail()[0]?.html || ''));
+  seed({ invoices: [paid], notices: [line('2026-12-19T17:58:00Z')] });
+  await quiet(() => C.invoicePaidEcho(INV)); await settle();
+  ok('350 (L12 #15): a run cut between the line and the email: the retry emails the studio (it rode the line’s “new”, so it was lost)', studioMail().length === 1, JSON.stringify(world.mail.map((m) => m.subject)));
+  await quiet(() => C.invoicePaidEcho(INV)); await settle();
+  ok('350 (L12 #15): …once', studioMail().length === 1);
+  seed({ invoices: [{ ...paid, paid_at: '2026-12-10T17:55:00Z' }], notices: [line('2026-12-10T17:58:00Z')] });
+  await quiet(() => C.invoicePaidEcho(INV)); await settle();
+  ok('350 (L12 #15): a payment told days ago isn’t emailed about again', studioMail().length === 0);
+}
+{
+  // L02 #19f: a refund email the mail service hasn't taken yet
+  const INV = '55555555-5555-4555-8555-555555555552';
+  seed({ invoices: [{ id: INV, site_id: STUDIO.id, deal_id: DEAL, customer_client_id: null, title: 'Website build', amount_cents: 100000, purpose: 'service', status: 'paid', number: 13, paid_at: '2026-12-02T10:00:00Z', paid_ref: 'pi_r10aaaa', paid_method: '', refunded_cents: 0, dispute_status: null, deleted_at: null, created_at: '2026-11-20T10:00:00Z' }] });
+  const ch = { id: 'ch_r10aaaa', object: 'charge', amount: 100000, amount_captured: 100000, amount_refunded: 100000, refunded: true, disputed: false, currency: 'usd', payment_intent: 'pi_r10aaaa', payment_method_details: { type: 'card' }, metadata: {}, livemode: false, created: Math.floor(Date.parse('2026-12-02T10:00:00Z') / 1000) };
+  const re = { id: 're_r10aaaa1', object: 'refund', amount: 100000, charge: 'ch_r10aaaa', payment_intent: 'pi_r10aaaa', currency: 'usd', created: Math.floor(Date.parse('2026-12-19T17:00:00Z') / 1000), status: 'succeeded', reason: 'requested_by_customer' };
+  world.stripeAnswer = (method, path) => (method === 'GET' && path === 'charges/ch_r10aaaa' ? jres(200, ch) : method === 'GET' && path.startsWith('refunds') ? jres(200, { object: 'list', data: [re] }) : method === 'GET' ? jres(404, { error: { message: 'none' } }) : null);
+  world.mailAnswer = (b) => (/refund/i.test(String(b.subject)) ? 500 : null);
+  await quiet(() => CR.syncChargeRefunds('ch_r10aaaa')); await settle();
+  const ln = notices().find((n) => /^refund:/.test(n.period));
+  ok('350 (L02 #19f): the refund line doesn’t say “We emailed them” while the email only waits to be tried again', !!ln && !/We emailed/.test(ln.body) && /waiting to go out/.test(ln.body), ln?.body);
+}
+{
+  // L15 #13a: "The invoice is attached as a PDF" with no PDF
+  const INV = '55555555-5555-4555-8555-555555555553';
+  seed({ invoices: [{ id: INV, site_id: STUDIO.id, deal_id: DEAL, title: 'Website build', amount_cents: 50000, purpose: 'service', status: 'open', number: 14, due_date: '2027-01-02', stripe_url: 'https://pay.example/9', deleted_at: null, created_at: '2026-12-19T17:00:00Z' }] });
+  db.fail.add('presence_invoices');   // the invoice can't be read back, so no PDF can be made
+  await quiet(() => S.emailInvoice(STUDIO.id, DEAL, 'Website build', 'https://pay.example/9', 50000, INV)); await settle();
+  db.fail.delete('presence_invoices');
+  const m = world.mail.find((x) => x.to === 'monty@client.example');
+  ok('350 (L15 #13a): an invoice email with no PDF on it doesn’t say “attached as a PDF”', !!m && !m.attachments.length && !/attached as a PDF/.test(m.html) && /View it online/.test(m.html), m ? m.html.replace(/<[^>]+>/g, ' ').slice(0, 300) : 'no mail');
+}
+{
+  // L15 #13b: "Their signed copy is already on its way to them", before it is sent
+  const HASH = 'c0'.repeat(32);
+  const tok = await S.signSalesToken({ t: 'contract', id: CON, site_id: STUDIO.id, exp: Math.floor(Date.now() / 1000) + 30 * 86400 }, S.linkSecret());
+  const signIt = async (answer) => {
+    seed({ deal: { stage: 'contract' }, contracts: [{ id: CON, site_id: STUDIO.id, deal_id: DEAL, proposal_id: null, title: 'Service agreement', body: 'Plan: $19.99 a month. No deposit.', content_hash: HASH, terms_snapshot: {}, status: 'sent', sent_at: '2026-12-18T00:00:00Z', created_at: '2026-12-17T00:00:00Z', deleted_at: null }] });
+    db.fail.add('rpc/rate_hit');
+    world.mailAnswer = (b) => (/^Your signed copy/.test(String(b.subject)) ? answer : null);
+    const r = await quiet(async () => res(await S.handleSalesContractSign(req('POST', `/sales/contracts/${CON}/sign`, { token: tok, presented_hash: HASH, signer_name: 'Monty Plan', signer_email: 'monty@client.example' }), CON, cors)));
+    await settle();
+    return { r, studio: world.mail.find((x) => x.to === 'owner@studio.example' && /^Signed/.test(x.subject)) };
+  };
+  const refused = await signIt(422);
+  ok('350 (L15 #13b): when their signed copy didn’t go, the studio isn’t told it is “on its way” (it was said before the copy was sent)', refused.r.status === 200 && !!refused.studio && !/on its way/.test(refused.studio.html) && /didn’t go/.test(refused.studio.html), refused.studio ? refused.studio.html.replace(/<[^>]+>/g, ' ').slice(0, 400) : JSON.stringify(refused.r));
+  const went = await signIt(null);
+  ok('350 (L15 #13b): …and when it went, it says it went', !!went.studio && /signed copy went to them/.test(went.studio.html), went.studio ? went.studio.html.replace(/<[^>]+>/g, ' ').slice(0, 400) : 'no mail');
+}
+{
+  // L15 #13d: "Invoice sent" in the deal's history when the deposit's pay link failed
+  seed({ deal: { expected_value_cents: 300000, stage: 'proposal' }, contracts: [{ id: CON, site_id: STUDIO.id, deal_id: DEAL, title: 'Agreement', body: 'A 50% deposit is due at signing.', terms: '', status: 'draft', content_hash: 'h', deleted_at: null, created_at: '2026-12-18T00:00:00Z' }] });
+  world.stripeAnswer = (method, path) => (method === 'POST' && (path === 'payment_links' || path === 'prices') ? jres(500, { error: { message: 'Stripe is down' } }) : null);
+  const sent = await quiet(async () => res(await S.handleSalesContractSend(req('POST', `/sales/contracts/${CON}/send`, {}), site, owner, CON, cors)));
+  const dep = (db.tables.presence_invoices || []).find((i) => i.purpose === 'deposit');
+  const said = (db.tables.presence_deal_events || []).filter((e) => e.kind === 'invoice_sent');
+  ok('350 (L15 #13d): a deposit whose pay link failed isn’t “Invoice sent” in the deal’s history (the Billing tab said Not sent)', sent.status === 200 && !!dep && !dep.stripe_url && !said.length, JSON.stringify({ status: sent.status, dep: dep && dep.stripe_url, said: said.length }));
+}
+{
+  // L13 #14k: the thank-you page's read says whether it is paid
+  const INV = '55555555-5555-4555-8555-555555555554';
+  const thanks = async (over) => {
+    seed({ invoices: [{ id: INV, site_id: STUDIO.id, deal_id: DEAL, customer_client_id: null, title: 'Website build', amount_cents: 50000, currency: 'usd', status: 'open', paid_ref: '', processing_since: null, deleted_at: null, ...over }] });
+    return res(await PT.handlePayThanks(new Request(`https://fn.test/functions/v1/presence/public/pay/thanks?paid=${INV}`), cors));
+  };
+  const onWay = await quiet(() => thanks({ processing_since: '2026-12-19T17:50:00Z' }));
+  const done = await quiet(() => thanks({ status: 'paid', paid_at: '2026-12-19T17:50:00Z' }));
+  ok('350 (L13 #14k): the thank-you read says a bank payment is still on its way, and a paid one is paid (it answered the same)', onWay.body?.data?.paid === false && onWay.body?.data?.state === 'processing' && done.body?.data?.paid === true && done.body?.data?.state === 'paid', JSON.stringify([onWay.body?.data, done.body?.data]));
+}
+{
+  // L15 #16 and L15 #2: support emails
+  const REQ = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+  const staff = { kind: 'staff', userId: '33333333-3333-4333-8333-33333333333a', email: 'helper@studio.example', tenantId: null, role: 'staff', jwt: 'jwt', requestId: 't' };
+  seed({ tables: { presence_support_requests: [], presence_support_messages: [] } });
+  const made = await quiet(async () => res(await SI.handleSupport(req('POST', '/support', { subject: 'Logo on the home page', body: 'Their logo is blurry.' }), 'jwt', site, staff, cors)));
+  await settle();
+  ok('350 (L15 #16): a request the studio files itself sends the studio’s own person no “we’ve got your request”', made.status === 201 && !world.mail.some((m) => m.to === 'helper@studio.example'), JSON.stringify({ status: made.status, to: world.mail.map((m) => m.to) }));
+  // the studio's first reply went five minutes ago
+  const fiveAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+  seed({ tables: { presence_support_requests: [{ id: REQ, site_id: STUDIO.id, project_id: null, subject: 'Hours', body: 'Change our hours', status: 'in_progress', priority: 'normal', requester: 'monty@client.example', requester_kind: 'public', created_at: '2026-12-19T17:00:00Z', updated_at: fiveAgo, deleted_at: null }],
+    presence_support_messages: [{ id: crypto.randomUUID(), site_id: STUDIO.id, request_id: REQ, body: 'Here is the link to check.', author: staff.email, author_kind: 'staff', created_at: fiveAgo, deleted_at: null }] } });
+  const second = await quiet(async () => res(await SI.handleSupportMessage(req('POST', `/support/${REQ}/messages`, { body: 'One more thing: I need your logo by Friday.' }), 'jwt', site, staff, REQ, cors)));
+  await settle(200);
+  const replies = world.mail.filter((m) => m.to === 'monty@client.example');
+  ok('350 (L15 #2): a second studio reply within 15 minutes is emailed too (it was never sent)', second.status === 201 && replies.length === 1 && /logo by Friday/.test(replies[0]?.html || ''), JSON.stringify({ status: second.status, subjects: replies.map((m) => m.subject) }));
 }
 
 restoreClock();

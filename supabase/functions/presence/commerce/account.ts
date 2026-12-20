@@ -361,8 +361,13 @@ export async function postToResend(payload: Record<string, unknown>, idempotency
  *  when the sending service fails, never twice. For a kept email `true` means taken, or
  *  waiting to be tried again; `false` means refused for good (or suppressed, as always). */
 export type EmailKeep = 'money' | 'sign_in' | 'agreement' | 'proposal';   // sales item 297
-export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep; about?: OutboxAbout | null }): Promise<boolean> {
-  if (!RESEND_KEY) { console.warn('[commerce] RESEND_KEY unset — skipping email'); return false; }
+/** Sales item 350 (review L02 #19f): what became of a send, for a caller whose words depend on it. `true`
+ *  from a kept email means taken OR waiting to be tried again; `state` tells them apart: 'sent' (the sending
+ *  service took it), 'queued' (kept, tried again every 15 minutes for a day), 'refused' (it didn't go). */
+export type SendResult = { state?: 'sent' | 'queued' | 'refused' };
+export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep; about?: OutboxAbout | null; result?: SendResult }): Promise<boolean> {
+  const said = (ok: boolean): boolean => { if (opts?.result && !opts.result.state) opts.result.state = ok ? 'sent' : 'refused'; return ok; };
+  if (!RESEND_KEY) { console.warn('[commerce] RESEND_KEY unset — skipping email'); return said(false); }
   try {
     // Honor the suppression list at the ONE send point. critical:true =
     // transactional mail (receipts, security, deletion confirmations) — it
@@ -373,7 +378,7 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     // Builder item 532: the business this mail is from has its own unsubscribe list
     const scope = sendScope(brand, opts);
     const gate = await maySend(to, { critical: opts?.critical, scope });
-    if (!gate.ok) { console.warn(`[email] suppressed (${gate.reason}) — not sending to ${maskEmail(to)}`); return false; }
+    if (!gate.ok) { console.warn(`[email] suppressed (${gate.reason}) — not sending to ${maskEmail(to)}`); return said(false); }
     // Sales items 74 + 75: only mail an unsubscribe stops offers one (see unsubscribable)
     const optional = unsubscribable(opts);
     const unsubUrl = optional ? await unsubscribeUrl(to, scope) : '';
@@ -432,15 +437,15 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     if (opts?.keep) {
       const { sendKept, OUTBOX_KINDS } = await import('../lib/email_outbox.ts');
       if (OUTBOX_KINDS.has(opts.keep)) {
-        const kept = await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null, about: opts.about || null });   // sales item 237: what it says about an invoice
+        const kept = await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null, about: opts.about || null, result: opts.result });   // sales item 237: what it says about an invoice; 350: and what became of it
         if (kept) await countEmailSent(kind, countSite);   // item 533: taken, or waiting to be tried again; item 373: and the website's
-        return kept;
+        return said(kept);
       }
     }
     const r = await postToResend(payload);
     // Log failures (mirrors clever-api) so a Resend outage isn't invisible.
     if (!r.ok) console.error(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(to)}: ${r.said}`);
     else await countEmailSent(kind, countSite);   // item 533: the month's count against the email plan; item 373: and the website's
-    return r.ok;
-  } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); return false; }
+    return said(r.ok);
+  } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); return said(false); }
 }

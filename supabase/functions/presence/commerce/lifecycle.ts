@@ -95,6 +95,15 @@ export function shouldExpireTrial(e: EntitlementView, nowIso: string): boolean {
   return e.status === 'active' && !e.stripe_subscription_id && !!e.trial_ends_at && e.trial_ends_at < nowIso;
 }
 
+/** Sales item 350 (review L03 #7): a lapse that is a no-card trial running out, not a subscription ending:
+ *  no Stripe subscription, and it lapsed at the trial's end (the sweep runs hourly, so within a week of it).
+ *  Its customer was told "Your trial has ended"; "Your subscription has ended" is untrue for them. Pure. */
+export function trialLapse(e: EntitlementView, nowMs: number): boolean {
+  if (e.status !== 'lapsed' || e.stripe_subscription_id || !e.trial_ends_at) return false;
+  const end = Date.parse(String(e.trial_ends_at)), at = lapsedAtOf(e, nowMs);
+  return Number.isFinite(end) && at >= end && at - end < 7 * 86400_000;
+}
+
 /** Which lifecycle notices are due for this entitlement right now. Pure. */
 export function lifecycleEventsFor(e: EntitlementView, nowIso: string): LifecycleKind[] {
   const out: LifecycleKind[] = [];
@@ -127,6 +136,15 @@ const PLAN_URL = 'https://app.davisdigitalstudio.com/settings.html#billing';
  *  escaped, as every other email here does ("Bread & Butter" read "Bread &amp; Butter" nowhere, but a
  *  name with < or & broke the line). Pure. */
 const escHtml = (x: unknown) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+/** Sales item 350 (review L03 #7): the later notes of a trial that ran out say "trial", not "subscription"
+ *  ("It's been about a month since your trial for … ended"). Pure. */
+export function trialWords<T extends Record<string, string>>(copy: T, trial: boolean): T {
+  if (!trial) return copy;
+  const out = { ...copy } as Record<string, string>;
+  for (const k of Object.keys(out)) out[k] = out[k].replace(/\bsubscription\b/g, 'trial').replace(/\bSubscription\b/g, 'Trial');
+  return out as T;
+}
 
 /** The calm copy — one voice for the notice card and the email. Pure. */
 export function lifecycleCopy(kind: LifecycleKind, businessName: string): { headline: string; body: string; subject: string; html: string } {
@@ -229,9 +247,10 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
 
   for (const e of rows.slice(0, limit * 4)) {
     // enforce trial expiry first (the revenue bug: nothing else ever flips it)
+    let trialJustEnded = false;   // sales item 350 (L03 #7): this row's own flip, not the run's count
     if (shouldExpireTrial(e, nowIso)) {
       const up = await lapse(e);
-      if (up.ok) { expired++; e.status = 'lapsed'; e.lapsed_at = nowIso; }
+      if (up.ok) { expired++; trialJustEnded = true; e.status = 'lapsed'; e.lapsed_at = nowIso; }
     }
     // L4 — ENFORCE the grace clock. A past-due account stays full+live during the
     // 14-day grace (banner, not lockout), but when the anchored grace_until passes
@@ -247,8 +266,13 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       const up = await svc(`presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.lapsed&lapsed_at=is.null`, { method: 'PATCH', body: JSON.stringify({ lapsed_at: nowIso }) }).catch(() => ({ ok: false }));
       if ((up as { ok?: boolean }).ok) e.lapsed_at = nowIso;
     }
-    const events = lifecycleEventsFor({ ...e, status: e.status }, nowIso)
-      .filter((k) => k !== 'trial_ended' || expired > 0 || e.status === 'lapsed'); // trial_ended notice rides the flip
+    // Sales item 350 (review L03 #7): "Your trial has ended" rides THIS row's flip, in place of the lapse notice.
+    // It was offered only while the row was still active, so after a good flip it was never sent, and the
+    // customer got "Your subscription has ended"; the run's count (`expired > 0`) let another row's flip send it.
+    // A trial's lapse never says a subscription ended, then or on a later run; its later notes say "trial".
+    const isTrial = trialJustEnded || trialLapse(e, Date.parse(nowIso));
+    const events = (trialJustEnded ? (['trial_ended'] as LifecycleKind[]) : [])
+      .concat(lifecycleEventsFor({ ...e, status: e.status }, nowIso).filter((k) => k !== 'trial_ended' && !(isTrial && k === 'account_lapsed')));
     // L03 #2: past its 60 days a lapsed plan has no notice due, and skipping it here meant the
     // wind-down below never ran even with a true clock; it goes on to take the hosting down
     const windingDown = e.status === 'lapsed' && (Date.parse(nowIso) - lapsedAtOf(e, Date.parse(nowIso))) / 86400_000 >= WIND_DOWN_DAYS;
@@ -297,9 +321,10 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       }
     }
     for (const kind of events) {
-      const copy = lifecycleCopy(kind, bizName);
+      const copy = trialWords(lifecycleCopy(kind, bizName), isTrial && (kind === 'win_back' || kind === 'winddown_reminder'));
       // send-once: raiseNotice's unique(client,kind,period) key decides — created=true = newly inserted
-      const dedupe = kind === 'win_back' ? 'once' : periodOf(nowIso);
+      // (sales item 350: a trial ends once, so its note is once too, never again in the next month)
+      const dedupe = kind === 'win_back' || kind === 'trial_ended' ? 'once' : periodOf(nowIso);
       const fresh = await raiseNotice({ siteId, clientId: e.client_id, kind, period: dedupe, headline: copy.headline, body: copy.body });
       if (fresh) {
         notices++;
@@ -2161,6 +2186,7 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
       const fresh = await raiseNotice({ siteId: doc.site_id, clientId, kind: 'deal_followup', period: `remind:${doc.id}`, status: 'dismissed', headline: `${email ? 'Reminder sent' : 'Still waiting'} — ${doc.title || `the ${what}`}`, body: noticeBody });
       if (!fresh) continue;
       if (!email) continue;
+      let sent = false;
       try {
         // The deal's ONE link (a `flow` token, benchmark 2026-10 item 5): the same
         // page the send email pointed at — proposal, agreement and deposit in order.
@@ -2174,12 +2200,36 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
           ? 'Just a gentle reminder: your estimate is ready whenever you are. Here’s a fresh link — approve it, or say not now. Nothing is charged.'
           : `Just a gentle reminder: your ${what} is ready whenever you are. Here's a fresh link — take your time, nothing is final until you decide.`;
         // sales item 92: a reminder offers a reply, not only the button
-        sendEmail(email, `Still there for you — ${doc.title || `your ${what}`}`, `<p>${line}</p><p class="cta">${btn}</p>${REPLY_LINE}`, brand, { siteId: doc.site_id, asBusiness: true }).catch(() => {});
-        reminded++;
-      } catch { /* the owner notice already recorded the attempt */ }
+        // Sales item 350 (review L03 #3b): the email is waited for, and counts only once it left. It was started
+        // and counted at once, so a bounce or an outage still read "we sent the client one gentle reminder" and
+        // spent the one reminder the document ever gets (invoice reminders were fixed for this in sales item 118)
+        sent = await sendEmail(email, `Still there for you — ${doc.title || `your ${what}`}`, `<p>${line}</p><p class="cta">${btn}</p>${REPLY_LINE}`, brand, { siteId: doc.site_id, asBusiness: true }).catch(() => false);
+      } catch { sent = false; }
+      if (sent) { reminded++; continue; }
+      await docReminderMissed(clientId, doc, what);
     }
   }
   return { reminded, expiry };
+}
+
+/** Sales item 350 (review L03 #3b): a document's "Still there for you" email that didn't leave. Its once-only
+ *  mark (`remind:<doc>`) is set aside as a numbered try (hidden), so the next run claims it again and tries
+ *  the email again; after REMIND_EMAIL_TRIES the mark stays, says what really happened, and the studio is
+ *  told once on Needs you (`remindfail:<doc>`, which Home shows: a `remind:` row is only a report). */
+async function docReminderMissed(clientId: string, doc: { id: string; site_id: string; title?: string }, what: string): Promise<void> {
+  const period = `remind:${doc.id}`;
+  const mine = `presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup`;
+  const pq = await svc(`${mine}&period=like.${encodeURIComponent(`retry:*:${period}`)}&select=period&limit=${REMIND_EMAIL_TRIES + 2}`).catch(() => null);
+  // a read that fails tries nothing more: the mark stays, as a send that went would leave it
+  const tries = pq && pq.ok && Array.isArray(pq.json) ? pq.json.length : REMIND_EMAIL_TRIES;
+  if (tries + 1 < REMIND_EMAIL_TRIES) {
+    await svc(`${mine}&period=eq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ period: `retry:${tries + 1}:${period}`, status: 'dismissed' }) }).catch(() => null);
+    return;
+  }
+  const title = doc.title || `the ${what}`;
+  await svc(`${mine}&period=eq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ headline: `Reminder didn’t send — ${title}`, body: `Our reminder email to the client about the ${what} didn’t go out after ${REMIND_EMAIL_TRIES} tries.` }) }).catch(() => null);
+  await raiseNotice({ siteId: doc.site_id, clientId, kind: 'deal_followup', period: `remindfail:${doc.id}`, headline: `Reminder didn’t send — ${title}`,
+    body: `Our reminder about the ${what} didn’t reach the client after ${REMIND_EMAIL_TRIES} tries. Check their email address on the deal, or send them a note yourself.` }).catch(() => false);
 }
 
 // ── A WEEK LEFT: one note before a proposal or estimate runs out (sales item 87) ─
