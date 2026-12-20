@@ -41,8 +41,10 @@ ok('crm.html: ?act=invoice opens Billing once the deal is in', /if\(act==='invoi
 ok('crm.html: ?act=message brings the composer forward (and ?act=email its Email tab, sales item 80)', /act==='message'\|\|act==='note'\|\|act==='task'\|\|act==='email'\)setTimeout\(\(\)=>focusComposer\(act\)/.test(crm));
 
 // the enquiry's one-step convert
-ok('inbox.html: Make customer posts /sales/customers with the enquiry id', /api\('\/sales\/customers','POST',\{email,name:l\.name\|\|'',business_name:biz,source_submission_id:id\}\)/.test(inbox) && /const l=it\.lead\|\|\{\},id=it\.lead_id;/.test(inbox));
-ok('inbox.html: the deal is optional', /\$\('conv-deal'\)\.checked/.test(inbox));
+// round ten (builder item 808): Make customer is the one box (customer-add.js), opened with the enquiry; the box saves with its id
+const addBox = Deno.readTextFileSync(new URL('../../customer-add.js', import.meta.url));
+ok('inbox.html: Make customer posts /sales/customers with the enquiry id', /window\.ddsAddCustomer\.open\(\{title:'Make them a customer',prefill:\{name:l\.name\|\|'',email:l\.email\|\|''/.test(inbox) && /enquiry:\{id,found_via:foundOf\(l\)\|\|''/.test(inbox) && /const l=it\.lead\|\|\{\},id=it\.lead_id;/.test(inbox) && /if \(OPEN\.enquiry && OPEN\.enquiry\.id\) body\.source_submission_id = OPEN\.enquiry\.id;/.test(addBox));
+ok('inbox.html: the deal is optional', /var ticks = \{ deal: !!OPEN\.enquiry && \$\('cu-deal'\)\.checked/.test(addBox) && /if \(ticks\.deal && OPEN\.enquiry\)/.test(addBox));
 // the person → customer link on both rosters
 ok('contacts.html: a linked person links to the customer record', /crm\.html\?client_id=\$\{esc\(c\.client_id\)\}/.test(contacts));
 // item 66: 100 a page (the server's cap) with the total, from offset 0

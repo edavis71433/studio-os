@@ -975,7 +975,8 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
     ok('ui: saving sends who they are, as connect with save (builder item 241: the customer and nothing else)', /var body = \{ mode: 'connect', save: true, name: name \|\| undefined, business_name: business_name \|\| undefined, email: email \|\| undefined, phone: phone \|\| undefined \};/.test(box) && !/mode: 'provision'/.test(box));   // sales item 150: a phone does instead of an email
     ok('ui: distinct outcomes — request sent / connected again / already yours / saved', /heading = 'Request sent'/.test(box) && /heading = 'Connected again'/.test(box) && /heading = 'Already your customer'/.test(box) && /heading = 'Saved to your customers'/.test(box));
     ok('the box: no "set their password" and no set-up or plan anywhere in it', !/set their password|Set up \+ invite|never pay for software/.test(dlg));
-    ok('the box says what saving does', /Saves them to your customers\. No website is made and nobody is emailed\. Their profile has Create website and Invite to their portal for when you’re ready\./.test(dlg));
+    // round ten (builder item 808): the one box says nothing is made or sent unless it is ticked, and its two ticks are the website and the invite
+    ok('the box says what saving does', /Saves them to your customers, with a page for your work for them\. Nothing is made or sent unless you tick it below\./.test(dlg) && /TICKS\('cu'\)/.test(dlg) && /Make their website/.test(box) && /Invite them to their portal now/.test(box));
     for (const p of ['agency.html', 'customers.html', 'contacts.html']) ok(`${p}: no sign-up wording, sign-up link or price page (builder item 199)`, !/cu-signup|cu-connect-only|sign up themselves|pricing\.html/.test(read(p)));
     ok('the box: no starter kit (a kit starts a website, from New site)', !/cu-kit/.test(dlg));
   }

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp, onAsk } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Round ten (Dec 19 2026), drawn in Figma (2:2, 2:233, 2:466) and approved by Eric on Dec 15: "i want
 // this whole thing to be intuitive and have them not need help as much as possible."
@@ -60,6 +61,8 @@ const API = (deal: Record<string, unknown>, over: Record<string, unknown> = {}, 
 /** Every word the page shows a person, minus the composer's own drafts. */
 const pageWords = (page: Page) => page.locator('#main').evaluate((m) => (m as HTMLElement).innerText);
 const card = (page: Page) => page.locator('#pathwrap .jcard');
+// the fixtures hold calendar days (a proposal accepted Dec 13, due days): the page reads the pinned clock
+test.beforeEach(async ({ page }) => { await pinClock(page, '2026-12-19T20:00:00Z', { ticking: true }); });
 
 test.describe('builder 812 and sales 369: one next step, true to what already happened', () => {
   test('812: after the agreement goes out, the page says the deposit invoice went with it, never "request the deposit"', async ({ page }) => {
@@ -150,6 +153,26 @@ test.describe('builder 807: the path and one button that does the job, here', ()
     await expect.poll(() => sent).toEqual([CON]);
     expect((made[0] as Record<string, unknown>).proposal_id).toBe(PROP);
     expect(String((made[0] as Record<string, unknown>).body)).toMatch(/PROJECT SUMMARY/);
+  });
+
+  test('a draft already written is sent as it stands; its words change only by writing it again', async ({ page }) => {
+    const DRAFT = { id: CON, title: 'Service agreement — Ivy Chen', status: 'draft', body: 'PROJECT SUMMARY\nThe agreement as drafted.', created_at: '2026-12-15T10:00:00Z' };
+    const next = { ...NEXT.accepted, key: 'agreement:send', button: { label: 'Check and send', act: 'send_agreement', id: CON } };
+    const calls: string[] = [];
+    await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [ACCEPTED], contracts: [DRAFT], next_job: next }, {
+      [`POST /sales/deals/${DEAL}/contracts`]: () => { calls.push('create'); return { data: { id: 'x' } }; },
+      [`POST /sales/contracts/${CON}/send`]: () => { calls.push('send'); return { data: { id: CON, status: 'sent' }, url: 'https://app.example/s/x', emailed: true }; },
+    }) });
+    await onAsk(page, () => true);
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const dlg = page.locator('#conDlg');
+    await expect(dlg.locator('#conText')).toHaveValue('PROJECT SUMMARY\nThe agreement as drafted.');
+    await expect(dlg.locator('#conText')).toHaveAttribute('readonly', '');
+    await expect(dlg.locator('#conSave')).toHaveCount(0);
+    await expect(dlg.locator('#conRemake')).toHaveAttribute('data-needs', 'delete');
+    await dlg.locator('#conSend').click();
+    await expect.poll(() => calls).toEqual(['send']);
   });
 
   test('moving the stage by hand is under More, not the page’s button', async ({ page }) => {

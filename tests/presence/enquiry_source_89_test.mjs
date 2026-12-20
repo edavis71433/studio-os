@@ -119,7 +119,10 @@ const submission = (id, extra = {}) => ({ id, site_id: SITE, form_kind: 'contact
 ok('the form route notes the visit after answering the visitor', /const sentAt = Date\.now\(\), res = await handleFormSubmit\(req, m\[1\], cors\); runAfterResponse\(noteVisitSource\(req, m\[1\], sentAt\)\.catch\(\(\) => false\)\); return res;/.test(index));
 ok('Inbox: the enquiry shows where the visit began and its first page', /const came=v\.from&&v\.from!=='straight to the site'\?'Came from '\+v\.from:'Came straight to the site';/.test(inbox) && /<span class="pchip src">\$\{esc\(came\)\}<\/span><span class="muted">first page: /.test(inbox) && /\$\{visitHtml\(l\)\}/.test(inbox));
 ok('Inbox: "How did they find you?" starts from the visit, until settled', /const foundOf=\(l\)=>l\.found_pick!==undefined\?l\.found_pick:/.test(inbox) && /\$\{foundHtml\(l,settled\)\}/.test(inbox) && /filled in from their visit/.test(inbox));
-ok('Inbox: Make it a deal and Make customer carry it to the person and the deal', (inbox.match(/const fv=foundOf\(l\),found=fv\?\{found_via:fv\}:\{\};/g) || []).length === 2 && (inbox.match(/source_submission_id:id,\.\.\.found\}/g) || []).length === 2 && (inbox.match(/phone:l\.phone\|\|'',\.\.\.found\}/g) || []).length === 2);
+// round ten (builder item 808): Make customer is the one box; the Inbox hands it the found-via, and the box carries it to the person and the deal
+{ const addBox = Deno.readTextFileSync(new URL('../../customer-add.js', import.meta.url));
+  ok('Inbox: Make it a deal and Make customer carry it to the person and the deal', (inbox.match(/const fv=foundOf\(l\),found=fv\?\{found_via:fv\}:\{\};/g) || []).length === 1 && (inbox.match(/source_submission_id:id,\.\.\.found\}/g) || []).length === 1 && (inbox.match(/phone:l\.phone\|\|'',\.\.\.found\}/g) || []).length === 1
+    && /enquiry:\{id,found_via:foundOf\(l\)\|\|''/.test(inbox) && /var e = OPEN\.enquiry, found = e\.found_via \? \{ found_via: e\.found_via \} : \{\};/.test(addBox) && /source: 'website_form', source_submission_id: e\.id \}, found\)/.test(addBox)); }
 
 // ═══ builder item 503: the Inbox asks for its follow-up settings beside the enquiries ═══
 // They need nothing read before them; they were asked for last, after the enquiries, their deals and
