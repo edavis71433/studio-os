@@ -335,6 +335,10 @@ test.describe('review S5 to S8: the deposit, the invite and what they have, said
     await card(page).locator('#nxGo').click();
     await expect(page.locator('#bf-h')).toContainText('Deposit request');
     await expect(page.locator('#bf-go')).toHaveText('Request deposit');   // nothing goes before that press
+    // "or start building without one": that is under More, and opens the same Start building box
+    await page.locator('#act-more').click();
+    await page.locator('#act-menu #act-start').click();
+    await expect(page.locator('#startDlg #st-title')).toHaveText('Start building for Juniper Floral Co.');
   });
 
   test('S7: while the invite is ticked, the box says it goes when you press Start building', async ({ page }) => {

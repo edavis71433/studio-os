@@ -1157,6 +1157,8 @@ function renderActions(){
     if(fwd&&fwd!=='lost'&&PATH_STEPS.indexOf(fwd)>PATH_STEPS.indexOf(st))btns.push({id:'act-move',label:'Move to '+stageLabel(fwd),on:()=>moveStage(fwd,null)});
     if(back)btns.push({id:'act-back',label:'Move back to '+stageLabel(back),on:async()=>{if(await ddsConfirm('Move this deal back to '+stageLabel(back)+'?',null,'Move back'))moveStage(back,null);}});
     if(st==='lost')btns.push({id:'act-reopen',label:'Reopen the deal',on:()=>reopenDeal()});
+    // review S5: their agreement asks for a deposit and none is on the deal: the card requests it, and starting without one is here
+    if(nx.key==='deposit:missing'&&!d.converted_client_id)btns.push({id:'act-start',label:'Start building without a deposit',on:()=>startBuilding($('act-more'))});
     btns.push({id:'act-mine',label:d.next_step?'Change your own next step':'Write your own next step',on:()=>{MINE_EDIT=true;renderPath();}});
   }
   // builder item 241: a customer added by mistake can go (their website to the Trash or kept)
