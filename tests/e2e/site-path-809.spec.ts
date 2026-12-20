@@ -430,12 +430,50 @@ test.describe('one services list (builder item 740)', () => {
   test('Bookings: a service from the list says its name follows it there, and the list’s others are made bookable through the link', async ({ page }) => {
     const { writes } = await mountEditor(page, { hash: '#bookings', api: { ...bookings({ weekly: [[], [], [], [], [], [], []], hours_from: 'business', business_weekly: BIZ_WEEK }), '/offerings': { data: OFFS }, '/bookings/types': TYPES } });
     await page.route(/\/functions\/v1\/presence\/offerings\/[a-z0-9-]+\/booking$/, (route: Route) => route.fulfill(json({ data: { type: { id: 'tx', name: 'x', duration_min: 60, price_cents: null, active: true }, future: 0 } })));
-    await expect(page.locator('#view-bookings')).toContainText('On your services list: its name, a plain price and its order follow it there.');
+    await expect(page.locator('#view-bookings')).toContainText('On your services list: its name, a plain price and its order follow it there when you publish.');
     const from = page.locator('#bkFromSite');
     await expect(from).toContainText('Water heaters');
     await expect(from).not.toContainText('Leak repair');   // already bookable, by its link
     await from.getByRole('button', { name: 'Add them all at 60 minutes' }).click();
     await expect.poll(() => writes.filter((w) => w.method === 'POST' && w.path === '/bookings/types').length).toBe(0);   // never a second, unlinked copy
+  });
+});
+
+// ── Review of PR 720: a failed read says so (S1); no Undo of an Undo (S8); the tick says it starts now (M1) ──
+test.describe('review of PR 720', () => {
+  test('S1: a read of what’s left that fails says so, with Try again, never an older guess', async ({ page }) => {
+    let fail = true;
+    await mountEditor(page);
+    await page.route(/\/functions\/v1\/presence\/changes(\?|$)/, (route: Route) => (fail ? route.fulfill(json({ error: 'read_failed', message: 'down' }, 503)) : route.fallback()));
+    await page.reload();
+    const line = page.locator('#ssTodo');
+    await expect(line).toContainText('Couldn’t check what’s left just now');
+    await line.click();
+    const card = page.locator('#setupCard');
+    await expect(card).toContainText('We couldn’t check what’s left just now.');
+    await expect(card.locator('.hb-task')).toHaveCount(0);   // no ticks it can't stand behind
+    fail = false;
+    await card.getByRole('button', { name: 'Try again' }).click();
+    await expect(card.locator('.hb-task')).toHaveCount(9);
+    await expect(line).toContainText('3 things to finish before you can go live');
+  });
+
+  test('S8: after an Undo, the status offers no second one, which would only put back what was undone', async ({ page }) => {
+    const pubs = [{ ...PUBS[0], id: 'p-undo', kind: 'restore', summary: 'Published again: Spring menu' }, ...PUBS];
+    await mountEditor(page, { site: { status: 'live', last_published_at: '2026-12-19T10:42:00Z' }, changes: { count: 0, first_publish: false, blockers: 0, blocker_list: [], left: READY }, api: { '/publishes': { data: pubs, stars: [], more: false } } });
+    await page.locator('#ssTodo').click();
+    await expect(page.locator('#siteStatusCard')).toContainText('Anyone can visit your site.');
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#siteUndoBtn')).toHaveCount(0);
+  });
+
+  test('M1: ticking says online booking starts now; the tab says names, prices and order reach the booking form when you publish', async ({ page }) => {
+    await svcTab(page, (b, id) => ({ data: { offering_id: id, type: { id: 't2', offering_id: id, name: 'Water heaters', duration_min: 60, price_cents: null, active: true }, future: 0 } }));
+    await expect(page.locator('#offeringsWrap .svc-book-note')).toHaveText('Names, prices and order reach the booking form when you publish.');
+    await page.locator('[data-offering="o2"] .dish').click();
+    await expect(page.locator('[data-offering="o2"] .editor .svc-book')).toContainText('Ticking it starts online booking for it now.');
+    await page.locator('[data-offering="o2"] .editor').getByText('Can be booked online').click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Online booking for Water heaters starts now, 60 minutes. Bookings has it.' }).first()).toBeVisible();
   });
 });
 

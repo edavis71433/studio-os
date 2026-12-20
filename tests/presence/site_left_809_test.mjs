@@ -149,6 +149,19 @@ await check('C1: siteLeftFor gives the same rows GET /changes gives', async () =
   return JSON.stringify(a) === JSON.stringify(b);
 });
 
+// ═══ D. review of PR 720 (M2): a client's monthly report never suggests the studio's go-live work ═══
+{
+  const MR = await import('../../supabase/functions/presence/ops/monthly_report.ts');
+  await check('D1: only what comes after going live and the nice-to-haves go to a client', () => JSON.stringify(SL.forClientReport([{ key: 'contact', stage: 'golive' }, { key: 'publish', stage: 'publish' }, { key: 'domain', stage: 'after' }, { key: 'logo', stage: 'polish' }]).map((r) => r.key)) === '["domain","logo"]' && SL.forClientReport(null) === null);
+  await check('D2: the report’s suggestion for a site still missing its phone, address and hours is never one of them, nor Publish', async () => {
+    seed();
+    const setting = MR.normalizeReportSetting({ enabled: true, propose: { mode: 'auto' } });
+    const pr = await MR.proposalFor(site(), setting, '2026-12', '2026-12-19T20:00:00Z', true);
+    const keys = pr.options.map((o) => o.key);
+    return !keys.some((k) => /^search:(contact|place|hours|about|name|publish|check:)/.test(k)) && keys.some((k) => k === 'search:domain' || k === 'search:google');
+  });
+}
+
 restoreClock();
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);

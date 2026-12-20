@@ -1845,6 +1845,8 @@ function listIsFull(key, n, many) {
 }
 function renderOfferings() {
   const wrap = $("offeringsWrap"); wrap.innerHTML = "";
+  // builder item 740 (review of PR 720, M1): what a draft change does to the live booking form, said once
+  if (SVC_BOOK instanceof Map && [...SVC_BOOK.values()].some((t) => t && t.active !== false)) wrap.appendChild(el("p", "hint svc-book-note", "Names, prices and order reach the booking form when you publish."));
   const cats = categoriesInOrder();
   const wash = changedIds();
   const room = limitLine("offerings", shownCount(S.offerings), VOCAB.many);   // builder item 527
@@ -1887,7 +1889,9 @@ function renderOfferings() {
 // Each service can be ticked "Can be booked online" (PUT /offerings/:id/booking, migration 0633): Bookings then takes it
 // with its name, its order and its price, so it is typed once. A price in words ("From $95") stays on the site, and the
 // booking asks its number. The order is chosen here, by Move up and Move down or by dragging, and Bookings and the
-// booking form follow it. SVC_BOOK: undefined not read yet; null when bookings can't say (no 0633, or no bookings yet).
+// booking form follow it. SVC_BOOK: undefined not read yet; null when bookings can't say (no 0633, or the read failed);
+// an empty Map when nothing is bookable yet. Review of PR 720 (M1): the tick and the untick are live presses and say so;
+// a name, a price, the order and a removal reach the booking form when a version is published, never from a draft save.
 let SVC_BOOK;
 const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim());
@@ -1909,7 +1913,7 @@ async function svcBook(o, want, ed) {
     const t = r && r.data && r.data.type;
     if (SVC_BOOK instanceof Map) { if (t) SVC_BOOK.set(o.id, t); else SVC_BOOK.delete(o.id); }
     if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
-    else toast(`${o.name} can be booked online${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.`);
+    else toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.`);
     const tag = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .svc-booktag`); if (tag) tag.hidden = !want;
     return true;
   } catch (err) { toast(nice(err), true); return false; }
@@ -2036,7 +2040,9 @@ function svcBookHtml(o) {
         <div class="field" style="max-width:170px"><label>How long it takes</label><select data-book-min aria-label="How long ${esc(o.name)} takes">${opts}</select></div>
         ${svcPlainPrice(o.price_text) ? "" : `<div class="field" style="max-width:170px"><label>Price to book online</label><input type="text" inputmode="decimal" data-book-price aria-label="Price to book ${esc(o.name)} online" value="${t && t.price_cents != null ? esc(String(t.price_cents / 100)) : ""}" placeholder="95"></div>`}
       </div>
-      <p class="hint" style="margin:4px 0 0">Bookings takes it with this name${svcPlainPrice(o.price_text) ? " and price" : ", and the price here, since the one on your site is in words"}. Online booking itself is switched on in Bookings.</p>
+      <p class="hint" style="margin:4px 0 0">Ticking it starts online booking for it now. Its name${svcPlainPrice(o.price_text) ? ", price" : ""} and place in the order reach the booking form when you publish${svcPlainPrice(o.price_text) ? "" : "; the price to book here counts at once, since the one on your site is in words"}. Online booking itself is switched on in Bookings.</p>${t && t.active === false ? `
+      <p class="hint" data-book-off style="margin:4px 0 0">Online booking is off for this one. Tick it to take bookings again.</p>` : ""}${o.is_visible === false && on ? `
+      <p class="hint" data-book-hidden style="margin:4px 0 0">It isn’t on your site, but it can still be booked online.</p>` : ""}
     </div>`;
 }
 function addDishLine(afterNode, cat) {
@@ -4293,7 +4299,7 @@ function bkServiceRow(t) {
   info.appendChild(el("div", null, t.name)).style.cssText = "font-weight:600";
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
   // builder item 740: one services list. Its name, price and order come from the service on the site's list
-  if (t.offering_id) { const on = el("div", "hint bk-on-list"); on.style.margin = "2px 0 0"; on.appendChild(document.createTextNode("On your services list: its name, a plain price and its order follow it there. ")); const a = el("button", "textact", "Open it"); a.type = "button"; a.addEventListener("click", () => go("offerings")); on.appendChild(a); info.appendChild(on); }
+  if (t.offering_id) { const on = el("div", "hint bk-on-list"); on.style.margin = "2px 0 0"; on.appendChild(document.createTextNode("On your services list: its name, a plain price and its order follow it there when you publish. ")); const a = el("button", "textact", "Open it"); a.type = "button"; a.addEventListener("click", () => go("offerings")); on.appendChild(a); info.appendChild(on); }
   const edit = el("button", null, "Edit"); edit.style.cssText = BK_BTN;
   const del = el("button", null, "Remove"); del.dataset.needs = "delete"; del.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 631: Cancel puts the row back as it was, with Edit to press again
@@ -6415,7 +6421,7 @@ function renderHealthCard() {
   }
   const golive = h.categories.find((c) => c.key === "golive");
   // builder item 809: what's left before it goes live is the site's one list (Set up your site), its test message too
-  const goliveOne = golive && leftRows() ? leftPointer(null) : null;
+  const goliveOne = golive && (leftRows() || LEFT_FAILED) ? leftPointer(null) : null;
   if (goliveOne) card.appendChild(goliveOne);
   else if (golive && !leftRows()) {
     card.appendChild(el("h3", "hb-sub-h", "Before you go live"));
@@ -6689,10 +6695,10 @@ async function loadToday(first) {
   try {
     const at = WRITES_ANSWERED;
     const [h, c] = await (first || Promise.all([api("GET", "/health"), readChanges()]));   // M9: seed the optimistic-lock version
-    S.health = h.data; S.changes = c.data; TODAY_READ_AT = at;
+    S.health = h.data; S.changes = c.data; TODAY_READ_AT = at; LEFT_FAILED = false;
     renderFactsProse();
     renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
-  } catch (err) { toast(nice(err), true); }
+  } catch (err) { toast(nice(err), true); LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): said, never guessed
 }
 // ── The Overview is the site ─────────────────────────────────────────────────
 // The draft, as the render engine draws it, in view mode: links and forms are
@@ -6751,6 +6757,8 @@ function renderTodoLine() {
   const b = $("ssTodo"), t = $("ssTodoText"); if (!b || !t) return;
   if (S.site && S.site.edition === "monitor") { b.hidden = true; return; }
   renderSetup();
+  // review of PR 720 (S1): a failed read says so on the line, and the panel says it with Try again
+  if (LEFT_FAILED) { const box1 = $("todoBlockers"); if (box1) { box1.hidden = true; box1.textContent = ""; } t.textContent = "Couldn’t check what’s left just now"; b.hidden = false; if (HB_HEALTH) renderHealthCard(); return; }
   // builder item 809: one list. What Publish needs is on it, so there is no second card saying so again
   if (leftRows()) {
     const box0 = $("todoBlockers"); if (box0) { box0.hidden = true; box0.textContent = ""; }
@@ -6947,9 +6955,9 @@ async function readChanges() {
 }
 function scheduleChangesRefresh() {
   debounce("changes", async () => {
-    try { const c = await readChanges(); S.changes = c.data; renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
+    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
-    catch { /* quiet */ }
+    catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
   }, 1200);
 }
 // Builder item 625: pages changed outside this tab, in another tab, an import or by someone
@@ -7517,7 +7525,7 @@ async function loadRitual(toSchedule) {
     if (!sent || unsavedLeft()) { renderRitualUnsaved(toSchedule); return; }
     let c, answered;
     do { answered = WRITES_ANSWERED; c = (await api("GET", "/changes")).data; } while (answered !== WRITES_ANSWERED);
-    S.changes = c; REVIEWED = (c && c.draft_hash) || null;
+    S.changes = c; REVIEWED = (c && c.draft_hash) || null; LEFT_FAILED = false;
     if (REVIEWED && !S.draftHash && !DRAFT_WRITES_OUT) S.draftHash = REVIEWED;   // as readChanges, when the page holds none
     renderPublishButton();
     renderRitualLive();
@@ -8839,7 +8847,9 @@ async function undoPrevious() {
   const list = (await api("GET", "/publishes")).data;
   const rows = Array.isArray(list) ? list : [];
   const now = rows.find((p) => p && p.status === "live");
-  UNDO_PREV = rows.find((p) => p && p !== now && p.status === "live" && p.restorable) || null;
+  // review of PR 720 (S8): when the version live now is itself a put-back, "the version before" is the one just undone,
+  // so a second Undo would only redo it: none is offered
+  UNDO_PREV = now && now.kind === "restore" ? null : (rows.find((p) => p && p !== now && p.status === "live" && p.restorable) || null);
   return UNDO_PREV;
 }
 async function undoThisPublish(btn) {
@@ -9446,7 +9456,7 @@ function renderSeoTasks() {
   if (SV && Array.isArray(SV.tasks)) { renderSvTodo(); return; }   // item 124: the server's ranked list
   const host = $("seoTasks"); if (!host) return;
   host.innerHTML = "";
-  const rows = seoTaskRows().filter((r) => !leftRows() || (r.href !== "#domain" && r.href !== "#publish"));   // builder item 809: those two are on Set up your site
+  const rows = seoTaskRows().filter((r) => !(leftRows() || LEFT_FAILED) || (r.href !== "#domain" && r.href !== "#publish"));   // builder item 809: those two are on Set up your site
   const left = rows.filter((r) => !r.done).length;
   const ptr = leftPointer(["publish", "domain"]); if (ptr) host.appendChild(ptr);
   host.appendChild(el("p", "hint", left ? `${rows.length - left} of ${rows.length} done` : "Everything here is done. Google has what it needs."));
@@ -10459,7 +10469,7 @@ function renderSvTodo() {
   // the home page's wording is read as it's typed, so the list follows the fields below
   const w = seoHomeWords();
   // builder item 809: Publish and a domain of their own are rows of the site's one list (Set up your site), not here again
-  const one = leftRows();
+  const one = leftRows() || LEFT_FAILED;
   const tasks = SV.tasks.filter((t) => !one || (t.key !== "publish" && t.key !== "domain")).map((t) => (t.key === "title" ? { ...t, done: !!w.titleOwn } : t.key === "description" ? { ...t, done: !!w.descOwn } : t));
   const open = tasks.filter((t) => !t.done), done = tasks.filter((t) => t.done);
   if (SV_TODO.show !== "all" && !open.some((t) => t.priority === SV_TODO.show)) SV_TODO.show = "all";
@@ -12305,6 +12315,22 @@ function setupSteps() {
 // now, from the publish check's own answer, and every place draws these rows or points to them. A server from
 // before sends no `left`, and the list below stands as it was.
 let SETUP_BLOCKING = 0;
+// Review of PR 720 (S1): a read of what's left that failed is said, never filled in with an older answer or the page's
+// own guess: every place that draws the list says "We couldn't check what's left just now", with Try again
+let LEFT_FAILED = false;
+function leftFailedLine(cls) {
+  const p = el("p", cls || "hint hb-left-ptr"); p.dataset.leftFailed = "1";
+  p.appendChild(document.createTextNode("We couldn’t check what’s left just now. "));
+  const b = el("button", "textact", "Try again"); b.type = "button";
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; renderPublishButton(); renderTodoLine(); }
+    catch (_) { LEFT_FAILED = true; toast("We still couldn’t check. Try again in a moment.", true); }
+    finally { if (b.isConnected) b.disabled = false; }
+  });
+  p.appendChild(b);
+  return p;
+}
 function leftRows() {
   const l = S.changes && S.changes.left;
   if (!l || !Array.isArray(l.rows)) return null;
@@ -12313,6 +12339,7 @@ function leftRows() {
 // Builder item 809: a place that used to repeat the list points to it instead: which of its rows are still open
 // (`keys`: only those rows; null: all of them), and one button that opens Set up your site. Null when none are open.
 function leftPointer(keys) {
+  if (LEFT_FAILED) return leftFailedLine();
   const rows = leftRows(); if (!rows) return null;
   const open = rows.filter((r) => !r.done && (!keys || keys.includes(r.key)));
   if (!open.length) return null;
@@ -12431,6 +12458,7 @@ function renderSetup() {
   const scoped = setupScoped();
   const ctx0 = window.__ddsContext || S.ctx;
   if (!scoped && !new URLSearchParams(location.search).get("client") && ctx0 && ctx0.is_agency && !(ctx0.scope && ctx0.scope.name)) return off();   // a studio's own site is a practice site (one of its own businesses, item 83, is not)
+  if (LEFT_FAILED) { SETUP_LEFT = 0; SETUP_TOTAL = 0; SETUP_BLOCKING = 0; wrap.textContent = ""; wrap.hidden = false; const head = el("div", "hb-card-h"); head.appendChild(el("h2", null, "Set up your site")); wrap.appendChild(head); wrap.appendChild(leftFailedLine("note")); return; }   // review of PR 720 (S1)
   const rows = leftRows();   // builder item 809
   if (rows) return renderLeft(wrap, rows, scoped);
   if (!scoped && SETUP_DISMISSED !== false) return off();   // hidden by the owner, or not known yet

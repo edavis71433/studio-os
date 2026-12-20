@@ -147,11 +147,16 @@ export function siteLeft(f: LeftFacts): LeftList {
 /** Builder item 809: the rows as the client's Do next takes them (lib/do_next.ts `search`): the open ones in the list's
  *  order, what stops a publish and Publish itself first, the nice-to-haves left for the website's own list, each with
  *  its door (`go`: the place inside the website, or the live contact page). Pure. */
-export function leftForDoNext(rows: readonly LeftRow[]): Array<{ key: string; priority: 'critical' | 'high' | 'medium'; done: boolean; title: string; sub: string; go: string }> {
+export function leftForDoNext(rows: readonly LeftRow[]): Array<{ key: string; priority: 'critical' | 'high' | 'medium'; done: boolean; title: string; sub: string; go: string; stage: LeftStage }> {
   return rows.filter((r) => !r.done).map((r) => ({
     key: r.key, priority: r.blocks || r.stage === 'publish' ? 'critical' : r.stage === 'after' ? 'high' : 'medium',
-    done: false, title: r.title, sub: r.why, go: r.href,
+    done: false, title: r.title, sub: r.why, go: r.href, stage: r.stage,
   }));
+}
+/** Review of PR 720 (M2): what a client's monthly report may suggest from the list: what comes after going live and the
+ *  nice-to-haves, never what Publish needs or Publish itself, which are the studio's work. Pure. */
+export function forClientReport<T extends { stage?: unknown }>(rows: readonly T[] | null | undefined): T[] | null {
+  return rows ? rows.filter((r) => r && (r.stage === 'after' || r.stage === 'polish')) : null;
 }
 
 /** Typical hours, one press: Monday to Friday, 9 to 5, the weekend closed (Business details' hours shape). Pure. */

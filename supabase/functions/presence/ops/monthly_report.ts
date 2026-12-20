@@ -706,7 +706,11 @@ export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth
 export async function proposalFor(site: SiteRow, s: ReportSetting, month: string, nowIso = new Date().toISOString(), wantOptions = false): Promise<{ next: Proposal | null; options: Proposal[] }> {
   if (s.propose.mode === 'own' || (s.propose.mode === 'off' && !wantOptions)) return { next: pickProposal(s.propose, [], month), options: [] };
   const { doNextFacts } = await import('../agency/do_next.ts');
-  const [facts, decisions] = await Promise.all([doNextFacts(site, async () => ({})), readReservedJson(site.id, RESERVED_NAMES.doNext).catch(() => null)]);
+  const [facts0, decisions] = await Promise.all([doNextFacts(site, async () => ({})), readReservedJson(site.id, RESERVED_NAMES.doNext).catch(() => null)]);
+  // builder item 809 (review of PR 720, M2): Do next's website rows are the site's list of what's left; a report to the
+  // client suggests only what comes after going live and the nice-to-haves, never "Publish the website" or "Add a phone number"
+  const { forClientReport } = await import('../lib/site_left.ts');
+  const facts = { ...facts0, search: forClientReport(facts0.search as Array<{ stage?: unknown }> | null) as typeof facts0.search };
   const cands = proposalCandidates(facts, normalizeDecisions(decisions).decided, nowIso);
   return { next: pickProposal(s.propose, cands, month), options: cands.slice(0, 3) };
 }

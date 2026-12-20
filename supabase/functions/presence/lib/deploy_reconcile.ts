@@ -55,6 +55,8 @@ export async function reconcileOnePublish(p: InflightPublish, nowMs: number): Pr
   if (outcome === 'live') {
     await svc(`presence_publishes?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'live', completed_at: nowIso }) });
     await svc(`presence_sites?id=eq.${p.site_id}`, { method: 'PATCH', body: JSON.stringify({ status: 'live', last_published_at: nowIso }) });
+    // builder item 740 (review of PR 720, M1): the booking services follow the version that just went live, as routes/publish.ts does
+    await (await import('./one_services.ts')).followPublishedRow(p.site_id, p.id).catch(() => 0);
     // item 243: a deploy of real content going live is being online, as in routes/publish.ts.
     // A slow Bring back online (or a publish over the offline page) finishes here, and left the
     // site marked Offline for good. Best-effort: a database without 0111 never fails the above.

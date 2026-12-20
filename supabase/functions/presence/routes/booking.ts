@@ -861,6 +861,8 @@ export async function handleBookingTypeDelete(site: SiteRow, id: string, _princi
 export async function handleOfferingBooking(req: Request, site: SiteRow, offeringId: string, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json', message: 'That didn’t come through. Try again.' }, 400, cors); }
   if (!UUID_RE.test(offeringId)) return json({ error: 'not_found', message: 'We couldn’t find that service.' }, 404, cors);
+  // review of PR 720 (S5): only a yes or a no is a choice; anything else changes nothing
+  if (typeof b?.bookable !== 'boolean') return json({ error: 'bad_request', message: 'Say whether it can be booked online.' }, 400, cors);
   const offQ = await svc(`presence_offerings?id=eq.${offeringId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,price_text,sort_order&limit=1`).catch(() => null);
   if (!offQ || !offQ.ok) return unavailable(cors);
   const off = rows(offQ)[0];
@@ -882,11 +884,18 @@ export async function handleOfferingBooking(req: Request, site: SiteRow, offerin
   const plain = plainCents(off.price_text);
   const price = plain !== null ? plain : asked !== undefined ? asked : (cur?.price_cents ?? null);
   const body = { name: String(off.name || '').slice(0, 120), duration_min: dur, price_cents: price, active: true, sort_order: off.sort_order ?? 0, updated_at: now };
-  const w = cur
+  let reread = false;
+  let w = cur
     ? await svc(`presence_appointment_types?id=eq.${cur.id}&site_id=eq.${site.id}&select=${TYPE_COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) })
     : await svc(`presence_appointment_types?select=${TYPE_COLS}`, { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, offering_id: offeringId, description: '', ...body }) });
+  // review of PR 720 (S6): two first ticks at once (a double press, two tabs): the second insert is refused by the one-link
+  // rule (0633's index), and the booking service the first one made is the answer, not a failure
+  if (!cur && !(w.ok && rows(w)[0])) {
+    const again = await svc(`presence_appointment_types?site_id=eq.${site.id}&offering_id=eq.${offeringId}&deleted_at=is.null&select=${TYPE_COLS}&limit=1`).catch(() => null);
+    if (again && again.ok && rows(again)[0]) { w = again; reread = true; }
+  }
   if (!w.ok || !rows(w)[0]) return unavailable(cors);
-  return json({ data: { offering_id: offeringId, type: ownerType(rows(w)[0]), future: 0, price_asked: plain === null } }, cur ? 200 : 201, cors);
+  return json({ data: { offering_id: offeringId, type: ownerType(rows(w)[0]), future: 0, price_asked: plain === null } }, cur || reread ? 200 : 201, cors);
 }
 
 /** Upcoming appointments (default) or ?scope=past for history. */
