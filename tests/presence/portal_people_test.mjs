@@ -73,6 +73,7 @@ ok('the preview’s context is the client’s, stamps nothing as seen, and ticks
   && !/stampPortalSeen/.test(ws.slice(ws.indexOf('export async function handlePortalPreviewContext('))));
 const cors = read('supabase/functions/_shared/cors.ts');
 ok('the browser may send the preview header', /x-region, x-dds-preview'/.test(cors));
+const nav = read('supabase/functions/presence/lib/navigation.ts');
 // builder item 799 (Dec 2026): Client portal is a tab on Customers, so the menu keeps it under Customers as a
 // search-only place (its page lights Customers); still studio level only. Run, not read.
 {

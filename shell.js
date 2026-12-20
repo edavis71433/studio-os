@@ -2678,11 +2678,17 @@
   window.ddsOpenAsk = openAsk;   // a page's own "Ask for help" link opens the same helper
   // today's "How do I…?" panel, opened (never toggled shut), asked the question when there is one
   function showHelp(q, opener) {
-    if (!(help && help.classList.contains('open'))) toggleHelp();
+    if (!(help && help.classList.contains('open'))) togglePanel();
     helpFrom = opener && opener.focus ? opener : null;
     if (q) { var i = help.querySelector('#dds-help-q'); if (i) i.value = q; askHelp(q); }
   }
+  // the account menu's Ask for help row calls this: the panel shuts if it is open, else the helper opens
   function toggleHelp() {
+    if (help && help.classList.contains('open')) { closeHelp(); return; }
+    openAsk('', document.getElementById('dds-profile'));
+  }
+  // today's "How do I…?" panel itself (Ask for help's stand-in until ask-help.js is there)
+  function togglePanel() {
     if (help && help.classList.contains('open')) { closeHelp(); return; }
     closeAllLayers();
     if (!help) {
@@ -2787,7 +2793,7 @@
     prof.classList.add('open');
     if (viaKey) { var r0 = prof.querySelector('a.row'); if (r0) r0.focus(); }
     var hr = document.getElementById('dds-help-row');
-    if (hr) hr.addEventListener('click', function (e) { e.preventDefault(); closeProfile(); openAsk('', document.getElementById('dds-profile')); });
+    if (hr) hr.addEventListener('click', function (e) { e.preventDefault(); closeProfile(); toggleHelp(); });
     if (document.getElementById('dds-health-row')) api('/admin/health-center').then(function (r) {
       var sub = document.getElementById('dds-health-sub'); if (!sub || !r.ok) return;
       var areas = (r.body && r.body.data && Array.isArray(r.body.data.areas)) ? r.body.data.areas : [];
