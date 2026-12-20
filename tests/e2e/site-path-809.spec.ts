@@ -29,7 +29,7 @@ const LEFT_NEW = { rows: [
   { key: 'publish', stage: 'publish', title: 'Publish the website', why: '', done: false, blocks: false, action: 'Publish', href: '#publish' },
 ], left: 4, total: 5, blocking: 3 };
 
-async function openSheet(page: Page, opts: { customer?: boolean; answers?: Record<string, unknown> | null; changes?: Record<string, unknown> } = {}) {
+async function openSheet(page: Page, opts: { customer?: boolean; answers?: Record<string, unknown> | null; changes?: Record<string, unknown>; ticking?: boolean } = {}) {
   const made: Array<Record<string, unknown>> = [];
   await installApp(page, { api: {
     '/portal/context': studioContext,
@@ -48,7 +48,7 @@ async function openSheet(page: Page, opts: { customer?: boolean; answers?: Recor
     return route.fulfill(json({ data: { site_id: 's-made', client_id: 'c-made', name: String(body.business_name), kit: null, look: null, industry: null, photo: 'stock', for_customer: !!body.client_id,
       start: { services: 0, area: false, line: false, description: false, from_record: [], booking: null, blog: null, photos: 0, cover_theirs: false, facts: { contact: ['phone'], where: 'shop', hours: 'typical' } } } }, 201));
   });
-  await pinClock(page);
+  await pinClock(page, undefined, opts.ticking ? { ticking: true } : {});
   if (opts.customer) await page.goto(`/sites.html?for=${CID}`);
   else { await page.goto('/sites.html'); await page.getByRole('button', { name: '+ New site' }).first().click(); }
   const dlg = page.locator('#newDlg');
@@ -480,6 +480,73 @@ test.describe('review of PR 720', () => {
   });
 });
 
+// ── Live check Dec 20, after PR 721: a Create site that failed said why in a toast at the page's foot, half hidden behind
+//    the open sheet and gone in about 10 seconds. It says so inside the sheet, above Create site, until something changes
+//    or the sheet closes ──
+const NETLIFY_NO = 'We couldn’t set up its hosting at Netlify just now, so nothing was made. Try again in a few minutes. If it keeps happening, the Netlify connection needs a look.';
+async function refuseCreate(page: Page) {
+  const r = { on: true };
+  await page.route(/\/functions\/v1\/presence\/agency\/sites$/, (route: Route) => (route.request().method() === 'POST' && r.on
+    ? route.fulfill(json({ error: 'hosting_create_failed 403', message: NETLIFY_NO }, 502)) : route.fallback()));
+  return r;
+}
+test.describe('a Create site that fails says why inside the sheet (live check, Dec 20)', () => {
+  test('the words sit above Create site and stay until something changes or the sheet closes', async ({ page }) => {
+    const { dlg, made } = await openSheet(page, { ticking: true });
+    const refuse = await refuseCreate(page);
+    const err = dlg.locator('#new-err'), create = dlg.locator('#new-submit');
+    await dlg.locator('#new-biz').fill('Ridge Bakery');
+    await create.click();
+    await expect(err).toHaveText(NETLIFY_NO);
+    await expect(err).toHaveAttribute('role', 'alert');
+    await expect(err).toBeInViewport();
+    const e = (await err.boundingBox())!, b = (await create.boundingBox())!;
+    expect(e.y + e.height).toBeLessThanOrEqual(b.y + 1);   // above Create site, in the sheet's own bar
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Netlify' })).toHaveCount(0);   // nothing behind the sheet
+    await expect(create).toBeEnabled();
+    await expect(create).toHaveText('Create site');
+    await page.clock.runFor(15_000);   // a toast was gone by now
+    await expect(err).toHaveText(NETLIFY_NO);
+    // an answer changed: the words go
+    await dlg.locator('#new-biz').fill('Ridge Bakery and Cafe');
+    await expect(err).toBeHidden();
+    // pressed again and refused again: said again; another look picked is a change too
+    await create.click();
+    await expect(err).toHaveText(NETLIFY_NO);
+    await dlg.locator('#new-designs .dcard', { hasText: 'Meadow' }).click();
+    await expect(err).toBeHidden();
+    // closed with the words showing, then opened again: the sheet starts clean
+    await create.click();
+    await expect(err).toBeVisible();
+    await dlg.locator('#new-x').click();   // the sheet's own close: a phone's sheet has no Cancel
+    await expect(dlg).toBeHidden();
+    await page.getByRole('button', { name: '+ New site' }).first().click();
+    await expect(dlg.locator('#new-designs .dcard')).toHaveCount(8);
+    await expect(err).toBeHidden();
+    // and once the host takes it, the site is made
+    refuse.on = false;
+    await dlg.locator('#new-biz').fill('Ridge Bakery');
+    await create.click();
+    await expect.poll(() => made.length).toBe(1);
+    await expect(err).toBeHidden();
+    await expect(dlg.locator('#new-golive')).not.toBeEmpty(); await page.waitForLoadState('networkidle');   // the reads Create starts land before the test ends
+  });
+
+  test('a name left out, and a lost connection, say so in the same place', async ({ page }) => {
+    const { dlg } = await openSheet(page);
+    const err = dlg.locator('#new-err');
+    await dlg.locator('#new-submit').click();
+    await expect(err).toHaveText('Name the business.');
+    await expect(dlg.locator('#new-biz')).toBeFocused();
+    await dlg.locator('#new-biz').fill('Ridge Bakery');
+    await expect(err).toBeHidden();
+    await page.route(/\/functions\/v1\/presence\/agency\/sites$/, (route: Route) => (route.request().method() === 'POST' ? route.abort('failed') : route.fallback()));
+    await dlg.locator('#new-submit').click();
+    await expect(err).toHaveText('We lost the connection, so we can’t tell whether the site was made. Refresh Sites before trying again.');
+    await expect(page.locator('.dds-toast').filter({ hasText: 'lost the connection' })).toHaveCount(0);
+  });
+});
+
 // ── Usable by everyone: each surface these items changed, in light and dark (axe, serious and critical) ──
 const axeClean = async (page: Page, scope?: string, leaveOut?: string) => {
   // a colour read mid-fade is no colour at all: wait for the page's own transitions to end (spinners run forever)
@@ -499,6 +566,14 @@ for (const scheme of ['light', 'dark'] as const) {
       const { dlg } = await openSheet(page);
       await dlg.getByText('At a shop or office').click();
       await axeClean(page, '#newDlg', '#new-pv-frame');   // the draft beside the questions is the site's own page, checked as a site
+    });
+    test('New site after a Create that failed (live check, Dec 20)', async ({ page }) => {
+      const { dlg } = await openSheet(page);
+      await refuseCreate(page);
+      await dlg.locator('#new-biz').fill('Ridge Bakery');
+      await dlg.locator('#new-submit').click();
+      await expect(dlg.locator('#new-err')).toHaveText(NETLIFY_NO);
+      await axeClean(page, '#newDlg', '#new-pv-frame');
     });
     test('Set up your site, with its one-press fixes', async ({ page }) => {
       await mountEditor(page);

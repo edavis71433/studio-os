@@ -448,6 +448,7 @@
   .sfull{flex:1 1 100%;display:flex;align-items:flex-start;gap:12px;background:var(--warn-soft);color:var(--warn);border-radius:12px;padding:14px 16px;font-size:13.5px;line-height:1.45}
   .sfull p{margin:0;flex:1 1 auto} .sfull b{display:block;font-size:14px}
   .sfull .btn.ghost{flex:0 0 auto;background:var(--card)}
+  .serr{flex:1 1 100%;margin:0;background:var(--bad-soft);color:var(--bad);border-radius:12px;padding:12px 16px;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
   .sdone{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;max-width:560px;width:100%;margin:0 auto;max-height:none}
   .sform .btn{min-height:44px;padding:10px 18px;border-radius:10px;font-weight:600}
   /* a phone: the sheet is the whole screen, one column, and Create site stays in reach at the foot */
@@ -759,6 +760,7 @@
       </div>
       <div class="sfootbar">
         <div class="sfull" id="new-full" role="alert" hidden><p id="new-full-t"></p><button type="button" class="btn ghost" id="new-back">Back to my sites</button></div>
+        <p class="serr" id="new-err" role="alert" hidden></p>
         <div class="ssum"><span class="spic" id="new-sum-pic" aria-hidden="true"></span><span><b id="new-sum-a">Your new site</b><span id="new-sum-b">The usual look · starts private, nothing published</span></span></div>
         <button type="button" class="btn ghost" id="new-cancel">Cancel</button><button type="submit" class="btn" id="new-submit">Create site</button>
       </div>
@@ -2563,7 +2565,7 @@ async function openNewSite(preset,forCustomer){
   USE=null;paintUse();NPV.page='home';NPV.pages=null;NPV.phone=window.innerWidth<761;$('new-pv').hidden=true;$('new-pv-frame').removeAttribute('srcdoc');
   $('new-fields').style.display='';$('new-done').style.display='none';$('new-done').innerHTML='';
   const b=$('new-submit');b.textContent=moving?'Build the new site':NEW_FOR?'Create website':'Create site';
-  paintNewFull('');paintNewSum();
+  paintNewFull('');paintNewSum();newErr('');
   $('newDlg').showModal();$('new-biz').focus();   // at once: a later focus could catch typing already under way
   // the designs and your kits are niceties: none (or a failed read) leaves the name and the usual look
   const [designs,kits]=await Promise.all([loadDesigns(),api('/agency/kits').then(r=>(r.ok&&r.body&&Array.isArray(r.body.data))?r.body.data:[]).catch(()=>[])]);
@@ -2611,6 +2613,7 @@ $('bigDesk').onclick=()=>{if(BIG){BIG.phone=false;paintBig();}};
 $('bigPhone').onclick=()=>{if(BIG){BIG.phone=true;paintBig();}};
 $('bigX').onclick=$('bigBack').onclick=()=>$('bigDlg').close();
 $('bigUse').onclick=()=>{
+  newErr('');   // another place to start from is a change: a failed Create's words go
   const o=BIG&&BIG.opening?openingOf(BIG.opening):null;
   if(o){NEWS.opening=o.key;NEWS.look=o.design;NEWS.chosen=true;NEWS.byHand=false;if(NEWS.tpl){NEWS.tpl=false;NEWS.kit='';}paintDesigns();paintStarter();paintDraft();paintNewSum();}
   else if(BIG&&designOf(BIG.slug)){NEWS.look=BIG.slug;NEWS.opening='';NEWS.chosen=true;NEWS.byHand=true;if(NEWS.tpl){NEWS.tpl=false;NEWS.kit='';}paintDesigns();paintStarter();paintDraft();paintNewSum();}
@@ -2729,26 +2732,34 @@ function paintNewDone(d,name){
     else{ka.disabled=false;ka.textContent='Try “'+kit.name+'” again';toast('“'+kit.name+'” didn’t apply this time either.',true);}
   };
 }
+// Live check Dec 20, after PR 721: a Create site that failed said why in a toast at the page's foot, half hidden behind
+// the open sheet and gone in about 10 seconds. It says so inside the sheet, above Create site, and the words stay until
+// an answer or the place to start from changes, or the sheet closes.
+function newErr(msg){const p=$('new-err');p.textContent=msg||'';p.hidden=!msg;}
+['input','change'].forEach((t)=>$('newForm').addEventListener(t,()=>newErr('')));
+$('newDlg').addEventListener('close',()=>newErr(''));
 $('newForm').onsubmit=async(e)=>{
   e.preventDefault();if(NEW_BUSY||NEW_MADE)return;
+  newErr('');
   const business_name=$('new-biz').value.trim();
-  if(!business_name){toast('Name the business.',true);$('new-biz').focus();return;}
+  if(!business_name){newErr('Name the business.');$('new-biz').focus();return;}
   if(roomFull()){paintNewFull('');return;}
   const ask=draftAsk();   // item 332: checked before anything is made
-  if(ask&&ask.error){toast(ask.error,true);$('new-svc-0').focus();return;}
+  if(ask&&ask.error){newErr(ask.error);$('new-svc-0').focus();return;}
   NEW_ASK=ask;
   const kit_id=NEWS.kit||'',template_slug=!NEWS.tpl&&NEWS.chosen&&NEWS.look?NEWS.look:'',industry_key=NEWS.industry||'',opening=!NEWS.tpl&&NEWS.chosen&&NEWS.opening?NEWS.opening:'';
   NEW_BUSY=true;const btn=$('new-submit');btn.disabled=true;btn.textContent='Making the site…';
   let r=null;
   try{r=await apiSend('POST','/agency/sites',{business_name,kit_id:kit_id||undefined,template_slug:template_slug||undefined,industry_key:industry_key||undefined,client_id:(NEW_FOR&&NEW_FOR.client_id)||undefined,opening:opening||undefined,move:(NEW_FOR&&NEW_FOR.move)||undefined,...startBody()});}   // builder items 481 to 483: the answers land with the site
+  catch(_){r=null;}
   finally{NEW_BUSY=false;}
-  // no answer at all: the site may or may not have been made
-  if(r&&r.status===0){r=null;toast('We lost the connection, so we can’t tell whether the site was made. Refresh Sites before trying again.',true);}
   if(!r||!r.ok){
     btn.textContent=NEW_FOR&&NEW_FOR.move?'Build the new site':NEW_FOR?'Create website':'Create site';
     // item 198: the plan filled up since the page loaded; say so where Create site is
     if(r&&r.status===409&&r.body&&r.body.error==='client_limit'){if(r.body.room)META.room=r.body.room;paintNewFull(r.body.message||'');return;}
-    if(r)toast((r.body&&r.body.message)||'We couldn’t make the site just now.',true);btn.disabled=false;return;
+    // no answer at all: the site may or may not have been made
+    newErr(!r||r.status===0?'We lost the connection, so we can’t tell whether the site was made. Refresh Sites before trying again.':(r.body&&r.body.message)||'We couldn’t make the site just now.');
+    btn.disabled=false;return;
   }
   NEW_MADE=(r.body&&r.body.data)||{};
   paintNewDone(NEW_MADE,NEW_MADE.name||business_name);
