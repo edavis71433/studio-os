@@ -809,6 +809,7 @@ async function loadRecord(){
     const t=q0.get('tab')||REC.default_tab||''; if(t)to.set('tab',t);
     if(q0.get('act'))to.set('act',q0.get('act'));
     if(q0.get('next'))to.set('next',q0.get('next'));   // round ten: Home's and the Pipeline's way to the next step rides the hop too
+    if(q0.get('then'))to.set('then',q0.get('then'));   // builder item 810: a project's Wrap up link (?then=end) rides it too, or End our work together never opened
     location.replace(location.pathname+'?'+to.toString()); return;
   }
   const want=QP().get('tab');

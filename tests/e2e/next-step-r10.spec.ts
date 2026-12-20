@@ -449,6 +449,41 @@ test('808: the Pipeline no longer says a welcome email went to a converted custo
   await expect(page.locator('#detailInner')).not.toContainText(/welcome email/i);
 });
 
+test.describe('builder 810 with the record’s own address: Wrap up’s link opens End our work together', () => {
+  // A project's Wrap up card (PR 716) links to /crm.html?client_id=<id>&then=end. A customer with a website is
+  // addressed by that website, so the page moves to ?client=<site> first; until Dec 20 the move dropped then=end,
+  // and the box never opened. The link opens the box and nothing more: the list starts only on the person's press.
+  const CID = 'cccccccc-8100-4810-8810-cccccccccccc';
+  const SITE = 'aaaaaaaa-8100-4810-8810-aaaaaaaaaaaa';
+  const RECORD = { data: {
+    identity: { contact_id: null, deal_id: null, client_id: CID, customer_site_id: SITE, project_id: null },
+    header: { name: 'Harbor Bakery', person: 'Ivy Moss', company: 'Harbor Bakery', email: 'ivy@harbor.example', phone: '', status: 'customer' },
+    highlights: {}, sections: { overview: false, messages: true, deal: false, delivery: false, details: false },
+    default_tab: 'details', canonical: { key: 'client', value: SITE }, related_projects: [], related_deals: [],
+  } };
+  test('the link survives the move to their own address, and opens the box with nothing sent', async ({ page }) => {
+    const sent: string[] = [];
+    page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/functions/v1/presence/') && !/notifications|threads|page-error/.test(r.url())) sent.push(r.method() + ' ' + new URL(r.url()).pathname); });
+    await installApp(page, { api: {
+      '/crm/record': RECORD,
+      '/crm/activity': { data: { items: [], upcoming: [], project_id: null, deal_id: null, reply_to: null, reply_support_to: null } },
+      '/sales/stages': { data: { chances: {} } },
+      [`/sales/customers/${CID}`]: { data: { client_id: CID, business_name: 'Harbor Bakery', person: { name: 'Ivy Moss', email: 'ivy@harbor.example', company: 'Harbor Bakery' },
+        website: { state: 'ours', site_id: SITE, address: null, live: true, last_published_at: '2026-11-01T00:00:00Z', in_trash: false },
+        portal: { state: 'joined', email: 'ivy@harbor.example', invited_at: null, seen_at: null },
+        offers: { create_website: false, invite: false, invite_again: false, delete: true, can_manage_sites: true } } },
+      [`/sales/customers/${CID}/ending`]: { data: { ending: null, status: { key: 'customer', words: 'Customer' }, steps: [], left: 0, today: '2026-12-19' } },
+    } });
+    await page.goto(`/crm.html?client_id=${CID}&then=end`);
+    await expect.poll(() => new URL(page.url()).searchParams.get('client')).toBe(SITE);   // it moved to their own address
+    const box = page.locator('#endDlg');
+    await expect(box).toBeVisible();
+    await expect(box).toContainText('Nothing is sent or cancelled until you do.');
+    await expect(box.locator('#endGo')).toBeEnabled();   // the list starts only when the person presses it
+    expect(sent).toEqual([]);
+  });
+});
+
 // ── axe, light and dark (desktop once): the card, What happens after, both boxes and the Pipeline's card ──
 const axeBad = async (page: Page, ...within: string[]) => {
   let b = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']);
