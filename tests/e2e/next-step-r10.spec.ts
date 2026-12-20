@@ -248,6 +248,34 @@ test.describe('builder 808: one box to bring a client in, nothing made or sent u
   });
 });
 
+test('807 and 808: a customer saved with no deal: their page’s next step is Start building, for what they lack', async ({ page }) => {
+  const CID2 = 'cccccccc-2410-4241-8241-cccccccccccc';
+  const calls: string[] = [];
+  const next = { step: 'build', done: ['enquiry', 'proposal', 'agreement', 'deposit'], state: 'todo', key: 'build:website', title: 'Make their website when you’re ready.', words: 'Their name and business are filled in. Nothing is published, and nobody is emailed.', button: { label: 'Start building', act: 'start_building' }, after: ['You tick what to make: their website, a portal invite.', 'Nothing is published until you press Publish.'], note_stage: 'won', value_cents: 0 };
+  await installApp(page, { api: {
+    '/crm/record': { data: { identity: { contact_id: null, deal_id: null, client_id: CID2, customer_site_id: null, project_id: null }, header: { name: 'Willow & Ash Bakery', person: 'Maya Ortiz', company: 'Willow & Ash Bakery', email: 'maya@willowash.example', phone: '', status: 'customer' },
+      highlights: {}, sections: { overview: false, messages: true, deal: false, delivery: false, details: false }, default_tab: 'details', canonical: { key: 'contact', value: '' }, related_projects: [], related_deals: [] } },
+    '/crm/activity': { data: { items: [], upcoming: [], project_id: null, deal_id: null, reply_to: null, reply_support_to: null } },
+    '/sales/stages': { data: { chances: {} } },
+    [`/sales/customers/${CID2}`]: { data: { client_id: CID2, next_job: next, business_name: 'Willow & Ash Bakery', person: { name: 'Maya Ortiz', email: 'maya@willowash.example', company: 'Willow & Ash Bakery' },
+      website: { state: 'none', site_id: null, address: null, live: false, last_published_at: null, in_trash: false }, portal: { state: 'none', email: 'maya@willowash.example', invited_at: null, seen_at: null },
+      offers: { create_website: true, invite: true, invite_again: false, delete: true, can_manage_sites: true } } },
+    [`POST /sales/customers/${CID2}/invite`]: () => { calls.push('invite'); return { data: { invited: true, email: 'maya@willowash.example' } }; },
+  } });
+  await page.goto(`/crm.html?client_id=${CID2}`);
+  await expect(card(page).locator('.nx-t')).toHaveText('Make their website when you’re ready.');
+  await expect(page.locator('#csCreate')).toHaveCount(0);   // one button for their website: the card's
+  await card(page).locator('#nxGo').click();
+  const box = page.locator('#startDlg');
+  await expect(box.locator('#st-title')).toHaveText('Start building for Willow & Ash Bakery');
+  await expect(box.locator('#st-inv')).toBeChecked();
+  await box.locator('#st-inv').uncheck();
+  await box.locator('#st-web').check();
+  await box.locator('#st-go').click();
+  await expect(box.locator('#st-site')).toHaveAttribute('href', `/sites.html?for=${CID2}`);
+  expect(calls).toEqual([]);   // nothing was converted, and nobody was emailed
+});
+
 test('808: the Pipeline no longer says a welcome email went to a converted customer', async ({ page }) => {
   const converted = { ...DEAL_ROW, stage: 'won', converted_client_id: CUSTOMER, converted_site_id: CLIENT, created_project_id: 'pppppppp-7777-4777-8777-pppppppppppp' };
   await installApp(page, { api: {
