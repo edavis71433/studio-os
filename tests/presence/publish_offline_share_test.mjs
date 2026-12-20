@@ -263,6 +263,7 @@ function world() {
     presence_faqs: [], presence_posts: [], presence_media: [], presence_redirects: [], presence_dev_customizations: [], presence_reviews: [],
     presence_content_library: [], presence_page_locks: [], presence_publishes: [], presence_snapshots: [], presence_change_events: [],
     presence_plan_notices: [], presence_scheduled_publishes: [], presence_site_preview: [], presence_sales_templates: [],
+    presence_agency_members: [], presence_agencies: [],   // builder 783d/784a: every signed-in request asks which studio it works in
   };
   for (const id of ORDER) {
     const b = BIZ[id];

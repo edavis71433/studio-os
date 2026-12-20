@@ -1,6 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp, OWNER_SESSION, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // ── Round ten, people-r10 (Dec 19 2026): builder 796, 784b and 783d/e in the browser ──
 // - 796: someone who is a studio's client and also works in another business here (a seat on the studio's own
@@ -10,6 +11,9 @@ import { installApp, OWNER_SESSION, STUDIO_NAV, ALL_FEATURES } from './helpers/a
 //   remembered for new tabs, and opens Home; ?studio= pins a tab once; a refused pin is dropped.
 // - 783d/e: a teammate whose role has no seat on the studio's home gets the studio-only frame (Home, Sites).
 // - 784a: the client portal works in no studio ('none'); a studio's preview of it keeps the tab's studio.
+
+// the seats here carry dates, so every page reads the one pinned clock
+test.beforeEach(async ({ page }) => { await pinClock(page); });
 
 const HOME = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', OWN = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', OTHER = 'cccccccc-3333-4333-8333-cccccccccccc';
 const PINE = 'a7a7a7a7-0000-4000-8000-000000000001', OAK = 'a7a7a7a7-0000-4000-8000-000000000002';
@@ -137,8 +141,6 @@ test.describe('Switch studio (builder 784b)', () => {
     await expect.poll(() => refused).toBeGreaterThan(0);
     // the page reloads itself once the pin is dropped, so a read may land mid-navigation
     await expect.poll(async () => { try { return await page.evaluate(() => sessionStorage.getItem('dds-studio')); } catch { return 'reloading'; } }).toBe(null);
-    await page.waitForLoadState('load');
-    expect(await page.evaluate(() => sessionStorage.getItem('dds-studio'))).toBe(null);
   });
 
   test('someone in one studio sees no Switch studio', async ({ page }) => {

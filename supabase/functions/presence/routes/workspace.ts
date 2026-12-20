@@ -1035,9 +1035,10 @@ async function studioHomeFacts(site: SiteRow, principal: Principal): Promise<{ c
   const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
   if (!h.ok) return { checked: false, home: null, team: null };
   if (!h.studio) return { checked: true, home: null, team: null };
+  const sid = h.studio.id;
   const [o, team] = await Promise.all([
     principal.kind === 'staff' ? Promise.resolve({ ok: true as const, yes: true }) : isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const })),   // 783b: platform staff too
-    import('../lib/studio_home.ts').then((m) => m.homeTeam(h.studio.id)).catch(() => null),
+    import('../lib/studio_home.ts').then((m) => m.homeTeam(sid)).catch(() => null),
   ]);
   return { checked: true, home: { studio: h.studio.name, certain: h.studio.certain, can_change: o.ok && o.yes }, team };
 }

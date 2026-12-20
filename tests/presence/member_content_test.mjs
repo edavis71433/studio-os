@@ -589,16 +589,17 @@ for (const days of [0, 91, -3, 'soon']) {
 {
   const idx = read('supabase/functions/presence/index.ts');
   const at = (s) => idx.indexOf(s);
-  const SEAT = "if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };";
+  // builder 783d: a client caller's seat, or a seat on the studio's home by the team role (platform staff on a team too)
+  const SEAT = "if (seat.member && (principal.kind === 'client' || seat.member.via === 'studio')) principal.member = { ...seat.member };";
   // builder item 401: the seat is worked out in lib/who_asks.ts (remembered a minute) and stamped by index.ts
   const who = read('supabase/functions/presence/lib/who_asks.ts');
   const wat = (s) => who.indexOf(s);
   const REVIEWER = "if (siteRole === 'client_reviewer' && !reviewerAllowed(route, method))";
   const GATE = 'const refused = await memberWriteGate(req, route, method, principal.member, cors);';
   const BUILD = 'const db = siteDb(jwt, site, principal);';
-  ok('index: the seat is stamped in one place, only for a client caller, so platform staff stay as they were', idx.split('principal.member =').length === 2 && at(SEAT) > 0 && who.split('member = seated.member').length === 2 && who.includes("if (principal.kind === 'client') member = seated.member;"));
+  ok('index: the seat is stamped in one place, for a client caller or a home seat by the team role, so other platform staff stay as they were', idx.split('principal.member =').length === 2 && at(SEAT) > 0 && who.split('member = seated.member').length === 2 && who.includes("if (principal.kind === 'client' || seated.member?.via === 'studio') member = seated.member;"));
   ok('who_asks: …only in the un-scoped branch, after RLS found no site of their own',
-    /\} else \{\s*site = await resolveSiteOrStop\(jwt\);/.test(who) && wat('site = await resolveSiteOrStop(jwt);') < wat('if (!site && (principal.userId || principal.email))') && wat('if (!site && (principal.userId || principal.email))') < wat("if (principal.kind === 'client') member = seated.member;") && wat('scope = { site_id: sc.scoped.site_id') < wat('site = await resolveSiteOrStop(jwt);'));
+    /\} else \{\s*site = await resolveSiteOrStop\(jwt\);/.test(who) && wat('site = await resolveSiteOrStop(jwt);') < wat('if (!site && (principal.userId || principal.email))') && wat('if (!site && (principal.userId || principal.email))') < wat("if (principal.kind === 'client' || seated.member?.via === 'studio') member = seated.member;") && wat('scope = { site_id: sc.scoped.site_id') < wat('site = await resolveSiteOrStop(jwt);'));
   ok('index: the reviewer boundary runs before the member gate, and the gate before the data path', at(REVIEWER) > 0 && at(REVIEWER) < at(GATE) && at(GATE) < at(BUILD));
   ok('index: the gate applies to every write method', idx.includes("const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE' || method === 'PATCH';") && idx.includes('if (principal.member && isWrite) {'));
   ok('index: the gate\'s refusal returns', idx.includes('if (refused) return refused;'));
