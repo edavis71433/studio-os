@@ -91,10 +91,10 @@ test.describe('+ New site: the gallery (builder item 198)', () => {
     await dlg.locator('#new-kinds .kind', { hasText: 'Shop' }).click();
     await dlg.locator('#new-exact').selectOption('florist');
     await expect(dlg.locator('#new-sum-a')).toHaveText('Juniper Floral Co. · Florist');
-    await expect(dlg.locator('#new-sum-b')).toHaveText('Meadow look · starts private, nothing published');
+    await expect(dlg.locator('#new-sum-b')).toHaveText('Starts from Meadow · private, nothing published');   // builder item 809: Start from
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-done')).toContainText('Juniper Floral Co.’s site is ready');
-    await expect(dlg.locator('#new-look-line')).toHaveText('It starts with the Meadow design. You can change it any time in the editor, under Styles.');
+    await expect(dlg.locator('#new-look-line')).toHaveText('It starts from Meadow. The look can change any time under Look.');
     expect(t.posts).toEqual([{ business_name: 'Juniper Floral Co.', template_slug: 'meadow', industry_key: 'florist' }]);
     expect(errors).toEqual([]);
   });
@@ -123,14 +123,14 @@ test.describe('+ New site: the gallery (builder item 198)', () => {
     await page.getByRole('button', { name: '+ New site' }).click();
     const dlg = page.locator('#newDlg');
     await expect(dlg.locator('#new-tpls .tcard')).toHaveCount(1);
-    await expect(dlg.locator('#new-tpls .tcard')).toContainText('Template: 5 pages with their sections and photos');
+    await expect(dlg.locator('#new-tpls .tcard')).toContainText('5 pages with their sections and photos');   // builder item 809: named by its own name, never as a template
     await expect(dlg.locator('#new-kit option')).toHaveText(['None', 'Florist starter']);
     await dlg.locator('#new-biz').fill('Rise Bakery');
     await dlg.locator('#new-kinds .kind', { hasText: 'Restaurant or café' }).click();
     await dlg.locator('#new-tpls .tcard').click();
     await expect(dlg.locator('#new-designs input:checked')).toHaveCount(0);
     await expect(dlg.locator('#new-kit-wrap')).toBeHidden();
-    await expect(dlg.locator('#new-sum-b')).toHaveText('From your “Bakery site” template · starts private, nothing published');
+    await expect(dlg.locator('#new-sum-b')).toHaveText('Starts from “Bakery site” · private, nothing published');
     await dlg.locator('#new-submit').click();
     await expect(dlg.locator('#new-done')).toBeVisible();
     expect(t.posts).toEqual([{ business_name: 'Rise Bakery', kit_id: 't1', industry_key: 'restaurant' }]);

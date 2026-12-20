@@ -64,7 +64,7 @@ test.describe('Each kind its own pictures, and See it full size (builder item 33
     const big = page.locator('#bigDlg');
     await expect(big).toBeVisible();
     await expect(big.locator('#bigHead')).toHaveText('Harbor');
-    await expect(big.locator('#bigSub')).toHaveText('A sample salon in this design. The site’s own words and photos replace it.');
+    await expect(big.locator('#bigSub')).toHaveText('A sample salon, starting from Harbor. The site’s own words and photos replace it.');   // builder item 809
     // read from the frame's own srcdoc: WebKit can't always be read inside a frame with no scripts and no origin
     await expect(big.locator('#bigFrame')).toHaveAttribute('srcdoc', /<h1 id="who">harbor · salon<\/h1>/);
     expect(samples).toEqual(['harbor?salon']);
@@ -85,13 +85,13 @@ test.describe('Each kind its own pictures, and See it full size (builder item 33
     await page.locator('#bigUse').click();
     await expect(page.locator('#bigDlg')).toBeHidden();
     await expect(dlg.locator('#new-designs input:checked')).toHaveValue('slate');
-    await expect(dlg.locator('#new-sum-b')).toContainText('Slate look');
+    await expect(dlg.locator('#new-sum-b')).toContainText('Starts from Slate');
   });
 
   test('a sample that can’t be drawn says so and keeps the picture’s promise', async ({ page }) => {
     const { dlg } = await openSheet(page, 502);
     await dlg.locator('[data-full="meadow"]').click();
-    await expect(page.locator('#bigWait')).toHaveText('We couldn’t draw this design just now. Its picture shows how it starts.');
+    await expect(page.locator('#bigWait')).toHaveText('We couldn’t draw this one just now. Its picture shows how it starts.');
     await page.locator('#bigX').click();
     await expect(page.locator('#bigDlg')).toBeHidden();
   });

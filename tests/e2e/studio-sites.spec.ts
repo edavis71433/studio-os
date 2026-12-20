@@ -126,7 +126,10 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('h3')).toHaveText('New site');
     await expect(dlg).toContainText('Nobody is emailed until you invite the owner.');
-    await expect(dlg.locator('input[type="email"]')).toHaveCount(0);
+    // builder item 809: the one email box is the business's own, for the site, in "So it can go live"; no sign-in email is asked
+    await expect(dlg.locator('input[type="email"]')).toHaveCount(1);
+    await expect(dlg.getByRole('group', { name: 'So it can go live' }).locator('input[type="email"]')).toHaveCount(1);
+    await expect(dlg.getByRole('group', { name: 'So it can go live' })).toContainText('Nobody is emailed.');
     await expect(dlg.locator('#new-tpl-wrap')).toBeHidden();         // no kits saved: no templates…
     await expect(dlg.locator('#new-kit-wrap')).toBeHidden();         // …and no starter kits
     await dlg.locator('#new-submit').click();                       // no name yet → nothing sent
@@ -158,10 +161,10 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await dlg.locator('#new-submit').click();
     const done = dlg.locator('#new-done');
     await expect(done).toContainText('Willow Florist’s site is ready');
-    await expect(done.locator('#new-kit-line')).toHaveText('The Florist starter kit didn’t apply. The site is ready without it.');
+    await expect(done.locator('#new-kit-line')).toHaveText('“Florist starter” didn’t apply. The site is ready without it.');
     expect(t.writes[0].body).toEqual({ business_name: 'Willow Florist', kit_id: 'k1' });
     await done.locator('#new-kit-again').click();
-    await expect(done.locator('#new-kit-line')).toHaveText('It starts from the Florist starter: 6 services, 4 FAQs, the voice, the colors.');
+    await expect(done.locator('#new-kit-line')).toHaveText('It brings “Florist starter”: 6 services, 4 questions, the voice, the colors.')   // builder item 809;
     await expect(done.locator('#new-kit-again')).toHaveCount(0);
     expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /agency/sites', 'POST /agency/kits/k1/apply']);
     expect(t.writes[1].body).toEqual({ site_id: 's-made' });
@@ -178,13 +181,13 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     });
     await page.getByRole('button', { name: '+ New site' }).click();
     const dlg = page.locator('#newDlg');
-    await expect(dlg.locator('#new-tpls .tcard', { hasText: 'Realty — three pages' })).toContainText('Template: 3 pages with their sections and photos, the menu and the look, plus services, FAQs, voice and colors.');
+    await expect(dlg.locator('#new-tpls .tcard', { hasText: 'Realty — three pages' })).toContainText('3 pages with their sections and photos, the menu and the look, plus services, questions, voice and colors.');
     await expect(dlg.locator('#new-kit option')).toHaveText(['None', 'Florist starter']);
     await dlg.locator('#new-biz').fill('Oak Lane Realty');
     await dlg.locator('#new-tpls .tcard', { hasText: 'Realty — three pages' }).click();
     await expect(dlg.locator('#new-kit-wrap')).toBeHidden();   // a template brings its own setup
     await dlg.locator('#new-submit').click();
-    await expect(dlg.locator('#new-kit-line')).toHaveText('It starts from the Realty — three pages: 3 pages and 14 sections, 9 photos, 4 services, 2 FAQs, the voice, the colors.');
+    await expect(dlg.locator('#new-kit-line')).toHaveText('It starts from “Realty — three pages”: 3 pages and 14 sections, 9 photos, 4 services, 2 questions, the voice, the colors.');
     await expect(dlg.locator('#new-kit-wait')).toHaveCount(0);   // item 512: nothing waits
     expect(t.writes[0].body).toEqual({ business_name: 'Oak Lane Realty', kit_id: 't1' });
   });
@@ -200,11 +203,11 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     });
     await page.getByRole('button', { name: '+ New site' }).click();
     const dlg = page.locator('#newDlg');
-    await expect(dlg.locator('#new-tpls .tcard', { hasText: 'Plumbers' })).toContainText('Template: 2 pages with their sections and photos, the menu and the look, plus services, FAQs, voice and colors. Its set-up: 2 forms, 3 booking types, follow-ups, the review ask, 1 to-do list and 1 proposal template.');
+    await expect(dlg.locator('#new-tpls .tcard', { hasText: 'Plumbers' })).toContainText('2 pages with their sections and photos, the menu and the look, plus services, questions, voice and colors. Its set-up: 2 forms, 3 booking types, follow-ups, the review ask, 1 to-do list and 1 proposal template.');
     await dlg.locator('#new-biz').fill('Ridge Plumbing Co');
     await dlg.locator('#new-tpls .tcard', { hasText: 'Plumbers' }).click();
     await dlg.locator('#new-submit').click();
-    await expect(dlg.locator('#new-kit-line')).toHaveText('It starts from the Plumbers: 2 pages and 9 sections, 4 photos, 3 booking types, the follow-up words, 1 to-do list, 1 proposal template.');
+    await expect(dlg.locator('#new-kit-line')).toHaveText('It starts from “Plumbers”: 2 pages and 9 sections, 4 photos, 3 booking types, the follow-up words, 1 to-do list, 1 proposal template.');
     await expect(dlg.locator('#new-kit-wait')).toHaveText('Switched off until you turn them on: online booking and follow-ups to quiet enquiries. Nothing goes out on its own; the client’s Overview lists them under Do next.');
     expect(t.writes).toHaveLength(1);
     expect(t.writes[0].body).toEqual({ business_name: 'Ridge Plumbing Co', kit_id: 't2' });

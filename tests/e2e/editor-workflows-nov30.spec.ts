@@ -48,11 +48,11 @@ test.describe('the ready card offers what holds up the first publish (item 566)'
     await dlg.locator('#new-submit').click();
     const card = dlg.locator('#new-golive');
     await expect(card).toContainText('Before its first publish');
-    await expect(card).toContainText('It needs a street address, or to say the business goes to its customers.');
+    await expect(card).toContainText('Say where the business is: a street address, or that it goes to its customers.');
     await card.getByRole('button', { name: 'We go to our customers' }).click();
     await expect(toast(page, 'It goes to its customers')).toBeVisible();
     await expect(card.getByRole('button', { name: 'We go to our customers' })).toHaveCount(0);
-    await card.getByRole('button', { name: 'Use typical hours (Mon to Fri, 9 to 5)' }).click();
+    await card.getByRole('button', { name: 'Use typical hours: Monday to Friday, 9 to 5' }).click();
     await expect(card).toContainText('Nothing stands in the way of its first publish.');
     await expect(card.getByRole('link', { name: 'Look it over and publish' })).toHaveAttribute('href', '/presence.html?client=s-made#publish');
     expect(puts.map((p) => p.scope)).toEqual(['s-made', 's-made']);
