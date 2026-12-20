@@ -319,9 +319,41 @@ jobs:
             exit 1
           fi
 
+  # Builder item 792: the live services agree with this commit's code, checked before anything goes out.
+  # On Dec 14 2026 production's sign-in codes were 8 digits while the pages took 6, and signing in by
+  # code failed for everyone: every test stands in for the sign-in service, so none caught it. This
+  # reads the real services, read-only: the sign-in service's public answer and whether the server
+  # answers the app's address (no secret); the sign-in settings, the database API's row cap and the
+  # 15-minute chore (the deploy token); the app's Netlify site (the pages key); the sending domain's
+  # DNS; and Stripe's webhook once STRIPE_WEBHOOK_READ_KEY is set. What the code assumes is read from
+  # the code itself. Each disagreement fails the release with a plain message saying where to change
+  # it, and only numbers, yes or no, and public addresses reach this public log. A rollback doesn't
+  # wait for it: putting back what ran before is the way out. scripts/service-settings.mjs says how;
+  # its test in tests/workflows drives it against stand-in services.
+  settings-gate:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+      - name: The live services agree with the code
+        id: settings-gate
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF_PROD }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+          STRIPE_WEBHOOK_READ_KEY: ${{ secrets.STRIPE_WEBHOOK_READ_KEY }}
+        run: node scripts/service-settings.mjs gate
+
   deploy-production:
     if: github.event_name == 'workflow_dispatch'
-    needs: [test, browser-gate, isolation, ledger-gate, keys-gate]
+    needs: [test, browser-gate, isolation, ledger-gate, keys-gate, settings-gate]
     runs-on: ubuntu-latest
     # actions: read finds the last release, to list what this one carries (builder item 418).
     permissions:
@@ -517,6 +549,17 @@ jobs:
         with:
           node-version: "20"
           cache: npm
+      # Builder item 792: a real sign-in, once the new server answers. A test account signs in at the
+      # sign-in service with its password, and the server opens its workspace with that sign-in, as the
+      # sign-in pages do; then it is signed out again. Nothing is sent or changed. It waits behind two
+      # secrets Eric adds (section 1b of the builder list), and without them it is skipped with a
+      # notice. A failure stops the pages from going out and says to try signing in, then the undo.
+      - name: "Smoke test: a real sign-in with the test account"
+        id: sign-in
+        env:
+          RELEASE_TEST_EMAIL: ${{ secrets.RELEASE_TEST_EMAIL }}
+          RELEASE_TEST_PASSWORD: ${{ secrets.RELEASE_TEST_PASSWORD }}
+        run: node scripts/service-settings.mjs sign-in
       - name: Publish the pages with this release
         env:
           SHA: ${{ github.sha }}
