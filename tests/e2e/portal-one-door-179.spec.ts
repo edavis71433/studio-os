@@ -70,7 +70,7 @@ test.describe('Client portal part three — one Messages door (item 179)', () =>
     await page.goto('/client.html');
     const tabs = page.locator('#tabnav [data-tab]');
     await expect(tabs).toHaveCount(4);   // part four folded Files and Invoices into Documents
-    expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')))).toEqual(['home', 'messages', 'documents', 'help']);
+    expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')))).toEqual(['home', 'messages', 'documents', 'ask', 'account']);   // builder 803: Help became Ask and Account
     await openMessages(page);
     await expect(page).toHaveTitle('Messages — Marlow & Co');
     await expect(page.locator('#mnew')).toHaveText('Write');

@@ -68,7 +68,7 @@ test.describe('items 229, 233 and 238 — the client’s side', () => {
     await installApp(page, { api: PORTAL_API({ off: ['invoices', 'reports'] }) });
     await page.goto('/client.html');
     await expect(page.locator('#home-hero')).toBeVisible();
-    expect(await tabsOf(page)).toEqual(['home', 'messages', 'documents', 'help']);
+    expect(await tabsOf(page)).toEqual(['home', 'messages', 'documents', 'ask', 'account']);
     await page.locator('#tabnav [data-tab="documents"]').click();
     await expect(page.locator('#shelf .srow', { hasText: 'Spring refresh' })).toBeVisible();
     await expect(page.locator('#shelf .srow', { hasText: 'Website agreement' })).toBeVisible();
@@ -78,7 +78,7 @@ test.describe('items 229, 233 and 238 — the client’s side', () => {
     expect(reads.filter((p) => p === '/client/billing' || p === '/client/reports')).toEqual([]);
   });
 
-  test('with Messages off: Book a call stays, Help has no “Still need help?”, a project shows Activity with nothing to write in', async ({ page }) => {
+  test('with Messages off: Book a call stays, Ask has no “Still need help?”, a project shows Activity with nothing to write in', async ({ page }) => {
     const reads = readsOf(page);
     await installApp(page, { api: PORTAL_API({ off: ['messages', 'services'] }) });
     await page.goto('/client.html');
@@ -100,7 +100,7 @@ test.describe('items 229, 233 and 238 — the client’s side', () => {
     await installApp(page, { api: PORTAL_API({ off: ['messages', 'book', 'services'] }) });
     await page.goto('/client.html#messages');
     await expect(page.locator('#home-hero')).toBeVisible();
-    expect(await tabsOf(page)).toEqual(['home', 'documents', 'help']);
+    expect(await tabsOf(page)).toEqual(['home', 'documents', 'ask', 'account']);
     await expect(page.locator('#tabnav [data-tab="home"]')).toHaveAttribute('aria-current', 'page');
   });
 
@@ -143,7 +143,7 @@ test.describe('items 229, 233 and 238 — the client’s side', () => {
     await installApp(page, { api: PORTAL_API(null, NOTHING) });
     await page.goto('/client.html#documents');
     await expect(page.locator('#home-hero')).toBeVisible();
-    expect(await tabsOf(page)).toEqual(['home', 'messages', 'help']);
+    expect(await tabsOf(page)).toEqual(['home', 'messages', 'ask', 'account']);
     expect(await papersKept(page)).toBeNull();
   });
 
@@ -157,7 +157,7 @@ test.describe('items 229, 233 and 238 — the client’s side', () => {
     await installApp(page, { api: PORTAL_API(null, NOTHING) });
     await page.goto('/client.html');
     await expect(page.locator('#home-hero')).toBeVisible();
-    expect(await tabsOf(page)).toEqual(['home', 'messages', 'documents', 'help']);
+    expect(await tabsOf(page)).toEqual(['home', 'messages', 'documents', 'ask', 'account']);
   });
 
   test('238: a client whose only papers are files sees the door when their project lands', async ({ page }) => {
@@ -181,7 +181,7 @@ test.describe('items 229, 233 and 238 — the client’s side', () => {
     await page.route('**/functions/v1/presence/client/reports', (route) => route.fulfill(json(403, { error: 'hidden', message: 'Your studio has turned this part of your portal off.' })));
     await page.goto('/client.html');
     await expect(page.locator('#home-hero')).toBeVisible();
-    expect(await tabsOf(page)).toEqual(['home', 'messages', 'help']);
+    expect(await tabsOf(page)).toEqual(['home', 'messages', 'ask', 'account']);
   });
 });
 

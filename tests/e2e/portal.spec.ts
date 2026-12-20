@@ -408,11 +408,11 @@ test.describe('Client portal — Home queue + project record page', () => {
     await expect(page.getByRole('heading', { name: 'Your account', exact: true })).toBeVisible();
   });
 
-  test('mobile: the bottom tab bar keeps its four tabs and the ONE persistent bell shows', async ({ page }, testInfo) => {
+  test('mobile: the bottom tab bar has its five tabs and the ONE persistent bell shows', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'bottom bar is the <720px nav');
     await installApp(page, { api: CLIENT_API });
     await page.goto('/client.html');
-    await expect(page.locator('#tabnav .tab')).toHaveCount(4);   // item 179: Requests folded into Messages, Files and Invoices into Documents
+    await expect(page.locator('#tabnav .tab')).toHaveCount(5);   // item 179: Requests folded into Messages, Files and Invoices into Documents; builder 803: Home, Messages, Documents, Ask, Account
     await expect(page.locator('.cb-brand')).toBeHidden();
     // PS3 (D3a): the bell is persistent chrome OUTSIDE #main on phones too —
     // one bell (#navbell), one badge, every tab. The old per-render Home
@@ -1429,12 +1429,12 @@ test.describe('Client portal — Ask for a service and Book a call, inside Messa
     await expect(page.getByText('hasn’t opened any times for booking yet', { exact: false })).toBeVisible();
   });
 
-  test('an old #requests link lands in Messages; the tab bar has four tabs', async ({ page }) => {
+  test('an old #requests link lands in Messages; the tab bar has five tabs', async ({ page }) => {
     await installApp(page, { api: REQ_API });
     await page.goto('/client.html#requests');
     await expect(page.locator('#mrows')).toBeVisible();
     await expect(page.locator('#tabnav [data-tab="messages"]')).toHaveAttribute('aria-current', 'page');
-    await expect(page.locator('#tabnav .tab')).toHaveCount(4);   // part four folded Files and Invoices into Documents
+    await expect(page.locator('#tabnav .tab')).toHaveCount(5);   // part four folded Files and Invoices into Documents; builder 803 added Ask and Account
     await expect(page.locator('#tabnav [data-tab="requests"]')).toHaveCount(0);
   });
 
@@ -2743,7 +2743,7 @@ test.describe('PS3 — bell chrome + the three numbers (B6 core)', () => {
     test.skip(testInfo.project.name !== 'mobile', 'phone reachability is the <720px contract');
     await installApp(page, { api: CLIENT_API });
     await page.goto('/client.html');
-    for (const tab of ['home', 'messages', 'documents', 'help']) {   // four tabs since item 179 part four
+    for (const tab of ['home', 'messages', 'documents', 'ask', 'account']) {   // five tabs since builder 803 (Figma 2:519)
       await page.locator(`#tabnav [data-tab="${tab}"]`).click();
       await expect(page.locator('#navbell'), `bell on ${tab}`).toBeVisible();
       await expect(page.locator('#navbell .badge'), `badge on ${tab}`).toHaveText('1');

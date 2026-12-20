@@ -74,7 +74,7 @@ test.describe('Client portal part four — the papers shelf (item 179)', () => {
     await page.goto('/client.html');
     const tabs = page.locator('#tabnav [data-tab]');
     await expect(tabs).toHaveCount(4);
-    expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')))).toEqual(['home', 'messages', 'documents', 'help']);
+    expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')))).toEqual(['home', 'messages', 'documents', 'ask', 'account']);   // builder 803
     await openShelf(page);
     await expect(page).toHaveTitle('Documents — Marlow & Co');
     await expect(page.locator('#main .shelfhead .sub')).toHaveText('Everything Marlow & Co has sent you, in one place.');
