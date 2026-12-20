@@ -929,6 +929,17 @@ async function confirmMoneyBlanks(text){
   return ddsConfirm({title:'Send it with the blanks as written?',text:'This agreement prints the project fee and deposit as unfilled brackets — the deal has no value set.\n\nSet the deal value in Details first (then re-draft or edit the amounts in), and the deposit request will make itself when you send.',yes:'Send with the blanks',danger:true});
 }
 
+// sales item 228: sending the corrected agreement after Take it back says what happens to its deposit: a
+// fresh one from the new price when the old one was voided, or the open one as it is. Moved here from the
+// Pipeline in round ten (review M2) so the client's page asks it too. next: the deal read's deposit_next;
+// conId: the agreement being sent. True when it's fine to send.
+async function askCorrectedDeposit(next,conId){
+  const n=next;if(!n||n.contract_id!==conId)return true;
+  if(n.mint&&n.fresh)return await ddsConfirm({title:'Send the corrected agreement?',text:'The old deposit request was voided, so a fresh one for '+money(n.amount_cents)+', from the new price, goes with it. They can pay it the moment they sign.',yes:'Send it',no:'Not now'});
+  if(n.open&&n.new_cents&&n.open.amount_cents!==n.new_cents)return await ddsConfirm({title:'Send the corrected agreement?',text:'The deposit request already open, '+money(n.open.amount_cents)+', goes with it as it is. This agreement’s price makes it '+money(n.new_cents)+'. To ask for that instead, choose Not now, void the open one, then send: a fresh one is made from the new price.',yes:'Send it as it is',no:'Not now'});
+  return true;
+}
+
 // Sales item 106: the third guard. The proposal the agreement goes with is paid in parts,
 // and the invoices follow the parts, so an agreement still saying half and half would
 // promise the client something else. Same confirm idiom. Returns true when it's fine to send.

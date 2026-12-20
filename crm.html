@@ -1533,10 +1533,12 @@ async function checkAgreement(act,id,btn){
   const back=()=>{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=label;}};
   if(!(await agreementKit())){back();toast('The agreement couldn’t be written just now. Check your connection and try again.','err');return;}
   const props=DEAL.proposals||[], c=DEAL.contact||{};
-  const draft=act==='send_agreement'?(DEAL.contracts||[]).find(k=>k.id===id&&k.status==='draft'):null;
+  // a draft to check and send; or (review S2) one written before they chose, which can't be sent and is written again
+  const draft=(DEAL.contracts||[]).find(k=>k.id===id&&k.status==='draft')||null;
+  const stale=!!(draft&&draft.waits&&draft.waits.error==='agreement_before_choice');
   const acc=acceptedProposal(props);
   let text='',title='';
-  if(draft&&typeof draft.body==='string'&&draft.body){text=draft.body;title=draft.title||'';}
+  if(draft&&typeof draft.body==='string'&&draft.body&&(act==='send_agreement'||stale)){text=draft.body;title=draft.title||'';}
   else if(acc){
     const biz=await apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
     const plan=dealParts(props), T=propTotals(acc.line_items), recur=(T.meta||{}).recurring||null;
@@ -1546,25 +1548,41 @@ async function checkAgreement(act,id,btn){
   }
   back();
   if(!text){location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'&dtab=billing'));return;}   // nothing to write it from here: the deal's own editor
-  openConDlg({draft,acc,text,title});
+  openConDlg({draft:text===(draft&&draft.body)?draft:null,stale:stale&&text===(draft&&draft.body),acc,text,title});
+}
+// Review S1: whether a deposit invoice goes with the agreement, from what the server will do (the deal read's
+// deposit_next for a saved draft after a corrected one) or the accepted price and its parts, never the words
+function depositWords(o){
+  const n=DEAL.deposit_next;
+  if(o.draft&&n&&n.contract_id===o.draft.id){
+    if(n.mint)return ' A deposit invoice for '+fmtC(n.amount_cents)+' goes with it.';
+    if(n.open)return ' The deposit invoice already open, '+fmtC(n.open.amount_cents)+', goes with it as it is.';
+    return '';
+  }
+  const once=o.acc?propTotals(o.acc.line_items).total:(Number(DEAL.deal&&DEAL.deal.expected_value_cents)||0);
+  const parts=dealParts(DEAL.proposals||[]);
+  if(!(once>0)||(parts&&parts.parts&&parts.parts[0]&&parts.parts[0].when!=='sign'))return '';
+  return ' The deposit invoice goes with it.';
 }
 function openConDlg(o){
   const d=DEAL.deal, c=DEAL.contact||{};
   let dlg=$('conDlg');
   if(!dlg){dlg=document.createElement('dialog');dlg.id='conDlg';dlg.setAttribute('aria-labelledby','conH');document.body.appendChild(dlg);}
   const when=o.acc&&o.acc.decided_at?' on '+atLabel(o.acc.decided_at):'';
-  const deposit=/deposit/i.test(o.text);
+  const deposit=depositWords(o);
   // a draft already saved is sent as it is (agreements have no edit); its words change by writing it again,
   // which removes the never-sent draft first, as the Pipeline's Make it again does (sales item 269)
   const fixed=!!o.draft;
   dlg.innerHTML=`<form method="dialog" id="conForm"><h2 id="conH" tabindex="-1">Check the agreement</h2>
-    <p class="consub">${fixed?'Your drafted agreement. Read it, then send it for their signature.':`Written from the proposal they accepted${esc(when)}. Read it and change any words, then send it for their signature.`}${deposit?' The deposit invoice goes with it.':''}</p>
+    <p class="consub">${o.stale?'This draft was written before they chose, so it can’t be sent. Write it again from what they accepted.':fixed?'Your drafted agreement. Read it, then send it for their signature.'+esc(deposit):`Written from the proposal they accepted${esc(when)}. Read it and change any words, then send it for their signature.${esc(deposit)}`}</p>
     <label for="conTitle">Title</label><input id="conTitle" maxlength="200" value="${esc(o.title)}"${fixed?' readonly':''}>
     <label for="conText">The agreement</label><textarea id="conText" spellcheck="true"${fixed?' readonly':''}>${esc(o.text)}</textarea>
     <p class="conerr" id="conErr" role="alert" hidden></p>
-    <div class="confoot"><button type="button" class="abtn" id="conNo">Cancel</button>${fixed?(o.acc?'<button type="button" class="abtn" data-needs="delete" id="conRemake">Write it again from the proposal</button>':''):'<button type="button" class="abtn" id="conSave">Save as a draft</button>'}<button type="submit" class="abtn primary" id="conSend">Send for signature</button></div></form>`;
+    <div class="confoot"><button type="button" class="abtn" id="conNo">Cancel</button>${fixed?(o.acc?'<button type="button" class="abtn" data-needs="delete" id="conRemake">Write it again from the proposal</button>':''):'<button type="button" class="abtn" id="conSave">Save as a draft</button>'}${o.stale?'':'<button type="submit" class="abtn primary" id="conSend">Send for signature</button>'}</div></form>`;
   const err=(m)=>{const e=$('conErr');e.textContent=m;e.hidden=false;};
   const busy=(on)=>{['conSend','conSave','conNo','conRemake'].forEach(i=>{const b=$(i);if(b)b.disabled=on;});};
+  let made=false;   // review S3: a draft saved here is on the deal now, even when its send failed
+  dlg.addEventListener('close',()=>{if(made)reloadDeal();},{once:true});
   // the draft that goes: the one already saved, else this one, saved now
   const save=async()=>{
     if(o.draft)return o.draft.id;
@@ -1572,12 +1590,12 @@ function openConDlg(o){
     if(!text.trim())throw new Error('Add the agreement’s words first.');
     const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id)+'/contracts','POST',{title,body:text,proposal_id:o.acc?o.acc.id:undefined});
     if(!r.ok||!r.body||!r.body.data||!r.body.data.id)throw new Error((r.body&&r.body.message)||'The agreement didn’t save just now. Nothing was sent.');
-    o.draft={id:r.body.data.id,body:text,title};
+    o.draft={id:r.body.data.id,body:text,title};made=true;
     return r.body.data.id;
   };
   $('conNo').addEventListener('click',()=>dlg.close());
   const sv=$('conSave'); if(sv)sv.addEventListener('click',async()=>{busy(true);$('conErr').hidden=true;
-    try{await save();dlg.close();toast('Agreement saved as a draft. Send it when you’re ready.');reloadDeal();}
+    try{await save();dlg.close();toast('Agreement saved as a draft. Send it when you’re ready.');}
     catch(x){err(x&&x.message?x.message:'That didn’t save.');busy(false);}});
   const rm=$('conRemake'); if(rm)rm.addEventListener('click',async()=>{
     if(!(await ddsConfirm({title:'Write it again from the proposal?',text:'This draft was never sent, so it is removed, and the agreement is written again from the proposal they accepted.',yes:'Write it again'})))return;
@@ -1593,12 +1611,14 @@ function openConDlg(o){
     if(!(await confirmMoneyBlanks(text)))return err('Not sent. Set the deal value in Details first.');
     if(!(await confirmHalfAndHalf(text,dealParts(DEAL.proposals||[]))))return err('Not sent. Make the payment wording match the parts first.');
     if(!(await confirmPriceMismatch(d,DEAL.proposals||[])))return err('Not sent. Make the deal’s value and the proposal agree first.');
+    // review M2: after an agreement was taken back, what sending this one does about its deposit (sales item 228)
+    if(o.draft&&!(await askCorrectedDeposit(DEAL.deposit_next,o.draft.id)))return err('Not sent. Nothing changed.');
     if(!(await askSendOf('agreement')))return;
     busy(true);
     let cid='';try{cid=await save();}catch(x){err(x&&x.message?x.message:'That didn’t save. Nothing was sent.');busy(false);return;}
     const r=await billingSend('/sales/contracts/'+encodeURIComponent(cid)+'/send','Agreement sent');
     if(!r){busy(false);err('It’s saved as a draft, and it didn’t send. Try Send again.');return;}
-    dlg.close();reloadDeal();
+    made=true;dlg.close();
   });
   dlg.showModal();$('conH').focus();
 }

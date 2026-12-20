@@ -186,6 +186,69 @@ test.describe('builder 807: the path and one button that does the job, here', ()
     await expect.poll(() => new URL(page.url()).searchParams.get('next')).toBeNull();   // once: a reload doesn't jump again
   });
 
+  test('review M2: a corrected agreement asks what happens to its deposit before it goes, as the Pipeline does', async ({ page }) => {
+    const DRAFT = { id: CON, title: 'Service agreement — Ivy Chen', status: 'draft', body: 'PROJECT SUMMARY\nThe corrected agreement.', created_at: '2026-12-16T10:00:00Z' };
+    const next = { ...NEXT.accepted, key: 'agreement:send', button: { label: 'Check and send', act: 'send_agreement', id: CON } };
+    const sent: string[] = []; const asked: string[] = [];
+    await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [ACCEPTED], contracts: [DRAFT, { id: 'k-old', status: 'voided', title: 'Old' }], next_job: next, deposit_next: { contract_id: CON, mint: true, fresh: true, amount_cents: 180000, label: 'Deposit' } }, {
+      [`POST /sales/contracts/${CON}/send`]: () => { sent.push(CON); return { data: { id: CON, status: 'sent' }, url: 'https://app.example/s/x', emailed: true }; },
+    }) });
+    await onAsk(page, (q) => { asked.push(q); return !/fresh one/.test(q); });   // Not now to the deposit question
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    await expect(page.locator('#conDlg .consub')).toContainText('A deposit invoice for $1,800 goes with it.');
+    await page.locator('#conDlg #conSend').click();
+    await expect(page.locator('#conDlg #conErr')).toHaveText('Not sent. Nothing changed.');
+    expect(asked.some((q) => /fresh one for \$1,800, from the new price/.test(q))).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  test('review S1: a plan with no one-time price says no deposit goes with it, whatever its words say', async ({ page }) => {
+    const PLAN = { ...ACCEPTED, total_cents: 0, subtotal_cents: 0, line_items: [{ __meta__: { recurring: { label: 'Website care', cents: 15000, every: 'month' } } }] };
+    await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [PLAN], next_job: { ...NEXT.accepted, words: 'It’s drafted from the proposal they accepted. Check it, then send.' } }) });
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    await expect(page.locator('#conDlg #conText')).toHaveValue(/No deposit/);
+    await expect(page.locator('#conDlg .consub')).not.toContainText('deposit');
+  });
+
+  test('review S2: a draft written before they chose opens as it is, can’t be sent, and is written again', async ({ page }) => {
+    const STALE = { id: CON, title: 'Service agreement — Ivy Chen', status: 'draft', body: 'PROJECT SUMMARY\nThe old price.', created_at: '2026-12-10T10:00:00Z', waits: { error: 'agreement_before_choice', message: 'Written before they chose.' } };
+    const next = { ...NEXT.accepted, key: 'agreement:remake', button: { label: 'Check and send', act: 'write_agreement', id: CON } };
+    const calls: string[] = [];
+    await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [ACCEPTED], contracts: [STALE], next_job: next }, {
+      [`DELETE /sales/contracts/${CON}`]: () => { calls.push('delete'); return { data: { ok: true } }; },
+    }) });
+    await onAsk(page, () => true);
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const dlg = page.locator('#conDlg');
+    await expect(dlg.locator('#conText')).toHaveValue('PROJECT SUMMARY\nThe old price.');
+    await expect(dlg.locator('#conSend')).toHaveCount(0);
+    await expect(dlg.locator('.consub')).toContainText('can’t be sent');
+    await dlg.locator('#conRemake').click();
+    await expect.poll(() => calls).toEqual(['delete']);
+    await expect(dlg.locator('#conText')).toHaveValue(/Client:\s+Juniper Floral Co\./);   // written again from what they accepted
+    await expect(dlg.locator('#conSend')).toBeVisible();
+  });
+
+  test('review S3: a draft saved by a send that failed is read back when the box closes', async ({ page }) => {
+    let reads = 0;
+    await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [ACCEPTED], next_job: NEXT.accepted }, {
+      [`POST /sales/deals/${DEAL}/contracts`]: () => ({ data: { id: CON, status: 'draft' } }),
+    }) });
+    await page.route(`**/functions/v1/presence/sales/contracts/${CON}/send`, (route) => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'send_failed', message: 'That didn’t go through.' }) }));
+    page.on('request', (r) => { if (r.method() === 'GET' && new URL(r.url()).pathname.endsWith(`/sales/deals/${DEAL}`)) reads++; });
+    await onAsk(page, () => true);
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    await page.locator('#conDlg #conSend').click();
+    await expect(page.locator('#conDlg #conErr')).toContainText('didn’t send');
+    const before = reads;
+    await page.locator('#conDlg #conNo').click();
+    await expect.poll(() => reads).toBeGreaterThan(before);
+  });
+
   test('moving the stage by hand is under More, not the page’s button', async ({ page }) => {
     await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [ACCEPTED], next_job: NEXT.accepted }) });
     await page.goto(`/crm.html?deal=${DEAL}`);

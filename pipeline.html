@@ -3230,7 +3230,7 @@ async function openDeal(id,opts){
       }else if(!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement’s text isn’t loaded here, so its fill-in blanks can’t be checked.\n\nOpen it with View / print to read it first, or send it as it stands.',yes:'Send as it stands',danger:true}))){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
-      if(!(await askCorrectedDeposit(b.dataset.sendContract))){toast('Not sent. Nothing changed.');return;}
+      if(!(await askCorrectedDeposit(data.deposit_next,b.dataset.sendContract))){toast('Not sent. Nothing changed.');return;}
       if(!(await askSend('agreement')))return;
       b.disabled=true;try{await sendContractById(b.dataset.sendContract);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // ONE LINK: send the proposal AND the agreement in one go (POST /sales/deals/
@@ -3246,7 +3246,7 @@ async function openDeal(id,opts){
       }else if(!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement’s text isn’t loaded here, so its fill-in blanks can’t be checked.\n\nOpen it with View / print to read it first, or send it as it stands.',yes:'Send as it stands',danger:true}))){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
-      if(!(await askCorrectedDeposit(sb.dataset.con))){toast('Not sent. Nothing changed.');return;}
+      if(!(await askCorrectedDeposit(data.deposit_next,sb.dataset.con))){toast('Not sent. Nothing changed.');return;}
       if(!(await askSend('both')))return;
       sb.disabled=true;
       try{
@@ -3268,14 +3268,6 @@ async function openDeal(id,opts){
       const md=$('moreDeposit'); if(md)md.onclick=()=>{close();const b=$('sendDeposit');if(b){b.scrollIntoView({block:'center',behavior:'smooth'});b.click();}};}
     $('detailInner').querySelectorAll('[data-link-proposal]').forEach(b=>b.onclick=()=>copyDocLink('proposal',b.dataset.linkProposal));
     $('detailInner').querySelectorAll('[data-link-contract]').forEach(b=>b.onclick=()=>copyDocLink('contract',b.dataset.linkContract));
-    // sales item 228: sending the corrected agreement after Take it back says what happens to its
-    // deposit: a fresh one from the new price when the old one was voided, or the open one as it is
-    const askCorrectedDeposit=async(conId)=>{
-      const n=data.deposit_next;if(!n||n.contract_id!==conId)return true;
-      if(n.mint&&n.fresh)return await ddsConfirm({title:'Send the corrected agreement?',text:'The old deposit request was voided, so a fresh one for '+money(n.amount_cents)+', from the new price, goes with it. They can pay it the moment they sign.',yes:'Send it',no:'Not now'});
-      if(n.open&&n.new_cents&&n.open.amount_cents!==n.new_cents)return await ddsConfirm({title:'Send the corrected agreement?',text:'The deposit request already open, '+money(n.open.amount_cents)+', goes with it as it is. This agreement’s price makes it '+money(n.new_cents)+'. To ask for that instead, choose Not now, void the open one, then send: a fresh one is made from the new price.',yes:'Send it as it is',no:'Not now'});
-      return true;
-    };
     // sales item 181: take back a sent agreement; its unpaid deposit is voided only if they say so
     // sales item 229: closing as Not a fit names every sent invoice and a retainer waiting for
     // approval in one question; a yes voids and cancels them through the usual routes
