@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { galleryPayload } from '../../supabase/functions/presence/lib/design_gallery.ts';
@@ -437,3 +438,59 @@ test.describe('one services list (builder item 740)', () => {
     await expect.poll(() => writes.filter((w) => w.method === 'POST' && w.path === '/bookings/types').length).toBe(0);   // never a second, unlinked copy
   });
 });
+
+// ── Usable by everyone: each surface these items changed, in light and dark (axe, serious and critical) ──
+const axeClean = async (page: Page, scope?: string, leaveOut?: string) => {
+  // a colour read mid-fade is no colour at all: wait for the page's own transitions to end (spinners run forever)
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || (a.effect && a.effect.getTiming().iterations === Infinity)), null, { timeout: 8000 }).catch(() => {});
+  let b = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']);
+  if (scope) b = b.include(scope);
+  if (leaveOut) b = b.exclude(leaveOut);
+  const r = await b.analyze();
+  const bad = r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  expect(bad.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.map((n) => n.target.join(' ') + ' ' + n.html.slice(0, 120)).join(' | ')}`)).toEqual([]);
+};
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`axe, ${scheme} (builder items 809, 800, 740 and hours)`, () => {
+    test.beforeEach(async ({ page }) => { await page.emulateMedia({ colorScheme: scheme }); });
+    test.describe.configure({ timeout: 90_000 });   // axe reads the whole New site sheet, its eight pictures and the draft beside it
+    test('New site with what Publish needs', async ({ page }) => {
+      const { dlg } = await openSheet(page);
+      await dlg.getByText('At a shop or office').click();
+      await axeClean(page, '#newDlg', '#new-pv-frame');   // the draft beside the questions is the site's own page, checked as a site
+    });
+    test('Set up your site, with its one-press fixes', async ({ page }) => {
+      await mountEditor(page);
+      await page.locator('#ssTodo').click();
+      await expect(page.locator('#setupCard .hb-task').first()).toBeVisible();
+      await axeClean(page, '#todoPanel');
+    });
+    test('the publish card’s rows', async ({ page }) => {
+      await mountEditor(page);
+      await pressPublish(page);
+      await expect(page.locator('#ritLeft > li').first()).toBeVisible();
+      await axeClean(page, '#ritualWrap');
+    });
+    test('the receipt’s next steps', async ({ page }) => {
+      await mountEditor(page, { changes: { blockers: 0, blocker_list: [], left: READY } });
+      await pressPublish(page);
+      await page.getByRole('button', { name: 'Publish my site' }).click();
+      await expect(page.locator('#ritNext')).toBeVisible();
+      await axeClean(page, '#ritualWrap');
+    });
+    test('the Services tab with its booking tick and order', async ({ page }) => {
+      await svcTab(page, () => ({ data: {} }));
+      await page.locator('[data-offering="o2"] .dish').click();
+      await expect(page.locator('[data-offering="o2"] .editor [data-book]')).toBeVisible();
+      await axeClean(page, '#view-offerings');
+    });
+    test('Business details’ hours and Bookings’ hours', async ({ page }) => {
+      await mountEditor(page, { hash: '#business', api: bookings({ weekly: OWN_WEEK, hours_from: 'own' }) });
+      await expect(page.locator('#hoursBooking')).toBeVisible();
+      await axeClean(page, '#view-business');
+      await page.locator('#hoursBooking').getByRole('button', { name: 'Change them in Bookings' }).click();
+      await expect(page.locator('#bkHoursCard')).toBeVisible();
+      await axeClean(page, '#view-bookings');
+    });
+  });
+}

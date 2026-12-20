@@ -1989,12 +1989,12 @@ function dishEditor(o) {
   const ed = el("div", "editor");
   ed.innerHTML = `
     <div class="erow">
-      <div class="field"><label>${vocabCap(VOCAB.one)}</label><input type="text" data-k="name" value="${esc(o.name)}" maxlength="120"></div>
+      <div class="field"><label>${vocabCap(VOCAB.one)}</label><input type="text" data-k="name" aria-label="${esc(vocabCap(VOCAB.one))}" value="${esc(o.name)}" maxlength="120"></div>
       <div class="field" style="max-width:130px"><label>Price</label><input type="text" data-k="price_text" aria-label="Price" value="${esc(o.price_text || "")}" maxlength="40" placeholder="${esc(VOCAB.pricePh)}"></div>
     </div>
-    <div class="field"><label>Description</label><textarea data-k="description" maxlength="500" style="min-height:52px">${esc(o.description || "")}</textarea></div>
+    <div class="field"><label>Description</label><textarea data-k="description" aria-label="Description" maxlength="500" style="min-height:52px">${esc(o.description || "")}</textarea></div>
     <div class="erow">
-      <div class="field"><label>Section</label><input type="text" data-k="category" value="${esc(o.category)}" maxlength="60"></div>
+      <div class="field"><label>Section</label><input type="text" data-k="category" aria-label="Section" value="${esc(o.category)}" maxlength="60"></div>
       <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none">${o.media_id ? "Change photograph" : "Choose one"}</button></div>
     </div>${!o.media_id && (S.offerings || []).some((x) => x.id !== o.id && x.media_id && x.is_visible !== false) ? `
     <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}${SVC_BOOK instanceof Map ? svcBookHtml(o) : ""}
@@ -2045,7 +2045,7 @@ function addDishLine(afterNode, cat) {
   const ed = el("div", "editor adding");
   ed.innerHTML = `
     <div class="erow">
-      <div class="field"><label>${vocabCap(VOCAB.one)}</label><input type="text" data-k="name" maxlength="120"></div>
+      <div class="field"><label>${vocabCap(VOCAB.one)}</label><input type="text" data-k="name" aria-label="${esc(vocabCap(VOCAB.one))}" maxlength="120"></div>
       <div class="field" style="max-width:130px"><label>Price</label><input type="text" data-k="price_text" aria-label="Price" maxlength="40" placeholder="${esc(VOCAB.pricePh)}"></div>
     </div>
     ${cat === "" ? `<div class="field"><label>Section</label><input type="text" data-k="category" aria-label="Section" maxlength="60" placeholder="${esc(VOCAB.catHint)}"></div>` : ""}
@@ -4116,7 +4116,7 @@ function renderBookings(wrap, appts, more = 0) {
   // builder item 490: closed days are Special dates in Business details, which bookings follow too
   const sdLine = el("p", "hint bk-special"); sdLine.style.margin = "4px 0 0";
   sdLine.append(document.createTextNode("Days you’re closed, or open different hours, come from Special dates in Business details, and bookings follow them. "));
-  const sdLink = el("a", null, "Open Special dates"); sdLink.href = "#hours"; sdLine.appendChild(sdLink);
+  const sdLink = el("a", null, "Open Special dates"); sdLink.href = "#hours"; sdLink.style.textDecoration = "underline"; sdLine.appendChild(sdLink);
   const typedBefore = (s.closed_dates || []).filter(Boolean);
   if (typedBefore.length) sdLine.appendChild(document.createTextNode(" Closed days typed here before still apply: " + typedBefore.join(", ") + "."));
   c2.appendChild(sdLine);
