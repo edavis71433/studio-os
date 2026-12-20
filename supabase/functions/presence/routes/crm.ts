@@ -142,10 +142,16 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const u = new URL(req.url);
   const q = cleanSearch(u.searchParams.get('q'));
   if (q.length < 2) return json({ data: { results: [] } }, 200, cors);
+  // review of PR 715 (S3): only the areas the caller's menu has are read, by the menu's own rule (lib/search_areas.ts,
+  // loaded on the first search): a plan or a role without Sales finds no deal, document or invoice
+  const can = await import('../lib/search_areas.ts').then((m) => m.searchAreasFor(principal, jwt, site, !!member));
   const S = site.id, eq = encodeURIComponent(q), like = `ilike.*${eq}*`, ql = q.toLowerCase();
   // number and payment_for: APPLY-0167. Builder item 804: stripe_url, first_sent_at, link_gen (APPLY-0188) and
   // processing_since (0132) say whether an invoice ever went out, by the rule Invoices uses (invoiceNotSent)
   const INV_SEL = 'id,title,amount_cents,status,deal_id,number,payment_for,stripe_url,first_sent_at,link_gen,processing_since';
+  // review of PR 715 (S4): a database without those columns refuses the read, so it goes again with the older select,
+  // whose rows can't say an invoice never went out and keep the words they had (`unsure`, invState below)
+  const INV_OLD = 'id,title,amount_cents,status,deal_id,number,payment_for';
   const hit = (s: unknown) => String(s || '').toLowerCase().includes(ql);
   // sales item 120 (code pass finding 55): an invoice by its number. "#0013", "0013" and
   // "invoice 13" mean invoice 13 and never an amount; plain "13" may be either
@@ -162,10 +168,22 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     try { const r = await svc(path); if (!r.ok) { failed++; return []; } return arr(r); } catch { failed++; return []; }
   };
   const none = Promise.resolve([] as any[]);
-  const sitesP = member ? (asked++, searchSites(String(member.agency_id), site).then((x) => { if (!x.ok) failed++; return x.sites; }, () => { failed++; return [] as Awaited<ReturnType<typeof searchSites>>['sites']; })) : Promise.resolve([] as Awaited<ReturnType<typeof searchSites>>['sites']);
+  const invQ = invNo?.only
+    ? `presence_invoices?site_id=eq.${S}&deleted_at=is.null&number=eq.${invNo.number}&select=${INV_SEL}&limit=6`
+    : moneyWord
+    ? `presence_invoices?site_id=eq.${S}&deleted_at=is.null&status=eq.open&select=${INV_SEL}&order=created_at.desc&limit=6`
+    : `presence_invoices?site_id=eq.${S}&deleted_at=is.null&or=(title.${like}${cents ? `,amount_cents.eq.${cents}` : ''}${invNo ? `,number.eq.${invNo.number}` : ''})&select=${INV_SEL}&order=created_at.desc&limit=6`;
+  const invoicesRead = async (): Promise<any[]> => {
+    asked++;
+    try { const r = await svc(invQ); if (r.ok) return arr(r); } catch { /* the older select, below */ }
+    asked--;   // read() counts the older one
+    return (await read(invQ.replace(`select=${INV_SEL}`, `select=${INV_OLD}`))).map((v: any) => ({ ...v, unsure: true }));
+  };
+  // the websites are read for a client's notes too (their ids), and listed only where the menu has Sites
+  const sitesP = member && (can.websites || can.people) ? (asked++, searchSites(String(member.agency_id), site).then((x) => { if (!x.ok) failed++; return x.sites; }, () => { failed++; return [] as Awaited<ReturnType<typeof searchSites>>['sites']; })) : Promise.resolve([] as Awaited<ReturnType<typeof searchSites>>['sites']);
   // builder item 503: the customers are read the moment the links are in, beside the rest of the wave,
   // not after all of it: they need only the links (the same ids, in the order the links give them)
-  const linksP = read(`presence_service_links?agency_site_id=eq.${S}&status=eq.active&select=customer_client_id,customer_site_id&limit=200`);
+  const linksP = can.people ? read(`presence_service_links?agency_site_id=eq.${S}&status=eq.active&select=customer_client_id,customer_site_id&limit=200`) : none;
   const customersP = linksP.then((ls: any[]) => {
     const ids = [...new Set(ls.map((l: any) => String(l.customer_client_id || '')).filter(Boolean))];
     return ids.length ? read(`clients?id=in.(${ids.join(',')})&select=id,name,email&limit=200`) : [];
@@ -174,34 +192,30 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const tag = cleanTag(q), tagQ = tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : '';
   const [contacts, phoneContacts, moreContacts, deals, projects, links, invoices, enquiries, phoneEnquiries, proposals, estimates, agreements, dealTasks, projectTasks, support, supportReplies, projectMsgs, logged, personLogged, sites, stageLabels] = await Promise.all([
     // sales item 248: from three letters on, a person's "Good to know about them" is looked in too (APPLY-0287's column)
-    read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(name.${like},email.${like},company.${like}${deep ? `,notes.${like},good_to_know.${like}` : ''})&select=id,name,email,phone,company,notes,good_to_know&order=updated_at.desc&limit=10`),
-    phone ? read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&phone=ilike.${pat}&select=id,name,email,phone,company&order=updated_at.desc&limit=25`) : none,
+    !can.people ? none : read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(name.${like},email.${like},company.${like}${deep ? `,notes.${like},good_to_know.${like}` : ''})&select=id,name,email,phone,company,notes,good_to_know&order=updated_at.desc&limit=10`),
+    phone && can.people ? read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&phone=ilike.${pat}&select=id,name,email,phone,company&order=updated_at.desc&limit=25`) : none,
     // sales item 192: a job title, a town, a tag, and a second phone by its digits (APPLY-0166's columns)
-    read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(job_title.${like},address->>city.${like}${tagQ}${phone ? `,phone2.ilike.${pat}` : ''})&select=id,name,email,phone,phone2,company,job_title,address,tags&order=updated_at.desc&limit=25`),
-    read(`presence_deals?site_id=eq.${S}&deleted_at=is.null&or=(title.${like}${deep ? `,notes.${like}` : ''})&select=id,title,stage,notes,converted_client_id&order=updated_at.desc&limit=10`),
-    read(`presence_projects?site_id=eq.${S}&deleted_at=is.null&name=${like}&select=id,name,status&limit=6`),
+    !can.people ? none : read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(job_title.${like},address->>city.${like}${tagQ}${phone ? `,phone2.ilike.${pat}` : ''})&select=id,name,email,phone,phone2,company,job_title,address,tags&order=updated_at.desc&limit=25`),
+    !can.deals ? none : read(`presence_deals?site_id=eq.${S}&deleted_at=is.null&or=(title.${like}${deep ? `,notes.${like}` : ''})&select=id,title,stage,notes,converted_client_id&order=updated_at.desc&limit=10`),
+    !can.projects ? none : read(`presence_projects?site_id=eq.${S}&deleted_at=is.null&name=${like}&select=id,name,status&limit=6`),
     linksP,
-    invNo?.only
-      ? read(`presence_invoices?site_id=eq.${S}&deleted_at=is.null&number=eq.${invNo.number}&select=${INV_SEL}&limit=6`)
-      : moneyWord
-      ? read(`presence_invoices?site_id=eq.${S}&deleted_at=is.null&status=eq.open&select=${INV_SEL}&order=created_at.desc&limit=6`)
-      : read(`presence_invoices?site_id=eq.${S}&deleted_at=is.null&or=(title.${like}${cents ? `,amount_cents.eq.${cents}` : ''}${invNo ? `,number.eq.${invNo.number}` : ''})&select=${INV_SEL}&order=created_at.desc&limit=6`),
-    read(`presence_form_submissions?site_id=eq.${S}&spam=eq.false&or=(name.${like},email.${like}${deep ? `,message.${like}` : ''})&select=id,name,email,message,created_at&order=created_at.desc&limit=6`),
-    phone ? read(`presence_form_submissions?site_id=eq.${S}&spam=eq.false&phone=ilike.${pat}&select=id,name,email,phone,created_at&order=created_at.desc&limit=10`) : none,
-    read(`presence_proposals?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,status,created_at&order=created_at.desc&limit=4`),
-    read(`presence_estimates?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,status,created_at&order=created_at.desc&limit=4`),
-    read(`presence_contracts?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,status,created_at&order=created_at.desc&limit=4`),
+    can.money ? invoicesRead() : none,
+    !can.inbox ? none : read(`presence_form_submissions?site_id=eq.${S}&spam=eq.false&or=(name.${like},email.${like}${deep ? `,message.${like}` : ''})&select=id,name,email,message,created_at&order=created_at.desc&limit=6`),
+    phone && can.inbox ? read(`presence_form_submissions?site_id=eq.${S}&spam=eq.false&phone=ilike.${pat}&select=id,name,email,phone,created_at&order=created_at.desc&limit=10`) : none,
+    !can.deals ? none : read(`presence_proposals?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,status,created_at&order=created_at.desc&limit=4`),
+    !can.deals ? none : read(`presence_estimates?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,status,created_at&order=created_at.desc&limit=4`),
+    !can.deals ? none : read(`presence_contracts?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,status,created_at&order=created_at.desc&limit=4`),
     // item 85: a to-do may be for a person or a customer (APPLY-0173); before it, the older select
-    svc(`presence_deal_tasks?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,contact_id,client_id,title,due_date,status&order=created_at.desc&limit=4`).then((r) => r.ok ? arr(r) : read(`presence_deal_tasks?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,due_date,status&order=created_at.desc&limit=4`)).catch(() => read(`presence_deal_tasks?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,due_date,status&order=created_at.desc&limit=4`)),
-    read(`presence_tasks?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,project_id,title,due_date,status&order=created_at.desc&limit=4`),
-    deep ? read(`presence_support_requests?site_id=eq.${S}&deleted_at=is.null&or=(subject.${like},body.${like})&select=id,subject,body,created_at&order=created_at.desc&limit=4`) : none,
-    deep ? read(`presence_support_messages?site_id=eq.${S}&deleted_at=is.null&body=${like}&select=id,request_id,body,created_at&order=created_at.desc&limit=4`) : none,
-    deep ? read(`presence_project_messages?site_id=eq.${S}&deleted_at=is.null&body=${like}&select=id,project_id,body,created_at&order=created_at.desc&limit=4`) : none,
-    deep ? read(`presence_deal_events?site_id=eq.${S}&kind=eq.note&detail->>body=${like}&select=id,deal_id,detail,created_at&order=created_at.desc&limit=4`) : none,
+    !can.todos ? none : svc(`presence_deal_tasks?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,contact_id,client_id,title,due_date,status&order=created_at.desc&limit=4`).then((r) => r.ok ? arr(r) : read(`presence_deal_tasks?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,due_date,status&order=created_at.desc&limit=4`)).catch(() => read(`presence_deal_tasks?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,deal_id,title,due_date,status&order=created_at.desc&limit=4`)),
+    !can.projects ? none : read(`presence_tasks?site_id=eq.${S}&deleted_at=is.null&title=${like}&select=id,project_id,title,due_date,status&order=created_at.desc&limit=4`),
+    deep && can.inbox ? read(`presence_support_requests?site_id=eq.${S}&deleted_at=is.null&or=(subject.${like},body.${like})&select=id,subject,body,created_at&order=created_at.desc&limit=4`) : none,
+    deep && can.inbox ? read(`presence_support_messages?site_id=eq.${S}&deleted_at=is.null&body=${like}&select=id,request_id,body,created_at&order=created_at.desc&limit=4`) : none,
+    deep && can.projects ? read(`presence_project_messages?site_id=eq.${S}&deleted_at=is.null&body=${like}&select=id,project_id,body,created_at&order=created_at.desc&limit=4`) : none,
+    deep && can.deals ? read(`presence_deal_events?site_id=eq.${S}&kind=eq.note&detail->>body=${like}&select=id,deal_id,detail,created_at&order=created_at.desc&limit=4`) : none,
     // sales item 192: a call, email, meeting or note logged on a person or a customer with no deal (0173)
-    deep ? read(`presence_person_events?site_id=eq.${S}&deleted_at=is.null&or=(body.${like},subject.${like})&select=id,kind,body,subject,via,occurred_at,created_at,contact_id,client_id&order=occurred_at.desc&limit=4`) : none,
+    deep && can.people ? read(`presence_person_events?site_id=eq.${S}&deleted_at=is.null&or=(body.${like},subject.${like})&select=id,kind,body,subject,via,occurred_at,created_at,contact_id,client_id&order=occurred_at.desc&limit=4`) : none,
     sitesP,
-    loadStageLabels(S).catch(() => DEFAULT_STAGE_LABEL),
+    can.deals ? loadStageLabels(S).catch(() => DEFAULT_STAGE_LABEL) : Promise.resolve(DEFAULT_STAGE_LABEL),
   ]);
   if (asked && failed === asked) return json({ error: 'read_failed', message: 'Search couldn’t load just now.' }, 502, cors);
   const results: SearchResult[] = [];
@@ -232,7 +246,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     const why = personFoundBy(c, ql, tag, phone);
     if (why) add({ kind: 'contact', group: 'people', label: String(c.name || c.email || 'Contact'), sub: ['Contact', why].join(' · '), href: `/crm.html?contact=${c.id}&tab=details` });
   }
-  for (const w of sites) {
+  for (const w of can.websites ? sites : []) {
     if (!(hit(w.name) || hit(w.domain))) continue;
     // the row opens the site in Studio OS; "Open website" beside it opens the site itself
     add({ kind: 'website', group: 'websites', label: w.own ? (w.name ? `${w.name} (your website)` : 'Your website') : (w.name || w.domain || 'Website'), sub: [w.domain, siteWord(w)].filter(Boolean).join(' · '), href: w.own ? '/presence.html' : `/presence.html?client=${w.id}`, ...(w.domain && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(w.domain) ? { alt: { label: 'Open website', href: `https://${w.domain}` } } : {}) });
@@ -252,10 +266,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // has any (sales item 343, L12 #14: $1,249.50 read "$1,250")
   const usdCents = (cents: unknown) => { const c = Math.max(0, Math.round(Number(cents) || 0)); return '$' + Math.floor(c / 100).toLocaleString('en-US') + (c % 100 ? '.' + String(c % 100).padStart(2, '0') : ''); };
   // builder item 804 (the ease-of-use review): an invoice nobody sent is "Not sent yet", never "awaiting payment"
-  const invState = (v: any) => v.status === 'open' ? (invoiceNotSent(v) ? 'Not sent yet' : 'awaiting payment') : String(v.status || '');
+  const invState = (v: any) => v.status === 'open' ? (!v.unsure && invoiceNotSent(v) ? 'Not sent yet' : 'awaiting payment') : String(v.status || '');
   for (const v of invoices) add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — ${usdCents(v.amount_cents)}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), invState(v)].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
   // item 76 rides along: Pipeline listens for #outstanding — #receivables opened the board and stopped
-  if (moneyWord) add({ kind: 'page', group: 'money', label: 'Who owes you', sub: 'Pipeline · outstanding invoices', href: '/pipeline.html#outstanding' });
+  if (moneyWord && can.money) add({ kind: 'page', group: 'money', label: 'Who owes you', sub: 'Pipeline · outstanding invoices', href: '/pipeline.html#outstanding' });
   for (const p of projects) add({ kind: 'project', group: 'projects', label: String(p.name || 'Project'), sub: 'Project', href: `/crm.html?project=${p.id}&tab=delivery` });
   const todoSub = (t: any, word: string) => [word, t.status === 'done' ? 'done' : t.due_date ? 'due ' + shortDate(t.due_date) : ''].filter(Boolean).join(' · ');
   // item 85: a to-do for a person or a customer opens their record; one of your own, the To-dos page
@@ -285,7 +299,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     }
   }
   // the relationship notes kept on each client's record
-  if (deep && sites.length) {
+  if (deep && can.people && sites.length) {
     const ids = sites.filter((w) => !w.own).map((w) => w.id);
     const nameOf: Record<string, string> = Object.fromEntries(sites.map((w) => [w.id, w.name]));
     const notes = ids.length ? await read(`presence_relationship_notes?site_id=in.(${ids.join(',')})&deleted_at=is.null&body=${like}&select=id,site_id,body,created_at&order=created_at.desc&limit=4`) : [];
@@ -294,7 +308,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // actions on the matched customers (the ones with a record to land on)
   for (const c of matchedCustomers.slice(0, 2)) {
     const name = String(c.name || c.email || 'them');
-    add({ kind: 'action', group: 'actions', label: `Send invoice to ${name}`, sub: 'Action', href: `${recordHref(c)}&tab=billing&act=invoice` });
+    if (can.money) add({ kind: 'action', group: 'actions', label: `Send invoice to ${name}`, sub: 'Action', href: `${recordHref(c)}&tab=billing&act=invoice` });
     add({ kind: 'action', group: 'actions', label: `Message ${name}`, sub: 'Action', href: `${recordHref(c)}&tab=details&act=message` });
   }
   return json({ data: { results: arrangeResults(results), partial: failed > 0 } }, 200, cors);

@@ -1550,8 +1550,9 @@
 
   function render() {
     var nav = (CTX && CTX.nav) || [];
-    // builder item 799: a page's studio-only tab (Prospects on Pipeline) goes for anyone but a studio at studio level
-    try { document.documentElement.classList.toggle('dds-not-studio', !!CTX && !(CTX.is_agency && !(CTX.scope && CTX.scope.site_id))); } catch (_) { /* */ }
+    // builder item 799: a page's studio-only tab (Prospects on Pipeline, Client portal on Customers) is for a studio
+    // at studio level alone; shell-kit.js said so from the kept context before the page drew (studioLevel there)
+    try { document.documentElement.classList.toggle('dds-studio', !!CTX && !!CTX.is_agency && !(CTX.scope && CTX.scope.site_id)); } catch (_) { /* */ }
     var activeKey = activeItemKey(location.pathname, nav);
     // Slice 7 (context bar): crm.html is never IN the nav (records open from
     // rosters/⌘K), but a record page is Customers work — activeSectionKey keeps
@@ -2273,13 +2274,17 @@
   }
   var fileSearchTok = 0;
   // builder item 804: every search ends with Ask for help, which is handed what was typed; with
-  // nothing else found it is the one answer, already chosen, so Enter asks
-  function palAsk(q, alone) {
+  // nothing else found it is the one answer (alone), and once the whole search has answered it is
+  // already chosen (chosen), so Enter asks
+  function palAsk(q, alone, chosen) {
     return '<div class="grp pask" role="group" aria-label="Ask for help">' + (alone ? '' : '<div class="gh" aria-hidden="true">Not what you need?</div>') +
-      '<a class="res ask' + (alone ? ' sel' : '') + '" id="dds-res-ask" role="option" aria-selected="' + (alone ? 'true' : 'false') + '" href="/help.html" data-ask="1">' +
+      '<a class="res ask' + (chosen ? ' sel' : '') + '" id="dds-res-ask" role="option" aria-selected="' + (chosen ? 'true' : 'false') + '" href="/help.html" data-ask="1">' +
       '<span class="ri" aria-hidden="true">' + icon('help', 'pic') + '</span><span class="rt"><span class="rl">Ask for help</span><span class="rs">' + esc('\u201c' + String(q || '').trim() + '\u201d') + '</span></span><span class="s">Ask</span></a></div>';
   }
   function palNone(q) { return '<div class="none">Nothing matches \u201c' + esc(q) + '\u201d.</div>'; }
+  // review of PR 715 (M1): what shows while records and files are still being read, where "Nothing matches" will go
+  // (a line like it, no role: a results list holds only its groups and rows)
+  function palWait() { return '<div class="none wait">Searching\u2026</div>'; }
   function paintResults(q) {
     var qq = String(q || '').trim().toLowerCase();
     // builder item 804: everyday words find their place (srMatch, above), the best first
@@ -2288,14 +2293,17 @@
     var places = list.map(function (d) { return { kind: d.create ? 'action' : 'place', label: d.label, sub: d.section, href: d.href, create: d.create || '', raw: !!d.create, own: d.key === 'content' }; });
     var placesHtml = palGroups([['places', places]], q);
     var asks = qq && askShown();
-    box.innerHTML = (qq && !places.length ? palNone(q) : '') + placesHtml + (asks ? palAsk(q, !places.length) : '');
+    // review of PR 715 (M1): until the records and files answer, nothing is "Nothing matches" yet and Ask for help waits
+    // unchosen, so Enter never hands what was typed (a client's name, their email) to the helper before their record could
+    var reading = qq.length >= 2 && (hasFiles() || hasCrm());
+    box.innerHTML = (qq && !places.length ? (reading ? palWait() : palNone(q)) : '') + placesHtml + (asks ? palAsk(q, !places.length, !places.length && !reading) : '');
     var inp0 = pal.querySelector('input'), sel0 = box.querySelector('.res.sel'); if (inp0) inp0.setAttribute('aria-activedescendant', sel0 ? sel0.id : '');
     palHint();
     // ── Records + Files: global search across CRM records (GET /crm/search) AND
     //    files (GET /assets?q=) — the Salesforce global-search pattern. Both join the
     //    SAME listbox contract as nav rows (role=option + id + aria-selected).
     var tok = ++fileSearchTok;
-    if (qq.length >= 2 && (hasFiles() || hasCrm())) {
+    if (reading) {
       var enc = encodeURIComponent(qq);
       // finding A15: both searches went out on every key press, so a seven-letter name sent
       // fourteen. Wait for a short pause in the typing; a newer key press cancels this one.
@@ -2309,16 +2317,18 @@
         var cur = pal.querySelector('.results'); if (!cur) return;
         // a search that couldn't run says so, above whatever places still match
         var note = crm.failed ? '<div class="pnote" role="status">' + icon('overview', 'pic') + '<span>We couldn\u2019t search just now. Try again in a moment.</span></div>' : '';
-        if (!recs.length && !files.length && !note) return;   // the places (or "nothing here") and Ask for help are already drawn
+        if (!recs.length && !files.length && !note && !crm.partial && places.length) return;   // the places and Ask for help are drawn already
         var byGroup = {};
         recs.forEach(function (r) { var g = r.group || (r.kind === 'action' ? 'actions' : 'people'); (byGroup[g] = byGroup[g] || []).push({ kind: r.kind, label: r.label, sub: r.sub, href: r.href, snippet: r.snippet, alt: r.alt, rec: true }); });
         var order = ['places', 'people', 'websites', 'enquiries', 'deals', 'money', 'projects', 'todos', 'messages', 'notes', 'files', 'actions'];
         byGroup.places = places;
         byGroup.files = files.map(function (a) { return { kind: 'file', label: a.name || 'File', sub: a.in_use ? 'Files \u00b7 on your site' : 'Files', href: '/files.html?focus=' + a.id }; });
         var found = palGroups(order.map(function (k) { return [k, byGroup[k] || []]; }), q);
-        cur.innerHTML = note + (found ? found : palNone(q))
+        // review of PR 715 (S1): a search that couldn't run says only that, never "Nothing matches"; Ask is chosen for
+        // Enter only when the whole search answered and found nothing
+        cur.innerHTML = note + (found ? found : crm.failed ? '' : palNone(q))
           + (crm.partial ? '<p class="pnote quiet">Some places couldn\u2019t be searched just now.</p>' : '')
-          + (askShown() ? palAsk(q, !found) : '');
+          + (askShown() ? palAsk(q, !found, !found && !crm.failed && !crm.partial) : '');
         var inpF = pal.querySelector('input'); var firstSel = cur.querySelector('.res.sel');
         if (inpF) inpF.setAttribute('aria-activedescendant', firstSel ? firstSel.id : '');
         palHint();
@@ -2656,14 +2666,15 @@
   function askReady() { return !!(window.ddsHelp && typeof window.ddsHelp.open === 'function'); }
   function loadAsk() {
     if (askReady()) return Promise.resolve(true);
+    // review of PR 715: one script tag a page, whatever becomes of it (a press used to add another each time
+    // the helper hadn't come); without the helper, the panel below answers every press
     if (!askLoad) askLoad = new Promise(function (resolve) {
       var sc = document.createElement('script');
       sc.src = ASK_SRC; sc.async = true;
-      sc.onload = function () { if (!askReady()) askLoad = null; resolve(askReady()); };
-      sc.onerror = function () { askLoad = null; sc.remove(); resolve(false); };   // a later press tries again
+      sc.onload = sc.onerror = function () { resolve(); };
       document.head.appendChild(sc);
     });
-    return askLoad;
+    return askLoad.then(askReady);
   }
   function openAsk(question, opener) {
     var q = String(question || '').trim();

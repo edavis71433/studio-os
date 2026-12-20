@@ -15,6 +15,8 @@
 //   3  shell.js's search (its search-pure block, run as the page runs it) over the real menu
 //      and Create's actions: the everyday words of the review each find their place first
 //   4  routes/crm.ts /crm/search: an invoice nobody sent says "Not sent yet"
+//   5  …and a database without the columns that say so answers from the older select (review of PR 715, S4)
+//   6  …which reads and lists only the areas the caller's menu has, lib/search_areas.ts (review of PR 715, S3)
 import { installFakePostgrest } from './fake_pgrst.mjs';
 
 let pass = 0, fail = 0; const failed = [];
@@ -157,6 +159,56 @@ const itemOf = (nav, key) => nav.flatMap((s) => s.items.map((i) => ({ ...i, sect
   ok('an invoice nobody sent: "Not sent yet"', /Not sent yet/.test(sub('Deposit')) && !/awaiting payment/.test(sub('Deposit')), sub('Deposit'));
   ok('one that went out and isn’t paid: "awaiting payment"', /awaiting payment/.test(sub('Deposit for the shop')), sub('Deposit for the shop'));
   ok('a paid one: "paid"', /paid$/.test(sub('Deposit paid')), sub('Deposit paid'));
+
+  // ═══ 5. review of PR 715, S4: a database without the newer invoice columns answers from the older select ═══
+  // (its rows can't say an invoice never went out, so they keep the words they had)
+  {
+    const inner = globalThis.fetch;
+    globalThis.fetch = (url, init) => /\/rest\/v1\/presence_invoices\?.*first_sent_at/.test(String(url))
+      ? Promise.resolve(new Response(JSON.stringify({ code: '42703', message: 'column presence_invoices.first_sent_at does not exist' }), { status: 400, headers: { 'content-type': 'application/json' } }))
+      : inner(url, init);
+    try {
+      db.log.length = 0;
+      const r2 = await C.handleCrmSearch(new Request('https://fn.test/functions/v1/presence/crm/search?q=deposit'), 'jwt-owner', site, { ...owner }, {});
+      const rows2 = (await r2.json()).data?.results || [];
+      const sub2 = (title) => (rows2.find((x) => x.kind === 'invoice' && String(x.label).startsWith(title + ' —')) || {}).sub || '';
+      ok('S4: the older select is read when the newer columns are refused', db.reads('presence_invoices').some((c) => /select=id,title,amount_cents,status,deal_id,number,payment_for(&|$)/.test(c.url)), db.reads('presence_invoices').map((c) => c.url).join(' | '));
+      ok('S4: …and every invoice is still found', ['Deposit', 'Deposit for the shop', 'Deposit paid'].every((t) => !!sub2(t)), JSON.stringify(rows2.map((x) => x.label)));
+      ok('S4: …an open one says "awaiting payment", never a "Not sent yet" it can\'t know', /awaiting payment/.test(sub2('Deposit')) && !rows2.some((x) => /Not sent yet/.test(x.sub || '')), sub2('Deposit'));
+    } finally { globalThis.fetch = inner; }
+  }
+
+  // ═══ 6. review of PR 715, S3: search reads and lists only the areas the caller's menu has ═══
+  {
+    const SA = await import('../../supabase/functions/presence/lib/search_areas.ts');
+    const A = (x) => SA.searchAreas(N.buildNav(ctx(x)));
+    const every = { people: true, websites: true, inbox: true, deals: true, money: true, projects: true, todos: true };
+    eq('S3: a studio\'s menu has every area search reads', A(), every);
+    eq('S3: so has a plain owner\'s', A({ isAgency: false }), every);
+    eq('S3: an area the studio took out of its menu still counts (its items stay, search only)', A({ hiddenSections: ['customers', 'pipeline', 'documents', 'invoices', 'todos', 'projects', 'inbox', 'sites'] }), every);
+    eq('S3: a plan without the customer areas (CMS): the website and the inbox only', A({ editionKey: 'cms_only' }), { people: false, websites: true, inbox: true, deals: false, money: false, projects: false, todos: false });
+    eq('S3: a Designer: the website alone', A({ role: 'designer', capabilities: ['view_site', 'edit', 'comment', 'design'] }), { people: false, websites: true, inbox: false, deals: false, money: false, projects: false, todos: false });
+    eq('S3: a reviewer: none', A({ role: 'client_reviewer', capabilities: ['view_shared', 'approve', 'export', 'comment'] }), { people: false, websites: false, inbox: false, deals: false, money: false, projects: false, todos: false });
+
+    // the route: the same studio on a CMS plan reads and lists no person, deal, document or invoice
+    const world = (plan) => ({
+      ...structuredClone(db.tables),
+      presence_entitlements: plan ? [{ client_id: CLIENT, product: 'presence', status: 'active', plan }] : [],
+      presence_contacts: [{ id: 'dddddddd-0000-4000-8000-000000000001', site_id: S, name: 'Deposit Dana', email: 'dana@example.com', phone: '', company: '', notes: '', deleted_at: null, updated_at: at }],
+      presence_deals: [{ id: DEAL, site_id: S, title: 'Deposit deal', stage: 'lead', notes: '', converted_client_id: null, deleted_at: null, updated_at: at }],
+      presence_proposals: [{ id: 'acacacac-0000-4000-8000-000000000001', site_id: S, deal_id: DEAL, title: 'Deposit proposal', status: 'sent', created_at: at, deleted_at: null }],
+      presence_form_submissions: [{ id: 'abababab-0000-4000-8000-000000000001', site_id: S, name: 'Deposit question', email: 'q@example.com', phone: '', message: 'Is a deposit needed?', spam: false, created_at: at }],
+    });
+    const kinds = async (plan) => {
+      db.reset(world(plan));
+      const r3 = await C.handleCrmSearch(new Request('https://fn.test/functions/v1/presence/crm/search?q=deposit'), 'jwt-owner', site, { ...owner }, {});
+      return [...new Set(((await r3.json()).data?.results || []).map((x) => x.kind))].sort();
+    };
+    eq('S3: a studio\'s plan: the person, the deal, its proposal, the invoices and the enquiry', await kinds(null), ['contact', 'deal', 'enquiry', 'invoice', 'proposal']);
+    eq('S3: a CMS plan: the enquiry alone', await kinds('cms_only'), ['enquiry']);
+    const sales = ['presence_contacts', 'presence_deals', 'presence_proposals', 'presence_estimates', 'presence_contracts', 'presence_invoices', 'presence_deal_tasks', 'presence_tasks', 'presence_projects', 'presence_service_links'];
+    ok('S3: …and none of those areas is even read', sales.every((t) => !db.reads(t).length), sales.filter((t) => db.reads(t).length).join(', '));
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

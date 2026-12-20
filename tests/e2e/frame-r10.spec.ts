@@ -13,7 +13,10 @@ import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV, CLIENT_NAV, MENU_CHOICES, s
 //   builder 801  Create's Invite someone asks who, then opens the place that already does it
 // The menus here are lib/navigation.ts buildNav's own (helpers/nav-fixtures.json). Ask for help opens
 // window.ddsHelp.open(question) from /ask-help.js (ask-r10); until that file exists the press opens
-// the "How do I…?" panel, which these tests check both ways.
+// the "How do I…?" panel, which these tests check both ways. The review of PR 715 added: search says
+// "Searching…" and chooses nothing until the records answer (M1), a search that couldn't run never says
+// "Nothing matches" (S1), Customers' Client portal tab is a studio's alone (S2), one helper script a page,
+// and a studio-only tab never shows on an owner's page, not even before the menu draws.
 
 const CLIENT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 const studio = (extra: Record<string, unknown> = {}) => ({ data: {
@@ -73,6 +76,24 @@ test.describe('The menu, grouped, with Ask for help (builder 799, 800)', () => {
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(btn).toBeFocused();   // back where it was asked from
+  });
+
+  test('pressed again, Ask for help fetches no second helper script: one a page (review of PR 715)', async ({ page }) => {
+    let fetched = 0;
+    // a file that isn't the helper yet (it defines no window.ddsHelp): each press used to add another script for it
+    await page.route('**/ask-help.js*', (route) => { fetched++; return route.fulfill({ contentType: 'application/javascript', body: '/* not the helper */' }); });
+    await installApp(page, { api: { ...API, '/portal/context': studio() } });
+    await page.goto('/settings.html');
+    const btn = page.locator(isPhone(page) ? '#dds-mbar-ask' : '#dds-ask');
+    const panel = page.getByRole('region', { name: 'Ask for help' });
+    for (let i = 0; i < 3; i++) {
+      await btn.click();
+      await expect(panel).toBeVisible();   // the panel answers each press
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+    }
+    await expect(page.locator('script[src^="/ask-help.js"]')).toHaveCount(1);
+    expect(fetched).toBe(1);
   });
 
   test('inside a client: Home and Customer details, never Overview or Record', async ({ page }) => {
@@ -161,12 +182,31 @@ test.describe('The menu, grouped, with Ask for help (builder 799, 800)', () => {
     if (!isPhone(page)) await expect(page.locator('.dds-nav .sec.active .lbl')).toHaveText('Customers');
   });
 
-  test('an owner’s Pipeline has no Prospects tab: finding studios to pitch is a studio’s', async ({ page }) => {
+  test('an owner’s Pipeline has no Prospects tab, nor their Customers a Client portal tab: those are a studio’s', async ({ page }) => {
     await installApp(page);   // a business owner running their own site
+    // review of PR 715: a studio-only tab is never drawn on an owner's page, not for one frame before the menu
+    // draws (it was, until shell.js took it away)
+    await page.addInitScript(() => {
+      const w = window as unknown as { __studioOnlySeen: boolean };
+      w.__studioOnlySeen = false;
+      const look = () => {
+        for (const t of Array.from(document.querySelectorAll('[data-studio-only]'))) if (t.getClientRects().length) w.__studioOnlySeen = true;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const seen = () => page.evaluate(() => (window as unknown as { __studioOnlySeen: boolean }).__studioOnlySeen);
     await page.goto('/pipeline.html');
     const tabs = page.getByRole('navigation', { name: 'Pipeline or prospects' });
     await expect(tabs.getByRole('link', { name: 'Pipeline' })).toBeVisible();
     await expect(tabs.getByRole('link', { name: 'Prospects' })).toBeHidden();
+    await settled(page);
+    expect(await seen()).toBe(false);
+    await page.goto('/customers.html');
+    await expect(page.getByRole('tab', { name: /^People/ })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Your clients’ portal' })).toBeHidden();
+    await settled(page);
+    expect(await seen()).toBe(false);
   });
 });
 
@@ -200,6 +240,47 @@ test.describe('Search answers everyday words, and ends with Ask for help (builde
     await input.press('Enter');
     await expect.poll(() => askedFor(page)).toBe('how do I send a holiday card to everyone');
     await expect(page.locator('.dds-palette')).toBeHidden();
+  });
+  // review of PR 715, M1: Enter used to hand a client's name, or their email, to the helper before their record answered
+  test('until the records answer it says Searching… and chooses nothing, so an early Enter asks nothing; then the record is first', async ({ page }) => {
+    await withAskHelper(page);
+    await installApp(page, { api: { ...API, '/portal/context': studio({ site_live: false }) } });
+    let answer: () => void = () => {};
+    const held = new Promise<void>((go) => { answer = go; });
+    await page.route('**/functions/v1/presence/crm/search**', async (route) => {
+      await held;
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { results: [{ kind: 'contact', group: 'people', label: 'Zed Quill', sub: 'Contact', href: '/crm.html?contact=c1&tab=details' }] } }) });
+    });
+    await page.goto('/settings.html');
+    await page.locator('#dds-search').click();
+    const input = page.locator('.dds-palette input'), pal = page.locator('.dds-palette');
+    await input.fill('zed@quill.example');
+    await expect(pal.locator('.none.wait')).toHaveText('Searching…');
+    await expect(pal.locator('.none:not(.wait)')).toHaveCount(0);
+    await expect(pal.locator('.res.ask')).toHaveAttribute('aria-selected', 'false');
+    await expect(pal.locator('.res.sel')).toHaveCount(0);
+    await input.press('Enter');
+    answer();
+    await expect(pal.locator('.res.sel .rl')).toHaveText('Zed Quill');
+    await expect(pal.locator('.none')).toHaveCount(0);
+    await expect(pal).toBeVisible();
+    expect(await askedFor(page)).toBeUndefined();
+  });
+  // review of PR 715, S1
+  test('a search that couldn’t run says only that: no “Nothing matches”, and Enter doesn’t ask', async ({ page }) => {
+    await withAskHelper(page);
+    await installApp(page, { api: { ...API, '/portal/context': studio({ site_live: false }) } });
+    await page.route('**/functions/v1/presence/crm/search**', (route) => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'read_failed' }) }));
+    await page.goto('/settings.html');
+    await page.locator('#dds-search').click();
+    const input = page.locator('.dds-palette input'), pal = page.locator('.dds-palette');
+    await input.fill('zed quill');
+    await expect(pal.locator('.pnote')).toContainText('We couldn’t search just now');
+    await expect(pal.locator('.none')).toHaveCount(0);
+    await expect(pal.locator('.res.ask')).toHaveAttribute('aria-selected', 'false');
+    await input.press('Enter');
+    await expect(pal).toBeVisible();
+    expect(await askedFor(page)).toBeUndefined();
   });
   test('Invite someone from search opens Create at its question', async ({ page }) => {
     const input = await open(page);

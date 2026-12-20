@@ -687,9 +687,10 @@ async function pSearchServer(){
   PSRCH={q,f:PFILTER,rows,total:tot,more:tot!=null?rows.length<tot:rows.length>=PPAGE};
   repaintPeople();
 }
-// builder item 799 (round ten, frame-r10): Client portal is a tab here, a page of its own beside the two in-page tabs
+// builder item 799 (round ten, frame-r10): Client portal is a tab here, a page of its own beside the two in-page tabs;
+// a studio's only (data-studio-only, shell.css), as Prospects is on Pipeline
 function tabsHtml(){
-  return `<div class="dds-ph-tabrow"><div class="dds-ph-tabs" role="tablist" aria-label="Customers or people"><button type="button" role="tab" id="tabCustomers" aria-selected="${TAB==='customers'?'true':'false'}">Customers</button><button type="button" role="tab" id="tabPeople" aria-selected="${TAB==='people'?'true':'false'}">People${peopleTabCount()}</button></div><nav class="dds-ph-tabs" aria-label="Your clients’ portal"><a href="/client-portal.html">Client portal</a></nav></div>`;
+  return `<div class="dds-ph-tabrow"><div class="dds-ph-tabs" role="tablist" aria-label="Customers or people"><button type="button" role="tab" id="tabCustomers" aria-selected="${TAB==='customers'?'true':'false'}">Customers</button><button type="button" role="tab" id="tabPeople" aria-selected="${TAB==='people'?'true':'false'}">People${peopleTabCount()}</button></div><nav class="dds-ph-tabs" aria-label="Your clients’ portal" data-studio-only><a href="/client-portal.html">Client portal</a></nav></div>`;
 }
 let PFILTER='all';
 function peopleChipsHtml(){

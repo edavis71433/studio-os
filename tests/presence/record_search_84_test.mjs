@@ -136,7 +136,8 @@ ok('helper: arrangeResults orders groups, caps them and shows a link once', (() 
   db.reset(world());
   await search('harbor');
   const reads = db.log.filter((c) => c.method === 'GET' && c.url.startsWith('/rest/v1/'));
-  const byIds = /^\/rest\/v1\/(clients|presence_sites|presence_identity|presence_agency_members|presence_agencies|presence_agency_clients|presence_relationship_notes|presence_sales_templates)\?/;
+  // presence_entitlements: the plan, by the studio's client id, for the menu's areas (review of PR 715, S3)
+  const byIds = /^\/rest\/v1\/(clients|presence_sites|presence_identity|presence_agency_members|presence_agencies|presence_agency_clients|presence_relationship_notes|presence_sales_templates|presence_entitlements)\?/;
   const stray = reads.filter((c) => !byIds.test(c.url) && !c.url.includes(`site_id=eq.${S}`));
   ok('every read of a studio table names this studio’s site', reads.length > 15 && stray.length === 0, stray.map((c) => c.url.slice(0, 100)).join(' | '));
   ok('a client’s notes are read only on this studio’s own clients’ sites', db.reads('presence_relationship_notes?').every((c) => c.url.includes(`site_id=in.(${HARBOR_SITE},${OTHER_SITE})`)));
