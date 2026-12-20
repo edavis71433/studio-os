@@ -66,6 +66,17 @@ const CAPS: Record<AgencyRole, Capability[]> = {
 
 export const can = (role: AgencyRole, cap: Capability): boolean => (CAPS[role] || []).includes(cap);
 
+/** Builder 783c (reports/people-access-plan-2026-12-13.md, 2.4): how much of the studio's home a studio role
+ *  reaches. 'full': the whole book, money and deals included (Owner, Admin, Account manager). 'website': the
+ *  studio's own website only (Content strategist, Designer, Developer). 'none': nothing of it for now
+ *  (Support, Read only; decision 1). An unknown role reaches nothing. Pure. */
+export type HomeReach = 'full' | 'website' | 'none';
+export function homeReach(role: AgencyRole | string | null | undefined): HomeReach {
+  if (role === 'owner' || role === 'admin' || role === 'account_manager') return 'full';
+  if (role === 'content_strategist' || role === 'designer' || role === 'developer') return 'website';
+  return 'none';
+}
+
 // ── Builder item 220: each studio role in one sentence ──────────────────────
 // What a person on the studio's own team sees, from the table above and lib/scope.ts
 // (only bulk_publish opens a client). `sees` is for the studio's Team card (settings.html

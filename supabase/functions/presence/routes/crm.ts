@@ -128,7 +128,7 @@ async function ownStudioMember(jwt: string, site: SiteRow) {
   if (!jwt) return null;
   try {
     const [m, mine] = await Promise.all([resolveAgencyMember(jwt).catch(() => null), resolveSite(jwt).catch(() => null)]);
-    return m && mine && String(mine.id) === String(site.id) ? m : null;
+    return m && (m.home_site_id ? m.home_site_id === String(site.id) && !!mine && String(mine.id) === String(site.id) : mine && String(mine.id) === String(site.id)) ? m : null;   // builder 783c: the studio's home
   } catch { return null; }
 }
 
@@ -332,6 +332,8 @@ export async function handleCrmMessages(req: Request, jwt: string, site: SiteRow
 //     site_id = that site already).
 interface RelScope { scoped: boolean; studioSiteId: string; customerClientId: string; customerSiteId: string; links: Array<{ project_id: string; agency_site_id: string }> }
 async function callerOwnSiteId(jwt: string, principal: Principal): Promise<string> {
+  // builder 783c: a studio member's book is the studio's home, on record; the guess only while it has none
+  try { const m = await resolveAgencyMember(jwt); if (m?.home_site_id) return m.home_site_id; } catch { /* the guess */ }
   try { const s = await resolveSite(jwt); if (s?.id) return String(s.id); } catch { /* try the seat */ }
   try { const m = await resolveMemberSite(principal as any); if (m?.site?.id) return String(m.site.id); } catch { /* none */ }
   return '';

@@ -14,7 +14,7 @@ import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_n
 const allRows = async (path: string, order: string): Promise<{ ok: boolean; json: unknown[] }> => { const r = await svcPages(path, order).catch(() => null); return r ? { ok: true, json: r.rows } : { ok: false, json: [] }; };
 import { draftChangesOnly } from '../lib/provenance.ts';
 import { noticeTier, stalePublishedNotices } from '../lib/inbox_feed.ts';
-import { can, agencySiteIds, STUDIO_ROLE_WORDS } from './auth.ts';
+import { can, agencySiteIds, STUDIO_ROLE_WORDS, homeReach } from './auth.ts';
 import { buildPortfolio, filterPortfolio, buildQueues, buildPatterns } from './portfolio.ts';
 import { planWords } from '../commerce/catalog.ts';   // builder item 426
 import { needsYouPayload, dealNoticeIds, staleDealNotices, snoozeUntil, SNOOZE_KEY_RE, SNOOZE_MAX_DAYS } from './needs_you.ts';
@@ -345,7 +345,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    hidden area keeps its page, its buttons elsewhere and its ⌘K entry. ──
   if (route === '/agency/nav' && (method === 'GET' || method === 'PUT')) {
     if (!can(member.role, method === 'GET' ? 'read' : 'manage_clients')) return forbid(cors);
-    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Your menu is kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     if (method === 'PUT') {
       let b: { hidden?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
@@ -368,7 +368,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    GET lists every client site with what the studio hears about it; PUT changes one. ──
   if (route === '/agency/notify' && method === 'GET') {
     if (!can(member.role, 'read')) return forbid(cors);
-    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Notifications are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     let stored: unknown;
     try { stored = await readReservedJsonOrThrow(own.id, RESERVED_NAMES.siteNotify); }
@@ -387,7 +387,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const siteId = decodeURIComponent(nm[1]).toLowerCase();
       const change = pickFlags(await body());
       if (!isSiteId(siteId) || !Object.keys(change).length) return json({ error: 'bad_request', message: 'Say which site, and turn on or off its notifications, the bell, email, or telling the client when their site is down.' }, 400, cors);
-      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
       if (!own) return json({ error: 'no_studio_site', message: 'Notifications are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
       const input = await sharedGather(member.agency_id, now);
       if (!input.links.some((l) => l.site_id === siteId && l.status === 'active')) return json({ error: 'not_found', message: 'That site isn’t one of your clients’.' }, 404, cors);
@@ -403,7 +403,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    PUT /agency/portal/clients/:site one client's. ──
   if (route === '/agency/portal' && method === 'GET') {
     if (!can(member.role, 'read')) return forbid(cors);
-    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Portal choices are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     let stored: unknown;
     try { stored = await readReservedJsonOrThrow(own.id, RESERVED_NAMES.portalSettings); }
@@ -421,7 +421,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const raw = await body();
     // builder item 350: the short name in the portal's address, its own write (presence_sites.portal_slug)
     if (raw && typeof raw === 'object' && 'slug' in (raw as Record<string, unknown>)) {
-      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
       if (!own) return json({ error: 'no_studio_site', message: 'Your portal’s address belongs to your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
       const want = String((raw as Record<string, unknown>).slug ?? '').trim();
       const slug = want ? cleanSlug(want) : '';
@@ -434,7 +434,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     }
     const change = pickStudioChange(raw);
     if (!Object.keys(change).length) return json({ error: 'bad_request', message: 'Say which part or card to show or hide, the welcome note, a way to sign in, your reply time, or the portal’s look.' }, 400, cors);
-    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Portal choices are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     const saved = await updateReservedJson(own.id, RESERVED_NAMES.portalSettings, (cur) => applyStudioChange(normalizePortal(cur), change), member.email);
     if (!saved) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
@@ -448,7 +448,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const siteId = decodeURIComponent(pm[1]).toLowerCase();
       const change = pickClientChange(await body());
       if (!isPortalSiteId(siteId) || !change) return json({ error: 'bad_request', message: 'Say which client, and which part to show or hide for them.' }, 400, cors);
-      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
       if (!own) return json({ error: 'no_studio_site', message: 'Portal choices are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
       const input = await sharedGather(member.agency_id, now);
       if (!input.links.some((l) => l.site_id === siteId && l.status === 'active')) return json({ error: 'not_found', message: 'That isn’t one of your clients.' }, 404, cors);
@@ -463,7 +463,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    daily limits, and the questions clients asked with the answers they got (agency/portal_ask.ts) ──
   if (route.startsWith('/agency/portal/ask')) {
     const r = await (await import('./portal_ask.ts')).handlePortalAskAgency(req, route, method, member, cors, now, {
-      ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal),
+      ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member),
       clients: async () => activeClientsOf(await sharedGather(member.agency_id, now)),
     });
     if (r) return r;
@@ -474,7 +474,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    (when they were invited and last in, Send a sign-in link). ──
   if (route === '/agency/portal/overview' && method === 'GET') {
     if (!can(member.role, 'read')) return forbid(cors);
-    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'The portal is kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     const [input, stored, brand, slug, homeStudio] = await Promise.all([
       sharedGather(member.agency_id, now),
@@ -537,7 +537,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!can(member.role, 'manage_clients')) return forbid(cors);
       const siteId = decodeURIComponent(lk[1]).toLowerCase();
       if (!isPortalSiteId(siteId)) return json({ error: 'bad_request', message: 'Say which site.' }, 400, cors);
-      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
       if (!own) return json({ error: 'no_studio_site', message: 'Projects are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
       const input = await sharedGather(member.agency_id, now);
       const mine = activeClientsOf(input).find((c) => c.site_id === siteId);
@@ -557,7 +557,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!can(member.role, 'manage_clients')) return forbid(cors);
       const siteId = decodeURIComponent(sm[1]).toLowerCase();
       if (!isPortalSiteId(siteId)) return json({ error: 'bad_request', message: 'Say which client.' }, 400, cors);
-      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
       if (!own) return json({ error: 'no_studio_site', message: 'Sign-in links go out from your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
       const input = await sharedGather(member.agency_id, now);
       const mine = activeClientsOf(input).find((c) => c.site_id === siteId);
@@ -578,7 +578,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    (Settings › Client portal). One page or one link at a time, applied to what's stored. ──
   if (route === '/agency/portal/pages' && method === 'GET') {
     if (!can(member.role, 'read')) return forbid(cors);
-    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+    const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Portal pages are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     const { normalizePages, MAX_PAGES, MAX_LINKS, MAX_ITEMS, TITLE_MAX, WORDS_MAX } = await import('../lib/portal_pages.ts');
     let stored: unknown;
@@ -596,7 +596,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const P = await import('../lib/portal_pages.ts');
       const id = decodeURIComponent(pm[2]).toLowerCase();
       if (!P.isId(id)) return json({ error: 'bad_request', message: 'Say which one.' }, 400, cors);
-      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal);
+      const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
       if (!own) return json({ error: 'no_studio_site', message: 'Portal pages are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
       let next: ReturnType<typeof P.normalizePages> | null = null;
       if (method === 'PUT') {
@@ -631,7 +631,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   // builder item 551: and the sites on the studio's plan, which the platform's owner may change
   {
     // builder item 647: counted on the studio's own clock, its own site's zone
-    const zoneOf = async () => { const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal); return own ? await studioZone(own.id) : ''; };
+    const zoneOf = async () => { const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member); return own ? await studioZone(own.id) : ''; };
     const r = await handleUsage(req, route, method, member, cors, now, principal.kind === 'staff', zoneOf);
     if (r) return r;
   }
@@ -680,14 +680,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 
   // ── builder list item 176: folders, tags and saved views on Sites ──
   {
-    const r = await handleSiteFolders(req, route, method, member, cors, { ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal) });
+    const r = await handleSiteFolders(req, route, method, member, cors, { ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member) });
     if (r) return r;
   }
 
   // ── the Sites and Domains pages, Pin and Duplicate (builder list items 43, 45, 52) ──
   {
     const r = await handleAgencySites(req, route, method, member, principal, cors, {
-      gather: sharedGather, ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal),
+      gather: sharedGather, ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member),
     });
     if (r) return r;
   }
@@ -696,7 +696,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   {
     const jwt = req.headers.get('x-dds-user-jwt') || '';
     const r = await handleClientTools(req, route, method, member, principal, cors, {
-      ownSite: () => ownSiteOf(jwt, principal),
+      ownSite: () => ownSiteOf(jwt, principal, member),
       needs: () => computeStudioNeeds(member, principal, jwt, now),
       gather: sharedGather,
     });
@@ -723,7 +723,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // sales item 231: the one count of customers and of sites (lib/studio_counts.ts), so Home says
     // the numbers Customers and Sites say; the archived read doesn't need them
     const counts = url.searchParams.get('archived') === 'true' ? null
-      : await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal).then((own) => readStudioCounts({ links: input.links, studioSiteId: own?.id || null })).catch(() => null);
+      : await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member).then((own) => readStudioCounts({ links: input.links, studioSiteId: own?.id || null })).catch(() => null);
     return json({ data: out, archived_site_ids: archivedSiteIds, ...(counts ? { counts } : {}) }, 200, cors);
   }
 
@@ -759,7 +759,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'read')) return forbid(cors);
     // sales item 206: the sites, their names and the enquiries, read side by side (agency/site_enquiries.ts),
     // not the whole portfolio gather first. Item 126: a site turned off sends none.
-    const quietOf = ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal).then(async (own) => new Set([...quietSites(await readNotify(own?.id))].map((x) => String(x).toLowerCase())));
+    const quietOf = ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member).then(async (own) => new Set([...quietSites(await readNotify(own?.id))].map((x) => String(x).toLowerCase())));
     const d = await readStudioSiteEnquiries(member.agency_id, quietOf).catch(() => null);
     if (!d) return json({ error: 'read_failed', message: 'Your customers’ enquiries couldn’t load just now. Try again in a moment.' }, 502, cors);
     return json({ data: d }, 200, cors);
@@ -786,7 +786,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const missing = r.status === 404 || /presence_needs_snoozes/.test(String(r.text || ''));
       return json({ error: missing ? 'unavailable' : 'write_failed', message: missing ? 'Snooze isn’t switched on yet — it needs one database step.' : 'That didn’t save — please try again.' }, missing ? 503 : 502, cors);
     }
-    forgetAgencyReads(member.agency_id); needsTotals.delete(member.agency_id);   // the next read (and the bell) recounts
+    forgetAgencyReads(member.agency_id); for (const k of [...needsTotals.keys()]) if (k.startsWith(member.agency_id + '|')) needsTotals.delete(k);   // the next read (and the bell) recounts
     return json({ data: { key, until } }, 200, cors);
   }
 
@@ -815,7 +815,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!mine) {
       const target = (await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`)).json?.[0];
       const jwt = req.headers.get('x-dds-user-jwt') || '';
-      const own = await ownSiteOf(jwt, principal);
+      const own = await ownSiteOf(jwt, principal, member);
       const ok = !!(target?.client_id && own?.id && await isCustomerOfStudio(own.id, String(target.client_id)));
       if (!ok) return json({ error: 'not_your_customer', message: 'You can add a site once its owner is your customer — set them up from Customers, or send them a request there.' }, 409, cors);
     }
@@ -983,14 +983,14 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    page). The list, save, rename and remove; adding one is a site route (it writes that
   //    site's draft). ──
   {
-    const r = await handleSavedPages(req, route, method, member, cors, { ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal) });
+    const r = await handleSavedPages(req, route, method, member, cors, { ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member) });
     if (r) return r;
   }
 
   // ── Builder list item 221: updates kept as templates by the studio, to start an update for
   //    any client on Send an update (the list, one whole, keep, rename and remove) ──
   {
-    const r = await handleUpdateTemplates(req, route, method, member, cors, { ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal) });
+    const r = await handleUpdateTemplates(req, route, method, member, cors, { ownSite: () => ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member) });
     if (r) return r;
   }
 
@@ -1340,7 +1340,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const m = route.match(/^\/agency\/clients\/([^/]+)\/two-step\/off$/);
     if (m && method === 'POST') {
       const { handleTwoStepOff } = await import('../routes/backup_codes.ts');
-      const own = member.role === 'owner' ? await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal).catch(() => null) : null;
+      const own = member.role === 'owner' ? await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member).catch(() => null) : null;
       return handleTwoStepOff(req, member, principal, decodeURIComponent(m[1]), own?.id || null, cors);
     }
   }
@@ -1370,9 +1370,12 @@ export const NEEDS_SHARE_MS = 2_000;
 export const NEEDS_KEEP_MS = 60_000;
 const needsTotals = new Map<string, { at: number; total: number }>();
 const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
+/** Builder 783c: a kept total is per studio and per reach, so the badge never counts rows a teammate's role
+ *  doesn't see (a Designer's Home has no money or deal rows). */
+const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}`;
 /** The kept total for a page boot — never computed here. Null when none is kept. */
-export function keptStudioNeedsTotal(agencyId: string): { total: number; fresh: boolean } | null {
-  const hit = needsTotals.get(agencyId);
+export function keptStudioNeedsTotal(agencyId: string, role?: AgencyRole | string | null): { total: number; fresh: boolean } | null {
+  const hit = needsTotals.get(needsKey(agencyId, role));
   if (!hit) return null;
   const age = Date.now() - hit.at;
   return age > NEEDS_TOTAL_KEEP_MS ? null : { total: hit.total, fresh: age < NEEDS_TOTAL_TTL_MS };
@@ -1386,7 +1389,7 @@ export function callerDay(v: unknown, nowIso = new Date().toISOString()): string
   return s;
 }
 export function computeStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, opts: { fresh?: boolean; today?: string } = {}) {
-  const key = `${member.agency_id}:${principal.userId || principal.email || ''}:${opts.today || ''}`;   // a different day is a different list
+  const key = `${member.agency_id}:${principal.userId || principal.email || ''}:${opts.today || ''}:${homeReach(member.role)}`;   // a different day is a different list; 783c: and a different reach
   const hit = needsRuns.get(key);
   if (!opts.fresh && hit && Date.now() - hit.at < NEEDS_KEEP_MS) return hit.p;
   if (opts.fresh) gathers.delete(member.agency_id);
@@ -1428,7 +1431,9 @@ function crashesForList(principal: Principal, now: string): Promise<number | nul
 async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, today?: string) {
     const hostingP = hostingForList(principal, now);   // side by side with the reads below
     const crashesP = crashesForList(principal, now);   // builder item 460: platform staff only, beside it
-    const [input, own] = await Promise.all([sharedGather(member.agency_id, now), ownSiteOf(jwt, principal)]);
+    // builder 783c (plan 2.7, 2): the studio's own rows (money, deals, requests, its Inbox) are for the roles that
+    // reach its whole book; the others get their clients' rows, as before
+    const [input, own] = await Promise.all([sharedGather(member.agency_id, now), homeReach(member.role) === 'full' ? ownSiteOf(jwt, principal, member) : Promise.resolve(null)]);
     // item 11: the studio site's own Inbox rows (the SAME builder the Inbox and the
     // bell read), so the list, the bell and the Inbox name one set of things
     const ownFeedP: Promise<any> = own ? buildPortalFeed(jwt, own, principal).catch(() => null) : Promise.resolve(null);
@@ -1523,7 +1528,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     });
     // partial = a slot could not be read (the list may be missing rows, never wrong ones); own_site=false = no studio site to read money/support/deals from
     const partial = !own || !recv || !ownFeed || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
-    needsTotals.set(member.agency_id, { at: Date.now(), total: Number(payload.total) || 0 });
+    needsTotals.set(needsKey(member.agency_id, member.role), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
     // have sent, so opening the bell is one call, not two feeds
     const update_notices = ownFeed ? (ownFeed.notices || []).filter((n: { tier?: string }) => n && n.tier === 'update') : [];
@@ -1558,9 +1563,18 @@ export function siteNews(notices: Array<{ id?: string; site_id: string; kind: st
 }
 const withClient = (href: string, siteId: string) => { const [p, h] = href.split('#'); return p + (p.includes('?') ? '&' : '?') + 'client=' + encodeURIComponent(siteId) + (h ? '#' + h : ''); };
 
-async function ownSiteOf(jwt: string, principal: Principal): Promise<SiteRow | null> {
+/** The studio's own site, where its settings and its book are kept: builder 783c, the studio's home on record
+ *  (member.home_site_id, 783b), the same site for every teammate, so the menu, folders and views, the
+ *  notification choices and the portal settings are the team's, not each person's. Only while a studio has no
+ *  home on record (before APPLY-0610, or no single site) does today's guess stand in: the caller's own site,
+ *  else their oldest seat. */
+async function ownSiteOf(jwt: string, principal: Principal, member?: AgencyMember | null): Promise<SiteRow | null> {
   if (!jwt) return null;
   try {
+    if (member?.home_site_id) {
+      const [home] = await loadSites([member.home_site_id]);
+      return home || null;
+    }
     const s = await resolveSite(jwt);
     if (s) return s;
     const { seatFilter } = await import('../lib/workspace.ts');   // builder items 389 + 397

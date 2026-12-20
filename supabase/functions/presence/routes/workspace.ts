@@ -313,7 +313,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   if (agencyMember && !scopedName && seesFull) {
     try {
       const { keptStudioNeedsTotal } = await import('../agency/routes.ts');
-      const kept = keptStudioNeedsTotal(String((agencyMember as any).agency_id || ''));
+      const kept = keptStudioNeedsTotal(String((agencyMember as any).agency_id || ''), String((agencyMember as any).role || ''));   // builder 783c: per reach
       attention_count = kept ? kept.total : null;
       attention_stale = !kept || !kept.fresh;
     } catch { /* keep the site count */ }

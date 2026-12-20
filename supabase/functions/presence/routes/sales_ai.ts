@@ -51,6 +51,8 @@ const say = (status: number, error: string, message: string, cors: Record<string
  *  inside a client, the studio's own (the same way the record finds the studio's book). */
 async function payerOf(jwt: string, site: SiteRow, principal: Principal): Promise<string> {
   if (!principal.scope) return String(site.id);
+  // builder 783c: inside a client, the studio's book is its home, on record; the guess only while it has none
+  try { const { resolveAgencyMember } = await import('../agency/auth.ts'); const m = await resolveAgencyMember(jwt); if (m?.home_site_id) return m.home_site_id; } catch { /* the guess */ }
   try { const s = await resolveSite(jwt); if (s?.id) return String(s.id); } catch { /* try the seat */ }
   try { const m = await resolveMemberSite(principal as any); if (m?.site?.id) return String(m.site.id); } catch { /* none */ }
   return '';
