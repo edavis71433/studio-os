@@ -105,6 +105,7 @@ const PROJECTS_API = {
   '/projects/p1/report': { data: { summary: { progress: { pct: 50, done: 1, total: 2 }, milestones: { complete: 1, total: 2 }, open_client_actions: 1, pending_approvals: 1, shared_files: 1 } } },
   '/projects/p1/messages': { data: [] },
   '/projects/p1/surveys': { data: [] },
+  '/projects/p1/asks': { data: [] },   // builder item 810: what was asked, as one list
   '/projects/p1/client-messages': GENERAL,
   '/support': { data: [] },
   '/support/g1': { data: {
@@ -130,7 +131,8 @@ test.describe('Projects, item 212', () => {
     await expect(page.locator('dialog#detail')).toHaveCount(0);
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     const heads = page.locator('#detailInner .rsec h3');
-    for (const name of ['Milestones', 'Tasks', 'Files', 'Approvals', 'Surveys', 'Messages', 'Support requests']) await expect(heads.filter({ hasText: name }).first()).toBeVisible();
+    // builder item 810: one progress list (steps, tasks and milestones) and one list of what was asked
+    for (const name of ['Progress', 'Asked of them', 'Files', 'Messages', 'Support requests']) await expect(heads.filter({ hasText: name }).first()).toBeVisible();
     await expect(page.locator('#genHead')).toHaveText('General messages from Acme Bakery');
     await page.locator('.crumbs .crumb').click();
     await expect(page.locator('#listWrap')).toBeVisible();
