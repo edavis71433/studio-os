@@ -1,0 +1,58 @@
+name: Load rehearsal (scratch database, by hand only)
+
+# Builder item 793: Studio OS with many sites and customers at once, rehearsed on a throwaway
+# database made on GitHub's machine for this run, never on production. One studio runs 50 client
+# websites and 500 customers with deals, invoices, to-dos, enquiries and client messages; then
+# Home, Needs you, Pipeline, Invoices and a client's page are timed as the pages ask, and the
+# 15-minute chores twice. scripts/load-rehearsal.sh says how; the report is the run's summary,
+# and its files are kept 30 days as an artifact of made-up data only.
+#
+# By hand only: Actions, Load rehearsal, Run workflow. It runs for about 15 to 25 minutes and is
+# never part of a pull request or a release. No repository secret, on purpose: the scratch
+# database's keys are its own and gone with the machine. tests/workflows/load_rehearsal_test.mjs
+# holds this file's shape in place.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sites:
+        description: "Client websites (1 to 200)"
+        default: "50"
+      customers:
+        description: "Customers, with their deals and invoices (1 to 5000)"
+        default: "500"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-rehearsal
+  cancel-in-progress: false
+
+env:
+  # The CLI version deploy.yml deploys with (tests/workflows/load_rehearsal_test.mjs keeps them equal).
+  SUPABASE_CLI_VERSION: "2.122.0"
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.9.1"
+      - name: A studio with 50 client websites and 500 customers, its pages and chores timed
+        env:
+          LOAD_SITES: ${{ inputs.sites }}
+          LOAD_CUSTOMERS: ${{ inputs.customers }}
+          LOAD_REPORT_DIR: ${{ runner.temp }}/load-rehearsal-report
+        run: bash scripts/load-rehearsal.sh
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: load-rehearsal-report
+          path: ${{ runner.temp }}/load-rehearsal-report
+          retention-days: 30
+          if-no-files-found: ignore
