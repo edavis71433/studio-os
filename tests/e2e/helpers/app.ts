@@ -192,6 +192,17 @@ const ONE_READ_PATHS: Record<string, string> = {
   reports: '/client/reports', pages: '/client/portal-pages', book: '/client/book?open=1',
 };
 
+/** Builder item 799: STUDIO_LEVEL_NAV is buildNav's own menu now, Sites and To-dos in it. Specs written against the
+ *  hand-kept copy add their own Sites (or To-dos) section to it; of two sections with one key the first is kept, so a
+ *  spec's own section, put in early, is the one drawn, as it was. */
+function oneSectionEach(body: Json): Json {
+  const data = body && (body as { data?: { nav?: unknown } }).data;
+  if (!data || !Array.isArray(data.nav)) return body;
+  const seen = new Set<string>();
+  const nav = (data.nav as Array<{ key?: string }>).filter((s) => { const k = String(s && s.key); if (seen.has(k)) return false; seen.add(k); return true; });
+  return nav.length === data.nav.length ? body : { ...body, data: { ...data, nav } };
+}
+
 /** Stub Supabase, seed the session, and mock the presence API. Call BEFORE goto. */
 export async function installApp(page: Page, opts: AppOptions = {}): Promise<void> {
   const session = opts.session === undefined ? OWNER_SESSION : opts.session;
@@ -263,6 +274,7 @@ export async function installApp(page: Page, opts: AppOptions = {}): Promise<voi
       const answer = fixtures[key];
       const sent = () => { try { return route.request().postDataJSON(); } catch { return null; } };
       let body = typeof answer === 'function' ? answer(sent()) : answer;
+      if (path === '/portal/context') body = oneSectionEach(body);
       // builder item 37: GET /site?with=… brings the editor's lists beside the site. The pretend
       // server brings none, so the page reads each list on its own, through whatever answers a
       // test set up for it; a test of the one read answers /site with its own `parts`.
