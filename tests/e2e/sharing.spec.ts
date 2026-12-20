@@ -404,9 +404,10 @@ test.describe('Sharing & access — the studio’s own site (builder 783a)', () 
   const SITES = { data: [{ site_id: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', name: 'Marlow’s Kitchen', domain: 'marlows.example' }, { site_id: 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb', name: 'Harbor Dental', address: 'https://harbor.example' }] };
   const HOME = (over: Record<string, unknown> = {}) => people({ data: [DANA], can_transfer: null, studio_home: { studio: 'Bright Studio', certain: true, can_change: true }, studio_home_checked: true, ...over });
   const WARN = 'A Co-owner or Staff here sees every client’s records: projects, messages, invoices and files.';
+  const HOME_ID = 'cccccccc-3333-4333-8333-cccccccccccc';
 
   test('an Owner finds the studio’s own site apart from the clients; its People sheet warns what a seat there sees, and offers no Reviewer and no handover', async ({ page }) => {
-    await installApp(page, { api: { '/portal/context': AGENCY, '/agency/me': { data: { agency: 'Bright Studio', role: 'owner' } }, '/agency/sites': SITES, '/portal/members': HOME() } });
+    await installApp(page, { api: { '/portal/context': AGENCY, '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', home: { site_id: HOME_ID, name: 'Bright Studio', mine: true, seat: null } } }, '/agency/sites': SITES, '/portal/members': HOME() } });
     const scoped: string[] = [];
     page.on('request', (r) => { if (/\/portal\/members$/.test(new URL(r.url()).pathname) && r.headers()['x-dds-scope-site']) scoped.push(r.url()); });
     await page.goto('/sharing.html');
@@ -427,6 +428,32 @@ test.describe('Sharing & access — the studio’s own site (builder 783a)', () 
     await expect(peopleCard(page).locator('input[name="pp-role"]')).toHaveCount(4);
     await expect(peopleCard(page).locator('input[name="pp-role"][value="client_reviewer"]')).toHaveCount(0);
     expect(scoped).toEqual([]);                                                                          // the studio's own site, never a client's
+  });
+
+  // builder 783b (review of PR 709, 4): a second Owner the studio's home doesn't open for sees no entry, not a dead end
+  test('a second Owner the home doesn’t open for gets no entry, and the page asks the server where the home is', async ({ page }) => {
+    const asked: string[] = [];
+    page.on('request', (r) => { const u = new URL(r.url()); if (/\/agency\/me$/.test(u.pathname)) asked.push(u.search); });
+    await installApp(page, { api: { '/portal/context': AGENCY, '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', home: { site_id: HOME_ID, name: 'Bright Studio', mine: false, seat: null } } }, '/agency/sites': SITES } });
+    await page.goto('/sharing.html');
+    await expect(page.getByRole('list', { name: 'Clients' }).getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByRole('list', { name: 'Your studio’s own site' })).toHaveCount(0);
+    expect(asked).toContain('?home=1');
+  });
+
+  test('a second Owner with a Co-owner seat there opens it as that business, and its People sheet warns the same', async ({ page }) => {
+    const scoped: string[] = [];
+    page.on('request', (r) => { if (/\/portal\/members$/.test(new URL(r.url()).pathname)) scoped.push(r.headers()['x-dds-scope-site'] || ''); });
+    const HELD = { data: { ...AGENCY.data, business: { site_id: HOME_ID, name: 'Bright Studio', role: 'business_owner', current: true }, businesses: [] } };
+    await installApp(page, { api: { '/portal/context': HELD, '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', home: { site_id: HOME_ID, name: 'Bright Studio', mine: false, seat: 'business_owner' } } }, '/agency/sites': SITES, '/portal/members': HOME() } });
+    await page.goto('/sharing.html');
+    const own = page.getByRole('list', { name: 'Your studio’s own site' });
+    await expect(own.getByRole('listitem')).toHaveAttribute('href', `/sharing.html?home=1&client=${HOME_ID}`);
+    await own.getByRole('listitem').click();
+    await expect(peopleCard(page).locator('[data-home-warn]')).toContainText(WARN);
+    await expect(page.locator('[data-surface]')).toHaveCount(0);                                         // the People sheet alone, no switches for clients
+    expect(scoped.length).toBeGreaterThan(0);
+    expect(scoped.every((h) => h === HOME_ID)).toBe(true);                                               // the home, opened through their seat
   });
 
   test('a teammate who isn’t an Owner gets no such entry', async ({ page }) => {

@@ -31,7 +31,13 @@
 // at every wake, 11 kB of it lib/broadcast.ts, leaving main 415 bytes under 5.35 MB; with this branch's two small
 // files the merged tree loads 5.352 MB in 387 files. The figure is 5.37 MB, 18 kB over. To bring it back down,
 // look first at whether lib/broadcast.ts can load when first needed.
-const MAX_COLD_START_BYTES = 5_370_000;
+// Dec 19, round ten (people-r10, builders 783b to 784b): main loads 5.359 MB; the branch loads 5.372 MB in 387 files.
+// What grew, about 13 kB at every wake: agency/auth.ts reads every membership once and picks the studio a tab asked
+// for (studioWant, studioMember, the last-used order), lib/who_asks.ts gives a teammate their seat on the studio's
+// home, index.ts checks x-dds-studio once, and _shared/auth.ts signs a teammate with no business in. The studio-home
+// code itself (lib/studio_home.ts: the home on record, the studio-only frame, the team list) loads when first
+// needed. The figure is 5.38 MB, 7.5 kB over what loads.
+const MAX_COLD_START_BYTES = 5_380_000;
 const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts'];
 
 const results = [];

@@ -109,7 +109,7 @@ const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/service
 const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
 const { handleImportPlan, handleImportBring } = lazyRoutes(() => import('./routes/site_import.ts'));   // builder item 535
 const { handleHostReads } = lazyRoutes(() => import('./routes/host_reads.ts'));   // builder item 374: who reads the site, from the host's own counts
-import { resolveAgencyMember } from './agency/auth.ts';
+import { resolveAgencyMember, studioWant, studioMember } from './agency/auth.ts';   // builder 784a
 import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
 import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
 import { handleScopedCommerce } from './routes/commerce_scoped.ts';
@@ -197,13 +197,34 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // 2. authentication (shared resolver; never throws)
   const principal = await resolvePrincipal(req, null);
 
+  // 2b. Builder 784a: which studio this request works in, chosen once here. The x-dds-studio header names one
+  //     of the caller's studios (each tab keeps its own), 'none' (the client portal), or nothing (the default:
+  //     their own studio, then the last one used, then the oldest). A studio they aren't an active member of,
+  //     or anything else, is refused: a wrong id never falls back to another studio. Every caller then asks
+  //     for the studio through agency/auth.ts studioMember(principal).
+  {
+    const want = studioWant(req.headers.get('x-dds-studio'));
+    const jwt = req.headers.get('x-dds-user-jwt') || '';
+    // review of PR 711 (M3): only a sign-in that is good gets here (an expired one is 'public', and meets the 401
+    // below); a read that failed throws ReadFailed, answered 502 read_failed, so the tab keeps its studio
+    if (want && jwt && (principal.kind === 'client' || principal.kind === 'staff')) {
+      if (want === 'bad') return json({ error: 'studio_denied', message: 'That studio couldn’t be opened.' }, 403, cors);
+      if (want !== 'none') {
+        const chosen = await resolveAgencyMember(jwt, want, { stopOnFail: true });
+        if (!chosen) return json({ error: 'studio_denied', message: 'You’re not on that studio’s team any more, so it can’t be opened. Your own opens instead.' }, 403, cors);
+        principal.studio = { agency_id: chosen.agency_id, member_id: chosen.member_id, role: chosen.role, home_site_id: chosen.home_site_id };
+      }
+      principal.studioWant = want;
+    }
+  }
+
   // ── M13: /agency routes — a third, explicitly-scoped principal. Members
   //    own no site; membership + role are resolved fail-closed and every
   //    operation inside is fenced to the agency's own linked sites. Staff
   //    and clients continue through the existing boundary untouched.
   if (route === '/agency' || route.startsWith('/agency/')) {
     const agencyJwt = req.headers.get('x-dds-user-jwt') || '';
-    const member = await resolveAgencyMember(agencyJwt);
+    const member = await studioMember({ jwt: agencyJwt, studioWant: principal.studioWant });   // builder 784a: the studio this tab works in
     if (!member) {
       // Distinguish "not signed in" (401 → the door) from "signed in, but this
       // account has no agency" (403 → honest copy) — a valid session must never
@@ -510,7 +531,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
 
   // ── AN-7: agency-scope Analytics — an agency member owns no site, so this is
   //    resolved from the JWT (portfolio rollup) BEFORE caller-site resolution.
-  if (route === '/analytics/portfolio' && method === 'GET') return handleAnalyticsPortfolio(jwt, cors);
+  if (route === '/analytics/portfolio' && method === 'GET') return handleAnalyticsPortfolio(jwt, cors, principal);
 
   // ── HELP-1: in-app "how do I…?" helper — product help grounded in our OWN help
   //    copy. Site-agnostic (every signed-in user gets it, even one who owns no
@@ -539,6 +560,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     route, method, requestId: principal.requestId,
     ip: hostIp(req), userAgent: req.headers.get('user-agent') || '',   // builder item 639: the address the host reports
   });
+  // Builder 783d: a teammate with no seat on the studio's home by their role (Content strategist, Designer,
+  // Developer, Support, Read only) and no business or seat of their own still gets a frame: the studio-only
+  // context (Home, Sites, Help), where the shell's minimal frame used to be. Everything else stays refused.
+  if (!answer.ok && answer.error === 'no_site' && route === '/portal/context' && method === 'GET' && principal.studioWant !== 'none') {
+    const mate = await studioMember(principal).catch(() => null);
+    if (mate) return (await import('./lib/studio_home.ts')).handleStudioOnlyContext(jwt, mate, cors);
+  }
   if (!answer.ok) return json({ error: answer.error, message: answer.message }, answer.status, cors);
   const { seat } = answer;
   const site: SiteRow = seat.site;
@@ -548,7 +576,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // membership query. Set only here, only after the scope was authorised.
   if (seat.scope) principal.scope = { ...seat.scope };
   // the seat as its row states it; `cleared` is this request's own (memberWriteGate)
-  if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };
+  if (seat.member && (principal.kind === 'client' || seat.member.via === 'studio')) principal.member = { ...seat.member };   // builder 783d: a home seat holds platform staff on a studio's team to their role too
   // review Dec 13 (01 #7): the editor tab's own name, kept with the draft changes it makes
   { const tab = editorTab(req.headers.get('x-dds-tab')); if (tab) principal.tab = tab; }
   seedEntitlement(principal, site.client_id, seat.ent);

@@ -639,7 +639,8 @@ const WRITE_HANDLERS = [
   ok('index: its refusal returns', /const refused = await memberWriteGate\(req, route, method, principal\.member, cors\);\s*if \(refused\) return refused;/.test(idx));
   // builder item 401: the seat is worked out in lib/who_asks.ts and stamped by index.ts
   const who = read('supabase/functions/presence/lib/who_asks.ts');
-  ok('index: a seat is stamped for a client caller alone, so staff and a scoped studio never meet the gate', idx.includes("if (principal.kind === 'client' && seat.member) principal.member = { ...seat.member };") && idx.split('principal.member =').length === 2 && who.includes("if (principal.kind === 'client') member = seated.member;"));
+  // builder 783d: and a seat on the studio's home by the team role, which holds platform staff on a studio's team to it
+  ok('index: a seat is stamped for a client caller, or a home seat by the team role, so other staff and a scoped studio never meet the gate', idx.includes("if (seat.member && (principal.kind === 'client' || seat.member.via === 'studio')) principal.member = { ...seat.member };") && idx.split('principal.member =').length === 2 && who.includes("if (principal.kind === 'client' || seated.member?.via === 'studio') member = seated.member;"));
   const beforeGate = idx.slice(idx.indexOf('async function route_'), at('if (principal.member && isWrite) {'));
   ok('index: the routes that run before the gate are the public, operator and account ones', ['/system', '/agency', '/commerce', '/admin', '/marketplace', '/push/subscribe', '/help/ask'].every((r) => beforeGate.includes(`'${r}`)));
 

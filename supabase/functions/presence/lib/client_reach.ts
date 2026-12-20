@@ -52,8 +52,10 @@ export async function clientReach(clientId: string | null | undefined): Promise<
 }
 
 /** The studio site that looks after a client site: the active service link first, else
- *  (item 267) the studio whose list the site is on, through that studio's owner's own site.
- *  Null when nobody looks after it. Never throws. */
+ *  (item 267) the studio whose list the site is on, through that studio's home. Builder 783b (item 788):
+ *  the home on record, else the one site its first owner owns for sure (lib/studio_home.ts); it was the
+ *  owner's oldest seat, which can be anyone's business they help at. Null when nobody looks after it, or
+ *  it can't be told. Never throws. */
 export async function studioSiteFor(siteId: string | null | undefined): Promise<string | null> {
   const id = String(siteId || '');
   if (!id) return null;
@@ -62,12 +64,8 @@ export async function studioSiteFor(siteId: string | null | undefined): Promise<
     if (link?.agency_site_id) return String(link.agency_site_id);
     const listed = rowsOf<{ agency_id?: string }>(await svc(`presence_agency_clients?site_id=eq.${id}&status=eq.active&select=agency_id&limit=1`))[0];
     if (!listed?.agency_id) return null;
-    const owner = rowsOf<{ user_id?: string | null; email?: string }>(await svc(`presence_agency_members?agency_id=eq.${listed.agency_id}&role=eq.owner&status=eq.active&select=user_id,email&order=created_at.asc&limit=1`))[0];
-    if (!owner) return null;
-    const { seatFilter } = await import('./workspace.ts');   // builder item 397: the address quoted in the filter
-    const or = seatFilter({ userId: owner.user_id || null, email: lower(owner.email) || null });
-    if (!or) return null;
-    const seat = rowsOf<{ site_id?: string }>(await svc(`presence_site_members?status=eq.active&${or}&select=site_id&order=created_at.asc&limit=1`))[0];
-    return seat?.site_id && String(seat.site_id) !== id ? String(seat.site_id) : null;
+    const { studioOwnSite } = await import('./studio_home.ts');
+    const own = await studioOwnSite(String(listed.agency_id));
+    return own.ok && own.certain && own.site && own.site.id !== id ? own.site.id : null;
   } catch { return null; }
 }

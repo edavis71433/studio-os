@@ -1207,22 +1207,23 @@ function spySections() {
 const ROLE_WORD = { owner: 'Owner', admin: 'Admin', account_manager: 'Account manager', content_strategist: 'Content strategist', designer: 'Designer', developer: 'Developer', support: 'Support', readonly: 'Read only' };
 // builder item 220: each studio role in one sentence, in the server's words (agency/auth.ts
 // STUDIO_ROLE_WORDS, kept the same by tests/presence/designer_role_test.mjs), with what it reaches:
-// opening a client (lib/scope.ts asks bulk_publish), the team and the brand (manage_members), the plan
+// opening a client (lib/scope.ts asks bulk_publish), the team and the brand (manage_members), the plan, and
+// builder 783f: the studio's own website and back office, its home (lib/site_roles.ts homeSeatRole, 783d)
 const STUDIO_ROLES = {
-  owner: { sees: 'Sees everything: every client, the team, the brand and your plan.', opens: 1, team: 1, plan: 1 },
-  admin: { sees: 'Opens every client and runs the team and the brand; only the owner sees your plan.', opens: 1, team: 1, plan: 0 },
-  account_manager: { sees: 'Opens every client to work on their site, records and messages, and publishes; can’t change the team or the brand.', opens: 1, team: 0, plan: 0 },
-  content_strategist: { sees: 'Sees your client list, notes and what’s waiting, and prepares changes for approval; can’t open a client.', opens: 0, team: 0, plan: 0 },
-  designer: { sees: 'Sees your client list and notes, and works only on the sites you add them to as Designer.', opens: 0, team: 0, plan: 0 },
-  developer: { sees: 'Sees your client list and notes, and prepares add-ons for approval; can’t open a client.', opens: 0, team: 0, plan: 0 },
-  support: { sees: 'Sees your client list and leaves notes; can’t open a client or change anything.', opens: 0, team: 0, plan: 0 },
-  readonly: { sees: 'Sees your client list and nothing else.', opens: 0, team: 0, plan: 0 },
+  owner: { sees: 'Sees everything: every client, the team, the brand and your plan.', opens: 1, team: 1, plan: 1, home: 1 },
+  admin: { sees: 'Opens every client and the studio’s own website and back office, and runs the team and the brand; only the owner sees your plan.', opens: 1, team: 1, plan: 0, home: 1 },
+  account_manager: { sees: 'Opens every client to work on their site, records and messages, and works in the studio’s own pipeline, customers, invoices and inbox; can’t delete there, or change the team or the brand.', opens: 1, team: 0, plan: 0, home: 1 },
+  content_strategist: { sees: 'Sees your client list, notes and what’s waiting, and prepares changes for approval; can’t open a client.', opens: 0, team: 0, plan: 0, home: 0 },
+  designer: { sees: 'Sees your client list and notes, and works only on the sites you add them to as Designer.', opens: 0, team: 0, plan: 0, home: 0 },
+  developer: { sees: 'Sees your client list and notes, and prepares add-ons for approval; can’t open a client.', opens: 0, team: 0, plan: 0, home: 0 },
+  support: { sees: 'Sees your client list and leaves notes; can’t open a client or change anything.', opens: 0, team: 0, plan: 0, home: 0 },
+  readonly: { sees: 'Sees your client list and nothing else.', opens: 0, team: 0, plan: 0, home: 0 },
 };
 function whoSeesHtml() {
   const mk = (on) => `<span class="mk${on ? ' y' : ''}" aria-label="${on ? 'Yes' : 'No'}">${on ? '✓' : '✕'}</span>`;
-  const rows = Object.keys(ROLE_WORD).map((k) => { const r = STUDIO_ROLES[k]; return `<tr data-role="${esc(k)}"><td><b>${esc(ROLE_WORD[k])}</b><span class="s">${esc(r.sees)}</span></td><td data-label="Opens a client">${mk(r.opens)}</td><td data-label="Team and brand">${mk(r.team)}</td><td data-label="Your plan">${mk(r.plan)}</td></tr>`; }).join('');
-  return '<h3 id="whoSeesHead">Who sees what</h3><table aria-labelledby="whoSeesHead"><thead><tr><th scope="col">Role</th><th scope="col">Opens a client</th><th scope="col">Team and brand</th><th scope="col">Your plan</th></tr></thead><tbody>' + rows + '</tbody></table>' +
-    '<p class="note">Inside a client, each person also holds whatever seat that client gave them; a Designer seat there means the website only.</p>';
+  const rows = Object.keys(ROLE_WORD).map((k) => { const r = STUDIO_ROLES[k]; return `<tr data-role="${esc(k)}"><td><b>${esc(ROLE_WORD[k])}</b><span class="s">${esc(r.sees)}</span></td><td data-label="Opens a client">${mk(r.opens)}</td><td data-label="Team and brand">${mk(r.team)}</td><td data-label="Studio’s own pages">${mk(r.home)}</td><td data-label="Your plan">${mk(r.plan)}</td></tr>`; }).join('');
+  return '<h3 id="whoSeesHead">Who sees what</h3><table aria-labelledby="whoSeesHead"><thead><tr><th scope="col">Role</th><th scope="col">Opens a client</th><th scope="col">Team and brand</th><th scope="col">Studio’s own pages</th><th scope="col">Your plan</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<p class="note">Inside a client, each person also holds whatever seat that client gave them; a Designer seat there means the website only. The studio’s own pages are its website and back office: Pipeline, Customers, Invoices and the Inbox.</p>';
 }
 function paintRolePick() {
   const box = $('rolePick'), sel = $('inv-role'); if (!box || !sel) return;

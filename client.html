@@ -977,7 +977,10 @@ sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_tok
 const FN_REGION='us-west-2';
 const PREVIEW_MSG='This is a preview: nothing is saved, sent or paid.';
 let PREVIEW_REFUSED=0;
-const H=()=>Object.assign({'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_KEY,'x-dds-user-jwt':TOKEN,'x-dds-scope-site':PREVIEW||(new URLSearchParams(location.search).get('client')||''),'x-region':FN_REGION},PREVIEW?{'x-dds-preview':'1'}:{});
+// builder 784a: a client's own portal works in no studio ('none'), so someone who is both a client and a teammate
+// sees their portal; a studio's preview of it goes out in the studio its tab works in (the shell's pin), or the default
+const studioPin=()=>{try{const v=sessionStorage.getItem('dds-studio')||'';return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)?v:'';}catch(_){return '';}};
+const H=()=>Object.assign({'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_KEY,'x-dds-user-jwt':TOKEN,'x-dds-studio':PREVIEW?studioPin():'none','x-dds-scope-site':PREVIEW||(new URLSearchParams(location.search).get('client')||''),'x-region':FN_REGION},PREVIEW?{'x-dds-preview':'1'}:{});
 // Nov 10 review (G3): no answer at all (no signal, aeroplane mode) used to THROW out
 // of here, so a button switched off before the call stayed grey for good and nothing
 // was said. No answer is now an ordinary failure (status 0, offline, a plain message),

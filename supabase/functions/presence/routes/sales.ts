@@ -14,7 +14,7 @@ import { mintSignInLink } from '../lib/workspace.ts';
 import { holdsSite } from '../lib/workspace.ts';   // sales item 293: is the one looking at a link the studio itself
 import { provisionForSignup, provisionCode, provisionWords } from '../commerce/provision.ts';   // Dec 19 2026: a failed provision names its step
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
-import { resolveAgencyMember } from '../agency/auth.ts';
+import { studioMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
 import { isCustomerOfStudio, claimPortfolioSite, requestConnection } from '../lib/connect_requests.ts';
 import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal, ownerReplyTo } from '../lib/service_bridge.ts';
@@ -4008,7 +4008,7 @@ export async function handleSalesDocumentLink(site: SiteRow, kind: DocKind, id: 
 // (an agency member) has a list, and an email whose site is already in it adds nothing.
 async function fullPlanFor(principal: Principal, email: string): Promise<{ used: number; limit: number | null } | null> {
   if (!principal.jwt) return null;
-  const am = await resolveAgencyMember(principal.jwt).catch(() => null);
+  const am = await studioMember(principal).catch(() => null);
   if (!am) return null;
   const list = await studioList(am.agency_id);
   if (!list) return null;
@@ -4329,7 +4329,7 @@ export async function recordExistingWebsite(
 async function linkAgencyPortfolio(principal: Principal, siteId: string | undefined, email: string): Promise<boolean> {
   try {
     if (!siteId || !principal.jwt) return false;
-    const am = await resolveAgencyMember(principal.jwt);
+    const am = await studioMember(principal);
     if (!am) return false;
     // Final pass (Nov 8, S1): insert-only. The old merge-duplicates upsert on the
     // site_id key moved a site another studio managed into this one's portfolio.
@@ -4518,7 +4518,7 @@ export async function ensureConnectContact(siteId: string, emailIn: string, name
 // owner to accept it in their own workspace (routes/connect_requests.ts).
 const NEEDS_ACCEPTANCE_LINE = 'They already have a Studio OS account, so they need to say yes first. They’ll see your request the next time they sign in.';
 async function askToConnect(site: SiteRow, principal: Principal, email: string, name: string): Promise<boolean> {
-  const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+  const am = principal.jwt ? await studioMember(principal).catch(() => null) : null;
   const ok = await requestConnection({ studioSiteId: site.id, agencyId: am?.agency_id || null, email, name, requestedBy: principal.email || principal.userId || '' });
   if (ok) {
     await ensureConnectContact(site.id, email, name).catch(() => null);   // they're in your contacts meanwhile

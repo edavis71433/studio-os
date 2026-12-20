@@ -459,7 +459,7 @@ async function route(token){
   try {
     var picked = pickedBusiness(token);
     var ask = function(scope){ return withTimeout(fetch(FN + "/presence/portal/context", {
-      headers: { "Content-Type":"application/json", "Authorization":"Bearer " + SUPABASE_KEY, "x-dds-user-jwt": token, "x-dds-scope-site": scope, "x-region": FN_REGION }
+      headers: { "Content-Type":"application/json", "Authorization":"Bearer " + SUPABASE_KEY, "x-dds-user-jwt": token, "x-dds-studio": "none", "x-dds-scope-site": scope, "x-region": FN_REGION }
     }), 9000); };
     var r = await ask(picked);
     if (picked && !r.ok) { picked = ''; r = await ask(''); }   // not one of theirs (any more): the usual landing

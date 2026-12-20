@@ -31,7 +31,7 @@ import { validEmail, attachOwnerLogin } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
 import { linkCustomerSite } from '../lib/service_bridge.ts';
-import { resolveAgencyMember, can, isActiveClient } from '../agency/auth.ts';
+import { can, isActiveClient, studioMember } from '../agency/auth.ts';
 import type { AgencyMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
@@ -163,7 +163,7 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   const portalState = pp ? pp.state : 'none';
   const person = people[0] || null;
   // the Trash: a website that went there (Delete customer, or Sites) says so on the profile
-  const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+  const am = await studioMember(principal).catch(() => null);
   const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
   return json({ data: {
     client_id: clientId,
@@ -268,7 +268,7 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
   let ws = await siteOfClient(clientId);
   if (ws && ws.edition !== 'monitor') return json({ error: 'has_website', message: 'They already have a website here. Open it from their profile.' }, 409, cors);
   if (ws && await elsewhereAddress(ws.id)) return json({ error: 'has_address', message: 'Their website’s address is already on file. Change it on their website page.' }, 409, cors);
-  const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+  const am = await studioMember(principal).catch(() => null);
   // builder item 615: their website, watched here, is a site on Sites, so it counts: a workspace made
   // only for their portal is checked against the plan the same as a new one
   const list = am ? await studioList(am.agency_id) : null;
@@ -319,7 +319,7 @@ export async function handleCustomerInvite(req: Request, site: SiteRow, principa
   // Builder item 615's follow-up: it is no website, so it is marked portal-only (0394): Sites leaves it
   // out, and it doesn't count against the plan's sites, so a full plan doesn't stop an invite.
   let ws = await siteOfClient(clientId);
-  const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+  const am = await studioMember(principal).catch(() => null);
   if (!ws) {
     const prov = await provisionForSignup({ clientId, businessName: String(client.name || person?.name || email), plan: 'business_os_only', patch: { status: 'active' } as any, actorEmail: principal.email });
     if (!prov.ok || !prov.siteId) return json({ error: prov.error || 'provision_incomplete', message: 'We couldn’t get their portal ready just now — please try again.' }, 502, cors);
@@ -365,7 +365,7 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   // the website to the Trash: only one this studio looks after, and only by someone who manages clients
   let am: AgencyMember | null = null;
   if (ws && choice === 'trash') {
-    am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+    am = await studioMember(principal).catch(() => null);
     if (!am || !(await isActiveClient(am.agency_id, ws.id))) return json({ error: 'not_on_sites', message: 'Their website isn’t on your Sites list, so it can’t go to your Trash. Choose to keep it.' }, 409, cors);
     if (!can(am.role, 'manage_clients')) return json({ error: 'forbidden', message: 'Only someone who looks after your clients’ sites can move one to the Trash. Choose to keep it.' }, 403, cors);
   }
@@ -447,7 +447,7 @@ export async function handleCustomerRestore(site: SiteRow, principal: Principal,
   }
   let siteOut: Record<string, unknown> | null = null;
   if (rec.site_to_trash && UUID_RE.test(String(rec.site_id || ''))) {
-    const am = principal.jwt ? await resolveAgencyMember(principal.jwt).catch(() => null) : null;
+    const am = await studioMember(principal).catch(() => null);
     if (am && can(am.role, 'manage_clients')) {
       const { restoreClientSite } = await import('../agency/sites.ts');
       const moved = await restoreClientSite(String(rec.site_id), am, principal, { id: site.id });

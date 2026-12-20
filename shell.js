@@ -2575,6 +2575,10 @@
     if (CTX && CTX.is_agency) rows += '<a class="row" href="/agency.html">Studio</a>' +
       // item 44: the Sites page in one click, from anywhere
       '<a class="row" href="/sites.html" id="dds-all-sites">All sites<span class="sub">Every website you look after</span></a>';
+    // builder 784b (people-r10): Switch studio, for someone on two or more studios' teams. A pick pins this tab to that
+    // studio (shell-kit.js ddsPickStudio sends it with every call), remembers it and opens its Home; other tabs keep theirs.
+    if (CTX && Array.isArray(CTX.studios) && CTX.studios.length > 1 && window.ddsPickStudio) rows += '<div class="dds-studio-head" style="padding:var(--dds-s2,8px) var(--dds-s4,16px) 2px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dds-soft,#8a8198)">Switch studio</div>' +
+      CTX.studios.map(function (st) { return '<a class="row" href="#" data-studio="' + esc(st.agency_id) + '"' + (st.current ? ' aria-current="true"' : '') + '>' + esc(st.name) + '<span class="sub">' + esc(st.role_words + (st.current ? ' · here now' : '')) + '</span></a>'; }).join('');
     // Item 96: the platform's health door, for staff only. It sat on the studio's
     // Home as "Platform: 3 areas need a look", staff wording on the owner's page.
     if (CTX && CTX.is_operator) rows += '<a class="row" href="/admin-health.html" id="dds-health-row">Health Center<span class="sub" id="dds-health-sub"></span></a>';
@@ -2603,6 +2607,7 @@
     if (viaKey) { var r0 = prof.querySelector('a.row'); if (r0) r0.focus(); }
     var hr = document.getElementById('dds-help-row');
     if (hr) hr.addEventListener('click', function (e) { e.preventDefault(); closeProfile(); toggleHelp(); });
+    [].forEach.call(prof.querySelectorAll('[data-studio]'), function (a) { a.addEventListener('click', function (e) { e.preventDefault(); if (a.getAttribute('aria-current') === 'true') { closeProfile(); return; } window.ddsPickStudio(a.getAttribute('data-studio'), ctxUid); }); });   // builder 784b
     if (document.getElementById('dds-health-row')) api('/admin/health-center').then(function (r) {
       var sub = document.getElementById('dds-health-sub'); if (!sub || !r.ok) return;
       var areas = (r.body && r.body.data && Array.isArray(r.body.data.areas)) ? r.body.data.areas : [];
