@@ -18,7 +18,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { clientReach } from '../lib/client_reach.ts';
-import { can, agencySiteIds } from './auth.ts';
+import { can, agencySiteIds, homeReach } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -275,12 +275,15 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
   const today = todayFrom(todayRaw, now), end = addDays(today, WEEK_DAYS - 1);
   let partial = false;
   const soft = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => { partial = true; return fallback; });
+  // review of PR 719, S7: the studio's own book (its money, deals and to-dos) is for the roles that reach it, as on
+  // Home (builder 783c); the studio's home is every teammate's own site now (783b), so the role decides here
+  const bookReach = homeReach(member.role) === 'full';
   const [needs, input, own] = await Promise.all([
     soft(deps.needs(), { rows: [], rest: [], snoozed: [] }),
     soft(deps.gather(member.agency_id, now), { links: [], clientNames: {} }),
-    soft(deps.ownSite(), null),
+    bookReach ? soft(deps.ownSite(), null) : Promise.resolve(null),
   ]);
-  if (!own) partial = true;
+  if (!own && bookReach) partial = true;
   const ids = (input.links || []).filter((l) => l.status === 'active').map((l) => l.site_id).filter((x) => UUID_RE.test(x));
   const read = (path: string) => soft(svc(path).then((r) => { if (!r.ok) partial = true; return r; }), null);
   const IN = `in.(${ids.join(',')})`;
@@ -291,7 +294,8 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
   const sales = own ? await import('../routes/sales.ts') : null;   // builder item 505: the sales code loads on first use, not at every wake
   const [recv, tasks, estQ, recQ, sitesQ, resQ, apptQ] = await Promise.all([
     own && sales ? soft(sales.loadReceivables(own, today), null) : Promise.resolve(null),
-    own && sales ? soft(sales.loadMyTasks(own.id, principal.userId || null), { all: [], partial: true, cut: false }) : Promise.resolve({ all: [], partial: false }),
+    // review of PR 719, S7: the reader's own to-dos, read as Home and To-dos read them (with a team, yours only)
+    own && sales ? soft(import('../lib/team_owner.ts').then(async (t) => sales.loadMyTasks(own.id, principal.userId || null, await t.teamOf(principal).catch(() => null))), { all: [], partial: true, cut: false }) : Promise.resolve({ all: [], partial: false }),
     own ? read(`presence_estimates?site_id=eq.${own.id}&status=eq.sent&deleted_at=is.null&expires_at=gte.${today}&expires_at=lt.${addDays(end, 1)}&select=id,deal_id,title,subtotal_cents,expires_at,status&limit=200`) : Promise.resolve(null),
     own ? read(`presence_recurring_invoices?site_id=eq.${own.id}&status=eq.active&deleted_at=is.null&next_on=gte.${today}&next_on=lte.${end}&select=id,deal_id,title,amount_cents,next_on,status&limit=200`) : Promise.resolve(null),
     ids.length ? read(`presence_sites?id=${IN}&select=id,client_id&limit=1000`) : Promise.resolve(null),

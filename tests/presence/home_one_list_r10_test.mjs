@@ -23,11 +23,12 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = () => {}; console.warn = () => {}; console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001', AGENCY = 'cccccccc-0000-4000-8000-000000000001';
+const ADMIN = 'aaaaaaaa-0000-4000-8000-000000000002', DESIGNER = 'aaaaaaaa-0000-4000-8000-000000000003';   // review S7: a teammate of each reach
 const SITE = '11111111-1111-4111-8111-111111111111', OWNER_CLIENT = 'c0000000-0000-4000-8000-000000000000';
 const hex = (n) => n.toString(16).padStart(12, '0');
 const id = (p, n) => `${p}-0000-4000-8000-${hex(n)}`;
 const ago = (min) => new Date(Date.parse(NOW) - min * 60_000).toISOString();
-const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' } }, ownSite: { 'jwt-owner': SITE } });
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' }, 'jwt-admin': { id: ADMIN, email: 'admin@studio.test' }, 'jwt-designer': { id: DESIGNER, email: 'pat@studio.test' } }, ownSite: { 'jwt-owner': SITE } });
 
 // four customers, each with a site of theirs and a project on the studio's site
 const CUST = [
@@ -224,6 +225,73 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
   db.reset(world({ presence_service_links: world().presence_service_links.map((l) => (l.customer_client_id === cc(4) ? { ...l, customer_site_id: null } : l)) })); A.forgetKeptNeeds?.();
   const bridged = (await call(`/agency/client-conversation?site=${cs(4)}`)).body?.data || {};
   ok('S3: a customer whose link names no site is found by the customer who owns the site', (bridged.rows || []).some((r) => r.client_id === cc(4)), JSON.stringify(bridged.rows));
+}
+
+// ═══ review of PR 719, S7: each person's own to-dos on Home; the studio's book only for the roles that reach it ═══
+{
+  const T2 = id('7a000000', 2), T3 = id('7a000000', 3);
+  const team = [
+    { id: 'm1', agency_id: AGENCY, email: 'owner@studio.test', user_id: ME, role: 'owner', status: 'active', created_at: ago(99999) },
+    { id: 'm2', agency_id: AGENCY, email: 'admin@studio.test', user_id: ADMIN, role: 'admin', status: 'active', created_at: ago(99998) },
+    { id: 'm3', agency_id: AGENCY, email: 'pat@studio.test', user_id: DESIGNER, role: 'designer', status: 'active', created_at: ago(99997) },
+  ];
+  const task = (tid, who, title) => ({ id: tid, site_id: SITE, deal_id: D3, contact_id: null, client_id: null, title, due_date: TODAY, status: 'open', assigned_to: who, deleted_at: null, created_at: ago(60 * 24) });
+  // the studio's home on record (builder 783b): since 711 it is every teammate's own site
+  const teamWorld = () => world({ presence_agencies: [{ ...world().presence_agencies[0], home_site_id: SITE }], presence_agency_members: team,
+    presence_deal_tasks: [world().presence_deal_tasks[0], task(T2, ADMIN, 'Send the photos to the printer'), task(T3, ADMIN, 'Book the shoot')] });
+  const as = (jwt, uid, email, role, mid) => ({ jwt, principal: { kind: 'client', userId: uid, email, jwt, requestId: 't' }, member: { ...member, member_id: mid, email, role, home_site_id: SITE } });
+  const OWNER = as('jwt-owner', ME, 'owner@studio.test', 'owner', 'm1'), ADM = as('jwt-admin', ADMIN, 'admin@studio.test', 'admin', 'm2'), PAT = as('jwt-designer', DESIGNER, 'pat@studio.test', 'designer', 'm3');
+  const callAs = (who, path) => quiet(async () => { const r = await A.handleAgency(new Request(`https://fn.test/functions/v1/presence${path}`, { headers: { 'x-dds-user-jwt': who.jwt } }), route(path), 'GET', who.member, who.principal, {}); return { status: r.status, body: await r.json().catch(() => null) }; });
+  const keysOf = (d) => rowsOf(d).map((r) => r.key);
+  db.reset(teamWorld()); A.forgetKeptNeeds?.();
+  const own = (await callAs(OWNER, `/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data || {};
+  const adm = (await callAs(ADM, `/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data || {};
+  ok('S7: the owner’s Home lists their own to-do, not the Admin’s', keysOf(own).includes(`task:${T1}`) && !keysOf(own).some((k) => k === `task:${T2}` || k === `task:${T3}`), JSON.stringify(keysOf(own)));
+  ok('S7: an Admin’s Home lists their own to-dos, read as To-dos reads them, and not the owner’s', keysOf(adm).includes(`task:${T2}`) && keysOf(adm).includes(`task:${T3}`) && !keysOf(adm).includes(`task:${T1}`), JSON.stringify(keysOf(adm)));
+  const kO = A.keptStudioNeedsTotal(AGENCY, 'owner', ME), kA = A.keptStudioNeedsTotal(AGENCY, 'admin', ADMIN);
+  ok('S7: each one’s bell keeps their own total', !!kO && !!kA && kO.total === own.total && kA.total === adm.total && kA.total !== kO.total, JSON.stringify([kO, own.total, kA, adm.total]));
+  db.log.length = 0;
+  const pat = (await callAs(PAT, `/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data || {};
+  const patReads = db.log.filter((l) => l.method === 'GET').map((l) => decodeURIComponent(l.url));
+  ok('S7: a Designer’s Home lists no to-dos and no deals, invoices or next jobs of the studio’s', !rowsOf(pat).some((r) => ['task', 'unsent', 'deal', 'money'].includes(r.kind) || /^(task|ptask|unsent|next):/.test(String(r.key))), JSON.stringify(keysOf(pat)));
+  // (lib/customer_names.ts reads which person each customer is from their deal, for every role, as on main: no deal's details)
+  const book = (u) => u.includes(SITE) && (/presence_(deal_tasks|tasks|invoices|proposals|contracts|estimates|recurring_invoices)\?/.test(u) || (/presence_deals\?/.test(u) && /select=[^&]*\b(title|stage|next_step|expected_value_cents)\b/.test(u)));
+  ok('S7: …and reads none of them (to-dos, deals, invoices) from the studio’s home', !patReads.some(book), JSON.stringify(patReads.filter(book)));
+  ok('S7: …and doesn’t say some of it couldn’t be checked when nothing it reads failed', pat.partial === false, JSON.stringify({ partial: pat.partial }));
+  db.log.length = 0;
+  const week = (await callAs(PAT, `/agency/week?today=${TODAY}`)).body?.data || {};
+  const weekReads = db.log.filter((l) => l.method === 'GET').map((l) => decodeURIComponent(l.url));
+  ok('S7: a Designer’s Plan my week reads none of the studio’s money, deals or to-dos (it read the home’s invoices and to-dos)', !weekReads.some(book), JSON.stringify(weekReads.filter(book)));
+  ok('S7: …and lists none of them', !(week.clients || []).some((c) => (c.items || []).some((it) => ['task', 'estimate', 'recurring', 'money', 'unsent', 'deal', 'invoice'].includes(String(it.kind)))), JSON.stringify((week.clients || []).flatMap((c) => (c.items || []).map((it) => it.key))));
+  const meO = (await callAs(OWNER, '/agency/me')).body?.data || {}, meP = (await callAs(PAT, '/agency/me')).body?.data || {};
+  ok('S7: /agency/me says how far each Home reaches, so To-dos says "on Home’s list" only where it is', meO.reach === 'full' && meP.reach === 'website', JSON.stringify([meO.reach, meP.reach]));
+}
+
+// ═══ round ten after 713: the rule's new jobs (they signed: a plan to set up, a deposit asked for), and its money first ═══
+{
+  const deal = (o) => ({ site_id: SITE, converted_client_id: null, converted_site_id: null, contact_id: null, next_step: null, next_step_at: null, deleted_at: null, assigned_to: null, expected_value_cents: 0, created_project_id: null, retainer: null, created_at: ago(60 * 24 * 20), updated_at: ago(60), ...o });
+  const DP = id('d0000000', 21), PP = id('9a000000', 21), KP = id('ac000000', 21);
+  const planOnly = { id: PP, site_id: SITE, deal_id: DP, status: 'accepted', line_items: [{ __meta__: { recurring: { label: 'Care', cents: 15000, every: 'month' } } }], decided_at: ago(60 * 24), deleted_at: null, created_at: ago(60 * 24 * 3) };
+  const over = (retainer) => ({ presence_deals: [...world().presence_deals, deal({ id: DP, title: 'Corner Shop care', stage: 'won', retainer })], presence_proposals: [planOnly],
+    presence_contracts: [{ id: KP, site_id: SITE, deal_id: DP, status: 'signed', body: 'The monthly plan starts when the site is live.', deleted_at: null, created_at: ago(60 * 24) }] });
+  const d = await needsOf(over(null));
+  const r = rowsOf(d).find((x) => x.key === `next:${DP}:deposit:retainer`);
+  ok('713: they signed a plan with no one-time price: Home says to set up their monthly plan, as the deal’s page does', r && r.what === 'they signed. Set up their monthly plan.' && r.verb === 'Set up the retainer', JSON.stringify(r || rowsOf(d).map((x) => x.key)));
+  const set = await needsOf(over({ status: 'pending' }));
+  ok('713: …and not once the retainer is set up (the deal’s retainer is read)', !rowsOf(set).some((x) => x.key === `next:${DP}:deposit:retainer`), JSON.stringify(rowsOf(set).map((x) => x.key)));
+  const DD = id('d0000000', 23), PD = id('9a000000', 23), KD = id('ac000000', 23);
+  const dep = await needsOf({ presence_deals: [...world().presence_deals, deal({ id: DD, title: 'Hilltop Inn website', stage: 'won', expected_value_cents: 300000 })],
+    presence_proposals: [{ id: PD, site_id: SITE, deal_id: DD, status: 'accepted', line_items: [{ label: 'Website', qty: 1, unit_cents: 300000 }], decided_at: ago(60 * 24), deleted_at: null, created_at: ago(60 * 24 * 3) }],
+    presence_contracts: [{ id: KD, site_id: SITE, deal_id: DD, status: 'signed', body: 'A deposit of half is due when this is signed.', deleted_at: null, created_at: ago(60 * 24) }] });
+  const dr = rowsOf(dep).find((x) => x.key === `next:${DD}:deposit:missing`);
+  ok('713: they signed an agreement that asks for a deposit and none is on the deal: Home says so (the agreement’s words are read)', dr && dr.verb === 'Request a deposit', JSON.stringify(dr || rowsOf(dep).map((x) => x.key)));
+  // a proposal out with them and an invoice written but not sent: the rule's job is the invoice, and Home has its own row for it
+  const DM = id('d0000000', 22), PM = id('9a000000', 22), IM = id('1e000000', 22);
+  const m = await needsOf({ presence_deals: [...world().presence_deals, deal({ id: DM, title: 'Pier Cafe website', stage: 'proposal', expected_value_cents: 90000 })],
+    presence_proposals: [{ id: PM, site_id: SITE, deal_id: DM, status: 'sent', line_items: [{ label: 'Website', qty: 1, unit_cents: 90000 }], expires_at: '2027-01-30', first_viewed_at: null, deleted_at: null, created_at: ago(60 * 24) }],
+    presence_invoices: [...world().presence_invoices, { id: IM, site_id: SITE, deal_id: DM, number: 21, title: 'Deposit', amount_cents: 45000, currency: 'usd', purpose: 'deposit', status: 'open', deleted_at: null, due_date: null, stripe_url: null, first_sent_at: null, link_gen: 0, processing_since: null, payment_for: null, recurring_id: null, send_on_due: false, created_at: ago(60) }] });
+  const keys = rowsOf(m).map((x) => x.key);
+  ok('713: an invoice the rule puts first is one row on Home, its own, not a second as the deal’s next job', keys.includes(`unsent:${IM}`) && !keys.some((k) => k.startsWith(`next:${DM}:`)), JSON.stringify(keys));
 }
 
 // ═══ 802: Finish setting up leaves the switches out ═══

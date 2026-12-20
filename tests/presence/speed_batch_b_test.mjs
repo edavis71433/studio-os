@@ -53,7 +53,7 @@ db.reset({
   const d = r.body?.data || {};
   ok('1: before any run the badge is "not known yet", and stale', r.status === 200 && d.attention_count === null && d.attention_stale === true, JSON.stringify({ c: d.attention_count, s: d.attention_stale }));
   ok('1: …and the boot never ran the portfolio gather', db.reads(`presence_agency_clients?agency_id=eq.${AG}`).length === 0);
-  ok('1: nothing is kept yet', AGR.keptStudioNeedsTotal(AG, owner.userId || owner.email) === null);   // round ten: kept per reader (their own to-dos are on it)
+  ok('1: nothing is kept yet', AGR.keptStudioNeedsTotal(AG, 'owner', owner.userId || owner.email) === null);   // round ten: kept per reach and per reader (their own to-dos are on it)
 }
 
 // ═══ 2. shared runs ═══
@@ -65,7 +65,7 @@ let total;
   total = Number(a.total);
   ok('2: two Needs-you runs that arrive together are one run', a === b && db.reads(`presence_agency_clients?agency_id=eq.${AG}`).length === 1, String(db.reads(`presence_agency_clients?agency_id=eq.${AG}`).length));
   ok('2: the list has the new enquiry', total >= 1, String(total));
-  const kept = AGR.keptStudioNeedsTotal(AG, owner.userId || owner.email);   // round ten: the reader's own total
+  const kept = AGR.keptStudioNeedsTotal(AG, 'owner', owner.userId || owner.email);   // round ten: the reader's own total
   ok('1: Needs you keeps its total, fresh', !!kept && kept.total === total && kept.fresh === true, JSON.stringify(kept));
   const r = await res(await WS.handlePortalContext('jwt-owner', studio, owner, cors));
   ok('1: the next boot shows that total, not stale', r.body?.data?.attention_count === total && r.body?.data?.attention_stale === false, JSON.stringify([r.body?.data?.attention_count, r.body?.data?.attention_stale]));

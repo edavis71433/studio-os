@@ -40,7 +40,8 @@
 // Dec 19, round ten (home-r10): Home's list builder (agency/needs_you.ts, 66 kB with round ten's rows) loads when
 // Home's list or a snooze is asked for; Sites and Health take three small date helpers from agency/needs_dates.ts.
 // 5.32 MB against main's 5.36 (0b479c62).
-// Dec 20, both in, with main at a0228610 (713, 716 and 711 merged): MEASURED_LATER.
+// Dec 20, both in, rebased on main a0228610 (711, 713 and 716 merged): 5.34 MB in 384 files, main 5.37 MB in 385. One figure,
+// 711's 5.38 MB, 40 kB over what loads.
 const MAX_COLD_START_BYTES = 5_380_000;
 const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
 

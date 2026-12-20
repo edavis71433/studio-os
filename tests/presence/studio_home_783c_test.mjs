@@ -63,7 +63,9 @@ const reset = () => { db.reset(world()); forgetAgencyMembers(); forgetWhoAsks();
 {
   reset();
   await call('jwt-owner', 'GET', '/agency/needs-you?fresh=1');
-  ok('3: with only the owner’s list worked out, a Designer’s page has no kept total to show (the badge is kept per reach)', !!keptStudioNeedsTotal(AG_A, 'owner') && keptStudioNeedsTotal(AG_A, 'designer') === null, JSON.stringify([keptStudioNeedsTotal(AG_A, 'owner'), keptStudioNeedsTotal(AG_A, 'designer')]));
+  // round ten (home-r10): the kept total is per reader too (their own to-dos are on it), so each is asked for with the reader;
+  // the owner's own reader asked at a Designer's reach still has nothing
+  ok('3: with only the owner’s list worked out, a Designer’s page has no kept total to show (the badge is kept per reach)', !!keptStudioNeedsTotal(AG_A, 'owner', uid(1)) && keptStudioNeedsTotal(AG_A, 'designer', uid(3)) === null && keptStudioNeedsTotal(AG_A, 'designer', uid(1)) === null, JSON.stringify([keptStudioNeedsTotal(AG_A, 'owner', uid(1)), keptStudioNeedsTotal(AG_A, 'designer', uid(3))]));
   const seen = () => db.log.filter((c) => c.method === 'GET').map((c) => decodeURIComponent(c.url));
   db.log.length = 0;
   const pat = await call('jwt-pat', 'GET', '/agency/needs-you?fresh=1');
@@ -76,7 +78,7 @@ const reset = () => { db.reset(world()); forgetAgencyMembers(); forgetWhoAsks();
   db.log.length = 0;
   const admin = await call('jwt-admin', 'GET', '/agency/needs-you?fresh=1');
   ok('6: …and so does an Admin’s, from the same home', admin.status === 200 && seen().some((u) => u.startsWith('/rest/v1/presence_deals?') && u.includes(HOME_A)), JSON.stringify(seen().filter((u) => /presence_deals/.test(u))));
-  const kOwner = keptStudioNeedsTotal(AG_A, 'owner'), kDesigner = keptStudioNeedsTotal(AG_A, 'designer');
+  const kOwner = keptStudioNeedsTotal(AG_A, 'owner', uid(1)), kDesigner = keptStudioNeedsTotal(AG_A, 'designer', uid(3));
   ok('7: each reach keeps its own total: the Designer’s counts no deal of the studio’s', !!kOwner && !!kDesigner && kDesigner.total < kOwner.total, JSON.stringify([kOwner, kDesigner]));
 }
 

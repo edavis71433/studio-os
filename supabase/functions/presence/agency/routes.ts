@@ -324,7 +324,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const home = q.get('home') === '1' ? await import('../lib/studio_home.ts').then((m) => m.homeFor(member, req.headers.get('x-dds-user-jwt') || '', principal)).catch(() => null) : undefined;
     // builder 784a: ?studios=1 adds the studios this person works in, for Switch studio (two or more; else [])
     const studios = q.get('studios') === '1' ? await import('../lib/studio_home.ts').then((m) => m.studiosOf(req.headers.get('x-dds-user-jwt') || '', member.agency_id)).catch(() => []) : undefined;
-    return json({ data: { agency: member.agency_name, agency_id: member.agency_id, role: member.role, plan: member.plan, branding: member.branding, email: member.email, member_id: member.member_id, ...(home !== undefined ? { home } : {}), ...(studios !== undefined ? { studios } : {}) } }, 200, cors);
+    // review of PR 719, S7: `reach` (783c), so a page says "on Home's list" only where Home lists it
+    return json({ data: { agency: member.agency_name, agency_id: member.agency_id, role: member.role, reach: homeReach(member.role), plan: member.plan, branding: member.branding, email: member.email, member_id: member.member_id, ...(home !== undefined ? { home } : {}), ...(studios !== undefined ? { studios } : {}) } }, 200, cors);
   }
 
   // ── item 54: the menu areas this studio hides (Settings › Your menu). Kept once per
@@ -1408,11 +1409,15 @@ export async function readUnsentInvoices(siteId: string): Promise<{ rows: Array<
  *  something that happened is a row on Home: a proposal written and not sent, declined or run out, an agreement to
  *  write or send, building to start once they signed or paid (within a month, or with a signature). Writing the
  *  first proposal for every lead stays on Pipeline. Null when it can't be read: the deal notices stand in, as before. */
-export const NEXT_JOB_KEYS: ReadonlySet<string> = new Set(['proposal:send', 'proposal:declined', 'proposal:expired', 'agreement:write', 'agreement:send', 'agreement:remake', 'build:start']);
+// Round ten, after 713: the rule's money jobs (an invoice overdue or not sent, `<step>:overdue:<id>`, `<step>:unsent:<id>`)
+// stay off this list: Home has its own row for each invoice. They signed and a plan or a deposit is the studio's move:
+// deposit:retainer and deposit:missing are on it.
+export const NEXT_JOB_KEYS: ReadonlySet<string> = new Set(['proposal:send', 'proposal:declined', 'proposal:expired', 'agreement:write', 'agreement:send', 'agreement:remake', 'deposit:retainer', 'deposit:missing', 'build:start']);
 export async function readNextJobs(siteId: string, today: string, nowIso: string): Promise<Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; verb: string; href: string; at: string | null }> | null> {
   try {
-    const [{ readAll }, { nextStep, nextHref }, { agreementWaitsFor }, { invoiceNotSent: notSent }] = await Promise.all([import('../lib/db.ts'), import('../lib/next_step.ts'), import('../routes/sales.ts'), import('../lib/money_state.ts')]);
-    const deals = (await readAll<any>(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&converted_client_id=is.null&stage=in.(lead,qualified,proposal,contract,won)&select=id,title,stage,expected_value_cents,converted_client_id,created_project_id,contact_id,updated_at`, { order: 'updated_at.desc', what: 'deals' })).rows;
+    const [{ readAll }, { nextStep, nextHref }, { agreementWaitsFor }, { invoiceNotSent: notSent }, { proposalTotals, acceptedValueCents }, { linesWithPlan }] = await Promise.all([import('../lib/db.ts'), import('../lib/next_step.ts'), import('../routes/sales.ts'), import('../lib/money_state.ts'), import('../lib/sales_lifecycle.ts'), import('../lib/proposal_page.ts')]);
+    // the retainer rides on the deal: a plan already set up is no job (the rule's retainerSet)
+    const deals = (await readAll<any>(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&converted_client_id=is.null&stage=in.(lead,qualified,proposal,contract,won)&select=id,title,stage,expected_value_cents,converted_client_id,created_project_id,contact_id,retainer,updated_at`, { order: 'updated_at.desc', what: 'deals' })).rows;
     const ids = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
     if (!ids.length) return [];
     const chunks: string[][] = [];
@@ -1422,14 +1427,21 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
     const [props, cons, invs] = await Promise.all([
       byDeal('presence_proposals', 'id,deal_id,status,line_items,expires_at,first_viewed_at,decided_at,page,created_at,deleted_at'),
       byDeal('presence_contracts', 'id,deal_id,status,created_at,deleted_at'),
-      byDeal('presence_invoices', 'id,deal_id,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at'),
+      byDeal('presence_invoices', 'id,deal_id,number,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at'),
     ]);
+    // a signed agreement's words say whether it asks for a deposit (the rule's deposit:missing): read for the signed ones only
+    const signedIds = [...cons.values()].flat().filter((k) => k.status === 'signed').map((k) => String(k.id)).filter((x) => UUID_RE.test(x));
+    const bodyOf = new Map<string, string>();
+    for (let k = 0; k < signedIds.length; k += 150) for (const r of (await readAll<any>(`presence_contracts?site_id=eq.${siteId}&id=in.(${signedIds.slice(k, k + 150).join(',')})&select=id,body`, { order: 'id.asc', what: 'presence_contracts' })).rows) bodyOf.set(String(r.id), String(r.body || ''));
     const monthAgo = new Date(Date.parse(nowIso) - 30 * 86_400_000).toISOString();
     const out: Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; verb: string; href: string; at: string | null }> = [];
     for (const d of deals) {
       const id = String(d.id), p = props.get(id) || [], c = cons.get(id) || [];
-      const step = nextStep({ deal: d, proposals: p, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k)),
-        invoices: (invs.get(id) || []).map((v) => ({ ...v, not_sent: notSent(v) })), today });
+      // the plan a proposal set and its total, as the deal's own read gives them (routes/sales.ts)
+      const props2 = p.map((x) => { const li = linesWithPlan(x); return { ...x, line_items: li, total_cents: proposalTotals(li).total_cents, plan: acceptedValueCents(li).plan }; });
+      // care_active null: not read here, so the rule never says "set up monthly care" from it; a null job is no row
+      const step = nextStep({ deal: d, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: bodyOf.get(String(k.id)) ?? '' } : k)),
+        invoices: (invs.get(id) || []).map((v) => ({ ...v, not_sent: notSent(v) })), care_active: null, today });
       if (!step || step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)) continue;
       if (step.key === 'build:start' && !c.some((k) => k.status === 'signed') && String(d.updated_at || '') < monthAgo) continue;   // an old win never made a customer stays on Pipeline
       out.push({ deal_id: id, deal_title: String(d.title || ''), contact_id: d.contact_id ? String(d.contact_id) : null, key: step.key, title: step.title, verb: step.button?.label || 'Open', href: nextHref({ deal: d }), at: d.updated_at ? String(d.updated_at) : null });
@@ -1631,8 +1643,11 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     });
     // partial = a slot could not be read (the list may be missing rows, never wrong ones); own_site=false = no studio site to read money/support/deals from
     // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was
-    // read and the owners' deals read: each says the list may be missing something ("couldn't be checked")
-    const partial = !own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || ownerDealsFailed || !!ownFeed?.conversations_partial || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
+    // read and the owners' deals read: each says the list may be missing something ("couldn't be checked").
+    // S7: the studio's own rows (its book, and the reader's to-dos there) are read for the roles that reach it; a
+    // Designer's Home never reads them, so their not being read is no gap in it.
+    const bookReach = homeReach(member.role) === 'full';
+    const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
     needsTotals.set(needsKey(member.agency_id, member.role, principal.userId || principal.email || ''), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach; 806: and per reader
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
     // have sent, so opening the bell is one call, not two feeds
