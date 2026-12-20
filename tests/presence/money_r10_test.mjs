@@ -422,6 +422,25 @@ const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222
   ok('811: …and ticked, it is as before', made2.status >= 200 && made2.status < 300 && !!inv2 && !inv2.late_fee_waived_at, JSON.stringify({ status: made2.status, body: made2.body }));
 }
 
+// ═══ 329 · the client's portal: a proposal's true total, and its plan ═══
+{
+  const CD = await import(`${P}/routes/client_delivery.ts`);
+  const CUST = '22222222-2222-4222-8222-22222222222c', CSITE = '11111111-1111-4111-8111-11111111111c';
+  const P2 = '66666666-6666-4666-8666-666666666663';
+  seed({
+    deal: { converted_client_id: CUST, stage: 'won' },
+    proposals: [
+      pageProp({ status: 'accepted', decided_at: '2026-12-14T15:09:00Z', line_items: [{ __meta__: { recurring: CARE } }] }),
+      { id: P2, site_id: STUDIO.id, deal_id: DEAL, title: 'Logo', line_items: [{ label: 'Logo', qty: 1, unit_cents: 100000 }, { __meta__: { discount: { mode: 'percent', value: 10 } } }], subtotal_cents: 100000, status: 'sent', version: 1, created_at: '2026-12-15T00:00:00Z', deleted_at: null, page: null },
+    ],
+  });
+  const r = await res(await CD.handleClientDocuments(req('GET', '/client/documents'), { id: CSITE, client_id: CUST, status: 'live', edition: 'presence' }, owner, cors));
+  const docs = r.body?.data?.documents || [];
+  const plan = docs.find((d) => d.id === PROP), logo = docs.find((d) => d.id === P2);
+  ok('329: the client’s portal gives a $19.99 a month proposal its plan (it read $0, so nothing)', r.status === 200 && JSON.stringify(plan?.plan) === JSON.stringify({ cents: 1999, every: 'month' }), JSON.stringify(plan));
+  ok('329: …and a proposal’s amount is its total after the discount (it read the stored subtotal)', logo?.amount === 900 && logo?.plan === null, JSON.stringify(logo));
+}
+
 restoreClock();
 const failed = results.filter((x) => !x.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
