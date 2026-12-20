@@ -2167,7 +2167,7 @@
     if (window.ddsCreate && window.ddsCreate.isOpen()) window.ddsCreate.close();
     closeAllLayers();   // the palette is the front-most layer — no stacking under it
     if (!pal) {
-      pal = el('<div class="dds-palette"><div class="box" role="dialog" aria-modal="true" aria-label="Search Studio OS"><div class="inrow">' + icon('search', 'pic') + '<input placeholder="Search people, websites, deals, messages…" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="dds-pal-list" aria-autocomplete="list"><button type="button" class="pclose">Cancel</button></div><div class="results" id="dds-pal-list" role="listbox" aria-label="Results"></div><p class="hint" aria-hidden="true"></p></div></div>');
+      pal = el('<div class="dds-palette"><div class="box" role="dialog" aria-modal="true" aria-label="Search Studio OS"><div class="inrow">' + icon('search', 'pic') + '<input placeholder="Search people, websites, deals, messages…" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="dds-pal-list" aria-autocomplete="list"><button type="button" class="pclose">Cancel</button></div><div class="pstat"></div><div class="results" id="dds-pal-list" role="listbox" aria-label="Results"></div><p class="hint" aria-hidden="true"></p></div></div>');
       document.body.appendChild(pal);
       pal.addEventListener('click', function (e) {
         if (e.target === pal) return closePalette();
@@ -2297,6 +2297,7 @@
     // unchosen, so Enter never hands what was typed (a client's name, their email) to the helper before their record could
     var reading = qq.length >= 2 && (hasFiles() || hasCrm());
     box.innerHTML = (qq && !places.length ? (reading ? palWait() : palNone(q)) : '') + placesHtml + (asks ? palAsk(q, !places.length, !places.length && !reading) : '');
+    var stat = pal.querySelector('.pstat'); if (stat) stat.innerHTML = '';
     var inp0 = pal.querySelector('input'), sel0 = box.querySelector('.res.sel'); if (inp0) inp0.setAttribute('aria-activedescendant', sel0 ? sel0.id : '');
     palHint();
     // ── Records + Files: global search across CRM records (GET /crm/search) AND
@@ -2315,7 +2316,8 @@
         var crm = res[0], files = res[1];
         var recs = crm.results || [];
         var cur = pal.querySelector('.results'); if (!cur) return;
-        // a search that couldn't run says so, above whatever places still match
+        // a search that couldn't run says so, above whatever places still match: just above the list, since a
+        // results list holds only its groups and rows (review of PR 715)
         var note = crm.failed ? '<div class="pnote" role="status">' + icon('overview', 'pic') + '<span>We couldn\u2019t search just now. Try again in a moment.</span></div>' : '';
         if (!recs.length && !files.length && !note && !crm.partial && places.length) return;   // the places and Ask for help are drawn already
         var byGroup = {};
@@ -2326,7 +2328,8 @@
         var found = palGroups(order.map(function (k) { return [k, byGroup[k] || []]; }), q);
         // review of PR 715 (S1): a search that couldn't run says only that, never "Nothing matches"; Ask is chosen for
         // Enter only when the whole search answered and found nothing
-        cur.innerHTML = note + (found ? found : crm.failed ? '' : palNone(q))
+        if (stat) stat.innerHTML = note;
+        cur.innerHTML = (found ? found : crm.failed ? '' : palNone(q))
           + (crm.partial ? '<p class="pnote quiet">Some places couldn\u2019t be searched just now.</p>' : '')
           + (askShown() ? palAsk(q, !found, !found && !crm.failed && !crm.partial) : '');
         var inpF = pal.querySelector('input'); var firstSel = cur.querySelector('.res.sel');

@@ -278,6 +278,9 @@ test.describe('Search answers everyday words, and ends with Ask for help (builde
     await expect(pal.locator('.pnote')).toContainText('We couldn’t search just now');
     await expect(pal.locator('.none')).toHaveCount(0);
     await expect(pal.locator('.res.ask')).toHaveAttribute('aria-selected', 'false');
+    // the note is said just above the results list, which may hold only its groups and rows
+    const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).include('.dds-palette').analyze();
+    expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious').map((v) => v.id)).toEqual([]);
     await input.press('Enter');
     await expect(pal).toBeVisible();
     expect(await askedFor(page)).toBeUndefined();
