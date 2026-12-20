@@ -30,6 +30,33 @@ export interface ProvisionResult {
   netlifyUrl?: string | null;
   created?: boolean;   // true only when THIS run created the site row (benchmark 12: the example-data seed keys on it)
   error?: string;
+  /** Dec 19 2026: the outside service's answer at a hosting step (Netlify's HTTP status; 0: no answer at all) */
+  status?: number;
+}
+
+// ── Dec 19 2026: a failed provision says where it stopped ─────────────────────
+// + New site failed five times on the live app with "We created the account but hit a snag provisioning
+// the workspace", and nothing said which step stopped it or what Netlify answered: every caller dropped the
+// step for one word. Now each failure logs one line naming the step and, at a Netlify step, Netlify's
+// status code ("hosting_create_failed 401"), and the result carries the status beside the step's name,
+// which stays as it was for the callers that read it.
+function failed(step: string, status?: number, detail?: string, clientId?: string): ProvisionResult {
+  const code = provisionCode({ error: step, status });
+  console.error(`[provision] a new workspace stopped at ${code}${clientId ? ` for client ${clientId}` : ''}${detail ? `: ${String(detail).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
+  return { ok: false, error: step, ...(typeof status === 'number' ? { status } : {}) };
+}
+/** The step that stopped, with the outside service's status when it answered: "hosting_create_failed 401". Pure. */
+export function provisionCode(r: Pick<ProvisionResult, 'error' | 'status'>): string {
+  const step = r.error || 'provision_incomplete';
+  return typeof r.status === 'number' && r.status > 0 ? `${step} ${r.status}` : step;
+}
+/** The sentence a person reads for it, plain, no codes. Pure. */
+export function provisionWords(r: Pick<ProvisionResult, 'error'>): string {
+  const step = String(r.error || '');
+  if (step === 'hosting_unconfigured') return 'The account was created but hosting isn’t available in this environment.';
+  if (step.startsWith('hosting_')) return 'We couldn’t set up its hosting at Netlify just now, so nothing was made. Try again in a few minutes. If it keeps happening, the Netlify connection needs a look.';
+  if (step === 'entitlement_failed' || step === 'site_create_failed' || step === 'site_deleting') return 'We couldn’t save the new site just now, so nothing was made. Try again in a moment.';
+  return 'We created the account but hit a snag provisioning the workspace.';
 }
 
 function systemPrincipal(email: string | null): Principal {
@@ -74,13 +101,13 @@ export async function provisionForSignup(opts: {
 
   // 1) entitlement (plan + billing) — the gate the whole platform reads
   if (!(await upsertEntitlement(clientId, plan, patch))) {
-    return { ok: false, error: 'entitlement_failed' };
+    return failed('entitlement_failed', undefined, undefined, clientId);
   }
 
   // 2) site row get-or-create with edition set
   let site = (await svc(`presence_sites?client_id=eq.${clientId}&select=${SITE_COLS}&limit=1`)).json?.[0];
   let created = false;
-  if (site && site.status === 'deleting') return { ok: false, error: 'site_deleting' };
+  if (site && site.status === 'deleting') return failed('site_deleting', undefined, undefined, clientId);
   if (!site) {
     const ins = await svc('presence_sites', {
       method: 'POST', headers: { Prefer: 'return=representation' },
@@ -89,10 +116,10 @@ export async function provisionForSignup(opts: {
     if (ins.status === 409) {
       site = (await svc(`presence_sites?client_id=eq.${clientId}&select=${SITE_COLS}&limit=1`)).json?.[0];
     } else if (!ins.ok || !ins.json?.[0]) {
-      return { ok: false, error: 'site_create_failed' };
+      return failed('site_create_failed', undefined, `database ${ins.status}`, clientId);
     } else { site = ins.json[0]; created = true; }
   }
-  if (!site) return { ok: false, error: 'site_create_failed' };
+  if (!site) return failed('site_create_failed', undefined, undefined, clientId);
 
   // keep edition in sync with the plan (an upgrade Monitor→Presence flips it)
   if (site.edition !== edition) {
@@ -103,27 +130,36 @@ export async function provisionForSignup(opts: {
   // 3) hosting — Presence editions only; Monitor never hosts anything
   let netlifyUrl: string | null = null;
   if (needsHosting) {
-    if (!netlifyConfigured()) return { ok: false, error: 'hosting_unconfigured' };
+    if (!netlifyConfigured()) return failed('hosting_unconfigured', undefined, undefined, clientId);
     const desiredName = hostedName(site.id);
     let netlifyId = site.netlify_site_id as string | null;
-    if (netlifyId) {
-      const found = await getSite(netlifyId);
-      if (!found.ok && found.status === 404) netlifyId = null;
-      else if (!found.ok) return { ok: false, error: 'hosting_lookup_failed' };
+    // Dec 19 2026: Netlify that doesn't answer at all (a dropped connection) is a step that stopped too, said as one
+    let step = 'hosting_lookup_failed';
+    try {
+      if (netlifyId) {
+        const found = await getSite(netlifyId);
+        if (!found.ok && found.status === 404) netlifyId = null;
+        else if (!found.ok) return failed('hosting_lookup_failed', found.status, undefined, clientId);
+      }
+      if (!netlifyId) {
+        step = 'hosting_create_failed';
+        const made = await createSite(desiredName);
+        if (made.ok && made.site) netlifyId = made.site.id;
+        else if (made.status === 422) {
+          step = 'hosting_name_taken';
+          const adopt = await getSite(`${desiredName}.netlify.app`);
+          if (adopt.ok && adopt.site) netlifyId = adopt.site.id;
+          else return failed('hosting_name_taken', adopt.status, undefined, clientId);
+        } else return failed('hosting_create_failed', made.status, made.error, clientId);
+        await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ netlify_site_id: netlifyId }) });
+      }
+      step = 'hosting_verify_failed';
+      const verify = await getSite(netlifyId!);
+      if (!verify.ok || !verify.site) return failed('hosting_verify_failed', verify.status, undefined, clientId);
+      netlifyUrl = `https://${verify.site.default_domain}`;
+    } catch (e) {
+      return failed(step, 0, `no answer from Netlify: ${String(e)}`, clientId);
     }
-    if (!netlifyId) {
-      const made = await createSite(desiredName);
-      if (made.ok && made.site) netlifyId = made.site.id;
-      else if (made.status === 422) {
-        const adopt = await getSite(`${desiredName}.netlify.app`);
-        if (adopt.ok && adopt.site) netlifyId = adopt.site.id;
-        else return { ok: false, error: 'hosting_name_taken' };
-      } else return { ok: false, error: 'hosting_create_failed' };
-      await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ netlify_site_id: netlifyId }) });
-    }
-    const verify = await getSite(netlifyId!);
-    if (!verify.ok || !verify.site) return { ok: false, error: 'hosting_verify_failed' };
-    netlifyUrl = `https://${verify.site.default_domain}`;
   }
 
   // 4) seed the starter records the room expects (all create-only, idempotent)
