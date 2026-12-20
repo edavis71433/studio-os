@@ -223,6 +223,8 @@ export function studioBellCount(i: BellInput): number {
 // ── The Inbox's per-project conversation rows ────────────────────────────────
 
 export interface ConversationEvent {
+  /** review of PR 719 S4: an internal note (client_visible false) is not the studio writing to the client */
+  client_visible?: unknown;
   project_id?: unknown;
   kind?: unknown;
   detail?: unknown;
@@ -238,6 +240,20 @@ export interface ConversationRow {
   latestClientAt: string | null;
   /** the client is still waiting on the studio */
   needsReply: boolean;
+  /** Builder 805 + 812 (round ten): what the client sent since the studio's last word in this
+   *  conversation, by kind. Home's "N messages waiting", the Inbox's number and the client's own
+   *  Messages read this one count; `count` above is the whole conversation, never "waiting". */
+  asks: ConversationAsks;
+}
+export interface ConversationAsks {
+  messages: number;
+  files: number;
+  /** each approval the client decided since, newest first (an approve, a change request, a no) */
+  decisions: Array<{ approval_id: string; decision: string; at: string }>;
+  /** what waits for the studio's word: the messages, the files and every decision but a clean approve */
+  waiting: number;
+  /** when the newest of them came in, or '' */
+  newest: string;
 }
 
 const fromOf = (e: ConversationEvent): string => String(((e?.detail || {}) as Record<string, unknown>).from ?? '');
@@ -267,7 +283,8 @@ function awaitsStudio(e: ConversationEvent): boolean {
  *  to approval_decided silently let a STUDIO-side approval decision inflate the
  *  client-conversation count. Unstamped ⇒ studio ⇒ not this client's thread. */
 function counts(e: ConversationEvent): boolean {
-  return String(e?.kind ?? '') === 'message' || fromOf(e) === 'client';
+  if (fromOf(e) === 'client') return true;
+  return String(e?.kind ?? '') === 'message' && e?.client_visible !== false;   // review S4: a note the client never sees answers nobody
 }
 
 /** Reduce a site's project events into one row per project conversation.
@@ -283,7 +300,7 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
     const when = at(e);
     const isClient = fromOf(e) === 'client';
     const cur = out.get(pid);
-    if (!cur) out.set(pid, { latest: e, count: 1, latestClientAt: isClient ? when : null, needsReply: false });
+    if (!cur) out.set(pid, { latest: e, count: 1, latestClientAt: isClient ? when : null, needsReply: false, asks: { messages: 0, files: 0, decisions: [], waiting: 0, newest: '' } });
     else {
       cur.count++;
       if (when > at(cur.latest)) cur.latest = e;
@@ -297,6 +314,30 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
     // still on the studio when the client's newest QUESTION is newer than
     // anything the studio has said since.
     row.needsReply = ask !== '' && ask > (newestStudio.get(pid) || '');
+  }
+  // Builder 805 + 812 (round ten): what the client sent since the studio's last word, by kind.
+  // A to-do they ticked or a survey is progress, not something sent to the studio.
+  for (const e of events || []) {
+    const pid = String(e?.project_id ?? '');
+    const row = pid ? out.get(pid) : undefined;
+    if (!row || fromOf(e) !== 'client' || !counts(e)) continue;
+    const when = at(e);
+    if (when <= (newestStudio.get(pid) || '')) continue;
+    const kind = String(e?.kind ?? '');
+    const a = row.asks;
+    if (kind === 'message') a.messages++;
+    else if (kind === 'client_upload') a.files++;
+    else if (kind === 'approval_decided') {
+      const d = (e?.detail || {}) as Record<string, unknown>;
+      const decision = String(d.decision ?? '');
+      if (!decision) continue;
+      a.decisions.push({ approval_id: String(d.approval_id ?? ''), decision, at: when });
+    } else continue;
+    if (when > a.newest) a.newest = when;
+  }
+  for (const row of out.values()) {
+    row.asks.decisions.sort((x, y) => y.at.localeCompare(x.at));
+    row.asks.waiting = row.asks.messages + row.asks.files + row.asks.decisions.filter((d) => d.decision !== 'approved').length;
   }
   return out;
 }

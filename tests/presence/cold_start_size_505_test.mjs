@@ -37,13 +37,17 @@
 // home, index.ts checks x-dds-studio once, and _shared/auth.ts signs a teammate with no business in. The studio-home
 // code itself (lib/studio_home.ts: the home on record, the studio-only frame, the team list) loads when first
 // needed. The figure is 5.38 MB, 7.5 kB over what loads.
-// Dec 20, builder item 529 (the footer's own line and links, the privacy page's own words and own page): main
-// (a979e4c0) loads 5.378 MB; the branch 5.401 MB in 386 files. What grew, about 22.5 kB at every wake: lib/footer_words.ts
-// (14 kB: the address rule, the save's sentences, the publish check's), which the publish's snapshot, its check, the
-// privacy page and the settings save all read, so it can't wait until first needed, and their few lines each.
-// The figure is 5.405 MB, about 4.5 kB over.
-const MAX_COLD_START_BYTES = 5_405_000;
-const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts'];
+// Dec 19, round ten (home-r10): Home's list builder (agency/needs_you.ts, 66 kB with round ten's rows) loads when
+// Home's list or a snooze is asked for; Sites and Health take three small date helpers from agency/needs_dates.ts.
+// 5.32 MB against main's 5.36 (0b479c62).
+// Dec 20, both in, rebased on main a979e4c0 (711, 713, 715 and 716 merged): 5.35 MB in 384 files, main 5.38 MB in 385. One
+// figure, 711's 5.38 MB, 30 kB over what loads.
+// Dec 20, builder item 529 (the footer's own line and links, the privacy page's own words and own page): about 22.5 kB
+// at every wake, lib/footer_words.ts (14 kB: the address rule, the save's sentences, the publish check's), which the
+// publish's snapshot, its check, the privacy page and the settings save all read, and their few lines each. Merged with
+// main c7f35454 (719 in): 5.369 MB in 385 files against main's 5.347. The figure stays 5.38 MB, 10.5 kB over.
+const MAX_COLD_START_BYTES = 5_380_000;
+const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };

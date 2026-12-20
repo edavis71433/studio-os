@@ -1,0 +1,30 @@
+// ── The dates and windows Home's Needs you shares with Sites and Health (round ten, home-r10) ──
+// They lived in agency/needs_you.ts, which made Sites and the health round load the whole list builder
+// (66 kB) at every wake for three small helpers. Now the list builder loads when Home's list is asked for
+// (agency/routes.ts), and these stay small. needs_you.ts re-exports them, so nothing that imported them
+// from there changes. Pure.
+export const DOMAIN_SOON_DAYS = 30;
+/** item 134: Home asks when a padlock ends within this, or has been stuck this long (lib/domain_health.ts) */
+export const PADLOCK_SOON_DAYS = 14, PADLOCK_STUCK_HOURS = 24;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const ymdOf = (s: unknown): string | null => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? '')); return m ? m[0] : null; };
+const utcDay = (ymd: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd)!; return Date.UTC(+m[1], +m[2] - 1, +m[3]); };
+/** whole days from a → b (y-m-d text, UTC); null when either is not a date */
+export function daysBetween(a: unknown, b: unknown): number | null {
+  const x = ymdOf(a), y = ymdOf(b);
+  if (!x || !y) return null;
+  return Math.round((utcDay(y) - utcDay(x)) / 86400000);
+}
+/** "Nov 3". Builder item 650: a moment, not a plain calendar date, is dated on the studio's clock,
+ *  Pacific unless a zone is given, as Domains dates it: example.com's renewal at 4 AM UTC on Aug 13
+ *  read "Aug 13" here and "Aug 12" there. A date with no time, like an invoice's due date, stays. */
+export function shortDate(s: unknown, tz = 'America/Los_Angeles'): string {
+  const raw = String(s ?? '');
+  let y = ymdOf(raw); if (!y) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d/.test(raw) && !Number.isNaN(Date.parse(raw))) {
+    try { y = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(raw)); } catch { /* an unknown zone keeps the written day */ }
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(y)!;
+  return `${MONTHS[+m[2] - 1]} ${+m[3]}`;
+}

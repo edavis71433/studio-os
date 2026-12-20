@@ -88,7 +88,7 @@ const isPhone = (page: Page) => (page.viewportSize()?.width || 0) < 761;
 const row = (page: Page, key: string) => page.locator(`#needs .row[data-need="${key}"]`);
 
 test.describe('Home — the list first (item 70)', () => {
-  test('the greeting, Today beside it on a computer, then the list, then the numbers', async ({ page }) => {
+  test('the box, then the list with what is owed beside it on a computer, then the numbers', async ({ page }) => {
     await installApp(page, { api: HOME });
     await server(page);
     await page.goto('/agency.html');
@@ -96,20 +96,16 @@ test.describe('Home — the list first (item 70)', () => {
     await expect(page.locator('#qt-needs')).toHaveText('Needs you 6');
     await expect(studio.locator('#numbers')).toBeVisible();
     expect((await needs.boundingBox())!.y).toBeLessThan((await studio.boundingBox())!.y);
-    await expect(page.locator('#heroSub')).toHaveText('6 things need you. 1 is money.');
-    const today = page.locator('#todayCard');
-    if (isPhone(page)) {
-      await expect(today).toBeHidden();
-    } else {
-      await expect(today).toBeVisible();
-      await expect(today.locator('a .tw')).toHaveText(['Late', 'Today', 'In 3 days']);
-      await expect(today.locator('a').nth(0)).toContainText('Send the proposal · Juniper Floral — site');
-      await expect(today.locator('a').nth(2)).toContainText('Invoice $700 due · Cedar Garage — new website');
-      await expect(today.locator('a').nth(2)).toHaveAttribute('href', `/crm.html?deal=${DPROP}&tab=billing`);
-      if ((page.viewportSize()?.width || 0) >= 1100) {
-        const hero = (await page.locator('#top .hero').boundingBox())!, card = (await today.boundingBox())!;
-        expect(card.x).toBeGreaterThan(hero.x + hero.width - 1);   // beside it, not under it
-      }
+    // round ten (Figma 1:2): "What do you need to do?" above the list; the header's line counts what needs you;
+    // the Today card gave way to Owed to you (what is due today is on the list itself)
+    expect((await page.locator('#askSec').boundingBox())!.y).toBeLessThan((await needs.boundingBox())!.y);
+    await expect(page.locator('#phLine')).toContainText('6 things need you');
+    await expect(page.locator('#todayCard')).toHaveCount(0);
+    const owed = page.locator('#owed');
+    await expect(owed.locator('.ok')).toHaveText('Owed to you');
+    if ((page.viewportSize()?.width || 0) >= 1100) {
+      const n = (await needs.boundingBox())!, o = (await owed.boundingBox())!;
+      expect(o.x).toBeGreaterThan(n.x + n.width - 1);   // beside it, not under it
     }
     // the tabs carry their counts; My tasks moved in from the studio strip
     await expect(page.locator('#needs [role=tab]')).toHaveText(['Needs you 6', 'My to-dos 3', 'Waiting on them 3']);
@@ -164,7 +160,7 @@ test.describe('Home — the list first (item 70)', () => {
     await row(page, 'money:inv1').getByRole('button', { name: 'Snooze for 2 days: Maple & Main Realty' }).click();
     await expect(row(page, 'money:inv1')).toHaveCount(0);
     await expect(page.locator('#qt-needs')).toHaveText('Needs you 5');
-    await expect(page.locator('#heroSub')).toHaveText('5 things need you.');
+    await expect(page.locator('#phLine')).toContainText('5 things need you');   // round ten: the header's line (the greeting asks what you need to do)
     await expect(row(page, `enquiry:${E1}`).locator('a.rowact')).toBeFocused();         // the next row's verb, not <body>
     const t = page.locator('.dds-toast').last();
     await expect(t).toContainText('Snoozed until');

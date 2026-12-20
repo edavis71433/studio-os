@@ -204,6 +204,10 @@
   .dn-list{list-style:none;margin:0;padding:0}
   .dn-list li{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
   .dn-tag{flex:0 0 88px;font-size:11px;font-weight:600}
+  a.dn-tag{text-decoration:none}
+  a.dn-tag:hover span:first-child{text-decoration:underline}
+  a.dn-tag:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:999px}
+  .dn-sub a{color:var(--accent);font-weight:600}
   .dn-tag span{display:inline-block;border-radius:999px;padding:2px 8px;background:var(--accent-soft);color:var(--accent)}
   .dn-tag.health span{background:var(--dds-bad-soft,#fdeaea);color:var(--dds-bad,#9a4242)}
   .dn-tag.search span,.dn-tag.ai span{background:var(--dds-info-soft,#e8f1fb);color:var(--dds-info,#2a6fb5)}
@@ -284,8 +288,8 @@
   <header class="dds-ph"><div class="dds-ph-row"><span class="dds-ph-ic" id="phIc" data-ic="today" aria-hidden="true"></span>
     <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="greeting">Today</h1></div>
       <p class="dds-ph-line" id="sub">A calm look at what, if anything, needs you.</p></div></div></header>
-  <!-- inside a client this page is the client's Overview, as the menu says -->
-  <script>(function(){try{if(new URLSearchParams(location.search).get('client')){document.getElementById('greeting').textContent='Overview';document.title='Overview — Studio OS';document.getElementById('phIc').setAttribute('data-ic','overview');}}catch(_){}})();</script>
+  <!-- inside a client this page is the client's Home, as the menu says (builder 800, round ten: it was "Overview") -->
+  <script>(function(){try{if(new URLSearchParams(location.search).get('client')){document.getElementById('greeting').textContent='Home';document.title='Home — Studio OS';document.getElementById('phIc').setAttribute('data-ic','home');}}catch(_){}})();</script>
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
 </div>
 <!-- PT-5: one-time contextual tip, taught where it's relevant, then gone forever -->
@@ -617,10 +621,14 @@ function paintDoNext(){
   }
   const d=DN||{items:[],decided:[],more:0};
   const done=d.decided.filter((x)=>x.state==='done').length,nr=d.decided.length-done;
-  const rows=d.items.map((it,i)=>`<li data-key="${esc(it.key)}"><span class="dn-tag ${esc(it.source)}"><span>${esc(DN_TAG[it.source]||'')}</span></span><span class="dn-t"><b>${esc(it.title)}</b>${it.sub?`<span>${esc(it.sub)}</span>`:''}</span><span class="dn-acts">${/^\//.test(String(it.href||''))?`<a class="wbtn main" href="${esc(it.href)}">${esc(it.verb||'Open')}</a>`:''}<button type="button" class="wbtn" data-dn="done" data-i="${i}" aria-label="Done: ${esc(it.title)}">✓ Done</button><button type="button" class="wbtn" data-dn="not_relevant" data-i="${i}" aria-label="Not relevant: ${esc(it.title)}">Not relevant</button></span></li>`).join('');
+  // builder 806 (round ten): a row from Home's list is that list's: its tag opens Home, and it is done or snoozed
+  // there, never put away here on its own (the two lists disagreed)
+  const homeRow=(it)=>it.home===true||it.source==='needs';
+  const tag=(it)=>homeRow(it)?`<a class="dn-tag needs" href="/agency.html" data-noscope="1" title="On Home’s list" aria-label="${esc(DN_TAG.needs)}, on Home’s list"><span>${esc(DN_TAG.needs)}</span></a>`:`<span class="dn-tag ${esc(it.source)}"><span>${esc(DN_TAG[it.source]||'')}</span></span>`;
+  const rows=d.items.map((it,i)=>`<li data-key="${esc(it.key)}">${tag(it)}<span class="dn-t"><b>${esc(it.title)}</b>${it.sub?`<span>${esc(it.sub)}</span>`:''}</span><span class="dn-acts">${/^\//.test(String(it.href||''))?`<a class="wbtn main" href="${esc(it.href)}">${esc(it.verb||'Open')}</a>`:''}${homeRow(it)?'':`<button type="button" class="wbtn" data-dn="done" data-i="${i}" aria-label="Done: ${esc(it.title)}">✓ Done</button><button type="button" class="wbtn" data-dn="not_relevant" data-i="${i}" aria-label="Not relevant: ${esc(it.title)}">Not relevant</button>`}</span></li>`).join('');
   const decidedRows=DN_SHOW?d.decided.map((x)=>`<li><span class="dn-tag"><span>${x.state==='done'?'Done':'Not relevant'}</span></span><span class="dn-t"><b>${esc(x.title||x.key)}</b></span><span class="dn-acts"><button type="button" class="wbtn" data-dn="undo" data-key="${esc(x.key)}" aria-label="Undo: ${esc(x.title||x.key)}">Undo</button></span></li>`).join(''):'';
   card.innerHTML=`<div class="dn-h"><h2 id="dn-h">Do next</h2><span class="n">${d.items.length?`${d.items.length}${DECK_SITE&&DECK_SITE.name?` for ${esc(DECK_SITE.name)}`:' to do'}${d.more?`, and ${d.more} more after these`:''}`:'Nothing waiting'}</span></div>
-    <p class="dn-sub">One list from Needs you, the health check, Search, reviews and this week’s ideas. Most tick themselves when the thing is done.</p>
+    <p class="dn-sub">One list from Home’s Needs you, the health check, Search, reviews and this week’s ideas. The Needs you ones are done or snoozed on <a href="/agency.html" data-noscope="1">Home</a>; the rest tick themselves when the thing is done.</p>
     ${d.items.length?`<ul class="dn-list">${rows}</ul>`:'<p class="dn-sub">Nothing to do for this client right now.</p>'}
     ${d.decided.length?`<button type="button" class="dn-more" aria-expanded="${DN_SHOW}">${done} done and ${nr} not relevant this month · ${DN_SHOW?'Hide them':'Show them'}</button>${DN_SHOW?`<ul class="dn-list dn-done">${decidedRows}</ul>`:''}`:''}`;
   card.querySelectorAll('[data-dn]').forEach((b)=>b.addEventListener('click',()=>decideDoNext(b,id)));

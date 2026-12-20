@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { headerAction } from './helpers/page-header';
 import { installApp } from './helpers/app';
 import { settled } from './helpers/app';
 
@@ -87,7 +88,7 @@ test.describe('Agency portfolio', () => {
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('#lmeta')).toContainText('3 customers · Updated just now');
     await expect(page.locator('#refreshBtn')).toBeVisible();
-    await expect(page.locator('.top .brand')).toContainText('Bright Studio');
+    await expect(page.locator('#askSec h2')).toHaveText(/What do you need to do\?$/);   // round ten: the box under the title (Figma 1:2)
     expect(errors).toEqual([]);
   });
 
@@ -236,7 +237,7 @@ test.describe('Agency portfolio', () => {
     await expect(page.locator('#main')).toContainText('We couldn’t load your portfolio just now.');
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.locator('#main')).toContainText('Marlow’s Kitchen');          // the roster recovered…
-    await expect(page.locator('.top .brand')).toContainText('Bright Studio');       // …with the REAL agency name, not "Your agency"
+    await expect(page.locator('#askSec h2')).toHaveText(/What do you need to do\?$/);   // …with the header and the box drawn (round ten: no studio name on Home)
     await expect(page.locator('#needs .need .row')).toContainText('SSL certificate is missing'); // …and Needs you mounted
     expect(meCalls).toBe(2);   // the retry really re-ran /agency/me
   });
@@ -557,12 +558,16 @@ test.describe('Agency home — one home, one roster', () => {
     expect(ids.indexOf('stat-in')).toBe(ids.indexOf('stat-won') + 1);
   });
   test('the studio strip: money tiles, This week and Key deals from the studio’s own site', async ({ page }) => {
-    await installApp(page, { api: homeApi });
+    const owed = { data: { items: [{ id: 'i1', title: 'Deposit', amount_cents: 120000, due_date: ymd(5), status: 'open', state: 'upcoming', overdue: false, deal_id: DEAL, deal: 'Cedar Garage — new website', client_id: null, customer_site_id: null }],
+      paid: [], buckets: { paid: { count: 0, cents: 0 }, processing: { count: 0, cents: 0 }, upcoming: { count: 1, cents: 120000 }, overdue: { count: 0, cents: 0 } }, total_cents: 120000, overdue_cents: 0, processing_cents: 0 } };
+    await installApp(page, { api: { ...homeApi, '/sales/receivables': owed } });
     await page.goto('/agency.html');
     const strip = page.locator('#studio');
     await expect(strip).toBeVisible();
-    await expect(strip.locator('#stat-owed')).toContainText('$1,200');
-    await expect(strip.locator('#stat-owed')).toContainText('1 invoice');
+    // round ten (builder 806): what is owed is the Owed to you card beside Needs you, from the receivables; the tile said it twice
+    await expect(strip.locator('#stat-owed')).toHaveCount(0);
+    await expect(page.locator('#owed .ov')).toHaveText('$1,200');
+    await expect(page.locator('#owed .os').first()).toHaveText('1 invoice, nothing late');
     await expect(strip.locator('#stat-won')).toContainText('$8,000');
     await expect(strip.locator('#stat-open')).toContainText('1');
     await expect(strip.locator('#stat-in')).toHaveCount(0);   // sales item 215: an older server sends no Money in, so no tile
@@ -616,7 +621,7 @@ test.describe('Agency home — one home, one roster', () => {
     let sent: unknown = null;
     await installApp(page, { api: { ...homeApi, 'POST /sales/customers': (b: unknown) => { sent = b; return { data: { mode: 'save', saved: true, created: true, client_id: 'cccccccc-9999-4999-8999-cccccccccccc', email: 'jo@parkflorist.example' } }; } } });
     await page.goto('/agency.html');
-    await page.locator('#top').getByRole('button', { name: '+ Add a customer' }).click();
+    await (await headerAction(page, '#addCust')).click();   // round ten: beside the title, behind ⋯ on a phone
     await expect(page.locator('#custDlg')).toBeVisible();
     await expect(page.locator('#cu-name')).toBeFocused();   // the box's own focus — let it land before filling (under load a fill() racing it lands in the wrong field)
     await page.locator('#cu-name').fill('Jo Park');
@@ -648,7 +653,7 @@ test.describe('Agency home — one home, one roster', () => {
   test('honest copy: the box saves them and says so; no choice to set them up, no sign-up or price page (items 199, 241)', async ({ page }) => {
     await installApp(page, { api: homeApi });
     await page.goto('/agency.html');
-    await page.locator('#top').getByRole('button', { name: '+ Add a customer' }).click();
+    await (await headerAction(page, '#addCust')).click();   // round ten: beside the title, behind ⋯ on a phone
     const dlg = page.locator('#custDlg');
     await expect(dlg.locator('#cu-signup, a[href*="pricing"]')).toHaveCount(0);   // no sign-up link, no price page
     await expect(dlg.locator('input[type=radio], select')).toHaveCount(0);       // Eric (Nov 15): adding a customer starts nothing, so there's nothing to choose
@@ -959,28 +964,15 @@ test.describe('Agency home — look refresh E', () => {
     { id: 'won-before', title: 'Marlow’s Kitchen — menu', stage: 'won', expected_value_cents: 300000, converted_client_id: 'c1', converted_at: lastMonth(), updated_at: lastMonth() },
   ];
 
-  test('the greeting names the studio and role, how many need you and how many are money; each kind narrows the list; Go through them', async ({ page }) => {
+  test('the greeting asks what you need to do; Go through them, in the list’s bar, opens the list one at a time', async ({ page }) => {
     await installApp(page, { api: { ...homeApi, '/agency/needs-you': needsYou(NEEDS_ROWS) } });
     await page.goto('/agency.html');
-    await expect(page.locator('#top .hero .brand')).toHaveText('Bright Studio');
-    await expect(page.locator('#heroSub')).toHaveText('3 things need you. 1 is money.');
-    // an enquiry row can hold several enquiries, so replies count as conversations
-    const chips = page.locator('#heroChips .hchip');
-    await expect(chips).toHaveText(['1 unpaid invoice', '2 to reply to']);
-    // item 70: a kind is a filter on the list below, not a jump to it (a phone's
-    // greeting leaves the kinds out: the list is right under it)
-    if ((page.viewportSize()?.width || 0) >= 761) {
-      await chips.nth(1).click();
-      await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('#needs .need .row')).toHaveCount(2);
-      await expect(page.locator('#needs .qfilter')).toContainText('Only to reply to');
-      await page.locator('#qfilterOff').click();
-      await expect(page.locator('#needs .need .row')).toHaveCount(3);
-      await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'false');
-    } else await expect(chips.first()).toBeHidden();
-    // and "Go through them" opens the list one at a time, the first thing first
-    const go = page.locator('#heroChips .hgo');
-    await expect(go).toHaveText('Go through them →');
+    // round ten (Figma 1:2): the greeting asks the question; the kinds and the count live in the list itself
+    await expect(page.locator('#askSec h2')).toHaveText(/^Good (morning|afternoon|evening)\. What do you need to do\?$/);
+    await expect(page.locator('#qt-needs')).toHaveText('Needs you 3');
+    // "Go through them" opens the list one at a time, the first thing first (a phone's sits under the rows)
+    const go = page.locator('#goThrough');   // under the list
+    await expect(go).toHaveText('Go through them');
     await go.click();
     const f = page.locator('#focusDlg');
     await expect(f.locator('#fcount')).toHaveText('Needs you · 1 of 3');
@@ -993,12 +985,11 @@ test.describe('Agency home — look refresh E', () => {
     await expect(page.locator('h1')).toHaveCount(1);   // the greeting is not a heading; Home's one h1 stays
   });
 
-  test('nothing needs you: one quiet chip, no button', async ({ page }) => {
+  test('nothing needs you: the list says so, with no Go through them', async ({ page }) => {
     await installApp(page, { api: { ...homeApi, '/agency/needs-you': needsYou([]) } });
     await page.goto('/agency.html');
-    await expect(page.locator('#heroSub')).toHaveText('Nothing needs you right now.');
-    await expect(page.locator('#heroChips .hchip')).toHaveText(['All caught up']);
-    await expect(page.locator('#heroChips .hgo')).toHaveCount(0);
+    await expect(page.locator('#needsEmpty .nn')).toHaveText('Nothing needs you.');
+    await expect(page.locator('#goThrough')).toHaveCount(0);
   });
 
   test('the pipeline strip reads by_stage, names the biggest deal in each stage, and replaces Key deals', async ({ page }) => {

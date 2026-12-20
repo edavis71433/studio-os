@@ -123,13 +123,18 @@ function render(){
         <div class="dds-ph-more" id="phMore" popover>${p.total?'<button type="button" class="rowact" id="copyBtn">Copy as a list</button>':''}<button type="button" class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻<span class="dds-ph-say" aria-hidden="true">Refresh</span></button></div></div></div></header>`;
   if(p.partial)h+=`<p class="warnline" role="status">Some of it couldn’t be read just now, so this may be missing a thing or two. Refresh in a minute.</p>`;
   if(!p.total){
-    h+=`<div class="empty"><h2>Nothing this week</h2><p>Nothing is due in the next seven days, and nothing is waiting on you. Enjoy it.</p></div>`;
+    // review of PR 719, S7: a week that reads the clients' sites only never says nothing is waiting: the studio's to-dos and money aren't read for it
+    h+=p.reach&&p.reach!=='full'?`<div class="empty"><h2>Nothing on your clients’ sites this week</h2><p>Your week lists what your clients’ sites need. To-dos and the studio’s money aren’t shown here.</p></div>`
+      :`<div class="empty"><h2>Nothing this week</h2><p>Nothing is due in the next seven days, and nothing is waiting on you. Enjoy it.</p></div>`;
   }else{
     h+=`<div class="days" role="group" aria-label="Show one day">${p.days.map(d=>{
       const isToday=d.day===p.today,late=d.day==='late';
       const label=late?'Late':isToday?'Today':short(d.day);
       return `<button type="button" class="day${late&&d.count?' late':''}${isToday?' today':''}${d.count?'':' zero'}" data-day="${esc(d.day)}" aria-pressed="${PICK===d.day?'true':'false'}" aria-label="${esc(label)}: ${d.count} thing${d.count===1?'':'s'}"><span class="d">${esc(label)}</span><span class="n">${d.count}</span></button>`;}).join('')}</div>`;
-    h+=`<p class="intro">${PICK?`Showing ${PICK==='late'?'what’s late':PICK===p.today?'today':esc(dayWords(PICK,{weekday:'long',month:'short',day:'numeric'}))}. <a class="link" href="#" id="allDays">Show the whole week</a>`:'Clients are in the order they need you: late things first, then the soonest. Each line opens the place that does it.'}</p>`;
+    // builder 806 (round ten): the week starts from Home's list, the one list of what needs you now; it says so, and opens it
+    const onHome=typeof p.on_home==='number'?p.on_home:null;
+    const homeLine=onHome?` ${onHome===1?'1 of these needs':esc(onHome+' of these need')} you now, on <a class="link" href="/agency.html" data-noscope="1" id="onHome">Home’s list</a>.`:'';
+    h+=`<p class="intro">${PICK?`Showing ${PICK==='late'?'what’s late':PICK===p.today?'today':esc(dayWords(PICK,{weekday:'long',month:'short',day:'numeric'}))}. <a class="link" href="#" id="allDays">Show the whole week</a>`:'Clients are in the order they need you: late things first, then the soonest. Each line opens the place that does it.'+homeLine}</p>`;
     let n=0;
     for(const c of p.clients){
       const items=c.items.filter(inPick);

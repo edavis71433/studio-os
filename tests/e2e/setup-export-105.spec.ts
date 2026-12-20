@@ -41,18 +41,19 @@ test.describe('sales item 105 — setup strip, empty lists, the export for a boo
     await page.goto('/agency.html');
     const strip = page.getByRole('region', { name: 'Finish setting up' });
     await expect(strip).toBeVisible();
-    await expect(strip).toContainText('3 of 5 done');
+    // builder 802 (round ten, Figma 1:2): only what is left, the next three at most, each its own link (an older
+    // server sends no `next`, so the page takes the first three still to do)
+    await expect(strip.locator('.snext')).toHaveText('The last 2.');
     const steps = strip.getByRole('listitem');
-    await expect(steps).toHaveCount(5);
-    await expect(steps.nth(0)).toContainText('Done');
-    await expect(steps.nth(1).getByRole('link', { name: 'Choose it' })).toHaveAttribute('href', '/files.html');
-    await expect(steps.nth(3).getByRole('link', { name: 'Add a contact' })).toHaveAttribute('href', '/contacts.html?add=1');
-    // the next thing to do is the one filled button; the others are outlined
-    await expect(steps.nth(1).getByRole('link', { name: 'Choose it' })).not.toHaveClass(/ghost/);
-    await expect(steps.nth(3).getByRole('link', { name: 'Add a contact' })).toHaveClass(/ghost/);
-    // it sits above Needs you
+    await expect(steps).toHaveCount(2);
+    await expect(steps.nth(0).getByRole('link', { name: /Your logo/ })).toHaveAttribute('href', '/files.html');
+    await expect(steps.nth(1).getByRole('link', { name: /Your first contact/ })).toHaveAttribute('href', '/contacts.html?add=1');
+    // it sits beside Needs you on a computer, under it on a phone
     const sBox = await strip.boundingBox(), nBox = await page.locator('#needs').boundingBox();
-    if (sBox && nBox && nBox.height) expect(sBox.y).toBeLessThan(nBox.y);
+    if (sBox && nBox && nBox.height) {
+      if ((page.viewportSize()?.width || 0) >= 1100) expect(sBox.x).toBeGreaterThan(nBox.x + nBox.width - 2);
+      else expect(sBox.y).toBeGreaterThan(nBox.y);
+    }
     await noOverflow(page);
     await strip.getByRole('button', { name: 'Hide' }).click();
     await expect(strip).toBeHidden();

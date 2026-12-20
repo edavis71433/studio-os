@@ -340,6 +340,24 @@ html.dds-embed #detailWrap{padding-top:0}
     .pcol.empty{display:none}
     .pcol-h{margin:0 2px 8px;font-size:14px}
     .card.pc{padding:14px 16px}
+    /* builder 805 (round ten): the List fits a phone. It was a 720px table cut off at the side; each project is
+       now one block: its name and status, then the rest under it, each with its label. The column headers stay,
+       as a wrapped row of sort buttons */
+    .tscroll{overflow-x:visible}
+    .tscroll table{min-width:0}
+    .tscroll thead{display:block;border-bottom:1px solid var(--line)}
+    .tscroll thead tr{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px}
+    .tscroll thead th{display:block;border:0}
+    .tscroll thead th .thb{width:auto;padding:6px 12px;min-height:36px;border:1px solid var(--line);border-radius:999px}
+    .tscroll thead th[aria-sort] .thb{border-color:var(--p);color:var(--p)}
+    .tscroll tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px 14px;border-bottom:1px solid var(--line)}
+    .tscroll tbody tr:last-child{border-bottom:0}
+    .tscroll tbody td{display:block;padding:0;border:0;min-width:0;text-align:left}
+    .tscroll tbody td:nth-child(3){grid-column:2;grid-row:1;justify-self:end}
+    .tscroll tbody td[data-label]{grid-column:1 / -1;font-size:13.5px}
+    .tscroll tbody td[data-label]::before{content:attr(data-label) ": ";color:var(--faint)}
+    .tscroll tbody td[data-label="Progress"]::before{display:block;margin-bottom:4px}
+    .pcell{min-width:0}
   }
 
   /* ══ Builder item 810: one progress list, one list of what was asked, Wrap up, one "Ask the client" ══ */
@@ -758,12 +776,12 @@ function tableHtml(list){
     const cust=customerName(p);
     return `<tr data-id="${esc(p.id)}">
       <td><button type="button" class="rowlink" data-open="${esc(p.id)}">${esc(p.name||'Untitled project')}</button>${p.client_visible===false?'<span class="tag">internal</span>':''}</td>
-      <td>${cust==='Internal'?'<span class="mutcell">Internal</span>':(cust==='—'?'<span class="mutcell">—</span>':esc(cust))}</td>
+      <td data-label="Customer">${cust==='Internal'?'<span class="mutcell">Internal</span>':(cust==='—'?'<span class="mutcell">—</span>':esc(cust))}</td>
       <td><span class="pill ${esc(st)}">${esc(statusLabel(st))}</span></td>
-      <td>${progressCell(p)}</td>
-      <td>${(()=>{const sg=stageOf(p);return sg==='done'?'<span class="mutcell">Done</span>':(STAGE_LABEL[sg]?esc(STAGE_LABEL[sg]):'<span class="mutcell">—</span>');})()}</td>
-      <td class="num">${p.target_date?esc(niceDay(p.target_date)):'<span class="mutcell">—</span>'}</td>
-      <td class="num">${approvalsCell(p)}</td>
+      <td data-label="Progress">${progressCell(p)}</td>
+      <td data-label="Stage">${(()=>{const sg=stageOf(p);return sg==='done'?'<span class="mutcell">Done</span>':(STAGE_LABEL[sg]?esc(STAGE_LABEL[sg]):'<span class="mutcell">—</span>');})()}</td>
+      <td class="num" data-label="Target">${p.target_date?esc(niceDay(p.target_date)):'<span class="mutcell">—</span>'}</td>
+      <td class="num" data-label="Open approvals">${approvalsCell(p)}</td>
     </tr>`;
   }).join('');
   return `<div class="tscroll"><table aria-label="Projects"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;

@@ -19,7 +19,7 @@ test.describe('This month (sales item 261)', () => {
     await page.route('**/functions/v1/presence/sales/care?**', (route: Route) => { reads++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOARD(saved ? '2026-11-12T15:00:00Z' : null)) }); });
     await page.route(`**/functions/v1/presence/sales/care/${D1}`, (route: Route) => { saved = route.request().postDataJSON(); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { portal: true } }) }); });
     await page.goto('/care.html?month=2026-11');
-    await expect(page.getByRole('heading', { level: 1, name: 'This month' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Monthly care' })).toBeVisible();   // round ten: the page's new name
     await expect(page.locator('#monthWords')).toHaveText('November 2026');
     await expect(page.locator('#sum')).toHaveText('2 of 2 still need something this month.');
     const bakery = page.getByRole('region', { name: 'Corner Bakery' });
@@ -75,12 +75,12 @@ test.describe('This month (sales item 261)', () => {
     await expect(head.getByRole('heading', { level: 1, name: 'Customers' })).toBeVisible();
     const dots = head.locator('.dds-ph-dots');
     if (await dots.isVisible()) {   // a phone: it waits in the sheet, so it never squeezes the title
-      await expect(head.getByRole('link', { name: 'This month' })).toBeHidden();
+      await expect(head.getByRole('link', { name: 'Monthly care' })).toBeHidden();
       await dots.click();
     }
-    await head.getByRole('link', { name: 'This month' }).click();
+    await head.getByRole('link', { name: 'Monthly care' }).click();
     await expect(page).toHaveURL(/\/care\.html$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'This month' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Monthly care' })).toBeVisible();   // round ten: the page's new name
   });
   test('no retainers yet says where they come from', async ({ page }) => {
     await pinClock(page, '2026-11-12T18:00:00Z');
