@@ -147,6 +147,7 @@ export async function runBookingWaitingNudges(limit = 50, nowMs = Date.now()): P
       const got = rows(q);
       waiting.push(...got);
       if (got.length < 200) break;
+      if (page === 4) console.error('[booking-waiting] 1,000 bookings waiting: the rest wait for a later run');   // PR 712 review S4
     }
     if (!waiting.length) return { nudged };
     const told = new Set<string>();

@@ -335,18 +335,20 @@ export async function handleClientDocuments(_req: Request, site: SiteRow, _princ
   if (!me) return json({ data: { documents: [] } }, 200, cors);
   // sales item 346: a read that failed is never an empty shelf; the portal says it couldn't load
   const papersFailed = () => json({ error: 'read_failed', message: 'Your documents couldn’t load just now. Try again in a moment.' }, 502, cors);
-  const dq = await svc(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null&select=id&limit=50`);
+  const dq = await svc(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null&select=id&limit=51`);
   if (!dq.ok) return papersFailed();
-  const deals = rows(dq);
+  const deals = rows(dq).slice(0, 50);
+  let partial = rows(dq).length > 50;   // PR 712 review S5: a cut list says so, never a quiet partial shelf
   if (!deals.length) return json({ data: { documents: [] } }, 200, cors);
   const ids = deals.map((d) => d.id).join(',');
   const [props, cons, ests] = await Promise.all([
-    svc(`presence_proposals?deal_id=in.(${ids})&status=in.(sent,accepted,declined,superseded)&deleted_at=is.null&select=id,title,status,subtotal_cents,line_items,page_price:page->price,created_at,site_id&order=created_at.desc&limit=100`),   // sales item 329 (money-r10): the lines and the page's price, for the true total and the plan
-    svc(`presence_contracts?deal_id=in.(${ids})&status=in.(sent,signed)&deleted_at=is.null&select=id,title,status,signed_at,created_at,site_id&order=created_at.desc&limit=100`),
+    svc(`presence_proposals?deal_id=in.(${ids})&status=in.(sent,accepted,declined,superseded)&deleted_at=is.null&select=id,title,status,subtotal_cents,line_items,page_price:page->price,created_at,site_id&order=created_at.desc&limit=101`),   // sales item 329 (money-r10): the lines and the page's price, for the true total and the plan
+    svc(`presence_contracts?deal_id=in.(${ids})&status=in.(sent,signed)&deleted_at=is.null&select=id,title,status,signed_at,created_at,site_id&order=created_at.desc&limit=101`),
     // item 47: estimates they were sent
-    svc(`presence_estimates?deal_id=in.(${ids})&status=in.(sent,approved,declined)&deleted_at=is.null&select=id,title,status,line_items,created_at,site_id&order=created_at.desc&limit=100`),
+    svc(`presence_estimates?deal_id=in.(${ids})&status=in.(sent,approved,declined)&deleted_at=is.null&select=id,title,status,line_items,created_at,site_id&order=created_at.desc&limit=101`),
   ]);
   if (!props.ok || !cons.ok || !ests.ok) return papersFailed();
+  for (const q of [props, cons, ests]) if (rows(q).length > 100) { partial = true; (q as { json: unknown[] }).json = rows(q).slice(0, 100); }
   const secret = linkSecret();
   const mk = async (kind: DocKind, id: string, siteId: string) => secret ? docViewerUrl(await signDocToken({ t: 'doc', k: kind, id, site_id: String(siteId), exp: Math.floor(Date.now() / 1000) + 30 * 86400 }, secret)) : null;
   const documents: any[] = [];
@@ -361,7 +363,7 @@ export async function handleClientDocuments(_req: Request, site: SiteRow, _princ
   const { portalOffFor } = await import('../lib/portal_settings.ts');
   const off = await portalOffFor(site);
   const shown = documents.filter((d) => !(off.includes('proposals') && (d.kind === 'proposal' || d.kind === 'estimate')) && !(off.includes('agreements') && d.kind === 'contract'));
-  return json({ data: { documents: shown } }, 200, cors);
+  return json({ data: { documents: shown, ...(partial ? { partial: true } : {}) } }, 200, cors);
 }
 
 // ═══ PROJECTS (list + bundle + report) ═══

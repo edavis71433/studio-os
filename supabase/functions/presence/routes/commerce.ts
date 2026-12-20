@@ -319,6 +319,17 @@ export async function payerEmailFromStripe(invoiceId: string, paidRef: string): 
 
 /** Sales item 350 (review L12 #15): how long after the paid line a retry may still send the studio's email. */
 export const PAID_MAIL_RETRY_MS = 2 * 86400_000;
+/** PR 712 review S2: when the paid email's own claim first ran, written once in presence_stripe_checks (APPLY-0235).
+ *  A line older than it was told by the old code. Infinity when it can't be read: no retry is claimed then. */
+async function paidMailSince(): Promise<number> {
+  const r = await svc('presence_stripe_checks?subject=eq.paidmail:since&select=checked_at&limit=1').catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return Infinity;
+  const at = Date.parse(String((r.json[0] as { checked_at?: unknown } | undefined)?.checked_at || ''));
+  if (Number.isFinite(at)) return at;
+  const now = new Date().toISOString();
+  await svc('presence_stripe_checks?on_conflict=subject', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ subject: 'paidmail:since', checked_at: now, outcome: 'same' }) }).catch(() => null);
+  return Date.parse(now);
+}
 export async function invoicePaidEcho(invoiceId: string): Promise<Record<string, unknown>> {
   // paid_ref (APPLY-0188) names the Stripe payment, which is where the payer's email is (sales item 147)
   const inv = (await svc(`presence_invoices?id=eq.${invoiceId}&status=eq.paid&select=id,site_id,deal_id,title,amount_cents,purpose,paid_ref,stripe_payment_link_id&limit=1`).then((r) => r.ok ? r : svc(`presence_invoices?id=eq.${invoiceId}&status=eq.paid&select=id,site_id,deal_id,title,amount_cents,purpose&limit=1`))).json?.[0];
@@ -429,7 +440,9 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
     const young = fresh || await (async () => {
       const ln = (await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.invoice_paid&period=eq.${encodeURIComponent(`paid:${inv.id}`)}&select=created_at&limit=1`).catch(() => ({ ok: false, json: [] }))).json?.[0];
       const at = Date.parse(String(ln?.created_at || ''));
-      return Number.isFinite(at) && Date.now() - at < PAID_MAIL_RETRY_MS;
+      // PR 712 review S2: only a line made after this change first ran (`paidmail:since`), so a payment already told by the
+      // old code, which kept no claim, isn't told again
+      return Number.isFinite(at) && Date.now() - at < PAID_MAIL_RETRY_MS && at >= await paidMailSince();
     })();
     if (young) mailClaimed = await raiseNotice({ siteId: String(inv.site_id), clientId: String(clientId), kind: 'invoice_paid', period: mailPeriod, status: 'dismissed', push: false,
       headline: `The studio’s email about ${what} (${amount})`, body: 'Sent once, when the payment landed.' }).catch(() => false);

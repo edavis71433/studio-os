@@ -1751,11 +1751,14 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 270: the studio's time zone, so an agreement drafted on the page is dated the studio's day, as the server dates one
     const studio_tz = await studioZone(site.id).catch(() => '');
     // builder item 811: the studio's late fee, for the invoice form's tick (null: none set, or it couldn't be read)
-    const late_fee = await svc(`presence_settings?site_id=eq.${site.id}&select=late_fee_mode,late_fee_value,late_fee_days&limit=1`).then((r) => {
-      const x = r.ok ? rows(r)[0] : null; const mode = String(x?.late_fee_mode || 'off');
+    // PR 712 review S1: a read that fails is 'unread' (the form still shows the tick), never "no late fee"
+    const lateFeeRead = await svc(`presence_settings?site_id=eq.${site.id}&select=late_fee_mode,late_fee_value,late_fee_days&limit=1`).then((r) => {
+      if (!r.ok || !Array.isArray(r.json)) return 'unread' as const;
+      const x = rows(r)[0] || null; const mode = String(x?.late_fee_mode || 'off');
       return x && (mode === 'flat' || mode === 'percent') && Number(x.late_fee_value) > 0 ? { mode, value: Math.trunc(Number(x.late_fee_value)), days: Math.max(1, Math.min(90, Math.trunc(Number(x.late_fee_days)) || 7)) } : null;
-    }).catch(() => null);
-    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, studio_tz, late_fee, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
+    }).catch(() => 'unread' as const);
+    const late_fee = lateFeeRead === 'unread' ? null : lateFeeRead;
+    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at: lastContactedAt(eventRows), deposit_next, studio_tz, late_fee, ...(lateFeeRead === 'unread' ? { late_fee_unread: true } : {}), invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -2065,12 +2068,16 @@ export async function handleSalesServices(req: Request, site: SiteRow, principal
  *  accepted at $3,450 got an agreement for $3,000 and a $1,500 deposit. The newest proposal
  *  the client has seen (accepted first, else sent; never a draft or a revised-away one) wins;
  *  with none, the deal's value as before. `differs` says the two disagree, for the warning. */
-export async function dealPriceCents(siteId: string, deal: { id?: unknown; expected_value_cents?: unknown } | null): Promise<{ cents: number; from: 'proposal' | 'deal'; proposal_cents: number | null; differs: boolean; plan?: ProposalMeta['recurring'] }> {
+export async function dealPriceCents(siteId: string, deal: { id?: unknown; expected_value_cents?: unknown } | null): Promise<{ cents: number; from: 'proposal' | 'deal'; proposal_cents: number | null; differs: boolean; plan?: ProposalMeta['recurring']; failed?: true }> {
   const typed = Math.max(0, Math.trunc(Number(deal?.expected_value_cents)) || 0);
   if (!deal?.id || !UUID_RE.test(String(deal.id))) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
   // sales item 329: with the plan a page's starting package is paid by, so an agreement sent while a proposal priced
   // only by the month is out says the plan and asks no deposit of the deal's typed value
-  const list = rows(await svc(`presence_proposals?deal_id=eq.${deal.id}&site_id=eq.${siteId}&status=in.(accepted,sent)&deleted_at=is.null&select=status,line_items,page_price:page->price&order=created_at.desc&limit=20`).catch(() => ({ ok: false, json: [] })))
+  // PR 712 review M1: a read that fails is a failed price, never "no proposal": the typed value would have printed as the
+  // fee and asked a deposit of half of it on a plan priced only by the month
+  const pq = await svc(`presence_proposals?deal_id=eq.${deal.id}&site_id=eq.${siteId}&status=in.(accepted,sent)&deleted_at=is.null&select=status,line_items,page_price:page->price&order=created_at.desc&limit=20`).catch(() => null);
+  if (!pq || !pq.ok || !Array.isArray(pq.json)) return { cents: typed, from: 'deal', proposal_cents: null, differs: false, failed: true };
+  const list = rows(pq)
     .filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by).map((x: any) => ({ ...x, line_items: linesWithPlan(x) }));
   const p = list.find((x: any) => x.status === 'accepted') || list.find((x: any) => x.status === 'sent');
   if (!p) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
@@ -2087,8 +2094,10 @@ async function fillPlaceholders(siteId: string, deal: any, text: string): Promis
   let contact: { name?: string; company?: string } | null = null;
   let studioName = '';
   // sales item 144: the proposal's total fills the fee, deposit and balance when the client has one
-  const price = await dealPriceCents(siteId, deal).catch(() => null);
+  const price = await dealPriceCents(siteId, deal).catch(() => ({ failed: true } as { failed: true; from?: undefined; cents?: undefined; plan?: undefined }));
   if (price && price.from === 'proposal') deal = { ...deal, expected_value_cents: price.cents };
+  // PR 712 review M1: a price that couldn't be read leaves the fee and deposit as honest blanks ("[project fee]"), never the typed value
+  if (price?.failed) deal = { ...deal, expected_value_cents: 0 };
   try { if (deal.contact_id) contact = rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,company&limit=1`))[0] || null; } catch { /* best-effort */ }
   try { studioName = rows(await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`))[0]?.business_name || ''; } catch { /* best-effort */ }
   const tz = await studioZone(siteId).catch(() => '');   // sales item 270: the Effective date is the studio's day
@@ -3013,6 +3022,12 @@ export async function handleSalesDealSend(req: Request, site: SiteRow, principal
   if (!proposal && !contract) return json({ error: 'nothing_to_send', message: 'Draft a proposal or an agreement first.' }, 409, cors);
   const sent = { proposal: false, contract: false };
   let deposit: Awaited<ReturnType<typeof ensureDepositForContractSend>> = { minted: false };
+  // PR 712 review M1: the deal's price couldn't be read, so nothing is sent with a guessed fee or deposit
+  // only the price is read here: an agreement that promises a deposit, whose deal's proposals couldn't be read, waits; a
+  // deposit mint that fails later never blocks the send, as before
+  const unread = async (k: any) => /deposit/i.test(String(k?.body || '')) && !!(await dealPriceCents(site.id, await loadDeal(site.id, k.deal_id).catch(() => null)).catch(() => ({ failed: true as const }))).failed;
+  const PRICE_UNREAD = { error: 'unavailable', message: 'We couldn’t read this deal’s price just now, so nothing was sent. Try again in a moment.' };
+  if (contract && contract.status === 'draft' && await unread(contract)) return json(PRICE_UNREAD, 503, cors);
   if (proposal && proposal.status === 'draft') { const row = await markProposalSent(site, principal, proposal); if (row) { proposal = row; sent.proposal = true; } }
   // sales item 178: with a proposal they choose from, the agreement stays a draft until they accept
   const waits = contract && contract.status === 'draft' ? await agreementWaits(site.id, dealId, contract) : null;
@@ -3276,7 +3291,7 @@ export async function proposalSchedule(siteId: string, dealId: string, acceptedO
  *  mint: a deposit request of amount_cents is made with it ('fresh' when an earlier one was
  *  voided and this is the corrected agreement); open: the one already open goes with it as it is
  *  (`new_cents` is what this agreement's price would make). */
-export type DepositPlan = { mint: boolean; amount_cents?: number; label?: string; fresh?: boolean; open?: { id: string; amount_cents: number } | null; new_cents?: number; warning?: string; deal?: any };
+export type DepositPlan = { mint: boolean; amount_cents?: number; label?: string; fresh?: boolean; open?: { id: string; amount_cents: number } | null; new_cents?: number; warning?: string; deal?: any; unread?: true };
 export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = true): Promise<DepositPlan> {
   const dealId = contract?.deal_id;
   if (!dealId || !UUID_RE.test(String(dealId))) return { mint: false };
@@ -3291,6 +3306,7 @@ export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = 
   if (!deal) return { mint: false };
   // sales item 144: the deposit is half of what the agreement printed, the proposal's total when there is one
   const price = first ? null : await dealPriceCents(site.id, deal).catch(() => null);
+  if (!first && (!price || price.failed)) return { mint: false, unread: true };   // PR 712 review M1: no deposit from a guessed price
   const deposit_cents = first ? first.amount_cents : depositSplit(price?.cents ?? deal.expected_value_cents).deposit_cents;
   // sales items 329, 370: a plan by the month or year with no one-time fee has no deposit, and the deal's value isn't
   // missing: "set the deal value" was said on the send of an agreement for a plan
@@ -3388,6 +3404,12 @@ export async function handleSalesContractSend(req: Request, site: SiteRow, princ
   // sales item 178: a proposal the client chooses from goes first; the agreement follows their choice
   const waits = await agreementWaits(site.id, c.deal_id, c);
   if (waits) return json(waits, 409, cors);
+  // PR 712 review M1: the deal's price couldn't be read, so nothing is sent with a guessed fee or deposit
+  // only the price is read here: an agreement that promises a deposit, whose deal's proposals couldn't be read, waits; a
+  // deposit mint that fails later never blocks the send, as before
+  const unread = async (k: any) => /deposit/i.test(String(k?.body || '')) && !!(await dealPriceCents(site.id, await loadDeal(site.id, k.deal_id).catch(() => null)).catch(() => ({ failed: true as const }))).failed;
+  const PRICE_UNREAD = { error: 'unavailable', message: 'We couldn’t read this deal’s price just now, so nothing was sent. Try again in a moment.' };
+  if (await unread(c)) return json(PRICE_UNREAD, 503, cors);
   // draft → sent + the deposit mint, the one transition markContractSent owns
   const { row, deposit } = await markContractSent(site, principal, c);
   if (!row) return json({ error: 'conflict', message: 'This agreement changed while it was being sent. Refresh the deal and try again.' }, 409, cors);

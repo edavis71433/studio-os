@@ -306,6 +306,7 @@ async function checkRetainers(out: StripeCheckResult, n: number, nowMs: number):
     const page = rowsOf(q);
     deals.push(...page.filter((d) => retainerCheckable(d?.retainer, nowMs)));
     if (page.length < RETAINER_DEALS_PAGE) break;
+    if (off + RETAINER_DEALS_PAGE >= RETAINER_DEALS_PAGE * 20) { out.errors++; console.error('[stripe-check] more than 2,000 deals with a retainer: the rest wait for a later run'); }   // PR 712 review S4
   }
   const checked = await lastCheckedAll(deals.map((d) => `retainer:${d.id}`));
   if (!checked) { out.errors++; return; }
@@ -444,7 +445,9 @@ async function fillPaidRefs(out: StripeCheckResult, n: number, nowMs: number): P
   const q = await svc(`presence_invoices?status=eq.paid&paid_ref=eq.&paid_method=eq.&payment_for=is.null&deleted_at=is.null&select=id,paid_at&order=paid_at.asc&limit=1000`).catch(() => ({ ok: false, json: null }));
   if (!q.ok) return;   // before 0188 there is no paid_ref to fill
   const all = rowsOf(q).map((x) => String(x.id));
-  const checked = await lastCheckedAll(all.flatMap((id) => [`paidref:${id}`, `paidnone:${id}`]));
+  // PR 712 review S3: a read that comes back full may be cut, and says so
+  if (all.length >= 1000) { out.errors++; console.error('[stripe-check] the paid invoices with no payment on record filled the 1,000-row read; newer ones wait'); }
+  const checked = await lastCheckedAll(all.flatMap((id) => [`paidref:${id}`, `paidnone:${id}`, `paidempty:${id}`]));
   if (!checked) { out.errors++; return; }
   const ids = all.filter((id) => !checked.has(`paidnone:${id}`));
   for (const subject of dueSubjects(ids.map((id) => `paidref:${id}`), checked, n, nowMs)) {
@@ -456,6 +459,12 @@ async function fillPaidRefs(out: StripeCheckResult, n: number, nowMs: number): P
     let fixed = false;
     if (ref) { const up = await svc(`presence_invoices?id=eq.${enc(id)}&paid_ref=eq.&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ paid_ref: ref }) }).catch(() => ({ ok: false, json: null })); fixed = !!(up.ok && rowsOf(up).length); }
     if (!(await stamp(subject, fixed ? 'fixed' : 'same', nowMs))) out.errors++;
-    if (!paid.length && !(await stamp(`paidnone:${id}`, 'same', nowMs))) out.errors++;   // Stripe holds no payment for it: asked once
+    // Stripe holds no payment for it. PR 712 review S3: its search can lag, so "none" is kept only after two empty answers a
+    // day or more apart (`paidempty:` the first); then it is never asked again
+    if (!paid.length) {
+      const first = checked.get(`paidempty:${id}`);
+      const ok = first !== undefined && Number.isFinite(first) && nowMs - first >= RECHECK_MS ? await stamp(`paidnone:${id}`, 'same', nowMs) : first === undefined ? await stamp(`paidempty:${id}`, 'same', nowMs) : true;
+      if (!ok) out.errors++;
+    }
   }
 }

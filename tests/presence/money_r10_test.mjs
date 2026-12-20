@@ -41,6 +41,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (u.hostname === 'api.resend.com') {
     const b = JSON.parse(String(init.body || '{}'));
     const status = world.mailAnswer ? world.mailAnswer(b) : null;
+    if (status === 'throw') { world.mail.push({ to: String(b.to), subject: b.subject, html: b.html, status: 0 }); throw new TypeError('the mail service never answered'); }
     world.mail.push({ to: String(b.to), subject: b.subject, html: b.html, from: b.from, attachments: b.attachments || [], status: status || 200 });
     if (status) return jres(status, { message: 'mail service said no' });
     return jres(200, { id: 'm' + world.mail.length });
@@ -218,14 +219,22 @@ const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
   seed({ invoices: [paid], contracts: [{ id: CON, site_id: STUDIO.id, deal_id: DEAL, title: 'Agreement', status: 'signed', signed_at: '2026-12-18T00:00:00Z', deleted_at: null, created_at: '2026-12-17T00:00:00Z' }] });
   await quiet(() => C.invoicePaidEcho(INV)); await settle();
   ok('350 (04 #13a): …and with the agreement signed it says “They’ve signed and paid”', /signed and paid/.test(studioMail()[0]?.html || ''));
-  seed({ invoices: [paid], notices: [line('2026-12-19T17:58:00Z')] });
+  const since = { subject: 'paidmail:since', checked_at: '2026-12-19T12:00:00Z', outcome: 'same' };
+  seed({ invoices: [paid], notices: [line('2026-12-19T17:58:00Z')], tables: { presence_stripe_checks: [since] } });
   await quiet(() => C.invoicePaidEcho(INV)); await settle();
   ok('350 (L12 #15): a run cut between the line and the email: the retry emails the studio (it rode the line’s “new”, so it was lost)', studioMail().length === 1, JSON.stringify(world.mail.map((m) => m.subject)));
   await quiet(() => C.invoicePaidEcho(INV)); await settle();
   ok('350 (L12 #15): …once', studioMail().length === 1);
-  seed({ invoices: [{ ...paid, paid_at: '2026-12-10T17:55:00Z' }], notices: [line('2026-12-10T17:58:00Z')] });
+  seed({ invoices: [{ ...paid, paid_at: '2026-12-10T17:55:00Z' }], notices: [line('2026-12-10T17:58:00Z')], tables: { presence_stripe_checks: [since] } });
   await quiet(() => C.invoicePaidEcho(INV)); await settle();
   ok('350 (L12 #15): a payment told days ago isn’t emailed about again', studioMail().length === 0);
+  // PR 712 review S2: a line an hour old, told by the code before this change (before its first run), isn't told again
+  seed({ invoices: [paid], notices: [line('2026-12-19T17:00:00Z')], tables: { presence_stripe_checks: [{ ...since, checked_at: '2026-12-19T17:30:00Z' }] } });
+  await quiet(() => C.invoicePaidEcho(INV)); await settle();
+  ok('review S2: a payment told an hour before this change first ran isn’t emailed about again', studioMail().length === 0, JSON.stringify(world.mail.map((m) => m.subject)));
+  seed({ invoices: [paid], notices: [line('2026-12-19T17:00:00Z')], tables: { presence_stripe_checks: [] } });
+  await quiet(() => C.invoicePaidEcho(INV)); await settle();
+  ok('review S2: …and on the first run the mark is written, so nothing before it is retried', studioMail().length === 0 && (db.tables.presence_stripe_checks || []).some((r) => r.subject === 'paidmail:since'));
 }
 {
   // L02 #19f: a refund email the mail service hasn't taken yet
@@ -384,10 +393,14 @@ const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222
   const OLDPAID = uid('78787878', 1);
   seed({ invoices: [{ id: OLDPAID, site_id: STUDIO.id, deal_id: DEAL, title: 'Old', amount_cents: 5000, purpose: 'service', status: 'paid', paid_ref: '', paid_method: '', payment_for: null, paid_at: '2026-10-01T00:00:00Z', deleted_at: null }], tables: { presence_stripe_checks: [] } });
   world.stripeAnswer = (method, path) => (method === 'GET' && path.includes('search') ? jres(200, { object: 'search_result', data: [], has_more: false }) : null);
-  await quiet(() => SC.runStripeCheck({ invoices: 0, processing: 0, retainers: 0, receipts: 0, returns: 0, refs: 5 }, Date.now()));
-  await quiet(() => SC.runStripeCheck({ invoices: 0, processing: 0, retainers: 0, receipts: 0, returns: 0, refs: 5 }, Date.now() + 2 * 86400_000));
+  for (const d of [0, 2, 4, 6]) await quiet(() => SC.runStripeCheck({ invoices: 0, processing: 0, retainers: 0, receipts: 0, returns: 0, refs: 5 }, Date.now() + d * 86400_000));
   const asks = world.stripe.filter((c) => c.path.includes('search')).length;
-  ok('351 (L03 opt-g): an old paid invoice Stripe holds no payment for is asked about once, not every day', asks === 1, `asked ${asks} times`);
+  ok('351 (L03 opt-g, review S3): an old paid invoice Stripe holds no payment for is asked twice, days apart, then never again (it was asked every day)', asks === 2 && (db.tables.presence_stripe_checks || []).some((r) => r.subject === `paidnone:${OLDPAID}`), `asked ${asks} times`);
+  // a search that fails marks nothing
+  seed({ invoices: [{ id: OLDPAID, site_id: STUDIO.id, deal_id: DEAL, title: 'Old', amount_cents: 5000, purpose: 'service', status: 'paid', paid_ref: '', paid_method: '', payment_for: null, paid_at: '2026-10-01T00:00:00Z', deleted_at: null }], tables: { presence_stripe_checks: [] } });
+  world.stripeAnswer = (method, path) => (method === 'GET' && path.includes('search') ? jres(500, { error: { message: 'down' } }) : null);
+  await quiet(() => SC.runStripeCheck({ invoices: 0, processing: 0, retainers: 0, receipts: 0, returns: 0, refs: 5 }, Date.now()));
+  ok('review S6: a Stripe search that fails writes no “no payment” mark', !(db.tables.presence_stripe_checks || []).some((r) => /^paid(none|empty):/.test(r.subject)), JSON.stringify(db.tables.presence_stripe_checks));
 }
 
 // ═══ builder 811 · Invoices shows the repeating bills; the late fee tick; Refund in Stripe ═══
@@ -439,6 +452,75 @@ const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222
   const plan = docs.find((d) => d.id === PROP), logo = docs.find((d) => d.id === P2);
   ok('329: the client’s portal gives a $19.99 a month proposal its plan (it read $0, so nothing)', r.status === 200 && JSON.stringify(plan?.plan) === JSON.stringify({ cents: 1999, every: 'month' }), JSON.stringify(plan));
   ok('329: …and a proposal’s amount is its total after the discount (it read the stored subtotal)', logo?.amount === 900 && logo?.plan === null, JSON.stringify(logo));
+}
+
+// ═══ PR 712 review fixes ═══
+{
+  // M1: a failed read of the deal's proposals is a failed price, never "no proposal"
+  seed({ proposals: [pageProp({ status: 'accepted', decided_at: '2026-12-14T15:09:00Z', line_items: [{ __meta__: { recurring: CARE } }] })], contracts: [{ id: CON, site_id: STUDIO.id, deal_id: DEAL, title: 'Agreement', body: 'A 50% deposit is due at signing.', terms: '', status: 'draft', content_hash: 'h', deleted_at: null, created_at: '2026-12-18T00:00:00Z' }] });
+  db.failMethod.set('presence_proposals', 'GET');
+  const plan = await quiet(() => S.depositPlanFor(site, { id: CON, deal_id: DEAL, body: 'A 50% deposit is due at signing.' }));
+  const sent = await quiet(async () => res(await S.handleSalesContractSend(req('POST', `/sales/contracts/${CON}/send`, {}), site, owner, CON, cors)));
+  db.failMethod.delete('presence_proposals');
+  ok('review M1: a proposals read that fails asks no deposit of the typed value, and says it couldn’t read', plan.mint === false && plan.unread === true && !plan.amount_cents, JSON.stringify(plan));
+  ok('review M1: …and the agreement isn’t sent: a try-again answer, nothing minted, still a draft', sent.status === 503 && /couldn’t read this deal’s price/.test(sent.body?.message || '') && db.tables.presence_contracts[0].status === 'draft' && !(db.tables.presence_invoices || []).length, JSON.stringify({ status: sent.status, body: sent.body }));
+  // a discount and a plan on a plan-only proposal: still no deposit
+  seed({ proposals: [pageProp({ status: 'accepted', decided_at: '2026-12-14T15:09:00Z', line_items: [{ __meta__: { recurring: CARE, discount: { mode: 'percent', value: 10 } } }] })] });
+  const dp2 = await S.depositPlanFor(site, { id: CON, deal_id: DEAL, body: 'No deposit.' });
+  ok('review S6: a plan-only proposal with a discount still asks no deposit and no deal value', dp2.mint === false && !dp2.warning && !dp2.unread, JSON.stringify(dp2));
+}
+{
+  // M3: a reminder whose answer never came isn't sent again (it may have gone)
+  const DOC = '66666666-6666-4666-8666-666666666664';
+  seed({ proposals: [{ id: DOC, site_id: STUDIO.id, deal_id: DEAL, title: 'Website care', line_items: [], status: 'sent', version: 1, sent_at: '2026-12-14T15:08:00Z', expires_at: '2027-01-13T15:08:00Z', created_at: '2026-12-14T15:00:00Z', deleted_at: null, reminded_at: null, remind_count: 0 }] });
+  world.mailAnswer = (b) => (/^Still there for you/.test(String(b.subject)) ? 'throw' : null);
+  for (let i = 0; i < 3; i++) { await quiet(() => LC.runSalesDocReminders(20)); await settle(); }
+  const tries = world.mail.filter((m) => /^Still there for you/.test(String(m.subject))).length;
+  ok('review M3: a reminder whose send got no answer isn’t tried again (it may have reached them)', tries === 1 && notices().some((n) => n.period === `remind:${DOC}`) && !notices().some((n) => /^retry:/.test(n.period)), `tried ${tries}`);
+}
+{
+  // M4: a failed "already answered" read drops questionnaires this run
+  const CRM = await import(`${P}/lib/client_reminders.ts`);
+  const PROJ = uid('12121212', 2), SV = uid('13131313', 1);
+  seed({ tables: { presence_surveys: [{ id: SV, site_id: STUDIO.id, project_id: PROJ, title: 'Your goals', status: 'active', client_visible: true, deleted_at: null, asked_at: ago(4), created_at: ago(4), last_reminded_at: null }], presence_survey_responses: [{ id: uid('14141414', 1), survey_id: SV, status: 'submitted', deleted_at: null }], presence_projects: [{ id: PROJ, site_id: STUDIO.id, status: 'active', client_visible: true, deleted_at: null }] } });
+  db.fail.add('presence_survey_responses');
+  await quiet(() => CRM.runClientReminders(50, new Date().toISOString())); await settle();
+  db.fail.delete('presence_survey_responses');
+  ok('review M4: a failed read of who answered reminds nobody about a questionnaire (it read as none answered)', !db.tables.presence_surveys[0].last_reminded_at, JSON.stringify(db.tables.presence_surveys[0]));
+}
+{
+  // S1: a Settings read that fails still shows the late fee tick
+  seed({});
+  db.fail.add('presence_settings');
+  const d = await quiet(async () => res(await S.handleSalesDeal(req('GET', `/sales/deals/${DEAL}`), site, owner, DEAL, cors)));
+  db.fail.delete('presence_settings');
+  ok('review S1: a late fee setting that couldn’t be read says so, so the form still offers the tick', d.status === 200 && d.body?.data?.late_fee_unread === true, JSON.stringify({ lf: d.body?.data?.late_fee, u: d.body?.data?.late_fee_unread }));
+}
+{
+  // S5: the portal's documents say when the list was cut
+  const CD = await import(`${P}/routes/client_delivery.ts`);
+  const CUST = '22222222-2222-4222-8222-22222222222d';
+  seed({ deal: { converted_client_id: CUST, stage: 'won' }, proposals: many(101, (i) => ({ id: uid('15151515', i), site_id: STUDIO.id, deal_id: DEAL, title: `P${i}`, line_items: [], subtotal_cents: 0, status: 'sent', version: 1, created_at: ago(i), deleted_at: null })) });
+  const r = await res(await CD.handleClientDocuments(req('GET', '/client/documents'), { id: '11111111-1111-4111-8111-11111111111d', client_id: CUST, status: 'live', edition: 'presence' }, owner, cors));
+  ok('review S5: a portal documents list past its read says it is partial (it was a quiet partial shelf)', r.status === 200 && r.body?.data?.partial === true && r.body.data.documents.filter((x) => x.kind === 'proposal').length === 100, JSON.stringify({ partial: r.body?.data?.partial, n: r.body?.data?.documents?.length }));
+}
+{
+  // S6: another studio's repeating bills stay out of Repeating
+  const IL = await import(`${P}/routes/invoices_list.ts`);
+  const OTHER = '11111111-1111-4111-8111-1111111111ff';
+  seed({ recurring: [{ id: uid('9d9d9d9d', 1), site_id: OTHER, deal_id: uid('9e9e9e9e', 1), title: 'Their hosting', amount_cents: 4000, every: 'month', status: 'active', deleted_at: null, created_at: ago(10) }],
+    tables: { presence_deals: [{ id: uid('9e9e9e9e', 2), site_id: OTHER, title: 'Their plan', contact_id: null, converted_client_id: null, retainer: { status: 'active', amount_cents: 9900, interval: 'month' }, deleted_at: null, created_at: ago(20) }] } });
+  const r = await res(await IL.handleSalesInvoicesList(req('GET', '/sales/invoices?today=2026-12-19'), site, cors));
+  ok('review S6: another studio’s recurring invoices and retainers never show in this studio’s Repeating', r.status === 200 && Array.isArray(r.body?.data?.repeating) && r.body.data.repeating.length === 0, JSON.stringify(r.body?.data?.repeating));
+  // the 30-day sweep's contacts: past the ones a deal still names
+  const DS = await import(`${P}/lib/deleted_sweep.ts`);
+  const named = many(55, (i) => ({ id: uid('16161616', i), site_id: STUDIO.id, name: `Kept ${i}`, deleted_at: ago(60 - i / 100) }));
+  const loose = { id: uid('16161616', 999), site_id: STUDIO.id, name: 'Gone', deleted_at: ago(35) };
+  // the deals that name them are deleted too, but kept (each has an invoice), so they keep naming them
+  const keptDeals = named.map((c, i) => ({ id: uid('17171717', i), site_id: STUDIO.id, contact_id: c.id, deleted_at: ago(70), created_at: ago(90) }));
+  seed({ invoices: keptDeals.map((d, i) => ({ id: uid('18181818', i), site_id: STUDIO.id, deal_id: d.id, amount_cents: 100, status: 'paid', deleted_at: null })), tables: { presence_contacts: [...named, loose], presence_deals: keptDeals } });
+  const sw = await quiet(() => DS.runDeletedSweep(new Date().toISOString(), 50));
+  ok('review S6: the 30-day sweep removes a deleted contact past 55 older ones a deal still names', sw.contacts === 1 && !db.tables.presence_contacts.some((c) => c.id === loose.id) && sw.contacts_waiting === 55, JSON.stringify(sw));
 }
 
 restoreClock();

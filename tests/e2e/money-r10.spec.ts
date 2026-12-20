@@ -229,3 +229,27 @@ test.describe('round ten money: dark mode', () => {
     expect((await axe(page).analyze()).violations).toEqual([]);
   });
 });
+
+// PR 712 review S6 and S1: no late fee in Settings, no tick; a Settings read that failed still offers it
+test.describe('811: the late fee tick, when Settings has none or couldn’t be read', () => {
+  test('no late fee set: the invoice form has no tick, and nothing is sent about one', async ({ page }) => {
+    const posted: Array<Record<string, unknown>> = [];
+    await installApp(page, { api: recordApi({ late_fee: null }) as never });
+    await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/invoice`, (route) => { posted.push(route.request().postDataJSON()); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'inv-new', status: 'open', amount_cents: 50000 }, emailed: false }) }); });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+    await expect(page.locator('#bf-go')).toBeVisible();
+    await expect(page.locator('#bf-late')).toHaveCount(0);
+    await page.locator('#bf-lines .dl-a').first().fill('500');
+    await page.locator('#bf-go').click();
+    await expect.poll(() => posted.length).toBe(1);
+    expect('late_fee' in posted[0]).toBe(false);
+  });
+  test('a late fee setting that couldn’t be read: the tick is still offered', async ({ page }) => {
+    await installApp(page, { api: recordApi({ late_fee: null, late_fee_unread: true }) as never });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+    await expect(page.locator('#bf-late')).toBeChecked();
+    await expect(page.locator('.bf-late')).toContainText('the one in Settings');
+  });
+});

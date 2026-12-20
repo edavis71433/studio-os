@@ -216,16 +216,21 @@ export async function runClientReminders(limit = 50, nowIso = new Date().toISOSt
       const got = rows(q) as AskRow[];
       list.push(...got);
       if (got.length < 200) break;
+      if (page === 4) console.error(`[client-reminders] 1,000 ${kind} rows in one read: the rest wait for a later run`);   // PR 712 review S4
     }
     if (none) continue;
     if (kind === 'questionnaire' && list.length) {
       // answered questionnaires are done, whatever their status says (asked 100 at a time)
+      // PR 712 review M4: a read that fails, or comes back full, drops questionnaires this run (it read as "none answered")
       const done = new Set<string>();
-      for (let i = 0; i < list.length; i += 100) {
+      let readOk = true;
+      for (let i = 0; i < list.length && readOk; i += 100) {
         const ids = list.slice(i, i + 100).map((s) => s.id).join(',');
-        for (const r of rows(await svc(`presence_survey_responses?survey_id=in.(${ids})&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=1000`).catch(() => ({ json: [] })))) done.add(String(r.survey_id));
+        const r = await svc(`presence_survey_responses?survey_id=in.(${ids})&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=1000`).catch(() => null);
+        if (!r || !r.ok || !Array.isArray(r.json) || r.json.length >= 1000) { readOk = false; break; }
+        for (const x of r.json as Array<{ survey_id?: unknown }>) done.add(String(x.survey_id));
       }
-      list = list.filter((s) => !done.has(String(s.id)));
+      list = readOk ? list.filter((s) => !done.has(String(s.id))) : [];
     }
     for (const a of list) {
       // an approval is put to the client when it is made; a to-do or questionnaire has its own stamp

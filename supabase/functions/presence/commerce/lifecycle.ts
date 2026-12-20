@@ -1348,6 +1348,7 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   const now = Date.now();
   const on = await svc(`presence_settings?deal_nudges=is.true&select=site_id&limit=1000`).catch(() => null);
   if (!on || !on.ok || !Array.isArray(on.json)) return { nudged, task_nudges };
+  if (on.json.length >= 1000) console.error('[deal-nudges] 1,000 sites have the nudge on: the read is cut, the rest wait');   // PR 712 review S4
   const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
   type QuietDeal = { id: string; site_id: string; title?: string; stage: string; updated_at?: string; next_step_at?: string | null; assigned_to?: string | null };
   const quiet: QuietDeal[] = [];
@@ -1358,6 +1359,7 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
       if (!q || !q.ok || !Array.isArray(q.json)) return { nudged, task_nudges };
       quiet.push(...(q.json as QuietDeal[]));
       if (q.json.length < 200) break;
+      if (page === 4) console.error('[deal-nudges] 1,000 quiet deals in one read: the rest wait for a later run');   // PR 712 review S4
     }
   }
   // this week's nudges, read at once (a read that fails nudges nothing: raiseNotice still keys each one)
@@ -1912,6 +1914,7 @@ export async function runDraftInvoiceNudges(nowMs = Date.now(), limit = 20): Pro
     if (!q.ok || !Array.isArray(q.json)) { if (page === 0) return { raised: 0 }; break; }   // before APPLY-0188 there is no such column, and nothing to ask
     all.push(...(q.json as Draft[]));
     if (q.json.length < 200) break;
+    if (page === 4) console.error('[draft-nudges] 1,000 unsent invoices in one read: the rest wait for a later run');   // PR 712 review S4
   }
   const asked = new Set<string>();
   for (let i = 0; i < all.length; i += 100) {
@@ -1991,6 +1994,7 @@ export async function runPlanPartsByThemselves(nowMs = Date.now(), limit = 20): 
     if (!q.ok || !Array.isArray(q.json)) break;
     parts.push(...(q.json as Part[]));
     if (q.json.length < 200) break;
+    if (page === 4) console.error('[plan-parts] 1,000 parts in one read: the rest wait for a later run');   // PR 712 review S4
   }
   if (!parts.length) return out;
   const zones = await studioZones(parts.map((x) => String(x.site_id)));
@@ -2245,6 +2249,7 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
       if (!fresh) continue;
       if (!email) continue;
       let sent = false;
+      const sendResult: { state?: 'sent' | 'queued' | 'refused'; why?: 'suppressed' | 'no_answer' | 'service' } = {};
       try {
         // The deal's ONE link (a `flow` token, benchmark 2026-10 item 5): the same
         // page the send email pointed at — proposal, agreement and deposit in order.
@@ -2261,10 +2266,13 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
         // Sales item 350 (review L03 #3b): the email is waited for, and counts only once it left. It was started
         // and counted at once, so a bounce or an outage still read "we sent the client one gentle reminder" and
         // spent the one reminder the document ever gets (invoice reminders were fixed for this in sales item 118)
-        sent = await sendEmail(email, `Still there for you — ${doc.title || `your ${what}`}`, `<p>${line}</p><p class="cta">${btn}</p>${REPLY_LINE}`, brand, { siteId: doc.site_id, asBusiness: true }).catch(() => false);
+        sent = await sendEmail(email, `Still there for you — ${doc.title || `your ${what}`}`, `<p>${line}</p><p class="cta">${btn}</p>${REPLY_LINE}`, brand, { siteId: doc.site_id, asBusiness: true, result: sendResult }).catch(() => false);
       } catch { sent = false; }
       if (sent) { reminded++; continue; }
-      await docReminderMissed(clientId, doc, what);
+      // PR 712 review M3: tried again only when the mail service surely refused it. One whose answer never came may have
+      // gone (a second could reach the client), so its mark stays; an address that refuses our email gives up at once
+      if (sendResult.why === 'service') await docReminderMissed(clientId, doc, what);
+      else if (sendResult.why === 'suppressed') await docReminderMissed(clientId, doc, what, true);
     }
   }
   return { reminded, expiry };
@@ -2274,12 +2282,12 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
  *  mark (`remind:<doc>`) is set aside as a numbered try (hidden), so the next run claims it again and tries
  *  the email again; after REMIND_EMAIL_TRIES the mark stays, says what really happened, and the studio is
  *  told once on Needs you (`remindfail:<doc>`, which Home shows: a `remind:` row is only a report). */
-async function docReminderMissed(clientId: string, doc: { id: string; site_id: string; title?: string }, what: string): Promise<void> {
+async function docReminderMissed(clientId: string, doc: { id: string; site_id: string; title?: string }, what: string, giveUp = false): Promise<void> {
   const period = `remind:${doc.id}`;
   const mine = `presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup`;
   const pq = await svc(`${mine}&period=like.${encodeURIComponent(`retry:*:${period}`)}&select=period&limit=${REMIND_EMAIL_TRIES + 2}`).catch(() => null);
   // a read that fails tries nothing more: the mark stays, as a send that went would leave it
-  const tries = pq && pq.ok && Array.isArray(pq.json) ? pq.json.length : REMIND_EMAIL_TRIES;
+  const tries = giveUp ? REMIND_EMAIL_TRIES : pq && pq.ok && Array.isArray(pq.json) ? pq.json.length : REMIND_EMAIL_TRIES;
   if (tries + 1 < REMIND_EMAIL_TRIES) {
     await svc(`${mine}&period=eq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ period: `retry:${tries + 1}:${period}`, status: 'dismissed' }) }).catch(() => null);
     return;
@@ -2381,6 +2389,7 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
     if (!q || !q.ok || !Array.isArray(q.json)) { if (page === 0) return { reminded: 0 }; break; }   // pre-0099 → clean no-op
     appts.push(...(q.json as Appt[]));
     if (q.json.length < 200) break;
+    if (page === 4) console.error('[booking-reminders] 1,000 bookings in the window: the rest wait for the next run');   // PR 712 review S4
   }
   if (!appts.length) return { reminded: 0 };
   // Pre-fetch which bands are already sent (the notice ledger), like invoiceReminders. Sales item 351 (review

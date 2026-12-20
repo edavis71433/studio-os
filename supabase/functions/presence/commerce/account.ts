@@ -364,7 +364,7 @@ export type EmailKeep = 'money' | 'sign_in' | 'agreement' | 'proposal';   // sal
 /** Sales item 350 (review L02 #19f): what became of a send, for a caller whose words depend on it. `true`
  *  from a kept email means taken OR waiting to be tried again; `state` tells them apart: 'sent' (the sending
  *  service took it), 'queued' (kept, tried again every 15 minutes for a day), 'refused' (it didn't go). */
-export type SendResult = { state?: 'sent' | 'queued' | 'refused' };
+export type SendResult = { state?: 'sent' | 'queued' | 'refused'; why?: 'suppressed' | 'no_answer' | 'service' };   // why: PR 712 review M3, for a refused one
 export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep; about?: OutboxAbout | null; result?: SendResult }): Promise<boolean> {
   const said = (ok: boolean): boolean => { if (opts?.result && !opts.result.state) opts.result.state = ok ? 'sent' : 'refused'; return ok; };
   if (!RESEND_KEY) { console.warn('[commerce] RESEND_KEY unset — skipping email'); return said(false); }
@@ -378,7 +378,7 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     // Builder item 532: the business this mail is from has its own unsubscribe list
     const scope = sendScope(brand, opts);
     const gate = await maySend(to, { critical: opts?.critical, scope });
-    if (!gate.ok) { console.warn(`[email] suppressed (${gate.reason}) — not sending to ${maskEmail(to)}`); return said(false); }
+    if (!gate.ok) { console.warn(`[email] suppressed (${gate.reason}) — not sending to ${maskEmail(to)}`); if (opts?.result) opts.result.why = 'suppressed'; return said(false); }
     // Sales items 74 + 75: only mail an unsubscribe stops offers one (see unsubscribable)
     const optional = unsubscribable(opts);
     const unsubUrl = optional ? await unsubscribeUrl(to, scope) : '';
@@ -446,6 +446,7 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     // Log failures (mirrors clever-api) so a Resend outage isn't invisible.
     if (!r.ok) console.error(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(to)}: ${r.said}`);
     else await countEmailSent(kind, countSite);   // item 533: the month's count against the email plan; item 373: and the website's
+    if (!r.ok && opts?.result) opts.result.why = r.status ? 'service' : 'no_answer';   // PR 712 review M3: no answer may still have gone
     return said(r.ok);
   } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); return said(false); }
 }
