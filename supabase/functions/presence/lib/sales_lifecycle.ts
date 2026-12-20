@@ -561,6 +561,18 @@ const SUMMARY_STAGE_LABEL: Record<Stage, string> = {
 export const WIN_RATE_WINDOW_DAYS = 90;    // a sensible rolling window for "win rate"
 
 const summaryCents = (v: unknown): number => Math.max(0, Math.trunc(Number(v) || 0));
+/** Builder item 812 (live check Dec 20): a deal with an invoice on it and no value read $0 on Pipeline. Its worth is
+ *  its expected value when it has one; with none (empty or 0), the total of its invoices that are not void or
+ *  deleted, however they were made, and `from` says the figure comes from its invoice. pipeline.html worthOf says
+ *  the same for the page's own lines. Pure. */
+export function dealWorth(expectedCents: unknown, invoicedCents: unknown): { cents: number; from: 'value' | 'invoice' | null } {
+  const v = summaryCents(expectedCents);
+  if (v > 0) return { cents: v, from: 'value' };
+  const i = summaryCents(invoicedCents);
+  return i > 0 ? { cents: i, from: 'invoice' } : { cents: 0, from: null };
+}
+/** Builder item 812: the invoices that make a deal's worth: not void, not deleted, not a part paid toward another. */
+export const DEAL_WORTH_INVOICES = 'deleted_at=is.null&status=neq.void&payment_for=is.null';
 /** A deal that became a customer (or was marked won) — the honest "won" set,
  *  matching the convert route (stage 'won' + converted_client_id/converted_at). */
 function summaryIsWon(d: DealForSummary): boolean {
