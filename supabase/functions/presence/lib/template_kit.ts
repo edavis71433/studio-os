@@ -37,7 +37,7 @@ import { BOOKING_FILES } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
 import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
-import { drawnFooterLinks, sitePaths, privacyAway, publishYear, type FooterLink } from './footer_words.ts';   // builder item 529
+import { drawnFooterLinks, sitePaths, privacyAway, publishYear, footerLinksHtml, withOwnWords, type FooterLink } from './footer_words.ts';   // builder item 529
 
 /** The site's script file: the phone menu (lib/site_shell.ts) and the gallery and carousel (lib/site_blocks.ts). */
 export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
@@ -579,7 +579,7 @@ ${o.body}
     <div>${footHours}</div>
   </div>${footColumns(c)}${x.foot.line ? `
   <p class="foot-line">${esc(x.foot.line)}</p>` : ''}
-  <div class="credit"><span>© ${x.foot.year ? `${esc(x.foot.year)} ` : ''}${esc(i.business_name)}</span><span>${legalFooterLinks(x.foot.privacyAt, x.foot.links)}</span>${credit}</div>
+  <div class="credit"><span>© ${x.foot.year ? `${esc(x.foot.year)} ` : ''}${esc(i.business_name)}</span><span>${footerLinksHtml(legalFooterLinks(), x.foot.privacyAt, x.foot.links, esc)}</span>${credit}</div>
 </div></footer>
 ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<script id="hours-data" type="application/json">${loc0(c) ? hoursData(c).replaceAll('<', '\\u003c') : '{}'}</script>
 <script>${OPEN_NOW_JS}</script>
@@ -1251,7 +1251,8 @@ export function makeRender(look: TemplateLook): RenderFn {
     files['not-sent/index.html'] = (files['not-sent/index.html'] as string).replace('</title>', '</title>\n<meta name="robots" content="noindex">');
     // Phase Q (FD-M3): the generated legal foundation — facts-true, the owner never writes legal HTML
     // builder item 529: not when the owner's own privacy page is on another website; /privacy/ forwards there (below)
-    if (!ownPrivacy) page('/privacy/', { title: `Privacy — ${i.business_name}`, description: `How ${i.business_name} handles your information.`, ld: [], active: '', body: privacyBody(c, snapshot.created_at.slice(0, 10), site) });
+    // and the owner's own words at the written page's end
+    if (!ownPrivacy) page('/privacy/', { title: `Privacy — ${i.business_name}`, description: `How ${i.business_name} handles your information.`, ld: [], active: '', body: withOwnWords(privacyBody(c, snapshot.created_at.slice(0, 10), site), c.settings?.privacy?.words, esc) });
     page('/accessibility/', { title: `Accessibility — ${i.business_name}`, description: `Accessibility at ${i.business_name}.`,   /* builder item 475: "Golden Hour Events’s" */ ld: [], active: '', body: accessibilityBody(c) });
     // Item 300: the list pages at 20 (/updates/page/2/ …), every list page names the feed, and a
     // post shares as an article. Item 297: no Updates pages at all until there is a post.

@@ -13,7 +13,6 @@ import { isStandIn } from './stand_in.ts';
 import { ownerNotes } from './owner_notes_check.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
 import { overLimitWarnings } from './site_limits.ts';   // builder item 527: a long list never stops a publish
-import { footerWordsProblems, sitePaths } from './footer_words.ts';   // builder item 529
 
 export interface ValidationResult {
   ok: boolean;
@@ -110,11 +109,6 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
 
   // item 225: a menu item or a button that jumps to a link name no section has any more
   for (const message of deadJumps(c)) w.push({ field: 'links', message });
-  // builder item 529: a footer link or an own privacy page the site can't use stops the publish, named; a footer
-  // link to a page the site doesn't have is left out of the footer, and said
-  const fw = footerWordsProblems(c.settings?.footer, c.settings?.privacy, sitePaths(c, v.offeringPath));
-  for (const x of fw.stop) b.push(x);
-  for (const x of fw.note) w.push(x);
   // builder item 575: a ready-made page's own starter lines refuse the publish, as a note in square brackets does
   const starters = layoutLineBlockers(c);
   for (const s of starters) b.push(s);

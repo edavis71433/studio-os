@@ -20,7 +20,8 @@ const db = installFakePostgrest({ unique: { presence_settings: [['site_id']] } }
 const P = '../../supabase/functions/presence';
 const W = await import(`${P}/lib/footer_words.ts`);
 const { renderSnapshot } = await import(`${P}/lib/render.ts`);
-const { validateSnapshot } = await import(`${P}/lib/manifest_validate.ts`);
+const { addPublishStops } = await import(`${P}/lib/publish_stops.ts`);
+const { ownFooterWords } = await import(`${P}/lib/serializer.ts`);
 const { settingsFromContent, draftSettingsOf } = await import(`${P}/lib/draft_settings.ts`);
 const { describeChanges } = await import(`${P}/lib/diff.ts`);
 const { contentWriteNeeds, SETTINGS_CONTENT_FIELDS } = await import(`${P}/lib/site_roles.ts`);
@@ -33,7 +34,6 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const fx = JSON.parse(Deno.readTextFileSync(new URL(`${P}/templates/harbor/1.0.0/fixture.json`, import.meta.url)));
-const manifest = JSON.parse(Deno.readTextFileSync(new URL(`${P}/templates/harbor/1.0.0/manifest.json`, import.meta.url)));
 const snap = (edit = (c) => c, at = '2026-12-20T12:00:00Z') => ({ content: edit(structuredClone(fx.content)), content_contract_version: fx.content_contract_version, template_slug: 'harbor', template_version: '1.0.0', created_at: at, dev_customization: null });
 const draw = (edit, at) => renderSnapshot(snap(edit, at), { baseUrl: 'https://copper.example', formEndpoint: 'https://fn.example/functions/v1/presence/forms/submit' });
 const withWords = (footer = {}, privacy = null) => (c) => { c.settings = { ...(c.settings || {}), footer: { hours: true, social: true, ...footer }, ...(privacy ? { privacy } : {}) }; return c; };
@@ -162,30 +162,33 @@ const LINKS = [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: '
   ok('D8: the forward leaves out a #part; the footer\'s link keeps it', String(part['_redirects']).split('\n')[0] === '/privacy/  https://law.example/notices  301!' && footOf(part['index.html']).includes('<a href="https://law.example/notices#privacy" rel="noopener">Privacy</a>'));
 }
 
-// ═══ E: the publish check ═══
+// ═══ E: the publish check (Publish, its sheet, the content map and Health share it: lib/publish_stops.ts) ═══
 {
-  const check = (edit) => validateSnapshot(snap(edit), manifest);
-  const okSite = check(withWords({ line: 'CSLB #1012345', links: [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: 'https://warranty.example/terms' }] }, { words: 'Ours too.' }));
+  const check = (edit) => addPublishStops('52952952-9529-4529-8529-5295295295e0', snap(edit).content, [], { ok: true, blockers: [], warnings: [] });
+  const okSite = await check(withWords({ line: 'CSLB #1012345', links: [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: 'https://warranty.example/terms' }] }, { words: 'Ours too.' }));
   ok('E1: good words and links pass', !okSite.blockers.some((b) => b.field.startsWith('settings.footer_links') || b.field === 'settings.privacy_url') && !okSite.warnings.some((w) => w.field.startsWith('settings.footer_links')));
-  const bad = check(withWords({ links: [{ label: 'Terms', href: 'javascript:alert(1)' }] }));
+  const bad = await check(withWords({ links: [{ label: 'Terms', href: 'javascript:alert(1)' }] }));
   ok('E2: a link the site can\'t use stops the publish, and the check names it',
     bad.ok === false && bad.blockers.some((b) => b.field === 'settings.footer_links.0' && b.message === 'The link “Terms” can’t go to “javascript:alert(1)”. Use one of your pages, or an address that starts with https://. Change it in Business details, under Footer and privacy.'), JSON.stringify(bad.blockers));
-  const gone = check(withWords({ links: [{ label: 'Terms', href: '/terms/' }] }));
+  const gone = await check(withWords({ links: [{ label: 'Terms', href: '/terms/' }] }));
   ok('E3: a link to a page the site doesn\'t have doesn\'t stop it: the check names it and says it\'s left out',
     !gone.blockers.some((b) => b.field.startsWith('settings.footer_links')) && gone.warnings.some((w) => w.field === 'settings.footer_links.0' && w.message === 'The footer link “Terms” goes to /terms/, which isn’t a page on your site, so it’s left out of your footer. Change it in Business details, under Footer and privacy.'), JSON.stringify(gone.warnings));
-  const page = check((c) => { withWords({ links: [{ label: 'Terms', href: '/terms/#returns' }] })(c); c.settings.pages = [{ slug: 'terms', title: 'Terms', blocks: [{ type: 'richtext', title: 'Terms', body: 'Our terms.' }] }]; return c; });
+  const page = await check((c) => { withWords({ links: [{ label: 'Terms', href: '/terms/#returns' }] })(c); c.settings.pages = [{ slug: 'terms', title: 'Terms', blocks: [{ type: 'richtext', title: 'Terms', body: 'Our terms.' }] }]; return c; });
   ok('E4: …and once the site has that page, the link is fine (a part of it too)', !page.warnings.some((w) => w.field.startsWith('settings.footer_links')));
-  const away = check(withWords({}, { url: 'http://law.example/privacy' }));
+  const away = await check(withWords({}, { url: 'http://law.example/privacy' }));
   ok('E5: an own privacy page that isn\'t https stops the publish, named', away.blockers.some((b) => b.field === 'settings.privacy_url' && b.message.startsWith('Your own privacy page is set to “http://law.example/privacy”')));
   const paths = W.sitePaths({ settings: { pages: [{ slug: 'team' }, { slug: 'secret', access: 'private' }, { slug: 'about-more', serves: 'about' }] }, faqs: [], posts: [{ slug: 'spring' }], redirects: [{ from_path: '/old-terms' }] }, '/services/');
   ok('E6: the pages a link may go to are the ones the site draws, and its forwards',
     ['/', '/about/', '/contact/', '/privacy/', '/accessibility/', '/services/', '/team/', '/updates/', '/updates/spring/', '/old-terms/'].every((p) => paths.has(p)) && !paths.has('/secret/') && !paths.has('/about-more/') && !paths.has('/faq/'));
+  const none = await check(withWords({ line: 'CSLB #1012345' }, { words: 'Ours too.' }));
+  ok('E7: a site with no links and no page of its own elsewhere has nothing to check', none.ok === true && none.blockers.length === 0 && none.warnings.length === 0);
 }
 
 // ═══ F: the snapshot, a restore, and what Publish says ═══
 {
-  ok('F1: the snapshot carries only what is set', same(W.footerWordsOf({ footer_line: '', footer_links: null }), {}) && W.privacyChoiceOf({ privacy_words: '', privacy_url: '' }) === null
-    && same(W.footerWordsOf({ footer_line: ' CSLB ', footer_links: [{ label: 'Terms', href: '/terms/' }, 'junk', { label: 'A', href: '/' }, { label: 'B', href: '/' }, { label: 'C', href: '/' }] }), { line: 'CSLB', links: [{ label: 'Terms', href: '/terms/' }, { label: 'A', href: '/' }, { label: 'B', href: '/' }] }));
+  ok('F1: the snapshot carries what was saved, only what is set (a site without them is unchanged)', same(ownFooterWords({ footer_line: '', footer_links: null, privacy_words: '', privacy_url: '' }), { footer: {}, privacy: {} })
+    && same(ownFooterWords({ footer_line: ' CSLB ', footer_links: [{ label: 'Terms', href: '/terms/' }, 'junk', { label: 'A', href: '/' }, { label: 'B', href: '/' }, { label: 'C', href: '/' }], privacy_words: 'Ours.', privacy_url: 'https://law.example/privacy' }),
+      { footer: { line: 'CSLB', links: [{ label: 'Terms', href: '/terms/' }, { label: 'A', href: '/' }, { label: 'B', href: '/' }] }, privacy: { privacy: { words: 'Ours.', url: 'https://law.example/privacy' } } }));
   const content = withWords({ line: 'CSLB #1012345', links: [{ label: 'Terms', href: '/about/' }] }, { words: 'Ours too.', url: 'https://law.example/privacy' })(structuredClone(fx.content));
   const back = settingsFromContent(content.settings, () => null);
   ok('F2: a version restored brings them back, and one without them clears them',
@@ -196,9 +199,9 @@ const LINKS = [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: '
   const said = (draft, live) => describeChanges({ ...fx.content, settings: { ...fx.content.settings, ...draft } }, { ...fx.content, settings: { ...fx.content.settings, ...live } }).changes.map((c) => c.sentence);
   const on = said({ footer: { hours: true, social: true, line: 'CSLB', links: [{ label: 'Terms', href: '/about/' }] }, privacy: { words: 'Ours.', url: 'https://law.example/privacy' } }, { footer: { hours: true, social: true } });
   ok('F4: Publish says what changes, in plain words',
-    on.includes('Every page’s footer shows a line of your own.') && on.includes('The links beside Privacy and Accessibility in your footer change.') && on.includes('Your footer’s Privacy link opens your own privacy page, and ours is no longer published.') && on.includes('Your privacy page adds your own words under ours.'), on.join(' | '));
+    on.includes('Your footer’s own line changes.') && on.includes('Your footer’s own links change.') && on.includes('Privacy opens your own page; ours isn’t published.') && on.includes('Your own words on the privacy page change.'), on.join(' | '));
   const off = said({ footer: { hours: true, social: true } }, { footer: { hours: true, social: true, line: 'CSLB', links: [{ label: 'Terms', href: '/about/' }] }, privacy: { words: 'Ours.', url: 'https://law.example/privacy' } });
-  ok('F5: …and when they come off', off.includes('The line of your own at the foot of every page is taken off.') && off.includes('Your footer’s Privacy link opens the privacy page we write for you again.') && off.includes('Your own words come off the privacy page.'), off.join(' | '));
+  ok('F5: …and when they come off', off.includes('Your footer’s own line is taken off.') && off.includes('Your footer’s own links are taken off.') && off.includes('Privacy opens the page we write for you again.') && off.includes('Your own words come off the privacy page.'), off.join(' | '));
   ok('F6: no em-dash in anything the owner reads from this item', ![...on, ...off, W.footerLinkProblem({ label: 'T', href: 'x:y' }), W.cleanPrivacyUrl('/x/').problem, W.cleanFooterLinks([1, 2, 3, 4]).problem].join(' ').includes('—'));
 }
 

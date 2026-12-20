@@ -10,8 +10,11 @@
 //                  written page's place through item 623's `serves`, lib/page_access.ts)
 // An address here is a page of this site ("/terms/") or https, and nothing else: never javascript:,
 // data:, http:, an email or a phone. Checked as they're saved (routes/content.ts), again as they're
-// drawn (lib/template_kit.ts), and the publish check names one it can't use (lib/manifest_validate.ts).
-// They reach a live site only with a publish, like every other setting. Pure; imports nothing.
+// drawn (lib/template_kit.ts), and the publish check names one it can't use (lib/publish_stops.ts).
+// They reach a live site only with a publish, like every other setting. The snapshot carries them as
+// saved (lib/serializer.ts ownFooterWords). This file loads when first used: by a save that has them,
+// the drawing, and a publish check of a site that has links or its own page; never at every wake
+// (tests/presence/cold_start_size_505_test.mjs holds it to that). Pure; imports nothing.
 
 export const FOOTER_LINE_MAX = 140;   // the Nov 30 lawyer packet's Draft 3: "up to 140 characters"
 export const FOOTER_LINKS_MAX = 3;
@@ -110,26 +113,25 @@ export function cleanPrivacyUrl(raw: unknown, hosts: Array<string | null | undef
     : `Your own privacy page’s address has to start with https://, and “${shown(v)}” doesn’t work as one.` };
 }
 
-/** The footer's own line and links as a snapshot carries them, only what is set: the line on one line
- *  and cut to size, at most three links, each as it was saved (the publish check names one it can't
- *  use, and drawing leaves that one out). Pure. */
-export function footerWordsOf(settings: Record<string, unknown> | null | undefined): FooterWords {
-  const s = settings || {};
-  const line = oneLine(s.footer_line).slice(0, FOOTER_LINE_MAX);
-  const links = (Array.isArray(s.footer_links) ? s.footer_links : [])
-    .filter((l): l is Record<string, unknown> => !!l && typeof l === 'object' && !Array.isArray(l))
-    .map((l) => ({ label: oneLine(l.label).slice(0, LINK_WORDS_MAX), href: (typeof l.href === 'string' ? l.href.trim() : '').slice(0, LINK_HREF_MAX) }))
-    .filter((l) => l.label || l.href).slice(0, FOOTER_LINKS_MAX);
-  return { ...(line ? { line } : {}), ...(links.length ? { links } : {}) };
-}
+export const FOOTER_WORDS_FIELDS = ['footer_line', 'footer_links', 'privacy_words', 'privacy_url'] as const;
 
-/** The privacy page's own words and the owner's own page elsewhere, as a snapshot carries them; null
- *  when neither is set, so a site without them is drawn byte for byte as before. Pure. */
-export function privacyChoiceOf(settings: Record<string, unknown> | null | undefined): PrivacyChoice | null {
-  const s = settings || {};
-  const words = ownParagraphs(s.privacy_words).slice(0, PRIVACY_WORDS_MAX);
-  const url = (typeof s.privacy_url === 'string' ? s.privacy_url.trim() : '').slice(0, LINK_HREF_MAX);
-  return words || url ? { ...(words ? { words } : {}), ...(url ? { url } : {}) } : null;
+/** A settings save's footer and privacy words, made as the site keeps them: the line on one line, own words
+ *  as paragraphs, links checked, an own privacy page elsewhere https and not on the site itself (`hosts`).
+ *  Only the fields the save names. Or the first sentence that says what to change. Pure. */
+export function cleanFooterWords(payload: Record<string, unknown>, hosts: Array<string | null | undefined> = []): { clean: Record<string, unknown>; problem: { field: string; message: string } | null } {
+  const clean: Record<string, unknown> = {};
+  const no = (field: string, message: string) => ({ clean: {}, problem: { field, message } });
+  for (const field of FOOTER_WORDS_FIELDS) {
+    if (!(field in payload)) continue;
+    const v = payload[field];
+    if (field === 'footer_links') { const r = cleanFooterLinks(v); if (r.problem) return no(field, r.problem); clean[field] = r.links; continue; }
+    if (field === 'privacy_url') { const r = cleanPrivacyUrl(v, hosts); if (r.problem) return no(field, r.problem); clean[field] = r.url; continue; }
+    if (v !== null && v !== undefined && typeof v !== 'string') return no(field, 'That couldn’t be read. Nothing was changed.');
+    const line = field === 'footer_line', text = line ? oneLine(v) : ownParagraphs(v), max = line ? FOOTER_LINE_MAX : PRIVACY_WORDS_MAX;
+    if (text.length > max) return no(field, line ? `Your footer line is ${text.length} characters. Keep it to ${max}, about one line.` : `Your own words for the privacy page are ${text.length.toLocaleString('en-US')} characters. Keep them to ${max.toLocaleString('en-US')}.`);
+    clean[field] = text;
+  }
+  return { clean, problem: null };
 }
 
 /** Whether an address is on the site itself: its own domain (with or without www.) or its Netlify name,
@@ -147,12 +149,6 @@ export function onSite(url: string, hosts: Array<string | null | undefined>): bo
 export function privacyAway(privacy: PrivacyChoice | null | undefined, hosts: Array<string | null | undefined> = []): string {
   const url = httpsHref(privacy?.url);
   return url && !onSite(url, hosts) ? url : '';
-}
-
-/** Where the footer's Privacy link goes: the owner's own page elsewhere when it's one the site can
- *  link to, else the privacy page at /privacy/ (written, or one of the site's own pages in its place). */
-export function privacyHref(privacy: PrivacyChoice | null | undefined, hosts: Array<string | null | undefined> = []): string {
-  return privacyAway(privacy, hosts) || '/privacy/';
 }
 
 /** The addresses of the pages a site draws (and the old ones it forwards), for checking a link to one
@@ -204,6 +200,12 @@ export function footerWordsProblems(footer: FooterWords | null | undefined, priv
   return { stop, note };
 }
 
+/** The publish check for a snapshot's content (lib/publish_stops.ts): footerWordsProblems over the pages the
+ *  site draws. `offeringPath` is its page of what it offers. Pure. */
+export function footerStops(c: Parameters<typeof sitePaths>[0] & { settings?: { footer?: FooterWords | null; privacy?: PrivacyChoice | null } | null }, offeringPath: string) {
+  return footerWordsProblems(c.settings?.footer, c.settings?.privacy, sitePaths(c, offeringPath));
+}
+
 /** The year in the copyright line: the year the site was published, in the business's own time zone
  *  (the publish's date is the only clock a renderer reads). Pure. */
 export function publishYear(at: string, timeZone?: string | null): string {
@@ -219,4 +221,21 @@ export function publishYear(at: string, timeZone?: string | null): string {
  *  single line break kept as one. `esc` escapes text for HTML. Pure. */
 export function ownWordsHtml(words: string, esc: (s: string) => string): string {
   return ownParagraphs(words).split('\n\n').filter(Boolean).map((p) => `<p>${p.split('\n').map(esc).join('<br>')}</p>`).join('\n');
+}
+
+/** The footer's links as drawn: the template's own (`base`, Privacy · Accessibility), Privacy opening the
+ *  owner's own page elsewhere when there is one (`privacyAt`), and the owner's own links after them. With
+ *  neither, `base` exactly as it is. `esc` escapes text for HTML. Pure. */
+export function footerLinksHtml(base: string, privacyAt: string, own: FooterLink[], esc: (s: string) => string): string {
+  const out = (href: string) => (/^https:/i.test(href) ? ' rel="noopener"' : '');
+  const head = privacyAt && privacyAt !== '/privacy/' ? base.replace('<a href="/privacy/">', `<a href="${esc(privacyAt)}"${out(privacyAt)}>`) : base;
+  return [head, ...own.map((l) => `<a href="${esc(l.href)}"${out(l.href)}>${esc(l.label)}</a>`)].join(' · ');
+}
+
+/** The privacy page's body with the owner's own words at its end, under "Our own words" (the heading
+ *  Draft 3 of the Nov 30 lawyer packet names), as plain paragraphs the owner writes and answers for. Pure. */
+export function withOwnWords(body: string, words: string | null | undefined, esc: (s: string) => string): string {
+  const html = words ? ownWordsHtml(words, esc) : '';
+  const at = body.lastIndexOf('</section>');
+  return html && at >= 0 ? `${body.slice(0, at).replace(/\n?$/, '\n')}<h2>Our own words</h2>\n${html}\n${body.slice(at)}` : body;
 }

@@ -21,7 +21,6 @@ import { esc } from './markdown.ts';
 import { adTagsOf, adTagNames, adCompanies } from './ad_tags.ts';
 import { normalizePopup } from './popup.ts';
 import { formsIn } from './forms.ts';   // builder 687: a form's file question
-import { ownWordsHtml, type FooterLink } from './footer_words.ts';   // builder item 529
 import type { SiteConfig, SnapshotContent } from './render_types.ts';
 
 function contactLine(c: SnapshotContent): string {
@@ -133,19 +132,8 @@ ${adCookieParagraphs(c) ? `${adCookieParagraphs(c)}${kept ? `
 <h2>Hosting</h2>
 <p>The site is served as static pages by our hosting provider, which may keep standard, short-lived server logs (such as IP addresses) for security and reliability.</p>
 <h2>Your choices</h2>
-<p>If you’ve sent us a message${booking ? (reviews ? ', booked with us' : ' or booked with us') : ''}${reviews ? ' or left a review' : ''} and would like to see, correct, or delete it, contact us using the details above and we’ll take care of it.</p>${ownWords(c)}
+<p>If you’ve sent us a message${booking ? (reviews ? ', booked with us' : ' or booked with us') : ''}${reviews ? ' or left a review' : ''} and would like to see, correct, or delete it, contact us using the details above and we’ll take care of it.</p>
 </section>`;
-}
-
-/** Builder item 529: the owner's own words, under everything the page says for them ("Your own words" in
- *  Business details), as paragraphs of plain text: escaped, never markup. The owner writes them and answers
- *  for them. '' when there are none. */
-function ownWords(c: SnapshotContent): string {
-  const words = c.settings?.privacy?.words || '';
-  const html = words ? ownWordsHtml(words, esc) : '';
-  return html ? `
-<h2>Our own words</h2>
-${html}` : '';   // the heading the Nov 30 lawyer packet's Draft 3 names
 }
 
 /** The Accessibility Statement body — promises the TEMPLATE actually keeps. */
@@ -193,11 +181,7 @@ export function notSentInner(): string {
 <div class="cta-row"><a class="btn" href="/contact/">Contact page</a></div>`;
 }
 
-/** The footer links every template renders (Privacy · Accessibility). Builder item 529: Privacy opens
- *  the owner's own page when it's on another website (`privacyAt`, an https address lib/footer_words.ts
- *  checked), and the owner's own links (up to three, checked the same way) follow. With neither, the
- *  two links are drawn exactly as before. */
-export function legalFooterLinks(privacyAt = '/privacy/', own: FooterLink[] = []): string {
-  const out = (href: string) => (/^https:/i.test(href) ? ' rel="noopener"' : '');
-  return [`<a href="${esc(privacyAt)}"${out(privacyAt)}>Privacy</a>`, `<a href="/accessibility/">Accessibility</a>`, ...own.map((l) => `<a href="${esc(l.href)}"${out(l.href)}>${esc(l.label)}</a>`)].join(' · ');
+/** The footer links every template renders (Privacy · Accessibility). */
+export function legalFooterLinks(): string {
+  return `<a href="/privacy/">Privacy</a> · <a href="/accessibility/">Accessibility</a>`;
 }

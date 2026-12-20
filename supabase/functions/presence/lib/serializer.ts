@@ -32,7 +32,6 @@ import { normalizeAuthors, normalizeCategories, postExtras, type PostAuthor, typ
 import { secondLocationContent } from './second_location.ts';
 import { photoMark } from './photo_files.ts';
 import { normalizeFooterColumns } from './footer_columns.ts';   // builder item 622
-import { footerWordsOf, privacyChoiceOf } from './footer_words.ts';   // builder item 529
 
 export const CONTENT_CONTRACT_VERSION = 1;
 
@@ -347,6 +346,15 @@ export async function serializeDraft(siteId: string, manifest: TemplateManifest,
   return buildSnapshot(await readDraftRows(siteId), manifest, opts);
 }
 
+/** Builder item 529 (0645): the footer's own line and links and the privacy page's own words and page, as
+ *  saved (the save checked them, lib/footer_words.ts, which drawing loads to check again), only when set. Pure. */
+export function ownFooterWords(s: Record<string, any>) {
+  const t = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const links = (Array.isArray(s.footer_links) ? s.footer_links : []).filter((l: any) => l && typeof l === 'object').slice(0, 3).map((l: any) => ({ label: t(l.label), href: t(l.href) }));
+  const line = t(s.footer_line), words = t(s.privacy_words), url = t(s.privacy_url);
+  return { footer: { ...(line ? { line } : {}), ...(links.length ? { links } : {}) }, privacy: words || url ? { privacy: { ...(words ? { words } : {}), ...(url ? { url } : {}) } } : {} };
+}
+
 /** The draft's locations: each row as the contract carries it, then (builder list item 127)
  *  the first row's second location, when it has one. Pure. */
 function locationsOf(mapped: SnapshotContent['locations'], rows: Array<{ second_location?: unknown }>): SnapshotContent['locations'] {
@@ -519,10 +527,8 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       // Editable global nav — only present when the owner set one (absent = default nav).
       ...(customNav.length ? { nav: customNav } : {}),
       // builder item 622 (0401): the footer's columns of links, made safe, only when there are some
-      // builder item 529 (0645): the owner's own line and links at the foot of every page, only when set
-      footer: { hours: settings.footer_hours !== false, social: settings.footer_social !== false, ...(normalizeFooterColumns(settings.footer_columns).length ? { columns: normalizeFooterColumns(settings.footer_columns) } : {}), ...footerWordsOf(settings) },
-      // builder item 529 (0645): the privacy page's own words and the owner's own privacy page elsewhere, only when set
-      ...(privacyChoiceOf(settings) ? { privacy: privacyChoiceOf(settings)! } : {}),
+      footer: { hours: settings.footer_hours !== false, social: settings.footer_social !== false, ...(normalizeFooterColumns(settings.footer_columns).length ? { columns: normalizeFooterColumns(settings.footer_columns) } : {}), ...ownFooterWords(settings).footer },
+      ...ownFooterWords(settings).privacy,
       // builder item 749: the map of the main address, when one is drawn for it as it is now
       ...((): { place_map?: { image: MediaRef; address: string } } => {
         let note: unknown = null; try { note = JSON.parse(String((rows.presence_sales_templates || [])[0]?.body || 'null')); } catch { /* none */ }
