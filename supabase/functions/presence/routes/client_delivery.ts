@@ -38,6 +38,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { quotedTo, peopleOf, offeredTo } from '../lib/portal_services.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
 import { readSiteAsks, actionsOf } from '../lib/site_asks.ts';   // builder item 570
+import { elsewhereUrlOf } from '../lib/portal_address.ts';   // builder item 790: the one rule for a watched site's address
 
 const fnBase = () => (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '');
 
@@ -921,18 +922,9 @@ export async function handleClientSupportMessage(req: Request, site: SiteRow, pr
 // published:false and the portal hides the card entirely. Zero schema change.
 /** Builder item 489: the address of a website the studio marked "Hosted elsewhere": the one it
  *  recorded (presence_monitor_connections, item 258), else its own domain on file; never the host's
- *  own address (a .netlify.app name left from before, which mostly answered "Not Found"). Only the
- *  site's origin, https. '' when there is none. Pure. */
-export function elsewhereUrlOf(recorded: unknown, customDomain: unknown): string {
-  for (const v of [recorded, customDomain]) {
-    const raw = String(v ?? '').trim();
-    if (!raw) continue;
-    let host = '';
-    try { const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`); host = u.hostname.toLowerCase(); } catch { continue; }
-    if (host.includes('.') && !/\.netlify\.app$/.test(host)) return `https://${host}`;
-  }
-  return '';
-}
+ *  own address. Builder item 790: the rule lives in lib/portal_address.ts now, so the Sites card
+ *  shows the same address. Kept here by name for the callers and suites that import it from here. */
+export { elsewhereUrlOf };
 
 export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   // Builder item 258 (Nov 22 review): a site the studio marked "Hosted elsewhere" (edition
@@ -944,23 +936,30 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   const published = elsewhere || publishedOnce(site);   // item 261: the one rule; 258: elsewhere counts too
   if (!published) return json({ data: { published: false, month: null, search: null } }, 200, cors);
   if (elsewhere) {
-    // item 489: the address the studio recorded for it, never the host's own
+    // item 489: the address the studio recorded for it, never the host's own. Builder item 790: a read that
+    // fails is said, never a guess: the record may hold another address than the site's own domain.
     const rec = await svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain,url&limit=1`).catch(() => null);
-    const kept = rec && rec.ok && Array.isArray(rec.json) ? rec.json[0] : null;
-    // builder 696 (review 05 #1): a workspace made only for a customer's portal is a watched one too, with
-    // no website anywhere: no address on file, no domain of its own, never hosted here. It is not live
-    // ("Your website is on its way"), never "Your website is live" with a green pill.
-    const nothing = !String(kept?.domain || kept?.url || '').trim() && !String(site.custom_domain || '').trim() && !site.netlify_site_id && !site.last_published_at;
-    if (nothing) {
-      if (!rec || !rec.ok) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);   // a failed read is never "no website"
-      return json({ data: { published: false, month: null, search: null } }, 200, cors);
+    if (!rec || !rec.ok || !Array.isArray(rec.json)) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);
+    const kept = rec.json[0] || null;
+    const url = elsewhereUrlOf(kept ? (kept.domain || kept.url) : '', site.custom_domain);
+    if (!url) {
+      // builder 696 (review 05 #1): a workspace made only for a customer's portal is a watched one too, with no
+      // website anywhere: never hosted here and not a website on the studio's list. It is not live ("Your
+      // website is on its way"), never "Your website is live" with a green pill.
+      // Builder item 790 (live Dec 14): a website on its own host with no address on file (taken off with Remove
+      // the address, or never given) says so plainly, as its Sites card does ("No address yet"): never "live",
+      // never at an old address, and never "on its way", which promises a website the studio is building.
+      const listQ = await svc(`presence_agency_clients?site_id=eq.${site.id}&status=eq.active&select=portal_only&limit=10`).catch(() => null);
+      if (!listQ || !listQ.ok || !Array.isArray(listQ.json)) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);   // a failed read is never "no website"
+      const aWebsite = !!site.netlify_site_id || !!site.last_published_at || (listQ.json as Array<{ portal_only?: boolean | null }>).some((l) => !!l && l.portal_only !== true);
+      if (!aWebsite) return json({ data: { published: false, month: null, search: null } }, 200, cors);
+      return json({ data: { published: false, elsewhere: true, no_address: true, month: null, search: null, site: { url: null, last_published_at: null } } }, 200, cors);
     }
     const gscE = await (async () => { try { return await readGsc(site.client_id); } catch { return null; } })();
     let searchE: unknown = null;
     if (!gscE || !gscE.ok) searchE = { unavailable: true };
     else if (gscE.hasData) searchE = { clicks: gscE.clicks, impressions: gscE.impressions, period: gscE.period, top_terms: [] };
-    const url = elsewhereUrlOf(kept ? (kept.domain || kept.url) : '', site.custom_domain);
-    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url: url || null, last_published_at: null } } }, 200, cors);
+    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url, last_published_at: null } } }, 200, cors);
   }
   const statNowIso = nowIso();
   const nowMs = Date.parse(statNowIso);
