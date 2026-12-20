@@ -2938,8 +2938,8 @@ test.describe('PS3 — bell chrome + the three numbers (B6 core)', () => {
     await installApp(page, { api: CLIENT_API });
     await page.goto('/client.html');
     await expect(page.locator('#welcome')).toBeVisible();
-    // item 179: Messages and Documents (Requests folded into Messages, Files and Invoices into Documents)
-    await expect(page.locator('.wl-step')).toHaveCount(2);
+    // item 179: Messages and Documents (Requests folded into Messages, Files and Invoices into Documents); builder 803: Ask and Account
+    await expect(page.locator('.wl-step')).toHaveCount(4);
   });
 });
 
@@ -3934,12 +3934,16 @@ test.describe('Client Home — one filled button, approve and pay in one click',
     await expect(page.getByRole('heading', { name: 'Approved — thank you.' })).toBeVisible();
   });
 
-  test('From your studio sits right under Needs you', async ({ page }) => {
+  // builder 803 (Figma 2:519): What would you like to do? sits between them; on a phone the website's line comes first
+  test('From your studio sits right under Needs you and What would you like to do?', async ({ page }) => {
     await installApp(page, { api: CLIENT_API });
     await page.goto('/client.html');
     await expect(page.locator('#home-updates')).toBeVisible();
     const order = (await page.locator('#main h2').allTextContents()).map((t) => t.trim());
-    expect(order.indexOf('From your studio')).toBe(order.findIndex((t) => t.startsWith('Needs you')) + 1);
+    const needs = order.findIndex((t) => t.startsWith('Needs you')), jobs = order.indexOf('What would you like to do?');
+    expect(order.indexOf('From your studio')).toBe(jobs + 1);
+    expect(jobs).toBeGreaterThan(needs);
+    expect(jobs - needs).toBeLessThanOrEqual(2);
   });
 
   test('the welcome card shows on the first visit only', async ({ page }) => {

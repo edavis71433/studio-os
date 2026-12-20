@@ -69,11 +69,11 @@ const openShelf = async (page: Page) => {
 const row = (page: Page, title: string) => page.locator('#shelf .srow', { has: page.getByRole('heading', { name: title, exact: true }) });
 
 test.describe('Client portal part four — the papers shelf (item 179)', () => {
-  test('four tabs; Documents opens on everything, newest first by month, what you owe on top with the one filled Pay', async ({ page }) => {
+  test('five tabs; Documents opens on everything, newest first by month, what you owe on top with the one filled Pay', async ({ page }) => {
     await start(page);
     await page.goto('/client.html');
     const tabs = page.locator('#tabnav [data-tab]');
-    await expect(tabs).toHaveCount(4);
+    await expect(tabs).toHaveCount(5);   // builder 803: Ask and Account
     expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('data-tab')))).toEqual(['home', 'messages', 'documents', 'ask', 'account']);   // builder 803
     await openShelf(page);
     await expect(page).toHaveTitle('Documents — Marlow & Co');
