@@ -46,7 +46,7 @@ const site = { id: STUDIO }, who = { email: 'eric@studio.example', userId: 'u1' 
   ok('the words are kept tidy and short', M.cleanCare(' Fixed the menu\r\nAdded photos\u0007 ') === 'Fixed the menu\nAdded photos' && M.cleanCare('x'.repeat(3000)).length === M.CARE_MAX);
   ok('a website’s health in a few words', M.healthWords({ score: 92, critical: 0, warning: 1 }).words === '92, 1 to look at' && M.healthWords({ score: 70, critical: 2 }).tone === 'bad' && M.healthWords({ score: 99 }).words === '99, all clear' && M.healthWords(null).words === 'Not checked yet');
   const w = M.nudgeWords(['Corner Bakery', 'Pipe Pros'], '2026-11-01');
-  ok('Home’s words name who has nothing yet', w.headline === '2 retainer clients have nothing yet for November 2026' && w.body.startsWith('Corner Bakery, Pipe Pros. Open This month'));
+  ok('Home’s words name who has nothing yet', w.headline === '2 retainer clients have nothing yet for November 2026' && w.body.startsWith('Corner Bakery, Pipe Pros. Open Monthly care'));
 }
 
 // ═══ B · the board ═══

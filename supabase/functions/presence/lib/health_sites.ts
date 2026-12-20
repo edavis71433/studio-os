@@ -20,7 +20,7 @@ import { svc, readAll } from './db.ts';
 import { hostedName } from './site.ts';
 import { siteState, publishedOnce, DOWN_THRESHOLD } from './site_live.ts';
 import { speedOf, type SpeedRow } from './visits.ts';
-import { daysBetween, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_you.ts';
+import { daysBetween, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_dates.ts';   // round ten: the small file, not the whole list builder
 import { domainStatus } from '../agency/sites.ts';
 import { monthsCompared } from '../agency/site_numbers.ts';
 

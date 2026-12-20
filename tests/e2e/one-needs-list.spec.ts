@@ -133,9 +133,9 @@ test.describe('item 23 — one Home for a studio', () => {
     await expect(wins.locator('a').first()).toHaveAttribute('href', '/pipeline.html?deal=d9');
     const ask = page.locator('#askSec');
     await expect(ask).toBeVisible();
-    await ask.getByLabel('Ask a question').fill('what should I do first?');
+    await ask.getByLabel('What do you need to do?').fill('what should I do first?');   // round ten: the box at the top
     const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/concierge/ask'));
-    await ask.getByRole('button', { name: 'Ask' }).click();
+    await ask.getByRole('button', { name: 'Go' }).click();
     expect(JSON.parse((await posted).postData() || '{}')).toEqual({ question: 'what should I do first?' });
     await expect(page.locator('#askAns')).toContainText('make them a customer');
     await expect(page.locator('#askAns')).toContainText('Your pipeline');

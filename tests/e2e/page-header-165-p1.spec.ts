@@ -103,11 +103,11 @@ const INVOICES = { data: { today: day(0), partial: false, items: [
 type Open = (page: Page) => Promise<void>;
 const PAGES: Array<{ name: string; open: Open; want: Parameters<typeof expectOneHeader>[1] }> = [
   { name: 'Home', open: async (page) => { await installApp(page, { api: HOME_API }); await page.goto('/agency.html'); },
-    want: { title: 'Home', icon: 'home', line: '3 customers you look after · 1 thing needs you', filled: '+ Add a customer' } },
+    want: { title: 'Home', icon: 'home', line: '3 customers you look after · 1 thing needs you', filled: null } },   // round ten (builder 802): one main button a page; Add a customer sits beside, Create has it too
   { name: 'Today', open: async (page) => { await installApp(page); await page.goto('/today.html'); },
     want: { title: 'Today', icon: 'today', line: /^Good (morning|afternoon|evening)\. [A-Z][a-z]+, [A-Z][a-z]+ \d{1,2} · /, filled: null } },
   { name: 'a client’s Overview', open: async (page) => { await installApp(page); await page.goto('/today.html?client=aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'); },
-    want: { title: 'Overview', icon: 'overview', filled: null } },
+    want: { title: 'Home', icon: 'home', filled: null } },   // round ten (builder 800): a client's first page is their Home
   { name: 'Domains', open: async (page) => { await installApp(page, { api: { '/portal/context': STUDIO, '/agency/domains': DOMAINS } }); await page.goto('/domains.html'); },
     want: { title: 'Domains', icon: 'website', line: '3 domains you look after · 2 expiring or expired · 1 site on a built-in address', filled: null, tabs: ['Sites', 'Domains', 'Templates', 'Usage', 'Changes'] } },
   { name: 'Templates', open: async (page) => {

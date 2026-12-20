@@ -132,7 +132,7 @@ test.describe('item 369 — the Overview speaks to the studio when the studio is
     await expect(page.getByRole('heading', { name: 'Their website is ready when they are.' })).toBeVisible();
     await expect(page.locator('#worth-a-look')).toContainText('Everything they’ve written is waiting in their draft. One look, one button, and customers can start finding them.');
     await expect(page.getByRole('heading', { name: 'Have a question about their website?' })).toBeVisible();
-    await expect(page).toHaveTitle('Overview — Studio OS');
+    await expect(page).toHaveTitle('Home — Studio OS');   // round ten (builder 800): a client's first page is their Home
     await expect(page.locator('#orientDone')).toHaveCount(0);
     await expect(page.getByText('Welcome to Studio OS')).toHaveCount(0);
   });

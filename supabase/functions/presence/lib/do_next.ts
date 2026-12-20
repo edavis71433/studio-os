@@ -23,7 +23,11 @@ export const DONE_HIDES_DAYS = 30;
 export const DECISIONS_KEPT = 300;
 
 export type DoNextSource = 'needs' | 'template' | 'holiday' | 'health' | 'search' | 'reviews' | 'ai' | 'idea';
-export interface DoNextItem { key: string; source: DoNextSource; title: string; sub: string; verb: string; href: string }
+/** home: builder 806 (round ten): a row from Home's Needs you. It is done, snoozed or answered where Home does it, so
+ *  this list never hides it on its own and the two never disagree. */
+export interface DoNextItem { key: string; source: DoNextSource; title: string; sub: string; verb: string; href: string; home?: true }
+/** Builder 806: the keys this list makes itself, the only ones Done and Not relevant may put away here. */
+export const DO_NEXT_OWN_KEY_RE = /^(template|holiday|health|search|reviews|ai|idea):/;
 export interface Decision { state: 'done' | 'not_relevant'; at: string; by: string | null; title: string }
 
 /** The stored decisions, cleaned and capped (newest kept). Pure. */
@@ -39,6 +43,8 @@ export function normalizeDecisions(raw: unknown): { decided: Record<string, Deci
 /** One decision applied: done, not relevant, or undone. Pure. */
 export function applyDecision(cur: { decided: Record<string, Decision> }, key: string, decision: unknown, title: string, who: string | null, nowIso: string): { decided: Record<string, Decision> } | { error: string } {
   if (!/^[a-z_]+:[\w:./@-]{1,200}$/i.test(key)) return { error: 'That item can’t be marked.' };
+  // builder 806: a row from Home's list is done where Home does it; hiding it here only made the two lists disagree
+  if (decision !== 'undo' && !DO_NEXT_OWN_KEY_RE.test(key)) return { error: 'That one is on Home’s list. Do it, or snooze it, from Home.' };
   const decided = { ...cur.decided };
   if (decision === 'undo') { delete decided[key]; return { decided }; }
   if (decision !== 'done' && decision !== 'not_relevant') return { error: 'Say done, not relevant, or undo.' };
@@ -75,7 +81,7 @@ export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<strin
   const all: DoNextItem[] = [];
   const add = (it: DoNextItem) => { if (!all.some((x) => x.key === it.key)) all.push(it); };
   // Needs you writes "changes are sitting unpublished" after the site's name; here it stands alone
-  for (const n of f.needs) add({ key: n.key, source: 'needs', title: n.what.charAt(0).toUpperCase() + n.what.slice(1), sub: n.when, verb: n.verb || 'Open', href: n.href });
+  for (const n of f.needs) add({ key: n.key, source: 'needs', title: n.what.charAt(0).toUpperCase() + n.what.slice(1), sub: n.when, verb: n.verb || 'Open', href: n.href, home: true });
   // item 512: what the template had on came in switched off; the studio turns each on here.
   // Only the website's own replies: the office's switches are the business owner's to choose.
   const tpl = f.template;
@@ -105,8 +111,8 @@ export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<strin
   const missed = (f.ai?.results || []).find((r) => r.kind === 'unbranded' && r.answers.length && r.answers.every((a) => a.named === false));
   if (missed) add({ key: `ai:${qkey(missed.q)}`, source: 'ai', title: `Claude doesn’t suggest them for “${missed.q}”`, sub: 'A page that answers it, in their words, helps.', verb: 'Plan', href: `${ws}#search` });
   for (const i of f.ideas.slice(0, 3)) add({ key: `idea:${i.id}`, source: 'idea', title: i.opportunity, sub: i.timing_phrase || i.suggested_next_step, verb: 'Open', href: `${ws}#plan` });
-  const open = all.filter((it) => !stillDecided(decisions.decided[it.key], nowIso));
+  const open = all.filter((it) => it.home || !stillDecided(decisions.decided[it.key], nowIso));   // builder 806: Home's rows go only when Home's list lets them go
   const month = nowIso.slice(0, 7);
-  const decided = Object.entries(decisions.decided).filter(([, d]) => d.at.slice(0, 7) === month).map(([key, d]) => ({ key, title: d.title, state: d.state, at: d.at }));
+  const decided = Object.entries(decisions.decided).filter(([key, d]) => d.at.slice(0, 7) === month && DO_NEXT_OWN_KEY_RE.test(key)).map(([key, d]) => ({ key, title: d.title, state: d.state, at: d.at }));   // builder 806: an old mark on a Home row isn't this list's
   return { items: open.slice(0, DO_NEXT_SHOWN), more: Math.max(0, open.length - DO_NEXT_SHOWN), decided };
 }

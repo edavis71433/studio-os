@@ -137,6 +137,8 @@
     .tick{position:relative}
   }
   @media (min-width:768px){.tmain .chips{display:contents}}
+  .onhome{font-size:13px;color:var(--soft);margin:0 0 12px}   /* builder 806: Home's list has the ones due now */
+  .onhome a{color:var(--p,#5b3fa0);font-weight:600}
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
 </head>
@@ -163,6 +165,9 @@ let SAVING=Promise.resolve(),ADDING=0,ADDED=0;
 // owner's; a project step on this list is always yours or nobody's. The choice is
 // remembered on this device. With one person, nothing changes.
 let TEAM=null,MINE=true;
+// review of PR 719, S7: how much of the studio's home this person's Home reads (/agency/me `reach`, builder 783c). Only a
+// role that reaches the whole book has its to-dos on Home's list; an older server says nothing, and the line shows as before.
+let REACH=null;
 try{MINE=localStorage.getItem('dds-todos-mine')!=='0';}catch(_){/* storage may be denied */}
 const teamOn=()=>!!(TEAM&&TEAM.people.length>1);
 const ownerOfItem=(t)=>t&&t.owner?String(t.owner):(TEAM?TEAM.owner:'');
@@ -174,6 +179,7 @@ async function loadTeam(){
   const [me,mem]=await Promise.all([api('/agency/me'),api('/agency/members')]);
   const list=mem.ok&&mem.body&&Array.isArray(mem.body.data)?mem.body.data:[];
   const myId=(me.ok&&me.body&&me.body.data&&me.body.data.member_id)||'';
+  REACH=(me.ok&&me.body&&me.body.data&&me.body.data.reach)||null;
   const myRow=list.find(m=>m.id===myId),meUid=myRow&&myRow.user_id?String(myRow.user_id):'';
   if(!meUid){TEAM=null;return;}
   const nameOf=(m)=>String(m.name||m.display_name||'').trim()||String(m.email||'').trim()||'Teammate';   // sales item 214: their name, else their whole address ("info@" read "Info")
@@ -250,6 +256,9 @@ function render(focusSel){
         <div class="dds-ph-more" id="phMore" popover><button type="button" class="pill" id="printBtn">${svg('print')} Print</button><button type="button" class="pill" id="dlBtn" title="A spreadsheet (CSV) of the to-dos in view">Download</button></div></div></div></header>`;
   h+=`<div class="stats" role="group" aria-label="Show">`+[['open','All open',''],['over','Overdue','over'],['today','Today','today'],['week','This week',''],['later','Later',''],['done','Done · last 30 days','done']].map(([k,l,c])=>`<button type="button" class="stat ${c}" data-show="${k}" aria-pressed="${SHOW===k?'true':'false'}"><b>${counts[k]}</b><span>${l}</span></button>`).join('')+`</div>`;
   h+=addHtml();
+  // builder 806 (round ten): Home is the one list of what needs you, and the to-dos due now are on it; this page keeps
+  // every to-do, and says so once, without a second count to disagree with Home's
+  if((counts.over||counts.today)&&(!REACH||REACH==='full'))h+=`<p class="onhome" id="onHome">Your overdue and due-today to-dos are on <a href="/agency.html" data-noscope="1">Home’s list</a> too, with everything else that needs you.</p>`;
   if(DATA.partial)h+=`<p class="partial" role="status">Some of your to-dos couldn’t be checked just now, so this may not be everything. Refresh to try again.</p>`;
   // sales item 246: the list stops at the 200 soonest of each kind; it says so instead of ending quietly
   if(DATA.cut)h+=`<p class="partial cut" role="status">This list shows the 200 soonest to-dos, so some aren’t here. Mark some done and the rest come up.</p>`;

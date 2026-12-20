@@ -80,7 +80,7 @@ ok('clearing asks first, in place', /k\.confirmIn\(btn,\{text:`Clear \$\{n\} ite
 ok('an enquiry is marked read inside its client’s account; a support request is closed', /apiSend\('POST','\/forms\/inbox\/'\+encodeURIComponent\(id\),\{status:'read'\},it\.site_id\|\|''\)/.test(ag) && /apiSend\('PATCH','\/support\/'\+encodeURIComponent\(id\),\{status:'closed'\}\)/.test(ag) && /const apiSend=\(method,path,payload,site\)=>ddsApi\(path,\{method,body:payload\|\|undefined,scope:site\|\|''\}\)/.test(ag));
 ok('then the list is read fresh', /mountNeeds\(true\);/.test(ag) && /api\(NEEDS_PATH\(fresh\)\)/.test(ag) && /NEEDS_PATH=\(fresh\)=>'\/agency\/needs-you\?'\+dayQ\(\)\+\(fresh\?'&fresh=1':''\)/.test(ag));   // sales item 151: the read carries Home's day
 ok('the platform line left Home', !/healthDoor|healthLine|\/admin\/health-center/.test(ag));
-ok('the role reads as words', /account_manager:'Account manager'/.test(ag) && /● \$\{esc\(roleWords\(ME&&ME\.role\)\)\}/.test(ag));
+ok('no role code on Home (round ten: the greeting card that showed the role gave way to the box, Figma 1:2)', !/ME&&ME\.role\)\}/.test(ag) && !/rolebadge">/.test(ag));
 
 const inbox = read('inbox.html');
 ok('the Inbox says how many waiting ones are over a month old', /waiting for a reply\$\{oldN\?`, \$\{oldN\} over a month old`:''\}/.test(inbox) && /\$\{newN\} new\$\{oldN\?`, \$\{oldN\} over a month old`:''\}/.test(inbox));

@@ -621,6 +621,13 @@ function siteItems(){
   }
   return items;
 }
+// builder 805: "Sent you 2 messages and a file", from what each of their conversations holds since the studio last wrote
+function askPreview(rows){
+  let m=0,f=0,c=0;for(const r of rows){const a=r&&r.asks;if(!a)continue;m+=Number(a.messages)||0;f+=Number(a.files)||0;c+=(Array.isArray(a.decisions)?a.decisions:[]).filter(d=>d&&d.decision&&d.decision!=='approved').length;}
+  const sent=[m?(m===1?'a message':m+' messages'):'',f?(f===1?'a file':f+' files'):''].filter(Boolean);
+  const parts=[c?(c===1?'Asked for a change':'Asked for '+c+' changes'):'',sent.length?(c?'sent you ':'Sent you ')+sent.join(' and '):''].filter(Boolean);
+  return parts.join(' and ')||'Sent you a message';
+}
 // newest first; undated items (approvals) stay on top, as they're waiting
 function byWhen(items){return items.sort((a,b)=>{if(!a.when&&!b.when)return 0;if(!a.when)return -1;if(!b.when)return 1;return b.when.localeCompare(a.when);});}
 // ── build the conversation items from the ONE feed (+ enquiry fallback) ──────
@@ -658,9 +665,13 @@ function buildItems(feed,leads){
     // EITHER project's lens rather than only the newest one's.
     const projects=[],seenP=new Set();
     for(const r of g.rows){const pid=pidOf(r);if(pid&&!seenP.has(pid)){seenP.add(pid);projects.push({id:pid,name:String(r.project||'')});}}
+    // builder 805 (round ten, home-r10): the number and the words are what the client sent since the studio last
+    // wrote (the feed's asks), the count Home and Plan my week say; it showed every line of the conversation
+    const asked=g.rows.some(r=>r&&r.asks&&typeof r.asks==='object');
+    const waiting=asked?g.rows.reduce((n,r)=>n+(Number(r.asks&&r.asks.waiting)||0),0):0;
     items.push({kind:'message',id:'msg:'+key,thread_key:key,name:g.name,when:String(latest.created_at||''),
-      preview:needs?'Sent you a message':'You replied — waiting on them',chip:'Message',chipCls:'',
-      unread,needs,count:g.rows.reduce((n,r)=>n+(Number(r.count)||1),0),
+      preview:needs?(asked?askPreview(g.rows):'Sent you a message'):'You replied — waiting on them',chip:'Message',chipCls:'',
+      unread,needs,count:asked?waiting:g.rows.reduce((n,r)=>n+(Number(r.count)||1),0),
       client_id:String(latest.client_id||''),project_id:String(latest.project_id||''),projects,href:String(latest.href||'')});
   }
   for(const c of clientMsgs.filter(x=>x.type==='support')){
@@ -1126,7 +1137,7 @@ function renderList(){
   // surviving half) — say so instead of presenting a quietly complete inbox
   const ln=$('lnotice');
   if(ln){
-    const miss=FEED_FAILED?'messages and approvals':LEADS_FAILED?'website enquiries':'';
+    const miss=FEED_FAILED?'messages and approvals':LEADS_FAILED?'website enquiries':STUDIO_CONV_FAILED?'your conversation with them':'';   // review of PR 719 S1
     if(miss){ln.textContent=`Part of your inbox couldn’t load just now — ${miss} may be missing. Refresh to try again.`;ln.hidden=false;}
     else ln.hidden=true;
   }
@@ -1166,7 +1177,7 @@ function renderList(){
       <span class="avatar" aria-hidden="true">${it.kind==='approval'?'✓':initialsOf(it.who||it.name)}</span>
       <span class="rmain">
         <span class="rtop"><span class="rname">${esc(it.name)}</span>${it.when?`<span class="rwhen">${esc(when(it.when))}</span>`:''}</span>
-        <span class="rprev"><span class="rchip ${it.chipCls}">${esc(rowChip(it))}</span>${supBadges(it)}<span class="txt">${esc(it.preview)}</span>${it.count>1?`<span class="cmbadge">${it.count}</span>`:''}</span>
+        <span class="rprev"><span class="rchip ${it.chipCls}">${esc(rowChip(it))}</span>${supBadges(it)}<span class="txt">${esc(it.preview)}</span>${it.count>1?`<span class="cmbadge"${it.kind==='message'&&it.needs?` title="${it.count} waiting for your reply"`:''}>${it.count}</span>`:''}</span>
       </span></li>`;
   }
   rows.innerHTML=h;
@@ -1227,6 +1238,7 @@ function renderPane(){
         :`<div class="center" style="margin:auto"><div class="allclear"><div class="allart" aria-hidden="true">🌤</div>✓ Nothing needs you right now — the platform is watching the rest.<p style="margin-top:12px"><a class="link" href="${esc(scoped('/today.html'))}">See how the business is doing →</a></p></div></div>`;
     return;
   }
+  if(it.studio)return void paneStudioConv(host,it);   // builder 805: their conversation with the studio, on their record
   if(it.kind==='message')return void paneMessage(host,it);
   if(it.kind==='support')return void paneSupport(host,it);
   if(it.kind==='approval')return void paneApproval(host,it);
@@ -2078,6 +2090,15 @@ async function loadData(){
   });
   const [feed,leads]=await Promise.all([api('/portal/feed'),api('/forms/inbox')]);
   if(seq!==REQ_SEQ)return 'stale';
+  // builder 805 (review of PR 719 S2): inside a client, their conversation with the studio joins once it is read,
+  // after the list is drawn; it never holds the list up
+  studioConversation().then(conv=>{
+    if(seq!==REQ_SEQ)return;
+    STUDIO_CONV=conv||[];STUDIO_CONV_FAILED=conv===null;
+    if(!DRAWN)return;
+    ITEMS=withStudio(ITEMS.filter(x=>!x.studio));TOTAL=inboxCount();
+    if($('rows')){renderLenses();renderList();}
+  });
   if(!feed.ok&&!leads.ok)return false;
   // exactly one of feed/leads failing still renders the surviving half — but
   // WITH a notice (renderList), never as a quietly complete inbox
@@ -2086,6 +2107,7 @@ async function loadData(){
   LEADS=(leads.ok&&leads.body.data&&leads.body.data.submissions)||[];
   CUT={queue:(leads.ok&&leads.body.data&&leads.body.data.more)?LEADS.length:0,enq:FEED.enquiries_more?(FEED.enquiries||[]).length:0,convs:FEED.client_messages_more?(FEED.client_messages||[]).length:0,site:CUT.site||0};
   ITEMS=buildItems(FEED,LEADS);   // the client sites' rows as last read (a refresh keeps them until the new ones land)
+  ITEMS=withStudio(ITEMS);   // builder 805: their conversation with the studio, as last read
   if(SPAM)ITEMS=ITEMS.concat(SPAM);   // item 140: the Spam chip's rows survive a refresh
   SYSROWS=buildSystem(FEED);
   if(!TEAM&&ITEMS.some(x=>x.kind==='support'))loadTeam().then(()=>{if(seq===REQ_SEQ)renderList();});   // items 34 + 37: each request's owner, and Mine
@@ -2094,6 +2116,39 @@ async function loadData(){
   // group and fold differently (one row per client; moments stay counted).
   TOTAL=inboxCount();
   return true;
+}
+// Builder 805 (round ten, home-r10): inside a client (a studio looking at one of its clients), the client's
+// conversation with the studio lives on the studio's own site, so this page's feed (the client's own) never held
+// it: Home said "2 messages waiting" while this said "0 conversations". It is read at studio level and listed here
+// with the same count; it opens on their record, where the reply is written. Nothing is marked read from here.
+let STUDIO_CONV=[],STUDIO_CONV_FAILED=false;
+const withStudio=(items)=>STUDIO_CONV.length?byWhen(items.concat(buildItems({client_messages:STUDIO_CONV},[]).map(it=>Object.assign({},it,{studio:true,id:'studio:'+it.id,thread_key:'',unread:!!it.needs})))):items;
+// the shell (deferred) may not have run yet when the list first loads: wait for its context, a few seconds at most
+function shellContext(){
+  return new Promise(res=>{
+    if(window.ddsContext){window.ddsContext().then(res,()=>res(null));return;}
+    document.addEventListener('dds:context',()=>res(window.__ddsContext||null),{once:true});
+    setTimeout(()=>res(window.__ddsContext||null),3000);
+  });
+}
+function studioConversation(){
+  const id=new URLSearchParams(location.search).get('client')||'';
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return Promise.resolve([]);
+  // review of PR 719: S3 the server sends only this client's rows (/agency/client-conversation); S1 a read that fails is
+  // null, said on the page, never "no conversation". A context the shell never sent still asks: a seat that isn't a
+  // studio's is refused (403), which is none
+  return shellContext().then(d=>{
+    if(d&&!d.is_agency)return {ok:true,body:{data:{rows:[]}}};   // the client themself, or a person's own second business
+    if(d&&window.ddsScopeInfo&&!window.ddsScopeInfo())return {ok:true,body:{data:{rows:[]}}};
+    return ddsApi('/agency/client-conversation?site='+encodeURIComponent(id),{scope:''});
+  }).then(r=>r&&r.ok&&r.body&&r.body.data&&Array.isArray(r.body.data.rows)?r.body.data.rows:(r&&(r.status===403||r.status===404)?[]:null)).catch(()=>null);
+}
+function paneStudioConv(host,it){
+  host.innerHTML=paneHead(it,`<span class="pchip plain">${it.kind==='support'?'Support request':'Messages with you'}</span>${it.when?' · '+esc(when(it.when)):''}`)+
+    `<div class="pbody"><div class="card"><div class="who">${esc(it.preview||'')}</div>
+    <div class="body">Your conversation with ${esc(it.name)} is kept on their record, where you read all of it and reply.</div>
+    <div class="acts"><a class="btnlink primary" href="${esc(it.href||'/customers.html')}" data-noscope="1">Open and reply →</a></div></div></div>`;
+  wireBack();
 }
 // Sales item 206: the client sites' two reads, kept for the list (builder items 517, 562)
 function useSiteRows(needs,siteEnq){
