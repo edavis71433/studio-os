@@ -19,16 +19,18 @@ export function cleanEmail(v: unknown): string {
 // An erase keeps no detail of the person. To erase them again after a restore, it keeps their
 // addresses and phone as HMAC-SHA256 fingerprints under a key the database never holds (the server's
 // link root, as its own kind, _shared/link_keys.ts), so a copy of the database alone can't tell who
-// was erased, while this server can still recognise them when their rows come back.
+// was erased, while this server can still recognise them when their rows come back. Review of 794a
+// (L4): the business is part of each fingerprint, so one person erased by two businesses can't be
+// linked across them either.
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 const digitsOf = (p: unknown) => { const d = String(p ?? '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : ''; };
-export const markOf = (key: string, value: string) => hex(hmacSha256(utf8(key), utf8(`studio-os/erase-mark/v1/${value}`))).slice(0, 40);
+export const markOf = (key: string, siteId: string, value: string) => hex(hmacSha256(utf8(key), utf8(`studio-os/erase-mark/v1/${siteId}/${value}`))).slice(0, 40);
 /** The fingerprints for one person: each address, and their phone's digits. Empty when the server holds no key. */
-export function eraseMarks(emails: string[], phone: string, key = linkKey('erase_mark')): string[] {
-  if (!key) return [];
+export function eraseMarks(siteId: string, emails: string[], phone: string, key = linkKey('erase_mark')): string[] {
+  if (!key || !siteId) return [];
   const vals = [...new Set(emails.map(cleanEmail).filter(Boolean).map((e) => `e:${e}`).concat(digitsOf(phone) ? [`p:${digitsOf(phone)}`] : []))];
-  return vals.map((v) => markOf(key, v));
+  return vals.map((v) => markOf(key, siteId, v));
 }
 /** Every key a fingerprint may have been made with: the one used now, then the same kind from the
  *  server's other roots, so setting LINK_SECRET later still finds people erased before. */
@@ -36,9 +38,9 @@ export function markKeys(): string[] {
   return [...new Set([linkKey('erase_mark'), ...linkRoots().map((r) => deriveLinkKey(r, 'erase_mark'))].filter(Boolean))];
 }
 /** Pure: which of these values (`e:<email>` or `p:<digits>`) carry one of the marks, under any key. */
-export function marked(values: string[], marks: string[], keys: string[] = markKeys()): string[] {
+export function marked(siteId: string, values: string[], marks: string[], keys: string[] = markKeys()): string[] {
   const want = new Set(marks);
-  return [...new Set(values)].filter((v) => keys.some((k) => want.has(markOf(k, v))));
+  return [...new Set(values)].filter((v) => keys.some((k) => want.has(markOf(k, siteId, v))));
 }
 export const emailValue = (e: string) => `e:${cleanEmail(e)}`;
 export const phoneValue = (p: unknown) => (digitsOf(p) ? `p:${digitsOf(p)}` : '');
@@ -53,6 +55,7 @@ const ERASED_WORDS: Array<[string, string, string]> = [
   ['deal_notes', 'note on a deal', 'notes on deals'], ['todos', 'to-do', 'to-dos'], ['other_addresses', 'other address', 'other addresses'],
   ['merged', 'older record', 'older records'], ['testimonials', 'testimonial', 'testimonials'], ['google_reviews', 'Google review copy', 'Google review copies'],
   ['ai_summaries', 'AI summary', 'AI summaries'], ['deleted_customers', 'line on the list of deleted customers', 'lines on the list of deleted customers'],
+  ['other_records', 'other record of theirs', 'other records of theirs'],
 ];
 /** Pure: one erase in a line of counts, never who it was. "Their record, 2 messages and 1 booking." */
 export function erasureWords(counts: Record<string, unknown> | null | undefined): string {
@@ -62,9 +65,11 @@ export function erasureWords(counts: Record<string, unknown> | null | undefined)
   const rec = (c as Record<string, unknown>).record;   // 0: found by an email alone, with no record; absent on the erases before builder item 794, which all had one
   const head = rec === 0 || rec === false ? [] : ['their record'];
   const all = [...head, ...parts];
-  if (!all.length) return 'Nothing was left to erase.';
+  // review of 794a (L1): a run that stopped part way says so, and Erase this person again finishes it
+  const stopped = (c as Record<string, unknown>).partial ? ' It stopped part way: erase them again to finish.' : '';
+  if (!all.length) return 'Nothing was left to erase.' + stopped;
   const line = all.length === 1 ? all[0] : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
-  return line.charAt(0).toUpperCase() + line.slice(1) + '.';
+  return line.charAt(0).toUpperCase() + line.slice(1) + '.' + stopped;
 }
 
 // ── the copy ──────────────────────────────────────────────────────────────────

@@ -56,7 +56,7 @@ const CONTROLS = [
   ['DELETE /sales/prospects/:id', 'prospects.html', `api('/sales/prospects/'+b.dataset.remove,'DELETE')`, ['data-needs="delete" data-remove=']],   // sales review item 112
   ['DELETE /forms/inbox/:id', 'inbox.html', `api('/forms/inbox/'+encodeURIComponent(it.lead_id),'DELETE')`, ['id="leadDel" class="quiet" data-needs="delete"']],   // builder list item 203
   ['POST /sales/contacts/:id/erase', 'crm.html', `ddsPersonData.erase({get:path,post:path,scope:personScope()`, ['id="ec-erase" data-needs="delete"', 'id="pd-erase" data-needs="delete"']],   // builder item 546: Erase this person (builder item 794: the dialog is person-data.js; Their data has the button too)
-  ['POST /people/erase', 'settings.html', `ddsPersonData.erase({ get: '/people/erase?email='`, ['id="pdErase" data-needs="delete"']],   // builder item 794: someone found by their email, in Settings
+  ['POST /people/erase', 'settings.html', `ddsPersonData.erase({ find: { path: '/people/find', body: { email: PD_EMAIL } }, post: '/people/erase'`, ['id="pdErase" data-needs="delete"']],   // builder item 794: someone found by their email, in Settings
   ['POST /people/erasures/:id/again', 'settings.html', `ddsPersonData.again({ id: btn.getAttribute('data-again')`, ['data-again="${esc(x.id)}" data-needs="delete"']],   // builder item 794: Erase again after a restore
   ['POST /sales/recurring/:id/stop', 'pipeline.html', `api('/sales/recurring/'+sid+'/'+act,'POST',{})`, ['data-needs="delete" data-rec-stop=']],
   // sales review items 86 + 105: undoing an import, and merging two records (the dry run, the merge, its undo)

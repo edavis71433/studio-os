@@ -369,6 +369,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
   ]],
   ['open', [
     'POST /(client/)?notifications/read',
+    'POST /people/(find|data)',   // builder item 794: a look and a download that write nothing; the routes check the role themselves (mayCopy)
     'POST /threads/read',
     'POST /concierge/ask',
     // these check the role themselves: the owner, a developer, or a studio

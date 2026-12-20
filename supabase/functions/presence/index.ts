@@ -1047,7 +1047,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // builder item 794: a person's data, downloaded or erased (routes/erase_person.ts); no plan area, so any plan answers
   if (route.startsWith('/people/')) {
     const pd = await import('./routes/erase_person.ts');
-    if (route === '/people/data' && method === 'GET') return pd.handlePeopleCopy(req, site, principal, cors);
+    if (route === '/people/data' && (method === 'GET' || method === 'POST')) return pd.handlePeopleCopy(req, method, site, principal, cors);
+    if (route === '/people/find' && method === 'POST') return pd.handlePeopleFind(req, site, principal, cors);
     if (route === '/people/erase' && (method === 'GET' || method === 'POST')) return pd.handlePeopleErase(req, method, site, principal, cors);
     if (route === '/people/erasures' && method === 'GET') return pd.handleErasures(site, principal, cors);
     const pa = route.match(/^\/people\/erasures\/([0-9a-f-]{36})\/again$/);

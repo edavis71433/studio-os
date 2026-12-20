@@ -205,6 +205,9 @@
 # Home's answers about money and sales (home-ask.js, sales item 249): Home loads it on the first question
 /home-ask.js
   Cache-Control: no-cache, must-revalidate
+# A person's data, Download and Erase (person-data.js, builder item 794): the record and Settings load it on the first press
+/person-data.js
+  Cache-Control: no-cache, must-revalidate
 # The one Add a customer box (customer-add.js) and the one deal stage bar (deal-path.js),
 # builder item 102: Home, Customers, Contacts, the record and the Pipeline load them; same policy as shell.js
 /customer-add.js

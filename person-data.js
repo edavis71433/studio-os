@@ -1,11 +1,13 @@
 /* ── Builder item 794: a person's data, on their record (crm.html) and in Settings (settings.html) ──
    When a customer asks a business what it keeps about them, or asks to be deleted
    (reports/data-requests-2026-12-19.md, option A). Loaded on the first press:
-     ddsPersonData.download({ path, scope, button })   one zip, saved as a file (GET /people/data)
-     ddsPersonData.erase({ get, post, body, scope, who, button, done })
+     ddsPersonData.download({ path, body, scope, button })   one zip, saved as a file (/people/data; with a body, a POST)
+     ddsPersonData.erase({ get | find: { path, body }, post, body, scope, who, button, done })
        says first what goes and what stays, offers to tick testimonials or Google review copies
        under their name, and erases only once their email (or the word erase) is typed in
-     ddsPersonData.again({ id, scope, button, done })    Erase again, after a restore (GET/POST /people/erasures/:id/again)
+     ddsPersonData.again({ id, scope, button, done })    Erase again, after a restore (GET/POST /people/erasures/:id/again):
+       each person found again, ticked when an address found them, left for the owner to tick when only a phone did
+   Review of 794a (L7): an address travels in a request's body, never its address, so request logs don't keep it.
    The dialog is builder item 546's, moved here so both pages use one (its ids and words are the same). */
 (function () {
   'use strict';
@@ -33,7 +35,7 @@
     var b = o.button, was = b ? b.textContent : '';
     if (b) { b.disabled = true; b.textContent = 'Preparing…'; }
     try {
-      var r = await window.ddsApi.raw(o.path, { scope: o.scope || '' });
+      var r = await window.ddsApi.raw(o.path, o.body ? { method: 'POST', body: o.body, scope: o.scope || '' } : { scope: o.scope || '' });
       if (!r.ok) { var j = await r.json().catch(function () { return null; }); toast(said(j, 'The download didn’t start. Try again in a moment.'), true); return false; }
       var cd = r.headers.get('content-disposition') || '', m = /filename="([^"]+)"/.exec(cd);
       var url = URL.createObjectURL(await r.blob());
@@ -50,14 +52,16 @@
     css();
     var byEmail = p.confirm_with === 'email';
     var maybe = p.maybe || {}, tm = Array.isArray(maybe.testimonials) ? maybe.testimonials : [], gr = Array.isArray(maybe.google) ? maybe.google : [];
+    var pick = Array.isArray(p.choose) ? p.choose : [];
     var old = document.getElementById('eraseDlg'); if (old) old.remove();
     var dlg = document.createElement('dialog'); dlg.id = 'eraseDlg'; dlg.className = 'erasedlg'; dlg.setAttribute('aria-labelledby', 'eraseH');
     var ticks = tm.length + gr.length ? '<fieldset><legend>Under their name, and maybe theirs. Tick the ones that are, and they go too</legend>' +
       tm.map(function (t) { return '<label class="tick"><input type="checkbox" value="t:' + esc(t.id) + '"><span>Testimonial by ' + esc(t.author) + ': “' + esc(t.quote) + '”' + (t.shown ? ', shown on your website' : '') + '</span></label>'; }).join('') +
       gr.map(function (g) { return '<label class="tick"><input type="checkbox" value="g:' + esc(g.id) + '"><span>Google review copy by ' + esc(g.reviewer) + ': “' + esc(g.comment) + '”. The review itself stays on Google</span></label>'; }).join('') + '</fieldset>' : '';
+    if (pick.length) ticks += '<fieldset><legend>' + esc(p.chooseLegend || 'Tick who goes') + '</legend>' + pick.map(function (c) { return '<label class="tick"><input type="checkbox" value="' + esc(c.value) + '"' + (c.checked ? ' checked' : '') + '><span>' + esc(c.label) + '</span></label>'; }).join('') + '</fieldset>';
     dlg.innerHTML = '<form method="dialog" id="eraseForm" novalidate><h2 id="eraseH">' + esc(p.title || ('Erase ' + p.name + ' for good?')) + '</h2>' +
       '<p class="muted">This can’t be undone. It doesn’t go to Recently deleted.</p>' +
-      '<h3>Goes for good</h3><ul>' + (p.goes || []).map(function (g) { return '<li>' + esc(g) + '</li>'; }).join('') + '</ul>' +
+      ((p.goes || []).length ? '<h3>Goes for good</h3><ul>' + p.goes.map(function (g) { return '<li>' + esc(g) + '</li>'; }).join('') + '</ul>' : '') +
       ((p.kept || []).length ? '<h3>Stays</h3><ul>' + p.kept.map(function (k) { return '<li>' + esc(k) + '</li>'; }).join('') + '</ul>' : '') + ticks +
       '<label for="eraseIn">' + (byEmail ? 'Type their email address to confirm' : 'Type the word erase to confirm') + '</label>' +
       '<input id="eraseIn" autocomplete="off" spellcheck="false" ' + (byEmail ? 'type="email" inputmode="email"' : 'type="text"') + ' aria-describedby="eraseMsg">' +
@@ -72,6 +76,7 @@
       var go = document.getElementById('eraseGo'), msg = document.getElementById('eraseMsg'), box = document.getElementById('eraseIn'), typed = box.value.trim();
       if (!typed) { msg.textContent = byEmail ? 'Type their email address first.' : 'Type the word erase first.'; box.focus(); return; }
       var ticked = Array.prototype.map.call(dlg.querySelectorAll('.tick input:checked'), function (x) { return x.value; });
+      if (pick.length && !ticked.some(function (v) { return pick.some(function (c) { return c.value === v; }); })) { msg.textContent = 'Tick who to erase first.'; return; }
       go.disabled = true; msg.textContent = 'Erasing…';
       var r = await send(typed, ticked);
       if (!r.ok) { go.disabled = false; msg.textContent = said(r.body, 'That didn’t go through. Nothing more was erased.'); box.focus(); return; }
@@ -84,7 +89,7 @@
   /** Erase a person: GET `get` says what goes; the dialog; POST `post` with `body`, the typed words and any ticks. */
   async function erase(o) {
     var b = o.button; if (b) b.disabled = true;
-    var pre = await window.ddsApi(o.get, { scope: o.scope || '' });
+    var pre = o.find ? await window.ddsApi(o.find.path, { method: 'POST', body: o.find.body, scope: o.scope || '' }) : await window.ddsApi(o.get, { scope: o.scope || '' });
     if (b && b.isConnected) b.disabled = false;
     if (!pre.ok || !pre.body || !pre.body.data) { toast(said(pre.body, 'We couldn’t gather what belongs to ' + (o.who || 'them') + ' just now. Nothing was erased.'), true); return; }
     var p = pre.body.data;
@@ -107,10 +112,13 @@
     var pre = await window.ddsApi(path, { scope: o.scope || '' });
     if (b && b.isConnected) b.disabled = false;
     if (!pre.ok || !pre.body || !pre.body.data) { toast(said(pre.body, 'We couldn’t look through this business just now. Nothing was erased.'), true); return; }
-    var d = pre.body.data;
-    if (!d.found) { toast('Nothing of theirs is here now. There is nothing to erase again.'); return; }
-    dialog({ title: 'Erase again what came back?', name: 'They', goes: [d.what], kept: ['Copies in the daily backups go by themselves within 35 days'], confirm_with: 'word' }, b, function (typed) {
-      return window.ddsApi(path, { method: 'POST', body: { confirm: typed }, scope: o.scope || '' });
+    var d = pre.body.data, people = Array.isArray(d.people) ? d.people : [];
+    if (!d.found || !people.length) { toast('Nothing of theirs is here now. There is nothing to erase again.'); return; }
+    // review of 794a (H2): each person found, and what they would lose, before the press; found by a phone alone, left unticked
+    dialog({ title: 'Erase again what came back?', name: 'They', goes: [], kept: ['Only what is dated before this erase: anything they gave since stays', 'Copies in the daily backups go by themselves within 35 days'], confirm_with: 'word',
+      chooseLegend: d.what + '. Tick who goes',
+      choose: people.map(function (x) { return { value: x.id, checked: x.how === 'email', label: x.who + ': ' + x.what + (x.how === 'phone' ? ' Found by their phone number alone: tick only if it is them.' : '') }; }) }, b, function (typed, ticked) {
+      return window.ddsApi(path, { method: 'POST', body: { confirm: typed, people: ticked }, scope: o.scope || '' });
     }, function (r) { toast('Erased again.'); if (o.done) o.done((r.body && r.body.data) || {}); });
   }
 

@@ -25,7 +25,7 @@
 alter table public.presence_erasures add column if not exists marks text[] not null default '{}';
 alter table public.presence_erasures add column if not exists again_of uuid references public.presence_erasures(id) on delete set null;
 comment on column public.presence_erasures.marks is
-  'Builder item 794: keyed fingerprints of the erased person''s addresses and phone, so Erase again finds them after a restore. Never the details themselves. Server key only.';
+  'Builder item 794: keyed fingerprints of the erased person''s addresses and phone, made for this business alone (its id is in each), so Erase again finds them after a restore and no copy links one person across businesses. Never the details themselves. Server key only.';
 comment on column public.presence_erasures.again_of is
   'Builder item 794: on a line written by Erase again, the erase it repeated.';
 

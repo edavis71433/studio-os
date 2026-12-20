@@ -933,7 +933,7 @@
     </form>
     <div class="pdfound" id="pdFound" hidden></div>
     <h3 id="pdLogHead" style="margin:var(--dds-s5,20px) 0 0;font-size:14px">Erased so far</h3>
-    <p class="hint" style="margin:2px 0 0">Each erase, when and by whom. Who was erased isn’t kept. After a restore from a backup, press Erase again on each erase made since that backup.</p>
+    <p class="hint" style="margin:2px 0 0">Each erase, when and by whom. Who was erased isn’t kept. If your studio brings this business’s records back from a backup, it will ask you to press Erase again on each erase made since that backup; after a restore of everything, it tells you who to erase again.</p>
     <div id="pdLog" aria-live="polite"></div>
   </section>
   <section class="card" id="billing" aria-labelledby="billingHead" hidden data-needs="owner">
@@ -1035,7 +1035,7 @@ async function lookPerson(e) {
   found.hidden = true; found.innerHTML = '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { said.textContent = 'Type the email address they use, like name@example.com.'; markBad(box, true); box.focus(); return; }
   markBad(box, false); said.textContent = 'Looking…'; b.disabled = true;
-  const r = await api('/people/erase?email=' + encodeURIComponent(email));
+  const r = await api('/people/find', 'POST', { email });   // review of 794a (L7): in the body, out of the logs
   b.disabled = false;
   if (!r.ok || !r.body || !r.body.data) { said.textContent = nice(r.body, 'We couldn’t look just now. Try again in a moment.'); return; }
   const d = r.body.data;
@@ -1045,10 +1045,10 @@ async function lookPerson(e) {
     <p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${(d.goes || []).slice(1).map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>
     <div class="pdacts"><button class="btn sm" type="button" id="pdCopy">Download what we keep</button><button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button></div>`;
   found.hidden = false;
-  $('pdCopy').addEventListener('click', async () => { if (await personKit()) ddsPersonData.download({ path: '/people/data?email=' + encodeURIComponent(PD_EMAIL), scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
+  $('pdCopy').addEventListener('click', async () => { if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
   $('pdErase').addEventListener('click', async () => {
     if (!(await personKit())) { toast('That couldn’t open just now. Nothing was erased.', true); return; }
-    ddsPersonData.erase({ get: '/people/erase?email=' + encodeURIComponent(PD_EMAIL), post: '/people/erase', body: { email: PD_EMAIL }, scope: SCOPE, who: d.name, button: $('pdErase'),
+    ddsPersonData.erase({ find: { path: '/people/find', body: { email: PD_EMAIL } }, post: '/people/erase', body: { email: PD_EMAIL }, scope: SCOPE, who: d.name, button: $('pdErase'),
       done: () => { $('pdFound').hidden = true; $('pdFound').innerHTML = ''; $('pdEmail').value = ''; $('pdEmail').focus(); loadErasures(); } });
   });
 }

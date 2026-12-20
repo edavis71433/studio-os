@@ -128,19 +128,27 @@ const ERASED = (more = false) => ({ data: { may_erase: true, erasures: [
   ...(more ? [{ id: ER2, at: '2026-12-20T18:00:00Z', by: 'owner@business.example', what: '1 message.', can_again: true, again_of: null }] : []),
   { id: ER1, at: '2026-12-18T10:00:00Z', by: 'owner@business.example', what: 'Their record, 2 messages and 1 booking.', can_again: true, again_of: null },
 ] } });
+// review of 794a (M2, L7): the stand-in answers as the server does: a look and a download go by POST with the
+// address in the body, whoever may download may look, and only the owner or the studio erases or erases again
+const AGAIN_PEOPLE = { data: { found: 1, what: '1 person found again', people: [{ id: 'c:dddddddd-1111-4111-8111-dddddddddddd', how: 'email', who: 'Pat Lee, pat@example.com', what: 'Their record and 1 message.' }] } };
 async function settingsWith(page: Page, ctx?: unknown) {
   const sent: Array<{ method: string; url: string; body: unknown; scope: string }> = [];
   let erased = false;
+  const staff = !!ctx && (ctx as { data?: { site_role?: string } }).data?.site_role === 'business_staff';
+  const refused = () => route403;
+  const route403 = json(403, { error: 'forbidden', message: 'Only the business’s owner or its studio can erase a person.' });
   await installApp(page, { api: ctx ? { '/portal/context': ctx } as never : undefined });
   await page.route(/\/functions\/v1\/presence\/people\//, (route: Route) => {
     const r = route.request(), u = new URL(r.url()), path = u.pathname.replace(/^.*\/presence/, '') + u.search;
-    sent.push({ method: r.method(), url: path, body: r.method() === 'POST' ? r.postDataJSON() : null, scope: scopeOf(route) });
-    if (path === '/people/erasures') return route.fulfill(json(200, ERASED(erased)));
-    if (path === `/people/erase?email=${encodeURIComponent(WALKIN)}`) return route.fulfill(json(200, WALKIN_PLAN));
-    if (path === '/people/erase?email=nobody%40example.com') return route.fulfill(json(200, { data: { ...WALKIN_PLAN.data, nothing: true, goes: [] } }));
-    if (path === '/people/erase' && r.method() === 'POST') { erased = true; return route.fulfill(json(200, { data: { ok: true, erased: true, counts: { enquiries: 1, record: 0 } } })); }
-    if (path.startsWith(`/people/data?email=`)) return route.fulfill({ ...ZIP, headers: { 'access-control-expose-headers': 'Content-Disposition', 'content-disposition': 'attachment; filename="what-we-keep-walkin-example-com-2026-12-20.zip"' } });
-    if (path === `/people/erasures/${ER1}/again`) return r.method() === 'GET' ? route.fulfill(json(200, { data: { found: 1, what: 'Their record and 1 message.' } })) : route.fulfill(json(200, { data: { ok: true, erased: true, found: 1 } }));
+    const b = r.method() === 'POST' ? r.postDataJSON() : null;
+    sent.push({ method: r.method(), url: path, body: b, scope: scopeOf(route) });
+    if (u.searchParams.has('email')) return route.fulfill(json(400, { error: 'bad_request', message: 'Send the address in the request’s body, so it stays out of the logs.' }));
+    if (path === '/people/erasures') return route.fulfill(json(200, { data: { ...ERASED(erased).data, may_erase: !staff } }));
+    if (path === '/people/find' && b && b.email === WALKIN) return route.fulfill(json(200, WALKIN_PLAN));
+    if (path === '/people/find' && b && b.email === 'nobody@example.com') return route.fulfill(json(200, { data: { ...WALKIN_PLAN.data, nothing: true, goes: [] } }));
+    if (path === '/people/erase' && r.method() === 'POST') { if (staff) return route.fulfill(refused()); erased = true; return route.fulfill(json(200, { data: { ok: true, erased: true, counts: { enquiries: 1, record: 0 } } })); }
+    if (path === '/people/data' && r.method() === 'POST') return route.fulfill({ ...ZIP, headers: { 'access-control-expose-headers': 'Content-Disposition', 'content-disposition': 'attachment; filename="what-we-keep-walkin-example-com-2026-12-20.zip"' } });
+    if (path === `/people/erasures/${ER1}/again`) return staff ? route.fulfill(refused()) : r.method() === 'GET' ? route.fulfill(json(200, AGAIN_PEOPLE)) : route.fulfill(json(200, { data: { ok: true, erased: true, found: 1 } }));
     return route.fulfill(json(404, { error: 'not_found' }));
   });
   return sent;
@@ -171,10 +179,12 @@ test.describe('Settings: someone asks about their data (builder item 794)', () =
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: `${WALKIN} is erased.` }).first()).toBeVisible();
     await expect(card.locator('#pdFound')).toBeHidden();
     await expect(card.locator('.pdlog li')).toHaveCount(2);
-    expect(sent.find((s) => s.method === 'POST')).toEqual({ method: 'POST', url: '/people/erase', body: { email: WALKIN, confirm: WALKIN }, scope: '' });
+    expect(sent.find((s) => s.method === 'POST' && s.url === '/people/erase')).toEqual({ method: 'POST', url: '/people/erase', body: { email: WALKIN, confirm: WALKIN }, scope: '' });
+    expect(sent.filter((s) => s.url.includes('@') || s.url.includes('%40'))).toEqual([]);   // review of 794a (L7): the address never in a request's address
+    expect(sent.filter((s) => s.url === '/people/find').map((s) => s.body)).toEqual([{ email: 'nobody@example.com' }, { email: WALKIN }, { email: WALKIN }]);   // the two looks, then the erase's own
   });
 
-  test('every erase is listed, dated, by whom, never who; Erase again asks for the word erase', async ({ page }) => {
+  test('every erase is listed, dated, by whom, never who; Erase again shows each person found, ticked, and asks for the word erase', async ({ page }) => {
     const sent = await settingsWith(page);
     await page.goto('/settings.html#personData');
     const rows = page.locator('#personData .pdlog li');
@@ -183,11 +193,18 @@ test.describe('Settings: someone asks about their data (builder item 794)', () =
     await expect(rows.first()).toContainText('By owner@business.example');
     await rows.first().getByRole('button', { name: /^Erase again/ }).click();
     const dlg = page.getByRole('dialog', { name: 'Erase again what came back?' });
-    await expect(dlg.locator('ul').first().locator('li')).toHaveText(['Their record and 1 message.']);
+    await expect(dlg.getByRole('group')).toContainText('1 person found again');
+    const who = dlg.getByRole('checkbox', { name: 'Pat Lee, pat@example.com: Their record and 1 message.' });
+    await expect(who).toBeChecked();
+    await expect(dlg).toContainText('Only what is dated before this erase: anything they gave since stays');
+    await who.uncheck();
     await dlg.getByLabel('Type the word erase to confirm').fill('erase');
     await dlg.getByRole('button', { name: 'Erase for good' }).click();
+    await expect(dlg.locator('#eraseMsg')).toHaveText('Tick who to erase first.');
+    await who.check();
+    await dlg.getByRole('button', { name: 'Erase for good' }).click();
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Erased again.' }).first()).toBeVisible();
-    expect(sent.filter((s) => s.url.endsWith('/again')).map((s) => `${s.method} ${JSON.stringify(s.body)}`)).toEqual(['GET null', 'POST {"confirm":"erase"}']);
+    expect(sent.filter((s) => s.url.endsWith('/again')).map((s) => `${s.method} ${JSON.stringify(s.body)}`)).toEqual(['GET null', 'POST {"confirm":"erase","people":["c:dddddddd-1111-4111-8111-dddddddddddd"]}']);
   });
 
   test('inside a client it answers for the client’s own customers', async ({ page }) => {

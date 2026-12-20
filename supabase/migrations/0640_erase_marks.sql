@@ -5,7 +5,8 @@
 -- site's rows brought back (builder item 614), brings an erased person's rows back too, and with only
 -- counts kept nobody could find them again. Now each line also keeps:
 --   marks     keyed fingerprints of the person's addresses and phone (HMAC-SHA256 under a key the
---             server holds and the database never does, lib/person_copy.ts eraseMarks), so the server
+--             server holds and the database never does, with the business's id in each, lib/person_copy.ts
+--             eraseMarks), so the server
 --             can recognise their rows when they come back, while the line still names nobody and a
 --             copy of the database alone can't tell who went;
 --   again_of  on a line written by Erase again, the erase it repeated.
@@ -14,7 +15,7 @@
 alter table public.presence_erasures add column if not exists marks text[] not null default '{}';
 alter table public.presence_erasures add column if not exists again_of uuid references public.presence_erasures(id) on delete set null;
 comment on column public.presence_erasures.marks is
-  'Builder item 794: keyed fingerprints of the erased person''s addresses and phone, so Erase again finds them after a restore. Never the details themselves. Server key only.';
+  'Builder item 794: keyed fingerprints of the erased person''s addresses and phone, made for this business alone (its id is in each), so Erase again finds them after a restore and no copy links one person across businesses. Never the details themselves. Server key only.';
 comment on column public.presence_erasures.again_of is
   'Builder item 794: on a line written by Erase again, the erase it repeated.';
 

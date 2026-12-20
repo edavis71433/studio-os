@@ -20,8 +20,8 @@ const SITE = uuid('a'), OTHER_SITE = uuid('a', 9), C1 = uuid('c', 1), C2 = uuid(
 const E1 = uuid('e', 1), E2 = uuid('e', 2), E3 = uuid('e', 3), E5 = uuid('e', 5), E9 = uuid('e', 9), B1 = uuid('b', 1), R1 = uuid('b', 11), R2 = uuid('b', 12);
 
 // ═══ the in-memory stand-in: reads filter by eq, ilike and like (with *), in, is, and or=(); writes are logged ═══
-let T, log, storage;
-function reset(tables) { T = structuredClone(tables); log = []; storage = []; }
+let T, log, storage, failAt = null;   // failAt: { table, method, n }: the nth such call answers 500 (review of 794a, M1 and L1)
+function reset(tables) { T = structuredClone(tables); log = []; storage = []; failAt = null; }
 const pick = (row, k) => (k.includes('->>') ? String((row[k.split('->>')[0]] || {})[k.split('->>')[1]] ?? '') : row[k]);
 const pattern = (v, ci) => new RegExp('^' + v.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[*%]/g, '.*').replace(/_/g, '.') + '$', ci ? 'i' : '');
 function test1(row, col, op, val) {
@@ -32,6 +32,8 @@ function test1(row, col, op, val) {
   if (op === 'in') return val.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, '')).includes(String(cell));
   if (op === 'is') return val === 'null' ? cell === null || cell === undefined : true;
   if (op === 'gte') return String(cell ?? '') >= val;
+  if (op === 'lte') return String(cell ?? '') <= val;
+  if (op === 'ov') { const want = val.replace(/^\{|\}$/g, '').split(','); return Array.isArray(cell) && cell.some((x) => want.includes(x)); }
   return true;
 }
 function matches(row, params) {
@@ -42,7 +44,7 @@ function matches(row, params) {
       if (!parts.some((p) => { const m = p.match(/^([a-z_>-]+)\.(eq|ilike|like|in|is)\.(.*)$/); return m && test1(row, m[1], m[2], m[3]); })) return false;
       continue;
     }
-    const m = v.match(/^(not\.)?(eq|ilike|like|in|is|gte)\.(.*)$/);
+    const m = v.match(/^(not\.)?(eq|ilike|like|in|is|gte|lte|ov)\.(.*)$/);
     if (!m) continue;
     const hit = test1(row, k, m[2], m[3]);
     if (m[1] ? hit : !hit) return false;
@@ -57,6 +59,7 @@ globalThis.fetch = async (url, init = {}) => {
   const params = [...u.searchParams.entries()];
   const body = init.body ? JSON.parse(init.body) : null;
   log.push({ method, table, q: decodeURIComponent(u.search), body });
+  if (failAt && failAt.table === table && failAt.method === method && --failAt.n === 0) return reply({ message: 'boom' }, 500);
   const rows = T[table] || (T[table] = []);
   if (method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': '*/0' } });
   if (method === 'GET') return reply(rows.filter((r) => matches(r, params)));
@@ -149,32 +152,32 @@ try {
 
   // ═══ 2. Download what we keep, from their record ═══
   reset(world());
-  const res = await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), SITEROW, OWNER, {}));
+  const res = await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, OWNER, {}));
   ok('the copy is one zip, named for them and the day', res.status === 200 && res.headers.get('content-type') === 'application/zip' && /filename="what-we-keep-pat-lee-2026-12-20\.zip"/.test(res.headers.get('content-disposition') || ''), `${res.status} ${res.headers.get('content-disposition')}`);
   const z = await unzip(res);
   ok('…holding a READ-ME, six spreadsheets and everything.json', JSON.stringify(Object.keys(z).sort()) === JSON.stringify(['READ-ME.txt', 'bookings.csv', 'emails.csv', 'everything.json', 'history.csv', 'messages.csv', 'records.csv', 'reviews.csv']), Object.keys(z).join(','));
-  ok('the READ-ME says whose it is and what is in it, in plain words', z['READ-ME.txt'].startsWith('What Larkspur Kitchen keeps about Pat Lee (pat@example.com).') && z['READ-ME.txt'].includes('3 messages they sent through the website') && z['READ-ME.txt'].includes('1 booking') && z['READ-ME.txt'].includes('read it through: it includes notes your team wrote about them') && z['READ-ME.txt'].includes('within 35 days'), z['READ-ME.txt']);
+  ok('the READ-ME says whose it is and what is in it, in plain words', z['READ-ME.txt'].startsWith('What Larkspur Kitchen keeps about Pat Lee (pat@example.com).') && z['READ-ME.txt'].includes('2 messages they sent through the website') && z['READ-ME.txt'].includes('1 booking') && z['READ-ME.txt'].includes('read it through: it includes notes your team wrote about them') && z['READ-ME.txt'].includes('within 35 days'), z['READ-ME.txt']);
   ok('…with no dash of the long kind', !/[—–]/.test(z['READ-ME.txt']));
-  ok('messages: theirs under every address and their phone, with the files named, your reply and your note; never someone else’s', z['messages.csv'].includes('Can you cater a party of twelve?') && z['messages.csv'].includes('guests: 12') && z['messages.csv'].includes('menu.pdf (20 KB)') && z['messages.csv'].includes('Yes we can, Pat.') && z['messages.csv'].includes('Wants the garden room') && z['messages.csv'].includes('Left a phone number only') && z['messages.csv'].includes('An old one') && !z['messages.csv'].includes('Sam’s own question') && !z['messages.csv'].includes('Only ever wrote once'));
+  ok('messages: theirs under every address, with the files named, your reply and your note; never someone else’s, nor one that only shares their phone (review of 794a, M4)', z['messages.csv'].includes('Can you cater a party of twelve?') && z['messages.csv'].includes('guests: 12') && z['messages.csv'].includes('menu.pdf (20 KB)') && z['messages.csv'].includes('Yes we can, Pat.') && z['messages.csv'].includes('Wants the garden room') && !z['messages.csv'].includes('Left a phone number only') && z['messages.csv'].includes('An old one') && !z['messages.csv'].includes('Sam’s own question') && !z['messages.csv'].includes('Only ever wrote once'));
   ok('bookings and reviews: theirs alone', z['bookings.csv'].includes('Tasting') && z['bookings.csv'].includes('No nuts') && z['bookings.csv'].includes('45.00') && z['reviews.csv'].includes('Lovely food') && !z['reviews.csv'].includes('Good'));
   ok('emails: sent to them, the reply, held from their other address, the newsletter by its subject, the conversation and its messages, the outbox', ['Your party', 'Yes we can, Pat.', 'Sent from my work address', 'Winter menu', 'Question about my booking', 'Thanks for the quick answer', 'Your invoice'].every((w) => z['emails.csv'].includes(w)) && !z['emails.csv'].includes('Sam'), z['emails.csv']);
   ok('history: their timeline, the call logged on their deal, their to-do', z['history.csv'].includes('Prefers email') && z['history.csv'].includes('Called Pat about the menu') && z['history.csv'].includes('Send the menu'));
   ok('records: the deal, the invoice and the agreement they signed', z['records.csv'].includes('Party for twelve') && z['records.csv'].includes('Deposit') && z['records.csv'].includes('300.00') && z['records.csv'].includes('Catering agreement'));
   const all = JSON.parse(z['everything.json']);
-  ok('everything.json holds it all, without the site’s keys, hashes or a waiting email’s inner payload', all.record.name === 'Pat Lee' && all.messages.length === 2 && all.newsletters.length === 1 && all.conversations[0].messages.length === 1 && !z['everything.json'].includes('iphash-secret') && !z['everything.json'].includes('never in the copy') && !/"site_id"/.test(z['everything.json']));
+  ok('everything.json holds it all, without the site’s keys, hashes or a waiting email’s inner payload', all.record.name === 'Pat Lee' && all.messages.length === 1 && all.newsletters.length === 1 && all.conversations[0].messages.length === 1 && !z['everything.json'].includes('iphash-secret') && !z['everything.json'].includes('never in the copy') && !/"site_id"/.test(z['everything.json']));
   ok('…and looking wrote nothing', writes().length === 0 && storage.length === 0, JSON.stringify(writes()));
 
   // ═══ 3. found by an email alone ═══
   reset(world());
-  const wz = await unzip(await quiet(() => E.handlePeopleCopy(req(`/people/data?email=${encodeURIComponent(' WalkIn@Example.com ')}`), SITEROW, OWNER, {})));
+  const wz = await unzip(await quiet(() => E.handlePeopleCopy(req('/people/data', 'POST', { email: ' WalkIn@Example.com ' }), 'POST', SITEROW, OWNER, {})));
   ok('someone with no record: their copy by their email, what they sent and nothing else', wz['READ-ME.txt'].includes('about walkin@example.com') && wz['READ-ME.txt'].includes('no record of them, only what they sent') && wz['messages.csv'].includes('Only ever wrote once') && !wz['messages.csv'].includes('Can you cater'));
-  const other = await body(await quiet(() => E.handlePeopleErase(req(`/people/erase?email=${encodeURIComponent(WORK)}`), 'GET', SITEROW, OWNER, {})));
+  const other = await body(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', { email: WORK }), SITEROW, OWNER, {})));
   ok('another address of theirs finds their record', other.status === 200 && other.body.data.name === 'Pat Lee' && other.body.data.has_record === true && other.body.data.email === PAT, JSON.stringify(other.body));
-  const none = await body(await quiet(() => E.handlePeopleErase(req('/people/erase?email=nobody%40example.com'), 'GET', SITEROW, OWNER, {})));
+  const none = await body(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', { email: 'nobody@example.com' }), SITEROW, OWNER, {})));
   ok('an address nothing is kept under: said plainly, nothing to erase', none.status === 200 && none.body.data.nothing === true && none.body.data.goes.length === 0);
-  ok('…and its copy is refused as nothing kept', (await body(await quiet(() => E.handlePeopleCopy(req('/people/data?email=nobody%40example.com'), SITEROW, OWNER, {})))).status === 404);
-  ok('a box with no address in it is asked again', (await body(await quiet(() => E.handlePeopleErase(req('/people/erase?email=not-an-address'), 'GET', SITEROW, OWNER, {})))).status === 400);
-  ok('a Designer or a reviewer can’t download; staff can', (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), SITEROW, DESIGNER, {}))).status === 403 && (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), SITEROW, REVIEWER, {}))).status === 403 && (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), SITEROW, STAFF, {}))).status === 200);
+  ok('…and its copy is refused as nothing kept', (await body(await quiet(() => E.handlePeopleCopy(req('/people/data', 'POST', { email: 'nobody@example.com' }), 'POST', SITEROW, OWNER, {})))).status === 404);
+  ok('a box with no address in it is asked again', (await body(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', { email: 'not-an-address' }), SITEROW, OWNER, {})))).status === 400);
+  ok('a Designer or a reviewer can’t download; staff can', (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, DESIGNER, {}))).status === 403 && (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, REVIEWER, {}))).status === 403 && (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, STAFF, {}))).status === 200);
 
   // ═══ 4. Erase this person reaches every place ═══
   reset(world());
@@ -208,24 +211,32 @@ try {
   ok('…never who went, nor their fingerprints', !/pat|lee|marks/i.test(JSON.stringify(list.body)));
   ok('staff see the list but may not erase again; a Designer sees nothing', (await body(await quiet(() => E.handleErasures(SITEROW, STAFF, {})))).body.data.may_erase === false && (await quiet(() => E.handleErasures(SITEROW, DESIGNER, {}))).status === 403);
 
-  // ═══ 6. a restore brings them back; Erase again finds them by the fingerprints alone ═══
+  // ═══ 6. a restore brings them back; Erase again finds them, dated before the erase (review of 794a, H2) ═══
   const back = world();
-  T.presence_contacts = back.presence_contacts.slice(0, 1);
+  T.presence_contacts = [{ ...back.presence_contacts[0], created_at: '2026-11-01T00:00:00Z' }];
   T.presence_form_submissions.push(back.presence_form_submissions[0], back.presence_form_submissions[2]);
   T.presence_appointments = back.presence_appointments;
-  const ag = await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${FIRST}/again`), 'GET', SITEROW, OWNER, FIRST, {})));
-  ok('Erase again says what came back, in counts, never who', ag.status === 200 && ag.body.data.found === 1 && ag.body.data.what === 'Their record, 2 messages and 1 booking.' && !/pat|lee/i.test(JSON.stringify(ag.body)), JSON.stringify(ag.body));
-  ok('…the word erase confirms it, nothing else', (await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${FIRST}/again`, 'POST', { confirm: 'yes' }), 'POST', SITEROW, OWNER, FIRST, {})))).status === 400 && T.presence_contacts.length === 1);
-  ok('…staff can’t', (await quiet(() => E.handleEraseAgain(req(`/people/erasures/${FIRST}/again`, 'POST', { confirm: 'erase' }), 'POST', SITEROW, STAFF, FIRST, {}))).status === 403);
-  const ag2 = await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${FIRST}/again`, 'POST', { confirm: 'Erase' }), 'POST', SITEROW, OWNER, FIRST, {})));
-  ok('…erased again: the record, both messages and the booking; Sam’s message stays', ag2.status === 200 && ag2.body.data.erased === true && (T.presence_contacts || []).length === 0 && ids('presence_form_submissions') === [E2, E5].sort().join(',') && (T.presence_appointments || []).length === 0, JSON.stringify(ag2.body));
+  // and since the erase: Pat signed up again by choice, and Jo, who shares the household phone, booked with no email
+  const LATER = '2027-03-02T10:00:00Z', NEW_E = uuid('e', 21), JO = uuid('b', 21);
+  T.presence_form_submissions.push(enquiry(NEW_E, PAT, { message: 'Signing up again', created_at: LATER }));
+  T.presence_appointments.push({ id: JO, site_id: SITE, contact_id: null, customer_email: '', customer_name: 'Jo Lee', customer_phone: '555-010-4410', status: 'confirmed', created_at: LATER });
+  const AGAIN = `/people/erasures/${FIRST}/again`;
+  const ag = await body(await quiet(() => E.handleEraseAgain(req(AGAIN), 'GET', SITEROW, OWNER, FIRST, {})));
+  const pat = (ag.body.data && ag.body.data.people || [])[0] || {};
+  ok('Erase again shows each person it found, how, and what each would lose, before the press', ag.status === 200 && ag.body.data.found === 1 && ag.body.data.people.length === 1 && pat.how === 'email' && pat.who === 'Pat Lee, pat@example.com' && pat.what === 'Their record, 2 messages and 1 booking.' && ag.body.data.what === '1 person found again', JSON.stringify(ag.body));
+  ok('…the word erase confirms it, nothing else', (await body(await quiet(() => E.handleEraseAgain(req(AGAIN, 'POST', { confirm: 'yes', people: [pat.id] }), 'POST', SITEROW, OWNER, FIRST, {})))).status === 400 && T.presence_contacts.length === 1);
+  ok('…and someone has to be ticked', (await body(await quiet(() => E.handleEraseAgain(req(AGAIN, 'POST', { confirm: 'erase' }), 'POST', SITEROW, OWNER, FIRST, {})))).body.error === 'pick' && T.presence_contacts.length === 1);
+  ok('…staff can’t', (await quiet(() => E.handleEraseAgain(req(AGAIN, 'POST', { confirm: 'erase', people: [pat.id] }), 'POST', SITEROW, STAFF, FIRST, {}))).status === 403);
+  const ag2 = await body(await quiet(() => E.handleEraseAgain(req(AGAIN, 'POST', { confirm: 'Erase', people: [pat.id] }), 'POST', SITEROW, OWNER, FIRST, {})));
+  ok('…erased again: what the restore brought back, the record, both messages and the booking', ag2.status === 200 && ag2.body.data.erased === true && (T.presence_contacts || []).length === 0 && !ids('presence_form_submissions').includes(E1) && !ids('presence_form_submissions').includes(E3) && !T.presence_appointments.some((a) => a.id === B1), JSON.stringify(ag2.body));
+  ok('…while what came after the erase stays: Pat’s new sign-up and Jo’s booking on the same phone (H2)', ids('presence_form_submissions').includes(NEW_E) && T.presence_appointments.some((a) => a.id === JO));
   const again = T.presence_erasures.find((x) => x.again_of === FIRST);
   ok('…and its own line names the erase it repeated', !!again && again.counts.enquiries === 2 && again.counts.bookings === 1);
   ok('an erase from before the fingerprints can’t be found again, said plainly', (await body(await quiet(() => { T.presence_erasures.push({ id: uuid('9', 61), site_id: SITE, counts: {}, marks: [] }); return E.handleEraseAgain(req(`/people/erasures/${uuid('9', 61)}/again`), 'GET', SITEROW, OWNER, uuid('9', 61), {}); }))).status === 409);
 
   // ═══ 7. erased by an email with no record ═══
   reset(world());
-  const wp = await body(await quiet(() => E.handlePeopleErase(req(`/people/erase?email=${WALKIN}`), 'GET', SITEROW, OWNER, {})));
+  const wp = await body(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', { email: WALKIN }), SITEROW, OWNER, {})));
   ok('someone who only sent a message: what goes, confirmed by their email', wp.status === 200 && wp.body.data.has_record === false && wp.body.data.goes[0] === 'Everything kept here under walkin@example.com' && wp.body.data.goes.includes('1 message they sent, with its files') && wp.body.data.confirm_with === 'email', JSON.stringify(wp.body));
   ok('…the wrong address typed: refused, nothing erased', (await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: WALKIN, confirm: 'walk@example.com' }), 'POST', SITEROW, OWNER, {})))).status === 400 && T.presence_form_submissions.length === 4);
   const we = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: WALKIN, confirm: WALKIN }), 'POST', SITEROW, OWNER, {})));
@@ -236,13 +247,13 @@ try {
   ok('a staff seat can’t erase by email either', (await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: SAM, confirm: SAM }), 'POST', SITEROW, STAFF, {}))).status === 403 && ids('presence_form_submissions').includes(E2));
 
   // ═══ 8. the fingerprints ═══
-  const marks = C.eraseMarks(['Pat@Example.com', ' pat@example.com'], '(555) 010-4410');
+  const marks = C.eraseMarks(SITE, ['Pat@Example.com', ' pat@example.com'], '(555) 010-4410');
   ok('one fingerprint for each address and the phone, a key the database never holds, none of them readable', marks.length === 2 && marks.every((m) => /^[0-9a-f]{40}$/.test(m)));
-  ok('…found again among the values a site holds', JSON.stringify(C.marked(['e:sam@example.com', 'e:pat@example.com', 'p:5550104410'], marks)) === JSON.stringify(['e:pat@example.com', 'p:5550104410']));
+  ok('…found again among the values a site holds', JSON.stringify(C.marked(SITE, ['e:sam@example.com', 'e:pat@example.com', 'p:5550104410'], marks)) === JSON.stringify(['e:pat@example.com', 'p:5550104410']));
   Deno.env.set('LINK_SECRET', 'a-newer-root-set-later');
-  ok('…and still found after a newer key is set, since every key the server holds is tried', C.marked(['e:pat@example.com'], marks).length === 1 && C.eraseMarks(['pat@example.com'], '')[0] !== marks[0]);
+  ok('…and still found after a newer key is set, since every key the server holds is tried', C.marked(SITE, ['e:pat@example.com'], marks).length === 1 && C.eraseMarks(SITE, ['pat@example.com'], '')[0] !== marks[0]);
   Deno.env.delete('LINK_SECRET');
-  ok('no key at all: no fingerprints, never a guess', C.eraseMarks(['pat@example.com'], '', '').length === 0);
+  ok('no key at all: no fingerprints, never a guess', C.eraseMarks(SITE, ['pat@example.com'], '', '').length === 0);
   ok('the erase line words: before this item every erase had a record', C.erasureWords({ enquiries: 2, bookings: 1 }) === 'Their record, 2 messages and 1 booking.' && C.erasureWords({ record: 0 }) === 'Nothing was left to erase.');
 
   // ═══ 9. the studio's view of a client opens that client's own customer ═══
@@ -253,6 +264,76 @@ try {
   reset({ ...world(), presence_contacts: [{ id: C1, site_id: OTHER_SITE, name: 'Pat Lee', email: PAT }] });
   const rec2 = await body(await quiet(() => handleCrmRecord(req(`/crm/record?client=${SITE}&contact=${C1}`), 'jwt-studio', SITEROW, STUDIO_IN, {})));
   ok('…a person who isn’t on the client’s book is never opened that way', !(rec2.body.data && rec2.body.data.identity && rec2.body.data.identity.person_site));
+
+  // ═══ 11. the review of 794a ═══
+  const sameE = (a, b) => String(a || '').trim().toLowerCase() === b;
+  // M2: whoever may download may look; L7: an address in a request's address is refused
+  reset(world());
+  const sf = await body(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', { email: WALKIN }), SITEROW, STAFF, {})));
+  ok('M2: a staff seat looks someone up by their email, as it may download them', sf.status === 200 && sf.body.data.has_record === false && sf.body.data.goes.includes('1 message they sent, with its files'), JSON.stringify(sf.body));
+  ok('M2: …and still can’t erase them', (await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: WALKIN, confirm: WALKIN }), 'POST', SITEROW, STAFF, {}))).status === 403 && ids('presence_form_submissions').includes(E5));
+  ok('L7: an address in the request’s own address is refused, for the look and the download', (await quiet(() => E.handlePeopleErase(req(`/people/erase?email=${WALKIN}`), 'GET', SITEROW, OWNER, {}))).status === 400 && (await quiet(() => E.handlePeopleCopy(req(`/people/data?email=${WALKIN}`), 'GET', SITEROW, OWNER, {}))).status === 400);
+  // H1: a deleted record and a live one share an address (the unique index skips deleted rows)
+  const twin = () => ({ ...world(), presence_person_emails: [], presence_contacts: [
+    { id: C2, site_id: SITE, name: 'Pat Lee', email: PAT, phone: '', merged_into: null, deleted_at: '2026-10-01T00:00:00Z', notes: 'old notes about Pat' },
+    { id: C1, site_id: SITE, name: 'Pat Lee', email: PAT, phone: '', merged_into: null, deleted_at: null, notes: 'new notes about Pat' },
+  ] });
+  reset(twin());
+  const h1 = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: PAT, confirm: PAT }), 'POST', SITEROW, OWNER, {})));
+  ok('H1: found by their email, both records under it go, the live one and the deleted one, each counted', h1.status === 200 && !(T.presence_contacts || []).some((c) => sameE(c.email, PAT)) && T.presence_erasures[0].counts.record === 1 && T.presence_erasures[0].counts.other_records === 1, JSON.stringify(h1.body) + JSON.stringify(T.presence_contacts));
+  reset(twin());
+  const h1p = await body(await quiet(() => E.handleErasePerson(req(`/sales/contacts/${C1}/erase`), 'GET', SITEROW, OWNER, C1, {})));
+  ok('H1: from the live record, the preview names the other record under the same address', h1p.body.data.goes.includes('1 other record of theirs under the same address, deleted or not'), JSON.stringify(h1p.body.data.goes));
+  const h1b = await body(await quiet(() => E.handleErasePerson(req(`/sales/contacts/${C1}/erase`, 'POST', { confirm: PAT }), 'POST', SITEROW, OWNER, C1, {})));
+  ok('H1: …and erasing from the live record takes the deleted one too', h1b.status === 200 && !(T.presence_contacts || []).some((c) => sameE(c.email, PAT)));
+  // M1: whichever read of the record fails, never "erased" while the record stays
+  let m1 = '';
+  for (let n = 1; n <= 8; n++) {
+    reset(world()); failAt = { table: 'presence_contacts', method: 'GET', n };
+    const r = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: PAT, confirm: PAT }), 'POST', SITEROW, OWNER, {})));
+    if (r.status === 200 && (T.presence_contacts || []).some((c) => c.id === C1)) m1 += `read ${n}: "erased" with the record left; `;
+    if (r.status !== 200 && r.status !== 502) m1 += `read ${n}: ${r.status}; `;
+  }
+  failAt = null;
+  ok('M1: a failed read while finding the record stops the erase and says so', m1 === '', m1);
+  // M3: a record with a phone and no address, brought back by a restore
+  const SAMP = uuid('c', 31), SB = uuid('b', 31);
+  const phoneWorld = () => ({ presence_contacts: [{ id: SAMP, site_id: SITE, name: 'Sam Phone', email: '', phone: '(555) 777-1234', merged_into: null, notes: 'called in, prefers mornings', created_at: '2026-11-01T00:00:00Z' }],
+    presence_appointments: [{ id: SB, site_id: SITE, contact_id: SAMP, customer_email: '', customer_phone: '555-777-1234', customer_name: 'Sam Phone', status: 'confirmed', created_at: '2026-11-02T00:00:00Z' }] });
+  reset(phoneWorld());
+  ok('M3: a record with a phone and no address is erased with the word erase', (await body(await quiet(() => E.handleErasePerson(req(`/sales/contacts/${SAMP}/erase`, 'POST', { confirm: 'erase' }), 'POST', SITEROW, OWNER, SAMP, {})))).status === 200 && (T.presence_contacts || []).length === 0);
+  const sLine = T.presence_erasures[0];
+  const sBack = phoneWorld(); T.presence_contacts = sBack.presence_contacts; T.presence_appointments = sBack.presence_appointments;
+  const sg = await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${sLine.id}/again`), 'GET', SITEROW, OWNER, sLine.id, {})));
+  const sp = (sg.body.data && sg.body.data.people || [])[0] || {};
+  ok('M3: Erase again finds the restored record by its phone and offers it to tick', sg.status === 200 && sg.body.data.found === 1 && sp.how === 'phone' && sp.who === 'Sam Phone' && sp.what === 'Their record and 1 booking.', JSON.stringify(sg.body));
+  const sg2 = await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${sLine.id}/again`, 'POST', { confirm: 'erase', people: [sp.id] }), 'POST', SITEROW, OWNER, sLine.id, {})));
+  ok('M3: …ticked, the record and its booking go, and it says so', sg2.status === 200 && sg2.body.data.erased === true && (T.presence_contacts || []).length === 0 && (T.presence_appointments || []).length === 0, JSON.stringify(sg2.body));
+  // M4: another signer's details stay out of one person's copy
+  reset({ ...world(), presence_contracts: [
+    { id: uuid('8', 2), site_id: SITE, deal_id: D1, title: 'Catering agreement', status: 'signed', signer_name: 'Pat Lee', signer_email: PAT, signed_at: '2026-12-06T10:00:00Z' },
+    { id: uuid('8', 3), site_id: SITE, deal_id: D1, title: 'Office fit-out', status: 'signed', signer_name: 'Jordan Reyes', signer_email: 'jordan@partnerco.example', signed_at: '2026-12-07T10:00:00Z' } ],
+    presence_sign_evidence: [
+      { id: uuid('8', 4), site_id: SITE, deal_id: D1, doc_kind: 'contract', doc_id: uuid('8', 2), signer_name: 'Pat Lee', ip: '198.51.100.7', created_at: '2026-12-06T10:00:00Z' },
+      { id: uuid('8', 5), site_id: SITE, deal_id: D1, doc_kind: 'contract', doc_id: uuid('8', 3), signer_name: 'Jordan Reyes', ip: '203.0.113.77', created_at: '2026-12-07T10:00:00Z' } ] });
+  const mz = await unzip(await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, OWNER, {})));
+  ok('M4: the copy keeps their own signing and leaves out another signer’s name, address and where they signed from', mz['records.csv'].includes('198.51.100.7') && mz['records.csv'].includes('Office fit-out') && !/Jordan|partnerco|203\.0\.113\.77/.test(mz['records.csv'] + mz['everything.json']), mz['records.csv']);
+  // L1: a run that stops part way writes its line; the run that finishes adds to it
+  reset(world()); failAt = { table: 'presence_support_requests', method: 'DELETE', n: 1 };
+  const l1 = await body(await quiet(() => E.handleErasePerson(req(`/sales/contacts/${C1}/erase`, 'POST', { confirm: PAT }), 'POST', SITEROW, OWNER, C1, {})));
+  const l1line = (T.presence_erasures || [])[0] || {};
+  ok('L1: a run that stops part way still writes its line, with what it erased, marked partial', l1.status === 502 && l1.body.error === 'partly' && !!l1line.counts && l1line.counts.partial === 1 && l1line.counts.enquiries === 3 && l1line.counts.threads === 0 && C.erasureWords(l1line.counts).endsWith('It stopped part way: erase them again to finish.'), JSON.stringify(l1line));
+  failAt = null;
+  const l1b = await body(await quiet(() => E.handleErasePerson(req(`/sales/contacts/${C1}/erase`, 'POST', { confirm: PAT }), 'POST', SITEROW, OWNER, C1, {})));
+  ok('L1: …the run that finishes adds to that line: the first try’s messages, its own conversation, no longer partial', l1b.status === 200 && T.presence_erasures.length === 1 && T.presence_erasures[0].counts.enquiries === 3 && T.presence_erasures[0].counts.threads === 1 && !T.presence_erasures[0].counts.partial, JSON.stringify(T.presence_erasures));
+  // L2: found by another of their addresses, that address confirms it
+  reset(world());
+  ok('L2: typing the address they were found by confirms it', (await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: WORK, confirm: WORK }), 'POST', SITEROW, OWNER, {})))).status === 200 && !(T.presence_contacts || []).some((c) => c.id === C1));
+  // L3: decision 4 of the people-access plan
+  reset({ ...world(), presence_agencies: [{ id: uuid('a', 5), home_site_id: SITE, name: 'The studio' }] });
+  ok('L3: on a studio’s own site a staff seat (its Account manager) can’t download one person; a co-owner seat can', (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, STAFF, {}))).status === 403 && (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, CO_OWNER, {}))).status === 200);
+  // L4: fingerprints per business
+  ok('L4: one person’s fingerprints differ from one business to the next', C.eraseMarks(SITE, [PAT], '')[0] !== C.eraseMarks(OTHER_SITE, [PAT], '')[0] && C.marked(OTHER_SITE, [`e:${PAT}`], C.eraseMarks(SITE, [PAT], '')).length === 0);
 
   // ═══ 10. the restore steps gain their line ═══
   const sheet = await Deno.readTextFile(new URL('../../docs/RUN-SHEET.md', import.meta.url));
