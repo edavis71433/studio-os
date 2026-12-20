@@ -69,7 +69,7 @@ const P = { kind: 'staff', userId: UID, email: 'owner@studio.test', jwt: 'jwt-ow
   ];
   const member = (agency) => ({ agency_id: agency, agency_name: 'Bright Studio', role: 'owner', email: 'owner@studio.test', member_id: 'm1', plan: 'studio', seat_limit: 5, client_limit: 25, branding: {} });
   const overview = async (jwt, agency) => {
-    const r = await handleAgency(new Request('https://x/functions/v1/presence/agency/portal/overview', { headers: { 'x-dds-user-jwt': jwt } }), '/agency/portal/overview', 'GET', member(agency), { ...P, jwt }, {});
+    const r = await handleAgency(new Request('https://x/functions/v1/presence/agency/portal/overview', { headers: { 'x-dds-user-jwt': jwt } }), '/agency/portal/overview', 'GET', { ...member(agency), home_site_id: jwt === 'jwt-other' ? OTHER : STUDIO }, { ...P, jwt }, {});   // privacy-r10: the studio's home on record (APPLY-0610)
     return { status: r.status, body: await r.json() };
   };
   const home = await overview('jwt-owner', 'ag-1');
