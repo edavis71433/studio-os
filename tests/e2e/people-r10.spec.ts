@@ -193,3 +193,20 @@ test.describe('The client portal works in no studio (builder 784a)', () => {
     expect(sent.every((h) => h === 'none')).toBe(true);
   });
 });
+
+test.describe('The studio’s own People sheet shows the team (builder 783g)', () => {
+  const AGENCY_CTX = { data: { ...base, site_role: 'business_owner', is_agency: true, sees_full_workspace: true, capabilities: ['view_all', 'invite', 'configure'], landing: '/agency.html', nav: STUDIO_NAV, businesses: [], business: null } };
+  const SEAT = { id: 'f0000000-0000-4000-8000-000000000001', email: 'pat@pine.example', role: 'business_staff', role_words: 'Staff', role_sentence: '', publish_words: '', status: 'active', joined: true, created_at: '2026-12-01T00:00:00Z', can_publish: false };
+  const MEMBERS = { data: [SEAT], owner: { name: 'Owner', email: 'owner@pine.example', me: true, signed_in: true }, studio: null, transfer: null, transfer_ready: true, can_transfer: null,
+    studio_home: { studio: 'Pine Studio', certain: true, can_change: true }, studio_home_checked: true,
+    studio_team: [{ email: 'owner@pine.example', name: 'Olive', role_words: 'Owner', here: 'Everything here', seat: 'business_owner' }, { email: 'pat@pine.example', name: '', role_words: 'Account manager', here: 'Staff here, from their team role', seat: 'business_staff' }, { email: 'dee@pine.example', name: 'Dee', role_words: 'Designer', here: 'Nothing here; the studio’s Home and Sites', seat: null }] };
+  test('each teammate with what their role reaches here, read-only; a seat given to a teammate says it can go', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': AGENCY_CTX, '/portal/members': MEMBERS } });
+    await page.goto('/sharing.html?home=1');
+    const team = page.getByRole('list', { name: 'Your team' });
+    await expect(team.getByRole('listitem')).toHaveCount(3);
+    await expect(team.getByRole('listitem').nth(1)).toContainText('Account manager · Staff here, from their team role');
+    await expect(team.locator('select, button')).toHaveCount(0);
+    await expect(page.locator(`[data-covered="${SEAT.id}"]`)).toHaveText('Also on your team as Account manager: their team role decides what they reach here, so this seat can go.');
+  });
+});

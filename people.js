@@ -223,7 +223,17 @@
       st.people.forEach(function (p) { h += '<div class="pp-row"><span class="pp-av sq" aria-hidden="true">' + esc(initials(p.email)) + '</span><span class="pp-who"><span class="n">' + esc(p.email) + (p.me ? ' <span class="pp-faint">· you</span>' : '') + '</span><span class="s">' + esc(p.role) + '</span></span></div>'; });
       h += '<p class="pp-faint">' + esc(studioView ? 'Your studio’s owners, admins and account managers can open every client. Change them in Settings › Team.' : 'They can open your site to work on it. Ask ' + st.name + ' if that should change.') + '</p>';
     }
-    h += '<div class="pp-rule"></div><div class="pp-lab">' + esc(ow ? (ow.me ? 'Your people' : first(ow.name) + '’s side') : 'Their side') + '</div>';
+    // builder 783g: on a studio's home, its team too, read-only: what each reaches here comes from their team role
+    // (Settings › Team changes it). A seat given here to someone on the team says the team role applies.
+    var team = home && Array.isArray(d.studio_team) ? d.studio_team : null;
+    var onTeam = {};
+    if (team) {
+      team.forEach(function (t) { onTeam[t.email] = t; });
+      h += '<div class="pp-rule"></div><div class="pp-lab" id="pp-team">Your team</div><div role="list" aria-labelledby="pp-team" data-team>';
+      team.forEach(function (t) { h += '<div class="pp-row" role="listitem"><span class="pp-av sq" aria-hidden="true">' + esc(initials(t.name || t.email)) + '</span><span class="pp-who"><span class="n">' + esc(t.name || t.email) + '</span><span class="s">' + esc(t.role_words + ' · ' + t.here) + '</span></span></div>'; });
+      h += '</div><p class="pp-faint">Change what your team reaches in Settings › Team.</p>';
+    }
+    h += '<div class="pp-rule"></div><div class="pp-lab">' + esc(team ? 'People given a seat here' : (ow ? (ow.me ? 'Your people' : first(ow.name) + '’s side') : 'Their side')) + '</div>';
     if (!live.length) h += '<p class="pp-faint">Nobody else yet.</p>';
     live.forEach(function (m) {
       var tn = tone(m.email);
@@ -233,6 +243,7 @@
         (fixed ? '<span class="pp-chip">' + esc(roleName(m.role)) + '</span></div>' : '<select class="pp-sel" data-pp="role" data-id="' + esc(m.id) + '" aria-label="Role for ' + esc(m.email) + '">' + opts + '</select>' +
         '<button type="button" class="pp-btn bad' + (me.armed === m.id ? ' armed' : '') + '" data-pp="remove" data-id="' + esc(m.id) + '" aria-label="' + esc((me.armed === m.id ? 'Press again to remove ' : 'Remove ') + m.email) + '">' + (me.armed === m.id ? 'Press again' : 'Remove') + '</button></div>');
       h += '<p class="pp-sent" data-sent="' + esc(m.id) + '">' + esc(roleLine(m.role, me.ownerWho())) + '</p>';
+      if (onTeam[String(m.email || '').toLowerCase()]) h += '<p class="pp-faint" data-covered="' + esc(m.id) + '">' + esc('Also on your team as ' + onTeam[String(m.email).toLowerCase()].role_words + ': their team role decides what they reach here, so this seat can go.') + '</p>';   // builder 783g
       if (m.role === 'designer') h += '<div class="pp-row-pub">' + me.pubHtml(m.can_publish === true, 'data-pp="publish" data-id="' + esc(m.id) + '" aria-label="' + esc('Can publish to the live site: ' + m.email) + '"' + (fixed ? ' disabled' : '')) + '</div>';
     });
     if (gone.length) {

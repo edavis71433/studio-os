@@ -17,6 +17,10 @@ import { seatFilter } from './workspace.ts';
 import { UUID_LOWER_RE as UUID_RE } from './uuid.ts';
 import { lacksColumn, membershipsOf, STUDIO_ROLE_WORDS } from '../agency/auth.ts';
 import type { AgencyMember, AgencyRole } from '../agency/auth.ts';
+import { json } from '../../_shared/http.ts';
+import { homeSeatRole } from './site_roles.ts';
+
+const SEAT_ROLE_WORDS: Record<string, string> = { business_owner: 'Co-owner', business_staff: 'Staff', developer: 'Developer', client_reviewer: 'Reviewer', designer: 'Designer' };   // routes/workspace.ts SEAT_ROLE_WORDS
 
 // deno-lint-ignore no-explicit-any
 const rowsOk = (r: { ok?: boolean; json?: unknown } | null): any[] | null => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : null);
@@ -171,4 +175,43 @@ export async function studiosOf(jwt: string, current: string | null): Promise<Ar
   const out = rows.filter((r) => { const id = String(r.agency_id); if (seen.has(id)) return false; seen.add(id); return true; })
     .map((r, i) => ({ agency_id: String(r.agency_id), name: String(r.agency?.name || '').trim() || 'A studio', role: r.role as AgencyRole, role_words: r.role === 'owner' ? 'You own it' : `You’re ${STUDIO_ROLE_WORDS[r.role as AgencyRole]?.name || 'on the team'}`, current: String(r.agency_id) === String(current || ''), default: i === 0 }));
   return out.length > 1 ? out : [];
+}
+
+/** Builder 783g: on a studio's home, its team, each with what their team role reaches here (783d: a seat on the home
+ *  by role, never stored), read-only beside the people given seats here. Null when it couldn't be read. */
+export async function homeTeam(agencyId: string): Promise<Array<{ email: string; name: string; role_words: string; here: string; seat: string | null }> | null> {
+  const r = await svc(`presence_agency_members?agency_id=eq.${agencyId}&status=eq.active&select=email,role,display_name,created_at&order=created_at.asc&limit=200`).catch(() => null);
+  const rows = r && r.ok && Array.isArray(r.json) ? r.json as Array<{ email?: string; role?: string; display_name?: string | null }> : null;
+  if (!rows) return null;
+  return rows.map((m) => {
+    const seat = homeSeatRole(m.role);
+    const role = (STUDIO_ROLE_WORDS as Record<string, { name: string }>)[String(m.role)]?.name || String(m.role || '');
+    return { email: String(m.email || '').toLowerCase(), name: String(m.display_name || '').trim(), role_words: role, seat,
+      here: m.role === 'owner' ? 'Everything here' : seat ? `${SEAT_ROLE_WORDS[seat]} here, from their team role` : 'Nothing here; the studio’s Home and Sites' };
+  });
+}
+
+// ── Builder 783d: the studio-only frame. A teammate whose role has no seat on the studio's home (Content
+//    strategist, Designer, Developer for now; Support and Read only, decision 1) and who has no business or seat
+//    of their own got no context at all, so every studio page fell back to the shell's bare frame. They get the
+//    studio's Home and Sites, and Help, with their role in one sentence; nothing of any site's own. ──
+export async function handleStudioOnlyContext(jwt: string, member: { agency_id: string; agency_name: string; role: string }, cors: Record<string, string>) {
+  const words = (STUDIO_ROLE_WORDS as Record<string, { name: string; you: string }>)[member.role] || null;
+  const studios = await studiosOf(jwt, member.agency_id).catch(() => []);
+  const nav = [
+    { key: 'studio', label: 'Studio', items: [
+      { key: 'home', label: 'Home', href: '/agency.html', desc: 'Your studio’s home: its clients and what needs you today.' },
+      { key: 'sites', label: 'Sites', href: '/sites.html', desc: 'Every client’s website as a card. Open one you work on.' },
+    ] },
+    { key: 'help', label: 'Help', items: [{ key: 'help', label: 'Help', href: '/help.html', hidden: true }], utility: true },
+  ];
+  return json({ data: {
+    site_role: null, capabilities: [], studio_only: true,
+    studio: null, client_first_name: null, portal: null, edition: 'presence', site_live: false, site_state: null,
+    edition_key: null, edition_name: '', plan_words: '', edition_features: [], edition_flags: {}, plan_key: null, upsell: null,
+    is_agency: true, is_operator: false, is_managed_client: false, portal_phase: null, sees_full_workspace: false, is_client_portal: false,
+    my_role: words ? { role: member.role, name: words.name, you: words.you, publish: null, can_publish: null, business: member.agency_name || null } : null,
+    landing: '/agency.html', scope: null, attention_count: null, attention_stale: true, studio_requests: [], businesses: [], business: null,
+    studios, studio_id: member.agency_id || null, nav, platform_notice: null,
+  } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }

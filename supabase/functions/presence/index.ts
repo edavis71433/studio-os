@@ -563,7 +563,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // context (Home, Sites, Help), where the shell's minimal frame used to be. Everything else stays refused.
   if (!answer.ok && answer.error === 'no_site' && route === '/portal/context' && method === 'GET' && principal.studioWant !== 'none') {
     const mate = await studioMember(principal).catch(() => null);
-    if (mate) return (await import('./routes/workspace.ts')).handleStudioOnlyContext(jwt, mate, principal, cors);
+    if (mate) return (await import('./lib/studio_home.ts')).handleStudioOnlyContext(jwt, mate, cors);
   }
   if (!answer.ok) return json({ error: answer.error, message: answer.message }, answer.status, cors);
   const { seat } = answer;

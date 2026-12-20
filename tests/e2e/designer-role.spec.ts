@@ -314,15 +314,17 @@ test.describe('Settings › Team', () => {
     await expect(rows.nth(0).locator('.rolesent')).toHaveText('Sees everything: every client, the team, the brand and your plan.');
     await expect(rows.nth(1).locator('.rolesent')).toHaveText('Sees your client list and notes, and works only on the sites you add them to as Designer.');
     const pick = page.locator('#rolePick');
-    await expect(pick).toHaveText('Account manager Opens every client to work on their site, records and messages, and publishes; can’t change the team or the brand.');
+    await expect(pick).toHaveText('Account manager Opens every client to work on their site, records and messages, and works in the studio’s own pipeline, customers, invoices and inbox; can’t delete there, or change the team or the brand.');   // builder 783f
     await page.locator('#inv-role').selectOption('support');
     await expect(pick).toHaveText('Support Sees your client list and leaves notes; can’t open a client or change anything.');
     const table = page.locator('#roleHelp table');
     await expect(table.locator('tbody tr')).toHaveCount(8);
     const marks = (role: string) => table.locator(`tr[data-role="${role}"] .mk`);
-    await expect(marks('owner')).toHaveText(['✓', '✓', '✓']);
-    await expect(marks('admin')).toHaveText(['✓', '✓', '✕']);
-    await expect(marks('account_manager')).toHaveText(['✓', '✕', '✕']);
-    await expect(marks('designer')).toHaveText(['✕', '✕', '✕']);
+    // builder 783f: opens a client, team and brand, the studio's own pages, the plan
+    await expect(table.locator('thead th')).toHaveText(['Role', 'Opens a client', 'Team and brand', 'Studio’s own pages', 'Your plan']);
+    await expect(marks('owner')).toHaveText(['✓', '✓', '✓', '✓']);
+    await expect(marks('admin')).toHaveText(['✓', '✓', '✓', '✕']);
+    await expect(marks('account_manager')).toHaveText(['✓', '✕', '✓', '✕']);
+    await expect(marks('designer')).toHaveText(['✕', '✕', '✕', '✕']);
   });
 });

@@ -388,32 +388,6 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   } }, 200, cors);
 }
 
-// ── Builder 783d: the studio-only frame. A teammate whose role has no seat on the studio's home (Content
-//    strategist, Designer, Developer for now; Support and Read only, decision 1) and who has no business or seat
-//    of their own got no context at all, so every studio page fell back to the shell's bare frame. They get the
-//    studio's Home and Sites, and Help, with their role in one sentence; nothing of any site's own. ──
-export async function handleStudioOnlyContext(jwt: string, member: { agency_id: string; agency_name: string; role: string }, principal: Principal, cors: Record<string, string>) {
-  const { STUDIO_ROLE_WORDS } = await import('../agency/auth.ts');
-  const words = (STUDIO_ROLE_WORDS as Record<string, { name: string; you: string }>)[member.role] || null;
-  const studios = await import('../lib/studio_home.ts').then((m) => m.studiosOf(jwt, member.agency_id)).catch(() => []);
-  const nav = [
-    { key: 'studio', label: 'Studio', items: [
-      { key: 'home', label: 'Home', href: '/agency.html', desc: 'Your studio’s home: its clients and what needs you today.' },
-      { key: 'sites', label: 'Sites', href: '/sites.html', desc: 'Every client’s website as a card. Open one you work on.' },
-    ] },
-    { key: 'help', label: 'Help', items: [{ key: 'help', label: 'Help', href: '/help.html', hidden: true }], utility: true },
-  ];
-  return json({ data: {
-    site_role: null, capabilities: [], studio_only: true,
-    studio: null, client_first_name: null, portal: null, edition: 'presence', site_live: false, site_state: null,
-    edition_key: null, edition_name: '', plan_words: '', edition_features: [], edition_flags: {}, plan_key: null, upsell: null,
-    is_agency: true, is_operator: false, is_managed_client: false, portal_phase: null, sees_full_workspace: false, is_client_portal: false,
-    my_role: words ? { role: member.role, name: words.name, you: words.you, publish: null, can_publish: null, business: member.agency_name || null } : null,
-    landing: '/agency.html', scope: null, attention_count: null, attention_stale: true, studio_requests: [], businesses: [], business: null,
-    studios, studio_id: member.agency_id || null, nav, platform_notice: null,
-  } }, 200, { ...cors, 'Cache-Control': 'no-store' });
-}
-
 // ── Builder list item 232 (Nov 2026): a client's portal as they see it, for their studio
 //    (client.html?preview=, drilled into the client with x-dds-preview). Only what the portal
 //    reads, built as the client's own context would be; nothing about the studio member, no
@@ -1031,7 +1005,9 @@ export async function handleMembersList(jwt: string, site: SiteRow, principal: P
   return json({ data: members.map((m) => ({ ...m, role_words: SEAT_ROLE_WORDS[m.role as SiteRole] || m.role, role_sentence: SEAT_WORDS[m.role as SiteRole]?.sees || '', publish_words: publishWords(m, false) })), owner, studio, transfer: transferSummary(open.row, now), transfer_ready: !open.missing,
     // builder 783a: the studio's own site says so (the sheet's warning), and is never handed over from here;
     // 783b (review of PR 709, 6): nor while that couldn't be checked
-    can_transfer: home.home || !home.checked ? null : side, studio_home: home.home, studio_home_checked: home.checked }, 200, { ...cors, 'Cache-Control': 'no-store' });
+    can_transfer: home.home || !home.checked ? null : side, studio_home: home.home, studio_home_checked: home.checked,
+    // builder 783g: on a studio's home, its team and what each reaches here by their role (783d), read-only
+    ...(home.home ? { studio_team: home.team } : {}) }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
 /** Builder 783a: on a studio's own site (lib/studio_home.ts: found from that studio's Owner row, never from
@@ -1054,15 +1030,17 @@ async function studioHomeGate(site: SiteRow, principal: Principal, cors: Record<
 }
 /** Builder 783a: what the People sheet says on a studio's own site: whose it is, whether it is known for
  *  sure (one site of the studio's first owner), and whether the person asking may change its people. */
-async function studioHomeFacts(site: SiteRow, principal: Principal): Promise<{ checked: boolean; home: { studio: string; certain: boolean; can_change: boolean } | null }> {
+async function studioHomeFacts(site: SiteRow, principal: Principal): Promise<{ checked: boolean; home: { studio: string; certain: boolean; can_change: boolean } | null; team: Array<{ email: string; name: string; role_words: string; here: string; seat: string | null }> | null }> {
   const { studioHomeOf, isStudioOwner } = await import('../lib/studio_home.ts');
   const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
-  if (!h.ok) return { checked: false, home: null };
-  if (!h.studio) return { checked: true, home: null };
-  const o = principal.kind === 'staff' ? { ok: true as const, yes: true } : await isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const }));   // 783b: platform staff too
-  return { checked: true, home: { studio: h.studio.name, certain: h.studio.certain, can_change: o.ok && o.yes } };
+  if (!h.ok) return { checked: false, home: null, team: null };
+  if (!h.studio) return { checked: true, home: null, team: null };
+  const [o, team] = await Promise.all([
+    principal.kind === 'staff' ? Promise.resolve({ ok: true as const, yes: true }) : isStudioOwner(h.studio.id, principal).catch(() => ({ ok: false as const })),   // 783b: platform staff too
+    import('../lib/studio_home.ts').then((m) => m.homeTeam(h.studio.id)).catch(() => null),
+  ]);
+  return { checked: true, home: { studio: h.studio.name, certain: h.studio.certain, can_change: o.ok && o.yes }, team };
 }
-
 const ADD_WORDS: Record<string, [number, string]> = {
   bad_email: [400, 'That doesn’t look like an email address.'],
   bad_role: [400, 'Pick a role: Co-owner, Staff, Designer or Reviewer.'],

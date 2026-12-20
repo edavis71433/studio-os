@@ -137,6 +137,18 @@ ok('1: the seat each studio role gives on the home', typeof homeSeatRole === 'fu
   ok('16: platform staff who are an Account manager on a studio’s team open its home with that Staff seat, never as its owner: no delete', st.status === 200 && deals(st).includes(DEAL_A) && del.status === 403 && db.tables.presence_deals.find((d) => d.id === DEAL_A).deleted_at === null, JSON.stringify([st.status, del]));
 }
 
+// ═══ 783g: the home's People sheet lists the team, read-only ═══
+{
+  reset();
+  db.tables.presence_site_members.push({ id: 'f0000000-0000-4000-8000-000000000001', site_id: HOME_A, email: 'admin@pine.example', role: 'business_staff', status: 'active', user_id: uid(2), can_publish: false, created_at: '2026-12-01T00:00:00Z' });   // a stopgap seat (783a)
+  const r = await call('jwt-owner', '/portal/members');
+  const team = r.body?.studio_team || [];
+  const by = (e) => team.find((t) => t.email === e);
+  ok('17: on the studio’s home, the People sheet lists the team with what each reaches here by role', r.status === 200 && team.length === 6 && by('owner@pine.example')?.here === 'Everything here' && by('admin@pine.example')?.here === 'Co-owner here, from their team role' && by('am@pine.example')?.here === 'Staff here, from their team role' && /^Nothing here/.test(by('des@pine.example')?.here || ''), JSON.stringify(team));
+  const c = await call('jwt-oak', '/portal/members');
+  ok('18: …and another studio’s home lists its own team, never this one', c.status === 200 && (c.body?.studio_team || []).every((t) => /oak\.example$/.test(t.email)), JSON.stringify(c.body?.studio_team));
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ TEAMMATES REACH THE HOME BY ROLE (builder 783d): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 Deno.exit(passed === results.length ? 0 : 1);
