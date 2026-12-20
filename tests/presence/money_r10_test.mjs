@@ -122,6 +122,39 @@ const pageProp = (over = {}) => ({ id: PROP, site_id: STUDIO.id, deal_id: DEAL, 
   ok('329: a one-time price with a plan still prints its total, then the plan', /\$500\.00/.test(both) && /Then: Care plan/.test(both) && /\$150\.00 a month/.test(both));
 }
 
+// ═══ 370 · the money words on a plan-only deal ═══
+{
+  const PS = await import(`${P}/lib/proposal_schedule.ts`);
+  // the accept's line, which Home and the bell read for "Set up the retainer" (home-r10 keys on this phrase)
+  ok('370: the plan accept’s line says to set up the retainer, plan only and with a one-time fee', /set up the retainer/i.test(S.planWords({ one_time_cents: 0, plan: { cents: 1999, every: 'month' } })) && /set up the retainer/i.test(S.planWords({ one_time_cents: 240000, plan: { cents: 15000, every: 'month' } })));
+  // the agreement drafted from a plan-only proposal: every package the studio ships, as the deal page holds them
+  const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url));
+  const a = pipe.indexOf('/* ==== agreement packages: start'), b = pipe.indexOf('/* ==== agreement packages: end ==== */');
+  const PKGS = new Function(`${pipe.slice(a, b)}\nreturn DDS_AGREEMENT_PACKAGES;`)();
+  const plan = { label: 'The project', cents: 1999, every: 'month' };
+  const bodies = Object.entries(PKGS).map(([k, v]) => [k, PS.planIntoAgreement(v.body, plan, 0).text]);
+  const leftDeposit = bodies.filter(([, t]) => /initial deposit is non-refundable|unused deposit|deposit received/.test(t)).map(([k]) => k);
+  ok('370: a plan-only agreement’s ending terms name no deposit (said “the initial deposit is non-refundable” and “a pro-rata refund of any unused deposit”)', bodies.length === 3 && !leftDeposit.length, leftDeposit.join(','));
+  const stillSaid = bodies.flatMap(([, t]) => (t.match(/[^.\n]*\bdeposit\b[^.\n]*/gi) || [])).filter((s) => !/\bno deposit\b/i.test(s));
+  ok('370: …its only deposit words say there is none', !stillSaid.length, stillSaid.slice(0, 3).join(' | '));
+  ok('370: …and its ending terms say what happens to the plan’s payments instead', bodies.every(([, t]) => /\(b\) plan payments already made are non-refundable;/.test(t) && /pro-rata refund of the plan payment for the rest of the current month\./.test(t)));
+  const doubled = bodies.filter(([, t]) => /\b[Tt]he The project\b/.test(t)).map(([k]) => k);
+  ok('370: a plan named “The project” reads “The project is $19.99 a month” (was “The The project”)', !doubled.length && bodies.every(([, t]) => /The project is \$19\.99 a month/.test(t)), doubled.join(','));
+  const both = PS.planIntoAgreement(PKGS.growth.body, plan, 240000).text;
+  ok('370: …and with a one-time fee, “Then the project is $19.99 a month” (was “the The project”)', /Then the project is \$19\.99 a month/.test(both) && !/the The project/.test(both));
+  // the deal page drafts the same words, word for word
+  const fnSrc = (name) => { const i = pipe.indexOf(`function ${name}(`); if (i < 0) return ''; let depth = 0, j = pipe.indexOf('{', i); for (; j < pipe.length; j++) { if (pipe[j] === '{') depth++; else if (pipe[j] === '}' && --depth === 0) break; } return pipe.slice(i, j + 1); };
+  const halfSrc = (pipe.match(/\nconst HALF_PASSAGES=\{[^\n]*\};/) || [''])[0], moneySrc = (pipe.match(/\nconst docMoney=[^\n]*;/) || [''])[0];
+  const pagePlan = new Function(halfSrc + moneySrc + '\n' + fnSrc('planIntoAgreement') + '\nreturn planIntoAgreement;')();
+  const same = Object.values(PKGS).every((v) => [0, 240000].every((once) => pagePlan(v.body, plan, once).text === PS.planIntoAgreement(v.body, plan, once).text && pagePlan(v.body, { label: 'care plan', cents: 15000, every: 'year' }, once).text === PS.planIntoAgreement(v.body, { label: 'care plan', cents: 15000, every: 'year' }, once).text));
+  ok('370: the deal page’s agreement says the same, word for word', same);
+  // sending a plan-only agreement: no deposit, and no "set the deal value"
+  const acceptedPlan = pageProp({ status: 'accepted', decided_at: '2026-12-14T15:09:00Z', line_items: [{ __meta__: { recurring: CARE } }] });
+  seed({ proposals: [acceptedPlan] });
+  const dp = await S.depositPlanFor(site, { id: CON, deal_id: DEAL, body: bodies[0][1] });
+  ok('370: sending a plan-only agreement asks no deposit and doesn’t say the deal needs a value (was warning “no_value”)', dp.mint === false && !dp.warning, JSON.stringify(dp));
+}
+
 restoreClock();
 const failed = results.filter((x) => !x.p);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

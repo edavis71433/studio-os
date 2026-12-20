@@ -85,3 +85,53 @@ test.describe('329: the record’s Proposals list', () => {
     await expect(row.locator('.s')).not.toHaveText(/^\$0/);
   });
 });
+
+// ── 370: the money words on a plan-only deal ──
+const ACCEPTED_PLAN = { ...PLAN_PROP };
+test.describe('370: a plan-only deal says the plan isn’t set up, and the retainer comes filled', () => {
+  test('the record: not “All paid up”, Agreed reads the plan, and the next step sets up the retainer, filled', async ({ page }) => {
+    await installApp(page, { api: recordApi({ proposals: [ACCEPTED_PLAN] }) as never });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=overview`);
+    const owed = page.locator('#hlpanel .hl').filter({ has: page.locator('.hl-k', { hasText: /^Outstanding$/ }) });
+    await expect(owed).toContainText('The $19.99 a month plan isn’t set up yet');
+    await expect(owed).not.toContainText('All paid up');
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    const agreed = page.locator('#moneyPanel .mp-f').filter({ has: page.locator('.mp-k', { hasText: /^Agreed$/ }) });
+    await expect(agreed.locator('.mp-v')).toHaveText('$19.99 a month');
+    await expect(page.locator('#moneyPanel .mp-why')).toContainText('They accepted a plan of $19.99 a month');
+    await expect(page.locator('#moneyNext')).toHaveText('Set up the retainer');
+    await page.locator('#moneyNext').click();
+    await expect(page.locator('#rform #bf-amt')).toHaveValue('19.99');
+    await expect(page.locator('#rform')).toContainText('From the plan they accepted: Website care.');
+    await expect(page.locator('#rform #bf-amt')).toBeFocused();
+    expect((await axe(page).analyze()).violations).toEqual([]);
+  });
+
+  test('once the retainer runs, the record is back to “All paid up” and the usual next step', async ({ page }) => {
+    await installApp(page, { api: recordApi({ proposals: [ACCEPTED_PLAN], deal: { ...DEAL_ROW, retainer: { amount_cents: 1999, interval: 'month', status: 'active' } } }) as never });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=overview`);
+    const owed = page.locator('#hlpanel .hl').filter({ has: page.locator('.hl-k', { hasText: /^Outstanding$/ }) });
+    await expect(owed).toContainText('All paid up');
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await expect(page.locator('#moneyNext')).not.toHaveText('Set up the retainer');
+  });
+
+  test('Pipeline: Set up a retainer opens with the plan’s $19.99 a month (it opened empty with a 500 placeholder)', async ({ page }) => {
+    const PDEAL = '11111111-1111-4111-8111-111111111111';
+    await installApp(page, { api: {
+      '/sales/deals': { data: [{ id: PDEAL, title: 'Monthly care', stage: 'proposal', source: 'manual', expected_value_cents: 23988, expected_close: null, contact_id: 'ct-1', converted_client_id: null, updated_at: '2026-12-14T15:09:00Z', next_step: null, next_step_at: null, last_contacted_at: null, agreement_signed: false }] },
+      [`/sales/deals/${PDEAL}`]: { data: { deal: { id: PDEAL, title: 'Monthly care', stage: 'proposal', expected_value_cents: 23988, expected_close: null, next_step: null, next_step_at: null, notes: '', contact_id: 'ct-1', converted_client_id: null, retainer: null },
+        contact: { id: 'ct-1', name: 'Monty Plan', email: 'monty@plan.example', phone: '', company: 'Plan Bakery', notes: '' },
+        proposals: [{ ...ACCEPTED_PLAN, id: 'p-plan' }], contracts: [], events: [], timeline: [], invoices: [], last_contacted_at: null } },
+      [`/sales/deals/${PDEAL}/tasks`]: { data: [] },
+      '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 23988 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], ar: {} } },
+      '/sales/contacts': { data: [] }, '/sales/templates': { data: [] }, '/sales/services': { data: [] },
+      '/sales/receivables': { data: { items: [], total_cents: 0 } }, '/identity': { data: { business_name: 'Test Studio' } },
+    } as never });
+    await page.goto(`/pipeline.html?deal=${PDEAL}&dtab=billing`);
+    await page.locator('#setupRetainer').click();
+    await expect(page.locator('#ret-amt')).toHaveValue('19.99');
+    await expect(page.locator('#ret-int')).toHaveValue('month');
+    await expect(page.locator('#retForm')).toContainText('From the plan they accepted: Website care.');
+  });
+});

@@ -1236,7 +1236,7 @@ function renderHighlights(){
     const lastSub=last?(last.title||'Payment')+(last.paid_at?' · '+atLabel(last.paid_at):''):'';
     const sub=rp.cents?(got?'Incl. '+fmtC(rp.cents)+' retainer':'Retainer')+(rp.last_at?' · '+atLabel(rp.last_at):''):lastSub;
     tiles.push({k:'Paid',v:esc(fmtC(got+rp.cents)),ico:'paid',tone:'good',s:sub?esc(sub):'Nothing yet'});}
-  const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':'All paid up';})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
+  const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':(planWaitWords()||'All paid up');})()));   /* sales item 370: a plan not set up isn't "All paid up" */   /* sales item 328: it said All paid up with $499 of $500 never billed */
   if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed)),ico:'owed',tone:owed?'warn':(mb.processing.count?'info':''),s:esc(owedSub)});
   const ns=(d.id?liveNextStep(d):hl.next_step)||'';
   // Phase 3 (stage-aware): with no next step set, the tile suggests the stage's
@@ -1677,6 +1677,7 @@ function nextMoneyStep(){
   const lp=leftToBill();
   if(lp&&lp.from==='deal'&&lp.left>=50)return{label:'Bill what’s left ('+fmtC(lp.left)+')',act:'invoice',why:`${fmtC(lp.left)} of the agreed ${fmtC(lp.total)} isn’t billed yet.`};   // sales item 242
   if(lp&&lp.left>=50)return{label:lp.billed?'Bill what’s left ('+fmtC(lp.left)+')':'Request the deposit',act:lp.billed?'invoice':'deposit',why:lp.billed?`${fmtC(lp.left)} of the accepted ${fmtC(lp.total)} proposal is still to bill.`:`The proposal was accepted for ${fmtC(lp.total)}. Ask for the deposit to start.`};
+  {const pl=planOnDeal();if(pl&&!pl.live)return{label:'Set up the retainer',act:'retainer',why:`They accepted a plan of ${pl.per}. Set up the retainer so it charges each ${pl.every}; nothing is charged until they authorize it.`};}   // sales item 370
   if(d.stage==='won'||d.converted_client_id)return{label:'Send an invoice',act:'invoice',why:'Nothing is owed. Send the next invoice when a milestone lands.'};
   if(!(DEAL.proposals||[]).length)return{label:'Draft a proposal',act:'proposal',why:'Nothing is agreed yet. A proposal is the first step.'};
   return{label:'Send an invoice',act:'invoice',why:'Nothing is waiting on them.'};
@@ -1704,7 +1705,7 @@ function renderBillingTab(host){
   const both=sendBothDocs();
   html+=`<section id="moneyPanel"><div class="card mp">
     <div class="mp-facts">
-      <div class="mp-f"><span class="mp-k">Agreed</span><b class="mp-v">${agreed?esc(fmtC(agreed)):'—'}</b><span class="mp-s">${esc(agreedHow||'no proposal yet')}</span></div>
+      <div class="mp-f"><span class="mp-k">Agreed</span><b class="mp-v">${agreed?esc(fmtC(agreed)):planOnDeal()?esc(planOnDeal().per):'—'}</b><span class="mp-s">${esc((agreedHow||'no proposal yet')+(agreed&&planOnDeal()?', then '+planOnDeal().per:''))}</span></div>
       <div class="mp-f"><span class="mp-k">Paid</span><b class="mp-v">${esc(fmtC(got))}</b><span class="mp-s">${paid.length?`${paid.length} payment${paid.length===1?'':'s'}`:''}${rp.cents?`${paid.length?' · ':''}${esc(fmtC(rp.cents))} from the retainer`:''}${!paid.length&&!rp.cents?'nothing yet':''}</span></div>
       <div class="mp-f${overdue.length?' late':''}"><span class="mp-k">Owed</span><b class="mp-v">${esc(fmtC(owed))}</b><span class="mp-s">${esc(owedLine)}</span></div>
       ${(()=>{const lb=leftToBill();return lb&&lb.left>=50?`<div class="mp-f" id="mpUnbilled"><span class="mp-k">Not billed yet</span><b class="mp-v">${esc(fmtC(lb.left))}</b><span class="mp-s">of ${esc(fmtC(lb.total))} agreed</span></div>`:'';})()}
@@ -1845,7 +1846,7 @@ function renderBillingTab(host){
   // the one main button does the next step
   const nx=host.querySelector('#moneyNext'); if(nx)nx.addEventListener('click',async()=>{
     const a=nx.getAttribute('data-next')||'';   // 'both' never lands here: that button is #sendBothBtn, which wireBilling's [data-send-both] handles
-    if(a==='invoice'||a==='deposit'||a==='proposal'||a==='estimate'){billingForm(a);return;}
+    if(a==='invoice'||a==='deposit'||a==='proposal'||a==='estimate'||a==='retainer'){billingForm(a);return;}   // sales item 370: Set up the retainer
     const [kind,id]=a.split(':');
     const find=(sel)=>host.querySelector(`[${sel}="${id}"]`);
     if(kind==='prop'){const b=find('data-send-prop');if(b)b.click();}
@@ -2033,6 +2034,18 @@ function leftToBill(){
   const billed=billedOnDeal();
   return {total:v,billed,left:Math.max(0,v-billed),from:'deal'};
 }
+// sales item 370 (money-r10): the plan the client accepted, by the month or year, and whether a retainer runs it.
+// A plan-only deal read "All paid up", Agreed "—" and "Nothing is waiting on them" with no retainer set up.
+function planOnDeal(){
+  const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
+  if(!acc)return null;
+  const meta=Array.isArray(acc.line_items)?((acc.line_items.find(el=>el&&typeof el==='object'&&el.__meta__)||{}).__meta__||{}):{};
+  const rec=acc.plan&&Number(acc.plan.cents)>0?acc.plan:meta.recurring&&Number(meta.recurring.cents)>0?meta.recurring:null;
+  if(!rec)return null;
+  const r=((DEAL&&DEAL.deal)||{}).retainer,every=rec.every==='year'?'year':'month';
+  return {cents:Math.round(Number(rec.cents)),every,per:fmtC(rec.cents)+' a '+every,live:!!(r&&r.status&&r.status!=='canceled')};
+}
+const planWaitWords=()=>{const p=planOnDeal();return p&&!p.live?`The ${p.per} plan isn’t set up yet`:'';};
 // sales item 225: each sum given back by hand on this invoice, with an Undo of its own
 function handBacks(v){
   const act=(attrs,label,title)=>`<button type="button" class="rbtn" ${attrs} title="${esc(title)}">${esc(label)}</button>`;
