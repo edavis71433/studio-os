@@ -1450,6 +1450,23 @@ function hoursFromState() {
   const map = new Map((loc.hours || []).map((d) => [d.day, d]));
   return DAYS.map(([d]) => map.get(d) || { day: d, closed: true, intervals: [] });
 }
+// Phase T2: one-click typical hours. Builder item 809: Business details and the one list of what's left press the same one.
+async function useTypicalHours() {
+  const hours = hoursFromState().map((d) => ["sat", "sun"].includes(d.day)
+    ? { day: d.day, closed: true, intervals: [] }
+    : { day: d.day, closed: false, intervals: [{ open: "09:00", close: "17:00" }] });
+  const before = { hours: undoClone((S.location || {}).hours) };
+  UNDO_BEFORE = before;
+  S.location = { ...(S.location || {}), hours };
+  try { await api("PUT", "/location", { hours }); renderHours(); toast("Typical hours set: Monday to Friday, 9 to 5. Change any day in Business details."); scheduleChangesRefresh(); return true; }
+  catch (err) {
+    // builder item 442: the week shows, marked not saved, and waits for Try again like any hours change
+    UNDO_BEFORE = null; HOURS_BEFORE = HOURS_BEFORE || before; renderHours();
+    whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
+    if (!debounceFns.hours) debounceFns.hours = saveHoursNow;
+    return false;
+  }
+}
 function renderHours() {
   const grid = $("hoursGrid"); grid.innerHTML = "";
   hoursFromState().forEach((day) => {
@@ -1465,24 +1482,10 @@ function renderHours() {
   });
   // Phase T2: one-click typical hours — kills the seven-row all-closed first-run chore
   if (hoursFromState().every((d) => d.closed)) {
-    const quick = el("button", null, "Use typical hours (Mon–Fri, 9–5)");
+    const quick = el("button", null, "Use typical hours: Monday to Friday, 9 to 5");   // builder item 809: the one list's words
     quick.type = "button";
     quick.style.cssText = "font:inherit;font-size:12.5px;margin-top:8px;padding:6px 13px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
-    quick.addEventListener("click", async () => {
-      const hours = hoursFromState().map((d) => ["sat", "sun"].includes(d.day)
-        ? { day: d.day, closed: true, intervals: [] }
-        : { day: d.day, closed: false, intervals: [{ open: "09:00", close: "17:00" }] });
-      const before = { hours: undoClone((S.location || {}).hours) };
-      UNDO_BEFORE = before;
-      S.location = { ...(S.location || {}), hours };
-      try { await api("PUT", "/location", { hours }); renderHours(); toast("Typical hours set — adjust any day"); scheduleChangesRefresh(); }
-      catch (err) {
-        // builder item 442: the week shows, marked not saved, and waits for Try again like any hours change
-        UNDO_BEFORE = null; HOURS_BEFORE = HOURS_BEFORE || before; renderHours();
-        whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
-        if (!debounceFns.hours) debounceFns.hours = saveHoursNow;
-      }
-    });
+    quick.addEventListener("click", () => useTypicalHours());
     grid.appendChild(quick);
   }
   const sw = $("closedSwitch"), note = $("f-closednote");
@@ -6243,7 +6246,10 @@ function renderHealthCard() {
     card.appendChild(el("div", "note", "Each day’s check is kept from today, so the line fills in week by week."));
   }
   const golive = h.categories.find((c) => c.key === "golive");
-  if (golive) {
+  // builder item 809: what's left before it goes live is the site's one list (Set up your site), its test message too
+  const goliveOne = golive && leftRows() ? leftPointer(null) : null;
+  if (goliveOne) card.appendChild(goliveOne);
+  else if (golive && !leftRows()) {
     card.appendChild(el("h3", "hb-sub-h", "Before you go live"));
     const ul = el("ul", "hb-checks hb-golive");
     golive.checks.forEach((k) => {
@@ -6577,6 +6583,17 @@ function renderTodoLine() {
   const b = $("ssTodo"), t = $("ssTodoText"); if (!b || !t) return;
   if (S.site && S.site.edition === "monitor") { b.hidden = true; return; }
   renderSetup();
+  // builder item 809: one list. What Publish needs is on it, so there is no second card saying so again
+  if (leftRows()) {
+    const box0 = $("todoBlockers"); if (box0) { box0.hidden = true; box0.textContent = ""; }
+    if (SETUP_BLOCKING) t.textContent = `${SETUP_BLOCKING} thing${SETUP_BLOCKING === 1 ? "" : "s"} to finish before you can go live`;
+    else if (SETUP_LEFT) t.textContent = `Set up your site · ${SETUP_TOTAL - SETUP_LEFT} of ${SETUP_TOTAL}`;
+    b.hidden = !(SETUP_BLOCKING || SETUP_LEFT);
+    // the places that point to the list follow it: the health card, and the Google tab's checklist when it is open
+    if (HB_HEALTH) renderHealthCard();
+    if ($("view-search") && $("view-search").classList.contains("on") && typeof renderSeoTasks === "function") renderSeoTasks();
+    return;
+  }
   const blockers = Number((S.changes || {}).blockers || 0);
   const box = $("todoBlockers");
   if (box) {
@@ -7137,37 +7154,64 @@ function renderBlockerList(list) {
   const box = $("ritBlockers"); box.innerHTML = "";
   box.appendChild(el("p", "blockprose", uniq.length === 1 ? "One thing to finish before this can publish:" : `${uniq.length} things to finish before this can publish:`));
   const ul = el("ul", "blocklist");
-  uniq.forEach((b) => {
-    const copied = b.field === "copied", studio = copied && studioInClient();
-    // items 145, 196 and 216: Keep is the studio's (below); a client is told who can keep them
-    const li = el("li"); li.appendChild(ritMark(false)); li.appendChild(el("span", "rit-msg", copied && !studio ? b.message + " Or ask your studio to keep them as they are." : b.message));
-    const fix = el("button", "textact", copied ? "Change them" : "Fix"); fix.type = "button";
-    fix.setAttribute("aria-label", (copied ? "Change them: " : "Fix: ") + b.message);
-    fix.addEventListener("click", () => {
-      if (blockerOpen(b)) return;   // item 196: the first copied section, or a page's missing password
-      const t = copied ? { view: "design", focus: null } : blockerTarget(b.field);   // item 216: copied sections are changed on the page
-      closeRitual(); go(t.view);
-      if (t.focus) setTimeout(() => {
-        const n = $(t.focus); if (!n) return;
-        n.scrollIntoView({ block: "center" });
-        const tgt = n.matches("input,textarea,select") ? n : n.querySelector("input,textarea,select,button");
-        if (tgt) tgt.focus();
-      }, 80);
+  uniq.forEach((b) => ul.appendChild(blockerLi(b)));
+  box.appendChild(ul);
+}
+// Builder item 809: the publish card's rows when something stops it are the one list's (GET /changes `left`): how to
+// reach them, where they are and the hours as one row each, with the one-press fixes, then anything else the check
+// refuses in its own words. Your draft is safe meanwhile, as the line above them always said.
+function renderRitualLeft(rows) {
+  const stops = rows.filter((r) => r.blocks && !r.done);
+  const box = $("ritBlockers"); box.innerHTML = "";
+  box.appendChild(el("p", "blockprose", (stops.length === 1 ? "One thing to finish before this can publish." : `${stops.length} things to finish before this can publish.`) + " Your draft is safe meanwhile."));
+  const ul = el("ul", "blocklist rit-left"); ul.id = "ritLeft";
+  stops.forEach((r) => {
+    if (String(r.key).indexOf("check:") === 0) { const li = blockerLi({ field: r.field, message: r.title, at: r.at }); li.dataset.step = r.key; ul.appendChild(li); return; }
+    const li = el("li"); li.dataset.step = r.key; li.appendChild(ritMark(false));
+    const msg = el("span", "rit-msg"); msg.appendChild(document.createTextNode(r.title)); if (r.why) msg.appendChild(el("small", null, r.why)); li.appendChild(msg);
+    (r.fix || []).forEach((fx) => {
+      if (!LEFT_FIX_WORDS[fx]) return;
+      const f = el("button", "textact", LEFT_FIX_WORDS[fx]); f.type = "button"; f.dataset.fix = fx; f.dataset.needs = "edit";
+      f.addEventListener("click", async () => { f.disabled = true; await leftFix(fx, null, { stay: true }); loadRitual(false); });
+      li.appendChild(f);
     });
+    const fix = el("button", "textact", "Fix"); fix.type = "button"; fix.setAttribute("aria-label", "Fix: " + r.title);
+    fix.addEventListener("click", () => { closeRitual(); leftGo(r); });
     li.appendChild(fix);
-    // items 145 and 216: the studio has looked at what a template, Duplicate or a saved page copied, and it may publish as it is
-    if (studio && S.site) {
-      const keep = el("button", "textact", "Keep them as they are"); keep.type = "button";
-      keep.addEventListener("click", async () => {
-        if (!(await askYes("Keep the copied sections and photos as they are? They can then publish without changes.", { ok: "Keep them" }))) return;
-        try { await api("POST", "/agency/sites/" + encodeURIComponent(S.site.id) + "/copied", { keep: true }); toast("Kept as they are. They can publish now."); loadRitual(false); }
-        catch (err) { toast(nice(err), true); }
-      });
-      li.appendChild(keep);
-    }
     ul.appendChild(li);
   });
   box.appendChild(ul);
+}
+// One row of the publish check's own list: its words, Fix, and for copied sections the studio's Keep
+function blockerLi(b) {
+  const copied = b.field === "copied", studio = copied && studioInClient();
+  // items 145, 196 and 216: Keep is the studio's (below); a client is told who can keep them
+  const li = el("li"); li.appendChild(ritMark(false)); li.appendChild(el("span", "rit-msg", copied && !studio ? b.message + " Or ask your studio to keep them as they are." : b.message));
+  const fix = el("button", "textact", copied ? "Change them" : "Fix"); fix.type = "button";
+  fix.setAttribute("aria-label", (copied ? "Change them: " : "Fix: ") + b.message);
+  fix.addEventListener("click", () => {
+    if (blockerOpen(b)) return;   // item 196: the first copied section, or a page's missing password
+    const t = copied ? { view: "design", focus: null } : blockerTarget(b.field);   // item 216: copied sections are changed on the page
+    closeRitual(); go(t.view);
+    if (t.focus) setTimeout(() => {
+      const n = $(t.focus); if (!n) return;
+      n.scrollIntoView({ block: "center" });
+      const tgt = n.matches("input,textarea,select") ? n : n.querySelector("input,textarea,select,button");
+      if (tgt) tgt.focus();
+    }, 80);
+  });
+  li.appendChild(fix);
+  // items 145 and 216: the studio has looked at what a template, Duplicate or a saved page copied, and it may publish as it is
+  if (studio && S.site) {
+    const keep = el("button", "textact", "Keep them as they are"); keep.type = "button";
+    keep.addEventListener("click", async () => {
+      if (!(await askYes("Keep the copied sections and photos as they are? They can then publish without changes.", { ok: "Keep them" }))) return;
+      try { await api("POST", "/agency/sites/" + encodeURIComponent(S.site.id) + "/copied", { keep: true }); toast("Kept as they are. They can publish now."); loadRitual(false); }
+      catch (err) { toast(nice(err), true); }
+    });
+    li.appendChild(keep);
+  }
+  return li;
 }
 // Item 196 (review finding 32): the copied-words item's Fix opened Business details, which has
 // nothing to do with copied sections; it opens the first of them now. A page's missing password
@@ -7349,9 +7393,14 @@ async function loadRitual(toSchedule) {
     }
     const acts = $("ritActions"); acts.innerHTML = "";
     if (c.blockers > 0) {
-      $("ritBlockers").innerHTML = `<p class="blockprose">Publishing waits until ${c.blockers === 1 ? "one small thing is" : c.blockers + " small things are"} complete — usually a missing business fact. <a class="textact" href="#" id="ritFix">Look in Business</a> — your draft is safe, and this page will be ready when you are.</p>`;
-      $("ritFix").addEventListener("click", (e) => { e.preventDefault(); closeRitual(); go("business"); });
-      renderBlockerList(c.blocker_list);
+      // builder item 809: the same rows as the site's one list of what's left, each with its way straight to it;
+      // a server from before has only the check's own list, under the line it always had
+      if (leftRows() && leftRows().some((r) => r.blocks && !r.done)) renderRitualLeft(leftRows());
+      else {
+        $("ritBlockers").innerHTML = `<p class="blockprose">Publishing waits until ${c.blockers === 1 ? "one small thing is" : c.blockers + " small things are"} complete — usually a missing business fact. <a class="textact" href="#" id="ritFix">Look in Business</a> — your draft is safe, and this page will be ready when you are.</p>`;
+        $("ritFix").addEventListener("click", (e) => { e.preventDefault(); closeRitual(); go("business"); });
+        renderBlockerList(c.blocker_list);
+      }
       renderWorthALook(c.warning_list);   // item 439: and what deserves a look while you're there
     } else if (c.count > 0 || c.first_publish) {
       $("ritBlockers").innerHTML = "";
@@ -7550,10 +7599,26 @@ function showReceipt(firstPublish) {
     cp.addEventListener("click", () => { try { navigator.clipboard.writeText(liveUrl).then(() => toast("Link copied — share it anywhere.")); } catch (_) { toast(liveUrl); } });
     $("ritActions").appendChild(cp);
   }
+  // Builder item 809: the receipt was a dead end. After a first publish it offers what comes next, a domain of their
+  // own and Google, unless they are done; after any later one, Undo this publish puts the version before back.
+  const next = el("div", "rit-next"); next.id = "ritNext";
+  const nextBtn = (id, words, fn) => { const b = el("button", "pillbtn", words); b.type = "button"; b.id = id; b.addEventListener("click", fn); next.appendChild(b); return b; };
+  if (firstPublish) {
+    if (!(S.site && S.site.custom_domain)) nextBtn("ritNextDomain", "Connect a domain", () => { closeRitual(); openFoundationsDesk({ domain: true }); }).dataset.needs = "configure";
+    const g = (leftRows() || []).find((r) => r.key === "google");
+    if (hasFeature("connected") && !(g && g.done)) nextBtn("ritNextGoogle", "Connect Google", () => { closeRitual(); leftGo({ key: "google" }); });
+  } else {
+    const u = nextBtn("ritUndo", "Undo this publish", () => undoThisPublish(u)); u.dataset.needs = "publish";
+  }
+  if (next.children.length) {
+    if (firstPublish) next.insertBefore(el("p", "rit-next-h", "Next, so people find it:"), next.firstChild);
+    $("ritActions").appendChild(next);
+  }
   const done = el("button", "notyet", "Back to your website");
   done.style.marginTop = "26px";
   done.addEventListener("click", closeRitual);
   $("ritActions").appendChild(done);
+  UNDO_PREV = undefined;   // the version before has moved
   scheduleChangesRefresh();
   refreshLiveAfterPublish();
 }
@@ -8588,10 +8653,37 @@ function workFromRestored() {
 // lock and checks it on every way of going live (lib/publish_lock.ts); the page reads it on
 // boot, whenever Versions or Publish opens, and after each change.
 const lockDay = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-function openPublishAgain(p) {
-  S.againTarget = p;
-  $("againSub").textContent = "“" + (p.label || verName(p.summary)) + "”, published " + lockDay(p.at) + ", goes on your live site again now, all at once, in place of today’s version.";
+function openPublishAgain(p, o = {}) {
+  S.againTarget = p; S.againUndo = !!o.undo;
+  // builder item 809: Undo this publish is the same confirm, in its own words: the version before goes back
+  $("againTitle").textContent = o.undo ? "Undo this publish?" : "Publish this version again?";
+  $("againSub").textContent = o.undo
+    ? "The version before it, “" + (p.label || verName(p.summary)) + "” from " + lockDay(p.at) + ", goes back on your live site now, all at once, in place of what was just published."
+    : "“" + (p.label || verName(p.summary)) + "”, published " + lockDay(p.at) + ", goes on your live site again now, all at once, in place of today’s version.";
+  $("btnAgainGo").textContent = o.undo ? "Put it back" : "Publish this version";
   openSheet("againScrim");
+}
+// Builder item 809: Undo this publish. It was about four presses in Versions (open it, find the version before, Publish
+// again, confirm); now the receipt and the site's status offer it, and it is one press and the same confirm. The
+// version before is the newest live one that isn't the one live now; the draft is left as it is.
+let UNDO_PREV;   // undefined: not read yet; null: none to put back
+async function undoPrevious() {
+  const list = (await api("GET", "/publishes")).data;
+  const rows = Array.isArray(list) ? list : [];
+  const now = rows.find((p) => p && p.status === "live");
+  UNDO_PREV = rows.find((p) => p && p !== now && p.status === "live" && p.restorable) || null;
+  return UNDO_PREV;
+}
+async function undoThisPublish(btn) {
+  if (btn) btn.disabled = true;
+  let prev = null;
+  try { prev = await undoPrevious(); }
+  catch (err) { if (btn && btn.isConnected) btn.disabled = false; toast(nice(err), true); return; }
+  if (btn && btn.isConnected) btn.disabled = false;
+  if (!prev) { toast("There’s no earlier version to put back. Versions keeps every one that went live.", true); return; }
+  if ($("ritualWrap").classList.contains("on")) closeRitual();
+  closeTodoPanel();
+  openPublishAgain(prev, { undo: true });
 }
 $("btnAgainGo").addEventListener("click", async () => {
   const p = S.againTarget; if (!p) return;
@@ -8600,11 +8692,12 @@ $("btnAgainGo").addEventListener("click", async () => {
   try {
     const r = await api("POST", "/restore", { publish_id: p.id });
     closeSheet("againScrim");
-    toast(r && r.data && r.data.status === "live" ? "That version is live again." : "That version is going live. It usually takes under a minute.");
+    toast(r && r.data && r.data.status === "live" ? (S.againUndo ? "Undone. The version before is live again." : "That version is live again.") : (S.againUndo ? "Undoing it: the version before is going live. It usually takes under a minute." : "That version is going live. It usually takes under a minute."));
     if (S.site) S.site.last_published_at = new Date().toISOString();
-    loadHistory(); scheduleChangesRefresh();
+    UNDO_PREV = undefined;   // builder item 809: the version before has moved
+    loadHistory(); scheduleChangesRefresh(); refreshSiteStatus(true);
   } catch (err) { toast(nice(err), true); }
-  btn.disabled = false; btn.textContent = "Publish this version";
+  btn.disabled = false; btn.textContent = S.againUndo ? "Put it back" : "Publish this version";
 });
 async function readPublishLock(known) {   // known: the lock the start-up read brought (item 37)
   try { S.publishLock = known !== undefined ? known : (await api("GET", "/site/publish-lock")).data || null; }
@@ -9185,8 +9278,9 @@ function renderSeoTasks() {
   if (SV && Array.isArray(SV.tasks)) { renderSvTodo(); return; }   // item 124: the server's ranked list
   const host = $("seoTasks"); if (!host) return;
   host.innerHTML = "";
-  const rows = seoTaskRows();
+  const rows = seoTaskRows().filter((r) => !leftRows() || (r.href !== "#domain" && r.href !== "#publish"));   // builder item 809: those two are on Set up your site
   const left = rows.filter((r) => !r.done).length;
+  const ptr = leftPointer(["publish", "domain"]); if (ptr) host.appendChild(ptr);
   host.appendChild(el("p", "hint", left ? `${rows.length - left} of ${rows.length} done` : "Everything here is done. Google has what it needs."));
   const ul = el("ul", "sv-check");
   rows.forEach((r) => {
@@ -10196,7 +10290,9 @@ function renderSvTodo() {
   const h = $("svChecklistH"); if (h) h.textContent = "To do";
   // the home page's wording is read as it's typed, so the list follows the fields below
   const w = seoHomeWords();
-  const tasks = SV.tasks.map((t) => (t.key === "title" ? { ...t, done: !!w.titleOwn } : t.key === "description" ? { ...t, done: !!w.descOwn } : t));
+  // builder item 809: Publish and a domain of their own are rows of the site's one list (Set up your site), not here again
+  const one = leftRows();
+  const tasks = SV.tasks.filter((t) => !one || (t.key !== "publish" && t.key !== "domain")).map((t) => (t.key === "title" ? { ...t, done: !!w.titleOwn } : t.key === "description" ? { ...t, done: !!w.descOwn } : t));
   const open = tasks.filter((t) => !t.done), done = tasks.filter((t) => t.done);
   if (SV_TODO.show !== "all" && !open.some((t) => t.priority === SV_TODO.show)) SV_TODO.show = "all";
   host.innerHTML = "";
@@ -10217,6 +10313,7 @@ function renderSvTodo() {
     top.appendChild(tg);
   }
   host.appendChild(top);
+  const ptr = leftPointer(["publish", "domain"]); if (ptr) host.appendChild(ptr);
   if (!open.length) host.appendChild(el("p", "hint", "Everything here is done. Google has what it needs."));
   const ul = el("ul", "sv-todo");
   open.filter((t) => SV_TODO.show === "all" || t.priority === SV_TODO.show).concat(SV_TODO.done ? done : []).forEach((t) => {
@@ -12032,16 +12129,141 @@ function setupSteps() {
       done: !!(site.last_published_at || (live && live.published)), go: () => openRitual() },
   ];
 }
+// ── Builder item 809: one list of what's left (GET /changes `left`, lib/site_left.ts) ──
+// "Set up your site", "Before you can go live", the publish card's lists, the Google tab's checklist and the health
+// card's "Before you go live" each said what was left on the site, each its own way, and they disagreed: the list
+// ticked the address once a town was typed while Publish still wanted the street. One rule on the server says it
+// now, from the publish check's own answer, and every place draws these rows or points to them. A server from
+// before sends no `left`, and the list below stands as it was.
+let SETUP_BLOCKING = 0;
+function leftRows() {
+  const l = S.changes && S.changes.left;
+  if (!l || !Array.isArray(l.rows)) return null;
+  return l.rows.filter((r) => r && r.key && (r.key !== "google" || hasFeature("connected")));   // Google only where the plan connects it
+}
+// Builder item 809: a place that used to repeat the list points to it instead: which of its rows are still open
+// (`keys`: only those rows; null: all of them), and one button that opens Set up your site. Null when none are open.
+function leftPointer(keys) {
+  const rows = leftRows(); if (!rows) return null;
+  const open = rows.filter((r) => !r.done && (!keys || keys.includes(r.key)));
+  if (!open.length) return null;
+  const p = el("p", "hint hb-left-ptr");
+  p.appendChild(document.createTextNode((keys ? "Also on Set up your site: " + open.map((r) => r.title).join(", ") + ". " : (open.length === 1 ? "One thing is left on Set up your site. " : open.length + " things are left on Set up your site. "))));
+  const b = el("button", "textact", "Open Set up your site"); b.type = "button";
+  b.addEventListener("click", () => { go("today"); openTodoPanel(); });   // the panel opens over the Overview
+  p.appendChild(b);
+  return p;
+}
+// a row's door: the very place it is done
+function leftGo(r) {
+  closeTodoPanel();
+  const field = (id) => {
+    go("business");
+    setTimeout(() => {
+      const n = $(id); if (!n) return;
+      n.scrollIntoView({ block: "center" });
+      const f = n.matches("input,textarea,select") ? n : (n.querySelector("input:not([disabled])") || n.querySelector("input,button"));
+      if (f) f.focus({ preventScroll: true });
+    }, 60);
+  };
+  const k = String(r.key || "");
+  if (k === "contact") return field("f-phone");
+  if (k === "place") return field(goesOn() ? "f-service_area" : String(r.field || "") === "identity.service_area" ? "f-service_area" : "f-address_line1");
+  if (k === "hours") return field("hoursGrid");
+  if (k === "name") return field("f-business_name");
+  if (k === "about") return field("f-description");
+  if (k === "publish") return openRitual();
+  if (k === "domain") return openFoundationsDesk({ domain: true });
+  if (k === "google") { go("search"); setTimeout(() => { const c = $("svConsoleCard"); if (c && !c.hidden) c.scrollIntoView({ behavior: "smooth", block: "center" }); }, 250); return; }
+  if (k === "test_message") { if (/^https:\/\//.test(String(r.href || ""))) window.open(r.href, "_blank", "noopener"); return; }
+  if (k === "logo") return chooseLogo();
+  if (k === "picture") return chooseCoverPhoto();
+  if (k === "offerings") return go("offerings");
+  ritFixGo(r);   // anything else Publish refuses: the place itself (item 439's notes, copied sections, a page's password)
+}
+// Builder item 809: the logo, picked in the same chooser as every photo, as the photo at the top is (item 454)
+function chooseLogo() {
+  openPicker(async (id) => {
+    if (!id) return;
+    try { await settingsPut({ logo_media_id: id }); toast("That’s your logo now. Publish to show it on your live site."); scheduleChangesRefresh(); refreshDesignPreview(); }
+    catch (err) { toast(nice(err), true); }
+  });
+}
+// the one-press fixes the rows offer, as Business details does them
+async function leftFix(fix, btn, o = {}) {
+  if (btn) btn.disabled = true;
+  try {
+    if (fix === "goes_to_customers") { await saveGoesSwitch(true); if (!o.stay && !String((S.identity || {}).service_area || "").trim()) leftGo({ key: "place", field: "identity.service_area" }); }
+    else if (fix === "typical_hours") await useTypicalHours();
+  } finally { if (btn && btn.isConnected) btn.disabled = false; }
+}
+const LEFT_FIX_WORDS = { goes_to_customers: "We go to our customers", typical_hours: "Use typical hours: Monday to Friday, 9 to 5" };
+// One row of the list: its door, its why, and its one-press fix. `published`: the publish card's row, which closes it first.
+function leftRowNode(r, o = {}) {
+  const row = el("div", "hb-task" + (r.done ? " done" : "") + (r.blocks && !r.done ? " stops" : "") + (o.just ? " just" : ""));
+  row.dataset.step = r.key;
+  const cb = el("span", "cb"); if (r.done) cb.innerHTML = uiIcon("check", 12); cb.setAttribute("aria-hidden", "true"); row.appendChild(cb);
+  const t = el("span", "t");
+  if (r.done) { t.appendChild(el("b", null, r.title)); row.appendChild(t); return row; }
+  const b = el("button", "hb-task-go"); b.type = "button";
+  b.appendChild(el("b", null, r.title));
+  if (r.why) b.appendChild(el("span", null, r.why));
+  if (r.blocks) b.appendChild(el("span", "hb-stops", "Publish needs this"));
+  b.addEventListener("click", () => { if (o.onGo) o.onGo(r); else leftGo(r); });
+  t.appendChild(b);
+  (r.fix || []).forEach((fx) => {
+    if (!LEFT_FIX_WORDS[fx]) return;
+    const f = el("button", "pillbtn sm hb-task-fix", LEFT_FIX_WORDS[fx]); f.type = "button"; f.dataset.fix = fx;
+    f.dataset.needs = "edit";
+    f.addEventListener("click", () => leftFix(fx, f));
+    t.appendChild(f);
+  });
+  row.appendChild(t);
+  return row;
+}
+function renderLeft(wrap, rows, scoped) {
+  // hidden by the owner (or not known yet), the rows Publish needs still show: the list never hides what stops a publish
+  const full = scoped || SETUP_DISMISSED === false;
+  const shown = full ? rows : rows.filter((r) => r.blocks && !r.done);
+  const done = shown.filter((r) => r.done).length, total = shown.length;
+  SETUP_LEFT = total - done; SETUP_TOTAL = total; SETUP_BLOCKING = shown.filter((r) => r.blocks && !r.done).length;
+  const doneNow = new Set(shown.filter((r) => r.done).map((r) => r.key));
+  if (!SETUP_SEEN) SETUP_SEEN = doneNow;
+  const seen = SETUP_SEEN;
+  const panel = $("todoPanel"); if (panel && panel.classList.contains("on")) SETUP_SEEN = doneNow;
+  if (!SETUP_LEFT) { wrap.hidden = true; wrap.textContent = ""; return; }
+  wrap.textContent = ""; wrap.hidden = false;
+  const head = el("div", "hb-card-h");
+  head.appendChild(el("h2", null, "Set up your site"));
+  head.appendChild(el("span", "meta", `${done} of ${total} done`));
+  wrap.appendChild(head);
+  const bar = el("div", "hb-progress"); const fill = el("i"); fill.style.width = Math.round(100 * done / total) + "%"; bar.appendChild(fill);
+  bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", String(total)); bar.setAttribute("aria-valuenow", String(done)); bar.setAttribute("aria-label", "Setup progress");
+  wrap.appendChild(bar);
+  const tasks = el("div", "hb-tasks hb-left");
+  shown.forEach((r) => tasks.appendChild(leftRowNode(r, { just: r.done && !seen.has(r.key) })));
+  wrap.appendChild(tasks);
+  if (!scoped && full) {
+    const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
+    hide.addEventListener("click", async () => {
+      SETUP_DISMISSED = true; renderTodoLine();
+      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
+    });
+    wrap.appendChild(hide);
+  }
+}
 // Draws the list into the panel and sets SETUP_LEFT for the to-do line. Hidden on a
 // monitored site (nothing here to build), on the studio's own practice site, and
 // once the owner hides it or every step is done.
 function renderSetup() {
   const wrap = $("setupCard");
-  const off = () => { SETUP_LEFT = 0; SETUP_TOTAL = 0; if (wrap) { wrap.hidden = true; wrap.textContent = ""; } };
+  const off = () => { SETUP_LEFT = 0; SETUP_TOTAL = 0; SETUP_BLOCKING = 0; if (wrap) { wrap.hidden = true; wrap.textContent = ""; } };
   if (!wrap || !S.site || S.site.edition === "monitor") return off();
   const scoped = setupScoped();
   const ctx0 = window.__ddsContext || S.ctx;
   if (!scoped && !new URLSearchParams(location.search).get("client") && ctx0 && ctx0.is_agency && !(ctx0.scope && ctx0.scope.name)) return off();   // a studio's own site is a practice site (one of its own businesses, item 83, is not)
+  const rows = leftRows();   // builder item 809
+  if (rows) return renderLeft(wrap, rows, scoped);
   if (!scoped && SETUP_DISMISSED !== false) return off();   // hidden by the owner, or not known yet
   const steps = setupSteps();
   const done = steps.filter((x) => x.done).length, total = steps.length;
@@ -12138,8 +12360,18 @@ function renderSiteStatus() {
     pw.type = "button"; pw.id = "sitePasswordBtn"; pw.dataset.needs = "configure";
     pw.addEventListener("click", async () => { if (await siteSetPassword(locked)) refreshSiteStatus(true); });
     box.appendChild(pw);
+    // builder item 809: the last publish undone in one press, the same confirm, when there is a version before it
+    if (UNDO_PREV) {
+      const u = el("button", "pillbtn ghost", "Undo the last publish…"); u.type = "button"; u.id = "siteUndoBtn"; u.dataset.needs = "publish";
+      u.addEventListener("click", () => undoThisPublish(u));
+      box.appendChild(u);
+    } else if (UNDO_PREV === undefined && !UNDO_ASKING) {
+      UNDO_ASKING = true;
+      undoPrevious().catch(() => { UNDO_PREV = null; }).finally(() => { UNDO_ASKING = false; if (UNDO_PREV) renderSiteStatus(); });
+    }
   }
 }
+let UNDO_ASKING = false;
 // List item 175: a password on the whole live site. The server puts it on only once the
 // site itself asks strangers for it, and says so plainly when it doesn't.
 async function siteSetPassword(locked) {

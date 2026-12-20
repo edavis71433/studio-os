@@ -144,3 +144,185 @@ test.describe('"Start from" in place of template, kit, design and opening (build
     expect(words).not.toMatch(/\b(templates?|starter kits?|kits?|designs?)\b|\bopenings?\b(?! hours)/i);   // opening hours are hours
   });
 });
+
+// ── The editor: one list of what's left (GET /changes `left`), the publish card, the Google tab, the health card, the
+//    receipt's next steps and Undo this publish ──
+const ED_HTML = '<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><section class="hero" data-dds-core="hero"><h1>Ridge Bakery</h1></section></main></body></html>';
+const lrow = (key: string, title: string, o: Record<string, unknown> = {}) => ({ key, stage: 'polish', title, why: '', done: false, blocks: false, action: 'Open', href: '#', ...o });
+const LEFT_ED = { rows: [
+  lrow('contact', 'Add a phone number or an email', { stage: 'golive', why: 'So customers can get in touch. Publish needs one of them.', blocks: true, href: '#business', field: 'identity.phone' }),
+  lrow('place', 'Say where the business is', { stage: 'golive', why: 'Still missing: the street address and the ZIP code.', blocks: true, href: '#business', field: 'location.address_line1', fix: ['goes_to_customers'] }),
+  lrow('hours', 'Add opening hours', { stage: 'golive', why: 'Shown on the site, so nobody comes to a locked door.', blocks: true, href: '#hours', field: 'location.hours', fix: ['typical_hours'] }),
+  lrow('publish', 'Publish the website', { stage: 'publish', why: 'Once the rows above are done, it can go live.', href: '#publish' }),
+  lrow('domain', 'Connect a domain', { stage: 'after', href: '#domain' }),
+  lrow('google', 'Connect Google', { stage: 'after', href: '#google' }),
+  lrow('logo', 'Add a logo', { href: '#media' }),
+  lrow('picture', 'Swap the stand-in photo at the top of the home page', { href: '#cover' }),
+  lrow('offerings', 'Add the services', { done: true, href: '#offerings' }),
+], left: 8, total: 9, blocking: 3 };
+const READY = { rows: LEFT_ED.rows.map((r) => (r.blocks ? { ...r, done: true, blocks: false, fix: undefined } : r.key === 'publish' ? { ...r, why: 'Look it over, then put it live.' } : r)), left: 5, total: 9, blocking: 0 };
+const PUBS = [
+  { id: 'p-now', kind: 'publish', status: 'live', summary: 'Changed the opening hours', label: '', at: '2026-12-19T10:42:00Z', restorable: true, by_kind: 'client' },
+  { id: 'p-fail', kind: 'publish', status: 'failed', summary: 'A publish that didn’t finish', label: '', at: '2026-12-18T10:00:00Z', restorable: false, by_kind: 'client' },
+  { id: 'p-old', kind: 'publish', status: 'live', summary: 'The new lunch page', label: 'Spring menu', at: '2026-12-08T09:15:00Z', restorable: true, by_kind: 'operator' },
+];
+const edCtx = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: false, is_operator: false, sees_full_workspace: true,
+  capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: [], plan_key: 'presence', upsell: null } };
+type EdOpts = { changes?: Record<string, unknown>; site?: Record<string, unknown>; hash?: string; api?: Record<string, unknown> };
+async function mountEditor(page: Page, o: EdOpts = {}) {
+  const site = { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'n1', last_published_at: null, ...(o.site || {}) };
+  await installApp(page, { api: {
+    '/site': { data: { site, identity: { business_name: 'Ridge Bakery', description: 'Bread' }, location: {} } },
+    '/settings': { data: { blocks: [], section_meta: { blocks: [], pages: {} }, pages: [] } },
+    '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/health': { data: {} }, '/notes': { data: [] }, '/moments': { data: [] },
+    '/changes': { data: { count: 2, first_publish: true, changes: [{ section: 'site', sentence: 'Your website goes live for the first time.' }], blockers: 3, warnings: 0, blocker_list: [
+      { field: 'identity.phone', message: 'Add a phone number or an email so customers can reach you.' }, { field: 'location.address_line1', message: 'Your street address is required before publishing.' },
+      { field: 'location.postal_code', message: 'Your ZIP code is required before publishing.' }, { field: 'location.hours', message: 'Hours must cover all seven days (mark days you’re closed as closed).' }], warning_list: [], left: LEFT_ED, draft_hash: 'h', ...(o.changes || {}) } },
+    '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
+    '/schedule': { data: { scheduled: [] } }, '/content-library': { data: [] }, '/redirects': { data: [] },
+    '/commerce/first-run': { data: { dismissed: false } },
+    '/publishes': { data: PUBS, stars: [], more: false },
+    '/preview/status': { data: { draft: { unpublished_changes: 1 }, preview: { exists: false }, live: { published: !!site.last_published_at, last_published_at: site.last_published_at } } },
+    '/portal/context': edCtx,
+    ...(o.api || {}),
+  } });
+  const writes: Array<{ method: string; path: string; body: any }> = [];
+  await page.route('**/functions/v1/presence/**', (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fallback();
+    const path = new URL(req.url()).pathname.replace(/^.*\/functions\/v1\/presence/, '');
+    const body = req.postData() ? req.postDataJSON() : null;
+    writes.push({ method: req.method(), path, body });
+    if (path === '/publish') return route.fulfill(json({ data: { status: 'live' } }));
+    if (path === '/restore') return route.fulfill(json({ data: { status: 'live' } }));
+    return route.fulfill(json({ data: body || {} }));
+  });
+  await page.route('**/functions/v1/presence/preview?**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: ED_HTML }));
+  await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1, 'publish-atomic': 1 })); } catch { /* storage may be denied */ } });
+  await page.goto('/presence.html' + (o.hash || ''));
+  return { writes };
+}
+
+// the bar's Publish on a computer; on a phone it is in the dock at the foot
+const pressPublish = (page: Page) => (page.viewportSize()!.width <= 760 ? page.locator('#dock button[data-tab="publish"]') : page.locator('#btnPublish')).click();
+
+test.describe('one list of what’s left, in place of six (builder item 809)', () => {
+  test('the to-do line, one card in the panel, its rows in their order with their one-press fixes, and no second card', async ({ page }) => {
+    const { writes } = await mountEditor(page);
+    const line = page.locator('#ssTodo');
+    await expect(line).toContainText('3 things to finish before you can go live');
+    await line.click();
+    await expect(page.locator('#todoPanel')).toBeVisible();
+    await expect(page.locator('#todoBlockers')).toBeHidden();   // "Before you can go live" said it all again
+    const card = page.locator('#setupCard');
+    await expect(card.locator('h2')).toHaveText('Set up your site');
+    await expect(card.locator('.meta')).toHaveText('1 of 9 done');
+    await expect(card.locator('.hb-task')).toHaveCount(9);
+    expect(await card.locator('.hb-task').evaluateAll((ns) => ns.map((n) => (n as HTMLElement).dataset.step))).toEqual(['contact', 'place', 'hours', 'publish', 'domain', 'google', 'logo', 'picture', 'offerings']);
+    await expect(card.locator('[data-step="place"]')).toContainText('Still missing: the street address and the ZIP code.');
+    await expect(card.locator('[data-step="contact"]')).toContainText('Publish needs this');
+    await expect(card.locator('[data-step="offerings"]')).toHaveClass(/\bdone\b/);
+    await card.getByRole('button', { name: 'Use typical hours: Monday to Friday, 9 to 5' }).click();
+    await expect.poll(() => writes.find((w) => w.method === 'PUT' && w.path === '/location')?.body?.hours?.filter((d: any) => !d.closed).map((d: any) => d.day).join()).toBe('mon,tue,wed,thu,fri');
+  });
+
+  test('a row is its own door: the way to reach them opens Business details on the phone box', async ({ page }) => {
+    await mountEditor(page);
+    await page.locator('#ssTodo').click();
+    await page.locator('#setupCard [data-step="contact"] .hb-task-go').click();
+    await expect(page.locator('#todoPanel')).toBeHidden();
+    await expect(page.locator('#view-business')).toBeVisible();
+    await expect(page.locator('#f-phone')).toBeFocused();
+  });
+
+  test('hidden by the owner, what stops a publish still shows', async ({ page }) => {
+    await mountEditor(page, { api: { '/commerce/first-run': { data: { dismissed: true } } } });
+    await page.locator('#ssTodo').click();
+    await expect(page.locator('#setupCard .hb-task')).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'Hide this list' })).toHaveCount(0);
+  });
+
+  test('the publish card shows the same rows with their fixes, and says nothing twice', async ({ page }) => {
+    await mountEditor(page);
+    await pressPublish(page);
+    const rit = page.locator('#ritBlockers');
+    await expect(rit.locator('#ritLeft > li')).toHaveCount(3);
+    await expect(rit.locator('#ritLeft > li .rit-msg')).toContainText(['Add a phone number or an email', 'Say where the business is', 'Add opening hours']);
+    await expect(rit).toContainText('3 things to finish before this can publish. Your draft is safe meanwhile.');
+    await expect(rit).not.toContainText('Look in Business');
+    await expect(rit.getByRole('button', { name: 'We go to our customers' })).toBeVisible();
+    await rit.getByRole('button', { name: 'Fix: Add a phone number or an email' }).click();
+    await expect(page.locator('#ritualWrap')).not.toHaveClass(/\bon\b/);
+    await expect(page.locator('#f-phone')).toBeFocused();
+  });
+
+  test('the Google tab’s checklist doesn’t list Publish and the domain again: it points to the list', async ({ page }) => {
+    const tasks = [
+      { key: 'publish', priority: 'critical', done: false, title: 'Publish your site so Google can find it', sub: 'Nothing is on Google until the site is live.', go: 'publish' },
+      { key: 'domain', priority: 'high', done: false, title: 'Put the site on your own domain', sub: 'Google trusts yourbusiness.com more.', go: 'domain' },
+      { key: 'title', priority: 'high', done: false, title: 'Add a search headline', sub: 'The blue words people click on Google.', go: 'wording' },
+    ];
+    await mountEditor(page, { hash: '#search', api: { '/visibility': { data: { state: 'ready', address: null, score: null, ai: null, console: null, listing: null, tools: { ready: true, redirects: 0, verification: { google: false, bing: false }, sitemap: null, llms: { set: false, chars: 0, url: null, max: 4000 }, hidden: false }, tasks, movers: null, follow: { count: 0, max: 10 } } } } });
+    const host = page.locator('#seoTasks');
+    await expect(host).toContainText('Add a search headline');
+    await expect(host).not.toContainText('Publish your site so Google can find it');
+    await expect(host).not.toContainText('Put the site on your own domain');
+    await expect(host).toContainText('Also on Set up your site: Publish the website, Connect a domain.');
+    await host.getByRole('button', { name: 'Open Set up your site' }).click();
+    await expect(page.locator('#todoPanel')).toBeVisible();
+  });
+
+  test('the health card points to the list instead of a Before you go live of its own', async ({ page }) => {
+    const health = { data: { overall: 'new', headline: 'Getting started', summary: 'A new site.', ok_count: 1, attention_count: 0, categories: [
+      { key: 'golive', label: 'Before you go live', checks: [{ title: 'Add your phone number', why: 'Most visitors on a phone want to call.', state: 'attention', action_label: 'Add it', action_href: '/presence.html#business' }] },
+    ] } };
+    await mountEditor(page, { hash: '#search', api: { '/website-health': health, '/foundations/domain': { data: null } } });
+    const card = page.locator('#healthCard');
+    await expect(card).toBeVisible();
+    await expect(card).not.toContainText('Before you go live');
+    await expect(card).toContainText('8 things are left on Set up your site.');
+    await expect(card.getByRole('button', { name: 'Open Set up your site' })).toBeVisible();
+  });
+});
+
+test.describe('after publishing: what comes next, and Undo this publish (builder item 809)', () => {
+  test('a first publish’s receipt offers Connect a domain and Connect Google', async ({ page }) => {
+    await mountEditor(page, { changes: { blockers: 0, blocker_list: [], left: READY } });
+    await pressPublish(page);
+    await page.getByRole('button', { name: 'Publish my site' }).click();
+    const acts = page.locator('#ritActions');
+    await expect(acts.locator('#ritNext')).toContainText('Next, so people find it:');
+    await expect(acts.locator('#ritNextDomain')).toHaveText('Connect a domain');
+    await expect(acts.locator('#ritNextGoogle')).toHaveText('Connect Google');
+    await expect(acts.locator('#ritUndo')).toHaveCount(0);   // nothing before a first publish to put back
+    await acts.locator('#ritNextGoogle').click();
+    await expect(page.locator('#ritualWrap')).not.toHaveClass(/\bon\b/);
+    await expect(page.locator('#view-search')).toBeVisible();
+  });
+
+  test('a later publish: Undo this publish puts the version before back, after the one question it always asked', async ({ page }) => {
+    const { writes } = await mountEditor(page, { site: { status: 'live', last_published_at: '2026-12-08T09:15:00Z' }, changes: { count: 1, first_publish: false, blockers: 0, blocker_list: [], left: { ...READY, rows: READY.rows.map((r) => (r.key === 'publish' ? { ...r, done: true, title: 'Published' } : r)) } } });
+    await pressPublish(page);
+    await page.getByRole('button', { name: 'Publish this change' }).click();
+    const undo = page.locator('#ritActions #ritUndo');
+    await expect(undo).toHaveText('Undo this publish');
+    await expect(page.locator('#ritNextDomain')).toHaveCount(0);
+    await undo.click();
+    const sheet = page.locator('#againScrim');
+    await expect(sheet).toHaveClass(/\bon\b/);
+    await expect(sheet.locator('#againTitle')).toHaveText('Undo this publish?');
+    await expect(sheet.locator('#againSub')).toContainText('The version before it, “Spring menu”');   // the failed one in between is skipped
+    await sheet.getByRole('button', { name: 'Put it back' }).click();
+    await expect.poll(() => writes.find((w) => w.path === '/restore')?.body).toEqual({ publish_id: 'p-old' });
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Undone. The version before is live again.' }).first()).toBeVisible();
+  });
+
+  test('the site’s status offers Undo the last publish when there is a version before it', async ({ page }) => {
+    await mountEditor(page, { site: { status: 'live', last_published_at: '2026-12-19T10:42:00Z' }, changes: { count: 0, first_publish: false, blockers: 0, blocker_list: [], left: READY } });
+    await page.locator('#ssTodo').click();
+    const u = page.locator('#siteStatusCard #siteUndoBtn');
+    await expect(u).toHaveText('Undo the last publish…');
+    await u.click();
+    await expect(page.locator('#againScrim #againTitle')).toHaveText('Undo this publish?');
+  });
+});
