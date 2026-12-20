@@ -132,7 +132,10 @@ const pageProp = (over = {}) => ({ id: PROP, site_id: STUDIO.id, deal_id: DEAL, 
   // the accept's line, which Home and the bell read for "Set up the retainer" (home-r10 keys on this phrase)
   ok('370: the plan accept’s line says to set up the retainer, plan only and with a one-time fee', /set up the retainer/i.test(S.planWords({ one_time_cents: 0, plan: { cents: 1999, every: 'month' } })) && /set up the retainer/i.test(S.planWords({ one_time_cents: 240000, plan: { cents: 15000, every: 'month' } })));
   // the agreement drafted from a plan-only proposal: every package the studio ships, as the deal page holds them
-  const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url));
+  // the deal page's agreement code: pipeline.html, and agreement-kit.js once sales-r10 moves it there (round ten)
+  const kitUrl = new URL('../../agreement-kit.js', import.meta.url);
+  const kit = (() => { try { return Deno.readTextFileSync(kitUrl); } catch { return ''; } })();
+  const pipe = Deno.readTextFileSync(new URL('../../pipeline.html', import.meta.url)) + '\n' + kit;
   const a = pipe.indexOf('/* ==== agreement packages: start'), b = pipe.indexOf('/* ==== agreement packages: end ==== */');
   const PKGS = new Function(`${pipe.slice(a, b)}\nreturn DDS_AGREEMENT_PACKAGES;`)();
   const plan = { label: 'The project', cents: 1999, every: 'month' };
