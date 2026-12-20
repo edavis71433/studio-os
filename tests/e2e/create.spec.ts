@@ -265,6 +265,40 @@ test.describe('+ Create', () => {
     expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).toEqual({ purpose: 'service', amount_cents: 125000, due_date: day(7), title: '50% deposit' });
   });
 
+  // builder item 811, live check Dec 20: this sheet had no late fee tick, so an invoice sent from here took the Settings
+  // late fee with no say. With late fees on: a tick, on to start, and the send says whether; off: one quiet line.
+  test('send an invoice: the late fee tick from Settings, on to start; unticked, the invoice goes without it', async ({ page }) => {
+    await installApp(page, { api: { ...FIXTURES, '/settings': { data: { late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 } } } });
+    const calls = await salesServer(page);
+    await page.goto('/agency.html');
+    await openForm(page, 'Send an invoice');
+    await option(page, 'Jane Doe').click();
+    const tick = dlg(page).locator('#cr-latefee');
+    await expect(tick).toBeChecked();
+    await expect(dlg(page).locator('#cr-late')).toHaveText('Add the late fee if it’s paid late: $25 after 7 days, from Settings');
+    await dlg(page).locator('#cr-amt').fill('500');
+    await tick.uncheck();
+    await dlg(page).locator('.cr-go').click();
+    await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent');
+    expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).toMatchObject({ amount_cents: 50000, late_fee: false });
+  });
+
+  test('send an invoice: with late fees off, one quiet line says where to turn them on, and the send says nothing of one', async ({ page }) => {
+    await installApp(page, { api: { ...FIXTURES, '/settings': { data: { late_fee_mode: 'off', late_fee_value: 500, late_fee_days: 7 } } } });
+    const calls = await salesServer(page);
+    await page.goto('/agency.html');
+    await openForm(page, 'Send an invoice');
+    await option(page, 'Jane Doe').click();
+    const off = dlg(page).locator('#cr-late-off');
+    await expect(off).toHaveText('Late fees are off. You can turn them on in Settings.');
+    await expect(off.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings.html#invoiceCard');
+    await expect(dlg(page).locator('#cr-latefee')).toHaveCount(0);
+    await dlg(page).locator('#cr-amt').fill('500');
+    await dlg(page).locator('.cr-go').click();
+    await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent');
+    expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).not.toHaveProperty('late_fee');
+  });
+
   test('an invoice whose payment link didn’t generate stays open; Send again finishes the same one and says nothing was emailed', async ({ page }) => {
     await installApp(page, { api: FIXTURES });
     const calls = await salesServer(page, { invoice: (body, n) => n === 1
