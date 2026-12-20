@@ -150,6 +150,18 @@ world({ presence_deals: [], clients: [] });
   ok('808: Add a customer with no enquiry leaves the queue alone', r.status === 201 && T('presence_form_submissions')[0].status === 'new');
 }
 
+// ── review M1: a request that names no mode saves the customer; only mode 'provision' sets one up ──
+world({ presence_deals: [], clients: [] });
+{
+  const authBefore = (db.tables.auth_users || db.tables.users || []).length;
+  const r = await res(await SALES.handleSalesAddCustomer(req('POST', '/sales/customers', { email: 'sam@example.org', name: 'Sam Lee', business_name: 'Juniper Floral', source_submission_id: SUB }), site, owner, cors));
+  const made = r.body?.data?.client_id;
+  ok('M1: a POST with no mode (the old Inbox page, any direct call) saves the customer', (r.status === 201 || r.status === 200) && r.body?.data?.mode === 'save' && !!made, JSON.stringify(r.body));
+  ok('M1: …no website or workspace is made for them', !T('presence_sites').some((x) => x.client_id === made), JSON.stringify(T('presence_sites').map((x) => x.client_id)));
+  ok('M1: …nobody is emailed and no sign-in is made', mail.length === 0 && (db.tables.auth_users || db.tables.users || []).length === authBefore, JSON.stringify(mail.map((m) => m.subject)));
+  ok('M1: …and its enquiry leaves the queue', T('presence_form_submissions')[0].status === 'converted');
+}
+
 restoreClock();
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

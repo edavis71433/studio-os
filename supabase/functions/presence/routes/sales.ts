@@ -4591,7 +4591,11 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
   // Customers CSV import's (the person in the contacts); 'provision' sets them up now (Duplicate site)
   // The box sends 'connect' with save: true, which a server from before item 241 reads as connect
   // (a contact, nobody emailed) in the time between the pages going live and the deploy.
-  const mode = b.mode === 'save' || (b.mode === 'connect' && b.save === true) ? 'save' : b.mode === 'connect' ? 'connect' : 'provision';
+  // Round ten (review M1, builder item 808): a request that names no mode SAVES them. It defaulted to set them up now,
+  // so an Inbox tab opened before the deploy (whose Make customer posted no mode) or any direct call made a workspace
+  // and emailed a sign-in link with nothing ticked. Only a request that says 'provision' (+ New site's Duplicate,
+  // sites.html) sets them up; 'connect' alone is the Customers CSV import's.
+  const mode = b.mode === 'provision' ? 'provision' : b.mode === 'connect' && b.save !== true ? 'connect' : 'save';
   // sales item 150: a customer can be saved with a name and a phone and no email (a plumber who
   // gave a mobile number). Setting them up now (provision) still needs the address their sign-in
   // link goes to. The refusal no longer talks about an invitation that is not sent.
