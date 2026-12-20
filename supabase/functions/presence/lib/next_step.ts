@@ -1,0 +1,308 @@
+// ── A client's next job: one rule (round ten, builder items 807 and 812, sales item 369) ─────
+// Eric, Dec 15: "i want this whole thing to be intuitive and have them not need help as much as
+// possible." Drawn in Figma (PC6veAy1hwHicCZCP5SS47, frames 2:2, 2:233 and 2:466): a client's
+// page shows one path, Enquiry, Proposal, Agreement, Deposit, Build, Go live, Look after, and
+// ONE next step with one button named for the job. Before this, the page showed three next
+// steps that could disagree: the deal stage's tips, the Next step tile and the money panel, and
+// after the agreement went out it said "Request the deposit" though sending it had made one.
+//
+// This module is the one place that decides it, from what is already known: the deal, its
+// proposals, agreements and invoices, whether an enquiry waits for a reply, and for a customer
+// their project, website and monthly care. The client's page (crm.html, through the deal read
+// and the customer read) and Home's Needs you (agency/needs_you.ts) both call it, so they never
+// disagree. Pure: no database, no network, no clock (today is an input).
+//
+//   nextStep(facts) → { step, done, state, key, title, words, button, after, note_stage, value_cents }
+//
+// state says whose move it is: 'todo' a job for the studio (Home lists these), 'waiting' the
+// client's move (nothing to do but look), 'done' nothing left, 'closed' the deal is not a fit.
+// button.act says what the page does when it is pressed (PAGE_ACTS below). Sending is never
+// done by this rule or by the press alone: every send keeps its own confirm on the page.
+import { splitLineItems, proposalTotals } from './sales_lifecycle.ts';
+
+export const PATH = ['enquiry', 'proposal', 'agreement', 'deposit', 'build', 'golive', 'lookafter'] as const;
+export type PathStep = typeof PATH[number];
+/** The words on the path, the same everywhere it is drawn. */
+export const PATH_LABEL: Record<PathStep, string> = {
+  enquiry: 'Enquiry', proposal: 'Proposal', agreement: 'Agreement', deposit: 'Deposit',
+  build: 'Build', golive: 'Go live', lookafter: 'Look after',
+};
+
+/** What a press does on the client's page. An id rides along when the job is about one
+ *  document or invoice. */
+export type NextAct =
+  | 'reply'             // write back: the composer opens (email when there is an address)
+  | 'write_proposal'    // start the proposal from what they asked for
+  | 'send_proposal'     // a drafted proposal: open it to check, then Send (its own confirm)
+  | 'see_proposal'      // it is with them: the proposal's row (Copy link, View)
+  | 'revise_proposal'   // declined or expired: revise it
+  | 'write_agreement'   // they accepted: the agreement is drafted on the page from it, to check and send
+  | 'send_agreement'    // a drafted agreement: open it to check, then Send (its own confirm)
+  | 'see_agreement'     // it is with them and there is no deposit invoice to show
+  | 'see_invoice'       // the invoice that waits on them
+  | 'send_invoice'      // an invoice written and not sent yet
+  | 'start_building'    // the one box: project, website, portal invite, each a tick
+  | 'finish_site'       // their website, where what is left before publishing is listed
+  | 'monthly_care'      // set up their monthly plan
+  | 'open_project'      // their project, where the work is
+  | 'open_trash';       // their website is in the Sites Trash, where it can be restored
+export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'start_building', 'finish_site', 'monthly_care', 'open_project', 'open_trash'];
+
+export type NextState = 'todo' | 'waiting' | 'done' | 'closed';
+export interface NextButton { label: string; act: NextAct; id?: string | null }
+export interface NextStep {
+  step: PathStep;
+  /** the steps behind it, drawn with a tick */
+  done: PathStep[];
+  state: NextState;
+  /** stable for one job: '<step>:<act or state>[:<id>]'. Home keys its row on the deal and this,
+   *  so a snooze wakes when the job changes. */
+  key: string;
+  title: string;
+  words: string;
+  button: NextButton | null;
+  /** What happens after, in order: what runs by itself once this job is done */
+  after: string[];
+  /** the deal stage whose own tips (lib/stage_notes.ts) fit this moment, else null. After they
+   *  accept, the deal is still at Proposal sent and its tips said "Follow up two days after it
+   *  goes out" (sales item 369): they fit only while the facts are still that stage's. */
+  note_stage: 'lead' | 'qualified' | 'proposal' | 'contract' | 'won' | 'lost' | null;
+  /** what the deal is worth, for the page's header: the deal's value, else the accepted
+   *  proposal's, else what its invoices add up to (builder item 812: never $0 with an invoice on it) */
+  value_cents: number;
+}
+
+// ── the facts ───────────────────────────────────────────────────────────────
+export interface NextProposal { id?: unknown; status?: unknown; line_items?: unknown; expires_at?: unknown; first_viewed_at?: unknown; total_cents?: unknown; deleted_at?: unknown }
+export interface NextContract { id?: unknown; status?: unknown; deleted_at?: unknown; waits?: { error?: unknown } | null }
+export interface NextInvoice { id?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown }
+export interface NextFacts {
+  /** the deal, when there is one (a customer added on their own has none) */
+  deal?: {
+    id?: unknown; stage?: unknown; expected_value_cents?: unknown; converted_client_id?: unknown;
+    created_project_id?: unknown; retainer?: { status?: unknown } | null;
+  } | null;
+  /** newest first, as the deal read sends them */
+  proposals?: NextProposal[] | null;
+  contracts?: NextContract[] | null;
+  invoices?: NextInvoice[] | null;
+  /** recurring invoices on the deal (lib/recurring_invoices.ts) */
+  recurring?: Array<{ status?: unknown }> | null;
+  /** they wrote (a website enquiry) and nobody has answered yet: no reply sent from the
+   *  Inbox, no call, email or meeting logged on the deal */
+  awaiting_reply?: boolean;
+  /** the studio's "reminders for unpaid invoices" switch; null or absent when not known */
+  invoice_reminders?: boolean | null;
+  /** for a customer: their website and project (GET /sales/customers/:id, the project read) */
+  customer?: {
+    client_id?: unknown;
+    website?: { state?: unknown; live?: unknown; site_id?: unknown; in_trash?: unknown; left?: unknown } | null;
+  } | null;
+  project?: { id?: unknown; status?: unknown } | null;
+  /** a monthly plan already running for them (a retainer, a recurring invoice, a care plan) */
+  care_active?: boolean;
+  /** the studio's day, YYYY-MM-DD: an expired proposal is one whose day has passed */
+  today?: string;
+}
+
+// ── small readers ───────────────────────────────────────────────────────────
+const str = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
+const cents = (v: unknown): number => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; };
+const money = (c: number): string => {
+  const d = Math.round(c) / 100;
+  return '$' + (Number.isInteger(d) ? d.toLocaleString('en-US') : d.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+};
+const live = <T extends { deleted_at?: unknown }>(list: T[] | null | undefined): T[] => (Array.isArray(list) ? list : []).filter((x) => !!x && typeof x === 'object' && !x.deleted_at);
+const replaced = (p: NextProposal): boolean => !!splitLineItems(p.line_items).meta.superseded_by;
+const dayOf = (v: unknown): string => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(str(v)); return m ? m[1] : ''; };
+const before = (step: PathStep): PathStep[] => PATH.slice(0, PATH.indexOf(step)) as PathStep[];
+
+/** A proposal's one-time total, after discount and tax. */
+function proposalCents(p: NextProposal): number {
+  const t = Number(p.total_cents);
+  return Number.isFinite(t) && t >= 0 ? Math.round(t) : proposalTotals(p.line_items).total_cents;
+}
+
+/** The invoices that count: not voided or cancelled, and not the rows that record part payments. */
+function liveInvoices(list: NextInvoice[] | null | undefined): NextInvoice[] {
+  return live(list).filter((i) => { const s = str(i.status || 'open'); return s !== 'void' && s !== 'canceled' && !i.payment_for; });
+}
+const waitsOnThem = (i: NextInvoice): boolean => str(i.status || 'open') === 'open' && !i.processing_since && i.not_sent !== true;
+
+/** What the deal is worth, for the header (builder item 812). */
+export function dealWorth(f: NextFacts): number {
+  const v = cents(f.deal?.expected_value_cents);
+  if (v) return v;
+  const acc = live(f.proposals).find((p) => str(p.status) === 'accepted' && !replaced(p));
+  if (acc && proposalCents(acc)) return proposalCents(acc);
+  return liveInvoices(f.invoices).reduce((a, i) => a + cents(i.amount_cents), 0);
+}
+
+function make(step: PathStep, state: NextState, keyTail: string, title: string, words: string, button: NextButton | null, after: string[], note: NextStep['note_stage'], f: NextFacts, done?: PathStep[]): NextStep {
+  return { step, done: done || before(step), state, key: `${step}:${keyTail}`, title, words, button, after, note_stage: note, value_cents: dealWorth(f) };
+}
+
+const AFTER_SIGN = 'They sign: you get told, and the deposit invoice is waiting for them.';
+const AFTER_PAY = 'They pay: you get told, and the button becomes Start building.';
+const AFTER_BOX = 'Start building asks what to make: their project, their website, a portal invite. You tick which.';
+
+/** The words about reminders, true to the studio's switch. */
+function remindWords(on: boolean | null | undefined): string {
+  if (on === true) return 'Reminders go to them on their own.';
+  if (on === false) return 'Reminders are off, so nothing goes to them unless you press Remind now.';
+  return '';
+}
+
+// ── the rule ────────────────────────────────────────────────────────────────
+/** A client's next job. Null when there is nothing to say (no deal and no customer). Pure. */
+export function nextStep(f: NextFacts): NextStep | null {
+  const deal = f.deal && typeof f.deal === 'object' ? f.deal : null;
+  if (!deal && !f.customer) return null;
+  const stage = str(deal?.stage);
+  const today = dayOf(f.today);
+
+  if (deal && stage === 'lost') {
+    return make('enquiry', 'closed', 'closed', 'Marked not a fit.', 'Their record stays, so you can pick it up again. Move it back under More.', null, [], 'lost', f, []);
+  }
+
+  // ── after the sale: they are a customer ──
+  const converted = !!str(deal?.converted_client_id) || (!deal && !!f.customer);
+  if (converted) return afterSale(f);
+
+  // ── the sale ──
+  const props = live(f.proposals).filter((p) => !replaced(p));
+  const cons = live(f.contracts).filter((c) => str(c.status) !== 'voided');
+  const inv = liveInvoices(f.invoices);
+  const deposit = inv.find((i) => str(i.purpose) === 'deposit') || null;
+  const signed = cons.some((c) => str(c.status) === 'signed');
+  const sentCon = cons.find((c) => str(c.status) === 'sent') || null;
+  const draftCon = cons.find((c) => str(c.status) === 'draft') || null;
+  const accepted = props.find((p) => str(p.status) === 'accepted') || null;
+  const reminders = remindWords(f.invoice_reminders);
+
+  // signed: the deposit, then building
+  if (signed) {
+    if (deposit && str(deposit.status || 'open') === 'open') {
+      const amt = cents(deposit.amount_cents);
+      if (deposit.processing_since) return make('deposit', 'waiting', 'paying', 'They signed. Their deposit payment is on its way.', `${amt ? money(amt) + ' is' : 'It is'} being paid now. Card and bank payments can take a few days to land.`, { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null }, [AFTER_PAY, AFTER_BOX], null, f);
+      return make('deposit', 'waiting', 'deposit', 'They signed. The deposit invoice is waiting for them.', [`It’s for ${amt ? money(amt) : 'the deposit'}, and they were asked to pay it right after signing.`, reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null }, [AFTER_PAY, AFTER_BOX], null, f);
+    }
+    const paidDeposit = deposit && str(deposit.status) === 'paid';
+    return make('build', 'todo', 'start', paidDeposit ? 'They paid the deposit. Start building.' : 'They signed. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['Their project gets the usual steps, ready to work through.', 'A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
+  }
+
+  // won by hand or by the signature rule, not a customer yet: building is next
+  if (stage === 'won' || stage === 'converted') {
+    return make('build', 'todo', 'start', 'They’re ready. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
+  }
+
+  // the agreement is with them
+  if (sentCon) {
+    const amt = deposit ? cents(deposit.amount_cents) : 0;
+    const words = deposit && waitsOnThem(deposit)
+      ? `When they sign, they pay the ${amt ? money(amt) + ' ' : ''}deposit right there. The invoice went out with the agreement.`
+      : 'You’ll be told when they sign.';
+    const btn: NextButton = deposit ? { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null } : { label: 'See the agreement', act: 'see_agreement', id: str(sentCon.id) || null };
+    return make('agreement', 'waiting', 'out', 'The agreement is with them.', words, btn, deposit ? [AFTER_SIGN, AFTER_PAY] : ['They sign: you get told.', AFTER_BOX], 'contract', f);
+  }
+
+  // a drafted agreement
+  if (draftCon) {
+    const why = str(draftCon.waits?.error);
+    if (why === 'choose_first') {
+      // the proposal lets them choose, so the agreement waits for their answer (sales item 178)
+      const out = props.find((p) => str(p.status) === 'sent') || null;
+      return make('proposal', 'waiting', 'choosing', 'The proposal is with them.', 'They choose first. The agreement you drafted goes out after they accept, priced from what they chose.', out ? { label: 'See the proposal', act: 'see_proposal', id: str(out.id) || null } : null, ['They accept: the next step is to send the agreement.'], 'proposal', f);
+    }
+    const remake = why === 'agreement_before_choice';
+    return make('agreement', 'todo', remake ? 'remake' : 'send', accepted ? 'They said yes. Write the agreement.' : 'The agreement is written. Check it, then send it.',
+      remake ? 'The draft was written before they chose, so it is made again from what they accepted. Check it, then send. The deposit invoice goes with it.'
+        : accepted ? 'It’s drafted from the proposal they accepted. Check it, then send. The deposit invoice goes with it.' : 'Check it, then send. The deposit invoice goes with it.',
+      { label: 'Check and send', act: remake ? 'write_agreement' : 'send_agreement', id: str(draftCon.id) || null }, [AFTER_SIGN, AFTER_PAY], null, f);
+  }
+
+  // they accepted: the agreement is next (sales item 369: never the Proposal sent tips)
+  if (accepted) {
+    const once = proposalCents(accepted);
+    return make('agreement', 'todo', 'write', 'They said yes. Write the agreement.',
+      once ? 'It’s drafted from the proposal they accepted. Check it, then send. The deposit invoice goes with it.' : 'It’s drafted from the proposal they accepted. Check it, then send.',
+      { label: 'Check and send', act: 'write_agreement', id: str(accepted.id) || null }, once ? [AFTER_SIGN, AFTER_PAY] : ['They sign: you get told.', AFTER_BOX], null, f);
+  }
+
+  // the proposal
+  const newest = props.find((p) => ['sent', 'declined', 'draft', 'withdrawn'].includes(str(p.status))) || null;
+  if (newest && str(newest.status) === 'declined') {
+    return make('proposal', 'todo', 'declined', 'They declined the proposal.', 'Revise it and send it again, or mark the deal not a fit under More.', { label: 'Revise the proposal', act: 'revise_proposal', id: str(newest.id) || null }, ['You send the new version: they get the same link, now showing it.'], null, f);
+  }
+  const sent = props.find((p) => str(p.status) === 'sent') || null;
+  if (sent) {
+    const exp = dayOf(sent.expires_at);
+    if (exp && today && exp < today) {
+      return make('proposal', 'todo', 'expired', 'The proposal expired before they answered.', 'Its link no longer opens. Revise it and send it again.', { label: 'Revise the proposal', act: 'revise_proposal', id: str(sent.id) || null }, ['You send the new version: they get the same link, now showing it.'], null, f);
+    }
+    const seen = dayOf(sent.first_viewed_at);
+    return make('proposal', 'waiting', 'out', 'The proposal is with them.', seen ? 'They have opened it. You’ll be told when they answer.' : 'They haven’t opened it yet. You’ll be told when they answer.', { label: 'See the proposal', act: 'see_proposal', id: str(sent.id) || null }, ['They accept: you get told, and the agreement is written from it for you to check.', 'They decline: you get told what would make it a yes.'], 'proposal', f);
+  }
+  const draft = props.find((p) => str(p.status) === 'draft') || null;
+  if (draft) {
+    return make('proposal', 'todo', 'send', 'The proposal is written. Check it, then send it.', 'They get a link to read it and accept it online.', { label: 'Check and send', act: 'send_proposal', id: str(draft.id) || null }, ['They accept: you get told, and the agreement is written from it for you to check.'], null, f);
+  }
+
+  // money on a deal with no paperwork (builder item 812: not New lead, not $0)
+  if (inv.length) {
+    const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true) || null;
+    if (unsent) return make('deposit', 'todo', 'unsent', 'An invoice is written and not sent yet.', `${cents(unsent.amount_cents) ? money(cents(unsent.amount_cents)) + ', n' : 'N'}ot sent yet. Check it, then send it.`, { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, ['They pay: you get told.'], null, f);
+    const open = inv.find((i) => str(i.status || 'open') === 'open') || null;
+    if (open) return make('deposit', 'waiting', 'invoice', 'An invoice is with them.', [`${cents(open.amount_cents) ? money(cents(open.amount_cents)) + ' is' : 'It is'} waiting to be paid.`, open.processing_since ? '' : reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(open.id) || null }, [AFTER_PAY], null, f);
+    return make('build', 'todo', 'start', 'They paid. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], null, f);
+  }
+
+  // the enquiry
+  if (f.awaiting_reply && (stage === 'lead' || !stage)) {
+    return make('enquiry', 'todo', 'reply', 'They wrote to you. Reply.', 'A quick answer the same day wins most work.', { label: 'Reply', act: 'reply' }, ['You reply: the next step is the proposal, started from what they asked for.'], 'lead', f);
+  }
+  return make('proposal', 'todo', 'write', 'Write the proposal.', 'Start it from what they asked for. They can read it and accept it online.', { label: 'Write the proposal', act: 'write_proposal' }, ['You send it: they get a link to read it and accept it.', 'They accept: the agreement is written from it for you to check.'], stage === 'qualified' ? 'qualified' : 'lead', f);
+}
+
+/** After the sale: building, going live, looking after. */
+function afterSale(f: NextFacts): NextStep {
+  const deal = f.deal && typeof f.deal === 'object' ? f.deal : null;
+  const w = f.customer?.website || null;
+  const wState = str(w?.state);
+  const siteId = str(w?.site_id) || null;
+  const proj = f.project || null;
+  const projDone = str(proj?.status) === 'complete' || str(proj?.status) === 'archived';
+  const care = !!f.care_active || ['active', 'past_due', 'trialing'].includes(str(deal?.retainer?.status)) || live(f.recurring as Array<{ status?: unknown; deleted_at?: unknown }> | null).some((r) => str(r.status) === 'active');
+  const lookAfter = (): NextStep => care
+    ? make('lookafter', 'done', 'care', 'Their monthly care is running.', 'Nothing waits on you right now.', proj?.id ? { label: 'Open their project', act: 'open_project', id: str(proj.id) } : null, [], 'won', f, [...PATH])
+    : make('lookafter', 'todo', 'care', 'Set up their monthly care.', 'A monthly plan keeps their site looked after and paid for, with a report each month.', { label: 'Set up monthly care', act: 'monthly_care' }, ['Nothing is charged until they agree to the plan.'], 'won', f);
+
+  // no customer facts (a caller with the deal alone): their page has the rest
+  if (!f.customer) {
+    if (projDone) return lookAfter();
+    return make('build', 'todo', 'project', 'They’re your customer. Build their project.', 'Their project, website and portal are on their page.', proj?.id || str(deal?.created_project_id) ? { label: 'Open their project', act: 'open_project', id: str(proj?.id || deal?.created_project_id) || null } : { label: 'Start building', act: 'start_building' }, [], 'won', f);
+  }
+  // their website, ours and not live yet: go live
+  if (wState === 'ours' && !w?.in_trash && !w?.live) {
+    const left = Number(w?.left);
+    const known = Number.isFinite(left) && left >= 0 && w?.left !== null && w?.left !== undefined && w?.left !== '';
+    if (known && left > 0) return make('golive', 'todo', 'finish', `Finish ${left} thing${left === 1 ? '' : 's'} on their website.`, 'Then the button turns into Publish.', { label: `Finish ${left} thing${left === 1 ? '' : 's'}`, act: 'finish_site', id: siteId }, ['You publish: it goes live, and you can undo it from the receipt.'], 'won', f);
+    if (known) return make('golive', 'todo', 'publish', 'Their website is ready to publish.', 'Have a last look, then press Publish on their website.', { label: 'Publish', act: 'finish_site', id: siteId }, ['You publish: it goes live, and you can undo it from the receipt.'], 'won', f);
+    return make('golive', 'todo', 'site', 'Finish their website and publish it.', 'It shows what’s left before it can go live.', { label: 'Open their website', act: 'finish_site', id: siteId }, ['You publish: it goes live, and you can undo it from the receipt.'], 'won', f);
+  }
+  // live, or their website lives on its own host: look after them
+  if ((wState === 'ours' && !!w?.live && !w?.in_trash) || wState === 'elsewhere') return lookAfter();
+  // their website went to the Trash on Sites
+  if (w?.in_trash) return make('build', 'todo', 'trash', 'Their website is in the Trash.', 'Restore it from the Trash on Sites to carry on, for 90 days after it went there.', { label: 'Open the Trash', act: 'open_trash' }, [], 'won', f);
+  // no website yet
+  if (projDone) return lookAfter();
+  return make('build', 'todo', 'website', 'Make their website when you’re ready.', 'Their name and business are filled in. Nothing is published, and nobody is emailed.', { label: 'Start building', act: 'start_building' }, ['You tick what to make: their website, a portal invite.', 'Nothing is published until you press Publish.'], 'won', f);
+}
+
+/** Where Home's row for this job goes: the client's page, which opens on the next step. */
+export function nextHref(f: { deal?: { id?: unknown } | null; customer?: { client_id?: unknown } | null }): string {
+  const d = str(f.deal?.id), c = str(f.customer?.client_id);
+  if (/^[0-9a-f-]{36}$/i.test(d)) return `/crm.html?deal=${encodeURIComponent(d)}&next=1`;
+  if (/^[0-9a-f-]{36}$/i.test(c)) return `/crm.html?client_id=${encodeURIComponent(c)}&next=1`;
+  return '/customers.html';
+}
