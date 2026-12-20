@@ -1223,13 +1223,13 @@ if(qInput)qInput.addEventListener('input',debounce(()=>{Q=qInput.value;renderRos
 // is their phase (a heading here, done when they are: the server keeps it so); a milestone with no
 // steps of its own is a step itself, ticked as the milestone it is. The server makes the list
 // (data.steps, lib/project_checklist.ts progressSteps); an older server's answer is made into it here.
-const STEP_WORDS={todo:'To do',doing:'Doing',blocked:'Blocked',waiting:'Waiting on them',done:'Done'};
+const STEP_WORDS={todo:'To do',doing:'In progress',blocked:'Blocked',waiting:'Waiting on them',done:'Done'};   // the portal's own words for a step (client.html TASK_WORD)
 const countSteps=(steps)=>{const total=steps.length,done=steps.filter(s=>s.state==='done').length;return {done,total,pct:total?Math.round(done*100/total):0};};
 function stepsOf(data){
   if(Array.isArray(data.steps))return {steps:data.steps,count:data.step_count||countSteps(data.steps)};
   const ms=data.milestones||[],ts=data.tasks||[],steps=[];
   const fromTask=(t,m)=>{const own=t.client_action_required?'client':'studio',st=String(t.status||'todo');
-    return {id:t.id,kind:'task',title:t.title,owner:own,status:st,state:st==='done'?'done':st==='blocked'?'blocked':st==='in_progress'?'doing':own==='client'?'waiting':'todo',due_date:t.due_date||null,overdue:!!(t.derived&&t.derived.overdue),client_visible:!!t.client_visible,phase:m?{id:m.id,title:m.title}:null,standard:null,ticks_itself:false,client_may_tick:false};};
+    return {id:t.id,kind:'task',title:t.title,owner:own,status:st,state:st==='done'?'done':st==='blocked'?'blocked':st==='in_progress'?'doing':own==='client'?'waiting':'todo',due_date:t.due_date||null,overdue:!!(t.derived&&t.derived.overdue),client_visible:!!t.client_visible,phase:m?{id:m.id,title:m.title}:null,standard:null,ticks_itself:false,client_may_tick:false,last_reminded_at:remindedLine(t)?t.last_reminded_at:null};};
   for(const m of ms){const mine=ts.filter(t=>t.milestone_id===m.id);
     if(mine.length)mine.forEach(t=>steps.push(fromTask(t,m)));
     else steps.push({id:m.id,kind:'milestone',title:m.title,owner:'studio',status:m.status==='complete'?'complete':'open',state:m.status==='complete'?'done':'todo',due_date:m.due_date||null,overdue:false,client_visible:!!m.client_visible,phase:null});}
@@ -1240,7 +1240,7 @@ function stepsOf(data){
 function phasesOf(steps){const seen=new Map();for(const s of steps)if(s.phase&&s.phase.id&&!seen.has(s.phase.id))seen.set(s.phase.id,s.phase);return [...seen.values()];}
 function stepMoreHtml(s){
   // the rarer moves sit under ⋯ (round ten's rule 5); the tick does done ⇄ not done
-  const moves=(T_NEXT[s.status]||[]).filter(x=>x!=='done'&&!(s.status==='done'&&x==='todo')).map(x=>`<button type="button" class="btn ghost sm" data-task="${esc(s.id)}" data-to="${x}">${esc(x==='in_progress'?'Doing':statusLabel(x))}</button>`).join('');
+  const moves=(T_NEXT[s.status]||[]).filter(x=>x!=='done'&&!(s.status==='done'&&x==='todo')).map(x=>`<button type="button" class="btn ghost sm" data-task="${esc(s.id)}" data-to="${x}">${esc(statusLabel(x))}</button>`).join('');
   // who does it: a standard step's owner is the step's own, so only a free step changes hands
   const owner=s.standard?'':(s.owner==='client'
     ?`<button type="button" class="btn ghost sm" data-own="studio" data-own-task="${esc(s.id)}">Your studio does it</button>`
@@ -1251,8 +1251,9 @@ function stepMoreHtml(s){
 function stepRow(s,unseen){
   const done=s.state==='done',isM=s.kind==='milestone',name=esc(s.title||'A step');
   const canBox=isM||done||s.status!=='blocked';
-  const box=STUDIO?`<input type="checkbox" ${isM?`data-mdone="${esc(s.id)}"`:`data-tdone="${esc(s.id)}"`}${done?' checked':''}${canBox?'':' disabled'} aria-label="${canBox?(done?'Not done yet: ':'Done: ')+name:name+' is blocked: move it to To do or Doing first'}">`:'';
-  const meta=[s.due_date?'due '+esc(niceDay(s.due_date)):'',s.ticks_itself&&!done?'ticks itself':'',s.owner==='client'&&!done&&s.last_reminded_at?'reminder sent '+esc(ddsDate.short(s.last_reminded_at)):''].filter(Boolean).join(' · ');
+  const box=STUDIO?`<input type="checkbox" ${isM?`data-mdone="${esc(s.id)}"`:`data-tdone="${esc(s.id)}"`}${done?' checked':''}${canBox?'':' disabled'} aria-label="${canBox?(done?'Not done yet: ':'Done: ')+name:name+' is blocked: move it to To do or In progress first'}">`:'';
+  // builder item 437: when the client was last reminded about their step, only since it was last put to them
+  const meta=[s.due_date?'due '+esc(niceDay(s.due_date)):'',s.ticks_itself&&!done?'ticks itself':'',s.owner==='client'&&!done&&s.last_reminded_at?'Reminder sent '+esc(ddsDate.short(s.last_reminded_at)):''].filter(Boolean).join(' · ');
   const tags=(s.overdue&&!done?'<span class="tag overdue">Overdue</span>':'')+(unseen&&s.owner==='client'&&!done?UNSEEN_TAG:'');
   return `<li class="step${done?' done':''}" data-step="${esc(s.id)}">${box}<div class="smain"><span class="st${done?' donetext':''}">${name}</span>${tags}${meta?`<span class="s">${meta}</span>`:''}</div><div class="sside"><span class="own ${s.owner==='client'?'client':'studio'}">${s.owner==='client'?'Client':'Studio'}</span><span class="sstate ${esc(s.state)}">${esc(STEP_WORDS[s.state]||'To do')}</span>${STUDIO&&!isM?stepMoreHtml(s):''}</div></li>`;
 }
@@ -1325,6 +1326,7 @@ function askChooser(){
     <div class="row2" style="justify-content:flex-end"><button type="button" class="btn ghost sm" id="askCancel">Cancel</button></div>`;
   $('askBody').querySelectorAll('.ask-k').forEach(b=>b.onclick=()=>askForm(b.dataset.kind));
   $('askCancel').onclick=askClose;
+  $('askForm').onsubmit=(e)=>e.preventDefault();   // the chooser sends nothing; only a kind's own Send does
 }
 function askForm(kind){
   const c=ASK_CTX,t=ASK_KINDS.find(x=>x[0]===kind)||ASK_KINDS[0];
@@ -1378,12 +1380,12 @@ async function askSend(kind){
       const ordered={kind:'file',deliverable_id:body.deliverable_id};if(body.summary)ordered.summary=body.summary;if(body.due_date)ordered.due_date=body.due_date;
       if(!sharedOnly)Object.keys(body).forEach(k=>delete body[k]),Object.assign(body,ordered);
     }
-    if(sharedOnly){askClose();toast('Shared. It’s in their Files'+UNSEEN_TOAST(id)+'.');openProject(id,{keepSides:true});return;}
+    if(sharedOnly){askClose();toast('Shared. It’s in their Files'+UNSEEN_TOAST(id)+'.');openProject(id,{keepSides:true,focus:'askClient'});return;}
     const r=await api('/projects/'+id+'/asks','POST',body);
     askClose();
     // item 563: a customer with no portal and no email can't see it yet, and the toast says so instead
     toast(PROJ_UNSEEN===id?'Saved for them. '+(c.who||'They')+' can’t see it until they’re invited to their portal or have an email.':'Sent. '+seesIt(c.who)+' on their Home'+(r&&r.emailed?', and an email went to them':'')+'.');
-    loadAsks(id);openProject(id,{keepSides:true});
+    openProject(id,{keepSides:true,focus:'askClient',fresh:['asks']});
   }catch(err){toast(nice(err),true);if(send.isConnected)send.disabled=false;if(err&&err.status===409)loadAsks(id);}
 }
 
@@ -1413,7 +1415,7 @@ function paintAsks(id){
   host.innerHTML=list.length?list.map(a=>{
     const wait=a.state==='waiting';
     const st=wait&&a.overdue?'Overdue':(ASK_STATE[a.state]||'Waiting');
-    const when=[a.asked_at?'Asked '+ddsDate.short(a.asked_at):'',wait&&a.due_date?'answer by '+niceDay(a.due_date):'',wait&&a.reminded_at?'reminder sent '+ddsDate.short(a.reminded_at):'',!wait&&a.answered_at?'answered '+ddsDate.short(a.answered_at):''].filter(Boolean).join(' · ');
+    const when=[a.asked_at?'Asked '+ddsDate.short(a.asked_at):'',wait&&a.due_date?'answer by '+niceDay(a.due_date):'',wait&&a.reminded_at?'Reminder sent '+ddsDate.short(a.reminded_at):'',!wait&&a.answered_at?'answered '+ddsDate.short(a.answered_at):''].filter(Boolean).join(' · ');
     const more=(a.kind==='questionnaire'||a.kind==='survey')&&Number(a.answers)>0?`<button type="button" class="linkbtn" data-sv="${esc(a.id)}">See their answers</button>`:'';
     return `<li class="ask${wait?' waiting':''}" data-ask-id="${esc(a.id)}"><span class="akind">${esc(ASK_WORD[a.kind]||'Ask')}</span><div class="amain"><span class="at">${esc(a.title||'')}</span>${when?`<span class="s">${esc(when)}</span>`:''}${a.answer?`<p class="aans">“${esc(a.answer)}”</p>`:''}${more}</div><span class="astate ${esc(a.state)}${wait&&a.overdue?' overdue':''}">${esc(st)}</span>${PROJ_UNSEEN===id&&wait?UNSEEN_TAG:''}</li>`;
   }).join(''):'<li class="empty">Nothing asked of them yet. Ask the client sends a question, a file, an OK, the website draft or the questionnaire.</li>';
@@ -1681,9 +1683,12 @@ async function openProject(id,opts){
     if($('wrapDone'))$('wrapDone').onclick=once($('wrapDone'),async()=>{await api('/projects/'+id+'/status','POST',{to:'complete'});toast('Project complete. Nothing was sent to them.');reopen();});
     if(kept)putSides(kept);   // H8: kept as they were; only a list still loading is read again
     if(!(kept&&kept.messages))loadMessages(id);
-    if(STUDIO){if(!(kept&&kept.asks))loadAsks(id);else if(ASKS_FOR===id)paintAsks(id);if(!(kept&&kept.support))loadSupport(id);if(!(kept&&kept.general))loadClientGeneral(id);}
-    // a11y: the re-render replaced whatever control had focus — land on the title
-    if(wasOpen){const t=$('dtitle');if(t)t.focus();}
+    // builder item 810: an action that changed what was asked reads that list again (opts.fresh), the rest stay
+    const fresh=new Set((opts&&opts.fresh)||[]);
+    if(STUDIO){if(!(kept&&kept.asks)||fresh.has('asks'))loadAsks(id);if(!(kept&&kept.support))loadSupport(id);if(!(kept&&kept.general))loadClientGeneral(id);}
+    // a11y: the re-render replaced whatever control had focus — land on the title, or back on the
+    // control the action started from when it says so (builder item 810: Ask the client)
+    if(wasOpen){const t=(opts&&opts.focus&&$(opts.focus))||$('dtitle');if(t)t.focus();}
   }catch(e){ $('detailInner').innerHTML='<div class="rsec"><p class="mut">'+esc(nice(e))+'</p><p style="margin-top:10px"><button class="btn ghost sm" onclick="closeProjectDetail()">← Back to projects</button></p></div>'; }
 }
 
@@ -1709,10 +1714,10 @@ async function shareFile(id){
       // shared and says so.
       if(askBox&&askBox.checked&&made&&made.data&&made.data.id){
         const body={kind:'file',deliverable_id:made.data.id};if(dueInput&&dueInput.value)body.due_date=dueInput.value;
-        try{ await api('/projects/'+id+'/asks','POST',body); toast('Shared, and their OK asked'+UNSEEN_TOAST(id)+'.'); loadAsks(id); }
+        try{ await api('/projects/'+id+'/asks','POST',body); toast('Shared, and their OK asked'+UNSEEN_TOAST(id)+'.'); }
         catch(err){ toast('Shared, but asking for their OK didn’t go through. Use Ask the client, A file to look at.',true); }
       } else toast('Shared'+UNSEEN_TOAST(id)+'.');
-      openProject(id,{keepSides:true});
+      openProject(id,{keepSides:true,fresh:['asks']});
     }catch(err){ toast(nice(err),true); if(save)save.disabled=false; } };
 }
 

@@ -51,7 +51,7 @@ test.describe('a client site’s enquiry is answered in the studio Inbox (item 5
 // ── 573: the project's task words ──
 const P1 = 'bbbbbbbb-0000-4000-8000-000000000573';
 test.describe('a project’s tasks in plain words (item 573)', () => {
-  test('To do, Waiting on the client, a date in words, and one way of writing Shared', async ({ page }) => {
+  test('Waiting on them, In progress, and a date in words (items 573, 810)', async ({ page }) => {
     await installApp(page, { api: { '/studio/customers': { data: [] }, '/support': { data: [] } } as never });
     const proj = { id: P1, name: 'Spring refresh', status: 'on_hold', client_visible: true, client_id: null, target_date: '2026-12-20' };
     await page.route((u) => /\/presence\/projects(\/|$)/.test(u.pathname), (route) => {
@@ -64,11 +64,12 @@ test.describe('a project’s tasks in plain words (item 573)', () => {
       return route.fulfill(json([]));
     });
     await page.goto(`/projects.html?project=${P1}`);
-    const logo = page.locator('#tsList .titem', { hasText: 'Send us your logo' });
-    await expect(logo.locator('.tag.action')).toHaveText('Waiting on the client');
-    await expect(logo.locator('.tag.client')).toHaveText('Shared');
-    await expect(logo.locator('.mut').first()).toContainText('To do · due Dec 5, 2026');
-    await expect(page.locator('#tsList .titem', { hasText: 'Check the menu' }).locator('.mut').first()).toContainText('In progress');
+    // builder item 810: one progress list, each step with who does it and where it stands, in plain words
+    const logo = page.locator('#stepList .step', { hasText: 'Send us your logo' });
+    await expect(logo.locator('.own')).toHaveText('Client');
+    await expect(logo.locator('.sstate')).toHaveText('Waiting on them');
+    await expect(logo.locator('.s')).toContainText('due Dec 5, 2026');
+    await expect(page.locator('#stepList .step', { hasText: 'Check the menu' }).locator('.sstate')).toHaveText('In progress');
     await expect(page.locator('.rec-sub .pill')).toHaveText('On hold');
   });
 });

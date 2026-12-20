@@ -88,11 +88,13 @@ const API = {
   '/projects/p1/report': P1_REPORT,
   '/projects/p1/messages': { data: [] },
   '/projects/p1/surveys': { data: [] },
+  '/projects/p1/asks': { data: [] },   // builder item 810: what was asked, as one list
   '/projects/p1/client-messages': { data: [], customer: { name: 'Acme Bakery' } },
   '/projects/p2': P2_DETAIL,
   '/projects/p2/report': P2_REPORT,
   '/projects/p2/messages': { data: [] },
   '/projects/p2/surveys': { data: [] },
+  '/projects/p2/asks': { data: [] },
   '/projects/p2/client-messages': { data: [], customer: { name: 'Beta Salon' } },
   // NOTE: p3 has NO /report fixture on purpose — its Progress/Open approvals
   // cells must degrade to "—" (no fake numbers). Tests that pin the degradation
@@ -103,6 +105,7 @@ const API = {
   '/projects/p9/report': P9_REPORT,
   '/projects/p9/messages': { data: [] },
   '/projects/p9/surveys': { data: [] },
+  '/projects/p9/asks': { data: [] },
   '/projects/p9/client-messages': { data: [], customer: null },
   '/support': { data: [] },
   // the saves these tests make, answered as the server answers them (builder item 212)
@@ -110,6 +113,8 @@ const API = {
   'POST /approvals/a1/decide': (sent: { decision?: string }) => ({ data: { status: sent?.decision === 'approve' ? 'approved' : (sent?.decision || 'approved') } }),
   'POST /support/sr1/messages': (sent: { body?: string }) => ({ data: { id: 'srm-new', request_id: 'sr1', body: sent?.body || '', author_kind: 'client', created_at: '2026-07-15T01:00:00Z' } }),
   'POST /projects/p1/approvals': (sent: Record<string, unknown>) => ({ data: { id: 'ap-new', project_id: 'p1', subject_type: 'custom', subject_id: null, summary: '', content_hash: 'h', requested_by: 'owner@example.com', requested_by_kind: 'client', decided_at: null, client_visible: true, due_date: null, last_reminded_at: null, ...sent, status: 'pending' } }),
+  // builder item 810: Ask the client's one door, answered as routes/project_delivery.ts handleProjectAsks answers
+  'POST /projects/p1/asks': (sent: Record<string, unknown>) => ({ data: { kind: sent.kind, id: 'ask-new', title: String(sent.title || sent.question || '') }, emailed: true }),
 };
 
 // ── The studio's ten standard delivery steps ────────────────────────────────
@@ -420,7 +425,7 @@ test.describe('Projects list view', () => {
 });
 
 test.describe('Project record page', () => {
-  test('breadcrumb + highlights panel + milestones-as-Path (single current step)', async ({ page }) => {
+  test('breadcrumb + highlights panel + the one progress list, its milestones in it (builder item 810)', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p1');
     // breadcrumb: Projects › name
@@ -431,25 +436,21 @@ test.describe('Project record page', () => {
     const hl = page.locator('.hl-panel');
     await expect(hl).toContainText('Acme Bakery');
     await expect(hl).toContainText('Aug 1, 2026');   // dates read as words (Oct 2026 experience review)
-    await expect(hl).toContainText('50%');
-    await expect(hl).toContainText('3/6 tasks');
+    await expect(hl).toContainText('40%');            // the one list's own count: 2 of its 5 steps
+    await expect(hl).toContainText('2/5 steps');
     await expect(hl).toContainText('2 approvals');
     await expect(hl).toContainText('4 shared');
-    // the Path IS the milestones, in order: done ✓ → current (ONE aria-current) → future
-    const steps = page.locator('ol.path .pstep');
-    await expect(steps).toHaveCount(3);
-    await expect(steps.nth(0)).toHaveClass(/done/);
-    await expect(steps.nth(0)).toContainText('✓ Kickoff');
-    await expect(steps.nth(1)).toHaveClass(/current/);
-    await expect(steps.nth(1)).toHaveText('Design');
-    await expect(steps.nth(2)).toHaveClass(/todo/);
-    await expect(page.locator('[aria-current="step"]')).toHaveCount(1);
-    await expect(page.locator('[aria-current="step"]')).toHaveText('Design');
-    // the Path action targets the CURRENT milestone via the existing PATCH
-    await expect(page.locator('#msComplete')).toHaveAttribute('data-ms', 'm2');
+    // builder item 810: no Path and no Milestones card; the three milestones (none with steps of its
+    // own) are steps in the one list, beside the tasks, each with who does it and where it stands
+    await expect(page.locator('ol.path, .pathcard, #msList, #msComplete')).toHaveCount(0);
+    const rows = page.locator('#stepList .step');
+    await expect(rows.locator('.st')).toHaveText(['Kickoff', 'Design', 'Build', 'Collect content', 'Wireframes']);
+    await expect(rows.locator('.sstate')).toHaveText(['Done', 'To do', 'To do', 'Waiting on them', 'Done']);
+    await expect(page.locator('[data-mdone="m1"]')).toBeChecked();
+    // a milestone's tick is the existing milestone PATCH
     const [req] = await Promise.all([
       page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/projects/p1/milestones/m2')),
-      page.locator('#msComplete').click(),
+      page.locator('[data-mdone="m2"]').check(),
     ]);
     expect(req.postData()).toContain('"status":"complete"');
   });
@@ -457,14 +458,17 @@ test.describe('Project record page', () => {
   test('tasks render as a checkbox list with tags; the toggle round-trips (PATCH done → refetch → focus restored)', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p1');
-    await expect(page.locator('#tsList .titem')).toHaveCount(2);
-    // visibility tags survive the redesign
-    await expect(page.locator('#tsList .tag.client')).toHaveText('Shared');
-    await expect(page.locator('#tsList .tag.action')).toHaveText('Waiting on the client');   // builder item 573
+    await expect(page.locator('#stepList [data-tdone]')).toHaveCount(2);
+    // builder item 810: who does each step: the client's own reads Client, and Waiting on them while open
+    const collect = page.locator('#stepList .step', { hasText: 'Collect content' });
+    await expect(collect.locator('.own')).toHaveText('Client');
+    await expect(collect.locator('.sstate')).toHaveText('Waiting on them');
+    await expect(page.locator('#stepList .step', { hasText: 'Wireframes' }).locator('.own')).toHaveText('Studio');
     // done task: checked + struck; open task: unchecked
     await expect(page.locator('[data-tdone="t2"]')).toBeChecked();
     await expect(page.locator('[data-tdone="t1"]')).not.toBeChecked();
-    // the other ladder moves stay reachable (todo → in progress / blocked)
+    // the other ladder moves stay reachable (todo → in progress / blocked), under the row's ⋯
+    await collect.locator('.smore summary').click();
     await expect(page.locator('[data-task="t1"][data-to="in_progress"]')).toBeVisible();
     await expect(page.locator('[data-task="t1"][data-to="blocked"]')).toBeVisible();
     // the round-trip is REAL: the PATCH flips the fixture, the refetch serves
@@ -484,7 +488,7 @@ test.describe('Project record page', () => {
     expect(req.postData()).toContain('"status":"done"');
     await expect(page.locator('#dtitle')).toBeFocused();
     await expect(page.locator('[data-tdone="t1"]')).toBeChecked();
-    await expect(page.locator('#tsList .titem').filter({ hasText: 'Collect content' }).locator('.t')).toHaveClass(/donetext/);
+    await expect(page.locator('#stepList .step').filter({ hasText: 'Collect content' }).locator('.st')).toHaveClass(/donetext/);
   });
 
   // ── the operator's side of "the client can't tick their own steps" ──────────
@@ -495,16 +499,16 @@ test.describe('Project record page', () => {
   // away the only tick that remained.
   test('the studio can tick every one of the ten checklist steps — including the three the client can’t', async ({ page }) => {
     const STEPS = CHECKLIST_STEPS;
-    const detail = { data: { ...P1_DETAIL.data, tasks: STEPS.map(([key, title, act], i) => ({
+    const detail = { data: { ...P1_DETAIL.data, milestones: [], tasks: STEPS.map(([key, title, act], i) => ({
       id: `ck${i}`, title, status: 'todo', client_visible: act, client_action_required: act,
       source: `checklist:${key}`, sort_order: i * 10, derived: { overdue: false },
     })) } };
     await installApp(page, { api: { ...API, '/projects/p1': detail } });
     await page.goto('/projects.html?project=p1');
-    await expect(page.locator('#tsList .titem')).toHaveCount(10);
+    await expect(page.locator('#stepList .step')).toHaveCount(10);
     // every step is tickable from here — no source ever gates the studio's own door
-    await expect(page.locator('#tsList [data-tdone]')).toHaveCount(10);
-    for (const box of await page.locator('#tsList [data-tdone]').all()) {
+    await expect(page.locator('#stepList [data-tdone]')).toHaveCount(10);
+    for (const box of await page.locator('#stepList [data-tdone]').all()) {
       await expect(box).toBeEnabled();
       await expect(box).not.toBeChecked();
     }
@@ -594,36 +598,37 @@ test.describe('Project record page', () => {
     await expect(page.locator('.rec-sub .pill')).toHaveClass(/on_hold/);
   });
 
-  test('no milestones → NO Path; friendly empty states throughout', async ({ page }) => {
+  test('no milestones → NO Path; friendly empty states throughout (builder item 810: one list)', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p9');
     await expect(page.locator('#dtitle')).toHaveText('Bare project');
     // the Path never renders for a project without milestones (no false chevrons)
     await expect(page.locator('.pathcard')).toHaveCount(0);
     await expect(page.locator('[aria-current="step"]')).toHaveCount(0);
-    // friendly empty states
-    await expect(page.locator('#msList')).toContainText('No milestones yet — map the journey');
-    await expect(page.locator('#tsList')).toContainText('No tasks yet — add the first one');
-    await expect(page.locator('#apList')).toContainText('Nothing waiting on an approval');
-    await expect(page.locator('#svList')).toContainText('No surveys yet —');
-    await expect(page.locator('#svList .linkbtn')).toContainText('send a check-in →');
+    // friendly empty states (builder item 810: one progress list, one list of what was asked)
+    await expect(page.locator('#stepList')).toContainText('No steps yet — add the first one');
+    await expect(page.locator('#askList')).toContainText('Nothing asked of them yet');
+    await expect(page.locator('#msList, #tsList, #apList, #svList')).toHaveCount(0);
     await expect(page.locator('#dlList')).toContainText('No files yet');
+    // an internal project has no client to ask
+    await expect(page.locator('#askClient')).toHaveCount(0);
     await expect(page.locator('#supList')).toContainText('No support requests for this project.');
     // internal project (no customer) reads honestly in the highlights
     await expect(page.locator('.hl-panel')).toContainText('Internal');
   });
 
-  test('a COMPLETE project: terminal chip, no false current step, complete-status ladder actions', async ({ page }) => {
+  test('a COMPLETE project: Wrap up in place of the terminal chip, no false open step, complete-status ladder actions', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p2');
     await expect(page.locator('#dtitle')).toHaveText('Beta brand refresh');
     await expect(page.locator('.rec-sub .pill')).toHaveText('Complete');
-    // every milestone done → the terminal chip, and NO step claims to be current
-    await expect(page.locator('.terminal-chip.won')).toHaveText('All milestones complete ✓');
+    // builder item 810: every step done → the Wrap up card; the project is complete already, so no
+    // "Mark the project complete", and NO step claims to be open
+    await expect(page.locator('#wrapCard h3')).toHaveText('Every step is done. Wrap up');
+    await expect(page.locator('#wrapDone')).toHaveCount(0);
+    await expect(page.locator('#stepList .step.done')).toHaveCount(2);
+    await expect(page.locator('#stepList .step:not(.done)')).toHaveCount(0);
     await expect(page.locator('[aria-current="step"]')).toHaveCount(0);
-    await expect(page.locator('.pstep.current')).toHaveCount(0);
-    await expect(page.locator('#msComplete')).toHaveCount(0);
-    await expect(page.locator('ol.path .pstep.done')).toHaveCount(2);
     // the complete-status ladder: only active / archived remain reachable
     await page.locator('#statusBtn').click();
     const items = page.locator('#statusMenu [role="menuitem"]');
@@ -644,13 +649,10 @@ test.describe('Project record page', () => {
     // …and sees NONE of the studio's write controls
     await expect(page.locator('#statusBtn')).toHaveCount(0);
     await expect(page.locator('#renameProj')).toHaveCount(0);
-    await expect(page.locator('#quickTask')).toHaveCount(0);
-    await expect(page.locator('#addTask')).toHaveCount(0);
-    await expect(page.locator('#addMs')).toHaveCount(0);
+    await expect(page.locator('#askClient')).toHaveCount(0);
+    await expect(page.locator('#addStepBtn')).toHaveCount(0);
     await expect(page.locator('#addFile')).toHaveCount(0);
-    await expect(page.locator('#addAppr')).toHaveCount(0);
-    await expect(page.locator('#addSurvey')).toHaveCount(0);
-    await expect(page.locator('#msComplete')).toHaveCount(0);
+    await expect(page.locator('#stepList input[type="checkbox"]')).toHaveCount(0);   // the client reads the steps; the studio ticks them
     // the approval decision POSTs the existing decide route with the shown hash
     const [req] = await Promise.all([
       page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/approvals/a1/decide')),
@@ -713,7 +715,7 @@ test.describe('Projects accessibility', () => {
   test('no serious/critical axe violations on the record page (Status menu open)', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p1');
-    await expect(page.locator('ol.path .pstep')).toHaveCount(3);
+    await expect(page.locator('#stepList .step')).toHaveCount(5);
     await page.waitForLoadState('networkidle');
     // scan with the popup OPEN — a closed popup is display:none and invisible to axe
     await page.locator('#statusBtn').click();
@@ -866,7 +868,7 @@ test.describe('Project record — the standard-step picker', () => {
     await expect(page.locator('#dtitle')).toContainText('Larkspur');
     // the honest, useless number this whole feature exists to move
     await expect(page.locator('.hl-panel')).toContainText('0%');
-    await expect(page.locator('#tsList')).toContainText('No tasks yet');
+    await expect(page.locator('#stepList')).toContainText('No steps yet');
     // the affordance is unmissable, and only offered because NONE are present
     const nudge = page.locator('.stepnudge');
     await expect(nudge).toBeVisible();
@@ -877,15 +879,16 @@ test.describe('Project record — the standard-step picker', () => {
     ]);
     expect(req.postDataJSON()).toEqual({ all: true });
     // the record repaints from the server — no manual reload
-    await expect(page.locator('#tsList .titem')).toHaveCount(10);
+    await expect(page.locator('#stepList .step')).toHaveCount(10);
     // 2 of 10 done, because the signed contract and the paid deposit were ALREADY
     // true: 20%, not a fresh zero
     await expect(page.locator('.hl-panel')).toContainText('20%');
-    await expect(page.locator('.hl-panel')).toContainText('2/10 tasks');
-    await expect(page.locator('#tsList [data-tdone]:checked')).toHaveCount(2);
-    // …and now there is nothing left to add: no nudge, no picker button
+    await expect(page.locator('.hl-panel')).toContainText('2/10 steps');
+    await expect(page.locator('#stepList [data-tdone]:checked')).toHaveCount(2);
+    // …and now there is nothing left to add: no nudge, and + Add a step offers no standard steps
     await expect(page.locator('.stepnudge')).toHaveCount(0);
-    await expect(page.locator('#addStep')).toHaveCount(0);
+    await page.locator('#addStepBtn').click();
+    await expect(page.locator('#sfStandard')).toHaveCount(0);
   });
 
   test('the picker lists all ten, disables the ones already here, and adds several at once', async ({ page }) => {
@@ -893,9 +896,11 @@ test.describe('Project record — the standard-step picker', () => {
     installChecklistProject(page, { held: ['deposit_paid'] });
     await page.goto('/projects.html?project=p7');
     await expect(page.locator('#dtitle')).toContainText('Larkspur');
-    // one step present → no "add all" nudge, but the picker is offered
+    // one step present → no "add all" nudge, but the picker is offered under + Add a step
     await expect(page.locator('.stepnudge')).toHaveCount(0);
-    await page.locator('#addStep').click();
+    await page.locator('#addStepBtn').click();
+    await expect(page.locator('#sfStandard')).toHaveText('Or pick from the 9 standard steps');
+    await page.locator('#sfStandard').click();
     const rows = page.locator('.steppick .sp-row');
     await expect(rows).toHaveCount(10);
     // the step the project already holds is SHOWN, disabled, with the reason —
@@ -918,10 +923,11 @@ test.describe('Project record — the standard-step picker', () => {
     ]);
     // KEYS, never titles: the server builds the row from lib/project_checklist.ts
     expect(req.postDataJSON()).toEqual({ keys: ['draft_shared', 'site_live'] });
-    await expect(page.locator('#tsList .titem')).toHaveCount(3);
-    await expect(page.locator('.hl-panel')).toContainText('0/3 tasks');
+    await expect(page.locator('#stepList .step')).toHaveCount(3);
+    await expect(page.locator('.hl-panel')).toContainText('0/3 steps');
     // re-opening the picker no longer offers what we just added
-    await page.locator('#addStep').click();
+    await page.locator('#addStepBtn').click();
+    await page.locator('#sfStandard').click();
     await expect(page.locator('.steppick .sp-row.has')).toHaveCount(3);
     await expect(page.locator('.steppick input[data-step="site_live"]')).toBeDisabled();
     // select-all-remaining takes the rest in one go
@@ -932,8 +938,9 @@ test.describe('Project record — the standard-step picker', () => {
       page.locator('#spAdd').click(),
     ]);
     expect((req2.postDataJSON() as { keys: string[] }).keys).toHaveLength(7);
-    await expect(page.locator('#tsList .titem')).toHaveCount(10);
-    await expect(page.locator('#addStep')).toHaveCount(0);   // nothing left to offer
+    await expect(page.locator('#stepList .step')).toHaveCount(10);
+    await page.locator('#addStepBtn').click();
+    await expect(page.locator('#sfStandard')).toHaveCount(0);   // nothing left to offer
   });
 
   test('ticking a picked step moves the computed percentage — no reload', async ({ page }) => {
@@ -941,12 +948,12 @@ test.describe('Project record — the standard-step picker', () => {
     installChecklistProject(page, { held: ['draft_shared', 'revisions', 'handover', 'client_review'] });
     await page.goto('/projects.html?project=p7');
     await expect(page.locator('.hl-panel')).toContainText('0%');
-    await expect(page.locator('.hl-panel')).toContainText('0/4 tasks');
+    await expect(page.locator('.hl-panel')).toContainText('0/4 steps');
     await page.locator('[data-tdone="ck-draft_shared"]').check();
     await expect(page.locator('.hl-panel')).toContainText('25%');
-    await expect(page.locator('.hl-panel')).toContainText('1/4 tasks');
-    // the Tasks card's own counter moves with it
-    await expect(page.locator('.rsec h3', { hasText: 'Tasks' }).locator('.n')).toHaveText('1/4');
+    await expect(page.locator('.hl-panel')).toContainText('1/4 steps');
+    // the Progress card's own counter moves with it
+    await expect(page.locator('#progressCard h3 .n')).toHaveText('1 of 4 done');
     // a CLIENT-facing step is Eric's to tick too (operator-verified, never theirs)
     await page.locator('[data-tdone="ck-client_review"]').check();
     await expect(page.locator('.hl-panel')).toContainText('50%');
@@ -955,26 +962,27 @@ test.describe('Project record — the standard-step picker', () => {
     await expect(page.locator('.hl-panel')).toContainText('25%');
   });
 
-  test('free-text tasks are untouched — no source, no keys, still the plain form', async ({ page }) => {
+  test('free-text steps are untouched — no source, no keys, the plain + Add a step form (builder item 810)', async ({ page }) => {
     await installApp(page, { api: API });
     installChecklistProject(page, { held: ['handover'] });
     await page.goto('/projects.html?project=p7');
-    await page.locator('#addTask').click();
-    await page.locator('#mf-title').fill('Call the printer');
-    await page.locator('#mf-client_action_required').check();
+    await page.locator('#addStepBtn').click();
+    await page.locator('#sf-title').fill('Call the printer');
+    await page.locator('#sf-who-client').check();
     const [req] = await Promise.all([
       page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p7/tasks')),
-      page.locator('#tsForm form button[type="submit"]').click(),
+      page.locator('#sfAdd').click(),
     ]);
     // the EXACT free-text shape — no `source`, no keys, nothing checklist-shaped
     expect(req.postDataJSON()).toEqual({ title: 'Call the printer', client_action_required: true });
     // the picker and the free-text form share ONE host, so only one is ever open
-    await page.locator('#addStep').click();
-    await expect(page.locator('#tsForm form.steppick')).toHaveCount(1);
-    await expect(page.locator('#tsForm #mf-title')).toHaveCount(0);
-    await page.locator('#addTask').click();
-    await expect(page.locator('#tsForm form.steppick')).toHaveCount(0);
-    await expect(page.locator('#tsForm #mf-title')).toHaveCount(1);
+    await page.locator('#addStepBtn').click();
+    await page.locator('#sfStandard').click();
+    await expect(page.locator('#stepForm form.steppick')).toHaveCount(1);
+    await expect(page.locator('#stepForm #sf-title')).toHaveCount(0);
+    await page.locator('#addStepBtn').click();
+    await expect(page.locator('#stepForm form.steppick')).toHaveCount(0);
+    await expect(page.locator('#stepForm #sf-title')).toHaveCount(1);
   });
 
   test('a race is answered honestly: a 409 refreshes the card instead of claiming a save', async ({ page }) => {
@@ -989,14 +997,15 @@ test.describe('Project record — the standard-step picker', () => {
     await page.locator('#addAllSteps').click();
     await expect(page.locator('.dds-toast, #toast, [role="status"]').filter({ hasText: 'just added somewhere else' }).first()).toBeVisible();
     // and the card is re-read rather than left showing an invented success
-    await expect(page.locator('#tsList')).toContainText('No tasks yet');
+    await expect(page.locator('#stepList')).toContainText('No steps yet');
   });
 
   test('the picker fits a phone and stays keyboard-reachable (no horizontal overflow)', async ({ page }) => {
     await installApp(page, { api: API });
     installChecklistProject(page, { held: ['deposit_paid'] });
     await page.goto('/projects.html?project=p7');
-    await page.locator('#addStep').click();
+    await page.locator('#addStepBtn').click();
+    await page.locator('#sfStandard').click();
     await expect(page.locator('.steppick')).toBeVisible();
     // the page must never scroll sideways because of the picker
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -1014,7 +1023,8 @@ test.describe('Project record — the standard-step picker', () => {
     await installApp(page, { api: API });
     installChecklistProject(page, { held: ['deposit_paid'] });
     await page.goto('/projects.html?project=p7');
-    await page.locator('#addStep').click();
+    await page.locator('#addStepBtn').click();
+    await page.locator('#sfStandard').click();
     await expect(page.locator('.steppick')).toBeVisible();
     const r = await new AxeBuilder({ page }).analyze();
     const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
@@ -1101,46 +1111,51 @@ test.describe('Project record — approval per deliverable (audit change 8)', ()
     return detail;
   };
 
-  test('"Ask them to approve" on a shared file posts a deliverable approval: the file id, its title, the date', async ({ page }) => {
+  // builder item 810: a file's OK is asked through Ask the client ("A file to look at", one already shared)
+  // or with + Share's "Needs their OK"; the file's own row keeps its chip. The one door is POST /asks.
+  const askFile = async (page: import('@playwright/test').Page) => {
+    await page.locator('#askClient').click();
+    await page.locator('#askDlg [data-kind="file"]').click();
+    await page.locator('#ask-fwhich-old').check();
+  };
+  test('A file to look at, one already shared: the OK goes through the one door, bound to the file, with the date', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p1');
     const row = page.locator('#dlList .item').filter({ hasText: 'Homepage mock' });
-    await expect(row.locator('[data-ask="d1"]')).toHaveText('Ask them to approve');
     await expect(row.locator('.tag.ap')).toHaveCount(0);   // no approval binds it yet (a1 is project-level)
-    await row.locator('[data-ask="d1"]').click();
-    // the form is prefilled with the file's title; the date is optional
-    await expect(page.locator('#dlForm #mf-title')).toHaveValue('Homepage mock');
-    await page.locator('#dlForm #mf-summary').fill('The hero and the menu — the rest is placeholder.');
-    await page.locator('#dlForm #mf-due_date').fill('2026-10-30');
+    await expect(page.locator('[data-ask]')).toHaveCount(0);   // no per-file ask button any more
+    await askFile(page);
+    await expect(page.locator('#ask-fpick option')).toHaveText(['Homepage mock']);
+    await page.locator('#ask-details').fill('The hero and the menu — the rest is placeholder.');
+    await page.locator('#ask-due').fill('2026-10-30');
     const [req] = await Promise.all([
-      page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/approvals')),
-      page.locator('#dlForm button[type="submit"]').click(),
+      page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/asks')),
+      page.locator('#askSend').click(),
     ]);
-    expect(req.postDataJSON()).toEqual({ subject_type: 'deliverable', subject_id: 'd1', title: 'Homepage mock', summary: 'The hero and the menu — the rest is placeholder.', due_date: '2026-10-30' });
+    expect(req.postDataJSON()).toEqual({ kind: 'file', deliverable_id: 'd1', summary: 'The hero and the menu — the rest is placeholder.', due_date: '2026-10-30' });
   });
 
-  test('no date → the POST carries no due_date (undated approvals are never reminded)', async ({ page }) => {
+  test('no date → the ask carries no due_date (undated asks are never reminded)', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p1');
-    await page.locator('[data-ask="d1"]').click();
+    await askFile(page);
     const [req] = await Promise.all([
-      page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/approvals')),
-      page.locator('#dlForm button[type="submit"]').click(),
+      page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/asks')),
+      page.locator('#askSend').click(),
     ]);
-    expect(req.postDataJSON()).toEqual({ subject_type: 'deliverable', subject_id: 'd1', title: 'Homepage mock' });
+    expect(req.postDataJSON()).toEqual({ kind: 'file', deliverable_id: 'd1' });
   });
 
-  test('a PENDING approval on the file: "Awaiting approval · due …" chip, no ask button; the Approvals card shows the date', async ({ page }) => {
+  test('a PENDING approval on the file: "Awaiting approval · due …" chip, and the file isn\'t offered to ask about twice', async ({ page }) => {
     await installApp(page, { api: { ...API, '/projects/p1': withApproval('pending') } });
     await page.goto('/projects.html?project=p1');
     const row = page.locator('#dlList .item').filter({ hasText: 'Homepage mock' });
     await expect(row.locator('.tag.ap.awaiting')).toHaveText(`Awaiting approval · due ${DUE_LABEL}`);
     await expect(row.locator('.tag.ap.awaiting')).not.toHaveClass(/overdue/);
-    await expect(row.locator('[data-ask]')).toHaveCount(0);
     await expect(row.locator('[data-dl="d1"]')).toBeVisible();   // Download stays
-    await expect(page.locator('#apList .item').filter({ hasText: 'Homepage mock' })).toContainText(`due ${DUE_LABEL}`);
-    await expect(page.locator('#apList .item').filter({ hasText: 'Homepage mock' }).locator('.tag.overdue')).toHaveCount(0);
-    await expect(page.locator('#apList .item').filter({ hasText: 'Homepage design' })).not.toContainText('due');
+    await page.locator('#askClient').click();
+    await page.locator('#askDlg [data-kind="file"]').click();
+    await expect(page.locator('#ask-fwhich-old')).toHaveCount(0);   // its only shared file is waiting already
   });
 
   test('decided approvals: "Approved" / "Changes requested" chips, and the studio may ask again', async ({ page }) => {
@@ -1148,31 +1163,29 @@ test.describe('Project record — approval per deliverable (audit change 8)', ()
     await page.goto('/projects.html?project=p1');
     const row = page.locator('#dlList .item').filter({ hasText: 'Homepage mock' });
     await expect(row.locator('.tag.ap.approved')).toHaveText('Approved');
-    await expect(row.locator('[data-ask="d1"]')).toBeVisible();
+    await askFile(page);
+    await expect(page.locator('#ask-fpick option')).toHaveText(['Homepage mock']);
+    await page.keyboard.press('Escape');
     await page.route((u) => u.pathname.endsWith('/presence/projects/p1'), (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withApproval('changes_requested')) }));
     await page.reload();
     await expect(row.locator('.tag.ap.changes')).toHaveText('Changes requested');
-    await expect(row.locator('[data-ask="d1"]')).toBeVisible();
+    await askFile(page);
+    await expect(page.locator('#ask-fpick option')).toHaveText(['Homepage mock']);
   });
 
-  test('a PAST-DUE pending approval is honest: "Overdue · due …" on the file row, an overdue tag on the Approvals card — decided ones never', async ({ page }) => {
+  test('a PAST-DUE pending approval is honest: "Overdue · due …" on the file row — a decided one never', async ({ page }) => {
     await installApp(page, { api: { ...API, '/projects/p1': withApproval('pending', PAST) } });
     await page.goto('/projects.html?project=p1');
     const row = page.locator('#dlList .item').filter({ hasText: 'Homepage mock' });
     await expect(row.locator('.tag.ap.awaiting')).toHaveText(`Overdue · due ${PAST_LABEL}`);
     await expect(row.locator('.tag.ap.awaiting')).toHaveClass(/overdue/);
-    await expect(row.locator('[data-ask]')).toHaveCount(0);   // still pending — the studio does not ask twice
-    const card = page.locator('#apList .item').filter({ hasText: 'Homepage mock' });
-    await expect(card.locator('.tag.overdue')).toHaveText('overdue');
-    await expect(card).toContainText(`due ${PAST_LABEL}`);
-    await expect(page.locator('#apList .item').filter({ hasText: 'Homepage design' }).locator('.tag.overdue')).toHaveCount(0);   // undated → never overdue
     // the same date on an APPROVED one is history, not a late answer
     await page.route((u) => u.pathname.endsWith('/presence/projects/p1'), (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withApproval('approved', PAST)) }));
     await page.reload();
     await expect(row.locator('.tag.ap.approved')).toHaveText('Approved');
-    await expect(page.locator('#apList .tag.overdue')).toHaveCount(0);
+    await expect(page.locator('#dlList .tag.overdue')).toHaveCount(0);
   });
 
   test('an undated pending approval reads "Awaiting approval" with no date', async ({ page }) => {
@@ -1181,7 +1194,7 @@ test.describe('Project record — approval per deliverable (audit change 8)', ()
     await expect(page.locator('#dlList .tag.ap.awaiting')).toHaveText('Awaiting approval');
   });
 
-  test('"+ Share" with "Ask them to approve it" ticked: the approval POST rides right behind the share, bound to the NEW file', async ({ page }) => {
+  test('"+ Share" with "Needs their OK" ticked: the ask rides right behind the share, bound to the NEW file (builder item 810)', async ({ page }) => {
     await installApp(page, { api: API });
     await page.route('**/functions/v1/presence/projects/p1/deliverables/upload-url', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { media_id: 'm-new', upload_url: 'https://storage.example/up/1', storage_path: 'sites/s/m-new' } }) }));
@@ -1194,14 +1207,14 @@ test.describe('Project record — approval per deliverable (audit change 8)', ()
     await page.locator('#dlForm #mf-ask').check();
     await page.locator('#dlForm #mf-due_date').fill('2026-11-02');
     const share = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/deliverables'));
-    const ask = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/approvals'));
+    const ask = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/asks'));
     await page.locator('#dlForm button[type="submit"]').click();
     expect((await share).postDataJSON()).toEqual({ media_id: 'm-new', title: 'Team photos.png', status: 'shared' });
-    expect((await ask).postDataJSON()).toEqual({ subject_type: 'deliverable', subject_id: 'nd1', title: 'Team photos.png', due_date: '2026-11-02' });
-    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'File shared — approval requested' }).first()).toBeVisible();
+    expect((await ask).postDataJSON()).toEqual({ kind: 'file', deliverable_id: 'nd1', due_date: '2026-11-02' });
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Shared, and their OK asked' }).first()).toBeVisible();
   });
 
-  test('"+ Share" with the box unticked shares only — no approval POST', async ({ page }) => {
+  test('"+ Share" with the box unticked shares only — no ask', async ({ page }) => {
     await installApp(page, { api: API });
     await page.route('**/functions/v1/presence/projects/p1/deliverables/upload-url', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { media_id: 'm-new', upload_url: 'https://storage.example/up/1' } }) }));
@@ -1209,29 +1222,30 @@ test.describe('Project record — approval per deliverable (audit change 8)', ()
     await page.route('**/functions/v1/presence/projects/p1/deliverables', (route) =>
       route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'nd1' } }) }));
     let asks = 0;
-    await page.route('**/functions/v1/presence/projects/p1/approvals', (route) => { asks++; return route.fulfill({ status: 201, contentType: 'application/json', body: '{"data":{}}' }); });
+    await page.route('**/functions/v1/presence/projects/p1/asks', (route) => { if (route.request().method() === 'POST') { asks++; return route.fulfill({ status: 201, contentType: 'application/json', body: '{"data":{}}' }); } return route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":[]}' }); });
     await page.goto('/projects.html?project=p1');
     await page.locator('#addFile').click();
     await page.locator('#dlForm #mf-file').setInputFiles({ name: 'Team photos.png', mimeType: 'image/png', buffer: Buffer.from('png-bytes') });
     const share = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/deliverables'));
     await page.locator('#dlForm button[type="submit"]').click();
     await share;
-    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'File shared' }).first()).toBeVisible();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Shared' }).first()).toBeVisible();
     await expect(page.locator('#dtitle')).toHaveText('Acme website build');   // the record re-opened
     expect(asks).toBe(0);
   });
 
-  test('"+ Request" (project-level) stays as it was, plus the optional date', async ({ page }) => {
+  test('An OK on something (the old + Request): through the one door, with the optional date', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/projects.html?project=p1');
-    await page.locator('#addAppr').click();
-    await page.locator('#apForm #mf-title').fill('Sign off the sitemap');
-    await page.locator('#apForm #mf-due_date').fill('2026-10-28');
+    await page.locator('#askClient').click();
+    await page.locator('#askDlg [data-kind="ok"]').click();
+    await page.locator('#ask-title').fill('Sign off the sitemap');
+    await page.locator('#ask-due').fill('2026-10-28');
     const [req] = await Promise.all([
-      page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/approvals')),
-      page.locator('#apForm button[type="submit"]').click(),
+      page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/projects/p1/asks')),
+      page.locator('#askSend').click(),
     ]);
-    expect(req.postDataJSON()).toEqual({ subject_type: 'project', subject_id: 'p1', title: 'Sign off the sitemap', summary: '', due_date: '2026-10-28' });
+    expect(req.postDataJSON()).toEqual({ kind: 'ok', title: 'Sign off the sitemap', due_date: '2026-10-28' });
   });
 
   test('client persona: no ask button, but the chip still reads', async ({ page }) => {
@@ -1240,6 +1254,6 @@ test.describe('Project record — approval per deliverable (audit change 8)', ()
     await installApp(page, { api: { ...API, '/projects': { ...LIST, is_studio_view: false }, '/projects/p1': detail } });
     await page.goto('/projects.html?project=p1');
     await expect(page.locator('#dlList .tag.ap.awaiting')).toHaveText(`Awaiting approval · due ${DUE_LABEL}`);
-    await expect(page.locator('[data-ask]')).toHaveCount(0);
+    await expect(page.locator('[data-ask], #askClient')).toHaveCount(0);
   });
 });

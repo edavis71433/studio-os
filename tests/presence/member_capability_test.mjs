@@ -234,6 +234,7 @@ const DECIDED = {
     'POST /preview/section', 'POST /preview/share-link', 'POST /projects', 'POST /projects/:id/approvals', 'POST /projects/:id/checklist',
     'POST /projects/:id/deliverables', 'POST /projects/:id/deliverables/upload-url', 'POST /projects/:id/milestones',
     'POST /projects/:id/status', 'POST /projects/:id/surveys', 'POST /projects/:id/tasks',
+    'POST /projects/:id/asks', 'POST /projects/:id/wrap/review',   // builder item 810: Ask the client's one door; Wrap up's review ask (the same email as POST /reviews/request)
     'POST /publishes/:id/label', 'POST /publishes/checkpoints', 'POST /publishes/checkpoints/:id/restore',
     'PUT /publishes/stars',   // builder item 158: starring a version is edit, as naming one is
     'POST /page-locks',   // builder items 48 and 120: a page's password, as editing the page's settings is
@@ -620,6 +621,7 @@ const WRITE_HANDLERS = [
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)
   'handleStripeConnect', 'handleStripeRefresh', 'handleStripeDisconnect',   // builder item 312: POST /bookings/stripe/(connect|refresh|disconnect) (open: the route keeps connect and disconnect to the owner)
+  'handleProjectAsks', 'handleProjectWrapReview',   // builder item 810: POST /projects/:id/asks and /wrap/review (comment, like the project writes and the review ask)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');

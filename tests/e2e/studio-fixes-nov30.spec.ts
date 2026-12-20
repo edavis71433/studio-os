@@ -136,6 +136,11 @@ async function project(page: Page, portal: { state: string; email: string }) {
     if (path === '/projects/progress') return route.fulfill(json({}));
     if (path === `/projects/${P1}/report`) return route.fulfill(json({ summary: { progress: { done: 0, total: 2, pct: 0 }, pending_approvals: 1, shared_files: 1 } }));
     if (path === `/projects/${P1}/surveys`) return route.fulfill(json([{ id: 'sv1', title: 'How are we doing?', status: 'active' }]));
+    // builder item 810: what was asked, as one list
+    if (path === `/projects/${P1}/asks`) return route.fulfill(json([
+      { id: 'a1', kind: 'file', title: 'Homepage draft', state: 'waiting', overdue: false, due_date: null, asked_at: '2026-11-29T18:00:00Z', answered_at: null, answer: '', file_id: 'd1' },
+      { id: 'sv1', kind: 'survey', title: 'How are we doing?', state: 'waiting', overdue: false, due_date: null, asked_at: '2026-11-28T18:00:00Z', answered_at: null, answer: '', answers: 0 },
+    ]));
     if (path === `/projects/${P1}`) return route.fulfill(json({ project: proj, is_studio_view: true, milestones: [],
       tasks: [{ id: 't1', title: 'Send us your logo', status: 'todo', client_visible: true, client_action_required: true, due_date: '2026-12-05', derived: {} }, { id: 't2', title: 'Our own check', status: 'todo', client_visible: false, client_action_required: false, derived: {} }],
       deliverables: [{ id: 'd1', title: 'Homepage draft', status: 'shared', note: '' }], approvals: [{ id: 'a1', title: 'Homepage draft', status: 'pending', subject_type: 'deliverable', subject_id: 'd1' }] }));
@@ -149,14 +154,14 @@ test.describe('a project says when its customer can’t see what it shares (item
   test('no portal and no email: one note with Invite them, the tile, and a tag beside each shared thing', async ({ page }) => {
     await project(page, { state: 'none', email: '' });
     const note = page.locator('#unseenNote');
-    await expect(note).toContainText('Walk Test Customer hasn’t been invited to their portal and has no email on file, so they can’t see the tasks, files, approvals or questionnaires you share here yet.');
+    await expect(note).toContainText('Walk Test Customer hasn’t been invited to their portal and has no email on file, so they can’t see the steps, files or anything you ask them here yet.');   // builder item 810: steps and asks
     await expect(note.getByRole('link', { name: 'Invite them' })).toHaveAttribute('href', `/crm.html?client_id=${CUST}&invite=1`);
     await expect(page.locator('.hl', { hasText: 'Waiting on them' })).toContainText('They can’t see it yet');
-    await expect(page.locator('#tsList .titem', { hasText: 'Send us your logo' }).locator('.tag.unseen')).toHaveText('They can’t see it yet');
-    await expect(page.locator('#tsList .titem', { hasText: 'Our own check' }).locator('.tag.unseen')).toHaveCount(0);
+    await expect(page.locator('#stepList .step', { hasText: 'Send us your logo' }).locator('.tag.unseen')).toHaveText('They can’t see it yet');
+    await expect(page.locator('#stepList .step', { hasText: 'Our own check' }).locator('.tag.unseen')).toHaveCount(0);
     await expect(page.locator('#dlList .item', { hasText: 'Homepage draft' }).locator('.tag.unseen')).toHaveCount(1);
-    await expect(page.locator('#apList .item', { hasText: 'Homepage draft' }).locator('.tag.unseen')).toHaveCount(1);
-    await expect(page.locator('#svList .item', { hasText: 'How are we doing?' }).locator('.tag.unseen')).toHaveCount(1);
+    await expect(page.locator('#askList .ask', { hasText: 'Homepage draft' }).locator('.tag.unseen')).toHaveCount(1);
+    await expect(page.locator('#askList .ask', { hasText: 'How are we doing?' }).locator('.tag.unseen')).toHaveCount(1);
   });
   test('a customer with an email, or in their portal, sees no such note', async ({ page }) => {
     await project(page, { state: 'none', email: 'owner@walk.example' });

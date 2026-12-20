@@ -224,7 +224,7 @@ test.describe('B810: one progress list', () => {
     await expect(rows).toHaveCount(7);
     await expect(rows.locator('.st')).toHaveText(['Share your logo', 'Set up the workspace', 'Logo approved', 'Agreement signed', 'Send your content and photos', 'Order the printer paper', 'Write the about page']);
     await expect(rows.locator('.own')).toHaveText(['Client', 'Studio', 'Studio', 'Studio', 'Client', 'Studio', 'Studio']);
-    await expect(rows.locator('.sstate')).toHaveText(['Waiting on them', 'Doing', 'To do', 'Done', 'Waiting on them', 'Blocked', 'Done']);
+    await expect(rows.locator('.sstate')).toHaveText(['Waiting on them', 'In progress', 'To do', 'Done', 'Waiting on them', 'Blocked', 'Done']);
     await expect(card.locator('.phase-h')).toHaveText(['Kickoff & brief 0 of 2']);
     // the old three lists and their buttons are gone
     await expect(page.locator('#msList, #tsList, .pathcard, #msComplete, #addMs, #addStep, #quickTask')).toHaveCount(0);
@@ -446,5 +446,46 @@ test.describe('B810: "End our work together" opens on the customer page in one p
     await page.goto(`/crm.html?client_id=${CID}&then=end`);
     await expect(page.locator('#ending')).toContainText('Thursday, December 31');
     await expect(page.locator('#endDlg')).toHaveCount(0);
+  });
+});
+
+// the client's side: a question the studio asked reads as a Question on their Home, answered in their words
+// (two small changes in client.html and one column in routes/client_delivery.ts, builder item 810)
+test.describe('B810: the client sees a question as a Question', () => {
+  const PID = '11111111-8100-4810-8810-111111111111';
+  const ctx = { data: {
+    site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS',
+    edition_features: ['website', 'client_portal'], is_agency: false, is_operator: false, sees_full_workspace: true,
+    is_client_portal: false, is_managed_client: true, capabilities: ['view_all'], landing: '/client.html', attention_count: 0,
+    nav: [], studio: { name: 'Studio A', logo_url: null, accent: '#5b3fa0', is_default: false }, client_first_name: 'Ivy',
+  } };
+  const bundle = { data: {
+    project: { id: PID, name: 'Harbor Bakery website', status: 'active' }, milestones: [], tasks: [], events: [], deliverables: [], approvals: [],
+    surveys: [
+      { id: 'sv9', title: 'Which photos should lead the home page?', questions: [{ key: 'question', label: 'Which photos should lead the home page?', type: 'text' }] },
+      { id: 'sv8', title: 'How was the kickoff call?', questions: [{ key: 'q1', label: 'How was it?', type: 'text' }, { key: 'q2', label: 'Anything to change?', type: 'text' }] },
+    ],
+    progress: { total: 0, done: 0, pct: 0 },
+  } };
+  test('Needs you: the question reads Question, with Answer; another survey stays a Survey', async ({ page }) => {
+    await installApp(page, { api: {
+      '/portal/context': ctx,
+      '/portal/feed': { data: { role: 'business_owner', moments: [], notices: [], pending_approvals: [], last_published: null } },
+      '/client/notifications': { data: [], unread_count: 0 },
+      '/client/projects': { data: [{ id: PID, name: 'Harbor Bakery website', status: 'active' }] },
+      [`/client/projects/${PID}`]: bundle,
+      [`/client/projects/${PID}/report`]: { data: { summary: null } },
+      [`/client/projects/${PID}/messages`]: { data: [] },
+      '/client/support': { data: [] },
+      '/client/billing': { data: { invoices: [] } },
+      '/client/website-stats': { data: { published: false, month: null, search: null } },
+    } as never });
+    await page.goto('/client.html');
+    const q = page.locator('#needs-body .qrow').filter({ hasText: 'Which photos should lead the home page?' });
+    await expect(q.locator('.kchip')).toHaveText('Question');
+    await expect(q.getByRole('button')).toHaveText('Answer');
+    const sv = page.locator('#needs-body .qrow').filter({ hasText: 'How was the kickoff call?' });
+    await expect(sv.locator('.kchip')).toHaveText('Survey');
+    await expect(sv.getByRole('button')).toHaveText('Start');
   });
 });

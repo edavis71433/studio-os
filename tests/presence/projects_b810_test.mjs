@@ -265,6 +265,22 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   ok('what still waits on them comes first', list[0] && list[0].state === 'waiting' && list[1].state === 'waiting', JSON.stringify(list.map((x) => x.state)));
 }
 
+// ═══ 4b. builder item 437's rule in both lists: a reminder counts only since it was last put to them ═══
+{
+  const AQ = await import('../../supabase/functions/presence/lib/project_asks.ts');
+  const st = progressSteps({ milestones: [], tasks: [
+    task(T1, PA, 'Send your logo', { client_action_required: true, client_visible: true, asked_at: '2026-12-10T00:00:00Z', last_reminded_at: '2026-12-15T00:00:00Z' }),
+    task(T2, PA, 'Pick a colour', { client_action_required: true, client_visible: true, asked_at: '2026-12-17T00:00:00Z', last_reminded_at: '2026-11-20T00:00:00Z' }),
+  ] }, '2026-12-19T00:00:00Z').steps;
+  ok('a step says when the client was reminded, only since it was last put to them', st[0]?.last_reminded_at === '2026-12-15T00:00:00Z' && !('last_reminded_at' in (st[1] || {})), JSON.stringify(st.map((x) => [x.title, x.last_reminded_at])));
+  const asks = AQ.asksOf({ approvals: [], responses: [], surveys: [
+    { id: SV1, title: 'About your business', questions: [{ key: 'q1', label: 'x' }, { key: 'q2', label: 'y' }], status: 'active', created_at: '2026-12-01T00:00:00Z', asked_at: '2026-12-01T00:00:00Z', last_reminded_at: '2026-12-10T00:00:00Z' },
+    { id: SV2, title: 'Check-in', questions: [{ key: 'q1', label: 'x' }], status: 'active', created_at: '2026-12-12T00:00:00Z', asked_at: '2026-12-12T00:00:00Z', last_reminded_at: '2026-12-05T00:00:00Z' },
+  ] }, '2026-12-19');
+  const by = (id) => asks.find((x) => x.id === id) || {};
+  ok('…and so does an ask', by(SV1).reminded_at === '2026-12-10T00:00:00Z' && !('reminded_at' in by(SV2)), JSON.stringify(asks.map((x) => [x.title, x.reminded_at])));
+}
+
 // ═══ 5. nothing sent by itself; the review ask on its press ═══
 {
   fresh();

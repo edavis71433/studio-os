@@ -245,29 +245,36 @@ test.describe('their questionnaire’s answers and photos (builder item 483)', (
 });
 
 test.describe('the ready New website questionnaire on a project (builder item 483)', () => {
-  test('+ New website questionnaire sends the ready one in one press', async ({ page }) => {
-    const PROJ = 'bbbbbbbb-0000-4000-8000-000000000483';
+  // builder item 810: the ready questionnaire is one of Ask the client's five; it goes on one Send, with no
+  // typing, and a project has one: once sent, the dialog says so instead of offering a second copy
+  test('Ask the client, The questionnaire: the ready one goes out on Send, once', async ({ page }) => {
+    const PROJ = 'bbbbbbbb-0000-4000-8000-000000000483', CUST = 'cccccccc-0000-4000-8000-000000000483';
     const posted: Array<Record<string, unknown>> = [];
-    await installApp(page, { api: { '/studio/customers': { data: [] }, '/support': { data: [] } } });
+    await installApp(page, { api: { '/studio/customers': { data: [{ client_id: CUST, name: 'Rae Ridge', person_name: 'Rae Ridge', customer_site_id: 'eeeeeeee-0000-4000-8000-000000000483', status: 'active' }] }, '/support': { data: [] },
+      [`/sales/customers/${CUST}`]: { data: { client_id: CUST, business_name: 'Rae Ridge', portal: { state: 'joined', email: 'rae@ridge.example' }, website: { state: 'ours' }, offers: { invite: false } } } } });
     await page.route((u) => /\/presence\/projects(\/|$)/.test(u.pathname), (route) => {
       const req = route.request(), path = new URL(req.url()).pathname.replace(/^.*\/presence/, '');
-      if (req.method() === 'POST' && path === `/projects/${PROJ}/surveys`) { posted.push(req.postDataJSON()); return route.fulfill(json({ data: { id: 'cccccccc-0000-4000-8000-000000000483', title: 'New website questionnaire', status: 'active', client_visible: true }, emailed: true }, 201)); }
-      if (path === '/projects') return route.fulfill(json({ data: [{ id: PROJ, name: 'Website build', status: 'active', client_visible: true, client_id: null }], is_studio_view: true }));
+      if (req.method() === 'POST' && path === `/projects/${PROJ}/asks`) { posted.push(req.postDataJSON()); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { kind: 'questionnaire', id: 'cccccccc-0000-4000-8000-000000000484', title: 'New website questionnaire' }, emailed: true }) }); }
+      if (path === `/projects/${PROJ}/asks`) return route.fulfill(json({ data: posted.length ? [{ id: 'cccccccc-0000-4000-8000-000000000484', kind: 'questionnaire', title: 'New website questionnaire', state: 'waiting', overdue: false, due_date: null, asked_at: '2026-11-22T18:00:00Z', answered_at: null, answer: '', answers: 0 }] : [] }));
+      if (path === '/projects') return route.fulfill(json({ data: [{ id: PROJ, name: 'Website build', status: 'active', client_visible: true, client_id: CUST }], is_studio_view: true }));
       if (path === '/projects/progress') return route.fulfill(json({ data: {} }));
       if (path === `/projects/${PROJ}/report`) return route.fulfill(json({ data: { summary: { progress: { done: 0, total: 0, pct: 0 }, pending_approvals: 0 } } }));
-      if (path === `/projects/${PROJ}/surveys`) return route.fulfill(json({ data: posted.length ? [{ id: 'cccccccc-0000-4000-8000-000000000483', title: 'New website questionnaire', status: 'active', client_visible: true }] : [], is_studio_view: true }));
-      if (path === `/projects/${PROJ}`) return route.fulfill(json({ data: { project: { id: PROJ, name: 'Website build', status: 'active', client_visible: true, client_id: null, description: '' }, milestones: [], deliverables: [], approvals: [], tasks: [], is_studio_view: true } }));
+      if (path === `/projects/${PROJ}`) return route.fulfill(json({ data: { project: { id: PROJ, name: 'Website build', status: 'active', client_visible: true, client_id: CUST, description: '' }, milestones: [], deliverables: [], approvals: [], tasks: [], is_studio_view: true } }));
       return route.fulfill(json({ data: [] }));
     });
     await pinClock(page);
     await page.goto(`/projects.html?project=${PROJ}`);
-    const ready = page.getByRole('button', { name: '+ New website questionnaire' });
-    await expect(ready).toBeVisible();
-    await ready.click();
+    await page.locator('#askClient').click();
+    await page.locator('#askDlg [data-kind="questionnaire"]').click();
+    await expect(page.locator('#askDlg')).toContainText('Reminders follow after 3 and 7 days, and Create website can use their answers.');
+    await page.locator('#askSend').click();
     await expect.poll(() => posted.length).toBe(1);
-    expect(posted[0]).toEqual({ ready: 'new_website' });
-    await expect(page.locator('body')).toContainText('The New website questionnaire is on its way: they were emailed just now, and reminders follow after 3 and 7 days while it waits.');
-    await expect(page.locator('#svList')).toContainText('New website questionnaire');
-    await expect(ready).toBeHidden();   // one a project: never a second copy or a second email
+    expect(posted[0]).toEqual({ kind: 'questionnaire' });
+    await expect(page.locator('.dds-toast').filter({ hasText: 'on their Home' }).first()).toBeVisible();
+    await expect(page.locator('#askList')).toContainText('New website questionnaire');
+    // one a project: never a second copy or a second email
+    await page.locator('#askClient').click();
+    await expect(page.locator('#askDlg [data-kind="questionnaire"]')).toBeDisabled();
+    await expect(page.locator('#askDlg [data-kind="questionnaire"]')).toContainText('Already sent');
   });
 });

@@ -261,11 +261,18 @@ export interface ProgressStep {
   client_may_tick: boolean;
   last_reminded_at?: string | null;
 }
-type StepTask = { id?: unknown; title?: unknown; status?: unknown; source?: unknown; milestone_id?: unknown; client_visible?: unknown; client_action_required?: unknown; due_date?: unknown; sort_order?: number | null; created_at?: string | null; deleted_at?: unknown; last_reminded_at?: unknown };
+type StepTask = { id?: unknown; title?: unknown; status?: unknown; source?: unknown; milestone_id?: unknown; client_visible?: unknown; client_action_required?: unknown; due_date?: unknown; sort_order?: number | null; created_at?: string | null; deleted_at?: unknown; asked_at?: unknown; last_reminded_at?: unknown };
 type StepMilestone = { id?: unknown; title?: unknown; status?: unknown; client_visible?: unknown; due_date?: unknown; sort_order?: number | null; created_at?: string | null; deleted_at?: unknown };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const dayOrNull = (v: unknown): string | null => { const s = String(v ?? '').slice(0, 10); return DAY.test(s) ? s : null; };
+/** Builder item 437's rule: a reminder counts only since the step was last put to the client (asked_at);
+ *  one from an earlier time it was put to them says nothing. Pure. */
+export function remindedSince(lastRemindedAt: unknown, askedAt: unknown): string | null {
+  const r = Date.parse(String(lastRemindedAt ?? '')), a = Date.parse(String(askedAt ?? ''));
+  if (!Number.isFinite(r) || (Number.isFinite(a) && r < a)) return null;
+  return String(lastRemindedAt);
+}
 
 /** The one progress list, and its count. `nowIso` is the start of the studio's own day (the
  *  routes' overdueLine), so a step due today is late only once that day is over. A removed row
@@ -288,7 +295,7 @@ export function progressSteps(inp: { tasks: StepTask[]; milestones: StepMileston
       phase: phase ? { id: String(phase.id), title: String(phase.title ?? '').trim() } : null,
       standard: key, ticks_itself: !!(key && checklistStep(key)?.auto),
       client_may_tick: owner === 'client' && clientMayTick(t.source),
-      ...(t.last_reminded_at ? { last_reminded_at: String(t.last_reminded_at) } : {}),
+      ...(remindedSince(t.last_reminded_at, t.asked_at) ? { last_reminded_at: String(t.last_reminded_at) } : {}),
     };
   };
   const fromMilestone = (m: StepMilestone): ProgressStep => {

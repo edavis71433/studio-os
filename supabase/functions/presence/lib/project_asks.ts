@@ -9,6 +9,7 @@
 // makes the same request each old button made, and reads one list back here, the answers in it.
 // Pure: the route reads the rows, this says what the list is.
 import { isQuestionnaireTitle } from './starter_questionnaire.ts';
+import { remindedSince } from './project_checklist.ts';   // builder item 437's rule: a reminder counts since it was last asked
 
 /** What the one door takes. */
 export const ASK_KINDS = ['question', 'file', 'ok', 'website', 'questionnaire'] as const;
@@ -95,7 +96,7 @@ export function asksOf(inp: { approvals: ApprovalRow[]; surveys: SurveyRow[]; re
       asked_at: iso(a.requested_at) || iso(a.created_at), answered_at: state === 'waiting' ? null : iso(a.decided_at),
       answer: state === 'waiting' ? '' : String(a.decision_note ?? '').trim(),
       ...(a.subject_type === 'deliverable' ? { file_id: a.subject_id ? String(a.subject_id) : null } : {}),
-      ...(iso(a.last_reminded_at) ? { reminded_at: iso(a.last_reminded_at) } : {}),
+      ...(state === 'waiting' && remindedSince(a.last_reminded_at, a.requested_at || a.created_at) ? { reminded_at: iso(a.last_reminded_at) } : {}),
     });
   }
   const bySurvey = new Map<string, ResponseRow[]>();
@@ -116,7 +117,7 @@ export function asksOf(inp: { approvals: ApprovalRow[]; surveys: SurveyRow[]; re
       id: String(s.id), kind, title: String(s.title ?? '').trim(), state, overdue: false, due_date: null,
       asked_at: iso(s.asked_at) || iso(s.created_at), answered_at: first ? iso(first.submitted_at) : null, answer,
       ...(kind === 'questionnaire' || kind === 'survey' ? { answers: got.length } : {}),
-      ...(iso(s.last_reminded_at) ? { reminded_at: iso(s.last_reminded_at) } : {}),
+      ...(state === 'waiting' && remindedSince(s.last_reminded_at, s.asked_at) ? { reminded_at: iso(s.last_reminded_at) } : {}),
     });
   }
   const at = (x: ClientAsk) => String((x.state === 'waiting' ? x.asked_at : x.answered_at || x.asked_at) || '');

@@ -31,34 +31,37 @@ const api = () => ({
 });
 
 test.describe('Projects, Dec 6 (builder item 593)', () => {
-  test('a new survey’s form closes once it saves, and the list shows it', async ({ page }) => {
+  // builder item 810: the survey form became Ask the client; item 593's rule holds for it: once it sends, the
+  // dialog closes, the list shows what was asked, and focus comes back to the button that opened it
+  test('a question sent: the dialog closes, the list shows it, and focus is back on Ask the client', async ({ page }) => {
     let saved = false;
     await installApp(page, { api: api() as never });
-    await page.route(new RegExp(`/functions/v1/presence/projects/${P(1)}/surveys$`), (route: Route) => {
-      if (route.request().method() === 'POST') { saved = true; return route.fulfill(json({ id: 'sv1', title: 'How did launch go?', status: 'active' }, 201)); }
-      return route.fulfill(json(saved ? [{ id: 'sv1', title: 'How did launch go?', status: 'active', client_visible: true, created_at: '2026-11-22T18:00:00Z' }] : []));
+    await page.route(new RegExp(`/functions/v1/presence/projects/${P(1)}/asks`), (route: Route) => {
+      if (route.request().method() === 'POST') { saved = true; return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { kind: 'question', id: 'sv1', title: 'How did launch go?' }, emailed: true }) }); }
+      return route.fulfill(json(saved ? [{ id: 'sv1', kind: 'question', title: 'How did launch go?', state: 'waiting', overdue: false, due_date: null, asked_at: '2026-11-22T18:00:00Z', answered_at: null, answer: '' }] : []));
     });
     await page.goto(`/projects.html?project=${P(1)}`);
-    await page.locator('#addSurvey').click();
-    await page.locator('#svForm #mf-title').fill('How did launch go?');
-    await page.locator('#svForm #mf-q').fill('Anything to change?');
-    await page.locator('#svForm').getByRole('button', { name: 'Save' }).click();
-    await expect(page.locator('#svForm form')).toHaveCount(0);
-    await expect(page.locator('#svList')).toContainText('How did launch go?');
-    await expect(page.locator('.dds-toast')).toContainText('Survey added.');
-    await expect(page.locator('#addSurvey')).toBeFocused();
+    await page.locator('#askClient').click();
+    await page.locator('#askDlg [data-kind="question"]').click();
+    await page.locator('#ask-question').fill('How did launch go?');
+    await page.locator('#askSend').click();
+    await expect(page.locator('#askDlg')).toBeHidden();
+    await expect(page.locator('#askList')).toContainText('How did launch go?');
+    await expect(page.locator('.dds-toast')).toContainText('on their Home');
+    await expect(page.locator('#askClient')).toBeFocused();
   });
 
-  test('one milestone under way is drawn under way, not as a whole band', async ({ page }) => {
+  // builder item 810: the milestones' band is gone with the Path; item 593's point stands in the one list:
+  // a milestone under way is a step still to do, never drawn as done
+  test('one milestone under way is a step still to do in the one list, not drawn as done', async ({ page }) => {
     await installApp(page, { api: api() as never });
-    await page.route(new RegExp(`/functions/v1/presence/projects/${P(1)}/surveys$`), (route: Route) => route.fulfill(json([])));
+    await page.route(new RegExp(`/functions/v1/presence/projects/${P(1)}/asks`), (route: Route) => route.fulfill(json([])));
     await page.goto(`/projects.html?project=${P(1)}`);
-    const step = page.locator('ol.path .pstep.current');
-    await expect(step).toHaveText('Launch the site');
-    const look = await step.evaluate((el) => { const c = getComputedStyle(el); return { border: c.borderTopColor, size: c.backgroundSize, image: c.backgroundImage }; });
-    expect(look.border).toBe('rgba(0, 0, 0, 0)');            // no whole band
-    expect(look.size).toContain('35% 5px');                   // a third of it filled
-    expect(look.image.match(/linear-gradient/g)?.length).toBe(2);   // on a pale track
+    const step = page.locator('#stepList .step', { hasText: 'Launch the site' });
+    await expect(step.locator('.sstate')).toHaveText('To do');
+    await expect(step.locator('input[type="checkbox"]')).not.toBeChecked();
+    await expect(step).not.toHaveClass(/\bdone\b/);
+    await expect(page.locator('ol.path')).toHaveCount(0);
   });
 
   test('the Board says first, in the switch’s own word, that empty projects are in List, and List opens it', async ({ page }) => {
