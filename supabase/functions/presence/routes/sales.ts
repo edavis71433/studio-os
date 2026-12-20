@@ -3632,7 +3632,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
         `Signed at: ${signedAt.slice(0, 19).replace('T', ' ')} UTC<br>` +
         `Document fingerprint: <span style="font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere">${String(c.content_hash || '')}</span></div>` +
         docLine + (signedPdf ? `<p style="font-size:13px;color:#6b6478;margin:8px 0 0">The signed agreement is attached as a PDF.</p>` : ''),
-        brand, { critical: true, asBusiness: true, siteId: tok.site_id, keep: 'agreement', result: copyResult, ...(signedPdf ? { attachments: [signedPdf] } : {}) }).catch(() => false);   // their signed legal record = transactional; their answer lands in the Inbox
+        brand, { critical: true, asBusiness: true, siteId: tok.site_id, keep: 'agreement', ...(signedPdf ? { attachments: [signedPdf] } : {}), result: copyResult }).catch(() => false);   // their signed legal record = transactional; their answer lands in the Inbox
       copyState = copyEmailed ? (copyResult.state === 'queued' ? 'queued' : 'sent') : 'refused';
     }
   } catch { /* the signature stands; the copy email is best-effort */ }

@@ -219,7 +219,7 @@ export function startingPlan(price: unknown): { label: string; cents: number; ev
   const start = pk.find((x) => x && x.starts) || pk[0];
   const every = start ? everyOf(start.every) : 'once';
   if (!start || every === 'once') return null;
-  return normalizeRecurring({ label: String(start.name ?? ''), cents: start.cents, every });
+  return normalizeRecurring({ label: String(start.name ?? ''), cents: start.cents, every }) || null;
 }
 
 /** Sales item 329: a page proposal's lines with the plan its starting package is paid by. A page saved
