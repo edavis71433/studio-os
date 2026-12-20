@@ -5,7 +5,10 @@
 -- One studio, one project: two milestones with no step of their own (one open and dated, one complete),
 -- a phase with a step of its own, a milestone whose step from an earlier run was removed since, a
 -- removed milestone, and a milestone in a removed project. The project already holds steps up to 60.
-insert into public.clients (id, name) values ('86370000-0000-4000-8000-000000000001', 'Rehearsal 0637');
+-- every client row points at the DDS tenant and its agency (the walls seed, tests/isolation/scratch_seed.mjs, adds the same)
+insert into public.tenants (id, name, slug) values ('00000000-0000-0000-0000-000000000001', 'Davis Digital Studio (scratch)', 'dds-scratch') on conflict (id) do nothing;
+insert into public.agencies (id, slug, name) values ('00000000-0000-0000-0000-000000000001', 'dds-scratch', 'Davis Digital Studio (scratch)') on conflict (id) do nothing;
+insert into public.clients (id, name, email) values ('86370000-0000-4000-8000-000000000001', 'Rehearsal 0637', 'rehearsal-0637@example.com');
 insert into public.presence_sites (id, client_id) values ('86370000-0000-4000-8000-000000000002', '86370000-0000-4000-8000-000000000001');
 insert into public.presence_projects (id, site_id, name) values
   ('86370000-0000-4000-8000-000000000003', '86370000-0000-4000-8000-000000000002', 'Rehearsal project'),
