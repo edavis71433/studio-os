@@ -34,6 +34,8 @@ import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import { addPublishStops } from '../lib/publish_stops.ts';   // items 145, 196 and 680
 import { SITE_DEFAULT_TZ } from '../lib/visits.ts';
 import { siteDay, keepSafetyCopy, setAsideAnswer, siteZone } from './publish.ts';   // review Dec 13 (01 #4, L14 #6)
+import { siteLeft, type LeftList } from '../lib/site_left.ts';   // builder item 809
+import { isStandIn } from '../lib/stand_in.ts';
 
 
 interface RoomState {
@@ -187,8 +189,41 @@ export async function addressWaiting(site: SiteRow): Promise<Change | null> {
   return { section: 'site', sentence: `Every page gives Google ${siteOrigin(site).replace(/^https:\/\//, '')} as its address.` };
 }
 
+// ── Builder item 809: one list of what's left for a site (lib/site_left.ts) ──
+// Made from the publish check this read model already ran, so the list and Publish never disagree,
+// plus Google's two connections. A connections read that fails leaves the Google row out: the list
+// never claims Google is connected, or not, from a read it didn't get.
+type GoogleNow = { console: boolean; listing: boolean } | null;
+async function googleNow(site: SiteRow): Promise<GoogleNow> {
+  if (site.edition === 'monitor') return null;
+  const r = await svc(`presence_connections?site_id=eq.${site.id}&provider_key=in.(google_search_console,google_business_profile)&select=provider_key,status&limit=10`).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return null;
+  const by = new Map((r.json as Array<{ provider_key?: string; status?: string }>).map((c) => [String(c.provider_key || ''), String(c.status || '')]));
+  return { console: by.get('google_search_console') === 'connected', listing: by.get('google_business_profile') === 'connected' };
+}
+function leftFrom(site: SiteRow, st: RoomState, google: GoogleNow): LeftList {
+  const c = st.draftContent, set = (c.settings || {}) as { logo?: unknown; cover?: { alt?: unknown } | null; industry?: string | null };
+  return siteLeft({
+    blockers: st.blockerList, warnings: st.warningList,
+    published: !!st.lastLive || !!site.last_published_at,
+    customDomain: site.custom_domain || null,
+    google,
+    logo: !!set.logo,
+    cover: !set.cover ? 'none' : isStandIn(set.cover.alt) ? 'stand_in' : 'photo',
+    offerings: Array.isArray(c.offerings) ? c.offerings.length : 0,
+    monitor: site.edition === 'monitor',
+    industry: set.industry || null, templateSlug: site.template_slug,
+  });
+}
+/** Builder item 809: the one list for a site, for a place that doesn't hold the publish check already (the
+ *  client's Do next). Null when the site's template isn't available. */
+export async function siteLeftFor(site: SiteRow): Promise<LeftList | null> {
+  const [st, google] = await Promise.all([roomState(site), googleNow(site)]);
+  return st ? leftFrom(site, st, google) : null;
+}
+
 export async function handleChanges(site: SiteRow, cors: Record<string, string>, opts: { principal?: Principal; who?: boolean } = {}) {
-  const [st, last, addr] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId, opts.principal.tab || null) : Promise.resolve(null), addressWaiting(site).catch(() => null)]);
+  const [st, last, addr, google] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId, opts.principal.tab || null) : Promise.resolve(null), addressWaiting(site).catch(() => null), googleNow(site).catch(() => null)]);
   if (!st) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
   return json({
     data: {
@@ -199,6 +234,7 @@ export async function handleChanges(site: SiteRow, cors: Record<string, string>,
       blockers: st.blockers, warnings: st.warnings,
       blocker_list: st.blockerList,   // what is holding up the publish, each in plain words
       warning_list: st.warningList,   // item 275: what can publish but deserves a look (sample words), each in plain words
+      left: leftFrom(site, st, google),   // builder item 809: the one list of what's left, in its one order
       draft_hash: st.draftHash,   // M9: review these changes, then publish with If-Match this hash
       ...(last ? { last_change: last } : {}),
       tabs: true,   // review Dec 13 (01 #7): this server reads x-dds-tab, so the editor may send it
