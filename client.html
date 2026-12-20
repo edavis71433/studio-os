@@ -1930,9 +1930,13 @@ async function buildNeedsYou(){
       const verb=byMail?'Send':TODO_VERB[k];
       return row('To-do','todo',seen.has('task-'+t.id)||seen.has('todos-'+s.id),esc(t.title||'A to-do'),esc(((x)=>PORTAL.projects.length>1?(x?x+' · '+s.name:s.name):x)(byMail?'The one your studio emailed you':(TODO_SUB[k]||''))),
         `<button class="${top}" data-open-todo="${esc(t.id)}" data-todo-proj="${esc(s.id)}" aria-label="${verb} — ${esc(t.title||'A to-do')}">${verb}</button>`,TODO_ICO[k]);}
-    if(it.kind==='survey'){const s=it.s,sv=it.sv;const q=isQuestion(sv);   // builder item 810: a question the studio asked reads as one
-      return row(q?'Question':'Survey','',seen.has('surveys-'+s.id),esc(sv.title||'A quick survey'),esc(s.name),
-        `<button class="${top}" data-open-survey="${esc(sv.id)}" data-survey-proj="${esc(s.id)}" aria-label="${q?'Answer':'Start'} — ${esc(sv.title||'A quick survey')}">${q?'Answer':'Start'}</button>`);}
+    // builder item 810: a question the studio asked (Ask the client, A question) reads as one, answered in their words
+    if(it.kind==='survey'&&isQuestion(it.sv)){const s=it.s,sv=it.sv;
+      return row('Question','',seen.has('surveys-'+s.id),esc(sv.title||'A question'),esc(s.name),
+        `<button class="${top}" data-open-survey="${esc(sv.id)}" data-survey-proj="${esc(s.id)}" aria-label="Answer — ${esc(sv.title||'A question')}">Answer</button>`);}
+    if(it.kind==='survey'){const s=it.s,sv=it.sv;
+      return row('Survey','',seen.has('surveys-'+s.id),esc(sv.title||'A quick survey'),esc(s.name),
+        `<button class="${top}" data-open-survey="${esc(sv.id)}" data-survey-proj="${esc(s.id)}" aria-label="Start — ${esc(sv.title||'A quick survey')}">Start</button>`);}
     const i=it.i;
     // the SAME state word the Invoices tab chips print (one formula, item 2) —
     // the two surfaces must never disagree about the same invoice

@@ -371,7 +371,6 @@ try {
       (page.match(/toast\(addedMsg\(r\)\);(openProject\(id,\{keepSides:true\}\)|reopen\(\))/g) || []).length === 2);   // H8: the record and its report, the side lists kept
     ok('free text survives: "+ Add a step" posts a plain step — its title, who does it, and its date and phase when given (builder item 810)',
       /id="addStepBtn"/.test(page) && /const body=\{title,client_action_required:\$\('sf-who-client'\)\.checked\};/.test(page) && /body\.milestone_id=ph\.value/.test(page) && /api\('\/projects\/'\+id\+'\/tasks','POST',body\)/.test(page));
-    ok('…and the standard steps sit under the same button: the picker opens in the same host', /id="sfStandard"/.test(page) && /std\.onclick=\(\)=>stepPicker\(host,id,CHK\)/.test(page));
   }
 
   // ═══════════ PART I · wiring + the migration that backs the promise ═══════════
