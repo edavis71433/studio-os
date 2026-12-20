@@ -141,6 +141,13 @@ const reset = (w) => { db.reset(w); forgetAgencyMembers(); forgetWhoAsks(); forg
   ok('F: …nor on a Designer’s Home: no waiting booking or visitor’s enquiry, named; an Account manager’s Home has both', desHome.status === 200 && !has(desHome, 'Pat Visitor') && !has(desHome, 'Robin Writer') && amHome.status === 200 && has(amHome, 'Pat Visitor') && has(amHome, 'Robin Writer'), JSON.stringify([desHome.status, amHome.status, has(amHome, 'Pat Visitor'), has(amHome, 'Robin Writer')]));
 }
 
+// ═══ a client's conversation (PR 719's /agency/client-conversation) ═══
+{
+  reset(world());
+  const [des, ro] = [await call('jwt-des', 'GET', `/agency/client-conversation?site=${C1}`), await call('jwt-ro', 'GET', `/agency/client-conversation?site=${C1}`)];
+  ok('a Designer or Read only teammate can’t read a client’s conversation from the studio’s Inbox', des.status === 403 && ro.status === 403, JSON.stringify([des.status, ro.status]));
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ THE STUDIO'S HOME REACHED BY ROLE (privacy-r10): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 Deno.exit(passed === results.length ? 0 : 1);

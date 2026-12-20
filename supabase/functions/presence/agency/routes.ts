@@ -747,11 +747,12 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    Messages. The conversation lives on the studio's own site, so it is read there and only this client's rows go
   //    back: by their site, or for a customer whose link names no site, by the customer who owns that site. ──
   if (route === '/agency/client-conversation' && method === 'GET') {
-    if (!can(member.role, 'read')) return forbid(cors);
+    // privacy-r10: a client's conversation is the studio's Inbox, for the roles that reach its whole book (plan 2.4)
+    if (!can(member.role, 'read') || homeReach(member.role) !== 'full') return forbid(cors);
     const siteId = String(new URL(req.url).searchParams.get('site') || '').toLowerCase();
     if (!UUID_RE.test(siteId) || !(await agencySiteIds(member.agency_id, true)).map((x) => String(x).toLowerCase()).includes(siteId)) return json({ error: 'not_found', message: 'That client isn’t one of yours.' }, 404, cors);
     const jwt = req.headers.get('x-dds-user-jwt') || '';
-    const own = await ownSiteOf(jwt, principal);
+    const own = await ownSiteOf(jwt, principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Your conversations are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     const [feed, owner] = await Promise.all([buildPortalFeed(jwt, own, principal).catch(() => null), svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`).catch(() => null)]);
     if (!feed || !owner || !owner.ok) return json({ error: 'read_failed', message: 'Your conversation with them couldn’t be checked just now.' }, 502, cors);
