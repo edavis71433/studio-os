@@ -175,6 +175,9 @@ async function crashAnswer(req: Request, e: unknown, cors: Record<string, string
   return json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500, cors);
 }
 
+/** Builder item 794: the routes that answer a customer's request for their data, or to be erased (routes/erase_person.ts). */
+const PEOPLE_ASK = /^\/(?:people\/(?:find|data|erase|erasures(?:\/[0-9a-f-]{36}\/again)?)|sales\/contacts\/[0-9a-f-]{36}\/erase)$/;
+
 async function route_(req: Request, cors: Record<string, string>): Promise<Response> {
   const route = routeOf(req.url);
   const method = req.method.toUpperCase();
@@ -584,7 +587,10 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
 
   // 4. entitlement gate (boundary; outside RLS)
   const ent = await checkEntitlement(principal, site.client_id);
-  if (ent.mode === 'denied') {
+  // builder item 794: a customer's request for their data, or to be erased, is answered whatever the plan's state, by
+  // the owner, a co-owner or the studio acting for the client (the routes check the role again themselves)
+  const dataAsk = PEOPLE_ASK.test(route) && (!principal.member || principal.member.role === 'business_owner');
+  if (ent.mode === 'denied' && !dataAsk) {
     // Phase RL: the right to leave survives lapsing — a customer whose
     // subscription ended can ALWAYS take their data. Export only; read-only.
     if (route === '/export' && method === 'GET') {
@@ -593,7 +599,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     return json({ error: 'entitlement_inactive', message: ent.message }, 403, cors);
   }
   const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE' || method === 'PATCH';
-  if (isWrite && ent.mode === 'readonly') {
+  if (isWrite && ent.mode === 'readonly' && !dataAsk) {
     return json({ error: 'entitlement_paused', message: ent.message }, 403, cors);
   }
 
