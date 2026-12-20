@@ -29,8 +29,8 @@ ok('draft: the newest website approval of the first project that has one', (()=>
 
 // ═══ the words ═══
 const building=wsBuildHtml('building',null,2,'Marlow & Co');
-ok('building: says it isn’t live, who is building it, and what comes next', building.includes('Being built') && building.includes('Your website is on its way.') && building.includes('Marlow &amp; Co is building it.') && building.includes('Next: the 2 things under Needs you.'));
-ok('building: one thing reads as one thing; nothing waiting promises the draft', wsBuildHtml('building',null,1,'S').includes('the one thing under Needs you') && wsBuildHtml('building',null,0,'S').includes('You’ll get a draft to look at here as soon as it’s ready.'));
+ok('building: says it isn’t live, who is building it, and what comes next', building.includes('Being built') && building.includes('Your website is on its way.') && building.includes('Marlow &amp; Co is building it.') && building.includes('Next: the 2 things that need you.'));
+ok('building: one thing reads as one thing; nothing waiting promises the draft', wsBuildHtml('building',null,1,'S').includes('the one thing that needs you.') && wsBuildHtml('building',null,0,'S').includes('You’ll get a draft to look at here as soon as it’s ready.'));
 ok('building: no button, the picture faded until the studio shares it', !building.includes('<button') && building.includes('class="wspic dim"'));
 const ready=wsBuildHtml('ready',ap('pending'),1,'Marlow & Co');
 ok('ready: the one filled button opens the draft itself', ready.includes('Draft ready') && ready.includes('class="approve wsreview"') && ready.includes('data-ws-apr="a1"') && ready.includes('data-ws-proj="p1"') && ready.includes('>Review the draft</button>'));

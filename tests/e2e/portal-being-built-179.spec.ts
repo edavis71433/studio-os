@@ -47,7 +47,7 @@ test.describe('Client portal while the website is being built (item 179)', () =>
     await start(page);
     await page.goto('/client.html');
     await expect(card(page).locator('.hline')).toHaveText('Your website is on its way.');
-    await expect(card(page).locator('.hsub')).toHaveText('Marlow & Co is building it. Next: the 2 things under Needs you.');
+    await expect(card(page).locator('.hsub')).toHaveText('Marlow & Co is building it. Next: the 2 things that need you.');
     await expect(card(page).getByRole('button', { name: /See the design|See the draft/ })).toHaveCount(0);
     // builder item 576: no picture of the unfinished site before the studio sends a draft; the frames keep their sparkle
     await expect(card(page).locator('.hart.dim')).toHaveCount(1);

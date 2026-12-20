@@ -53,7 +53,7 @@ test.describe('sales item 93 — the hand-over pack', () => {
     await page.locator('#act-more').click();
     await page.locator('#act-handover').click();
     await page.getByRole('dialog', { name: 'Hand-over pack for Juniper Floral Co.' }).getByRole('button', { name: 'Email them a link' }).click();
-    await expect(page.getByText('Sent to ivy@juniper.example. They download it from Help in their portal.')).toBeVisible();
+    await expect(page.getByText('Sent to ivy@juniper.example. They download it from Account in their portal.')).toBeVisible();
     expect(asked).toEqual([{ method: 'POST', scope: 'site-juniper' }]);
   });
 

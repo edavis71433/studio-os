@@ -259,7 +259,7 @@ export async function handleClientTools(req: Request, route: string, method: str
     const first = owner.name.split(/\s+/)[0] || '';
     const html = ctaEmail(brand?.accent || '#5b3fa0', [
       `${first ? `Hi ${esc(first)}, your` : 'Your'} website kit from ${esc(studio)} is ready.`,
-      'It’s under Help in your portal: who to call, how to do the everyday things, and the details of your website in one place.',
+      'It’s under Ask in your portal: who to call, how to do the everyday things, and the details of your website in one place.',   // builder 803: the portal's Help is Ask now
     ], { href: `${APP()}/portal.html${own ? `?studio=${own.id}` : ''}`, label: 'Open your portal' }, ['Questions? Just reply to this email.']);
     const subject = `Your website kit from ${studio}`;
     const sent = await sendEmail(owner.email, subject, html, brand || undefined, { siteId: own?.id, asBusiness: true });

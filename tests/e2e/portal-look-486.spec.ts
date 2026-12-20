@@ -72,11 +72,12 @@ test.describe('item 486 — Home in two real columns', () => {
     expect(needs.right).toBeLessThan(site.left);
   });
 
-  test('a phone or a tablet: one column, the website card, Needs you, From your studio, the projects, then the studio’s card', async ({ page }) => {
+  // builder item 803 (Figma 2:519): what needs them comes first in one column, then the website card
+  test('a phone or a tablet: one column, Needs you, the website card, From your studio, the projects, then the studio’s card', async ({ page }) => {
     test.skip(wide(), 'one column below 1000px');
     await home(page, LIVE({ url: 'https://presence-ab12.netlify.app', temporary: true }));
     await expect(page.locator('#home-website .wscard')).toBeVisible();
-    const tops = await Promise.all(['#home-website', '#home-needs', '#home-updates', '#home-projects', '#home-studio'].map(async (s) => (await box(page, s)).top));
+    const tops = await Promise.all(['#home-needs', '#home-website', '#home-updates', '#home-projects', '#home-studio'].map(async (s) => (await box(page, s)).top));
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });

@@ -153,7 +153,7 @@ test.describe('item 234 — Settings › Pages for your clients', () => {
     expect(sent[0].url).toMatch(/^\/agency\/portal\/pages\/[0-9a-f-]{36}$/);
     expect(sent[0].body).toEqual({ title: 'How we work', words: 'Each week you get a short update.', items: [{ kind: 'link', label: 'Our process', url: 'https://example.com/process' }, { kind: 'file', label: 'Logo pack.zip', media_id: M1 }], who: [S2], home: false });   // home: item 280
     await expect(dlg).toBeHidden();
-    await expect(page.getByText('Saved. It’s at the top of their Help.')).toBeVisible();
+    await expect(page.getByText('Saved. It’s at the top of their Ask page.')).toBeVisible();
   });
 
   test('a quick link to a place in the portal; delete asks twice', async ({ page }) => {

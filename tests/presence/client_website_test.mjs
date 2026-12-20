@@ -19,7 +19,9 @@ const ok=(n,p)=>{results.push({n,p});console.log(`${p?'PASS':'FAIL'}  ${n}`);};
 
 // ═══ wsCardState — hidden / bare / empty / stats ═══
 // builder item 258 (Nov 22 review): a site hosted elsewhere is live, with no visits counted here
-ok('state: hosted elsewhere → its own card, whatever the month read says', wsCardState({published:true,elsewhere:true,month:null})==='elsewhere' && wsCardState({published:true,elsewhere:true,month:{visitors:0,has_data:false}})==='elsewhere');
+ok('state: hosted elsewhere → its own card, whatever the month read says', wsCardState({published:true,elsewhere:true,month:null,site:{url:'https://bakery.example'}})==='elsewhere' && wsCardState({published:true,elsewhere:true,month:{visitors:0,has_data:false},site:{url:'https://bakery.example'}})==='elsewhere');
+// builder item 790 (live Dec 14): hosted elsewhere with no address on file is never a Live card
+ok('state: hosted elsewhere with no address → no card (no Live pill), as with the server’s no_address answer', wsCardState({published:true,elsewhere:true,month:null})==='hidden' && wsCardState({published:true,elsewhere:true,site:{url:null}})==='hidden' && wsCardState({published:false,elsewhere:true,no_address:true,site:{url:null}})==='hidden');
 ok('state: no payload / route missing / not published → hidden (the card never renders)',
   wsCardState(null)==='hidden' && wsCardState({})==='hidden' && wsCardState({published:false,month:{visitors:9}})==='hidden');
 ok('state: published but the month read FAILED (month:null) → bare — the picture and live link still render, but the card never claims the empty story for a transient DB failure',

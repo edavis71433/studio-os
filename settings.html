@@ -760,7 +760,7 @@
        the top of their Help. Each saves on its own (GET /agency/portal/pages, PUT and DELETE
        /agency/portal/pages/:id and /agency/portal/links/:id). Drawn in Figma first. -->
   <section class="card" id="portalPages" aria-labelledby="portalPagesHead" hidden>
-    <div class="card-h"><h2 id="portalPagesHead" tabindex="-1">Pages for your clients</h2><span class="hint">Each page shows at the top of your clients’ Help; one can sit on their Home too. Quick links go in their menu.</span></div>
+    <div class="card-h"><h2 id="portalPagesHead" tabindex="-1">Pages for your clients</h2><span class="hint">Each page shows at the top of your clients’ Ask page; one can sit on their Home too. Quick links go in their menu.</span></div>
     <div id="portalPageRows"></div>
     <div class="row pgacts"><button type="button" class="btn sm primary" id="portalNewPage">New page</button></div>
     <div class="plabel">Quick links · up to 6</div>
@@ -2815,7 +2815,7 @@ function paintSignIn() {
   $('portalSignInRows').innerHTML =
     row('code', 'Emailed code', 'Always on, so nobody is locked out.', true, true, 'Always on') +
     row('google', 'Google', gReady ? 'Shows “Continue with Google” on your clients’ sign-in page.' : 'Not available yet: Google sign-in needs a one-time set-up for Studio OS first.', si.google && gReady, locked || !gReady || PORTAL_BUSY.has('signin:google')) +
-    row('password', 'Password', 'Shows “Use a password instead” on your clients’ sign-in page, and Change password in their Help. Off, both are hidden; a password someone already set still works.', si.password, locked || PORTAL_BUSY.has('signin:password'));   // item 281: the switch hides the option, it doesn’t refuse a password
+    row('password', 'Password', 'Shows “Use a password instead” on your clients’ sign-in page, and Change password on their Account page. Off, both are hidden; a password someone already set still works.', si.password, locked || PORTAL_BUSY.has('signin:password'));   // item 281: the switch hides the option, it doesn’t refuse a password
   $('portalSignInRows').querySelectorAll('[data-signin="google"] .sw, [data-signin="password"] .sw').forEach((b) => b.addEventListener('click', () => {
     if (b.getAttribute('aria-disabled') === 'true') return;
     saveSignIn(b.id.replace('sw-si-', ''), b.getAttribute('aria-checked') !== 'true');
@@ -2959,7 +2959,7 @@ async function savePage() {
   btn.disabled = false;
   if (!r.ok || !r.body || !r.body.data) { $('pgErr').textContent = nice(r.body, 'That didn’t save. Try again in a moment.'); return false; }
   PAGESET.pages = r.body.data.pages; PAGESET.links = r.body.data.links; PG_EDIT.saved = true;
-  paintPortalPages(); closeDlg($('pageDlg')); toast('Saved. It’s at the top of their Help.');
+  paintPortalPages(); closeDlg($('pageDlg')); toast('Saved. It’s at the top of their Ask page.');
   return true;
 }
 async function seePage() {
