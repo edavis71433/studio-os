@@ -77,8 +77,8 @@ test('item 351 — Home says "Your client portal" and a project named after its 
 // ── item 352: Help without the "hasn’t added" line or product news; the initial's menu ──
 test('item 352 — Help has the basics without apology, no product news, and the initial opens an account menu', async ({ page }) => {
   await installApp(page, { api: CLIENT_API() });
-  await page.goto('/client.html#help');
-  await expect(page.locator('#faqBody .faq-item')).toHaveCount(5);
+  await page.goto('/client.html#ask');   // builder 803: the answers are on Ask, two more of them
+  await expect(page.locator('#faqBody .faq-item')).toHaveCount(7);
   await expect(page.getByText('hasn’t added its own help articles')).toHaveCount(0);
   await expect(page.locator('#helpWhatsNew')).toHaveCount(0);
   const acct = page.locator('#navacct');
@@ -122,7 +122,7 @@ test('item 355 — a reviewer sees Home and Account, never Messages or Help prom
   await expect(tabs.nth(0)).toHaveAttribute('data-tab', 'home');
   await expect(tabs.nth(1)).toContainText('Account');
   await tabs.nth(1).click();
-  await expect(page.locator('#main h1')).toHaveText('Your account');
+  await expect(page.locator('#main h1')).toHaveText('Account');   // builder 803
   await expect(page.getByText('once your studio has set up your account')).toHaveCount(0);
   await expect(page.locator('#sec-you')).toBeVisible();
 });
@@ -272,7 +272,7 @@ test('items 339 and 340 — Help lists the people on the account with a way to a
     if (route.request().method() === 'POST') { posted.push(route.request().postDataJSON()); return route.fulfill(json(200, { data: { ok: true, emailed: true } })); }
     return route.fulfill(json(200, { data: [{ id: 'm1', email: 'sam@example.com', role: 'business_owner', status: 'active' }] }));
   });
-  await page.goto('/client.html#help');
+  await page.goto('/client.html#account');   // builder 803: the people and the phone are on Account
   const people = page.locator('#sec-people');
   await expect(people.getByRole('heading', { name: 'People on your account' })).toBeVisible();
   await expect(people.locator('#plist li')).toHaveCount(2);
@@ -292,7 +292,7 @@ test('items 339 and 340 — Help lists the people on the account with a way to a
 test('phone: the new controls are 44px tall', async ({ page }) => {
   test.skip(!/mobile/.test(test.info().project.name), 'phone project only');
   await installApp(page, { api: CLIENT_API() });
-  await page.goto('/client.html#help');
+  await page.goto('/client.html#account');
   for (const sel of ['#pinvite', '#alertsBtn', '#twoStep']) {
     const el = page.locator(sel);
     if (!(await el.count()) || !(await el.isVisible())) continue;

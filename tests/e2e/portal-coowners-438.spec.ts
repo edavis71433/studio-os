@@ -50,7 +50,7 @@ test('the owner adds a co-owner (bringing back one removed earlier), and is told
     if (route.request().method() === 'POST') { posted.push(route.request().postDataJSON()); return route.fulfill(answers[posted.length - 1]); }
     return route.fulfill(json(200, { data: [seat('m1', 'sam@example.com')], owner: { ...OWNER, me: true } }));
   });
-  await page.goto('/client.html#help');
+  await page.goto('/client.html#account');   // builder 803: People on your account is on Account
   const list = page.locator('#sec-people #plist');
   await expect(list.locator('li')).toHaveCount(2);
   await expect(list.locator('li').first()).toContainText('Maria Lopez');
@@ -88,7 +88,7 @@ test('adding asks for the emailed code in the sheet and sends it with the same a
     if (path === '/portal/members/m1/revoke') { members = members.filter((m) => m.id !== 'm1'); return route.fulfill(json(200, { data: { ok: true, message: 'Access removed.' } })); }
     return route.fulfill(json(404, { error: 'not_found' }));
   });
-  await page.goto('/client.html#help');
+  await page.goto('/client.html#account');   // builder 803: People on your account is on Account
   await page.locator('#pemail').fill('pat@example.com');
   await page.locator('#pinvite').click();
   const sheet = page.getByRole('dialog', { name: 'Confirm it’s you.' });
@@ -114,7 +114,7 @@ test('a co-owner signed in sees the owner as the owner, and their own row as the
   await installApp(page, { api: API, session: { ...OWNER_SESSION, user: { ...OWNER_SESSION.user, id: 'e2e-partner', email: 'sam@example.com' } } });
   await page.route('**/functions/v1/presence/portal/members', (route: Route) =>
     route.fulfill(json(200, { data: [seat('m1', 'sam@example.com'), seat('m2', 'lee@example.com')], owner: { ...OWNER, me: false } })));
-  await page.goto('/client.html#help');
+  await page.goto('/client.html#account');   // builder 803: People on your account is on Account
   const rows = page.locator('#sec-people #plist li');
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText('Maria Lopez');

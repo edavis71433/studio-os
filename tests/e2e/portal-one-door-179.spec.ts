@@ -189,10 +189,10 @@ test.describe('Client portal part three — one Messages door (item 179)', () =>
     await expect(page.getByRole('textbox', { name: 'Write to Marlow & Co' })).toBeVisible();   // still open, so you can add to it
   });
 
-  test('Help’s Write to your studio opens the writing pane inside Messages', async ({ page }) => {
+  test('Ask’s Write to your studio opens the writing pane inside Messages', async ({ page }) => {
     await start(page);
     await page.goto('/client.html');
-    await page.locator('#tabnav [data-tab="help"]').click();
+    await page.locator('#tabnav [data-tab="ask"]').click();
     await page.getByRole('button', { name: 'Write to your studio' }).click();
     await expect(page.locator('#tabnav [data-tab="messages"]')).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('#mpane .mpname')).toHaveText('Write to Marlow & Co');

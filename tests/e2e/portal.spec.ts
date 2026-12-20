@@ -402,7 +402,7 @@ test.describe('Client portal — Home queue + project record page', () => {
     await expect(page.locator('#navbell')).toBeVisible();
     await expect(page.locator('#navbell .badge')).toHaveText('1');
     await expect(page.locator('#navacct')).toBeVisible();
-    // item 352: the account chip opens a small menu; Your account goes to the account card in Help
+    // item 352: the account chip opens a small menu; Your account goes to the Account page (builder 803)
     await page.locator('#navacct').click();
     await page.locator('#navacctp').getByRole('menuitem', { name: 'Your account' }).click();
     await expect(page.getByRole('heading', { name: 'Your account', exact: true })).toBeVisible();
@@ -902,7 +902,7 @@ test.describe('Client portal — Messages split view', () => {
     });
     // item 355: a reviewer has no Messages door at all (the server would refuse it); Home and their account only
     await page.goto('/client.html#messages');
-    await expect(page.locator('#main h1')).toHaveText('Your account');
+    await expect(page.locator('#main h1')).toHaveText('Account');
     await expect(page.locator('#tabnav [data-tab="messages"]')).toHaveCount(0);
     expect(listCalls).toHaveLength(0);
   });
@@ -1980,7 +1980,7 @@ test.describe('Batch A regressions — portal', () => {
       if (r.url().includes('/client/support') || r.url().includes('/client/services')) calls.push(r.url());
     });
     await page.goto('/client.html#messages');   // item 355: the old door's address opens their account
-    await expect(page.locator('#main h1')).toHaveText('Your account');
+    await expect(page.locator('#main h1')).toHaveText('Account');
     await expect(page.locator('#tabnav [data-tab="messages"]')).toHaveCount(0);
     // never the couldn't-load cards…
     await expect(page.getByText('We couldn’t load', { exact: false })).toHaveCount(0);
@@ -2952,12 +2952,17 @@ test.describe('PS3 — bell chrome + the three numbers (B6 core)', () => {
 const FAQ_HTML = '<section class="faq"><details class="faq-item"><summary>How do I pay an invoice?</summary>'
   + '<div class="faq-answer"><p>Open the Invoices tab and use the Pay link.</p></div></details></section>';
 const HELP_API = { ...CLIENT_API, '/client/faq': { data: { html: FAQ_HTML, faq: { items: [{ q: 'How do I pay an invoice?', a: 'Open the Invoices tab and use the Pay link.' }] } } } };
-const openHelpTab = async (page: import('@playwright/test').Page) => {
-  await page.locator('#tabnav [data-tab="help"]').click();
-  await expect(page.locator('#main').getByRole('heading', { name: 'Help', exact: true })).toBeVisible();
+// builder 803: Help became Ask (the answers) and Account (the account card)
+const openAskTab = async (page: import('@playwright/test').Page) => {
+  await page.locator('#tabnav [data-tab="ask"]').click();
+  await expect(page.locator('#main').getByRole('heading', { name: 'Ask', exact: true })).toBeVisible();
+};
+const openAccountTab = async (page: import('@playwright/test').Page) => {
+  await page.locator('#tabnav [data-tab="account"]').click();
+  await expect(page.locator('#main').getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
 };
 
-test.describe('PS4 — Help tab (B2)', () => {
+test.describe('PS4 — Ask and Account (B2)', () => {
   test('a 500 on the FAQ read shows the couldn’t-load line — never “hasn’t added any help articles” — and tab re-entry retries', async ({ page }) => {
     let calls = 0;
     await installApp(page, { api: HELP_API });
@@ -2967,14 +2972,14 @@ test.describe('PS4 — Help tab (B2)', () => {
       return route.fallback();
     });
     await page.goto('/client.html');
-    await openHelpTab(page);
+    await openAskTab(page);
     // failed ≠ empty: the honest couldn't-load line, never the no-articles story
     await expect(page.getByText('We couldn’t load help articles just now — please try again in a moment.')).toBeVisible();
     await expect(page.getByText('hasn’t added any help articles', { exact: false })).toHaveCount(0);
     // the failure was NOT cached — leaving and coming back refetches and renders
     await page.locator('#tabnav [data-tab="home"]').click();
     await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
-    await openHelpTab(page);
+    await openAskTab(page);
     await expect(page.locator('#faqBody .faq-item')).toHaveCount(1);
     await expect(page.getByText('We couldn’t load help articles', { exact: false })).toHaveCount(0);
     expect(calls).toBeGreaterThanOrEqual(2);
@@ -2983,9 +2988,9 @@ test.describe('PS4 — Help tab (B2)', () => {
   test('client ok-empty earns the starter answers and says why (the failure copy stays distinct)', async ({ page }) => {
     await installApp(page, { api: { ...CLIENT_API, '/client/faq': { data: { html: '', faq: { items: [] } } } } });
     await page.goto('/client.html');
-    await openHelpTab(page);
+    await openAskTab(page);
     await expect(page.getByText('hasn’t added its own help articles', { exact: false })).toHaveCount(0);   // item 352: no apology, the basics simply are the answers
-    await expect(page.locator('#faqBody .faq-item')).toHaveCount(5);   // Nov 10 walk: never an empty box
+    await expect(page.locator('#faqBody .faq-item')).toHaveCount(7);   // builder 803: two more   // Nov 10 walk: never an empty box
     await expect(page.getByText('We couldn’t load help articles', { exact: false })).toHaveCount(0);
   });
 
@@ -3001,8 +3006,8 @@ test.describe('PS4 — Help tab (B2)', () => {
     const calls: string[] = [];
     page.on('request', (r) => { if (r.url().includes('/client/faq')) calls.push(r.url()); });
     await page.goto('/client.html');
-    await page.locator('#tabnav [data-tab="help"]').click();   // item 355: the reviewer's second tab is their account
-    await expect(page.locator('#main h1')).toHaveText('Your account');   // honest, no promise of articles
+    await page.locator('#tabnav [data-tab="account"]').click();   // item 355: the reviewer's second tab is their account
+    await expect(page.locator('#main h1')).toHaveText('Account');   // honest, no promise of articles
     await expect(page.getByText('We couldn’t load', { exact: false })).toHaveCount(0);   // never the error line
     expect(calls).toHaveLength(0);   // the reviewer render makes NO FAQ read at all
   });
@@ -3014,8 +3019,8 @@ test.describe('PS4 — Help tab (B2)', () => {
     } });
     await page.route('**/functions/v1/presence/client/**', (route) =>
       route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'forbidden' }) }));
-    await page.goto('/client.html#help');   // item 355: a reviewer's last tab is their account
-    await expect(page.locator('#main h1')).toHaveText('Your account');
+    await page.goto('/client.html#help');   // item 355: a reviewer's last tab is their account (an old #help link too)
+    await expect(page.locator('#main h1')).toHaveText('Account');
     // no "Still need help?" message card, no name/email-change pointer…
     await expect(page.locator('#helpMsg')).toHaveCount(0);
     await expect(page.getByText('Message your studio and they’ll update it', { exact: false })).toHaveCount(0);
@@ -3059,7 +3064,7 @@ test.describe('PS4 — Help tab (B2)', () => {
     page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/push/unsubscribe')) offs.push(String(r.postDataJSON()?.endpoint || '')); });
     await page.route(/\/portal\.html(\?.*)?$/, (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>door</title>' }));
     await page.goto('/client.html');
-    await openHelpTab(page);
+    await openAccountTab(page);
     await page.locator('#signout2').click();
     await page.waitForURL(/\/portal\.html/);
     expect(offs).toEqual(['https://fcm.googleapis.com/fcm/send/phone-1']);
@@ -3070,7 +3075,7 @@ test.describe('PS4 — Help tab (B2)', () => {
     await installApp(page, { api: HELP_API, session: { ...OWNER_SESSION,
       user: { id: 'e2e-owner', email: 'maria@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: { name: 'Maria Alvarez' } } } });
     await page.goto('/client.html');
-    await openHelpTab(page);
+    await openAccountTab(page);
     const you = page.locator('#sec-you');
     // identity: who is signed in — first name + email + the workspace relationship
     await expect(you.locator('.acctid')).toContainText('Maria');
@@ -3092,13 +3097,13 @@ test.describe('PS4 — Help tab (B2)', () => {
       return route.fallback();
     });
     await page.goto('/client.html');
-    await page.locator('#tabnav [data-tab="help"]').click();
+    await page.locator('#tabnav [data-tab="ask"]').click();
     // move on before the read lands
     await page.locator('#tabnav [data-tab="messages"]').click();
     await expect(page.locator('#mrows')).toBeVisible();
     await settled(page);   // let the stale response arrive
     await expect(page.locator('#mrows')).toBeVisible();   // Messages still owns #main
-    await expect(page.locator('#main').getByRole('heading', { name: 'Help', exact: true })).toHaveCount(0);
+    await expect(page.locator('#main').getByRole('heading', { name: 'Ask', exact: true })).toHaveCount(0);
     await expect(page.locator('#faqSearch')).toHaveCount(0);
   });
 });

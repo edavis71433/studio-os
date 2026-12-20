@@ -191,12 +191,12 @@ test.describe('Client portal part four — the papers shelf (item 179)', () => {
     await expect(page.locator('#fchoose')).toBeFocused();
   });
 
-  test('Help’s starter answers send you to your project or the paperclip to send a file, and to Documents to pay', async ({ page }) => {
+  test('Ask’s starter answers send you to Home’s Send a file, your project or the paperclip, and to Documents to pay', async ({ page }) => {
     await start(page);
     await page.goto('/client.html');
-    await page.locator('#tabnav [data-tab="help"]').click();
+    await page.locator('#tabnav [data-tab="ask"]').click();
     // builder item 485: a new client has no Documents tab until there is a paper, so a file goes from the project or Messages
-    await expect(page.locator('#main')).toContainText('Open your project from Home and press Choose a file, or press the paperclip in Messages.');
+    await expect(page.locator('#main')).toContainText('On Home, press Send a file. Or open your project and press Choose a file, or press the paperclip in Messages.');
     await expect(page.locator('#main')).not.toContainText('Open Documents and press Send a file.');
     await expect(page.locator('#main')).toContainText('Open Documents: what you owe is at the top, with Pay.');
     await expect(page.locator('#main')).not.toContainText('Open Files');

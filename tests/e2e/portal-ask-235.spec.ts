@@ -75,7 +75,8 @@ function presenceCalls(page: Page) {
   });
   return seen;
 }
-const openHelp = async (page: Page) => { await page.locator('#tabnav [data-tab="help"]').click(); await expect(page.locator('#main header h1')).toHaveText('Help'); };
+const openHelp = async (page: Page) => { await page.locator('#tabnav [data-tab="ask"]').click(); await expect(page.locator('#main header h1')).toHaveText('Ask');   // builder 803: the bar's Ask
+ };
 
 test.describe('item 235 — Ask a question, in the client’s portal', () => {
   test('off until the studio turns it on: Help has no Ask card, and nothing is asked', async ({ page }) => {

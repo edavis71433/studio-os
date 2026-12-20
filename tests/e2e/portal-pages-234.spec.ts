@@ -43,10 +43,10 @@ const CLIENT_API = (off: string[] = []) => ({
   [`/client/portal-pages/files/${M1}`]: { data: { url: 'https://files.example/logo-pack.zip' } },
 });
 
-test.describe('item 234 — the studio’s pages and quick links, on the client’s Help', () => {
-  test('pages from the studio and quick links sit at the top of Help, above Quick answers', async ({ page }) => {
+test.describe('item 234 — the studio’s pages and quick links, on the client’s Ask page', () => {
+  test('pages from the studio and quick links sit at the top of Ask, above Quick answers', async ({ page }) => {
     await installApp(page, { api: CLIENT_API() });
-    await page.goto('/client.html#help');
+    await page.goto('/client.html#ask');
     const pages = page.locator('#sec-pages');
     await expect(pages.getByRole('heading', { name: 'From Marlow & Co' })).toBeVisible();
     await expect(pages.getByRole('button', { name: /Welcome guide/ })).toContainText('How we’ll work together');
@@ -60,7 +60,7 @@ test.describe('item 234 — the studio’s pages and quick links, on the client�
   test('a page opens full screen with a back arrow; its file asks for a fresh link', async ({ page }) => {
     await page.addInitScript(() => { (window as unknown as { __opened: string[] }).__opened = []; window.open = ((u: string) => { (window as unknown as { __opened: string[] }).__opened.push(String(u)); return null; }) as typeof window.open; });
     await installApp(page, { api: CLIENT_API() });
-    await page.goto('/client.html#help');
+    await page.goto('/client.html#ask');
     await page.locator('#sec-pages').getByRole('button', { name: /Welcome guide/ }).click();
     await expect(page.getByRole('heading', { name: 'Welcome guide', level: 1 })).toBeFocused();
     await expect(page.locator('.ppage p')).toHaveCount(2);
@@ -68,14 +68,14 @@ test.describe('item 234 — the studio’s pages and quick links, on the client�
     await expect(page.getByRole('link', { name: '▶ A two-minute tour ↗' })).toBeVisible();
     await page.getByRole('button', { name: '⬇ Logo pack' }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(['https://files.example/logo-pack.zip']);
-    await expect(page.locator('#tabnav [data-tab="help"]')).toHaveAttribute('aria-current', 'page');
-    await page.getByRole('link', { name: '‹ Help' }).click();
+    await expect(page.locator('#tabnav [data-tab="ask"]')).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('link', { name: '‹ Ask' }).click();
     await expect(page.locator('#sec-pages')).toBeVisible();
   });
 
   test('a quick link to a place the studio turned off for this client isn’t drawn', async ({ page }) => {
     await installApp(page, { api: CLIENT_API(['book']) });
-    await page.goto('/client.html#help');
+    await page.goto('/client.html#ask');
     await expect(page.locator('#sec-qlinks').getByRole('link', { name: 'Your website ↗' })).toBeVisible();
     await expect(page.locator('#sec-qlinks').getByRole('button', { name: 'Book a call' })).toHaveCount(0);
   });

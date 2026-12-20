@@ -166,7 +166,7 @@ const account = await import('../../supabase/functions/presence/commerce/account
   ok('E9: item 351: one name, and a plain project name', /'Your client portal':'Client view'/.test(client) && /function projectTitle\(p\)/.test(client) && !/'Your workspace'/.test(client));
   ok('E10: item 352: no "hasn’t added" line, no product news for a client, an account menu on the initial', !/hasn’t added its own help articles/.test(client) && /function whatsNewDoorHtml\(\)\{return '';\}/.test(client) && /id="navacctp" class="acctpanel" role="menu"/.test(client));
   ok('E11: item 354: one box when the studio lists no services', /class="card selse one"/.test(client) && /if\(!services\|\|services\.length\)html\+=`<div class="card selse">/.test(client));
-  ok('E12: item 355: a reviewer gets Home and their account only', /t\[0\]==='home'\|\|t\[0\]==='help'/.test(client) && /portalHeader\('Your account','Your sign-in, and how this portal looks\.'\)/.test(client) && !/Help articles will appear here once your studio has set up your account/.test(client));
+  ok('E12: item 355: a reviewer gets Home and their account only', /t\[0\]==='home'\|\|t\[0\]==='account'/.test(client) && /'Your sign-in, and how this portal looks\.'/.test(client) && !/Help articles will appear here once your studio has set up your account/.test(client));
   const cp = read('client-portal.html');
   ok('E13: item 346: the Client portal page lists clients with their state and Send again on a waiting or run-out row', /data-again=/.test(cp) && /\/sign-in-link','POST'/.test(cp) && /c\.state==='waiting'\|\|c\.state==='expired'/.test(cp));
   const st = read('settings.html');

@@ -86,7 +86,7 @@ test.describe('items 229, 233 and 238 — the client’s side', () => {
     await expect(page.locator('#main header .sub')).toHaveText('Marlow & Co takes messages another way.');
     await expect(page.getByRole('button', { name: /Book a call/ })).toBeVisible();
     await expect(page.locator('#mnew')).toHaveCount(0);
-    await page.locator('#tabnav [data-tab="help"]').click();
+    await page.locator('#tabnav [data-tab="ask"]').click();
     await expect(page.getByText('How to log in.')).toBeVisible();
     await expect(page.locator('#helpMsg')).toHaveCount(0);
     await page.goto(`/client.html?project=${PID}`);

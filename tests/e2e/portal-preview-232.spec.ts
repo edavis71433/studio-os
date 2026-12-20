@@ -84,7 +84,7 @@ test.describe('item 232 — a studio sees a client’s portal as they do', () =>
   test('their account shows their email, never the studio’s; sign-out stays here', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto(`/client.html?preview=${S1}`);
-    await page.locator('#tabnav [data-tab="help"]').click();
+    await page.locator('#tabnav [data-tab="account"]').click();   // builder 803: their account is on Account
     const you = page.locator('#sec-you');
     await expect(you).toContainText('maria@harbor.example');
     await expect(you).not.toContainText('owner@example.com');
