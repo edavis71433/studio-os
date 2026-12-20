@@ -54,6 +54,10 @@ export interface LeftFacts {
   offerings: number;
   /** a watched site lives elsewhere: there is nothing here to build */
   monitor: boolean;
+  /** a message has come in through the live site's contact form; null when unknown, and then no row is drawn */
+  formMessage?: boolean | null;
+  /** the live site's contact page, once it is live */
+  contactUrl?: string | null;
   industry?: string | null;
   templateSlug?: string | null;
 }
@@ -80,6 +84,10 @@ const groupOf = (field: string): 'contact' | 'place' | 'hours' | 'name' | 'about
   return null;
 };
 
+const PLACE_PART: Record<string, string> = { 'location.address_line1': 'the street address', 'location.city': 'the city', 'location.region': 'the state', 'location.postal_code': 'the ZIP code', 'location.timezone': 'the time zone', 'identity.service_area': 'the towns it serves' };
+const DAY_NAME: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+const listOf = (xs: readonly string[]) => (xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
 /** The list, in its one order. Pure. */
 export function siteLeft(f: LeftFacts): LeftList {
   if (f.monitor) return { rows: [], left: 0, total: 0, blocking: 0 };
@@ -94,8 +102,14 @@ export function siteLeft(f: LeftFacts): LeftList {
   if (has('name')) add({ key: 'name', stage: 'golive', title: 'Add the business name', why: 'It heads every page. Publish needs it.', done: false, blocks: true, action: 'Add it', href: '#business', field: 'identity.business_name' });
   add({ key: 'contact', stage: 'golive', title: 'Add a phone number or an email', why: 'So customers can get in touch. Publish needs one of them.', done: !has('contact'), blocks: has('contact'), action: 'Add it', href: '#business', field: 'identity.phone' });
   const placeField = fields.find((x) => groupOf(x) === 'place') || 'location.address_line1';
-  add({ key: 'place', stage: 'golive', title: 'Say where the business is', why: 'A street address, or the towns it serves when it goes to its customers.', done: !has('place'), blocks: has('place'), action: 'Add it', href: '#business', field: placeField === 'location' ? 'location.address_line1' : placeField, ...(has('place') ? { fix: ['goes_to_customers'] as LeftFix[] } : {}) });
-  add({ key: 'hours', stage: 'golive', title: 'Add opening hours', why: 'Shown on the site, so nobody comes to a locked door.', done: !has('hours'), blocks: has('hours'), action: 'Add them', href: '#hours', field: 'location.hours', ...(has('hours') ? { fix: ['typical_hours'] as LeftFix[] } : {}) });
+  // what exactly is missing, when the check says: "Still missing: the state and the ZIP code."
+  const parts = [...new Set(fields.map((x) => PLACE_PART[x]).filter(Boolean))];
+  const placeWhy = has('place') && parts.length && !fields.includes('location') ? `Still missing: ${listOf(parts)}.` : 'A street address, or the towns it serves when it goes to its customers.';
+  add({ key: 'place', stage: 'golive', title: 'Say where the business is', why: placeWhy, done: !has('place'), blocks: has('place'), action: 'Add it', href: '#business', field: placeField === 'location' ? 'location.address_line1' : placeField, ...(has('place') && !fields.includes('identity.service_area') ? { fix: ['goes_to_customers'] as LeftFix[] } : {}) });
+  // the days with no hours yet: "Monday and Tuesday need hours, or to be marked closed."
+  const days = [...new Set(fields.map((x) => /^location\.hours\.(mon|tue|wed|thu|fri|sat|sun)$/.exec(x)?.[1]).filter((d): d is string => !!d))].map((d) => DAY_NAME[d]);
+  const hoursWhy = days.length ? `${listOf(days)} ${days.length === 1 ? 'needs' : 'need'} hours, or to be marked closed.` : 'Shown on the site, so nobody comes to a locked door.';
+  add({ key: 'hours', stage: 'golive', title: 'Add opening hours', why: hoursWhy, done: !has('hours'), blocks: has('hours'), action: 'Add them', href: '#hours', field: 'location.hours', ...(has('hours') && !days.length ? { fix: ['typical_hours'] as LeftFix[] } : {}) });
   if (has('about')) add({ key: 'about', stage: 'golive', title: 'Write a line about the business', why: 'It becomes the About section. Publish needs it.', done: false, blocks: true, action: 'Write it', href: '#business', field: 'identity.description' });
   // anything else the check refuses, each in its own words, once
   const seen = new Set<string>();
@@ -117,6 +131,10 @@ export function siteLeft(f: LeftFacts): LeftList {
       : f.google.listing ? 'The Google listing is connected. Search Console shows what people search to find the site.'
       : 'Search Console shows what people search to find the site, and the Google listing brings reviews, calls and directions.',
       done: both, blocks: false, action: 'Connect Google', href: '#google' });
+  }
+  // once it is live: a message through its own contact form, so they know messages arrive (the health card's go-live list had it)
+  if (f.published && f.contactUrl && typeof f.formMessage === 'boolean') {
+    add({ key: 'test_message', stage: 'after', title: 'Send yourself a test message', why: f.formMessage ? 'A message from the contact form has come in.' : 'Fill in the site’s contact form once, so you know messages reach the Inbox.', done: f.formMessage, blocks: false, action: 'Open the contact page', href: f.contactUrl });
   }
   // 4. never stops a publish
   add({ key: 'logo', stage: 'polish', title: 'Add a logo', why: 'It shows at the top of every page.', done: f.logo, blocks: false, action: 'Add it', href: '#media' });

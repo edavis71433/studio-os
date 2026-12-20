@@ -75,6 +75,18 @@ if (SL) {
   }
 }
 
+if (SL) {
+  const part = SL.siteLeft({ ...base, blockers: [{ field: 'location.region', message: 'Your state is required before publishing.' }, { field: 'location.postal_code', message: 'Your ZIP code is required before publishing.' }] });
+  ok('A18: where the business is names what is still missing', byKey(part).place.why === 'Still missing: the state and the ZIP code.', byKey(part).place.why);
+  const days = SL.siteLeft({ ...base, blockers: [{ field: 'location.hours.mon', message: 'mon: add opening hours or mark the day closed.' }, { field: 'location.hours.tue', message: 'tue: add opening hours or mark the day closed.' }] });
+  ok('A19: the hours name the days without any, and typical hours aren’t offered over the days already set', byKey(days).hours.why === 'Monday and Tuesday need hours, or to be marked closed.' && !byKey(days).hours.fix, JSON.stringify(byKey(days).hours));
+  const towns = SL.siteLeft({ ...base, blockers: [{ field: 'identity.service_area', message: 'Say where you work, the towns or areas you serve. It shows where an address would.' }] });
+  ok('A20: one that already goes to its customers isn’t offered “We go to our customers” again; it is told the towns are missing', !byKey(towns).place.fix && byKey(towns).place.why === 'Still missing: the towns it serves.', JSON.stringify(byKey(towns).place));
+  const live = (o) => SL.siteLeft({ ...base, published: true, contactUrl: 'https://ridge.example/contact/', ...o });
+  ok('A21: once live, a test message through its own contact form is on the list, done when one has come in', !byKey(live({ formMessage: false })).test_message.done && byKey(live({ formMessage: false })).test_message.href === 'https://ridge.example/contact/'
+    && byKey(live({ formMessage: true })).test_message.done && !byKey(live({ formMessage: null })).test_message && !byKey(SL.siteLeft({ ...base, contactUrl: 'https://x/contact/', formMessage: false })).test_message);
+}
+
 // ═══ B. GET /changes carries the list, made from the same check ═══
 const SITE = '80980980-0000-4000-8000-000000000809';
 const site = (over = {}) => ({ id: SITE, status: 'ready', edition: 'presence', template_slug: 'business-classic', template_version: '1.0.0', netlify_site_id: null, custom_domain: null, last_published_at: null, client_id: null, ...over });
@@ -120,6 +132,13 @@ function seed(over = {}) {
   ok('B7: a Google read that fails leaves the Google row out, never “connected” or “not”', !!ch3?.data?.left && !ch3.data.left.rows.some((r) => r.key === 'google'));
   const watched = await body(await handleChanges(site({ edition: 'monitor' }), {}));
   ok('B8: a watched site’s list is empty', !watched?.data?.left || watched.data.left.rows.length === 0);
+}
+
+{
+  seed({ presence_sites: [site({ last_published_at: '2026-12-01T00:00:00Z', netlify_site_id: 'nf-1' })], presence_form_submissions: [{ id: 'm1', site_id: SITE, spam: false }] });
+  const ch = await body(await handleChanges(site({ last_published_at: '2026-12-01T00:00:00Z', netlify_site_id: 'nf-1' }), {}));
+  const t = ch?.data?.left ? byKey(ch.data.left).test_message : null;
+  ok('B9: a live site with a message in from its form: the test message is done, and the row opens its contact page', !!t && t.done && /\/contact\/$/.test(t.href), JSON.stringify(t));
 }
 
 // ═══ C. the reader the client's Do next shares ═══
