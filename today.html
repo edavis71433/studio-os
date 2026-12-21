@@ -438,7 +438,7 @@ function comingUp(deals,appts,nowMs){
 // The Customers card — GET /studio/customers (the roster customers.html shows,
 // newest link first as the route orders it). A customer is addressed by their
 // SITE when they have one (the record's best scope), else by their client id —
-// the same rule customers.html's "Open record" applies.
+// the same rule customers.html's "Customer details" applies.
 function customerRows(list){
   return (Array.isArray(list)?list:[]).filter(c=>c&&c.client_id).slice(0,5).map(c=>{
     const st=String(c.status||'active').replace(/_/g,' ');const n=Number(c.open_support)||0;
@@ -507,7 +507,7 @@ function alertBandHtml(rcv){
     const when=over?'overdue':(p&&String(i.due_date||'').slice(0,10)===today)?'due today':p?`owed, due ${p.mon} ${p.day}`:'owed';
     text=`<b>${esc(money(i.amount_cents))} is ${when}</b> — ${i.deal?esc(i.deal)+'’s invoice':'An invoice'}${i.title?` “${esc(i.title)}”`:''}${over&&p?` was due ${esc(p.mon+' '+p.day)} and`:''} hasn’t been paid yet.`;
     acts=i.deal_id
-      ?`<a class="abtn" href="${esc(scopeHref('/crm.html?deal='+encodeURIComponent(i.deal_id)+'&tab=billing'))}">Resend invoice</a><a class="abtn ghost" href="${esc(scopeHref('/crm.html?deal='+encodeURIComponent(i.deal_id)))}">Open record</a>`
+      ?`<a class="abtn" href="${esc(scopeHref('/crm.html?deal='+encodeURIComponent(i.deal_id)+'&tab=billing'))}">Resend invoice</a><a class="abtn ghost" href="${esc(scopeHref('/crm.html?deal='+encodeURIComponent(i.deal_id)))}">Customer details</a>`
       :`<a class="abtn" href="${esc(scopeHref('/pipeline.html'))}">Who owes you</a>`;
   }else if(due.length){
     text=`<b>${esc(money(total))} is owed</b> — ${due.length} invoices are waiting on payment${late?`, ${late} of them overdue`:''}.`;
