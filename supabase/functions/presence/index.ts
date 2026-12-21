@@ -986,6 +986,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // the site's deals — computed server-side because the list below is paged.
   if (route === '/sales/summary' && method === 'GET') return handleSalesSummary(req, site, principal, cors);
   if (route === '/sales/my-tasks' && method === 'GET') return handleSalesMyTasks(req, site, principal, cors);   // sales review item 29: Home's My tasks
+  if (route === '/sales/waiting' && method === 'GET') return (await import('./routes/waiting.ts')).handleSalesWaiting(site, cors);   // builder item 594: the projects on Home's Waiting on them
   // sales items 85 and 106: to-dos for anyone (the To-dos page reads every one), and a call logged for a person with no deal
   if (route === '/sales/tasks' && (method === 'GET' || method === 'POST')) return (await import('./routes/todos.ts')).handleSalesTasks(req, site, principal, cors);
   if (route === '/sales/people/activity' && method === 'POST') return (await import('./routes/todos.ts')).handlePeopleActivity(req, site, principal, cors);
