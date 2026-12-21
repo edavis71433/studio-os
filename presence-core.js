@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=3"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=4"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -5756,8 +5756,27 @@ function pgSiteWentLive() {
   return !!(S.health && S.health.facts && S.health.facts.website.state !== "none");
 }
 // The Pages tab's two lists, and the same model drawn into the editor's Pages card.
+// ── Builder item 823: a press keeps what it's on ──
+// A browser sends no click when the button pressed is replaced before the press ends, and Safari sends none even when
+// only its words were written again. So a tap on the page switcher as a save's news came in, on a page's ⋯ as the
+// list filled in, or on Bold just after picking words did nothing. What redraws those asks here first: true means a
+// press is on `host` now, so leave it, and `again` runs once the press is over.
+let PRESS_ON = null, PRESS_UNTIL = 0;
+const PRESS_AFTER = new Map();
+function pressWatch(doc) {
+  doc.addEventListener("pointerdown", (e) => { PRESS_ON = e.target; PRESS_UNTIL = Date.now() + 1000; }, true);   // held longer than this is a drag or a long press
+  doc.addEventListener("pointerup", () => { PRESS_UNTIL = Math.min(PRESS_UNTIL, Date.now() + 400); }, true);     // a finger's click comes just after it lifts
+  ["click", "pointercancel"].forEach((t) => doc.addEventListener(t, () => { PRESS_ON = null; }, true));
+}
+pressWatch(document);
+function pressHeld(host, again) {
+  if (!host || !PRESS_ON || Date.now() > PRESS_UNTIL || !host.contains(PRESS_ON)) return false;
+  if (!PRESS_AFTER.has(again)) PRESS_AFTER.set(again, setTimeout(() => { PRESS_AFTER.delete(again); again(); }, 60));
+  return true;
+}
 function renderPagesList() {
   if (PG_DRAG) { PG_DRAG.stale = true; return; }   // a refresh waits for the drop, so it can't pull the row out of someone's hand
+  if (pressHeld($("pagesCard"), renderPagesList) || pressHeld($("view-pages"), renderPagesList)) return;
   // List line 175 (Nov 8): one menu move drew this list twice (its own save, then the changes it
   // read), and the second drawing dropped the keyboard's place. A drag handle that had the focus
   // gets it back on the same row.

@@ -5639,6 +5639,7 @@ function insFinish(panes, idx, blk, def) {
   box.appendChild(foot);
 }
 function dcSyncPageSwitch() {
+  if (pressHeld($("dcPageSwitch"), dcSyncPageSwitch)) return;   // item 823
   const list = typeof dcPageList === "function" ? dcPageList() : [];
   const cur = list.find((p) => p.slug === DC_PAGE) || list[0];
   const nm = $("dcPageName"); if (nm) nm.textContent = dcBuiltinPage() ? dcPageTitle(DC_PAGE) : cur ? cur.title : "Home";
@@ -8056,7 +8057,13 @@ let IPE_SEL_T = null;
 function ipeSelChange() {
   const s = ipeCur(); if (!s || !s.md || s.doc.activeElement !== s.el) return;
   clearTimeout(IPE_SEL_T);
-  IPE_SEL_T = setTimeout(() => { IPE_SEL_T = null; if (ipeCur() === s && s.doc.activeElement === s.el) ipeShowBar(s.doc, s.el); }, 120);
+  IPE_SEL_T = setTimeout(ipeSelBar, 120);
+}
+function ipeSelBar() {
+  IPE_SEL_T = null;
+  const s = ipeCur(); if (!s || !s.md || s.doc.activeElement !== s.el) return;
+  if (pressHeld(s.doc.getElementById('dds-ipe-bar'), ipeSelBar)) return;   // item 823: Bold pressed as the bar follows the words picked
+  ipeShowBar(s.doc, s.el);
 }
 function ipeEnd() {   // restore the element's pre-session attributes + chrome
   const s = IPE; IPE = null; dcTypingSync();
@@ -8475,6 +8482,7 @@ function ipeShowBar(doc, el2) {
     bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Text tools'); bar.setAttribute('aria-orientation', 'horizontal');
     bar.addEventListener('keydown', ipeBarKeydown);
     bar.addEventListener('focusout', ipeBarFocusOut);
+    pressWatch(doc);   // item 823: the bar lives in the canvas, which has presses of its own
     doc.body.appendChild(bar);
   }
   const s = ipeCur(), md = !!(s && s.md), c = s && s.sec ? eeClassify(s.sec) : null;
