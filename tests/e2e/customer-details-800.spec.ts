@@ -94,7 +94,7 @@ test.describe('Help names the customer’s page Customer details (builder 800)',
     await page.goto('/help.html');
     const todos = page.locator('.body', { hasText: 'Log a call from' });
     await expect(todos).toContainText('Log a call from someone’s Customer details and “Follow up on” adds the to-do in the same step.');
-    await expect(page.locator('main')).not.toContainText('someone’s record');
+    await expect(page.getByRole('main')).not.toContainText('someone’s record');
   });
 });
 
