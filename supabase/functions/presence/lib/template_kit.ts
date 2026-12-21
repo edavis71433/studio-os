@@ -35,7 +35,7 @@ import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
 import { BOOKING_FILES } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
-import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
+import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES, withoutTreatmentNames } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
 import { drawnFooterLinks, sitePaths, privacyAway, publishYear, footerLinksHtml, withOwnWords, YEAR_JS, type FooterLink } from './footer_words.ts';   // builder items 529 and 838
 
@@ -1185,6 +1185,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Phase SD: "Show this page on Google?" — noindex + sitemap exclusion per page,
     // and per-page search headline/description overrides. Plain choices, our plumbing.
     const noidx = new Set(c.settings?.pages_noindex || []);
+    const healthSite = isHealthPractice(c.settings?.industry);   // builder item 555: its pages name no treatment
     // Builder item 695 (live check, Dec 21): a page hidden from Google takes what is under it along. With Updates
     // hidden, its posts and category pages leave the sitemap and the feed and say noindex too; visitors still read them.
     const postsOnGoogle = noidx.has('updates') ? [] : c.posts.filter((p) => !p.noindex);
@@ -1219,7 +1220,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // builder item 749: the map drawn of that address (lib/place_map.ts), for the Contact page and Map sections
     const placeMap = !goesOut(c) ? c.settings?.place_map?.image || undefined : undefined;
     const place = l0 && l0.address_line1 && !goesOut(c) ? { name: i.business_name, address: [l0.address_line1, l0.address_line2, l0.city, [l0.region, l0.postal_code].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', ') } : undefined;
-    const blocks = renderSiteBlocks(c.settings?.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place, placeMap });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
+    const blocks = renderSiteBlocks(withoutTreatmentNames(c.settings?.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place, placeMap });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
     const ldBiz = ldBusiness(c, site, v, !!classic?.reservations, ogImg || '');
     // Phase RV: fold the HONEST reviews schema (AggregateRating + Review, approved rows
     // only) onto the ONE business node — home only, where the reviews_wall is visible.
@@ -1232,7 +1233,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // own page that serves each (its companion), drawn with the same engine and stamps as any page's.
     const more = (kind: 'about' | 'contact') => {
       const cp = (c.settings?.pages || []).find((p) => companionKind(p) === kind);
-      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap }) : [];
+      const bl = cp ? renderSiteBlocks(withoutTreatmentNames(cp.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap }) : [];
       return { html: bl.map((b) => b.html).join(''), ld: bl.flatMap((b) => (b.ld ? [b.ld] : [])) };
     };
     const aboutMore = more('about'), contactMore = more('contact');
@@ -1300,7 +1301,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     let reviewsShown = !!rSchema;
     for (const cp of (c.settings?.pages || [])) {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
-      const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap });
+      const cblocks = renderSiteBlocks(withoutTreatmentNames(cp.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap });
       const cpReviews = reviewsShown ? null : reviewsSchema(cp.blocks, snapshot.created_at);
       if (cpReviews) reviewsShown = true;
       page(`/${cp.slug}/`, {
