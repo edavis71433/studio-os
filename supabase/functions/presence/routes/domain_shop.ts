@@ -29,6 +29,7 @@ import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { readReservedJson, writeReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { saveDomainNotes } from '../lib/domain_notes.ts';   // builder item 822
 import { getSite } from '../lib/netlify.ts';
 import { NETLIFY_APEX_IP } from '../platform/dns.ts';
 import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';
@@ -226,7 +227,7 @@ export async function handleShopBuy(req: Request, site: SiteRow, principal: Prin
     const { tellPlatform } = await import('../ops/hosting_watch.ts');
     await tellPlatform(`A bought domain wasn’t saved: ${domain}`, `<p>Name.com sold <b>${domain}</b> (order ${bought.data?.order ?? 'unknown'}) for site ${site.id}, and saving it here failed three times. The site still holds the order as “being checked”, and its Domain card settles it from Name.com when it is opened.</p>`).catch(() => false);
   }
-  await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_registrar: 'Name.com', domain_expires_at: expires, domain_renews: 'yes', domain_dns_host: 'Name.com' }) }).catch(() => null);
+  await keepDomainFacts(site, { domain_registrar: 'Name.com', domain_expires_at: expires, domain_dns_host: 'Name.com' }, true, by);
   await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'create', summary: `Bought ${domain} at Name.com for ${years} year${years === 1 ? '' : 's'}${reg.sandbox ? ' (sandbox, nothing charged)' : ''}`, principal, provenance: 'human' }).catch(() => {});
   await tellStudio(site, { isStudio: side.isStudio, who: String(principal.email || '') }, own, { kind: 'buy', domain, years, costCents: reg.cost_cents ?? null, at, sandbox });
   const connected = b.connect === false ? null : await connectBought(site, domain, principal, cors);
@@ -269,6 +270,24 @@ const TRANSFER_WORDS: Record<string, string> = {
 };
 /** A move that ended without arriving: nothing is left at Name.com to stop, and it can start again. */
 const MOVE_OVER = new Set(['rejected', 'failed', 'canceled', 'canceled_pending_refund']);
+/** Builder item 822: what a site keeps about a domain held here once Name.com has said it: its company, the day it runs
+ *  out and its DNS host on the website's row, and whether it renews by itself in the domain's notes, as the domain sheet
+ *  saves it, with who and when (null: Name.com didn't say, so the notes keep what they had). The row was sent
+ *  "domain_renews" too, a column it never had, so the database refused the whole save and none of the four was kept.
+ *  Two saves, each on its own: one that fails never stops the other, is written to the log, and changes nothing about
+ *  the domain being kept here, which is written down before this (keepRegistration). */
+async function keepDomainFacts(site: SiteRow, row: Record<string, unknown> | null, renews: boolean | null, by: string): Promise<void> {
+  const now = new Date().toISOString();
+  const saveRow = async () => { const r = row ? await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify(row) }) : null; if (r && !r.ok) throw new Error(`the website's row answered ${r.status}`); };
+  const saveNotes = async () => {
+    if (renews === null) return;
+    const zone = await studioOf(site).then((s) => studioZone(s)).catch(() => undefined);   // the day it was confirmed is the studio's own
+    if (!await saveDomainNotes(site.id, { renews: renews ? 'yes' : 'no', renews_confirmed_at: todayIn(now, zone) }, by, now, by)) throw new Error('the notes didn’t save');
+  };
+  const done = await Promise.allSettled([saveRow(), saveNotes()]);
+  for (const d of done) if (d.status === 'rejected') console.error(`[domain-shop] ${site.id}: ${String((d.reason as Error)?.message || 'a save failed').slice(0, 160)}`);
+}
+
 /** Round eight: an order written down before Name.com was asked, settled by asking Name.com. On the
  *  account: it was bought, and is kept as bought. Not there half an hour later: it wasn't, and the
  *  site lets go of it. Otherwise it is still being checked. */
@@ -286,7 +305,7 @@ async function settleOrder(site: SiteRow, reg: Registration, principal: Principa
     }, 'studio');
     if (!done) return 'checking';
     if (!mine) return done;
-    await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_registrar: 'Name.com', domain_expires_at: d.data.expireDate || null, domain_renews: d.data.autorenewEnabled ? 'yes' : 'no', domain_dns_host: 'Name.com' }) }).catch(() => null);
+    await keepDomainFacts(site, { domain_registrar: 'Name.com', domain_expires_at: d.data.expireDate || null, domain_dns_host: 'Name.com' }, !!d.data.autorenewEnabled, String(done.ordered_by || '') || 'studio');
     // round eight (the coordinator's review of PR 697): what the buy would have done had Name.com answered in time
     const years = done.years || 1;
     await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'create', summary: `Bought ${done.domain} at Name.com for ${years} year${years === 1 ? '' : 's'}${done.sandbox ? ' (sandbox, nothing charged)' : ''}, settled when Name.com answered`, principal, provenance: 'human' }).catch(() => {});
@@ -319,7 +338,7 @@ export async function handleShopMine(site: SiteRow, principal: Principal, cors: 
   }
   const [d, fw, own] = await Promise.all([nc.get(reg.domain), nc.forwards(reg.domain), studioOf(site)]);
   // a domain that just arrived: the site's record names its new company, and its date and renewal from there
-  if (arrived) await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_registrar: 'Name.com', ...(d.ok && d.data ? { domain_expires_at: d.data.expireDate || null, domain_renews: d.data.autorenewEnabled ? 'yes' : 'no' } : {}) }) }).catch(() => null);
+  if (arrived) await keepDomainFacts(site, { domain_registrar: 'Name.com', ...(d.ok && d.data ? { domain_expires_at: d.data.expireDate || null } : {}) }, d.ok && d.data ? !!d.data.autorenewEnabled : null, principal.email || 'studio');
   if (!d.ok || !d.data) return json({ data: { registered: true, domain: reg.domain, status, unread: true, message: 'We couldn’t read the domain at Name.com just now.' } }, 200, cors);
   const markup = await markupOf(own), renew = centsOf(d.data.renewalPrice);
   const owner = d.data.contacts?.registrant || null;
@@ -355,7 +374,7 @@ export async function handleShopSettings(req: Request, site: SiteRow, principal:
   if (!Object.keys(patch).length) return say(422, 'validation', 'Say what to switch: auto-renew, privacy or the transfer lock.', cors);
   const r = await nc.update(reg.domain, patch);
   if (!r.ok) return say(r.status === 403 ? 409 : 502, 'not_changed', r.status === 403 ? 'The domain has run out, so it can’t be changed until it is renewed.' : 'That didn’t change just now. Please try again.', cors);
-  if (patch.autorenewEnabled !== undefined) await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ domain_renews: patch.autorenewEnabled ? 'yes' : 'no' }) }).catch(() => null);
+  if (patch.autorenewEnabled !== undefined) await keepDomainFacts(site, null, patch.autorenewEnabled, principal.email || 'studio');
   const words = [patch.autorenewEnabled !== undefined ? `auto-renew ${patch.autorenewEnabled ? 'on' : 'off'}` : '', patch.privacyEnabled !== undefined ? `privacy ${patch.privacyEnabled ? 'on' : 'off'}` : '', patch.locked !== undefined ? `transfer lock ${patch.locked ? 'on' : 'off'}` : ''].filter(Boolean);
   await said(site, principal, `Turned ${listWords(words)} for ${reg.domain}`);
   return json({ data: { ok: true, autorenew: !!r.data?.autorenewEnabled, privacy: !!r.data?.privacyEnabled, locked: !!r.data?.locked } }, 200, cors);

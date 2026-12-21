@@ -257,7 +257,7 @@ async function outsideFacts(site: SiteRow, old: { host: string; read_at: string 
   const domain = site.custom_domain || old.host;
   const [setQ, tagQ, connQ, dataQ, regQ, marks, zone] = await Promise.all([
     svc(`presence_settings?site_id=eq.${site.id}&select=google_site_verification,bing_site_verification&limit=1`).catch(() => null),
-    svc(`presence_settings?site_id=eq.${site.id}&select=ad_tags&limit=1`).catch(() => null),
+    svc(`presence_settings?site_id=eq.${site.id}&select=google_tag_id&limit=1`).catch(() => null),   // 0155's column; it asked for "ad_tags", which was never one, so the tag never read as moved (found with builder item 822)
     svc(`presence_connections?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=status&limit=1`).catch(() => null),
     svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data&limit=1`).catch(() => null),
     svc(`presence_sites?id=eq.${site.id}&select=domain_dns_host&limit=1`).catch(() => null),
@@ -273,7 +273,7 @@ async function outsideFacts(site: SiteRow, old: { host: string; read_at: string 
     host: old.host, domain: site.custom_domain || null, switched, switchedAt, nowIso: new Date().toISOString(),
     listing: { connected: one(connQ)?.status === 'connected', website: String(data?.location?.website || data?.website || '') || null },
     old: { read: !!old.read_at, google: strs(f.google), bing: strs(f.bing), tags: strs(f.tags), platform: String(f.platform || '') },
-    codes: { google: String(st.google_site_verification || ''), bing: String(st.bing_site_verification || ''), tag: String(one(tagQ)?.ad_tags?.google || '') },
+    codes: { google: String(st.google_site_verification || ''), bing: String(st.bing_site_verification || ''), tag: String(one(tagQ)?.google_tag_id || '') },
     marks: { sitemap: marks?.sitemap || null, cancel: marks?.cancel || null },
     mail: mail ? { has: mail.hasMail, provider: mail.provider ? mail.provider.name : null, mx: (zone?.records || []).filter((r) => r.type === 'MX').map((r) => String(r.value)) } : null,
     recordsAt: String(one(regQ)?.domain_dns_host || ''),

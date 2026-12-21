@@ -8,7 +8,7 @@
 // no read more than 1,000 rows, as the real one does. Every business here is made up.
 Deno.env.set('NETLIFY_AUTH_TOKEN', 'netlify-test');
 import { installFakePostgrest } from './fake_pgrst.mjs';
-const db = installFakePostgrest({ maxRows: 1000, unique: { presence_old_pages: [['site_id', 'path']], presence_old_sites: [['site_id']], presence_redirects: [['site_id', 'from_path']] } });
+const db = installFakePostgrest({ columns: true, maxRows: 1000, unique: { presence_old_pages: [['site_id', 'path']], presence_old_sites: [['site_id']], presence_redirects: [['site_id', 'from_path']] } });
 const R = await import('../../supabase/functions/presence/lib/redirect_import.ts');
 const O = await import('../../supabase/functions/presence/routes/old_addresses.ts');
 const S = await import('../../supabase/functions/presence/routes/search_tab.ts');
@@ -53,6 +53,16 @@ db.reset({
   ok('L13 #3: keeping more knows all 1,500 already kept: only the new one is added', add.ok && add.added === 1 && add.total === 1501, JSON.stringify(add));
   const mv = await res(await O.handleMove(site(), cors));
   ok('L13 #3: the move card reads every kept address', mv.status === 200 && JSON.stringify(mv.body).includes('1501'), JSON.stringify(mv.body?.data?.steps?.[0] || mv.body).slice(0, 300));
+}
+
+// ═══ builder item 822's column check: the Google tag from the old site ═══
+// The move page asked the site's settings for "ad_tags", a column they never had (0155 made google_tag_id), so a tag
+// already on the new site was always listed as still to bring.
+{
+  const move = async (tag) => { db.tables.presence_settings[0].google_tag_id = tag; db.tables.presence_old_sites[0].facts = { tags: ['G-ABC1234567'] }; return JSON.stringify((await res(await O.handleMove(site(), cors))).body); };
+  ok('822: the old site’s Google tag, already on the new one, is said to be there', (await move('G-ABC1234567')).includes('Its analytics tag G-ABC1234567 is on the new site.'));
+  ok('822: …and one that isn’t yet, isn’t', !(await move('')).includes('is on the new site.'));
+  db.tables.presence_old_sites[0].facts = {}; db.tables.presence_settings[0].google_tag_id = '';
 }
 
 // ═══ L15 #11: the Search tab's count, and the link check's outside forwards ═══

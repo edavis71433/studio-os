@@ -21,7 +21,7 @@ const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3
 const SITE = uuid('a'), STUDIO = uuid('b'), AGENCY = uuid('d'), CLIENT = uuid('c');
 const U = { owner: uuid('1'), insider: uuid('4') };
 const USERS = { 'jwt-owner': { id: U.owner, email: 'owner@bakery.example' }, 'jwt-insider': { id: U.insider, email: 'designer@studio.example' } };
-const db = installFakePostgrest({ users: USERS, ownSite: { 'jwt-owner': SITE, 'jwt-insider': SITE } });
+const db = installFakePostgrest({ users: USERS, ownSite: { 'jwt-owner': SITE, 'jwt-insider': SITE }, columns: true });   // builder item 822: a made-up column is refused
 
 // ── the outside world: Name.com, counting orders ──
 const W = { orders: [], renewals: [], transfers: [], keys: [], calls: [], domains: new Map(), mode: 'ok', getMode: 'ok', priceMode: 'ok', mails: [] };
@@ -100,6 +100,8 @@ const seed = () => db.reset({
 seed();
 const reset = () => { W.orders = []; W.renewals = []; W.transfers = []; W.keys = []; W.calls = []; W.domains = new Map(); W.mode = 'ok'; W.getMode = 'ok'; W.priceMode = 'ok'; W.signals = []; W.getWait = null; seed(); };
 const T = () => db.tables;
+const siteNow = () => (T().presence_sites || []).find((x) => x.id === SITE) || {};
+const notes = () => { const row = (T().presence_sales_templates || []).find((r) => r.site_id === SITE && r.name === '__domain_notes__'); return row ? JSON.parse(row.body) : null; };
 const reg = () => { const row = (T().presence_sales_templates || []).filter((r) => r.site_id === SITE && r.name === '__domain_registration__').pop(); return row ? JSON.parse(row.body) : null; };
 const OWNER = { firstName: 'Pat', lastName: 'Lee', companyName: 'Bakery', address1: '12 Example Street', city: 'Testville', state: 'CA', zip: '90001', email: 'pat@bakery.example', phone: '(555) 123-4567' };
 const req = (method, path, b) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) });
@@ -203,6 +205,10 @@ async function call(jwt, method, route, body) {
   ok('…the order stays written down and nothing more is bought meanwhile', reg()?.status === 'ordering' && (await buy({ domain: 'bakery-fresh.com', owner: OWNER, expect_cents: 1299 })).body?.error === 'has_domain' && W.orders.length === 0);
   const settle = await res(S.handleShopMine(siteRow(), studioWho, {}));
   ok('…and the Domain card finds it at Name.com and keeps it as bought', settle.body?.data?.status === 'active' && reg()?.status === 'active');
+  // builder item 822: the row's save named a column it never had, so none of this was kept
+  const kept = siteNow(), says = notes();
+  ok('822: settled late, the site keeps its company, the day it runs out and its DNS host', kept.domain_registrar === 'Name.com' && !!kept.domain_expires_at && kept.domain_dns_host === 'Name.com', JSON.stringify([kept.domain_registrar, kept.domain_expires_at, kept.domain_dns_host]));
+  ok('822: …and its notes say whether it renews by itself, who said so and when', ['yes', 'no'].includes(says?.renews) && /^\d{4}-\d{2}-\d{2}$/.test(String(says?.renews_confirmed_at)) && !!says?.updated_by && !!says?.updated_at, JSON.stringify(says));
   // the coordinator's review of PR 697: settled late, it does what the buy would have done
   reset();
   T().presence_agency_clients[0].client_runs_site = true;
@@ -268,6 +274,33 @@ async function call(jwt, method, route, body) {
   const unsaved = await renew({ years: 1, expect_expires_at: '2028-12-06T00:00:00Z', expect_cents: 1599 });
   globalThis.fetch = real;
   ok('a renewal whose claim couldn\'t be saved isn\'t sent to Name.com', unsaved.status === 503 && unsaved.body?.error === 'not_started' && W.renewals.length === 1, `${unsaved.status} ${JSON.stringify(unsaved.body?.error)} renewals=${W.renewals.length}`);
+}
+
+// ═══ builder item 822: two saves, each on its own, and neither undoes the purchase ═══
+{
+  const quiet = async (fn) => { const e = console.error; const said = []; console.error = (...a) => said.push(a.join(' ')); try { return [await fn(), said]; } finally { console.error = e; } };
+  const failing = async (when, fn) => { const real = globalThis.fetch; globalThis.fetch = async (url, init = {}) => when(String(url), (init.method || 'GET').toUpperCase(), String(init.body || '')) ? new Response(JSON.stringify({ message: 'boom' }), { status: 500 }) : real(url, init); try { return await fn(); } finally { globalThis.fetch = real; } };
+  const theRow = (u, m, b) => m === 'PATCH' && u.includes('/rest/v1/presence_sites') && b.includes('domain_registrar');
+  const theNotes = (u, m, b) => m !== 'GET' && u.includes('/rest/v1/presence_sales_templates') && (b.includes('__domain_notes__') || b.includes('renews_confirmed_at'));
+
+  reset();
+  const [a, saidA] = await quiet(() => failing(theRow, () => buy({ domain: 'bakery-row.com', owner: OWNER, expect_cents: 1299 })));
+  ok('822: the website’s row doesn’t save: the domain is still bought, and kept as bought', a.status === 200 && a.body?.data?.bought === true && reg()?.status === 'active' && W.orders.length === 1, JSON.stringify([a.status, a.body?.error, reg()?.status]));
+  ok('822: …and its notes still say it renews by itself, with who and when', notes()?.renews === 'yes' && notes()?.updated_by === 'designer@studio.example' && /^\d{4}-\d{2}-\d{2}$/.test(String(notes()?.renews_confirmed_at)), JSON.stringify(notes()));
+  ok('822: …and the log says what didn’t save', saidA.some((x) => x.startsWith('[domain-shop]') && /row answered 500/.test(x)), JSON.stringify(saidA));
+
+  reset();
+  const [b, saidB] = await quiet(() => failing(theNotes, () => buy({ domain: 'bakery-notes.com', owner: OWNER, expect_cents: 1299 })));
+  ok('822: the notes don’t save: the domain is still bought, and kept as bought', b.status === 200 && b.body?.data?.bought === true && reg()?.status === 'active', JSON.stringify([b.status, b.body?.error, reg()?.status]));
+  ok('822: …and the website’s row still has its company, date and DNS host', siteNow().domain_registrar === 'Name.com' && !!siteNow().domain_expires_at && siteNow().domain_dns_host === 'Name.com', JSON.stringify(siteNow()));
+  ok('822: …and the log says that too', saidB.some((x) => x.startsWith('[domain-shop]') && /notes/.test(x)), JSON.stringify(saidB));
+
+  // what the studio wrote in the notes itself stays: only the answer about renewing changes
+  const row = (T().presence_sales_templates || []).find((r) => r.name === '__domain_notes__');
+  if (row) row.body = JSON.stringify({ account: 'The studio’s Name.com', renews: 'yes', renews_confirmed_at: '2026-12-01', note: 'Ask Pat before moving it.' });
+  else T().presence_sales_templates.push({ id: 'n-1', site_id: SITE, kind: 'proposal', name: '__domain_notes__', body: JSON.stringify({ account: 'The studio’s Name.com', renews: 'yes', renews_confirmed_at: '2026-12-01', note: 'Ask Pat before moving it.' }), updated_at: '2026-12-01T00:00:00.000Z' });
+  await res(S.handleShopSettings(req('POST', '/x', { autorenew: false }), siteRow(), studioWho, {}));
+  ok('822: auto-renew off changes that one answer and leaves the rest of the notes', notes()?.renews === 'no' && notes()?.account === 'The studio’s Name.com' && notes()?.note === 'Ask Pat before moving it.', JSON.stringify(notes()));
 }
 
 // ═══ 5. L13 #2, L08 #4: move a domain in ═══
