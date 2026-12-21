@@ -1115,7 +1115,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     // `deal_followup`/`invremind:<id>` money notice. Never a paid one (409).
     // Studio-gated & site-scoped like every authed /sales/* route.
     m = route.match(/^\/sales\/invoices\/([0-9a-f-]{36})\/void$/);
-    if (m && method === 'POST') return handleSalesInvoiceVoid(site, principal, m[1], cors);
+    // sales item 372: what a void would meet, asked before the question (GET, so asking can never void)
+    if (m && method === 'GET') return (await import('./routes/invoice_payments.ts')).handleInvoiceVoidLook(site, m[1], cors);
+    if (m && method === 'POST') { const b = await req.json().catch(() => null) as { part_paid_ok?: unknown } | null; return handleSalesInvoiceVoid(site, principal, m[1], cors, b?.part_paid_ok === true); }
     // Builder list item 175: "Send a test invoice to myself", the email and PDF a customer
     // gets, with sample lines, to the person asking only. Nothing is made; nothing can be paid.
     if (route === '/sales/invoices/test' && method === 'POST') return (await import('./routes/sample_invoice.ts')).handleSampleInvoice(site, principal, cors);

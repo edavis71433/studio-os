@@ -17,7 +17,9 @@
 //   by mistake   Undo puts it back: the invoice is open again (a part payment's amount
 //                goes back on it) with a fresh card link for what is owed now. An undone
 //                deposit also unticks "Deposit paid" and puts the deal back where it was
-//                (sales item 118). The deal's history keeps both lines.
+//                (sales item 118). The deal's history keeps both lines. When the rest of
+//                the invoice was voided since, a part payment comes out and the invoice
+//                stays void (sales item 372); when the rest was paid, it stays.
 // Optionally the client gets a receipt by email, the PDF attached.
 // Studio-gated and site-scoped like every authed /sales/* route; record is an
 // 'edit' write and undo a 'delete' one (lib/site_roles.ts).
@@ -61,6 +63,29 @@ const nextGen = (row: any) => (Math.max(0, Math.trunc(Number(row?.link_gen) || 0
 /** The card link stops taking money: true done, false it may still be live, null there was none. */
 async function linkOff(row: any): Promise<boolean | null> {
   return row?.stripe_payment_link_id ? await deactivatePaymentLink(String(row.stripe_payment_link_id)).catch(() => false) : null;
+}
+
+/** Sales item 372: what is paid toward an invoice still open, by its part payments, less anything given back. Null when
+ *  it can't be read, so a void never goes by a guess. */
+export async function partPaidOn(siteId: string, id: string): Promise<number | null> {
+  const r = await svc(`presence_invoices?payment_for=eq.${id}&site_id=eq.${siteId}&status=eq.paid&deleted_at=is.null&select=amount_cents,refunded_cents&limit=1000`).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return null;
+  return rows(r).reduce((n, p) => n + Math.max(0, (Number(p.amount_cents) || 0) - (Number(p.refunded_cents) || 0)), 0);
+}
+/** What Void says first when part of the invoice is paid, and what happens to that money. Pure. */
+export function voidSaysFirst(paidCents: number, leftCents: number): string {
+  return `Part of this invoice is already paid: ${usd(paidCents)}. Voiding it only withdraws the ${usd(leftCents)} still owed. The ${usd(paidCents)} stays in your paid totals, and nothing is sent back. If it was recorded by mistake, undo it on its own line, before or after.`;
+}
+export const VOID_UNREAD = 'Couldn’t check whether part of it is paid, so nothing was voided. Try again.';
+/** GET /sales/invoices/:id/void: what a void would meet, read before it is asked. Changes nothing. */
+export async function handleInvoiceVoidLook(site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
+  const got = await loadInvoice(site.id, id);
+  if (got.ok && !got.row) return json({ error: 'not_found', message: 'That invoice is no longer here.' }, 404, cors);
+  const paid = got.ok ? await partPaidOn(site.id, id) : null;
+  if (paid === null) return json({ error: 'read_failed', message: VOID_UNREAD }, 502, cors);
+  const left = Number(got.row.amount_cents) || 0;
+  return json({ data: { part_paid_cents: paid, left_cents: left, message: paid > 0 && got.row.status === 'open' ? voidSaysFirst(paid, left) : null } }, 200, cors);
 }
 
 export async function handleInvoicePayment(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
@@ -142,7 +167,10 @@ export async function handleInvoicePayment(req: Request, site: SiteRow, principa
 
 /** Undo a payment recorded by mistake. On the invoice: it is open again. On a part
  *  payment's own row: the row goes and its amount goes back on the invoice. Only a
- *  payment recorded by hand — a card payment is Stripe's, and refunds live there. */
+ *  payment recorded by hand — a card payment is Stripe's, and refunds live there.
+ *  Sales item 372: a part payment on an invoice whose rest was voided comes out too.
+ *  It used to be refused, a void can't be undone, and the money stayed in Paid this
+ *  month and Paid this year for good. The invoice stays void, at the amount it was for. */
 export async function handleInvoicePaymentUndo(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const got = await loadInvoice(site.id, id);
@@ -156,14 +184,19 @@ export async function handleInvoicePaymentUndo(req: Request, site: SiteRow, prin
   if ((Number(row.refunded_cents) || 0) > 0) return json({ error: 'money_back_first', message: `${usd(row.refunded_cents)} was given back on this payment. Undo that first, on its own line, then undo the payment.` }, 409, cors);
   if (row.payment_for) {
     const parent = (await loadInvoice(site.id, String(row.payment_for))).row;
-    if (!parent || parent.status !== 'open') return json({ error: 'bad_state', message: 'The rest of that invoice was paid or voided since, so this part payment stays. Undo that first.' }, 409, cors);
+    const off = parent?.status === 'void' || parent?.status === 'canceled';
+    if (!parent || (parent.status !== 'open' && !off)) return json({ error: 'bad_state', message: 'The rest of that invoice was paid since, so this part payment stays. Undo that first.' }, 409, cors);
     const gone = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: nowIso() }) });
     if (!gone.ok || !rows(gone)[0]) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
-    const back = await svc(`presence_invoices?id=eq.${parent.id}&site_id=eq.${site.id}&status=eq.open&amount_cents=eq.${Number(parent.amount_cents)}&select=${INV_COLS}`,
+    const back = await svc(`presence_invoices?id=eq.${parent.id}&site_id=eq.${site.id}&status=eq.${off ? parent.status : 'open'}&amount_cents=eq.${Number(parent.amount_cents)}&select=${INV_COLS}`,
       { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: Number(parent.amount_cents) + Number(row.amount_cents), stripe_url: null, stripe_payment_link_id: null, link_gen: nextGen(parent), updated_at: nowIso() }) });
     if (!back.ok || !rows(back)[0]) {
       await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null }) }).catch(() => {});
       return json({ error: 'conflict', message: 'That invoice changed just now. Nothing was undone. Reload and take another look.' }, 409, cors);
+    }
+    if (off) {   // nothing is due again: no pay link, no reminder
+      if (parent.deal_id) await dealEvent(site.id, parent.deal_id, 'payment_undone', principal, { detail: { invoice_id: parent.id, payment_id: id, amount_cents: Number(row.amount_cents) || 0, method: row.paid_method, part: true, void: true } });
+      return json({ data: { invoice: rows(back)[0], undone: true, part: true, invoice_void: true, payment_id: id } }, 200, cors);
     }
     const linkDeactivated = await linkOff(parent);   // its link was for the lower amount
     const fresh = await mintPayLink(rows(back)[0]);    // …and the whole amount gets its own (sales item 116)
