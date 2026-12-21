@@ -23,13 +23,16 @@ export async function ensureLeadContact(siteId: string, emailIn: string, name: s
 /** Builder 832: a visitor who leaves only a phone number becomes a contact too (people were made by email alone).
  *  Found again by all the phone's digits and their name; another name on the same number is another person, so a
  *  household's shared phone never joins two people. Best-effort: the id, or null when nothing could be read or made. */
+/** Builder 832: a phone's digits for matching. Phones often fill in the +1, so an 11-digit number whose first
+ *  digit is 1 is the same number without it; nothing else is set aside. */
+export const phoneKey = (phone: string): string => { const d = String(phone || '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; };
 export async function ensurePhoneContact(siteId: string, phone: string, name: string): Promise<string | null> {
-  const digits = String(phone || '').replace(/\D/g, '');
+  const digits = phoneKey(phone);
   if (digits.length < 7) return null;
   const nm = String(name || '').trim();
   const r = await svc(`presence_contacts?site_id=eq.${siteId}&phone=ilike.*${digits.slice(-4)}*&deleted_at=is.null&select=id,name,phone&limit=50`).catch(() => null);
   if (!r || !r.ok) return null;
-  const same = (Array.isArray(r.json) ? r.json : []).find((c: any) => String(c.phone || '').replace(/\D/g, '') === digits && String(c.name || '').trim().toLowerCase() === nm.toLowerCase());
+  const same = (Array.isArray(r.json) ? r.json : []).find((c: any) => phoneKey(String(c.phone || '')) === digits && String(c.name || '').trim().toLowerCase() === nm.toLowerCase());
   if (same) return String(same.id);
   const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, name: nm, email: '', phone: String(phone).trim() }) }).catch(() => null);
   return ins && ins.ok && Array.isArray(ins.json) && ins.json[0] ? String(ins.json[0].id) : null;
