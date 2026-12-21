@@ -123,6 +123,36 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
   ok('812: a change request reads as one, with Reply', ch && ch.what === 'asked for changes to “Homepage design”' && ch.verb === 'Reply', JSON.stringify(ch));
 }
 
+// ═══ sales 285: one customer, one name, the business first ═══
+// On Dec 7 a business name put on a contact showed on Changes and Monthly reports, while Home's list and the bell
+// still called his messages and deals by his own name, beside his site's row under the business.
+{
+  const person = 'Rhea Stone', CT1 = id('c7000000', 1), CT9 = id('c7000000', 9), D9 = id('d0000000', 9), D1 = id('d0000000', 1);
+  const w = world();
+  const d = await needsOf({
+    clients: w.clients.map((c) => (c.id === cc(1) ? { ...c, name: person } : c)),
+    presence_contacts: [
+      { id: CT1, site_id: SITE, client_id: cc(1), name: person, company: 'Harbor Labs', email: 'rhea@harbor.test', phone: '', deleted_at: null, updated_at: ago(60) },
+      { id: CT9, site_id: SITE, client_id: null, name: 'Theo Marsh', company: 'Quill Books', email: 'theo@quill.test', phone: '', deleted_at: null, updated_at: ago(60) },
+    ],
+    presence_deals: [...w.presence_deals,
+      { ...w.presence_deals[0], id: D1, title: 'Bakery care', stage: 'won', converted_client_id: cc(1), converted_site_id: cs(1), contact_id: CT1 },
+      { ...w.presence_deals[0], id: D9, title: 'Shop website', stage: 'proposal', converted_client_id: null, converted_site_id: null, contact_id: CT9, next_step: 'Call Theo', next_step_at: '2026-12-01' }],
+    presence_invoices: [{ ...w.presence_invoices[0], id: id('1e000000', 9), deal_id: D1, amount_cents: 45000 }],
+  });
+  const all = rowsOf(d);
+  const names = (kind) => [...new Set(all.filter((r) => r.kind === kind && (r.client_id === cc(1) || String(r.key).includes(D1))).map((r) => r.name))];
+  ok('285: his messages are under the business', JSON.stringify(names('message')) === '["Harbor Labs"]', JSON.stringify(names('message')));
+  ok('285: …and so is his invoice', JSON.stringify(names('unsent')) === '["Harbor Labs"]', JSON.stringify(names('unsent')));
+  ok('285: a deal with someone from a business is under the business', all.filter((r) => String(r.key).includes(D9)).length > 0 && all.filter((r) => String(r.key).includes(D9)).every((r) => r.name === 'Quill Books'), JSON.stringify(all.filter((r) => String(r.key).includes(D9)).map((r) => [r.key, r.name])));
+  ok('285: nobody on the list has two names', !all.some((r) => r.name === person || r.name === 'Theo Marsh'), JSON.stringify(all.map((r) => r.name)));
+  // the names couldn't be read: the stored name stands, never "A customer"
+  const w2 = world(); db.reset({ ...w2, clients: w2.clients.map((c) => (c.id === cc(1) ? { ...c, name: person } : c)) }); db.fail.add('presence_identity'); A.forgetKeptNeeds?.();
+  const r2 = await call(`/agency/needs-you?fresh=1&today=${TODAY}`);
+  ok('285: with the business names unread, the stored name stands', rowsOf(r2.body?.data || {}).some((r) => r.client_id === cc(1) && r.kind === 'message' && r.name === person), JSON.stringify(rowsOf(r2.body?.data || {}).map((r) => r.name)));
+  db.fail.clear();
+}
+
 // ═══ 805: one count of messages waiting ═══
 {
   const d = await needsOf();

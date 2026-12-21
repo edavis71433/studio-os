@@ -29,18 +29,20 @@ export interface Grounding {
  *  ONE place, read by the concierge's grounding below.
  *  Never a second memory store; pure assembly over existing rows. */
 export async function loadBusinessMemory(site: SiteRow): Promise<BusinessMemory> {
-  const [identQ, offQ] = await Promise.all([
-    svc(`presence_identity?site_id=eq.${site.id}&select=business_name,description,service_area,settings&limit=1`),
+  // builder item 558: the same column that never was ("settings" on the business details) failed this read every time, so
+  // the answers knew neither what the business says of itself nor where it works. Its kind is with the site's settings
+  const [identQ, setQ, offQ] = await Promise.all([
+    svc(`presence_identity?site_id=eq.${site.id}&select=business_name,description,service_area&limit=1`),
+    svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`),
     svc(`presence_offerings?site_id=eq.${site.id}&select=id&limit=200`),
   ]);
   const ident = identQ.json?.[0] || {};
-  const settings = ident.settings || {};
   return buildBusinessMemory({
-    industry: settings.industry || null,
-    voiceTone: settings.voice?.tone || settings.voice_tone || null,
+    industry: setQ.json?.[0]?.industry_key || null,
+    voiceTone: null,
     identityDescription: ident.description || null,
     serviceArea: ident.service_area || null,
-    goals: Array.isArray(settings.goals) ? settings.goals : null,
+    goals: null,
     siteStatus: site.status,
     lastPublishedAt: site.last_published_at || null,
     offeringsCount: Array.isArray(offQ.json) ? offQ.json.length : 0,

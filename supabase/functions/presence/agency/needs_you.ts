@@ -411,7 +411,8 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const words = asks ? askWords(asks, approvedNew, i.approvalTitles || {}) : '';
     const pid = String(m.project_id || '');
     push({ key: `message:${tk}`, kind: 'message', site_id: siteId, client_id: m.client_id || null,
-      name: String(m.client || '').trim() || nameOf(siteId, m.client_id || null, String(m.project || '').trim() || 'A customer'),
+      // sales item 285: the name every page gives them, the business first; the conversation's own is the stored one, often the person
+      name: nameOf(siteId, m.client_id || null, String(m.client || m.project || '').trim() || 'A customer'),
       what: words || (Number(m.count || 0) > 1 && !asks ? `${Number(m.count)} messages are waiting for your reply` : 'is waiting for your reply'),
       when: ago((replyWaits ? asks?.newest : approvedNew[0]?.at) || m.created_at, today).replace(/^\w/, (c) => c.toUpperCase()),
       verb: replyWaits ? 'Reply' : 'Open',

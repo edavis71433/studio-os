@@ -1584,12 +1584,20 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       ...unsentRows.map((v) => v.customer_client_id), ...ownerDeals.map((d) => d.converted_client_id),
     ].filter((x): x is string => !!x && UUID_RE.test(x)))];
     const contactIds = [...new Set([...deals.map((d) => d.contact_id), ...ownerDeals.map((d) => d.contact_id), ...(nextJobs || []).map((j) => j.contact_id)].filter((x): x is string => !!x && UUID_RE.test(x)))];
-    const [cnQ, ctQ] = await Promise.all([
+    // Sales item 285: one name for a customer on every page, the business first (lib/customer_names.ts), as Changes and
+    // Monthly reports give it. A customer the list knows by their id had the stored name, and a deal its contact's, so
+    // Home and the bell called one customer by the person and by the business in the same list. Read beside the rest;
+    // what can't be read leaves the stored name
+    const siteOfLink = new Map(serviceLinks.filter((l) => l.customer_client_id && l.customer_site_id).map((l) => [String(l.customer_client_id), String(l.customer_site_id)]));
+    const [cnQ, ctQ, named] = await Promise.all([
       clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name,email&limit=1000`).catch(swallow) : none,
-      contactIds.length ? svc(`presence_contacts?id=in.(${contactIds.join(',')})&select=id,name,email&limit=1000`).catch(swallow) : none,
+      contactIds.length ? svc(`presence_contacts?id=in.(${contactIds.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow) : none,
+      own && clientIds.length ? loadCustomerNames(own.id, clientIds.map((id) => ({ clientId: id, customerSiteId: siteOfLink.get(id) || null })), (path) => svc(path).then((r) => (Array.isArray(r.json) ? r.json as any[] : []))).catch(() => ({})) : Promise.resolve({}),
     ]);
-    const namesByClient = Object.fromEntries(rowsOf<{ id: string; name: string | null; email: string | null }>(cnQ).map((c) => [c.id, String(c.name || c.email || '')]).filter(([, n]) => n));
-    const contactName = Object.fromEntries(rowsOf<{ id: string; name: string | null; email: string | null }>(ctQ).map((c) => [c.id, String(c.name || c.email || '')]));
+    const businessOf = named as Record<string, { business_name?: string } | undefined>;
+    const namesByClient = Object.fromEntries(rowsOf<{ id: string; name: string | null; email: string | null }>(cnQ).map((c) => [c.id, String(businessOf[c.id]?.business_name || c.name || c.email || '')]).filter(([, n]) => n));
+    const contactName = Object.fromEntries(rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(ctQ).map((c) => [c.id, String(c.company || c.name || c.email || '').trim()]));
+    const dealWho = (contactId: string | null | undefined, clientId?: string | null) => (clientId && namesByClient[clientId]) || (contactId && contactName[contactId]) || null;
     const ownFeed = await ownFeedP;
     // builder 812: the titles of the approvals the conversations name ("approved “Homepage”"), read beside the deals below
     const approvalIds = [...new Set(((ownFeed?.client_messages || []) as Array<{ asks?: { decisions?: Array<{ approval_id?: string }> } }>)
@@ -1610,9 +1618,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
           const want = [...new Set(dl.map((d) => String(d.contact_id || '')).filter((x) => UUID_RE.test(x) && !contactName[x]))];
           if (want.length) {
             const more = await svc(`presence_contacts?site_id=eq.${own.id}&id=in.(${want.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow);
-            for (const c of rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(more)) contactName[c.id] = String(c.name || c.company || c.email || '');
+            for (const c of rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(more)) contactName[c.id] = String(c.company || c.name || c.email || '').trim();
           }
-          ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: contact_id ? contactName[contact_id] || null : null }]));
+          ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: dealWho(contact_id, d.converted_client_id) }]));
           // batch B: the stale ones clear side by side, not one after another
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }
@@ -1623,7 +1631,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const unsentIn = unsentRows.map((v) => {
       const d = ownerDeal.get(String(v.deal_id || ''));
       return { ...v, customer_client_id: v.customer_client_id || d?.converted_client_id || null, customer_site_id: v.customer_site_id || d?.converted_site_id || null,
-        deal: d?.title || null, contact_name: d?.contact_id ? contactName[d.contact_id] || null : null };
+        deal: d?.title || null, contact_name: d ? dealWho(d.contact_id, d.converted_client_id) : null };
     });
     const tasksIn = taskRows.map((t) => {
       const d = t.kind === 'deal_task' && (t.for || 'deal') === 'deal' ? ownerDeal.get(String(t.parent_id)) : undefined;
@@ -1638,11 +1646,11 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       book: bookReach,
       nowIso: now, today, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
-      nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: j.contact_id ? contactName[j.contact_id] || null : null })) : undefined,
+      nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id) })) : undefined,
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
       // privacy-r10 (F): visitors' enquiries on the clients' sites name the people who wrote, so whole-book roles only
       enquiries: homeReach(member.role) === 'full' ? input.enquiries : [], bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
-      deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
+      deals: deals.map((d) => ({ ...d, contact_name: dealWho(d.contact_id, d.converted_client_id) })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
       scheduled: (() => { const tz = Object.fromEntries(rowsOf<{ site_id: string; timezone?: string | null }>(tzQ).map((l) => [l.site_id, l.timezone || null])); return rowsOf<{ site_id: string; scheduled_for: string; created_at?: string | null }>(schedQ).map((x) => ({ ...x, tz: tz[x.site_id] || null })); })(),   // builder item 588
       own: ownFeed ? { site_id: own?.id || null, enquiries: ownFeed.enquiries || [], messages: ownFeed.client_messages || [], notices: ownFeed.notices || [], deals: ownDeals } : undefined,
