@@ -2315,6 +2315,7 @@ async function dcLiveNow() {
     try { html = (await api("POST", "/preview/section", { blocks: list, index: i })).data.html; } catch (_) { return; }   // the save's redraw still comes
     if (typeof html !== "string") return;   // not a drawing of the section (a function from before the route): leave it to the redraw
     if (seq !== LIVE_SEQ || opened !== DC_PAGE_OPENS || dcFrameDoc() !== doc || DDS_SRCMAP) return;   // a newer edit, a page change or a redraw took over
+    if (IPE || IDE) { DP_REPAINT_HELD = true; return; }   // builder item 824: words were opened on the page while this was out; drawn now, it ended the typing and took a link with it
     const old = Array.prototype.find.call(main.children, (n) => { const c = eeClassify(n); return c.kind === "block" && c.bi === i; });
     if (!old) continue;
     const tpl = doc.createElement("template"); tpl.innerHTML = html;
@@ -8641,11 +8642,13 @@ function ipeWrapSel(tag) {
 async function ipeLink() {
   const s = ipeCur(); if (!s || !s.md) return;
   s.busy = true;   // the parent dialog steals focus — that blur must not commit
+  ipeKeepSel();
+  const later = ipeLinkLater(s);
   let url = '';
   try { url = await askText('Add a link', { hint: 'Where should this link go?', placeholder: 'https://…', ok: 'Add link' }); } catch (_) {}
-  if (ipeCur() !== s) return;    // the session ended some other way while the dialog was up
   s.busy = false;
-  try { s.el.focus(); } catch (_) {}
+  const here = ipeCur() === s && s.el.isConnected;   // false: the page was drawn again while the box was open, and the open words went with it
+  if (here) try { s.el.focus(); ipeRestoreSel(); } catch (_) {}
   if (!url) return;
   let u = String(url).trim();
   if (u && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;   // rtLink's bare-domain rule
@@ -8658,18 +8661,41 @@ async function ipeLink() {
     toast('Links must be https, mailto, or tel — that link wasn’t added.', true);
     return;
   }
+  let on = false;
   try {
-    const sel = s.doc.getSelection();
-    const a = s.doc.createElement('a'); a.setAttribute('href', u); a.setAttribute('rel', 'noopener');
-    if (sel.rangeCount && !sel.isCollapsed && s.el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
-      const r = sel.getRangeAt(0);
-      try { r.surroundContents(a); } catch (_) { a.appendChild(r.extractContents()); r.insertNode(a); }
-    } else {
-      a.textContent = u;
-      if (sel.rangeCount && s.el.contains(sel.anchorNode)) sel.getRangeAt(0).insertNode(a); else s.el.appendChild(a);
-    }
-    s.dirty = true;   // a link insert fires no input event
+    if (here) { const sel = s.doc.getSelection(); ipeLinkPut(s.doc, s.el, sel.rangeCount ? sel.getRangeAt(0) : null, u); on = s.dirty = true; }   // a link insert fires no input event
+    else on = !!later && later(u);
   } catch (_) {}
+  if (!on) toast(LINK_LOST, true);
+}
+// the link on the words a range holds, or its own address written where the caret is
+function ipeLinkPut(doc, root, r, u) {
+  const a = doc.createElement('a'); a.setAttribute('href', u); a.setAttribute('rel', 'noopener');
+  if (r && !r.collapsed && root.contains(r.commonAncestorContainer)) {
+    try { r.surroundContents(a); } catch (_) { a.appendChild(r.extractContents()); r.insertNode(a); }
+  } else { a.textContent = u; if (r && root.contains(r.startContainer)) r.insertNode(a); else root.appendChild(a); }
+}
+// Builder item 824: a copy of the open words and what's picked in them, taken as the link's box
+// opens. If the page is drawn again behind the box, the link goes on the copy, and the copy into the
+// section, as long as the section still says what it said. False: it doesn't, so nothing is changed.
+function ipeLinkLater(s) {
+  if (s !== IPE) return null;   // an answer's words are its row's, not a section's
+  const c = eeClassify(s.sec), b = c.kind === 'block' && BLOCKS_WORK ? BLOCKS_WORK[c.bi] : null; if (!b) return null;
+  const page = DC_PAGE, words = (x) => String(ipeGetPath(x, s.path) || '').replace(/\s+/g, ' ').trim(), was = words(b), copy = s.el.cloneNode(true);
+  let r = null;
+  if (s.range) try {
+    const to = (n) => { const p = []; for (; n !== s.el; n = n.parentNode) p.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n)); return p.reduce((x, i) => x.childNodes[i], copy); };
+    r = s.doc.createRange(); r.setStart(to(s.range.startContainer), s.range.startOffset); r.setEnd(to(s.range.endContainer), s.range.endOffset);
+  } catch (_) { return null; }
+  return (u) => {
+    const list = DC_PAGE === page && BLOCKS_WORK || [], is = (x) => !!x && x.type === b.type && words(x) === was;
+    const block = is(list[c.bi]) ? list[c.bi] : list.find(is); if (!block) return false;
+    ipeLinkPut(s.doc, copy, r, u);
+    const value = ipeSerializeMd(copy), cap = ipeCapFor(block.type, s.path);
+    if ((cap && value.length > cap) || !ipeSetPath(block, s.path, value)) return false;
+    ipeSaveSoon();
+    return true;
+  };
 }
 
 // A live shell hint (the fixed pill, shell.js ddsHint) steps aside the moment the

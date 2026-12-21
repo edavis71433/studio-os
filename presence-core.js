@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=4"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=5"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -389,21 +389,46 @@ function rtLine(ta, prefix, numbered) {
   ta.setSelectionRange(ls, ls + out.length);
   rtFire(ta);
 }
+// Builder item 824: a link's box takes the focus, so the words just typed save behind it, and that
+// save draws the section's card again. The link went into the box of words just replaced, nothing on
+// the page held it, and the bar said "Everything saved". The words picked are kept until the box
+// closes, then found in the box of words that's on the page by then.
+const LINK_LOST = "That link wasn’t added: the page changed while the box was open. Pick the words and press Link again.";
+function rtBoxNow(ta) {   // answers this box of words, or the one drawn in its place since
+  const key = ta.dataset.k ? 'textarea[data-k="' + ta.dataset.k + '"]' : 'textarea[data-field="' + ta.dataset.field + '"]', hosts = [];
+  for (let p = ta.parentElement; p; p = p.parentElement) if (p.id) hosts.push([p, Array.from(p.querySelectorAll(key)).indexOf(ta)]);
+  return () => { if (ta.isConnected) return ta; const h = hosts.find((x) => x[0].isConnected); return h ? h[0].querySelectorAll(key)[h[1]] || null : null; };
+}
+// PURE: where the words picked (was, from s to e) start in the words as they read now: the same
+// place, else the same one of the times they come up; -1 once they've gone
+function rtWordsAt(now, was, s, e) {
+  const sel = was.slice(s, e);
+  if (now === was || (now.slice(0, s) === was.slice(0, s) && now.slice(s, s + sel.length) === sel)) return s;
+  if (!sel) return now.length;   // nothing picked: the address goes at the end
+  let n = 0, i = was.indexOf(sel);
+  for (; i >= 0 && i < s; i = was.indexOf(sel, i + 1)) n++;
+  for (i = now.indexOf(sel); n > 0 && i >= 0; n--) i = now.indexOf(sel, i + 1);
+  return i;
+}
 // Link: ask for the URL via the styled dialog, insert [text](url)
 async function rtLink(ta) {
-  const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
-  const sel = v.slice(s, e);
+  const s = ta.selectionStart, e = ta.selectionEnd, was = ta.value, boxNow = rtBoxNow(ta);
+  const sel = was.slice(s, e);
   const url = await askText("Add a link", { hint: "Where should this link go?", placeholder: "https://…", ok: "Add link" });
-  if (!url) { ta.focus(); return; }
+  ta = boxNow();
+  if (!url) { if (ta) ta.focus(); return; }
+  const v = ta ? ta.value : "", at = ta ? rtWordsAt(v, was, s, e) : -1;
+  if (at < 0) { toast(LINK_LOST, true); return; }
   // Make links "just work": a bare domain gets https:// so the renderer accepts it
   // (published links must be https / mailto: / tel: — anything else renders as text).
   let u = url.trim();
   if (u && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u;
   const text = sel || u;
   const md = "[" + text + "](" + u + ")";
-  ta.value = v.slice(0, s) + md + v.slice(e);
-  ta.setSelectionRange(s + 1, s + 1 + text.length);
+  ta.value = v.slice(0, at) + md + v.slice(at + sel.length);
+  ta.setSelectionRange(at + 1, at + 1 + text.length);
   rtFire(ta);
+  ta.dispatchEvent(new Event("change", { bubbles: true }));   // a link is a finished change: it saves now, not when the box is left
 }
 const RT_BUTTONS = [
   { html: '<span class="b">Heading</span>', label: "Heading", run: (ta) => rtLine(ta, "## ") },
@@ -1701,7 +1726,7 @@ $("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwi
 // Builder item 472: Set hours, By appointment, Open 24 hours. Shown once the database has the choice (0441):
 // by appointment the site shows no hours and no "Open now", and says to call to book; open 24 hours shows that
 // instead of the week. The week stays saved either way, and special dates still show.
-const hoursModeKnown = () => !!(S.location && "hours_mode" in S.location);
+const hoursModeKnown = () => (S.locationFields || []).includes("hours_mode") || !!(S.location && "hours_mode" in S.location);   // before any address is saved too, as the switch above
 function renderHoursMode() {
   const box = $("hoursMode"); if (!box) return;
   box.hidden = !hoursModeKnown();

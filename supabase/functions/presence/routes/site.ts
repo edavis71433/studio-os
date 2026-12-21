@@ -48,15 +48,16 @@ async function count(table: string, siteId: string, extra = ''): Promise<number 
   return await svcCount(`${table}?site_id=eq.${siteId}${extra}`).catch(() => null);
 }
 
-// The location row, widest read first. 0255 adds goes_to_customers (builder list item 334) and
-// 0182 added second_location (item 127); a database without a pack's column answers 400, so the
-// read steps down one pack at a time and the editor never goes dark ahead of one. `fields` says
-// which of the two the database has, so Business details shows the switch only once it can save.
+// The location row, widest read first. 0441 adds hours_mode (builder item 472: never asked for here
+// until Dec 21, so the Hours card's choice never showed), 0255 goes_to_customers (item 334) and 0182
+// second_location (item 127); a database without a pack's column answers 400, so the read steps down
+// one pack at a time and the editor never goes dark ahead of one. `fields` says which of them the
+// database has, so Business details shows the switch and the choice only once they can save.
 // (The second location was never in this read before, so the editor opened without it.)
 const LOCATION_COLS = 'address_line1,address_line2,city,region,postal_code,country,phone,timezone,hours,holiday_exceptions,temporarily_closed,temporarily_closed_note';
 async function locationRead(db: SiteDb, siteId: string): Promise<{ ok: boolean; status: number; json: unknown; fields: string[] }> {
   let last: { ok: boolean; status: number; json?: unknown } = { ok: false, status: 0 };
-  for (const fields of [['second_location', 'goes_to_customers'], ['second_location'], []]) {
+  for (const fields of [['second_location', 'goes_to_customers', 'hours_mode'], ['second_location', 'goes_to_customers'], ['second_location'], []]) {
     last = await db(`presence_locations?site_id=eq.${siteId}&select=${[LOCATION_COLS, ...fields].join(',')}&limit=1`);
     if (last.ok || last.status !== 400) return { ok: last.ok, status: last.status, json: last.json, fields: last.ok ? fields : [] };
   }

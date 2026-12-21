@@ -2,6 +2,7 @@
 // BLOCKERS refuse the publish with plain-language, field-anchored errors.
 // WARNINGS ride along in the publish confirmation. Render never sees an
 // invalid snapshot: this runs first, always.
+import { sectionWords } from './section_words.ts';
 import { forwardShape, folderHolds } from './redirect_import.ts';   // builder item 524
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { Snapshot, TemplateManifest } from './render_types.ts';
@@ -121,7 +122,7 @@ export function validateSnapshot(snapshot: Snapshot, manifest: TemplateManifest)
     for (const index of cut || []) {
       const at = (src || []).indexOf(index);
       const b = at >= 0 ? (blocks || [])[at] : undefined;
-      const name = b && String(b.title || '').trim() ? `“${String(b.title).trim()}”` : `The ${String(b?.type || 'text').replace(/_/g, ' ')} section`;
+      const name = b && String(b.title || '').trim() ? `“${String(b.title).trim()}”` : sectionWords(b?.type || 'richtext');
       w.push({ field: page ? `page:${page}.blocks.${index}` : `blocks.${index}`, message: `${name} on ${page ? `the ${pageTitle} page` : 'your home page'} is longer than it can show: its last words are left off. Shorten it, or split it into two sections.`, at: { page, index } });
     }
   };

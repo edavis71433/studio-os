@@ -21,22 +21,9 @@
 // (data-dds-sid) and the /settings section_meta sidecar also use; the old
 // client-side mirror (presence.html cmSectionIds) is retired.
 import { sectionSidsFor } from './site_blocks.ts';
+import { SECTION_NAME } from './section_words.ts';
 
-/** Plain-word names per block type — client-facing, NEVER content. Mirrors the
- *  builder's BLOCK_DEFS names, shortened to calm nouns. */
-export const SECTION_NAME: Record<string, string> = {
-  features: 'Features', stats: 'Numbers', team: 'Team', process: 'How it works',
-  pricing: 'Pricing', certifications: 'Certifications', service_areas: 'Areas served',
-  cta: 'Call-to-action banner', gallery: 'Photo gallery', before_after: 'Before & after',
-  video: 'Video', partners: 'Logo strip', reviews: 'Review badge', reviews_wall: 'Reviews',
-  appointment: 'Booking button', booking: 'Online booking', newsletter: 'Newsletter sign-up',
-  social: 'Social links', events: 'Events', map: 'Map & directions', richtext: 'Text',
-  image: 'Image', image_text: 'Image + text', accordion: 'Expandable details', tabs: 'Tabs',
-  carousel: 'Slideshow', progress: 'Progress bars', buttons: 'Buttons', divider: 'Divider',
-  columns: 'Columns', cards: 'Cards', download: 'Download', toc: 'Table of contents',
-  title: 'Heading', link_list: 'Links', table: 'Table', spotlight: 'Spotlight', form: 'Form',
-  stack: 'Blocks',   // builder item 57
-};
+export { SECTION_NAME } from './section_words.ts';
 
 export const COMMENT_BODY_MAX = 2000;
 /** Cap of OPEN client-authored comments per site — the abuse backstop behind the

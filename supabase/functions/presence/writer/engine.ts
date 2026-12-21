@@ -12,7 +12,6 @@ import { svc } from '../lib/db.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import type { MediaManifestEntry } from '../lib/serializer.ts';
 import { getTemplate } from '../lib/render.ts';
-import { applySnapshotToDraft } from '../lib/draft_writer.ts';
 import { buildFactSheet } from './facts.ts';
 import { factGuard, selfCheck, withoutUncheckable } from './guard.ts';
 import { packFor } from './pack.ts';
@@ -325,6 +324,7 @@ async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: Writer
     summary = `Accepted a drafted proposal: ${parts.join(', ') || row.prompt_summary}`;
     // the draft's own colours, fonts and custom code go through as they are: the gate writes
     // the style layer it's handed (REPLACE), so leaving it out cleared them
+    const { applySnapshotToDraft } = await import('../lib/draft_writer.ts');   // loaded when words are written, not at every wake
     const applied = await applySnapshotToDraft(
       site,
       { content: merged, media_manifest: mediaManifest, content_contract_version: snapshot.content_contract_version, template_slug: site.template_slug, template_version: site.template_version, dev_customization: snapshot.dev_customization ?? null },

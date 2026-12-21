@@ -21,6 +21,7 @@ import type { DraftSettings } from './draft_settings.ts';
 import { restoreUnderLocks } from './section_lock.ts';
 import type { LockedEdit } from './section_lock.ts';
 import { writeChangeEvent } from './provenance.ts';
+import { canon } from './diff.ts';
 import { normalizeSnapshotContent, snapshotContentUsable } from './render_types.ts';
 import type { Snapshot, SnapshotContent } from './render_types.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -29,7 +30,7 @@ import type { SiteRow } from './site.ts';
 export interface ApplyResult {
   ok: boolean;
   error?: string;
-  applied?: { entities: number; hidden: number; dropped_media: number };
+  applied?: { entities: number; hidden: number; dropped_media: number; details?: string[] };   // details: the Business details it changed, by name (item 673)
   locked?: LockedEdit[];   // error 'section_locked': what the client's restore would have done to them
   partial?: boolean;              // builder item 249/254: a write after the safety copy failed, so the draft is part-way
   safety_snapshot_id?: string;    // the copy taken first, to put the draft back from
@@ -76,6 +77,39 @@ export function mediaResolver(mediaManifest: MediaManifestRow[], liveMedia: Arra
  *  library, with a leading space; '' when none did. Pure. */
 export function leftOffSentence(n: number, from: string): string {
   return n ? ` ${n} photo${n > 1 ? 's' : ''} from ${from} ${n > 1 ? 'are' : 'is'} no longer in your library and ${n > 1 ? 'were' : 'was'} left off.` : '';
+}
+
+// Builder item 673: a restore put the Business details back without a word, and left three of them as
+// they were (the kind of business, "We go to our customers", and an address the version didn't have).
+// They all go back now, and the answer names the ones that changed.
+const DETAIL_NAMES: Array<[string, Array<keyof SnapshotContent['identity']>]> = [
+  ['name', ['business_name']], ['tagline', ['tagline']], ['description', ['description']], ['short description', ['short_description']], ['story', ['story']],
+  ['phone', ['phone']], ['email', ['email']], ['where you work', ['service_area']], ['emergency line', ['emergency_line']], ['second line at the top of Home', ['opening_more']],
+  ['booking link', ['booking_url']], ['booking button', ['booking_label']], ['ordering link', ['ordering_url']], ['social links', ['social']], ['Google listing words', ['seo_title', 'seo_description']],
+];
+/** The Business details that differ between the draft set aside and the version brought back, as Business details names them. Pure. */
+export function detailsChanged(before: SnapshotContent, after: SnapshotContent): string[] {
+  const blank = (v: unknown): unknown => (v == null || v === false || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Object.keys(v as object).length) ? '' : v);
+  const differ = (a: unknown, b: unknown): boolean => canon(blank(a)) !== canon(blank(b));
+  const out: string[] = [], kind = (c: SnapshotContent) => String(c.settings?.industry || 'generic');
+  if (after.settings?.industry && kind(before) !== kind(after)) out.push('kind of business');
+  for (const [name, keys] of DETAIL_NAMES) if (keys.some((k) => differ(before.identity?.[k], after.identity?.[k]))) out.push(name);
+  const a = before.locations?.[0], b = after.locations?.[0];
+  const at = (l: unknown) => (l || {}) as Record<string, unknown>;
+  const some = (keys: string[]) => keys.some((k) => differ(at(a)[k], at(b)[k]));
+  const street = (l: typeof a) => [l?.address_line1, l?.address_line2, l?.city, l?.region, l?.postal_code].some((x) => String(x || '').trim());
+  if (some(['goes_to_customers'])) out.push(`“We go to our customers” (${b?.goes_to_customers === true ? 'on' : 'off'})`);
+  if (some(['address_line1', 'address_line2', 'city', 'region', 'postal_code'])) out.push(street(b) ? 'address' : 'address (that version had none)');
+  if (some(['hours', 'hours_mode', 'holiday_exceptions', 'temporarily_closed', 'temporarily_closed_note'])) out.push('hours');
+  if (some(['phone'])) out.push('the address’s own phone');
+  if (differ(before.locations?.[1], after.locations?.[1])) out.push('second location');
+  return out;
+}
+/** What a restore says about them, with a leading space; '' when none changed. Pure. */
+export function detailsSentence(names: string[] | undefined): string {
+  const n = names || []; if (!n.length) return '';
+  const shown = n.length > 7 ? [...n.slice(0, 6), `${n.length - 6} more`] : n;
+  return ` Business details put back as they were then: ${shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0]}.`;
 }
 
 /** A kept snapshot as a restore reads it, with the settings it kept. A database without
@@ -156,7 +190,7 @@ export async function applySnapshotToDraft(
   // used to be best-effort, so "your previous draft was set aside" could be said of a copy
   // that was never kept. Now the restore refuses to start unless the copy saved, and every
   // write after it says which copy to put the draft back from if it fails.
-  let safetyId = '';
+  let safetyId = '', details: string[] = [];
   try {
     let cur = current || null;
     if (!cur) {
@@ -173,6 +207,7 @@ export async function applySnapshotToDraft(
         created_by: principal.userId, created_by_kind: actorKind,
       }, cur.draftSettings ?? (cur.rows ? draftSettingsOf(cur.rows.presence_settings?.[0]) : null));   // and the sections, pages and menu as stored
       safetyId = ins.ok ? String(ins.json?.[0]?.id || '') : '';
+      if (opts.settings) details = detailsChanged(normalizeSnapshotContent(structuredClone(cur.snapshot.content)), c);
     }
   } catch { safetyId = ''; }
   if (!safetyId) return { ok: false, error: 'safety_copy_failed' };
@@ -204,9 +239,11 @@ export async function applySnapshotToDraft(
   if (!identRes.ok) return partWay(`identity: ${identRes.status}`);
   entities++;
 
-  // 4. location (v1 singleton; unique site_id)
+  // 4. location (v1 singleton; unique site_id). Builder item 673: a version that had no address puts
+  // back none (today's stayed, without a word). The row is emptied, not deleted, and keeps its time
+  // zone, which the calendar reads and no version without an address says.
   const l = c.locations?.[0];
-  if (l) {
+  if (l || opts.settings) {
     // round eight: a read that failed is not "no address yet" (a second row would be tried)
     const locQ = await svc(`presence_locations?site_id=eq.${site.id}&select=id&limit=1`);
     if (!locQ.ok || !Array.isArray(locQ.json)) return partWay(`location: ${locQ.status}`);
@@ -214,26 +251,36 @@ export async function applySnapshotToDraft(
     // builder list item 127: the version's second location comes back too, or goes if it had none
     const l2 = c.locations?.[1];
     const fields: Record<string, unknown> = {
-      site_id: site.id, address_line1: l.address_line1 || '', address_line2: l.address_line2 || '',
-      city: l.city || '', region: l.region || '', postal_code: l.postal_code || '', country: l.country || 'US',
-      phone: l.phone || '', timezone: l.timezone || 'America/Los_Angeles', hours: l.hours || [],
-      holiday_exceptions: l.holiday_exceptions || [], temporarily_closed: !!l.temporarily_closed,
-      temporarily_closed_note: l.temporarily_closed_note || '',
+      site_id: site.id, address_line1: l?.address_line1 || '', address_line2: l?.address_line2 || '',
+      city: l?.city || '', region: l?.region || '', postal_code: l?.postal_code || '',
+      ...(l ? { country: l.country || 'US', timezone: l.timezone || 'America/Los_Angeles' } : {}),
+      phone: l?.phone || '', hours: l?.hours || [],
+      holiday_exceptions: l?.holiday_exceptions || [], temporarily_closed: !!l?.temporarily_closed,
+      temporarily_closed_note: l?.temporarily_closed_note || '',
+      goes_to_customers: l?.goes_to_customers === true, hours_mode: l?.hours_mode || '',   // items 334 and 472: kept by every version, and left out here
       second_location: l2 ? { label: l2.label || '', address_line1: l2.address_line1 || '', address_line2: l2.address_line2 || '', city: l2.city || '', region: l2.region || '', postal_code: l2.postal_code || '', phone: l2.phone || '', same_hours: l2.same_hours === true, hours: l2.same_hours === true ? [] : (l2.hours || []) } : null,
     };
     const write = (body: string) => existing
       ? svc(`presence_locations?id=eq.${existing.id}`, { method: 'PATCH', body })
       : svc('presence_locations', { method: 'POST', body });
-    let r = await write(JSON.stringify(fields));
-    if (!r.ok && r.status === 400) { const { second_location: _s, ...old } = fields; r = await write(JSON.stringify(old)); }   // before 0182
-    if (!r.ok) return partWay(`location: ${r.status}`);
-    entities++;
+    if (l || existing) {
+      let r = await write(JSON.stringify(fields));
+      // a database without a newer column (0441, 0255, 0182) answers 400: step down past each, newest first
+      for (const cols of [['hours_mode'], ['hours_mode', 'goes_to_customers'], ['hours_mode', 'goes_to_customers', 'second_location']]) {
+        if (r.ok || r.status !== 400) break;
+        r = await write(JSON.stringify(without(fields, cols)));
+      }
+      if (!r.ok) return partWay(`location: ${r.status}`);
+      entities++;
+    }
   }
 
-  // 5. settings, as step 1 worked them out. Account settings in the same row are left alone.
+  // 5. settings, as step 1 worked them out, and the kind of business the version was drawn for (item
+  // 673: it sets the site's words, and stayed today's). Account settings in the same row are left alone.
+  const kind = opts.settings && c.settings?.industry ? { industry_key: String(c.settings.industry) } : {};
   const setRes = await svc('presence_settings?on_conflict=site_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ site_id: site.id, ...back }),
+    body: JSON.stringify({ site_id: site.id, ...back, ...kind }),
   });
   if (!setRes.ok) return partWay(`settings: ${setRes.status}`);   // round eight: the section order too, not only a full restore's settings
   if (opts.settings) entities++;
@@ -318,5 +365,5 @@ export async function applySnapshotToDraft(
   // 8. provenance — one event, names only
   await writeChangeEvent({ siteId: site.id, entityType: 'restore', entityId: null, action: 'restore', summary, principal, provenance: 'human' });
 
-  return { ok: true, applied: { entities, hidden, dropped_media: gone.size }, safety_snapshot_id: safetyId };
+  return { ok: true, applied: { entities, hidden, dropped_media: gone.size, details }, safety_snapshot_id: safetyId };
 }

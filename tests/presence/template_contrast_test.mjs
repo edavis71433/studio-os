@@ -24,6 +24,9 @@ for (const { slug } of listTemplates()) {
   const paper = v('paper') || v('bg') || '#ffffff';
   const r = link && paper ? ratio(link, paper) : 0;
   ok(`${slug}: links and small labels pass on the page colour (${r.toFixed(2)}:1)`, r >= 4.5, `${link} on ${paper}`);
+  // items 473 and 773 (live checks, Dec 21): the phone menu's Call link was the look's accent, 3.95:1 in Atelier's gold
+  const call = v((/\.site-menu \.menu-call a\{[^}]*color:var\(--([\w-]+)/.exec(css) || [])[1]) || v('accent'), sheet = v('card') || paper;
+  ok(`${slug}: the menu's Call link passes on the menu's own colour (${ratio(call, sheet).toFixed(2)}:1)`, ratio(call, sheet) >= 4.5, `${call} on ${sheet}`);
 }
 
 // ── Item 137: the opening-hours day names read on whatever they sit on ──

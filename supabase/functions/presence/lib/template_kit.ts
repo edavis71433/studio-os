@@ -926,7 +926,8 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
     ({ welcome, strip: heroStrip } = openingWelcome(op, c, v, words, blocks, strip, showMail, sides, openNowShown));
   } else if (usePhoto) {
     // the openings per kind of business: a card beside the words (heroCard); without one, as before
-    const copy = card ? `<div class="wrap hero-copy hc-with"><div class="hc-words">${heroText}</div>${card}</div>` : `<div class="wrap hero-copy">${heroText}</div>`;
+    const copy = card ? `<div class="wrap hero-copy hc-with"><div class="hc-words">${heroText}</div>${card}</div>` : photoVeil === 'veil-light' ? `<div class="wrap hero-copy"><div class="hl-words">${heroText}</div></div>`   // item 476: the shade is as wide as the words
+      : `<div class="wrap hero-copy">${heroText}</div>`;
     welcome = `<section class="hero hero-photo ${photoVeil}" data-dds-core="hero" data-dds-movable><div class="hero-bg" aria-hidden="true">${img(hero, veiledSizes(coverSizes(hero)), false, '', true)}</div>${copy}
 </section>`;
   } else if (panel) {

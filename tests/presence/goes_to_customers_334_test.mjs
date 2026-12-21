@@ -87,11 +87,11 @@ const fields = (content) => validateSnapshot(snap(content), manifest).blockers.m
   const siteRead = async () => { calls = []; const res = await handleGetSite(db, site, {}); return (await res.json()).data; };
   lacking = [];
   let d = await siteRead();
-  ok('C6: /site reads the location with its second place and the switch, and says it can save both', d.location_fields.join() === 'second_location,goes_to_customers' && calls.some((c) => c.path.startsWith('presence_locations') && c.path.includes('second_location,goes_to_customers')));
-  lacking = ['goes_to_customers'];
+  ok('C6: /site reads the location with its second place, the switch and the hours choice, and says it can save them', d.location_fields.join() === 'second_location,goes_to_customers,hours_mode' && calls.some((c) => c.path.startsWith('presence_locations') && c.path.includes('second_location,goes_to_customers')));
+  lacking = ['goes_to_customers', 'hours_mode'];   // before 0255 is before 0441 too
   d = await siteRead();
   ok('C7: before APPLY-0255 /site steps down and says only the second place can save (the switch stays hidden)', d.location_fields.join() === 'second_location' && d.location?.city === 'Burbank');
-  lacking = ['goes_to_customers', 'second_location'];
+  lacking = ['goes_to_customers', 'second_location', 'hours_mode'];
   d = await siteRead();
   ok('C8: before 0182 too, it reads the first columns as it always did', d.location_fields.length === 0 && d.location?.address_line1 === '12 Main St');
   lacking = [];
