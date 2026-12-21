@@ -179,6 +179,7 @@ export const LAYOUT_SAMPLE_LINES: readonly string[] = [
   'Say how much notice you need.',
   'Say it plainly, in a line.',
   'Say what happens if someone is late.',
+  'Say what to have ready: a way in, somewhere to park, pets kept inside.',   // builder item 704: Book a visit, for one that goes to its customers
   'Say what you do better than anyone else.',
   'Say what you stand for in a few clear, heartfelt sentences — who you help and the change you’re working toward.',
   'Say when prices were last set, or how you quote.',

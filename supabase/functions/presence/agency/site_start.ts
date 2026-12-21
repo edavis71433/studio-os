@@ -206,8 +206,10 @@ export async function startSite(o: {
       let page = pages.some((p) => p && p.slug === 'book-a-visit');
       if (!page && setR?.ok) {
         const nav = Array.isArray(set.nav) && set.nav.length ? [...set.nav, { label: 'Book a visit', href: '/book-a-visit/' }] : null;
+        // builder item 704: one that goes to its customers gets words for a visit at their place (the place as saved above)
+        const goesOut = rowsOf<{ goes_to_customers?: boolean }>(await svc(`presence_locations?site_id=eq.${siteId}&select=goes_to_customers&order=created_at.asc&limit=1`).catch(() => null))[0]?.goes_to_customers === true;
         const w = await svc('presence_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({
-          site_id: siteId, pages: [...pages, { slug: 'book-a-visit', title: 'Book a visit', blocks: bookingPageBlocks(bookable) }], ...(nav ? { nav } : {}),
+          site_id: siteId, pages: [...pages, { slug: 'book-a-visit', title: 'Book a visit', blocks: bookingPageBlocks(bookable, { goesOut }) }], ...(nav ? { nav } : {}),
         }) }).catch(() => null);
         page = !!w?.ok;
         if (page) await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'create', summary: `Added the Book a visit page${made ? `, with ${made} ${made === 1 ? 'service' : 'services'} to book, switched off until their lengths are checked` : ''}`, principal, provenance: 'human', fields: nav ? ['pages', 'nav'] : ['pages'] }).catch(() => {});
