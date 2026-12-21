@@ -65,14 +65,15 @@ test.describe('The menu, grouped, with Ask for help (builder 799, 800)', () => {
     expect(await page.evaluate(() => typeof window.ddsAsk === 'function')).toBe(true);
   });
 
-  test('until ask-help.js exists, Ask for help opens the How do I…? panel, ready to type', async ({ page }) => {
+  // builder item 797 (ask-r10): ask-help.js is here, so the button opens Ask for help itself
+  test('Ask for help opens the Ask for help panel, ready to type', async ({ page }) => {
     await installApp(page, { api: { ...API, '/portal/context': studio() } });
     await page.goto('/settings.html');
     const btn = page.locator(isPhone(page) ? '#dds-mbar-ask' : '#dds-ask');
     await btn.click();
-    const panel = page.getByRole('region', { name: 'Ask for help' });
+    const panel = page.getByRole('dialog', { name: 'Ask for help' });
     await expect(panel).toBeVisible();
-    await expect(panel.locator('#dds-help-q')).toBeFocused();
+    await expect(panel.locator('#dds-ask-q')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(btn).toBeFocused();   // back where it was asked from
@@ -365,8 +366,8 @@ test.describe('The new frame reads right (axe, light and dark)', () => {
         await check(['#dds-shell'], 'sidebar');
       }
       await page.locator(isPhone(page) ? '#dds-mbar-ask' : '#dds-ask').click();
-      await expect(page.getByRole('region', { name: 'Ask for help' })).toBeVisible();
-      await check(['.dds-pop.open'], 'ask panel');
+      await expect(page.getByRole('dialog', { name: 'Ask for help' })).toBeVisible();   // builder item 797: ask-help.js
+      await check(['#dds-askhelp'], 'ask panel');
       await page.keyboard.press('Escape');
       await page.locator('#dds-search').click();
       await page.locator('.dds-palette input').fill('zxqv opening');

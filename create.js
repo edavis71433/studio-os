@@ -537,6 +537,7 @@
       '<p class="cr-sub" id="cr-amt-h" hidden>The lines added up.</p>' +
       '<div class="cr-fill" id="cr-fill" hidden></div>' +
       '<span class="cr-l">Due</span>' + chips('due', 'When is it due?', [['receipt', 'On receipt'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days']], '14') +
+      '<div id="cr-late"></div>' +
       '<div class="cr-preview" id="cr-preview" aria-live="polite"></div>';
     if (kind === 'todo') return '<label class="cr-l" for="cr-what">What needs doing?</label>' +
       '<input id="cr-what" class="cr-in" maxlength="200" required placeholder="e.g. Call about the homepage photos">' +
@@ -701,6 +702,24 @@
       a.value = crMoney(Number(b.getAttribute('data-amt'))); if (!w.value && b.getAttribute('data-what')) w.value = b.getAttribute('data-what'); preview();
     });
     preview();
+    crLateFee(f);
+  }
+  // Builder item 811, live check Dec 20: this sheet had no late fee tick, so an invoice sent from here took the Settings
+  // late fee with no say. As on a client's page (crm.html): with late fees on in Settings, a tick, on to start; a read
+  // that fails still shows it, worded without the figure; with them off, one quiet line that says where to turn them on.
+  function crLateFee(f) {
+    var box = f.querySelector('#cr-late'); if (!box) return;
+    api('/settings').then(function (r) {
+      var st = r.ok && r.body && r.body.data;
+      if (!dlg || !dlg.open || !box.isConnected) return;
+      if (!st) { lateTick(box, 'the one in Settings'); return; }
+      var mode = st.late_fee_mode, val = Math.trunc(Number(st.late_fee_value)) || 0, days = Math.max(1, Math.min(90, Math.trunc(Number(st.late_fee_days)) || 7));
+      if ((mode === 'flat' || mode === 'percent') && val > 0) lateTick(box, (mode === 'percent' ? val + '%' : crMoney(val)) + ' after ' + days + ' day' + (days === 1 ? '' : 's') + ', from Settings');
+      else box.innerHTML = '<p class="cr-sub" id="cr-late-off">Late fees are off. You can turn them on in <a href="/settings.html#invoiceCard" data-noscope="1" style="color:inherit;text-decoration:underline">Settings</a>.</p>';
+    }, function () { if (box.isConnected) lateTick(box, 'the one in Settings'); });
+  }
+  function lateTick(box, words) {
+    box.innerHTML = '<label class="cr-tick" style="display:flex;gap:8px;align-items:flex-start;margin:10px 0 4px"><input type="checkbox" id="cr-latefee" checked><span>Add the late fee if it’s paid late: ' + esc(words) + '</span></label>';
   }
 
   // ── the who picker ──
@@ -1006,6 +1025,7 @@
           b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: crCents(firstEl ? firstEl.value : '') }].concat(extra.map(function (l) { return { label: l.label, qty: 1, amount_cents: l.amount_cents }; }));
         }
         if (S.force) b.force = true;
+        var lf = dlg.querySelector('#cr-latefee'); if (lf) b.late_fee = lf.checked;   // builder item 811: the tick says; no tick, the route's own default
         return api('/sales/deals/' + encodeURIComponent(id) + '/invoice', { method: 'POST', body: b }).then(function (r) {
           if (r.status === 409 && !S.force && r.body && r.body.error === 'amount_mismatch') {
             S.offerSecond = true;

@@ -31,7 +31,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { can, agencySiteIds, STUDIO_ROLE_WORDS as STUDIO_ROLE_NAMES } from './auth.ts';
+import { can, agencySiteIds, STUDIO_ROLE_WORDS as STUDIO_ROLE_NAMES, homeReach } from './auth.ts';
 import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { buildPortfolio, filterPortfolio } from './portfolio.ts';
@@ -802,7 +802,8 @@ export async function handleAgencySites(req: Request, route: string, method: str
     }
     // builder item 492: a client who owes the studio says so on their card: an invoice the studio sent
     // them that is past its due date. The card only says it; nothing is ever taken down by itself.
-    const unpaidQ = ids.length ? await svc(`presence_invoices?customer_site_id=in.(${ids.join(',')})&deleted_at=is.null&status=eq.open&select=customer_site_id,status,due_date,amount_cents,stripe_url,first_sent_at,link_gen,processing_since,dispute_status&limit=1000`).catch(soft) : await none;
+    // privacy-r10 (E): what a client owes is the studio's book, for the roles that reach all of it (plan 2.4)
+    const unpaidQ = ids.length && homeReach(member.role) === 'full' ? await svc(`presence_invoices?customer_site_id=in.(${ids.join(',')})&deleted_at=is.null&status=eq.open&select=customer_site_id,status,due_date,amount_cents,stripe_url,first_sent_at,link_gen,processing_since,dispute_status&limit=1000`).catch(soft) : await none;
     for (const [siteId, u] of unpaidBySite(rowsOf(unpaidQ), studioDay)) {
       const r = rows.find((x) => x.site_id === siteId) as (typeof rows)[number] & { unpaid?: unknown } | undefined;
       if (r) r.unpaid = u;
@@ -980,7 +981,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const soft = () => ({ ok: false, json: null as unknown });
     const [extraQ, own] = await Promise.all([
       ids.length ? svc(`presence_sites?id=in.(${ids.join(',')})&select=${DOMAIN_COLS}&limit=1000`).catch(soft) : Promise.resolve({ ok: true, json: [] as unknown[] }),
-      deps.ownSite().catch(() => null),
+      homeReach(member.role) === 'full' ? deps.ownSite().catch(() => null) : Promise.resolve(null),   // privacy-r10 (L4): the studio's own domain, whole-book roles only
     ]);
     const extra = new Map(rowsOf<SiteExtra>(extraQ).map((x) => [x.id, x]));
     const list: DomainIn[] = portfolio.map((p) => ({ ...(extra.get(p.site_id) || {}), site_id: p.site_id, name: p.name, edition: p.edition, status: p.status, last_published_at: p.last_published_at, custom_domain: p.domain, domain_registrar: p.domain_registrar, domain_expires_at: p.domain_expires_at }));
@@ -1017,10 +1018,12 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (dm) {
       const siteId = dm[1], what = dm[2] || '';
       if (!can(member.role, 'read')) return forbid(cors);
-      const own = await deps.ownSite().catch(() => null);
+      const own = homeReach(member.role) === 'full' ? await deps.ownSite().catch(() => null) : null;   // privacy-r10 (L4)
       if (!(own && own.id === siteId) && !(await agencySiteIds(member.agency_id)).includes(siteId)) return notYours(cors);
+      // privacy-r10 (L5): the studio's own domain is its settings: Owners and Admins change its notes and check it
+      const manageCap = own && own.id === siteId ? 'manage_branding' as const : 'manage_clients' as const;
       if (what === 'notes' && method === 'PUT') {
-        if (!can(member.role, 'manage_clients')) return forbid(cors);
+        if (!can(member.role, manageCap)) return forbid(cors);
         let b: unknown = null; try { b = await req.json(); } catch { /* answered below */ }
         if (!b || typeof b !== 'object') return json({ error: 'bad_request', message: 'Send the notes to save.' }, 400, cors);
         // item 174: only the fields sent change (the list's "renews by itself" switch sends one),
@@ -1034,7 +1037,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
         // builder item 396 (review file 06): a check can send the client's renewal reminder and
         // the "your site is live" email, so it asks for the manager role, as the notes and Ask for
         // access do. A view-only seat reads the panel and its last check.
-        if (!can(member.role, 'manage_clients')) return forbid(cors);
+        if (!can(member.role, manageCap)) return forbid(cors);
         const sq = rowsOf<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null; edition: string | null; cert_pending_since: string | null; domain_checked_at: string | null; forward_checks?: unknown }>(
           await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,domain_checked_at,forward_checks&limit=1`))[0];
         if (!sq || !sq.custom_domain) return json({ error: 'no_domain', message: 'This site has no domain of its own to check.' }, 409, cors);
@@ -1049,7 +1052,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
         const detail = await domainDetail(siteId, now);
         // item 222: the address Ask for access invites, unless the studio types another
         // item 396: whether this seat may press Check now and save notes (the page greys them otherwise)
-        return detail ? json({ data: { ...detail, access_invite: detail.own ? '' : member.email || '', can_manage: can(member.role, 'manage_clients') } }, 200, { ...cors, 'Cache-Control': 'no-store' }) : notYours(cors);
+        return detail ? json({ data: { ...detail, access_invite: detail.own ? '' : member.email || '', can_manage: can(member.role, manageCap) } }, 200, { ...cors, 'Cache-Control': 'no-store' }) : notYours(cors);
       }
       return null;
     }

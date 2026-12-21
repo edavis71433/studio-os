@@ -125,7 +125,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   return reply([]);
 };
-const asMember = (over = {}) => ({ agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, ...over });
+const asMember = (over = {}) => ({ agency_id: AG, member_id: ME, email: 'eric@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', home_site_id: OWN, branding: {}, ...over });
 const PRINCIPAL = { kind: 'client', userId: UID, email: 'eric@studio.example' };
 async function call(member, method, route, body, { jwt = 'jwt-studio' } = {}) {
   const req = new Request('http://stub.local/functions/v1/presence' + route, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': jwt } });

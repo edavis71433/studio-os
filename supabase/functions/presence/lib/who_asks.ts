@@ -130,6 +130,22 @@ async function lookupSeat(jwt: string, principal: Principal, scopeAsked: string 
       }
     }
   }
+  // privacy-r10: a seat given on a studio's home (783a) to someone on that studio's team follows their team role there,
+  // as the plan says the team role wins on the home after 783d: Co-owner or Staff by role, else nothing. Someone who
+  // isn't on the team (a bookkeeper, say) keeps the seat they were given. A check that can't be read stops here.
+  if (seated && seated.member && !seated.member.via && !scope) {
+    const { studioOfHome } = await import('./studio_home.ts');
+    const h = await studioOfHome(seated.site.id);
+    if (!h.ok) throw new ReadFailed('your studio’s own site');
+    if (h.studio) {
+      const mate = await studioMember({ jwt, studioWant: h.studio.id }, { stopOnFail: true });
+      if (mate) {
+        const role = homeSeatRole(mate.role);
+        if (!role) return { ok: false, status: 403, error: 'not_on_team', message: `This is ${h.studio.name}’s own site. Your role on its team doesn’t open it.`, scoped: false, reason: 'not_on_team' };
+        seated = { site: seated.site, member: { site_id: seated.site.id, role, can_publish: false, via: 'studio' } };
+      }
+    }
+  }
   let member: Seat['member'] = null;
   if (seated) {
     site = seated.site;

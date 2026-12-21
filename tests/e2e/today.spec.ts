@@ -662,7 +662,7 @@ const clearTheWay = async (page: import('@playwright/test').Page, target: import
 };
 
 test.describe('Today — the studio home (mockup)', () => {
-  test('the money band: one open invoice → the amount, whose, Resend → the deal’s billing tab, Open record → the deal', async ({ page }) => {
+  test('the money band: one open invoice → the amount, whose, Resend → the deal’s billing tab, Customer details → the deal', async ({ page }) => {
     await installApp(page, { api: { '/sales/receivables': RECEIVABLES } });
     await page.goto('/today.html');
     const band = page.locator('#money-due');
@@ -670,7 +670,7 @@ test.describe('Today — the studio home (mockup)', () => {
     await expect(band).toContainText('$1,600 is owed, due Jan 10');   // sales item 359: not "due now" before its day
     await expect(band).toContainText('Jordan Ellis’s invoice “Deposit” hasn’t been paid yet.');
     await expect(band.getByRole('link', { name: 'Resend invoice' })).toHaveAttribute('href', '/crm.html?deal=d1&tab=billing');
-    await expect(band.getByRole('link', { name: 'Open record' })).toHaveAttribute('href', '/crm.html?deal=d1');
+    await expect(band.getByRole('link', { name: 'Customer details' })).toHaveAttribute('href', '/crm.html?deal=d1');   // builder item 800
     // the band sits above the columns, under the greeting — not inside the feed
     expect(await band.evaluate((el) => el.nextElementSibling?.id)).toBe('home-cols');
     await expect(page.locator('.feedcard .moment.todo')).toHaveCount(2);   // the feed is untouched

@@ -244,6 +244,8 @@ async function loadAsks(more){
   const q=[ASK_ONE?'client='+encodeURIComponent(ASK_ONE):'',before?'before='+encodeURIComponent(before):''].filter(Boolean).join('&');
   const mb=$('asksMore');if(mb){mb.disabled=true;mb.textContent='Loading…';}
   const r=await api('/agency/portal/asks'+(q?'?'+q:''));
+  // privacy-r10 (L1): the questions are for the roles that see the studio's whole book; for anyone else the block goes
+  if(r.status===403){const sec=$('asks');if(sec)sec.hidden=true;return;}
   if(!r.ok||!r.body||!r.body.data){
     if(more){if(mb){mb.disabled=false;mb.textContent='Show older questions';}toast((r.body&&r.body.message)||'Older questions couldn’t load just now. Try again in a moment.',true);return;}
     box.innerHTML=`<p class="muted" style="margin-top:10px">Your clients’ questions couldn’t load just now. <button type="button" class="sbtn" id="asksRetry">Try again</button></p>`;

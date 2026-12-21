@@ -481,7 +481,7 @@ ok('today: the stat strip and the money band read /sales/summary and /sales/rece
   today.includes("apiGet('/sales/summary').catch(()=>null)") && today.includes("apiGet('/sales/receivables').catch(()=>null)"));
 ok('today: the money band renders NOTHING on an empty list or a failed read (failure ≠ empty)',
   /function alertBandHtml\(rcv\)\{\s*const items=\(rcv&&Array\.isArray\(rcv\.items\)\)\?rcv\.items\.filter\(i=>i&&i\.id\):\[\];\s*if\(!items\.length\)return''/.test(today));
-ok('today: Resend on the band opens the deal\'s billing tab; Open record opens the deal',
+ok('today: Resend on the band opens the deal\'s billing tab; Customer details opens the deal',
   today.includes("'/crm.html?deal='+encodeURIComponent(i.deal_id)+'&tab=billing'") && today.includes("'/crm.html?deal='+encodeURIComponent(i.deal_id))"));
 ok('today: the strip renders only the tiles whose read came back honest (statTiles over summary + the feed\'s enquiries)',
   today.includes('statStripHtml(statTiles(facts && !salesActivity(summary) ? null : summary, facts && !(Array.isArray(enq) && enq.length) ? null : enq))') && today.includes('const enq = feed && feed.enquiries;') && /function statStripHtml\(tiles\)\{\s*if\(!tiles\.length\)return''/.test(today));

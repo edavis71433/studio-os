@@ -122,9 +122,9 @@ const base = () => ({
   const i = { ...base(), invoices: [{ id: 'i1', amount_cents: 160000, due_date: '2026-10-21', status: 'open', state: 'upcoming', deal_id: 'd9', client_id: 'c9', customer_site_id: null, created_at: '2026-10-21T08:00:00Z' }],
     reminders: [{ period: 'invremind:i1:due', at: '2026-10-21T09:00:00Z' }] };
   const [r] = buildNeedsYou(i);
-  ok('due today reads "is due today"; a reminder that went out today turns Resend into Open record', r.what === 'invoice $1,600 is due today' && r.verb === 'Open record' && r.href === '/crm.html?deal=d9' && r.when === 'Reminder went out today · no payment yet');
+  ok('due today reads "is due today"; a reminder that went out today turns Resend into Customer details (builder 800)', r.what === 'invoice $1,600 is due today' && r.verb === 'Customer details' && r.href === '/crm.html?deal=d9' && r.when === 'Reminder went out today · no payment yet');
   const [r2] = buildNeedsYou({ ...base(), invoices: [{ id: 'i3', amount_cents: 20000, due_date: '2026-10-19', status: 'open', state: 'overdue', deal_id: null, client_id: null, customer_site_id: 's1' }] });
-  ok('no deal to resend from → Open record on the client’s billing tab', r2.verb === 'Open record' && r2.href === '/crm.html?client=s1&tab=billing' && r2.name === 'Fennel Street Designs');
+  ok('no deal to resend from → Customer details on the client’s billing tab', r2.verb === 'Customer details' && r2.href === '/crm.html?client=s1&tab=billing' && r2.name === 'Fennel Street Designs');
   ok('a domain expiring within 30 days is broken; 31+ days is not (the Website page has the 45-day window)', buildNeedsYou({ ...base(), sites: [{ id: 's1', custom_domain: 'marigold.example', domain_expires_at: '2026-11-15' }] }).length === 1
     && buildNeedsYou({ ...base(), sites: [{ id: 's1', custom_domain: 'marigold.example', domain_expires_at: '2026-11-25' }] }).length === 0);
   ok('a monitor site never gets a publish row', buildNeedsYou({ ...base(), sites: [{ id: 's1', edition: 'monitor', last_published_at: null }], lastChange: { s1: NOW } }).length === 0);

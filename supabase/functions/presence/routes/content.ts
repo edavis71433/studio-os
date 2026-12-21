@@ -116,7 +116,7 @@ export const SPECS: Record<string, EntitySpec> = {
       media_id: { kind: 'uuid' }, is_visible: { kind: 'bool' }, sort_order: { kind: 'int' },
     },
     select: 'id,name,category,description,price_text,media_id,is_visible,sort_order,updated_at',
-    order: 'sort_order.asc,created_at.asc', softDelete: true,
+    order: 'sort_order.asc,created_at.asc,id.asc', softDelete: true,   // builder item 740: the site draws a tie in this order too
   },
   testimonials: {
     table: 'presence_testimonials', entityType: 'testimonial', noun: 'testimonial',

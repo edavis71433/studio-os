@@ -173,7 +173,7 @@ const tables = () => ({
   presence_identity: [{ site_id: STUDIO_SITE, business_name: 'Bright Studio' }],
   presence_agency_clients: [{ agency_id: AG, site_id: ALEX_SITE, status: 'active' }, { agency_id: AG, site_id: BEA_SITE, status: 'active' }],
   presence_agency_members: [{ id: 'm1', agency_id: AG, email: 'eric@brightstudio.example', role: 'owner', status: 'active', user_id: OWNER }],
-  presence_agencies: [{ id: AG, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 50, plan: 'studio', branding: {} }],
+  presence_agencies: [{ id: AG, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 50, plan: 'studio', branding: {}, home_site_id: STUDIO_SITE }],   // privacy-r10: the studio's home on record (APPLY-0610)
   presence_backup_codes: [],
   presence_change_events: [],
 });

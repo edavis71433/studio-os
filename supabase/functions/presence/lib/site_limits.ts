@@ -52,8 +52,10 @@ export function fullSentence(max: number, many: string): string {
   return `Your site holds up to ${max.toLocaleString('en-US')} ${many}. Remove one before adding another.`;
 }
 
+// builder item 740: a tie keeps the order the list was read in, which the serializer reads as the editor does
+// (order, then created, then id); an id order here drew two services tied at 0 the other way round from the editor
 const bySort = <T extends { sort_order?: number; id?: string }>(arr: readonly T[]): T[] =>
-  [...arr].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.id).localeCompare(String(b.id)));
+  [...arr].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 const newestFirst = <T extends { published_at?: string | null }>(arr: readonly T[]): T[] =>
   [...arr].sort((a, b) => String(b.published_at || '').localeCompare(String(a.published_at || '')));
 

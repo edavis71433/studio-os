@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV, CLIENT_NAV } from './helpers/app';
 
 // "+ Create" (sales list item 70, the bold redesign, Nov 2026). Timed against
@@ -263,6 +264,40 @@ test.describe('+ Create', () => {
     await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent — emailed to Jane Doe');
     expect(writes(calls)).toEqual([`POST /sales/deals/${D1}/invoice`]);
     expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).toEqual({ purpose: 'service', amount_cents: 125000, due_date: day(7), title: '50% deposit' });
+  });
+
+  // builder item 811, live check Dec 20: this sheet had no late fee tick, so an invoice sent from here took the Settings
+  // late fee with no say. With late fees on: a tick, on to start, and the send says whether; off: one quiet line.
+  test('send an invoice: the late fee tick from Settings, on to start; unticked, the invoice goes without it', async ({ page }) => {
+    await installApp(page, { api: { ...FIXTURES, '/settings': { data: { late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 } } } });
+    const calls = await salesServer(page);
+    await page.goto('/agency.html');
+    await openForm(page, 'Send an invoice');
+    await option(page, 'Jane Doe').click();
+    const tick = dlg(page).locator('#cr-latefee');
+    await expect(tick).toBeChecked();
+    await expect(dlg(page).locator('#cr-late')).toHaveText('Add the late fee if it’s paid late: $25 after 7 days, from Settings');
+    await dlg(page).locator('#cr-amt').fill('500');
+    await tick.uncheck();
+    await dlg(page).locator('.cr-go').click();
+    await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent');
+    expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).toMatchObject({ amount_cents: 50000, late_fee: false });
+  });
+
+  test('send an invoice: with late fees off, one quiet line says where to turn them on, and the send says nothing of one', async ({ page }) => {
+    await installApp(page, { api: { ...FIXTURES, '/settings': { data: { late_fee_mode: 'off', late_fee_value: 500, late_fee_days: 7 } } } });
+    const calls = await salesServer(page);
+    await page.goto('/agency.html');
+    await openForm(page, 'Send an invoice');
+    await option(page, 'Jane Doe').click();
+    const off = dlg(page).locator('#cr-late-off');
+    await expect(off).toHaveText('Late fees are off. You can turn them on in Settings.');
+    await expect(off.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings.html#invoiceCard');
+    await expect(dlg(page).locator('#cr-latefee')).toHaveCount(0);
+    await dlg(page).locator('#cr-amt').fill('500');
+    await dlg(page).locator('.cr-go').click();
+    await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent');
+    expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).not.toHaveProperty('late_fee');
   });
 
   test('an invoice whose payment link didn’t generate stays open; Send again finishes the same one and says nothing was emailed', async ({ page }) => {
@@ -554,3 +589,24 @@ test.describe('+ Create: the bug hunt fixes (A3, A8, A9)', () => {
     await expect(dlg(page).locator('.cr-go')).toBeEnabled();
   });
 });
+
+// builder item 811: the late fee tick and the off line, light and dark, with axe
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`+ Create — the late fee under Due, axe, ${scheme}`, () => {
+    test.use({ colorScheme: scheme });
+    for (const mode of ['flat', 'off'] as const) {
+      test(`late fees ${mode === 'off' ? 'off: the quiet line' : 'on: the tick'}`, async ({ page }) => {
+        test.slow();   // axe under load
+        await installApp(page, { api: { ...FIXTURES, '/settings': { data: { late_fee_mode: mode, late_fee_value: 2500, late_fee_days: 7 } } } });
+        await salesServer(page);
+        await page.goto('/agency.html');
+        await openForm(page, 'Send an invoice');
+        await option(page, 'Jane Doe').click();
+        await expect(dlg(page).locator(mode === 'off' ? '#cr-late-off' : '#cr-latefee')).toBeVisible();
+        await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));   // the sheet slides in
+        const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).include('#cr-late').analyze();
+        expect(r.violations).toEqual([]);
+      });
+    }
+  });
+}

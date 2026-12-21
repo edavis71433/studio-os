@@ -151,7 +151,7 @@ test.describe('Customers list view', () => {
     const pv = page.locator('#cprev');
     await expect(pv.getByRole('heading', { level: 2 })).toHaveText('Acme Bakery');
     await expect(page).toHaveURL(/customers\.html/);
-    await pv.getByRole('link', { name: 'Open full record' }).click();
+    await pv.getByRole('link', { name: 'Open customer details' }).click();
     await expect(page).toHaveURL(/crm\.html\?client=site-acme$/);
   });
 });

@@ -212,7 +212,8 @@ function resolvePageSeoShare(rawPageSeo: unknown, ref: (id: string | null | unde
 const DRAFT_READS: Record<string, (siteId: string) => string> = {
   presence_identity: (s) => `presence_identity?site_id=eq.${s}&limit=1`,
   presence_locations: (s) => `presence_locations?site_id=eq.${s}&order=created_at.asc`,
-  presence_offerings: (s) => `presence_offerings?site_id=eq.${s}&deleted_at=is.null&is_visible=is.true&order=sort_order.asc,created_at.asc`,
+  // builder item 740: the services in the editor's order (order, then created, then id); the site keeps it for a tie
+  presence_offerings: (s) => `presence_offerings?site_id=eq.${s}&deleted_at=is.null&is_visible=is.true&order=sort_order.asc,created_at.asc,id.asc`,
   presence_testimonials: (s) => `presence_testimonials?site_id=eq.${s}&deleted_at=is.null&is_visible=is.true&order=sort_order.asc,created_at.asc`,
   presence_faqs: (s) => `presence_faqs?site_id=eq.${s}&deleted_at=is.null&is_visible=is.true&order=sort_order.asc,created_at.asc`,
   presence_posts: (s) => `presence_posts?site_id=eq.${s}&deleted_at=is.null&status=eq.published&order=published_at.desc`,

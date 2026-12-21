@@ -96,7 +96,8 @@ test.describe('The how-tos (builder item 325)', () => {
     // Ask: the how-to's own link opens it on this page; Help's own door isn't offered here
     await page.getByLabel('Ask a question').fill('how do I schedule a blog post');
     await page.getByRole('button', { name: 'Ask' }).click();
-    const step = page.locator('#ans').getByRole('link', { name: 'Step by step, with a picture: Schedule a blog post →' });
+    // builder item 797: the box draws Ask for help's answer, the how-to's own link among it
+    const step = page.locator('#ans').getByRole('link', { name: 'Step by step, with a picture: Schedule a blog post' });
     await expect(step).toHaveAttribute('href', '#how-schedule-post');
     await expect(page.locator('#ans').getByRole('link', { name: /Open full Help/ })).toHaveCount(0);
     await step.click();

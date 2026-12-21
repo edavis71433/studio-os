@@ -45,7 +45,7 @@ const stages = async (method, body) => {
   const res = await handleSalesStages(new Request('https://fn.example/presence/sales/stages', { method, body: body ? JSON.stringify(body) : undefined }), SITE, { kind: 'operator', email: 'eric@studio.example' }, {});
   return { status: res.status, body: await res.json() };
 };
-const member = (role) => ({ agency_id: 'ag-1', member_id: 'm-1', email: 'pat@studio.example', role, agency_name: 'Bright Studio', plan: 'agency', branding: {} });
+const member = (role) => ({ agency_id: 'ag-1', member_id: 'm-1', email: 'pat@studio.example', role, agency_name: 'Bright Studio', plan: 'agency', branding: {}, home_site_id: OWN });   // privacy-r10: the studio's home on record (APPLY-0610)
 const nav = async (role, method = 'GET', body) => {
   const req = new Request('https://fn.example/presence/agency/nav', { method, body: body ? JSON.stringify(body) : undefined, headers: { 'Content-Type': 'application/json', 'x-dds-user-jwt': 'jwt-studio' } });
   const res = await handleAgency(req, '/agency/nav', method, member(role), { kind: 'client', userId: 'u-1', email: 'pat@studio.example' }, {});
@@ -79,7 +79,8 @@ const nav = async (role, method = 'GET', body) => {
   const r = await nav('owner');
   ok('menu: a good read answers what is hidden', r.status === 200 && JSON.stringify(r.body.data.hidden) === '["sites","files"]');
   ok('C16: an owner may change it', r.body.data.can_edit === true);
-  ok('C16: an account manager may too (manage_clients)', (await nav('account_manager')).body.data.can_edit === true);
+  // privacy-r10 (C): hiding menu areas for everyone is the Owners' and Admins' (manage_branding, decision 9), as the save asks
+  ok('C16: an account manager may not (manage_branding), as the save refuses them', (await nav('account_manager')).body.data.can_edit === false);
   ok('C16: a designer sees it but may not change it', (await nav('designer')).body.data.can_edit === false);
   ok('C16: …and the PUT agrees: a designer\'s change is refused', (await nav('designer', 'PUT', { hidden: [] })).status === 403);
   const put = await nav('owner', 'PUT', { hidden: ['sites'] });

@@ -430,6 +430,51 @@ test.describe('one services list (builder item 740)', () => {
     await expect(page.getByRole('button', { name: 'Move Leak repair up' })).toBeDisabled();
   });
 
+  // live check Dec 20: two services added before the fix were both saved with order 0, and a move swapped two equal
+  // numbers, so "Move … up" changed nothing and said Everything saved. The Add form also kept the last name and price.
+  const TIED = [
+    { id: 'o1', name: 'Beard trim', category: 'Services', price_text: '$20', description: '', is_visible: true, sort_order: 0 },
+    { id: 'o2', name: 'Hot towel shave', category: 'Services', price_text: '$30', description: '', is_visible: true, sort_order: 0 },
+  ];
+  const shownNames = (page: Page) => page.locator('[data-offering] .dn').evaluateAll((ns) => ns.map((n) => (n.firstChild as Text).textContent));
+  test('two services tied at order 0 move on the first press: the list is numbered in the order shown, then swapped', async ({ page }) => {
+    const { writes } = await mountEditor(page, { hash: '#offerings', api: { '/offerings': { data: TIED.map((o) => ({ ...o })) }, '/bookings/types': { data: { types: [] } } } });
+    await page.getByRole('button', { name: 'Move Hot towel shave up' }).click();
+    // numbered in the order shown (Hot towel shave 0, Beard trim 1): only the one whose number changed is written
+    await expect.poll(() => writes.filter((w) => w.method === 'PATCH').map((w) => [w.path, w.body.sort_order])).toEqual([['/offerings/o1', 1]]);
+    expect(await shownNames(page)).toEqual(['Hot towel shave', 'Beard trim']);
+    await page.getByRole('button', { name: 'Move Hot towel shave down' }).click();
+    await expect.poll(() => writes.filter((w) => w.method === 'PATCH').length).toBe(3);
+    expect(writes.filter((w) => w.method === 'PATCH').slice(1).map((w) => [w.path, w.body.sort_order]).sort()).toEqual([['/offerings/o1', 0], ['/offerings/o2', 1]]);
+    expect(await shownNames(page)).toEqual(['Beard trim', 'Hot towel shave']);
+  });
+
+  test('Add: a new service goes after the last, and the form empties for the next one with the name ready to type', async ({ page }) => {
+    await mountEditor(page, { hash: '#offerings', api: { '/offerings': { data: TIED.map((o) => ({ ...o })) }, '/bookings/types': { data: { types: [] } } } });
+    const posted: any[] = [];
+    await page.route(/\/functions\/v1\/presence\/offerings$/, (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const b = route.request().postDataJSON();
+      posted.push(b);
+      return route.fulfill(json({ data: { id: `n${posted.length}`, description: '', is_visible: true, media_id: null, ...b } }, 201));
+    });
+    await page.locator('#offeringsWrap .addline').first().click();
+    const form = page.locator('.editor.adding');
+    await form.locator('[data-k="name"]').fill('Kids cut');
+    await form.locator('[data-k="price_text"]').fill('$15');
+    await form.locator('[data-act="add"]').click();
+    await expect(page.locator('[data-offering="n1"]')).toBeVisible();
+    expect(posted[0]).toMatchObject({ name: 'Kids cut', price_text: '$15', sort_order: 1 });   // after the two at 0, never a third 0
+    await expect(form.locator('[data-k="name"]')).toHaveValue('');
+    await expect(form.locator('[data-k="price_text"]')).toHaveValue('');
+    await expect(form.locator('[data-k="name"]')).toBeFocused();
+    await form.locator('[data-k="name"]').fill('Fade');
+    await form.locator('[data-act="add"]').click();
+    await expect(page.locator('[data-offering="n2"]')).toBeVisible();
+    expect(posted[1]).toMatchObject({ name: 'Fade', sort_order: 2 });
+    expect(await shownNames(page)).toEqual(['Beard trim', 'Hot towel shave', 'Kids cut', 'Fade']);
+  });
+
   test('Bookings: a service from the list says its name follows it there, and the list’s others are made bookable through the link', async ({ page }) => {
     const { writes } = await mountEditor(page, { hash: '#bookings', api: { ...bookings({ weekly: [[], [], [], [], [], [], []], hours_from: 'business', business_weekly: BIZ_WEEK }), '/offerings': { data: OFFS }, '/bookings/types': TYPES } });
     await page.route(/\/functions\/v1\/presence\/offerings\/[a-z0-9-]+\/booking$/, (route: Route) => route.fulfill(json({ data: { type: { id: 'tx', name: 'x', duration_min: 60, price_cents: null, active: true }, future: 0 } })));

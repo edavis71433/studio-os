@@ -111,8 +111,8 @@ test.describe('Agency portfolio', () => {
     await expect(dental.locator('.pill')).toHaveText('Live');                            // published, nothing to do
     await expect(dental.locator('td.next')).toHaveText('Nothing — all quiet');
     // one button per row (the hub) + the ⋯ menu
-    await expect(marlow.locator('.rowact')).toHaveText(['Open record', '⋯']);
-    await expect(dental.locator('.rowact')).toHaveText(['Open record', '⋯']);
+    await expect(marlow.locator('.rowact')).toHaveText(['Customer details', '⋯']);
+    await expect(dental.locator('.rowact')).toHaveText(['Customer details', '⋯']);
   });
 
   test('status words: Not live yet for an unpublished site, Hosted elsewhere for a monitored one; search issues alone are NOT "Needs you"', async ({ page }) => {
@@ -147,7 +147,7 @@ test.describe('Agency portfolio', () => {
     const dental = page.locator('.client', { hasText: 'Bright Dental' });
     await expect(dental.locator('.badge')).toHaveText('Live');
     await expect(dental).toContainText('Next: Nothing — all quiet');
-    await expect(page.locator('.managerow').first().getByRole('button', { name: 'Open record →' })).toBeVisible();
+    await expect(page.locator('.managerow').first().getByRole('button', { name: 'Customer details →' })).toBeVisible();
     await expect(page.locator('.managerow').first().getByRole('button', { name: /More for/ })).toBeVisible();
   });
 
@@ -597,7 +597,7 @@ test.describe('Agency home — one home, one roster', () => {
     await expect(marlow.locator('.sub')).toHaveText('ana@marlows.example');            // the bridge list's email, small under the name
     const park = table.locator('tbody tr', { hasText: 'Park Florist' });
     await expect(park).toHaveCount(1);                                                 // on the bridge list only → still a row
-    await expect(park.locator('.rowact')).toHaveText(['Open record']);                 // no ⋯: nothing of theirs to edit or save here
+    await expect(park.locator('.rowact')).toHaveText(['Customer details']);                 // no ⋯: nothing of theirs to edit or save here
     await expect(park.locator('.pill')).toHaveText('Not live yet');
     await expect(table.locator('tbody tr')).toHaveCount(4);                             // three sites and the bridge-only customer
     await expect(page.locator('#lmeta')).toContainText('3 sites and 1 customer with no website · 2 customers in all');   // sales item 231: each count by its own word, and what the 4 rows are

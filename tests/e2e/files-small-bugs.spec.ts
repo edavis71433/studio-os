@@ -78,9 +78,9 @@ test.describe('Files: small bugs (item 172, D9 to D12)', () => {
     await tile(page, SHOP).click();
     await expect(page.locator('#panel .ptitle')).toHaveText('Shopfront at dusk');
     await page.locator('#dds-ask').click();   // builder item 799: Ask for help, beside the sidebar (the ? went)
-    await page.locator('#dds-help-q').focus();
+    await page.locator('#dds-ask-q').focus();   // builder item 797: Ask for help (ask-help.js)
     await page.keyboard.press('Escape');
-    await expect(page.locator('#dds-help-q')).toBeHidden();
+    await expect(page.locator('#dds-ask-q')).toBeHidden();
     await panelOpen(page);
     await expect(page.locator('#panel .ptitle')).toHaveText('Shopfront at dusk');
   });

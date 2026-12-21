@@ -348,15 +348,16 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     let stored: unknown;
     try { stored = await readReservedJsonOrThrow(own.id, RESERVED_NAMES.navHidden); }
     catch { return json({ error: 'read_failed', message: 'Your menu couldn’t load just now.' }, 502, cors); }
-    // C16: the page shows the switches by the same rule this PUT keeps (manage_clients)
-    return json({ data: { hidden: normalizeHidden(stored), choices: HIDEABLE_SECTIONS, can_edit: can(member.role, 'manage_clients') } }, 200, cors);
+    // C16: the page shows the switches by the same rule this PUT keeps (manage_branding since 783d)
+    return json({ data: { hidden: normalizeHidden(stored), choices: HIDEABLE_SECTIONS, can_edit: can(member.role, 'manage_branding') } }, 200, cors);   // privacy-r10 (C): as the PUT asks
   }
 
   // ── builder list item 126: one notifications switch per client site, with a Dashboard
   //    channel and an Email channel. Kept once per studio on its own site, like the menu.
   //    GET lists every client site with what the studio hears about it; PUT changes one. ──
   if (route === '/agency/notify' && method === 'GET') {
-    if (!can(member.role, 'read')) return forbid(cors);
+    // privacy-r10 (L3): the studio's choices per client site are for the roles that reach its whole book (plan 2.4)
+    if (!can(member.role, 'read') || homeReach(member.role) !== 'full') return forbid(cors);
     const own = await ownSiteOf(req.headers.get('x-dds-user-jwt') || '', principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Notifications are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     let stored: unknown;
@@ -478,7 +479,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const ps = normalizePortal(stored);
     // builder item 595: the studio's customers with no portal yet (saved, never invited: no workspace),
     // so See a client's portal lists customers, not only sites. Best-effort: none when it can't read.
-    const noPortal = await (async () => {
+    // privacy-r10 (L2): customers with no portal are the studio's book, for the roles that reach all of it
+    const noPortal = homeReach(member.role) !== 'full' ? [] : await (async () => {
       try {
         const lr = await svc(`presence_service_links?agency_site_id=eq.${own.id}&status=eq.active&select=customer_client_id,customer_site_id&limit=500`);
         const seen = new Set(people.map((p) => p.site_id));
@@ -745,11 +747,12 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
   //    Messages. The conversation lives on the studio's own site, so it is read there and only this client's rows go
   //    back: by their site, or for a customer whose link names no site, by the customer who owns that site. ──
   if (route === '/agency/client-conversation' && method === 'GET') {
-    if (!can(member.role, 'read')) return forbid(cors);
+    // privacy-r10: a client's conversation is the studio's Inbox, for the roles that reach its whole book (plan 2.4)
+    if (!can(member.role, 'read') || homeReach(member.role) !== 'full') return forbid(cors);
     const siteId = String(new URL(req.url).searchParams.get('site') || '').toLowerCase();
     if (!UUID_RE.test(siteId) || !(await agencySiteIds(member.agency_id, true)).map((x) => String(x).toLowerCase()).includes(siteId)) return json({ error: 'not_found', message: 'That client isn’t one of yours.' }, 404, cors);
     const jwt = req.headers.get('x-dds-user-jwt') || '';
-    const own = await ownSiteOf(jwt, principal);
+    const own = await ownSiteOf(jwt, principal, member);
     if (!own) return json({ error: 'no_studio_site', message: 'Your conversations are kept on your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
     const [feed, owner] = await Promise.all([buildPortalFeed(jwt, own, principal).catch(() => null), svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`).catch(() => null)]);
     if (!feed || !owner || !owner.ok) return json({ error: 'read_failed', message: 'Your conversation with them couldn’t be checked just now.' }, 502, cors);
@@ -783,6 +786,9 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const key = String(b?.key ?? '');
     const { SNOOZE_KEY_RE, snoozeUntil, SNOOZE_MAX_DAYS } = await needsYouMod();
     if (!SNOOZE_KEY_RE.test(key)) return json({ error: 'bad_request', message: 'That item can’t be snoozed.' }, 400, cors);
+    // privacy-r10 (D): a row is snoozed or woken only by someone whose list carries it: the studio's own book (money,
+    // deals, requests, messages, enquiries) is for the roles that reach all of it
+    if (homeReach(member.role) !== 'full' && !WEBSITE_ROW_KINDS.has(key.split(':')[0])) return forbid(cors);
     const wake = route.endsWith('/wake');
     const until = wake ? null : snoozeUntil(now, b?.days);
     if (!wake && !until) return json({ error: 'bad_request', message: `Snooze for 1 to ${SNOOZE_MAX_DAYS} days.` }, 400, cors);
@@ -1513,7 +1519,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const swallow = () => ({ ok: false, json: null as unknown });
     const todayStart = now.slice(0, 10) + 'T00:00:00Z';
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
-    const bookingSites = ids;
+    // privacy-r10 (F): a waiting booking names the client's customer, so it is for the roles that reach the whole book
+    const bookingSites = homeReach(member.role) === 'full' ? ids : [];
     // builder 812 + 806 (round ten): the invoices written but never sent, and My to-dos, read beside the rest
     const unsentP = own ? readUnsentInvoices(own.id) : Promise.resolve(null);
     const tasksP = own ? Promise.all([import('../routes/sales.ts'), import('../lib/team_owner.ts')]).then(async ([m, t]) => m.loadMyTasks(own.id, principal.userId || null, await t.teamOf(principal).catch(() => null))).catch(() => null) : Promise.resolve(null);
@@ -1633,7 +1640,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
       nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: j.contact_id ? contactName[j.contact_id] || null : null })) : undefined,
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
-      enquiries: input.enquiries, bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
+      // privacy-r10 (F): visitors' enquiries on the clients' sites name the people who wrote, so whole-book roles only
+      enquiries: homeReach(member.role) === 'full' ? input.enquiries : [], bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: d.contact_id ? contactName[d.contact_id] || null : null })),
       publishes: rowsOf(pubQ), connections: rowsOf(connQ), evidence: input.evidence, plans: input.plans, lastChange: input.lastChange,
       scheduled: (() => { const tz = Object.fromEntries(rowsOf<{ site_id: string; timezone?: string | null }>(tzQ).map((l) => [l.site_id, l.timezone || null])); return rowsOf<{ site_id: string; scheduled_for: string; created_at?: string | null }>(schedQ).map((x) => ({ ...x, tz: tz[x.site_id] || null })); })(),   // builder item 588
@@ -1690,24 +1698,23 @@ const withClient = (href: string, siteId: string) => { const [p, h] = href.split
  *  home on record (before APPLY-0610, or no single site) does today's guess stand in: the caller's own site,
  *  else their oldest seat. */
 async function ownSiteOf(jwt: string, principal: Principal, member?: AgencyMember | null): Promise<SiteRow | null> {
-  if (!jwt) return null;
+  if (!jwt || !member) return null;
   try {
-    if (member?.home_site_id) {
+    if (member.home_site_id) {
       const [home] = await loadSites([member.home_site_id]);
       return home || null;
     }
-    const s = await resolveSite(jwt);
-    if (s) return s;
-    const { seatFilter } = await import('../lib/workspace.ts');   // builder items 389 + 397
-    const or = seatFilter(principal);
-    if (!or) return null;
-    const m = await svc(`presence_site_members?status=eq.active&${or}&select=site_id&order=created_at.asc&limit=1`);
-    const siteId = Array.isArray(m.json) && (m.json as Array<{ site_id: string }>)[0]?.site_id;
-    if (!siteId) return null;
-    const [site] = await loadSites([siteId]);
+    // privacy-r10 (A): with no home on record, the studio's own site only when it is certain (the one site its first
+    // Owner owns); never the caller's own business or their oldest seat, which can be a client's or another business's
+    const own = await studioOwnSite(member.agency_id);
+    if (!own.ok || !own.site || !own.certain) return null;
+    const [site] = await loadSites([own.site.id]);
     return site || null;
   } catch { return null; }
 }
+
+/** privacy-r10 (D): the Needs you rows a website-only or no-reach role's list carries: its clients' websites. */
+const WEBSITE_ROW_KINDS: ReadonlySet<string> = new Set(['publish', 'broken']);   // F: bookings name the clients' customers
 
 /** Dispatch one existing engine per site, sequentially, each outcome recorded.
  *  Reversibility is inherited: observation/proposal engines change nothing;

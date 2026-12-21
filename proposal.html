@@ -186,7 +186,7 @@
 </header>
 <div id="notes"></div>
 <main class="ed-canvas" id="canvas"><div class="spin" role="status" aria-label="Opening the proposal"></div></main>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=329"></script>
+<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=330"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -366,7 +366,10 @@ function refresh(){
   const ch=PP.defaultChoice(PAGE);const T=PP.totals(PP.choiceLines(PAGE,ch),meta());
   pp.querySelectorAll('[data-pp-card]').forEach((card)=>{card.innerHTML=PP.cardInner(PAGE,meta(),ch,{});});   // the price section's and the cover's (item 280)
   pp.querySelectorAll('[data-pp-total]').forEach((x)=>{x.textContent=PP.money(T.total);});
-  const g=pp.querySelector('[data-pp-glance]');if(g)g.textContent=PAGE.price.packages.length>1?PP.fromWords(PAGE,meta()):PP.money(T.total);   // sales item 291: "From $150 a month"
+  // sales item 329 (live check Dec 20): the cover's card and the top bar from the same words the page load draws them
+  // with; switching a package to monthly read "$0" and "$2,400" here until a reload
+  pp.querySelectorAll('[data-pp-glance]').forEach((x)=>{x.textContent=PP.glanceWords(PAGE,meta(),ch,T.total);});
+  pp.querySelectorAll('[data-pp-all]').forEach((x)=>{x.textContent=PP.acceptWords(PAGE,ch,T.total);});
   // sales item 290: the Accept button, How they'll pay and the add-ons' package names follow too (the button
   // read $250 beside a $3,800 total, the parts kept their halves from before a discount, and a renamed
   // package kept its old name on the add-ons)

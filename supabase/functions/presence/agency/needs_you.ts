@@ -58,7 +58,7 @@ export interface NeedsRow {
   name: string;                // the customer, as the roster names them
   what: string;                // "invoice $1,600 is overdue by 3 days"
   when: string;                // "Sent Oct 14 · no payment yet"
-  verb: string;                // Resend · Open record · Reply · Open deal · Fix · Apply · Review
+  verb: string;                // Resend · Customer details · Reply · Open deal · Fix · Apply · Review
   href: string;
   /** item 96: when the wait began, for the "older than a month" count */
   at?: string | null;
@@ -297,7 +297,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
         : `/crm.html${siteId ? sc(siteId) + '&tab=billing' : (v.client_id ? '?client_id=' + encodeURIComponent(String(v.client_id)) + '&tab=billing' : '')}`;
       push({ key: `money:${v.id}`, kind: 'money', site_id: siteId, client_id: v.client_id || null,
         name: nameOf(siteId, v.client_id, v.deal || 'A customer'), what, when,
-        verb: reminded || !v.deal_id ? 'Open record' : 'Resend', href });
+        verb: reminded || !v.deal_id ? 'Customer details' : 'Resend', href });   // builder item 800: it said "Open record"
     }
   }
 

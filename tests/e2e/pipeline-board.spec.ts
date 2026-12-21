@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { installApp } from './helpers/app';
 
 // Bold redesign — Pipeline (Nov 2026): the board first. It's the default view;
@@ -234,3 +235,41 @@ test.describe('Pipeline — the deal beside the board (bold redesign)', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 });
+
+// builder item 812 (live check Dec 20): a deal with no value and an invoice written but not sent read "worth $0", its value
+// "—", and its panel listed no invoice. With no value, a deal is worth its invoices, and the card says so.
+const DW = '55555555-5555-4555-8555-5555555555d5';   // builder item 812's deal: no value, an unsent invoice
+async function openWorth(page: Page) {
+  const deals = [...DEALS.map((d) => ({ ...d, invoices: [], invoiced_cents: 0 })),
+    { id: DW, title: 'Harbor Labs contract', stage: 'lead', contact_id: null, expected_value_cents: 0, source: 'manual', created_at: ago(5), updated_at: ago(5), invoiced_cents: 260000,
+      invoices: [{ id: 'i1', title: 'Contract work', number: null, amount_cents: 260000, status: 'open', purpose: 'service', not_sent: true, processing: false }] }];
+  await installApp(page, { api: { ...API, '/sales/deals': { data: deals }, '/crm/activity': ACTIVITY } });
+  await page.goto('/pipeline.html');
+}
+test.describe('Pipeline — a deal worth its invoices (builder item 812)', () => {
+  test('no value and an unsent invoice: the header, the card and the panel read the invoice, and the panel lists it', async ({ page }) => {
+    await openWorth(page);
+    await expect(page.locator('#phLine')).toHaveText('4 open deals worth $6,000');
+    const card = page.locator(`#board .bcard[data-id="${DW}"]`);
+    await expect(card.locator('.bc-v')).toHaveText('$2,600 from its invoice');
+    await expect(page.locator(`#board .bcard[data-id="${D3}"] .bc-v`)).toHaveCount(0);   // no value and no invoice: still nothing
+    await card.click();
+    await expect(pv(page).locator('.dp-tiles')).toContainText('Value$2,600from its invoice');
+    await expect(pv(page).locator('.dp-invs li')).toHaveCount(1);
+    await expect(pv(page).locator('.dp-invs li')).toHaveText('Contract work · $2,600Not sent yet');
+  });
+});
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Pipeline — a deal worth its invoices, axe, ${scheme} (builder item 812)`, () => {
+    test.use({ colorScheme: scheme });
+    test('the card that says from its invoice, and the panel that lists it', async ({ page }) => {
+      test.slow();   // axe under load
+      await openWorth(page);
+      await page.locator(`#board .bcard[data-id="${DW}"]`).click();
+      await expect(pv(page).locator('.dp-invs li')).toHaveCount(1);
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));   // the panel slides in
+      const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).include('#dprev').include(`#board .bcard[data-id="${DW}"] .bc-v`).analyze();   // the card's own words: its role=button holding Move is older than this
+      expect(r.violations).toEqual([]);
+    });
+  });
+}

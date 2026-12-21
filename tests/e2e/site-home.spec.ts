@@ -2080,7 +2080,7 @@ test.describe('the offerings editor speaks the business’s own words (item 93)'
     await expect(ed.locator('[data-k="price_text"]')).toHaveAttribute('placeholder', 'From $95');
     await ed.locator('[data-k="name"]').fill('Drain cleaning');
     await ed.getByRole('button', { name: 'Add this service' }).click();
-    await expect.poll(() => writes.filter((w) => w.path === '/offerings' && w.method === 'POST').map((w) => w.body)).toEqual([{ name: 'Drain cleaning', category: 'Services', price_text: '' }]);
+    await expect.poll(() => writes.filter((w) => w.path === '/offerings' && w.method === 'POST').map((w) => w.body)).toEqual([{ name: 'Drain cleaning', category: 'Services', price_text: '', sort_order: 0 }]);   // builder item 740: the first in order
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Added to your draft' }).first()).toBeVisible();
     await expect(view.locator('.menuhead .mv').first()).toHaveText('1 service');
     await expect(view).not.toContainText(/dish|Burrata|Mains/);

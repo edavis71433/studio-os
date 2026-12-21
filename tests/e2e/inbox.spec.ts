@@ -97,7 +97,7 @@ test.describe('Inbox — split-view console', () => {
     await page.locator('#rows [role=option]').filter({ hasText: 'Sent you a message' }).first().click();
     const pane = page.locator('#rpane');
     await expect(pane).toContainText('Marlow’s Kitchen');
-    await expect(pane.getByRole('link', { name: 'Open full record →' })).toHaveAttribute('href', /crm\.html\?client_id=c-1&tab=messages/);
+    await expect(pane.getByRole('link', { name: 'Open customer details →' })).toHaveAttribute('href', /crm\.html\?client_id=c-1&tab=messages/);   // builder item 800
     // the conversation from GET /crm/activity: sales item 243 draws their words in a bubble, and what else
     // happened as a thin grey line, oldest first (it read "The client sent a message", the words on a click)
     await expect(pane.locator('.bub.theirs .bub-w')).toHaveText('Hello — how is it going?');
@@ -184,6 +184,7 @@ test.describe('Inbox — split-view console', () => {
     const pane = page.locator('#rpane');
     await expect(pane).toContainText('Please tweak the logo');
     await expect(pane).toContainText('Can we make it bigger?');
+    await expect(pane.getByRole('link', { name: 'Open customer details →' })).toHaveAttribute('href', /crm\.html\?client_id=c-1&tab=messages/);   // builder item 800
     // reply composer posts to the existing support reply route
     const replyReq = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/support/s-1/messages'));
     await pane.locator('#supBody').fill('Done — take a look.');
@@ -306,7 +307,7 @@ test.describe('Inbox — split-view console', () => {
     await expect(page.locator('#lmeta')).toContainText('6 conversations');
     // the misc row still opens — with its old href fallback on the record link
     await misc.click();
-    await expect(page.locator('#rpane').getByRole('link', { name: 'Open full record →' })).toHaveAttribute('href', '/projects.html');
+    await expect(page.locator('#rpane').getByRole('link', { name: 'Open projects →' })).toHaveAttribute('href', '/projects.html');   // builder item 800: no client, so not their details
   });
 
   test('a failed POST /threads/read leaves the optimistic dot cleared and the console consistent', async ({ page }) => {

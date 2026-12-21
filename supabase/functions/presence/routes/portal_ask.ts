@@ -3,7 +3,8 @@
 //                               what it reads and never sees, and their own last questions
 //   POST /client/ask            { question, today?, tzo? }: an answer, marked as AI, or "I don't
 //                               know, ask your studio", with an offer to send it on
-//   POST /client/ask/:id/send   that question, on to the studio's Inbox as a message from them
+//   POST /client/ask/:id/send   { page? }: that question, on to the studio's Inbox as a message from
+//                               them, with the portal page it was asked on (builder item 797)
 //
 // THE WALL. The facts come from the portal's own reads (routes/client_delivery.ts), run here for
 // the same caller on the same site as the portal runs them: GET /client/projects and each project,
@@ -120,6 +121,8 @@ async function askNow(req: Request, site: SiteRow, principal: Principal, cors: R
   const off = await portalOffFor(site);
   const facts = await gatherFacts(site, principal, studio, A.clientDay(b?.today, nowIso), tzo, off);
   if (!facts) return say(502, 'read_failed', 'We couldn’t read your portal just now. Try again in a moment.', cors);
+  // builder item 797 (PR 717 review): the password answer only where the portal offers a password, as client.html's passwordWayOn
+  facts.password_way = await import('../lib/portal_settings.ts').then((m) => m.readPortalSettings(studio)).then((p) => p.signin.password !== false).catch(() => true);
   const m = A.askMessages(facts, q);
   const { askClaude } = await import('./sales_ai.ts');
   const asked = await askClaude(m.system, m.user, A.ANSWER_TOKENS, 20_000);
@@ -196,9 +199,12 @@ export async function gatherFacts(site: SiteRow, principal: Principal, studio: s
 /** The question goes to the studio's Inbox as the client's own message, through Messages' own
  *  route (POST /client/support), so it reaches the studio exactly as a message would: in the
  *  conversation, with the studio's alert. Once per question; only the person who asked sends it. */
-export async function handleClientAskSend(_req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
+export async function handleClientAskSend(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (principal.scope) return say(403, 'studio_inside', 'Only your client can send this.', cors);
   if (!UUID_RE.test(id)) return say(400, 'bad_request', 'Say which question.', cors);
+  // builder item 797: the page it came from ({ page: "Documents" }) goes with it; an empty body still sends
+  let page: string | null = null;
+  try { page = A.cleanPortalPage((await req.json())?.page); } catch { /* no body: no page */ }
   const mine = `presence_portal_asks?id=eq.${id}&client_site_id=eq.${site.id}&asked_by=eq.${encodeURIComponent(readerKey(principal))}`;
   const r = await svc(`${mine}&select=id,question,answer,outcome,sent_at,sent_request_id&limit=1`).catch(() => null);
   if (!r || !r.ok) return say(502, 'read_failed', 'We couldn’t send that just now. Try again in a moment.', cors);
@@ -211,7 +217,7 @@ export async function handleClientAskSend(_req: Request, site: SiteRow, principa
   if (!claim || !claim.ok) return say(502, 'send_failed', 'That didn’t go through. Try again in a moment.', cors);
   if (!rows(claim).length) return json({ data: { sent: true, already: true } }, 200, cors);
   const { handleClientSupport } = await import('./client_delivery.ts');
-  const res = await handleClientSupport(new Request('https://presence.local/functions/v1/presence/client/support', { method: 'POST', body: JSON.stringify(A.sendWords(row)) }), site, principal, {});
+  const res = await handleClientSupport(new Request('https://presence.local/functions/v1/presence/client/support', { method: 'POST', body: JSON.stringify(A.sendWords(row, page)) }), site, principal, {});
   const d = await dataOf(res);
   if (!res.ok || !UUID_RE.test(String(d?.id || ''))) {
     await svc(mine, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ sent_at: null }) }).catch(() => null);   // not sent: it can be pressed again
