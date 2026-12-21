@@ -736,7 +736,7 @@ const ipeSerializeMd = new Function('return (' + extractFn(html, 'ipeSerializeMd
   // ── review fix 6: ipeLink mirrors the server's safeHref scheme allowlist so
   // the live session DOM never holds a link the repaint will silently un-link.
   ok(link.includes('/^https:\\/\\/[^\\s]+$/i') && link.includes('/^mailto:[^\\s]+@[^\\s]+$/i') && link.includes('/^tel:\\+?[\\d\\-().\\s]+$/i'), 'FIX 6: ipeLink carries the three safeHref scheme rules verbatim');
-  ok(/wasn’t added/.test(link) && link.indexOf('wasn’t added') < link.indexOf("createElement('a')"), 'a refused scheme toasts honestly BEFORE any anchor is created');
+  ok(/wasn’t added/.test(link) && link.indexOf('wasn’t added') < link.indexOf('ipeLinkPut(') && /createElement\('a'\)/.test(extractFn(html, 'ipeLinkPut')), 'a refused scheme toasts honestly BEFORE any anchor is created');   // item 824: ipeLinkPut makes it
   {
     // drift pin: the mirrored allowlist must AGREE with the real safeHref.
     const { safeHref } = await import('../../supabase/functions/presence/lib/markdown.ts');
