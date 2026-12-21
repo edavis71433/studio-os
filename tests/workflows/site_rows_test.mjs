@@ -43,7 +43,7 @@ const CHECK = read('.github/workflows/site-rows-check.yml');
 ok('the scratch check reads no repository secret and never names production', !/secrets\./.test(CHECK) && !/SUPABASE_DB_URL|SUPABASE_PROJECT_REF|qksstlqzbhesadrrofgn/.test(CHECK));
 ok('it runs on a pull request that changes the scripts, the two workflows, the drill or the test', ['.github/workflows/site-rows.yml', '.github/workflows/site-rows-check.yml', '.github/workflows/restore-drill.yml', 'scripts/site-rows-extract.sh', 'scripts/site-rows-load.sh', 'scripts/restore-drill.sh', 'tests/site_rows/**']
   .every((p) => new RegExp(`^ {6}- ${p.replace(/[.*]/g, (c) => '\\' + c)}$`, 'm').test(CHECK)) && /^ {2}pull_request:\n {4}paths:/m.test(CHECK) && !/^ {2}(schedule|push):/m.test(CHECK));
-ok('on a Postgres of production\'s major version, made for the run, on this machine', /^ {8}image: postgres:17\.\d+$/m.test(CHECK) && /SCRATCH_PG: postgresql:\/\/postgres:scratch-only@localhost:25432$/m.test(CHECK));
+ok('on a Postgres of production\'s major version, made for the run, on this machine', /^ {8}image: postgres:17\.\d+(?:@sha256:[0-9a-f]{64})?$/m.test(CHECK) && /SCRATCH_PG: postgresql:\/\/postgres:scratch-only@localhost:25432$/m.test(CHECK));
 ok('it runs the scratch test, which refuses any database not on this machine', /run: deno run --allow-read --allow-write --allow-run --allow-env tests\/site_rows\/site_rows_db_test\.mjs$/m.test(CHECK)
   && read('tests/site_rows/site_rows_db_test.mjs').includes("if (!/@(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(PG))"));
 ok('the Deno version matches ci.yml', CHECK.match(/deno-version: "([\d.]+)"/)?.[1] === read('.github/workflows/ci.yml').match(/deno-version: "([\d.]+)"/)?.[1]);
