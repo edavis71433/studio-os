@@ -123,6 +123,7 @@ test.describe('Their data, on a person’s record (builder item 794)', () => {
 const WALKIN = 'walkin@example.com';
 const ER1 = 'eeeeeeee-7777-4777-8777-eeeeeeeeeeee', ER2 = 'eeeeeeee-7777-4777-8777-eeeeeeeeeee2';
 const WALKIN_PLAN = { data: { name: WALKIN, email: WALKIN, has_record: false, nothing: false, confirm_with: 'email',
+  stays: ['Acme Office, office@acme.example, shares an address with them. If that record is theirs too, erase it from its own page.'],
   goes: [`Everything kept here under ${WALKIN}`, '1 message they sent, with its files'], kept: ['Copies in the daily backups go by themselves within 35 days'], maybe: { testimonials: [], google: [] } } };
 const ERASED = (more = false) => ({ data: { may_erase: true, erasures: [
   ...(more ? [{ id: ER2, at: '2026-12-20T18:00:00Z', by: 'owner@business.example', what: '1 message.', can_again: true, again_of: null }] : []),
@@ -167,7 +168,8 @@ test.describe('Settings: someone asks about their data (builder item 794)', () =
     await card.getByLabel('Their email address').fill(' WalkIn@Example.com ');
     await card.getByRole('button', { name: 'Look them up' }).click();
     await expect(card.locator('#pdFound')).toContainText(`${WALKIN} · no record here, only what they sent or were sent`);
-    await expect(card.locator('#pdFound li')).toHaveText(['1 message they sent, with its files']);
+    await expect(card.locator('#pdFound li')).toHaveText(['1 message they sent, with its files', WALKIN_PLAN.data.stays[0]]);
+    await expect(card.locator('#pdFound')).toContainText('Stays');
     const wantsFile = testInfo.project.name === 'desktop-chromium' ? page.waitForEvent('download') : null;
     await card.getByRole('button', { name: 'Download what we keep' }).click();
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Downloaded.' }).first()).toBeVisible();

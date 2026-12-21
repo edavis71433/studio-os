@@ -172,7 +172,7 @@ try {
   const wz = await unzip(await quiet(() => E.handlePeopleCopy(req('/people/data', 'POST', { email: ' WalkIn@Example.com ' }), 'POST', SITEROW, OWNER, {})));
   ok('someone with no record: their copy by their email, what they sent and nothing else', wz['READ-ME.txt'].includes('about walkin@example.com') && wz['READ-ME.txt'].includes('no record of them, only what they sent') && wz['messages.csv'].includes('Only ever wrote once') && !wz['messages.csv'].includes('Can you cater'));
   const other = await body(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', { email: WORK }), SITEROW, OWNER, {})));
-  ok('another address of theirs finds their record', other.status === 200 && other.body.data.name === 'Pat Lee' && other.body.data.has_record === true && other.body.data.email === PAT, JSON.stringify(other.body));
+  ok('an address that is only an other address of a record finds the address alone, and names that record under Stays', other.status === 200 && other.body.data.has_record === false && other.body.data.name === WORK && other.body.data.goes.includes('1 email from them waiting in Didn’t land') && other.body.data.goes.includes('Their address comes off Pat Lee, pat@example.com') && (other.body.data.stays || []).some((x) => x.startsWith('Pat Lee, pat@example.com, shares an address with them')), JSON.stringify(other.body));
   const none = await body(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', { email: 'nobody@example.com' }), SITEROW, OWNER, {})));
   ok('an address nothing is kept under: said plainly, nothing to erase', none.status === 200 && none.body.data.nothing === true && none.body.data.goes.length === 0);
   ok('…and its copy is refused as nothing kept', (await body(await quiet(() => E.handlePeopleCopy(req('/people/data', 'POST', { email: 'nobody@example.com' }), 'POST', SITEROW, OWNER, {})))).status === 404);
@@ -328,7 +328,7 @@ try {
   ok('L1: …the run that finishes adds to that line: the first try’s messages, its own conversation, no longer partial', l1b.status === 200 && T.presence_erasures.length === 1 && T.presence_erasures[0].counts.enquiries === 3 && T.presence_erasures[0].counts.threads === 1 && !T.presence_erasures[0].counts.partial, JSON.stringify(T.presence_erasures));
   // L2: found by another of their addresses, that address confirms it
   reset(world());
-  ok('L2: typing the address they were found by confirms it', (await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: WORK, confirm: WORK }), 'POST', SITEROW, OWNER, {})))).status === 200 && !(T.presence_contacts || []).some((c) => c.id === C1));
+  ok('L2: found by their main address, typing another of their addresses confirms it', (await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: PAT, confirm: WORK }), 'POST', SITEROW, OWNER, {})))).status === 200 && !(T.presence_contacts || []).some((c) => c.id === C1));
   // L3: decision 4 of the people-access plan
   reset({ ...world(), presence_agencies: [{ id: uuid('a', 5), home_site_id: SITE, name: 'The studio' }] });
   ok('L3: on a studio’s own site a staff seat (its Account manager) can’t download one person; a co-owner seat can', (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, STAFF, {}))).status === 403 && (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, CO_OWNER, {}))).status === 200);
@@ -368,13 +368,32 @@ try {
   reset(acme(PAT_HOME, { email: OFFICE, on: PATA }));
   const pvB = await preview(PATA);
   await eraseContact(PATA, PAT_HOME);
-  ok('rule 2: the other way round, a company whose main address is Pat’s other one stays, named', (pvB.kept || []).includes(STAYS('Acme Office, office@acme.example')) && (T.presence_contacts || []).map((c) => c.id).join(',') === ACME, `${JSON.stringify(pvB.kept)} ${JSON.stringify(T.presence_contacts)}`);
+  const STAYS_MAIL = (who) => `${who}, shares an address with them, so its record and what was sent from that address stay. If that record is theirs too, erase it from its own page.`;
+  ok('gap 2: the other way round, a company whose main address is Pat’s other one stays, with what was sent from that address, and it says so', (pvB.kept || []).includes(STAYS_MAIL('Acme Office, office@acme.example')) && (T.presence_contacts || []).map((c) => c.id).join(',') === ACME && ids('presence_form_submissions') === OFFICE_MSG, `${JSON.stringify(pvB.kept)} ${JSON.stringify(T.presence_contacts)}`);
   const lB = (T.presence_erasures || [])[0] || { marks: [] };
   ok('rule 3: the fingerprints are the person’s main address first, never the company’s', lB.marks[0] === C.eraseMarks(SITE, [PAT_HOME], '')[0] && !lB.marks.includes(C.eraseMarks(SITE, [OFFICE], '')[0]), JSON.stringify(lB));
   const L9 = uuid('9', 91);
   reset({ ...acme(PAT_HOME, { email: OFFICE, on: PATA }), presence_erasures: [{ id: L9, site_id: SITE, erased_at: NOW, erased_by: 'owner@business.example', counts: {}, marks: C.eraseMarks(SITE, [PAT_HOME, OFFICE], '') }] });
   const g9 = ((await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${L9}/again`), 'GET', SITEROW, OWNER, L9, {})))).body.data || {}).people || [];
   ok('rule 3: in Erase again, a record found only through an other address is marked so (the dialog leaves it unticked)', (g9.find((x) => x.id === `c:${PATA}`) || {}).how === 'email' && (g9.find((x) => x.id === `c:${ACME}`) || {}).how === 'address', JSON.stringify(g9));
+  // gap 1: an address resolves to a record only by a main address; otherwise it is the address alone
+  const lone = () => ({ ...acme(PAT_HOME, { email: PAT_ACME, on: ACME }),
+    presence_contacts: [{ id: ACME, site_id: SITE, name: 'Acme Office', email: OFFICE, phone: '', merged_into: null, deleted_at: null }],
+    presence_form_submissions: [enquiry(OFFICE_MSG, OFFICE, { name: 'Acme Office', message: 'The office order' }), enquiry(uuid('e', 53), PAT_ACME, { message: 'Pat writes from work' })],
+    presence_deals: [{ id: D1, site_id: SITE, contact_id: ACME, title: 'Office fit-out', stage: 'won' }],
+    presence_invoices: [{ id: uuid('8', 9), site_id: SITE, deal_id: D1, title: 'Acme deposit', amount_cents: 90000, status: 'paid' }] });
+  reset(lone());
+  const pv1 = await findBy(PAT_ACME);
+  ok('gap 1: typing an address that is only on a company’s record finds the address alone, and names the company under Stays', pv1.has_record === false && pv1.name === PAT_ACME && (pv1.goes || []).includes('1 message they sent, with its files') && (pv1.goes || []).includes('Their address comes off Acme Office, office@acme.example') && (pv1.stays || []).includes(STAYS('Acme Office, office@acme.example')), JSON.stringify(pv1));
+  const lz = await unzip(await quiet(() => E.handlePeopleCopy(req('/people/data', 'POST', { email: PAT_ACME }), 'POST', SITEROW, OWNER, {})));
+  ok('gap 1: …its download holds only what was sent from it, never the company’s record, deal or invoice', (lz['messages.csv'] || '').includes('Pat writes from work') && !/The office order|Office fit-out|Acme deposit/.test((lz['messages.csv'] || '') + (lz['records.csv'] || '') + (lz['everything.json'] || '')), JSON.stringify(Object.keys(lz)));
+  await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: PAT_ACME, confirm: PAT_ACME }), 'POST', SITEROW, OWNER, {}));
+  ok('gap 1: …and erasing it takes the address off the company and leaves its record, its mail, its deal', (T.presence_contacts || []).map((c) => c.id).join(',') === ACME && (T.presence_person_emails || []).length === 0 && ids('presence_form_submissions') === OFFICE_MSG && T.presence_deals.length === 1, JSON.stringify(T.presence_contacts));
+  // gap 3: in Erase again, an address another person listed already covers isn't listed on its own
+  const LA = uuid('9', 92);
+  reset({ ...world(), presence_erasures: [{ id: LA, site_id: SITE, erased_at: NOW, erased_by: 'owner@business.example', counts: {}, marks: C.eraseMarks(SITE, [PAT, 'pat.old@example.com', WORK], '') }] });
+  const gA = ((await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${LA}/again`), 'GET', SITEROW, OWNER, LA, {})))).body.data || {}).people || [];
+  ok('gap 3: Erase again lists the person once, not their other address beside them', gA.length === 1 && gA[0].id === `c:${C1}`, JSON.stringify(gA));
   // H1 as first found: records merged into the deleted twin go too
   reset({ ...twin(), presence_contacts: [...twin().presence_contacts, { id: uuid('c', 53), site_id: SITE, name: 'Pat Older', email: 'pat.older@example.com', phone: '', merged_into: C2, deleted_at: null }] });
   await eraseContact(C1, PAT);

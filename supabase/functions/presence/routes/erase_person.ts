@@ -88,7 +88,9 @@ export interface ErasePlan {
   other_names?: string[];
   /** the records that share an address with them and stay, by name; and the addresses their fingerprints come from:
    *  their main address first, never a staying record's main address (the coordinator's rule of Dec 20) */
-  stay_names?: string[]; mark_emails?: string[];
+  stay_lines?: string[]; mark_emails?: string[];
+  /** the records one of their addresses comes off (it was let in there as an other address) */
+  taken_from?: string[];
   /** testimonials and Google review copies under their name: a person ticks the ones that are theirs */
   maybe?: { testimonials: Array<{ id: string; author: string; quote: string; shown: boolean }>; google: Array<{ id: string; reviewer: string; comment: string }> };
   /** a list that came back full: the run goes round again before the person is erased */
@@ -114,17 +116,16 @@ async function whoIs(siteId: string, key: PersonKey, before = ''): Promise<Who |
   if (key.phone) return { contact: null, merged: [], ids: [], email: '', phone: phoneDigits(key.phone), name: '' };
   const e = cleanEmail(key.email);
   if (!e) return 'not_found';
-  // their record, by this address or by another address of theirs (sales item 202); a record merged into another is that one
-  const [c, pe] = await Promise.all([
-    svc(`presence_contacts?site_id=eq.${siteId}&email=ilike.${emailValue(e)}${upTo(before)}&select=id,email,merged_into,deleted_at&limit=20`).catch(() => null),
-    svc(`presence_person_emails?site_id=eq.${siteId}&email=eq.${emailValue(e)}${upTo(before)}&select=contact_id&limit=1`).catch(() => null),
-  ]);
-  if (!c || !c.ok || !pe || !pe.ok) return null;
+  // their record, by its main address, or by the main address of a record merged into it (that one is the record).
+  // An address that is only another record's other address (sales item 202) is not that record's person: a company may
+  // have let it in (the coordinator's rule of Dec 20). It is then the address alone, and gatherPerson names its holder
+  const c = await svc(`presence_contacts?site_id=eq.${siteId}&email=ilike.${emailValue(e)}${upTo(before)}&select=id,email,merged_into,deleted_at&limit=20`).catch(() => null);
+  if (!c || !c.ok) return null;
   const mine = rows(c).filter((x) => sameEmail(x.email, e));
   // review of 794a (H1): a deleted record and a live one may share an address (the unique index skips deleted
   // rows); the live one leads, and gatherPerson takes every other record under their addresses too
   const hit = mine.find((x) => !x.merged_into && !x.deleted_at) || mine.find((x) => !x.merged_into) || mine[0];
-  const cid = hit ? String(hit.merged_into || hit.id) : String(rows(pe)[0]?.contact_id || '');
+  const cid = hit ? String(hit.merged_into || hit.id) : '';
   if (UUID_RE.test(cid)) { const w = await whoIs(siteId, { contactId: cid }, before); if (w !== 'not_found') return w; }
   return { contact: null, merged: [], ids: [], email: e, phone: '', name: e };
 }
@@ -132,8 +133,8 @@ async function whoIs(siteId: string, key: PersonKey, before = ''): Promise<Who |
 /** Everything kept about them here, read once, as the database keeps it. Null when a read failed. */
 export interface Gathered {
   who: Who; emails: string[]; addresses: any[]; otherRecords: any[];
-  /** the records that share an address with them and stay (Dec 20 rule) */
-  stays: any[];
+  /** the records that share an address with them and stay (Dec 20 rule); `mail`: so does what was sent from it */
+  stays: any[]; takenFrom: any[];
   enquiries: any[]; deletedEnquiries: any[]; bookings: any[]; reviews: any[]; sentEmails: any[]; heldEmails: any[];
   newsletters: any[]; threads: any[]; outbox: any[]; deletedCustomers: any[];
   todos: any[]; timeline: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; summaries: any[];
@@ -168,8 +169,8 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const more = otherRecords.length ? await svc(`presence_person_emails?site_id=eq.${siteId}&contact_id=in.(${otherRecords.map((x) => x.id).join(',')})${b}&select=id,email&limit=${LIST}`).catch(() => null) : await none;
   if (!more || !more.ok) return null;
   const pe: Rows = { ok: true, json: [...rows(pe0), ...rows(more)] };
-  const emails = lower([...mains, ...rows(pe).map((x) => x.email)]);
-  const lent = emails.filter((e) => !mains.includes(e));
+  const theirs = lower([...mains, ...rows(pe).map((x) => x.email)]);
+  const lent = theirs.filter((e) => !mains.includes(e));
   const [holding, owned] = await Promise.all([
     Promise.all(mains.map((e) => svc(`presence_person_emails?site_id=eq.${siteId}&email=eq.${emailValue(e)}${b}&select=id,email,contact_id&limit=20`).catch(() => null))),
     Promise.all(lent.map((e) => svc(`presence_contacts?site_id=eq.${siteId}&email=ilike.${emailValue(e)}${b}&select=id,name,email,phone,deleted_at&limit=20`).catch(() => null))),
@@ -179,7 +180,11 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const holders = [...new Set(takenOff.map((x) => String(x.contact_id)))];
   const held = holders.length ? await svc(`presence_contacts?site_id=eq.${siteId}&id=in.(${holders.join(',')})${b}&select=id,name,email,phone,deleted_at&limit=50`).catch(() => null) : await none;
   if (!held || !held.ok) return null;
-  const stays = [...new Map([...rows(held), ...owned.flatMap((r) => rows(r)).filter((x) => lent.some((e) => sameEmail(x.email, e)))].filter(fresh).map((x) => [String(x.id), x])).values()];
+  // one of their other addresses that is a staying record's main address is that record's: its mail stays with it
+  const owners = owned.flatMap((r) => rows(r)).filter((x) => fresh(x) && lent.some((e) => sameEmail(x.email, e)));
+  const stays = [...new Map([...rows(held).map((x) => ({ ...x, mail: false })), ...owners.map((x) => ({ ...x, mail: true }))].filter(fresh).map((x) => [String(x.id), x])).values()];
+  const ownersMain = new Set(owners.map((x) => String(x.email || '').trim().toLowerCase()));
+  const emails = theirs.filter((e) => mains.includes(e) || !ownersMain.has(e));
   const ids = [...going].join(',');
   const byIds = (path: string): Promise<Rows> => (ids ? svc(path).catch(() => null) : none);
   const phone = opts.noPhone ? '' : who.phone;
@@ -242,7 +247,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const lists = [enqE, goneE, bkE, rvE, seE, heldE, nlE, thE, obE];
   const full = lists.some((ls) => ls.some((l) => rows(l).length >= LIST)) || [dl, bkC, rvC, seC, pe, enqP, bkP].some((l) => rows(l).length >= LIST);
   return {
-    who, emails, addresses: [...rows(pe), ...takenOff], otherRecords, stays,
+    who, emails, addresses: [...rows(pe), ...takenOff], otherRecords, stays, takenFrom: rows(held).filter((x) => takenOff.some((t) => String(t.contact_id) === String(x.id))),
     enquiries: byId([...exact(enqE, 'email'), ...rows(enqP).filter((r) => noEmailSamePhone(r, 'email', 'phone'))]),
     deletedEnquiries: uniq(exact(goneE.filter((g) => g && g.ok), (r) => r.email ?? r.row?.email), (g) => String(g.id)),
     bookings: byId([...rows(bkC), ...exact(bkE, 'customer_email'), ...rows(bkP).filter((r) => noEmailSamePhone(r, 'customer_email', 'customer_phone'))]),
@@ -268,8 +273,9 @@ const planOf = (g: Gathered): ErasePlan => ({
   name: g.who.name || g.who.email || 'This person', email: g.who.email, merged_ids: g.who.merged.map((x) => String(x.id)), emails: g.emails, phone: g.who.phone,
   has_record: !!g.who.contact, contact_id: g.who.contact && UUID_RE.test(String(g.who.contact.id)) ? String(g.who.contact.id) : '',
   other_records: g.otherRecords.map((x) => String(x.id)),
-  other_names: g.otherRecords.map(recordName), stay_names: g.stays.map(recordName),
-  mark_emails: (() => { const own = [g.who.email, ...g.who.merged.map((x) => String(x.email || ''))].map((e) => e.trim().toLowerCase()); const kept = g.stays.map((x) => String(x.email || '').trim().toLowerCase()); return [...new Set([...own.filter(Boolean), ...g.emails.filter((e) => own.includes(e) || !kept.includes(e))])]; })(),
+  other_names: g.otherRecords.map(recordName), taken_from: g.takenFrom.map(recordName),
+  stay_lines: g.stays.map((x) => `${recordName(x)}, shares an address with them${x.mail ? ', so its record and what was sent from that address stay' : ''}. If that record is theirs too, erase it from its own page.`),
+  mark_emails: g.emails,   // their main address first; never a staying record's main address (gatherPerson leaves it out)
   enquiries: g.enquiries.map((e) => ({ id: String(e.id), fields: e.fields })),
   deleted_enquiries: g.deletedEnquiries.map((x) => ({ id: String(x.id), files: Array.isArray(x.files) ? x.files.map(String) : [], row_id: UUID_RE.test(String(x.row_id || '')) ? String(x.row_id) : undefined })),
   bookings: g.bookings.map((b) => String(b.id)), reviews: g.reviews.map((r) => String(r.id)),
@@ -280,7 +286,7 @@ const planOf = (g: Gathered): ErasePlan => ({
   deal_notes: g.dealNotes.map((x) => String(x.id)), summaries: g.summaries.map((x) => String(x.id)), deleted_customers: g.deletedCustomers.map((x) => String(x.id)),
   maybe: g.maybe, more: g.more,
 });
-const nothingKept = (p: ErasePlan) => !p.has_record && ![p.enquiries, p.deleted_enquiries, p.bookings, p.reviews, p.sent_emails, p.held_emails, p.newsletters || [], p.threads || [], p.outbox || [], p.deleted_customers || [], p.other_records || []].some((l) => l.length);
+const nothingKept = (p: ErasePlan) => !p.has_record && ![p.other_addresses, p.enquiries, p.deleted_enquiries, p.bookings, p.reviews, p.sent_emails, p.held_emails, p.newsletters || [], p.threads || [], p.outbox || [], p.deleted_customers || [], p.other_records || []].some((l) => l.length);
 
 /** Everything that would go, read once. Null when a read failed: nothing is guessed. */
 export async function erasePlanFor(siteId: string, key: PersonKey, opts: { before?: string } = {}): Promise<ErasePlan | 'not_found' | null> {
@@ -301,6 +307,7 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
   const goes = [
     p.has_record === false ? `Everything kept here under ${p.email}` : `${p.name}${p.email ? `, ${p.email}` : ''}, and everything written about them here`,
     ...(others ? [n(others, 'other email address of theirs', 'other email addresses of theirs')] : []),
+    ...(p.taken_from || []).slice(0, 10).map((x) => `Their address comes off ${x}`),
     ...(p.enquiries.length + p.deleted_enquiries.length ? [n(p.enquiries.length + p.deleted_enquiries.length, 'message they sent, with its files', 'messages they sent, with their files')] : []),
     ...(p.bookings.length ? [n(p.bookings.length, 'booking', 'bookings')] : []),
     ...(p.reviews.length ? [n(p.reviews.length, 'review', 'reviews')] : []),
@@ -330,7 +337,7 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
     // builder item 794: what the database can't take back by itself
     ...(p.shown_reviews ? ['Their review stays on your live website until you publish again, and in the saved versions made before today'] : []),
     // the coordinator's rule of Dec 20: a record joined to them only by an other address stays, named
-    ...(p.stay_names || []).slice(0, 10).map((x) => `${x}, shares an address with them. If that record is theirs too, erase it from its own page.`),
+    ...(p.stay_lines || []).slice(0, 10),
     'Copies in the daily backups go by themselves within 35 days',
   ];
   return { goes, kept };
@@ -495,7 +502,7 @@ async function eraseFor(req: Request, method: string, site: SiteRow, principal: 
   const nothing = nothingKept(plan);
   const words = planWords(plan);
   if (method === 'GET') {
-    return json({ data: { name: plan.name, email: plan.email, has_record: plan.has_record !== false, nothing, goes: nothing ? [] : words.goes, kept: words.kept,
+    return json({ data: { name: plan.name, email: plan.email, has_record: plan.has_record !== false, nothing, goes: nothing ? [] : words.goes, kept: words.kept, stays: plan.stay_lines || [],
       confirm_with: plan.email ? 'email' : 'word', maybe: plan.maybe || { testimonials: [], google: [] } } }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
   if (nothing) return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
@@ -687,13 +694,15 @@ export async function handleEraseAgain(req: Request, method: string, site: SiteR
   const found = await findMarked(site.id, marks, before);
   if (!found) return json({ error: 'read_failed', message: 'We couldn’t look through this business just now. Nothing was erased.' }, 502, cors);
   const people: Array<{ id: string; how: 'email' | 'phone' | 'address'; key: PersonKey; plan: ErasePlan }> = [];
-  const covered = new Set<string>();   // re-review of 794a: a record that already goes with another person found isn't listed twice
-  for (const f of found) {
-    if (f.key.contactId && covered.has(f.key.contactId)) continue;
+  // re-review of 794a: a record, or an address, that another person listed already covers isn't listed on its own;
+  // the records come first, so an address alone is judged against every one of them
+  const covered = new Set<string>();
+  for (const f of [...found].sort((x, y) => Number(!!y.key.contactId) - Number(!!x.key.contactId))) {
+    if ((f.key.contactId && covered.has(f.key.contactId)) || (f.key.email && covered.has(`e:${f.key.email}`))) continue;
     const plan = await erasePlanFor(site.id, f.key, { before });
     if (!plan) return json({ error: 'read_failed', message: 'We couldn’t gather what came back just now. Nothing was erased.' }, 502, cors);
     if (plan === 'not_found' || nothingKept(plan)) continue;
-    [plan.contact_id || '', ...plan.merged_ids, ...(plan.other_records || [])].filter(Boolean).forEach((x) => covered.add(x));
+    [plan.contact_id || '', ...plan.merged_ids, ...(plan.other_records || []), ...plan.emails.map((e) => `e:${e}`)].filter(Boolean).forEach((x) => covered.add(x));
     people.push({ id: keyId(f.key), how: f.how, key: f.key, plan });
   }
   const who = (p: ErasePlan) => (p.has_record !== false ? `${p.name}${p.email ? `, ${p.email}` : ''}` : p.email || (p.phone ? `Someone who left the phone number ending ${p.phone.slice(-4)}` : 'Someone'));
