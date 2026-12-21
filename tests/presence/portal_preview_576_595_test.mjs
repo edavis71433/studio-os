@@ -67,7 +67,7 @@ const P = { kind: 'staff', userId: UID, email: 'owner@studio.test', jwt: 'jwt-ow
     { id: 'l1', agency_site_id: STUDIO, project_id: PROJECT, customer_client_id: CLIENT, customer_site_id: SITE, status: 'active', created_at: '2026-11-01T00:00:00Z' },
     { id: 'l2', agency_site_id: STUDIO, project_id: crypto.randomUUID(), customer_client_id: SAVED, customer_site_id: null, status: 'active', created_at: '2026-11-02T00:00:00Z' },
   ];
-  const member = (role) => ({ agency_id: 'ag-1', agency_name: 'Bright Studio', role, email: 'owner@studio.test', member_id: 'm1', plan: 'studio', seat_limit: 5, client_limit: 25, branding: {} });
+  const member = (role) => ({ agency_id: 'ag-1', agency_name: 'Bright Studio', role, email: 'owner@studio.test', member_id: 'm1', plan: 'studio', seat_limit: 5, client_limit: 25, branding: {}, home_site_id: STUDIO });   // privacy-r10: the studio's home on record (APPLY-0610)
   const call = async (method, route, role = 'owner') => {
     const r = await handleAgency(new Request(`https://x/functions/v1/presence${route}`, { method, headers: { 'x-dds-user-jwt': 'jwt-owner', 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined }), route, method, member(role), P, {});
     return { status: r.status, body: await r.json() };

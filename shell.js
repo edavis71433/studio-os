@@ -69,7 +69,7 @@
   // Oct 2026 nav cut: `hidden: true` items are ⌘K destinations the menu does not
   // draw. flatten keeps them (the palette reaches every page); visibleItems is
   // what the sidebar, the drawer and the account menu draw.
-  function flatten(nav) { var o = []; (nav || []).forEach(function (s) { (s.items || []).forEach(function (i) { o.push({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || "", words: i.words || SR_WORDS[i.key] || "", hidden: !!i.hidden }); }); }); return o; }
+  function flatten(nav) { var o = []; (nav || []).forEach(function (s) { (s.items || []).forEach(function (i) { o.push({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || "", words: i.words || SR_WORDS[i.key] || "", say: i.say || "", hidden: !!i.hidden }); }); }); return o; }
   function visibleItems(sec) { return ((sec && sec.items) || []).filter(function (i) { return i && !i.hidden; }); }
 
   /* search-pure:start — no DOM; tests/presence/frame_r10_test.mjs runs this exact text */
@@ -116,7 +116,7 @@
     add_page: 'new page add page',
     photos: 'photo picture image logo icon hero cover gallery',
     google: 'google search seo show up ranking rank console business profile map found connect',
-    domain: 'domain url web address dns www email record padlock ssl connect',
+    domain: 'domain url web address dns www email padlock ssl connect',   // builder item 800: "record" is the customer's page first; "email records" stays in its line
     publish: 'publish go live launch put website make push',
     history: 'undo restore go back earlier version history unpublish',
     site_health: 'health broken check problem',
@@ -130,7 +130,7 @@
     developer: 'code css html developer',
     password: 'password reset forgot sign in login',
     help: 'help how do i question support guide',
-    record: 'record detail customer profile deal contact information',
+    record: 'record detail customer client profile deal contact information',
     project: 'work job task milestone approval',
     messages: 'inbox message email reply conversation request'
   };
@@ -220,6 +220,9 @@
       document.head.appendChild(s);
     });
   }
+  // Builder item 797 (ask-r10): "Show me" walks a help answer's presses on the real pages. A walk
+  // that opened another page carries on here: show-me.js is loaded only while one is under way.
+  try { if (sessionStorage.getItem('dds-showme')) { var smj = document.createElement('script'); smj.src = '/show-me.js?v=caf37e1e'; smj.async = true; document.head.appendChild(smj); } } catch (_) { /* no storage: nothing to carry on */ }
   // SC-1: the active client scope lives in the URL (?client=<id>) — per-tab,
   // shareable, refresh-safe. It is a REQUEST; the server re-validates it and
   // fails closed. Only send something UUID-shaped (cosmetic guard; server is law).
@@ -2290,7 +2293,8 @@
     // builder item 804: everyday words find their place (srMatch, above), the best first
     var list = srMatch(DESTS, qq);
     var box = pal.querySelector('.results');
-    var places = list.map(function (d) { return { kind: d.create ? 'action' : 'place', label: d.label, sub: d.section, href: d.href, create: d.create || '', raw: !!d.create, own: d.key === 'content' }; });
+    // builder item 800: a place's `say` is its second line ("Customer details" at the studio's level: pick a customer)
+    var places = list.map(function (d) { return { kind: d.create ? 'action' : 'place', label: d.label, sub: d.section, snippet: d.say || '', href: d.href, create: d.create || '', raw: !!d.create, own: d.key === 'content' }; });
     var placesHtml = palGroups([['places', places]], q);
     var asks = qq && askShown();
     // review of PR 715 (M1): until the records and files answer, nothing is "Nothing matches" yet and Ask for help waits
@@ -2451,7 +2455,7 @@
   // rows every other surface reads; each arrives tagged `tier` and `priority`
   // by routes/workspace.ts. The Inbox stays the one place for conversations —
   // the bell is the glance, and its footer still sends you there.
-  var notif, bellTab = 'all', bellRows = [];
+  var notif, bellTab = 'all', bellRows = [], bellReach = '';
   var BELL_READ_KEY = 'dds-bell-read';
   var NOTICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   function bellRead() { try { return JSON.parse(localStorage.getItem(BELL_READ_KEY) || 'null') || null; } catch (_) { return null; } }
@@ -2548,7 +2552,9 @@
     (m && m.ids || []).forEach(function (id) { seenIds[id] = 1; });
     var list = bellRows.filter(function (r) { return bellTab === 'all' || r.tier === bellTab; });
     var out = list.map(function (r) { return bellRowHtml(r, !!seenIds[r.id]); }).join('');
-    var empty = bellTab === 'update' ? 'No updates right now.' : bellTab === 'needs_you' ? 'Nothing needs you right now.' : 'You’re all caught up.';
+    // PR 719's reach: a Home that reads only the clients' sites never says nothing needs you (review of 719, S7)
+    var siteOnly = !!bellReach && bellReach !== 'full';
+    var empty = bellTab === 'update' ? 'No updates right now.' : bellTab === 'needs_you' ? (siteOnly ? 'Nothing on your clients’ sites needs you right now. To-dos and the studio’s money aren’t shown here.' : 'Nothing needs you right now.') : 'You’re all caught up.';
     body.innerHTML = out || '<div class="muted">' + empty + '</div>';
     Array.prototype.forEach.call(notif.querySelectorAll('.tabs [role=tab]'), function (t) {
       var on = t.getAttribute('data-tab') === bellTab;
@@ -2626,6 +2632,7 @@
       // A reviewer's whole world is client.html — every bell row lands THERE
       // (the owner pages these rows normally target are 403 walls for them).
       var revr = (CTX && CTX.site_role === 'client_reviewer') || (CTX && CTX.is_managed_client);
+      bellReach = ny && ny.body && ny.body.data && ny.body.data.reach ? String(ny.body.data.reach) : '';
       bellRows = ny ? studioBellRows(d, (ny.body && ny.body.data) || {}) : shapeBellRows(d, revr);
       // A read lands each time the bell opens. Someone already tabbing through the panel kept
       // their place only if nothing they were on was drawn again: the Inbox link was swapped for
@@ -2665,7 +2672,7 @@
   // way the shell's other late scripts do. Until it is there, or when it can't load, the press
   // opens the "How do I…?" panel below, with the question already asked. (window.ddsAsk is
   // shell-kit.js's small prompt box, a different thing: the helper never touches it.)
-  var ASK_SRC = '/ask-help.js?v=1', askLoad = null, helpFrom = null;
+  var ASK_SRC = '/ask-help.js?v=e4407fc4', askLoad = null, helpFrom = null;
   // everyone the studio's helper is for: not a studio's client looking at what was shared with them
   function askShown() { return !!CTX && !isReviewerCtx(); }
   function askReady() { return !!(window.ddsHelp && typeof window.ddsHelp.open === 'function'); }
@@ -2686,7 +2693,7 @@
     if (pal && pal.classList.contains('open')) { pal.classList.remove('open'); }
     closeAllLayers();
     return loadAsk().then(function (ok) {
-      if (ok) { try { window.ddsHelp.open(q); return true; } catch (_) { /* the panel below answers instead */ } }
+      if (ok) { try { window.ddsHelp.open(q, opener || null); return true; } catch (_) { /* the panel below answers instead */ } }   // builder 797: focus goes back to the opener
       showHelp(q, opener || null);
       return false;
     });
@@ -3649,7 +3656,7 @@
   // typed address would open a page of errors. The page's own content goes (shell.css), and this
   // says what the role sees, with the way back.
   var DESIGNER_PAGES = /^\/(presence|files|help)(\.html)?$/;
-  var PAGE_NAMES = { today: 'Home', agency: 'Home', inbox: 'Inbox', customers: 'Customers', contacts: 'Contacts', crm: 'This record', pipeline: 'Pipeline', invoices: 'Invoices', documents: 'Documents', projects: 'Projects', todos: 'To-dos', analytics: 'Analytics', settings: 'Settings', sharing: 'Sharing', connections: 'Connections', broadcasts: 'Updates', prospects: 'Prospects', sites: 'Sites', domains: 'Domains', 'visual-studio': 'Visual Studio', developer: 'Developer tools', week: 'Plan my week' };
+  var PAGE_NAMES = { today: 'Home', agency: 'Home', inbox: 'Inbox', customers: 'Customers', contacts: 'Contacts', crm: 'Customer details', pipeline: 'Pipeline', invoices: 'Invoices', documents: 'Documents', projects: 'Projects', todos: 'To-dos', analytics: 'Analytics', settings: 'Settings', sharing: 'Sharing', connections: 'Connections', broadcasts: 'Updates', prospects: 'Prospects', sites: 'Sites', domains: 'Domains', 'visual-studio': 'Visual Studio', developer: 'Developer tools', week: 'Plan my week' };
   function guardRolePage(ctx) {
     if (!ctx || ctx.site_role !== 'designer' || ctx.scope || ctx.is_operator) return;
     if (DESIGNER_PAGES.test(location.pathname) || document.getElementById('dds-notyours')) return;

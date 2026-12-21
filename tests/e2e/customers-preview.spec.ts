@@ -125,7 +125,7 @@ test.describe('Customers — chips, rows and the preview (bold redesign, part 2)
     await expect(pv.locator('.cp-latest li').first()).toContainText('You called Ada');
     await expect(pv.locator('.cp-latest li').first().locator('time')).toHaveText('2d');
     await expect(pv.getByRole('link', { name: 'Message' })).toHaveAttribute('href', '/crm.html?client=site-acme&act=message');
-    await expect(pv.getByRole('link', { name: 'Open full record' })).toHaveAttribute('href', '/crm.html?client=site-acme');
+    await expect(pv.getByRole('link', { name: 'Open customer details' })).toHaveAttribute('href', '/crm.html?client=site-acme');
     // the same reads the record page makes, in the customer's own scope
     expect(new URL(rec[0].url()).search).toBe('?client=site-acme');
     expect(rec[0].headers()['x-dds-scope-site']).toBe('site-acme');
@@ -148,7 +148,7 @@ test.describe('Customers — chips, rows and the preview (bold redesign, part 2)
     await expect(pv.getByRole('heading', { level: 2 })).toHaveText('Beta Salon');
     expect(new URL(rec[rec.length - 1].url()).search).toBe('?client_id=c-beta');   // no site: by client, unscoped
     expect(rec[rec.length - 1].headers()['x-dds-scope-site']).toBeUndefined();
-    await expect(pv.getByRole('link', { name: 'Open full record' })).toHaveAttribute('href', '/crm.html?client_id=c-beta');
+    await expect(pv.getByRole('link', { name: 'Open customer details' })).toHaveAttribute('href', '/crm.html?client_id=c-beta');
     await page.keyboard.press('Escape');
     await expect(pv).toBeHidden();
     await expect(page.getByRole('button', { name: 'Preview Beta Salon' })).toBeFocused();
@@ -310,7 +310,7 @@ test.describe('People — the second tab (bold redesign, part 2)', () => {
     await expect(pv.getByRole('heading', { level: 2 })).toHaveText('Priya Shah');
     expect(new URL(rec[rec.length - 1].url()).search).toBe(`?contact=${PRIYA}`);
     expect(rec[rec.length - 1].headers()['x-dds-scope-site']).toBeUndefined();
-    await expect(pv.getByRole('link', { name: 'Open full record' })).toHaveAttribute('href', `/crm.html?contact=${PRIYA}&tab=details`);
+    await expect(pv.getByRole('link', { name: 'Open customer details' })).toHaveAttribute('href', `/crm.html?contact=${PRIYA}&tab=details`);
     await pv.getByRole('button', { name: 'Close preview' }).click();
     await page.locator('[data-pchip="all"]').click();
     await page.locator(`tr[data-person="${ADA}"]`).press('Enter');

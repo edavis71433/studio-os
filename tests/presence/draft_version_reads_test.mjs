@@ -139,7 +139,7 @@ async function call(method, route, body, version) {
 const DRAFT_READ = {
   presence_identity: /^site_id=eq\.[^&]+&limit=1$/,
   presence_locations: /^site_id=eq\.[^&]+&order=created_at\.asc$/,
-  presence_offerings: /^site_id=eq\.[^&]+&deleted_at=is\.null&is_visible=is\.true&order=sort_order\.asc,created_at\.asc$/,
+  presence_offerings: /^site_id=eq\.[^&]+&deleted_at=is\.null&is_visible=is\.true&order=sort_order\.asc,created_at\.asc,id\.asc$/,   // builder item 740: id breaks a tie last
   presence_testimonials: /^site_id=eq\.[^&]+&deleted_at=is\.null&is_visible=is\.true&order=sort_order\.asc,created_at\.asc$/,
   presence_faqs: /^site_id=eq\.[^&]+&deleted_at=is\.null&is_visible=is\.true&order=sort_order\.asc,created_at\.asc$/,
   presence_posts: /^site_id=eq\.[^&]+&deleted_at=is\.null&status=eq\.published&order=published_at\.desc$/,

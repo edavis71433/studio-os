@@ -110,10 +110,11 @@ ok('reads the list /system/health shows, and the other names it accepts', LISTED
   ok('every name the server reads is on the list /system/health shows, or is a setting', !loose.length,
     loose.map((n) => `${n} (${reads.get(n).slice(0, 2).join(', ')})`).join('; ') + (loose.length ? '. A secret or a switch goes in SECRET_GROUPS (routes/system.ts); a tuned default goes in SETTINGS here' : ''));
   // the names found missing on Nov 8 2026 stay on the list
+  // builder item 797 (PR 717 review): HELP_POLISH left with the help box's reword, which it switched on
   const NOV_8 = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'PEXELS_API_KEY', 'PREVIEW_LINK_SECRET', 'STATE_SIGNING_SECRET', 'RESEND_INBOUND_SECRET',
     'RESEND_INBOUND_DOMAIN', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT', 'VISITS_SALT', 'TURNSTILE_SECRET', 'TOOLS_HASH_SALT', 'PSI_KEY',
-    'CONCIERGE_POLISH', 'HELP_POLISH', 'APP_URL', 'PLATFORM_REPLY_TO'];
-  ok('the 18 names found missing on Nov 8 are on the list', NOV_8.length === 18 && NOV_8.every((n) => LISTED.has(n)), NOV_8.filter((n) => !LISTED.has(n)).join(', '));
+    'CONCIERGE_POLISH', 'APP_URL', 'PLATFORM_REPLY_TO'];
+  ok('the 17 names found missing on Nov 8 that are still read are on the list', NOV_8.length === 17 && NOV_8.every((n) => LISTED.has(n)), NOV_8.filter((n) => !LISTED.has(n)).join(', '));
   const unread = [...Object.keys(SETTINGS), ...Object.keys(SECOND_NAMES)].filter((n) => !reads.has(n));
   ok('every name this test lists is still read', !unread.length, unread.join(', '));
   const both = Object.keys(SETTINGS).filter((n) => LISTED.has(n));

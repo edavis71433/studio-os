@@ -72,7 +72,7 @@ ok('a quiet site’s broken things stay (a failed publish, a domain about to lap
 
 // ── the wiring ──
 const routes = read('supabase/functions/presence/agency/routes.ts');
-ok('GET /agency/notify reads for anyone who can read, and lists the active client sites', /route === '\/agency\/notify' && method === 'GET'[\s\S]{0,120}can\(member\.role, 'read'\)/.test(routes) && /status === 'active'\)\s*\n?\s*\.map\(\(l\) => \(\{ site_id: l\.site_id/.test(routes));
+ok('GET /agency/notify reads for the roles that reach the studio’s whole book (privacy-r10, plan 2.4), and lists the active client sites', /route === '\/agency\/notify' && method === 'GET'[\s\S]{0,220}homeReach\(member\.role\) !== 'full'/.test(routes) && /status === 'active'\)\s*\n?\s*\.map\(\(l\) => \(\{ site_id: l\.site_id/.test(routes));
 ok('a failed read says so instead of showing every switch on', /readReservedJsonOrThrow\(own\.id, RESERVED_NAMES\.siteNotify\)[\s\S]{0,80}catch \{ return json\(\{ error: 'read_failed'/.test(routes));
 ok('PUT /agency/notify/:site needs manage_clients, one of your sites, and a real change', /if \(nm && method === 'PUT'\) \{\s*if \(!can\(member\.role, 'manage_clients'\)\) return forbid\(cors\);/.test(routes) && /isSiteId\(siteId\) \|\| !Object\.keys\(change\)\.length/.test(routes) && /That site isn’t one of your clients’/.test(routes));
 ok('the PUT changes one site without losing another person’s change (compare-and-swap)', /updateReservedJson\(own\.id, RESERVED_NAMES\.siteNotify, \(cur\) => applyNotifyChange/.test(routes));

@@ -70,12 +70,12 @@ test.describe('Customers roster, item 212', () => {
     await page.goto('/customers.html');
     const acme = page.locator('tbody tr', { hasText: 'Acme Bakery' });
     const zeta = page.locator('tbody tr', { hasText: 'Zeta Gym' });
-    await expect(acme.getByRole('button', { name: 'Open record' })).toBeVisible();
+    await expect(acme.getByRole('button', { name: 'Customer details' })).toBeVisible();
     await expect(zeta.getByRole('button', { name: 'Their website' })).toHaveCount(0);   // no site of their own, no Their website
-    await acme.getByRole('button', { name: 'Open record' }).click();
+    await acme.getByRole('button', { name: 'Customer details' }).click();
     await page.waitForURL(/\/crm\.html\?client=site-acme$/);
     await page.goBack();
-    await page.locator('tbody tr', { hasText: 'Zeta Gym' }).getByRole('button', { name: 'Open record' }).click();
+    await page.locator('tbody tr', { hasText: 'Zeta Gym' }).getByRole('button', { name: 'Customer details' }).click();
     await page.waitForURL(/\/crm\.html\?client_id=c-zeta$/);
     await page.goBack();
     await page.locator('tbody tr', { hasText: 'Acme Bakery' }).getByRole('button', { name: 'Their website' }).click();

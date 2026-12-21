@@ -2421,7 +2421,7 @@ function paintMenu() {
   if (failed) { const k = MENU_SAID.key; saidRefused(failed, MENU_SAID.r, () => toggleMenu(k)); }
   $('menuRows').querySelectorAll('[data-menu-key]').forEach((b) => b.addEventListener('click', () => toggleMenu(b.getAttribute('data-menu-key'))));
   if (had) { const b = $('sw-menu-' + had); if (b) b.focus(); }   // the redraw keeps your place
-  $('menuNote').textContent = menuLocked() ? 'Your role can see the menu but not change it. Your studio’s owner, an admin or an account manager can.' : 'Home and Settings always stay. The menu changes the next time a page opens.';
+  $('menuNote').textContent = menuLocked() ? 'Your role can see the menu but not change it. Your studio’s owners and admins can.' : 'Home and Settings always stay. The menu changes the next time a page opens.';
 }
 let MENU_BUSY = false;
 // item 165: the last switch changed, and how its save went, so a redraw keeps the tick beside it

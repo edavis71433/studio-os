@@ -13,7 +13,7 @@
 // questions are read from presence_portal_asks (0378) by the studio's own site, and nothing else.
 import { json } from '../../_shared/http.ts';
 import { svc, svcCount } from '../lib/db.ts';
-import { can } from './auth.ts';
+import { can, homeReach } from './auth.ts';
 import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
@@ -95,7 +95,9 @@ export async function handlePortalAskAgency(req: Request, route: string, method:
   }
 
   if (route === '/agency/portal/asks' && method === 'GET') {
-    if (!can(member.role, 'read')) return say(403, 'forbidden', 'Your role doesn’t include this.', cors);
+    // privacy-r10 (L1): each client's questions and the answers they saw (amounts and due dates among them) are the
+    // studio's book, for the roles that reach all of it (plan 2.4)
+    if (!can(member.role, 'read') || homeReach(member.role) !== 'full') return say(403, 'forbidden', 'Your role doesn’t include this.', cors);
     const own = await h.ownSite();
     if (!own) return say(409, 'no_studio_site', NO_SITE, cors);
     const u = new URL(req.url);

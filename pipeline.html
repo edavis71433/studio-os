@@ -127,10 +127,12 @@ html.dds-embed #detailWrap{padding-top:0}
   .dp-call{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;margin-top:10px;font-size:14px;font-weight:600;text-decoration:none;color:var(--p);background:var(--card);border:1px solid var(--dds-line-strong,var(--line));border-radius:999px;padding:10px 16px}
   .dp-call svg{width:16px;height:16px;flex:0 0 auto}
   .dp-call:hover{border-color:var(--p)}
-  .dp-latest{list-style:none;padding:0;margin:0}
-  .dp-latest li{display:flex;gap:12px;justify-content:space-between;font-size:13px;padding:7px 0;border-bottom:1px solid var(--line)}
-  .dp-latest li:last-child{border-bottom:0}
-  .dp-latest time{color:var(--faint);white-space:nowrap;font-size:12px}
+  .dp-latest,.dp-invs{list-style:none;padding:0;margin:0}
+  .dp-latest li,.dp-invs li{display:flex;gap:12px;justify-content:space-between;font-size:13px;padding:7px 0;border-bottom:1px solid var(--line)}
+  .dp-latest li:last-child,.dp-invs li:last-child{border-bottom:0}
+  .dp-invs{margin-bottom:14px}
+  .dp-latest time,.dp-invs .dp-is{color:var(--faint);white-space:nowrap;font-size:12px}
+  .dp-from{font-size:11.5px;color:var(--soft)}   /* builder item 812: the worth comes from its invoice */
   .dp-none{font-size:13px;color:var(--soft);margin:4px 0}
   .dp-wait{display:grid;gap:8px;padding:6px 0}
   .dp-skel{height:11px;border-radius:6px;background:var(--dds-up,#f7f6fb)}
@@ -1587,12 +1589,18 @@ function paintWho(){
   });
 }
 const dealIni=(s)=>{const w=String(s||'').trim().split(/\s+/).filter(x=>/^[\p{L}\p{N}]/u.test(x));return w.length?(Array.from(w[0])[0]+(w[1]?Array.from(w[1])[0]:'')).toUpperCase():'?';};
+// builder item 812 (live check Dec 20): a deal with an invoice on it and no value read $0. Its worth is its value when it
+// has one; with none (empty or 0), the total of its invoices that are not void or deleted, however they were made, and
+// the card says so. The same rule as lib/sales_lifecycle.ts dealWorth, which the Open and Expected tiles use.
+const worthOf=d=>(d&&d.expected_value_cents>0)?d.expected_value_cents:((d&&d.invoiced_cents>0)?d.invoiced_cents:0);
+const worthFromInv=d=>!!d&&!(d.expected_value_cents>0)&&d.invoiced_cents>0;
+const fromInvWords=d=>(d.invoices&&d.invoices.length>1)?'from its invoices':'from its invoice';
 // builder item 165: the header's line, from every deal loaded (not what a search or chip narrows to):
 // the open deals and what they're worth. Honest like the line under it: at the read's cap it says "of the latest".
 function headLine(){
   if(!DEALS_LOADED)return'';
   const open=DEALS.filter(d=>BOARD_STAGES.includes(d.stage)&&!d.converted_client_id),n=open.length;
-  const sum=open.reduce((a,d)=>a+(d.expected_value_cents||0),0);
+  const sum=open.reduce((a,d)=>a+worthOf(d),0);
   if(!n)return DEALS.length?'No open deals right now':(scope()?'':'No deals yet');   // inside a client the page itself says where deals live
   return (listCapped()?n+' open of the latest '+DEALS.length+' deals':n+' open deal'+(n===1?'':'s'))+' worth '+money0(sum);
 }
@@ -1603,7 +1611,7 @@ function renderMeta(){
   // Board view: the meta reflects exactly the rendered open cards ("$X open",
   // the sweep's wording). List/Table keep the full-fetched-set semantics.
   const list=board?boardVisible():visibleDeals();
-  const sum=list.reduce((a,d)=>a+(d.expected_value_cents||0),0);
+  const sum=list.reduce((a,d)=>a+worthOf(d),0);
   const n=list.length,atCap=board?BOARD_CAPPED:listCapped(),s=srchNow();
   let m;
   if(board){
@@ -1636,7 +1644,7 @@ function paintCharts(){
   host.hidden=!CHARTS||!k||!DEALS.length;
   if(host.hidden){host.innerHTML='';return;}
   const list=dealsInView(),n=list.length;
-  const stages=STAGES.map(st=>{const ds=list.filter(d=>d.stage===st);return{label:stageLabel(st),n:ds.length,extra:money0(ds.reduce((a,d)=>a+(d.expected_value_cents||0),0))};});
+  const stages=STAGES.map(st=>{const ds=list.filter(d=>d.stage===st);return{label:stageLabel(st),n:ds.length,extra:money0(ds.reduce((a,d)=>a+worthOf(d),0))};});
   const seen={};list.forEach(d=>{const v=FOUND_VIA.includes(d.found_via)?d.found_via:'';seen[v]=(seen[v]||0)+1;});
   const from=FOUND_VIA.filter(v=>seen[v]).map(v=>({label:v,n:seen[v]})).sort((a,b)=>b.n-a.n);
   if(seen[''])from.push({label:'Not recorded',n:seen[''],none:true});
@@ -2115,7 +2123,7 @@ const loadStaleDays=()=>(STALE_Q=STALE_Q||api('/settings').then(r=>{const v=r&&r
 // the SAME /sales/deals/:id/stage endpoint and only offers canTransition-allowed
 // targets (tap-to-move menu = the primary, accessible path; drag is additive).
 function boardCard(d,today){
-  const val=money(d.expected_value_cents);
+  const val=money(worthOf(d))+(worthFromInv(d)?' '+fromInvWords(d):'');   // builder item 812
   const lc=d.last_contacted_at?`Last contacted ${esc(ago(d.last_contacted_at))}`:'';
   const ds=d.next_step?dueState(d.next_step_at,today):'';   // item 65: amber all of its day, red once it has passed
   const due=ds==='overdue'?`<div class="bc-due late">Overdue: ${esc(d.next_step)}</div>`:ds==='today'?`<div class="bc-due">Due today: ${esc(d.next_step)}</div>`:'';
@@ -2163,7 +2171,7 @@ function renderBoard(){
   if((!BOARD_STAGES.includes(PSTAGE)&&PSTAGE!=='won')||(PSTAGE!=='won'&&!open.some(d=>d.stage===PSTAGE)&&open.length&&!PSTAGE_PICKED))PSTAGE=(BOARD_STAGES.find(s2=>open.some(d=>d.stage===s2))||'lead');
   const cols=BOARD_STAGES.map(stg=>{
     const ds=open.filter(d=>d.stage===stg);
-    const sum=ds.reduce((a,d)=>a+(d.expected_value_cents||0),0);   // per-column total value (pipeline health at a glance)
+    const sum=ds.reduce((a,d)=>a+worthOf(d),0);   // per-column total value (pipeline health at a glance); builder item 812: its worth
     const cards=ds.map(d=>boardCard(d,today)).join('')||'<div class="bempty mut">Nothing here yet</div>';
     const ch=STAGE_CHANCE[stg];
     return `<section class="col${PSTAGE===stg?' on':''}" data-col="${stg}" aria-label="${esc(stageLabel(stg))} column"><header class="col-h"><span class="col-t">${esc(stageLabel(stg))}</span><span class="col-n">${ds.length}</span><span class="col-sub"><span class="col-ch" data-chance="${stg}" title="The chance a deal here closes (Settings)"${ch==null?' hidden':''}>${ch==null?'':ch+'%'}</span>${sum?`<span class="col-val">${money(sum)}</span>`:''}</span></header><div class="col-tip mut">${esc(guidanceFor(stg).action)}</div><div class="col-body" data-drop="${stg}">${cards}</div><div class="col-add" data-add="${stg}"><button type="button" class="col-addbtn" data-addbtn="${stg}">+ Add a deal</button></div></section>`;
@@ -2265,11 +2273,12 @@ function dpPaint(){
   box.innerHTML=`<div class="dp-head"><span class="dp-av" aria-hidden="true">${esc(dealIni(who||d.title))}</span><div class="dp-t"><h2 id="dprev-h" tabindex="-1" data-k="h">${esc(d.title||'Untitled deal')}</h2><p>${esc([who,sourceWord(d.source)].filter(Boolean).join(' · '))}</p></div><button type="button" class="dp-x" data-dp="close" data-k="x" aria-label="Close">×</button></div>
     <div class="dp-body">
       ${teamOn()?`<div class="dp-owner"><span id="dpOwnL">Owner</span><select class="own-sel" data-own-sel data-k="own" aria-labelledby="dpOwnL" title="${esc(OWN_HINT)}">${ownerOptions(d)}</select></div>`:''}
-      <div class="dp-tiles"><div><span>Value</span><b>${money(d.expected_value_cents)||'—'}</b></div><div><span>Chance</span><b>${ch!=null?ch+'%':'—'}</b></div><div><span>Closes</span><b>${d.expected_close?esc(dpDay(d.expected_close)):'—'}</b></div></div>
+      <div class="dp-tiles"><div><span>Value</span><b>${money(worthOf(d))||'—'}</b>${worthFromInv(d)?`<small class="dp-from">${fromInvWords(d)}</small>`:''}</div><div><span>Chance</span><b>${ch!=null?ch+'%':'—'}</b></div><div><span>Closes</span><b>${d.expected_close?esc(dpDay(d.expected_close)):'—'}</b></div></div>
       <p class="dp-stage"><b>${esc(stageLabel(d.stage))}</b>${at>=0&&d.stage!=='won'?` · step ${at+1} of ${DP_PATH.length}`:''}</p>
       <div class="dp-path" aria-hidden="true">${DP_PATH.map((s2,k)=>`<span class="${at>=0&&k<=at?'on':''}"></span>`).join('')}</div>
       ${nextBtn}${step}
       ${(()=>{const ph=d.contact_id&&CONTACT_PHONE[d.contact_id];return ph?callLink(ph,d.id,who,'dp-call'):'';})()}
+      ${(d.invoices&&d.invoices.length)?`<h3 class="dp-l">Invoices</h3><ul class="dp-invs">${d.invoices.map(v=>`<li><span>${esc(v.title||(v.number?'Invoice '+v.number:'Invoice'))} · ${money(v.amount_cents)||'$0'}</span><span class="dp-is">${v.status==='paid'?'Paid':v.not_sent?'Not sent yet':v.processing?'Payment on its way':'Waiting for payment'}</span></li>`).join('')}</ul>`:''}
       <h3 class="dp-l">Quick actions</h3>
       <div class="dp-acts" role="group" aria-label="Quick actions"><button type="button" data-dp="call" data-k="call">Log a call</button><button type="button" data-dp="email" data-k="email" aria-expanded="${mail?'true':'false'}"${mail?' class="on"':''}>Email</button><button type="button" data-dp="proposal" data-k="proposal">Proposal</button><button type="button" data-dp="invoice" data-k="invoice">Invoice</button></div>
       ${mail?`<section class="dp-mail" aria-labelledby="dpm-h"><div class="dpm-h"><h3 id="dpm-h">Email ${esc(callName(who)||'them')}</h3><button type="button" class="dp-x" data-dp="mailx" data-k="mailx" aria-label="Put the email away">×</button></div><div data-mail-slot></div></section>`:''}
