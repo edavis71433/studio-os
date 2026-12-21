@@ -23,5 +23,11 @@ if (L.agreedValue) {
   ok('plans add up by month and by year', JSON.stringify(twoPlans.plans) === JSON.stringify([{ cents: 3500, every: 'month' }, { cents: 12000, every: 'year' }]) && twoPlans.value_cents === 3500 * 12 + 12000, JSON.stringify(twoPlans));
   ok('nothing agreed is nothing', L.agreedValue([]).value_cents === 0 && L.agreedValue(null).plan === null);
 }
+// the deal page's own worth and plan (lib/next_step.ts), by the same rule
+const N = await import('../../supabase/functions/presence/lib/next_step.ts');
+const withTotals = (p) => ({ ...p, total_cents: L.proposalTotals(p.line_items).total_cents });
+ok('the deal page’s worth adds every agreed proposal when the deal has no value of its own', N.dealWorth({ deal: { expected_value_cents: 0 }, proposals: [withTotals(first), withTotals(extra)], invoices: [] }) === 95000);
+ok('…and its plan is every agreed proposal’s plan, added up', JSON.stringify(N.agreedPlan([first, extra, prop('p9', 0, {}, { recurring: { label: 'More', cents: 1000, every: 'month' } })])) === JSON.stringify({ cents: 3500, every: 'month' }));
+ok('…without a revision’s old version', N.agreedPlan([prop('o', 0, {}, { superseded_by: 'n', recurring: { label: 'Old', cents: 2500, every: 'month' } }), prop('n', 0, {}, { revised_from: 'o', recurring: { label: 'New', cents: 3000, every: 'month' } })])?.cents === 3000);
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
