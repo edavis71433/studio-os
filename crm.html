@@ -57,7 +57,7 @@
   .actbar:empty{display:none}
   .abtn{font-family:inherit;font-size:13.5px;font-weight:500;border-radius:var(--dds-r,8px);border:1px solid var(--line);background:var(--card);color:var(--ink);padding:var(--dds-s2,8px) var(--dds-s4,16px);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;transition:var(--dds-t-fast,120ms) var(--dds-ease,ease-out);box-shadow:var(--shadow)}
   .abtn:hover{border-color:var(--p);color:var(--p)}
-  .abtn.primary{background:var(--p);color:#fff;border-color:var(--p)} .abtn.primary:hover{background:var(--p-deep);color:#fff}
+  .abtn.primary{background:var(--p);color:#fff;border-color:var(--p)}   /* no hover colour of its own (builder item 819): over the shared gradient a flat one faded in from see-through, and the words went with it */
   /* billing rows: status chip + the row's own buttons */
   .brow{flex-wrap:wrap}
   .racts{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
@@ -379,7 +379,6 @@
   .actbar{margin-top:var(--dds-s4,16px);gap:6px;align-items:center}
   .abtn{box-shadow:none;height:32px;padding:0 var(--dds-s3,12px);font-size:13px}
   .abtn:hover{border-color:var(--dds-line-strong,#d2d2db);color:var(--ink);background:var(--bg)}
-  .abtn.primary:hover{background:var(--p-deep);color:#fff}
   .more{position:relative;display:inline-block}
   /* sales item 154: the menu hangs from its button's RIGHT edge (right:0, not left:0) and never grows past the
      window, so its rows aren't cut to "Request dep…" and the page gets no sideways scroll bar */
@@ -410,7 +409,7 @@
   .rbtn{border-color:transparent;color:var(--soft);padding:var(--dds-s1,4px) var(--dds-s2,8px)}
   .rbtn:hover{border-color:var(--line);background:var(--bg);color:var(--ink)}
   h2 .rbtn,.sec-acts .rbtn{border-color:var(--line);color:var(--ink)}
-  .rbtn.primary,h2 .rbtn.primary{background:var(--p);border-color:var(--p);color:#fff} .rbtn.primary:hover{background:var(--p-deep);color:#fff}
+  .rbtn.primary,h2 .rbtn.primary{background:var(--p);border-color:var(--p);color:#fff}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   @media (max-width:640px){.btable thead{display:none}.btable td{display:block;border-top:none;padding:4px 14px}.btable tr{display:block;border-top:1px solid var(--line);padding:8px 0}.btable tr:first-child{border-top:none}.btable td.racts,.btable td.amt{text-align:left}}
   /* rail: details card · composer · segmented filter · dot timeline */

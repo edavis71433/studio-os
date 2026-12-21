@@ -47,7 +47,6 @@ const res = async (r) => ({ status: r.status, body: await r.json().catch(() => n
 const ago = (d) => daysFrom(PINNED_NOW, -d), ahead = (d) => daysFrom(PINNED_NOW, d);
 const T = (name) => db.tables[name] || [];
 const row = (name, id) => T(name).find((x) => x.id === id);
-const settle = () => new Promise((s) => setTimeout(s, 20));
 const LA = 'America/Los_Angeles';
 
 // ═══ Replaced: what the deal's one link no longer shows ═══
@@ -224,7 +223,6 @@ world({
 });
 {
   await LC.runSalesDocReminders(20);
-  await settle();
   const about = mail.map((m) => m.subject);
   ok('218: the automatic reminder skips the agreement a signed one replaced', !T('presence_plan_notices').some((n) => n.period === `remind:${CON_OLD}`), JSON.stringify(T('presence_plan_notices').map((n) => n.period)));
   ok('218: …and the one the studio already reminded by hand', !T('presence_plan_notices').some((n) => n.period === `remind:${CON_A}`));

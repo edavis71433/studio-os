@@ -22,6 +22,7 @@ const mail = [];
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   if (u.hostname === 'api.resend.com') {
+    await new Promise((r) => setTimeout(r, 30));   // sales item 336: the mail service takes a moment, so an email a reminder didn't wait for is missing here every time, not 2 runs in 6
     mail.push(JSON.parse(String(init.body || '{}')));
     return new Response(JSON.stringify({ id: 'em_' + mail.length }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
@@ -44,7 +45,6 @@ const res = async (r) => ({ status: r.status, body: await r.json().catch(() => n
 const ago = (d) => daysFrom(PINNED_NOW, -d), ahead = (d) => daysFrom(PINNED_NOW, d);
 const T = (name) => db.tables[name] || [];
 const row = (name, id) => T(name).find((x) => x.id === id);
-const settle = () => new Promise((s) => setTimeout(s, 20));
 const now = () => Math.floor(Date.now() / 1000);
 const secret = SALES.linkSecret();
 const tokOf = (s) => decodeURIComponent(/[?&]t=([^&"]+)/.exec(String(s || ''))?.[1] || '');
@@ -158,8 +158,7 @@ world();
 }
 world();
 {
-  await LC.runSalesDocReminders(20);
-  await settle();
+  await LC.runSalesDocReminders(20);   // it waits for its own email (sales item 350), so the test doesn't guess how long
   const m = mail.find((x) => /^Still there for you/.test(x.subject || ''));
   ok('320: the automatic reminder goes for the new proposal, and its link opens it', !!m && (await linkOf(m.html))?.p === NEW, JSON.stringify(mail.map((x) => x.subject)));
 }
@@ -171,8 +170,7 @@ row('presence_proposals', NEW).expires_at = ahead(5);
 row('presence_proposals', NEW).sent_at = ago(1);
 row('presence_proposals', NEW).created_at = ago(1);
 {
-  await LC.runSalesDocReminders(20);
-  await settle();
+  await LC.runSalesDocReminders(20);   // it waits for its own email (sales item 350), so the test doesn't guess how long
   const m = mail.find((x) => /^Good until /.test(x.subject || ''));
   ok('320: the week-before-it-runs-out note opens the proposal running out', !!m && (await linkOf(m.html))?.p === NEW, JSON.stringify(mail.map((x) => x.subject)));
 }
