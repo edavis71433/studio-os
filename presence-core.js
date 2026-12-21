@@ -8546,7 +8546,7 @@ async function showVersionCompare(out, a, b) {
     out.innerHTML = "";
     out.appendChild(el("div", "hint", `${d.count} change${d.count === 1 ? "" : "s"} from ${fromToWord(d.from)} to ${fromToWord(d.to)}:`));
     const j = el("div", "journal");
-    d.changes.forEach((ch) => { const jr = el("div", "jrow"); jr.appendChild(el("span", "jsec", sectionWord(ch.section))); jr.appendChild(el("span", null, ch.sentence)); j.appendChild(jr); });
+    d.changes.forEach((ch) => { const jr = el("div", "jrow"); jr.appendChild(el("span", "jsec", hbCap(sectionWord(ch.section))));   /* builder item 771: capitalized, as the publish sheet has it */ jr.appendChild(el("span", null, ch.sentence)); j.appendChild(jr); });
     out.appendChild(j);
   } catch (err) { out.innerHTML = `<div class="hint">${esc(nice(err))}</div>`; }
 }
