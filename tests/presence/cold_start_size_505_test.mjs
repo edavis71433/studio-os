@@ -44,8 +44,8 @@
 // figure, 711's 5.38 MB, 30 kB over what loads.
 // Dec 20, builder item 529 (the footer's own line and links, the privacy page's own words and own page): lib/footer_words.ts
 // (16 kB) loads when first used, by a save that has those words, the drawing and the publish check of a site with them,
-// so a wake gains only the few lines that carry them: 5.351 MB in 384 files against main c7f35454's 5.347 (it was
-// 5.369 MB with the file loaded at every wake). The figure stays 5.38 MB.
+// so a wake gains only the few lines that carry them, about 4.8 kB: 5.358 MB in 384 files against main 50eece2c's 5.353
+// (with the file loaded at every wake it was 22.5 kB). The figure stays 5.38 MB.
 const MAX_COLD_START_BYTES = 5_380_000;
 const LOADED_WHEN_NEEDED = ['lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
 

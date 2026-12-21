@@ -159,6 +159,12 @@ const LINKS = [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: '
   ok('D7: an own page "elsewhere" on the site itself never forwards /privacy/ to itself: the written page stays',
     'privacy/index.html' in loop && !String(loop['_redirects']).includes('/privacy/  https') && footOf(loop['index.html']).includes('<a href="/privacy/">Privacy</a>'));
   const part = await draw(withWords({}, { url: 'https://law.example/notices#privacy' }));
+  // (review of PR 725) the address is a replacement text's words, so $& and $$ must not be read as its patterns
+  const odd = 'https://example.com/privacy?x=$&y=$$z';
+  const dollar = await draw(withWords({}, { url: odd }));
+  ok('D9: a $ in the owner\'s own page is drawn exactly as escaped, on every page and in the forward',
+    ['index.html', 'contact/index.html', '404.html'].every((f) => footOf(dollar[f]).includes('<a href="https://example.com/privacy?x=$&amp;y=$$z" rel="noopener">Privacy</a> · <a href="/accessibility/">Accessibility</a>')) && String(dollar['_redirects']).split('\n')[0] === `/privacy/  ${odd}  301!`,
+    footOf(dollar['index.html']).slice(-260));
   ok('D8: the forward leaves out a #part; the footer\'s link keeps it', String(part['_redirects']).split('\n')[0] === '/privacy/  https://law.example/notices  301!' && footOf(part['index.html']).includes('<a href="https://law.example/notices#privacy" rel="noopener">Privacy</a>'));
 }
 
@@ -177,6 +183,19 @@ const LINKS = [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: '
   ok('E4: …and once the site has that page, the link is fine (a part of it too)', !page.warnings.some((w) => w.field.startsWith('settings.footer_links')));
   const away = await check(withWords({}, { url: 'http://law.example/privacy' }));
   ok('E5: an own privacy page that isn\'t https stops the publish, named', away.blockers.some((b) => b.field === 'settings.privacy_url' && b.message.startsWith('Your own privacy page is set to “http://law.example/privacy”')));
+  // (review of PR 725) an own page's address that is this website now (a business sets example.com/privacy from its
+  // old website, then that domain moves here): the drawing keeps the written page, and the check says so
+  const HERE = ['copper.example', 'presence-529529529529.netlify.app'];
+  const at = (edit, hosts = HERE) => addPublishStops('52952952-9529-4529-8529-5295295295e0', snap(edit).content, [], { ok: true, blockers: [], warnings: [] }, hosts);
+  const NOTE = 'Your own privacy page’s address is on this website now, so your site shows the privacy page we write. Pick one of your pages in Business details, under Footer and privacy.';
+  const here = await at(withWords({ links: [{ label: 'Privacy too', href: '/privacy/' }] }, { url: 'https://www.copper.example/privacy/' }));
+  ok('E8: an own page on this website\'s own address is a note, not a stop, and /privacy/ is still a page a link can go to',
+    here.ok === true && here.warnings.some((w) => w.field === 'settings.privacy_url' && w.message === NOTE) && !here.warnings.some((w) => w.field.startsWith('settings.footer_links')), JSON.stringify(here.warnings));
+  const elsewhere = await at(withWords({}, { url: 'https://law.example/privacy' }));
+  const netlify = await at(withWords({}, { url: 'https://presence-529529529529.netlify.app/privacy/' }));
+  const own = await at((c) => { withWords({}, { url: 'https://copper.example/privacy/' })(c); c.settings.pages = [{ slug: 'our-privacy', title: 'Our privacy', serves: 'privacy', blocks: [] }]; return c; });
+  ok('E9: the same check says nothing of an own page on another website; it does of the site\'s Netlify name; and nothing when one of the site\'s pages already stands in',
+    !elsewhere.warnings.length && netlify.warnings.some((w) => w.message === NOTE) && !own.warnings.some((w) => w.message === NOTE), JSON.stringify([elsewhere.warnings, netlify.warnings, own.warnings]));
   const paths = W.sitePaths({ settings: { pages: [{ slug: 'team' }, { slug: 'secret', access: 'private' }, { slug: 'about-more', serves: 'about' }] }, faqs: [], posts: [{ slug: 'spring' }], redirects: [{ from_path: '/old-terms' }] }, '/services/');
   ok('E6: the pages a link may go to are the ones the site draws, and its forwards',
     ['/', '/about/', '/contact/', '/privacy/', '/accessibility/', '/services/', '/team/', '/updates/', '/updates/spring/', '/old-terms/'].every((p) => paths.has(p)) && !paths.has('/secret/') && !paths.has('/about-more/') && !paths.has('/faq/'));
@@ -203,6 +222,26 @@ const LINKS = [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: '
   const off = said({ footer: { hours: true, social: true } }, { footer: { hours: true, social: true, line: 'CSLB', links: [{ label: 'Terms', href: '/about/' }] }, privacy: { words: 'Ours.', url: 'https://law.example/privacy' } });
   ok('F5: …and when they come off', off.includes('Your footer’s own line is taken off.') && off.includes('Your footer’s own links are taken off.') && off.includes('Privacy opens the page we write for you again.') && off.includes('Your own words come off the privacy page.'), off.join(' | '));
   ok('F6: no em-dash in anything the owner reads from this item', ![...on, ...off, W.footerLinkProblem({ label: 'T', href: 'x:y' }), W.cleanPrivacyUrl('/x/').problem, W.cleanFooterLinks([1, 2, 3, 4]).problem].join(' ').includes('—'));
+}
+
+// ═══ G: the publish list (GET /changes) hears the site's own addresses ═══
+{
+  const { handleChanges } = await import(`${P}/routes/room.ts`);
+  const hours = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: day === 'sun', intervals: day === 'sun' ? [] : [{ open: '09:00', close: '17:00' }] }));
+  const site = { id: SITE, client_id: 'client-a', status: 'live', last_published_at: null, template_slug: 'harbor', template_version: '1.0.0', custom_domain: 'copper.example', netlify_site_id: 'nf1', edition: 'presence' };
+  const listed = async (privacy_url) => {
+    db.reset({
+      presence_sites: [{ ...site }],
+      presence_identity: [{ site_id: SITE, business_name: 'Copper Line', description: 'Plumbers in Glendale.', phone: '555-0100', email: 'hello@copper.example', social: {} }],
+      presence_locations: [{ id: 'l1', site_id: SITE, address_line1: '1 Main St', city: 'Glendale', region: 'CA', postal_code: '91201', country: 'US', timezone: 'America/Los_Angeles', hours, holiday_exceptions: [], temporarily_closed: false, created_at: '2026-01-01T00:00:00Z' }],
+      presence_settings: [{ site_id: SITE, blocks: [], pages: [], privacy_url }],
+      presence_offerings: [], presence_testimonials: [], presence_faqs: [], presence_posts: [], presence_redirects: [], presence_dev_customizations: [], presence_reviews: [], presence_media: [], presence_content_library: [], presence_publishes: [], presence_snapshots: [], presence_change_events: [], presence_page_locks: [], presence_plan_notices: [],
+    });
+    return (await (await handleChanges({ ...site }, {})).json()).data?.warning_list || [];
+  };
+  const note = (l) => l.some((w) => w.field === 'settings.privacy_url' && w.message.startsWith('Your own privacy page’s address is on this website now'));
+  const onIt = await listed('https://copper.example/privacy'), off = await listed('https://law.example/privacy');
+  ok('G1: the publish list names an own page that is on this website now, and nothing when it is elsewhere', note(onIt) && !note(off), JSON.stringify(onIt.map((w) => w.field)));
 }
 
 restoreClock();

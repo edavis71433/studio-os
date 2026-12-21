@@ -32,7 +32,7 @@ import { OPEN_STAGES } from '../lib/sales_lifecycle.ts';
 import { GOOGLE_TAG_RE, META_PIXEL_RE } from '../lib/ad_tags.ts';
 import { cleanMailing, mailingLooksFull } from '../lib/mailing_address.ts';   // builder item 531
 import { isHeroLayout } from '../lib/template_openings.ts';
-import { hostedName } from '../lib/site.ts';
+import { siteHosts } from '../lib/site.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
@@ -717,7 +717,7 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
   // safety rule. Saved made safe (lib/outside_tools.ts), so the list the editor reads back is the one that counts.
   // builder item 529: the footer and privacy words, checked and made as the site keeps them, by the file that draws them
   if (payload && ['footer_line', 'footer_links', 'privacy_words', 'privacy_url'].some((k) => k in payload)) {
-    const r = (await import('../lib/footer_words.ts')).cleanFooterWords(payload, [site.custom_domain, `${hostedName(site.id)}.netlify.app`]);
+    const r = (await import('../lib/footer_words.ts')).cleanFooterWords(payload, siteHosts(site));
     if (r.problem) return json({ error: 'validation_failed', message: r.problem.message, fields: [r.problem] }, 422, cors);
     Object.assign(payload, r.clean);
   }

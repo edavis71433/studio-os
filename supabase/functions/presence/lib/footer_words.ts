@@ -201,9 +201,15 @@ export function footerWordsProblems(footer: FooterWords | null | undefined, priv
 }
 
 /** The publish check for a snapshot's content (lib/publish_stops.ts): footerWordsProblems over the pages the
- *  site draws. `offeringPath` is its page of what it offers. Pure. */
-export function footerStops(c: Parameters<typeof sitePaths>[0] & { settings?: { footer?: FooterWords | null; privacy?: PrivacyChoice | null } | null }, offeringPath: string) {
-  return footerWordsProblems(c.settings?.footer, c.settings?.privacy, sitePaths(c, offeringPath));
+ *  site draws, by the site's own addresses (`hosts`, lib/site.ts siteHosts), as the drawing knows them. An own
+ *  privacy page elsewhere that is this website now (its domain moved here since) is a note: the drawing keeps
+ *  the page Studio OS writes, unless one of the site's own pages already stands in. `offeringPath` is its page
+ *  of what it offers. Pure. */
+export function footerStops(c: Parameters<typeof sitePaths>[0] & { settings?: { footer?: FooterWords | null; privacy?: PrivacyChoice | null } | null }, offeringPath: string, hosts: Array<string | null | undefined> = []) {
+  const out = footerWordsProblems(c.settings?.footer, c.settings?.privacy, sitePaths(c, offeringPath, hosts));
+  const url = httpsHref(c.settings?.privacy?.url), standsIn = (c.settings?.pages || []).some((p) => p?.serves === 'privacy' && !!p.slug && !p.access);
+  if (url && onSite(url, hosts) && !standsIn) out.note.push({ field: 'settings.privacy_url', message: 'Your own privacy page’s address is on this website now, so your site shows the privacy page we write. Pick one of your pages in Business details, under Footer and privacy.' });
+  return out;
 }
 
 /** The year in the copyright line: the year the site was published, in the business's own time zone
@@ -228,7 +234,8 @@ export function ownWordsHtml(words: string, esc: (s: string) => string): string 
  *  neither, `base` exactly as it is. `esc` escapes text for HTML. Pure. */
 export function footerLinksHtml(base: string, privacyAt: string, own: FooterLink[], esc: (s: string) => string): string {
   const out = (href: string) => (/^https:/i.test(href) ? ' rel="noopener"' : '');
-  const head = privacyAt && privacyAt !== '/privacy/' ? base.replace('<a href="/privacy/">', `<a href="${esc(privacyAt)}"${out(privacyAt)}>`) : base;
+  // a function, not a text: in a replacement text a $ in the address ("?x=$&y") would be read as a pattern
+  const head = privacyAt && privacyAt !== '/privacy/' ? base.replace('<a href="/privacy/">', () => `<a href="${esc(privacyAt)}"${out(privacyAt)}>`) : base;
   return [head, ...own.map((l) => `<a href="${esc(l.href)}"${out(l.href)}>${esc(l.label)}</a>`)].join(' · ');
 }
 
