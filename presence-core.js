@@ -6810,7 +6810,10 @@ function ueRun(force) {
     const pages = [];
     for (const pg of dcPageList().slice(0, 40)) {
       let findings = null;
-      try { findings = await ueReadPage(await apiHtml("/preview?version=draft&page=" + encodeURIComponent(pg.slug ? "/" + pg.slug + "/" : "/"))); } catch (_) { /* counted as a page that couldn't be read */ }
+      // builder item 825: a page of sections serving About or Contact is drawn on that page; its own address answers
+      // "not found", so the page visitors see is read, /about/ or /contact/
+      const ck = pg.slug ? dcCompanionKey(pg.slug) : null, path = ck ? "/" + ck + "/" : pg.slug ? "/" + pg.slug + "/" : "/";
+      try { findings = await ueReadPage(await apiHtml("/preview?version=draft&page=" + encodeURIComponent(path))); } catch (_) { /* counted as a page that couldn't be read */ }
       pages.push({ slug: pg.slug, title: pg.title, findings });
     }
     const r = window.DDSA11Y.summarize(pages);
