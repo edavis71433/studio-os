@@ -437,8 +437,8 @@ async function bulkSend(){
   if(!ok){const nb=$('bulkSend');if(nb)nb.disabled=false;}
 }
 // "Mark as" sets each picked customer's main project to Active or On hold.
-// Complete is left to the project page on purpose: completing a project emails
-// the client a one-question survey.
+// Complete is left to the project page on purpose: its Wrap up card asks the client, on a
+// press, how it went (builder 835: one email with the review and survey links).
 // builder item 75: a reason can go with it (kept as a private note on each project, never the
 // client's to see), and Undo puts each one back to what it was.
 async function bulkMark(to,reason){
