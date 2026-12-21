@@ -4077,6 +4077,18 @@ function formsFollowPage() {
 }
 function ffSlug(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40); }
 function ffUniqueId(base, taken) { let id = ffSlug(base) || "form"; let n = 1; while (taken.has(id)) id = ffSlug(base) + "_" + (++n); taken.add(id); return id; }
+// Builder item 833: what a Smart rule still lacks, in the page's words. The live form leaves out a rule with no question,
+// comparison, action or target of this form's own (lib/forms.ts), and one that waits for a blank answer is unfinished:
+// "is empty" is the way to ask for that.
+function ffRuleMissing(rule, keys) {
+  const w = (rule && rule.when) || {}, t = (rule && rule.then) || {}, out = [];
+  if (!keys.includes(w.field)) out.push("which question it goes by");
+  if (!FF_OPS.some(([v]) => v === w.op)) out.push("how to compare the answer");
+  else if (w.op !== "isEmpty" && w.op !== "notEmpty" && !String(w.value == null ? "" : w.value).trim()) out.push("the answer it waits for");
+  if (!FF_ACTIONS.some(([v]) => v === t.action)) out.push("what it does");
+  if (!keys.includes(t.target)) out.push("which question it changes");
+  return out;
+}
 function ffSel(options, value, onchange) {
   const s = el("select"); s.style.cssText = FF_IN + ";width:auto;min-width:120px";
   options.forEach(([v, l]) => { const o = el("option", null, l); o.value = v; if (v === value) o.selected = true; s.appendChild(o); });
@@ -4276,23 +4288,40 @@ function renderFormsCard() {
     const rsum = el("summary", null, "Smart rules (optional) — show/hide fields based on answers"); rsum.style.cssText = "cursor:pointer;font-size:12.5px;font-weight:600;color:var(--plum-deep,#3a2470)";
     rulesBox.appendChild(rsum);
     const fieldOpts = form.fields.filter((f) => f.key).map((f) => [f.key, f.label || f.key]);
+    // Builder item 833: a change keeps the rest of its half. It replaced `when` or `then` with the one setting, so a rule
+    // set up in full on screen was kept with no question or no action, and what wasn't there showed as the list's first
+    // choice. A setting that isn't there says so now, in its own list and in a line under the rule. A rule saved broken
+    // stays as it is until someone picks what's missing.
+    const pick = (label, options, value, ask, onchange) => {
+      const has = options.some(([v]) => v === value), s = ffSel(has ? options : [["", ask], ...options], has ? value : "", onchange);
+      s.setAttribute("aria-label", label); return s;
+    };
     (form.rules || []).forEach((rule, ri) => {
-      rule.when = rule.when || {}; rule.then = rule.then || {};
-      const rr = el("div"); rr.style.cssText = "display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:7px;font-size:12px";
-      const commitRule = (patch) => { const rs = FORMS_WORK[fi].rules.slice(); rs[ri] = { when: { ...rs[ri].when }, then: { ...rs[ri].then }, ...patch }; if (patch.when) rs[ri].when = { ...rs[ri].when, ...patch.when }; if (patch.then) rs[ri].then = { ...rs[ri].then, ...patch.then }; FORMS_WORK[fi] = { ...FORMS_WORK[fi], rules: rs }; };
+      const when = rule.when || {}, then = rule.then || {}, plain = when.op === "isEmpty" || when.op === "notEmpty";
+      const rr = el("div", "ff-rule"); rr.style.cssText = "display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:7px;font-size:12px";
+      const miss = el("div", "ff-rule-miss"); miss.setAttribute("role", "status"); miss.style.cssText = "flex-basis:100%;color:var(--dds-bad,#b3261e);line-height:1.4";
+      const say = () => {
+        const left = ffRuleMissing(FORMS_WORK[fi].rules[ri], fieldOpts.map(([v]) => v));
+        miss.hidden = !left.length;
+        miss.textContent = left.length ? "This rule isn’t finished, so it does nothing yet. Still to pick: " + (left.length > 1 ? left.slice(0, -1).join(", ") + " and " + left[left.length - 1] : left[0]) + "." : "";
+      };
+      const commitRule = (half, patch) => {
+        const rs = FORMS_WORK[fi].rules.slice(); rs[ri] = { ...rs[ri], [half]: { ...rs[ri][half], ...patch } };
+        FORMS_WORK[fi] = { ...FORMS_WORK[fi], rules: rs }; say();
+      };
       rr.appendChild(el("span", null, "When"));
-      rr.appendChild(ffSel(fieldOpts.length ? fieldOpts : [["", "—"]], rule.when.field || "", (v) => commitRule({ when: { field: v } })));
-      rr.appendChild(ffSel(FF_OPS, rule.when.op || "equals", (v) => { commitRule({ when: { op: v } }); renderFormsCard(); }));
-      if (rule.when.op !== "isEmpty" && rule.when.op !== "notEmpty") {
-        const val = el("input"); val.type = "text"; val.placeholder = "value"; val.value = rule.when.value != null ? rule.when.value : ""; val.style.cssText = FF_IN + ";width:110px;margin:0";
-        val.addEventListener("change", () => commitRule({ when: { value: val.value } })); rr.appendChild(val);
+      rr.appendChild(pick("Which question it goes by", fieldOpts, when.field, "Pick a question", (v) => commitRule("when", { field: v })));
+      rr.appendChild(pick("How to compare the answer", FF_OPS, when.op, "Pick one", (v) => { commitRule("when", { op: v }); renderFormsCard(); }));
+      if (!plain) {
+        const val = el("input"); val.type = "text"; val.placeholder = "value"; val.setAttribute("aria-label", "The answer it waits for"); val.value = when.value != null ? when.value : ""; val.style.cssText = FF_IN + ";width:110px;margin:0";
+        val.addEventListener("change", () => commitRule("when", { value: val.value })); rr.appendChild(val);
       }
       rr.appendChild(el("span", null, "→"));
-      rr.appendChild(ffSel(FF_ACTIONS, rule.then.action || "show", (v) => commitRule({ then: { action: v } })));
-      rr.appendChild(ffSel(fieldOpts.length ? fieldOpts : [["", "—"]], rule.then.target || "", (v) => commitRule({ then: { target: v } })));
+      rr.appendChild(pick("What it does", FF_ACTIONS, then.action, "Pick one", (v) => commitRule("then", { action: v })));
+      rr.appendChild(pick("Which question it changes", fieldOpts, then.target, "Pick a question", (v) => commitRule("then", { target: v })));
       const rdel = icoBtn("x", "Remove this rule", null, 14); rdel.style.cssText = FF_BTN;
       rdel.addEventListener("click", () => { FORMS_WORK[fi].rules.splice(ri, 1); renderFormsCard(); });
-      rr.appendChild(rdel); rulesBox.appendChild(rr);
+      rr.append(rdel, miss); rulesBox.appendChild(rr); say();
     });
     const addR = el("button", null, "+ Add rule"); addR.type = "button"; addR.style.cssText = FF_BTN; addR.style.marginTop = "8px";
     addR.addEventListener("click", () => { FORMS_WORK[fi].rules = (FORMS_WORK[fi].rules || []).concat({ when: { field: (fieldOpts[0] || [""])[0], op: "equals", value: "" }, then: { action: "show", target: (fieldOpts[0] || [""])[0] } }); renderFormsCard(); });
