@@ -308,6 +308,8 @@ world();
 
 // ═══ the record ═══
 world();
+// their website is on the studio's list, as a customer's is; off it, the record is addressed by the customer (sales item 324)
+T.presence_agency_clients.push({ site_id: MINE_SITE, agency_id: AG1, status: 'active', owner_email: 'lee@maple.test' });
 const recordOf = async (q, s = site(STUDIO_SITE), p = studio()) => res(await CRM.handleCrmRecord(req('GET', `/crm/record?${q}`), 'jwt-studio', s, p, cors));
 {
   const r = await recordOf(`deal=${D_MINE}`);
