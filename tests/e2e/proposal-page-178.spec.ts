@@ -122,6 +122,32 @@ test.describe('A proposal that is a page (sales item 178)', () => {
     expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
   });
 
+  // sales item 371 (Dec 21 live check): a second proposal, an extra to work already agreed, landed the client on the
+  // first agreement once accepted, and asked again for the deposit already paid
+  test('an extra proposal promises no agreement, and accepting thanks them instead of opening the first one', async ({ page }) => {
+    let accepted = false;
+    const acceptedFlow = { ...PAGE_PROPOSAL, status: 'accepted', line_items: [{ label: 'Growth', qty: 1, unit_cents: 390000 }] };
+    await serve(page, () => flow({ extra: true, ...(accepted ? { proposal: acceptedFlow } : {}) }), () => { accepted = true; return { status: 200, body: { data: { status: 'accepted' } } }; });
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('.pp-title')).toHaveText('A new website for Corner Café');
+    await expect(page.locator('#main')).toContainText('Your studio will be in touch about what happens next.');
+    await expect(page.locator('#main')).not.toContainText('sends the agreement');
+    await page.locator('#yesName').fill('Sam Lee');
+    await page.locator('#accept').click();
+    await expect(page.locator('#step-done')).toContainText('Thank you. It’s accepted');
+    await expect(page.locator('#step-sign')).toHaveCount(0);
+    await expect(page.locator('.stepbar .steps li')).toHaveCount(1);
+  });
+
+  test('an older proposal never asks for a deposit already paid', async ({ page }) => {
+    const { page: _drop, ...old } = PAGE_PROPOSAL;
+    const older = { ...old, line_items: [{ label: 'Design', qty: 1, unit_cents: 200000 }] };
+    await serve(page, () => flow({ proposal: older, deposit: { amount_cents: 30000, status: 'paid', paid_at: '2026-11-22T18:00:00Z', url: null, processing: false } }));
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('#step-choose table.items')).toContainText('Design');
+    await expect(page.locator('#main')).not.toContainText('deposit is due');
+  });
+
   test('an older proposal, with no page, opens exactly as before', async ({ page }) => {
     const { page: _drop, ...old } = PAGE_PROPOSAL;
     await serve(page, () => flow({ proposal: { ...old, line_items: [{ label: 'Design', qty: 1, unit_cents: 200000 }, { label: 'Build', qty: 1, unit_cents: 300000 }] } }));

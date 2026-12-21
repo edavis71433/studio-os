@@ -29,6 +29,19 @@ const withTotals = (p) => ({ ...p, total_cents: L.proposalTotals(p.line_items).t
 ok('the deal page’s worth adds every agreed proposal when the deal has no value of its own', N.dealWorth({ deal: { expected_value_cents: 0 }, proposals: [withTotals(first), withTotals(extra)], invoices: [] }) === 95000);
 ok('…and its plan is every agreed proposal’s plan, added up', JSON.stringify(N.agreedPlan([first, extra, prop('p9', 0, {}, { recurring: { label: 'More', cents: 1000, every: 'month' } })])) === JSON.stringify({ cents: 3500, every: 'month' }));
 ok('…without a revision’s old version', N.agreedPlan([prop('o', 0, {}, { superseded_by: 'n', recurring: { label: 'Old', cents: 2500, every: 'month' } }), prop('n', 0, {}, { revised_from: 'o', recurring: { label: 'New', cents: 3000, every: 'month' } })])?.cents === 3000);
+// an extra proposal's own page: what was asked before it went out was for the earlier work
+{ const A = { id: 'A', status: 'accepted', decided_at: '2026-11-21T18:00:00Z', sent_at: '2026-11-20T18:00:00Z', line_items: [] };
+  const B = { id: 'B', status: 'sent', sent_at: '2026-11-25T18:00:00Z', line_items: [] };
+  ok('an extra sent after other work was agreed: the time it went out', L.extraSentAt([A, B], B) === '2026-11-25T18:00:00.000Z');
+  ok('…still once it is accepted itself', L.extraSentAt([A, { ...B, status: 'accepted', decided_at: '2026-11-26T18:00:00Z' }], { ...B, status: 'accepted' }) === '2026-11-25T18:00:00.000Z');
+  ok('the first proposal is no extra, though another was accepted after it', L.extraSentAt([A, { ...B, status: 'accepted', decided_at: '2026-11-26T18:00:00Z' }], A) === null);
+  const B1 = { id: 'B1', status: 'sent', sent_at: '2026-11-22T18:00:00Z', line_items: [{ __meta__: { superseded_by: 'B2' } }] };
+  const B2 = { id: 'B2', status: 'sent', sent_at: '2026-11-28T18:00:00Z', line_items: [{ __meta__: { revised_from: 'B1' } }] };
+  ok('a revised extra counts from when its first version went out', L.extraSentAt([A, B1, B2], B2) === '2026-11-22T18:00:00.000Z');
+  const R2 = { id: 'R2', status: 'sent', sent_at: '2026-11-28T18:00:00Z', line_items: [{ __meta__: { revised_from: 'A' } }] };
+  ok('a revision of the agreed work is no extra: its old version is its own', L.extraSentAt([{ ...A, line_items: [{ __meta__: { superseded_by: 'R2' } }] }, R2], R2) === null);
+  ok('another proposal only sent, declined or removed makes no extra', L.extraSentAt([{ ...A, status: 'sent' }, B], B) === null && L.extraSentAt([{ ...A, status: 'declined' }, B], B) === null && L.extraSentAt([{ ...A, deleted_at: '2026-11-22T00:00:00Z' }, B], B) === null);
+  ok('times that can’t be read make no extra', L.extraSentAt([A, { ...B, sent_at: null }], { ...B, sent_at: null }) === null && L.extraSentAt([], null) === null); }
 // the record page's own copy (crm.html): "All paid up", what's left to bill and the plan, by the same rule.
 // Live on Dec 21: with $300 of $600 paid, accepting a $50 extra made the tile read "All paid up".
 const crm = Deno.readTextFileSync(new URL('../../crm.html', import.meta.url));

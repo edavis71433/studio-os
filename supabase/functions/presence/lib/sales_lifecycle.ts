@@ -579,6 +579,23 @@ export function dealWorth(expectedCents: unknown, invoicedCents: unknown): { cen
 export function agreedProposals<T extends { status?: unknown; line_items?: unknown; deleted_at?: unknown }>(list: T[] | null | undefined): T[] {
   return (list || []).filter((p) => !!p && !p.deleted_at && p.status === 'accepted' && !splitLineItems(p.line_items).meta?.superseded_by);
 }
+/** Sales item 371: when a proposal went out as an extra to work already agreed (another proposal, not one of its own
+ *  versions, was accepted before its first version was sent), the time it was sent: agreements sent and deposits
+ *  asked before then were for that earlier work, so its own page never asks for them or opens them. Null when it is
+ *  no extra, or when the times can't be read. Its versions are followed through revised_from and superseded_by. Pure. */
+export function extraSentAt<T extends { id?: unknown; status?: unknown; line_items?: unknown; deleted_at?: unknown; sent_at?: unknown; decided_at?: unknown }>(list: T[] | null | undefined, p: T | null | undefined): string | null {
+  if (!p) return null;
+  const all = (list || []).filter((x) => !!x);
+  const byId = new Map(all.map((x) => [String(x.id), x]));
+  const chain = new Set<string>([String(p.id)]);
+  let root: T = p;
+  for (let k = 0; k < 50; k++) { const from = splitLineItems(root.line_items).meta?.revised_from; const prev = from ? byId.get(String(from)) : undefined; if (!prev || chain.has(String(prev.id))) break; chain.add(String(prev.id)); root = prev; }
+  for (let cur: T = p, k = 0; k < 50; k++) { const to = splitLineItems(cur.line_items).meta?.superseded_by; const next = to ? byId.get(String(to)) : undefined; if (!next || chain.has(String(next.id))) break; chain.add(String(next.id)); cur = next; }
+  const sent = Date.parse(String(root.sent_at || ''));
+  if (!Number.isFinite(sent)) return null;
+  const before = all.some((q) => !q.deleted_at && q.status === 'accepted' && !chain.has(String(q.id)) && Date.parse(String(q.decided_at || '')) < sent);
+  return before ? new Date(sent).toISOString() : null;
+}
 /** What every agreed proposal on a deal comes to: the one-time totals added, the plans added by month and by year, and
  *  the deal's value as accepting sets it (the one-time total plus a first year of each plan, acceptedValueCents's rule,
  *  bounded the same way). `plan` is the monthly plan when there is one, else the yearly. Pure. */

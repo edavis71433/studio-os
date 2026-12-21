@@ -10,7 +10,7 @@ Deno.env.set('APPROVAL_SECRET', 'sign-secret-for-tests-0123456789abcdef');
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 const db = installFakePostgrest({});
 const outside = []; const inner = globalThis.fetch;
-globalThis.fetch = async (u, i = {}) => { const url = String(u); if (!url.includes('/rest/v1/') && !url.includes('/auth/v1/')) { outside.push(url); return new Response('{}', { status: 200 }); } return inner(u, i); };
+globalThis.fetch = async (u, i = {}) => { const url = String(u); if (url.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200 }); if (!url.includes('/rest/v1/') && !url.includes('/auth/v1/')) { outside.push(url); return new Response('{}', { status: 200 }); } return inner(u, i); };
 const SALES = await import('../../supabase/functions/presence/routes/sales.ts');
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
@@ -42,6 +42,28 @@ world([prop(P1, 'accepted', 90000), prop(P2, 'sent', 5000)]);
 { const real = globalThis.fetch; globalThis.fetch = async (u, i = {}) => (String(u).includes('status=eq.accepted&deleted_at=is.null&id=neq.') ? new Response('{"message":"boom"}', { status: 500 }) : real(u, i));
   const r = await accept(P2); globalThis.fetch = real;
   ok('the other proposals can’t be read: the accept stands and the value is left as it was', r.status === 200 && value() === 120000, String(value())); }
+// the client's page for the extra (its own link): the first job's agreement and paid deposit are never asked again
+{ const CON1 = id('e', 1), CON2 = id('e', 2), DEP1 = id('f', 1);
+  const view = async (p) => { const token = await SALES.signSalesToken({ t: 'flow', id: DEAL, site_id: SITE, exp: now() + 3600, ...(p ? { p } : {}) }, secret);
+    const r = await SALES.handleSalesPublicView(new Request('https://fn.test/functions/v1/presence/sales/view', { method: 'GET' }), token, {}); return { status: r.status, body: await r.json().catch(() => null) }; };
+  const con = (cid, sentAt, over = {}) => ({ id: cid, site_id: SITE, deal_id: DEAL, proposal_id: null, title: 'Service agreement', body: 'Terms', content_hash: 'h', status: 'sent', signed_at: null, signer_name: '', signer_email: '', sent_at: sentAt, created_at: sentAt, deleted_at: null, ...over });
+  const flowWorld = (cons) => { world([{ ...prop(P1, 'accepted', 60000, { recurring: { label: 'Care', cents: 2500, every: 'month' } }), sent_at: '2026-11-20T18:00:00Z', decided_at: '2026-11-21T18:00:00Z' }, { ...prop(P2, 'sent', 5000), sent_at: '2026-11-25T18:00:00Z', decided_at: null, created_at: '2026-11-25T17:00:00Z' }]);
+    db.tables.presence_contracts.push(...cons);
+    db.tables.presence_invoices.push({ id: DEP1, site_id: SITE, deal_id: DEAL, purpose: 'deposit', status: 'paid', amount_cents: 30000, stripe_url: 'https://pay.example/dep', paid_at: '2026-11-22T18:00:00Z', processing_since: null, created_at: '2026-11-21T19:00:00Z', deleted_at: null }); };
+  flowWorld([con(CON1, '2026-11-21T19:00:00Z')]);
+  let v = await view(P2);
+  ok('the extra’s page asks no deposit: the $300 one was paid, for the first job', v.status === 200 && v.body.data.proposal?.id === P2 && v.body.data.deposit === null && v.body.data.extra === true, JSON.stringify(v.body?.data?.deposit));
+  ok('…and opens no agreement: the one out to sign is the first job’s', v.body.data.contract === null, JSON.stringify(v.body.data.contract?.id));
+  await accept(P2);
+  v = await view(P2);
+  ok('once accepted, its page still never lands on the first agreement', v.body.data.proposal?.status === 'accepted' && v.body.data.contract === null && v.body.data.extra === true, JSON.stringify(v.body.data.contract?.id));
+  v = await view(P1);
+  ok('the first proposal’s own link is as it was: its agreement and its paid deposit', v.body.data.contract?.id === CON1 && v.body.data.deposit?.status === 'paid' && v.body.data.extra === false, JSON.stringify(v.body.data));
+  v = await view(null);
+  ok('the deal’s own link, in the agreement’s email, still opens the first agreement to sign', v.body.data.contract?.id === CON1 && !v.body.data.extra, JSON.stringify(v.body.data.contract));
+  flowWorld([con(CON1, '2026-11-21T19:00:00Z'), con(CON2, '2026-11-25T18:00:01Z')]);
+  v = await view(P2);
+  ok('an extra with an agreement of its own, sent with it, opens that one', v.body.data.contract?.id === CON2 && v.body.data.extra === true, JSON.stringify(v.body.data.contract?.id)); }
 ok('nothing was sent anywhere outside but the studio’s own notice email, if any', outside.every((u) => u.includes('api.resend.com')), outside.join(' | '));
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
