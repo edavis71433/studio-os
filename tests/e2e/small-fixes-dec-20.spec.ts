@@ -6,6 +6,7 @@ import { pinClock } from './helpers/clock';
 // The small fixes of Dec 20 2026, the pages' halves (builder item 818's eight are small-slips-818.spec.ts):
 //   sales 324    a customer whose website is in the Trash, or who was deleted, opens on their own page
 //   builder 652  Sites and Home say a watched site is down, as Health does
+//   sales 326    a deal's payment plan has a total, filled with the accepted price, that the owner can change
 // The server's halves are client_record_test, small_slips_818_test and one_truth_live_458_459_test.
 // Every name is made up. The clock is pinned to Sunday Dec 20 2026.
 test.beforeEach(async ({ page }) => { await pinClock(page, '2026-12-20T18:00:00Z'); });
@@ -134,7 +135,58 @@ test.describe('builder 652: a watched site that is down says so', () => {
   });
 });
 
+// ── sales 326 ──
+const DEAL = 'dddddddd-3260-4111-8111-dddddddddddd';
+const dealApi = (deal: Record<string, unknown>, proposals: unknown[], more: Record<string, unknown> = {}) => ({
+  '/portal/context': STUDIO(),
+  [`/sales/deals/${DEAL}`]: { data: { deal: { id: DEAL, title: 'Corner Café site', stage: 'qualified', expected_value_cents: null, contact_id: 'c1', converted_client_id: null, next_step: null, next_step_at: null, notes: '', retainer: null, ...deal },
+    contact: { id: 'c1', name: 'Sam Lee', email: 'sam@example.com', phone: '', company: 'Corner Café', notes: '' }, proposals, contracts: [], events: [], timeline: [], invoices: [], last_contacted_at: null } },
+  [`/sales/deals/${DEAL}/tasks`]: { data: [] }, '/sales/services': { data: [] }, '/sales/templates': { data: [] }, '/identity': { data: { business_name: 'Bright Studio' } }, ...more,
+});
+const ACCEPTED = { id: 'p1', title: 'Café site', status: 'accepted', version: 1, line_items: [{ label: 'Build', qty: 1, unit_cents: 240000 }], subtotal_cents: 240000, decided_at: '2026-12-10T00:00:00Z' };
+async function planForm(page: Page, deal: Record<string, unknown>, proposals: unknown[], more: Record<string, unknown> = {}) {
+  await installApp(page, { api: dealApi(deal, proposals, more) as never });
+  await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+  await page.locator('#setupPlan').click();
+  return page.getByRole('spinbutton', { name: 'Total to schedule' });
+}
+test.describe('sales 326: a payment plan’s total is the owner’s to change', () => {
+  test('it is filled with the price they accepted; changed, the parts split the new one and that is what is made', async ({ page }) => {
+    const sent: Array<Record<string, unknown>> = [];
+    const total = await planForm(page, { expected_value_cents: 999900 }, [ACCEPTED], { [`POST /sales/deals/${DEAL}/schedule`]: (b: Record<string, unknown>) => { sent.push(b); return { data: { stages: [], emailed: false, linked: false } }; } });
+    await expect(total).toHaveValue('2400');
+    await expect(page.locator('#pl-total-why')).toHaveText('From the proposal they accepted.');
+    await expect(page.locator('#pl-preview')).toContainText('$2,400 / $2,400');
+    await total.fill('1000');
+    await expect(page.locator('#pl-total-why')).toHaveText('They accepted $2,400.');
+    await expect(page.locator('#pl-preview')).toContainText('$1,000 / $1,000');
+    await expect(page.locator('#pl-preview')).toContainText('$500');
+    await page.locator('#pl-first').uncheck();
+    await page.locator('#pl-create').click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].total_cents).toBe(100000);
+    expect((sent[0].stages as Array<{ amount_cents: number }>).map((x) => x.amount_cents)).toEqual([50000, 50000]);
+    expect(sent[0].send_first).toBe(false);
+  });
+
+  test('no proposal: the deal’s value; neither: it is typed here, and nothing is made until it is', async ({ page }) => {
+    await expect(await planForm(page, { expected_value_cents: 124950 }, [])).toHaveValue('1249.50');
+    await expect(page.locator('#pl-total-why')).toHaveText('From the deal’s value.');
+    const total = await planForm(page, {}, []);
+    await expect(total).toHaveValue('');
+    await expect(page.locator('#pl-preview')).toHaveText('Type the total to split.');
+    await page.locator('#pl-create').click();
+    await expect(page.locator('.dds-toast').last()).toContainText('Type the total first.');
+    await expect(total).toBeFocused();
+    await total.fill('300');
+    await page.getByRole('radio', { name: 'Installments' }).check();
+    await expect(page.locator('#pl-preview')).toContainText('Payment 3 of 3');
+    await expect(page.locator('#pl-preview')).toContainText('$300 / $300');
+  });
+});
+
 for (const scheme of ['light', 'dark'] as const) test.describe(`axe, ${scheme}`, () => {
   test.use({ colorScheme: scheme });
   test('a watched site that is down, on Sites', async ({ page }) => { await sites(page); await expect(page.locator('.scard')).toHaveCount(2); expect(await violations(page, `.scard[data-site="${DOWN}"]`)).toEqual([]); });
+  test('the payment plan’s total', async ({ page }) => { await planForm(page, {}, [ACCEPTED]); expect((await violations(page, '#invForm')).filter((v) => v.nodes.some((n) => n.html.includes('pl-total')))).toEqual([]); });
 });
