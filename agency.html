@@ -1086,7 +1086,7 @@ async function load(soft){
       if(row){row.client_id=c.client_id;row.email=c.email||row.email||null;row.open_support=Number(c.open_support||0);row.project_count=Number(c.project_count||0);if(c.status&&c.status!=='active')row.customer_status=c.status;return;}
       if(!c.client_id)return;
       // an archived client lives under Archived only — never back in All as a bridge-only row (with no ⋯, so no Restore)
-      if(c.customer_site_id&&archIds.has(c.customer_site_id))return;
+      if([c.customer_site_id,c.trashed_site_id].some(x=>x&&archIds.has(x)))return;   // sales item 324: nor one whose website is in the Trash
       CLIENTS.push({site_id:c.customer_site_id||('client:'+c.client_id),client_id:c.client_id,name:c.name||c.email||'Customer',email:c.email||null,edition:c.customer_site_id?'presence':'—',status:c.status||'active',
         attention:0,leads_waiting:0,search_issues:0,billing_issue:false,domain:null,domain_registrar:null,domain_expires_at:null,open_support:Number(c.open_support||0),project_count:Number(c.project_count||0),bridge_only:true});
     });

@@ -1147,7 +1147,7 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     const tq = am ? await svc(`presence_agency_clients?site_id=in.(${ids})&agency_id=eq.${am.agency_id}&status=eq.trashed&select=site_id&limit=1000`).catch(() => null) : null;
     const trashed = new Set(tq && tq.ok ? rows(tq).map((l: any) => String(l.site_id || '')) : []);
     for (const row of byCustomer.values()) {
-      if (trashed.has(String(row.customer_site_id || ''))) { row.customer_site_id = null; row.site_words = 'In the Trash'; continue; }
+      if (trashed.has(String(row.customer_site_id || ''))) { row.trashed_site_id = row.customer_site_id; row.customer_site_id = null; row.site_words = 'In the Trash'; continue; }   // Home leaves such a customer off its list, by this id
       const s: any = siteById.get(String(row.customer_site_id || ''));
       const couldBe = !!s && s.edition === 'monitor' && !String(s.custom_domain || '').trim();
       if (!s || (couldBe && (!poRead || portalOnly.has(String(s.id))))) continue;

@@ -109,10 +109,12 @@ const eq = (n, got, want) => ok(n, JSON.stringify(got) === JSON.stringify(want),
     presence_support_messages: [], presence_project_messages: [], presence_deal_events: [], presence_person_events: [], presence_relationship_notes: [], presence_sales_templates: [], presence_entitlements: [], presence_invoices: [],
   });
   const site = { id: S, client_id: CLIENT, status: 'live', edition: 'presence' }, owner = { kind: 'client', userId: U, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' };
+  const rows = async () => (await (await DELIVERY.handleStudioCustomers(new Request('https://fn.test/functions/v1/presence/studio/customers'), 'jwt-owner', site, owner, {})).json()).data;
   const roster = async () => (await (await DELIVERY.handleStudioCustomers(new Request('https://fn.test/functions/v1/presence/studio/customers'), 'jwt-owner', site, owner, {})).json()).data.map((c) => [c.name, c.customer_site_id, c.site_words]);
   const found = async (q) => { const r = await CRM.handleCrmSearch(new Request(`https://fn.test/functions/v1/presence/crm/search?q=${q}`), 'jwt-owner', site, owner, {}); return ((await r.json()).data.results || []).filter((x) => x.kind === 'customer').map((x) => x.href); };
   world('trashed');
   eq('Customers: one whose website is in the Trash has none to open, and says where it is; the others are as before', (await roster()).sort(), [['Harbor Labs', null, 'In the Trash'], ['Quill Books', QSITE, 'Live']]);
+  eq('…and which website that was, so Home leaves them off its list as before', (await rows()).map((c) => [c.name, c.trashed_site_id || null]).sort(), [['Harbor Labs', HSITE], ['Quill Books', null]]);
   eq('Search opens them by their own page', [await found('harbor'), await found('quill')], [[`/crm.html?client_id=${HARBOR}`], [`/crm.html?client=${QSITE}`]]);
   world('active');
   eq('out of the Trash: as every other customer', [(await roster()).find((c) => c[0] === 'Harbor Labs'), await found('harbor')], [['Harbor Labs', HSITE, 'Live'], [`/crm.html?client=${HSITE}`]]);

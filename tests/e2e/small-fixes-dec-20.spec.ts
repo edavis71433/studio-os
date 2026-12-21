@@ -93,6 +93,15 @@ test.describe('sales 324: a customer whose website can’t be opened opens on th
   });
 });
 
+test('sales 324: Home’s client list leaves out a customer whose website is in the Trash, as it did', async ({ page }) => {
+  const row = { site_id: 's-quill', name: 'Quill Books', edition: 'presence', status: 'live', last_published_at: '2026-12-01T00:00:00Z', attention: 0, leads_waiting: 0, search_issues: 0, billing_issue: false, tags: [], state: 'live', state_words: 'Live' };
+  await installApp(page, { api: { '/portal/context': STUDIO(), '/agency/portfolio': { data: [row], archived_site_ids: [TRASHED] }, '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {} } },
+    '/studio/customers': { data: [{ client_id: CUSTOMER, name: 'Harbor Labs', email: '', status: 'active', customer_site_id: null, trashed_site_id: TRASHED, site_words: 'In the Trash', open_support: 0, project_count: 1 }, { client_id: 'c-quill', name: 'Quill Books', email: '', status: 'active', customer_site_id: 's-quill', open_support: 0, project_count: 1 }] } } as never });
+  await page.goto('/agency.html');
+  await expect(page.getByText('Quill Books').locator('visible=true').first()).toBeVisible();
+  await expect(page.getByText('Harbor Labs')).toHaveCount(0);
+});
+
 // ── builder 652 ──
 const site = (over: Record<string, unknown>) => ({
   site_id: '', name: '', edition: 'monitor', state: 'elsewhere', state_words: 'Hosted elsewhere', address: '', domain: null, domain_registrar: null, domain_expires_at: null,
