@@ -223,6 +223,39 @@ test.describe('811: the invoice form’s late fee tick', () => {
   });
 });
 
+// ── sales item 234 (Dec 21 live check): on the record, the box beside Qty is the price each, and Qty multiplies it ──
+test.describe('234: a line is its quantity times its price each', () => {
+  test('a new invoice of 0.75 at $100 bills $75 (it billed $100)', async ({ page }) => {
+    const posted: Array<Record<string, unknown>> = [];
+    await installApp(page, { api: recordApi() as never });
+    await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/invoice`, (route) => { posted.push(route.request().postDataJSON()); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'inv-new', status: 'open', amount_cents: 7500 }, emailed: false }) }); });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+    await expect(page.locator('#bf-lines .dl-a').first()).toHaveAttribute('aria-label', 'Price each');
+    await page.locator('#bf-lines .dl-q').first().fill('0.75');
+    await page.locator('#bf-lines .dl-a').first().fill('100');
+    await expect(page.locator('#bf-total')).toHaveText('$75');
+    await page.locator('#bf-go').click();
+    await expect.poll(() => posted.length).toBe(1);
+    expect(posted[0].amount_cents).toBe(7500);
+  });
+  test('Change on an invoice: Qty 3 at $100 saves $300 (Qty was ignored)', async ({ page }) => {
+    const INV = 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee';
+    const patched: Array<Record<string, unknown>> = [];
+    const inv = { id: INV, deal_id: DEAL, number: 12, title: 'Logo refresh', description: '', amount_cents: 10000, currency: 'usd', status: 'open', purpose: 'service', due_date: '2026-12-31', stripe_url: null, first_sent_at: null, link_gen: 0, lines: null, payment_for: null, recurring_id: null, late_fee_cents: 0, created_at: '2026-12-18T18:00:00Z' };
+    await installApp(page, { api: recordApi({ invoices: [inv] }) as never });
+    await page.route(`**/functions/v1/presence/sales/invoices/${INV}**`, (route) => { if (route.request().method() !== 'PATCH') return route.fallback(); patched.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...inv, amount_cents: 30000 } }) }); });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator(`[data-edit-inv="${INV}"]`).first().click();
+    await expect(page.locator('#ef-lines .dl-a').first()).toHaveValue('100.00');
+    await page.locator('#ef-lines .dl-q').first().fill('3');
+    await expect(page.locator('#ef-total')).toHaveText('$300');
+    await page.locator('#ef-go').click();
+    await expect.poll(() => patched.length).toBe(1);
+    expect(patched[0].amount_cents).toBe(30000);
+  });
+});
+
 // ── the changed views in dark mode, with axe ──
 test.describe('round ten money: dark mode', () => {
   test.use({ colorScheme: 'dark' });
