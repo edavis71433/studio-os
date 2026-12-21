@@ -37,7 +37,7 @@ ok('…and a rollback doesn\'t wait for it', !/isolation/.test(ROLLBACK));
 ok('there is no staging job (item 112: GitHub never had the staging project\'s ref, and it runs only the watchdog)', !JOBS['deploy-staging'] && !DEPLOY.includes('SUPABASE_PROJECT_REF_STAGING') && !ROLLBACK.includes('SUPABASE_PROJECT_REF_STAGING'));
 ok('a deploy only starts by hand', /^on:\n {2}workflow_dispatch:/m.test(DEPLOY) && !/^ {2}push:/m.test(DEPLOY.slice(0, DEPLOY.indexOf('\njobs:'))));
 ok('the browser gate runs for every production deploy', /^ {4}if: github\.event_name == 'workflow_dispatch'$/m.test(JOBS['browser-gate'] || '') && /^ {4}if: github\.event_name == 'workflow_dispatch'$/m.test(JOBS['deploy-production'] || ''));
-ok('the browser gate may read checks and Actions runs, and nothing else', /^ {4}permissions:\n {6}checks: read\n {6}actions: read\n(?! {6})/m.test(JOBS['browser-gate'] || ''));
+ok('the browser gate may read checks, Actions runs and the commit, and change nothing', /^ {4}permissions:\n {6}checks: read\n {6}actions: read\n {6}contents: read\n(?! {6})/m.test(JOBS['browser-gate'] || ''));
 ok('nothing can pass on its own failure', !DEPLOY.includes('continue-on-error') && !ROLLBACK.includes('continue-on-error'));
 // A typed input pasted into a script runs as part of it.
 for (const [name, wf] of [['deploy.yml', DEPLOY], ['rollback.yml', ROLLBACK]]) {
@@ -61,7 +61,10 @@ const dir = await Deno.makeTempDir({ prefix: 'deploy-gate-test-' });
 await Deno.writeTextFile(`${dir}/gate.sh`, GATE || 'exit 9');
 // Each call answers with the next line of the script below (the last line repeats);
 // "FAIL" makes the call fail, the way a network error would. Every call is logged.
+// Builder item 767's questions (has a run passed on these files?) are answered "no such run" here, apart from
+// the log: its own cases are further down, against GitHub's answers as they come.
 await Deno.writeTextFile(`${dir}/gh`, `#!/bin/bash
+case "$2" in */git/commits/*) echo 0123456789012345678901234567890123456789; exit 0 ;; */actions/artifacts\\?*|*/actions/runs/*) exit 0 ;; esac
 echo "$*" >> "${dir}/calls"
 n=$(( $(cat "${dir}/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "${dir}/n"
 line=$(sed -n "\${n}p" "${dir}/answers"); [ -z "$line" ] && line=$(tail -n 1 "${dir}/answers")
@@ -126,7 +129,8 @@ const forever = await gate(['in_progress '], { WAIT_MINUTES: '0' });
 ok('a browser check that never finishes stops the deploy in the end', forever.code === 1 && forever.log.includes("hadn't passed after 0 minutes"));
 
 // The filter the step hands to gh, run by jq on made-up answers.
-const FILTER = GATE?.match(/--jq '([^']+)'/)?.[1];
+const FILTERS = [...(GATE || '').matchAll(/--jq '([^']+)'/g)].map((m) => m[1]);
+const FILTER = FILTERS.find((f) => f.includes('select(.name == "browser")'));
 const jq = async (body) => {
   const p = new Deno.Command('jq', { args: ['-r', FILTER || '.'], stdin: 'piped', stdout: 'piped', stderr: 'piped' }).spawn();
   const w = p.stdin.getWriter(); await w.write(new TextEncoder().encode(JSON.stringify(body))); await w.close();
@@ -142,7 +146,7 @@ if (hasJq && FILTER) {
   ok('the filter reads a running check', await jq({ check_runs: [run({ status: 'in_progress', conclusion: null })] }) === 'in_progress ');
   ok('the filter says nothing when there is no check', await jq({ check_runs: [] }) === '');
   // builder item 640: the second filter says whether this commit's browser run waits its turn or was replaced
-  const TURN = [...(GATE || '').matchAll(/--jq '([^']+)'/g)][1]?.[1];
+  const TURN = FILTERS.find((f) => f.includes('.workflow_runs[]'));
   const jqTurn = async (body) => {
     const p = new Deno.Command('jq', { args: ['-r', TURN || '.'], stdin: 'piped', stdout: 'piped', stderr: 'piped' }).spawn();
     const w = p.stdin.getWriter(); await w.write(new TextEncoder().encode(JSON.stringify(body))); await w.close();
@@ -161,12 +165,105 @@ if (hasJq && FILTER) {
   ok('a device job running means the check is under way', await jq({ check_runs: [run({ name: 'scope' }), run({ name: 'browser on tablet', status: 'in_progress', conclusion: null })] }) === 'devices');
   ok('a finished device job, before the browser job starts, still means under way', await jq({ check_runs: [run({ name: 'browser on mobile' })] }) === 'devices');
   ok('once the browser job exists, it decides, whatever the devices say', await jq({ check_runs: [run({ name: 'browser on mobile', conclusion: 'failure' }), run({ status: 'in_progress', conclusion: null })] }) === 'in_progress ');
+  // builder item 767: a part that has already ended badly is said, so a run elsewhere can't stand in for this one
+  for (const end of ['failure', 'cancelled', 'timed_out']) ok(`a device job that ended ${end}, before the browser job starts, is a check that is failing`, await jq({ check_runs: [run({ name: 'browser on mobile (2 of 5)', conclusion: end }), run({ name: 'browser on tablet (1 of 1)', status: 'in_progress', conclusion: null })] }) === 'devices failing');
   ok('a device job from another app doesn\'t count', await jq({ check_runs: [run({ name: 'browser on tablet', app: { slug: 'someone-else' } })] }) === '');
   // Builder item 419: each device runs in parts, one machine each ("browser on mobile (2 of 3)").
   ok('a part of a device running means the check is under way', await jq({ check_runs: [run({ name: 'scope' }), run({ name: 'browser on mobile (2 of 3)', status: 'in_progress', conclusion: null })] }) === 'devices');
   ok('…and once the browser job exists it decides, whatever any part says', await jq({ check_runs: [run({ name: 'browser on tablet (3 of 3)', conclusion: 'failure' }), run({ name: 'browser on mobile (1 of 3)' }), run({ conclusion: 'failure' })] }) === 'completed failure');
 }
 await Deno.remove(dir, { recursive: true });
+
+// ── Builder item 767: the same files have passed already ──────────────────────
+// A squash merge onto the main its pull request was tested with has the very files that pull request
+// passed on, and the release waited 15 to 35 minutes for main's own run of them again. e2e.yml writes
+// down the git tree a full run passed on, in a small artifact's name; the gate counts a run that has
+// this commit's tree, is complete and successful, is e2e.yml's own and isn't a fork's. Anything else,
+// and any question GitHub doesn't answer, waits for the commit's own run as before. Here the real step
+// runs against GitHub's answers as they come (JSON), read by the real jq with the step's own filters.
+if (hasJq) {
+  const sdir = await Deno.makeTempDir({ prefix: 'same-files-test-' });
+  const TREE = 'a1b2c3d4'.repeat(5), OTHER = 'f'.repeat(40), REPO = 'owner/repo', FORK = 'someone/repo';
+  await Deno.writeTextFile(`${sdir}/gate.sh`, GATE || 'exit 9');
+  // The stand-in gh: `gh api <path> --jq <filter>`. Each path has a queue of answers (the last repeats);
+  // "FAIL" is a call that fails. The artifacts call gives only the artifacts of the name asked for, as GitHub does.
+  await Deno.writeTextFile(`${sdir}/gh.mjs`, `
+    const dir = ${JSON.stringify(sdir)}, [, path, , filter] = Deno.args;
+    Deno.writeTextFileSync(dir + '/calls', path + '\\n', { append: true });
+    const world = JSON.parse(Deno.readTextFileSync(dir + '/world.json'));
+    const key = path.includes('/check-runs') ? 'checks' : path.includes('/git/commits/') ? 'commit' : path.includes('/actions/artifacts') ? 'artifacts' : path.includes('/actions/workflows/') ? 'turn' : 'run:' + path.split('/').pop();
+    const n = Deno.readTextFileSync(dir + '/calls').split('\\n').filter((l) => l === path).length;
+    const q = world[key] || ['FAIL']; let a = q[Math.min(n, q.length) - 1];
+    if (a === 'FAIL') Deno.exit(1);
+    if (key === 'artifacts') { const name = new URL('http://x/' + path).searchParams.get('name'); a = { artifacts: a.artifacts.filter((x) => x.name === name) }; }
+    const p = new Deno.Command('jq', { args: ['-r', filter], stdin: 'piped', stdout: 'piped', stderr: 'piped' }).spawn();
+    const w = p.stdin.getWriter(); await w.write(new TextEncoder().encode(JSON.stringify(a))); await w.close();
+    const r = await p.output(); if (r.code) { console.error(new TextDecoder().decode(r.stderr)); Deno.exit(1); }
+    await Deno.stdout.write(r.stdout);
+  `);
+  await Deno.writeTextFile(`${sdir}/gh`, `#!/bin/bash\nexec "${Deno.execPath()}" run --quiet --allow-read="${sdir}" --allow-write="${sdir}" --allow-run=jq "${sdir}/gh.mjs" "$@"\n`);
+  await Deno.chmod(`${sdir}/gh`, 0o755);
+  const check = (name, status, conclusion = null) => ({ name, status, conclusion, app: { slug: 'github-actions' }, started_at: '2026-12-21T10:00:00Z' });
+  const running = { check_runs: [check('scope', 'completed', 'success'), check('browser on mobile (1 of 5)', 'in_progress'), check('browser on desktop-chromium (1 of 3)', 'completed', 'success')] };
+  const own = (conclusion) => ({ check_runs: [check('browser', 'completed', conclusion)] });
+  const art = (id, over = {}) => ({ name: `browser-passed-${TREE}`, expired: false, workflow_run: { id, repository_id: 1, head_repository_id: 1 }, ...over });
+  const run = (id, over = {}) => ({ id, status: 'completed', conclusion: 'success', event: 'pull_request', path: '.github/workflows/e2e.yml', html_url: `https://github.com/${REPO}/actions/runs/${id}`, repository: { full_name: REPO }, head_repository: { full_name: REPO }, ...over });
+  const good = () => ({ checks: [running], commit: [{ tree: { sha: TREE } }], artifacts: [{ artifacts: [art(77)] }], 'run:77': [run(77)], turn: [{ workflow_runs: [] }] });
+  const same = async (over, env = {}) => {
+    await Deno.writeTextFile(`${sdir}/world.json`, JSON.stringify({ ...good(), ...over })); await Deno.writeTextFile(`${sdir}/calls`, ''); await Deno.writeTextFile(`${sdir}/summary`, '');
+    const { code, stdout } = await new Deno.Command('bash', { args: ['-e', `${sdir}/gate.sh`], stdout: 'piped', stderr: 'null', clearEnv: true,
+      env: { PATH: `${sdir}:${Deno.env.get('PATH')}`, HOME: Deno.env.get('HOME') || sdir, REPO, SHA: 'abc123', GH_TOKEN: 't', POLL_SECONDS: '0', GITHUB_STEP_SUMMARY: `${sdir}/summary`, ...env } }).output();
+    return { code, log: new TextDecoder().decode(stdout), calls: Deno.readTextFileSync(`${sdir}/calls`).split('\n').filter(Boolean), summary: Deno.readTextFileSync(`${sdir}/summary`) };
+  };
+  // waiting as before: the commit's own run decides, whichever way it ends
+  const waits = async (n, over) => {
+    const pass = await same({ ...over, checks: [running, running, own('success')] }), fails = await same({ ...over, checks: [running, running, own('failure')] });
+    ok(`${n}: waits for this commit's own run, and stops when that fails`, pass.code === 0 && pass.log.includes('passed on this commit') && !pass.log.includes('same files') && fails.code === 1 && fails.log.includes('ended failure'), `${pass.code}/${fails.code}`);
+    return pass;
+  };
+  const ONE_LOOK = { WAIT_MINUTES: '0' };   // gives up after its first look, so a gate that waits here fails instead of waiting on
+  let r = await same({}, ONE_LOOK);
+  ok('the same files passed in a pull request\'s run: the release goes on without waiting', r.code === 0 && r.calls.filter((c) => c.includes('/check-runs')).length === 1, r.log.trim());
+  ok('…it says so, and which run, in the log and on the release\'s summary', r.log.includes('The browser check already passed on these same files') && r.log.includes(`https://github.com/${REPO}/actions/runs/77`) && r.summary.includes('/actions/runs/77'), r.summary);
+  ok('…it asked for this commit\'s own tree', r.calls.some((c) => c === `repos/${REPO}/git/commits/abc123`) && r.calls.some((c) => c.includes(`/actions/artifacts?name=browser-passed-${TREE}&`)));
+  r = await same({ checks: [{ check_runs: [] }] }, ONE_LOOK);
+  ok('…before main\'s own run has even started, too', r.code === 0 && r.log.includes('same files'));
+  await waits('another tree (main had moved on, so the merge has other files)', { commit: [{ tree: { sha: OTHER } }] });
+  await waits('no run has written these files down', { artifacts: [{ artifacts: [] }] });
+  await waits('its record has expired', { artifacts: [{ artifacts: [art(77, { expired: true })] }] });
+  for (const [status, conclusion] of [['in_progress', null], ['queued', null], ['in_progress', 'success'], ['completed', 'failure'], ['completed', 'cancelled'], ['completed', 'timed_out'], ['completed', 'skipped'], ['completed', 'neutral'], ['completed', 'action_required'], ['completed', null]])
+    await waits(`that run is ${status}${conclusion ? `, ${conclusion}` : ''}`, { 'run:77': [run(77, { status, conclusion })] });
+  await waits('a fork\'s run', { artifacts: [{ artifacts: [art(77, { workflow_run: { id: 77, repository_id: 1, head_repository_id: 2 } })] }] });
+  await waits('a fork\'s run, by the run itself', { 'run:77': [run(77, { head_repository: { full_name: FORK } })] });
+  await waits('another workflow\'s run', { 'run:77': [run(77, { path: '.github/workflows/ci.yml' })] });
+  for (const [n, key] of [['the commit', 'commit'], ['the records', 'artifacts'], ['that run', 'run:77']]) await waits(`GitHub doesn't answer about ${n}`, { [key]: ['FAIL'] });
+  await waits('GitHub answers something that isn\'t a tree', { commit: [{ message: 'Not Found' }], artifacts: [{ artifacts: [art(77, { name: 'browser-passed-' })] }] });
+  await waits('…or a word that isn\'t one', { commit: [{ tree: { sha: 'main' } }], artifacts: [{ artifacts: [art(77, { name: 'browser-passed-main' })] }] });
+  r = await same({ commit: ['FAIL', { tree: { sha: TREE } }], checks: [running, running, own('failure')] });
+  ok('a question that failed is asked again at the next look, and a yes then counts', r.code === 0 && r.log.includes('same files') && r.calls.filter((c) => c.includes('/git/commits/')).length === 2, r.log.trim());
+  r = await same({ artifacts: [{ artifacts: [] }], checks: [running, running, running, own('success')] });
+  ok('…while a clear no is asked once', r.code === 0 && r.calls.filter((c) => c.includes('/actions/artifacts')).length === 1);
+  r = await same({ artifacts: [{ artifacts: [art(76), art(77)] }], 'run:76': [run(76, { conclusion: 'failure' })] }, ONE_LOOK);
+  ok('one failed run and one that passed, both on these files: the one that passed counts', r.code === 0 && r.log.includes('/actions/runs/77'), r.log.trim());
+  // what this commit's own run says always comes first
+  for (const end of ['failure', 'cancelled', 'timed_out']) {
+    r = await same({ checks: [own(end)] });
+    ok(`this commit's own check ended ${end}: stopped, whatever passed elsewhere`, r.code === 1 && !r.calls.some((c) => c.includes('/artifacts')), r.log.trim());
+  }
+  r = await same({ checks: [own('success')] });
+  ok('its own check passed: nothing else is asked', r.code === 0 && r.calls.length === 1 && r.log.includes('passed on this commit'));
+  const red = { check_runs: [...running.check_runs, check('browser on tablet (1 of 1)', 'completed', 'failure')] };
+  r = await same({ checks: [red, red, own('failure')] });
+  ok('a part of its own check has already failed: its verdict is waited for, and stops the release', r.code === 1 && !r.calls.some((c) => c.includes('/artifacts')) && r.log.includes('ended failure'), r.log.trim());
+  const verdict = { check_runs: [...running.check_runs, check('browser', 'in_progress')] };
+  r = await same({ checks: [verdict, own('failure')] });
+  ok('its own verdict is being given: that is waited for', r.code === 1 && !r.calls.some((c) => c.includes('/artifacts')));
+  r = await same({ checks: ['FAIL', 'FAIL', own('failure')] });
+  ok('its own checks can\'t be read: nothing is taken from elsewhere until they can', r.code === 1 && !r.calls.some((c) => c.includes('/artifacts')));
+  r = await same({ checks: [running] }, { URGENT: 'true' });
+  ok('an urgent fix asks nothing, as before', r.code === 0 && r.calls.length === 0);
+  await Deno.remove(sdir, { recursive: true });
+}
 
 // ── Builder item 420: the database changes this commit needs are on production ───
 // The real step, in a folder holding made-up migrations, with a stand-in curl that answers

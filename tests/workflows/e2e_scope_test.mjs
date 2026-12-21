@@ -60,7 +60,9 @@ async function decide(ref, env) {
     args: ['-e', `${dir}/step.sh`], cwd: work, stdout: 'piped', stderr: 'null', clearEnv: true,
     env: { PATH: Deno.env.get('PATH'), HOME: dir, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, ...env },
   }).output();
-  return { code, log: text.decode(stdout), run: Deno.readTextFileSync(output).trim(), summary: Deno.readTextFileSync(summary) };
+  const lines = Deno.readTextFileSync(output).trim().split('\n'), got = (k) => lines.find((l) => l.startsWith(`${k}=`));
+  const parts = (() => { try { return JSON.parse((got('parts') || '').slice(6)); } catch { return null; } })();   // builder item 767: the machines, and the files tested
+  return { code, log: text.decode(stdout), run: got('run') || '', parts, tree: (got('tree') || '').slice(5), outputs: lines.length, summary: Deno.readTextFileSync(summary) };
 }
 
 // Applies a change on a branch off the base commit.
@@ -85,7 +87,7 @@ const edit = (...paths) => async () => { for (const p of paths) await write(p, '
 // ── Static: the shape a required check depends on ────────────────────────────
 ok('no path filter, so a pull request always gets a `browser` result', !/^\s*paths(-ignore)?:/m.test(WORKFLOW));
 ok('no branch filter on pull requests', /^ {2}pull_request:\n {2}workflow_dispatch:/m.test(WORKFLOW));
-ok('three jobs: the decision, the devices, and the check to require', Object.keys(JOBS).join() === 'scope,devices,browser', Object.keys(JOBS).join());
+ok('four jobs: the decision, the devices, the check to require, and the record of what passed', Object.keys(JOBS).join() === 'scope,devices,browser,passed-files', Object.keys(JOBS).join());
 // GitHub names a job's check after its `name:`, or its key when there is none.
 ok('the check to require is called browser', !!JOBS.browser && !/^ {4}name:/m.test(JOBS.browser));
 // A job that is skipped reports as a pass, so the check to require must run whatever happened before it.
@@ -99,7 +101,7 @@ for (const { name } of Deno.readDirSync(new URL('.github/workflows/', ROOT))) {
   ok(`${name} has no job called browser`, !/^ {2}browser:$/m.test(other) && !/^ {4}name: browser\s*$/m.test(other));
 }
 ok('the decision has no if: of its own, which could skip it', !/^ {4}if:/m.test(JOBS.scope));
-ok('the decision hands its answer on', /^ {4}outputs:\n {6}run: \$\{\{ steps\.scope\.outputs\.run \}\}$/m.test(JOBS.scope));
+ok('the decision hands on its answer, the machines and the files tested', /^ {4}outputs:\n {6}run: \$\{\{ steps\.scope\.outputs\.run \}\}\n {6}parts: \$\{\{ steps\.scope\.outputs\.parts \}\}\n {6}tree: \$\{\{ steps\.scope\.outputs\.tree \}\}$/m.test(JOBS.scope));
 ok('the checkout reaches the first parent', /actions\/checkout@\S+(?: #[^\n]*)?\n {8}with:\n {10}fetch-depth: 2\n/.test(STEPS[0]));
 ok('the decision comes straight after the checkout, and is the last step', STEPS.length === 2 && STEPS[1].includes('id: scope'));
 ok('the devices run only on the decision\'s yes', /^ {4}needs: scope$/m.test(JOBS.devices) && /^ {4}if: needs\.scope\.outputs\.run == 'true'$/m.test(JOBS.devices));
@@ -125,15 +127,24 @@ ok('no job sets a stop rule of its own', !/^ {4}concurrency:/m.test(WORKFLOW));
 const CONFIG = Deno.readTextFileSync(new URL('playwright.config.ts', ROOT));
 const projects = [...CONFIG.matchAll(/\{ name: '([\w-]+)'/g)].map((m) => m[1]);
 // Builder item 419: each device is split into parts (Playwright's --shard), one machine each.
-const parts = [...(JOBS.devices || '').matchAll(/^ {10}- \{ project: ([\w-]+), shard: (\d+), shards: (\d+) \}$/gm)].map((m) => ({ project: m[1], shard: +m[2], shards: +m[3] }));
-const partsOf = (p) => parts.filter((x) => x.project === p);
-ok('each device in playwright.config.ts gets machines, and only those', projects.length === 3 && parts.length > 0 && parts.every((x) => projects.includes(x.project)) && projects.every((p) => partsOf(p).length > 0), parts.map((x) => `${x.project} ${x.shard}/${x.shards}`).join(', '));
-for (const p of projects) {
-  const list = partsOf(p), n = list[0]?.shards;
-  ok(`${p}: each part from 1 to ${n} once, and every part agrees how many there are`, !!n && list.length === n && list.every((x) => x.shards === n) && list.map((x) => x.shard).sort((a, b) => a - b).join() === Array.from({ length: n }, (_, i) => i + 1).join(), list.map((x) => `${x.shard}/${x.shards}`).join(', '));
+// Builder item 767: the decision hands out the machines, so the tablet's one part on a pull request
+// and on main starts one machine, not three (two of them ran nothing for 40 seconds).
+ok('the machines are the ones the decision hands out', /^ {8}include: \$\{\{ fromJSON\(needs\.scope\.outputs\.parts\) \}\}$/m.test(JOBS.devices || ''));
+const madeOf = {};
+for (const EVENT of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) madeOf[EVENT] = (await decide('main', { EVENT, BEFORE: BASE })).parts || [];
+const partsOf = (p, event) => madeOf[event].filter((x) => x.project === p);
+for (const event of Object.keys(madeOf)) {
+  ok(`${event}: each device in playwright.config.ts gets machines, and only those`, projects.length === 3 && madeOf[event].length > 0 && madeOf[event].every((x) => projects.includes(x.project)) && projects.every((p) => partsOf(p, event).length > 0), madeOf[event].map((x) => `${x.project} ${x.shard}/${x.shards}`).join(', '));
+  for (const p of projects) {
+    const list = partsOf(p, event), n = list[0]?.shards;
+    ok(`${event}, ${p}: each part from 1 to ${n} once, and every part agrees how many there are`, !!n && list.length === n && list.every((x) => x.shards === n) && list.map((x) => x.shard).sort((a, b) => a - b).join() === Array.from({ length: n }, (_, i) => i + 1).join(), list.map((x) => `${x.shard}/${x.shards}`).join(', '));
+  }
+  // the Nov 30 speed test: the phone's three parts took 20 to 29 minutes and the desktop's 12 and 20
+  ok(`${event}: the phone in five parts and the desktop in three (item 419, the Nov 30 speed test)`, partsOf('desktop-chromium', event).length === 3 && partsOf('mobile', event).length === 5);
+  ok(`${event}: the longest parts come first, so they start first when machines are busy`, madeOf[event][0]?.project === 'mobile' && madeOf[event].at(-1)?.project === 'tablet');
 }
-// the Nov 30 speed test: the phone's three parts took 20 to 29 minutes and the desktop's 12 and 20
-ok('the phone in five parts, the desktop and the tablet in three (item 419, the Nov 30 speed test)', partsOf('desktop-chromium').length === 3 && partsOf('mobile').length === 5 && partsOf('tablet').length === 3);
+ok('the tablet is one part on a pull request and on main, where it runs its touch and layout tests alone (item 767)', partsOf('tablet', 'pull_request').length === 1 && partsOf('tablet', 'push').length === 1);
+ok('…and three in the nightly run and a run by hand, where it runs in full', partsOf('tablet', 'schedule').length === 3 && partsOf('tablet', 'workflow_dispatch').length === 3);
 // Four workers were measured slower than two on the phone's WebKit, and timed out a test (item 419).
 ok('each machine runs two workers, the number measured fastest', /^ {2}workers: process\.env\.CI \? 2 : undefined,$/m.test(CONFIG));
 // Two parts uploading under one name make the second upload fail, and that part with it.
@@ -164,17 +175,12 @@ async function device(PROJECT, EVENT, SHARD = '1/3') {
   return { code, ran: new TextDecoder().decode(stdout).trim() };
 }
 ok('the step hands each machine its part', JOBS.devices?.includes('SHARD: ${{ matrix.shard }}/${{ matrix.shards }}'));
-// the Nov 30 speed test: on a pull request and on main the tablet's touch and layout tests (about
-// 6 minutes) all run in its first part, and the other two stop at once with an empty result
-const tabletPr = await device('tablet', 'pull_request', '1/3');
-ok('on a pull request the tablet runs all its touch and layout tests in its first part', tabletPr.code === 0 && tabletPr.ran === 'playwright test --project=tablet --grep @touch|@layout', tabletPr.ran);
-const tabletPrRest = await device('tablet', 'pull_request', '2/3');
-ok('…and its other parts run nothing and pass', tabletPrRest.code === 0 && !tabletPrRest.ran.includes('playwright'), tabletPrRest.ran);
-// Builder item 419: main's release waits for the tablet's touch and layout tests; the rest runs nightly.
-const tabletMain = await device('tablet', 'push', '1/3');
-ok('on main the tablet runs the touch and layout tests too', tabletMain.code === 0 && tabletMain.ran === 'playwright test --project=tablet --grep @touch|@layout', tabletMain.ran);
-const tabletMainRest = await device('tablet', 'push', '3/3');
-ok('…in its first part only', tabletMainRest.code === 0 && !tabletMainRest.ran.includes('playwright'), tabletMainRest.ran);
+// on a pull request and on main the tablet's touch and layout tests (about 6 minutes) are its one part
+for (const event of ['pull_request', 'push']) {   // item 419: main's release waits for these; the rest runs nightly
+  const t = await device('tablet', event, '1/1');
+  ok(`on ${event === 'push' ? 'main' : 'a pull request'} the tablet runs all its touch and layout tests in its one part`, t.code === 0 && t.ran === 'playwright test --project=tablet --grep @touch|@layout', t.ran);
+}
+ok('no machine is started to run nothing (item 767)', !/"suites":\[\]/.test(JOBS.devices || ''));
 for (const [p, e, part] of [['tablet', 'schedule', '1/3'], ['tablet', 'workflow_dispatch', '2/3'], ['desktop-chromium', 'pull_request', '1/3'], ['desktop-chromium', 'schedule', '3/3'], ['mobile', 'pull_request', '5/5'], ['mobile', 'push', '1/5']]) {
   const r = await device(p, e, part);
   ok(`${p} on ${e} runs everything in part ${part}`, r.code === 0 && r.ran === `playwright test --project=${p} --shard=${part}`, r.ran);
@@ -212,6 +218,34 @@ for (const [s, r, d, why] of [
   ok(`${why}: browser fails`, v.code === 1 && v.log.includes('::error title=Browser check::'));
 }
 
+// ── Builder item 767: which files a full run passed on ─────────────────────────
+// A release counts a run that passed on its very files (deploy.yml's browser gate, tests/workflows/deploy_gate_test.mjs).
+// GitHub deletes a pull request's trial merge once it's merged, so the run writes down the git tree it tested.
+const RECORD = JOBS['passed-files'] || '';
+ok('the record is made after the verdict, and only when the suite ran', /^ {4}needs: \[scope, browser\]$/m.test(RECORD) && /^ {4}if: needs\.scope\.outputs\.run == 'true'$/m.test(RECORD));
+ok('…so a failed verdict, a skipped suite or a cancelled run writes nothing (no always(), no !cancelled())', !/always\(\)|cancelled\(\)|failure\(\)/.test(RECORD) && !/^ {8}if:/m.test(RECORD));
+ok('…its name is browser-passed- and the tree the decision named', /^ {10}name: browser-passed-\$\{\{ needs\.scope\.outputs\.tree \}\}$/m.test(RECORD));
+ok('…it goes after 7 days, so an old green never stands in for today', /^ {10}retention-days: 7$/m.test(RECORD));
+ok('…and the release\'s gate looks for that very name', Deno.readTextFileSync(new URL('.github/workflows/deploy.yml', ROOT)).includes('/actions/artifacts?name=browser-passed-$tree&'));
+const NAME_TREE = script('- name: Name the files that passed');
+await Deno.writeTextFile(`${bin}/tree.sh`, NAME_TREE || 'exit 9');
+const nameTree = async (TREE) => (await new Deno.Command('bash', { args: ['-e', `${bin}/tree.sh`], cwd: bin, stdout: 'null', stderr: 'null', clearEnv: true, env: { PATH: Deno.env.get('PATH'), TREE } }).output()).code;
+ok('a tree is written down; anything else fails the record', await nameTree('a'.repeat(40)) === 0 && Deno.readTextFileSync(`${bin}/tree.txt`).trim() === 'a'.repeat(40) && await nameTree('') === 1 && await nameTree('abc') === 1 && await nameTree(`${'a'.repeat(40)}\nx`) === 1);
+{
+  // Real git: a pull request tested as GitHub checks it out, then squash merged
+  const treeOf = (ref) => git('rev-parse', `${ref}^{tree}`);
+  await branch('squashed', edit('index.html'));
+  await git('checkout', '--quiet', '-b', 'squashed-trial', BASE); await git('merge', '--quiet', '--no-ff', '-m', 'trial merge', 'squashed');
+  const tested = await decide('squashed-trial', { EVENT: 'pull_request', BEFORE: '' });
+  ok('the run names the tree of the trial merge it tested', /^[0-9a-f]{40}$/.test(tested.tree) && tested.tree === await treeOf('squashed-trial'), tested.tree);
+  const squash = async (onto, name) => { await git('checkout', '--quiet', '-b', name, onto); await git('merge', '--quiet', '--squash', 'squashed'); await git('commit', '--quiet', '-m', 'squashed (#1)'); return treeOf(name); };
+  ok('squash merged onto the main it was tested with: the same files, so the same tree', await squash(BASE, 'main-as-tested') === tested.tree);
+  await branch('main-moved', edit('README.md'));
+  ok('…while on a main that has moved on it is another tree, and the release waits', await squash('main-moved', 'main-moved-merge') !== tested.tree);
+  const skipped = await pullRequest(edit('docs/plan.md'));
+  ok('a pull request the suite skipped says so, whatever its tree (and so writes no record)', skipped.run === 'run=false' && skipped.tree.length === 40);
+}
+
 // ── The summary names each flaky and failed test ─────────────────────────────
 const fixture = {
   stats: { expected: 1203, flaky: 1, unexpected: 1, skipped: 30 },
@@ -224,7 +258,7 @@ const fixture = {
 await Deno.writeTextFile(`${bin}/results.json`, JSON.stringify(fixture));
 async function summary(file) {
   const { code, stdout } = await new Deno.Command(Deno.execPath(), {
-    args: ['run', '--allow-read', new URL('scripts/e2e-summary.mjs', ROOT).pathname, file, 'tablet'], stdout: 'piped', stderr: 'piped',
+    args: ['run', '--allow-read', decodeURIComponent(new URL('scripts/e2e-summary.mjs', ROOT).pathname), file, 'tablet'], stdout: 'piped', stderr: 'piped',
   }).output();
   return { code, text: new TextDecoder().decode(stdout) };
 }

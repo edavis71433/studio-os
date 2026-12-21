@@ -11,10 +11,10 @@ name: E2E (Playwright)
 # still reports green in under a minute.
 #
 # The three devices run at the same time, split across machines (`devices`): the phone in
-# five parts, the desktop and the tablet in three each (Playwright's own --shard), two workers
-# on each machine. On a pull request and on main the tablet's touch and layout tests all run
-# in its first part and its other two parts stop at once, so nine machines do the work. They run inside Playwright's own image,
-# which has the browsers and their system libraries in it. Until Nov 8 2026 one machine
+# five parts and the desktop in three (Playwright's own --shard), two workers on each machine.
+# On a pull request and on main the tablet runs its touch and layout tests alone, in one part;
+# in the nightly run and a run by hand it runs in full, in three. They run inside Playwright's
+# own image, which has the browsers and their system libraries in it. Until Nov 8 2026 one machine
 # ran all three on two workers and installed the browsers every time: a run took 44 to
 # 60 minutes against a 60-minute cap, and on Nov 6 the browser install alone took 40
 # minutes on a slow package mirror. Until Nov 22 2026 (builder item 419) each device had
@@ -62,6 +62,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      parts: ${{ steps.scope.outputs.parts }}
+      tree: ${{ steps.scope.outputs.tree }}
     steps:
       # Depth 2 gives the next step something to compare with: a pull request is
       # checked out as GitHub's trial merge, whose first parent is the base branch.
@@ -170,6 +172,22 @@ jobs:
           # A count, not the names: a line of stdout can be read as a workflow command.
           echo "Compared with ${base:-nothing}: $(printf '%s' "$changed" | grep -c '') changed files. Run the suite: $run"
           echo "run=$run" >> "$GITHUB_OUTPUT"
+
+          # The machines, a part each, the longest parts first: when GitHub's machines are busy, a matrix
+          # starts in this order. Builder item 767: the tablet's touch and layout tests take about 6 minutes
+          # in all, so on a pull request and on main they are one part. Two more machines used to start, run
+          # nothing for 40 seconds and stop.
+          case "$EVENT" in pull_request|push) tablet=1 ;; *) tablet=3 ;; esac
+          parts=
+          for device in mobile:5 desktop-chromium:3 "tablet:$tablet"; do
+            for i in $(seq 1 "${device#*:}"); do
+              parts="$parts,{\"project\":\"${device%:*}\",\"shard\":$i,\"shards\":${device#*:}}"
+            done
+          done
+          echo "parts=[${parts#,}]" >> "$GITHUB_OUTPUT"
+
+          # Builder item 767: the exact files this run tests, by git's own name for them (`passed-files`).
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
           if [ "$run" = true ]; then
             verdict="The browser suite is running."
           else
@@ -214,19 +232,8 @@ jobs:
       # A failure on one machine doesn't stop the others, so each run names all of its own.
       fail-fast: false
       matrix:
-        include:
-          # The longest parts first: when GitHub's machines are busy, a matrix starts in this order.
-          - { project: mobile, shard: 1, shards: 5 }
-          - { project: mobile, shard: 2, shards: 5 }
-          - { project: mobile, shard: 3, shards: 5 }
-          - { project: mobile, shard: 4, shards: 5 }
-          - { project: mobile, shard: 5, shards: 5 }
-          - { project: desktop-chromium, shard: 1, shards: 3 }
-          - { project: desktop-chromium, shard: 2, shards: 3 }
-          - { project: desktop-chromium, shard: 3, shards: 3 }
-          - { project: tablet, shard: 1, shards: 3 }
-          - { project: tablet, shard: 2, shards: 3 }
-          - { project: tablet, shard: 3, shards: 3 }
+        # The decision's list: which device, which of its parts, and how many there are.
+        include: ${{ fromJSON(needs.scope.outputs.parts) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -246,8 +253,7 @@ jobs:
       # phone, and the iPad's touch quirks made most of the flaky failures. The nightly run
       # and a manual run test the tablet in full. deploy.yml waits for the run on the commit
       # it releases, so main's release waits for the touch and layout tests, not the rest.
-      # Those take about 6 minutes in all, so they run whole in the tablet's first part, and
-      # its other two parts stop at once with an empty result (the Nov 30 speed test).
+      # Those take about 6 minutes in all, so they are the tablet's one part (builder item 767).
       - name: Run the browser suite on this device
         env:
           PROJECT: ${{ matrix.project }}
@@ -255,12 +261,7 @@ jobs:
           SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
         run: |
           if [ "$PROJECT" = tablet ] && { [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; }; then
-            if [ "${SHARD%%/*}" = 1 ]; then
-              npx playwright test --project=tablet --grep "@touch|@layout"
-            else
-              echo "The tablet's touch and layout tests all run in its first part on a pull request and on main."
-              mkdir -p test-results && echo '{"suites":[],"errors":[],"stats":{"expected":0,"unexpected":0,"flaky":0,"skipped":0}}' > test-results/results.json
-            fi
+            npx playwright test --project=tablet --grep "@touch|@layout"
           else
             npx playwright test --project="$PROJECT" --shard="$SHARD"
           fi
@@ -314,3 +315,35 @@ jobs:
             exit 1
           fi
           echo "Every part of the desktop, the tablet and the phone passed."
+
+  # Builder item 767: the exact files a full run passed on, written down for the release. A release
+  # waited 15 to 35 minutes for main's own run of files its pull request had just passed on: a squash
+  # merge onto the main a pull request was tested with has the same files, so the same git tree. GitHub
+  # deletes a pull request's trial merge once it's merged, so the run itself says which tree it tested,
+  # in the name of a small artifact, and deploy.yml's browser gate looks for the released commit's tree.
+  # Only a run whose every part ran and passed gets here: one the decision skipped writes nothing, and
+  # the gate counts no run that isn't complete and successful, whatever it wrote. Apart from `browser`,
+  # so a hiccup in GitHub's storage can't fail the check to require.
+  passed-files:
+    needs: [scope, browser]
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Name the files that passed
+        env:
+          TREE: ${{ needs.scope.outputs.tree }}
+        run: |
+          if ! [[ "$TREE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Files that passed::The decision didn't say which files this run tested, so a release can't count it."
+            exit 1
+          fi
+          echo "$TREE" > tree.txt
+          echo "Every part passed on the files git calls $TREE."
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-passed-${{ needs.scope.outputs.tree }}
+          path: tree.txt
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
