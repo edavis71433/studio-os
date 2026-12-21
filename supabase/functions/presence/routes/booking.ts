@@ -457,6 +457,10 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
           body: JSON.stringify({ site_id: siteId, name: v.booking.name, email: normEmail(v.booking.email), phone: v.booking.phone }) });
         contactId = rows(ins)[0]?.id || null;
       }
+    } else if (v.booking.phone) {
+      // builder 832: a phone-only booking makes (or finds) its person by all the phone's digits and their name
+      const { ensurePhoneContact } = await import('../lib/lead_contact.ts');
+      contactId = await ensurePhoneContact(siteId, String(v.booking.phone), String(v.booking.name || ''));
     }
   } catch { /* contact is best-effort — never block a booking on it */ }
 

@@ -17,7 +17,7 @@ import { insertSnapshot } from '../lib/draft_settings.ts';
 import { sendEmail, platformSenderName } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
-import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
+import { ensureLeadContact, ensurePhoneContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
 import { isStudioSide, studioDenied } from './projects.ts';
 import { buildActivityDetail } from '../crm/deal_activity.ts';
 import { decideWritePlan } from '../connected/writestore.ts';
@@ -275,6 +275,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
     }
     // sales item 201: the edge runtime is told to finish the alert and the reply after the answer goes
     // builder item 543: a form with its own "send its alerts to" addresses tells those people
+    if (!spam && !fv.sub.email && fv.sub.phone) runAfterResponse(ensurePhoneContact(siteId, String(fv.sub.phone), String(fv.sub.name || '')).catch(() => null));   // builder 832
     if (!spam) { runAfterResponse(notifyOwnerOfLead(siteId, { id: String(ins2.json?.[0]?.id || ''), form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, files: keptFiles.length, notify: def.notify, form_title: def.title }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, { name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message }).catch(() => {})); }
     if (toPage && siteOrigin) return redirectTo(def.redirect_url || '/thanks/');
     // the page's sender goes on to the owner's own thank-you address when the form has one
@@ -299,7 +300,8 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
     if (toPage && siteOrigin) return await notSent('try_again');
     return json({ error: 'write_failed', message: 'That didn’t send — please try again.' }, 502, cors);
   }
-  if (!why) { runAfterResponse(notifyOwnerOfLead(siteId, { ...v.sub, id: String(ins.json?.[0]?.id || '') }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, v.sub).catch(() => {})); } // best-effort, non-blocking (sales item 201: finished after the answer)
+  if (!why) { runAfterResponse(notifyOwnerOfLead(siteId, { ...v.sub, id: String(ins.json?.[0]?.id || '') }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, v.sub).catch(() => {})); }
+  if (!why && !v.sub.email && v.sub.phone) runAfterResponse(ensurePhoneContact(siteId, String(v.sub.phone), String(v.sub.name || '')).catch(() => null));   // builder 832: a phone-only visitor becomes a contact // best-effort, non-blocking (sales item 201: finished after the answer)
   if (toPage && siteOrigin) return redirectTo('/thanks/');       // spam included — bots see success
   return ok200(FORM_THANKS);
 }
