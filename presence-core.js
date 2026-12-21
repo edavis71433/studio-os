@@ -8082,6 +8082,20 @@ function showReceipt(firstPublish) {
     if (firstPublish) next.insertBefore(el("p", "rit-next-h", "Next, so people find it:"), next.firstChild);
     $("ritActions").appendChild(next);
   }
+  // Builder item 809, Dec 21 live check: a first publish has no version before it to put back, so its receipt offers to
+  // take the site offline again instead. Only on a press: Take offline's own question, route (POST /site/offline) and
+  // seats (configure); a No leaves the receipt as it was.
+  if (firstPublish) {
+    const back = el("div", "rit-next"); back.id = "ritBack";
+    const off = el("button", "pillbtn ghost", "Take the site offline again"); off.type = "button"; off.id = "ritOffline"; off.dataset.needs = "configure";
+    off.addEventListener("click", async () => {
+      off.disabled = true;
+      const gone = await siteTakeOffline();
+      if (off.isConnected) off.disabled = false;
+      if (gone) { if ($("ritualWrap").classList.contains("on")) closeRitual(); refreshSiteStatus(true); }
+    });
+    back.appendChild(off); $("ritActions").appendChild(back);
+  }
   const done = el("button", "notyet", "Back to your website");
   done.style.marginTop = "26px";
   done.addEventListener("click", closeRitual);
@@ -8426,18 +8440,19 @@ async function renderPreviewPanel() {
 // now only reports the state (read-only line above). One shared choreography:
 // call → toast → invalidate the Page ▾ status cache → refresh History only if
 // it's actually on screen (loadHistory rebuilds it from scratch on open anyway).
-async function siteSetState(path, okMsg) {
+async function siteSetState(path, okMsg) {   // true once the server has taken it (builder item 809's receipt closes then)
   try {
     await api("POST", path); toast(okMsg);
     S.previewStatus = null;
     const hv = $("view-history"); if (hv && hv.classList.contains("on")) renderPreviewPanel();
     scheduleChangesRefresh();
-  } catch (err) { toast(nice(err), true); }
+    return true;
+  } catch (err) { toast(nice(err), true); return false; }
 }
 async function siteTakeOffline() {
   const name = (S.identity && S.identity.business_name) || "your site";
   // builder item 310: say what a long break costs on Google
-  if (!(await askYes(`Take ${name} OFFLINE now?\n\n• Visitors immediately stop seeing your website.\n• They’ll see a simple, branded “temporarily offline” page instead.\n• Search engines are told not to index it. Search engines will drop your pages if this lasts more than a few days.\n\nNothing is deleted: every version is kept, and publishing (or “Bring back online”) restores everything.`, { ok: "Take it offline", danger: true }))) return;
+  if (!(await askYes(`Take ${name} OFFLINE now?\n\n• Visitors immediately stop seeing your website.\n• They’ll see a simple, branded “temporarily offline” page instead.\n• Search engines are told not to index it. Search engines will drop your pages if this lasts more than a few days.\n\nNothing is deleted: every version is kept, and publishing (or “Bring back online”) restores everything.`, { ok: "Take it offline", danger: true }))) return false;
   return siteSetState("/site/offline", "Your site is offline. Publish, or use “Bring back online”, to return.");
 }
 async function siteBringOnline() {
