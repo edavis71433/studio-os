@@ -19,7 +19,7 @@ import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { describeChanges, type Change } from '../lib/diff.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
 import { deriveHealth } from '../lib/health.ts';
-import { applySnapshotToDraft, snapshotForRestore, leftOffSentence, restoreFailedBody } from '../lib/draft_writer.ts';
+import { applySnapshotToDraft, snapshotForRestore, leftOffSentence, detailsSentence, restoreFailedBody } from '../lib/draft_writer.ts';
 import { lockedRestoreMessage } from '../lib/section_lock.ts';
 import { draftAsFound } from '../lib/optimistic_lock.ts';
 import { getSite as netlifyGetSite, netlifyConfigured } from '../lib/netlify.ts';
@@ -337,7 +337,7 @@ export async function handleRestoreToDraft(req: Request, site: SiteRow, principa
   return json({
     data: {
       ok: true,
-      message: (safetyId ? 'Your draft is back as it was before the restore.' : `The version from ${when} is now in your draft. Look it over, then publish when you’re happy.`) + leftOffSentence(res.applied?.dropped_media ?? 0, safetyId ? 'that copy' : 'that version'),
+      message: (safetyId ? 'Your draft is back as it was before the restore.' : `The version from ${when} is now in your draft. Look it over, then publish when you’re happy.`) + (safetyId ? '' : detailsSentence(res.applied?.details)) + leftOffSentence(res.applied?.dropped_media ?? 0, safetyId ? 'that copy' : 'that version'),
       ...setAsideAnswer(res.safety_snapshot_id, kept),
       applied: res.applied,
     },
