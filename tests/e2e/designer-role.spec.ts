@@ -234,6 +234,14 @@ test.describe('A Designer\'s own screen', () => {
     for (const m of await page.locator('main:not(#dds-notyours), [role="main"]:not(#dds-notyours)').all()) await expect(m, 'the page\'s own content is gone').toBeHidden();
     expect(refused.length).toBeGreaterThan(0);   // the page asked, and the stub refused like the server
   });
+
+  // builder item 800: a customer's page is Customer details (it read "This record isn’t part of your role")
+  test('a customer’s page says Customer details isn’t part of the role', async ({ page }) => {
+    await asDesigner(page, false, { ...SITE_API, '/sales/contacts': { data: [] } });
+    await page.goto('/crm.html?client_id=c1');
+    await ready(page);
+    await expect(page.locator('#dds-notyours').getByRole('heading', { level: 1 })).toHaveText('Customer details isn’t part of your role');
+  });
 });
 
 // ── People: every seat in one sentence, and a Designer's switch ──────────────

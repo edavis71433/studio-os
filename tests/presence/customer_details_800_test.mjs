@@ -68,6 +68,7 @@ const studio = N.buildNav(ctx()), client = N.buildNav(ctx({ scoped: true })), ow
   ok('Inbox: no "Open full record" left', !/Open full record/.test(inbox));
   ok('Today: the money band says Customer details, not Open record', />Customer details<\/a>`/.test(read('today.html')) && !/>Open record</.test(read('today.html')));
   ok('Customers: no "Open record" left on any row', !/>Open record</.test(read('customers.html')) && /\$\{cid\?'Customer details':'Details'\}/.test(read('customers.html')));
+  ok('a Designer on a customer’s page reads "Customer details isn’t part of your role"', /crm: 'Customer details'/.test(read('shell.js')) && !/'This record'/.test(read('shell.js')));
   ok('Help: a call is logged from someone’s Customer details, not their record', read('help.html').includes('Log a call from someone’s Customer details') && !/someone’s record/.test(read('help.html')));
 }
 

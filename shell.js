@@ -3656,7 +3656,7 @@
   // typed address would open a page of errors. The page's own content goes (shell.css), and this
   // says what the role sees, with the way back.
   var DESIGNER_PAGES = /^\/(presence|files|help)(\.html)?$/;
-  var PAGE_NAMES = { today: 'Home', agency: 'Home', inbox: 'Inbox', customers: 'Customers', contacts: 'Contacts', crm: 'This record', pipeline: 'Pipeline', invoices: 'Invoices', documents: 'Documents', projects: 'Projects', todos: 'To-dos', analytics: 'Analytics', settings: 'Settings', sharing: 'Sharing', connections: 'Connections', broadcasts: 'Updates', prospects: 'Prospects', sites: 'Sites', domains: 'Domains', 'visual-studio': 'Visual Studio', developer: 'Developer tools', week: 'Plan my week' };
+  var PAGE_NAMES = { today: 'Home', agency: 'Home', inbox: 'Inbox', customers: 'Customers', contacts: 'Contacts', crm: 'Customer details', pipeline: 'Pipeline', invoices: 'Invoices', documents: 'Documents', projects: 'Projects', todos: 'To-dos', analytics: 'Analytics', settings: 'Settings', sharing: 'Sharing', connections: 'Connections', broadcasts: 'Updates', prospects: 'Prospects', sites: 'Sites', domains: 'Domains', 'visual-studio': 'Visual Studio', developer: 'Developer tools', week: 'Plan my week' };
   function guardRolePage(ctx) {
     if (!ctx || ctx.site_role !== 'designer' || ctx.scope || ctx.is_operator) return;
     if (DESIGNER_PAGES.test(location.pathname) || document.getElementById('dds-notyours')) return;
