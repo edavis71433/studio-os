@@ -210,8 +210,10 @@ function fnv1a(s: string): string {
 }
 
 // Builder item 602: a publish writes what the widget offers into each page that has it (routes/booking.ts
-// bookingTypesData), as a data block the widget reads before anything else; a view then makes no call to
-// the server until the visitor touches the form (the time ticket and a fresh copy then). Pure.
+// bookingTypesData), as a data block; the time ticket waits until the visitor touches the form. Builder item
+// 830: booking turned off after that publish closed on the server at once while the page still listed the
+// services, so the widget asks the server first, says when booking is off (with the phone number and the
+// contact page), and uses this copy only when the server can't be asked. Pure.
 export function withBookingData(html: string, data: unknown): string {
   if (!data || !html.includes('<div class="booking-widget" data-book=')) return html;
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
@@ -253,12 +255,12 @@ function ftime(hm){var p=hm.split(':');var h=+p[0],m=p[1];var ap=h<12?'AM':'PM';
 function fdate(d){var p=d.split('-');return MO[(+p[1])-1]+' '+(+p[2]);}
 function fday(d){var p=d.split('-');return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).getUTCDay()]+', '+fdate(d);}
 function back(fn){var b=el('button','bk-back','← Back');b.type='button';b.addEventListener('click',fn);return b;}
-function use(d){if(!d.enabled||!d.types||!d.types.length){reach(msg('Online booking isn’t available right now.'),'To book,');return false;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}return true;}
+function off(){var p=msg('Online booking is off right now.'),n=p.childNodes.length;reach(p,'To book,');if(location.pathname!=='/contact/'){p.appendChild(document.createTextNode(p.childNodes.length>n?' Or send a message from the ':' To book, send a message from the '));var a=el('a',null,'contact page');a.href='/contact/';p.appendChild(a);p.appendChild(document.createTextNode('.'));}return p;}
+function use(d){if(!d.enabled||!d.types||!d.types.length){off();return false;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}return true;}
 var IN=W.querySelector('script.bk-data'),D0=null;try{D0=IN&&JSON.parse(IN.textContent);}catch(e){D0=null;}
 if(D0&&D0.enabled){try{D0.today=new Date().toLocaleDateString('sv',{timeZone:D0.timezone});}catch(e){}
-if(use(D0))services();
-var touch=function(){['pointerdown','focusin','keydown'].forEach(function(k){W.removeEventListener(k,touch,true);});ticket().catch(function(){});
-getj(EP+'/types').then(function(res){var d=(res&&res.data)||{};if(!d.enabled||!d.types||!d.types.length){use(d);return;}if(!d.today)d.today=S.cfg.today;S.types=d.types;S.cfg=d;if(S.type&&!d.types.some(function(t){return t.id===S.type.id;})){S.type=null;services();stage.insertBefore(el('p','bk-msg','That service has just changed. Please pick again.'),stage.firstChild);}}).catch(function(){});};
+getj(EP+'/types').then(function(res){var d=(res&&res.data)||{};if(d.enabled&&!d.today)d.today=D0.today;if(use(d))services();},function(){if(use(D0))services();});
+var touch=function(){['pointerdown','focusin','keydown'].forEach(function(k){W.removeEventListener(k,touch,true);});ticket().catch(function(){});};
 ['pointerdown','focusin','keydown'].forEach(function(k){W.addEventListener(k,touch,true);});}
 else{ticket().catch(function(){});msg('Loading…');
 getj(EP+'/types').then(function(res){if(use((res&&res.data)||{}))services();}).catch(function(){reach(msg('Online booking isn’t loading right now.'),'To book,');});}
