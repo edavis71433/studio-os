@@ -1963,7 +1963,7 @@ function nextMoneyStep(){
   if(waiting)return{label:'Record a payment',act:'pay:'+waiting.id,why:`${invNo(waiting.number)||'An invoice'} for ${fmtC(waiting.amount_cents)} is out${waiting.due_date?', due '+dueLabel(waiting.due_date):''}. Paid by check or Zelle? Record it here.`};
   const lp=leftToBill();
   if(lp&&lp.from==='deal'&&lp.left>=50)return{label:'Bill what’s left ('+fmtC(lp.left)+')',act:'invoice',why:`${fmtC(lp.left)} of the agreed ${fmtC(lp.total)} isn’t billed yet.`};   // sales item 242
-  if(lp&&lp.left>=50)return{label:lp.billed?'Bill what’s left ('+fmtC(lp.left)+')':'Request the deposit',act:lp.billed?'invoice':'deposit',why:lp.billed?`${fmtC(lp.left)} of the accepted ${fmtC(lp.total)} proposal is still to bill.`:`The proposal was accepted for ${fmtC(lp.total)}. Ask for the deposit to start.`};
+  if(lp&&lp.left>=50)return{label:lp.billed?'Bill what’s left ('+fmtC(lp.left)+')':'Request the deposit',act:lp.billed?'invoice':'deposit',why:lp.count>1?(lp.billed?`${fmtC(lp.left)} of the ${fmtC(lp.total)} agreed in ${lp.count} proposals is still to bill.`:`${lp.count} proposals were accepted for ${fmtC(lp.total)} in all. Ask for the deposit to start.`):lp.billed?`${fmtC(lp.left)} of the accepted ${fmtC(lp.total)} proposal is still to bill.`:`The proposal was accepted for ${fmtC(lp.total)}. Ask for the deposit to start.`};
   {const pl=planOnDeal();if(pl&&!pl.live)return{label:'Set up the retainer',act:'retainer',why:`They accepted a plan of ${pl.per}. Set up the retainer so it charges each ${pl.every}; nothing is charged until they authorize it.`};}
   if(d.stage==='won'||d.converted_client_id)return{label:'Send an invoice',act:'invoice',why:'Nothing is owed. Send the next invoice when a milestone lands.'};
   if(!(DEAL.proposals||[]).length)return{label:'Draft a proposal',act:'proposal',why:'Nothing is agreed yet. A proposal is the first step.'};
@@ -1982,9 +1982,9 @@ function renderBillingTab(host){
   const act=(attrs,label,title)=>`<button type="button" class="rbtn" ${attrs}${title?` title="${esc(title)}"`:''}>${label}</button>`;
   let html='';
   // ── the money panel ──
-  const acc=((DEAL.proposals||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||''))))[0];
-  const agreed=acc?(acc.total_cents!=null?Number(acc.total_cents):Number(acc.subtotal_cents))||0:(Number(d.expected_value_cents)||0);
-  const agreedHow=acc?'accepted proposal':d.expected_value_cents?'deal value':'';
+  const accs=agreedProps(),acc=accs[0];   // sales item 371: what was agreed is every accepted proposal on the deal, added up
+  const agreed=acc?accs.reduce((n,p)=>n+((p.total_cents!=null?Number(p.total_cents):Number(p.subtotal_cents))||0),0):(Number(d.expected_value_cents)||0);
+  const agreedHow=accs.length>1?accs.length+' accepted proposals':acc?'accepted proposal':d.expected_value_cents?'deal value':'';
   const overdue=open.filter(v=>invState(v)==='overdue');
   const next=nextMoneyStep();
   const r=d.retainer; const retLive=r&&r.status&&r.status!=='canceled';
@@ -2270,12 +2270,15 @@ function wireBilling(host,d){
 // bill). Mirrors lib/invoice_billing.ts leftToBill, which the server bills from. Null: none accepted.
 // Sales item 220: an invoice's late fee and the costs that rode on it are no piece of the job,
 // so they never count as billed; an invoice and its part payments count as one.
+// sales item 371: what was agreed is every accepted proposal on the deal, a revision's old version left out
+// (lib/sales_lifecycle.ts agreedProposals; the server bills from the same list)
+function agreedProps(){return ((DEAL&&DEAL.proposals)||[]).filter(p=>p&&p.status==='accepted'&&!p.deleted_at&&!propReplaced(p));}
 function leftOfProposal(){
-  const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
-  if(!acc)return null;
-  const total=acc.total_cents!=null?Number(acc.total_cents)||0:Number(acc.subtotal_cents)||0;
+  const acc=agreedProps();
+  if(!acc.length)return null;
+  const total=acc.reduce((n,p)=>n+(p.total_cents!=null?Number(p.total_cents)||0:Number(p.subtotal_cents)||0),0);
   const billed=billedOnDeal();
-  return {total,billed,left:Math.max(0,total-billed)};
+  return {total,billed,left:Math.max(0,total-billed),count:acc.length};
 }
 // what the deal's invoices bill of the job: a part payment counts with its invoice, and the late fees and
 // costs an invoice carried are no piece of the job's price (sales item 220). Sales item 343: only money the
@@ -2324,12 +2327,12 @@ function leftToBill(){
 }
 // sales 370: the plan they accepted, and whether a retainer runs it
 function planOnDeal(){
-  const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
-  if(!acc)return null;
-  const rec=acc.plan&&Number(acc.plan.cents)>0?acc.plan:null;
-  if(!rec)return null;
-  const r=((DEAL&&DEAL.deal)||{}).retainer,every=rec.every==='year'?'year':'month';
-  return {cents:Math.round(Number(rec.cents)),every,per:fmtC(rec.cents)+' a '+every,live:!!(r&&r.status&&r.status!=='canceled')};
+  // sales item 371: every agreed proposal's plan, added up (lib/next_step.ts agreedPlan): the monthly total, else the yearly
+  let month=0,year=0;
+  agreedProps().forEach(p=>{const c=p.plan&&Number(p.plan.cents)>0?Math.round(Number(p.plan.cents)):0;if(c){if(p.plan.every==='year')year+=c;else month+=c;}});
+  const cents=month||year;if(!cents)return null;
+  const r=((DEAL&&DEAL.deal)||{}).retainer,every=month?'month':'year';
+  return {cents,every,per:fmtC(cents)+' a '+every,live:!!(r&&r.status&&r.status!=='canceled')};
 }
 const planWaitWords=()=>{const p=planOnDeal();return p&&!p.live?`The ${p.per} plan isn’t set up yet`:'';};
 // builder 811: the Settings late fee, in words
@@ -2522,10 +2525,11 @@ function billingForm(kind){
   if(kind==='cost'){costForm(host,d);return;}
   if(kind==='retainer'){
     // sales item 349: the plan they accepted fills it in (amount and how often)
-    const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
-    const rec=acc&&Array.isArray(acc.line_items)?((acc.line_items.find(el=>el&&typeof el==='object'&&el.__meta__)||{}).__meta__||{}).recurring:null;
-    const recC=rec&&Number(rec.cents)>0?Math.round(Number(rec.cents)):0,recY=rec&&rec.every==='year';
-    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
+    // sales item 371: every agreed proposal's plan, added up (the monthly total, else the yearly); its name when there is one
+    const recs=agreedProps().map(p=>Array.isArray(p.line_items)?((p.line_items.find(el=>el&&typeof el==='object'&&el.__meta__)||{}).__meta__||{}).recurring:null).filter(m=>m&&Number(m.cents)>0);
+    const recM=recs.filter(m=>m.every!=='year').reduce((n,m)=>n+Math.round(Number(m.cents)),0),recYr=recs.filter(m=>m.every==='year').reduce((n,m)=>n+Math.round(Number(m.cents)),0);
+    const rec=recs.length===1?recs[0]:{label:''},recC=recM||recYr,recY=!recM&&recYr>0;
+    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan${recs.length>1?'s':''} they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
   }else{
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
     const lp=leftOfProposal();
@@ -2533,7 +2537,7 @@ function billingForm(kind){
     const lb=!lp&&!dep&&kind==='invoice'?leftToBill():null,fill=lb&&lb.left>=50?lb:null;
     // item 107 (J2): blank bills what's LEFT of the accepted proposal — the hint says how much
     const back=!dep&&!prop&&!est?moneyBackWords():[];   // sales item 343
-    const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
+    const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.count>1?(lp.left<50?`The accepted proposals (${fmtC(lp.total)} in all) are billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposals: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposals (${fmtC(lp.left)} in all).`):lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
     const first=dep?{label:'Deposit',qty:1,amount_cents:0,placeholder:'500'}:{label:'',qty:1,amount_cents:fill?fill.left:0,placeholder:(!prop&&!est&&lp&&lp.left>=50?String(lp.left/100):'2500')};
     const label=dep?'Deposit request':prop?'Proposal':est?'Estimate':'Invoice';
     const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From ${esc((IDENT_NAME||'your studio'))} · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>

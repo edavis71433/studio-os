@@ -54,7 +54,7 @@ import {
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
   summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter, dealWorth, DEAL_WORTH_INVOICES,
-  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, normalizeRecurring,
+  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
 import {
@@ -2391,8 +2391,10 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   let fromProposal: { total_cents: number; billed_cents: number; left_cents: number; back_cents?: number; at_stake_cents?: number } | null = null;
   let lines: Array<{ label: string; qty: number; amount_cents: number }> | null = null;   // sales item 81
   if (amountCents === null && !typed) {
-    const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
-    if (prop) {
+    // sales item 371: what was agreed is every accepted proposal on the deal (lib/sales_lifecycle.ts agreedProposals,
+    // a revision's old version left out), billed in the order they were accepted
+    const agreed = agreedProposals(rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=status,deleted_at,line_items,subtotal_cents,decided_at&order=decided_at.asc&limit=200`)));
+    if (agreed.length) {
       // sales item 343: what came back (refunded_cents, dispute_status, the deal's refunds and disputes)
       // is read with it, so only money kept counts; every pack these columns need is long applied
       const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status&order=created_at.asc&limit=500`);
@@ -2403,8 +2405,8 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       const costOn = await (await import('./costs.ts')).costsByInvoice(site.id, dealId);
       if (costOn === null) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       for (const i of rows(ir)) i.cost_cents = costOn.get(String(i.id)) || 0;
-      fromProposal = leftToBill(proposalTotals(prop.line_items).total_cents, rows(ir), rows(back));
-      if (fromProposal.billed_cents > 0 && fromProposal.left_cents < 50) return json({ error: 'fully_billed', message: `The accepted proposal (${usd2(fromProposal.total_cents)}) is already billed in full. Enter an amount to bill something else.` }, 422, cors);
+      fromProposal = leftToBill(agreed.reduce((n, p) => n + proposalTotals(p.line_items).total_cents, 0), rows(ir), rows(back));
+      if (fromProposal.billed_cents > 0 && fromProposal.left_cents < 50) return json({ error: 'fully_billed', message: `${agreed.length > 1 ? 'The accepted proposals' : 'The accepted proposal'} (${usd2(fromProposal.total_cents)}) ${agreed.length > 1 ? 'are' : 'is'} already billed in full. Enter an amount to bill something else.` }, 422, cors);
       amountCents = fromProposal.left_cents;
       // sales item 343: money that went back is billed again only once the form has named it (a refund
       // is sometimes a discount); a page that didn't name it is told here, before anything is saved
@@ -2422,8 +2424,8 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
           amount_cents: g.job_cents,
         };
       });
-      const { items, meta } = splitLineItems(prop.line_items);
-      lines = linesFromProposal(items, computeProposalTotals(items, meta), meta, billed);
+      // sales item 371: each agreed proposal's lines in turn, then what was billed before coming off
+      lines = agreed.flatMap((p, k) => { const { items, meta } = splitLineItems(p.line_items); return linesFromProposal(items, computeProposalTotals(items, meta), meta, k === agreed.length - 1 ? billed : []); });
       if (lines.reduce((n, l) => n + l.amount_cents, 0) !== amountCents) lines = null;   // never lines that disagree with the amount
     }
   }

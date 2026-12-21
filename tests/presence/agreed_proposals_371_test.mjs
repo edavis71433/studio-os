@@ -29,5 +29,22 @@ const withTotals = (p) => ({ ...p, total_cents: L.proposalTotals(p.line_items).t
 ok('the deal page’s worth adds every agreed proposal when the deal has no value of its own', N.dealWorth({ deal: { expected_value_cents: 0 }, proposals: [withTotals(first), withTotals(extra)], invoices: [] }) === 95000);
 ok('…and its plan is every agreed proposal’s plan, added up', JSON.stringify(N.agreedPlan([first, extra, prop('p9', 0, {}, { recurring: { label: 'More', cents: 1000, every: 'month' } })])) === JSON.stringify({ cents: 3500, every: 'month' }));
 ok('…without a revision’s old version', N.agreedPlan([prop('o', 0, {}, { superseded_by: 'n', recurring: { label: 'Old', cents: 2500, every: 'month' } }), prop('n', 0, {}, { revised_from: 'o', recurring: { label: 'New', cents: 3000, every: 'month' } })])?.cents === 3000);
+// the record page's own copy (crm.html): "All paid up", what's left to bill and the plan, by the same rule.
+// Live on Dec 21: with $300 of $600 paid, accepting a $50 extra made the tile read "All paid up".
+const crm = Deno.readTextFileSync(new URL('../../crm.html', import.meta.url));
+const fnSrc = (src, name) => { const i = src.indexOf(`\nfunction ${name}(`); if (i < 0) return ''; let depth = 0;
+  for (let k = src.indexOf('{', i); k < src.length; k++) { const ch = src[k]; if (ch === '{') depth++; else if (ch === '}' && --depth === 0) return src.slice(i + 1, k + 1); } return ''; };
+const pageSrc = (crm.match(/\nconst propReplaced=.*\n/) || [''])[0] + ['agreedProps', 'leftOfProposal', 'planOnDeal'].map((n) => fnSrc(crm, n)).join('\n');
+const page = (deal, billed) => new Function('DEAL', 'billedOnDeal', 'fmtC', pageSrc + '\nreturn { left: leftOfProposal(), plan: planOnDeal() };')(deal, () => billed, (c) => '$' + c / 100);
+const D = { deal: {}, proposals: [
+  { id: 'a', status: 'accepted', total_cents: 60000, plan: { cents: 2500, every: 'month' }, decided_at: '2026-11-01T00:00:00Z', line_items: [] },
+  { id: 'b', status: 'accepted', total_cents: 5000, plan: null, decided_at: '2026-11-20T00:00:00Z', line_items: [] },
+  { id: 'o', status: 'accepted', total_cents: 99900, plan: { cents: 9900, every: 'month' }, decided_at: '2026-10-01T00:00:00Z', line_items: [{ __meta__: { superseded_by: 'a' } }] },
+  { id: 'x', status: 'accepted', total_cents: 77700, deleted_at: '2026-11-21T00:00:00Z', line_items: [] },
+  { id: 'd', status: 'declined', total_cents: 12300, line_items: [] }] };
+const pg = page(D, 30000);
+ok('the record page: $300 billed of $600 and $50 agreed leaves $350 to bill, so never "All paid up"', !!pg.left && pg.left.total === 65000 && pg.left.left === 35000, JSON.stringify(pg.left));
+ok('…and its plan is the $25 a month agreed (a revision’s old version and a removed proposal left out)', !!pg.plan && pg.plan.cents === 2500 && pg.plan.every === 'month', JSON.stringify(pg.plan));
+ok('…with nothing agreed there is nothing to bill and no plan', page({ deal: {}, proposals: [D.proposals[4]] }, 0).left === null && page({ deal: {}, proposals: [] }, 0).plan === null);
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
