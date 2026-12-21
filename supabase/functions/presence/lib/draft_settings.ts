@@ -42,6 +42,7 @@ const DEFAULTS: Record<string, unknown> = {
   message_bubble: null,   // builder item 514: no "Message us" button
   icon_media_id: null,   // builder list item 158: the template's letter in the browser tab
   footer_columns: null,   // builder item 622: no columns of links in the footer
+  footer_line: '', footer_links: null, privacy_words: '', privacy_url: '',   // builder item 529
 };
 
 /** The website's settings in a draft's settings row, as stored. A field the row lacks
@@ -115,6 +116,8 @@ export function settingsFromContent(settings: SnapshotContent['settings'], idOf:
     sections_hidden: s.sections?.hidden || [], sections_order: s.sections?.order || [],
     footer_hours: s.footer?.hours !== false, footer_social: s.footer?.social !== false,
     footer_columns: Array.isArray(s.footer?.columns) && s.footer.columns.length ? s.footer.columns : null,   // builder item 622
+    footer_line: s.footer?.line || '', footer_links: s.footer?.links?.length ? s.footer.links : null,   // builder item 529
+    privacy_words: s.privacy?.words || '', privacy_url: s.privacy?.url || '',
     logo_media_id: media(s.logo), og_media_id: media(s.og_image), cover_media_id: media(s.cover), icon_media_id: media(s.icon),
     announcement_text: s.announcement?.text || '', announcement_url: s.announcement?.url || '', announcement_expires_at: s.announcement?.expires_at || null,
     page_seo: pageSeo,

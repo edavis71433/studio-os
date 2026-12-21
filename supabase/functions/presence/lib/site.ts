@@ -24,6 +24,9 @@ export const SITE_COLS = 'id,client_id,status,last_published_at,template_slug,te
  *  routes/admin.ts and commerce/provision.ts, so reruns converge). */
 export const hostedName = (siteId: string): string => `presence-${String(siteId).replace(/-/g, '').slice(0, 12)}`;
 
+/** The site's own host names: its domain and its Netlify name. */
+export const siteHosts = (site: { id: string; custom_domain?: string | null }): string[] => [...(site.custom_domain ? [site.custom_domain] : []), `${hostedName(site.id)}.netlify.app`];
+
 /** The address a hosted site answers at: its own domain, else its Netlify name. Never
  *  netlify_site_id, which is Netlify's internal id and not part of any address; built
  *  from it, a page's canonical link, a form's thank-you redirect and the uptime probe

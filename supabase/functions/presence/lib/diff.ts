@@ -335,6 +335,12 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   // ── the menu and how pages show on Google ──
   if (!jeq(ds.nav || [], ls.nav || [])) out.push({ section: 'site', sentence: 'Your menu changes.' });
   if (!jeq(ds.footer?.columns || [], ls.footer?.columns || [])) out.push({ section: 'site', sentence: (ds.footer?.columns || []).length ? 'The links in your footer change.' : 'The links in your footer are taken off.' });   // builder item 622
+  // builder item 529: the footer's own line and links, the privacy page's own words and own page
+  const own = (d: unknown, l: unknown, on: string, off: string) => { if (!jeq(d || '', l || '')) out.push({ section: 'site', sentence: d ? on : off }); };
+  own(ds.footer?.line, ls.footer?.line, 'Your footer’s own line changes.', 'Your footer’s own line is taken off.');
+  own(ds.footer?.links, ls.footer?.links, 'Your footer’s own links change.', 'Your footer’s own links are taken off.');
+  own(ds.privacy?.url, ls.privacy?.url, 'Privacy opens your own page; ours isn’t published.', 'Privacy opens the page we write for you again.');
+  own(ds.privacy?.words, ls.privacy?.words, 'Your own words on the privacy page change.', 'Your own words come off the privacy page.');
   if (!jeq([...(ds.pages_noindex || [])].sort(), [...(ls.pages_noindex || [])].sort())) out.push({ section: 'site', sentence: 'Which pages show on Google changes.' });
   if (!jeq(sortedKeys(ds.page_seo || {}), sortedKeys(ls.page_seo || {}))) out.push({ section: 'site', sentence: 'How your pages read on Google changes.' });
 

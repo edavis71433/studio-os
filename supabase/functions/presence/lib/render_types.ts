@@ -96,7 +96,9 @@ export interface SnapshotContent {
     hero_layout?: string;
     nav_style?: string;
     sections?: { hidden: string[]; order: string[] };
-    footer?: { hours: boolean; social: boolean; columns?: Array<{ title: string; links: Array<{ label: string; href: string }> }> };   // columns: builder item 622
+    footer?: { hours: boolean; social: boolean; columns?: Array<{ title: string; links: Array<{ label: string; href: string }> }>;   // columns: builder item 622
+      line?: string; links?: Array<{ label: string; href: string }> };   // builder item 529, as saved (lib/footer_words.ts)
+    privacy?: { words?: string; url?: string };   // builder item 529: own words; own page elsewhere
     /** Builder item 749: the map drawn of the main address (lib/place_map.ts), for the Contact page and a Map section with no picture of its own. */
     place_map?: { image: MediaRef; address: string };
     /** Item 61: false when the owner turned the visit counter off. Absent means on:
