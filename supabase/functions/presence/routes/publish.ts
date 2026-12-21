@@ -40,7 +40,6 @@ import { tickChecklistForCustomerSite, emailCustomerSiteLive } from '../lib/serv
 import { readIfMatch, preconditionOutcome, staleConflictBody, draftAsFound } from '../lib/optimistic_lock.ts';
 import { describeVersionDiff, resolveTimewarpTarget, normalizeTimewarpDate, cleanCheckpointName, type TimewarpVersion } from '../lib/preview_env.ts';
 import { captureDraftSnapshot } from '../lib/staging.ts';
-import { applySnapshotToDraft, snapshotForRestore, leftOffSentence, detailsSentence, restoreFailedBody } from '../lib/draft_writer.ts';
 import { lockedRestoreMessage } from '../lib/section_lock.ts';
 import { insertSnapshot as insertSnapshotRow, type DraftSettings } from '../lib/draft_settings.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
@@ -921,6 +920,7 @@ export async function handleCheckpointRestore(req: Request, site: SiteRow, princ
   const row = l.json?.[0];
   if (!row) return json({ error: 'not_found', message: 'That checkpoint isn’t here.' }, 404, cors);
   if (!row.snapshot_id) return json({ error: 'not_restorable', message: 'That checkpoint is no longer available.' }, 410, cors);
+  const { applySnapshotToDraft, snapshotForRestore, leftOffSentence, detailsSentence, restoreFailedBody } = await import('../lib/draft_writer.ts');   // loaded when a restore runs, not at every wake
   const snap = await snapshotForRestore(site.id, row.snapshot_id);
   if (!snap) return json({ error: 'not_restorable', message: 'That checkpoint is no longer available.' }, 410, cors);
   const res = await applySnapshotToDraft(site, snap, principal, `Returned to checkpoint “${row.name}”`, await draftAsFound(req), { settings: true });

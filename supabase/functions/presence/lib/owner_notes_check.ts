@@ -9,6 +9,7 @@
 //
 // A markdown link ("[our prices](/prices/)") and a picture ("![a van](media:…)") are not notes,
 // and nor are brackets with no letter inside ("[1]"). Pure.
+import { sectionWords } from './section_words.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
 import type { SiteBlock, SnapshotContent } from './render_types.ts';
 
@@ -110,7 +111,7 @@ export function ownerNotes(c: SnapshotContent, opts: { template?: string | null;
       const n = noteDeep(b); if (!n) return;
       const title = String((b as { title?: unknown }).title || '').trim();
       const index = Number.isInteger(src?.[j]) ? Number(src![j]) : j;
-      add(page ? `page:${page}.blocks.${index}` : `blocks.${index}`, `${title && !noteIn(title) ? `“${named(title)}”` : `The ${String(b.type).replace(/_/g, ' ')} section`} on ${pageWords}`, n, { page, index });
+      add(page ? `page:${page}.blocks.${index}` : `blocks.${index}`, `${title && !noteIn(title) ? `“${named(title)}”` : sectionWords(b.type)} on ${pageWords}`, n, { page, index });
     });
   };
   walk('', 'your home page', s.blocks, s.blocks_src);

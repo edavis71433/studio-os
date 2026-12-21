@@ -19,7 +19,6 @@ import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { describeChanges, type Change } from '../lib/diff.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
 import { deriveHealth } from '../lib/health.ts';
-import { applySnapshotToDraft, snapshotForRestore, leftOffSentence, detailsSentence, restoreFailedBody } from '../lib/draft_writer.ts';
 import { lockedRestoreMessage } from '../lib/section_lock.ts';
 import { draftAsFound } from '../lib/optimistic_lock.ts';
 import { getSite as netlifyGetSite, netlifyConfigured } from '../lib/netlify.ts';
@@ -322,6 +321,7 @@ export async function handleRestoreToDraft(req: Request, site: SiteRow, principa
   if (!rec) return json({ error: 'not_found', message: 'We couldn’t find that version.' }, 404, cors);
   if (!rec.snapshot_id) return json({ error: 'not_restorable', message: 'That version is no longer restorable (older versions are kept for a limited time).' }, 410, cors);
 
+  const { applySnapshotToDraft, snapshotForRestore, leftOffSentence, detailsSentence, restoreFailedBody } = await import('../lib/draft_writer.ts');   // loaded when a restore runs, not at every wake
   const snap = await snapshotForRestore(site.id, rec.snapshot_id);
   if (!snap) return json({ error: 'not_restorable', message: safetyId ? 'That safety copy isn’t here.' : 'That version is no longer restorable.' }, 410, cors);
   if (!snapshotContentUsable(snap.content)) return json({ error: 'not_restorable', message: 'That version predates the current site format and can’t be restored.' }, 410, cors);

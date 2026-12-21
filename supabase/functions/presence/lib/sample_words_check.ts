@@ -6,6 +6,7 @@
 // (lib/manifest_validate.ts: a warning for each section, never a block) and by the drawing
 // (lib/site_blocks.ts: a section still carrying them is left out of what Google reads).
 // Pure. The words here must match presence-edit.js emptyBlock exactly.
+import { sectionWords } from './section_words.ts';
 import type { SiteBlock, SnapshotContent } from './render_types.ts';
 import { LAYOUT_SAMPLE_LINES, LAYOUT_SAMPLE_NUMBERS } from './layout_sample_lines.ts';
 
@@ -133,7 +134,7 @@ export function sampleWordWarnings(c: SnapshotContent, opts: { except?: Readonly
   const out: Array<{ field: string; message: string; at?: { page: string; index: number } }> = [];
   out.push({ field: 'sample_words', message: found.length === 1 ? '1 section still has sample words. It can publish as it is, but visitors will read them.' : `${found.length} sections still have sample words. They can publish as they are, but visitors will read them.` });
   for (const f of found) {
-    const name = f.title ? `“${f.title}”` : `The ${f.type.replace(/_/g, ' ')} section`;
+    const name = f.title ? `“${f.title}”` : sectionWords(f.type);
     out.push({ field: sectionField(f.page, f.index), message: `${name} on ${f.page ? `the ${f.pageTitle} page` : 'your home page'} still has sample words.`, at: { page: f.page, index: f.index } });
   }
   return out;
@@ -186,7 +187,7 @@ export function layoutLineBlockers(c: SnapshotContent): Array<{ field: string; m
       const line = layoutLineIn(b); if (!line) return;
       const index = Number.isInteger(src?.[j]) ? Number(src![j]) : j;
       const title = String((b as { title?: unknown }).title || '').trim();
-      const name = title && !layoutLineIn(title) ? `“${title}”` : `The ${b.type.replace(/_/g, ' ')} section`;
+      const name = title && !layoutLineIn(title) ? `“${title}”` : sectionWords(b.type);
       out.push({ field: sectionField(page, index), message: `${name} on ${page ? `the ${pageTitle} page` : 'your home page'} still has a line from its layout: ${quoted(line)} Write your own words there, or delete the line.`, at: { page, index } });
     });
   };

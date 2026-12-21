@@ -4,7 +4,7 @@
 // time by diffing the draft snapshot against the live snapshot — NEVER from
 // provenance (which stores field names only, by contract G1 §14).
 import { normalizeSnapshotContent } from './render_types.ts';
-import type { HoursDay, SnapshotContent } from './render_types.ts';
+import type { HoursDay, LocationContent, SnapshotContent } from './render_types.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
 
 export interface Change {
@@ -81,6 +81,22 @@ function stackChange(a: any, b: any, where: string): string {
 // "1 service appears", "3 services appear"
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many} ${n === 1 ? 'appears' : 'appear'}`;
 
+// Builder item 826: only what there is goes up. A business that goes to its customers has no address,
+// and the review said "Your address and weekly hours go up" all the same.
+const HOURS_READ: Record<string, string> = { appointment: 'Your hours read “By appointment”.', always: 'Your hours read “Open 24 hours”.' };
+const street = (l: LocationContent): boolean => [l.address_line1, l.city, l.region, l.postal_code].some((x) => String(x || '').trim());
+function placeGoesUp(l: LocationContent, area: string): string[] {
+  const goes = l.goes_to_customers === true, what = goes ? (area.trim() ? 'Where you work' : '') : street(l) ? 'Your address' : '';
+  const read = HOURS_READ[l.hours_mode || ''], week = !read && (l.hours || []).length > 0;
+  const first = what && week ? `${what} and ${goes ? 'your ' : ''}weekly hours go up.` : what ? `${what} goes up.` : week ? 'Your weekly hours go up.' : '';
+  return [first, read || ''].filter(Boolean);
+}
+// “A”, “B” and 3 more
+const named = (list: string[], max = 5): string => {
+  const q2 = list.slice(0, max).map((x) => q(x)); if (list.length > max) q2.push(`${list.length - max} more`);
+  return q2.length > 1 ? `${q2.slice(0, -1).join(', ')} and ${q2[q2.length - 1]}` : q2[0] || '';
+};
+
 /** Describe every difference between the draft and what is live, in plain language. Builder
  *  item 464: what the business offers is named in its own trade's words ("3 services appear on
  *  your Services page"), the ones its site is drawn with; `template` is the site's design, since
@@ -95,12 +111,21 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     const l0 = d.locations[0];
     out.push({ section: 'site', sentence: 'Your website goes live for the first time.' });
     if (d.identity.business_name) out.push({ section: 'business', sentence: `${q(d.identity.business_name)} — name, description, and contact details go up.` });
-    if (l0) out.push({ section: 'business', sentence: 'Your address and weekly hours go up.' });
+    if (l0) for (const sentence of placeGoesUp(l0, d.identity.service_area || '')) out.push({ section: 'business', sentence });
     if (d.offerings.length) out.push({ section: 'offerings', sentence: `${counted(d.offerings.length, tw.one, tw.many)} on your ${tw.page}.` });
     if (d.faqs.length) out.push({ section: 'faqs', sentence: `${counted(d.faqs.length, 'answered question', 'answered questions')} on your FAQ page.` });
     if (d.testimonials.length) out.push({ section: 'testimonials', sentence: `${counted(d.testimonials.length, `kind word from ${tw.people}`, `kind words from ${tw.people}`)}.` });
     if (d.locations[1]) out.push({ section: 'business', sentence: 'Your second location goes up beside the first.' });
     if (d.posts.length) out.push({ section: 'updates', sentence: `${counted(d.posts.length, 'blog post', 'blog posts')} on your Updates page.` });
+    // builder item 826: its own sections and pages, and the footer and privacy words (item 529)
+    const s0 = d.settings || {}, own = (s0.pages || []).filter((p) => p.access !== 'private').map((p) => p.title || p.slug), secs = (s0.blocks || []).length;
+    const up = (on: unknown, sentence: string) => { if (on) out.push({ section: 'site', sentence }); };
+    up(secs, `${secs === 1 ? '1 section goes' : `${secs} sections go`} up on your home page.`);
+    up(own.length, own.length === 1 ? `The page ${named(own)} goes up.` : `${own.length} pages go up: ${named(own)}.`);
+    up(s0.footer?.line, 'Your footer’s own line goes up.');
+    up((s0.footer?.links || []).length || (s0.footer?.columns || []).length, 'Your footer’s own links go up.');
+    up(s0.privacy?.words, 'Your own words go up on the privacy page.');
+    up(s0.privacy?.url, 'Privacy opens your own page; ours isn’t published.');
     return { count: out.length, changes: out, first_publish: true };
   }
   const l = normalizeSnapshotContent(liveC);
@@ -132,15 +157,19 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
 
   // ── business: location + hours ──
   const dl = d.locations[0] ?? null, ll = l.locations[0] ?? null;
-  if (dl && !ll) out.push({ section: 'business', sentence: 'Your address and hours go up.' });
+  if (dl && !ll) for (const sentence of placeGoesUp(dl, di.service_area || '')) out.push({ section: 'business', sentence });
   else if (!dl && ll) out.push({ section: 'business', sentence: 'Your address and hours are removed.' });
   else if (dl && ll) {
     const addrA = [ll.address_line1, ll.city, ll.region, ll.postal_code].join(', ');
     const addrB = [dl.address_line1, dl.city, dl.region, dl.postal_code].join(', ');
-    if (addrA !== addrB) out.push({ section: 'business', sentence: `Your address changes to ${dl.address_line1}, ${dl.city}.` });
+    const dg = dl.goes_to_customers === true, lg = ll.goes_to_customers === true;
+    if (dg !== lg) out.push({ section: 'business', sentence: dg ? 'Your site says where you work in place of your address.' : street(dl) ? 'Your address shows on your site again.' : 'Your site no longer says you go to your customers.' });
+    else if (!dg && addrA !== addrB) out.push({ section: 'business', sentence: street(dl) ? `Your address changes to ${[dl.address_line1, dl.city].filter((x) => String(x || '').trim()).join(', ') || [dl.region, dl.postal_code].filter(Boolean).join(' ')}.` : 'Your address comes off your site.' });
     if ((dl.phone || '') !== (ll.phone || '')) out.push({ section: 'business', sentence: dl.phone ? `Your location phone changes to ${dl.phone}.` : 'Your location phone is removed.' });
     const lByDay = new Map((ll.hours || []).map((x) => [x.day, x]));
-    for (const dd of dl.hours || []) {
+    const dm = dl.hours_mode || '', lm = ll.hours_mode || '';   // item 472: the week isn't shown while one of these is picked
+    if (dm !== lm) out.push({ section: 'business', sentence: HOURS_READ[dm] || 'Your weekly hours show on your site again.' });
+    else if (!dm) for (const dd of dl.hours || []) {
       const prev = lByDay.get(dd.day);
       if (!jeq(dd, prev)) out.push({ section: 'business', sentence: `${DAY[dd.day] || dd.day} hours change from “${dayText(prev)}” to “${dayText(dd)}”.` });
     }
@@ -205,6 +234,30 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     }
   }
   for (const p of l.posts) if (!dP.has(p.id)) out.push({ section: 'updates', sentence: `The blog post ${q(p.title)} comes off your site.`, entity_id: p.id });
+
+  // ── the look of the site and its pictures (builder item 826) ── a change to one of these alone was
+  // "up to date", with nothing to publish. A version kept before a setting was carried has none of it,
+  // which is the setting's usual, never a change.
+  {
+    const a = l.settings || {}, b = d.settings || {}, say = (on: boolean, sentence: string, section: Change['section'] = 'site') => { if (on) out.push({ section, sentence }); };
+    say(!!a.industry && !!b.industry && a.industry !== b.industry, 'Your kind of business changes, and the words your site uses for what you offer with it.', 'business');
+    say((a.hero_layout || '') !== (b.hero_layout || ''), 'The top of your home page has a new layout.');
+    say((a.nav_style || '') !== (b.nav_style || ''), 'Your header has a new layout.');
+    say(!jeq(a.sections?.hidden || [], b.sections?.hidden || []) || !jeq(a.sections?.order || [], b.sections?.order || []), 'Which of your home page’s sections show, or their order, changes.');
+    say((a.footer?.hours !== false) !== (b.footer?.hours !== false) || (a.footer?.social !== false) !== (b.footer?.social !== false), 'What your footer shows changes.');
+    // the same picture when the two share a file: a version may have been kept with other sizes of it
+    type Pic = { variants?: Record<string, string>; original?: string } | null | undefined;
+    const files = (m: Pic): string[] => (m ? [...Object.values(m.variants || {}), m.original || ''].filter(Boolean) : []);
+    const swap = (was: Pic, now: Pic, on: string, changed: string, off: string) => {
+      const x = files(was), y = files(now);
+      if ((x.length || y.length) && !x.some((f) => y.includes(f))) out.push({ section: 'media', sentence: !x.length ? on : !y.length ? off : changed });
+    };
+    swap(a.logo, b.logo, 'Your logo goes on your site.', 'Your logo is changed.', 'Your logo comes off your site.');
+    swap(a.icon, b.icon, 'Your own browser-tab icon goes on your site.', 'Your browser-tab icon is changed.', 'Your site goes back to its usual browser-tab icon.');
+    swap(a.cover, b.cover, 'The photo at the top of your home page is changed.', 'The photo at the top of your home page is changed.', 'The photo you picked for the top of your home page comes off.');
+    swap(a.og_image, b.og_image, 'The picture shown when your site is shared is changed.', 'The picture shown when your site is shared is changed.', 'The picture you picked for when your site is shared comes off.');
+    for (const [k, who] of [['google', 'Google'], ['bing', 'Bing']] as const) say((a.verification?.[k] || '') !== (b.verification?.[k] || ''), b.verification?.[k] ? `Your verification code for ${who} goes on your site.` : `Your verification code for ${who} comes off your site.`);
+  }
 
   // ── the pop-up (item 148) ──
   if (!jeq(d.settings?.popup ?? null, l.settings?.popup ?? null)) {
