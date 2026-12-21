@@ -571,6 +571,28 @@ export function dealWorth(expectedCents: unknown, invoicedCents: unknown): { cen
   const i = summaryCents(invoicedCents);
   return i > 0 ? { cents: i, from: 'invoice' } : { cents: 0, from: null };
 }
+/** Sales item 371: what was agreed on a deal is every accepted proposal on it. An accepted extra proposal adds to what
+ *  was agreed and never takes its place: a second, smaller one made the deal's $900 into $50 and dropped its monthly plan.
+ *  The one exception is a revision: Revise stamps superseded_by on the version it replaced (and revised_from on the new
+ *  one), so the replaced version is left out and the revision counts in its place. Removed, declined, sent and draft
+ *  proposals never count. Every reader of "the accepted proposal" for money goes through these two. Pure. */
+export function agreedProposals<T extends { status?: unknown; line_items?: unknown; deleted_at?: unknown }>(list: T[] | null | undefined): T[] {
+  return (list || []).filter((p) => !!p && !p.deleted_at && p.status === 'accepted' && !splitLineItems(p.line_items).meta?.superseded_by);
+}
+/** What every agreed proposal on a deal comes to: the one-time totals added, the plans added by month and by year, and
+ *  the deal's value as accepting sets it (the one-time total plus a first year of each plan, acceptedValueCents's rule,
+ *  bounded the same way). `plan` is the monthly plan when there is one, else the yearly. Pure. */
+export function agreedValue(list: Array<{ status?: unknown; line_items?: unknown; deleted_at?: unknown }> | null | undefined): { value_cents: number; one_time_cents: number; plans: Array<{ cents: number; every: 'month' | 'year' }>; plan: { cents: number; every: 'month' | 'year' } | null; count: number } {
+  const agreed = agreedProposals(list);
+  let once = 0, month = 0, year = 0;
+  for (const p of agreed) {
+    const v = acceptedValueCents(p.line_items);
+    once += v.one_time_cents;
+    if (v.plan) { if (v.plan.every === 'year') year += v.plan.cents; else month += v.plan.cents; }
+  }
+  const plans = [...(month > 0 ? [{ cents: month, every: 'month' as const }] : []), ...(year > 0 ? [{ cents: year, every: 'year' as const }] : [])];
+  return { value_cents: Math.min(1_000_000_00, once + month * 12 + year), one_time_cents: once, plans, plan: plans[0] || null, count: agreed.length };
+}
 /** Builder item 812: the invoices that make a deal's worth: not void, not deleted, not a part paid toward another. */
 export const DEAL_WORTH_INVOICES = 'deleted_at=is.null&status=neq.void&payment_for=is.null';
 /** A deal that became a customer (or was marked won) — the honest "won" set,
