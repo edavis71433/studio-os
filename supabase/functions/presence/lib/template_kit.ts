@@ -1184,6 +1184,9 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Phase SD: "Show this page on Google?" — noindex + sitemap exclusion per page,
     // and per-page search headline/description overrides. Plain choices, our plumbing.
     const noidx = new Set(c.settings?.pages_noindex || []);
+    // Builder item 695 (live check, Dec 21): a page hidden from Google takes what is under it along. With Updates
+    // hidden, its posts and category pages leave the sitemap and the feed and say noindex too; visitors still read them.
+    const postsOnGoogle = noidx.has('updates') ? [] : c.posts.filter((p) => !p.noindex);
     const pseo = c.settings?.page_seo || {};
     // Wave-1 G7: the same page_seo map now carries optional SHARE overrides — they
     // feed the og:/twitter: tags via the ONE shared seoHead; absent = same bytes.
@@ -1278,7 +1281,7 @@ export function makeRender(look: TemplateLook): RenderFn {
           ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p, ogImg)],
           ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone, endAction(c, v))),   // builder item 474: a post ends with the site's main action
         });
-        if (p.noindex) markNoindex(`updates/${p.slug}/index.html`);
+        if (p.noindex || noidx.has('updates')) markNoindex(`updates/${p.slug}/index.html`);
       }
       // Builder list item 40: a page per category, listed like the Updates page
       for (const cat of postCategories(c)) {
@@ -1332,13 +1335,13 @@ export function makeRender(look: TemplateLook): RenderFn {
     // item 99: no page records when it last changed, so only a post (its own date) carries one
     const lastmod = '';
     const KEY_PATHS: Array<[string, string]> = [['offerings', v.offeringPath], ['about', '/about/'], ...(hasFaq ? [['faq', '/faq/'] as [string, string]] : []), ['contact', '/contact/']];
-    const urls: Array<{ loc: string; lastmod: string }> = [{ loc: '/', lastmod }, ...KEY_PATHS.filter(([k]) => !noidx.has(k)).map(([, p]) => ({ loc: p, lastmod })), ...(noidx.has('updates') ? [] : listPages.map((p) => ({ loc: p, lastmod }))), ...(ownPrivacy ? [] : [{ loc: '/privacy/', lastmod }]), { loc: '/accessibility/', lastmod }, ...c.posts.filter((p) => !p.noindex).map((p) => ({ loc: `/updates/${p.slug}/`, lastmod: String(p.published_at || snapshot.created_at).slice(0, 10) })), ...(c.settings?.pages || []).filter((cp) => !noidx.has(`page:${cp.slug}`) && !companionKind(cp)).map((cp) => ({ loc: `/${cp.slug}/`, lastmod }))];
+    const urls: Array<{ loc: string; lastmod: string }> = [{ loc: '/', lastmod }, ...KEY_PATHS.filter(([k]) => !noidx.has(k)).map(([, p]) => ({ loc: p, lastmod })), ...(noidx.has('updates') ? [] : listPages.map((p) => ({ loc: p, lastmod }))), ...(ownPrivacy ? [] : [{ loc: '/privacy/', lastmod }]), { loc: '/accessibility/', lastmod }, ...postsOnGoogle.map((p) => ({ loc: `/updates/${p.slug}/`, lastmod: String(p.published_at || snapshot.created_at).slice(0, 10) })), ...(c.settings?.pages || []).filter((cp) => !noidx.has(`page:${cp.slug}`) && !companionKind(cp)).map((cp) => ({ loc: `/${cp.slug}/`, lastmod }))];
     const indent = classic ? '  ' : '';
     files['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `${indent}<url><loc>${esc(site.baseUrl + u.loc)}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`;
     files['robots.txt'] = classic ? `User-agent: *\nAllow: /\n\nSitemap: ${site.baseUrl}/sitemap.xml\n` : `User-agent: *\nAllow: /\nDisallow: /thanks/\nDisallow: /not-sent/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`;
     // RSS feed for /updates/ — subscribers + SEO (a WordPress default the SMB builders lack)
     {
-      const feedItems = c.posts.filter((p) => !p.noindex).slice(0, 20).map((p) => {
+      const feedItems = postsOnGoogle.slice(0, 20).map((p) => {
         const link = esc(site.baseUrl + `/updates/${p.slug}/`);
         const pub = p.published_at ? `<pubDate>${new Date(p.published_at).toUTCString()}</pubDate>` : '';
         const desc = p.excerpt ? `<description>${esc(p.excerpt)}</description>` : '';
