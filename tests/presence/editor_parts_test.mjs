@@ -138,7 +138,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const door = doors[0], skip = skips[0];
   ok(`before the part is in, a do-nothing (${skip}) does nothing and loads nothing`, pg.window[skip]('x') === undefined && pg.added.length === 0);
   const answer = pg.window[door]('a', 2);
-  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=2' && answer instanceof Promise);
+  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=3' && answer instanceof Promise);
   const again = pg.window[doors[1]]();
   ok('a second door while it loads asks for it once', pg.added.length === 1);
   pg.arrive({});
