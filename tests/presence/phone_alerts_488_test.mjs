@@ -29,9 +29,10 @@ db.tables.clients = [{ id: CLIENT, email: 'pat@bakery.example', name: 'Bakery' }
 db.tables.presence_identity = [{ site_id: STUDIO, business_name: 'Marlow & Co' }];
 
 // ═══ who is a client ═══
-ok('a site an active link names as the customer’s is a client’s', await SB.isClientSite(CLIENT_SITE) === true);
-ok('a site no link names (the studio’s own, a self-run business) is not', await SB.isClientSite(OWN_SITE) === false && await SB.isClientSite(STUDIO) === false);
-ok('no site id: not a client’s', await SB.isClientSite('') === false);
+const SENDER = await import('../../supabase/functions/presence/lib/sender.ts');   // builder item 770: the one helper
+ok('a site an active link names as the customer’s is a client’s', await SENDER.isClientSite(CLIENT_SITE) === true);
+ok('a site no link names (the studio’s own, a self-run business) is not', await SENDER.isClientSite(OWN_SITE) === false && await SENDER.isClientSite(STUDIO) === false);
+ok('no site id: not a client’s', await SENDER.isClientSite('') === false);
 
 // ═══ notices ═══
 reads.length = 0;
@@ -42,6 +43,11 @@ reads.length = 0;
 await N.raiseNoticeDetailed({ siteId: OWN_SITE, clientId: crypto.randomUUID(), kind: 'site_down', period: '2026-12-06', headline: 'Your website isn’t answering', body: 'Checked twice in a row.' });
 await settle();
 ok('a notice on a site that isn’t a client’s still goes to its own phones', pushedTo(OWN_SITE));
+// builder item 770: a read that fails is never taken for "not a client's"
+reads.length = 0; SENDER.forgetClientSites(); db.fail.add('presence_service_links');
+await N.raiseNoticeDetailed({ siteId: OWN_SITE, clientId: crypto.randomUUID(), kind: 'site_down', period: '2026-12-07', headline: 'Your website isn’t answering', body: 'Checked twice in a row.' });
+await settle(); db.fail.delete('presence_service_links'); SENDER.forgetClientSites();
+ok('…and when it can’t be told whose site it is, it goes to no phone at all', !pushedTo(OWN_SITE));
 
 // ═══ the portal's own taps ═══
 const taps = [];

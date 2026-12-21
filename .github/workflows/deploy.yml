@@ -98,16 +98,26 @@ jobs:
   # deployed four times from commits whose browser check was cancelled or still
   # running. A green that skipped the suite, because nothing it can reach changed, counts.
   # Not named `browser`: GitHub matches a required check by name alone.
+  #
+  # Builder item 767 (Dec 21 2026): the same files may have passed already. A squash merge onto the
+  # main its pull request was tested with has the very files that pull request passed on, so the same
+  # git tree, and the release waited 15 to 35 minutes for main's own run of them again. The browser
+  # run writes down the tree it passed on (e2e.yml's `passed-files`), and this counts such a run when
+  # it has this commit's tree, is complete and successful, is e2e.yml's own and isn't a fork's.
+  # Another tree, any other ending, or a question GitHub doesn't answer: it waits for this commit's
+  # own run, as before. And its own run comes first: once a part of it has failed, only its verdict counts.
   browser-gate:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # Since builder item 419 the browser check takes about 15 minutes on eight machines (it
     # took 52 to 75 before); this leaves room for one that starts late or waits in a queue.
     timeout-minutes: 90
-    # actions: read sees this commit's browser run waiting its turn (builder item 640)
+    # actions: read sees this commit's browser run waiting its turn (builder item 640), and a run
+    # that passed on the same files; contents: read, which files those are (builder item 767)
     permissions:
       checks: read
       actions: read
+      contents: read
     steps:
       - name: Wait for the browser check on this commit
         id: browser-gate
@@ -126,13 +136,41 @@ jobs:
           poll="${POLL_SECONDS:-30}"
           start_by=$(( $(date +%s) + ${START_MINUTES:-15} * 60 ))
           give_up=$(( $(date +%s) + ${WAIT_MINUTES:-80} * 60 ))
+          # Builder item 767: a full browser run that passed on this commit's very files. Prints its address
+          # and answers 0; 1 is a clear no; 2 means GitHub didn't say, so it's asked again at the next look.
+          same_files() {
+            local tree ids id url
+            tree=$(gh api "repos/$REPO/git/commits/$SHA" --jq '.tree.sha // empty') || return 2
+            printf '%s' "$tree" | grep -qxE '[0-9a-f]{40}' || return 2
+            ids=$(gh api "repos/$REPO/actions/artifacts?name=browser-passed-$tree&per_page=30" \
+              --jq '.artifacts[] | select(.expired == false and .workflow_run.repository_id == .workflow_run.head_repository_id) | .workflow_run.id') || return 2
+            for id in $ids; do
+              url=$(gh api "repos/$REPO/actions/runs/$id" \
+                --jq 'select(.status == "completed" and .conclusion == "success" and .path == ".github/workflows/e2e.yml" and .head_repository.full_name == .repository.full_name) | .html_url') || return 2
+              [ -n "$url" ] && { echo "$url"; return 0; }
+            done
+            return 1
+          }
+          ask_same=yes
           while :; do
             # The newest `browser` check from GitHub Actions on this commit, as "status conclusion".
             # That job starts only once every part of every device has finished, about 15 minutes
             # in, so until then a device job ("browser on mobile (1 of 3)" and the others) shows
-            # the check is under way: "devices". Empty when neither has started yet.
+            # the check is under way: "devices", or "devices failing" once a part has ended badly.
+            # Empty when neither has started yet.
             state=$(gh api "repos/$REPO/commits/$SHA/check-runs?filter=latest&per_page=100" \
-              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | ([.[] | select(.name == "browser")] | sort_by(.started_at) | last) as $v | if $v != null then "\($v.status) \($v.conclusion // "")" elif any(.[]; .name | startswith("browser on ")) then "devices" else empty end') || state=unreadable
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | ([.[] | select(.name == "browser")] | sort_by(.started_at) | last) as $v | if $v != null then "\($v.status) \($v.conclusion // "")" elif any(.[]; (.name | startswith("browser on ")) and .status == "completed" and .conclusion != "success" and .conclusion != "skipped") then "devices failing" elif any(.[]; .name | startswith("browser on ")) then "devices" else empty end') || state=unreadable
+            # Builder item 767: only while this commit's own run is under way with nothing failed, or hasn't started
+            if [ "$ask_same" = yes ] && { [ "$state" = devices ] || [ -z "$state" ]; }; then
+              if url=$(same_files); then
+                line="The browser check already passed on these same files, in $url, so this release didn't wait for main's own run of them."
+                echo "$line"
+                [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "**Browser check:** $line" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              elif [ $? = 1 ]; then
+                ask_same=no
+              fi
+            fi
             case "$state" in
               "completed success")
                 echo "The browser check passed on this commit."
@@ -142,6 +180,8 @@ jobs:
                 exit 1 ;;
               devices)
                 echo "The browser check is running on its devices; waiting for it." ;;
+              "devices failing")
+                echo "A part of the browser check on this commit has failed; waiting for its verdict." ;;
               "")
                 # Builder item 640: main's browser runs take turns, one running and one waiting, so this
                 # commit's run can wait up to a whole run for the one before it: waiting its turn is on its

@@ -122,7 +122,7 @@ const PAGES: Array<{ name: string; open: Open; want: Parameters<typeof expectOne
       await installApp(page, { api: PIPE_API }); await page.goto('/pipeline.html'); },
     want: { title: 'Pipeline', icon: 'pipeline', line: '2 open deals worth $7,500', picker: 'Views', filled: '+ New deal' } },
   { name: 'Projects', open: async (page) => { await installApp(page, { api: PROJ_API }); await page.goto('/projects.html'); },
-    want: { title: 'Projects', icon: 'projects', line: /^2 running/, filled: '+ New project' } },
+    want: { title: 'Projects', icon: 'projects', line: /^2 projects running/, filled: '+ New project' } },
   { name: 'Prospects', open: async (page) => {
       await installApp(page);
       await page.route('**/functions/v1/presence/sales/prospects**', (route) => route.fulfill(json({ data: [prospect('p1', 'Fresh Fades Barbershop'), prospect('p2', 'Corner Diner')] })));

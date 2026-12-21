@@ -365,7 +365,7 @@ try {
     if (url.includes('presence_sites')) return jr([{ id: AGENCY, client_id: CLIENT }]);
     if (url.includes('presence_plan_notices')) return jr([{ id: 'n-1' }], 201);
     if (url.includes('presence_push_subscriptions')) return jr([]);
-    if (url.includes('clients')) return jr([{ id: CLIENT, name: 'Acme', email: 'eric@studio.test' }]);
+    if (url.includes('/clients?')) return jr([{ id: CLIENT, name: 'Acme', email: 'eric@studio.test' }]);   // that table alone: a studio's own site is never on a studio's list (0610)
     return jr([]);
   };
   await notifyStudioOfClientAction({
