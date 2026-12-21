@@ -51,3 +51,19 @@ test.describe('builder 820: an ended business can still answer a data request', 
     await expect(card.getByLabel('Their email address')).toBeVisible();
   });
 });
+
+test.describe('builder 828: the data card looks like the rest of Settings and lists only what is kept', () => {
+  test('its box has the Settings border, and "Kept about them" leaves out what only the erase does', async ({ page }) => {
+    const plan = { data: { name: 'walkin@example.com', email: 'walkin@example.com', has_record: false, nothing: false, confirm_with: 'email', stays: [], maybe: { testimonials: [], google: [] },
+      goes: ['Everything kept here under walkin@example.com', '1 message they sent, with its files', 'The notices in your bell about what they sent', 'Their address comes off Acme Office, office@acme.example'], kept: [] } };
+    await installApp(page, { api: { '/portal/context': AGENCY_CTX, '/people/erasures': { data: { erasures: [], may_erase: true } }, 'POST /people/find': plan } as never });
+    await page.goto('/settings.html#personData');
+    const box = page.locator('#pdEmail');
+    await expect(box).toBeVisible();
+    expect(await box.evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('solid');
+    expect(await box.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius))).toBeGreaterThan(0);
+    await box.fill('walkin@example.com');
+    await page.getByRole('button', { name: 'Look them up' }).click();
+    await expect(page.locator('#pdFound li')).toHaveText(['1 message they sent, with its files']);
+  });
+});
