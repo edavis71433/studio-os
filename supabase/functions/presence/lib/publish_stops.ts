@@ -7,15 +7,24 @@
 import { copiedBlockerFor } from './copied_record.ts';
 import { pageLockBlockers, lockIdsIn } from './page_access.ts';
 import { pageLocksFound } from '../routes/page_locks.ts';
+import { vocabFor } from './industry_vocab.ts';
 
-type Validation = { ok: boolean; blockers: unknown[] };
+type Validation = { ok: boolean; blockers: unknown[]; warnings?: unknown[] };
 
-export async function addPublishStops<V extends Validation>(siteId: string, content: unknown, mediaManifest: unknown[], v: V): Promise<V> {
+export async function addPublishStops<V extends Validation>(siteId: string, content: unknown, mediaManifest: unknown[], v: V, hosts: string[] = []): Promise<V> {
   // item 145: nothing copied from another site goes live untouched unless the studio kept it
   const copied = await copiedBlockerFor(siteId, content as never, mediaManifest as never);
   if (copied) { v.blockers.push(copied); v.ok = false; }
   // item 196: a password page with no password on this site would be left off without a word
   const found = await pageLocksFound(siteId, lockIdsIn(content as never));
   if (found) for (const b of pageLockBlockers(content as never, found)) { v.blockers.push(b); v.ok = false; }
+  // builder item 529: a footer link or own privacy page it can't use stops it; a missing page, or an own page that is
+  // this website now (`hosts`), is said (lib/footer_words.ts, loaded only for a site that has them)
+  const s = (content as { settings?: { footer?: { links?: unknown[] }; privacy?: { url?: string }; industry?: string } })?.settings;
+  if (s?.footer?.links?.length || s?.privacy?.url) {
+    const fw = (await import('./footer_words.ts')).footerStops(content as never, vocabFor(s.industry).offeringPath, hosts);
+    for (const b of fw.stop) { v.blockers.push(b); v.ok = false; }
+    for (const n of fw.note) v.warnings?.push(n);
+  }
   return v;
 }

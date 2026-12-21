@@ -466,6 +466,34 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 .biz-card .hrow .day-short{display:inline}
 .biz-card .hrow input[type=time]{padding-left:3px;padding-right:3px}
 }
+/* builder item 529: Footer and privacy: the footer's own line and links, the privacy page's own words or own
+   page, and how each will look. A link's row is its words, where it goes and Remove; its address, when it goes
+   to another website, takes the row under them. The footer's picture is drawn in the page's ink, like most footers. */
+.fp-k{margin:var(--dds-s2,8px) 0 var(--dds-s1,4px);font-size:13px;font-weight:600;color:var(--ink)}
+.fp-card>.hint{margin-top:0}
+.fp-links{display:grid;gap:10px;margin-bottom:10px}
+.fp-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fp-link .fp-words,.fp-link .fp-to,.fp-link .fp-url{min-width:0;height:40px;font:14px var(--sans);background:var(--sheet);color:var(--ink);border:1px solid var(--hair);border-radius:var(--r);padding:0 10px}
+.fp-link .fp-words{flex:1 1 130px}
+.fp-link .fp-to{flex:1 1 150px}
+.fp-link .fp-url{flex:1 1 100%;order:3}
+.fp-link .fp-words:focus,.fp-link .fp-url:focus,.fp-link .fp-to:focus{outline:none;border-color:var(--plum)}
+.fp-link .fp-rm{flex:none;padding:0 4px}
+.fp-err{margin:0 0 10px;font-size:12.5px;line-height:1.45;color:var(--clay)}
+.fp-card .biz-add{margin-bottom:var(--dds-s4,16px)}
+.fp-prev{margin:0 0 var(--dds-s4,16px);background:var(--wash);border:1px solid var(--hair);border-radius:var(--r);padding:10px 12px}
+.fp-prev-k{display:block;font:600 10.5px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin-bottom:8px}
+.fp-foot{background:var(--ink);color:var(--sheet);border-radius:6px;padding:12px 14px;font-size:12.5px;line-height:1.5}
+.fp-foot p{margin:0;overflow-wrap:anywhere}
+.fp-foot .fp-foot-line{margin-bottom:8px}
+.fp-foot .fp-foot-row{display:flex;flex-wrap:wrap;gap:4px 14px;padding-top:8px;border-top:1px solid color-mix(in srgb,currentColor 30%,transparent)}
+.fp-foot .fp-foot-a{text-decoration:underline;text-underline-offset:2px}
+.fp-page{background:var(--sheet);border:1px solid var(--hair);border-radius:6px;padding:10px 14px;font-size:12.5px;line-height:1.5;color:var(--ink)}
+.fp-page p{margin:0 0 6px;overflow-wrap:anywhere}
+.fp-page .fp-page-h{font:600 14px/1.3 var(--serif);margin:8px 0 4px}
+.fp-page .fp-page-h:first-child{margin-top:0}
+.fp-page .fp-page-none,.fp-page .fp-page-own{color:var(--ink-2)}
+.fp-see{display:inline-flex;align-items:center;min-height:44px;margin-top:2px;padding:0;background:none;border:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 /* builder item 432: special dates, under the week in the Hours card */
 .sd{margin-top:var(--dds-s5,20px);padding-top:var(--dds-s4,16px);border-top:1px solid var(--hair);max-width:560px}
 .sd-h{margin:0 0 4px;font-size:13.5px;font-weight:600;color:var(--ink)}

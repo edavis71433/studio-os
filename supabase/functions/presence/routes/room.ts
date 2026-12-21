@@ -27,7 +27,7 @@ import { normalizeSnapshotContent, snapshotContentUsable } from '../lib/render_t
 import { buildContentTree } from '../lib/content_tree.ts';
 import type { SnapshotContent } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
-import { siteOrigin } from '../lib/site.ts';   // builder item 523
+import { siteOrigin, siteHosts } from '../lib/site.ts';   // builder items 523 and 529
 import type { Principal } from '../../_shared/auth.ts';
 import { lastPublishDetail } from '../lib/actor_kind.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
@@ -75,7 +75,7 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
 
   const v = validateSnapshot(snapshot, t.manifest);
   // items 145 and 196: Publish's two stops beyond the template's checks (lib/publish_stops.ts)
-  await addPublishStops(site.id, snapshot.content, mediaManifest, v);
+  await addPublishStops(site.id, snapshot.content, mediaManifest, v, siteHosts(site));
   // builder item 515: a site with no email of its own hears about nothing it is sent; the publish
   // check's list says so while it lasts (a warning: it never stops a publish)
   try {
@@ -282,7 +282,7 @@ export async function siteContentTree(site: SiteRow): Promise<ReturnType<typeof 
 
   // builder item 680 (review L14 #7): the same stops Publish adds, so the map and Health never say
   // "ready" while Publish refuses
-  const validation = await addPublishStops(site.id, snapshot.content, mediaManifest, validateSnapshot(snapshot, t.manifest));
+  const validation = await addPublishStops(site.id, snapshot.content, mediaManifest, validateSnapshot(snapshot, t.manifest), siteHosts(site));
   const changes = describeChanges(snapshot.content, liveContent, { template: site.template_slug });
 
   return buildContentTree({

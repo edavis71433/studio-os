@@ -42,8 +42,12 @@
 // 5.32 MB against main's 5.36 (0b479c62).
 // Dec 20, both in, rebased on main a979e4c0 (711, 713, 715 and 716 merged): 5.35 MB in 384 files, main 5.38 MB in 385. One
 // figure, 711's 5.38 MB, 30 kB over what loads.
+// Dec 20, builder item 529 (the footer's own line and links, the privacy page's own words and own page): lib/footer_words.ts
+// (16 kB) loads when first used, by a save that has those words, the drawing and the publish check of a site with them,
+// so a wake gains only the few lines that carry them, about 4.8 kB: 5.358 MB in 384 files against main 50eece2c's 5.353
+// (with the file loaded at every wake it was 22.5 kB). The figure stays 5.38 MB.
 const MAX_COLD_START_BYTES = 5_380_000;
-const LOADED_WHEN_NEEDED = ['routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
+const LOADED_WHEN_NEEDED = ['lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };

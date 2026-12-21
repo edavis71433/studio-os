@@ -32,6 +32,7 @@ import { OPEN_STAGES } from '../lib/sales_lifecycle.ts';
 import { GOOGLE_TAG_RE, META_PIXEL_RE } from '../lib/ad_tags.ts';
 import { cleanMailing, mailingLooksFull } from '../lib/mailing_address.ts';   // builder item 531
 import { isHeroLayout } from '../lib/template_openings.ts';
+import { siteHosts } from '../lib/site.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
@@ -207,6 +208,9 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   sections_hidden: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 200 } }, sections_order: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 200 } },
   footer_hours: { kind: 'bool' }, footer_social: { kind: 'bool' },
   footer_columns: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 3 } },   // builder item 622 (0401): made safe at publish, lib/footer_columns.ts
+  // builder item 529 (0645): the footer's own line and links, the privacy page's own words and own page; handleSettings
+  // checks them first, saying what to change (lib/footer_words.ts cleanFooterWords)
+  footer_line: { max: 140 }, footer_links: { kind: 'json', json: { bytes: 4 * KB, shape: 'list', items: 3 } }, privacy_words: { max: 4000 }, privacy_url: { max: 500 },
   // Phase SD: search visibility as human questions
   pages_noindex: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 200 } }, page_seo: { kind: 'json', json: { bytes: 256 * KB, shape: 'object' } },
   // Phase T-BLOCKS: structured content blocks (validated + capped at serialize time)
@@ -583,10 +587,12 @@ const TOOLS_SETTINGS_COLS = 'outside_tools';
 const REMINDER_WORDS_SETTINGS_COLS = 'invoice_reminder_before_message,invoice_reminder_due_message,invoice_reminder_after_message,invoice_reminder_again_message';
 // The 0401 column (builder item 622: up to three titled columns of links in the footer).
 const FOOTER_SETTINGS_COLS = 'footer_columns';
+// The 0645 columns (builder item 529: the footer's own line and links, the privacy page's own words and page).
+const FOOTER_WORDS_SETTINGS_COLS = 'footer_line,footer_links,privacy_words,privacy_url';
 // Newest apply pack first. A database without a pack's columns 400s the widened select,
 // so a read or a save steps down one pack at a time; Settings never goes dark ahead of one.
 // (0255's column sits right after 0184's: it is only ever in the location's read, which holds no icon or invoice column, so it steps down first there all the same)
-const OPTIONAL_SETTINGS_COLS = [REMINDER_WORDS_SETTINGS_COLS, HOURS_SETTINGS_COLS, FOOTER_SETTINGS_COLS, TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
+const OPTIONAL_SETTINGS_COLS = [FOOTER_WORDS_SETTINGS_COLS, REMINDER_WORDS_SETTINGS_COLS, HOURS_SETTINGS_COLS, FOOTER_SETTINGS_COLS, TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
 function selectSteps(select: string): string[] {
   const out = [select];
   let s = select;
@@ -600,7 +606,7 @@ function selectSteps(select: string): string[] {
 const SETTINGS_CFG = {
   table: 'presence_settings', entityType: 'settings', noun: 'site settings', fields: SETTINGS_FIELDS,
   select: 'site_id,category_order,cover_media_id,logo_media_id,og_media_id,announcement_text,announcement_url,announcement_expires_at,industry_key,google_site_verification,bing_site_verification,hero_layout,nav_style,sections_hidden,sections_order,footer_hours,footer_social,pages_noindex,page_seo,blocks,pages,nav,updated_at'
-    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS + ',' + TOOLS_SETTINGS_COLS + ',' + FOOTER_SETTINGS_COLS + ',' + REMINDER_WORDS_SETTINGS_COLS,
+    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS + ',' + TOOLS_SETTINGS_COLS + ',' + FOOTER_SETTINGS_COLS + ',' + REMINDER_WORDS_SETTINGS_COLS + ',' + FOOTER_WORDS_SETTINGS_COLS,
   conflict: 'site_id', summary: 'Updated site settings',
 } as const;
 
@@ -709,6 +715,12 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
   // comes (lib/section_lock.ts); the studio itself and platform staff are never stopped.
   // Builder item 554: only the studio names the outside tools a site may show; each is added to the site's
   // safety rule. Saved made safe (lib/outside_tools.ts), so the list the editor reads back is the one that counts.
+  // builder item 529: the footer and privacy words, checked and made as the site keeps them, by the file that draws them
+  if (payload && ['footer_line', 'footer_links', 'privacy_words', 'privacy_url'].some((k) => k in payload)) {
+    const r = (await import('../lib/footer_words.ts')).cleanFooterWords(payload, siteHosts(site));
+    if (r.problem) return json({ error: 'validation_failed', message: r.problem.message, fields: [r.problem] }, 422, cors);
+    Object.assign(payload, r.clean);
+  }
   if (payload && 'outside_tools' in payload) {
     if (publishActorKind(principal) === 'client') return json({ error: 'forbidden', message: 'Your studio names the outside tools this site may show. Ask them to add one.' }, 403, cors);
     payload.outside_tools = normalizeTools(payload.outside_tools);

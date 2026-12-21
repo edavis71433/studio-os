@@ -50,7 +50,7 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
 import type { SnapshotContent } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
-import { siteOrigin, hostedName } from '../lib/site.ts';
+import { siteOrigin, hostedName, siteHosts } from '../lib/site.ts';
 import { startCheckingSends } from '../lib/form_check.ts';
 import { checkSoon } from '../lib/check_soon.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -520,7 +520,7 @@ export async function handlePublish(req: Request | null, site: SiteRow, principa
   const v = validateSnapshot(snapshot, t.manifest);
   // items 145 and 196: the two stops beyond the template's checks, shared with the content map and
   // Health (lib/publish_stops.ts, builder item 680)
-  await addPublishStops(site.id, snapshot.content, mediaManifest, v);
+  await addPublishStops(site.id, snapshot.content, mediaManifest, v, siteHosts(site));
   if (!v.ok) return json({ error: 'validation_failed', message: 'A few things need fixing before your site can publish.', fields: v.blockers, warnings: v.warnings }, 422, cors);
 
   const summary = await changeSummary(site.id);

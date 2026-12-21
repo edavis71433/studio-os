@@ -37,6 +37,7 @@ import { BOOKING_FILES } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
 import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
+import { drawnFooterLinks, sitePaths, privacyAway, publishYear, footerLinksHtml, withOwnWords, type FooterLink } from './footer_words.ts';   // builder item 529
 
 /** The site's script file: the phone menu (lib/site_shell.ts) and the gallery and carousel (lib/site_blocks.ts). */
 export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
@@ -494,6 +495,11 @@ function footColumns(c: SnapshotContent): string {
   return `\n  <div class="cols foot-cols">${cols.map((col, n) => `<nav class="foot-col" aria-label="${attr(col.title || `More links ${n + 1}`)}">${col.title ? `<h2>${esc(col.title)}</h2>` : ''}<ul>${col.links.map((l) => `<li><a href="${attr(l.href)}"${/^https:/i.test(l.href) ? ' rel="noopener"' : ''}>${esc(l.label)}</a></li>`).join('')}</ul></nav>`).join('')}</div>`;
 }
 
+// Builder item 529: the owner's own line at the foot of every page (a licence number, a disclaimer), on a line
+// of its own above the copyright row, in the footer's own colour; its rule rides only on a site that has one.
+const FOOT_LINE_CSS = `
+footer.site .foot-line{margin:24px 0 0;max-width:72ch;font-size:.9rem;line-height:1.55}`;
+
 // ═════════ the page shell ═════════
 
 // Builder item 476: below the opening every template drew the same header. Two more styles, as the
@@ -511,7 +517,9 @@ header.site.over+main .hero-photo{padding-top:96px}
 }`;
 
 interface PageOpts { path: string; title: string; description: string; ld: object[]; ogImage?: string; ogImageSize?: [number, number]; shareTitle?: string; shareDescription?: string; shareImage?: string; active: string; body: string; ogType?: 'article'; published?: string; feed?: boolean }
-interface Extras { announce: string; icon: string; nav: Array<[string, string, string]>; tokens: Record<string, string>; fold: number }
+interface Extras { announce: string; icon: string; nav: Array<[string, string, string]>; tokens: Record<string, string>; fold: number;
+  /** builder item 529: the copyright line's year, where Privacy goes, and the owner's own links and line */
+  foot: { year: string; privacyAt: string; links: FooterLink[]; line: string } }
 
 function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath: string, o: PageOpts, x: Extras, jsPath = SITE_JS_PATH): string {
   const i = c.identity;
@@ -571,8 +579,9 @@ ${o.body}
   <div class="cols">
     <div><h2>${esc(i.business_name)}</h2>${addr ? `<address>${addr}</address>` : ''}${areaBlock(c, 'We come to you')}<p>${[tel, mail].filter(Boolean).join('<br>')}</p>${footerPlace(c)}${(c.settings?.footer?.social !== false) && social ? `<p>${social}</p>` : ''}</div>
     <div>${footHours}</div>
-  </div>${footColumns(c)}
-  <div class="credit"><span>© ${esc(i.business_name)}</span><span>${legalFooterLinks()}</span>${credit}</div>
+  </div>${footColumns(c)}${x.foot.line ? `
+  <p class="foot-line">${esc(x.foot.line)}</p>` : ''}
+  <div class="credit"><span>© ${x.foot.year ? `${esc(x.foot.year)} ` : ''}${esc(i.business_name)}</span><span>${footerLinksHtml(legalFooterLinks(), x.foot.privacyAt, x.foot.links, esc)}</span>${credit}</div>
 </div></footer>
 ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<script id="hours-data" type="application/json">${loc0(c) ? hoursData(c).replaceAll('<', '\\u003c') : '{}'}</script>
 <script>${OPEN_NOW_JS}</script>
@@ -1124,6 +1133,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       button: c.settings?.nav_style === 'button' ? headerActionWords(c, look) : '' });   // builder item 476: the main button ends the row
     const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
       + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '')   // builder item 622
+      + (c.settings?.footer?.line ? FOOT_LINE_CSS : '')   // builder item 529
       + (c.settings?.nav_style === 'button' ? HEADER_BUTTON_CSS : c.settings?.nav_style === 'over' ? HEADER_OVER_CSS : '')   // builder item 476
       + (c.settings?.hero_layout === 'photo-light' ? HERO_LIGHT_CSS : '');   // builder item 476: the light veil's rules, only where drawn
     const cssPath = `/assets/site-${fnv(effCss)}.css`;
@@ -1161,7 +1171,14 @@ export function makeRender(look: TemplateLook): RenderFn {
       ? `<div class="annbar" role="status">${annHref ? `<a href="${attr(annHref)}">${esc(ann!.text)}</a>` : esc(ann!.text)}</div>` : '';
     const icon = c.settings?.logo?.variants?.w400 || '';   // the logo becomes the favicon when present
     // Items 295 and 296: the header's own choices live with the style settings (lib/devmode.ts)
-    const extras: Extras = { announce, icon, nav, tokens: styleTokens, fold };
+    // Builder item 529: the copyright line says the year of this publish, in the business's own time zone;
+    // Privacy goes to the owner's own page when it's on another website; the owner's own line and links follow
+    // (a link to a page this site doesn't draw is left out, and the publish check says so)
+    // (an address on this very site is none: forwarding /privacy/ there could send it round to itself)
+    const hosts = (() => { try { return [new URL(site.baseUrl).hostname]; } catch { return []; } })();
+    const ownPrivacy = privacyAway(c.settings?.privacy, hosts);
+    const foot = { year: publishYear(snapshot.created_at, loc0(c)?.timezone), privacyAt: ownPrivacy || '/privacy/', links: drawnFooterLinks(c.settings?.footer?.links, sitePaths(c, v.offeringPath, hosts)), line: c.settings?.footer?.line || '' };
+    const extras: Extras = { announce, icon, nav, tokens: styleTokens, fold, foot };
 
     // Phase SD: "Show this page on Google?" — noindex + sitemap exclusion per page,
     // and per-page search headline/description overrides. Plain choices, our plumbing.
@@ -1235,7 +1252,9 @@ export function makeRender(look: TemplateLook): RenderFn {
     page('/not-sent/', { title: `Not sent — ${i.business_name}`, description: `Your message to ${i.business_name} didn’t send.`, ld: [], active: 'contact', body: band(look, notSentInner()) });
     files['not-sent/index.html'] = (files['not-sent/index.html'] as string).replace('</title>', '</title>\n<meta name="robots" content="noindex">');
     // Phase Q (FD-M3): the generated legal foundation — facts-true, the owner never writes legal HTML
-    page('/privacy/', { title: `Privacy — ${i.business_name}`, description: `How ${i.business_name} handles your information.`, ld: [], active: '', body: privacyBody(c, snapshot.created_at.slice(0, 10), site) });
+    // builder item 529: not when the owner's own privacy page is on another website; /privacy/ forwards there (below)
+    // and the owner's own words at the written page's end
+    if (!ownPrivacy) page('/privacy/', { title: `Privacy — ${i.business_name}`, description: `How ${i.business_name} handles your information.`, ld: [], active: '', body: withOwnWords(privacyBody(c, snapshot.created_at.slice(0, 10), site), c.settings?.privacy?.words, esc) });
     page('/accessibility/', { title: `Accessibility — ${i.business_name}`, description: `Accessibility at ${i.business_name}.`,   /* builder item 475: "Golden Hour Events’s" */ ld: [], active: '', body: accessibilityBody(c) });
     // Item 300: the list pages at 20 (/updates/page/2/ …), every list page names the feed, and a
     // post shares as an article. Item 297: no Updates pages at all until there is a post.
@@ -1312,7 +1331,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // item 99: no page records when it last changed, so only a post (its own date) carries one
     const lastmod = '';
     const KEY_PATHS: Array<[string, string]> = [['offerings', v.offeringPath], ['about', '/about/'], ...(hasFaq ? [['faq', '/faq/'] as [string, string]] : []), ['contact', '/contact/']];
-    const urls: Array<{ loc: string; lastmod: string }> = [{ loc: '/', lastmod }, ...KEY_PATHS.filter(([k]) => !noidx.has(k)).map(([, p]) => ({ loc: p, lastmod })), ...(noidx.has('updates') ? [] : listPages.map((p) => ({ loc: p, lastmod }))), { loc: '/privacy/', lastmod }, { loc: '/accessibility/', lastmod }, ...c.posts.filter((p) => !p.noindex).map((p) => ({ loc: `/updates/${p.slug}/`, lastmod: String(p.published_at || snapshot.created_at).slice(0, 10) })), ...(c.settings?.pages || []).filter((cp) => !noidx.has(`page:${cp.slug}`) && !companionKind(cp)).map((cp) => ({ loc: `/${cp.slug}/`, lastmod }))];
+    const urls: Array<{ loc: string; lastmod: string }> = [{ loc: '/', lastmod }, ...KEY_PATHS.filter(([k]) => !noidx.has(k)).map(([, p]) => ({ loc: p, lastmod })), ...(noidx.has('updates') ? [] : listPages.map((p) => ({ loc: p, lastmod }))), ...(ownPrivacy ? [] : [{ loc: '/privacy/', lastmod }]), { loc: '/accessibility/', lastmod }, ...c.posts.filter((p) => !p.noindex).map((p) => ({ loc: `/updates/${p.slug}/`, lastmod: String(p.published_at || snapshot.created_at).slice(0, 10) })), ...(c.settings?.pages || []).filter((cp) => !noidx.has(`page:${cp.slug}`) && !companionKind(cp)).map((cp) => ({ loc: `/${cp.slug}/`, lastmod }))];
     const indent = classic ? '  ' : '';
     files['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `${indent}<url><loc>${esc(site.baseUrl + u.loc)}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`;
     files['robots.txt'] = classic ? `User-agent: *\nAllow: /\n\nSitemap: ${site.baseUrl}/sitemap.xml\n` : `User-agent: *\nAllow: /\nDisallow: /thanks/\nDisallow: /not-sent/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`;
@@ -1335,7 +1354,10 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Builder item 524: a "?" forward names the words after the "?", a folder rule sends a whole
     // old folder on, and the host reads the lines in order (the first match wins): "?" forwards,
     // then plain ones, then folders. A plain forward is the same line as before.
-    const _redir = orderForwards(c.redirects || []).map((r) => forwardLine(r.from_path, r.to_path)).join('\n');
+    // Builder item 529: with the owner's own privacy page on another website, the old address forwards there,
+    // first, so a link to /privacy/ (the cookie notice's, an old email's, Google's) still finds a privacy page
+    // (without a #part, which a forward file could read as the start of a note)
+    const _redir = [...(ownPrivacy ? [forwardLine('/privacy/', ownPrivacy.replace(/#.*$/, ''))] : []), ...orderForwards(c.redirects || []).map((r) => forwardLine(r.from_path, r.to_path))].join('\n');
     files['_redirects'] = _redir ? _redir + '\n' : '';
     if (classic) files['_headers'] = classic.files.headers;
 
