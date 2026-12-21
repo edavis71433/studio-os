@@ -282,6 +282,20 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   ok('349 (04 #2): “Start retainer” left blank takes the accepted $150 a month (was refused)', r.status === 201 && ret.amount_cents === 15000 && ret.interval === 'month', JSON.stringify({ status: r.status, body: r.body, ret }));
 }
 {
+  // sales item 371: a second plan agreed adds to the first, and a revision's old version is left out
+  const plan = (id, cents, more = {}) => accepted({ id, line_items: [{ __meta__: { recurring: { label: 'Care plan', cents, every: 'month' }, ...more } }], subtotal_cents: 0 });
+  seed({ proposals: [plan('a1000000-0000-4000-8000-000000000001', 15000), plan('a1000000-0000-4000-8000-000000000002', 5000), plan('a1000000-0000-4000-8000-000000000003', 99900, { superseded_by: 'a1000000-0000-4000-8000-000000000001' })] });
+  const r = await quiet(async () => res(await S.handleSalesRetainer(req('POST', `/sales/deals/${DEAL}/retainer`, {}), site, owner, DEAL, cors)));
+  const ret = db.tables.presence_deals[0].retainer || {};
+  ok('371: “Start retainer” left blank takes both plans agreed, $200 a month (was the newest alone)', r.status === 201 && ret.amount_cents === 20000 && ret.interval === 'month', JSON.stringify({ status: r.status, ret }));
+}
+{
+  // sales item 371: a payment plan with an emptied total plans every proposal agreed
+  seed({ proposals: [accepted(), accepted({ id: 'a1000000-0000-4000-8000-000000000009', line_items: [{ label: 'Extra page', qty: 1, unit_cents: 50000 }], subtotal_cents: 50000, decided_at: '2026-11-28T18:00:00Z' })] });
+  const r = await quiet(async () => res(await S.handleSalesSchedule(req('POST', `/sales/deals/${DEAL}/schedule`, { total_cents: null, stages: [{ percent: 50 }, { label: 'Balance' }] }), site, owner, DEAL, cors)));
+  ok('371: an emptied total plans both accepted proposals, $3,500 (was the newest, $500)', r.status >= 200 && r.status < 300 && db.tables.presence_invoices.reduce((a, i) => a + i.amount_cents, 0) === 350000, JSON.stringify({ status: r.status, body: r.body }));
+}
+{
   // 339 (L15 #7): a retainer link that can't be kept on the deal is switched off, never emailed
   seed({});
   const real = globalThis.fetch; let patches = 0;

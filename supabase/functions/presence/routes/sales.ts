@@ -2565,8 +2565,9 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
   const givenTotal = b.total_cents !== undefined && b.total_cents !== null && String(b.total_cents).trim() !== '';
   let total: number | null = givenTotal && Number.isFinite(Number(b.total_cents)) ? Math.round(Number(b.total_cents)) : null;
   if (total === null) {
-    const prop = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items,subtotal_cents&order=decided_at.desc&limit=1`))[0];
-    total = prop ? proposalTotals(prop.line_items).total_cents : (Number(deal.expected_value_cents) || null);
+    // sales item 371: what was agreed is every accepted proposal on the deal, added up (a revision's old version left out)
+    const agreed = agreedProposals(rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=status,deleted_at,line_items,subtotal_cents&order=decided_at.asc&limit=200`)));
+    total = agreed.length ? agreedValue(agreed).one_time_cents : (Number(deal.expected_value_cents) || null);
   }
   if (!total || total < 50) return json({ error: 'validation', message: 'Set the total to schedule — accept a proposal, set the deal value, or enter an amount.' }, 422, cors);
 
@@ -2805,8 +2806,9 @@ export async function handleSalesRetainer(req: Request, site: SiteRow, principal
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   // sales item 349 (review 04 #2): left blank, the retainer starts from the plan they accepted (amount and how often)
   if (b.amount_cents === undefined || b.amount_cents === null || String(b.amount_cents).trim() === '') {
-    const acc = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=line_items&order=decided_at.desc&limit=1`))[0];
-    const plan = acc ? acceptedValueCents(acc.line_items).plan : null;
+    // sales item 371: every agreed proposal's plan, added up (the monthly total, else the yearly)
+    const agreed = agreedProposals(rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=status,deleted_at,line_items&order=decided_at.asc&limit=200`)));
+    const plan = agreed.length ? agreedValue(agreed).plan : null;
     if (plan) b = { ...b, amount_cents: plan.cents, interval: b.interval || plan.every };
   }
   const v = validateRetainerInput(b.amount_cents, b.interval);
