@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { PAGE, PAGE_PROPOSAL, PAGE_ID } from './helpers/proposal-page-fixture';
+import { pinClock } from './helpers/clock';
 
 // Sales item 178 (Nov 29 2026 review): the client's proposal as a page, direction A with C's
 // live total (Figma page 471:2). The page is PUBLIC (sign.html, the deal's one link), so only
@@ -125,6 +126,7 @@ test.describe('A proposal that is a page (sales item 178)', () => {
   // sales item 371 (Dec 21 live check): a second proposal, an extra to work already agreed, landed the client on the
   // first agreement once accepted, and asked again for the deposit already paid
   test('an extra proposal promises no agreement, and accepting thanks them instead of opening the first one', async ({ page }) => {
+    await pinClock(page);
     let accepted = false;
     const acceptedFlow = { ...PAGE_PROPOSAL, status: 'accepted', line_items: [{ label: 'Growth', qty: 1, unit_cents: 390000 }] };
     await serve(page, () => flow({ extra: true, ...(accepted ? { proposal: acceptedFlow } : {}) }), () => { accepted = true; return { status: 200, body: { data: { status: 'accepted' } } }; });
@@ -140,6 +142,7 @@ test.describe('A proposal that is a page (sales item 178)', () => {
   });
 
   test('an older proposal never asks for a deposit already paid', async ({ page }) => {
+    await pinClock(page);
     const { page: _drop, ...old } = PAGE_PROPOSAL;
     const older = { ...old, line_items: [{ label: 'Design', qty: 1, unit_cents: 200000 }] };
     await serve(page, () => flow({ proposal: older, deposit: { amount_cents: 30000, status: 'paid', paid_at: '2026-11-22T18:00:00Z', url: null, processing: false } }));
