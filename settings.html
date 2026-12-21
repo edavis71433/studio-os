@@ -1313,11 +1313,15 @@ function memberHtml(m) {
   // your own row: matched by the member id /agency/me returns, or by email — either is enough
   const mine = !!TEAM_ME && ((!!TEAM_ME.member_id && m.id === TEAM_ME.member_id) || (!!TEAM_ME.email && String(m.email).toLowerCase() === String(TEAM_ME.email).toLowerCase()));
   const revoked = m.status === 'revoked';
-  const roleCtl = canManageTeam() && !mine && !revoked
-    ? `<select data-role="${esc(m.id)}" aria-label="Role for ${esc(m.email)}">${Object.keys(ROLE_WORD).map((k) => `<option value="${k}"${m.role === k ? ' selected' : ''}>${ROLE_WORD[k]}</option>`).join('')}</select>`
+  // builder 834: only an owner gives or takes the Owner role (agency/routes.ts, builder 742), so anyone else sees an
+  // Owner's row as plain words, and no Owner among the roles they can give
+  const ownerOnly = m.role === 'owner' && !(TEAM_ME && TEAM_ME.role === 'owner');
+  const changes = canManageTeam() && !mine && !ownerOnly;
+  const roleCtl = changes && !revoked
+    ? `<select data-role="${esc(m.id)}" aria-label="Role for ${esc(m.email)}">${Object.keys(ROLE_WORD).filter((k) => k !== 'owner' || (TEAM_ME && TEAM_ME.role === 'owner')).map((k) => `<option value="${k}"${m.role === k ? ' selected' : ''}>${ROLE_WORD[k]}</option>`).join('')}</select>`
     : `<span class="rolew">${esc(ROLE_WORD[m.role] || m.role)}${mine ? ' · you' : ''}${revoked ? ' · removed' : ''}</span>`;   // builder 782: team rows are never 'invited'; who hasn't signed in is said under the name
-  const said = canManageTeam() && !mine && !revoked ? `<span class="fs" id="fs-m-${esc(m.id)}" role="status"></span>` : '';   // item 165
-  const act = canManageTeam() && !mine ? (revoked ? `<button class="btn sm" type="button" data-restore="${esc(m.id)}">Restore</button>` : `${!m.user_id ? `<button class="btn sm" type="button" data-again="${esc(m.id)}">Send again</button>` : ''}<button class="btn sm" type="button" data-revoke="${esc(m.id)}">Remove</button>`) : '';
+  const said = changes && !revoked ? `<span class="fs" id="fs-m-${esc(m.id)}" role="status"></span>` : '';   // item 165
+  const act = changes ? (revoked ? `<button class="btn sm" type="button" data-restore="${esc(m.id)}">Restore</button>` : `${!m.user_id ? `<button class="btn sm" type="button" data-again="${esc(m.id)}">Send again</button>` : ''}<button class="btn sm" type="button" data-revoke="${esc(m.id)}">Remove</button>`) : '';
   // builder 782: someone invited who has never signed in (their sign-in id is learned at the first one)
   const notYet = !revoked && !mine && !m.user_id ? '<span class="seatnote notyet">Hasn’t signed in yet.</span>' : '';
   // builder item 220: the role's sentence under the name
