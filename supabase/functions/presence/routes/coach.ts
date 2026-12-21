@@ -85,7 +85,7 @@ export async function handleCoachHealth(site: SiteRow, cors: Record<string, stri
 // ── PT-7: the Customer Timeline — the business journey, from existing events ──
 export async function handleCoachJourney(site: SiteRow, cors: Record<string, string>) {
   const nowIso = new Date().toISOString();
-  const [firstPub, firstLead, firstVisit, codes, ent, meta] = await Promise.all([
+  const [firstPub, firstLead, firstVisit, codes, ent, meta, lastLive] = await Promise.all([
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at,completed_at&order=created_at.asc&limit=1`),
     svc(`presence_form_submissions?site_id=eq.${site.id}&spam=is.false&select=created_at&order=created_at.asc&limit=1`),
     svc(`presence_visits?site_id=eq.${site.id}&kind=eq.pageview&select=ts&order=ts.asc&limit=1`),
@@ -94,14 +94,26 @@ export async function handleCoachJourney(site: SiteRow, cors: Record<string, str
     svc(`presence_settings?site_id=eq.${site.id}&select=google_site_verification,bing_site_verification&limit=1`),
     site.client_id ? svc(`presence_entitlements?client_id=eq.${encodeURIComponent(site.client_id)}&product=eq.presence&select=status,created_at,current_period_end&limit=1`) : Promise.resolve({ json: [] }),
     svc(`presence_sites?id=eq.${site.id}&select=created_at&limit=1`),
+    // builder item 827: the version live now, to see whether a code is on the live site
+    svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id,created_at,completed_at&order=created_at.desc&limit=1`),
   ]);
   const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unknown[] }).json) ? (r as { json: any[] }).json : []);
   const code = arr(codes)[0] || {};
+  const saved = !!(String(code.google_site_verification || '').trim() || String(code.bing_site_verification || '').trim());
+  // builder item 827 (live check, Dec 21): "Findable on search" ticked as a code was typed, before any publish. It ticks
+  // when the version live on the site carries a code (read only when one is typed, and there is a live version)
+  const live = arr(lastLive)[0];
+  let onLive = false;
+  if (saved && live?.snapshot_id) {
+    const snap = arr(await svc(`presence_snapshots?id=eq.${live.snapshot_id}&site_id=eq.${site.id}&select=content&limit=1`).catch(() => ({ json: [] })))[0];
+    const v = snap?.content?.settings?.verification || {};
+    onLive = !!(String(v.google || '').trim() || String(v.bing || '').trim());
+  }
   const e = arr(ent)[0] || {};
   const journey = buildTimeline({
     createdAt: arr(meta)[0]?.created_at || nowIso,
     firstPublishedAt: arr(firstPub)[0]?.completed_at || arr(firstPub)[0]?.created_at || null,
-    searchVerified: !!(String(code.google_site_verification || '').trim() || String(code.bing_site_verification || '').trim()),
+    searchVerified: onLive, searchCodeSaved: saved, searchLiveAt: onLive ? (live.completed_at || live.created_at || null) : null,
     firstVisitorAt: arr(firstVisit)[0]?.ts || null,
     firstInquiryAt: arr(firstLead)[0]?.created_at || null,
     firstCustomerAt: e.status === 'active' ? (e.created_at || null) : null,
