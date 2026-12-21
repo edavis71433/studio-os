@@ -71,6 +71,25 @@ const PURE_THEN_NOTE = `console.log('PASS  one'); console.log('\\n(integration t
   ok('a suite that exits 1 asking for live credentials is a failure, not a skip', line(r.log, 'FAIL', 'f_needs_live') && r.code === 1);
 }
 
+// Builder item 767: four at a time, each suite's output whole and in the list's order.
+{
+  // each stand-in says when it started and ended, and prints its own lines slowly enough to be cut into by another
+  const SLOW = (n) => `const at = Date.now(); for (let i = 0; i < 4; i++) { console.log('PASS  ${n} line ' + i); await new Promise((r) => setTimeout(r, 150)); } console.log('AT ' + at + ' ' + Date.now()); console.log('FAIL  shown so its lines are');`;
+  const eight = Object.fromEntries('abcdefgh'.split('').map((n) => [`${n}_slow`, SLOW(n)]));
+  const spans = (log) => [...log.matchAll(/AT (\d+) (\d+)/g)].map((m) => [+m[1], +m[2]]);
+  const most = (list) => Math.max(...list.map(([a]) => list.filter(([x, y]) => x <= a && y > a).length));
+  const r = await sweep(eight);
+  ok('suites run four at a time, never more', most(spans(r.log)) === 4 && spans(r.log).length === 8, `at most ${most(spans(r.log))} together`);
+  ok('…their results come in the list\'s order', [...r.log.matchAll(/^FAIL  tests\/presence\/(\w)_slow/gm)].map((m) => m[1]).join('') === 'abcdefgh');
+  ok('…and no suite\'s output is cut into by another\'s', /^FAIL  tests\/presence\/a_slow_test\.mjs\nFAIL  shown so its lines are\nPASS  a line 0\nPASS  a line 1/m.test(r.log) || /^FAIL  tests\/presence\/a_slow_test\.mjs\n(?:(?!PASS  [b-h]).*\n)+?FAIL  tests\/presence\/b_slow/m.test(r.log));
+  const line1 = await sweep(eight, { env: { PURE_JOBS: '1' } });
+  ok('PURE_JOBS=1 runs them one after another', most(spans(line1.log)) === 1 && spans(line1.log).length === 8, `at most ${most(spans(line1.log))} together`);
+  const golden = await sweep({ render: SLOW('golden'), a_slow: SLOW('a'), b_slow: SLOW('b') }), [a, b, g] = spans(golden.log);
+  ok('the golden render runs alone, before the rest', !!g && g[1] <= Math.min(a[0], b[0]), JSON.stringify([a, b, g]));
+  const killed = await sweep({ a_passes: PASSES, k_killed: `console.log('PASS  one'); Deno.kill(Deno.pid, 'SIGKILL'); await new Promise(() => {});` });
+  ok('a suite that stops part way fails the sweep, whatever it had printed', killed.code === 1 && line(killed.log, 'FAIL', 'k_killed') && line(killed.log, 'PASS', 'a_passes'), `exit ${killed.code}`);
+}
+
 // Builder item 736: the evening run. A suite pinned at 10 am Pacific on Nov 22 that takes the UTC
 // date for "today" passes in the morning, when London and Burbank share a day, and fails at 7:30 pm,
 // when London is on Nov 23. One that asks for the studio's own day passes at both.

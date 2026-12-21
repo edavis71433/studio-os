@@ -224,9 +224,10 @@ jobs:
     # Playwright's image for the exact version in package-lock.json: the browsers and
     # their system libraries are already in it, so nothing is downloaded or installed
     # per run. Move it with Playwright; tests/workflows/e2e_scope_test.mjs checks that
-    # the two agree.
+    # the two agree. Builder item 770: pinned by its digest too, so the tag can't be moved under
+    # us. For a new version, `docker buildx imagetools inspect <image>:<tag>` prints the digest.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --user 1001
     strategy:
       # A failure on one machine doesn't stop the others, so each run names all of its own.

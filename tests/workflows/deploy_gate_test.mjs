@@ -498,6 +498,31 @@ ok('rollback stamps the server with the commit it put back, before it redeploys 
   ROLLBACK.indexOf('- name: Stamp the server with the commit put back') > ROLLBACK.indexOf('uses: actions/checkout')
   && ROLLBACK.indexOf('- name: Stamp the server with the commit put back') < ROLLBACK.indexOf('- name: Redeploy functions at the target ref')
   && ROLLBACK.includes(`sed -i "s/^export const BUILD = 'dev';$/export const BUILD = '\${sha:0:8}';/" "$f"`));
+// Builder item 658: both steps run for real, on this repository's own stamp file in a commit of its own, so an undo
+// leaves /status saying the same thing a release of that commit would.
+{
+  const F = 'supabase/functions/presence/lib/build_stamp.ts', real = read(F), gdir = await Deno.makeTempDir({ prefix: 'stamp-test-' });
+  const stampOf = (wf, name) => (wf.match(new RegExp(`- name: ${name}\\n[\\s\\S]*?run: \\|\\n((?: {10}.*\\n|\\n)+)`))?.[1] || 'exit 9').replace(/^ {10}/gm, '');
+  // a Mac's sed wants a word after -i, GitHub's doesn't
+  await Deno.mkdir(`${gdir}/bin`);
+  if (Deno.build.os === 'darwin') { await Deno.writeTextFile(`${gdir}/bin/sed`, `#!/bin/bash\n[ "$1" = -i ] && { shift; exec /usr/bin/sed -i '' "$@"; }\nexec /usr/bin/sed "$@"\n`); await Deno.chmod(`${gdir}/bin/sed`, 0o755); }
+  const PATH = `${gdir}/bin:${Deno.env.get('PATH')}`;
+  const sh = async (cwd, cmd, args, env = {}) => { const o = await new Deno.Command(cmd, { args, cwd, stdout: 'piped', stderr: 'piped', clearEnv: true, env: { PATH, HOME: gdir, GIT_CONFIG_NOSYSTEM: '1', ...env } }).output(); return { code: o.code, out: new TextDecoder().decode(o.stdout) }; };
+  const put = async (name, body) => {   // a repository whose one commit holds the stamp file as given (null: none, as before item 564)
+    const at = `${gdir}/${name}`; await Deno.mkdir(`${at}/${F}`.replace(/\/[^/]*$/, ''), { recursive: true });
+    await Deno.writeTextFile(`${at}/README`, 'x'); if (body !== null) await Deno.writeTextFile(`${at}/${F}`, body);
+    await sh(at, 'git', ['init', '--quiet']); await sh(at, 'git', ['add', '.']); await sh(at, 'git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '--quiet', '-m', 'one']);
+    return { at, sha: (await sh(at, 'git', ['rev-parse', 'HEAD'])).out.trim() };
+  };
+  const undo = await put('undo', real), r = await sh(undo.at, 'bash', ['-e', '-c', stampOf(ROLLBACK, 'Stamp the server with the commit put back')]);
+  const undone = Deno.readTextFileSync(`${undo.at}/${F}`);
+  const rel = await put('release', real), d = await sh(rel.at, 'bash', ['-e', '-c', stampOf(DEPLOY, 'Stamp the server with this commit')], { SHA: undo.sha });
+  ok('an undo writes the commit it put back into the server, and says so', r.code === 0 && undone.includes(`export const BUILD = '${undo.sha.slice(0, 8)}';`) && !undone.includes("BUILD = 'dev'") && r.out.includes(`stamped as ${undo.sha.slice(0, 8)}`), r.out.trim());
+  ok('…exactly as a release of that commit would', d.code === 0 && Deno.readTextFileSync(`${rel.at}/${F}`) === undone);
+  const old = await put('old', null), o = await sh(old.at, 'bash', ['-e', '-c', stampOf(ROLLBACK, 'Stamp the server with the commit put back')]);
+  ok('…and an undo to a commit from before the stamp still goes, with a warning', o.code === 0 && o.out.includes('::warning title=Build stamp::'), o.out.trim());
+  await Deno.remove(gdir, { recursive: true });
+}
 
 // ── Builder item 756: after a release and an undo, the Stripe webhook and the report unlock ──
 // answer a read with 405 (they take posts alone). Only reads: nothing is posted to a live function

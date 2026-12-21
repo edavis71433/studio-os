@@ -153,7 +153,7 @@ ok('one device failing doesn\'t cancel the others', /^ {6}fail-fast: false$/m.te
 const lock = JSON.parse(Deno.readTextFileSync(new URL('package-lock.json', ROOT)));
 const pw = lock.packages?.['node_modules/@playwright/test']?.version;
 const image = JOBS.devices?.match(/^ {6}image: (\S+)$/m)?.[1] || '';
-ok('the devices run in Playwright\'s own image, at the version package-lock.json installs', !!pw && image === `mcr.microsoft.com/playwright:v${pw}-noble`, `${image} for ${pw}`);
+ok('the devices run in Playwright\'s own image, at the version package-lock.json installs', !!pw && image.replace(/@sha256:[0-9a-f]{64}$/, '') === `mcr.microsoft.com/playwright:v${pw}-noble`, `${image} for ${pw}`);
 ok('Playwright\'s two packages are on the same version', lock.packages?.['node_modules/playwright-core']?.version === pw);
 // A device stopped by its cap leaves no `browser` pass, and deploy.yml waits its time out for nothing.
 const cap = Number(JOBS.devices?.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1]);

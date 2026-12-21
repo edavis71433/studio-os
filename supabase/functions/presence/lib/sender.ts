@@ -32,29 +32,31 @@ const kept = new Map<string, { at: number; client: boolean }>();
 export function forgetClientSites(): void { kept.clear(); }
 
 /** Is this site a business that a studio looks after (on a studio's list of sites, or the customer
- *  side of an active service link)? A studio's own site never is. False when it can't be read:
- *  its mail then keeps the studio's address, which always works. Kept ten minutes. */
-export async function isClientSite(siteId: string | null | undefined): Promise<boolean> {
+ *  side of an active service link)? A studio's own site never is. The one answer to it (builder item
+ *  770: lib/service_bridge.ts had another, which read one of the two places and said yes when it
+ *  couldn't). Null when it can't be read: never a yes, and each caller keeps its own safe side. Kept
+ *  ten minutes once it is known. */
+export async function isClientSite(siteId: string | null | undefined): Promise<boolean | null> {
   const id = String(siteId || '').toLowerCase();
   if (!/^[0-9a-f-]{36}$/.test(id)) return false;
   const k = kept.get(id);
   if (k && Date.now() - k.at < KEEP_MS) return k.client;
   try {
-    const [link, listed] = await Promise.all([
-      svc(`presence_service_links?customer_site_id=eq.${id}&status=eq.active&select=id&limit=1`),
-      svc(`presence_agency_clients?site_id=eq.${id}&status=eq.active&select=site_id&limit=1`),
-    ]);
-    if (!link.ok || !listed.ok) return false;   // unsure: not kept, asked again next time
-    const client = (Array.isArray(link.json) && link.json.length > 0) || (Array.isArray(listed.json) && listed.json.length > 0);
+    const found = await Promise.all([
+      `presence_service_links?customer_site_id=eq.${id}&status=eq.active&select=id&limit=1`,
+      `presence_agency_clients?site_id=eq.${id}&status=eq.active&select=site_id&limit=1`,
+    ].map((path) => svc(path).then((r) => (r.ok && Array.isArray(r.json) ? r.json.length > 0 : null)).catch(() => null)));
+    const client = found.includes(true);
+    if (!client && found.includes(null)) return null;   // can't tell: not kept, asked again next time
     kept.set(id, { at: Date.now(), client });
     return client;
-  } catch { return false; }
+  } catch { return null; }
 }
 
 /** Whose mail this is. `asBusiness` mail with a business's brand is the studio's or a client's; the rest is the platform's. */
 export async function senderKind(brandSiteId: string | null | undefined, asBusiness: boolean): Promise<SenderKind> {
   if (!asBusiness || !brandSiteId) return 'platform';
-  return (await isClientSite(brandSiteId)) ? 'client' : 'studio';
+  return (await isClientSite(brandSiteId)) === true ? 'client' : 'studio';   // can't tell: the studio's address, which always works
 }
 
 /** The address a send goes out from: a client's mail uses the clients' address once its domain is

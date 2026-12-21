@@ -79,8 +79,8 @@ export async function raiseNoticeDetailed(n: NoticeInput): Promise<RaiseOutcome>
       (async () => {
         const { pushConfigured } = await import('./webpush.ts');
         if (!pushConfigured()) return;   // no keys, no pushes: nothing to read either
-        const { isClientSite } = await import('./service_bridge.ts');
-        if (await isClientSite(n.siteId)) return;
+        const { isClientSite } = await import('./sender.ts');
+        if ((await isClientSite(n.siteId)) !== false) return;   // a client's, or it can't be told (item 770): nothing goes to what may be a client's phone
         const { pushToSite } = await import('../routes/push.ts');
         const href = (await import('../routes/workspace.ts')).noticeHrefFor(n);
         await pushToSite(n.siteId, { title: n.headline.slice(0, 80), body: n.body.slice(0, 140), url: href, tag: `notice:${n.kind}` });

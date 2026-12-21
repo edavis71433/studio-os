@@ -12,6 +12,7 @@
 # tests/presence/render_test.mjs --update-golden`) and committed.
 #
 # Local use mirrors CI:  DENO=/path/to/deno bash scripts/ci-pure-tests.sh
+# (four suites at a time; PURE_JOBS=1 runs them one after another)
 set -uo pipefail
 export TMPDIR="${TMPDIR:-/tmp}"
 DENO="${DENO:-deno}"
@@ -31,12 +32,34 @@ else
   suites=(tests/presence/*_test.mjs)
 fi
 
+# Builder item 767 (Dec 21): four suites run at a time (PURE_JOBS=1 for one after another). Every
+# push ran 800 suites in a line three times over. Each suite's output is kept whole and shown in the
+# list's order, as before, while the next ones run. The golden render draws every page of the site
+# library, so it runs first, alone, with the whole machine.
+JOBS="${PURE_JOBS:-4}"; case "$JOBS" in ''|*[!0-9]*|0) JOBS=1 ;; esac
+work=$(mktemp -d "${TMPDIR%/}/pure-sweep.XXXXXX") || exit 1
+export DENO pre work
+one='"$DENO" run $pre --allow-read --allow-env --allow-net "$1" > "$work/$0.out" 2>&1; echo $? > "$work/$0.part"; mv "$work/$0.part" "$work/$0.rc"'
+names=(); alone=""
+for i in "${!suites[@]}"; do
+  [ -f "${suites[$i]}" ] || continue
+  if [ "${suites[$i]##*/}" = render_test.mjs ]; then alone="$i"; else names+=("$i" "${suites[$i]}"); fi
+done
+[ -n "$alone" ] && bash -c "$one" "$alone" "${suites[$alone]}"
+if [ "${#names[@]}" -gt 0 ]; then printf '%s\n' "${names[@]}" | xargs -P "$JOBS" -n 2 bash -c "$one" & fi
+runner=$!
+trap 'kill "$runner" 2>/dev/null; rm -rf "${work:?}"' EXIT
+
 pass=0; fail=0; skip=0; failed=""
-for f in "${suites[@]}"; do
+for i in "${!suites[@]}"; do
+  f="${suites[$i]}"
   if [ ! -f "$f" ]; then
     fail=$((fail+1)); failed="$failed\n  $f"; echo "FAIL  $f (named in ${PURE_LIST:-the list}, but there is no such suite)"; continue
   fi
-  out=$("$DENO" run $pre --allow-read --allow-env --allow-net "$f" 2>&1); rc=$?
+  # wait for this one; if the runner itself has gone without it, that is a failure, never a pass
+  while [ ! -f "$work/$i.rc" ] && kill -0 "$runner" 2>/dev/null; do sleep 0.05; done
+  rc=$(cat "$work/$i.rc" 2>/dev/null || echo "never finished"); out=$(cat "$work/$i.out" 2>/dev/null)
+  [ "$rc" = "never finished" ] && { echo "$f never finished."; rc=1; }
   # Builder item 753 (Dec 13): the exit code alone can't decide. 19 suites printed
   # "FAIL" and then ended normally, so a broken check passed here. A suite now passes
   # only if it exits 0 AND prints no line starting "FAIL". A suite whose first line

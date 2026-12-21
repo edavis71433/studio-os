@@ -84,6 +84,18 @@ for (const name of functions) ok(`typechecks ${name}`, checked.includes('supabas
   ok('every outside action is pinned to a commit, with its version written beside it', outside.length > 0 && loose.length === 0, loose.map((u) => `${u.file}: ${u.ref}${u.rest}`).join('; '));
 }
 
+// ── Builder item 770: what a workflow runs is pinned by its content ───────────
+// A tag can be moved to other code; a commit and a digest can't. The tools the workflows take by version
+// (the Supabase CLI, Deno, Node) are held by ci's other tests; the ones that touch production are listed there.
+const unpinned = [];
+for (const { name } of Deno.readDirSync(new URL('.github/workflows/', ROOT))) {
+  if (!name.endsWith('.yml')) continue;
+  const wf = Deno.readTextFileSync(new URL(`.github/workflows/${name}`, ROOT));
+  for (const [, what] of wf.matchAll(/^\s*(?:- )?uses: (\S+)/gm)) if (!what.startsWith('./') && !/@[0-9a-f]{40}$/.test(what)) unpinned.push(`${name}: ${what}`);
+  for (const [, what] of wf.matchAll(/^\s*image: (\S+)/gm)) if (!/@sha256:[0-9a-f]{64}$/.test(what)) unpinned.push(`${name}: ${what}`);
+}
+ok('every action is pinned to a commit and every image to a digest', unpinned.length === 0, unpinned.join(', '));
+
 const passed = results.filter((x) => x.p).length;
 console.log(`\n════ CI SCOPE: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);
