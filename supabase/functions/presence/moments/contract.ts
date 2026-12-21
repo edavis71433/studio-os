@@ -28,6 +28,12 @@ export interface Moment {
   first_seen_at: string;
 }
 
+/** Builder item 590: "Your website is ready when you are" is over the moment the site has gone live once. The notes are
+ *  worked out again once a day, so until then it stood over a site that was live. Pure. */
+export function overOnceLive(m: { moment_key?: unknown; rule?: unknown }, published: boolean): boolean {
+  return published && (String(m?.moment_key ?? '') === 'first_publish' || String(m?.rule ?? '') === 'rec_site_not_yet_live');
+}
+
 /** What a CUSTOMER may ever see of a moment. No importance, no priority, no
  *  rules, no recommendation internals — enforced by test. */
 export interface MomentClientView {
