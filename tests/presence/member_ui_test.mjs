@@ -46,10 +46,10 @@ const CONTROLS = [
   ['DELETE /sales/templates/:id', 'pipeline.html', `api('/sales/templates/'+b.dataset.delTpl,'DELETE')`, ['data-needs="delete" data-del-tpl=']],
   ['DELETE /projects/templates/:id', 'projects.html', `api('/projects/templates/'+b.dataset.delPtpl,'DELETE')`, ['data-needs="delete" data-del-ptpl=']],   // sales item 106
   ['DELETE /sales/todo-templates/:id', 'pipeline.html', `api('/sales/todo-templates/'+b.dataset.delTtpl,'DELETE')`, ['data-needs="delete" data-del-ttpl=']],   // sales item 106: a saved to-do list
-  ['POST /sales/invoices/:id/void', 'pipeline.html', `api('/sales/invoices/'+b.dataset.voidInv+'/void','POST',{})`, ['data-needs="delete" data-void-inv="${esc(i.id)}"', 'data-needs="delete" data-void-inv="${v.id}"']],
+  ['POST /sales/invoices/:id/void', 'pipeline.html', `const at='/sales/invoices/'+b.dataset.voidInv+'/void'`, ['data-needs="delete" data-void-inv="${esc(i.id)}"', 'data-needs="delete" data-void-inv="${v.id}"']],
   ['POST /sales/contracts/:id/withdraw', 'pipeline.html', `api('/sales/contracts/'+b.dataset.withdrawCon+'/withdraw','POST',{})`, ['data-needs="delete" data-withdraw-con=']],
   ['POST /sales/proposals/:id/withdraw', 'pipeline.html', `api('/sales/proposals/'+b.dataset.withdrawProp+'/withdraw','POST',{})`, ['data-needs="delete" data-withdraw-prop=']],   // sales item 321: Withdraw   // sales item 181: Take it back
-  ['POST /sales/invoices/:id/void', 'crm.html', `apiAg('/sales/invoices/'+b.getAttribute('data-void-inv')+'/void','POST',{})`, ['data-void-inv="${esc(v.id)}" data-needs="delete"']],
+  ['POST /sales/invoices/:id/void', 'crm.html', `const at='/sales/invoices/'+b.getAttribute('data-void-inv')+'/void'`, ['data-void-inv="${esc(v.id)}" data-needs="delete"']],
   ['POST /sales/deals/:id/retainer/cancel', 'pipeline.html', `api('/sales/deals/'+id+'/retainer/cancel','POST',{})`, ['id="cancelRetainer" data-needs="delete"']],
   ['POST /sales/deals/:id/retainer/cancel', 'crm.html', `apiAg('/sales/deals/'+d.id+'/retainer/cancel','POST',{})`, [`data-ret-cancel="1" data-needs="delete"`]],
   ['DELETE /sales/estimates/:id', 'pipeline.html', `api('/sales/estimates/'+b.dataset.delEst,'DELETE')`, ['data-needs="delete" data-del-est=']],   // sales review item 47
@@ -75,7 +75,7 @@ const CONTROLS = [
   ['POST /sales/invoices/:id/money-back', 'crm.html', `apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'/money-back?today='`, ['data-back-inv="${esc(v.id)}" data-needs="delete"']],
   // sales item 225: taking money given back off changes the books the same way, on the record and the Invoices page
   ['POST /sales/invoices/:id/money-back/undo', 'crm.html', `apiAg('/sales/invoices/'+encodeURIComponent(id)+'/money-back/undo','POST',{return_id:rid})`, ['data-unback="${esc(r.id)}" data-inv="${esc(v.id)}" data-needs="delete"']],
-  ['POST /sales/invoices/:id/money-back/undo', 'invoices.html', `api('/sales/invoices/'+encodeURIComponent(i.id)+'/money-back/undo','POST',{return_id:rid})`, [`k.startsWith('unback:')?' data-needs="delete"'`]],
+  ['POST /sales/invoices/:id/money-back/undo', 'invoices.html', `api('/sales/invoices/'+encodeURIComponent(i.id)+'/money-back/undo','POST',{return_id:rid})`, [`k.startsWith('unback:')||k.startsWith('unpart:')?' data-needs="delete"'`]],
   ['POST /sales/invoices/:id/payment/undo', 'pipeline.html', `api('/sales/invoices/'+b.dataset.undoPay+'/payment/undo','POST',{})`, ['data-needs="delete" data-undo-pay="${v.id}"']],
   // the content path answers from contentWriteNeeds
   ['DELETE /offerings/:id', 'presence.html', 'api("DELETE", `/offerings/${o.id}`)', ['data-act="del" data-needs="delete"']],

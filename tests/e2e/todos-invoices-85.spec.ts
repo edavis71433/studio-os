@@ -195,7 +195,7 @@ test.describe('The Invoices page (item 85)', () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toEqual(['https://fn.example/sales/doc/x?format=pdf']);
     await menuOf('#0062').click();
     // sales item 169: every action the deal page has, from the row (this one was sent: it has a pay link)
-    await expect(page.getByRole('menuitem')).toHaveText(['Resend', 'Copy the pay link', 'Record a payment', 'Send a reminder now', 'Change it', 'Open the deal', 'Download PDF', 'Void']);
+    await expect(page.getByRole('menuitem')).toHaveText(['Resend', 'Copy the pay link', 'Record a payment', 'Send a reminder now', 'Change it', 'Undo the $200 part payment on Nov 20', 'Open the deal', 'Download PDF', 'Void']);   // sales item 372: the part payment's own line
     await page.getByRole('menuitem', { name: 'Record a payment' }).click();
     const dlg = page.getByRole('dialog', { name: 'Record a payment' });
     await expect(dlg).toBeVisible();

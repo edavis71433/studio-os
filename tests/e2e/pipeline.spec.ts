@@ -1713,8 +1713,10 @@ test.describe('invoice — the Void control', () => {
     await expect(page.locator(`[data-void-inv="${INV_SENT}"]`)).toBeVisible();
 
     // Destructive → confirms first, and declining sends nothing.
-    await onAsk(page, () => false);
+    let declined = 0;   // sales item 372: the question comes once the server has said whether part of it is paid
+    await onAsk(page, () => { declined++; return false; });
     await page.locator(`[data-void-inv="${INV_SENT}"]`).click();
+    await expect.poll(() => declined).toBe(1);
     await expect.poll(() => calls.length).toBe(0);
     await expect(page.locator(`[data-void-inv="${INV_SENT}"]`)).toBeVisible();
 
@@ -1820,8 +1822,10 @@ test.describe('receivables — the "Who owes you" list carries the invoice actio
     await openList(page);
 
     // Declining the confirm sends nothing and the row stays.
-    await onAsk(page, () => false);
+    let declined = 0;   // sales item 372: the question comes once the server has said whether part of it is paid
+    await onAsk(page, () => { declined++; return false; });
     await page.locator(`[data-void-inv="${RINV1}"]`).click();
+    await expect.poll(() => declined).toBe(1);
     await expect.poll(() => calls.length).toBe(0);
     await expect(page.locator('.rcv-row').filter({ hasText: 'Foreign Code' })).toBeVisible();
 

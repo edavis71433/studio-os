@@ -641,6 +641,19 @@
   window.ddsFillIn = fillIn;   // sales item 203
   window.ddsApi = api;
   window.ddsToast = toast;
+  // Sales item 372: Void says first when part of the invoice is already paid, and what happens to that money.
+  //   ddsVoidAsk(look, usual) → Promise<the body to send, or null when they kept it>
+  // `look` reads GET /sales/invoices/:id/void, which changes nothing; `usual` is the page's own question for an
+  // invoice with nothing paid on it, asked too when the look gives no answer. The server never voids a part paid
+  // invoice without part_paid_ok, so one that was missed here is refused with the same words.
+  function voidAsk(look, usual) {
+    return Promise.resolve().then(look).catch(function () { return null; }).then(function (r) {
+      var d = (r && r.body ? r.body.data : r && r.data) || {}, part = d.part_paid_cents > 0 && d.message;
+      return (part ? confirmBox({ title: 'Part of this invoice is paid', text: d.message, yes: 'Void the rest', no: 'Keep it', danger: true }) : confirmBox(usual, null, 'Void invoice', { danger: true }))
+        .then(function (yes) { return yes ? (part ? { part_paid_ok: true } : {}) : null; });
+    });
+  }
+  window.ddsVoidAsk = voidAsk;
   window.ddsConfirm = confirmBox;
   window.ddsAsk = askBox;
   window.ddsSendAsk = sendAsk;

@@ -565,10 +565,13 @@ function openMenu(btn){
     (i.returned||[]).filter(r=>r.by_hand&&r.id).slice(-3).forEach(r=>items.push(['unback:'+r.id,'Undo the '+money(r.cents)+' given back'+(r.at?' on '+niceDay(r.at):'')]));
     items.push(['undo','Undo the payment']);
   }
+  // sales item 372: a part payment recorded by hand comes off on its own line, whether the rest is still due or was
+  // voided; once the rest is paid it stays (the server says so too)
+  if(i.status!=='paid')partsOf(i).filter(p=>p.paid_method&&p.id).slice(-3).forEach(p=>items.push(['unpart:'+p.id,'Undo the '+money(p.amount_cents)+' part payment'+(p.paid_at?' on '+niceDay(p.paid_at):'')]));
   if(i.deal_id)items.push(['deal','Open the deal']);
   items.push(['pdf','Download PDF']);
   if(waits)items.push(['void','Void']);
-  m.innerHTML=items.map(([k,l])=>`<button type="button" role="menuitem" data-act="${k}"${k==='void'||k==='undo'||k==='back'||k.startsWith('unback:')?' data-needs="delete"':''}${k==='void'||k==='undo'?' style="color:var(--bad)"':''}>${l}</button>`).join('');
+  m.innerHTML=items.map(([k,l])=>`<button type="button" role="menuitem" data-act="${k}"${k==='void'||k==='undo'||k==='back'||k.startsWith('unback:')||k.startsWith('unpart:')?' data-needs="delete"':''}${k==='void'||k==='undo'||k.startsWith('unpart:')?' style="color:var(--bad)"':''}>${l}</button>`).join('');
   btn.parentNode.appendChild(m);btn.setAttribute('aria-expanded','true');placeMenu();
   m.querySelector('button').focus();
   m.addEventListener('keydown',(e)=>{const bs=[...m.querySelectorAll('button')],at=bs.indexOf(document.activeElement);if(e.key==='Escape'){e.preventDefault();closeMenus();btn.focus();}else if(e.key==='ArrowDown'){e.preventDefault();bs[Math.min(at+1,bs.length-1)].focus();}else if(e.key==='ArrowUp'){e.preventDefault();bs[Math.max(at-1,0)].focus();}});
@@ -583,6 +586,7 @@ function openMenu(btn){
     else if(act==='waive')await waiveLateFee(i,btn);   // sales item 224
     else if(act==='byitself')await setByItself(i,btn);   // sales item 238
     else if(act.startsWith('unback:'))await undoMoneyBack(i,act.slice(7),btn);   // sales item 225
+    else if(act.startsWith('unpart:'))await undoPart(i,act.slice(7),btn);
     else if(act==='copy'){if(navigator.clipboard)navigator.clipboard.writeText(i.pay_url).then(()=>toast('Pay link copied'),()=>toast('Couldn’t copy on this device.',true));btn.focus();}
     else if(act==='send')await sendInvoice(i,btn);
     else if(act==='remind')await remindNow(i,btn);
@@ -610,8 +614,10 @@ async function remindNow(i,btn){
   toast('Reminder emailed to '+(d.to_first||i.first||'them')+'.');btn.focus();
 }
 async function voidInvoice(i,btn){
-  if(!(await ddsConfirm('Void this invoice? It stops being payable and its reminders clear. It stays here, marked Void.',null,'Void invoice',{danger:true}))){btn.focus();return;}
-  const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/void','POST',{});
+  const at='/sales/invoices/'+encodeURIComponent(i.id)+'/void';
+  const say=await ddsVoidAsk(()=>api(at),'Void this invoice? It stops being payable and its reminders clear. It stays here, marked Void.');   // sales item 372
+  if(!say){btn.focus();return;}
+  const r=await api(at,'POST',say);
   if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t void it.',true);btn.focus();return;}
   const linkLive=!r.body.already&&!!r.body.data&&r.body.data.link_deactivated===false;
   const costsBack=(x)=>x&&x.costs_freed>0?(x.costs_freed===1?'. Its cost waits for the next invoice.':'. Its '+x.costs_freed+' costs wait for the next invoice.'):'';   // sales item 220: a void frees the costs that rode on it
@@ -647,6 +653,16 @@ async function undoMoneyBack(i,rid,btn){
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/money-back/undo','POST',{return_id:rid});
   if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t undo it.',true);btn.focus();return;}
   toast('Undone. '+(i.number_label||'The invoice')+' reads '+(((r.body.data||{}).refunded_cents)>0?'Paid, '+money(r.body.data.refunded_cents)+' refunded':'Paid in full')+' again.');
+  await load();
+}
+// ── sales item 372: a part payment recorded by mistake, its invoice still open or voided since ──
+async function undoPart(i,pid,btn){
+  const no=i.number_label||'the invoice',p=partsOf(i).find(x=>x.id===pid)||{},off=kindOf(i)==='void';
+  if(!(await ddsConfirm(off?`Take out this ${money(p.amount_cents||0)} part payment? The rest of ${no} was voided, so nothing is due again. It comes off your paid totals. Use this only for a payment recorded by mistake.`:`Undo this ${money(p.amount_cents||0)} part payment? Its amount goes back on ${no} as due. Use this only for a payment recorded by mistake.`,null,off?'Take it out':'Undo part payment',{danger:true}))){btn.focus();return;}
+  const r=await api('/sales/invoices/'+encodeURIComponent(pid)+'/payment/undo','POST',{});
+  if(!r.ok){toast((r.body&&r.body.message)||'Couldn’t undo it.',true);btn.focus();return;}
+  const x=(r.body&&r.body.data)||{};
+  toast(x.invoice_void?'Part payment taken out. '+no.charAt(0).toUpperCase()+no.slice(1)+' stays void, so nothing is due.':'Part payment undone. Its amount is due again on '+no+'.'+(x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on it to make one.':''));
   await load();
 }
 async function undoPayment(i,btn){

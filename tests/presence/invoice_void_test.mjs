@@ -89,7 +89,7 @@ const I_OTHER = '88888888-8888-4888-8888-888888888888';       // another tenant'
 // ═══ 2. Structural: routing, auth boundary, tenant scope, race-safe WHERE ════
 {
   ok('index.ts registers POST /sales/invoices/:id/void',
-    /m = route\.match\(\/\^\\\/sales\\\/invoices\\\/\(\[0-9a-f-\]\{36\}\)\\\/void\$\/\);[\s\S]{0,200}?method === 'POST'\) return handleSalesInvoiceVoid\(/.test(idx));
+    /m = route\.match\(\/\^\\\/sales\\\/invoices\\\/\(\[0-9a-f-\]\{36\}\)\\\/void\$\/\);[\s\S]{0,400}?method === 'POST'\) \{[^\n]*return handleSalesInvoiceVoid\(/.test(idx));
   const salesBlock = idx.slice(idx.indexOf("if (route === '/sales/contacts')"), idx.indexOf("if (route === '/projects')"));
   ok('the void route lives in the authed /sales/* dispatch block (studio-gated)', /handleSalesInvoiceVoid\(/.test(salesBlock));
   ok('the client_reviewer boundary still admits NO /sales/* route',
@@ -316,12 +316,12 @@ const notice = (id) => world.notices.find((r) => r.id === id);
   // the server 409s) and a voided row never get one.
   ok('deal page: the void control is inside the waiting-only branch (never paid / processing / void)', /const waits=invWaits\(v\);/.test(invRow) && /const acts=undoBtn\+payBtn\+waiveBtn\+\(waits\?`/.test(invRow) && invRow.indexOf('data-void-inv') > invRow.indexOf('const acts=undoBtn+payBtn+waiveBtn+(waits?`') && /const invWaits=\(v\)=>\{const st=invState\(v\);return st==='upcoming'\|\|st==='overdue'\|\|st==='draft';\};/.test(pipeline));
   ok('deal page: the existing Voided render is still there for a row that reaches that state', /\$\{moneyChip\(v\)\}/.test(invRow) && /<span class="stage void" data-money="void">Voided<\/span>/.test(pipeline));
-  ok('deal page: voiding confirms first (same idiom as the draft deletes)', /\[data-void-inv\][\s\S]{0,320}ddsConfirm\(/.test(pipeline));
+  ok('deal page: voiding confirms first (same idiom as the draft deletes; sales item 372: the kit\'s question, which says first when part of it is paid)', /\[data-void-inv\][\s\S]{0,320}ddsVoidAsk\(/.test(pipeline));
   // The handler is the ONE shared wiring (wireInvoiceActions) now — the drawer
   // and the "Who owes you" receivables list both call it, each with its own
   // refresh: the drawer re-opens the deal, the list re-fetches itself (so a
   // voided row leaves and the Outstanding total moves) + re-totals the AR strip.
-  ok('deal page: it POSTs the right route and re-renders the surface it was tapped on', /api\('\/sales\/invoices\/'\+b\.dataset\.voidInv\+'\/void','POST'/.test(pipeline) && /\[data-void-inv\][\s\S]{0,700}refresh\(\)/.test(pipeline));
+  ok('deal page: it POSTs the right route and re-renders the surface it was tapped on', /at='\/sales\/invoices\/'\+b\.dataset\.voidInv\+'\/void'[\s\S]{0,400}api\(at,'POST',say\)/.test(pipeline) && /\[data-void-inv\][\s\S]{0,700}refresh\(\)/.test(pipeline));
   ok('deal page: the drawer wires the shared handler with a deal re-open', /wireInvoiceActions\(\$\('detailInner'\),\(\)=>openDeal\(id\)\)/.test(pipeline));
   ok('receivables list: the SAME shared handler is wired with a list re-read + AR re-total', /wireInvoiceActions\(\$\('detailInner'\),\(\)=>\{openReceivables\(\);renderSummary\(\);\}\)/.test(pipeline));
   ok('deal page: it toasts on success and on failure (page idiom)', /\[data-void-inv\][\s\S]{0,700}toast\([\s\S]{0,120}nice\(e\),true\)/.test(pipeline));

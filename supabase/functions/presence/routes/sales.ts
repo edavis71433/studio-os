@@ -2683,6 +2683,10 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
  *                         financial record and a receipt the client is holding.
  *                         Refunds are Stripe's job, not a status rewrite: one made
  *                         there reaches the invoice by itself (sales item 126).
+ *    open, part paid    → VOID the rest, once it has been said first (sales item 372):
+ *                         without `partPaidSaid` it answers 409 part_paid with the words
+ *                         for the question, and changes nothing. The money already in
+ *                         stays in the paid totals until its own line is undone.
  *    void               → IDEMPOTENT 200 (`already: true`), the same shape
  *                         handleSalesProposalDecide / handleSalesContractSign use
  *                         for "you already got what you asked for". Nothing is
@@ -2696,7 +2700,7 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
  *  branch re-reads so the operator is told WHICH thing happened rather than
  *  guessing. Unlike the draft deletes this is NOT a soft delete: a voided invoice
  *  stays visible as "Voided" — the withdrawal is part of the record, not a hole. */
-export async function handleSalesInvoiceVoid(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
+export async function handleSalesInvoiceVoid(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, partPaidSaid = false): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   // processing_since lands with migration 0132 — tolerant read (pre-0132 shape second)
   let invR = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,deal_id,status,title,amount_cents,purpose,stripe_payment_link_id,processing_since&limit=1`);
@@ -2708,6 +2712,12 @@ export async function handleSalesInvoiceVoid(site: SiteRow, principal: Principal
   // now would leave money landing on a withdrawn invoice. Wait for it to land.
   if (inv.status === 'open' && inv.processing_since) return json({ error: 'processing', message: 'The client has already paid this — the payment is settling with Stripe. Let it land, then refund it in Stripe if the money needs to go back, and the invoice will show it.' }, 409, cors);
   if (inv.status === 'void') return json({ data: { ok: true, id, status: 'void' }, already: true }, 200, cors);
+  if (!partPaidSaid) {
+    const { partPaidOn, voidSaysFirst, VOID_UNREAD } = await import('./invoice_payments.ts');
+    const paid = await partPaidOn(site.id, id);
+    if (paid === null) return json({ error: 'read_failed', message: VOID_UNREAD }, 502, cors);
+    if (paid > 0) return json({ error: 'part_paid', part_paid_cents: paid, message: `${voidSaysFirst(paid, Number(inv.amount_cents) || 0)} Load the page again, then press Void.` }, 409, cors);
+  }
   const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&select=id,deal_id`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'void', updated_at: nowIso() }) });
   if (!up.ok) return json({ error: 'conflict', message: 'Couldn’t void it just now — nothing changed. Try again.' }, 409, cors);   // infrastructure ≠ race (review F1)
