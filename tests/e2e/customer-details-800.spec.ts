@@ -71,8 +71,8 @@ test.describe('Search finds Customer details at the studio’s level (builder 80
 // Customers' People tab: a person on a customer opens that customer's page; anyone else their own
 const CUSTOMERS = { data: [{ client_id: 'c-harbor', customer_site_id: 's-harbor', name: 'Harbor Labs', email: 'hello@harbor.example', status: 'active', project_id: null }] };
 const PEOPLE = { data: [
-  { id: 'p-1', name: 'Rhea Stone', email: 'rhea@harbor.example', phone: '', company: 'Harbor Labs', client_id: 'c-harbor', updated_at: '2026-12-01T10:00:00Z' },
-  { id: 'p-2', name: 'Theo Marsh', email: 'theo@marsh.example', phone: '', company: '', client_id: null, updated_at: '2026-11-30T10:00:00Z' },
+  { id: 'p-1', name: 'Rhea Stone', email: 'rhea@harbor.example', phone: '', company: 'Harbor Labs', client_id: 'c-harbor' },
+  { id: 'p-2', name: 'Theo Marsh', email: 'theo@marsh.example', phone: '', company: '', client_id: null },
 ], total: 2, limit: 100, offset: 0 };
 
 test.describe('No “Open record” left on Customers (builder 800)', () => {
@@ -85,6 +85,16 @@ test.describe('No “Open record” left on Customers (builder 800)', () => {
     await expect(theo).toHaveText('Details');
     await expect(theo).toHaveAttribute('href', '/crm.html?contact=p-2&tab=details');
     await expect(page.locator('#listZone')).not.toContainText('Open record');
+  });
+});
+
+test.describe('Help names the customer’s page Customer details (builder 800)', () => {
+  test('a call is logged from someone’s Customer details', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': studio() } });
+    await page.goto('/help.html');
+    const todos = page.locator('.body', { hasText: 'Log a call from' });
+    await expect(todos).toContainText('Log a call from someone’s Customer details and “Follow up on” adds the to-do in the same step.');
+    await expect(page.locator('main')).not.toContainText('someone’s record');
   });
 });
 

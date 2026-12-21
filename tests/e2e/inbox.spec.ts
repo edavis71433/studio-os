@@ -184,6 +184,7 @@ test.describe('Inbox — split-view console', () => {
     const pane = page.locator('#rpane');
     await expect(pane).toContainText('Please tweak the logo');
     await expect(pane).toContainText('Can we make it bigger?');
+    await expect(pane.getByRole('link', { name: 'Open customer details →' })).toHaveAttribute('href', /crm\.html\?client_id=c-1&tab=messages/);   // builder item 800
     // reply composer posts to the existing support reply route
     const replyReq = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/support/s-1/messages'));
     await pane.locator('#supBody').fill('Done — take a look.');

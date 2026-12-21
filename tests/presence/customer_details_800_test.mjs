@@ -11,7 +11,9 @@
 //   2  shell.js's search (its search-pure block, run as frame_r10_test runs it) over the real menus:
 //      "Customer details", "record", "customer record" and "client details" find it first at both levels,
 //      "monthly care" still finds Monthly care, "dns record" and "email record" still find Domain & email
-//   3  the words people read: Needs you's money button, Inbox's link, Today's band, Customers' People tab, Help
+// The words people read are checked where they are drawn: needs_you_test.mjs (the money row's button), and
+// in the browser inbox.spec, today.spec, designer-role.spec and customer-details-800.spec (People, Help, the
+// search row's pick line).
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note ? '— ' + note : ''); } };
 const eq = (n, a, b) => ok(n, JSON.stringify(a) === JSON.stringify(b), `got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
@@ -47,7 +49,6 @@ const studio = N.buildNav(ctx()), client = N.buildNav(ctx({ scoped: true })), ow
   const S = new Function(shell.slice(a, b) + '\nreturn { srMatch, SR_WORDS };')();
   // as shell.js flatten() makes them
   const flat = (nav) => nav.flatMap((s) => s.items.map((i) => ({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || '', words: i.words || S.SR_WORDS[i.key] || '', say: i.say || '' })));
-  ok('flatten carries a place’s say line to the search row', /say: i\.say \|\| ""/.test(shell) && /snippet: d\.say \|\| ''/.test(shell));
   const at = (nav) => (q) => { const d = S.srMatch(flat(nav), q)[0]; return d ? `${d.label} ${d.href}` : 'nothing'; };
   for (const [who, nav, href] of [['the studio’s level', studio, '/customers.html'], ['the studio’s level, its own site not live', N.buildNav(ctx({ siteLive: false })), '/customers.html'], ['inside a client', client, '/crm.html'], ['an owner', owner, '/customers.html']]) {
     const first = at(nav);
@@ -57,19 +58,6 @@ const studio = N.buildNav(ctx()), client = N.buildNav(ctx({ scoped: true })), ow
   }
   eq('the studio’s level: "Monthly care" still finds Monthly care', at(studio)('Monthly care'), 'Monthly care /care.html');
   eq('…and "customers" still finds Customers first', at(studio)('customers'), 'Customers /customers.html');
-}
-
-// ═══ 3. the words people read ═══
-{
-  const needs = read('supabase/functions/presence/agency/needs_you.ts');
-  ok('Needs you: a money row’s button says Customer details, never Open record', /verb: reminded \|\| !v\.deal_id \? 'Customer details' : 'Resend'/.test(needs) && !/'Open record'/.test(needs));
-  const inbox = read('inbox.html');
-  ok('Inbox: "Open customer details →" for a customer’s conversation and support request', (inbox.match(/Open customer details →/g) || []).length === 2);
-  ok('Inbox: no "Open full record" left', !/Open full record/.test(inbox));
-  ok('Today: the money band says Customer details, not Open record', />Customer details<\/a>`/.test(read('today.html')) && !/>Open record</.test(read('today.html')));
-  ok('Customers: no "Open record" left on any row', !/>Open record</.test(read('customers.html')) && /\$\{cid\?'Customer details':'Details'\}/.test(read('customers.html')));
-  ok('a Designer on a customer’s page reads "Customer details isn’t part of your role"', /crm: 'Customer details'/.test(read('shell.js')) && !/'This record'/.test(read('shell.js')));
-  ok('Help: a call is logged from someone’s Customer details, not their record', read('help.html').includes('Log a call from someone’s Customer details') && !/someone’s record/.test(read('help.html')));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
