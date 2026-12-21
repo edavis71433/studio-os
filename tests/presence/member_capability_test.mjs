@@ -156,6 +156,8 @@ const DECIDED = {
     'DELETE /sales/prospects/:id',   // sales review item 112: taking a prospect off the list
     'DELETE /forms/inbox/:id',   // builder list item 203: an enquiry and its files go for good
     'POST /sales/contacts/:id/erase',   // builder item 546: erasing a person for good
+    'POST /people/erase',   // builder item 794: the same erase, found by their record or by an email alone
+    'POST /people/erasures/:id/again',   // builder item 794: erasing again the people a restore brought back
     // sales review items 86 + 105: undoing an import takes people off; a merge folds a record away (and back)
     'POST /sales/contacts/imports/:id/undo', 'POST /sales/contacts/:id/merge', 'POST /sales/contacts/:id/unmerge',
     'POST /sales/invoices/:id/payment/undo',   // sales review item 77: taking back a recorded payment changes the books, like a void
@@ -278,6 +280,7 @@ const DECIDED = {
     'POST /sales/deals/:id/proposals/page', 'PUT /sales/proposals/:id/page',   // sales item 178: starting a proposal page and changing its draft, like the price list
   ],
   open: [
+    'POST /people/find', 'POST /people/data',   // builder item 794: they write nothing and check the role themselves
     'DELETE /crm/notes/:id', 'POST /client/notifications/read', 'POST /concierge/ask', 'POST /crm/notes',
     'POST /crm/notes/:id/pin', 'POST /dev/brand-kit/apply', 'POST /notifications/read', 'POST /portal/members',
     'POST /portal/members/:id/revoke', 'POST /portal/shares', 'POST /threads/read', 'PUT /dev/brand-kit',
@@ -359,6 +362,8 @@ const ALL = Object.entries(DECIDED).flatMap(([need, names]) => names.map((name) 
 }
 
 // ═══ 4. every route that changed, through the gate and the real handler ═══
+// builder item 794: an erase's fingerprints for the stand-in's own address, so Erase again finds it
+const ERASE_MARKS = (await import('../../supabase/functions/presence/lib/person_copy.ts')).eraseMarks(SITE_A, ['someone@example.com'], '');
 const CHANGED = [
   { name: 'DELETE /media/:id', fx: { only: ['presence_media'] }, run: (r, p) => handleMediaDelete(A, p, ROW, cors) },
   { name: 'DELETE /assets/:id', fx: { only: ['presence_media'] }, run: (r, p) => handleAssetDelete(A, p, ROW, cors) },
@@ -387,6 +392,8 @@ const CHANGED = [
   { name: 'DELETE /sales/prospects/:id', run: (r, p) => handleProspect(r, A, p, ROW, cors) },     // sales review item 112
   { name: 'DELETE /forms/inbox/:id', run: (r, p) => handleFormDelete(A, ROW, cors) },     // builder list item 203
   { name: 'POST /sales/contacts/:id/erase', body: { confirm: 'erase' }, fx: { rows: { presence_contacts: { email: '' } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/erase_person.ts')).handleErasePerson(r, 'POST', A, p, ROW, cors) },     // builder item 546: someone with no email confirms with the word
+  { name: 'POST /people/erase', body: { contact: ROW, confirm: 'erase' }, fx: { rows: { presence_contacts: { email: '' } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/erase_person.ts')).handlePeopleErase(r, 'POST', A, p, cors) },     // builder item 794
+  { name: 'POST /people/erasures/:id/again', body: { confirm: 'erase', people: [`c:${ROW}`] }, fx: { rows: { presence_erasures: { marks: ERASE_MARKS } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/erase_person.ts')).handleEraseAgain(r, 'POST', A, p, ROW, cors) },     // builder item 794: the stand-in's address carries the erase's fingerprint
   { name: 'POST /sales/recurring/:id/stop', run: (r, p) => handleRecurringAction(r, A, p, ROW, 'stop', cors) },
   // sales review items 86 + 105
   { name: 'POST /sales/contacts/imports/:id/undo', fx: { rows: { presence_contact_imports: { created_at: new Date().toISOString(), undone_at: null } } }, run: (r, p) => handleContactImportUndo(r, A, p, ROW, cors) },
@@ -546,6 +553,7 @@ const WRITE_HANDLERS = [
   'handleShopForwarding', 'handleShopTransfer', 'handleShopTransferCancel', 'handleShopPrice',   // builder item 519: each needs configure
   'handleFormDelete',   // builder list item 203: DELETE /forms/inbox/:id needs delete
   'handleErasePerson', 'handleEnquiryRestore',   // builder item 546: POST /sales/contacts/:id/erase needs delete; POST /sales/enquiries/:id/restore is an edit
+  'handlePeopleErase', 'handleEraseAgain', 'handlePeopleFind', 'handlePeopleCopy',   // builder item 794: POST /people/erase and POST /people/erasures/:id/again need delete
   'handleFormStatus', 'handleFoundationsDecide', 'handleFoundationsPrepare', 'handleKnowledgeDelete',
   'handleKnowledgeImport', 'handleLaunchCancel', 'handleLaunchCreate', 'handleLaunchDecide', 'handleLaunchPromote',
   'handleLaunchRecapture', 'handleLaunchRollback', 'handleLaunchSchedule', 'handleLocation', 'handleMediaDelete',

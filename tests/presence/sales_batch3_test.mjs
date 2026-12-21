@@ -60,7 +60,9 @@ for (const p of ['/shell.js', '/shell.css']) ok(`${p} revalidates on every load`
 // (item 94) shipped with none of the three, so a fix to it reached a browser a day late.
 const shellPages = [...Deno.readDirSync(ROOT)].map((e) => e.name).filter((n) => n.endsWith('.html') && read(n).includes('src="/shell.js"'));
 ok(`app pages found by the shell they load (${shellPages.length})`, shellPages.length >= 10);
-const unversioned = [...new Set(shellPages.flatMap((n) => [...read(n).matchAll(/<script[^>]*\ssrc="(\/[^"?]+\.js)"/g)].map((m) => m[1])))].filter((s) => !s.startsWith('/vendor/'));
+// review of 794a (L5): a script a page adds itself on first use (sc.src='/person-data.js') keeps up the same way
+const unversioned = [...new Set(shellPages.flatMap((n) => [...read(n).matchAll(/(?:<script[^>]*\ssrc="|\.src\s*=\s*')(\/[^"'?]+\.js)["']/g)].map((m) => m[1])))].filter((s) => !s.startsWith('/vendor/'));
+ok('the scan sees a script a page adds itself (person-data.js)', unversioned.includes('/person-data.js'));
 ok('the scan sees shell.js, loaded with no ?v=', unversioned.includes('/shell.js'));
 for (const s of unversioned) ok(`${s}, loaded by an app page with no ?v=, revalidates on every load`, /no-cache/.test(ruleFor(s) || ''));
 for (const p of ['/studio', '/sign', '/set-password', '/portal']) ok(`${p} keeps its no-store policy at the clean URL`, /no-store/.test(ruleFor(p) || ''));

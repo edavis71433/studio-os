@@ -1,0 +1,275 @@
+import { test, expect, type Route, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV, CLIENT_NAV } from './helpers/app';
+import { pinClock } from './helpers/clock';
+
+// ── Builder item 794 (reports/data-requests-2026-12-19.md, option A): a person's data, from their record
+// and from Settings. On a person's Details, "Their data" downloads one zip of what is kept about them and
+// erases them; the studio inside a client reaches that client's own customer, on the client's site; in
+// Settings someone with no record is found by their email, downloaded or erased, and every erase is
+// listed, dated, with Erase again after a restore. person_data_794_test.mjs covers the server. Fake names only.
+
+const NOW = '2026-12-20T18:00:00Z';
+test.beforeEach(async ({ page }) => { await pinClock(page, NOW); });
+const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const ZIP = { status: 200, contentType: 'application/zip', headers: { 'access-control-expose-headers': 'Content-Disposition', 'content-disposition': 'attachment; filename="what-we-keep-jordan-ellis-2026-12-20.zip"' }, body: 'PK\u0003\u0004 stand-in' };
+const CID = 'ffffffff-6666-4666-8666-ffffffffffff';
+const CLIENT_SITE = 'cccccccc-1111-4111-8111-cccccccccccc';
+const TM = '99999999-2121-4121-8121-999999999999';
+const RECORD = (personSite?: string) => ({ data: {
+  identity: { contact_id: CID, deal_id: null, client_id: null, customer_site_id: null, project_id: null, ...(personSite ? { person_site: personSite } : {}) },
+  header: { name: 'Jordan Ellis', company: '', email: 'jordan.ellis@example.com', phone: '', status: 'contact' },
+  highlights: {}, sections: { overview: false, details: true, deal: false, delivery: false }, default_tab: 'details', canonical: { key: 'contact', value: CID },
+} });
+const DETAIL = { data: { contact: { id: CID, name: 'Jordan Ellis', email: 'jordan.ellis@example.com', phone: '', custom: {} }, custom_fields: [], deals: [], timeline: [], last_contacted_at: null } };
+const PLAN = { data: { name: 'Jordan Ellis', email: 'jordan.ellis@example.com', has_record: true, nothing: false, confirm_with: 'email',
+  goes: ['Jordan Ellis, jordan.ellis@example.com, and everything written about them here', '2 messages they sent, with their files', '1 newsletter sent to them, the record of it', 'The notices in your bell about what they sent'],
+  kept: ['If they unsubscribed, their email stays on the do-not-email list, so they are never emailed again', 'Copies in the daily backups go by themselves within 35 days'],
+  maybe: { testimonials: [{ id: TM, author: 'Jordan Ellis', quote: 'Great work on the kitchen', shown: true }], google: [] } } };
+const STUDIO_IN_CLIENT = { data: {
+  site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
+  is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false,
+  capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all', 'delete', 'export'],
+  landing: '/agency.html', attention_count: 0, nav: CLIENT_NAV, plan_key: 'presence', upsell: null, scope: { site_id: CLIENT_SITE, name: 'Larkspur Kitchen' },
+} };
+const STAFF_CTX = { data: {
+  site_role: 'business_staff', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
+  is_agency: false, is_operator: false, sees_full_workspace: true, is_client_portal: false,
+  capabilities: ['view_all', 'edit', 'approve', 'publish', 'connect', 'export', 'comment'],
+  landing: '/today.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null,
+} };
+const presence = (path: string) => new RegExp(`/functions/v1/presence${path.replace(/[?]/g, '\\?')}`);
+const scopeOf = (route: Route) => route.request().headers()['x-dds-scope-site'] || '';
+
+test.describe('Their data, on a person’s record (builder item 794)', () => {
+  test('Download what we keep saves one zip; Erase this person says what goes, offers the ticks and erases with their email', async ({ page }, testInfo) => {
+    const posts: unknown[] = [];
+    const copies: string[] = [];
+    await installApp(page, { api: { '/crm/record': RECORD(), ['/sales/contacts/' + CID]: DETAIL } as never });
+    await page.route(presence(`/people/data?contact=${CID}$`), (route: Route) => { copies.push(scopeOf(route)); return route.fulfill(ZIP); });
+    await page.route(presence(`/sales/contacts/${CID}/erase$`), (route: Route) => {
+      if (route.request().method() === 'GET') return route.fulfill(json(200, PLAN));
+      posts.push(route.request().postDataJSON());
+      return route.fulfill(json(200, { data: { ok: true, erased: true, counts: { enquiries: 2 }, publish: true } }));
+    });
+    await page.goto(`/crm.html?contact=${CID}&tab=details`);
+    const card = page.locator('#theirData');
+    await expect(card.getByRole('heading', { name: 'Their data' })).toBeVisible();
+    await expect(card).toContainText('If they ask what you keep about them, download it all in one file.');
+    const wantsFile = testInfo.project.name === 'desktop-chromium' ? page.waitForEvent('download') : null;
+    await card.getByRole('button', { name: 'Download what we keep' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Downloaded. The zip is in your Downloads folder' }).first()).toBeVisible();
+    if (wantsFile) expect((await wantsFile).suggestedFilename()).toBe('what-we-keep-jordan-ellis-2026-12-20.zip');
+    expect(copies).toEqual(['']);   // the studio's own book: no client named
+    await card.getByRole('button', { name: 'Erase this person' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Erase Jordan Ellis for good?' });
+    await expect(dlg).toBeVisible();
+    await expect(dlg.locator('ul').first().locator('li')).toHaveText(PLAN.data.goes);
+    await expect(dlg.locator('ul').nth(1).locator('li')).toHaveText(PLAN.data.kept);
+    const tick = dlg.getByRole('checkbox', { name: /Testimonial by Jordan Ellis: “Great work on the kitchen”, shown on your website/ });
+    await expect(tick).not.toBeChecked();
+    await tick.check();
+    await dlg.getByLabel('Type their email address to confirm').fill('jordan.ellis@example.com');
+    await dlg.getByRole('button', { name: 'Erase for good' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Jordan Ellis is erased. Their review stays on your live website until you publish it again.' }).first()).toBeVisible();
+    expect(posts).toEqual([{ confirm: 'jordan.ellis@example.com', also: [`t:${TM}`] }]);
+    await page.waitForURL(/\/contacts\.html$/);
+  });
+
+  test('inside a client, that client’s own customer opens on the client’s site: details, download and erase all go there', async ({ page }) => {
+    const seen: Record<string, string[]> = { detail: [], copy: [], erase: [] };
+    await installApp(page, { api: { '/portal/context': STUDIO_IN_CLIENT, '/crm/record': RECORD('client') } as never });
+    await page.route(presence(`/sales/contacts/${CID}$`), (route: Route) => { seen.detail.push(scopeOf(route)); return route.fulfill(json(200, DETAIL)); });
+    await page.route(presence(`/people/data?contact=${CID}$`), (route: Route) => { seen.copy.push(scopeOf(route)); return route.fulfill(ZIP); });
+    await page.route(presence(`/sales/contacts/${CID}/erase$`), (route: Route) => {
+      seen.erase.push(`${route.request().method()} ${scopeOf(route)}`);
+      return route.request().method() === 'GET' ? route.fulfill(json(200, { data: { ...PLAN.data, maybe: { testimonials: [], google: [] } } })) : route.fulfill(json(200, { data: { ok: true, erased: true, counts: {} } }));
+    });
+    await page.goto(`/crm.html?contact=${CID}&tab=details&client=${CLIENT_SITE}`);
+    await expect(page.locator('#theirData')).toBeVisible();
+    await expect(page.locator('.tabs [data-tab="activity"]')).toHaveCount(0);   // their history lives on the client's site, not the studio's
+    await expect(page.locator('#tabbody')).toContainText('jordan.ellis@example.com');
+    await page.locator('#theirData').getByRole('button', { name: 'Download what we keep' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Downloaded.' }).first()).toBeVisible();
+    await page.locator('#theirData').getByRole('button', { name: 'Erase this person' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Erase Jordan Ellis for good?' });
+    await dlg.getByLabel('Type their email address to confirm').fill('jordan.ellis@example.com');
+    await dlg.getByRole('button', { name: 'Erase for good' }).click();
+    await page.waitForURL(new RegExp(`/contacts\\.html\\?client=${CLIENT_SITE}$`));
+    expect(seen.detail.every((s) => s === CLIENT_SITE) && seen.detail.length > 0).toBe(true);
+    expect(seen.copy).toEqual([CLIENT_SITE]);
+    expect(seen.erase).toEqual([`GET ${CLIENT_SITE}`, `POST ${CLIENT_SITE}`]);
+  });
+
+  test('a staff seat may download but not erase: the button isn’t there', async ({ page }) => {
+    await installApp(page, { api: { '/portal/context': STAFF_CTX, '/crm/record': RECORD(), ['/sales/contacts/' + CID]: DETAIL } as never });
+    await page.goto(`/crm.html?contact=${CID}&tab=details`);
+    await expect(page.locator('#theirData').getByRole('button', { name: 'Download what we keep' })).toBeVisible();
+    await expect(page.locator('#theirData').getByRole('button', { name: 'Erase this person' })).toBeHidden();
+  });
+
+  test('on a phone both buttons are big enough to tap and fit the screen', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await installApp(page, { api: { '/crm/record': RECORD(), ['/sales/contacts/' + CID]: DETAIL } as never });
+    await page.goto(`/crm.html?contact=${CID}&tab=details`);
+    for (const name of ['Download what we keep', 'Erase this person']) {
+      const b = await page.locator('#theirData').getByRole('button', { name }).boundingBox();
+      expect(b && b.height >= 44 && b.x >= 0 && b.x + b.width <= 375, `${name}: a tap target 44px tall, on screen`).toBe(true);
+    }
+  });
+});
+
+// ── Settings: someone asks about their data ──
+const WALKIN = 'walkin@example.com';
+const ER1 = 'eeeeeeee-7777-4777-8777-eeeeeeeeeeee', ER2 = 'eeeeeeee-7777-4777-8777-eeeeeeeeeee2';
+const WALKIN_PLAN = { data: { name: WALKIN, email: WALKIN, has_record: false, nothing: false, confirm_with: 'email',
+  stays: ['Acme Office, office@acme.example, shares an address with them. If that record is theirs too, erase it from its own page.'],
+  goes: [`Everything kept here under ${WALKIN}`, '1 message they sent, with its files'], kept: ['Copies in the daily backups go by themselves within 35 days'], maybe: { testimonials: [], google: [] } } };
+const ERASED = (more = false) => ({ data: { may_erase: true, erasures: [
+  ...(more ? [{ id: ER2, at: '2026-12-20T18:00:00Z', by: 'owner@business.example', what: '1 message.', can_again: true, again_of: null }] : []),
+  { id: ER1, at: '2026-12-18T10:00:00Z', by: 'owner@business.example', what: 'Their record, 2 messages and 1 booking.', can_again: true, again_of: null },
+] } });
+// review of 794a (M2, L7): the stand-in answers as the server does: a look and a download go by POST with the
+// address in the body, whoever may download may look, and only the owner or the studio erases or erases again
+const AGAIN_PEOPLE = { data: { found: 2, what: '2 people found again', people: [{ id: 'c:dddddddd-1111-4111-8111-dddddddddddd', how: 'email', who: 'Pat Lee, pat@example.com', what: 'Their record and 1 message.' },
+  { id: 'c:eeeeeeee-1111-4111-8111-eeeeeeeeeeee', how: 'address', who: 'Acme Office, office@acme.example', what: 'Their record.' }] } };
+async function settingsWith(page: Page, ctx?: unknown) {
+  const sent: Array<{ method: string; url: string; body: unknown; scope: string }> = [];
+  let erased = false;
+  const staff = !!ctx && (ctx as { data?: { site_role?: string } }).data?.site_role === 'business_staff';
+  const refused = () => route403;
+  const route403 = json(403, { error: 'forbidden', message: 'Only the business’s owner or its studio can erase a person.' });
+  await installApp(page, { api: ctx ? { '/portal/context': ctx } as never : undefined });
+  await page.route(/\/functions\/v1\/presence\/people\//, (route: Route) => {
+    const r = route.request(), u = new URL(r.url()), path = u.pathname.replace(/^.*\/presence/, '') + u.search;
+    const b = r.method() === 'POST' ? r.postDataJSON() : null;
+    sent.push({ method: r.method(), url: path, body: b, scope: scopeOf(route) });
+    if (u.searchParams.has('email')) return route.fulfill(json(400, { error: 'bad_request', message: 'Send the address in the request’s body, so it stays out of the logs.' }));
+    if (path === '/people/erasures') return route.fulfill(json(200, { data: { ...ERASED(erased).data, may_erase: !staff } }));
+    if (path === '/people/find' && b && b.email === WALKIN) return route.fulfill(json(200, WALKIN_PLAN));
+    if (path === '/people/find' && b && b.email === 'nobody@example.com') return route.fulfill(json(200, { data: { ...WALKIN_PLAN.data, nothing: true, goes: [] } }));
+    if (path === '/people/erase' && r.method() === 'POST') { if (staff) return route.fulfill(refused()); erased = true; return route.fulfill(json(200, { data: { ok: true, erased: true, counts: { enquiries: 1, record: 0 } } })); }
+    if (path === '/people/data' && r.method() === 'POST') return route.fulfill({ ...ZIP, headers: { 'access-control-expose-headers': 'Content-Disposition', 'content-disposition': 'attachment; filename="what-we-keep-walkin-example-com-2026-12-20.zip"' } });
+    if (path === `/people/erasures/${ER1}/again`) return staff ? route.fulfill(refused()) : r.method() === 'GET' ? route.fulfill(json(200, AGAIN_PEOPLE)) : route.fulfill(json(200, { data: { ok: true, erased: true, found: 1 } }));
+    return route.fulfill(json(404, { error: 'not_found' }));
+  });
+  return sent;
+}
+
+test.describe('Settings: someone asks about their data (builder item 794)', () => {
+  test('found by email with no record: what is kept, the download, and the erase confirmed by their address', async ({ page }, testInfo) => {
+    const sent = await settingsWith(page);
+    await page.goto('/settings.html#personData');
+    const card = page.locator('#personData');
+    await expect(card.getByRole('heading', { name: 'Someone asks about their data' })).toBeVisible();
+    await card.getByLabel('Their email address').fill('nobody@example.com');
+    await card.getByRole('button', { name: 'Look them up' }).click();
+    await expect(card.locator('#pdSaid')).toHaveText('Nothing is kept about nobody@example.com here.');
+    await card.getByLabel('Their email address').fill(' WalkIn@Example.com ');
+    await card.getByRole('button', { name: 'Look them up' }).click();
+    await expect(card.locator('#pdFound')).toContainText(`${WALKIN} · no record here, only what they sent or were sent`);
+    await expect(card.locator('#pdFound li')).toHaveText(['1 message they sent, with its files', WALKIN_PLAN.data.stays[0]]);
+    await expect(card.locator('#pdFound')).toContainText('Stays');
+    const wantsFile = testInfo.project.name === 'desktop-chromium' ? page.waitForEvent('download') : null;
+    await card.getByRole('button', { name: 'Download what we keep' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Downloaded.' }).first()).toBeVisible();
+    if (wantsFile) expect((await wantsFile).suggestedFilename()).toBe('what-we-keep-walkin-example-com-2026-12-20.zip');
+    await card.getByRole('button', { name: 'Erase this person' }).click();
+    const dlg = page.getByRole('dialog', { name: `Erase ${WALKIN} for good?` });
+    await expect(dlg.locator('ul').first().locator('li')).toHaveText(WALKIN_PLAN.data.goes);
+    await dlg.getByLabel('Type their email address to confirm').fill(WALKIN);
+    await dlg.getByRole('button', { name: 'Erase for good' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: `${WALKIN} is erased.` }).first()).toBeVisible();
+    await expect(card.locator('#pdFound')).toBeHidden();
+    await expect(card.locator('.pdlog li')).toHaveCount(2);
+    expect(sent.find((s) => s.method === 'POST' && s.url === '/people/erase')).toEqual({ method: 'POST', url: '/people/erase', body: { email: WALKIN, confirm: WALKIN }, scope: '' });
+    expect(sent.filter((s) => s.url.includes('@') || s.url.includes('%40'))).toEqual([]);   // review of 794a (L7): the address never in a request's address
+    expect(sent.filter((s) => s.url === '/people/find').map((s) => s.body)).toEqual([{ email: 'nobody@example.com' }, { email: WALKIN }, { email: WALKIN }]);   // the two looks, then the erase's own
+  });
+
+  test('every erase is listed, dated, by whom, never who; Erase again shows each person found, ticked, and asks for the word erase', async ({ page }) => {
+    const sent = await settingsWith(page);
+    await page.goto('/settings.html#personData');
+    const rows = page.locator('#personData .pdlog li');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Their record, 2 messages and 1 booking.');
+    await expect(rows.first()).toContainText('By owner@business.example');
+    await rows.first().getByRole('button', { name: /^Erase again/ }).click();
+    const dlg = page.getByRole('dialog', { name: 'Erase again what came back?' });
+    await expect(dlg.getByRole('group')).toContainText('2 people found again');
+    // a record found only through one of their other addresses may be a company's: left for the owner to tick
+    await expect(dlg.getByRole('checkbox', { name: 'Acme Office, office@acme.example: Their record. It has one of their addresses. Tick only if it is them.' })).not.toBeChecked();
+    const who = dlg.getByRole('checkbox', { name: 'Pat Lee, pat@example.com: Their record and 1 message.' });
+    await expect(who).toBeChecked();
+    await expect(dlg).toContainText('Only what is dated before this erase: anything they gave since stays');
+    await who.uncheck();
+    await dlg.getByLabel('Type the word erase to confirm').fill('erase');
+    await dlg.getByRole('button', { name: 'Erase for good' }).click();
+    await expect(dlg.locator('#eraseMsg')).toHaveText('Tick who to erase first.');
+    await who.check();
+    await dlg.getByRole('button', { name: 'Erase for good' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Erased again.' }).first()).toBeVisible();
+    expect(sent.filter((s) => s.url.endsWith('/again')).map((s) => `${s.method} ${JSON.stringify(s.body)}`)).toEqual(['GET null', 'POST {"confirm":"erase","people":["c:dddddddd-1111-4111-8111-dddddddddddd"]}']);
+  });
+
+  test('inside a client it answers for the client’s own customers', async ({ page }) => {
+    const sent = await settingsWith(page, STUDIO_IN_CLIENT);
+    await page.goto(`/settings.html?client=${CLIENT_SITE}#personData`);
+    await page.locator('#personData').getByLabel('Their email address').fill(WALKIN);
+    await page.locator('#personData').getByRole('button', { name: 'Look them up' }).click();
+    await expect(page.locator('#pdFound')).toBeVisible();
+    expect(sent.length > 0 && sent.every((s) => s.scope === CLIENT_SITE)).toBe(true);
+  });
+
+  test('a staff seat looks up and downloads, and can’t erase or erase again', async ({ page }) => {
+    await settingsWith(page, STAFF_CTX);
+    await page.goto('/settings.html#personData');
+    await expect(page.locator('#personData .pdlog li')).toHaveCount(1);
+    await expect(page.locator('#personData').getByRole('button', { name: /^Erase again/ })).toBeHidden();
+    await page.locator('#personData').getByLabel('Their email address').fill(WALKIN);
+    await page.locator('#personData').getByRole('button', { name: 'Look them up' }).click();
+    await expect(page.locator('#personData').getByRole('button', { name: 'Download what we keep' })).toBeVisible();
+    await expect(page.locator('#personData').getByRole('button', { name: 'Erase this person' })).toBeHidden();
+  });
+
+  test('on a phone the card and its dialog fit, and every control is big enough to tap', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await settingsWith(page);
+    await page.goto('/settings.html#personData');
+    const card = page.locator('#personData');
+    await card.getByLabel('Their email address').fill(WALKIN);
+    await card.getByRole('button', { name: 'Look them up' }).click();
+    await expect(card.locator('#pdFound')).toBeVisible();
+    for (const el of [card.getByLabel('Their email address'), card.getByRole('button', { name: 'Look them up' }), card.getByRole('button', { name: 'Download what we keep' }), card.getByRole('button', { name: 'Erase this person' }), card.getByRole('button', { name: /^Erase again/ })]) {
+      const b = await el.boundingBox();
+      expect(b && b.height >= 44 && b.x >= 0 && b.x + b.width <= 375, 'a tap target 44px tall, on screen').toBe(true);
+    }
+    await card.getByRole('button', { name: 'Erase this person' }).click();
+    const dlg = page.getByRole('dialog');
+    await expect(dlg).toBeVisible();
+    const box = await dlg.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 375).toBe(true);
+    for (const el of [dlg.getByRole('textbox'), dlg.getByRole('button', { name: 'Erase for good' }), dlg.getByRole('button', { name: 'Cancel' })]) {
+      const b = await el.boundingBox();
+      expect(b && b.height >= 44, 'a tap target 44px tall').toBe(true);
+    }
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`no serious/critical axe violations in the card and its dialog (${scheme})`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== 'desktop-chromium', 'axe once, on desktop');
+      await page.emulateMedia({ colorScheme: scheme });
+      await settingsWith(page);
+      await page.goto('/settings.html#personData');
+      await page.locator('#personData').getByLabel('Their email address').fill(WALKIN);
+      await page.locator('#personData').getByRole('button', { name: 'Look them up' }).click();
+      await expect(page.locator('#pdFound')).toBeVisible();
+      await expect(page.locator('#personData .pdlog li')).toHaveCount(1);
+      const bad = (r: { violations: Array<{ id: string; impact?: string | null; nodes: Array<{ target: unknown[] }> }> }) => r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+      expect(bad(await new AxeBuilder({ page }).include('#personData').withTags(['wcag2a', 'wcag2aa']).analyze())).toEqual([]);
+      await page.locator('#personData').getByRole('button', { name: 'Erase this person' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      expect(bad(await new AxeBuilder({ page }).include('#eraseDlg').withTags(['wcag2a', 'wcag2aa']).analyze())).toEqual([]);
+    });
+  }
+});

@@ -175,6 +175,9 @@ async function crashAnswer(req: Request, e: unknown, cors: Record<string, string
   return json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500, cors);
 }
 
+/** Builder item 794: the routes that answer a customer's request for their data, or to be erased (routes/erase_person.ts). */
+const PEOPLE_ASK = /^\/(?:people\/(?:find|data|erase|erasures(?:\/[0-9a-f-]{36}\/again)?)|sales\/contacts\/[0-9a-f-]{36}\/erase)$/;
+
 async function route_(req: Request, cors: Record<string, string>): Promise<Response> {
   const route = routeOf(req.url);
   const method = req.method.toUpperCase();
@@ -584,7 +587,10 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
 
   // 4. entitlement gate (boundary; outside RLS)
   const ent = await checkEntitlement(principal, site.client_id);
-  if (ent.mode === 'denied') {
+  // builder item 794: a customer's request for their data, or to be erased, is answered whatever the plan's state, by
+  // the owner, a co-owner or the studio acting for the client (the routes check the role again themselves)
+  const dataAsk = PEOPLE_ASK.test(route) && (!principal.member || principal.member.role === 'business_owner');
+  if (ent.mode === 'denied' && !dataAsk) {
     // Phase RL: the right to leave survives lapsing — a customer whose
     // subscription ended can ALWAYS take their data. Export only; read-only.
     if (route === '/export' && method === 'GET') {
@@ -593,7 +599,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     return json({ error: 'entitlement_inactive', message: ent.message }, 403, cors);
   }
   const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE' || method === 'PATCH';
-  if (isWrite && ent.mode === 'readonly') {
+  if (isWrite && ent.mode === 'readonly' && !dataAsk) {
     return json({ error: 'entitlement_paused', message: ent.message }, 403, cors);
   }
 
@@ -1043,6 +1049,16 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (er && method === 'POST') return (await import('./routes/erase_person.ts')).handleEnquiryRestore(site, er[1], cors);
     const ep = route.match(/^\/sales\/contacts\/([0-9a-f-]{36})\/erase$/);
     if (ep && (method === 'GET' || method === 'POST')) return (await import('./routes/erase_person.ts')).handleErasePerson(req, method, site, principal, ep[1], cors);
+  }
+  // builder item 794: a person's data, downloaded or erased (routes/erase_person.ts); no plan area, so any plan answers
+  if (route.startsWith('/people/')) {
+    const pd = await import('./routes/erase_person.ts');
+    if (route === '/people/data' && (method === 'GET' || method === 'POST')) return pd.handlePeopleCopy(req, method, site, principal, cors);
+    if (route === '/people/find' && method === 'POST') return pd.handlePeopleFind(req, site, principal, cors);
+    if (route === '/people/erase' && (method === 'GET' || method === 'POST')) return pd.handlePeopleErase(req, method, site, principal, cors);
+    if (route === '/people/erasures' && method === 'GET') return pd.handleErasures(site, principal, cors);
+    const pa = route.match(/^\/people\/erasures\/([0-9a-f-]{36})\/again$/);
+    if (pa && (method === 'GET' || method === 'POST')) return pd.handleEraseAgain(req, method, site, principal, pa[1], cors);
   }
   {
     let m = route.match(/^\/sales\/deals\/([0-9a-f-]{36})$/);

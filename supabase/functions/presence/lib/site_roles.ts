@@ -186,6 +186,8 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `DELETE /sales/prospects/${ID}`,   // sales review item 112: taking a prospect off the list
     `DELETE /forms/inbox/${ID}`,   // builder list item 203: an enquiry and its files go to Recently deleted (builder item 546)
     `POST /sales/contacts/${ID}/erase`,   // builder item 546: erasing a person for good; the route also refuses any seat but a co-owner
+    'POST /people/erase',   // builder item 794: the same erase, found by their record or by an email alone
+    `POST /people/erasures/${ID}/again`,   // builder item 794: erasing again the people a restore brought back
     `DELETE /projects/${ID}/deliverables/${ID}`,
     `DELETE /projects/templates/${ID}`,   // sales item 106: removing a saved project template, like a saved proposal template
     `DELETE /sales/todo-templates/${ID}`,   // sales item 106: removing a saved to-do list, the same
@@ -368,6 +370,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
   ]],
   ['open', [
     'POST /(client/)?notifications/read',
+    'POST /people/(find|data)',   // builder item 794: a look and a download that write nothing; the routes check the role themselves (mayCopy)
     'POST /threads/read',
     'POST /concierge/ask',
     // these check the role themselves: the owner, a developer, or a studio
