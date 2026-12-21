@@ -66,7 +66,7 @@ const seed = () => {
   ok('a business’s mail is the studio’s or a client’s', await senderKind(STUDIO, true) === 'studio' && await senderKind(SALON, true) === 'client');
   seed();
   db.fail.add('presence_agency_clients');
-  ok('when it can’t be read, the mail keeps the studio’s address (it always works)', await isClientSite(BAKERY) === false);
+  ok('when it can’t be read, the mail keeps the studio’s address (it always works), and it is never taken for a yes', await senderKind(BAKERY, true) === 'studio' && await isClientSite(BAKERY) === null);
   db.fail.delete('presence_agency_clients');
   ok('…and the answer isn’t kept, so the next send asks again', await isClientSite(BAKERY) === true);
 }

@@ -332,19 +332,6 @@ export function pushTitle(brandName: unknown): string {
   const n = String(brandName ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
   return n && n !== 'Studio OS' ? n : 'Your studio';
 }
-/** Builder item 488: is this site a studio's client's (an active link names it as the customer's
- *  site)? Its notices (site down, domain renewal, email set-up) are the studio's business, and each
- *  links to a studio page its client can't open, so they never go to the client's phone. When it
- *  can't tell, it says yes: no studio notice is pushed to what may be a client's phone. */
-export async function isClientSite(siteId: string): Promise<boolean> {
-  if (!/^[0-9a-f-]{36}$/i.test(String(siteId || ''))) return false;
-  try {
-    const q = await svc(`presence_service_links?customer_site_id=eq.${siteId}&status=eq.active&select=id&limit=1`);
-    if (!q.ok || !Array.isArray(q.json)) return true;
-    return q.json.length > 0;
-  } catch { return true; }
-}
-
 /** Email a customer DIRECTLY by their clients.id — the transactional channel for
  *  a support request that has no project to resolve a recipient through (the
  *  auto-acknowledgement of a new ticket). Same agency brand + "open your project"

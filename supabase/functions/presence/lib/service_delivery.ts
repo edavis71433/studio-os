@@ -210,3 +210,17 @@ export function boardFacts(inp: { tasks: BoardTask[]; milestones: BoardMilestone
   const overdue = open.filter((t) => deriveTaskState(t, nowIso).overdue).length;
   return { stage, next, waiting, overdue };
 }
+
+/** Builder item 594: what a running project waits on its client for. One rule behind Projects' "waiting on them" and
+ *  Home's: an OK they were asked for, or the next open step being theirs (boardFacts). With it, how many of each are
+ *  theirs in all, as their portal lists them, and since when. Null when it waits on nobody or isn't running. Pure. */
+export interface ProjectWaits { kind: 'approval' | 'task'; title: string; approvals: number; todos: number; since: string | null }
+export function projectWaits(status: unknown, inp: { tasks: BoardTask[]; approvals: BoardApproval[] }): ProjectWaits | null {
+  if (String(status || 'active') !== 'active') return null;
+  const { waiting } = boardFacts({ tasks: inp.tasks, milestones: [], approvals: inp.approvals }, new Date(0).toISOString());
+  if (!waiting) return null;
+  const pending = (inp.approvals || []).filter((a) => a.status === 'pending');
+  const theirs = (inp.tasks || []).filter((t) => t.status !== 'done' && t.client_action_required === true);
+  const since = [...pending, ...theirs].map((x) => String(x.created_at || '')).filter(Boolean).sort()[0] || null;
+  return { ...waiting, approvals: pending.length, todos: theirs.length, since };
+}

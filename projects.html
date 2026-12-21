@@ -709,7 +709,7 @@ function headLine(){
   const waiting=run.filter(isWaiting).length,soon=run.filter(isSoon).length,late=run.filter(isLate).length,hold=ITEMS.filter(p=>p.status==='on_hold').length;
   const parts=[];
   if(SCOPED_CLIENT)parts.push('For '+(SCOPED_CLIENT.name||'this client'));
-  parts.push(run.length?`${run.length} running`:'Nothing running');
+  parts.push(run.length?`${run.length} project${run.length===1?'':'s'} running`:'Nothing running');   // builder item 594: each number here counts projects; Home's counts proposals and invoices too
   if(waiting)parts.push(`${waiting} waiting on ${STUDIO?'them':'you'}`);
   if(soon)parts.push(`${soon} launching this week`);
   if(late)parts.push(`${late} late`);

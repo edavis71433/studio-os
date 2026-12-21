@@ -159,7 +159,7 @@ test.describe('Projects list view', () => {
     await expect(page.locator('#pagehead')).toHaveText('Projects');
     // bold redesign: the line under the title is the studio at a glance (p1's
     // two open approvals put it with a client; its Aug 1 target has passed)
-    await expect(page.locator('#phLine')).toContainText('2 running');
+    await expect(page.locator('#phLine')).toContainText('2 projects running');
     await expect(page.locator('#phLine')).toContainText('1 waiting on them');
     await expect(page.locator('#phLine')).toContainText('1 late');
     await expect(page.locator('.lmeta')).toContainText('Updated just now');
