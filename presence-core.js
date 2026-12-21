@@ -1726,7 +1726,7 @@ $("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwi
 // Builder item 472: Set hours, By appointment, Open 24 hours. Shown once the database has the choice (0441):
 // by appointment the site shows no hours and no "Open now", and says to call to book; open 24 hours shows that
 // instead of the week. The week stays saved either way, and special dates still show.
-const hoursModeKnown = () => !!(S.location && "hours_mode" in S.location);
+const hoursModeKnown = () => (S.locationFields || []).includes("hours_mode") || !!(S.location && "hours_mode" in S.location);   // before any address is saved too, as the switch above
 function renderHoursMode() {
   const box = $("hoursMode"); if (!box) return;
   box.hidden = !hoursModeKnown();

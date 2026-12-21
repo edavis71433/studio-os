@@ -20,9 +20,9 @@ const SITE = (location: Record<string, unknown>) => ({ data: {
   voice: {}, offerings: [], faqs: [], testimonials: [], posts: [],
 } });
 
-async function open(page: Page, location: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
+async function open(page: Page, location: Record<string, unknown>, site: unknown = SITE(location)): Promise<Array<Record<string, unknown>>> {
   const puts: Array<Record<string, unknown>> = [];
-  await installApp(page, { api: { ...PAGE_API, '/site': SITE(location) } as never });
+  await installApp(page, { api: { ...PAGE_API, '/site': site } as never });
   await page.route('**/functions/v1/presence/**', async (route) => {
     const req = route.request(), path = new URL(req.url()).pathname.replace(/^.*\/functions\/v1\/presence/, '');
     if (req.method() === 'PUT' && path === '/location') {
@@ -39,6 +39,14 @@ async function open(page: Page, location: Record<string, unknown>): Promise<Arra
 }
 
 test.describe('Builder item 472: Set hours, By appointment, Open 24 hours', () => {
+  // live checks, Dec 21: the choice never showed on a real site
+  test('the choice shows before any address is saved, once the read says the database holds it', async ({ page }) => {
+    const site = SITE({});
+    await open(page, {}, { ...site, data: { ...site.data, location: null, location_fields: ['second_location', 'goes_to_customers', 'hours_mode'] } });
+    await expect(page.locator('#hoursMode')).toBeVisible();
+    await expect(page.locator('#hoursMode').getByLabel('Set hours')).toBeChecked();
+  });
+
   test('before 0441 the choice stays hidden and the week shows as always', async ({ page }) => {
     await open(page, {});
     await expect(page.locator('#hoursMode')).toBeHidden();
