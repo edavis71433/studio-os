@@ -81,6 +81,7 @@ test.describe('a form’s Smart rules (builder item 833)', () => {
   });
 
   test('a rule kept broken says what is missing from it, stays as it was, and is whole once that is picked', async ({ page }) => {
+    test.slow();   // two accessibility scans, light and dark: on GitHub's phone this ran past 30 seconds once
     const broken: Rule[] = [{ when: { value: 'Website' }, then: { target: 'other' } }, { when: { field: 'gone', op: 'notEmpty' }, then: { action: 'hide' } }, { when: { field: 'service', op: 'isEmpty' }, then: { action: 'show', target: 'other' } }];
     const puts = await open(page, broken);
     const miss = (n: number) => rule(page, n).locator('.ff-rule-miss');
