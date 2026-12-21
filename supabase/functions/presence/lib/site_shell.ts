@@ -124,7 +124,7 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .site-menu nav.primary li{margin:0}
 .site-menu nav.primary a{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 8px;font-size:1.02rem;border-radius:10px;border-bottom:0}
 .site-menu [aria-current]{font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:6px}
-.site-menu .menu-call{display:block}.site-menu .menu-call a{font-weight:700;color:var(--accent)}
+.site-menu .menu-call{display:block}.site-menu .menu-call a{font-weight:700;color:var(--accent-dark,var(--accent))}
 .site-menu nav.primary ul.subnav{display:none;position:static;box-shadow:none;border:0;padding:0 0 6px 18px;min-width:0;background:transparent}
 .site-menu nav.primary li.has-sub.open>ul.subnav,.site-menu nav.primary li.has-sub:focus-within>ul.subnav{display:block}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}
@@ -139,14 +139,20 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 }
 export const SHELL_CSS = shellCss();
 
-/** Builder item 476: "Words over a light photo" (hero_layout 'photo-light'): a shade behind the words
- *  only, fading out across the photo (on a phone a band behind them), the line under the name in the
- *  page's ink. Eric's version A. Its rules ride only on a site drawn with that opening
- *  (lib/template_kit.ts), so every other page stays as light as before. */
+/** Builder item 476: "Words over a light photo" (hero_layout 'photo-light'): a soft-edged shade behind the
+ *  words only, in the look's page colour, with every word on it in the page's ink. Eric's version A. It
+ *  was a fade from the left edge that ran out before a long name did, and Atelier and Editorial centre
+ *  their words, so the right half and the second button sat on the bare photo (live checks, Dec 21). As
+ *  wide as the words, it reads on any photo and leaves the rest of the photo clear. Its rules ride only
+ *  on a site drawn with that opening (lib/template_kit.ts), so every other page stays as light as before. */
 export const HERO_LIGHT_CSS = `
-.hero-photo.veil-light::before{background:linear-gradient(90deg,rgba(255,255,255,.9) 0%,rgba(255,255,255,.82) 34%,rgba(255,255,255,.35) 58%,rgba(255,255,255,0) 76%)}
-.hero-photo.veil-light .tagline{color:var(--ink,#1c2430)}
-@media (max-width:640px){.hero-photo.veil-light::before{background:linear-gradient(180deg,rgba(255,255,255,.25) 0%,rgba(255,255,255,.84) 22%,rgba(255,255,255,.84) 80%,rgba(255,255,255,.25) 100%)}}`;
+.hero-photo.veil-light::before{background:none}
+.hero-photo.veil-light .hl-words{display:inline-block;vertical-align:top;max-width:100%}
+.hero-photo.veil-light :is(.hl-words,.hc-words){position:relative;z-index:0}
+.hero-photo.veil-light :is(.hl-words,.hc-words)::before{content:"";position:absolute;inset:-72px -96px;z-index:-1;border-radius:96px;background:var(--paper,var(--cream,#fff));opacity:.86;filter:blur(38px)}
+.hero-photo.veil-light :is(.tagline,.kicker){color:var(--ink,#1c2430)}
+.hero-photo.veil-light .btn.ghost{color:var(--ink,#1c2430);border-color:var(--ink,#1c2430);background:var(--paper,var(--cream,#fff))}
+.hero-photo.veil-light .hero-card{position:relative;z-index:1}`;
 
 // The header's height, for the page's jumps; the sheet; a dropdown that opens on a tap.
 // Tiny and first-party: the site's own content rule names it by its fingerprint (lib/site_csp.ts).
