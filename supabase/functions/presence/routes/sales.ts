@@ -54,7 +54,7 @@ import {
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
   summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter, dealWorth, DEAL_WORTH_INVOICES,
-  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, normalizeRecurring,
+  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
 import {
@@ -3207,7 +3207,12 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   let backfilledCents = 0, wasCents = 0, firstYear: { cents: number; every: 'month' | 'year' } | null = null;
   if (decision === 'accepted') {
     try {
-      const av = acceptedValueCents(chosen ? chosen.line_items : p.line_items);   // bounded like every value write; sales item 178: what they chose
+      // Sales item 371: the deal's value is what was agreed, every accepted proposal on it (lib/sales_lifecycle.ts
+      // agreedValue), this one as they chose it. An extra one adds to it and never takes its place; a revision's old
+      // version is left out. When the others can't be read the value is left as it was.
+      const otherQ = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${tok.site_id}&status=eq.accepted&deleted_at=is.null&id=neq.${id}&select=id,status,line_items,deleted_at&limit=200`);
+      if (!otherQ.ok) throw new Error('the other proposals could not be read');
+      const av = agreedValue([...rows(otherQ), { status: 'accepted', deleted_at: null, line_items: chosen ? chosen.line_items : p.line_items }]);   // bounded like every value write; sales item 178: what they chose
       const total = av.value_cents;
       const now = total > 0 ? rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=expected_value_cents&limit=1`))[0] : null;
       const was = Math.max(0, Math.trunc(Number(now?.expected_value_cents)) || 0);
