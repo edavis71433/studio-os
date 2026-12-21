@@ -114,9 +114,11 @@
   .sw:focus-visible{outline:2px solid var(--p);outline-offset:2px}
   .swrow .t{flex:1;min-width:0} .swrow .t b{display:block;font-weight:600} .swrow .t b input{width:56px;height:28px;border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:0 var(--dds-s2,8px);font:inherit;font-size:13.5px;text-align:center;margin:0 2px;background:var(--card);color:var(--ink)}
   .swrow .t .how{font-size:12.5px;color:var(--faint);margin-top:2px}
-  /* builder item 799: Your menu's areas under the menu's own headings (Clients, Sales, More) */
+  /* builder item 799: Your menu's areas under the menu's own headings (Clients, Sales, More). Builder item 818: beside
+     the sidebar the last group has a gap and no word, so here it has its line and no word; a phone's Menu says More */
   #menuRows .mgrp{margin:var(--dds-s4,16px) 0 0;padding-top:var(--dds-s3,12px);border-top:1px solid var(--line);font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
   #menuRows .mgrp + .swrow{border-top:none;padding-top:var(--dds-s2,8px)}
+  @media (min-width:761px){#menuRows .mgrp.more{padding-top:0}#menuRows .mgrp.more span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
   /* sales item 94: the goal's amount box and AI help's four facts */
   .goalin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
   .goalin .cur{font-weight:600;color:var(--soft)}
@@ -2412,7 +2414,7 @@ function paintMenu() {
   const had = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-menu-key');
   const off = MENU_BUSY || menuLocked();
   let lastGroup = '';
-  const heading = (c) => { const g = c.group || ''; if (g === lastGroup) return ''; lastGroup = g; return g && MENU_GROUP[g] ? `<h3 class="mgrp">${esc(MENU_GROUP[g])}</h3>` : ''; };
+  const heading = (c) => { const g = c.group || ''; if (g === lastGroup) return ''; lastGroup = g; return g && MENU_GROUP[g] ? `<h3 class="mgrp${g === 'more' ? ' more' : ''}"><span>${esc(MENU_GROUP[g])}</span></h3>` : ''; };
   $('menuRows').innerHTML = ((MENU && MENU.choices) || []).map((c) => `${heading(c)}<div class="swrow">
       <button type="button" class="sw" role="switch" id="sw-menu-${esc(c.key)}" data-menu-key="${esc(c.key)}" aria-checked="${hidden.has(c.key) ? 'false' : 'true'}" aria-labelledby="sw-menu-${esc(c.key)}-l"${off ? ' aria-disabled="true"' : ''}></button>
       <div class="t"><b id="sw-menu-${esc(c.key)}-l">${esc(c.label)}</b>${menuSaid(c.key)}<div class="how">${esc(c.what)}${hidden.has(c.key) ? ' <span class="muted">Hidden from the menu.</span>' : ''}</div></div>

@@ -21,8 +21,8 @@ import { liftFrom } from './page_fns.mjs';
 // weeks). page_fns.mjs takes each one out of the page itself, so the suite tests what the page runs,
 // and a helper the page no longer has fails the suite by name.
 const SI_KEYS={party:1,warn:1,clock:1,bulb:1,leaf:1,trend:1,book:1,sparkles:1};const si=(k)=>SI_KEYS[k]?'<svg data-ico="'+k+'"></svg>':'';   // the test's stand-in for the page's icon helper
-const { greet, dateLine, money, monthTiles, monthTrend, siteYmd, todaySlots, slotTime, localYmd, safeRecents, daysBetween, ymdParts, todoAt, dueLabel, statTiles, OPEN_STAGES, weekTodos, comingUp, customerRows, initials, setDeckVisits } = liftFrom('today.html', [
-  'greet', 'dateLine', 'money', 'DECK_VISITS', 'monthTiles', 'monthTrend', 'siteYmd', 'todaySlots', 'slotTime', 'localYmd', 'safeRecents', 'daysBetween', 'ymdParts', 'todoAt', 'dueLabel', 'statTiles', 'OPEN_STAGES', 'weekTodos', 'comingUp', 'customerRows', 'initials'],
+const { greet, dateLine, subLine, money, monthTiles, monthTrend, siteYmd, todaySlots, slotTime, localYmd, safeRecents, daysBetween, ymdParts, todoAt, dueLabel, statTiles, OPEN_STAGES, weekTodos, comingUp, customerRows, initials, setDeckVisits } = liftFrom('today.html', [
+  'greet', 'dateLine', 'subLine', 'money', 'DECK_VISITS', 'monthTiles', 'monthTrend', 'siteYmd', 'todaySlots', 'slotTime', 'localYmd', 'safeRecents', 'daysBetween', 'ymdParts', 'todoAt', 'dueLabel', 'statTiles', 'OPEN_STAGES', 'weekTodos', 'comingUp', 'customerRows', 'initials'],
   { scope: { ddsMoney, ddsDate }, extra: 'function setDeckVisits(v){DECK_VISITS=v;}' });   // builder item 459: the page sets DECK_VISITS once the deck shows the visits
 const { moneyState, portalTodayYmd, invState, unpaidInvoices, saidPaidOf, portalGreeting, snapWaiting, fmtMoney, projectWord, todoKind, questionnaireOf, needsYouItems, bellSinceLabel, momentIcon } = liftFrom('client.html', [
   'moneyState', 'portalTodayYmd', 'PAID_PENDING', 'invState', 'unpaidInvoices', 'saidPaidOf', 'portalGreeting', 'snapWaiting', 'fmtMoney', 'projectWord', 'todoKind', 'questionnaireOf', 'needsYouItems', 'bellSinceLabel', 'momentIcon'],
@@ -243,8 +243,14 @@ ok('today: Waiting-on-clients uses the Projects roster\'s own source (/projects 
   && today.includes('batch[p.id].pending_approvals') && today.includes('summary?.pending_approvals'));
 ok('today: feed rows keep the .moment.todo identity the attention math is pinned on',
   today.includes('class="moment attn todo"'));
-ok('today: the greeting sub line carries the date (dateLine) before the needs count',
-  today.includes('const subBits = [dateLine()];'));
+{
+  // builder item 818: driven, not read. Inside a client the count is Do next's, so until it answers (null) none is said
+  const head=greet()+' '+dateLine();
+  ok('today: the greeting sub line carries the date before the needs count',
+    subLine(2,3)===head+' · 2 things need you · 3 more worth a look.' && subLine(1,0)===head+' · one thing needs you.' && subLine(0,1)===head+' · one more worth a look.');
+  ok('818: with the count not known yet the line says nothing of it, and "nothing needs you today" only when it is none',
+    subLine(null,3)===head+' · 3 more worth a look.' && subLine(null,0)===head+'.' && subLine(0,0)===head+' · nothing needs you today.');
+}
 // T3: real headings — section labels are <h2>, feed row headlines <h3>, so a
 // screen reader's heading nav sees the page structure, not just the h1.
 ok('today: section labels are REAL h2 headings (no styled-div stand-ins remain)',

@@ -59,7 +59,7 @@ export function thingsFromNeeds(rows: Array<{ key: string; kind: string; site_id
     else if (r.kind === 'task') day = dayOf(dates.taskDue?.[id]);   // round ten (builder 806): a to-do due now is one of Home's rows
     const late = !!day && day < today;
     const short = r.kind === 'money' ? (late ? 'a late invoice' : day && day > today ? `an invoice due ${dow(day)}` : 'an invoice due today')
-      : r.kind === 'unsent' ? 'an invoice to send'   // builder 812
+      : r.kind === 'unsent' ? 'an invoice not sent yet'   // builder 812; 818: the words every page uses for it (it read "an invoice to send")
       : r.kind === 'task' ? (late ? 'a late to-do' : 'a to-do today')
       : r.kind === 'enquiry' ? 'an enquiry to answer' : r.kind === 'support' ? 'a request to answer' : r.kind === 'message' ? 'a message to answer'
       : r.kind === 'deal' ? (late ? 'a deal step that’s late' : 'a deal waiting on you') : r.kind === 'broken' ? (DOMAIN_WORDS[r.key.split(':')[1] || ''] || 'a site problem')

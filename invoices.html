@@ -126,7 +126,7 @@
   .menu{position:relative}
   .dots{font:inherit;font-size:18px;line-height:1;border:0;background:none;color:var(--soft);border-radius:999px;width:36px;height:36px;cursor:pointer}
   .dots:hover,.dots[aria-expanded="true"]{background:var(--p-soft);color:var(--p)}
-  .mlist{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:200px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:6px}
+  .mlist{position:fixed;z-index:30;min-width:200px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:6px}
   .mlist button{display:block;width:100%;text-align:left;font:inherit;font-size:14px;border:0;background:none;color:var(--ink);border-radius:8px;padding:9px 12px;cursor:pointer;min-height:40px}
   .mlist button:hover,.mlist button:focus{background:var(--p-soft);outline:none}
   .foot{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font-size:13.5px;background:var(--bg)}
@@ -529,6 +529,16 @@ function wireList(){
 }
 function closeMenus(){document.querySelectorAll('.mlist').forEach(x=>x.remove());document.querySelectorAll('[data-menu][aria-expanded="true"]').forEach(x=>x.setAttribute('aria-expanded','false'));}
 document.addEventListener('click',(e)=>{if(!e.target.closest||!e.target.closest('.mlist'))closeMenus();});
+// builder item 818: the list cuts off what hangs out of it, so the last row's menu was lost below the table. It is
+// placed on the window now, as Home's row menu is: under its button, or over it when there is no room below (on a
+// phone the bar at the foot counts), and it goes with its button when the page scrolls
+function placeMenu(){
+  const m=document.querySelector('.mlist'),b=m&&m.parentNode.querySelector('[data-menu]');if(!b)return;
+  const r=b.getBoundingClientRect(),bar=$('dds-mbar'),foot=bar&&getComputedStyle(bar).display!=='none'?bar.getBoundingClientRect().height:0;
+  m.style.top=(r.bottom+4+m.offsetHeight<=window.innerHeight-foot-8?r.bottom+4:Math.max(8,r.top-4-m.offsetHeight))+'px';
+  m.style.left=Math.max(8,Math.min(document.documentElement.clientWidth-m.offsetWidth-8,r.right-m.offsetWidth))+'px';
+}
+window.addEventListener('scroll',placeMenu,{passive:true});window.addEventListener('resize',placeMenu);
 function openMenu(btn){
   const open=btn.getAttribute('aria-expanded')==='true';closeMenus();if(open)return;
   const i=DATA.items.find(x=>x.id===btn.getAttribute('data-menu'));if(!i)return;
@@ -559,8 +569,7 @@ function openMenu(btn){
   items.push(['pdf','Download PDF']);
   if(waits)items.push(['void','Void']);
   m.innerHTML=items.map(([k,l])=>`<button type="button" role="menuitem" data-act="${k}"${k==='void'||k==='undo'||k==='back'||k.startsWith('unback:')?' data-needs="delete"':''}${k==='void'||k==='undo'?' style="color:var(--bad)"':''}>${l}</button>`).join('');
-  btn.parentNode.appendChild(m);btn.setAttribute('aria-expanded','true');
-  if(window.ddsListKit&&window.ddsListKit.fit)window.ddsListKit.fit(m);
+  btn.parentNode.appendChild(m);btn.setAttribute('aria-expanded','true');placeMenu();
   m.querySelector('button').focus();
   m.addEventListener('keydown',(e)=>{const bs=[...m.querySelectorAll('button')],at=bs.indexOf(document.activeElement);if(e.key==='Escape'){e.preventDefault();closeMenus();btn.focus();}else if(e.key==='ArrowDown'){e.preventDefault();bs[Math.min(at+1,bs.length-1)].focus();}else if(e.key==='ArrowUp'){e.preventDefault();bs[Math.max(at-1,0)].focus();}});
   m.addEventListener('click',async(e)=>{

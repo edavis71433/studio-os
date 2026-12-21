@@ -1400,9 +1400,9 @@ export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string
  *  most: past that the list is long enough to say so another way. Null when it can't be read, so the list says it
  *  may be missing something rather than that nothing waits; before APPLY-0188 (first_sent_at, link_gen) and
  *  APPLY-0452 (send_on_due) the narrower shapes are tried in turn. */
-export async function readUnsentInvoices(siteId: string): Promise<{ rows: Array<{ id: string; title: string | null; amount_cents: number | null; deal_id: string | null; created_at: string | null; status: string; stripe_url: string | null; first_sent_at: string | null; link_gen: number | null; processing_since: string | null; payment_for: string | null; recurring_id: string | null; send_on_due: boolean | null; customer_client_id: string | null; customer_site_id: string | null }>; cut: boolean } | null> {
+export async function readUnsentInvoices(siteId: string): Promise<{ rows: Array<{ id: string; title: string | null; amount_cents: number | null; due_date: string | null; deal_id: string | null; created_at: string | null; status: string; stripe_url: string | null; first_sent_at: string | null; link_gen: number | null; processing_since: string | null; payment_for: string | null; recurring_id: string | null; send_on_due: boolean | null; customer_client_id: string | null; customer_site_id: string | null }>; cut: boolean } | null> {
   const { readAll } = await import('../lib/db.ts');
-  const base = 'id,title,amount_cents,deal_id,created_at,status,stripe_url,processing_since,payment_for,recurring_id,customer_client_id,customer_site_id';
+  const base = 'id,title,amount_cents,due_date,deal_id,created_at,status,stripe_url,processing_since,payment_for,recurring_id,customer_client_id,customer_site_id';
   // review of PR 719, S8: every one, a page at a time (readAll), and `cut` when there were more than it reads
   const path = (sel: string) => `presence_invoices?site_id=eq.${siteId}&deleted_at=is.null&status=eq.open&stripe_url=is.null&processing_since=is.null&payment_for=is.null&first_sent_at=is.null&select=${sel}`;
   for (const sel of [`${base},first_sent_at,link_gen,send_on_due`, `${base},first_sent_at,link_gen`]) {

@@ -6,8 +6,8 @@
 // studio's morning, once. Proved here with the clock moved ahead across a plan's dates: each part
 // goes on its day and only once; a run that comes days late sends every part that is due, oldest
 // first, and skips none; two runs at once, or the studio's own Send, never make a second email; a
-// part that can't go waits and says why; nothing goes on a closed deal; the studio is never asked
-// "Send it?" about a part that goes by itself. Before APPLY-0452 nothing goes by itself.
+// part that can't go waits and says why; nothing goes on a closed deal; the studio is never told
+// to send a part that goes by itself. Before APPLY-0452 nothing goes by itself.
 // Stripe, the sending service and the database are stand-ins. Every name and number is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -163,10 +163,10 @@ const plan = () => [part(2, '2026-12-01'), part(3, '2026-12-15'), part(4, '2027-
   seed({ invoices: [part(2, '2026-12-01', { send_on_due: false })] });
   moveTo(morning('2026-11-28')); await run();
   const ask = db.tables.presence_plan_notices.find((n) => n.period === LC.draftNudgePeriod(PART(2), '2026-12-01'));
-  ok('238: a part not set to go by itself waits, and the studio is asked "Send it?" as before', world.mail.length === 0 && !!ask && /Send it\?/.test(ask.headline));
+  ok('238: a part not set to go by itself waits, and the studio is told to send it, as before', world.mail.length === 0 && !!ask && /^Send your invoice: .+, written but not sent yet, due Dec 1$/.test(ask.headline), ask && ask.headline);
   seed({ invoices: [part(2, '2026-12-01')] });
   moveTo(morning('2026-11-28')); await run();
-  ok('238: the studio is never asked "Send it?" about a part that goes by itself', !db.tables.presence_plan_notices.some((n) => /:draft:/.test(n.period)));
+  ok('238: the studio is never told to send a part that goes by itself', !db.tables.presence_plan_notices.some((n) => /:draft:/.test(n.period)));
   seed({ invoices: [part(2, '2026-12-01')], stage: 'lost' });
   moveTo(morning('2026-11-28')); await run();
   ok('238: nothing goes on a deal closed as Not a fit', world.mail.length === 0 && !inv(2).stripe_url);
@@ -185,7 +185,7 @@ const plan = () => [part(2, '2026-12-01'), part(3, '2026-12-15'), part(4, '2027-
   db.tables.presence_contacts[0].email = 'jordan@client.example';
   moveTo(morning('2026-11-29')); await run();
   ok('238: once the email is there it goes, and the line comes down', mailsFor(2).length === 1 && db.tables.presence_plan_notices.find((n) => n.period === LC.planPartStuckPeriod(PART(2))).status !== 'active');
-  // before APPLY-0452: nothing goes by itself, and the "Send it?" question is asked as before (the rows have no such column)
+  // before APPLY-0452: nothing goes by itself, and the studio is told to send it as before (the rows have no such column)
   const { send_on_due: _none, ...old } = part(2, '2026-12-01');
   seed({ invoices: [old] });
   world.refuseColumn = true;

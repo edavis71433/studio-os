@@ -7,7 +7,7 @@
 //      the set-up); an approval through an old link, or after a cancel, is an extra the studio
 //      hears about; the amount is read back from Stripe
 // 141  an invoice nobody sent is a draft: not owed, never overdue, out of the portal, and the
-//      studio is asked "Part 2 is due Friday. Send it?"
+//      studio is told once (builder item 818: in Home's own sentence, "written but not sent yet")
 // 142  the acknowledgement and the follow-ups make the writer a contact first and answer to the Inbox
 // 144  the agreement and its deposit are priced from the proposal the client saw
 // 145  a refunded or disputed invoice's page and PDF say so
@@ -220,14 +220,14 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   const d = await res(await S.handleSalesDeal(req('GET', `/sales/deals/${DEAL}`), site, owner, DEAL, cors));
   const rowsOnDeal = d.body.data.invoices || [];
   ok('141: the deal read ships not_sent and the draft state, so the page’s mirror reads it the same', rowsOnDeal.find((i) => i.id === INV)?.state === 'draft' && rowsOnDeal.find((i) => i.id === INV)?.not_sent === true && rowsOnDeal.find((i) => i.id === INV2)?.state === 'overdue', JSON.stringify(rowsOnDeal.map((i) => [i.title, i.state, i.not_sent])));
-  // the nudge: "Part 2 is due Friday. Send it?"
+  // the nudge: "Send your invoice: Part 2 of 3, $1,000, written but not sent yet, due Nov 20" (builder item 818)
   ok('141: when to ask: within three days of its date, or past it; never for a sent one or a part payment', LC.draftNudgeDue(invoice({ due_date: '2026-11-21' }), '2026-11-18') && !LC.draftNudgeDue(invoice({ due_date: '2026-11-22' }), '2026-11-18') && LC.draftNudgeDue(invoice({ due_date: '2026-11-01' }), '2026-11-18') && !LC.draftNudgeDue(sent({ due_date: '2026-11-19' }), '2026-11-18') && !LC.draftNudgeDue(invoice({ due_date: '2026-11-19', payment_for: INV2 }), '2026-11-18') && !LC.draftNudgeDue(invoice({ due_date: null }), '2026-11-18'));
-  eq('141: the words for the day', ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-25', '2026-11-17', '2026-11-13', '2026-10-01'].map((due) => LC.draftDueWords(due, '2026-11-18')), ['is due today', 'is due tomorrow', 'is due Friday', 'is due Nov 25', 'was due yesterday', 'was due Friday', 'was due Oct 1']);
-  eq('141: the line itself', LC.draftNudgeCopy('Part 2 of 3', '$1,000.00', '2026-11-20', '2026-11-18').headline, 'Part 2 of 3 is due Friday. Send it?');
+  eq('141: its day, which stays right on a later one; the year only when it isn’t this one', ['2026-11-18', '2026-11-20', '2026-10-01', '2027-01-04'].map((due) => LC.draftDueDay(due, '2026-11-18')), ['Nov 18', 'Nov 20', 'Oct 1', 'Jan 4 2027']);
+  eq('141: the line itself', LC.draftNudgeCopy('Part 2 of 3', '$1,000', '2026-11-20', '2026-11-18').headline, 'Send your invoice: Part 2 of 3, $1,000, written but not sent yet, due Nov 20');
   seed({ invoices: [invoice({ due_date: '2026-11-20', title: 'Part 2 of 3' }), invoice({ id: INV2, due_date: '2026-12-20', title: 'Part 3 of 3' }), sent({ id: PART, number: 13, due_date: '2026-11-19' })] });
   let n = await quiet(() => LC.runDraftInvoiceNudges(NOW, 20));
-  const line = notices((x) => /Send it\?/.test(x.headline));
-  ok('141: the sweep raises one Needs-you line for the part due Friday, none for the one a month out or the sent one', n.raised === 1 && line.length === 1 && line[0].headline === 'Part 2 of 3 is due Friday. Send it?' && line[0].kind === 'deal_followup' && line[0].period === `invremind:${INV}:draft:2026-11-20`, JSON.stringify({ n, h: notices().map((x) => x.headline) }));
+  const line = notices((x) => /not sent yet/.test(x.headline));
+  ok('141: the sweep raises one Needs-you line for the part due Friday, none for the one a month out or the sent one', n.raised === 1 && line.length === 1 && line[0].headline === 'Send your invoice: Part 2 of 3, $1,000, written but not sent yet, due Nov 20' && line[0].kind === 'deal_followup' && line[0].period === `invremind:${INV}:draft:2026-11-20`, JSON.stringify({ n, h: notices().map((x) => x.headline) }));
   n = await quiet(() => LC.runDraftInvoiceNudges(NOW + 3600_000, 20));
   ok('141: …and never twice', n.raised === 0 && notices().length === 1);
   const sweep = await quiet(() => LC.runInvoiceReminders(20, NOW));

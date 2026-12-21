@@ -37,6 +37,8 @@
  *  is only ever the throttle key, exactly as described above. This set stays as
  *  the belt-and-braces guard for rows raised before that change. */
 import { UUID_RE } from './uuid.ts';
+import { notSentWords } from './money_state.ts';   // builder item 818
+import { shortDate } from '../agency/needs_dates.ts';
 export const CLIENT_ACTIVITY_NOTICE_KINDS: ReadonlySet<string> = new Set([
   'client_message', 'client_upload', 'client_request', 'client_approval',
 ]);
@@ -362,6 +364,19 @@ export const INVOICE_REMINDER_PREFIX = 'invremind:';
  *  `invremind:<id>` and the Oct 2026 three-leg `invremind:<id>:<slot>` alike. */
 export function invoiceIdOfPeriod(period: string): string {
   return String(period || '').slice(INVOICE_REMINDER_PREFIX.length).split(':')[0];
+}
+/** Builder item 818: a notice's headline as the pages show it. The one about an invoice nobody sent is the sentence
+ *  Home and Plan my week use (money_state.ts notSentWords). A row raised before that said "Part 2 is due Friday.
+ *  Send it?" in words of its own, and its day went stale; its title, amount and date are all on the row, so it
+ *  reads as the rest do. The same for a signed agreement's "ready to convert": the step is Start building. Every
+ *  other notice keeps its own words. Pure. */
+export function noticeHeadline(n: { period?: unknown; headline?: unknown; body?: unknown } | null | undefined): string {
+  const own = String(n?.headline ?? '').replace(/^Agreement signed — ready to convert /, 'Agreement signed — ready to start building ');
+  const due = /^invremind:[^:]+:draft:(\d{4}-\d{2}-\d{2})$/.exec(String(n?.period ?? ''));
+  const was = due && own.endsWith(' Send it?') ? /^(.+) \((\$[\d,]+(?:\.\d{2})?)\) was never sent/.exec(String(n?.body ?? '')) : null;
+  if (!due || !was) return own;
+  const words = notSentWords({ amount: was[2].replace(/\.00$/, ''), name: /^(an )?invoice$/i.test(was[1]) ? null : was[1], due: shortDate(due[1]) });
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 /** The invoice ids that the reminder notices in `rows` point at (UUIDs only). */
 export function invoiceReminderIds(rows: Array<{ kind?: unknown; period?: unknown }>): string[] {

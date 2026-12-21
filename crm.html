@@ -1342,7 +1342,7 @@ function wireStageNote(stage){
 }
 // ── Path: the chevron stage bar (only when the record has a deal) ───────────
 // Does the Path (renderPath) draw a filled action for this deal — Mark stage
-// complete, or Convert to customer at contract+signed? When it does, it is the
+// complete, or Start building at contract+signed? When it does, it is the
 // record's one filled button and the action bar's Send invoice steps back.
 function pathHasAction(d){
   if(!d||!d.stage)return false;
@@ -1388,9 +1388,9 @@ function renderPath(){
   else if(stage==='lost')side=`<span class="terminal-chip lost">Not a fit</span>`;
   // item 107 (J3): after a decline or an expiry, moving forward is the wrong advice — revising is the next step
   else if(outcome)side=`<a class="btnlink primary" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(d.id)))}">Revise the proposal →</a>`;
-  else if(stage==='contract'&&signed)side=`<a class="btnlink primary" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(d.id)))}">Convert to customer →</a>`;
+  else if(stage==='contract'&&signed)side=`<a class="btnlink primary" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(d.id)))}">Start building →</a>`;   // builder item 818: the one name for it
   else if(fwdOk)side=`<button class="primary" id="markComplete">Move to ${esc(stageLabel(fwd))} →</button>`;   // bold redesign: names the next stage (was "Mark stage complete")
-  else side=`<span class="muted" style="font-size:13px">Get the agreement signed to convert</span>`;
+  else side=`<span class="muted" style="font-size:13px">Once they sign, you can start building</span>`;
   host.innerHTML=`<div class="pathcard">
     <div class="pathrow">
       <div class="path" role="group" aria-label="Deal stages">${steps}</div>
@@ -1951,7 +1951,7 @@ function nextMoneyStep(){
   const late=invWaiting(inv).filter(v=>invState(v)==='overdue'&&!v.payment_for).sort((a,b)=>String(a.due_date||'').localeCompare(String(b.due_date||'')))[0];
   if(late)return{label:'Remind about '+(invNo(late.number)||'the invoice'),act:late.stripe_url?'remind:'+late.id:'send:'+late.id,why:`${invNo(late.number)||'An invoice'} for ${fmtC(late.amount_cents)} was due ${dueLabel(late.due_date)} and is still unpaid.`};
   const unsent=inv.find(v=>v.status==='open'&&!v.payment_for&&!v.processing_since&&!v.stripe_url);
-  if(unsent)return{label:'Send '+(invNo(unsent.number)||'the invoice'),act:'send:'+unsent.id,why:`${invNo(unsent.number)||'An invoice'} for ${fmtC(unsent.amount_cents)} is ready but hasn’t gone out.`};
+  if(unsent)return{label:'Send '+(invNo(unsent.number)||'the invoice'),act:'send:'+unsent.id,why:`${invNo(unsent.number)||'An invoice'} for ${fmtC(unsent.amount_cents)} is written but not sent yet.`};
   const waiting=invWaiting(inv).filter(v=>!v.payment_for)[0];
   if(waiting)return{label:'Record a payment',act:'pay:'+waiting.id,why:`${invNo(waiting.number)||'An invoice'} for ${fmtC(waiting.amount_cents)} is out${waiting.due_date?', due '+dueLabel(waiting.due_date):''}. Paid by check or Zelle? Record it here.`};
   const lp=leftToBill();
@@ -2698,7 +2698,7 @@ async function sendMoney(body,host){
   if(r.ok){
     const b=r.body||{}; const url=b.url||'';
     if(b.warning==='link_failed'){toast(b.message||'Invoice saved, but the payment link didn’t generate — tap Send again.','err');if(host)host.innerHTML='';reloadDeal();return;}
-    if(b.saved){toast(label+' saved as a draft (not sent yet). Press Send on it when you’re ready.');if(host)host.innerHTML='';reloadDeal();return;}   // sales item 164: Save without sending
+    if(b.saved){toast(label+' saved, not sent yet. Press Send on it when you’re ready.');if(host)host.innerHTML='';reloadDeal();return;}   // sales item 164: Save without sending
     if(url&&navigator.clipboard)navigator.clipboard.writeText(url).catch(()=>{});
     toast(b.double_tap?label+' already sent a moment ago'+(url?' — link copied':''):b.emailed?label+(b.reused?' re-sent':' sent')+' — emailed to the client':(url?label+' prepared — payment link copied, nothing was emailed':label+' sent'));
     if(b.ask_reminders&&window.ddsAskReminders)window.ddsAskReminders(ownBusiness());   // sales item 166: asked once

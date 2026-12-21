@@ -45,7 +45,7 @@ const live = {
     ],
     notices: [
       { id: 'n-enq', kind: 'website_enquiry', tier: 'needs_you', headline: '10 new enquiries came in' },
-      { id: 'n-sig', kind: 'deal_signed', period: `signed:${D1}`, tier: 'needs_you', headline: 'Agreement signed — ready to convert Willow Day Spa' },
+      { id: 'n-sig', kind: 'deal_signed', period: `signed:${D1}`, tier: 'needs_you', headline: 'Agreement signed — ready to start building Willow Day Spa' },
       { id: 'n-acc', kind: 'deal_signed', period: `accepted:${D2}`, tier: 'needs_you', headline: 'Proposal accepted — Cedar Books' },
       { id: 'n-paid', kind: 'invoice_paid', period: 'paid:x', tier: 'update', headline: 'Paid — Invoice ($500.00)' },
       ...[1, 2, 3, 4, 5].map((n) => ({ id: `n-age${n}`, kind: 'support_aging', period: `support:s${n}:w2955`, tier: 'needs_you', headline: `Waiting on you — request ${n}` })),
@@ -82,7 +82,7 @@ eq('…opening the newest', harbor?.href, '/inbox.html#enquiries?sel=lead:e3');
 eq('a quote form names itself', rows.find((r) => r.name === 'A tester')?.what, 'new quote request through your website');
 eq('the longest wait comes first', rows.filter((r) => r.kind === 'enquiry').map((r) => r.name), ['Sam', 'Dana', 'Harbor Lane Bakery', 'A tester']);
 const signed = rows.find((r) => r.key === `deal:signed:${D1}`);
-eq('signed: named by the deal, verb Convert, opens the deal', [signed?.name, signed?.what, signed?.verb, signed?.href], ['Willow Day Spa', 'signed the agreement — make them a customer', 'Convert', `/pipeline.html?deal=${D1}#convert`]);
+eq('signed: named by the deal, verb Start building, opens the deal', [signed?.name, signed?.what, signed?.verb, signed?.href], ['Willow Day Spa', 'signed the agreement — start building', 'Start building', `/pipeline.html?deal=${D1}#convert`]);
 eq('accepted: send the agreement', rows.find((r) => r.key === `deal:accepted:${D2}`)?.what, 'accepted your proposal — send the agreement');
 eq('quiet: named from "Follow up on …"', rows.find((r) => r.key === `deal:quiet:${D3}`)?.name, 'Birch Cafe');
 const msg = rows.find((r) => r.kind === 'message');

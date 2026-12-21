@@ -267,7 +267,30 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const usdCents = (cents: unknown) => { const c = Math.max(0, Math.round(Number(cents) || 0)); return '$' + Math.floor(c / 100).toLocaleString('en-US') + (c % 100 ? '.' + String(c % 100).padStart(2, '0') : ''); };
   // builder item 804 (the ease-of-use review): an invoice nobody sent is "Not sent yet", never "awaiting payment"
   const invState = (v: any) => v.status === 'open' ? (!v.unsure && invoiceNotSent(v) ? 'Not sent yet' : 'awaiting payment') : String(v.status || '');
-  for (const v of invoices) add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — ${usdCents(v.amount_cents)}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), invState(v)].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
+  const invRow = (v: any, whose = '') => add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — ${usdCents(v.amount_cents)}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), invState(v), whose].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
+  for (const v of invoices) invRow(v);
+  // builder item 818: a client's name finds their invoices too. It found the client, their deal and their project,
+  // and never the invoice waiting to go to them, whose own title is "Week of Dec 7 to 11". Theirs by the customer
+  // the invoice names, or by the deal it was made on; three at most, the open ones first, each saying whose it is
+  if (can.money && deep && !moneyWord && !invNo?.only && !phone) {
+    const whose: Record<string, string> = {};
+    const people = contacts.filter((c: any) => hit(c.name) || hit(c.email) || hit(c.company));
+    for (const c of matchedCustomers) whose[String(c.id)] = String(c.name || c.email || '');
+    for (const c of people) whose[String(c.id)] = String((hit(c.company) ? c.company : '') || c.name || c.email || '');
+    for (const d of deals) if (hit(d.title)) whose[String(d.id)] = String(d.title || '');
+    const list = (col: string, ids: string[]) => ids.length ? `${col}.in.(${ids.join(',')})` : '';
+    const cids = matchedCustomers.map((c: any) => String(c.id)), pids = people.map((c: any) => String(c.id));
+    const theirs = [list('contact_id', pids), list('converted_client_id', cids)].filter(Boolean).join(',');
+    for (const d of theirs ? await read(`presence_deals?site_id=eq.${S}&deleted_at=is.null&or=(${theirs})&select=id,contact_id,converted_client_id&order=updated_at.desc&limit=20`) : []) {
+      whose[String(d.id)] = whose[String(d.converted_client_id || '')] || whose[String(d.contact_id || '')] || whose[String(d.id)] || '';
+    }
+    const dealIds = Object.keys(whose).filter((k) => !cids.includes(k) && !pids.includes(k));
+    const by = [list('customer_client_id', cids), list('deal_id', dealIds)].filter(Boolean).join(',');
+    const found = new Set(invoices.map((v: any) => String(v.id)));
+    const more = by ? await read(`presence_invoices?site_id=eq.${S}&deleted_at=is.null&status=neq.void&payment_for=is.null&or=(${by})&select=${INV_SEL},customer_client_id&order=created_at.desc&limit=12`) : [];
+    const open = (v: any) => v.status === 'open' ? 0 : 1;
+    for (const v of more.filter((x: any) => !found.has(String(x.id))).sort((a: any, b: any) => open(a) - open(b)).slice(0, 3)) invRow(v, whose[String(v.customer_client_id || '')] || whose[String(v.deal_id || '')] || '');
+  }
   // item 76 rides along: Pipeline listens for #outstanding — #receivables opened the board and stopped
   if (moneyWord && can.money) add({ kind: 'page', group: 'money', label: 'Who owes you', sub: 'Pipeline · outstanding invoices', href: '/pipeline.html#outstanding' });
   for (const p of projects) add({ kind: 'project', group: 'projects', label: String(p.name || 'Project'), sub: 'Project', href: `/crm.html?project=${p.id}&tab=delivery` });

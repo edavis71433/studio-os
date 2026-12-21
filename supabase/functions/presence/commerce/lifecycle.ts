@@ -45,7 +45,7 @@ import { sendEmail } from './account.ts';
 import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
 import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
-import { invoiceNotSent } from '../lib/money_state.ts';   // sales item 141
+import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { raiseNotice, clearNotice, dealFollowupPeriod, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix } from '../lib/notice.ts';
@@ -1859,12 +1859,11 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
 // The later parts of a payment plan, an estimate billed as an invoice and a plan set
 // up on the deal are all made unsent, and nothing ever sent them: no email on the
 // date, no reminder (reminders skip an invoice with no link) and no word to the
-// studio until it read Overdue. Three days before such an invoice's date, and once
-// more on it, the studio gets one Needs-you line: "Part 2 is due Friday. Send it?".
+// studio until it read Overdue. Three days before such an invoice's date the studio
+// gets one line: "Send your invoice: Part 2 of 3, $1,000, written but not sent yet, due Nov 20".
 // The line is keyed by the invoice and its date, so it is raised once; sending or
 // voiding the invoice takes its reminder prefix down like every other invoice line.
 export const DRAFT_NUDGE_DAYS = 3;
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** Is a draft's date close enough to ask about: within DRAFT_NUDGE_DAYS ahead, or already
  *  passed (an unsent part never stops mattering). Pure. */
 export function draftNudgeDue(inv: { due_date?: unknown; status?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; processing_since?: unknown; payment_for?: unknown }, localYmd: string): boolean {
@@ -1873,28 +1872,20 @@ export function draftNudgeDue(inv: { due_date?: unknown; status?: unknown; strip
   if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(localYmd)) return false;
   return daysFromTo(localYmd, due) <= DRAFT_NUDGE_DAYS;
 }
-/** "Friday", "today", "tomorrow", or "Dec 5" (with the year when it isn't this one); a passed
- *  date reads "was due Monday". Pure. */
-export function draftDueWords(dueYmd: string, localYmd: string): string {
-  const d = daysFromTo(localYmd, dueYmd);
+/** "Nov 20", with the year when it isn't this one. The line is raised once and stays until the invoice goes, so
+ *  "is due Friday" was wrong by the next week (builder item 818). Pure. */
+export function draftDueDay(dueYmd: string, localYmd: string): string {
   const when = new Date(Date.parse(dueYmd + 'T00:00:00Z'));
-  const day = DAY_NAMES[when.getUTCDay()];
-  const date = `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][when.getUTCMonth()]} ${when.getUTCDate()}${dueYmd.slice(0, 4) !== localYmd.slice(0, 4) ? ', ' + dueYmd.slice(0, 4) : ''}`;
-  if (d === 0) return 'is due today';
-  if (d === 1) return 'is due tomorrow';
-  if (d > 1 && d <= 6) return `is due ${day}`;
-  if (d > 6) return `is due ${date}`;
-  if (d === -1) return 'was due yesterday';
-  if (d >= -6) return `was due ${day}`;
-  return `was due ${date}`;
+  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][when.getUTCMonth()]} ${when.getUTCDate()}${dueYmd.slice(0, 4) !== localYmd.slice(0, 4) ? ' ' + dueYmd.slice(0, 4) : ''}`;
 }
 export const draftNudgePeriod = (invoiceId: string, dueYmd: string): string => `invremind:${invoiceId}:draft:${dueYmd}`;
-/** What the studio reads. Pure. */
+/** What the studio reads: the sentence Home and Plan my week use for it (builder item 818). Pure. */
 export function draftNudgeCopy(title: string, amount: string, dueYmd: string, localYmd: string): { headline: string; body: string } {
-  const name = (title || '').trim() || 'An invoice';
+  const own = (title || '').trim();
+  const words = notSentWords({ amount, name: /^invoice$/i.test(own) ? null : own || null, due: draftDueDay(dueYmd, localYmd) });   // a plain "Invoice" names nothing
   return {
-    headline: `${name} ${draftDueWords(dueYmd, localYmd)}. Send it?`,
-    body: `${name} (${amount}) was never sent: it has no pay link and the client hasn’t seen it. Open the deal and press Send on it, or void it if it isn’t needed.`,
+    headline: words.charAt(0).toUpperCase() + words.slice(1),
+    body: 'It has no pay link yet and the client hasn’t seen it. Open the deal and press Send on it, or void it if it isn’t needed.',
   };
 }
 export async function runDraftInvoiceNudges(nowMs = Date.now(), limit = 20): Promise<{ raised: number }> {
@@ -1936,7 +1927,8 @@ export async function runDraftInvoiceNudges(nowMs = Date.now(), limit = 20): Pro
     const clientId = siteClient.get(inv.site_id) || '';
     if (!clientId) continue;
     const due = ymdOf(inv.due_date) || '';
-    const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+    const cents = Math.round(Number(inv.amount_cents) || 0);
+    const amount = '$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });   // builder item 818: as Home writes it
     const copy = draftNudgeCopy(String(inv.title || (inv.purpose === 'deposit' ? 'Deposit' : 'Invoice')), amount, due, local.ymd);
     const fresh = await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: draftNudgePeriod(inv.id, due), headline: copy.headline, body: copy.body });
     if (fresh) raised++;

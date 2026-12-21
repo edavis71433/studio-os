@@ -156,7 +156,7 @@ test.describe('278: the deal page saves a draft invoice', () => {
     await page.locator('#invForm input').fill('700');
     await page.locator('#invForm').getByRole('button', { name: 'Save without sending' }).click();
     await expect.poll(() => posts).toEqual([{ purpose: 'service', amount_cents: 70000, send: false }]);
-    await expect(page.locator('.dds-toast').filter({ hasText: 'Invoice saved as a draft, not sent.' })).toBeVisible();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Invoice saved, not sent yet.' })).toBeVisible();
     await page.locator('#sendInvoice').click();
     await page.locator('#invForm input').fill('700');
     await page.locator('#invForm').getByRole('button', { name: 'Send invoice' }).click();

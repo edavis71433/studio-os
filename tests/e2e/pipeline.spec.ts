@@ -2248,11 +2248,12 @@ test.describe('deal page — one filled button per view', () => {
     await expect(page.locator('#setupRetainer')).toHaveClass(/ghost/);
   });
 
-  test('a SIGNED deal: Overview = Convert to customer, Billing = Convert — the agreement row and the Sign-first placeholder are quiet', async ({ page }) => {
+  test('a SIGNED deal: Overview = Start building, Billing = Start building — the agreement row and the words before a signature are quiet', async ({ page }) => {
     await installApp(page, { api: conApi(SIGNED_NO_TERM) });
     await page.goto(`/pipeline.html?deal=${DEAL7}`);
     await expect(filledIn(page, '#detailInner')).toHaveCount(1);
     await expect(filledIn(page, '#detailInner').first()).toHaveAttribute('id', 'pathConvert');
+    await expect(page.locator('#pathConvert')).toHaveText('Start building ↓');   // builder item 818: one name for it on the whole page
     await page.locator('#detailInner .tabs [data-dtab="billing"]').click();
     await expect(filledIn(page, '#detailInner')).toHaveCount(1);
     await expect(filledIn(page, '#detailInner').first()).toHaveAttribute('id', 'convert');

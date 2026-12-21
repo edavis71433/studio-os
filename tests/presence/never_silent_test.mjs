@@ -129,16 +129,16 @@ try {
     ok('A1: the receipt says the studio has been told (the payment-success promise, kept)',
       /Davis Digital Studio has been told/.test(String(receipt?.html || '')));
     const operator = sent.find((s) => s?.to === 'studio@davisdigitalstudio.com');
-    ok('A1: the operator email is CONVERT-AWARE — an unconverted deal says "convert them now"',
+    ok('A1: the operator email is CONVERT-AWARE — an unconverted deal says "Start building now"',
       // sales item 350 (review 04 #13a): "signed and paid" only when an agreement on the deal is signed; this deal has none
-      /They’ve paid — convert them now/i.test(String(operator?.html || '')) && !/signed and paid/i.test(String(operator?.html || '')) && /pipeline\.html\?deal=/.test(String(operator?.html || '')));
+      /They’ve paid\. Start building now\./.test(String(operator?.html || '')) && !/signed and paid/i.test(String(operator?.html || '')) && /pipeline\.html\?deal=/.test(String(operator?.html || '')));
     restore();
   }
   {
     const { sent } = installFake({ converted: true });
     await echo();
     const operator = sent.find((s) => s?.to === 'studio@davisdigitalstudio.com');
-    ok('A2: an already-converted deal does NOT nag about converting', !!operator && !/convert them now/i.test(String(operator?.html || '')));
+    ok('A2: an already-converted deal does NOT nag about converting', !!operator && !/Start building now/i.test(String(operator?.html || '')));
     restore();
   }
   {

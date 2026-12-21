@@ -3,7 +3,7 @@
 //
 // The pure rules, then the real routes and sweeps that use them:
 //   · a signature moves the deal (stageAfterSignature), and so does a paid deposit's echo
-//     (stageAfterDepositPaid); "ready to convert" is raised on signature
+//     (stageAfterDepositPaid); "ready to start building" is raised on signature
 //   · the invoice reminder schedule −7 · due · +N, once per leg, never twice a day; the sweep
 //     follows each studio's own switch; the earlier legs are silent, the after-leg is the
 //     studio's "Still unpaid"; voiding an invoice takes its legs down
@@ -246,12 +246,12 @@ const echo = async (id, secret = 'echo-secret-for-tests') => call(null, 'POST', 
   const r = await sign(CON_A, await tokenFor(CON_A, A));
   ok('signing with no deposit waiting: the deal is Won', r.status === 200 && dealOf(DEAL_A).stage === 'won' && events('stage_change').some((e) => e.deal_id === DEAL_A && e.to_stage === 'won'), `${r.status} ${r.text.slice(0, 160)}`);
   const ready = noticeAt(CLIENT_A, `signed:${DEAL_A}`);
-  ok('…and "ready to convert" is raised for this studio', !!ready && ready.kind === 'deal_signed' && ready.status === 'active' && ready.headline === 'Agreement signed — ready to convert Website refresh', JSON.stringify(notices()));
+  ok('…and "ready to start building" is raised for this studio', !!ready && ready.kind === 'deal_signed' && ready.status === 'active' && ready.headline === 'Agreement signed — ready to start building Website refresh', JSON.stringify(notices()));
   ok('…the other studio’s deal and agreement stay as they were', dealOf(DEAL_B).stage === 'contract' && db.tables.presence_contracts.find((k) => k.id === CON_B).status === 'sent' && notices((x) => x.client_id === CLIENT_B).length === 0);
   world({ presence_invoices: [invoice({ id: DEP_A, purpose: 'deposit', title: 'Deposit', due_date: null })] });
   const held = await sign(CON_A, await tokenFor(CON_A, A));
   ok('signing while the deposit is still open: the deal stays at Agreement out', held.status === 200 && dealOf(DEAL_A).stage === 'contract' && events('stage_change').every((e) => e.to_stage !== 'won'), held.text.slice(0, 160));
-  ok('…and "ready to convert" is raised all the same', noticeAt(CLIENT_A, `signed:${DEAL_A}`)?.status === 'active');
+  ok('…and "ready to start building" is raised all the same', noticeAt(CLIENT_A, `signed:${DEAL_A}`)?.status === 'active');
   world({ presence_invoices: [invoice({ id: DEP_A, purpose: 'deposit', title: 'Deposit', due_date: null, processing_since: agoIso(1) })] });
   await sign(CON_A, await tokenFor(CON_A, A));
   ok('a deposit already settling doesn’t hold it: Won', dealOf(DEAL_A).stage === 'won');
@@ -454,7 +454,7 @@ const echo = async (id, secret = 'echo-secret-for-tests') => call(null, 'POST', 
 //     tests/e2e/pipeline.spec.ts › pipeline hygiene — stale after N days per stage, and what’s next › ticking a to-do while others stay open does not prompt; un-ticking never prompts
 //   pipeline.html, the deal page keeps ONE filled button per view:
 //     tests/e2e/pipeline.spec.ts › deal page — one filled button per view › an open deal with nothing drafted: Overview = Mark stage complete, Billing = + Proposal, the record link is quiet
-//     tests/e2e/pipeline.spec.ts › deal page — one filled button per view › a SIGNED deal: Overview = Convert to customer, Billing = Convert — the agreement row and the Sign-first placeholder are quiet
+//     tests/e2e/pipeline.spec.ts › deal page — one filled button per view › a SIGNED deal: Overview = Start building, Billing = Start building — the agreement row and the words before a signature are quiet
 //     tests/e2e/pipeline.spec.ts › deal page — one filled button per view › a drafted agreement on an unsigned deal: its row Send is Billing’s one; the convert card’s duplicate send is quiet
 //     tests/e2e/pipeline.spec.ts › deal page — one filled button per view › Agreement out with BOTH documents drafted and nothing signed: Billing’s one is Send proposal & agreement — Convert waits for the signature
 //     tests/e2e/pipeline.spec.ts › deal page — one filled button per view › a WON deal that is not converted yet: Won is not terminal — Convert is the do-next, guidance says so, Send invoice is quiet
@@ -463,7 +463,7 @@ const echo = async (id, secret = 'echo-secret-for-tests') => call(null, 'POST', 
 //     tests/e2e/money-signature-212.spec.ts › the deal page’s one filled button › a sent proposal and no agreement: + Agreement is Billing’s one
 //     tests/e2e/money-signature-212.spec.ts › the deal page’s one filled button › the back bar’s record link is quiet, and opens this deal’s record as the studio
 //     tests/e2e/money-signature-212.spec.ts › the deal page’s one filled button › the path repainted on Billing keeps its do-next quiet
-//     tests/e2e/money-signature-212.spec.ts › the deal page’s one filled button › before a signature the convert card offers only a quiet, disabled Sign the agreement first
+//     tests/e2e/money-signature-212.spec.ts › the deal page’s one filled button › before a signature the section says when Start building comes, with no button that can’t be pressed
 //     tests/e2e/money-signature-212.spec.ts › the deal page’s one filled button › a converted deal: Open their project and Resend welcome email are quiet, and Resend sends it again
 //     (every other id the old suite listed is driven by the specs above: wonInvoice, convert, sendBothBtn, markComplete, pathConvert,
 //      guideConvert, sendInvoice, sendDeposit, setupPlan, addProp, addCon, setupRetainer, closeD, dt-add, dt-preset)

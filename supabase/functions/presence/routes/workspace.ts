@@ -27,7 +27,7 @@ import { svc, svcCount } from '../lib/db.ts';
 import { displayName } from '../lib/dam.ts';
 import { resolveSiteRoleCached, listSiteMembers, addSiteMember, changeSiteMemberRole, resendSiteInvite, revokeSiteMember, loadShares, overrideFor, setShare, isSharedStudioSite, listBusinesses } from '../lib/workspace.ts';
 import { loadThreadMarks, newestClientMessageAt, threadUnread } from '../lib/thread_reads.ts';
-import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices } from '../lib/inbox_feed.ts';
+import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices, noticeHeadline } from '../lib/inbox_feed.ts';
 import { clearNotice } from '../lib/notice.ts';
 import { unfinishedSectionsOf } from '../lib/unfinished.ts';
 import { healSupportOwners } from '../lib/service_bridge.ts';
@@ -484,8 +484,8 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // sales item 201: the instant enquiry notice (website_enquiry, period lead:<id>) opens that enquiry too
   const id = n.kind === 'lead_followup' || n.kind === 'website_enquiry' ? leadIdOfNoticePeriod(n.period) : null;
   if (id) return `${base}?sel=lead:${id}`;
-  // sales review item 22: "Agreement signed — ready to convert" opens that deal at
-  // its Convert step; "Proposal accepted" opens the deal (period signed:/accepted:<deal>)
+  // sales review item 22: "Agreement signed — ready to start building" opens that deal at
+  // its Start building; "Proposal accepted" opens the deal (period signed:/accepted:<deal>)
   const deal = n.kind === 'deal_signed' ? /^(signed|accepted):([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
   if (deal) return `/pipeline.html?deal=${deal[2]}${deal[1] === 'signed' ? '#convert' : ''}`;
   // sales item 222: a passed next step's reminder (nextstep:<deal>:<date>) opens that deal; a to-do's, To-dos
@@ -826,7 +826,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     } catch { /* best-effort — the inbox still renders without this section */ }
     return { rows: client_messages, more: client_messages_more };
   })();
-  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: n.headline, body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
+  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: noticeHeadline(n), body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
 
   // FIX 1: a synthetic "new enquiries" row so a brand-new website lead reaches the
   // bell popup + the Inbox the same way every other needs-you item does — nothing

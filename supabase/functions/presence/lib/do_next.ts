@@ -75,8 +75,9 @@ export interface DoNextFacts {
 
 const qkey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 
-/** The list, in order, with what was decided this month. Pure. */
-export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<string, Decision> }, nowIso: string): { items: DoNextItem[]; more: number; decided: Array<{ key: string; title: string; state: Decision['state']; at: string }> } {
+/** The list, in order, with what was decided this month. `needs` is how many of its rows are Home's own (builder item
+ *  818): the line at the top of a client's Home says that number, so it never counts one over two of them. Pure. */
+export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<string, Decision> }, nowIso: string): { items: DoNextItem[]; more: number; needs: number; decided: Array<{ key: string; title: string; state: Decision['state']; at: string }> } {
   const ws = `/presence.html?client=${f.siteId}`;
   const all: DoNextItem[] = [];
   const add = (it: DoNextItem) => { if (!all.some((x) => x.key === it.key)) all.push(it); };
@@ -114,5 +115,5 @@ export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<strin
   const open = all.filter((it) => it.home || !stillDecided(decisions.decided[it.key], nowIso));   // builder 806: Home's rows go only when Home's list lets them go
   const month = nowIso.slice(0, 7);
   const decided = Object.entries(decisions.decided).filter(([key, d]) => d.at.slice(0, 7) === month && DO_NEXT_OWN_KEY_RE.test(key)).map(([key, d]) => ({ key, title: d.title, state: d.state, at: d.at }));   // builder 806: an old mark on a Home row isn't this list's
-  return { items: open.slice(0, DO_NEXT_SHOWN), more: Math.max(0, open.length - DO_NEXT_SHOWN), decided };
+  return { items: open.slice(0, DO_NEXT_SHOWN), more: Math.max(0, open.length - DO_NEXT_SHOWN), needs: open.filter((it) => it.home).length, decided };
 }
