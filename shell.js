@@ -69,7 +69,7 @@
   // Oct 2026 nav cut: `hidden: true` items are ⌘K destinations the menu does not
   // draw. flatten keeps them (the palette reaches every page); visibleItems is
   // what the sidebar, the drawer and the account menu draw.
-  function flatten(nav) { var o = []; (nav || []).forEach(function (s) { (s.items || []).forEach(function (i) { o.push({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || "", words: i.words || SR_WORDS[i.key] || "", hidden: !!i.hidden }); }); }); return o; }
+  function flatten(nav) { var o = []; (nav || []).forEach(function (s) { (s.items || []).forEach(function (i) { o.push({ key: i.key, label: i.label, href: i.href, section: s.label, desc: i.desc || "", words: i.words || SR_WORDS[i.key] || "", say: i.say || "", hidden: !!i.hidden }); }); }); return o; }
   function visibleItems(sec) { return ((sec && sec.items) || []).filter(function (i) { return i && !i.hidden; }); }
 
   /* search-pure:start — no DOM; tests/presence/frame_r10_test.mjs runs this exact text */
@@ -116,7 +116,7 @@
     add_page: 'new page add page',
     photos: 'photo picture image logo icon hero cover gallery',
     google: 'google search seo show up ranking rank console business profile map found connect',
-    domain: 'domain url web address dns www email record padlock ssl connect',
+    domain: 'domain url web address dns www email padlock ssl connect',   // builder item 800: "record" is the customer's page first; "email records" stays in its line
     publish: 'publish go live launch put website make push',
     history: 'undo restore go back earlier version history unpublish',
     site_health: 'health broken check problem',
@@ -130,7 +130,7 @@
     developer: 'code css html developer',
     password: 'password reset forgot sign in login',
     help: 'help how do i question support guide',
-    record: 'record detail customer profile deal contact information',
+    record: 'record detail customer client profile deal contact information',
     project: 'work job task milestone approval',
     messages: 'inbox message email reply conversation request'
   };
@@ -2293,7 +2293,8 @@
     // builder item 804: everyday words find their place (srMatch, above), the best first
     var list = srMatch(DESTS, qq);
     var box = pal.querySelector('.results');
-    var places = list.map(function (d) { return { kind: d.create ? 'action' : 'place', label: d.label, sub: d.section, href: d.href, create: d.create || '', raw: !!d.create, own: d.key === 'content' }; });
+    // builder item 800: a place's `say` is its second line ("Customer details" at the studio's level: pick a customer)
+    var places = list.map(function (d) { return { kind: d.create ? 'action' : 'place', label: d.label, sub: d.section, snippet: d.say || '', href: d.href, create: d.create || '', raw: !!d.create, own: d.key === 'content' }; });
     var placesHtml = palGroups([['places', places]], q);
     var asks = qq && askShown();
     // review of PR 715 (M1): until the records and files answer, nothing is "Nothing matches" yet and Ask for help waits

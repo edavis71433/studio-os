@@ -62,6 +62,14 @@
      "desc": "Every customer — each client and the people behind them — with their deal, project, files and messages in one place."
     },
     {
+     "key": "record",
+     "label": "Customer details",
+     "href": "/customers.html",
+     "desc": "A customer’s details: their deal, invoices, details and activity on one page.",
+     "hidden": true,
+     "say": "Pick a customer to see theirs"
+    },
+    {
      "key": "add_client",
      "label": "Add a customer",
      "href": "/agency.html#add",

@@ -1480,7 +1480,8 @@ async function paneMessage(host,it){
   const seq=++PANE_SEQ;
   const recHref=scoped(it.client_id?('/crm.html?client_id='+encodeURIComponent(it.client_id)+'&tab=messages'):(it.href||'/projects.html'));
   // aria-live: thread updates (send → reload) announce instead of passing silently
-  host.innerHTML=paneHead(it,`<span class="pchip">Customer</span><a class="link" href="${esc(recHref)}">Open full record →</a>`)+
+  // builder item 800: the link names their page, Customer details; a row with no client keeps its old link to Projects
+  host.innerHTML=paneHead(it,`<span class="pchip">Customer</span><a class="link" href="${esc(recHref)}">${it.client_id?'Open customer details →':'Open projects →'}</a>`)+
     `<div class="pbody" id="pbody" aria-live="polite"><div class="spin" role="status" aria-label="Loading conversation"></div></div><div class="pcomposer" id="pcomposer"></div>`;
   wireBack();
   // send BOTH keys when we have them: the server derives reply_to from the
@@ -1673,7 +1674,7 @@ async function paneSupport(host,it){
   const projHref=(it.projects&&it.projects[0]&&it.projects[0].id)?scoped('/projects.html?project='+encodeURIComponent(it.projects[0].id)):'';
   const openNow=it.status==='open'||it.status==='in_progress';
   const acts=openNow?`${it.project_id?'<button type="button" id="supTask" title="Add this request as a task on their project">Make it a task</button>':''}<button type="button" id="supResolve">Resolve</button><button type="button" id="supClose" class="ghost">Close</button>`:'';
-  host.innerHTML=paneHead(it,`<span class="pchip ${esc(it.status||'open')}" id="paneStatusChip">${esc(SUPPORT_LABEL[it.status]||it.status||'Open')}</span><span class="pchip plain">Support request</span><span id="paneStatusWrap"></span>${recHref?`<a class="link" href="${esc(recHref)}">Open full record →</a>`:''}${projHref&&it.projects[0].name?`<a class="link" href="${esc(projHref)}">${esc(it.projects[0].name)} →</a>`:''}`,acts)+
+  host.innerHTML=paneHead(it,`<span class="pchip ${esc(it.status||'open')}" id="paneStatusChip">${esc(SUPPORT_LABEL[it.status]||it.status||'Open')}</span><span class="pchip plain">Support request</span><span id="paneStatusWrap"></span>${recHref?`<a class="link" href="${esc(recHref)}">Open customer details →</a>`:''}${projHref&&it.projects[0].name?`<a class="link" href="${esc(projHref)}">${esc(it.projects[0].name)} →</a>`:''}`,acts)+
     `<div class="pbody" id="pbody" aria-live="polite"><div class="spin" role="status" aria-label="Loading request"></div></div><div class="pcomposer" id="pcomposer"></div>`;
   wireBack();
   const sr=$('supResolve');if(sr)sr.addEventListener('click',()=>setSupportStatus(host,it,'resolved',sr));
