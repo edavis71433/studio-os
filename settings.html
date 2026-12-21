@@ -263,7 +263,8 @@
   #yourData .dlrow{margin-top:0;padding-top:0;border-top:0}   /* sales item 299: the card's first row */
   .dlrow b{font-size:14px;font-weight:600} .dlrow .hint{font-size:12.5px;color:var(--faint);margin-top:2px;max-width:46ch}
   @media (max-width:767px){.dlrow .btn{min-height:44px}}
-  /* builder item 794: someone asks about their data */
+  /* builder item 794: someone asks about their data; builder 820: an ended plan shows that card alone */
+  .plan-ended section.card:not(#personData),.plan-ended #cards,.plan-ended .setnav{display:none!important}
   .pdrow{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap;align-items:center}.pdrow input{flex:1 1 220px;min-height:44px}.pdrow .btn{min-height:44px}
   .pdfound{margin-top:var(--dds-s3,12px);font-size:14px}.pdfound ul{margin:6px 0 10px;padding-left:18px}.pdfound li{overflow-wrap:anywhere}.pdacts{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap}.pdacts .btn{min-height:44px}
   #personData .btn.danger{color:var(--bad,#b3261e)}   /* readable in dark too: --bad turns light there */
@@ -1053,6 +1054,14 @@ async function lookPerson(e) {
     ddsPersonData.erase({ find: { path: '/people/find', body: { email: PD_EMAIL } }, post: '/people/erase', body: { email: PD_EMAIL }, scope: SCOPE, who: d.name, button: $('pdErase'),
       done: () => { $('pdFound').hidden = true; $('pdFound').innerHTML = ''; $('pdEmail').value = ''; $('pdEmail').focus(); loadErasures(); } });
   });
+}
+function planEndedOnly() {
+  document.body.classList.add('plan-ended');
+  const pd = $('personData'); if (!pd) return;
+  const note = document.createElement('p'); note.id = 'planEnded'; note.className = 'hint'; note.setAttribute('role', 'status');
+  note.textContent = 'Your plan has ended. You can still answer a customer who asks what you keep about them, or asks to be deleted.';
+  pd.parentNode.insertBefore(note, pd);
+  pd.hidden = false; $('pdFind').addEventListener('submit', lookPerson); loadErasures();
 }
 async function loadErasures() {
   const host = $('pdLog'); if (!host) return;
@@ -3469,6 +3478,8 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     try { CTX = window.ddsContext ? await window.ddsContext() : null; } catch (_) { CTX = null; }
     if (!CTX) { const r = await api('/portal/context'); CTX = (r.ok && r.body && r.body.data) || null; }
     ctxIn();
+    // builder 820: a business whose plan has ended still answers a customer who asks about their data: the data card alone
+    if (CTX && CTX.plan_ended) { planEndedOnly(); return; }
     paintScope();
     paintOwnerWords();
     renderCards();

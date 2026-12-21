@@ -75,6 +75,9 @@ try {
     ok(`${status}: …and erases them, nobody else`, e.status === 200 && e.body?.data?.erased === true && mine() === 0 && db.tables.presence_form_submissions.length === 1, `${e.status} ${JSON.stringify(e.body)}`);
     const other = await call('jwt-owner', '/identity', { method: 'PUT', body: { business_name: 'Changed' } });
     ok(`${status}: every other paid part stays refused`, other.status === 403 && (status === 'canceled' ? other.body?.error === 'entitlement_inactive' : other.body?.error === 'entitlement_paused'), `${other.status} ${JSON.stringify(other.body)}`);
+    // builder 820: the owner of an ended business still gets the page frame, marked plan_ended, so Settings opens to the data card
+    const ctx = await call('jwt-owner', '/portal/context');
+    ok(`${status}: the owner gets the frame${status === 'canceled' ? ', marked as ended (builder 820)' : ', not marked as ended'}`, ctx.status === 200 && (ctx.body?.data?.plan_ended === true) === (status === 'canceled'), `${ctx.status} ${JSON.stringify(ctx.body).slice(0, 200)}`);
     if (status === 'canceled') {
       const read = await call('jwt-owner', '/identity');
       ok('canceled: …reads too, apart from the data routes and the export', read.status === 403 && read.body?.error === 'entitlement_inactive');

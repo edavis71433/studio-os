@@ -37,3 +37,17 @@ test.describe('builder 834: the Owner’s row is the owner’s to change', () =>
     await expect(page.locator('[data-revoke="m2"]')).toBeVisible();
   });
 });
+
+test.describe('builder 820: an ended business can still answer a data request', () => {
+  test('Settings opens to the data card alone, saying the plan has ended', async ({ page }) => {
+    const ended = { data: { ...AGENCY_CTX.data, is_agency: false, plan_ended: true, landing: '/today.html' } };
+    await installApp(page, { api: { '/portal/context': ended, '/people/erasures': { data: { erasures: [], may_erase: true } } } as never });
+    await page.goto('/settings.html');
+    const card = page.locator('#personData');
+    await expect(card).toBeVisible();
+    await expect(page.locator('#planEnded')).toContainText('Your plan has ended. You can still answer a customer who asks what you keep about them, or asks to be deleted.');
+    await expect(page.locator('#studio')).toBeHidden();
+    await expect(page.locator('#cards')).toBeHidden();
+    await expect(card.getByLabel('Their email address')).toBeVisible();
+  });
+});
