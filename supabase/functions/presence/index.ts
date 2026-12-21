@@ -1396,12 +1396,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // ── A7: Workspace context, members, and client-visibility shares ──
   // builder item 406: ?with= brings Home's other reads beside the context, each answered by this
   // router as its own call would be (routes/portal_open.ts)
-  if (planEnded) {   // builder 820: the plain frame, marked, so the page opens only its data card
-    const r = await handlePortalContext(jwt, site, principal, cors, scopedName);
-    const b = r.ok ? await r.json().catch(() => null) : null;
-    if (!b || !b.data) return r;
-    return json({ ...b, data: { ...b.data, plan_ended: true } }, 200, cors);
-  }
+  // builder 820: the plain frame, marked plan_ended, so the page opens only its data card
+  if (planEnded && route === '/portal/context' && method === 'GET') { const r = await handlePortalContext(jwt, site, principal, cors, scopedName); if (!r.ok) return r; const b = await r.json().catch(() => null); return json(b && b.data ? { ...b, data: { ...b.data, plan_ended: true } } : { error: 'read_failed' }, b && b.data ? 200 : 502, cors); }
   if (route === '/portal/context' && method === 'GET' && new URL(req.url).searchParams.has('with')) { const { handlePortalOpen } = await import('./routes/portal_open.ts'); return handlePortalOpen(req, new URL(req.url).searchParams.get('with') || '', () => handlePortalContext(jwt, site, principal, cors, scopedName), (sub) => route_(sub, cors).catch((e) => crashAnswer(sub, e, cors)), cors); }
   if (route === '/portal/context' && method === 'GET') return handlePortalContext(jwt, site, principal, cors, scopedName);
   if (route === '/portal/feed' && method === 'GET') return handlePortalFeed(jwt, site, principal, cors);

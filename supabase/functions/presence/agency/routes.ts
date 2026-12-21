@@ -1389,7 +1389,7 @@ const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
  *  list holds the reader's own to-dos, so a teammate's total is theirs. The bell passes the role and the reader. */
 const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined, reader: string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}|${String(reader || '')}`;
 /** The kept total for a page boot — never computed here. Null when none is kept. */
-/** The count kept for the next page boot (the route keeps it after each run). */
+/** The count kept for the next page boot, as the route keeps it after each run (a seam for tests/presence/home_trash_nag_test.mjs). */
 export function keepNeedsTotal(agencyId: string, role: AgencyRole | string | null | undefined, reader: string, total: number): void { needsTotals.set(needsKey(agencyId, role, reader), { at: Date.now(), total: Number(total) || 0 }); }
 export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string | null = 'owner', reader = ''): { total: number; fresh: boolean } | null {
   const hit = needsTotals.get(needsKey(agencyId, role, reader));
@@ -1667,7 +1667,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // read and the owners' deals read: each says the list may be missing something ("couldn't be checked").
     // S7: a Designer's Home never reads the studio's own rows, so their not being read is no gap in it.
     const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
-    keepNeedsTotal(member.agency_id, member.role, principal.userId || principal.email || '', Number(payload.total) || 0);   // builder 783c: per studio and per reach; 806: and per reader
+    needsTotals.set(needsKey(member.agency_id, member.role, principal.userId || principal.email || ''), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach; 806: and per reader
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
     // have sent, so opening the bell is one call, not two feeds
     const update_notices = ownFeed ? (ownFeed.notices || []).filter((n: { tier?: string }) => n && n.tier === 'update') : [];
