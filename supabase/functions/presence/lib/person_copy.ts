@@ -63,7 +63,7 @@ export function erasureWords(counts: Record<string, unknown> | null | undefined)
   const num = (k: string) => Math.max(0, Math.floor(Number((c as Record<string, unknown>)[k]) || 0));
   const parts = ERASED_WORDS.filter(([k]) => num(k) > 0).map(([k, one, many]) => n(num(k), one, many));
   const rec = (c as Record<string, unknown>).record;   // 0: found by an email alone, with no record; absent on the erases before builder item 794, which all had one
-  const head = rec === 0 || rec === false ? [] : ['their record'];
+  const head = rec === 0 || rec === false ? [] : Number(rec) > 1 ? [`${Math.floor(Number(rec))} people’s records`] : ['their record'];   // Erase again may take several people (re-review of 794a, 5)
   const all = [...head, ...parts];
   // review of 794a (L1): a run that stopped part way says so, and Erase this person again finishes it
   const stopped = (c as Record<string, unknown>).partial ? ' It stopped part way: erase them again to finish.' : '';
@@ -147,6 +147,8 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...counted(history.length, 'call, note or to-do about them', 'calls, notes and to-dos about them'),
     ...counted(records.length, 'deal, invoice or agreement', 'deals, invoices and agreements'),
     ...(c.doNotEmail ? [`  they are on the do-not-email list since ${day(c.doNotEmail.since)}`] : []),
+    // re-review of 794a (6): the look-up counts these and the copy doesn't (M4), so it says so
+    'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
     '',
     'The files:',
     '  messages.csv, bookings.csv, reviews.csv, emails.csv, history.csv and records.csv open in Excel, Numbers or Google Sheets.',

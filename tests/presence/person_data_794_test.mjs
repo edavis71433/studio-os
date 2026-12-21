@@ -59,7 +59,7 @@ globalThis.fetch = async (url, init = {}) => {
   const params = [...u.searchParams.entries()];
   const body = init.body ? JSON.parse(init.body) : null;
   log.push({ method, table, q: decodeURIComponent(u.search), body });
-  if (failAt && failAt.table === table && failAt.method === method && --failAt.n === 0) return reply({ message: 'boom' }, 500);
+  if (failAt && failAt.table === table && failAt.method === method && --failAt.n === 0) return reply(failAt.body || { message: 'boom' }, failAt.status || 500);
   const rows = T[table] || (T[table] = []);
   if (method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': '*/0' } });
   if (method === 'GET') return reply(rows.filter((r) => matches(r, params)));
@@ -283,7 +283,7 @@ try {
   ok('H1: found by their email, both records under it go, the live one and the deleted one, each counted', h1.status === 200 && !(T.presence_contacts || []).some((c) => sameE(c.email, PAT)) && T.presence_erasures[0].counts.record === 1 && T.presence_erasures[0].counts.other_records === 1, JSON.stringify(h1.body) + JSON.stringify(T.presence_contacts));
   reset(twin());
   const h1p = await body(await quiet(() => E.handleErasePerson(req(`/sales/contacts/${C1}/erase`), 'GET', SITEROW, OWNER, C1, {})));
-  ok('H1: from the live record, the preview names the other record under the same address', h1p.body.data.goes.includes('1 other record of theirs under the same address, deleted or not'), JSON.stringify(h1p.body.data.goes));
+  ok('H1: from the live record, the preview names the other record under the same address', h1p.body.data.goes.includes('Also Pat Lee, pat@example.com, already deleted'), JSON.stringify(h1p.body.data.goes));
   const h1b = await body(await quiet(() => E.handleErasePerson(req(`/sales/contacts/${C1}/erase`, 'POST', { confirm: PAT }), 'POST', SITEROW, OWNER, C1, {})));
   ok('H1: …and erasing from the live record takes the deleted one too', h1b.status === 200 && !(T.presence_contacts || []).some((c) => sameE(c.email, PAT)));
   // M1: whichever read of the record fails, never "erased" while the record stays
@@ -334,6 +334,52 @@ try {
   ok('L3: on a studio’s own site a staff seat (its Account manager) can’t download one person; a co-owner seat can', (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, STAFF, {}))).status === 403 && (await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, CO_OWNER, {}))).status === 200);
   // L4: fingerprints per business
   ok('L4: one person’s fingerprints differ from one business to the next', C.eraseMarks(SITE, [PAT], '')[0] !== C.eraseMarks(OTHER_SITE, [PAT], '')[0] && C.marked(OTHER_SITE, [`e:${PAT}`], C.eraseMarks(SITE, [PAT], '')).length === 0);
+
+  // ═══ 12. the re-review of 83943a5f ═══
+  const findBy = async (e) => ((await body(await quiet(() => E.handlePeopleFind(req('/people/find', 'POST', { email: e }), SITEROW, OWNER, {})))).body.data || {});
+  const eraseContact = (id, confirm) => quiet(() => E.handleErasePerson(req(`/sales/contacts/${id}/erase`, 'POST', { confirm }), 'POST', SITEROW, OWNER, id, {}));
+  // 1: an address that is one record's main and, let in by the owner, another's other address
+  const HOME = 'pat.home@example.com', DESK = 'pat.desk@example.com', RA = uuid('c', 41), RB = uuid('c', 42);
+  reset({ presence_contacts: [
+    { id: RA, site_id: SITE, name: 'Pat Lee', email: HOME, phone: '(555) 010-4410', notes: 'notes about Pat', merged_into: null, deleted_at: null },
+    { id: RB, site_id: SITE, name: 'Pat', email: DESK, phone: '', merged_into: null, deleted_at: null } ],
+    presence_person_emails: [{ id: uuid('7', 2), site_id: SITE, email: DESK, contact_id: RA }] });
+  const pv12 = await findBy(DESK);
+  ok('re-review 3: the preview names each other record it takes', (pv12.goes || []).includes('Also Pat Lee, pat.home@example.com'), JSON.stringify(pv12.goes));
+  const r12 = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: DESK, confirm: DESK }), 'POST', SITEROW, OWNER, {})));
+  ok('re-review 1: both records go, the one with that main address and the one that has it as another address', r12.status === 200 && (T.presence_contacts || []).length === 0 && (T.presence_person_emails || []).length === 0, JSON.stringify(T.presence_contacts));
+  ok('re-review 1: …and looking up either address finds nothing', (await findBy(HOME)).nothing === true && (await findBy(DESK)).nothing === true);
+  // 2: a run that stopped part way is the same person's only when an address says so, never a shared phone
+  const JOC = uuid('c', 43), JOE = 'jo@example.com', PAT_MARK = C.eraseMarks(SITE, [PAT], '')[0], JO_MARK = C.eraseMarks(SITE, [JOE], '')[0];
+  reset({ ...world(), presence_contacts: [...world().presence_contacts, { id: JOC, site_id: SITE, name: 'Jo Lee', email: JOE, phone: '555-010-4410', merged_into: null, deleted_at: null }] });
+  failAt = { table: 'presence_support_requests', method: 'DELETE', n: 1 };
+  await eraseContact(C1, PAT);
+  failAt = null;
+  await eraseContact(JOC, JOE);
+  const patLine = () => (T.presence_erasures || []).find((x) => (x.marks || []).includes(PAT_MARK)) || { counts: {} };
+  const joLine = (T.presence_erasures || []).find((x) => (x.marks || []).includes(JO_MARK)) || {};
+  ok('re-review 2: someone who shares the phone gets a line of their own; the one that stopped is still stopped', (T.presence_erasures || []).length === 2 && !!joLine.id && joLine.id !== patLine().id && patLine().counts.partial === 1, JSON.stringify(T.presence_erasures));
+  Object.assign(patLine(), { erased_at: '2026-12-19T00:00:00.000Z', marks: [PAT_MARK] });
+  await eraseContact(C1, PAT);
+  ok('re-review 2: …the run that finishes it keeps every fingerprint and is dated when it finished', !patLine().counts.partial && patLine().erased_at === NOW && patLine().marks.length === 4, JSON.stringify(patLine()));
+  // 4: a hiccup writing the line tries again with the fingerprints; only a missing column writes it without
+  reset(world()); failAt = { table: 'presence_erasures', method: 'POST', n: 1 };
+  await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: WALKIN, confirm: WALKIN }), 'POST', SITEROW, OWNER, {}));
+  ok('re-review 4: a brief hiccup writing the line tries again with the fingerprints', (T.presence_erasures || []).length === 1 && ((T.presence_erasures[0].marks || []).length === 1), JSON.stringify(T.presence_erasures));
+  reset(world()); failAt = { table: 'presence_erasures', method: 'POST', n: 1, status: 400, body: { code: 'PGRST204', message: "Could not find the 'marks' column of 'presence_erasures' in the schema cache" } };
+  await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: WALKIN, confirm: WALKIN }), 'POST', SITEROW, OWNER, {}));
+  failAt = null;
+  ok('re-review 4: …before 0640 the line is still written, without them', (T.presence_erasures || []).length === 1 && T.presence_erasures[0].marks === undefined && T.presence_erasures[0].counts.enquiries === 1, JSON.stringify(T.presence_erasures));
+  // 5: Erase again for two people says two
+  const L5 = uuid('9', 71);
+  reset({ ...world(), presence_erasures: [{ id: L5, site_id: SITE, erased_at: NOW, erased_by: 'owner@business.example', counts: {}, marks: C.eraseMarks(SITE, [PAT, SAM], '') }],
+    presence_contacts: [...world().presence_contacts, { id: uuid('c', 44), site_id: SITE, name: 'Sam Rivera', email: SAM, phone: '', merged_into: null, deleted_at: null }] });
+  const g12 = (await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${L5}/again`), 'GET', SITEROW, OWNER, L5, {})))).body.data || { people: [] };
+  await quiet(() => E.handleEraseAgain(req(`/people/erasures/${L5}/again`, 'POST', { confirm: 'erase', people: g12.people.map((x) => x.id) }), 'POST', SITEROW, OWNER, L5, {}));
+  const l12 = (T.presence_erasures || []).find((x) => x.again_of === L5) || { counts: {} };
+  ok('re-review 5: Erase again for two people says two records went', g12.people.length === 2 && l12.counts.record === 2 && C.erasureWords(l12.counts).startsWith('2 people’s records, '), `${JSON.stringify(g12)} ${C.erasureWords(l12.counts)}`);
+  // 6: the copy says what it leaves out
+  ok('re-review 6: the READ-ME says a message or booking that shares only their phone is left out', z['READ-ME.txt'].includes('A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.'), z['READ-ME.txt']);
 
   // ═══ 10. the restore steps gain their line ═══
   const sheet = await Deno.readTextFile(new URL('../../docs/RUN-SHEET.md', import.meta.url));

@@ -84,6 +84,8 @@ export interface ErasePlan {
   deleted_customers?: string[]; agreements?: number; shown_reviews?: number;
   /** review of 794a: the record's own id, carried with the plan (M1), and every other record of theirs, live or deleted (H1) */
   contact_id?: string; other_records?: string[];
+  /** re-review of 794a (3): each of those records by name, so a shared office address shows whose record it is */
+  other_names?: string[];
   /** testimonials and Google review copies under their name: a person ticks the ones that are theirs */
   maybe?: { testimonials: Array<{ id: string; author: string; quote: string; shown: boolean }>; google: Array<{ id: string; reviewer: string; comment: string }> };
   /** a list that came back full: the run goes round again before the person is erased */
@@ -141,22 +143,40 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   // their other addresses (sales item 202), so their messages under any of them are found too
   const pe0 = who.ids.length ? await svc(`presence_person_emails?site_id=eq.${siteId}&contact_id=in.(${who.ids.join(',')})${b}&select=id,email&limit=${LIST}`).catch(() => null) : await none;
   if (!pe0 || !pe0.ok) return null;
-  const emails0 = lower([who.email, ...who.merged.map((x) => x.email), ...rows(pe0).map((x) => x.email)]);
-  // review of 794a (H1): every other record of theirs here under one of their addresses, live or deleted, and the
-  // records merged into those, so none is left behind (round eight took the one record and its merged ones)
-  const same = await Promise.all(emails0.map((e) => svc(`presence_contacts?site_id=eq.${siteId}&email=ilike.${emailValue(e)}${b}&select=*&limit=50`).catch(() => null)));
-  if (!same.every((r) => r && r.ok)) return null;
-  const known = new Set(who.ids);
-  const others = [...new Map(same.flatMap((r) => rows(r)).filter((x) => UUID_RE.test(String(x.id)) && !known.has(String(x.id)) && emails0.some((e) => sameEmail(x.email, e))).map((x) => [String(x.id), x])).values()];
-  const om = others.length ? await svc(`presence_contacts?site_id=eq.${siteId}&merged_into=in.(${others.map((x) => x.id).join(',')})${b}&select=*&limit=200`).catch(() => null) : await none;
-  if (!om || !om.ok) return null;
-  const underOthers = rows(om).filter((x) => UUID_RE.test(String(x.id)) && !known.has(String(x.id)) && !others.some((o) => String(o.id) === String(x.id)));
-  const otherRecords = [...underOthers, ...others];   // the ones merged into another first, as the erase goes
-  const ids = [...who.ids, ...otherRecords.map((x) => String(x.id))].join(',');
+  // review of 794a (H1): every other record of theirs here, live or deleted, under any of their addresses, and the
+  // records merged into those. Re-review (1): an address may also be another record's other address, let in by the
+  // owner (presence_person_emails), so that record is theirs too; each record found brings its own addresses, so it
+  // goes round until no new one turns up
+  const known = new Set(who.ids), checked = new Set<string>(), otherRecords: any[] = [];
+  let pe: Rows = pe0;
+  let emails = lower([who.email, ...who.merged.map((x) => x.email), ...rows(pe0).map((x) => x.email)]);
+  for (let round = 0; round < 6; round++) {
+    const fresh = emails.filter((e) => !checked.has(e));
+    if (!fresh.length) break;
+    fresh.forEach((e) => checked.add(e));
+    const [byMain, byOther] = await Promise.all([
+      Promise.all(fresh.map((e) => svc(`presence_contacts?site_id=eq.${siteId}&email=ilike.${emailValue(e)}${b}&select=*&limit=50`).catch(() => null))),
+      Promise.all(fresh.map((e) => svc(`presence_person_emails?site_id=eq.${siteId}&email=eq.${emailValue(e)}${b}&select=contact_id&limit=20`).catch(() => null))),
+    ]);
+    if (![...byMain, ...byOther].every((r) => r && r.ok)) return null;
+    const isNew = (x: any) => UUID_RE.test(String(x?.id)) && !known.has(String(x.id));
+    const ids = [...new Set(byOther.flatMap((r) => rows(r)).map((x) => String(x.contact_id || '')))].filter((x) => UUID_RE.test(x) && !known.has(x));
+    const named = ids.length ? await svc(`presence_contacts?site_id=eq.${siteId}&id=in.(${ids.join(',')})${b}&select=*&limit=50`).catch(() => null) : await none;
+    if (!named || !named.ok) return null;
+    const found = [...new Map([...byMain.flatMap((r) => rows(r)).filter((x) => fresh.some((e) => sameEmail(x.email, e))), ...rows(named)].filter(isNew).map((x) => [String(x.id), x])).values()];
+    if (!found.length) continue;
+    const under = await svc(`presence_contacts?site_id=eq.${siteId}&merged_into=in.(${found.map((x) => x.id).join(',')})${b}&select=*&limit=200`).catch(() => null);
+    if (!under || !under.ok) return null;
+    const add = [...rows(under).filter((x) => isNew(x) && !found.some((f) => String(f.id) === String(x.id))), ...found];   // the ones merged into another first, as the erase goes
+    add.forEach((x) => known.add(String(x.id)));
+    otherRecords.push(...add);
+    const more = await svc(`presence_person_emails?site_id=eq.${siteId}&contact_id=in.(${add.map((x) => x.id).join(',')})${b}&select=id,email&limit=${LIST}`).catch(() => null);
+    if (!more || !more.ok) return null;
+    pe = { ok: true, json: [...rows(pe), ...rows(more)] };
+    emails = lower([...emails, ...add.map((x) => x.email), ...rows(more).map((x) => x.email)]);
+  }
+  const ids = [...known].join(',');
   const byIds = (path: string): Promise<Rows> => (ids ? svc(path).catch(() => null) : none);
-  const pe = otherRecords.length ? await byIds(`presence_person_emails?site_id=eq.${siteId}&contact_id=in.(${ids})${b}&select=id,email&limit=${LIST}`) : pe0;
-  if (!pe || !pe.ok) return null;
-  const emails = lower([...emails0, ...otherRecords.map((x) => x.email), ...rows(pe).map((x) => x.email)]);
   const phone = opts.noPhone ? '' : who.phone;
   const byEach = (path: (enc: string) => string): Array<Promise<Rows>> => emails.map((e) => svc(path(emailValue(e))).catch(() => null));
   const [td, tl, dl, bkC, rvC, seC] = await Promise.all([
@@ -241,6 +261,7 @@ const planOf = (g: Gathered): ErasePlan => ({
   name: g.who.name || g.who.email || 'This person', email: g.who.email, merged_ids: g.who.merged.map((x) => String(x.id)), emails: g.emails, phone: g.who.phone,
   has_record: !!g.who.contact, contact_id: g.who.contact && UUID_RE.test(String(g.who.contact.id)) ? String(g.who.contact.id) : '',
   other_records: g.otherRecords.map((x) => String(x.id)),
+  other_names: g.otherRecords.map((x) => `${[String(x.name || '').trim(), String(x.email || '').trim()].filter(Boolean).join(', ') || String(x.phone || '').trim() || 'a record with no name'}${x.deleted_at ? ', already deleted' : ''}`),
   enquiries: g.enquiries.map((e) => ({ id: String(e.id), fields: e.fields })),
   deleted_enquiries: g.deletedEnquiries.map((x) => ({ id: String(x.id), files: Array.isArray(x.files) ? x.files.map(String) : [], row_id: UUID_RE.test(String(x.row_id || '')) ? String(x.row_id) : undefined })),
   bookings: g.bookings.map((b) => String(b.id)), reviews: g.reviews.map((r) => String(r.id)),
@@ -288,7 +309,9 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
     ...(len(p.summaries) ? [n(len(p.summaries), 'AI summary of them or their deals', 'AI summaries of them or their deals')] : []),
     ...(len(p.deleted_customers) ? ['Their name and email on your list of deleted customers'] : []),
     ...(p.merged_ids.length ? [n(p.merged_ids.length, 'older record of theirs merged into this one', 'older records of theirs merged into this one')] : []),
-    ...(len(p.other_records) ? [n(len(p.other_records), 'other record of theirs under the same address, deleted or not', 'other records of theirs under the same addresses, deleted or not')] : []),
+    // re-review of 794a (3): each other record under their addresses, by name
+    ...(p.other_names || []).slice(0, 10).map((x) => `Also ${x}`),
+    ...(len(p.other_records) > 10 ? [`${len(p.other_records) - 10} more records under their addresses`] : []),
   ];
   const kept = [
     ...(p.deals ? [`${n(p.deals, 'deal stays', 'deals stay')}, without them on ${p.deals === 1 ? 'it' : 'them'}: ${p.deals === 1 ? 'it is' : 'they are'} the business’s own record`] : []),
@@ -418,22 +441,34 @@ async function eraseRounds(siteId: string, key: PersonKey, first: ErasePlan, als
 
 /** The line that says an erase happened: counts and who, never the person. Builder item 794: with their fingerprints,
  *  so Erase again can find them after a restore (before 0640: without them). Review of 794a (L1): a run that stopped
- *  part way writes its line too, marked partial, and the run that finishes adds its counts to that same line. */
-async function logErasure(siteId: string, principal: Principal, counts: Record<string, number>, marks: string[], againOf?: string): Promise<void> {
-  if (marks.length && !againOf) {
-    const r = await svc(`presence_erasures?site_id=eq.${siteId}&marks=ov.{${marks.join(',')}}&select=id,counts&order=erased_at.desc&limit=5`).catch(() => null);
+ *  part way writes its line too, marked partial, and the run that finishes adds to that same line. Re-review (2): that
+ *  line is this person's only when an address says so (a phone may be a household's), and the finished line keeps every
+ *  fingerprint and is dated when it finished, since Erase again looks only before it. (4): only a missing column loses
+ *  the fingerprints; a brief failure is tried once more with them. */
+async function logErasure(siteId: string, principal: Principal, counts: Record<string, number>, person: { emails: string[]; phone: string }, again?: { of: string; marks: string[] }): Promise<void> {
+  const marks = again ? again.marks : eraseMarks(siteId, person.emails, person.phone);
+  const own = again ? [] : (person.emails.length ? eraseMarks(siteId, person.emails, '') : marks);
+  if (own.length) {
+    const r = await svc(`presence_erasures?site_id=eq.${siteId}&marks=ov.{${own.join(',')}}&select=id,counts,marks&order=erased_at.desc&limit=5`).catch(() => null);
     const open = rows(r).find((x) => x && x.counts && x.counts.partial);
     if (open && UUID_RE.test(String(open.id))) {
       const merged: Record<string, number> = { ...open.counts };
       for (const [k, v] of Object.entries(counts)) merged[k] = k.endsWith('_kept') || k === 'record' || k === 'partial' ? Math.max(Number(merged[k]) || 0, Number(v) || 0) : (Number(merged[k]) || 0) + (Number(v) || 0);
       if (!counts.partial) delete merged.partial;
-      const u = await svc(`presence_erasures?id=eq.${open.id}&site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ counts: merged }) }).catch(() => null);
+      const patch = { counts: merged, marks: [...new Set([...(Array.isArray(open.marks) ? open.marks.map(String) : []), ...marks])], ...(counts.partial ? {} : { erased_at: new Date().toISOString() }) };
+      const u = await svc(`presence_erasures?id=eq.${open.id}&site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) }).catch(() => null);
       if (u && u.ok) return;
     }
   }
   const base = { site_id: siteId, erased_by: String(principal.email || principal.userId || 'owner').slice(0, 200), counts };
-  const w = await svc('presence_erasures', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...base, marks, ...(againOf ? { again_of: againOf } : {}) }) }).catch(() => null);
-  if (!w || !w.ok) await svc('presence_erasures', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(base) }).catch(() => null);
+  const post = (line: Record<string, unknown>) => svc('presence_erasures', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(line) }).catch(() => null);
+  const line = { ...base, marks, ...(again ? { again_of: again.of } : {}) };
+  const w = await post(line);
+  if (w && w.ok) return;
+  const { lacksColumn } = await import('../agency/auth.ts');
+  if (lacksColumn(w, 'marks') || lacksColumn(w, 'again_of')) { await post(base); return; }
+  const again2 = await post(line);
+  if (!again2 || !again2.ok) console.error('[erase] the line of an erase could not be written');   // the erase itself stands
 }
 const erasedSome = (counts: Record<string, number>) => Object.entries(counts).some(([k, v]) => !k.endsWith('_kept') && k !== 'partial' && Number(v) > 0);
 
@@ -460,14 +495,14 @@ async function eraseFor(req: Request, method: string, site: SiteRow, principal: 
   if (!fits) return json({ error: 'confirm', message: plan.email ? 'Type their email address exactly, to show it’s the right person.' : 'Type the word erase to confirm.' }, 400, cors);
   const ticked = (Array.isArray(body.also) ? body.also : []).map(String);
   const also = { testimonials: ticked.filter((x) => x.startsWith('t:')).map((x) => x.slice(2)), google: ticked.filter((x) => x.startsWith('g:')).map((x) => x.slice(2)) };
-  const marks = eraseMarks(site.id, plan.emails, plan.phone);
+  const person = { emails: plan.emails, phone: plan.phone };
   const run = await eraseRounds(site.id, key, plan, also);
   if (!run.ok) {
-    if (erasedSome(run.counts)) await logErasure(site.id, principal, { ...run.counts, partial: 1 }, marks);
+    if (erasedSome(run.counts)) await logErasure(site.id, principal, { ...run.counts, partial: 1 }, person);
     return json({ error: 'partly', step: run.step, message: run.message }, 502, cors);
   }
   // the record of the erasure: counts and who, never the person's details (before 0358 there's no table: the erasure still stands)
-  await logErasure(site.id, principal, run.counts, marks);
+  await logErasure(site.id, principal, run.counts, person);
   return json({ data: { ok: true, erased: true, counts: run.counts, publish: run.shown } }, 200, cors);
 }
 
@@ -639,10 +674,14 @@ export async function handleEraseAgain(req: Request, method: string, site: SiteR
   const found = await findMarked(site.id, marks, before);
   if (!found) return json({ error: 'read_failed', message: 'We couldn’t look through this business just now. Nothing was erased.' }, 502, cors);
   const people: Array<{ id: string; how: 'email' | 'phone'; key: PersonKey; plan: ErasePlan }> = [];
+  const covered = new Set<string>();   // re-review of 794a: a record that already goes with another person found isn't listed twice
   for (const f of found) {
+    if (f.key.contactId && covered.has(f.key.contactId)) continue;
     const plan = await erasePlanFor(site.id, f.key, { before });
     if (!plan) return json({ error: 'read_failed', message: 'We couldn’t gather what came back just now. Nothing was erased.' }, 502, cors);
-    if (plan !== 'not_found' && !nothingKept(plan)) people.push({ id: keyId(f.key), how: f.how, key: f.key, plan });
+    if (plan === 'not_found' || nothingKept(plan)) continue;
+    [plan.contact_id || '', ...plan.merged_ids, ...(plan.other_records || [])].filter(Boolean).forEach((x) => covered.add(x));
+    people.push({ id: keyId(f.key), how: f.how, key: f.key, plan });
   }
   const who = (p: ErasePlan) => (p.has_record !== false ? `${p.name}${p.email ? `, ${p.email}` : ''}` : p.email || (p.phone ? `Someone who left the phone number ending ${p.phone.slice(-4)}` : 'Someone'));
   if (method === 'GET') {
@@ -660,10 +699,9 @@ export async function handleEraseAgain(req: Request, method: string, site: SiteR
   for (const x of chosen) {
     const run = await eraseRounds(site.id, x.key, x.plan, NO_TICKS, before);
     for (const [k, v] of Object.entries(run.counts)) total[k] = (total[k] || 0) + v;
-    if (!run.ok) { if (erasedSome(total)) await logErasure(site.id, principal, { ...total, partial: 1 }, marks, id); return json({ error: 'partly', step: run.step, message: run.message }, 502, cors); }
+    if (!run.ok) { if (erasedSome(total)) await logErasure(site.id, principal, { ...total, partial: 1 }, { emails: [], phone: '' }, { of: id, marks }); return json({ error: 'partly', step: run.step, message: run.message }, 502, cors); }
   }
-  total.record = Math.min(1, total.record || 0);
-  await logErasure(site.id, principal, total, marks, id);
+  await logErasure(site.id, principal, total, { emails: [], phone: '' }, { of: id, marks });   // record: how many people's records went (re-review, 5)
   return json({ data: { ok: true, erased: true, found: chosen.length, counts: total } }, 200, cors);
 }
 
