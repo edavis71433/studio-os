@@ -37,10 +37,11 @@ import { BOOKING_FILES } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
 import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
-import { drawnFooterLinks, sitePaths, privacyAway, publishYear, footerLinksHtml, withOwnWords, type FooterLink } from './footer_words.ts';   // builder item 529
+import { drawnFooterLinks, sitePaths, privacyAway, publishYear, footerLinksHtml, withOwnWords, YEAR_JS, type FooterLink } from './footer_words.ts';   // builder items 529 and 838
 
-/** The site's script file: the phone menu (lib/site_shell.ts) and the gallery and carousel (lib/site_blocks.ts). */
-export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
+/** The site's script file: the phone menu (lib/site_shell.ts), the gallery and carousel (lib/site_blocks.ts), and the
+ *  copyright year kept current (builder item 838, lib/footer_words.ts). */
+export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}\n${YEAR_JS}`;
 export const SITE_JS_PATH = `/assets/site-${fnv(SITE_JS)}.js`;
 import type { PostCategory } from './blog.ts';
 import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig, SiteBlock } from './render_types.ts';
@@ -581,7 +582,7 @@ ${o.body}
     <div>${footHours}</div>
   </div>${footColumns(c)}${x.foot.line ? `
   <p class="foot-line">${esc(x.foot.line)}</p>` : ''}
-  <div class="credit"><span>© ${x.foot.year ? `${esc(x.foot.year)} ` : ''}${esc(i.business_name)}</span><span>${footerLinksHtml(legalFooterLinks(), x.foot.privacyAt, x.foot.links, esc)}</span>${credit}</div>
+  <div class="credit"><span>© ${x.foot.year ? `<span class="credit-year">${esc(x.foot.year)}</span> ` : ''}${esc(i.business_name)}</span><span>${footerLinksHtml(legalFooterLinks(), x.foot.privacyAt, x.foot.links, esc)}</span>${credit}</div>
 </div></footer>
 ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<script id="hours-data" type="application/json">${loc0(c) ? hoursData(c).replaceAll('<', '\\u003c') : '{}'}</script>
 <script>${OPEN_NOW_JS}</script>

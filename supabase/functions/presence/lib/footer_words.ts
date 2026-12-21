@@ -214,6 +214,12 @@ export function footerStops(c: Parameters<typeof sitePaths>[0] & { settings?: { 
 
 /** The year in the copyright line: the year the site was published, in the business's own time zone
  *  (the publish's date is the only clock a renderer reads). Pure. */
+/** Builder item 838: the copyright line keeps its year current by itself. The drawn year (this publish's, in the
+ *  business's own time zone) stays for a visitor with no script; this part of the site's own script file
+ *  (lib/template_kit.ts SITE_JS, never an inline script, for the site's content rule) raises it to the visitor's
+ *  year and never lowers it. */
+export const YEAR_JS = ";(function(){var n=new Date().getFullYear();[].forEach.call(document.querySelectorAll('.credit-year'),function(y){var d=parseInt(y.textContent,10);if(d&&n>d)y.textContent=String(n);});})();";
+
 export function publishYear(at: string, timeZone?: string | null): string {
   const d = new Date(at);
   if (isNaN(d.getTime())) return '';
