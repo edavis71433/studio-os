@@ -117,7 +117,7 @@
     // review of 794a (H2): each person found, and what they would lose, before the press; found by a phone alone, left unticked
     dialog({ title: 'Erase again what came back?', name: 'They', goes: [], kept: ['Only what is dated before this erase: anything they gave since stays', 'Copies in the daily backups go by themselves within 35 days'], confirm_with: 'word',
       chooseLegend: d.what + '. Tick who goes',
-      choose: people.map(function (x) { return { value: x.id, checked: x.how === 'email', label: x.who + ': ' + x.what + (x.how === 'phone' ? ' Found by their phone number alone: tick only if it is them.' : '') }; }) }, b, function (typed, ticked) {
+      choose: people.map(function (x) { return { value: x.id, checked: x.how === 'email', label: x.who + ': ' + x.what + (x.how === 'phone' ? ' Found by their phone number alone: tick only if it is them.' : x.how === 'address' ? ' It has one of their addresses. Tick only if it is them.' : '') }; }) }, b, function (typed, ticked) {
       return window.ddsApi(path, { method: 'POST', body: { confirm: typed, people: ticked }, scope: o.scope || '' });
     }, function (r) { toast('Erased again.'); if (o.done) o.done((r.body && r.body.data) || {}); });
   }

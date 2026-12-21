@@ -130,7 +130,8 @@ const ERASED = (more = false) => ({ data: { may_erase: true, erasures: [
 ] } });
 // review of 794a (M2, L7): the stand-in answers as the server does: a look and a download go by POST with the
 // address in the body, whoever may download may look, and only the owner or the studio erases or erases again
-const AGAIN_PEOPLE = { data: { found: 1, what: '1 person found again', people: [{ id: 'c:dddddddd-1111-4111-8111-dddddddddddd', how: 'email', who: 'Pat Lee, pat@example.com', what: 'Their record and 1 message.' }] } };
+const AGAIN_PEOPLE = { data: { found: 2, what: '2 people found again', people: [{ id: 'c:dddddddd-1111-4111-8111-dddddddddddd', how: 'email', who: 'Pat Lee, pat@example.com', what: 'Their record and 1 message.' },
+  { id: 'c:eeeeeeee-1111-4111-8111-eeeeeeeeeeee', how: 'address', who: 'Acme Office, office@acme.example', what: 'Their record.' }] } };
 async function settingsWith(page: Page, ctx?: unknown) {
   const sent: Array<{ method: string; url: string; body: unknown; scope: string }> = [];
   let erased = false;
@@ -193,7 +194,9 @@ test.describe('Settings: someone asks about their data (builder item 794)', () =
     await expect(rows.first()).toContainText('By owner@business.example');
     await rows.first().getByRole('button', { name: /^Erase again/ }).click();
     const dlg = page.getByRole('dialog', { name: 'Erase again what came back?' });
-    await expect(dlg.getByRole('group')).toContainText('1 person found again');
+    await expect(dlg.getByRole('group')).toContainText('2 people found again');
+    // a record found only through one of their other addresses may be a company's: left for the owner to tick
+    await expect(dlg.getByRole('checkbox', { name: 'Acme Office, office@acme.example: Their record. It has one of their addresses. Tick only if it is them.' })).not.toBeChecked();
     const who = dlg.getByRole('checkbox', { name: 'Pat Lee, pat@example.com: Their record and 1 message.' });
     await expect(who).toBeChecked();
     await expect(dlg).toContainText('Only what is dated before this erase: anything they gave since stays');

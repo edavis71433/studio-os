@@ -344,11 +344,41 @@ try {
     { id: RA, site_id: SITE, name: 'Pat Lee', email: HOME, phone: '(555) 010-4410', notes: 'notes about Pat', merged_into: null, deleted_at: null },
     { id: RB, site_id: SITE, name: 'Pat', email: DESK, phone: '', merged_into: null, deleted_at: null } ],
     presence_person_emails: [{ id: uuid('7', 2), site_id: SITE, email: DESK, contact_id: RA }] });
+  const STAYS = (who) => `${who}, shares an address with them. If that record is theirs too, erase it from its own page.`;
   const pv12 = await findBy(DESK);
-  ok('re-review 3: the preview names each other record it takes', (pv12.goes || []).includes('Also Pat Lee, pat.home@example.com'), JSON.stringify(pv12.goes));
+  ok('rule 2: a record that only has the address as an other address isn’t among what goes; it’s named under Stays', !(pv12.goes || []).some((g) => /^Also /.test(g)) && (pv12.kept || []).includes(STAYS('Pat Lee, pat.home@example.com')), JSON.stringify(pv12));
   const r12 = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: DESK, confirm: DESK }), 'POST', SITEROW, OWNER, {})));
-  ok('re-review 1: both records go, the one with that main address and the one that has it as another address', r12.status === 200 && (T.presence_contacts || []).length === 0 && (T.presence_person_emails || []).length === 0, JSON.stringify(T.presence_contacts));
-  ok('re-review 1: …and looking up either address finds nothing', (await findBy(HOME)).nothing === true && (await findBy(DESK)).nothing === true);
+  ok('rule 1 and 2: the record with that main address goes; the other one stays, without the address', r12.status === 200 && (T.presence_contacts || []).map((c) => c.id).join(',') === RA && (T.presence_person_emails || []).length === 0, JSON.stringify(T.presence_contacts));
+  ok('rule 2: …and looking up the address finds nothing, while the other record is still there', (await findBy(DESK)).nothing === true && (await findBy(HOME)).has_record === true);
+  // a company's record sharing an address with one of its people, either way round, stays whole
+  const ACME = uuid('c', 51), PATA = uuid('c', 52), OFFICE = 'office@acme.example', PAT_ACME = 'pat@acme.example', PAT_HOME = 'pat.home2@example.com', OFFICE_MSG = uuid('e', 51);
+  const acme = (patMain, other) => ({
+    presence_contacts: [
+      { id: ACME, site_id: SITE, name: 'Acme Office', email: OFFICE, phone: '', merged_into: null, deleted_at: null },
+      { id: PATA, site_id: SITE, name: 'Pat Lee', email: patMain, phone: '', merged_into: null, deleted_at: null } ],
+    presence_person_emails: [{ id: uuid('7', 3), site_id: SITE, email: other.email, contact_id: other.on }],
+    presence_form_submissions: [enquiry(OFFICE_MSG, OFFICE, { name: 'Acme Office', message: 'The office order' }), enquiry(uuid('e', 52), patMain, { message: 'Pat’s own' })],
+    presence_deal_tasks: [{ id: uuid('9', 81), site_id: SITE, contact_id: ACME, title: 'Call the office', status: 'open' }] });
+  const preview = async (id) => ((await body(await quiet(() => E.handleErasePerson(req(`/sales/contacts/${id}/erase`), 'GET', SITEROW, OWNER, id, {})))).body.data || {});
+  reset(acme(PAT_ACME, { email: PAT_ACME, on: ACME }));
+  const pvA = await preview(PATA);
+  ok('rule 2: a company that holds one of their addresses stays, named, and its to-dos aren’t counted', (pvA.kept || []).includes(STAYS('Acme Office, office@acme.example')) && !(pvA.goes || []).some((g) => /^Also |to-do/.test(g)), JSON.stringify(pvA));
+  await eraseContact(PATA, PAT_ACME);
+  ok('rule 2: …erasing Pat leaves the company, its messages and its to-dos; Pat’s address comes off it', (T.presence_contacts || []).map((c) => c.id).join(',') === ACME && ids('presence_form_submissions') === OFFICE_MSG && (T.presence_person_emails || []).length === 0 && T.presence_deal_tasks.length === 1, JSON.stringify(T.presence_contacts));
+  reset(acme(PAT_HOME, { email: OFFICE, on: PATA }));
+  const pvB = await preview(PATA);
+  await eraseContact(PATA, PAT_HOME);
+  ok('rule 2: the other way round, a company whose main address is Pat’s other one stays, named', (pvB.kept || []).includes(STAYS('Acme Office, office@acme.example')) && (T.presence_contacts || []).map((c) => c.id).join(',') === ACME, `${JSON.stringify(pvB.kept)} ${JSON.stringify(T.presence_contacts)}`);
+  const lB = (T.presence_erasures || [])[0] || { marks: [] };
+  ok('rule 3: the fingerprints are the person’s main address first, never the company’s', lB.marks[0] === C.eraseMarks(SITE, [PAT_HOME], '')[0] && !lB.marks.includes(C.eraseMarks(SITE, [OFFICE], '')[0]), JSON.stringify(lB));
+  const L9 = uuid('9', 91);
+  reset({ ...acme(PAT_HOME, { email: OFFICE, on: PATA }), presence_erasures: [{ id: L9, site_id: SITE, erased_at: NOW, erased_by: 'owner@business.example', counts: {}, marks: C.eraseMarks(SITE, [PAT_HOME, OFFICE], '') }] });
+  const g9 = ((await body(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${L9}/again`), 'GET', SITEROW, OWNER, L9, {})))).body.data || {}).people || [];
+  ok('rule 3: in Erase again, a record found only through an other address is marked so (the dialog leaves it unticked)', (g9.find((x) => x.id === `c:${PATA}`) || {}).how === 'email' && (g9.find((x) => x.id === `c:${ACME}`) || {}).how === 'address', JSON.stringify(g9));
+  // H1 as first found: records merged into the deleted twin go too
+  reset({ ...twin(), presence_contacts: [...twin().presence_contacts, { id: uuid('c', 53), site_id: SITE, name: 'Pat Older', email: 'pat.older@example.com', phone: '', merged_into: C2, deleted_at: null }] });
+  await eraseContact(C1, PAT);
+  ok('H1: a deleted record with the same main address goes, with the record merged into it', (T.presence_contacts || []).length === 0, JSON.stringify(T.presence_contacts));
   // 2: a run that stopped part way is the same person's only when an address says so, never a shared phone
   const JOC = uuid('c', 43), JOE = 'jo@example.com', PAT_MARK = C.eraseMarks(SITE, [PAT], '')[0], JO_MARK = C.eraseMarks(SITE, [JOE], '')[0];
   reset({ ...world(), presence_contacts: [...world().presence_contacts, { id: JOC, site_id: SITE, name: 'Jo Lee', email: JOE, phone: '555-010-4410', merged_into: null, deleted_at: null }] });
