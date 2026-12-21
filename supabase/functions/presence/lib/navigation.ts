@@ -263,7 +263,7 @@ export function buildNav(c: NavContext): NavSection[] {
     const customers: NavItem[] = [{ key: 'customers', label: 'Customers', href: '/customers.html', desc: 'Every customer — each client and the people behind them — with their deal, project, files and messages in one place.' }];
     // builder item 800 (live check Dec 20): "Customer details" found nothing here, with no one customer open.
     // It opens Customers, and search says to pick one; inside a client it is that client's page.
-    customers.push({ ...hid('record', 'Customer details', '/customers.html', 'A customer’s details: their deal, invoices, details and activity on one page.'), say: 'Pick a customer to see theirs' });
+    customers.push({ ...hid('record', 'Customer details', '/customers.html', 'A customer’s details: their deal, invoices, details and activity in one place.'), say: 'Pick a customer to see theirs' });
     // Oct 2026 studio audit, change 4: onboarding stays findable from ⌘K ("add",
     // "client", "new") — agency.html opens its Add-a-customer dialog on #add.
     if (studioLevel) customers.push(hid('add_client', 'Add a customer', '/agency.html#add', 'Save a new customer or client. Their website and their portal invite come later, from their profile.'));

@@ -65,7 +65,7 @@
      "key": "record",
      "label": "Customer details",
      "href": "/customers.html",
-     "desc": "A customer’s details: their deal, invoices, details and activity on one page.",
+     "desc": "A customer’s details: their deal, invoices, details and activity in one place.",
      "hidden": true,
      "say": "Pick a customer to see theirs"
     },
