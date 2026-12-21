@@ -782,6 +782,13 @@ async function loadRecord(){
   if(!rq){ picker(); return; }
   { const q0=QP(); if(q0.get('client')&&studioScoped()&&!q0.get('deal')&&!q0.get('project')&&!q0.get('contact')&&!q0.get('client_id')) ACT_EARLY=api('/crm/activity?today='+recTodayYmd()).catch(()=>null); }
   const r=await api('/crm/record'+rq);
+  // sales item 324: a website in the Trash, or gone with a customer who was deleted, can't be opened by its address.
+  // The studio is asked whose it was, and their own page opens
+  if(r.status===403&&scopeParam()&&!ownBusiness()){
+    const g=await apiAg('/crm/record?client_site='+encodeURIComponent(scopeParam())).catch(()=>null),id=(g&&g.ok&&g.body&&g.body.data&&g.body.data.identity)||{};
+    const at=id.client_id?['client_id',id.client_id]:id.contact_id?['contact',id.contact_id]:null;
+    if(at){const q=QP(),to=new URLSearchParams([at]);['tab','act','next','then'].forEach(k=>{if(q.get(k))to.set(k,q.get(k));});location.replace(location.pathname+'?'+to.toString());return;}
+  }
   if(r.status===403){ $('main').innerHTML=`<div class="center"><h2>This lives in your studio workspace.</h2><p class="muted">${esc((r.body&&r.body.message)||'Only your studio can open a client record.')}</p></div>`; return; }
   if(!r.ok){ trouble(); return; }
   REC=r.body.data||{};

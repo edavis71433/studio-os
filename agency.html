@@ -610,7 +610,7 @@ let VIEWNAME='all',Q='';
 // what each client needs next, from /agency/needs-you (by site, and by client id for bridged-only customers)
 let NEXT={bySite:{},byClient:{}};
 function nextFor(c){return(c.site_id&&NEXT.bySite[c.site_id])||(c.client_id&&NEXT.byClient[c.client_id])||null;}
-const STATUS_RANK={'Needs you':0,'Not answering':1,'Offline':2,'Paused':3,'Not live yet':4,'Coming soon':5,'No website yet':6,'Hosted elsewhere':6,'Live':7,'Archived':8};   // builder item 615: a workspace only for their portal
+const STATUS_RANK={'Needs you':0,'Not answering':1,'Not answering, hosted elsewhere':1,'Offline':2,'Paused':3,'Not live yet':4,'Coming soon':5,'No website yet':6,'Hosted elsewhere':6,'Live':7,'Archived':8};   // builder item 615: a workspace only for their portal
 // builder item 458: the website's own word is the server's one rule (lib/site_live.ts, sent as
 // state_words, the same as Sites): a site taken offline says Offline, one missing the uptime
 // checks says Not answering. Only a row from an older server falls back to the old guess.
@@ -626,7 +626,7 @@ function statusWord(c){
 function statusTone(c,w){
   if(w==='Needs you')return'needs';
   const k=c.archived?'':String(c.state||'');
-  if(k==='down')return'down';
+  if(k==='down'||(c.down&&!c.archived))return'down';   // builder item 652: a watched site that is down too
   if(k==='offline'||k==='paused')return'needs';
   return w==='Live'?'live':'quiet';
 }

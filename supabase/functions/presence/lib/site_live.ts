@@ -27,14 +27,18 @@ export function publishedOnce(p: LiveFacts | null | undefined): boolean {
 /** Home's rule (agency.html statusWord) for live, not live yet and hosted elsewhere,
  *  plus the three facts only the website knows: taken offline, not answering the uptime
  *  probe (two misses in a row, monitor/heartbeat.ts), paused. Pure. */
-export function siteState(p: LiveFacts, x?: SiteExtra | null, comingSoon = false): { key: StateKey; words: string } {
+export function siteState(p: LiveFacts, x?: SiteExtra | null, comingSoon = false): { key: StateKey; words: string; down?: true } {
   const at = (key: StateKey) => ({ key, words: STATE_WORDS[key] });
-  if (p.edition === 'monitor') return at('elsewhere');
+  const missed = (Number(x?.uptime_fail_streak) || 0) >= DOWN_THRESHOLD;
+  // Builder item 652: a site we only watch can be down too. Health said so while Sites and Home read "Hosted
+  // elsewhere", because this answered before it looked at the watch. It says both; its key stays 'elsewhere' (there is
+  // nothing of ours to publish, take offline or draw), and `down` is the outage, for the word's colour
+  if (p.edition === 'monitor') return missed ? { key: 'elsewhere', words: 'Not answering, hosted elsewhere', down: true } : at('elsewhere');
   if (p.status === 'paused') return at('paused');
   // builder list item 158: still not live, but its address shows a Coming soon page, so the card says so
   if (!publishedOnce(p)) return comingSoon ? { key: 'not_live', words: 'Coming soon' } : at('not_live');
   if (x?.offline_at) return at('offline');
-  if ((Number(x?.uptime_fail_streak) || 0) >= DOWN_THRESHOLD) return at('down');
+  if (missed) return at('down');
   return at('live');
 }
 

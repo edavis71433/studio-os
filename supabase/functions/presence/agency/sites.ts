@@ -302,7 +302,7 @@ export function buildSites(i: SitesInput) {
     const hosted = p.edition !== 'monitor';
     return {
       site_id: p.site_id, name: p.name, edition: p.edition,
-      state: state.key, state_words: state.words,
+      state: state.key, state_words: state.words, ...(state.down ? { down: true } : {}),   // builder item 652
       // the address visitors use: their own domain, else the built-in one (never for a watch plan's site we don't host)
       address: hosted ? siteOrigin({ id: p.site_id, custom_domain: p.domain, netlify_site_id: x?.netlify_site_id }) : (p.domain ? `https://${p.domain}` : ''),
       domain: p.domain, domain_registrar: p.domain_registrar, domain_expires_at: p.domain_expires_at,

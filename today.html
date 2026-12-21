@@ -531,7 +531,7 @@ const wDay=(iso)=>{if(!iso)return'';const d=new Date(iso);return isNaN(d)?'':d.t
 const wHost=(u)=>String(u||'').replace(/^https?:\/\//,'').replace(/\/.*$/,'');
 function siteDeckHtml(s){
   const id=s.site_id,sc=(p)=>p+'?client='+encodeURIComponent(id);
-  const tone=s.state==='live'?'live':s.state==='down'?'bad':(s.state==='offline'||s.state==='paused')?'warn':'';
+  const tone=s.state==='live'?'live':s.state==='down'||s.down?'bad':(s.state==='offline'||s.state==='paused')?'warn':'';
   const live=s.address&&s.state!=='not_live';
   const ini=String(s.name||'?').trim().charAt(0).toUpperCase();
   const fall=s.thumb?`<div class="ini">${esc(ini)}</div>`:`<div class="ini">${esc(ini)}</div>${esc(s.domain||s.name||'')}<small>Lives on their own host</small>`;
@@ -669,7 +669,8 @@ function clientFacts(rec,proj,ctx){
   const owed=Number(rec.highlights&&rec.highlights.owed_cents)||0;
   t.push({id:'cf-owed',k:'Owed to you',v:money(owed),s:owed?'Open invoices':'Nothing owed',ico:'owed',tone:owed?'warn':'good',href:recHref('billing')});
   const ed=ctx&&ctx.edition;
-  if(ed==='monitor')t.push({id:'cf-site',k:'Website',v:'Hosted elsewhere',s:'We watch it; it isn’t built here',ico:'site',tone:'',href:scopeHref('/presence.html')});
+  const down=ctx&&ctx.site_state&&ctx.site_state.down===true;   // builder item 652: a watched site can be down too
+  if(ed==='monitor')t.push({id:'cf-site',k:'Website',v:down?'Not answering':'Hosted elsewhere',s:down?'Hosted elsewhere. It missed its last checks':'We watch it; it isn’t built here',ico:'site',tone:down?'warn':'',href:scopeHref('/presence.html')});
   else if(ctx&&ctx.site_state&&ctx.site_state.words){   // builder item 458: the one live rule's words (Offline, Not answering), as Sites says them
     const k=ctx.site_state.key;
     t.push({id:'cf-site',k:'Website',v:String(ctx.site_state.words),s:k==='not_live'?'Not published yet':k==='live'?'Published':k==='down'?'Missed its last checks':k==='offline'?'Taken offline':'Published',ico:'site',tone:k==='live'?'good':(k==='down'||k==='offline'||k==='paused')?'warn':'',href:scopeHref('/presence.html')});

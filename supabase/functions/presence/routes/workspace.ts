@@ -358,7 +358,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     portal: portalSettings,              // builder list items 229 and 233: { off, welcome, home_off } for a managed client, else null
     edition: site.edition,               // 'monitor' | 'presence' (site hosting dimension)
     site_live: !!siteLive,               // sales review item 24: the client Overview's Website tile (hosted elsewhere · live · not live yet)
-    site_state: { key: siteStateNow.key, words: siteStateNow.words },   // builder item 458: the one rule's state for that tile (Offline, Not answering)
+    site_state: { key: siteStateNow.key, words: siteStateNow.words, ...(siteStateNow.down ? { down: true } : {}) },   // builder item 458: the one rule's state for that tile (Offline, Not answering)
     edition_key: editionKey,             // Phase D: the FEATURE edition (cms_only … enterprise)
     edition_name: EDITION_DEFS[editionKey]?.name || '',
     plan_words: planWords(planKey),     // builder item 426: the plan as Sites says it ("Website + tools"); '' with no plan on file

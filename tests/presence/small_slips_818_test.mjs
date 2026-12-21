@@ -94,6 +94,30 @@ const eq = (n, got, want) => ok(n, JSON.stringify(got) === JSON.stringify(want),
   ok('a search that finds nobody reads no more invoices', db.reads('presence_invoices?').length === 1, String(db.reads('presence_invoices?').length));
 }
 
+// ═══ sales item 324: a website in the Trash is no way to open its customer ═══
+{
+  const DELIVERY = await import('../../supabase/functions/presence/routes/client_delivery.ts');
+  const HARBOR = uuid('7'), HSITE = uuid('8'), QUILL = uuid('9'), QSITE = uuid('a');
+  const world = (status) => db.reset({
+    presence_agency_members: [{ id: uuid('d'), agency_id: AG, email: 'owner@studio.test', role: 'owner', status: 'active', user_id: U }],
+    presence_agencies: [{ id: AG, name: 'Studio', status: 'active', seat_limit: 3, client_limit: 50, plan: 'studio', branding: {} }],
+    presence_agency_clients: [{ site_id: HSITE, agency_id: AG, status, portal_only: false }, { site_id: QSITE, agency_id: AG, status: 'active', portal_only: false }],
+    presence_sites: [{ id: S, client_id: CLIENT, status: 'live', edition: 'presence' }, { id: HSITE, client_id: HARBOR, status: 'live', edition: 'presence', last_published_at: '2026-11-01T00:00:00Z', custom_domain: null }, { id: QSITE, client_id: QUILL, status: 'live', edition: 'presence', last_published_at: '2026-11-01T00:00:00Z', custom_domain: null }],
+    clients: [{ id: HARBOR, name: 'Harbor Labs', email: 'office@harbor.example' }, { id: QUILL, name: 'Quill Books', email: 'hi@quill.example' }],
+    presence_service_links: [{ agency_site_id: S, customer_client_id: HARBOR, customer_site_id: HSITE, status: 'active', project_id: null, created_at: '2026-10-01T00:00:00Z' }, { agency_site_id: S, customer_client_id: QUILL, customer_site_id: QSITE, status: 'active', project_id: null, created_at: '2026-10-01T00:00:00Z' }],
+    presence_identity: [], presence_contacts: [], presence_deals: [], presence_projects: [], presence_support_requests: [], presence_reserved: [], presence_form_submissions: [], presence_proposals: [], presence_estimates: [], presence_contracts: [], presence_deal_tasks: [], presence_tasks: [],
+    presence_support_messages: [], presence_project_messages: [], presence_deal_events: [], presence_person_events: [], presence_relationship_notes: [], presence_sales_templates: [], presence_entitlements: [], presence_invoices: [],
+  });
+  const site = { id: S, client_id: CLIENT, status: 'live', edition: 'presence' }, owner = { kind: 'client', userId: U, email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' };
+  const roster = async () => (await (await DELIVERY.handleStudioCustomers(new Request('https://fn.test/functions/v1/presence/studio/customers'), 'jwt-owner', site, owner, {})).json()).data.map((c) => [c.name, c.customer_site_id, c.site_words]);
+  const found = async (q) => { const r = await CRM.handleCrmSearch(new Request(`https://fn.test/functions/v1/presence/crm/search?q=${q}`), 'jwt-owner', site, owner, {}); return ((await r.json()).data.results || []).filter((x) => x.kind === 'customer').map((x) => x.href); };
+  world('trashed');
+  eq('Customers: one whose website is in the Trash has none to open, and says where it is; the others are as before', (await roster()).sort(), [['Harbor Labs', null, 'In the Trash'], ['Quill Books', QSITE, 'Live']]);
+  eq('Search opens them by their own page', [await found('harbor'), await found('quill')], [[`/crm.html?client_id=${HARBOR}`], [`/crm.html?client=${QSITE}`]]);
+  world('active');
+  eq('out of the Trash: as every other customer', [(await roster()).find((c) => c[0] === 'Harbor Labs'), await found('harbor')], [['Harbor Labs', HSITE, 'Live'], [`/crm.html?client=${HSITE}`]]);
+}
+
 // ═══ 3. how many of a client's Do next rows are Home's own ═══
 {
   const need = (n) => ({ key: `message:${n}`, what: 'sent you a message', when: 'Today', verb: 'Reply', href: '/inbox.html' });
