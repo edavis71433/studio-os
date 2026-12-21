@@ -57,7 +57,7 @@
   .actbar:empty{display:none}
   .abtn{font-family:inherit;font-size:13.5px;font-weight:500;border-radius:var(--dds-r,8px);border:1px solid var(--line);background:var(--card);color:var(--ink);padding:var(--dds-s2,8px) var(--dds-s4,16px);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;transition:var(--dds-t-fast,120ms) var(--dds-ease,ease-out);box-shadow:var(--shadow)}
   .abtn:hover{border-color:var(--p);color:var(--p)}
-  .abtn.primary{background:var(--p);color:#fff;border-color:var(--p)} .abtn.primary:hover{background:var(--p-deep);color:#fff}
+  .abtn.primary{background:var(--p);color:#fff;border-color:var(--p)}   /* no hover colour of its own (builder item 819): over the shared gradient a flat one faded in from see-through, and the words went with it */
   /* billing rows: status chip + the row's own buttons */
   .brow{flex-wrap:wrap}
   .racts{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
@@ -379,7 +379,6 @@
   .actbar{margin-top:var(--dds-s4,16px);gap:6px;align-items:center}
   .abtn{box-shadow:none;height:32px;padding:0 var(--dds-s3,12px);font-size:13px}
   .abtn:hover{border-color:var(--dds-line-strong,#d2d2db);color:var(--ink);background:var(--bg)}
-  .abtn.primary:hover{background:var(--p-deep);color:#fff}
   .more{position:relative;display:inline-block}
   /* sales item 154: the menu hangs from its button's RIGHT edge (right:0, not left:0) and never grows past the
      window, so its rows aren't cut to "Request dep…" and the page gets no sideways scroll bar */
@@ -410,7 +409,7 @@
   .rbtn{border-color:transparent;color:var(--soft);padding:var(--dds-s1,4px) var(--dds-s2,8px)}
   .rbtn:hover{border-color:var(--line);background:var(--bg);color:var(--ink)}
   h2 .rbtn,.sec-acts .rbtn{border-color:var(--line);color:var(--ink)}
-  .rbtn.primary,h2 .rbtn.primary{background:var(--p);border-color:var(--p);color:#fff} .rbtn.primary:hover{background:var(--p-deep);color:#fff}
+  .rbtn.primary,h2 .rbtn.primary{background:var(--p);border-color:var(--p);color:#fff}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   @media (max-width:640px){.btable thead{display:none}.btable td{display:block;border-top:none;padding:4px 14px}.btable tr{display:block;border-top:1px solid var(--line);padding:8px 0}.btable tr:first-child{border-top:none}.btable td.racts,.btable td.amt{text-align:left}}
   /* rail: details card · composer · segmented filter · dot timeline */
@@ -783,6 +782,13 @@ async function loadRecord(){
   if(!rq){ picker(); return; }
   { const q0=QP(); if(q0.get('client')&&studioScoped()&&!q0.get('deal')&&!q0.get('project')&&!q0.get('contact')&&!q0.get('client_id')) ACT_EARLY=api('/crm/activity?today='+recTodayYmd()).catch(()=>null); }
   const r=await api('/crm/record'+rq);
+  // sales item 324: a website in the Trash, or gone with a customer who was deleted, can't be opened by its address.
+  // The studio is asked whose it was, and their own page opens
+  if(r.status===403&&scopeParam()&&!ownBusiness()){
+    const g=await apiAg('/crm/record?client_site='+encodeURIComponent(scopeParam())).catch(()=>null),id=(g&&g.ok&&g.body&&g.body.data&&g.body.data.identity)||{};
+    const at=id.client_id?['client_id',id.client_id]:id.contact_id?['contact',id.contact_id]:null;
+    if(at){const q=QP(),to=new URLSearchParams([at]);['tab','act','next','then'].forEach(k=>{if(q.get(k))to.set(k,q.get(k));});location.replace(location.pathname+'?'+to.toString());return;}
+  }
   if(r.status===403){ $('main').innerHTML=`<div class="center"><h2>This lives in your studio workspace.</h2><p class="muted">${esc((r.body&&r.body.message)||'Only your studio can open a client record.')}</p></div>`; return; }
   if(!r.ok){ trouble(); return; }
   REC=r.body.data||{};
@@ -1343,7 +1349,7 @@ function wireStageNote(stage){
 }
 // ── Path: the chevron stage bar (only when the record has a deal) ───────────
 // Does the Path (renderPath) draw a filled action for this deal — Mark stage
-// complete, or Convert to customer at contract+signed? When it does, it is the
+// complete, or Start building at contract+signed? When it does, it is the
 // record's one filled button and the action bar's Send invoice steps back.
 function pathHasAction(d){
   if(!d||!d.stage)return false;
@@ -1389,9 +1395,9 @@ function renderPath(){
   else if(stage==='lost')side=`<span class="terminal-chip lost">Not a fit</span>`;
   // item 107 (J3): after a decline or an expiry, moving forward is the wrong advice — revising is the next step
   else if(outcome)side=`<a class="btnlink primary" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(d.id)))}">Revise the proposal →</a>`;
-  else if(stage==='contract'&&signed)side=`<a class="btnlink primary" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(d.id)))}">Convert to customer →</a>`;
+  else if(stage==='contract'&&signed)side=`<a class="btnlink primary" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(d.id)))}">Start building →</a>`;   // builder item 818: the one name for it
   else if(fwdOk)side=`<button class="primary" id="markComplete">Move to ${esc(stageLabel(fwd))} →</button>`;   // bold redesign: names the next stage (was "Mark stage complete")
-  else side=`<span class="muted" style="font-size:13px">Get the agreement signed to convert</span>`;
+  else side=`<span class="muted" style="font-size:13px">Once they sign, you can start building</span>`;
   host.innerHTML=`<div class="pathcard">
     <div class="pathrow">
       <div class="path" role="group" aria-label="Deal stages">${steps}</div>
@@ -1952,7 +1958,7 @@ function nextMoneyStep(){
   const late=invWaiting(inv).filter(v=>invState(v)==='overdue'&&!v.payment_for).sort((a,b)=>String(a.due_date||'').localeCompare(String(b.due_date||'')))[0];
   if(late)return{label:'Remind about '+(invNo(late.number)||'the invoice'),act:late.stripe_url?'remind:'+late.id:'send:'+late.id,why:`${invNo(late.number)||'An invoice'} for ${fmtC(late.amount_cents)} was due ${dueLabel(late.due_date)} and is still unpaid.`};
   const unsent=inv.find(v=>v.status==='open'&&!v.payment_for&&!v.processing_since&&!v.stripe_url);
-  if(unsent)return{label:'Send '+(invNo(unsent.number)||'the invoice'),act:'send:'+unsent.id,why:`${invNo(unsent.number)||'An invoice'} for ${fmtC(unsent.amount_cents)} is ready but hasn’t gone out.`};
+  if(unsent)return{label:'Send '+(invNo(unsent.number)||'the invoice'),act:'send:'+unsent.id,why:`${invNo(unsent.number)||'An invoice'} for ${fmtC(unsent.amount_cents)} is written but not sent yet.`};
   const waiting=invWaiting(inv).filter(v=>!v.payment_for)[0];
   if(waiting)return{label:'Record a payment',act:'pay:'+waiting.id,why:`${invNo(waiting.number)||'An invoice'} for ${fmtC(waiting.amount_cents)} is out${waiting.due_date?', due '+dueLabel(waiting.due_date):''}. Paid by check or Zelle? Record it here.`};
   const lp=leftToBill();
@@ -2699,7 +2705,7 @@ async function sendMoney(body,host){
   if(r.ok){
     const b=r.body||{}; const url=b.url||'';
     if(b.warning==='link_failed'){toast(b.message||'Invoice saved, but the payment link didn’t generate — tap Send again.','err');if(host)host.innerHTML='';reloadDeal();return;}
-    if(b.saved){toast(label+' saved as a draft (not sent yet). Press Send on it when you’re ready.');if(host)host.innerHTML='';reloadDeal();return;}   // sales item 164: Save without sending
+    if(b.saved){toast(label+' saved, not sent yet. Press Send on it when you’re ready.');if(host)host.innerHTML='';reloadDeal();return;}   // sales item 164: Save without sending
     if(url&&navigator.clipboard)navigator.clipboard.writeText(url).catch(()=>{});
     toast(b.double_tap?label+' already sent a moment ago'+(url?' — link copied':''):b.emailed?label+(b.reused?' re-sent':' sent')+' — emailed to the client':(url?label+' prepared — payment link copied, nothing was emailed':label+' sent'));
     if(b.ask_reminders&&window.ddsAskReminders)window.ddsAskReminders(ownBusiness());   // sales item 166: asked once

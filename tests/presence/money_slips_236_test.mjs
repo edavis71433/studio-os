@@ -188,14 +188,14 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   await quiet(() => ES.extraWorkApproved(STUDIO.id, EST));
   const line = notices((n) => n.period === `extradone:${EST}`)[0];
   ok('236: approved at $0: no invoice is made', db.tables.presence_invoices.length === 0);
-  ok('236: …and the studio’s line says so, never "a draft invoice is ready"', !!line && /approved it at \$0\.00, so there is nothing to bill and no invoice was made/.test(line.body) && !/draft invoice is ready/.test(line.body) && /A to-do is on the project/.test(line.body), JSON.stringify(line));
+  ok('236: …and the studio’s line says so, never that an invoice is written', !!line && /approved it at \$0\.00, so there is nothing to bill and no invoice was made/.test(line.body) && !/written but not sent yet/.test(line.body) && /A to-do is on the project/.test(line.body), JSON.stringify(line));
   seed({ estimates: [est({ line_items: [{ label: 'Gallery page', qty: 1, unit_cents: 45000 }], subtotal_cents: 45000 })] });
   await quiet(() => ES.extraWorkApproved(STUDIO.id, EST));
   const priced = notices((n) => n.period === `extradone:${EST}`)[0];
-  ok('236: approved at a price: the draft invoice is made and the line says so, as before', db.tables.presence_invoices.length === 1 && priced.body === 'They approved it. A to-do is on the project and a draft invoice is ready: press Send on it when the work is done.', JSON.stringify(priced));
+  ok('236: approved at a price: the invoice is made and the line says so, in the words every page uses (builder item 818)', db.tables.presence_invoices.length === 1 && priced.body === 'They approved it. A to-do is on the project. Its invoice is written but not sent yet: press Send on it when the work is done.', JSON.stringify(priced));
   ok('236: the words, each case', ES.extraWorkDoneWords(0, false, false) === 'They approved it at $0.00, so there is nothing to bill and no invoice was made. If it should be paid for, send them a priced estimate or an invoice.'
-    && ES.extraWorkDoneWords(45000, true, false) === 'They approved it. A draft invoice is ready: press Send on it when the work is done.'
-    && ES.extraWorkDoneWords(45000, false, true) === 'They approved it. A to-do is on the project. The draft invoice couldn’t be made just now: open the estimate on the deal and press Bill it as an invoice.');
+    && ES.extraWorkDoneWords(45000, true, false) === 'They approved it. Its invoice is written but not sent yet: press Send on it when the work is done.'
+    && ES.extraWorkDoneWords(45000, false, true) === 'They approved it. A to-do is on the project. Its invoice couldn’t be made just now: open the estimate on the deal and press Bill it as an invoice.');
 }
 
 // ═══ 236. the receipt and the thank-you page say what was paid ═══

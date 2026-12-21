@@ -35,11 +35,15 @@ const id = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).re
     site(4, { status: 'ready', last_published_at: null, uptime_fail_streak: 9 }),   // never published: never "down"
     site(5, { edition: 'monitor', status: 'ready', last_published_at: null }),
     site(6, { status: 'paused' }),
+    site(7, { edition: 'monitor', status: 'ready', last_published_at: null, uptime_fail_streak: 2 }),   // builder item 652: watched, and down
+    site(8, { edition: 'monitor', status: 'ready', last_published_at: null, uptime_fail_streak: 1 }),   // …one miss is not an outage
   ];
   const rows = buildPortfolio({ sites, links: sites.map((s) => ({ site_id: s.id, status: 'active', tags: [], owner_email: '', assigned: [], notes: '', onboarded_at: NOW })), clientNames: {},
     moments: [], evidence: [], opportunities: [], plans: [], drafts: [], connections: [], reviewReports: [], brandReports: [], lastChange: {}, nowIso: NOW });
-  eq('roster: each row says the state Sites says', rows.map((r) => r.state_words), ['Live', 'Offline', 'Not answering', 'Not live yet', 'Hosted elsewhere', 'Paused']);
-  eq('roster: and its key, for the pill’s colour', rows.map((r) => r.state), ['live', 'offline', 'down', 'not_live', 'elsewhere', 'paused']);
+  eq('roster: each row says the state Sites says', rows.map((r) => r.state_words), ['Live', 'Offline', 'Not answering', 'Not live yet', 'Hosted elsewhere', 'Paused', 'Not answering, hosted elsewhere', 'Hosted elsewhere']);
+  eq('roster: and its key, for the pill’s colour', rows.map((r) => r.state), ['live', 'offline', 'down', 'not_live', 'elsewhere', 'paused', 'elsewhere', 'elsewhere']);
+  // 652: the key stays 'elsewhere', so nothing offers to publish it, take it offline or draw it; `down` says the outage
+  eq('roster: only the watched site that missed two checks is marked down', rows.filter((r) => r.down).map((r) => r.site_id), [id(7)]);
 }
 
 // ── 2. a Published notice is old news once something newer exists (item 459) ──

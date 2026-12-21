@@ -8,7 +8,7 @@ import { installApp } from './helpers/app';
 // converted headers and the tab switches; this spec covers the rest the old text checks held:
 // a drafted proposal's Send and "+ Agreement" as Billing's one, the quiet record link in the
 // back bar, the Path bar's do-next staying quiet when the path repaints on Billing, the quiet
-// "Sign the agreement first", and a converted deal's quiet project link and Resend welcome
+// words before a signature, and a converted deal's quiet project link and Resend welcome
 // email (#resendInvite), which no spec pressed. Every write a test makes the page send is
 // answered by a route the test registered on purpose; any other write fails the test.
 
@@ -108,14 +108,17 @@ test.describe('the deal page’s one filled button', () => {
     expect(w.unplanned).toEqual([]);
   });
 
-  test('before a signature the convert card offers only a quiet, disabled Sign the agreement first', async ({ page }) => {
+  // builder item 818: it read "Convert to customer" over a button that couldn't be pressed, "Sign the agreement first"
+  test('before a signature the section says when Start building comes, with no button that can’t be pressed', async ({ page }) => {
     await installApp(page, { api: API(dealDetail({ stage: 'proposal' }, { proposals: [PROPOSAL('sent')] })) });
     const w = await guardWrites(page, []);
     await openBilling(page);
-    const wait = page.locator('#convWrap').getByRole('button', { name: 'Sign the agreement first' });
-    await expect(wait).toBeVisible();
-    await expect(wait).toBeDisabled();
-    await expect(wait).toHaveClass(/ghost/);
+    const sec = page.locator('#dpanel-billing .sec').filter({ has: page.getByRole('heading', { name: 'Start building', exact: true }) });
+    await expect(sec).toHaveCount(1);
+    await expect(sec.locator('#convWrap')).toContainText('signs the agreement, Start building is here');
+    await expect(sec.getByRole('button')).toHaveCount(0);
+    await expect(page.locator('#dpanel-billing')).not.toContainText('Convert to customer');
+    await expect(page.locator('#dpanel-billing')).not.toContainText('Sign the agreement first');
     await expect(page.locator('#convert')).toHaveCount(0);
     expect(w.unplanned).toEqual([]);
   });
@@ -144,7 +147,7 @@ test.describe('the deal page’s one filled button', () => {
     await installApp(page, { api: API(converted) });
     const w = await guardWrites(page, []);
     await openBilling(page);
-    await expect(page.locator('#dpanel-billing')).toContainText('They’re your customer, with their workspace. Converting emails nobody');
+    await expect(page.locator('#dpanel-billing')).toContainText('They’re your customer, with their workspace. Nobody was emailed unless you ticked the portal invite');
     await expect(page.locator('#resendInvite')).toHaveCount(0);
     expect(w.unplanned).toEqual([]);
   });

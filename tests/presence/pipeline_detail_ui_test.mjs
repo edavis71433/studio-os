@@ -57,7 +57,7 @@ for (const [label, needle] of [
   ['Agreement', '<h3>Agreement</h3>'],
   ['Invoice & deposit', '<h3>Invoice &amp; deposit</h3>'],
   ['Retainer', '<h3>Retainer</h3>'],
-  ['Convert to customer', '<h3>Convert to customer</h3>'],
+  ['Start building (it was Convert to customer; builder item 818)', '<h3>Start building</h3>'],
   ['Activity / timeline', '<h3>Activity</h3>'],
 ]) ok(`section preserved: ${label}`, pipe.includes(needle));
 

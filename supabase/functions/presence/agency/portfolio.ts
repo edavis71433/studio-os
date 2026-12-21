@@ -75,12 +75,12 @@ export function buildPortfolio(i: PortfolioInput) {
     // rule's (lib/site_live.ts), as on Sites: taken offline or not answering is never "Live"
     // builder item 615: a workspace only for their portal has no website to word
     const portalOnly = portalOnlyWorkspace(l, s, (conns.get(s.id) || []).length > 0);
-    const state = portalOnly ? { key: 'none' as const, words: NO_WEBSITE_WORDS } : siteState(s, { id: s.id, offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null });
+    const state: { key: string; words: string; down?: true } = portalOnly ? { key: 'none', words: NO_WEBSITE_WORDS } : siteState(s, { id: s.id, offline_at: s.offline_at ?? null, uptime_fail_streak: s.uptime_fail_streak ?? null });
     return {
       site_id: s.id,
       name: i.clientNames[s.id] || '(unnamed)',
       edition: s.edition, status: s.status,
-      state: state.key, state_words: state.words,
+      state: state.key, state_words: state.words, ...(state.down ? { down: true } : {}),   // builder item 652
       portal_only: portalOnly,   // builder item 615: not a website, so not on Sites
       archived: l?.status === 'archived',
       trashed: l?.status === 'trashed',   // item 154: in the Trash at the foot of Sites, and in no list

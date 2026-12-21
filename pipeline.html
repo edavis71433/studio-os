@@ -994,7 +994,7 @@ function wireStageNote(stage,repaint){
 // "Convert them") switch to the right tab before they act.
 const DTAB_KEYS=['overview','billing','activity'];
 let DTAB='overview';
-let WANT_CONVERT=false;    // sales review item 22: ?deal=X#convert opens Billing at "Convert to customer" (Home's Convert, the signed notice, a won row)
+let WANT_CONVERT=false;    // sales review item 22: ?deal=X#convert opens Billing at Start building (Home's Start building, the signed notice, a won row)
 let WANT_CONVERT_NEXT=false;   // a won-but-not-a-customer row was opened: land on Convert
 let WANT_SCHEDULE=false;   // crm.html's "Payment schedule" link (…?deal=X#schedule): open the builder once the deal renders
 let WANT_PROPOSAL=false;   // "+ Create → Send a proposal" (…?deal=X&compose=proposal): Billing, with a new proposal open — or the draft already there
@@ -1706,7 +1706,7 @@ function renderFirstDeal(host){
       <li><b>Add the deal.</b><span>Who it’s with and what it’s worth. An enquiry in your Inbox can start one too.</span><div class="fd-act"><button type="button" class="btn" id="fdNew">Add your first deal</button></div></li>
       <li><b>Send a proposal.</b><span>Pick from your services, set the price and send it from the deal.</span></li>
       <li><b>Get the agreement signed.</b><span>They sign online, and the deal moves to Won.</span></li>
-      <li><b>Make them a customer.</b><span>Converting opens their portal and starts their project.</span></li>
+      <li><b>Start building.</b><span>Their project starts, and you tick whether to make their website and invite them to their portal.</span></li>
     </ol></div>`;
   const fd=host.querySelector('#fdNew');if(fd)fd.addEventListener('click',openNewDeal);
 }
@@ -2995,13 +2995,13 @@ async function openDeal(id,opts){
           ${recRows?`<div class="lrows" style="margin-top:6px">${recRows}</div>`:''}
           <div class="row2" style="margin-top:8px"${d.stage==='lost'?' hidden':''}><button class="btn ghost" id="setupRecurring">Set up a recurring invoice</button></div><div id="recForm"></div>
         </div>`:''}
-        <div class="sec"><h3>Convert to customer</h3>
+        <div class="sec"><h3>Start building</h3>
           ${d.converted_client_id&&!customerSite(d)?`<div class="mut" id="convSaved">Saved as your customer. No website was made and nobody was emailed. Their page has Start building, for their website and their portal invite when you’re ready.</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" id="openProfile" href="/crm.html?client_id=${esc(encodeURIComponent(d.converted_client_id))}">Open their profile</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Give ${esc(c.email)} their sign-in and email them the link to their portal">Invite to their portal</button>`:''}</div>`:   // builder item 615: no site yet
-          d.converted_client_id?`<div class="mut">They’re your customer, with their workspace. Converting emails nobody: their page says whether they’re in their portal${c&&c.email?', and Send the portal invite emails '+esc(c.email)+' their sign-in link':''}.</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" href="/sharing.html${customerSite(d)?'?client='+esc(encodeURIComponent(customerSite(d))):''}">Manage their access →</a><a class="btn ghost" href="/crm.html?client_id=${esc(encodeURIComponent(d.converted_client_id))}">Open their page</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Give ${esc(c.email)} their sign-in and email them the link to their portal">Send the portal invite</button>`:''}</div>`:
+          d.converted_client_id?`<div class="mut">They’re your customer, with their workspace. Nobody was emailed unless you ticked the portal invite: their page says whether they’re in their portal${c&&c.email?', and Send the portal invite emails '+esc(c.email)+' their sign-in link':''}.</div><div class="row2" style="margin-top:8px">${d.created_project_id?`<a class="btn ghost" href="/projects.html?project=${esc(d.created_project_id)}${scope()?'&client='+scope():''}">Open their project →</a>`:''}<a class="btn ghost" href="/sharing.html${customerSite(d)?'?client='+esc(encodeURIComponent(customerSite(d))):''}">Manage their access →</a><a class="btn ghost" href="/crm.html?client_id=${esc(encodeURIComponent(d.converted_client_id))}">Open their page</a>${c&&c.email?`<button class="btn ghost" id="resendInvite" title="Give ${esc(c.email)} their sign-in and email them the link to their portal">Send the portal invite</button>`:''}</div>`:
             canConvert?`<div id="convWrap"><button class="btn" id="convert">Start building</button><div class="mut" style="margin-top:8px">${convExplain}</div></div>`:
-            (draftContract&&conHeld(draftContract))?`<div class="mut">${conHeld(draftContract)==='choose_first'?`They choose first. Once they accept, you draft the agreement from their choice, and once it’s signed you can add ${whoName} as your customer.`:`Your agreement was written before they chose, so make it again from their choice under Agreement, then send it. Once it’s signed you can add ${whoName} as your customer.`}</div>`:   // sales item 269
-            draftContract?`<div class="mut">Your agreement is drafted but hasn’t been sent yet — ${whoName} can’t sign until it goes out. Send it for signature first; once it’s signed you can add them as your customer.</div><div class="row2" style="margin-top:8px"><button class="btn ghost" data-send-contract="${draftContract.id}">Send the agreement for signature →</button></div>`:
-            `<div id="convWrap"><button class="btn ghost" disabled>Sign the agreement first</button></div>`}
+            (draftContract&&conHeld(draftContract))?`<div class="mut">${conHeld(draftContract)==='choose_first'?`They choose first. Once they accept, you draft the agreement from their choice, and once it’s signed you can start building for ${whoName}.`:`Your agreement was written before they chose, so make it again from their choice under Agreement, then send it. Once it’s signed you can start building for ${whoName}.`}</div>`:   // sales item 269
+            draftContract?`<div class="mut">Your agreement is drafted but hasn’t been sent yet — ${whoName} can’t sign until it goes out. Send it for signature first; once it’s signed you can start building.</div><div class="row2" style="margin-top:8px"><button class="btn ghost" data-send-contract="${draftContract.id}">Send the agreement for signature →</button></div>`:
+            `<div class="mut" id="convWrap">Once ${whoName} signs the agreement, Start building is here: their project, and their website and portal invite if you tick them.</div>`}
         </div>
         </div>
         ${dpanel('activity')}
@@ -3041,7 +3041,7 @@ async function openDeal(id,opts){
     // the current step (the guidance toggle) and the ONE legal BOARD_NEXT
     // back-target can be pressed; everything else is tabindex="-1" + aria-disabled). Forward advances via the
     // EXISTING stage POST; won stays convert-only — at contract+signed the side
-    // button just points at the existing "Convert to customer" section below. ──
+    // button just points at the existing Start building section below (builder item 818: one name for it). ──
     const pathMove=async(to,btn)=>{if(!to)return;if(btn)btn.disabled=true;try{await api('/sales/deals/'+id+'/stage','POST',{to});PENDING_BACK='';toast('Moved to '+stageLabel(to));openDeal(id);load();}catch(e){toast(nice(e),true);if(btn)btn.disabled=false;renderDrawerPath();}};
     // round ten (builder item 807, sales item 369): the deal's one next step, the same card as the client's page
     // (lib/next_step.ts on the deal read); its button does the job there, where the job's home is
@@ -3069,12 +3069,12 @@ async function openDeal(id,opts){
       // data-primary-for: the Path bar sits above the tabs, so its do-next is
       // filled on Overview only — Billing and Activity have their own one
       // (applyTabPrimaries, run by showDealTab and after every path repaint).
-      if(stage==='won'&&!d.converted_client_id)side=`<button type="button" data-primary-for="overview" class="btn" id="pathConvert">Convert to customer ↓</button>`;
+      if(stage==='won'&&!d.converted_client_id)side=`<button type="button" data-primary-for="overview" class="btn" id="pathConvert">Start building ↓</button>`;
       else if(stage==='won')side=`<span class="terminal-chip won">Won ✓</span>`;
       else if(stage==='lost')side=`<span class="terminal-chip lost">Not a fit</span>`;
-      else if(stage==='contract'&&signedNow)side=`<button type="button" data-primary-for="overview" class="btn" id="pathConvert">Convert to customer ↓</button>`;
+      else if(stage==='contract'&&signedNow)side=`<button type="button" data-primary-for="overview" class="btn" id="pathConvert">Start building ↓</button>`;
       else if(fwdOk)side=`<button type="button"${NJ?'':' data-primary-for="overview"'} class="${NJ?'btn ghost':'btn'}" id="markComplete">Mark stage complete</button>`;   // round ten: the next step card wears the filled button
-      else side=`<span class="mut" style="font-size:13px">Get the agreement signed to convert</span>`;
+      else side=`<span class="mut" style="font-size:13px">Once they sign, you can start building</span>`;
       host.innerHTML=`<div class="pathrow"><div class="path" role="group" aria-label="Deal stages">${steps}</div><div class="path-side">${side}</div></div>
         ${PENDING_BACK?`<div class="path-confirm">Move this deal back to <b>${esc(stageLabel(PENDING_BACK))}</b>?<button type="button" class="btn" id="backGo">Move back</button><button type="button" class="btn ghost" id="backNo">Cancel</button></div>`:''}
         ${NJ?nextCardHtml(NJ):(GUIDE_OPEN?stageNoteHtml(stage,fact):'')}`;
@@ -3633,7 +3633,7 @@ async function openDeal(id,opts){
       try{
         const r=await api('/sales/deals/'+id+'/invoice','POST',body);
         const label=body.purpose==='deposit'?'Deposit request':'Invoice';
-        if(r.saved){toast(label+' saved as a draft, not sent. Press Send on it when you’re ready.');openDeal(id);return;}   // sales item 278: Save without sending
+        if(r.saved){toast(label+' saved, not sent yet. Press Send on it when you’re ready.');openDeal(id);return;}   // sales item 278: Save without sending
         if(r.warning==='link_failed'){toast(r.message||label+' saved, but the payment link didn’t generate — tap Send again.',true);openDeal(id);return;}
         toast(r.double_tap?label+' already sent a moment ago'+(r.url?' — link copied':''):r.emailed?((r.reused?label+' re-sent ('+money(r.amount_cents)+')':label+' sent')+' — emailed to the client')
           :(NO_EMAIL&&r.url?noEmailWhy(label,'payment link')
@@ -3727,8 +3727,11 @@ async function openDeal(id,opts){
     const setupPlanBtn=$('setupPlan'); if(setupPlanBtn) setupPlanBtn.onclick=()=>{
       const host=$('invForm');
       const acceptedProp=(data.proposals||[]).find(p=>p.status==='accepted');
-      const totalCents=(acceptedProp&&propTotals(acceptedProp.line_items).total)||d.expected_value_cents||0;
-      if(!totalCents){host.innerHTML='<div class="mut" style="margin-top:8px">Set the deal value (in Details) or accept a proposal first — a plan needs a total to split.</div>';return;}
+      // sales item 326: the total is the owner's to change. It is filled with the price they accepted, else the deal's
+      // value; a plan always split that, so one for part of the work couldn't be set up from here
+      const agreedCents=(acceptedProp&&propTotals(acceptedProp.line_items).total)||0, startCents=agreedCents||Number(d.expected_value_cents)||0;
+      let totalCents=startCents;
+      const totalWhy=()=>!startCents?'':totalCents===startCents?(agreedCents?'From the proposal they accepted.':'From the deal’s value.'):(agreedCents?'They accepted ':'The deal’s value is ')+money(startCents)+'.';
       const addDays=(iso,days)=>{const p=iso.split('-').map(Number);const t=Date.UTC(p[0],p[1]-1,p[2])+days*86400000;const x=new Date(t);const z=n=>String(n).padStart(2,'0');return x.getUTCFullYear()+'-'+z(x.getUTCMonth()+1)+'-'+z(x.getUTCDate());};
       const computeStages=(spec)=>{
         if(spec.mode==='installments'){const n=spec.count;const per=Math.floor(totalCents/n);const out=[];for(let i=0;i<n;i++){const last=i===n-1;out.push({label:'Payment '+(i+1)+' of '+n,amount_cents:last?totalCents-per*(n-1):per,due_date:spec.first_due?addDays(spec.first_due,(spec.every||0)*i):null,purpose:'service'});}return out;}
@@ -3736,21 +3739,22 @@ async function openDeal(id,opts){
         return [{label:'Deposit',amount_cents:dep,due_date:spec.deposit_due||null,purpose:'deposit'},{label:'Balance',amount_cents:totalCents-dep,due_date:spec.balance_due||null,purpose:'service'}];
       };
       host.innerHTML='<div style="margin-top:8px">'
+        +'<label class="mut" for="pl-total" style="display:block">Total to schedule ($)</label><div class="row2" style="margin-bottom:8px"><input type="number" inputmode="decimal" id="pl-total" step="0.01" min="0.5" value="'+(startCents?(startCents%100?(startCents/100).toFixed(2):startCents/100):'')+'" style="max-width:140px" aria-describedby="pl-total-why"><span class="mut" id="pl-total-why">'+esc(totalWhy())+'</span></div>'
         +'<div class="row2"><label><input type="radio" name="plkind" value="db" checked> Deposit + balance</label><label><input type="radio" name="plkind" value="inst"> Installments</label></div>'
         +'<div id="pl-db" style="margin-top:8px"><label class="mut">Deposit</label><div class="row2"><input type="number" id="pl-depval" step="0.01" min="0" value="50" style="max-width:120px"><select id="pl-depunit"><option value="percent">% of total</option><option value="amount">$ amount</option></select></div><label class="mut" style="display:block;margin-top:8px">Balance due (optional)</label><input type="date" id="pl-baldue"></div>'
         +'<div id="pl-inst" style="margin-top:8px;display:none"><label class="mut">Number of payments</label><br><input type="number" id="pl-count" min="2" max="12" value="3" style="max-width:90px"><label class="mut" style="display:block;margin-top:8px">First payment due</label><input type="date" id="pl-firstdue"><label class="mut" style="display:block;margin-top:8px">Then every (days)</label><br><input type="number" id="pl-every" min="0" value="30" style="max-width:90px"></div>'
-        +'<div class="mut" style="margin-top:8px">Total to schedule: <strong>'+money(totalCents)+'</strong></div>'
         +'<div id="pl-preview" style="margin-top:8px"></div>'
         +'<label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pl-auto"> Send each later payment by itself, 3 days before its date</label>'   // sales item 238
         +'<label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pl-first" checked> Email the first payment now, with its pay link</label>'   // sales item 322: or keep it to send later
         +'<div class="row2" style="margin-top:8px"><button type="button" class="btn" id="pl-create">Create the plan</button></div></div>';
       const gatherSpec=()=>{const kind=host.querySelector('input[name=plkind]:checked').value;if(kind==='inst')return {mode:'installments',count:Math.max(2,Math.min(12,parseInt($('pl-count').value||'0',10)||0)),first_due:$('pl-firstdue').value||null,every:parseInt($('pl-every').value||'0',10)||0};return {mode:'db',deposit_type:$('pl-depunit').value,deposit_value:parseFloat($('pl-depval').value||'0')||0,deposit_due:null,balance_due:$('pl-baldue').value||null};};
-      const doPreview=()=>{let stages;try{stages=computeStages(gatherSpec());}catch(_){stages=[];}const sum=stages.reduce((a,b)=>a+(b.amount_cents||0),0);const okSum=sum===totalCents;const rowsH=stages.map(s=>'<div class="row2"><span class="mut">'+esc(s.label)+(s.due_date?' · due '+esc(s.due_date):' · due now')+'</span><span>'+money(s.amount_cents)+'</span></div>').join('');$('pl-preview').innerHTML=rowsH+'<div class="row2" style="border-top:1px solid var(--line,#ddd);margin-top:4px;padding-top:4px"><span class="mut">Running total</span><span style="font-weight:700;color:'+(okSum?'inherit':'var(--bad,#a3423a)')+'">'+money(sum)+' / '+money(totalCents)+'</span></div>';return stages;};
+      const doPreview=()=>{if(!(totalCents>=50)){$('pl-preview').innerHTML='<div class="mut">Type the total to split.</div>';return[];}let stages;try{stages=computeStages(gatherSpec());}catch(_){stages=[];}const sum=stages.reduce((a,b)=>a+(b.amount_cents||0),0);const okSum=sum===totalCents;const rowsH=stages.map(s=>'<div class="row2"><span class="mut">'+esc(s.label)+(s.due_date?' · due '+esc(s.due_date):' · due now')+'</span><span>'+money(s.amount_cents)+'</span></div>').join('');$('pl-preview').innerHTML=rowsH+'<div class="row2" style="border-top:1px solid var(--line,#ddd);margin-top:4px;padding-top:4px"><span class="mut">Running total</span><span style="font-weight:700;color:'+(okSum?'inherit':'var(--bad,#a3423a)')+'">'+money(sum)+' / '+money(totalCents)+'</span></div>';return stages;};
       const toggle=()=>{const inst=host.querySelector('input[name=plkind]:checked').value==='inst';$('pl-db').style.display=inst?'none':'';$('pl-inst').style.display=inst?'':'none';doPreview();};
       host.querySelectorAll('input[name=plkind]').forEach(r=>r.onchange=toggle);
       ['pl-depval','pl-depunit','pl-baldue','pl-count','pl-firstdue','pl-every'].forEach(idn=>{const el=$(idn);if(el)el.oninput=doPreview;});
+      $('pl-total').oninput=()=>{totalCents=Math.round((parseFloat($('pl-total').value)||0)*100);$('pl-total-why').textContent=totalWhy();doPreview();};
       doPreview();
-      $('pl-create').onclick=async()=>{const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked),send_first:!($('pl-first')&&!$('pl-first').checked)});toast('Payment plan created'+(($('pl-first')&&!$('pl-first').checked)?' — nothing was sent; send the first payment when you’re ready':(r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
+      $('pl-create').onclick=async()=>{if(!(totalCents>=50)){toast('Type the total first.',true);$('pl-total').focus();return;}const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked),send_first:!($('pl-first')&&!$('pl-first').checked)});toast('Payment plan created'+(($('pl-first')&&!$('pl-first').checked)?' — nothing was sent; send the first payment when you’re ready':(r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
     };
     // the record's "Payment schedule" link lands on #schedule (studio audit change 12): open the builder straight away, once
     if(WANT_SCHEDULE){WANT_SCHEDULE=false;if(setupPlanBtn)setupPlanBtn.click();}   // the replaceState above already dropped the hash

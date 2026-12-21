@@ -327,7 +327,9 @@ function pathStep(f: NextFacts): NextStep | null {
   if (f.awaiting_reply && (stage === 'lead' || !stage)) {
     return make('enquiry', 'todo', 'reply', 'They wrote to you. Reply.', 'A quick answer the same day wins most work.', { label: 'Reply', act: 'reply' }, ['You reply: the next step is the proposal, started from what they asked for.'], 'lead', f);
   }
-  return make('proposal', 'todo', 'write', 'Write the proposal.', 'Start it from what they asked for. They can read it and accept it online.', { label: 'Write the proposal', act: 'write_proposal' }, ['You send it: they get a link to read it and accept it.', 'They accept: the agreement is written from it for you to check.'], stage === 'qualified' ? 'qualified' : 'lead', f);
+  // builder item 818: the tips are for writing it (what's in, the budget, send it while it's fresh). A deal still at New
+  // lead showed the New lead ones, "Reply the same day", under a step with nothing to reply to
+  return make('proposal', 'todo', 'write', 'Write the proposal.', 'Start it from what they asked for. They can read it and accept it online.', { label: 'Write the proposal', act: 'write_proposal' }, ['You send it: they get a link to read it and accept it.', 'They accept: the agreement is written from it for you to check.'], 'qualified', f);
 }
 
 /** After the sale: building, going live, looking after. */

@@ -6,6 +6,8 @@
 import { svc } from '../lib/db.ts';
 import { momentize, DISMISSAL_TTL_DAYS } from './rules.ts';
 import type { RecRow, MomentContext, EvidenceFact } from './rules.ts';
+import { overOnceLive } from './contract.ts';
+import { publishedOnce } from '../lib/site_live.ts';
 import type { SiteRow } from '../lib/site.ts';
 
 export interface MomentsSummary {
@@ -53,7 +55,7 @@ export async function runMoments(site: SiteRow): Promise<MomentsSummary> {
     if (!rb) return { ok: false, batch_id: null, recommendation_batch_id: null, active: 0, suppressed: 0, deferred: [], untranslated_rules: [], ms: Date.now() - t0, error: 'no_recommendation_batch' };
 
     const rQ = await svc(`presence_recommendations?site_id=eq.${site.id}&batch_id=eq.${rb}&select=recommendation_hash,rule,priority,audience,status,value_dimensions,timing,expires_at,affected_resources&limit=200`);
-    const recs: RecRow[] = await withEvidence(rQ.json ?? []);
+    const recs: RecRow[] = await withEvidence((rQ.json ?? []).filter((x: { rule?: unknown }) => !overOnceLive(x, publishedOnce(site))));   // builder item 590: advice from before it went live
 
     // 2. memory: prior first_seen per key + the freshest dismissal per key (within TTL window)
     const prevQ = await svc(`presence_moments?site_id=eq.${site.id}&select=moment_key,moment_hash,importance,first_seen_at,status,dismissed_at,created_at&order=created_at.desc&limit=300`);

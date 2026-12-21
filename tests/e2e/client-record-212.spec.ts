@@ -157,16 +157,16 @@ test.describe('the record page (crm.html)', () => {
     await fwd.click();
     await expect(page.locator('.dds-toast')).toContainText('Moved to Agreement out.');
     expect(body).toEqual({ to: 'contract' });
-    await expect(page.locator('#pathwrap')).toContainText('Get the agreement signed to convert');   // the agreement isn't signed, so no further move
+    await expect(page.locator('#pathwrap')).toContainText('Once they sign, you can start building');   // the agreement isn't signed, so no further move
     expect(writes).toEqual([`POST /sales/deals/${DEAL}/stage`]);
   });
 
-  test('once they have signed, the Path offers Convert as a link into the pipeline; a won deal offers nothing', async ({ page }) => {
+  test('once they have signed, the Path offers Start building as a link into the pipeline; a won deal offers nothing', async ({ page }) => {
     const writes = watchWrites(page);
     const signed = { id: 'k-1', title: 'Service agreement', status: 'signed', signer_name: 'Ivy Chen', signed_at: '2026-11-01T12:00:00Z' };
     await installApp(page, { api: API({ [`/sales/deals/${DEAL}`]: dealRead({ deal: { ...DEAL_ROW, stage: 'contract' }, contracts: [signed] }) }) });
     await page.goto(`/crm.html?client=${CLIENT}`);
-    await expect(page.locator('#pathwrap').getByRole('link', { name: 'Convert to customer →' })).toHaveAttribute('href', `/pipeline.html?deal=${DEAL}&client=`);
+    await expect(page.locator('#pathwrap').getByRole('link', { name: 'Start building →' })).toHaveAttribute('href', `/pipeline.html?deal=${DEAL}&client=`);
     await expect(page.locator('#markComplete')).toHaveCount(0);
     await expect(page.locator('#pathwrap .sn-fact')).toHaveText('They’ve signed. Start building: their project, and what else you tick.');   // round ten (builder item 808): Convert is Start building
     await installApp(page, { api: API({ [`/sales/deals/${DEAL}`]: dealRead({ deal: { ...DEAL_ROW, stage: 'won', converted_client_id: 'cl-1' }, contracts: [signed] }) }) });

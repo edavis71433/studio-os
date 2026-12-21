@@ -45,6 +45,7 @@ import { DOWN_THRESHOLD } from '../monitor/heartbeat.ts';
 import { siteState, publishedOnce } from '../lib/site_live.ts';
 import type { SiteExtra, StateKey } from '../lib/site_live.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { normalizeDomainNotes, saveDomainNotes, type DomainNotes } from '../lib/domain_notes.ts';
 import { siteOrigin, hostedName, SITE_COLS } from '../lib/site.ts';
 import { readRecordedAddress, forgetRecordedAddress, moveRecordedAddress, recordedHost, recordedHostsFor } from '../lib/portal_address.ts';   // builder item 790
 import type { SiteRow } from '../lib/site.ts';
@@ -302,7 +303,7 @@ export function buildSites(i: SitesInput) {
     const hosted = p.edition !== 'monitor';
     return {
       site_id: p.site_id, name: p.name, edition: p.edition,
-      state: state.key, state_words: state.words,
+      state: state.key, state_words: state.words, ...(state.down ? { down: true } : {}),   // builder item 652
       // the address visitors use: their own domain, else the built-in one (never for a watch plan's site we don't host)
       address: hosted ? siteOrigin({ id: p.site_id, custom_domain: p.domain, netlify_site_id: x?.netlify_site_id }) : (p.domain ? `https://${p.domain}` : ''),
       domain: p.domain, domain_registrar: p.domain_registrar, domain_expires_at: p.domain_expires_at,
@@ -581,21 +582,9 @@ const DOMAIN_COLS = `${EXTRA_COLS},domain_lookup_status,cert_expires_at,cert_pen
 
 // ── one domain's side panel (item 162) ──
 export const CHECK_NOW_GAP_MS = 60_000;   // "Check now" at most once a minute per domain
-export interface DomainNotes { account: string; renews: 'yes' | 'no' | 'unknown'; renews_confirmed_at: string | null; note: string; updated_by?: string | null; updated_at?: string | null }
-/** Pure: the studio's notes on a domain, cleaned (review domains finding 10): whose account it
- *  is in, whether it renews by itself (and when that was confirmed), and a free note. */
-export function normalizeDomainNotes(raw: unknown): DomainNotes {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const renews = r.renews === 'yes' || r.renews === 'no' ? r.renews : 'unknown';
-  const conf = typeof r.renews_confirmed_at === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.renews_confirmed_at) ? r.renews_confirmed_at : null;
-  return {
-    account: typeof r.account === 'string' ? r.account.trim().slice(0, 120) : '',
-    renews, renews_confirmed_at: renews === 'unknown' ? null : conf,
-    note: typeof r.note === 'string' ? r.note.trim().slice(0, 600) : '',
-    updated_by: typeof r.updated_by === 'string' ? r.updated_by : null,
-    updated_at: typeof r.updated_at === 'string' ? r.updated_at : null,
-  };
-}
+// the notes themselves are lib/domain_notes.ts (builder item 822): a domain bought or moved here saves them too
+export { normalizeDomainNotes };
+export type { DomainNotes };
 /** Builder item 649: what the daily watch keeps about a watched site's address, taken off with it
  *  when the address changes or goes. domain_registrar is never null, migration 0060, so it goes back to empty. */
 const OLD_ADDRESS_FACTS = { domain_checked_at: null, domain_lookup_status: null, domain_registered_name: null, domain_registrar: '', domain_expires_at: null,
@@ -1029,7 +1018,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
         // item 174: only the fields sent change (the list's "renews by itself" switch sends one),
         // merged compare-and-swap so two people saving at once both land
         const sent = Object.fromEntries(Object.entries(b as Record<string, unknown>).filter(([k]) => ['account', 'renews', 'renews_confirmed_at', 'note'].includes(k)));
-        const next = await updateReservedJson(siteId, RESERVED_NAMES.domainNotes, (cur) => ({ ...normalizeDomainNotes({ ...normalizeDomainNotes(cur), ...sent }), updated_by: member.email || null, updated_at: now }), member.email || 'studio');
+        const next = await saveDomainNotes(siteId, sent, member.email || null, now, member.email || 'studio');
         if (!next) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
         return json({ data: next }, 200, cors);
       }

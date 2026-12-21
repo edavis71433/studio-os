@@ -30,7 +30,7 @@ import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: t
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
-import { invoiceNotSent } from '../lib/money_state.ts';   // builder 812: the one rule for an invoice nobody sent yet
+import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // builder 812: the one rule for an invoice nobody sent yet; 818: and its one sentence
 import { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate, ymdOf } from './needs_dates.ts';
 
 // Builder item 358: why a publish failed, in plain words, by the stage it stopped at. The host's
@@ -98,7 +98,7 @@ export interface NeedsInput {
     cert_blocked_by?: string | null; forward_checks?: unknown }>;
   /** builder 812: the studio's open invoices that never went out (no link, no first-sent day), each with
    *  its customer when the invoice or its deal names one; routes.ts reads them, this decides */
-  unsent?: Array<{ id: string; title?: string | null; amount_cents?: number | null; deal_id?: string | null; created_at?: string | null; status?: string | null;
+  unsent?: Array<{ id: string; title?: string | null; amount_cents?: number | null; due_date?: string | null; deal_id?: string | null; created_at?: string | null; status?: string | null;
     stripe_url?: string | null; first_sent_at?: string | null; link_gen?: number | null; processing_since?: string | null; payment_for?: string | null;
     recurring_id?: string | null; send_on_due?: boolean | null; customer_client_id?: string | null; customer_site_id?: string | null; deal?: string | null; contact_name?: string | null }>;
   /** builder 806: My to-dos (lib/my_tasks.ts, the same rows To-dos lists), each with its customer when known */
@@ -311,7 +311,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const siteId = siteFor(v.customer_site_id, v.customer_client_id);
     push({ key: `unsent:${v.id}`, kind: 'unsent', site_id: siteId, client_id: v.customer_client_id || (siteId ? clientOfSite.get(siteId) || null : null),
       name: nameOf(siteId, v.customer_client_id, String(v.contact_name || v.deal || '').trim() || 'A customer'),
-      what: `send your invoice: ${money(v.amount_cents)}, written but not sent yet`,
+      what: notSentWords({ amount: money(v.amount_cents), due: v.due_date ? shortDate(v.due_date) : null }),   // builder 818: with its due day, as the Inbox says it
       when: v.created_at ? `Written ${shortDate(v.created_at)}` : '',
       verb: 'Send', href: v.deal_id ? `/crm.html?deal=${encodeURIComponent(String(v.deal_id))}&tab=billing` : '/invoices.html',
       at: v.created_at || null, since: v.created_at || null });
@@ -411,7 +411,8 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const words = asks ? askWords(asks, approvedNew, i.approvalTitles || {}) : '';
     const pid = String(m.project_id || '');
     push({ key: `message:${tk}`, kind: 'message', site_id: siteId, client_id: m.client_id || null,
-      name: String(m.client || '').trim() || nameOf(siteId, m.client_id || null, String(m.project || '').trim() || 'A customer'),
+      // sales item 285: the name every page gives them, the business first; the conversation's own is the stored one, often the person
+      name: nameOf(siteId, m.client_id || null, String(m.client || m.project || '').trim() || 'A customer'),
       what: words || (Number(m.count || 0) > 1 && !asks ? `${Number(m.count)} messages are waiting for your reply` : 'is waiting for your reply'),
       when: ago((replyWaits ? asks?.newest : approvedNew[0]?.at) || m.created_at, today).replace(/^\w/, (c) => c.toUpperCase()),
       verb: replyWaits ? 'Reply' : 'Open',
@@ -493,15 +494,15 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (kind === 'deal_signed' && (m = /^(signed|accepted):(.+)$/.exec(p))) {
       const signed = m[1] === 'signed'; const dealId = m[2];
       if (nextDeals.has(dealId.toLowerCase())) continue;   // round ten: its next job is the row
-      const title = head.replace(/^Agreement signed — ready to convert\s*/, '').replace(/^Proposal accepted —\s*/, '').trim() || 'A deal';
+      const title = head.replace(/^Agreement signed — ready to (?:convert|start building)\s*/, '').replace(/^Proposal accepted —\s*/, '').trim() || 'A deal';
       // sales item 370 (round ten, with money-r10): a proposal accepted with a monthly or yearly plan says so, as the
       // notice's own words do ("Set up the retainer from the deal"); it read "send the agreement", and the retainer
       // was asked for nowhere
       const plan = !signed && /set up the retainer/i.test(String(n.body || '')) ? (/(\$[\d,]+(?:\.\d{1,2})?) a (month|year)/.exec(String(n.body || '')) || [''])[0] || 'a' : '';
       push(row({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null,
-        what: signed ? 'signed the agreement — make them a customer' : plan ? `chose ${plan === 'a' ? 'a plan' : `a ${plan} plan`}: set up the retainer and send the agreement` : 'accepted your proposal — send the agreement',
-        verb: signed ? 'Convert' : 'Open deal',
-        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: Convert lands on the Convert step
+        what: signed ? 'signed the agreement — start building' : plan ? `chose ${plan === 'a' ? 'a plan' : `a ${plan} plan`}: set up the retainer and send the agreement` : 'accepted your proposal — send the agreement',
+        verb: signed ? 'Start building' : 'Open deal',   // builder item 818: the one name for it (it read Convert)
+        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: it lands on the deal's Start building
     } else if (kind === 'deal_signed' && (m = /^estimate:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(p))) {
       // item 47: the client approved an estimate — turn it into a proposal or an invoice
       push(row({ key: `deal:estimate:${m[2]}`, kind: 'deal', site_id: null, client_id: null,

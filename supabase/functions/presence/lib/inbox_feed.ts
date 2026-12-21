@@ -37,6 +37,8 @@
  *  is only ever the throttle key, exactly as described above. This set stays as
  *  the belt-and-braces guard for rows raised before that change. */
 import { UUID_RE } from './uuid.ts';
+import { notSentWords } from './money_state.ts';   // builder item 818
+import { shortDate } from '../agency/needs_dates.ts';
 export const CLIENT_ACTIVITY_NOTICE_KINDS: ReadonlySet<string> = new Set([
   'client_message', 'client_upload', 'client_request', 'client_approval',
 ]);
@@ -142,6 +144,7 @@ export const UPDATE_NOTICE_KINDS: ReadonlySet<string> = new Set([
   'invoice_upcoming',   // item 47: "Goes out Dec 1: …" — a recurring invoice sends itself in three days
   'site_published', 'traffic_spike',   // builder list item 47: a publish finished; a busy day of visitors (per site, the studio bell names the site)
   'auto_reply_ceiling',   // builder list item 391: the day's automatic replies are used up (a report: the enquiries still land)
+  'search_setup',   // builder item 590: a tip about Google's reports; Home never counted it as needing anyone, and a site's own bell did
 ]);
 /** Money kinds — the ones a studio can least afford to scroll past. */
 export const MONEY_NOTICE_KINDS: ReadonlySet<string> = new Set([
@@ -192,6 +195,18 @@ export interface BellInput {
 export function freshEnquiries(newEnquiries: number, notices: Array<{ kind?: unknown }>): number {
   const spokenFor = (notices || []).filter((n) => n && n.kind === 'lead_followup').length;
   return Math.max(0, (newEnquiries || 0) - spokenFor);
+}
+
+/** Builder item 590: the bell's line for the new enquiries no reminder speaks for yet (rows newest first). It said
+ *  "Someone reached out through your website" beside a booking line that names the person. One is named and its line
+ *  opens that enquiry; more are counted, the newest two named. `spoken` holds the ids a reminder names. Pure. */
+export function newEnquiryLine(rows: Array<{ id?: unknown; name?: unknown; email?: unknown; phone?: unknown }>, spoken: ReadonlySet<string>, count: number): { headline: string; body: string; id: string | null } | null {
+  if (!(count > 0)) return null;
+  const fresh = (rows || []).filter((r) => r && !spoken.has(String(r.id ?? '').toLowerCase()));
+  const who = fresh.map((r) => [r.name, r.email, r.phone].map((x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)).find(Boolean) || '').filter(Boolean);
+  if (count === 1) return { headline: who[0] ? `New enquiry from ${who[0]}` : 'A new enquiry came in', body: 'They wrote through your website and are waiting to hear back.', id: String(fresh[0]?.id ?? '') || null };
+  const named = who.slice(0, 2), more = count - named.length;
+  return { headline: `${count} new enquiries came in`, body: `${named.length ? `From ${more > 0 ? `${named.join(', ')} and ${more} more` : named.join(' and ')}. ` : ''}They’re waiting to hear back.`, id: null };
 }
 
 /** The ONE "needs you" number behind the shell bell badge (studio surfaces).
@@ -362,6 +377,19 @@ export const INVOICE_REMINDER_PREFIX = 'invremind:';
  *  `invremind:<id>` and the Oct 2026 three-leg `invremind:<id>:<slot>` alike. */
 export function invoiceIdOfPeriod(period: string): string {
   return String(period || '').slice(INVOICE_REMINDER_PREFIX.length).split(':')[0];
+}
+/** Builder item 818: a notice's headline as the pages show it. The one about an invoice nobody sent is the sentence
+ *  Home and Plan my week use (money_state.ts notSentWords). A row raised before that said "Part 2 is due Friday.
+ *  Send it?" in words of its own, and its day went stale; its title, amount and date are all on the row, so it
+ *  reads as the rest do. The same for a signed agreement's "ready to convert": the step is Start building. Every
+ *  other notice keeps its own words. Pure. */
+export function noticeHeadline(n: { period?: unknown; headline?: unknown; body?: unknown } | null | undefined): string {
+  const own = String(n?.headline ?? '').replace(/^Agreement signed — ready to convert /, 'Agreement signed — ready to start building ');
+  const due = /^invremind:[^:]+:draft:(\d{4}-\d{2}-\d{2})$/.exec(String(n?.period ?? ''));
+  const was = due && own.endsWith(' Send it?') ? /^(.+) \((\$[\d,]+(?:\.\d{2})?)\) was never sent/.exec(String(n?.body ?? '')) : null;
+  if (!due || !was) return own;
+  const words = notSentWords({ amount: was[2].replace(/\.00$/, ''), name: /^(an )?invoice$/i.test(was[1]) ? null : was[1], due: shortDate(due[1]) });
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 /** The invoice ids that the reminder notices in `rows` point at (UUIDs only). */
 export function invoiceReminderIds(rows: Array<{ kind?: unknown; period?: unknown }>): string[] {

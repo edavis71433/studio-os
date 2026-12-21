@@ -66,6 +66,8 @@ const world = () => ({
   presence_entitlements: [CLIENT_S, CLIENT_O, CUST].map((client_id) => ({ client_id, product: 'presence', plan: 'presence', status: 'active' })),
   memberships: [], contacts: [], presence_site_members: [],
   presence_agencies: [{ id: AG_S, name: 'Bright Studio', status: 'active', seat_limit: 5, client_limit: 50, plan: 'agency', branding: {} }, { id: AG_O, name: 'Other Studio', status: 'active', seat_limit: 5, client_limit: 50, plan: 'agency', branding: {} }],
+  // the customers' websites are on their studio's list, which is what opens one by its address (sales item 324)
+  presence_agency_clients: [{ site_id: SITE_CUST, agency_id: AG_S, status: 'active' }, { site_id: SITE_OC, agency_id: AG_O, status: 'active' }],
   presence_agency_members: [
     { id: rid('6', 1), agency_id: AG_S, user_id: U_S, email: 'owner@studio.example', role: 'owner', status: 'active' },
     { id: rid('6', 2), agency_id: AG_O, user_id: U_O, email: 'owner@other-studio.example', role: 'owner', status: 'active' },
@@ -153,6 +155,37 @@ const readsOn = (from, siteId) => db.log.slice(from).filter((c) => c.url.include
 const sameId = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ═══ 1. the resolver: any key opens the same record ═══
+// …and sales item 324: a customer whose website is in the Trash, or who was deleted. "Open record" went to the trashed
+// site and read "You don't have access to that client", even from the customer's own address: the record named the site
+// as its address, and the page goes to that.
+{
+  const trash = (over = {}) => { const w = world(); w.presence_agency_clients = [{ site_id: SITE_CUST, agency_id: AG_S, status: 'trashed' }]; return { ...w, ...over }; };
+  db.reset(trash());
+  const byId = (await studio(`?client_id=${CUST}`)).body?.data || {};
+  ok('324: with their website in the Trash, the record is addressed by the customer, and names no website to work in', sameId(byId.canonical, { key: 'client_id', value: CUST }) && byId.identity?.client_id === CUST && byId.identity?.customer_site_id === null, JSON.stringify([byId.canonical, byId.identity]));
+  ok('324: …the deal, the project and the person are all still there', byId.identity?.deal_id === D1 && byId.identity?.project_id === P1 && byId.identity?.contact_id === C1 && byId.sections?.deal === true && byId.sections?.delivery === true && byId.sections?.messages === true && byId.header?.status === 'customer', JSON.stringify([byId.identity, byId.sections]));
+  const bySite = (await studio(`?client_site=${SITE_CUST}`)).body?.data || {};
+  ok('324: asked by the site that won’t open, it is the same customer', sameId(bySite.identity, byId.identity) && sameId(bySite.canonical, byId.canonical), JSON.stringify(bySite.identity));
+  // deleted: the link has ended, and the person the studio kept is still theirs
+  const gone = trash(); gone.presence_service_links = gone.presence_service_links.map((l) => l.agency_site_id === SITE_S ? { ...l, status: 'ended' } : l);
+  gone.presence_deals = gone.presence_deals.filter((d) => d.converted_client_id !== CUST); gone.presence_contacts = gone.presence_contacts.map((c) => c.id === C1 ? { ...c, client_id: CUST } : c);
+  db.reset(gone);
+  for (const [label, q] of [['their own address', `?client_id=${CUST}`], ['the site that won’t open', `?client_site=${SITE_CUST}`]]) {
+    const d = (await studio(q)).body?.data || {};
+    ok(`324: a deleted customer, by ${label}: the person the studio kept opens as themself`, d.identity?.contact_id === C1 && d.identity?.client_id === null && sameId(d.canonical, { key: 'contact', value: C1 }), JSON.stringify([d.identity, d.canonical]));
+  }
+  // a site that is on the list was refused for another reason (a role's), so asking by it says nothing
+  db.reset(world());
+  const open = (await studio(`?client_site=${SITE_CUST}`)).body?.data || {};
+  ok('324: asked by a site that is on the list: nobody, so a refusal stands', !open.identity?.client_id && !open.identity?.contact_id && !open.identity?.customer_site_id, JSON.stringify(open.identity));
+  const other = (await studio(`?client_site=${SITE_OC}`)).body?.data || {};
+  ok('324: another studio’s customer is nobody here', !other.identity?.client_id && !other.identity?.contact_id, JSON.stringify(other.identity));
+  // a list that can’t be read rules nothing out
+  db.reset(trash()); db.fail.add('presence_agency_clients');
+  const unread = (await studio(`?client_id=${CUST}`)).body?.data || {};
+  ok('324: a list that couldn’t be read changes nothing', sameId(unread.canonical, { key: 'client', value: SITE_CUST }), JSON.stringify(unread.canonical));
+  db.fail.clear();
+}
 {
   db.reset(world());
   const FULL = { contact_id: C1, deal_id: D1, client_id: CUST, customer_site_id: SITE_CUST, project_id: P1, person_id: C1 };   // sales item 211: person_id, whose note it is

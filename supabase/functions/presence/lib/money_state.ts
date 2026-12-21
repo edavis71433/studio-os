@@ -96,6 +96,13 @@ export function invoiceNotSent(i: { status?: unknown; stripe_url?: unknown; firs
   if (!i || String(i.status || 'open') !== 'open') return false;
   return !i.stripe_url && !i.first_sent_at && !(Number(i.link_gen) > 0) && !i.processing_since;
 }
+/** Builder item 818: the one sentence about such an invoice, on Home, Plan my week, the bell and the Inbox. Home
+ *  said "send your invoice: $2,600, written but not sent yet", Plan my week "an invoice to send" and the Inbox
+ *  "Week of Dec 7 to 11 is due Wednesday. Send it?". `name` is the invoice's own title, for a place that doesn't
+ *  say whose it is; `due` is its date in words ("Dec 23"), so the sentence stays true on a later day. Pure. */
+export function notSentWords(v: { amount: string; name?: string | null; due?: string | null }): string {
+  return `send your invoice: ${v.name ? v.name + ', ' : ''}${v.amount}, written but not sent yet${v.due ? `, due ${v.due}` : ''}`;
+}
 /** Sales item 234: what the part payments recorded toward each invoice came to, by the invoice's id,
  *  from a list holding both (a part payment is a paid row whose payment_for names its invoice). The
  *  rows that ship to a page carry it as parts_cents. Pure. */

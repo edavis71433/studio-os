@@ -27,7 +27,7 @@ import { svc, svcCount } from '../lib/db.ts';
 import { displayName } from '../lib/dam.ts';
 import { resolveSiteRoleCached, listSiteMembers, addSiteMember, changeSiteMemberRole, resendSiteInvite, revokeSiteMember, loadShares, overrideFor, setShare, isSharedStudioSite, listBusinesses } from '../lib/workspace.ts';
 import { loadThreadMarks, newestClientMessageAt, threadUnread } from '../lib/thread_reads.ts';
-import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices } from '../lib/inbox_feed.ts';
+import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices, noticeHeadline, newEnquiryLine } from '../lib/inbox_feed.ts';
 import { clearNotice } from '../lib/notice.ts';
 import { unfinishedSectionsOf } from '../lib/unfinished.ts';
 import { healSupportOwners } from '../lib/service_bridge.ts';
@@ -75,6 +75,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
 import { alertOwner } from '../lib/security_alerts.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
+import { overOnceLive } from '../moments/contract.ts';   // builder item 590
 
 /** The ONLY routes a client_reviewer (the client portal audience) may reach.
  *  Everything else in the client gate is 403 for a reviewer — so the simplified
@@ -358,7 +359,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     portal: portalSettings,              // builder list items 229 and 233: { off, welcome, home_off } for a managed client, else null
     edition: site.edition,               // 'monitor' | 'presence' (site hosting dimension)
     site_live: !!siteLive,               // sales review item 24: the client Overview's Website tile (hosted elsewhere · live · not live yet)
-    site_state: { key: siteStateNow.key, words: siteStateNow.words },   // builder item 458: the one rule's state for that tile (Offline, Not answering)
+    site_state: { key: siteStateNow.key, words: siteStateNow.words, ...(siteStateNow.down ? { down: true } : {}) },   // builder item 458: the one rule's state for that tile (Offline, Not answering)
     edition_key: editionKey,             // Phase D: the FEATURE edition (cms_only … enterprise)
     edition_name: EDITION_DEFS[editionKey]?.name || '',
     plan_words: planWords(planKey),     // builder item 426: the plan as Sites says it ("Website + tools"); '' with no plan on file
@@ -484,8 +485,8 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // sales item 201: the instant enquiry notice (website_enquiry, period lead:<id>) opens that enquiry too
   const id = n.kind === 'lead_followup' || n.kind === 'website_enquiry' ? leadIdOfNoticePeriod(n.period) : null;
   if (id) return `${base}?sel=lead:${id}`;
-  // sales review item 22: "Agreement signed — ready to convert" opens that deal at
-  // its Convert step; "Proposal accepted" opens the deal (period signed:/accepted:<deal>)
+  // sales review item 22: "Agreement signed — ready to start building" opens that deal at
+  // its Start building; "Proposal accepted" opens the deal (period signed:/accepted:<deal>)
   const deal = n.kind === 'deal_signed' ? /^(signed|accepted):([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
   if (deal) return `/pipeline.html?deal=${deal[2]}${deal[1] === 'signed' ? '#convert' : ''}`;
   // sales item 222: a passed next step's reminder (nextstep:<deal>:<date>) opens that deal; a to-do's, To-dos
@@ -603,7 +604,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // links → unread reads, projects → clients → contacts) stay sequential.
   const [shares, momQ, pubQ, infraQ, writeQ, noticeQ, fileQ, enqQ, bridgeQ, supR, evR, agencyLinksQ, feedbackQ, marksQ, heldQ] = await Promise.all([
     loadShares(site.id),
-    svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&select=id,headline,summary,moment_type,created_at&order=created_at.desc&limit=10`),
+    svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&select=id,moment_key,headline,summary,moment_type,created_at&order=created_at.desc&limit=10`),
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at,completed_at&order=created_at.desc&limit=1`),
     svc(`presence_infra_plans?site_id=eq.${site.id}&status=eq.proposed&select=id,title,summary,risk&limit=10`),
     svc(`presence_connection_writes?site_id=eq.${site.id}&status=eq.proposed&select=id,provider_key,title,summary&limit=10`),
@@ -667,7 +668,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   const markFor = (key: string) => (marks ? (marks[key] ?? null) : null);
   // Benchmark 8: every feed row carries a tier (needs_you | update) and a
   // priority flag (approvals + money) — the bell's tabs and ordering read them.
-  const moments = filterForRole(role, (momQ.ok && momQ.json) || [], (m: any) => ({ surface: 'business_moments', override: overrideFor(shares, 'business_moments', m.id) })).map((m: any) => ({ ...m, tier: 'update', priority: false }));
+  const moments = filterForRole(role, ((momQ.ok && momQ.json) || []).filter((m: any) => !overOnceLive(m, publishedOnce(site))), (m: any) => ({ surface: 'business_moments', override: overrideFor(shares, 'business_moments', m.id) })).map(({ moment_key: _k, ...m }: any) => ({ ...m, tier: 'update', priority: false }));
   // approvals are 'always' visible to the reviewer (they must see what to approve)
   const showApprovals = visibleTo(role, 'approvals');
   const pending = (showApprovals ? [
@@ -826,7 +827,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     } catch { /* best-effort — the inbox still renders without this section */ }
     return { rows: client_messages, more: client_messages_more };
   })();
-  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: n.headline, body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
+  const notices = (await verifiedNotices(site, (((noticeQ.ok && noticeQ.json) || []) as any[]))).map((n) => ({ id: n.id, kind: n.kind, period: n.period, headline: noticeHeadline(n), body: n.body, href: noticeHrefFor(n), dismissible: noticeDismissible(n.kind, n.period) && !(principal.scope && NOTICE_ACCOUNT_KINDS.has(n.kind)), tier: noticeTier(n.kind), priority: noticePriority(n.kind, n.period), ...(n.created_at ? { created_at: String(n.created_at) } : {}), ...(noticeReadable(n) ? { unread: threadUnread(String(n.created_at || ''), markFor(`notice:${n.id}`), true) } : {}) }));   // sales item 206: read once opened or scrolled past in the Inbox (notice:<id>); sales item 283 (PR 661's part): the bell says each update's day and time; this dropped it. Optional, so the rows below with no time of their own still fit
 
   // FIX 1: a synthetic "new enquiries" row so a brand-new website lead reaches the
   // bell popup + the Inbox the same way every other needs-you item does — nothing
@@ -837,11 +838,12 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   // from /forms/inbox and filters this aggregate kind to avoid a double listing.)
   if (seesFull) {
     const newEnquiries = freshEnquiries(Math.min((((enqQ.ok && enqQ.json) || []) as any[]).length, FEED_ENQUIRIES), notices);
-    if (newEnquiries > 0) notices.unshift({
+    const spoken = new Set(notices.filter((n) => n.kind === 'lead_followup').map((n) => String(leadIdOfNoticePeriod(n.period) || '').toLowerCase()));
+    const line = newEnquiryLine(((enqQ.ok && enqQ.json) || []) as any[], spoken, newEnquiries);   // builder item 590: it names who wrote
+    if (line) notices.unshift({
       id: 'new-enquiries', kind: 'website_enquiry', period: null, dismissible: false, tier: 'needs_you', priority: false,
-      headline: newEnquiries === 1 ? 'A new enquiry came in' : `${newEnquiries} new enquiries came in`,
-      body: 'Someone reached out through your website and is waiting to hear back.',
-      href: noticeHref('website_enquiry'),
+      headline: line.headline, body: line.body,
+      href: line.id ? noticeHrefFor({ kind: 'website_enquiry', period: `lead:${line.id}` }) : noticeHref('website_enquiry'),
     });
 
     // G11: a client left feedback on the shared draft — one synthetic row that

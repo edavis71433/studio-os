@@ -2978,9 +2978,9 @@ async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' 
     const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
     if (!site?.client_id) return false; // no owning client → nowhere calm to surface it
     const title = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=title&limit=1`))[0]?.title || 'a deal';
-    const headline = event === 'signed' ? `Agreement signed — ready to convert ${title}` : `Proposal accepted — ${title}`;
+    const headline = event === 'signed' ? `Agreement signed — ready to start building ${title}` : `Proposal accepted — ${title}`;
     const body = event === 'signed'
-      ? 'The client signed. Convert them to a customer to provision their workspace whenever you’re ready.'
+      ? 'The client signed. Press Start building on their deal whenever you’re ready: their project starts, and you tick whether to make their website and invite them to their portal.'   // builder item 818: one name for it
       : planWords(accepted) || 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.';
     const fresh = await raiseNotice({ siteId, clientId: site.client_id, kind: 'deal_signed', period: `${event}:${dealId}`, headline, body });
     // "Proposal accepted — prepare the agreement" is done once the agreement is
@@ -3732,7 +3732,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
         `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed by</td><td>${esc(signerName)}${signerEmail ? ` · ${esc(signerEmail)}` : ''}</td></tr>` +
         `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed at</td><td>${signedAt.slice(0, 19).replace('T', ' ')} UTC</td></tr>` +
         `</table>` +
-        `<p>${copyWords} Convert them to a customer when you're ready — that provisions their workspace and starts the delivery checklist.</p>`,
+        `<p>${copyWords} Press Start building on the deal when you're ready: their project starts, and you tick whether to make their website and invite them to their portal.</p>`,
         'contract_signed', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: signedDeal?.assigned_to });   // sales item 214: to the deal's owner
     } catch { /* the signature stands; its echo is best-effort */ }
   }

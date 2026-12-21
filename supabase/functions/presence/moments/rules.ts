@@ -71,6 +71,9 @@ const BASIC_WORDS: Record<string, string> = {
   service_area: 'the places you serve',   // builder list item 334: a business that goes to its customers
 };
 
+/** the four details a home page should carry, in the owner's words (builder item 590) */
+const DETAIL_WORDS: Record<string, string> = { name: 'your business name', address: 'your street address', phone: 'your phone number', hours: 'your opening hours' };
+
 /** One template per customer-audience recommendation rule (integrity-tested).
  *  Plain merchant words only — the tone lint test enforces the vocabulary. */
 export const TEMPLATES: MomentTemplate[] = [
@@ -178,7 +181,19 @@ export const TEMPLATES: MomentTemplate[] = [
 
   { recRule: 'rec_opt_details_everywhere', key: 'details_match', type: 'needs_attention', tone: 'attentive', mergeable: false, bundleWord: '', ttlDays: 14,
     headline: 'A few key details could line up better.',
-    summary: 'Your name, address, phone, or hours aren’t all together on your home page, or they differ from place to place. Getting them to agree helps customers — and the tools that recommend you — trust what they see.' },
+    summary: 'Your name, address, phone, or hours aren’t all together on your home page, or they differ from place to place. Getting them to agree helps customers — and the tools that recommend you — trust what they see.',
+    // Builder item 590: it names what it found. A business that goes to its customers has no address to show, on
+    // purpose, and the check behind this leaves it out (goes_to_customers), but these words named the address anyway
+    counted: (ev) => {
+      const missing = [...new Set(ofType(ev, 'aeo.citation_facts_incomplete').flatMap((e) => String(e.facts.missing ?? '').split(',').map((x) => DETAIL_WORDS[x.trim()]).filter(Boolean)))];
+      const phones = ofType(ev, 'local_presence.nap_inconsistent').length > 0;
+      if (!missing.length && !phones) return null;
+      const list = listOf(missing), Missing = list.charAt(0).toUpperCase() + list.slice(1);
+      const two = 'One page shows a different phone number from the one in Business details.';
+      return missing.length
+        ? { headline: `${Missing} ${missing.length === 1 && missing[0] !== DETAIL_WORDS.hours ? 'isn’t' : 'aren’t'} on your home page.`, summary: `It’s where customers look first, and the tools that recommend you read it too.${phones ? ` ${two}` : ''}` }
+        : { headline: 'Your site shows two phone numbers.', summary: `${two} One number everywhere helps customers, and the tools that recommend you, trust it.` };
+    } },
 
   { recRule: 'rec_opt_menu_reconcile', key: 'doc_disagrees', type: 'needs_attention', tone: 'attentive', mergeable: false, bundleWord: '', ttlDays: 14,
     headline: 'Your document and your website disagree.',

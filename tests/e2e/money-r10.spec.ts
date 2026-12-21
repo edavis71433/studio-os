@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { installApp, animationsDone, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
 // Round ten money (Dec 19 2026). The server's half is tests/presence/money_r10_test.mjs.
@@ -14,7 +14,10 @@ const CARE = { label: 'Website care', cents: 1999, every: 'month' };
 const CARE_PAGE = { v: 1, design: 'photo', cover: { eyebrow: '', title: 'Website care', sub: '', photo_id: '' },
   sections: [{ id: 's2', kind: 'price', title: '', body: '', who: '', live_by: '', items: [] }],
   price: { lines: [], packages: [{ id: 'p1', name: 'Website care', blurb: '', cents: 1999, points: [], badge: '', starts: true, every: 'month' }], addons: [] } };
-const axe = (page: Page) => new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
+// Builder item 819: axe reads colours as they are drawn. A button the test has just pressed still has the pointer on
+// it, and its hover colour takes 120 ms to come in: read part-way, its words looked unreadable, in light and in dark,
+// now and then. So the page's fades end first; no fixed wait.
+const violations = async (page: Page) => { await animationsDone(page); return (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations; };
 
 // ── the client's page, after they accept a plan ──
 async function signPage(page: Page, proposal: Record<string, unknown>) {
@@ -36,7 +39,7 @@ test.describe('329: a plan priced only by the month reads its price, never $0', 
     await expect(done.locator('table.items')).toContainText('Website care');
     await expect(done.locator('table.items .total')).toContainText('$19.99 a month');
     await expect(done).not.toContainText('$0');
-    expect((await axe(page).analyze()).violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 
   test('a one-time price with a plan says both: “$2,400, then $150 a month”', async ({ page }) => {
@@ -104,7 +107,22 @@ test.describe('370: a plan-only deal says the plan isn’t set up, and the retai
     await expect(page.locator('#rform #bf-amt')).toHaveValue('19.99');
     await expect(page.locator('#rform')).toContainText('From the plan they accepted: Website care.');
     await expect(page.locator('#rform #bf-amt')).toBeFocused();
-    expect((await axe(page).analyze()).violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
+  // builder item 819: the page gave this button a flat hover colour, which replaced the shared gradient and faded in
+  // from see-through, so its words all but vanished for a moment under the pointer
+  for (const scheme of ['light', 'dark'] as const) test(`the button stays filled while the pointer is on it (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await installApp(page, { api: recordApi({ proposals: [ACCEPTED_PLAN] }) as never });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    const btn = page.locator('#moneyNext');
+    const fill = () => btn.evaluate((el) => { const c = getComputedStyle(el); return { on: el.matches(':hover'), gradient: c.backgroundImage.startsWith('linear-gradient('), flat: c.backgroundColor }; });
+    await expect(btn).toBeVisible();
+    await expect.poll(async () => (await fill()).gradient).toBe(true);   // the shared styles are in
+    await btn.hover();
+    await animationsDone(page);
+    expect(await fill()).toEqual({ on: true, gradient: true, flat: 'rgba(0, 0, 0, 0)' });
   });
 
   test('once the retainer runs, the record is back to “All paid up” and the usual next step', async ({ page }) => {
@@ -174,7 +192,7 @@ test.describe('811: Invoices', () => {
     await expect(list).toContainText('Paused');
     const open = list.getByRole('link', { name: 'Open the deal for Care plan' }).locator('visible=true').first();
     await expect(open).toHaveAttribute('href', '/pipeline.html?deal=dddddddd-8110-4000-8000-000000000009&dtab=billing');
-    expect((await axe(page).analyze()).violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 
   test('a card payment Stripe took: the row says “Refund a card payment in Stripe” and opens it there', async ({ page }) => {
@@ -212,21 +230,21 @@ test.describe('round ten money: dark mode', () => {
     await signPage(page, { id: 'p-1', title: 'Website care', status: 'accepted', version: 1, terms: '', page: CARE_PAGE, line_items: [{ __meta__: { recurring: CARE } }], subtotal_cents: 0, decided_at: '2026-12-14T15:09:00Z' });
     await page.locator('details#step-choose summary').click();
     await expect(page.locator('details#step-choose table.items .total')).toContainText('$19.99 a month');
-    expect((await axe(page).analyze()).violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
   test('the record’s money panel for a plan not set up, and its retainer form', async ({ page }) => {
     await installApp(page, { api: recordApi({ proposals: [ACCEPTED_PLAN] }) as never });
     await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
     await page.locator('#moneyNext').click();
     await expect(page.locator('#rform #bf-amt')).toHaveValue('19.99');
-    expect((await axe(page).analyze()).violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
   test('Invoices: Repeating', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/invoices': INVOICES } as never });
     await page.goto('/invoices.html');
     await chipOf(page, /^Repeating/).click();
     await expect(page.locator('#ilist').getByText('$150 every month').locator('visible=true').first()).toBeVisible();
-    expect((await axe(page).analyze()).violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 });
 

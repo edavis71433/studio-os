@@ -16,12 +16,13 @@ import { installFakePostgrest } from './fake_pgrst.mjs';
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const SITE = uuid('1'), OWNER = uuid('2'), U = uuid('3'), CT = uuid('4'), DEAL = uuid('5'), EST = uuid('6'), EST2 = uuid('7'), PROP = uuid('8'), OTHER_SITE = uuid('9');
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@example.com' } }, ownSite: { 'jwt-owner': SITE } });
-// the mail and the outside world: Resend answers 200 and keeps what it was given
+// the mail and the outside world: Resend answers 200 and keeps what it was given. It takes a moment, so an email
+// a reminder didn't wait for is missing every time, not now and then (sales item 336)
 const pg = globalThis.fetch;
 const mail = [];
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
-  if (u.hostname === 'api.resend.com') { mail.push(JSON.parse(String(init.body || '{}'))); return new Response(JSON.stringify({ id: `em_${mail.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+  if (u.hostname === 'api.resend.com') { await new Promise((r) => setTimeout(r, 30)); mail.push(JSON.parse(String(init.body || '{}'))); return new Response(JSON.stringify({ id: `em_${mail.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   return pg(url, init);
 };
 const ES = await import('../../supabase/functions/presence/routes/estimates.ts');
@@ -222,14 +223,12 @@ const before0145 = (fn) => async (...a) => {
 {
   world({ presence_estimates: [sentEstimate({ sent_at: daysAgo(4) }), sentEstimate({ id: EST2, sent_at: daysAgo(4), expires_at: daysAgo(1) })] });
   await LC.runSalesDocReminders(20);
-  await new Promise((s) => setTimeout(s, 20));   // the reminder email is fire-and-forget
   ok('9: one reminder, with the estimate\'s own link', mail.length === 1 && /^Still there for you — Spring refresh/.test(mail[0].subject) && /See the estimate →/.test(mail[0].html) && /approve it, or say not now/.test(mail[0].html), JSON.stringify(mail.map((m) => m.subject)));
   const t = /sign\.html\?t=([^"&]+)/.exec(mail[0]?.html || '')?.[1];
   const tok = t && await SALES.verifySalesToken(decodeURIComponent(t), SALES.linkSecret(), Math.floor(Date.now() / 1000));
   ok('9: …an estimate link, not the deal\'s proposal page', tok && tok.t === 'estimate' && tok.id === EST);
   ok('9: an expired one gets none', !notices('deal_followup').some((n) => n.period === `remind:${EST2}`) && notices('deal_followup').some((n) => n.period === `remind:${EST}` && n.status === 'dismissed'));
   await LC.runSalesDocReminders(20);
-  await new Promise((s) => setTimeout(s, 20));
   ok('9: once, ever', mail.length === 1);
 }
 

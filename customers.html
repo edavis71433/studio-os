@@ -722,8 +722,9 @@ function peopleHtml(){
   const list=(s?s.rows:PEOPLE).filter(c=>(PFILTER==='all'||(PFILTER==='customers')===!!custOf(c))&&(!q||((c.name||'')+' '+(c.email||'')+' '+(c.company||'')).toLowerCase().includes(q)));
   if(!list.length)return`<p class="muted" style="padding:20px 0">${q?(!pHaveAll()&&!s?(PSRCH_ERR===Q.trim()?'We couldn’t search everyone just now. These are the people loaded so far.':'Looking through everyone…'):'No one matches “'+esc(Q)+'”.'):PEOPLE.length?'No one here — try “All”.':'No people yet — a website enquiry, a deal or an added customer puts someone here.'}</p>${!q&&!PEOPLE.length?'<p><a class="btn" href="/contacts.html?add=1">+ Add a person</a></p>':''}`+pMoreHtml();
   const trs=list.map(c=>{
-    const cust=custOf(c),cid=c.client_id||(cust&&cust.client_id);
-    const rec=cid?(cust&&cust.customer_site_id?`/crm.html?client=${esc(cust.customer_site_id)}`:`/crm.html?client_id=${esc(cid)}`):`/crm.html?contact=${esc(c.id)}&tab=details`;
+    // sales item 324: a customer on the list opens as one; someone whose customer was deleted opens as themself
+    const cust=custOf(c),cid=cust&&'customer_site_id' in cust?cust.client_id:'';
+    const rec=cid?(cust.customer_site_id?`/crm.html?client=${esc(cust.customer_site_id)}`:`/crm.html?client_id=${esc(cid)}`):`/crm.html?contact=${esc(c.id)}&tab=details`;
     const nm=c.name||c.email||'Someone';
     return `<tr data-person="${esc(c.id)}" tabindex="0" aria-label="Preview ${esc(nm)}"><td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(nm))}</span><span><a href="${rec}" data-noscope="1">${esc(nm)}</a>${c.company?`<span class="pn">${esc(c.company)}</span>`:''}</span></span></td><td data-col="email">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'—'}</td><td data-col="phone">${c.phone&&telOf(c.phone)?`<a href="${esc(telOf(c.phone))}">${esc(phoneWords(c.phone))}</a>`:esc(c.phone||'—')}</td><td data-col="customer">${cid?`<a href="${rec}" data-noscope="1">${esc((cust&&cust.name)||c.company||'Customer')} ↗</a>`:'<span class="pill lead">Not yet</span>'}</td><td class="acts"><a class="rowact" href="${rec}" data-noscope="1">${cid?'Customer details':'Details'}</a></td></tr>`;
   }).join('');
@@ -928,7 +929,8 @@ function pvFacts(s,d){
   const up=act&&Array.isArray(act.upcoming)?act.upcoming[0]:null;
   if(up&&up.title)out.push(['Next step',up.title+(up.overdue?' · overdue':up.due?' · '+pvDay(up.due):''),up.overdue?'bad':'']);
   if(c&&Number(c.open_support||0))out.push(['Requests',c.open_support+' waiting on you','warn']);
-  if(c&&c.customer_site_id)out.push(['Website',(c.site_words?esc(c.site_words)+' · ':'')+`<a href="/presence.html?client=${encodeURIComponent(c.customer_site_id)}" data-noscope="1">Edit their website →</a>`,'',true]);   // sales item 299: its word, as Home says it
+  if(c&&c.customer_site_id)out.push(['Website',(c.site_words?esc(c.site_words)+' · ':'')+`<a href="/presence.html?client=${encodeURIComponent(c.customer_site_id)}" data-noscope="1">Edit their website →</a>`,'',true]);
+  else if(c&&c.site_words)out.push(['Website',c.site_words,'']);   // sales item 299: its word, as Home says it
   return out;
 }
 function pvPaint(){

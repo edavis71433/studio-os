@@ -97,7 +97,7 @@ const DOC_WORD: Record<string, Record<string, string>> = {
 const quoteOf = (t: string) => `“${t}”`;
 /** The studio's client websites (its portfolio) with their names and domains, and
  *  its own site. Read only for a studio member; platform staff search without them. */
-async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Array<{ id: string; name: string; domain: string; status: string; edition: string; own: boolean }>; ok: boolean }> {
+async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Array<{ id: string; name: string; domain: string; status: string; edition: string; own: boolean }>; ok: boolean; open?: string[] }> {
   // builder item 615: a workspace made only for a customer's portal is no website (0394; before it, every row)
   let links = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&status=eq.active&select=site_id,portal_only&limit=1000`);
   if (!links.ok) return { sites: [], ok: false };
@@ -107,7 +107,8 @@ async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Arr
     svc(`presence_sites?id=${IN}&select=id,client_id,custom_domain,status,edition&limit=1000`),
     svc(`presence_identity?site_id=${IN}&select=site_id,business_name&limit=1000`),
   ]);
-  if (!sitesR.ok) return { sites: [], ok: false };
+  const open = arr(links).map((l: any) => String(l.site_id || ''));   // every website the studio can open, a portal's workspace too (sales item 324)
+  if (!sitesR.ok) return { sites: [], ok: false, open };
   const rowsS = arr(sitesR);
   const bizBy: Record<string, string> = {};
   for (const i of arr(identR)) if (i.business_name) bizBy[String(i.site_id)] = String(i.business_name);
@@ -116,7 +117,7 @@ async function searchSites(agencyId: string, own: SiteRow): Promise<{ sites: Arr
   const clientName: Record<string, string> = {};
   for (const c of arr(clientsR)) clientName[String(c.id)] = String(c.name || '');
   return {
-    ok: identR.ok && clientsR.ok,
+    ok: identR.ok && clientsR.ok, open,
     sites: rowsS.map((x: any) => ({ id: String(x.id), name: bizBy[String(x.id)] || clientName[String(x.client_id)] || '', domain: String(x.custom_domain || ''), status: String(x.status || ''), edition: String(x.edition || ''), own: String(x.id) === String(own.id) })),
   };
 }
@@ -180,7 +181,8 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     return (await read(invQ.replace(`select=${INV_SEL}`, `select=${INV_OLD}`))).map((v: any) => ({ ...v, unsure: true }));
   };
   // the websites are read for a client's notes too (their ids), and listed only where the menu has Sites
-  const sitesP = member && (can.websites || can.people) ? (asked++, searchSites(String(member.agency_id), site).then((x) => { if (!x.ok) failed++; return x.sites; }, () => { failed++; return [] as Awaited<ReturnType<typeof searchSites>>['sites']; })) : Promise.resolve([] as Awaited<ReturnType<typeof searchSites>>['sites']);
+  let openSites: Set<string> | null = null;   // null: not read, so nothing is ruled out
+  const sitesP = member && (can.websites || can.people) ? (asked++, searchSites(String(member.agency_id), site).then((x) => { if (!x.ok) failed++; if (x.open) openSites = new Set(x.open); return x.sites; }, () => { failed++; return [] as Awaited<ReturnType<typeof searchSites>>['sites']; })) : Promise.resolve([] as Awaited<ReturnType<typeof searchSites>>['sites']);
   // builder item 503: the customers are read the moment the links are in, beside the rest of the wave,
   // not after all of it: they need only the links (the same ids, in the order the links give them)
   const linksP = can.people ? read(`presence_service_links?agency_site_id=eq.${S}&status=eq.active&select=customer_client_id,customer_site_id&limit=200`) : none;
@@ -223,7 +225,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const dealHref = (id: unknown, tab = 'deal') => `/crm.html?deal=${id}&tab=${tab}`;
   // customers: the studio's bridged clients, matched by name/email in memory (≤200)
   const siteByClient: Record<string, string> = {};
-  for (const l of links) if (l.customer_site_id) siteByClient[String(l.customer_client_id)] = String(l.customer_site_id);
+  // sales item 324: only a website the studio can open: one in the Trash is off its list, and opening the customer by
+  // it said "You don't have access to that client"
+  const opens = (id: string) => !openSites || (openSites as Set<string>).has(id);
+  for (const l of links) if (l.customer_site_id && opens(String(l.customer_site_id))) siteByClient[String(l.customer_client_id)] = String(l.customer_site_id);
   const customers = await customersP;   // builder item 503: already read beside the wave
   const matchedCustomers = customers.filter((c: any) => hit(c.name) || hit(c.email)).slice(0, 6);
   const recordHref = (c: any) => siteByClient[String(c.id)] ? `/crm.html?client=${siteByClient[String(c.id)]}` : `/crm.html?client_id=${c.id}`;
@@ -267,7 +272,30 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const usdCents = (cents: unknown) => { const c = Math.max(0, Math.round(Number(cents) || 0)); return '$' + Math.floor(c / 100).toLocaleString('en-US') + (c % 100 ? '.' + String(c % 100).padStart(2, '0') : ''); };
   // builder item 804 (the ease-of-use review): an invoice nobody sent is "Not sent yet", never "awaiting payment"
   const invState = (v: any) => v.status === 'open' ? (!v.unsure && invoiceNotSent(v) ? 'Not sent yet' : 'awaiting payment') : String(v.status || '');
-  for (const v of invoices) add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — ${usdCents(v.amount_cents)}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), invState(v)].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
+  const invRow = (v: any, whose = '') => add({ kind: 'invoice', group: 'money', label: `${String(v.title || 'Invoice')} — ${usdCents(v.amount_cents)}`, sub: [v.payment_for ? 'Part payment' : ['Invoice', invoiceNo(v.number)].filter(Boolean).join(' '), invState(v), whose].filter(Boolean).join(' · '), href: v.deal_id ? dealHref(v.deal_id, 'billing') : '/pipeline.html' });
+  for (const v of invoices) invRow(v);
+  // builder item 818: a client's name finds their invoices too. It found the client, their deal and their project,
+  // and never the invoice waiting to go to them, whose own title is "Week of Dec 7 to 11". Theirs by the customer
+  // the invoice names, or by the deal it was made on; three at most, the open ones first, each saying whose it is
+  if (can.money && deep && !moneyWord && !invNo?.only && !phone) {
+    const whose: Record<string, string> = {};
+    const people = contacts.filter((c: any) => hit(c.name) || hit(c.email) || hit(c.company));
+    for (const c of matchedCustomers) whose[String(c.id)] = String(c.name || c.email || '');
+    for (const c of people) whose[String(c.id)] = String((hit(c.company) ? c.company : '') || c.name || c.email || '');
+    for (const d of deals) if (hit(d.title)) whose[String(d.id)] = String(d.title || '');
+    const list = (col: string, ids: string[]) => ids.length ? `${col}.in.(${ids.join(',')})` : '';
+    const cids = matchedCustomers.map((c: any) => String(c.id)), pids = people.map((c: any) => String(c.id));
+    const theirs = [list('contact_id', pids), list('converted_client_id', cids)].filter(Boolean).join(',');
+    for (const d of theirs ? await read(`presence_deals?site_id=eq.${S}&deleted_at=is.null&or=(${theirs})&select=id,contact_id,converted_client_id&order=updated_at.desc&limit=20`) : []) {
+      whose[String(d.id)] = whose[String(d.converted_client_id || '')] || whose[String(d.contact_id || '')] || whose[String(d.id)] || '';
+    }
+    const dealIds = Object.keys(whose).filter((k) => !cids.includes(k) && !pids.includes(k));
+    const by = [list('customer_client_id', cids), list('deal_id', dealIds)].filter(Boolean).join(',');
+    const found = new Set(invoices.map((v: any) => String(v.id)));
+    const more = by ? await read(`presence_invoices?site_id=eq.${S}&deleted_at=is.null&status=neq.void&payment_for=is.null&or=(${by})&select=${INV_SEL},customer_client_id&order=created_at.desc&limit=12`) : [];
+    const open = (v: any) => v.status === 'open' ? 0 : 1;
+    for (const v of more.filter((x: any) => !found.has(String(x.id))).sort((a: any, b: any) => open(a) - open(b)).slice(0, 3)) invRow(v, whose[String(v.customer_client_id || '')] || whose[String(v.deal_id || '')] || '');
+  }
   // item 76 rides along: Pipeline listens for #outstanding — #receivables opened the board and stopped
   if (moneyWord && can.money) add({ kind: 'page', group: 'money', label: 'Who owes you', sub: 'Pipeline · outstanding invoices', href: '/pipeline.html#outstanding' });
   for (const p of projects) add({ kind: 'project', group: 'projects', label: String(p.name || 'Project'), sub: 'Project', href: `/crm.html?project=${p.id}&tab=delivery` });
@@ -374,6 +402,15 @@ export async function customerOfThisStudio(studioSiteId: string, clientId: strin
   return d ? { ok: true, customerSiteId: String(d.converted_site_id || '') } : { ok: false, customerSiteId: '' };
 }
 
+/** Sales item 324: is this website on the studio's list, so it can be opened by its address (?client=, lib/scope.ts)?
+ *  Not while it is in the Trash. null when it can't be told, and then nothing changes for it. */
+async function siteOnList(jwt: string, principal: Principal, siteId: string): Promise<boolean | null> {
+  try {
+    const m = await studioMember({ jwt, studioWant: principal.studioWant });
+    const l = m ? await svc(`presence_agency_clients?site_id=eq.${siteId}&agency_id=eq.${m.agency_id}&select=status&limit=1`) : null;
+    return l && l.ok && Array.isArray(l.json) ? one(l)?.status === 'active' : null;
+  } catch { return null; }
+}
 /** The one conversation collector both /crm/messages and /crm/activity share:
  *  resolves the identity keys, then reads every channel best-effort and returns
  *  the raw chronological (asc) items + the resolved ids + the reply targets.
@@ -671,8 +708,18 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
     clientId = rs.customerClientId; customerSiteId = rs.customerSiteId;
     if (!projectId && rs.links[0]) projectId = String(rs.links[0].project_id || '');
   } else {
-    const asked = qp('client_id');
-    if (asked) { const own = await customerOfThisStudio(AS, asked); if (own.ok) { clientId = asked; customerSiteId = own.customerSiteId; } }
+    // sales item 324: ?client_site= is how the page asks again when a customer's website won't open: whose it is, and
+    // only while it is off this studio's list (in the Trash, or gone with a customer who was deleted). A site that is
+    // on the list was refused for another reason, a role's, and stays refused
+    const site0 = qp('client_site');
+    const whose = site0 && AS && (await siteOnList(jwt, principal, site0)) === false ? String(one(await svc(`presence_sites?id=eq.${site0}&select=client_id&limit=1`).catch(() => ({ json: [] })))?.client_id || '') : '';
+    const asked = qp('client_id') || (UUID_RE.test(whose) ? whose : '');
+    if (asked) {
+      const own = await customerOfThisStudio(AS, asked);
+      if (own.ok) { clientId = asked; customerSiteId = own.customerSiteId; }
+      // …a deleted customer is nobody's now, and the person the studio kept opens as themself (it opened empty)
+      else if (!contactId && !dealId && AS) contactId = String(one(await svc(`presence_contacts?site_id=eq.${AS}&client_id=eq.${asked}&deleted_at=is.null&select=id&order=created_at.asc&limit=1`).catch(() => ({ json: [] })))?.id || '');
+    }
   }
 
   try {
@@ -834,12 +881,17 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       if (contactId || !clientId || !AS) return contactId;
       return (await firstPerson())?.id || '';
     })();
-    const [header, highlights, related_projects, related_deals, personId] = await Promise.all([headerP, highlightsP, relatedProjectsP, relatedDealsP, personP]);
+    // Sales item 324: a website in the Trash, or off the studio's list, can't be opened by its address, and the page
+    // goes to the address the record gives. So the record gives their own (client_id) then, and names no site to work in
+    const onListP = rs.scoped || !customerSiteId ? Promise.resolve(true) : siteOnList(jwt, principal, customerSiteId);
+    const [header, highlights, related_projects, related_deals, personId, onList] = await Promise.all([headerP, highlightsP, relatedProjectsP, relatedDealsP, personP, onListP]);
+    const closedSite = onList === false && !!clientId;
+    if (closedSite) customerSiteId = '';
 
     const sections = { overview: !!customerSiteId, messages: !!(projectId || clientId), deal: !!dealId, delivery: !!projectId, details: !!contactId };
     const default_tab = projectId ? 'delivery' : (dealId ? 'deal' : (customerSiteId ? 'overview' : 'details'));
     // canonical addressing: the most-stable key that exists (customer site → deal → contact)
-    const canonical = customerSiteId ? { key: 'client', value: customerSiteId } : (dealId ? { key: 'deal', value: dealId } : { key: 'contact', value: contactId });
+    const canonical = customerSiteId ? { key: 'client', value: customerSiteId } : closedSite ? { key: 'client_id', value: clientId } : (dealId ? { key: 'deal', value: dealId } : { key: 'contact', value: contactId });
 
     return json({ data: {
       identity: { contact_id: contactId || null, deal_id: dealId || null, client_id: clientId || null, customer_site_id: customerSiteId || null, project_id: projectId || null, person_id: personId || null },

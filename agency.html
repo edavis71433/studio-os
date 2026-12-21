@@ -610,7 +610,7 @@ let VIEWNAME='all',Q='';
 // what each client needs next, from /agency/needs-you (by site, and by client id for bridged-only customers)
 let NEXT={bySite:{},byClient:{}};
 function nextFor(c){return(c.site_id&&NEXT.bySite[c.site_id])||(c.client_id&&NEXT.byClient[c.client_id])||null;}
-const STATUS_RANK={'Needs you':0,'Not answering':1,'Offline':2,'Paused':3,'Not live yet':4,'Coming soon':5,'No website yet':6,'Hosted elsewhere':6,'Live':7,'Archived':8};   // builder item 615: a workspace only for their portal
+const STATUS_RANK={'Needs you':0,'Not answering':1,'Not answering, hosted elsewhere':1,'Offline':2,'Paused':3,'Not live yet':4,'Coming soon':5,'No website yet':6,'Hosted elsewhere':6,'Live':7,'Archived':8};   // builder item 615: a workspace only for their portal
 // builder item 458: the website's own word is the server's one rule (lib/site_live.ts, sent as
 // state_words, the same as Sites): a site taken offline says Offline, one missing the uptime
 // checks says Not answering. Only a row from an older server falls back to the old guess.
@@ -626,7 +626,7 @@ function statusWord(c){
 function statusTone(c,w){
   if(w==='Needs you')return'needs';
   const k=c.archived?'':String(c.state||'');
-  if(k==='down')return'down';
+  if(k==='down'||(c.down&&!c.archived))return'down';   // builder item 652: a watched site that is down too
   if(k==='offline'||k==='paused')return'needs';
   return w==='Live'?'live':'quiet';
 }
@@ -1086,7 +1086,7 @@ async function load(soft){
       if(row){row.client_id=c.client_id;row.email=c.email||row.email||null;row.open_support=Number(c.open_support||0);row.project_count=Number(c.project_count||0);if(c.status&&c.status!=='active')row.customer_status=c.status;return;}
       if(!c.client_id)return;
       // an archived client lives under Archived only — never back in All as a bridge-only row (with no ⋯, so no Restore)
-      if(c.customer_site_id&&archIds.has(c.customer_site_id))return;
+      if([c.customer_site_id,c.trashed_site_id].some(x=>x&&archIds.has(x)))return;   // sales item 324: nor one whose website is in the Trash
       CLIENTS.push({site_id:c.customer_site_id||('client:'+c.client_id),client_id:c.client_id,name:c.name||c.email||'Customer',email:c.email||null,edition:c.customer_site_id?'presence':'—',status:c.status||'active',
         attention:0,leads_waiting:0,search_issues:0,billing_issue:false,domain:null,domain_registrar:null,domain_expires_at:null,open_support:Number(c.open_support||0),project_count:Number(c.project_count||0),bridge_only:true});
     });

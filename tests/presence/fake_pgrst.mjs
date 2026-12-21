@@ -51,6 +51,27 @@ export function installFakePostgrest(opts = {}) {
   // rows still hold nulls a real row never would (the hand-over lists them); once those are fixed it
   // becomes the default.
   const SCHEMA = opts.notNull === true || Deno.env.get('FAKE_PGRST_NOT_NULL') === 'all' ? migrationSchema() : {};
+  // Builder item 558: with opts.columns === true, a request that names a column its table doesn't have, as the migrations
+  // leave it, is refused as PostgREST refuses it (42703 for a read, PGRST204 for a write). A read of a made-up column came
+  // back empty here and failed every time on the live app. FAKE_PGRST_COLUMNS=all turns it on for every suite, and says
+  // each one it meets, since a read that is refused can fail quietly.
+  const COLUMNS = opts.columns === true || Deno.env.get('FAKE_PGRST_COLUMNS') === 'all' ? migrationSchema() : {};
+  const NOT_COLUMNS = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or', 'and', 'not.or', 'not.and']);
+  const unknownColumn = (table, params, body, method) => {
+    const cols = COLUMNS[table]; if (!cols) return null;
+    const bare = (x) => String(x).trim().replace(/^[a-z_][a-z0-9_]*:(?!:)/i, '').replace(/::.*$/, '').replace(/->.*$/, '').trim();
+    const top = (t) => { const out = []; let d = 0, cur = ''; for (const ch of String(t || '')) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.filter((x) => x.trim() && !x.includes('(')); };
+    const named = [];
+    for (const [k, v] of params) {
+      if (k === 'select' || k === 'columns') named.push(...top(v).map(bare).filter((c) => c !== '*'));
+      else if (k === 'order') named.push(...String(v).split(',').map((x) => bare(x.split('.')[0])));
+      else if (!NOT_COLUMNS.has(k) && !k.includes('.')) named.push(bare(k));
+    }
+    const read = named.find((c) => c && !(c in cols));
+    if (read) return { code: '42703', details: null, hint: null, message: `column ${table}.${read} does not exist` };
+    if (method === 'POST' || method === 'PATCH') for (const rec of Array.isArray(body) ? body : [body]) { const c = rec && Object.keys(rec).find((k) => !(k in cols)); if (c) return { code: 'PGRST204', details: null, hint: null, message: `Could not find the '${c}' column of '${table}' in the schema cache` }; }
+    return null;
+  };
   const refusal = (table, rec, isInsert = false) => {
     const cols = SCHEMA[table] || {};
     for (const c of [...(NOT_NULL[table] || []), ...((strict[table] || {}).notNull || []), ...Object.keys(cols).filter((k) => cols[k].notNull)]) {
@@ -167,6 +188,8 @@ export function installFakePostgrest(opts = {}) {
     const OPS = /^(not\.)?(eq|neq|is|isdistinct|in|like|ilike|match|imatch|gte|lte|gt|lt|cs|cd|ov|sl|sr|nxl|nxr|adj|fts|plfts|phfts|wfts)\./;
     const unparsable = params.find(([k, v]) => !META.has(k) && !['columns', 'or', 'and', 'not.or', 'not.and'].includes(k) && !OPS.test(v));
     if (unparsable) return reply({ code: 'PGRST100', message: `"failed to parse filter (${unparsable[1]})"` }, 400);
+    const made = unknownColumn(table, params, body, method);
+    if (made) { (db.madeUp ||= []).push(`${method} ${made.message}`); if (opts.columns !== true) console.error(`MADE UP: ${made.message} (${method} ${decodeURIComponent(u.search).slice(0, 200)})`); return reply(made, 400); }
     if (token !== SERVICE) {
       if (table === 'presence_sites' && method === 'GET') return reply(ownSite[token] ? (db.tables.presence_sites || []).filter((s) => s.id === ownSite[token]) : []);
       return reply([]);

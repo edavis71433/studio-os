@@ -366,7 +366,7 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
   // decorative: every line below degrades to a correct, less specific sentence.
   // The same read also carries the two facts the sends below need: whether the
   // deal has been CONVERTED yet (audit #10 — a paid, unconverted deal means
-  // "convert them now"), and the payer's EMAIL (the client receipt).
+  // "Start building now"), and the payer's EMAIL (the client receipt).
   let who = '';
   let payerEmail = '';
   let unconverted = false;   // true only when a deal exists and is NOT yet a customer
@@ -457,7 +457,7 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
     // exact moment the operator is already looking, so it says so.
     // Sales item 350 (review 04 #13a): "signed" only when an agreement on the deal is signed
     const convertLine = unconverted
-      ? `<p><b>${signedDeal ? 'They’ve signed and paid' : 'They’ve paid'} — convert them now to open their portal.</b> Converting creates their customer workspace and starts the delivery checklist.</p>`
+      ? `<p><b>${signedDeal ? 'They’ve signed and paid' : 'They’ve paid'}. Start building now.</b> Their project starts, and you tick whether to make their website and invite them to their portal.</p>`
       : '';
     emailed = await emailOperator(String(inv.site_id),
       `${isDeposit ? 'Deposit' : 'Payment'} received — ${amount}${who ? ` from ${who}` : ''}`,
@@ -471,7 +471,7 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
       `<p>${isDeposit ? 'The deposit is in — the work can start.' : 'Nothing else to do; the invoice is marked paid.'}</p>` +
       // Item 115: the offer, as a link — nothing sends unless the operator presses the button there.
       (isDeposit ? '' : `<p style="color:#555">A customer who just paid is the best person to ask for a review — <a href="${base}/presence.html#reviews">open Reviews to send the ask</a>${who ? ` to ${esc(who)}` : ''}.</p>`),
-      isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Convert them in your workspace' : 'Open it in your workspace', href: link });
+      isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Start building in your workspace' : 'Open it in your workspace', href: link });
     // it didn't go: the claim comes off, so the next echo for this payment (a retry, the daily check) sends it
     if (!emailed) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.invoice_paid&period=eq.${encodeURIComponent(mailPeriod)}`, { method: 'DELETE' }).catch(() => {});
   }

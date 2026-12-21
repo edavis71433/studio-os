@@ -318,9 +318,9 @@ export async function extraWorkApproved(siteId: string, estId: string): Promise<
 /** The studio's line once Extra work is approved: what was made for it, and only that. Pure. */
 export function extraWorkDoneWords(totalCents: number, billed: boolean, onProject: boolean): string {
   const todo = onProject ? ' A to-do is on the project.' : '';
-  if (billed) return `They approved it.${onProject ? ' A to-do is on the project and a draft invoice is ready' : ' A draft invoice is ready'}: press Send on it when the work is done.`;
+  if (billed) return `They approved it.${todo} Its invoice is written but not sent yet: press Send on it when the work is done.`;   // builder item 818: the words every page uses for one
   if (totalCents < 50) return `They approved it at ${usd(totalCents)}, so there is nothing to bill and no invoice was made.${todo} If it should be paid for, send them a priced estimate or an invoice.`;
-  return `They approved it.${todo} The draft invoice couldn’t be made just now: open the estimate on the deal and press Bill it as an invoice.`;
+  return `They approved it.${todo} Its invoice couldn’t be made just now: open the estimate on the deal and press Bill it as an invoice.`;
 }
 
 // ═══ REMOVE A DRAFT ═══

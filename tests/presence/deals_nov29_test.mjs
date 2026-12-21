@@ -88,7 +88,7 @@ world();
   eq('221: delete withdraws the sent proposal, estimate and agreement, and says how many', [r.status, r.body?.data?.withdrawn], [200, { proposals: 1, estimates: 1, agreements: 1 }]);
   eq('221: …each marked as withdrawn because the deal was deleted', [row('presence_proposals', PROP).status, row('presence_estimates', EST).status, row('presence_contracts', CON).status, row('presence_contracts', CON).withdrawn_why], ['withdrawn', 'withdrawn', 'voided', 'deal_deleted']);
   eq('221: the deal\'s history says so', lineOf('withdrawn'), ['The proposal, the estimate and the agreement were withdrawn: the deal was deleted']);
-  await LC.runSalesDocReminders(20); await settle();
+  await LC.runSalesDocReminders(20);
   ok('221: three days on, the automatic reminder emails nobody', mail.length === 0 && !T('presence_plan_notices').length, JSON.stringify(mail.map((m) => m.subject)));
   const back = await res(await SALES.handleSalesRestoreDeal(site, DEAL, cors, owner));
   eq('221: Restore brings the deal back and puts all three back out', [back.status, back.body?.data?.put_back, row('presence_proposals', PROP).status, row('presence_estimates', EST).status, row('presence_contracts', CON).status, row('presence_contracts', CON).withdrawn_why], [200, 3, 'sent', 'sent', 'sent', '']);
@@ -98,7 +98,7 @@ world();
 // a deal deleted before this release: its documents were never withdrawn (0302 does it once)
 world({ presence_deals: [{ id: DEAL, site_id: SITE, title: 'Juniper Floral shop', stage: 'contract', contact_id: CT, expected_value_cents: 0, retainer: null, deleted_at: ago(2), created_at: ago(30) }] });
 {
-  await LC.runSalesDocReminders(20); await settle();
+  await LC.runSalesDocReminders(20);
   ok('221: the automatic reminder skips a deleted deal\'s documents, and marks nothing', mail.length === 0 && !T('presence_plan_notices').length, JSON.stringify(T('presence_plan_notices').map((n) => n.period)));
   const flow = await token('flow', DEAL);
   const accept = await res(await SALES.handleSalesProposalDecide(req('POST', `/sales/proposals/${PROP}/decide`, { decision: 'accepted', name: 'Sam Lee', token: flow }), PROP, cors));

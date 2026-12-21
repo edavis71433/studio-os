@@ -116,6 +116,7 @@ const tpl = (key) => TEMPLATES.find((t) => t.key === key);
   const samples = {
     draft_waiting: [ev('freshness.draft_idle', '', { count: 4, days: 30 })],
     missing_basics: [ev('business_info.identity_incomplete', 'description'), ev('business_info.address_incomplete', 'address_line1')],
+    details_match: [ev('aeo.citation_facts_incomplete', '/', { missing: 'phone, hours' }), ev('local_presence.nap_inconsistent', '/contact/', { field: 'phone' })],   // builder item 590
     closed_notice: [ev('business_info.closed_longstanding', '', { days: 60 })],
     freshness: [ev('freshness.menu_unchanged', '', { days: 200 })],
     search_listing: [ev('seo.thin_content', '/x/', { page: '/x/', words: 12 })],

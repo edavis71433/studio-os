@@ -12,7 +12,7 @@ import { installFakePostgrest } from './fake_pgrst.mjs';
 
 const SITE = '51900000-0000-4000-8000-000000000001', SITE2 = '51900000-0000-4000-8000-000000000002', STUDIO = '51900000-0000-4000-8000-0000000000aa';
 const users = { 'jwt-owner': { id: 'u1', email: 'owner@studio.test' } };
-const db = installFakePostgrest({ users });
+const db = installFakePostgrest({ users, columns: true });   // builder item 822: a column the website's row never had is refused here, as on the live app
 // ── the outside world ──
 const W = { nc: [], mails: [], netlify: [], domains: new Map(), records: new Map(), forwards: new Map(), transfers: new Map(), nextId: 1, payFail: false, transferStatus: 'pending', taken: new Set(['taken-bistro.com']), premium: new Set(['best.com']), keys: new Set(), seq: [], rrsets: [] };
 const ok = (b, s = 200) => new Response(b === null ? null : JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
@@ -123,6 +123,10 @@ const req = (method, path, b) => new Request(`https://fn.test/functions/v1/prese
 const res = async (p) => { const r = await p; return { status: r.status, body: await r.json().catch(() => null) }; };
 const OWNER = { firstName: 'Pat', lastName: 'Lee', companyName: 'Maple Lawn Care', address1: '12 Example Street', city: 'Testville', state: 'CA', zip: '90001', email: 'pat@maple.example', phone: '(555) 123-4567' };
 const T = () => db.tables;
+// builder item 822: whether a domain renews by itself is in its notes, where the domain sheet keeps it, with who and when
+const BUYER = 'owner@studio.test';
+const notesOf = (id) => { const row = (T().presence_sales_templates || []).find((r) => r.site_id === id && r.name === '__domain_notes__'); return row ? JSON.parse(row.body) : null; };
+const saidRenews = (id, want, by) => { const n = notesOf(id); return !!n && n.renews === want && /^\d{4}-\d{2}-\d{2}$/.test(String(n.renews_confirmed_at)) && n.updated_by === by && Number.isFinite(Date.parse(String(n.updated_at))); };
 const reg = (id) => { const row = (T().presence_sales_templates || []).find((r) => r.site_id === id && r.name === '__domain_registration__'); return row ? JSON.parse(row.body) : null; };
 const base = () => ({
   presence_sites: [{ ...siteRow(SITE) }, { ...siteRow(SITE2) }, { id: STUDIO, client_id: 'c-st', status: 'live', edition: 'presence' }],
@@ -189,7 +193,7 @@ db.reset(base());
   const r = reg(SITE);
   check('buy: kept on the site, with what it cost and what the studio charges', r && r.domain === 'maple-lawn.com' && r.status === 'active' && r.cost_cents === 1299 && r.price_cents === 1799 && r.sandbox === true, JSON.stringify(r));
   const site = T().presence_sites.find((x) => x.id === SITE);
-  check('buy: the site knows its registrar, when it runs out, and that it renews by itself', site.domain_registrar === 'Name.com' && site.domain_renews === 'yes' && /^2027-12-06/.test(String(site.domain_expires_at)));
+  check('buy: the site knows its registrar, when it runs out, and that it renews by itself', site.domain_registrar === 'Name.com' && site.domain_dns_host === 'Name.com' && /^2027-12-06/.test(String(site.domain_expires_at)) && saidRenews(SITE, 'yes', BUYER), JSON.stringify([site, notesOf(SITE)]));
   const recs = W.records.get('maple-lawn.com').map((x) => `${x.type} ${x.host} ${x.answer}`).sort();
   check('connect: the parking records went, and the root and www point at the site', JSON.stringify(recs) === JSON.stringify(['A  75.2.60.5', 'CNAME www presence-site.netlify.app']), JSON.stringify(recs));
   check('connect: attached to the site the way the Domain sheet attaches one', b.body.data.connected?.ok === true && site.custom_domain === 'maple-lawn.com' && W.netlify.some((x) => x.startsWith('PATCH /api/v1/sites/nf1')), JSON.stringify(b.body.data.connected));
@@ -208,7 +212,7 @@ db.reset(base());
   check('mine: when it renews and for how much, auto-renew, privacy, the lock, nameservers and the owner', m.registered === true && m.domain === 'maple-lawn.com' && m.autorenew === true && m.privacy === true && m.locked === true && m.nameservers.join() === 'ns1.name.com,ns2.name.com' && m.renewal_cents === 2099 && m.renewal_cost_cents === 1599 && m.owner.companyName === 'Maple Lawn Care' && /^2027-12-06/.test(m.expires_at), JSON.stringify(m));
   const post = (fn, b) => res(fn(req('POST', '/x', b), site, who, cors));
   const off = await post(S.handleShopSettings, { autorenew: false });
-  check('auto-renew off: at Name.com and on the site', off.status === 200 && W.domains.get('maple-lawn.com').autorenewEnabled === false && T().presence_sites.find((x) => x.id === SITE).domain_renews === 'no');
+  check('auto-renew off: at Name.com and on the site', off.status === 200 && W.domains.get('maple-lawn.com').autorenewEnabled === false && saidRenews(SITE, 'no', BUYER) && T().presence_sites.find((x) => x.id === SITE).domain_registrar === 'Name.com', JSON.stringify(notesOf(SITE)));
   const lock = await post(S.handleShopSettings, { locked: false, privacy: false });
   check('the lock and privacy switch together, and the history names both', lock.status === 200 && W.domains.get('maple-lawn.com').locked === false && (T().presence_change_events || []).some((e) => /Turned privacy off and transfer lock off for maple-lawn\.com/.test(e.summary)));
   check('a switch with nothing named is refused', (await post(S.handleShopSettings, {})).status === 422);
@@ -271,7 +275,7 @@ db.reset(base());
   const m2 = (await res(S.handleShopMine(site, who, cors))).body.data;
   check('move in: once it arrives it is kept here like one bought here', m2.status === 'active' && reg(SITE2)?.status === 'active' && m2.autorenew === true);
   const s2 = T().presence_sites.find((x) => x.id === SITE2);
-  check('…and the site’s record names Name.com, with the date it runs out and that it renews by itself', s2.domain_registrar === 'Name.com' && /^2027-06-01/.test(String(s2.domain_expires_at)) && s2.domain_renews === 'yes', JSON.stringify(s2));
+  check('…and the site’s record names Name.com, with the date it runs out and that it renews by itself', s2.domain_registrar === 'Name.com' && /^2027-06-01/.test(String(s2.domain_expires_at)) && saidRenews(SITE2, 'yes', BUYER), JSON.stringify([s2, notesOf(SITE2)]));
 }
 
 // ═══ 8. with the studio's hosting names on, a bought domain points at its site's name (builder item 550) ═══

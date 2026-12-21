@@ -37,6 +37,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { quotedTo, peopleOf, offeredTo } from '../lib/portal_services.ts';
 import { publishedOnce, siteState } from '../lib/site_live.ts';
+import { studioMember } from '../agency/auth.ts';
 import { readSiteAsks, actionsOf } from '../lib/site_asks.ts';   // builder item 570
 import { elsewhereUrlOf } from '../lib/portal_address.ts';   // builder item 790: the one rule for a watched site's address
 
@@ -1140,7 +1141,13 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     const po = await svc(`presence_agency_clients?site_id=in.(${ids})&status=eq.active&portal_only=is.true&select=site_id&limit=1000`).catch(() => null);
     const poRead = !!po && !!po.ok && Array.isArray(po.json);
     const portalOnly = new Set(poRead ? rows(po).map((l: any) => String(l.site_id || '')) : []);
+    // sales item 324: a website in the Trash can't be opened, so Customer details and Their website answered "You don't
+    // have access to that client". Such a customer is listed with no website to open, and says where it is
+    const am = await studioMember(principal).catch(() => null);
+    const tq = am ? await svc(`presence_agency_clients?site_id=in.(${ids})&agency_id=eq.${am.agency_id}&status=eq.trashed&select=site_id&limit=1000`).catch(() => null) : null;
+    const trashed = new Set(tq && tq.ok ? rows(tq).map((l: any) => String(l.site_id || '')) : []);
     for (const row of byCustomer.values()) {
+      if (trashed.has(String(row.customer_site_id || ''))) { row.trashed_site_id = row.customer_site_id; row.customer_site_id = null; row.site_words = 'In the Trash'; continue; }   // Home leaves such a customer off its list, by this id
       const s: any = siteById.get(String(row.customer_site_id || ''));
       const couldBe = !!s && s.edition === 'monitor' && !String(s.custom_domain || '').trim();
       if (!s || (couldBe && (!poRead || portalOnly.has(String(s.id))))) continue;

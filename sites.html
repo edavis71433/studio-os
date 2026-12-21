@@ -911,7 +911,7 @@ let TAG='',CURVIEW='',PICKED=new Set(),ORG_BUSY=false,OMENU=null,OMENU_BTN=null;
 function statusOf(s){
   const n=NEXT[s.site_id];
   if(n)return{w:'Needs you',cls:'needs',why:String(n.what||''),href:/^\//.test(String(n.href||''))?String(n.href):'/agency.html'};
-  const cls=s.state==='live'?'live':s.state==='down'?'bad':(s.state==='offline'||s.state==='paused')?'warn':'';
+  const cls=s.state==='live'?'live':s.state==='down'||s.down?'bad':(s.state==='offline'||s.state==='paused')?'warn':'';
   return{w:s.state_words||'',cls,why:'',href:''};
 }
 function planLine(p){
