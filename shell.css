@@ -904,6 +904,15 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
   html.dds-side .dds-nav .dds-util{padding-top:var(--dds-s2,8px)}
   html.dds-side .dds-askhelp{height:38px}
 }
+/* builder item 985: a phone held sideways is wide enough for this menu and about 340 points tall, so what stays put
+   left the list of places no room. The whole menu slides there, and it and the page keep clear of the notch */
+@media (min-width:761px) and (max-height:480px){
+  html.dds-side{--dds-side-w:calc(232px + env(safe-area-inset-left,0px))}
+  html.dds-side body{padding-right:env(safe-area-inset-right,0px)}
+  html.dds-side #dds-shell{padding-left:calc(12px + env(safe-area-inset-left,0px));overflow-y:auto;overscroll-behavior:contain}
+  html.dds-side .dds-nav{flex:0 0 auto;overflow:visible}
+  html.dds-side .dds-nav .dds-util{position:static}
+}
 /* phones and tablets: the bars keep their places; the bottom bar gets icons
    over its words and the current one sits on a soft pill */
 @media (max-width:760.98px){
@@ -948,6 +957,13 @@ html.dds-app .lhead .obj-ic{width:12px;height:12px;min-width:12px;border-radius:
 html.dds-app .seg,html.dds-app .viewtog{display:inline-flex;gap:2px;padding:3px;border:0;border-radius:999px;background:color-mix(in srgb,var(--dds-ink) 6%,transparent);overflow:visible}
 html.dds-app .seg button,html.dds-app .viewtog .chip{border:0;border-radius:999px;background:transparent;color:var(--dds-soft);font-weight:500;box-shadow:none}
 html.dds-app .seg button[aria-pressed="true"],html.dds-app .seg button[aria-selected="true"],html.dds-app .seg button.on,html.dds-app .viewtog .chip.on{background:var(--dds-card);color:var(--dds-ink);font-weight:600;box-shadow:0 1px 2px rgba(23,21,34,.10),0 1px 1px rgba(23,21,34,.04)}
+/* builder item 985: on a phone the row keeps inside its column and slides by itself, never the page */
+@media (max-width:760.98px){
+  html.dds-app .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  html.dds-app .seg button:focus-visible{outline-offset:-2px}
+}
+@media (max-width:374.98px){html.dds-app .seg button{padding-inline:7px}}
+@media (max-width:359.98px){html.dds-app .seg button{padding-inline:5px}}
 /* filter chips: pills */
 html.dds-app .filters button{border-radius:999px;padding-left:14px;padding-right:14px}
 html.dds-app .filters button[aria-pressed="true"]{background:var(--dds-p-soft);color:var(--dds-p);border-color:transparent;font-weight:600}
@@ -1293,6 +1309,9 @@ html:not(.dds-studio-level) [data-studio-only]{display:none!important}
   .dds-ph-ic svg{width:20px;height:20px}
   .dds-ph-tt{grid-area:tt}
   .dds-ph-tl h1,.dds-ph h1{font-size:26px}
+  /* builder item 985: the menu of views hangs from the title's left edge; from its own button, beside the title, it ended past the screen */
+  .dds-ph-tl{position:relative}
+  .dds-ph-tl > :is(.viewdd,.pvwrap){position:static}
   .dds-ph-acts{display:contents}
   .dds-ph-acts > .dds-ph-fill{grid-area:fill;width:100%;justify-content:center;min-height:44px}
   .dds-ph-acts > :not(.dds-ph-fill):not(.dds-ph-dots):not(.dds-ph-more){grid-area:dots;justify-self:end}

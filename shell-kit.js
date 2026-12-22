@@ -235,7 +235,8 @@
   //   ddsToast(message, kind, action) — kind 'err' (or 'error', 'bad', true) is a
   //   failure: it shows "!" and stays up longer; anything else is a success.
   //   action { label, onClick, ms } adds one button ("Undo") and keeps it up 8 s
-  //   (or ms). A toast never covers one that holds a button, or a tip that's up: it sits just above.
+  //   (or ms). A toast never covers one that holds a button, one that says what went wrong, or a tip
+  //   that's up: it sits just above. An older plain one goes as the next comes (builder item 985).
   function isBad(kind) { return kind === 'err' || kind === 'error' || kind === 'bad' || kind === true; }
   function toast(message, kind, action) {
     var bad = isBad(kind);
@@ -251,27 +252,34 @@
       t.appendChild(a); t.classList.add('has-act'); ms = action.ms > 0 ? action.ms : 8000;
     }
     onBody(function () {
+      // two within three seconds were drawn on top of each other: the older success goes, and so does the same words again
+      Array.prototype.forEach.call(document.querySelectorAll('.dds-toast:not(.has-act)'), function (o) {
+        if (!o.classList.contains('err') || o.textContent === t.textContent) o.remove();
+      });
       document.body.appendChild(t);
       liftAbove(t);
-      requestAnimationFrame(function () { t.classList.add('show'); });
+      void t.offsetWidth;   // drawn once where it starts, so it slides in; at once, so one said in the same breath sees it
+      t.classList.add('show');
       setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 250); }, ms);
     });
     return t;
   }
 
-  // A toast that holds a button stays up long enough to press it; one that comes
-  // after it, where it would cover it, goes just above it, so the button (Undo) is
-  // never covered. The same for a tip that's up where the toast would land (the
-  // editor's first-visit tip in Edit mode, on a phone).
+  // A toast that holds a button stays up long enough to press it, and one that says what went wrong
+  // stays to be read; one that comes after goes just above, clear of every one on its way up. The same
+  // for a tip that's up where the toast would land (the editor's first-visit tip in Edit mode, on a phone).
   function liftAbove(t) {
-    var me = t.getBoundingClientRect(), top = Infinity;
-    Array.prototype.forEach.call(document.querySelectorAll('.dds-toast.has-act, .dds-hint'), function (o) {
-      if (o === t || !o.classList.contains('show')) return;
-      var r = o.getBoundingClientRect();
-      if (!r.height || r.right <= me.left || r.left >= me.right || r.bottom <= me.top || r.top >= me.bottom) return;   // not in its way
-      if (r.top < top) top = r.top;
-    });
-    if (top !== Infinity) t.style.bottom = Math.max(0, Math.round(window.innerHeight - top + 12)) + 'px';   // 12: clear of it while it slides in
+    var up = Array.prototype.filter.call(document.querySelectorAll('.dds-toast, .dds-hint'), function (o) { return o !== t && o.classList.contains('show'); });
+    for (var n = up.length; n > 0; n--) {
+      var me = t.getBoundingClientRect(), top = Infinity;
+      up.forEach(function (o) {
+        var r = o.getBoundingClientRect();
+        if (!r.height || r.right <= me.left || r.left >= me.right || r.bottom <= me.top || r.top >= me.bottom) return;   // not in its way
+        if (r.top < top) top = r.top;
+      });
+      if (top === Infinity) return;
+      t.style.bottom = Math.max(0, Math.round(window.innerHeight - top + 12)) + 'px';   // 12: clear of it while it slides in
+    }
   }
 
   // ── The one styled confirm, and its small prompt ────────────────────────────
