@@ -43,12 +43,12 @@ test('each client shows what they cost this month, part by part, beside their re
   await open(page, USAGE);
   const s1 = page.locator('tr[data-site="s1"] td.c-cost');
   await expect(s1.locator('.cv')).toHaveText('≈ $3.94');
-  await expect(s1.locator('.cd')).toHaveText('Publishes 40¢ · AI $1.92 · Map scans $1.60 · 40 emails 2¢');
+  await expect(s1.locator('.cd')).toHaveText('Publishes 40¢ · AI words $1.92 · Map scans $1.60 · 40 emails 2¢');
   await expect(s1.locator('.rt')).toHaveText('Retainer $250 a month');
   const s2 = page.locator('tr[data-site="s2"] td.c-cost');
   await expect(s2.locator('.cv')).toHaveText('≈ under 1¢');
   await expect(s2.locator('.rt')).toHaveText('No retainer set up');
-  await expect(page.locator('#allCost')).toHaveText('About $3.94 for every client in all, with publishes, AI, map scans and emails, beside $250 a month of retainers');
+  await expect(page.locator('#allCost')).toHaveText('About $3.94 for every client in all, with publishes, AI words and pictures, map scans and emails, beside $250 a month of retainers');
   // sorting by cost puts the costliest first
   await page.locator('#sortSel').selectOption('cost');
   await expect(page.locator('.utable tbody tr').first()).toHaveAttribute('data-site', 's1');
@@ -59,7 +59,7 @@ test('before the database step, emails say they aren’t counted per client yet,
   await open(page, before);
   const s1 = page.locator('tr[data-site="s1"] td.c-cost');
   await expect(s1).toContainText('Emails aren’t counted per client yet');
-  await expect(s1.locator('.cd').first()).toHaveText('Publishes 40¢ · AI $1.92');
+  await expect(s1.locator('.cd').first()).toHaveText('Publishes 40¢ · AI words $1.92');
 });
 
 test('on a phone the cost takes the card’s width, with its own label', async ({ page }, info) => {
