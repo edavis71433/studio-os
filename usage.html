@@ -204,7 +204,7 @@ const ICON={
   info:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
 };
 const SORTS={pub:'most publishes first',cost:'most cost first',store:'most storage first',visits:'most visits first',name:'A to Z'};   // builder item 373: cost
-let SITES=[],U=null,META={},WHICH='this',SORT='pub',SHOW_ALL=false,BUSY=false;
+let SITES=[],U=null,META={},WHICH='this',SORT='pub',SHOW_ALL=false,BUSY=false,LOADED_AT=0;   // LOADED_AT: when these numbers were read
 try{const s=localStorage.getItem('dds-usage-sort');if(SORTS[s])SORT=s;}catch(_){}
 
 // the month asked for: this one (the server's default) or the one before, on the server's clock (UTC)
@@ -394,7 +394,7 @@ function render(){
   // builder item 425: the one page header (shell.css .dds-ph), as Sites, Domains and Templates wear it.
   // Plan my week and + New site are the Sites tab's own; Refresh sits behind ⋯ on a phone.
   let h=`<header class="dds-ph"><div class="dds-ph-row"><span class="dds-ph-ic" data-ic="analytics" aria-hidden="true"></span>
-      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Usage</h1></div><p class="dds-ph-line" id="phLine">${esc(plural(SITES.length,'site'))} · What each client uses ${WHICH==='this'?'this month':'in '+esc(label)} · Updated just now</p></div>
+      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Usage</h1></div><p class="dds-ph-line" id="phLine">${esc(plural(SITES.length,'site'))} · What each client uses ${WHICH==='this'?'this month':'in '+esc(label)} · <span data-updated="${LOADED_AT}">${ddsDate.updated(LOADED_AT)}</span></p></div>
       <div class="dds-ph-acts"><button type="button" class="dds-ph-dots" popovertarget="phMore" aria-label="More actions" title="More actions">⋯</button>
         <div class="dds-ph-more" id="phMore" popover><button type="button" class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻<span class="dds-ph-say" aria-hidden="true">Refresh</span></button></div></div></div>
     <nav class="dds-ph-tabs" aria-label="Sites, domains, templates, usage and changes"><a href="/sites.html">Sites</a><a href="/domains.html">Domains</a><a href="/templates.html">Templates</a><a href="/usage.html" aria-current="page">Usage</a><a href="/changes.html">Changes</a></nav></header>`;
@@ -422,7 +422,9 @@ function wire(){
   document.querySelectorAll('[data-which]').forEach(b=>b.addEventListener('click',async()=>{
     const w=b.getAttribute('data-which');if(w===WHICH||BUSY)return;
     const was=WHICH;WHICH=w;SHOW_ALL=false;
-    if(!await load(true))WHICH=was;   // a failed read keeps the month that was showing
+    const read=await load(true);
+    if(read===null)return;   // it says to sign in now: the old numbers are never drawn over that (builder item 774, F485)
+    if(!read)WHICH=was;   // a failed read keeps the month that was showing
     render();const on=document.querySelector('[data-which="'+WHICH+'"]');if(on)on.focus();
   }));
   const ss=$('sortSel');if(ss)ss.addEventListener('change',()=>{SORT=ss.value;try{localStorage.setItem('dds-usage-sort',SORT);}catch(_){}render();const n=$('sortSel');if(n)n.focus();});
@@ -431,7 +433,8 @@ function wire(){
 function notAgency(){$('main').innerHTML=`<div class="center"><h2>This isn’t an agency account.</h2><p class="muted">Usage shows what each of a studio’s client sites uses.</p></div>`;}
 function signedOut(){$('main').innerHTML=`<div class="center"><h2>Sign in to your studio.</h2><p style="margin-top:20px"><a class="link" href="/studio.html">Sign in →</a></p></div>`;}
 function trouble(){$('main').innerHTML=`<div class="center"><h2>We couldn’t load the usage just now.</h2><p class="muted" style="margin-bottom:16px">A brief hiccup — it usually passes.</p><button id="retry" class="btn">Try again</button></div>`;const r=$('retry');if(r)r.addEventListener('click',()=>load());}
-// soft=true (↻, or the other month): a failure keeps what is shown and says so. True when read.
+// soft=true (↻, or the other month): a failure keeps what is shown and says so. True when read; null when the page
+// now says to sign in, or that this is no studio.
 async function load(soft){
   if(BUSY)return false;BUSY=true;
   const m=monthOf(WHICH);
@@ -439,14 +442,14 @@ async function load(soft){
   BUSY=false;
   if(!s.ok||!u.ok){
     const st=!s.ok?s.status:u.status;
-    if(st===401){signedOut();return false;}
-    if(st===403){notAgency();return false;}
+    if(st===401){signedOut();return null;}
+    if(st===403){notAgency();return null;}
     if(soft&&U){toast('Couldn’t read the numbers just now.',true);return false;}
     trouble();return false;
   }
   SITES=Array.isArray(s.body.data)?s.body.data:[];
   META={can_create:!!s.body.can_create};
-  U=u.body||{};
+  U=u.body||{};LOADED_AT=Date.now();
   if(!soft)render();
   return true;
 }
