@@ -555,7 +555,10 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   const look = await rdapLookupDetailed(site.custom_domain);
   out.lookup = look.status;
   const info = look.status === 'ok' ? look.info : null;
-  // the padlock, for a site we host (a watched site's padlock is its own host's business)
+  // builder item 947: the company that hosts a watched website renews its padlock. When it ends is read off the website itself
+  // for Home, Domains and Health; a day it can't be read nothing is said, and nobody is emailed about it
+  const theirs = site.edition === 'monitor' ? await import('../lib/padlock_end.ts').then((m) => m.padlockEnd(site.custom_domain)).catch(() => null) : undefined;
+  // the padlock, for a site we host
   let padlock: ReturnType<typeof padlockAfterCheck> | null = null;
   let truth: Awaited<ReturnType<typeof domainTruth>> | null = null;
   // builder item 553: null when the host's list of names couldn't be read, so yesterday's look stays
@@ -594,7 +597,7 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({
     domain_checked_at: nowIso,
     ...lookupPatch(look),   // the lookup's status, and on success the registrar, expiry, registered name, lock, DNS company, status words, registration date
-    ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso, cert_blocked_by: blockedBy } : {}),
+    ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso, cert_blocked_by: blockedBy } : theirs !== undefined ? { cert_expires_at: theirs, cert_checked_at: nowIso } : {}),
     ...(truth ? { domain_serving: truth.serving, domain_checks: truth.checklist, domain_serving_checked_at: nowIso } : {}),
     ...(forwards ? { forward_checks: forwards.checks } : {}),   // builder item 553 (0355)
   }) });

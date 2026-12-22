@@ -622,7 +622,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       } else if (s.custom_domain && pe !== null && pe <= PADLOCK_SOON_DAYS) {
         push({ key: `broken:padlock:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
           what: pe < 0 ? `the padlock for ${s.custom_domain} has ended` : `the padlock for ${s.custom_domain} ends ${pe === 0 ? 'today' : `in ${plural(pe, 'day')}`}`,
-          when: away ? 'The company that hosts the website renews it' : 'It renews by itself while the domain points here; a renewal that hasn’t happened usually means the records changed',
+          when: away ? 'The company that hosts the website renews it, usually weeks before. Ask them about it' : 'It renews by itself while the domain points here; a renewal that hasn’t happened usually means the records changed',
           verb: 'Fix', href: away ? theirs : `/presence.html${sc(s.id)}#domain`, since: s.cert_expires_at || null });
       }
       const de = daysBetween(today, dayFor(s.domain_expires_at, i.tzo));

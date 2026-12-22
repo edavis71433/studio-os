@@ -104,17 +104,19 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
   // padlock: the built-in address always has one; a domain's is watched daily; a watched site's
   // answers over https on every uptime check, or it would count as a miss
   let padlock: Fact;
+  const ends = endOn(s.cert_expires_at, nowIso, zone)?.days ?? null;   // builder item 860: counted to the day dayOf says
+  const ending: Fact | null = ends !== null && ends <= PADLOCK_SOON_DAYS ? { state: 'attention', words: ends < 0 ? 'It ended' : ends === 0 ? 'It ends today' : `It ends in ${plural(ends, 'day')}`, href: '/domains.html' } : null;
   if (watched) {
     padlock = !s.custom_domain ? noAddress
+      : ending ? ending   // builder item 947: the company that hosts it hasn't renewed it yet
       : s.uptime_ok === true && !down ? { state: 'ok', words: 'On: it answers securely' }
       : { state: 'unknown', words: down ? 'Not known while it isn’t answering' : 'Not checked yet' };
   } else if (!s.custom_domain) {
     padlock = { state: 'ok', words: 'On: the built-in address always has one' };
   } else {
     const stuckH = s.cert_pending_since ? (Date.parse(nowIso) - Date.parse(s.cert_pending_since)) / 3600_000 : null;
-    const ends = endOn(s.cert_expires_at, nowIso, zone)?.days ?? null;   // builder item 860: counted to the day dayOf says
     padlock = stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS ? { state: 'attention', words: 'Not on yet', href: '/domains.html' }
-      : ends !== null && ends <= PADLOCK_SOON_DAYS ? { state: 'attention', words: ends < 0 ? 'It ended' : ends === 0 ? 'It ends today' : `It ends in ${plural(ends, 'day')}`, href: '/domains.html' }
+      : ending ? ending
       : ends !== null ? { state: 'ok', words: `On, renews by itself before ${dayOf(s.cert_expires_at)}` }
       : { state: 'unknown', words: 'Not checked yet' };
   }

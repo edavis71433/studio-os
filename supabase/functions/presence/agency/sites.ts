@@ -395,15 +395,17 @@ export function domainStatus(d: DomainIn, nowIso: string, zone?: string | null):
   if (st.includes('client hold') || st.includes('server hold')) return is('registry', 'On hold at the registry', 'bad');
   if (days !== null && days < 0) return is('expired', `Expired ${plural(-days)} ago`, 'bad');
   if (days !== null && days <= DOMAIN_SOON_DAYS) return is('expiring', days === 0 ? 'Expires today' : `Expires in ${plural(days)}`, 'warn');
-  if (d.edition === 'monitor') return is('elsewhere', 'Hosted elsewhere', 'quiet');   // builder item 657: the one live rule's word
+  const pe = left(d.cert_expires_at), ends = pe !== null && pe <= PADLOCK_SOON_DAYS ? is('padlock', pe < 0 ? 'Padlock ended' : pe === 0 ? 'Padlock ends today' : `Padlock ends in ${plural(pe)}`, 'warn') : null;
+  const down = (Number(d.uptime_fail_streak) || 0) >= DOWN_THRESHOLD ? is('down', 'Not answering', 'bad') : null;
+  // builder item 657: the one live rule's word; item 947: while it isn't answering this says so too, or why when its padlock has ended, which its own host renews
+  if (d.edition === 'monitor') return (pe !== null && pe < 0 ? ends : down || ends) || is('elsewhere', 'Hosted elsewhere', 'quiet');
   if (!publishedOnce(d)) return is('not_live', 'Site not live yet', 'quiet');
   if (d.offline_at) return is('offline', 'Site offline', 'warn');
   // item 134: the padlock, on the same lines as Home's Needs you (needs_you.ts)
   const stuckH = d.cert_pending_since ? (Date.parse(nowIso) - Date.parse(d.cert_pending_since)) / 3600_000 : null;
   if (d.edition !== 'monitor' && stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS) return is('padlock', 'Padlock not on yet', 'warn');
-  const pe = d.edition !== 'monitor' ? left(d.cert_expires_at) : null;
-  if (pe !== null && pe <= PADLOCK_SOON_DAYS) return is('padlock', pe < 0 ? 'Padlock ended' : pe === 0 ? 'Padlock ends today' : `Padlock ends in ${plural(pe)}`, 'warn');
-  if ((Number(d.uptime_fail_streak) || 0) >= DOWN_THRESHOLD) return is('down', 'Not answering', 'bad');
+  if (ends) return ends;
+  if (down) return down;
   // item 134 (review findings 3 and 5): "Connected" needs the domain to show OUR latest site
   if (d.edition !== 'monitor' && d.domain_serving === 'old_copy') return is('old_copy', 'Showing an old copy', 'bad');
   if (d.edition !== 'monitor' && d.domain_serving === 'other') return is('other_site', 'Showing something else', 'bad');
@@ -429,7 +431,7 @@ export function buildDomains(rows: DomainIn[], nowIso: string, zone?: string | n
       checked_at: r.domain_checked_at || null,
       // item 132: a lookup that failed or found no record is said, never a quiet "Not known yet"
       record: r.domain_lookup_status === 'failed' || r.domain_lookup_status === 'not_found' ? 'unreadable' : r.domain_lookup_status === 'ok' ? 'ok' : 'unknown',
-      padlock_until: r.edition !== 'monitor' ? (r.cert_expires_at || null) : null,   // item 134
+      padlock_until: r.cert_expires_at || null,   // item 134; builder item 947: a watched website's too
       // item 134: what was checked, for the row. Builder item 553: a padlock that waits on a record says so first
       checks: [...(r.edition !== 'monitor' && st.key === 'padlock' && r.cert_blocked_by ? [{ ok: false, words: String(r.cert_blocked_by) }] : []),
         ...(r.edition !== 'monitor' && Array.isArray(r.domain_checks) ? r.domain_checks.filter((c) => c && typeof c.words === 'string').map((c) => ({ ok: c.ok === true, words: c.words })) : [])],

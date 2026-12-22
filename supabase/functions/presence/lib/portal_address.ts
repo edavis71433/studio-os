@@ -71,7 +71,7 @@ export async function moveRecordedAddress(siteId: string, host: string): Promise
 /** Builder item 649: what the daily watch keeps about a watched site's address, taken off with it when the
  *  address changes or goes. domain_registrar is never null, migration 0060, so it goes back to empty. */
 export const OLD_ADDRESS_FACTS = { domain_checked_at: null, domain_lookup_status: null, domain_registered_name: null, domain_registrar: '', domain_expires_at: null,
-  domain_lock: null, domain_dns_host: null, domain_statuses: null, domain_registered_at: null, domain_signed: null, domain_serving: null, domain_checks: null };
+  domain_lock: null, domain_dns_host: null, domain_statuses: null, domain_registered_at: null, domain_signed: null, domain_serving: null, domain_checks: null, cert_expires_at: null };
 
 /** Builder item 887: put an address on record that was only on the site itself, waiting to be checked, as Add a
  *  customer's "watch it" does (routes/sales.ts recordExistingWebsite). True when it is there. Nothing is written

@@ -12,7 +12,7 @@ import { newestScore } from './speed_score.ts';
 import { DOWN_THRESHOLD } from './site_live.ts';
 import { studioSiteFor } from './client_reach.ts';
 import { studioZone } from './studio_clock.ts';
-import { daysLeft, DOMAIN_SOON_DAYS } from '../agency/needs_dates.ts';
+import { daysLeft, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS } from '../agency/needs_dates.ts';
 import { domainStatus } from '../agency/sites.ts';
 import { checkedSecurely, whereWatched } from '../ops/report_watched.ts';
 import { readZone, bareDomain, type DnsRecord } from '../platform/dns.ts';
@@ -26,7 +26,7 @@ type Memory = { memory: HealthMemory | null; ready: boolean };
 /** `address` is where the website is, for the PDF. `pages` is the daily look at its own pages, made once somebody proved it
  *  is theirs: read, not come round yet, never made, or made and not readable just now. */
 export type WatchedHealth = WebsiteHealth & { content_performance: null; memory: HealthMemory | null; memory_ready: boolean; address: string; pages: 'read' | 'soon' | 'never' | 'unread' };
-type Row = DomainRead & { uptime_ok?: boolean | null; uptime_fail_streak?: number | null; uptime_checked_at?: string | null; domain_statuses?: string[] | null };
+type Row = DomainRead & { cert_expires_at?: string | null; uptime_ok?: boolean | null; uptime_fail_streak?: number | null; uptime_checked_at?: string | null; domain_statuses?: string[] | null };
 
 /** The domain, for the list: how long it has left, who it is with and the way in there. The registry's own word comes first: a
  *  lapsed domain's date can jump a year ahead. Null when its end isn't known. Pure. */
@@ -52,7 +52,7 @@ export async function watchedHealth(site: SiteRow, now: string, memoryOf: (site:
   if (at.host === null) throw new ReadFailed('the website’s address');
   const read = async <T>(path: string): Promise<T[] | null> => { const r = await svc(path).catch(() => null); return r && r.ok && Array.isArray(r.json) ? r.json as T[] : null; };
   const [rows, days, links, scores, zone, records, mem] = await Promise.all([
-    read<Row>(`presence_sites?id=eq.${site.id}&select=uptime_ok,uptime_fail_streak,uptime_checked_at,domain_registrar,domain_expires_at,domain_lookup_status,domain_statuses&limit=1`),
+    read<Row>(`presence_sites?id=eq.${site.id}&select=uptime_ok,uptime_fail_streak,uptime_checked_at,domain_registrar,domain_expires_at,domain_lookup_status,domain_statuses,cert_expires_at&limit=1`),
     host ? read<{ checks: number; ok_checks: number }>(`presence_uptime_days?site_id=eq.${site.id}&day=gte.${monthAgo.slice(0, 10)}&select=checks,ok_checks&limit=40`) : null,
     read<{ provider_key: string; status: string; health: string | null }>(`presence_connections?site_id=eq.${site.id}&select=provider_key,status,health`),
     at.proven ? read<Record<string, unknown>>(`presence_speed_scores?site_id=eq.${site.id}&or=(phones.not.is.null,computers.not.is.null)&select=phones,computers,measured_at,reason&order=measured_at.desc&limit=1`) : null,
@@ -80,7 +80,9 @@ export async function watchedHealth(site: SiteRow, now: string, memoryOf: (site:
   const same = buildWebsiteHealth({ now, site_status: 'live', has_unpublished_changes: false, publish_failed: false, last_published_at: null, missing_count: 0, missing_href: null, scheduled: false, launch, connections,
     contact_form_working: false, versions_saved: false, domain: null, google_speed: newestScore(scores), speed_check_href: find }).categories;
   const of = (key: string) => (same.find((c) => c.key === key)?.checks || []).map((c) => ({ ...c, why: c.why.replace(' and after each publish', '') }));   // nothing is published to it from here
-  const padlock = row.uptime_ok === true && host && checkedSecurely(at) ? [check('Your connection is secure', 'Each check goes over a secure (https) connection, and it answered.', 'ok')] : [];
+  const ends = host ? daysLeft(row.cert_expires_at, now, zone) : null;
+  const padlock = ends !== null && ends <= PADLOCK_SOON_DAYS ? [check(`Your website’s padlock ${ends < 0 ? 'has ended' : !ends ? 'ends today' : `ends in ${ends} day${ends === 1 ? '' : 's'}`}`, 'Without one, visitors see a warning in place of your website. The company that hosts it renews it, usually weeks before, so ask them about it.', 'attention')]
+    : row.uptime_ok === true && host && checkedSecurely(at) ? [check('Your connection is secure', 'Each check goes over a secure (https) connection, and it answered.', 'ok')] : [];
   const categories = [
     { key: 'website_status', label: 'Website status', checks: status }, { key: 'speed', label: 'Speed', checks: of('speed') },
     { key: 'security', label: 'Security', checks: [...padlock, ...of('security')] }, { key: 'connections', label: 'Connections', checks: of('connections') },

@@ -32,7 +32,8 @@ export const out = {
   /** the email service remembers an email's key: the same key and message again sends nothing more, and the same key with other words is refused (as Resend does). `repeats`: the keys that came again */
   keys: new Map(), repeats: [], mailLost: 0,   // mailLost: this many emails are taken, and the answer never arrives
   stopAt: null,
-  dns: new Map(),   // records other than addresses, by "MX name" or "TXT name"
+  dns: new Map(),   // records by "MX name", "TXT name" or "A name"; a name with no "A" here is at 198.51.100.7
+  machines: new Map(), dialled: [],   // an address: the port of a server the test started here. Any other address has nobody there
 };
 const isAt = (f, method, full, sent) => (f.method || 'GET') === method && full.includes(f.has) && (!f.body || sent.includes(f.body));
 /** Runs `job` until the request `at` ({ method, has, body?, answered? }), where the run is cut off as when the server is stopped: nothing after it happens. `answered`: that request itself still lands. */
@@ -44,6 +45,9 @@ export const cutOff = async (job, at) => {
 };
 const stopHere = () => { const { hit } = out.stopAt; out.stopAt = null; hit(); return new Promise(() => {}); };
 let links = 0;
+// a connection made without fetch goes to the test's own server for that address, or to nobody: never outside
+const dial = Deno.connect;
+Deno.connect = (o) => { out.dialled.push(`${o.hostname}:${o.port}`); const port = out.machines.get(o.hostname); return port ? dial({ hostname: '127.0.0.1', port }) : Promise.reject(new Error('connection refused')); };
 const reply = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 let open = 0;   // what is being asked or sent right now
 globalThis.fetch = async (url, init) => { open++; try { return await answer(url, init); } finally { open--; } };
@@ -76,7 +80,7 @@ const answer = async (url, init = {}) => {
   if (u.hostname === 'api.stripe.com') return reply(u.pathname.endsWith('/payment_links') ? { id: 'plink_' + (++links), url: 'https://pay.test/' + links } : { id: 'price_x', object: 'list', data: [] });
   if (u.hostname === 'cloudflare-dns.com' || u.hostname === 'dns.google') {   // every name is at its old host, but for the hosting's own
     const name = String(u.searchParams.get('name')), kept = out.dns.get(`${u.searchParams.get('type')} ${name}`);
-    if (kept) return reply({ Status: 0, Answer: kept.map((data) => ({ name: name + '.', type: { MX: 15, TXT: 16 }[u.searchParams.get('type')], data })) });
+    if (kept) return reply({ Status: 0, Answer: kept.map((data) => ({ name: name + '.', type: { A: 1, MX: 15, TXT: 16 }[u.searchParams.get('type')], data })) });
     return reply({ Status: 0, Answer: ['A', '1'].includes(u.searchParams.get('type')) ? [{ name: name + '.', type: 1, data: /netlify/.test(name) ? '75.2.60.5' : '198.51.100.7' }] : [] });
   }
   if (u.hostname !== DB_HOST) {
@@ -114,7 +118,7 @@ export const clock = (now) => { if (restore) restore(); restore = pinClock(now);
 export function world(now) {
   if (now) clock(now);
   made = 0; open = 0;
-  Object.assign(out, { mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [], refuse: [], keys: new Map(), repeats: [], mailLost: 0, stopAt: null });
+  Object.assign(out, { mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [], refuse: [], keys: new Map(), repeats: [], mailLost: 0, stopAt: null, dns: new Map(), machines: new Map(), dialled: [] });
   db.reset({
     presence_sites: [{ id: STUDIO, client_id: STUDIO_CLIENT, edition: 'presence', status: 'live', custom_domain: null, netlify_site_id: null, last_published_at: '2026-01-05T00:00:00+00:00' }],
     clients: [{ id: STUDIO_CLIENT, name: 'Bright Studio', email: OWNER, status: 'active' }],

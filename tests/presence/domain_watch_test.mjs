@@ -55,7 +55,7 @@ ok('issued and renewed are on; pending and none are not', certIsOn('issued') && 
   ok('…but not before a day', one({ cert_pending_since: '2026-11-11T06:00:00Z' }).status === 'checking');   // builder item 194: no page comparison yet, so "Not checked yet"
   ok('a padlock ending inside 14 days says when', one({ cert_expires_at: '2026-11-20T17:00:00Z' }).status_words === 'Padlock ends in 9 days');
   ok('its end date travels for the Padlock until column', one({ cert_expires_at: '2027-02-01T00:00:00Z' }).padlock_until === '2027-02-01T00:00:00Z');
-  ok('a site on its own host has no padlock of ours', one({ edition: 'monitor', cert_expires_at: '2026-11-20T00:00:00Z' }).padlock_until === null);
+  ok('a site on its own host has its own host’s padlock, and says when that ends (builder item 947)', ((d) => d.status_words === 'Padlock ends in 9 days' && d.padlock_until === '2026-11-20T17:00:00Z' && d.hosted === false)(one({ edition: 'monitor', cert_expires_at: '2026-11-20T17:00:00Z' })));
   ok('a failed or empty lookup reads as unreadable, an untried one as unknown', one({ domain_lookup_status: 'failed' }).record === 'unreadable' && one({ domain_lookup_status: 'not_found' }).record === 'unreadable' && one({ domain_lookup_status: null }).record === 'unknown');
   ok('expiry still comes first', one({ domain_expires_at: '2026-11-20T00:00:00Z', cert_expires_at: '2026-11-20T00:00:00Z' }).status === 'expiring');
 }

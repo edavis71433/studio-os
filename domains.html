@@ -211,8 +211,8 @@ let FILTER='all';
 const FILTERS={
   all:{label:'All',test:()=>true},
   attention:{label:'Needs attention',test:(d)=>d.tone==='bad'||d.tone==='warn'||(d.warnings||[]).length>0},
-  expiring:{label:'Expiring',test:(d)=>d.status==='expiring'||d.status==='expired'||d.status==='registry'},
-  waiting:{label:'Waiting on records',test:(d)=>d.status==='partly'||d.status==='padlock'||d.status==='checking'},
+  expiring:{label:'Expiring',test:(d)=>d.status==='expiring'||d.status==='expired'||d.status==='registry'||(d.status==='padlock'&&!d.hosted)},   // builder item 947: its padlock, which no record here brings back
+  waiting:{label:'Waiting on records',test:(d)=>d.status==='partly'||(d.status==='padlock'&&d.hosted)||d.status==='checking'},
   access:{label:'Waiting on access',test:(d)=>!!(d.access&&d.access.status==='asked')},   // item 222: shown only while one waits
   nodomain:{label:'No domain yet',test:()=>false},
 };
@@ -268,7 +268,7 @@ async function saveRenews(sel){
   toast('Saved.');
 }
 function padlockCell(d){
-  if(!d.hosted)return'<span class="muted">Their host’s</span>';
+  if(!d.hosted&&!d.padlock_until)return'<span class="muted">Their host’s</span>';   // builder item 947: its day, once it could be read off their website
   if(!d.padlock_until)return d.status==='padlock'?'<span class="muted">Not on yet</span>':'<span class="muted">Not known yet</span>';
   const n=ddsDate.days(d.padlock_until);
   const sub=n<0?'Ended':n===0?'Ends today':n<=14?`Ends in ${n} day${n===1?'':'s'}`:'';
@@ -405,6 +405,9 @@ function paintPanel(){
   ].map(([k,v,html])=>`<dt>${esc(k)}</dt><dd>${html?v:esc(v)}</dd>`).join('');
   // builder item 944: about to run out, and it can't be renewed from here: where to do that comes first
   const ending=!d.hosted&&n!=null&&n<=30?`<section class="dp-sec" id="dpRenewAt"><p style="margin:0">${wr.renew_at?`Renew it at ${esc(wr.renew_at.company)}${wr.renew_at.path?`, under ${esc(wr.renew_at.path)}`:''}.${signIn(wr.renew_at)}`:'Renew it at the company it was bought from.'}</p></section>`:'';
+  // builder item 947: its padlock is about to end, and only the company that hosts the website can renew it
+  const pn=!d.hosted&&d.padlock_until?ddsDate.days(d.padlock_until):null;
+  const pad=pn!=null&&pn<=14?`<section class="dp-sec" id="dpPadlock"><p style="margin:0">Its padlock ${pn<0?'has ended':pn===0?'ends today':`ends in ${pn} day${pn===1?'':'s'}`}. Without one, visitors see a warning in place of the website. The company that hosts the website renews it, usually weeks before, so ask them about it.</p></section>`:'';
   // builder item 945: an address that was only on the customer's record, from before anybody told them they'd be emailed about it
   const only=d.studio_only?`<section class="dp-sec" id="dpOnly"><p style="margin:0">Only your studio is reminded before this domain runs out. Its address was saved on the client’s record, so they haven’t been emailed about it.</p>${d.can_manage===false?'':'<div class="dp-acts"><button type="button" class="rowact" id="dpRemind">Remind them too</button></div>'}</section>`:'';
   const hist=(d.history||[]).length?`<ul class="dp-hist">${d.history.map(h=>`<li><span class="when">${esc(day(h.at))}</span>${esc(h.words)}</li>`).join('')}</ul>`:'<p class="muted">Nothing recorded for this domain yet.</p>';
@@ -413,7 +416,7 @@ function paintPanel(){
   const sel=(v)=>['yes','no','unknown'].map(o=>`<option value="${o}"${(nt.renews||'unknown')===o?' selected':''}>${o==='yes'?'Yes':o==='no'?'No':'Don’t know'}</option>`).join('');
   $('dpBody').innerHTML=`<div class="dp-h"><h2 id="dpTitle">${esc(d.domain)}</h2><span class="pill ${esc(d.tone)}">${esc(d.status_words)}</span><button type="button" class="rowact" id="dpCheck"${d.can_manage===false?' disabled aria-describedby="dpMsg"':''}>Check now</button><button type="button" class="rowact" id="dpClose">Close</button></div>
     <p class="muted" id="dpMsg" role="status" style="margin:6px 0 0;font-size:13px">${d.can_manage===false?'Checking a domain can email the client, so it’s for a manager. Your role reads the last check.':''}</p>
-    ${ending}${only}${accessHtml(d)}
+    ${ending}${pad}${only}${accessHtml(d)}
     <section class="dp-sec" aria-labelledby="dpChecksH"><h3 id="dpChecksH">What we checked</h3>${checks.length?`<ul class="dp-list">${checks.join('')}</ul>`:'<p class="muted">Checked once a day. Press Check now to look again.</p>'}
       <div class="dp-acts">${d.hosted?`<a class="rowact" href="${esc(where(d,'#domain'))}">Open the client’s domain steps</a>`:''}<a class="rowact" href="${esc(where(d,''))}">Open ${esc(d.name||'the site')}</a><a class="rowact" href="https://${esc(d.domain)}" target="_blank" rel="noopener">Visit ${esc(d.domain)} ↗</a></div></section>
     ${helpHtml(d)}

@@ -1844,7 +1844,7 @@ async function loadHeroSite(){
     words=`<p class="hkick">Your website${p&&p.target_date&&days!=null&&days>=0?' · launch '+esc(niceDay(p.target_date)):''}</p><h2 class="hline">${esc(line)}</h2><p class="hsub">${sub}</p>${heroStepsHtml(ms)}`+
       `<div class="hbtns">${draft&&(state==='ready'||state==='approved')?`<button type="button" class="approve" data-ws-apr="${esc(a.id)}" data-ws-proj="${esc(draft.pid)}">${state==='ready'?'See the design':'See the draft again'}</button>`:''}<button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
   }else{host.hidden=true;return;}
-  host.innerHTML=`<div class="hwords">${words}</div>${heroArtHtml(dim)}`;host.hidden=false;
+  host.innerHTML=`<div class="hwords">${words}</div>${d.elsewhere?'':heroArtHtml(dim)}`;host.hidden=false;   // builder item 947: no picture of a website on its own host can be made here, so no empty frames either
   const rv=host.querySelector('[data-ws-apr]');if(rv)rv.addEventListener('click',()=>openApproval(rv.getAttribute('data-ws-proj'),rv.getAttribute('data-ws-apr'),'home'));
   const hm=$('hero-messages');if(hm)hm.addEventListener('click',openMessagesCompose);
   // builder item 576: while it is being built and no draft has been sent, there is no picture of it
