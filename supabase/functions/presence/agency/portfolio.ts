@@ -29,6 +29,7 @@ export interface PortfolioInput {
   leads?: LeadLite[]; notices?: NoticeLite[];   // PP/Section-3: waiting leads + active notices
   enquiries?: EnquiryLite[];                     // the same leads with who/when — Needs you names them
   filesPending?: Record<string, number>;         // DAM-2: site_id → files awaiting approval
+  addressesUnread?: boolean;                     // builder item 945: the addresses on record couldn't be read, so a website on its own host may be missing its domain
   billingBySite?: Record<string, string>;       // site_id → entitlement status (active|paused|lapsed)
   planWordsBySite?: Record<string, string | null>;   // item 426: site_id → the plan as Sites says it (null: the read failed)
   lastChange: Record<string, string>;      // site_id → latest change event at

@@ -220,6 +220,7 @@ for (const [label, set] of [
 {
   const { cid, ws } = await world();
   await customer('POST', `/sales/customers/${cid}/website`, { address: 'harborbakery.example' });
+  Object.assign(row(ws), { custom_domain: null });   // as one typed there before builder item 945: it is on their record alone
   const busy = () => { failOnce = [{ method: 'GET', has: `presence_monitor_connections?site_id=eq.${ws}` }]; };
   busy(); const p = await profile(cid);
   ok('4: their address can’t be read: the record says so, never No website yet', p.status === 502 && !p.body?.data, J(p.body));

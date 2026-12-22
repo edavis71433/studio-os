@@ -18,7 +18,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc, readAll } from './db.ts';
 import { hostedName } from './site.ts';
-import { recordedHostsFor } from './portal_address.ts';   // builder item 836: a watched site's saved address, as its Sites card reads it
+import { elsewhereHost, recordedHostsFor } from './portal_address.ts';   // builder items 836 and 945: a website on its own host, wherever its address was typed
 import { siteState, publishedOnce, DOWN_THRESHOLD } from './site_live.ts';
 import { speedOf, type SpeedRow } from './visits.ts';
 import { endOn, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_dates.ts';   // round ten: the small file, not the whole list builder
@@ -30,7 +30,7 @@ export type FactState = 'ok' | 'attention' | 'off' | 'unknown';
 export interface Fact { state: FactState; words: string; href?: string }
 export interface HealthSiteIn {
   id: string; name: string; edition: string | null; status: string | null; last_published_at: string | null;
-  offline_at?: string | null; custom_domain?: string | null; watch_url?: string | null;
+  offline_at?: string | null; custom_domain?: string | null; address_unread?: boolean;
   uptime_ok?: boolean | null; uptime_fail_streak?: number | null; uptime_checked_at?: string | null;
   cert_expires_at?: string | null; cert_pending_since?: string | null; cert_state?: string | null;
   domain_expires_at?: string | null; domain_statuses?: string[] | null; domain_serving?: string | null;
@@ -73,15 +73,16 @@ const CHECK_FRESH_MS = 75 * 60_000;
 export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: string, monthLabel: string, zone?: string): HealthSiteRow {
   const dayOf = (at: unknown) => shortDate(at, zone || undefined);
   const watched = s.edition === 'monitor';
-  const address = s.custom_domain ? `https://${String(s.custom_domain).toLowerCase()}/` : watched ? (s.watch_url || null) : s.netlify_site_id ? `https://${hostedName(s.id)}.netlify.app/` : null;
+  const address = s.custom_domain ? `https://${String(s.custom_domain).toLowerCase()}/` : watched ? null : s.netlify_site_id ? `https://${hostedName(s.id)}.netlify.app/` : null;
   const checked = minutesAgo(s.uptime_checked_at, nowIso);
   const fresh = !!s.uptime_checked_at && Date.parse(nowIso) - Date.parse(String(s.uptime_checked_at)) < CHECK_FRESH_MS;   // item 605
   const down = (Number(s.uptime_fail_streak) || 0) >= DOWN_THRESHOLD;
 
+  const noAddress: Fact = s.address_unread ? { state: 'unknown', words: 'Its address couldn’t be read just now' } : { state: 'off', words: 'No address to check yet' };   // builder item 945: an unread one is never "none"
   // online: the one live rule; a watched site answers the same 15-minute probe
   let online: Fact;
   if (watched) {
-    online = !s.custom_domain && !s.watch_url ? { state: 'off', words: 'No address to check yet' }
+    online = !s.custom_domain ? noAddress
       : down ? { state: 'attention', words: 'Not answering: it missed two checks in a row' }
       : s.uptime_ok === true ? { state: 'ok', words: checked ? `Answering, checked ${checked}` : 'Answering' }
       : { state: 'unknown', words: 'Not checked yet' };
@@ -104,7 +105,7 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
   // answers over https on every uptime check, or it would count as a miss
   let padlock: Fact;
   if (watched) {
-    padlock = !s.custom_domain && !s.watch_url ? { state: 'off', words: 'No address to check yet' }
+    padlock = !s.custom_domain ? noAddress
       : s.uptime_ok === true && !down ? { state: 'ok', words: 'On: it answers securely' }
       : { state: 'unknown', words: down ? 'Not known while it isn’t answering' : 'Not checked yet' };
   } else if (!s.custom_domain) {
@@ -121,9 +122,7 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
   // domain: the Domains page's own words
   let domain: Fact;
   if (!s.custom_domain) {
-    // builder item 836: a watched site's saved address is checked (monitor/watched_uptime.ts), but the daily renewal watch reads the card's
-    const saved = watched && s.watch_url ? String(s.watch_url).replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase() : '';
-    domain = saved ? { state: 'off', words: `${saved}: save it on its Sites card to watch its renewal date` }
+    domain = s.address_unread ? noAddress
       : watched ? { state: 'attention', words: 'No address yet: add it on its Sites card', href: '/sites.html' } : { state: 'off', words: 'On the built-in address' };
   } else {
     const name = String(s.custom_domain).toLowerCase();
@@ -211,8 +210,10 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   const gsc = new Set(rowsOf<{ site_id: string }>(gscQ as Q).map((r) => r.site_id));
   const clicksBy = new Map<string, number>();
   for (const r of rowsOf<{ client_id: string; value: number }>(clickQ as Q)) clicksBy.set(r.client_id, (clicksBy.get(r.client_id) || 0) + (Number(r.value) || 0));
+  // builder item 945: a website on its own host is where the one rule says, on its card on Sites or on the customer's record, and its renewal date is watched either way
+  const whereItIs = (s: HealthSiteIn) => s.edition !== 'monitor' ? { custom_domain: s.custom_domain || null } : { custom_domain: elsewhereHost(s, { domain: watchHosts?.get(s.id) }) || null, address_unread: !watchHosts };
   const rows = shown.map((s) => healthSiteRow(
-    { ...s, name: nameOf.get(s.id) || (s.custom_domain ? String(s.custom_domain) : 'A website without a name'), watch_url: watchHosts?.has(s.id) ? `https://${watchHosts.get(s.id)}/` : null },
+    { ...s, ...whereItIs(s), name: nameOf.get(s.id) || whereItIs(s).custom_domain || 'A website without a name' },
     { speed: speedBy.get(s.id) || [], failedPublishAt: failBy.get(s.id) || null, gsc: gsc.has(s.id), clicks: s.client_id && clicksBy.has(s.client_id) ? clicksBy.get(s.client_id)! : null },
     nowIso, m.label, zones.get(clockOf(s.id))));
   const partial = watchHosts === null || [listQ, namesQ, speedQ, failQ, gscQ, clickQ].some((q) => (q as Q).ok === false) || (speedQ as { cut?: boolean }).cut === true;

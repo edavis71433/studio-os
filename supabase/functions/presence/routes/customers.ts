@@ -39,7 +39,7 @@ import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_roo
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
 import { portalPeople } from '../lib/portal_people.ts';
 import { siteOrigin } from '../lib/site.ts';
-import { OLD_ADDRESS_FACTS, readRecordedAddress, recordedHost } from '../lib/portal_address.ts';   // builder item 887
+import { OLD_ADDRESS_FACTS, elsewhereHost, readRecordedAddress } from '../lib/portal_address.ts';   // builder item 887
 import type { RecordedAddress } from '../lib/portal_address.ts';
 import { emailMatch, normEmail, isUniqueViolation } from '../lib/contact_email.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -74,7 +74,7 @@ type Watched = { id: string; edition: string; custom_domain?: string | null };
  *  the watched-site record first (0031), then, for a site we don't host, its own domain, which is where its card on
  *  Sites puts it. Builder item 887: the record was read alone, so a site whose address was typed on its card said
  *  "No website yet" here, with Create website beside it. A hosted site's own domain is its address here. */
-const addressElsewhere = (ws: Watched, kept: RecordedAddress | null): string => String(kept?.domain || kept?.url || '') || (ws.edition === 'monitor' ? recordedHost({ domain: ws.custom_domain }) : '');
+const addressElsewhere = (ws: Watched, kept: RecordedAddress | null): string => (ws.edition === 'monitor' ? elsewhereHost(ws, kept) : String(kept?.domain || kept?.url || ''));   // builder item 945: the one rule
 /** The same, read. A read that failed, with nothing else to go by, stops the step (502, try again): never "none". */
 async function elsewhereAddress(ws: Watched): Promise<string> {
   const kept = await readRecordedAddress(ws.id);
@@ -303,8 +303,9 @@ export async function websiteForCustomer(clientId: string, businessName: string,
 /** POST /sales/customers/:id/website {address}: a customer whose website is on another
  *  platform (Eric's external-client case, the old "they host it elsewhere"). Their
  *  workspace without a website of ours, the address recorded where Search Console and the
- *  checks read it (presence_monitor_connections, via recordExistingWebsite). Nothing is
- *  published and nobody is emailed. */
+ *  checks read it (presence_monitor_connections, via recordExistingWebsite), and, builder item 945,
+ *  on its card on Sites, so its domain is watched and they are reminded as the form says. Nothing is
+ *  published, and saving it emails nobody. */
 export async function handleCustomerElsewhere(req: Request, site: SiteRow, principal: Principal, clientId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(clientId)) return notYours(cors);
   let b: { address?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
@@ -317,6 +318,9 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
   if (!client) return notYours(cors);
   let ws = await siteOfClient(clientId);
   if (ws && ws.edition !== 'monitor') return json({ error: 'has_website', message: 'They already have a website here. Open it from their profile.' }, 409, cors);
+  const { typedAddress, keepOnItsCard } = await import('../lib/watched_address.ts');
+  const typed = await typedAddress(raw, ws?.id || null, cors);   // builder item 945: the checks its card on Sites makes, before anything is made
+  if (typed.no) return typed.no;
   if (ws && await elsewhereAddress(ws)) return json({ error: 'has_address', message: 'Their website’s address is already on file. Change it on their website page.' }, 409, cors);
   const am = await studioMember(principal).catch(() => null);
   // builder item 615: their website, watched here, is a site on Sites, so it counts: a workspace made
@@ -334,8 +338,10 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
   const { recordExistingWebsite } = await import('./sales.ts');
   const kept = await recordExistingWebsite(ws.id, 'business_os_only', raw, principal, String(client.name || host));
   if (!kept) return json({ error: 'write_failed', message: 'We couldn’t record the address just now — please try again.' }, 502, cors);
+  // builder item 945: and on its card on Sites, so Domains has it, its renewal date is watched and they are reminded, as this form says
+  if (!(await keepOnItsCard(ws.id, kept, typed.host))) return json({ error: 'write_failed', message: 'We couldn’t record the address just now. Please try again.' }, 502, cors);
   if (am) await markPortalOnly(am.agency_id, ws.id, false);   // builder item 615: a website on another host now, on Sites as Hosted elsewhere
-  return json({ data: { site_id: ws.id, address: kept } }, 200, cors);
+  return json({ data: { site_id: ws.id, address: typed.host } }, 200, cors);
 }
 
 // ═══ Invite to their portal ═════════════════════════════════════════════════════════

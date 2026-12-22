@@ -335,7 +335,7 @@ function render(){
     if(FILTER!=='nodomain')h+=list.length?tableHtml(list):(DOMAINS.length?(FILTER==='all'?'':`<p class="muted">Nothing under “${esc(FILTERS[FILTER].label)}”.</p>`):`<p class="muted">None of your clients has their own domain connected yet.</p>`);
     if(FILTER==='all'||FILTER==='nodomain')h+=builtinHtml(bl);
   }
-  h+=`<p class="how">Expiry dates and providers come from each domain’s public registration record, checked once a day. Reminders go to the client, with a copy to you, at 30, 15, 7 and 1 days and the day after it expires. A domain expiring within 30 days, or a padlock that ends within 14 days or hasn’t come on after a day, is also on Home’s Needs you list. Renewing happens at the provider; the padlock renews by itself while the domain points here.</p>`;
+  h+=`<p class="how">Expiry dates and providers come from each domain’s public registration record, checked once a day. Reminders go to the client, with a copy to you, at 30, 15, 7 and 1 days and the day after it expires. A domain expiring within 30 days, or a padlock that ends within 14 days or hasn’t come on after a day, is also on Home’s Needs you list. For a website hosted somewhere else, the domain’s details say when only you are reminded. Renewing happens at the provider; the padlock renews by itself while the domain points here.</p>`;
   const act=document.activeElement;const wasQ=!!(act&&act.id==='search');const qp=wasQ?act.selectionStart:0;
   $('main').innerHTML=h;
   wire();
@@ -405,13 +405,15 @@ function paintPanel(){
   ].map(([k,v,html])=>`<dt>${esc(k)}</dt><dd>${html?v:esc(v)}</dd>`).join('');
   // builder item 944: about to run out, and it can't be renewed from here: where to do that comes first
   const ending=!d.hosted&&n!=null&&n<=30?`<section class="dp-sec" id="dpRenewAt"><p style="margin:0">${wr.renew_at?`Renew it at ${esc(wr.renew_at.company)}${wr.renew_at.path?`, under ${esc(wr.renew_at.path)}`:''}.${signIn(wr.renew_at)}`:'Renew it at the company it was bought from.'}</p></section>`:'';
+  // builder item 945: an address that was only on the customer's record, from before anybody told them they'd be emailed about it
+  const only=d.studio_only?`<section class="dp-sec" id="dpOnly"><p style="margin:0">Only your studio is reminded before this domain runs out. Its address was saved on the client’s record, so they haven’t been emailed about it.</p>${d.can_manage===false?'':'<div class="dp-acts"><button type="button" class="rowact" id="dpRemind">Remind them too</button></div>'}</section>`:'';
   const hist=(d.history||[]).length?`<ul class="dp-hist">${d.history.map(h=>`<li><span class="when">${esc(day(h.at))}</span>${esc(h.words)}</li>`).join('')}</ul>`:'<p class="muted">Nothing recorded for this domain yet.</p>';
   const recs=(d.records||[]).length?`<table class="dp-rec" aria-label="Records"><tbody>${d.records.map(x=>`<tr><td>${esc(x.name)}</td><td class="t">${esc(x.type)}</td><td>${esc(x.value)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No records answered just now.</p>';
   const nt=d.notes||{};
   const sel=(v)=>['yes','no','unknown'].map(o=>`<option value="${o}"${(nt.renews||'unknown')===o?' selected':''}>${o==='yes'?'Yes':o==='no'?'No':'Don’t know'}</option>`).join('');
   $('dpBody').innerHTML=`<div class="dp-h"><h2 id="dpTitle">${esc(d.domain)}</h2><span class="pill ${esc(d.tone)}">${esc(d.status_words)}</span><button type="button" class="rowact" id="dpCheck"${d.can_manage===false?' disabled aria-describedby="dpMsg"':''}>Check now</button><button type="button" class="rowact" id="dpClose">Close</button></div>
     <p class="muted" id="dpMsg" role="status" style="margin:6px 0 0;font-size:13px">${d.can_manage===false?'Checking a domain can email the client, so it’s for a manager. Your role reads the last check.':''}</p>
-    ${ending}${accessHtml(d)}
+    ${ending}${only}${accessHtml(d)}
     <section class="dp-sec" aria-labelledby="dpChecksH"><h3 id="dpChecksH">What we checked</h3>${checks.length?`<ul class="dp-list">${checks.join('')}</ul>`:'<p class="muted">Checked once a day. Press Check now to look again.</p>'}
       <div class="dp-acts">${d.hosted?`<a class="rowact" href="${esc(where(d,'#domain'))}">Open the client’s domain steps</a>`:''}<a class="rowact" href="${esc(where(d,''))}">Open ${esc(d.name||'the site')}</a><a class="rowact" href="https://${esc(d.domain)}" target="_blank" rel="noopener">Visit ${esc(d.domain)} ↗</a></div></section>
     ${helpHtml(d)}
@@ -428,6 +430,7 @@ function paintPanel(){
   $('dpClose').addEventListener('click',closePanel);
   $('dpCheck').addEventListener('click',checkNow);
   $('dpNotes').addEventListener('submit',saveNotes);
+  const rm=$('dpRemind');if(rm)rm.addEventListener('click',()=>remindThemToo(rm));
   document.querySelectorAll('#dpBody [data-help]').forEach(b=>b.addEventListener('click',()=>helpPreview(b.getAttribute('data-help'),b)));
   document.querySelectorAll('#dpBody [data-acc]').forEach(b=>b.addEventListener('click',()=>accessAct(b.getAttribute('data-acc'),b)));   // item 222
 }
@@ -601,6 +604,16 @@ async function checkNow(){
   if(!r.ok){b.disabled=false;b.textContent='Check now';$('dpMsg').textContent=(r.body&&r.body.message)||'That check didn’t go through just now.';return;}   // in the panel: a toast sits under the modal's backdrop
   PANEL=r.body.data;paintPanel();$('dpMsg').textContent='Checked just now.';
   const i=DOMAINS.findIndex(x=>x.site_id===PANEL.site_id);if(i>=0){DOMAINS[i]={...DOMAINS[i],...PANEL};render();}
+  const nb=$('dpCheck');if(nb)nb.focus();
+}
+// builder item 945: saved on its card on Sites, as Change the address there does; the next check of domains then reminds the client too
+async function remindThemToo(b){
+  const d=PANEL;if(!d)return;b.disabled=true;b.textContent='Saving…';
+  let r;try{r=await apiSend('POST','/agency/sites/'+encodeURIComponent(d.site_id)+'/address',{address:d.domain});}catch(_){r={ok:false,body:{}};}
+  if(!PANEL||PANEL.site_id!==d.site_id)return;
+  if(!r.ok){b.disabled=false;b.textContent='Remind them too';$('dpMsg').textContent=(r.body&&r.body.message)||'That didn’t save just now. Try again.';return;}
+  PANEL={...PANEL,studio_only:false};paintPanel();
+  $('dpMsg').textContent='Saved. They’re reminded too from now on.'+(d.days_left!=null&&d.days_left<=30?' The one that’s due goes to the email on their record in the next 15 minutes or so.':'');
   const nb=$('dpCheck');if(nb)nb.focus();
 }
 async function saveNotes(e){

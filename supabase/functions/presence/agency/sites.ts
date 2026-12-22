@@ -47,7 +47,7 @@ import type { SiteExtra, StateKey } from '../lib/site_live.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeDomainNotes, saveDomainNotes, type DomainNotes } from '../lib/domain_notes.ts';
 import { siteOrigin, hostedName, SITE_COLS } from '../lib/site.ts';
-import { OLD_ADDRESS_FACTS, readRecordedAddress, forgetRecordedAddress, moveRecordedAddress, recordedHost, recordedHostsFor } from '../lib/portal_address.ts';   // builder item 790
+import { OLD_ADDRESS_FACTS, readRecordedAddress, forgetRecordedAddress, moveRecordedAddress, recordedHost, recordedHostsFor, elsewhereHost } from '../lib/portal_address.ts';   // builder item 790
 import type { SiteRow } from '../lib/site.ts';
 import { getTemplate, renderForBuilder, latestTemplateVersion, listTemplates } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -609,15 +609,18 @@ export function domainHistory(events: Array<{ action?: string; summary?: string;
   for (const e of events) if (e.created_at && e.summary) out.push({ at: e.created_at, words: `${e.summary}, ${who(e.actor_kind)}` });
   for (const n of reminders) {
     const rung = String(n.period || '').split(':').pop() || '';
-    if (n.created_at && RUNG_WORDS[rung]) out.push({ at: n.created_at, words: `${RUNG_WORDS[rung]} reminder sent${own ? '' : ' to the client and you'}` });
+    if (n.created_at && RUNG_WORDS[rung]) out.push({ at: n.created_at, words: `${RUNG_WORDS[rung]} reminder sent${own ? '' : /:studio:[^:]+$/.test(String(n.period)) ? ' to you' : ' to the client and you'}` });   // builder item 945
   }
   return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, 8);
 }
+/** Builder item 945: a website on its own host has the domain the one rule says (lib/portal_address.ts), wherever it was
+ *  typed. A record that can't be read stops the step (502, try again): it never means there is no address. */
+const atItsAddress = async <T extends { id: string; edition?: string | null; custom_domain?: string | null }>(row: T | undefined): Promise<(T & { studio_only?: true }) | undefined> => (row?.edition === 'monitor' ? (await import('../lib/watched_address.ts')).atItsAddress(row) : row);
 /** Everything the side panel shows for one domain: the row, the registry's facts, the
  *  checklist, every record live (finding 24: the client's card stops at six), and the notes. */
 async function domainDetail(siteId: string, nowIso: string, zone: string) {
-  const row = rowsOf<DomainIn & { id: string; domain_registered_name?: string | null; netlify_site_id?: string | null }>(
-    await svc(`presence_sites?id=eq.${siteId}&select=${DOMAIN_COLS},edition,status,last_published_at,custom_domain,domain_registrar,domain_expires_at,domain_registered_name&limit=1`).catch(() => ({ ok: false, json: [] })))[0];   // client_id comes with EXTRA_COLS
+  const row = await atItsAddress(rowsOf<DomainIn & { id: string; domain_registered_name?: string | null; netlify_site_id?: string | null }>(
+    await svc(`presence_sites?id=eq.${siteId}&select=${DOMAIN_COLS},edition,status,last_published_at,custom_domain,domain_registrar,domain_expires_at,domain_registered_name&limit=1`).catch(() => ({ ok: false, json: [] })))[0]);   // client_id comes with EXTRA_COLS
   if (!row || !row.custom_domain) return null;
   const ident = rowsOf<{ business_name?: string }>(await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => ({ ok: false, json: [] })))[0];
   const built = buildDomains([{ ...row, site_id: siteId, name: String(ident?.business_name || 'This site') }], nowIso, zone).domains[0];
@@ -643,6 +646,7 @@ async function domainDetail(siteId: string, nowIso: string, zone: string) {
   ]);
   return {
     ...built,
+    ...(row.studio_only && !built.own ? { studio_only: true } : {}),   // builder item 945: its reminders go to the studio alone
     dns_host_full: row.domain_dns_host || '',   // the row's dns_host is blank when it's the seller; the panel names it either way
     where: whereToGo(row.domain_registrar, row.domain_dns_host),   // findings 6 and 7: records at the DNS company, renewal at the seller (not `provider`: the row's seller name)
     forwards,   // item 174: other domains that send visitors here
@@ -664,8 +668,8 @@ async function domainDetail(siteId: string, nowIso: string, zone: string) {
 async function domainAccessRoute(req: Request, method: string, siteId: string, own: SiteRow | null, member: AgencyMember, principal: Principal, now: string, cors: Record<string, string>): Promise<Response> {
   if (!can(member.role, 'manage_clients')) return forbid(cors);
   if (own && own.id === siteId) return json({ error: 'own_domain', message: 'This is your studio’s own domain, so there’s no one to ask.' }, 409, cors);
-  const site = rowsOf<{ id: string; custom_domain: string | null; domain_registrar: string | null; domain_dns_host: string | null; domain_serving: string | null }>(
-    await svc(`presence_sites?id=eq.${siteId}&select=id,custom_domain,domain_registrar,domain_dns_host,domain_serving&limit=1`).catch(() => ({ ok: false, json: [] })))[0];
+  const site = await atItsAddress(rowsOf<{ id: string; edition: string; custom_domain: string | null; domain_registrar: string | null; domain_dns_host: string | null; domain_serving: string | null }>(
+    await svc(`presence_sites?id=eq.${siteId}&select=id,edition,custom_domain,domain_registrar,domain_dns_host,domain_serving&limit=1`).catch(() => ({ ok: false, json: [] })))[0]);
   if (!site || !site.custom_domain) return json({ error: 'no_domain', message: 'This site has no domain of its own to ask about.' }, 409, cors);
   const domain = site.custom_domain.toLowerCase();
   const by = member.email || 'studio';
@@ -1007,7 +1011,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
         d.domain_mail_words = m && typeof m.words === 'string' ? m.words : null;   // builder item 363
       }
     }
-    return json({ data: buildDomains(list, now, zone), partial: (extraQ as { ok?: boolean }).ok === false }, 200, cors);
+    return json({ data: buildDomains(list, now, zone), partial: (extraQ as { ok?: boolean }).ok === false || !!input.addressesUnread }, 200, cors);
   }
 
   // ── one domain: the side panel, the studio's notes, and "Check now" (item 162, review domains
@@ -1037,8 +1041,8 @@ export async function handleAgencySites(req: Request, route: string, method: str
         // the "your site is live" email, so it asks for the manager role, as the notes and Ask for
         // access do. A view-only seat reads the panel and its last check.
         if (!can(member.role, manageCap)) return forbid(cors);
-        const sq = rowsOf<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null; edition: string | null; cert_pending_since: string | null; domain_checked_at: string | null; forward_checks?: unknown }>(
-          await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,domain_checked_at,forward_checks&limit=1`))[0];
+        const sq = await atItsAddress(rowsOf<{ id: string; client_id: string; custom_domain: string | null; netlify_site_id: string | null; edition: string | null; cert_pending_since: string | null; domain_checked_at: string | null; forward_checks?: unknown }>(
+          await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,domain_checked_at,forward_checks&limit=1`))[0]);
         if (!sq || !sq.custom_domain) return json({ error: 'no_domain', message: 'This site has no domain of its own to check.' }, 409, cors);
         const since = sq.domain_checked_at ? Date.parse(now) - Date.parse(sq.domain_checked_at) : Infinity;
         if (since < CHECK_NOW_GAP_MS) return json({ error: 'too_soon', message: 'Checked a moment ago. Give it a minute before checking again.' }, 429, cors);
@@ -1267,15 +1271,11 @@ export async function handleAgencySites(req: Request, route: string, method: str
       return json({ data: { site_id: siteId, domain: null, address: null, removed: before || recordedHost(kept) || null } }, 200, cors);
     }
     let b: { address?: unknown } = {}; try { b = await req.json(); } catch { /* checked below */ }
-    const typed = String(b.address || '').trim();
-    let host = '';
-    try { const u = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`); host = u.hostname.toLowerCase().replace(/\.$/, ''); } catch { /* checked below */ }
-    if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(host)) return json({ error: 'bad_address', message: 'Type their website’s address, like pineandpour.com.' }, 400, cors);
-    try { const { assertPublicHttpUrl } = await import('../../_shared/tools/url_guard.ts'); await assertPublicHttpUrl(`https://${host}/`); }
-    catch { return json({ error: 'bad_address', message: 'That isn’t a public website. Use the address people type to reach it.' }, 400, cors); }
-    const taken = rowsOf<{ id: string }>(await svc(`presence_sites?custom_domain=eq.${encodeURIComponent(host)}&id=neq.${siteId}&select=id&limit=1`).catch(() => ({ ok: false, json: [] })))[0];
-    if (taken) return json({ error: 'taken_here', message: 'That address is already on another website here.' }, 409, cors);
-    const w = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(host === before ? { custom_domain: host, domain_checked_at: null } : { custom_domain: host, ...OLD_ADDRESS_FACTS }) }).catch(() => null);
+    // builder item 945: the checks the customer's page makes too. The address it is known at already, on their record alone or on
+    // both, keeps what the daily watch read about it ("Remind them too" on Domains saves that one here)
+    const { host, no } = await (await import('../lib/watched_address.ts')).typedAddress(b.address, siteId, cors);
+    if (no) return no;
+    const w = await svc(`presence_sites?id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(host === elsewhereHost(site, kept) ? { custom_domain: host, domain_checked_at: null } : { custom_domain: host, ...OLD_ADDRESS_FACTS }) }).catch(() => null);
     if (!w || !w.ok) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
     // builder item 790: a record of another address moves to this one (a press again finishes it); none is made here.
     // PR 718 review: the proof was for the old address, so the checks that wait for one (health, speed, its pages)

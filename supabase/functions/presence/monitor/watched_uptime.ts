@@ -13,6 +13,8 @@
 
 import { svc } from '../lib/db.ts';
 import { probeSite, nextUptimeState, roundConcurrency, type UptimeState } from './heartbeat.ts';
+import { elsewhereHost } from '../lib/portal_address.ts';
+import { sameSiteName } from '../lib/old_addresses.ts';
 import { studioSiteFor, clientReach } from '../lib/client_reach.ts';
 import { emailOperator } from '../lib/service_bridge.ts';
 import { recordedHost } from '../lib/portal_address.ts';
@@ -55,7 +57,8 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
     const urlOf = new Map<string, string>();
     type Conn = { site_id?: string; url?: string; domain?: string; status?: string };
     for (const c of rowsOf<Conn>(conns)) if (c.site_id && c.status === 'verified' && /^https?:\/\/[^/\s]+/i.test(String(c.url || ''))) urlOf.set(String(c.site_id), String(c.url));
-    for (const a of rowsOf<{ id?: string; custom_domain?: string }>(addressed)) if (a.id && a.custom_domain && !urlOf.has(String(a.id))) urlOf.set(String(a.id), `https://${String(a.custom_domain).toLowerCase()}/`);
+    const recorded = new Map(rowsOf<Conn>(conns).map((c) => [String(c.site_id), c]));   // builder item 945: where the two differ, the one rule's
+    for (const a of rowsOf<{ id?: string; custom_domain?: string }>(addressed)) if (a.id && a.custom_domain && !urlOf.has(String(a.id)) && sameSiteName(elsewhereHost({ edition: 'monitor', ...a }, recorded.get(String(a.id))), a.custom_domain)) urlOf.set(String(a.id), `https://${String(a.custom_domain).toLowerCase()}/`);
     // builder item 836 (which finishes 652): an address saved in the record but not proven yet (Add a customer,
     // "watch it") shows on its Sites card, which says it is checked every 15 minutes; no round visited it. Nobody
     // proved it, so each step of the visit goes through the public-address guard, and one it refuses is left alone.

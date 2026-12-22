@@ -544,7 +544,7 @@ export const domainExpiryPeriod = (domain: string, expiresAt: string, rung: stri
 //     off, read from the domain (lib/caa.ts), so Home can say who to ask.
 /** The site fields one domain check reads. `forward_checks` is yesterday's look at the forwards
  *  (migration 0355), so a forward's padlock clock keeps running from one day to the next. */
-export interface DomainCheckSite { id: string; client_id: string; custom_domain: string; netlify_site_id?: string | null; edition?: string | null; cert_pending_since?: string | null; forward_checks?: unknown }
+export interface DomainCheckSite { id: string; client_id: string; custom_domain: string; netlify_site_id?: string | null; edition?: string | null; cert_pending_since?: string | null; forward_checks?: unknown; studio_only?: boolean }   // studio_only: builder item 945 (lib/watched_address.ts)
 
 /** One domain's whole daily check, also run on demand by the Domains page's
  *  "Check now" (item 162): the registration record, the padlock, what the domain
@@ -616,6 +616,8 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   return out;
 }
 
+/** Builder item 945: the studio's copy, for an address that is on the customer's record alone: nobody told them they'd be emailed about it. */
+const onlyYou = (siteId: string) => `Your client hasn’t been emailed: their website’s address is only on their record. To have them reminded too, open <a href="${appBase()}/domains.html?domain=${siteId}">the domain on Domains</a> and press Remind them too.`;
 /** One domain's place on the renewal ladder (item 133): the bell, the client, the studio's copy and,
  *  near the end, the platform. Builder item 553: a domain that forwards to the site (`forwardsTo`
  *  names the site's own domain) is said as one that sends visitors on, and the platform isn't told,
@@ -629,9 +631,13 @@ async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: strin
   const days = daysLeft(info.expires_at, nowIso, studioSite ? await studioZone(studioSite).catch(() => '') : '') ?? near;
   const rung = expiryRung(days);
   if (!rung) return false;
+  if (site.studio_only && !studioSite) return false;   // builder item 945: nobody to tell, or it couldn't be read who: the rung isn't marked as said
   const words = forwardsTo ? forwardExpiryWords(site.custom_domain, forwardsTo, days, info.registrar) : expiryWords(site.custom_domain, days, info.registrar);
-  const period = domainExpiryPeriod(site.custom_domain, info.expires_at, rung);
-  const fresh = await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'domain_expiry', period: domainExpiryPeriod(site.custom_domain, info.expires_at, rung), headline: words.headline, body: words.body });
+  // builder item 945: one only the studio is told of is kept under its own key, so once the owner asks for the client to be
+  // reminded too they get the one that is due, and the Domains page's history says who had which
+  const said = site.studio_only ? `studio:${rung}` : rung;
+  const period = domainExpiryPeriod(site.custom_domain, info.expires_at, said);
+  const fresh = await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'domain_expiry', period: domainExpiryPeriod(site.custom_domain, info.expires_at, said), headline: words.headline, body: words.body });
   if (!fresh) return false;
   // the rung before is answered by this one: one current reminder per domain on the bell
   await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(site.client_id)}&kind=eq.domain_expiry&status=eq.active&period=like.${encodeURIComponent(`exp:${site.custom_domain}:%`)}&period=neq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
@@ -641,7 +647,7 @@ async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: strin
   const sendsOn = forwardsTo ? `, which sends visitors on to <strong>${esc(forwardsTo)}</strong>,` : '';
   const html = `<p><strong>${esc(site.custom_domain)}</strong>${sendsOn} ${esc(words.when)}${info.registrar ? ` at <strong>${esc(info.registrar)}</strong>` : ''}.</p><p>${esc(words.after)}</p>`;
   // item 268: the client's address from wherever their record keeps it
-  const clientEmail = (await clientReach(site.client_id).catch(() => ({ email: null }))).email || '';
+  const clientEmail = site.studio_only ? '' : (await clientReach(site.client_id).catch(() => ({ email: null }))).email || '';
   if (clientEmail) {
     const brand = await loadEmailBrand(site.id);   // BR-1: the customer's domain notice, on their brand
     // Sales item 74: a lapsing domain takes the website down, so the warning always arrives (critical)
@@ -649,8 +655,8 @@ async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: strin
   }
   // the studio that looks after this client gets a copy of every rung (it used to be told only inside 7 days, and only the platform)
   // item 267: the studio through its service link, else its list of sites (a site made with "+ New site" has no link yet)
-  if (studioSite && await studioWantsEmail(String(studioSite), site.id)) await emailOperator(String(studioSite), `${site.custom_domain} ${words.when}`, `${html}<p>${clientEmail ? 'Your client has been sent the same reminder.' : 'Your client has no email on their record, so they haven’t been told.'}</p>`, 'domain-expiry');
-  if (!forwardsTo && (rung === '7' || rung === '1' || rung === 'expired')) {
+  if (studioSite && await studioWantsEmail(String(studioSite), site.id)) await emailOperator(String(studioSite), `${site.custom_domain} ${words.when}`, `${html}<p>${clientEmail ? 'Your client has been sent the same reminder.' : site.studio_only ? onlyYou(site.id) : 'Your client has no email on their record, so they haven’t been told.'}</p>`, 'domain-expiry');
+  if (!forwardsTo && !site.studio_only && (rung === '7' || rung === '1' || rung === 'expired')) {
     // OPERATIONAL, to the platform operator (critical:true — an opt-out must not silence it; a bounce/complaint still does).
     const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
     if (ops) sendEmail(ops, `[Studio OS ops] Domain ${words.when}: ${site.custom_domain}`, `<p>Customer domain ${esc(site.custom_domain)} ${esc(words.when)}. They have been notified.</p>`, undefined, { critical: true }).catch(() => {});
@@ -722,7 +728,7 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
   const words = mailWords(mx, txt, dm).words;
   const keep = w.next || (saved && saved.words !== words ? { ...saved } : null);
   if (keep) await writeReservedJson(site.id, RESERVED_NAMES.domainMail, { ...keep, words }, 'system');
-  if (w.alert && saved) await tellOwnerAndStudio({ id: site.id, client_id: site.client_id }, domainChangeEmail('mail_gone', { domain: bare, mx: saved.mx, recordsAt }), 'domain-mail-gone');
+  if (w.alert && saved) await tellOwnerAndStudio({ id: site.id, client_id: site.client_id }, domainChangeEmail('mail_gone', { domain: bare, mx: saved.mx, recordsAt }), 'domain-mail-gone', site.studio_only ? { studioOnly: true, studioNote: 'Your client hasn’t been emailed about this: their website’s address is only on their record.' } : {});
 }
 
 // Builder list item 365 (Nov 22 review): the round took ten domains in no set order and stopped
@@ -735,10 +741,10 @@ export async function runDomainWatch(limit = 10): Promise<{ checked: number; war
   const nowIso = new Date().toISOString();
   const staleBefore = new Date(Date.now() - 24 * 3600_000).toISOString();
   const trash = await theTrash();   // builder item 750: a website in the Trash isn't looked up and nobody is told about it; when the Trash can't be read, none is this round
-  const q = trash ? await svc(`presence_sites?custom_domain=not.is.null&or=(domain_checked_at.is.null,domain_checked_at.lt.${encodeURIComponent(staleBefore)})${leaveOut('id', trash.sites)}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,forward_checks&order=domain_checked_at.asc.nullsfirst,id.asc&limit=${limit}`) : { json: null };
+  // builder item 945: and one on its own host where the one rule says it is, on its card on Sites or on the customer's record alone
+  const due: DomainCheckSite[] = trash ? await (await import('../lib/watched_address.ts')).domainsDue(trash.sites, staleBefore, limit) : [];
   let checked = 0, warned = 0, reasked = 0, failed = 0;
-  for (const site of (Array.isArray(q.json) ? q.json : []) as DomainCheckSite[]) {
-    if (trash!.sites.has(String(site.id))) continue;
+  for (const site of due) {
     try {
       const r = await checkOneDomain(site, nowIso);
       checked++; if (r.warned) warned++; if (r.reasked) reasked++;

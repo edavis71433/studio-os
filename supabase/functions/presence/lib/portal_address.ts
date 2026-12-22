@@ -8,6 +8,7 @@
 // kept saying "Your website is live" at the old address. The rule below is the one both the
 // Sites card and the portal show, and the two writes keep the record in step with the card.
 import { svc } from './db.ts';
+import { sameSiteName } from './old_addresses.ts';
 
 type Reply = { ok?: boolean; json?: unknown } | null | undefined;
 export type RecordedAddress = { domain?: string | null; url?: string | null };
@@ -33,9 +34,13 @@ export function recordedHost(r: RecordedAddress | null | undefined): string {
 }
 
 /** Builder items 943 and 945: where a website on its own host is, the one rule: the address on record for it (typed on the
- *  customer's page), else the one on its Sites card. '' when nobody gave one, or when we host it. Pure. */
-export const elsewhereHost = (site: { edition?: string | null; custom_domain?: string | null }, kept: RecordedAddress | null | undefined): string =>
-  site.edition === 'monitor' ? recordedHost(kept) || recordedHost({ domain: site.custom_domain }) : '';
+ *  customer's page), else the one on its Sites card. The same website on both, "www." aside, is as the card spells it:
+ *  the name its reminders went out under. '' when nobody gave one, or when we host it. Pure. */
+export function elsewhereHost(site: { edition?: string | null; custom_domain?: string | null }, kept: RecordedAddress | null | undefined): string {
+  if (site.edition !== 'monitor') return '';
+  const card = recordedHost({ domain: site.custom_domain }), record = recordedHost(kept);
+  return record && !sameSiteName(record, card) ? record : card;
+}
 
 /** The watched-site record of one site: the row, null when there is none, or 'failed' when it
  *  couldn't be read (never taken as "none"). */

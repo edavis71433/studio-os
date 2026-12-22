@@ -98,7 +98,7 @@ async function upsertEntitlement(clientId: string, plan: PlanKey, patch: Entitle
  *  connected in the editor. A domain its own hosting here still answers to, from an earlier time as a hosted
  *  site, really is connected, and stays. */
 export async function oldAddressOff(site: { id: string; custom_domain?: string | null; netlify_site_id?: string | null }): Promise<Record<string, unknown> | null> {
-  if (!String(site.custom_domain || '').trim()) return {};
+  if (!String(site.custom_domain || '').trim()) return OLD_ADDRESS_FACTS;   // builder item 945: an address on record alone is looked up each day too
   if (site.netlify_site_id) {
     const here = netlifyConfigured() ? await getSite(String(site.netlify_site_id)).catch(() => null) : null;
     if (here?.ok && here.site) { if ([here.site.custom_domain, ...(here.site.domain_aliases || [])].some((d) => sameSiteName(d, site.custom_domain))) return {}; }

@@ -111,7 +111,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   // builder item 836: Sites shows a watched site's saved address (lib/portal_address.ts); Health read only a proven one
   const fig = rows.find((r) => r.name === 'Fig Tree');
   ok('836: …and one whose address is only saved shows it, as its Sites card does', fig && fig.address === 'https://fig-tree.example/', JSON.stringify(fig && fig.address));
-  ok('836: …waiting for its first check, never "No address"', fig && fig.online.words === 'Not checked yet' && fig.padlock.words === 'Not checked yet' && fig.domain.words === 'fig-tree.example: save it on its Sites card to watch its renewal date' && fig.attention === 0, JSON.stringify(fig && [fig.online, fig.padlock, fig.domain, fig.attention]));
+  ok('836: …waiting for its first check, never "No address"', fig && fig.online.words === 'Not checked yet' && fig.padlock.words === 'Not checked yet' && fig.domain.words === 'fig-tree.example' && fig.attention === 0, JSON.stringify(fig && [fig.online, fig.padlock, fig.domain, fig.attention]));
   ok('reads only: nothing was written', !db.log.some((l) => l.method !== 'GET'));
 
   db.fail.add('presence_visits');
