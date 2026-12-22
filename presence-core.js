@@ -6578,7 +6578,7 @@ function hbLoadBoardExtras(view) {
   }
   if (view === "history" && !HB_ASKED.timeline) {
     HB_ASKED.timeline = true;
-    api("GET", "/website-timeline").then((r) => { HB_TIMELINE = r.data || null; renderActivity(); }).catch(() => {});
+    api("GET", "/website-timeline").then((r) => { HB_TIMELINE = r.data || null; renderActivity(); }).catch(() => { HB_TIMELINE = false; renderActivity(); });
   }
 }
 // Item 84: the Files list's pasted menus and the Business tab's "already live elsewhere" card
@@ -6955,6 +6955,13 @@ function ueHealthBlock() {
 function renderActivity() {
   const sec = $("activitySec"), list = $("activityList"), more = $("activityMore"); if (!sec || !list) return;
   const t = HB_TIMELINE;
+  if (t === false) {   // builder item 677 (F487): its read failed. Hidden, the card read as "nothing happened"
+    const row = el("div", "hb-row act"), acts = el("div", "acts"), again = el("button", "pillbtn sm", "Try again"); again.type = "button";
+    again.onclick = () => { again.disabled = true; sec.focus({ preventScroll: true }); HB_ASKED.timeline = false; hbLoadBoardExtras("history"); };
+    acts.appendChild(again); row.append(el("div", "t", "This couldn’t load just now."), acts);
+    list.textContent = ""; list.appendChild(row); sec.hidden = false; if (more) more.hidden = true;
+    return;
+  }
   const evs = t && Array.isArray(t.groups) ? t.groups.filter((g) => g.key !== "upcoming").reduce((a, g) => a.concat(g.events || []), []) : [];
   if (!evs.length) { sec.hidden = true; return; }
   sec.hidden = false; list.innerHTML = "";
