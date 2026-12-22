@@ -51,7 +51,7 @@ import { HIDEABLE_SECTIONS, normalizeHidden } from '../lib/navigation.ts';
 import { readReservedJson, readReservedJsonOrThrow, writeReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { cleanSlug, slugRefusal, portalAddressOf } from '../lib/portal_slug.ts';   // builder item 350
 import { readNotify, normalizeNotify, prefFor, quietSites, applyNotifyChange, pickFlags, isSiteId, foldNews } from '../lib/site_notify.ts';
-import { elsewhereHost, type RecordedAddress } from '../lib/portal_address.ts';
+import { rowElsewhere, type RecordedAddress } from '../lib/portal_address.ts';
 import { normalizePortal, pickStudioChange, applyStudioChange, pickClientChange, applyClientChange, resolveOff, forgetPortalOff, isSiteId as isPortalSiteId, PORTAL_PARTS, PART_WORDS, HOME_CARDS, CARD_WORDS, WELCOME_MAX } from '../lib/portal_settings.ts';
 import { sendInviteLink } from '../lib/workspace.ts';
 import { emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
@@ -150,7 +150,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   const runToSite = Object.fromEntries(Object.entries(latestRun).map(([s, r]) => [r, s]));
   // builder item 945: a website on its own host is where the one rule says, on its card or on the customer's record, for Home, Sites and Domains alike
   const conns = (Array.isArray(connQ.json) ? connQ.json : []) as Array<PortfolioInput['connections'][0] & RecordedAddress>, recorded = new Map(conns.map((c) => [c.site_id, c]));
-  const sites = ((sitesQ.json ?? []) as Array<PortfolioInput['sites'][0] & { client_id: string }>).map((s) => (s.edition === 'monitor' && s.status !== 'archived' && s.status !== 'deleting' ? { ...s, custom_domain: elsewhereHost(s, recorded.get(s.id)) || null } : s));
+  const sites = ((sitesQ.json ?? []) as Array<PortfolioInput['sites'][0] & { client_id: string }>).map((s) => (s.edition === 'monitor' && s.status !== 'archived' && s.status !== 'deleting' ? rowElsewhere(s, recorded.get(s.id)) : s));
   const clientIds = [...new Set(sites.map((s) => s.client_id))];
   const [evQ, namesQ, entQ] = await Promise.all([
     runIds.length ? allRows(`presence_evidence?run_id=in.(${runIds.join(',')})&severity=in.(critical,warning)&select=run_id,type,severity,human`, 'id') : Promise.resolve({ json: [] as unknown[] }),

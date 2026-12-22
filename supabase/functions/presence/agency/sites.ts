@@ -47,7 +47,7 @@ import type { SiteExtra, StateKey } from '../lib/site_live.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeDomainNotes, saveDomainNotes, type DomainNotes } from '../lib/domain_notes.ts';
 import { siteOrigin, hostedName, SITE_COLS } from '../lib/site.ts';
-import { OLD_ADDRESS_FACTS, readRecordedAddress, forgetRecordedAddress, moveRecordedAddress, recordedHost, recordedHostsFor, elsewhereHost } from '../lib/portal_address.ts';   // builder item 790
+import { OLD_ADDRESS_FACTS, readRecordedAddress, forgetRecordedAddress, moveRecordedAddress, recordedHost, recordedHostsFor, elsewhereHost, freeAddressFrom } from '../lib/portal_address.ts';   // builder item 790
 import type { SiteRow } from '../lib/site.ts';
 import { getTemplate, renderForBuilder, latestTemplateVersion, listTemplates } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -421,7 +421,7 @@ export function domainStatus(d: DomainIn, nowIso: string, zone?: string | null):
  *  first; and the hosted sites still on their built-in address. Pure. */
 export function buildDomains(rows: DomainIn[], nowIso: string, zone?: string | null) {
   const RANK: Record<string, number> = { registry: 0, expired: 1, down: 2, old_copy: 3, other_site: 4, expiring: 5, padlock: 6, partly: 7, offline: 8, checking: 9, not_live: 10, elsewhere: 11, connected: 12 };
-  const domains = rows.filter((r) => r.custom_domain).map((r) => {
+  const domains = rows.filter((r) => r.custom_domain && !(r.edition === 'monitor' && freeAddressFrom(r.custom_domain))).map((r) => {   // a builder's free address isn't a domain of theirs to look after
     const st = domainStatus(r, nowIso, zone);
     return {
       domain: String(r.custom_domain), site_id: r.site_id, name: r.name, own: !!r.own,

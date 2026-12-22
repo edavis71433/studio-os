@@ -182,7 +182,7 @@ ok('a client without an email: the studio still hears, and is told the client wa
   reset({ list: [row(A, 'one.example'), row(B, 'two.example'), row(C, 'three.example')], breakPatch: new Set([B]),
     rdap: { 'one.example': { status: 200, expires: '2027-06-01T00:00:00Z' }, 'two.example': { status: 200, expires: '2027-06-01T00:00:00Z' }, 'three.example': { status: 200, expires: '2027-06-01T00:00:00Z' } } });
   const r = await quiet(() => runDomainWatch(10));
-  ok('365: the round asks for the never-checked first, then the longest since a check', /order=domain_checked_at\.asc\.nullsfirst,id\.asc/.test(world.listAsked) && /limit=10/.test(world.listAsked), world.listAsked);
+  ok('365: the round asks for the never-checked first, then the longest since a check', /order=domain_checked_at\.asc\.nullsfirst,id\.asc/.test(world.listAsked) && /limit=50$/.test(world.listAsked), world.listAsked);   // 945: five times the ten it looks at, as some are passed over
   ok('365: a check that breaks doesn’t stop the round: the one after it is checked too', world.patches.some((x) => x._id === C && x.domain_lookup_status === 'ok') && world.patches.some((x) => x._id === A && x.domain_lookup_status === 'ok'), JSON.stringify(world.patches.map((x) => x._id)));
   const bp = world.patches.filter((x) => x._id === B);
   ok('365: …and the broken one is written down on its own row: checked today, its lookup failed', bp.length === 1 && bp[0].domain_lookup_status === 'failed' && bp[0].domain_checked_at === '2026-11-11T12:00:00.000Z' && Object.keys(bp[0]).length === 3, JSON.stringify(bp));

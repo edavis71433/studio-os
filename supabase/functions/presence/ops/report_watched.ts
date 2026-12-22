@@ -2,7 +2,7 @@
 // For a website on its own host: where it is, and what the 15-minute checks and the daily domain round
 // know about it. The words are in lib/report_watched.ts. Loads with the report, never when the server wakes.
 import { svc } from '../lib/db.ts';
-import { elsewhereHost, readRecordedAddress, type RecordedAddress } from '../lib/portal_address.ts';
+import { elsewhereHost, freeAddressFrom, readRecordedAddress, type RecordedAddress } from '../lib/portal_address.ts';
 import { studioSiteFor } from '../lib/client_reach.ts';
 import { studioZone } from '../lib/studio_clock.ts';
 import { dayIn } from '../lib/day_in.ts';
@@ -33,6 +33,6 @@ export async function watchedMonth(site: SiteRow, at: { host: string | null; kep
   return {
     host, secure: checkedSecurely(at),
     checks: days && days.ok && Array.isArray(days.json) ? foldChecks(days.json, month) : null,
-    ...(historic ? {} : { renews: d?.domain_expires_at ? { on: dayIn(d.domain_expires_at, zone), past: Date.parse(d.domain_expires_at) < Date.now(), name: d.domain_registered_name || host, registrar: String(d.domain_registrar || '') } : null }),
+    ...(historic || freeAddressFrom(host) ? {} : { renews: d?.domain_expires_at ? { on: dayIn(d.domain_expires_at, zone), past: Date.parse(d.domain_expires_at) < Date.now(), name: d.domain_registered_name || host, registrar: String(d.domain_registrar || '') } : null }),
   };
 }

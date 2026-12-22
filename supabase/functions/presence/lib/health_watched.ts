@@ -15,6 +15,7 @@ import { studioZone } from './studio_clock.ts';
 import { daysLeft, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS } from '../agency/needs_dates.ts';
 import { domainStatus } from '../agency/sites.ts';
 import { checkedSecurely, whereWatched } from '../ops/report_watched.ts';
+import { freeAddressFrom } from './portal_address.ts';
 import { readZone, bareDomain, type DnsRecord } from '../platform/dns.ts';
 import { emailFacts } from '../platform/email_providers.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
@@ -48,7 +49,7 @@ function answering(r: Row, now: string): HealthCheck | null {
 }
 
 export async function watchedHealth(site: SiteRow, now: string, memoryOf: (site: SiteRow, nowIso: string, hidden: boolean, from: string) => Promise<Memory>): Promise<WatchedHealth> {
-  const at = await whereWatched(site), host = at.host || '', monthAgo = new Date(Date.parse(now) - 30 * 86_400_000).toISOString();
+  const at = await whereWatched(site), host = at.host || '', own = !!host && !freeAddressFrom(host), monthAgo = new Date(Date.parse(now) - 30 * 86_400_000).toISOString();
   if (at.host === null) throw new ReadFailed('the website’s address');
   const read = async <T>(path: string): Promise<T[] | null> => { const r = await svc(path).catch(() => null); return r && r.ok && Array.isArray(r.json) ? r.json as T[] : null; };
   const [rows, days, links, scores, zone, records, mem] = await Promise.all([
@@ -58,12 +59,12 @@ export async function watchedHealth(site: SiteRow, now: string, memoryOf: (site:
     at.proven ? read<Record<string, unknown>>(`presence_speed_scores?site_id=eq.${site.id}&or=(phones.not.is.null,computers.not.is.null)&select=phones,computers,measured_at,reason&order=measured_at.desc&limit=1`) : null,
     studioSiteFor(site.id).then((s) => studioZone(s || site.id)).catch(() => ''),
     // look-ups nobody answered leave the email out: a record that couldn't be read is never a missing one
-    host ? readZone(bareDomain(host), now).then((z: { records: DnsRecord[]; unread?: string[] }) => (z.unread?.length ? null : z.records)).catch(() => null) : null,
+    own ? readZone(bareDomain(host), now).then((z: { records: DnsRecord[]; unread?: string[] }) => (z.unread?.length ? null : z.records)).catch(() => null) : null,
     // before the day it was proved, the daily check had only the empty draft to read
     at.proven ? memoryOf(site, now, false, String(at.kept?.verified_at || '')).catch((): Memory => ({ memory: null, ready: true })) : { memory: null, ready: true },
   ]);
   if (!rows || !rows[0]) throw new ReadFailed('what the checks found');
-  const row = rows[0], up = host ? answering(row, now) : null, said = elsewhereWords(host, row, now, zone), domain = host ? domainCheck(host, row, said, now, zone) : null;
+  const row = rows[0], up = host ? answering(row, now) : null, said = elsewhereWords(host, row, now, zone), domain = own ? domainCheck(host, row, said, now, zone) : null;
 
   const status: HealthCheck[] = up ? [up] : [];
   const made = (days || []).reduce((n, d) => n + (Number(d.checks) || 0), 0), got = (days || []).reduce((n, d) => n + (Number(d.ok_checks) || 0), 0);
@@ -97,7 +98,7 @@ export async function watchedHealth(site: SiteRow, now: string, memoryOf: (site:
     headline: attention_count === 1 ? 'One thing could use a look.' : attention_count ? `${attention_count} things could use a look.` : up ? 'Your website is healthy.' : 'Nothing is checked yet.',
     summary: !host ? 'There’s no website address on record, so there’s nothing to check yet.'
       : !up ? `${host} is on its own host. We check every 15 minutes that it answers, and the first check hasn’t come round yet.${about}`
-      : `${host} is on its own host, so we watch it from outside: whether it answers, its padlock and its domain.${about}${looks}`,
+      : `${host} is on its own host, so we watch it from outside: whether it answers${own ? ', its padlock and its domain' : ' and its padlock'}.${about}${looks}`,
     content_performance: null, memory: mem.memory?.kept ? mem.memory : null, memory_ready: mem.ready, address: host ? `https://${host}` : '', pages,
   };
 }

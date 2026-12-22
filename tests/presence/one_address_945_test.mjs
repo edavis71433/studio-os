@@ -253,4 +253,51 @@ const notices = (c) => T().presence_plan_notices.filter((n) => n.client_id === c
   await round();
   ok('a record past the first thousand is found too', asked().includes('last.example') && !!last.site().domain_checked_at, J(asked()));
 }
+
+// ═══ 8. One that is passed over never holds a place in the round ═══
+{
+  // our own free address, left on a card from before: nobody's domain, so nothing is looked up
+  world(NOW);
+  const ours = Array.from({ length: 10 }, (_, i) => client({ name: `Old ${i}`, domain: `presence-${String(i).repeat(12)}.netlify.app` }));
+  const live = client({ name: 'Still Here', domain: 'still-here.example', row: { domain_checked_at: '2026-12-19T12:00:00+00:00' } });
+  out.registry.set('still-here.example', GODADDY('2027-01-03T20:00:00Z'));
+  await round(); later('2026-12-22T20:15:00Z'); await round();
+  ok('ten at our own free address, never looked at: the others are looked up all the same, and reminded', asked().includes('still-here.example') && to(live.email).length === 1, J([asked(), out.mails.map((m) => [m.to, m.subject])]));
+  ok('…those ten are marked as looked at, and nobody is told anything about them', ours.every((c) => !!c.site().domain_checked_at) && !asked().some((n) => /netlify/.test(n)) && out.mails.every((m) => /still-here/.test(m.subject)), J(asked()));
+  // more in the Trash than one read can leave out
+  world(NOW);
+  for (let i = 0; i < 112; i++) client({ name: `Gone ${i}`, domain: `gone-${i}.example`, trashed: true });
+  const here = client({ name: 'Still Here', domain: 'still-here.example', row: { domain_checked_at: '2026-12-19T12:00:00+00:00' } });
+  out.registry.set('still-here.example', GODADDY('2027-01-03T20:00:00Z'));
+  for (const t of ['20:00', '20:15', '20:30']) { later(`2026-12-22T${t}:00Z`); await round(); }
+  ok('more than a hundred in the Trash: the others are looked up all the same, and nobody in the Trash is', J(asked()) === J(['still-here.example']) && to(here.email).length === 1, J(asked()));
+}
+
+// ═══ 9. A website builder's free address: watched, with no domain of theirs to renew ═══
+{
+  world(NOW);
+  const wix = client({ name: 'Harbor Bakery', domain: 'harborbakery.wixsite.com' }), net = client({ name: 'Hill Florist', domain: 'hillflorist.netlify.app' }), own = client({ name: 'Mill Lane', domain: 'milllane.example' });
+  // one whose row still holds what an older round read about the builder's own domain
+  const before = client({ name: 'Orchard Dental', domain: 'orchard.weebly.com', row: { domain_checked_at: '2026-12-22T12:00:00+00:00', domain_lookup_status: 'ok', domain_registrar: 'MarkMonitor Inc.', domain_expires_at: '2027-01-03T20:00:00+00:00' } });
+  for (const n of ['wixsite.com', 'harborbakery.wixsite.com', 'netlify.app', 'hillflorist.netlify.app']) out.registry.set(n, { ends: '2027-01-03T20:00:00Z', registrar: 'MarkMonitor Inc.' });
+  out.registry.set('milllane.example', GODADDY('2027-01-03T20:00:00Z'));
+  await round();
+  ok('its domain is the builder’s, so nobody is told that it runs out', !to(wix.email).length && !to(net.email).length && to(own.email).length === 1 && studioMails().every((m) => /milllane/.test(m.subject)), J(out.mails.map((m) => [m.to, m.subject])));
+  ok('…its date isn’t asked for or kept, and it has had its look', !asked().some((n) => /wixsite|netlify/.test(n)) && [wix, net].every((c) => !c.site().domain_expires_at && !c.site().domain_registrar && !!c.site().domain_checked_at), J([asked(), wix.site(), net.site()]));
+  ok('…it isn’t on Domains, which lists the domains to renew', !(await onDomains(wix)) && !(await onDomains(net)) && !(await onDomains(before)) && !!(await onDomains(own)), J((await domains())?.data?.domains?.map((d) => d.domain)));
+  const { handleFoundationsGet } = await import(S + 'routes/foundations.ts'), { handleWebsiteHealth } = await import(S + 'routes/health_page.ts'), R = await import(S + 'ops/report_watched.ts');
+  for (const [c, whose] of [[wix, 'Wix'], [net, 'Netlify'], [before, 'Weebly']]) {
+    const sheet = (await front(() => handleFoundationsGet(c.site(), {}))).body?.data?.elsewhere, card1 = (await front(() => handleWebsiteHealth(c.site(), {}))).body?.data, said = J(card1);
+    ok(`its sheet says whose address it is, and never to renew it: ${whose}`, J(sheet?.lines) === J([`The website is at ${c.site().custom_domain}, on its own host. Nothing here changes where it points.`, `The address is a free one from ${whose}, so there’s no domain to renew.`]) && !sheet.sign_in, J(sheet));
+    ok(`…and so does the health card: ${whose}`, said.includes(`The address is a free one from ${whose}, so there’s no domain to renew.`) && !/MarkMonitor|runs out|Renew it|Your domain/.test(said), said);
+    ok(`…and the monthly report has no line about its renewal: ${whose}`, (await quiet(async () => R.watchedMonth(c.site(), await R.whereWatched(c.site()), '2026-11'))).renews === undefined);
+  }
+  ok('Health lists it with no date and nothing to look at', (await health(wix))?.domain?.state === 'ok' && (await health(wix)).domain.words === 'harborbakery.wixsite.com', J((await health(wix))?.domain));
+  // …and it is watched like any other
+  for (const c of [wix, net]) out.down.add(c.site().custom_domain);
+  out.mails.length = 0;
+  for (const t of ['20:15', '20:30', '20:45']) { later(`2026-12-22T${t}:00Z`); await quiet(() => runWatchedUptime()); }
+  await settled(() => studioMails().length > 1);
+  for (const c of [wix, net]) ok(`the studio hears when it doesn’t answer: ${c.site().custom_domain}`, studioMails().filter((m) => m.subject.includes(c.site().custom_domain) || words(m.html).includes(c.site().custom_domain)).length === 1, J(studioMails().map((m) => m.subject)));
+}
 done();

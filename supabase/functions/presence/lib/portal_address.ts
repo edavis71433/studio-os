@@ -13,16 +13,25 @@ import { sameSiteName } from './old_addresses.ts';
 type Reply = { ok?: boolean; json?: unknown } | null | undefined;
 export type RecordedAddress = { domain?: string | null; url?: string | null };
 
+/** Our own free address (lib/site.ts hostedName), left on a card from when the website was here. */
+const OURS = /^presence-[0-9a-f]{12}\.netlify\.app$/;
+/** The free addresses website builders and hosts give out. */
+const FREE = Object.entries({ 'wixsite.com': 'Wix', 'wixstudio.com': 'Wix', 'squarespace.com': 'Squarespace', 'godaddysites.com': 'GoDaddy', 'weebly.com': 'Weebly', 'square.site': 'Square', 'wordpress.com': 'WordPress.com',
+  'myshopify.com': 'Shopify', 'webflow.io': 'Webflow', 'framer.website': 'Framer', 'jimdosite.com': 'Jimdo', 'sites.google.com': 'Google', 'netlify.app': 'Netlify', 'vercel.app': 'Vercel', 'github.io': 'GitHub', 'pages.dev': 'Cloudflare' });
+/** Whose free address a website is at ("harborbakery.wixsite.com": Wix), '' when the domain is its owner's. The website is
+ *  watched as any other, but its domain isn't theirs: there is no date to give, nothing to renew and nobody to remind. Pure. */
+export const freeAddressFrom = (host: unknown): string => FREE.find(([d]) => `.${String(host || '').toLowerCase()}`.endsWith(`.${d}`))?.[1] || '';
+
 /** The website's https origin: the address the studio recorded for it first, else its own
- *  domain on file; never the host's own name (a .netlify.app left from before, which mostly
- *  answered "Not Found"), never junk. '' when there is none. Pure. */
+ *  domain on file; never our own free address (one left from before, which mostly answered
+ *  "Not Found"), never junk. '' when there is none. Pure. */
 export function elsewhereUrlOf(recorded: unknown, customDomain: unknown): string {
   for (const v of [recorded, customDomain]) {
     const raw = String(v ?? '').trim();
     if (!raw) continue;
     let host = '';
     try { const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`); host = u.hostname.toLowerCase(); } catch { continue; }
-    if (host.includes('.') && !/\.netlify\.app$/.test(host)) return `https://${host}`;
+    if (host.includes('.') && !OURS.test(host)) return `https://${host}`;
   }
   return '';
 }
@@ -72,6 +81,13 @@ export async function moveRecordedAddress(siteId: string, host: string): Promise
  *  address changes or goes. domain_registrar is never null, migration 0060, so it goes back to empty. */
 export const OLD_ADDRESS_FACTS = { domain_checked_at: null, domain_lookup_status: null, domain_registered_name: null, domain_registrar: '', domain_expires_at: null,
   domain_lock: null, domain_dns_host: null, domain_statuses: null, domain_registered_at: null, domain_signed: null, domain_serving: null, domain_checks: null, cert_expires_at: null };
+
+/** The row of a watched website for the lists (Home, Sites, Domains, Health): at the address the rule says and, when that
+ *  is a builder's free one, without what was ever read about the builder's own domain. Pure. */
+export function rowElsewhere<T extends { edition?: string | null; custom_domain?: string | null }>(s: T, kept: RecordedAddress | null | undefined): T {
+  const at = elsewhereHost(s, kept);
+  return { ...s, ...(freeAddressFrom(at) ? OLD_ADDRESS_FACTS : {}), custom_domain: at || null } as T;
+}
 
 /** Builder item 887: put an address on record that was only on the site itself, waiting to be checked, as Add a
  *  customer's "watch it" does (routes/sales.ts recordExistingWebsite). True when it is there. Nothing is written

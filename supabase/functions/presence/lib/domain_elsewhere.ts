@@ -10,6 +10,7 @@ import { dayWords, LONG_DAY } from './day_in.ts';
 import { DOMAIN_SOON_DAYS, endOn } from '../agency/needs_dates.ts';
 import { studioSiteFor } from './client_reach.ts';
 import { studioZone } from './studio_clock.ts';
+import { freeAddressFrom } from './portal_address.ts';
 import { whereWatched } from '../ops/report_watched.ts';
 import type { SiteRow } from './site.ts';
 
@@ -29,7 +30,8 @@ function endWords(at: unknown, nowIso: string, zone?: string | null): string {
 /** The card's lines and the way in at the company the domain is with. `read` is null when it couldn't be read. Pure. */
 export function elsewhereWords(host: string | null, read: DomainRead | null, nowIso: string, zone?: string | null): Elsewhere {
   if (!host) return { host, sign_in: null, lines: [host === null ? 'We couldn’t read the website’s address just now. Open this again in a moment.' : 'There’s no website address on record, so there’s no domain to look after here.'] };
-  const lines = [`The website is at ${host}, on its own host. Nothing here changes where it points.`];
+  const lines = [`The website is at ${host}, on its own host. Nothing here changes where it points.`], free = freeAddressFrom(host);
+  if (free) return { host, sign_in: null, lines: [...lines, `The address is a free one from ${free}, so there’s no domain to renew.`] };
   if (!read) return { host, sign_in: null, lines: [...lines, 'We couldn’t read what is known about its domain just now. Open this again in a moment.'] };
   const at = whereToGo(read.domain_registrar, '').renew_at, end = endWords(read.domain_expires_at, nowIso, zone);
   if (at) lines.push(end ? `The domain is with ${at.company} and ${end}.` : `The domain is with ${at.company}. We couldn’t read when it runs out: they can say.`, at.path ? `Renew it there, under ${at.path}.` : 'Renew it there.');

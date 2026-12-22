@@ -18,7 +18,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc, readAll } from './db.ts';
 import { hostedName } from './site.ts';
-import { elsewhereHost, recordedHostsFor } from './portal_address.ts';   // builder items 836 and 945: a website on its own host, wherever its address was typed
+import { rowElsewhere, recordedHostsFor } from './portal_address.ts';   // builder items 836 and 945: a website on its own host, wherever its address was typed
 import { siteState, publishedOnce, DOWN_THRESHOLD } from './site_live.ts';
 import { speedOf, type SpeedRow } from './visits.ts';
 import { endOn, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_dates.ts';   // round ten: the small file, not the whole list builder
@@ -213,7 +213,7 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   const clicksBy = new Map<string, number>();
   for (const r of rowsOf<{ client_id: string; value: number }>(clickQ as Q)) clicksBy.set(r.client_id, (clicksBy.get(r.client_id) || 0) + (Number(r.value) || 0));
   // builder item 945: a website on its own host is where the one rule says, on its card on Sites or on the customer's record, and its renewal date is watched either way
-  const whereItIs = (s: HealthSiteIn) => s.edition !== 'monitor' ? { custom_domain: s.custom_domain || null } : { custom_domain: elsewhereHost(s, { domain: watchHosts?.get(s.id) }) || null, address_unread: !watchHosts };
+  const whereItIs = (s: HealthSiteIn) => s.edition !== 'monitor' ? { custom_domain: s.custom_domain || null } : { ...rowElsewhere(s, { domain: watchHosts?.get(s.id) }), address_unread: !watchHosts };
   // builder item 947: a customer with only a portal has no website to look after and no card on Sites to add one on, so there is no row to say so.
   // Which one that is can't be told while the list or the addresses can't be read: then the row stays, and sends nobody anywhere
   const portalOnly = new Set(list.filter((r) => r.portal_only === true).map((r) => String(r.site_id)));

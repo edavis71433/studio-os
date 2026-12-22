@@ -84,7 +84,7 @@ test.describe('945: the two places it is typed say what happens', () => {
     await page.goto(`/crm.html?client_id=${CID}`);
     await page.getByRole('button', { name: 'Their site lives somewhere else?' }).click();
     const said = page.locator('#csElseMsg');
-    await expect(said).toHaveText('We check it every 15 minutes and watch its domain’s renewal date. Before the domain runs out, we email them and you. Nothing is published, and nothing is sent now.');
+    await expect(said).toHaveText('We check it every 15 minutes and watch its domain’s renewal date. Before a domain of their own runs out, we email them and you. Nothing is published, and nothing is sent now.');
     await noSideScroll(page);
     await page.locator('#csAddr').fill('marlow.example');
     await page.getByRole('button', { name: 'Watch it' }).click();
@@ -102,7 +102,7 @@ test.describe('945: the two places it is typed say what happens', () => {
     await installApp(page, { api: { '/portal/context': context(), '/agency/sites': { data: [card], partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90 } } as never });
     await page.goto('/sites.html');
     await page.locator(`.scard[data-site="${CLIENT}"]`).getByRole('button', { name: 'Add their address' }).click();
-    await expect(page.locator('#addrNote')).toContainText('its domain’s renewal date is watched, we check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t. Before the domain runs out, we email them and you.');
+    await expect(page.locator('#addrNote')).toContainText('its domain’s renewal date is watched, we check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t. Before a domain of their own runs out, we email them and you.');
     await noSideScroll(page);
   });
 });
