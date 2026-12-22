@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { bookingScript, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
 
@@ -75,7 +75,7 @@ test.describe('a date typed with two digits, or left half typed (builder 992)', 
       await page.keyboard.press('Enter');
       await expect(page.getByText(WHOLE)).toBeVisible();
       await typed(page, '20');   // 2020 is no year to book in: it waits for the rest
-      await page.waitForTimeout(900);
+      await settled(page);
       await expect(page.getByText(WHOLE)).toBeVisible();
       expect(asked).toEqual([]);
       await typed(page, '26');
@@ -112,7 +112,7 @@ test.describe('a date typed with two digits, or left half typed (builder 992)', 
     const answered = page.waitForResponse((r) => r.url().includes('date=2026-12-24'));
     held[0]();
     await (await answered).finished();
-    await page.waitForTimeout(100);
+    await settled(page);
     await expect(nine).toHaveCount(0);
     await expect(page.getByText('No open times that day')).toBeVisible();
   });
@@ -136,7 +136,7 @@ test.describe('a date typed with two digits, or left half typed (builder 992)', 
     const box = page.locator('[data-pcb]').first();
     await box.focus();
     await typed(page, '12242');   // the year 0002
-    await page.waitForTimeout(900);
+    await settled(page);
     expect(tasks).toEqual([]);
     await box.evaluate((b: HTMLInputElement) => { b.value = '2026-12-28'; b.dispatchEvent(new Event('input', { bubbles: true })); b.dispatchEvent(new Event('change', { bubbles: true })); });   // as the calendar does it
     await expect.poll(() => tasks.map((t) => t.due_date)).toEqual(['2026-12-28']);   // nothing here ever left the box
