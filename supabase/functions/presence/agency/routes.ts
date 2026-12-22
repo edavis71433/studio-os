@@ -1439,8 +1439,8 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
     ]);
     // a signed agreement's words say whether it asks for a deposit (the rule's deposit:missing): read for the signed ones only
     const signedIds = [...cons.values()].flat().filter((k) => k.status === 'signed').map((k) => String(k.id)).filter((x) => UUID_RE.test(x));
-    const bodyOf = new Map<string, string>();
-    for (let k = 0; k < signedIds.length; k += 150) for (const r of (await readAll<any>(`presence_contracts?site_id=eq.${siteId}&id=in.(${signedIds.slice(k, k + 150).join(',')})&select=id,body`, { order: 'id.asc', what: 'presence_contracts' })).rows) bodyOf.set(String(r.id), String(r.body || ''));
+    const bodyOf = new Map<string, any>();
+    for (let k = 0; k < signedIds.length; k += 150) for (const r of (await readAll<any>(`presence_contracts?site_id=eq.${siteId}&id=in.(${signedIds.slice(k, k + 150).join(',')})&select=id,body,terms_snapshot`, { order: 'id.asc', what: 'presence_contracts' })).rows) bodyOf.set(String(r.id), { body: String(r.body || ''), terms_snapshot: r.terms_snapshot });
     const monthAgo = new Date(Date.parse(nowIso) - 30 * 86_400_000).toISOString();
     const out: Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; verb: string; href: string; at: string | null }> = [];
     for (const d of deals) {
@@ -1448,7 +1448,7 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
       // the plan a proposal set and its total, as the deal's own read gives them (routes/sales.ts)
       const props2 = p.map((x) => { const li = linesWithPlan(x); return { ...x, line_items: li, total_cents: proposalTotals(li).total_cents, plan: acceptedValueCents(li).plan }; });
       // care_active null: not read here, so the rule never says "set up monthly care" from it; a null job is no row
-      const step = nextStep({ deal: d, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: bodyOf.get(String(k.id)) ?? '' } : k)),
+      const step = nextStep({ deal: d, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: '', ...bodyOf.get(String(k.id)) } : k)),
         invoices: (invs.get(id) || []).map((v) => ({ ...v, not_sent: notSent(v) })), care_active: null, today });
       if (!step || step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)) continue;
       if (step.key === 'build:start' && !c.some((k) => k.status === 'signed') && String(d.updated_at || '') < monthAgo) continue;   // an old win never made a customer stays on Pipeline
@@ -1528,6 +1528,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const tasksP = own ? Promise.all([import('../routes/sales.ts'), import('../lib/team_owner.ts')]).then(async ([m, t]) => m.loadMyTasks(own.id, principal.userId || null, await t.teamOf(principal).catch(() => null))).catch(() => null) : Promise.resolve(null);
     // builder 806: each deal's next job, by the client page's own rule (lib/next_step.ts)
     const nextP = own ? readNextJobs(own.id, today || now.slice(0, 10), now) : Promise.resolve(null);
+    const shortP = own ? import('./plans_short.ts').then((m) => m.readPlansShort(own.id)).catch(() => null) : Promise.resolve(null);   // sales item 374
     const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, notify] = await Promise.all([
       own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
@@ -1565,7 +1566,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const deals = rowsOf<{ id: string; title: string; stage: string; next_step: string | null; next_step_at: string | null; contact_id: string | null; converted_client_id: string | null; converted_site_id: string | null }>(dealsQ);
     // builder 812 + 806: whose each unsent invoice and each to-do is. An invoice names its customer when it was
     // written after the deal became one; otherwise, and for a deal's to-do, the deal says (one batched read)
-    const [unsentRead, myTasks, nextJobs] = await Promise.all([unsentP, tasksP, nextP]);
+    const [unsentRead, myTasks, nextJobs, plansShort] = await Promise.all([unsentP, tasksP, nextP, shortP]);
     const unsent = unsentRead ? unsentRead.rows : null, unsentCut = !!unsentRead?.cut;
     const unsentRows = unsent ?? [];
     const taskRows = (myTasks?.all ?? []).filter((t) => t.kind === 'deal_task' || t.kind === 'project_task');
@@ -1583,9 +1584,9 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // names the portfolio does not know by site: bridged-only customers (by client id) and deal contacts — two batched reads
     const clientIds = [...new Set([
       ...invoices.map((v) => v.client_id), ...serviceLinks.map((l) => l.customer_client_id), ...deals.map((d) => d.converted_client_id), ...supportRows.map((r) => r.client_id),
-      ...unsentRows.map((v) => v.customer_client_id), ...ownerDeals.map((d) => d.converted_client_id),
+      ...unsentRows.map((v) => v.customer_client_id), ...ownerDeals.map((d) => d.converted_client_id), ...(plansShort || []).map((p) => p.client_id),
     ].filter((x): x is string => !!x && UUID_RE.test(x)))];
-    const contactIds = [...new Set([...deals.map((d) => d.contact_id), ...ownerDeals.map((d) => d.contact_id), ...(nextJobs || []).map((j) => j.contact_id)].filter((x): x is string => !!x && UUID_RE.test(x)))];
+    const contactIds = [...new Set([...deals.map((d) => d.contact_id), ...ownerDeals.map((d) => d.contact_id), ...(nextJobs || []).map((j) => j.contact_id), ...(plansShort || []).map((p) => p.contact_id)].filter((x): x is string => !!x && UUID_RE.test(x)))];
     // Sales item 285: one name for a customer on every page, the business first (lib/customer_names.ts), as Changes and
     // Monthly reports give it. A customer the list knows by their id had the stored name, and a deal its contact's, so
     // Home and the bell called one customer by the person and by the business in the same list. Read beside the rest;
@@ -1649,6 +1650,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       nowIso: now, today, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
       nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id) })) : undefined,
+      plansShort: (plansShort || []).map((p) => ({ ...p, contact_name: dealWho(p.contact_id, p.client_id) })),
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
       // privacy-r10 (F): visitors' enquiries on the clients' sites name the people who wrote, so whole-book roles only
       enquiries: homeReach(member.role) === 'full' ? input.enquiries : [], bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
@@ -1666,7 +1668,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was
     // read and the owners' deals read: each says the list may be missing something ("couldn't be checked").
     // S7: a Designer's Home never reads the studio's own rows, so their not being read is no gap in it.
-    const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
+    const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || !plansShort || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
     needsTotals.set(needsKey(member.agency_id, member.role, principal.userId || principal.email || ''), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach; 806: and per reader
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
     // have sent, so opening the bell is one call, not two feeds

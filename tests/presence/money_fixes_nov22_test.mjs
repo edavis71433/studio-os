@@ -220,14 +220,14 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   const d = await res(await S.handleSalesDeal(req('GET', `/sales/deals/${DEAL}`), site, owner, DEAL, cors));
   const rowsOnDeal = d.body.data.invoices || [];
   ok('141: the deal read ships not_sent and the draft state, so the page’s mirror reads it the same', rowsOnDeal.find((i) => i.id === INV)?.state === 'draft' && rowsOnDeal.find((i) => i.id === INV)?.not_sent === true && rowsOnDeal.find((i) => i.id === INV2)?.state === 'overdue', JSON.stringify(rowsOnDeal.map((i) => [i.title, i.state, i.not_sent])));
-  // the nudge: "Send your invoice: Part 2 of 3, $1,000, written but not sent yet, due Nov 20" (builder item 818)
+  // the nudge: "Send your invoice: $1,000, Part 2 of 3, written but not sent yet, due Nov 20" (builder item 818)
   ok('141: when to ask: within three days of its date, or past it; never for a sent one or a part payment', LC.draftNudgeDue(invoice({ due_date: '2026-11-21' }), '2026-11-18') && !LC.draftNudgeDue(invoice({ due_date: '2026-11-22' }), '2026-11-18') && LC.draftNudgeDue(invoice({ due_date: '2026-11-01' }), '2026-11-18') && !LC.draftNudgeDue(sent({ due_date: '2026-11-19' }), '2026-11-18') && !LC.draftNudgeDue(invoice({ due_date: '2026-11-19', payment_for: INV2 }), '2026-11-18') && !LC.draftNudgeDue(invoice({ due_date: null }), '2026-11-18'));
   eq('141: its day, which stays right on a later one; the year only when it isn’t this one', ['2026-11-18', '2026-11-20', '2026-10-01', '2027-01-04'].map((due) => LC.draftDueDay(due, '2026-11-18')), ['Nov 18', 'Nov 20', 'Oct 1', 'Jan 4 2027']);
-  eq('141: the line itself', LC.draftNudgeCopy('Part 2 of 3', '$1,000', '2026-11-20', '2026-11-18').headline, 'Send your invoice: Part 2 of 3, $1,000, written but not sent yet, due Nov 20');
+  eq('141: the line itself', LC.draftNudgeCopy('Part 2 of 3', '$1,000', '2026-11-20', '2026-11-18').headline, 'Send your invoice: $1,000, Part 2 of 3, written but not sent yet, due Nov 20');
   seed({ invoices: [invoice({ due_date: '2026-11-20', title: 'Part 2 of 3' }), invoice({ id: INV2, due_date: '2026-12-20', title: 'Part 3 of 3' }), sent({ id: PART, number: 13, due_date: '2026-11-19' })] });
   let n = await quiet(() => LC.runDraftInvoiceNudges(NOW, 20));
   const line = notices((x) => /not sent yet/.test(x.headline));
-  ok('141: the sweep raises one Needs-you line for the part due Friday, none for the one a month out or the sent one', n.raised === 1 && line.length === 1 && line[0].headline === 'Send your invoice: Part 2 of 3, $1,000, written but not sent yet, due Nov 20' && line[0].kind === 'deal_followup' && line[0].period === `invremind:${INV}:draft:2026-11-20`, JSON.stringify({ n, h: notices().map((x) => x.headline) }));
+  ok('141: the sweep raises one Needs-you line for the part due Friday, none for the one a month out or the sent one', n.raised === 1 && line.length === 1 && line[0].headline === 'Send your invoice: $1,000, Part 2 of 3, written but not sent yet, due Nov 20' && line[0].kind === 'deal_followup' && line[0].period === `invremind:${INV}:draft:2026-11-20`, JSON.stringify({ n, h: notices().map((x) => x.headline) }));
   n = await quiet(() => LC.runDraftInvoiceNudges(NOW + 3600_000, 20));
   ok('141: …and never twice', n.raised === 0 && notices().length === 1);
   const sweep = await quiet(() => LC.runInvoiceReminders(20, NOW));
@@ -278,7 +278,7 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   const c = await res(await S.handleSalesContractCreate(req('POST', `/sales/deals/${DEAL}/contracts`, { template_id: '88888888-8888-4888-8888-888888888888' }), site, owner, DEAL, cors));
   ok('144: an agreement drafted from a template prints $3,450, a $1,725 deposit and a $1,725 balance (not $3,000 / $1,500 / $1,500)', c.status === 201 && c.body.data.body === 'Fee $3,450. Deposit $1,725, balance $1,725.', JSON.stringify(c.body));
   const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
-  ok('144: the deal page fills the agreement from the proposal the client saw, and warns before Send when the deal’s value differs', /function proposalPriceCents\(proposals\)/.test(pipe) && /docPlaceholderValues\(dealForDocs\(d,data\.proposals\),c,biz[,)]/.test(pipe) && (pipe.match(/await confirmPriceMismatch\(d,data\.proposals\)/g) || []).length === 3 && /The deal’s value doesn’t match the proposal/.test(pipe));
+  ok('144: the deal page fills the agreement from the proposal the client saw, and warns before Send when the deal’s value differs', /function proposalPriceCents\(proposals,agree\)/.test(pipe) && /docPlaceholderValues\(dealForDocs\(d,data\.proposals,AG\),c,await bizName\(\)/.test(pipe) && (pipe.match(/await confirmPriceMismatch\(d,data\.proposals,(?:k\.agrees|AG)\)/g) || []).length === 3 && /The deal’s value doesn’t match the proposal/.test(pipe));
 }
 
 // ═══ 145. A refunded or disputed invoice's page and PDF say so ═══

@@ -247,7 +247,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
 // ═══ 349 · payment plans and plans by the month ═══
 {
   const L = await import(`${P}/lib/sales_lifecycle.ts`);
-  const PS = await import(`${P}/lib/proposal_schedule.ts`);
+  const PS = await import(`${P}/lib/agreement_words.ts`);
   const li = L.normalizeLineItems([{ label: 'Hosting', qty: 1, unit_cents: 19.99 * 100 }]);
   ok('349 (L08 #14g): $19.99 sent as 1998.9999 is kept as $19.99 (was cut to $19.98)', li.ok && li.items[0].unit_cents === 1999, JSON.stringify(li));
   ok('349 (L08 #14g): a fixed discount is rounded to the cent too', L.normalizeDiscount({ mode: 'fixed', value: 1999.6 })?.value === 2000);

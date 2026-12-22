@@ -22,7 +22,7 @@ const lineC=(q,u)=>Math.max(0,Math.round(Math.max(0,qtyQ(q)??(Math.round((Number
 const propTotals=(raw)=>{const {items,meta}=splitPropLI(raw);const sub=items.reduce((n,i)=>n+lineC(i.qty,i.unit_cents),0);let disc=0;if(meta.discount){disc=meta.discount.mode==='percent'?Math.round(sub*Math.min(100,Math.max(0,meta.discount.value))/100):Math.trunc(meta.discount.value);}disc=Math.max(0,Math.min(disc,sub));const post=sub-disc;const tp=(meta.tax_pct!=null&&isFinite(+meta.tax_pct))?Math.min(100,Math.max(0,+meta.tax_pct)):0;const tax=Math.round(post*tp/100);return{items,meta,subtotal:sub,discount:disc,tax:tax,total:Math.max(0,post+tax)};};
 // sales item 106: a proposal paid in parts (mirrors lib/proposal_schedule.ts scheduleAmounts and partWhen by hand;
 // tests/presence/proposal_schedule_test.mjs runs both against each other)
-function schedAmounts(parts,total){const t=Math.max(0,Math.trunc(Number(total))||0);const out=parts.map(p=>Math.floor(t*p.pct/100));if(out.length)out[out.length-1]=t-out.slice(0,-1).reduce((n,x)=>n+x,0);return out;}
+function schedAmounts(parts,total){if(parts.length&&parts.every(p=>Number.isInteger(p.cents)))return parts.map(p=>p.cents);const t=Math.max(0,Math.trunc(Number(total))||0);const out=parts.map(p=>Math.floor(t*p.pct/100));if(out.length)out[out.length-1]=t-out.slice(0,-1).reduce((n,x)=>n+x,0);return out;}
 const PART_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function partWhen(p){if(p.when==='sign')return 'When you sign the agreement';if(p.when==='date'&&p.date){const [y,m,d]=p.date.split('-').map(Number);return 'Due '+PART_MONTHS[(m||1)-1]+' '+d+', '+y;}if(p.when==='days'&&p.days)return 'Due '+p.days+' day'+(p.days===1?'':'s')+' after you sign';return 'Due when the work is done';}
 // sales item 106: the agreement says the same as the parts. Mirrors lib/proposal_schedule.ts partsIntoAgreement;
@@ -30,18 +30,18 @@ function partWhen(p){if(p.when==='sign')return 'When you sign the agreement';if(
 const HALF_PASSAGES={cover:'Payment:        50% deposit ({{deposit_amount}}) to begin · 50% ({{balance_amount}}) due before launch',table:'Deposit due at signing, 50 percent                      {{deposit_amount}}\nBalance due at launch, 50 percent                       {{balance_amount}}',fee:'The project fee of {{deal_value}} is paid in two parts. Fifty percent, or {{deposit_amount}} , is due at signing and before work begins. The remaining fifty percent, or {{balance_amount}} , is due at launch. The site goes live once the balance is received.',terms:'A non-refundable deposit of 50% of the total project fee is due before work begins. The remaining 50% is due upon project completion, prior to live site launch, DNS transfer, or handoff of final files.'};
 const HALF_AND_HALF_RE=/50% deposit|deposit of 50%|Fifty percent, or|Deposit due at signing, 50 percent|Balance due at launch, 50 percent/;
 function partPhrases(p){if(p.when==='sign')return{short:'when you sign',clause:'at signing and before work begins',terms:'upon signing'};if(p.when==='date'&&p.date){const d='by '+new Date(p.date+'T00:00:00Z').toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'});return{short:d,clause:d,terms:d};}if(p.when==='days'&&p.days){const n=p.days+' day'+(p.days===1?'':'s');return{short:n+' after you sign',clause:n+' after signing',terms:n+' after signing'};}return{short:'when the work is done',clause:'at launch',terms:'upon project completion, prior to live site launch, DNS transfer, or handoff of final files'};}
-function partsPassages(parts,totalCents){const total=Math.max(0,Math.trunc(Number(totalCents))||0);const amounts=schedAmounts(parts,total);const wc=[total,...amounts].some(c=>c%100!==0);const m=c=>docMoney(c,wc);const n=parts.length;const ph=parts.map(partPhrases);const pad=l=>l+' '.repeat(Math.max(2,56-l.length));const terms=parts.map((p,i)=>p.pct+'% '+ph[i].terms);const sep=terms.some(t=>t.includes(','))?'; ':', ';const words=['','one','two','three','four','five','six'];
-  return{cover:'Payment:        In '+n+' parts: '+parts.map((p,i)=>p.pct+'% ('+m(amounts[i])+') '+ph[i].short).join(' · '),table:parts.map((p,i)=>pad('Part '+(i+1)+' of '+n+', '+ph[i].short+', '+p.pct+' percent')+m(amounts[i])).join('\n'),fee:'The project fee of '+m(total)+' is paid in '+(words[n]||n)+' parts. '+parts.map((p,i)=>'Part '+(i+1)+', '+p.pct+' percent or '+m(amounts[i])+', is due '+ph[i].clause+'.').join(' ')+' The site goes live once every part due by launch is received.',terms:'The total project fee is paid in '+n+' parts: '+(n===2?terms.join(' and '):terms.slice(0,-1).join(sep)+sep+'and '+terms[n-1])+'.'+(parts[0].when==='sign'?' The first part is a non-refundable deposit due before work begins.':'')};}
+function partsPassages(parts,totalCents){const total=Math.max(0,Math.trunc(Number(totalCents))||0);const amounts=schedAmounts(parts,total);const wc=[total,...amounts].some(c=>c%100!==0);const m=c=>docMoney(c,wc);const n=parts.length;const ph=parts.map(partPhrases);const pad=l=>l+' '.repeat(Math.max(2,56-l.length));const sums=parts.length>0&&parts.every(p=>Number.isInteger(p.cents));const terms=parts.map((p,i)=>(sums?m(amounts[i]):p.pct+'%')+' '+ph[i].terms);const sep=terms.some(t=>t.includes(','))?'; ':', ';const words=['','one','two','three','four','five','six'];
+  return{cover:'Payment:        In '+n+' parts: '+parts.map((p,i)=>(sums?m(amounts[i]):p.pct+'% ('+m(amounts[i])+')')+' '+ph[i].short).join(' · '),table:parts.map((p,i)=>pad('Part '+(i+1)+' of '+n+', '+ph[i].short+(sums?'':', '+p.pct+' percent'))+m(amounts[i])).join('\n'),fee:'The project fee of '+m(total)+' is paid in '+(words[n]||n)+' parts. '+parts.map((p,i)=>'Part '+(i+1)+', '+(sums?'':p.pct+' percent or ')+m(amounts[i])+', is due '+ph[i].clause+'.').join(' ')+' The site goes live once every part due by launch is received.',terms:'The total project fee is paid in '+n+' parts: '+(n===2?terms.join(' and '):terms.slice(0,-1).join(sep)+sep+'and '+terms[n-1])+'.'+(parts[0].when==='sign'?' The first part is a non-refundable deposit due before work begins.':'')};}
 // sales item 349: a plan by the month or year, in the agreement. Mirrors lib/proposal_schedule.ts planIntoAgreement
-function planIntoAgreement(text,plan,oneTimeCents){let out=String(text==null?'':text);const c=Math.max(0,Math.round(Number(plan&&plan.cents)||0)),every=plan&&plan.every==='year'?'year':plan&&plan.every==='month'?'month':'';if(!c||!every)return{text:out,changed:0};const m=docMoney(c,c%100!==0),label=String((plan&&plan.label)||'').replace(/\s+/g,' ').trim().slice(0,80)||(every==='year'?'yearly plan':'monthly plan'),Label=label.charAt(0).toUpperCase()+label.slice(1),the='the '+label.replace(/^the\s+/i,''),The='T'+the.slice(1),per=m+' a '+every,pad=(l)=>l+' '.repeat(Math.max(2,56-l.length));let changed=0;const swap=(a,b)=>{const was=out;out=typeof a==='string'?out.split(a).join(b(a)):out.replace(a,(hit)=>b(hit));if(out!==was)changed++;};
-  if(!(Math.round(Number(oneTimeCents)||0)>0)){swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m,()=>`Plan:           ${per} (${label})`);swap(HALF_PASSAGES.cover,()=>`Payment:        ${per}, from when the plan starts. No deposit.`);swap(HALF_PASSAGES.table,()=>pad(`${Label}, each ${every}`)+m);swap(HALF_PASSAGES.fee,()=>`There is no one-time project fee and no deposit. ${The} is ${per}, paid each ${every} from when it starts.`);swap(HALF_PASSAGES.terms,()=>`There is no deposit. ${The} of ${per} is paid each ${every} in advance.`);swap(/^Project fee {2,}\$0(\.00)?$/m,()=>pad(`${Label}, each ${every}`)+m);
+function planIntoAgreement(text,plan,oneTimeCents){let out=String(text==null?'':text);const c=Math.max(0,Math.round(Number(plan&&plan.cents)||0)),every=plan&&plan.every==='year'?'year':plan&&plan.every==='month'?'month':'';if(!c||!every)return{text:out,changed:0};const yr=Math.max(0,Math.round(Number(plan.also&&plan.also.cents)||0)),each=yr?'month and year':every,m=docMoney(c,c%100!==0)+(yr?' a month and '+docMoney(yr,yr%100!==0)+' a year':''),label=String((plan&&plan.label)||'').replace(/\s+/g,' ').trim().slice(0,80)||(every==='year'?'yearly plan':'monthly plan'),Label=label.charAt(0).toUpperCase()+label.slice(1),the='the '+label.replace(/^the\s+/i,''),The='T'+the.slice(1),per=yr?m:m+' a '+every,pad=(l)=>l+' '.repeat(Math.max(2,56-l.length));let changed=0;const swap=(a,b)=>{const was=out;out=typeof a==='string'?out.split(a).join(b(a)):out.replace(a,(hit)=>b(hit));if(out!==was)changed++;};
+  if(!(Math.round(Number(oneTimeCents)||0)>0)){swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m,()=>`Plan:           ${per} (${label})`);swap(HALF_PASSAGES.cover,()=>`Payment:        ${per}, from when the plan starts. No deposit.`);swap(HALF_PASSAGES.table,()=>pad(`${Label}, each ${each}`)+m);swap(HALF_PASSAGES.fee,()=>`There is no one-time project fee and no deposit. ${The} is ${per}, paid each ${each} from when it starts.`);swap(HALF_PASSAGES.terms,()=>`There is no deposit. ${The} of ${per} is paid each ${each} in advance.`);swap(/^Project fee {2,}\$0(\.00)?$/m,()=>pad(`${Label}, each ${each}`)+m);
     // sales item 370 (money-r10): the ending terms and the kickoff named a deposit too; "The The project" (as lib/proposal_schedule.ts)
-    swap('(b) the initial deposit is non-refundable;',()=>'(b) plan payments already made are non-refundable;');swap(' If Studio terminates without cause, Client receives a pro-rata refund of any unused deposit.',()=>` If Studio terminates without cause, Client receives a pro-rata refund of the plan payment for the rest of the current ${every}.`);swap(/Agreement signed, deposit received,/g,()=>'Agreement signed, plan started,');}
-  else{swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m,(hit)=>`${hit}, then ${per}`);swap(' The site goes live once the balance is received.',(hit)=>`${hit} Then ${the} is ${per}, paid each ${every} from when it starts.`);swap(' The site goes live once every part due by launch is received.',(hit)=>`${hit} Then ${the} is ${per}, paid each ${every} from when it starts.`);}
+    swap('(b) the initial deposit is non-refundable;',()=>'(b) plan payments already made are non-refundable;');swap(' If Studio terminates without cause, Client receives a pro-rata refund of any unused deposit.',()=>` If Studio terminates without cause, Client receives a pro-rata refund of the plan payment for the rest of the current ${yr?'month or year':every}.`);swap(/Agreement signed, deposit received,/g,()=>'Agreement signed, plan started,');}
+  else{swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m,(hit)=>`${hit}, then ${per}`);swap(' The site goes live once the balance is received.',(hit)=>`${hit} Then ${the} is ${per}, paid each ${each} from when it starts.`);swap(' The site goes live once every part due by launch is received.',(hit)=>`${hit} Then ${the} is ${per}, paid each ${each} from when it starts.`);}
   return{text:out,changed};}
 function partsIntoAgreement(text,parts,totalCents){let out=String(text==null?'':text);if(!parts||parts.length<2||!(Math.trunc(Number(totalCents))>0))return{text:out,changed:0,left:false};const next=partsPassages(parts,totalCents);let changed=0;for(const k of Object.keys(HALF_PASSAGES)){if(out.includes(HALF_PASSAGES[k])){out=out.split(HALF_PASSAGES[k]).join(next[k]);changed++;}}return{text:out,changed,left:HALF_AND_HALF_RE.test(out)};}
 // the parts of the proposal an agreement goes with: the accepted one, else the newest sent or drafted (the server's proposalSchedule)
-function dealParts(proposals){const list=(proposals||[]).filter(p=>!splitPropLI(p.line_items).meta.superseded_by).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));const p=list.find(x=>x.status==='accepted')||list.find(x=>x.status==='sent')||list.find(x=>x.status==='draft');const sch=p&&splitPropLI(p.line_items).meta.schedule;return Array.isArray(sch)&&sch.length>=2?{parts:sch,total:propTotals(p.line_items).total}:null;}
+function dealParts(proposals,agree){if(agree)return Array.isArray(agree.parts)&&agree.parts.length>=2?{parts:agree.parts,total:agree.total_cents,many:agree.count>1}:null;const list=(proposals||[]).filter(p=>!splitPropLI(p.line_items).meta.superseded_by).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));const p=list.find(x=>x.status==='accepted')||list.find(x=>x.status==='sent')||list.find(x=>x.status==='draft');const sch=p&&splitPropLI(p.line_items).meta.schedule;return Array.isArray(sch)&&sch.length>=2?{parts:sch,total:propTotals(p.line_items).total}:null;}
 
 // "2026-08-01" → "Aug 1, 2026" — people read dates, not database strings
 // A date with no time is the day it says. A moment (an accept, a withdrawal, an estimate's last minute) is kept in UTC, so
@@ -98,23 +98,26 @@ function proposalOf(proposals){
 // sales item 331: the first year of a plan that follows a proposal's price (12 months, or one year), which accepting
 // adds to the deal's value; 0 with no plan
 function planYearCents(p){const r=p&&splitPropLI(p.line_items).meta.recurring,c=r?Math.trunc(Number(r.cents))||0:0;return c>0?(r.every==='year'?c:c*12):0;}
-function proposalPriceCents(proposals){
+function proposalPriceCents(proposals,agree){
+  if(agree)return agree.total_cents>0?agree.total_cents:null;   // sales item 373
   const p=proposalOf(proposals);
   if(!p)return null;
   const t=Math.trunc(Number(propTotals(p.line_items).total))||0;
   return t>0?t:null;
 }
 // the deal as the filler should see it: its value replaced by the proposal's total when there is one
-function dealForDocs(d,proposals){const c=proposalPriceCents(proposals);if(c)return Object.assign({},d,{expected_value_cents:c});return planYearCents(proposalOf(proposals))?Object.assign({},d,{expected_value_cents:0}):d;}   // sales item 331: a plan alone is no project fee
+function dealForDocs(d,proposals,agree){const c=proposalPriceCents(proposals,agree);if(c)return Object.assign({},d,{expected_value_cents:c});return agree||planYearCents(proposalOf(proposals))?Object.assign({},d,{expected_value_cents:0}):d;}   // sales item 331: a plan alone is no project fee
 // Before Send: the deal's typed value differs from the proposal the agreement is priced from
-async function confirmPriceMismatch(d,proposals){
-  const c=proposalPriceCents(proposals);const typed=Math.trunc(Number(d&&d.expected_value_cents))||0;
-  const fy=planYearCents(proposalOf(proposals));   // sales item 331: the value an accept set counts the plan's first year
+async function confirmPriceMismatch(d,proposals,agree){
+  const c=proposalPriceCents(proposals,agree);const typed=Math.trunc(Number(d&&d.expected_value_cents))||0;
+  const fy=agree?agree.value_cents-agree.total_cents:planYearCents(proposalOf(proposals));   // sales item 331: the value an accept set counts the plan's first year
   if(!c||!typed||typed===c||typed===c+fy)return true;
+  // sales items 371, 373: accepting sets the value from every accepted proposal on the deal, and this agreement may be for some of them
+  if(typed===(proposals||[]).filter(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by).reduce((n,p)=>n+propTotals(p.line_items).total+planYearCents(p),0))return true;
   // sales item 234: accepting sets the deal's value and its history keeps the old one, so the value follows
   // while the proposal is out; once they have accepted it, the value was changed after that and stays as typed
   const yes=(proposals||[]).some(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by);
-  return ddsConfirm({title:'The deal’s value doesn’t match the proposal',text:'The agreement and its deposit are priced from the proposal the client saw ('+money(c)+'). The deal’s value in Details says '+money(typed)+'.\n\n'+(yes?'They accepted the proposal at '+money(c)+'. If that is right, send it as it is.':'If the proposal is right, send it as it is. When they accept, the deal’s value becomes '+money(c+fy)+(fy?', the first year of its plan included':'')+', and its history keeps the old one.')+' If the deal is right, send a revised proposal first.',yes:'Send at '+money(c),danger:true});
+  return ddsConfirm({title:'The deal’s value doesn’t match the proposal',text:'The agreement and its deposit are priced from the '+(agree&&agree.count>1?agree.count+' proposals they accepted':'proposal the client saw')+' ('+money(c)+'). The deal’s value in Details says '+money(typed)+'.\n\n'+(yes?'They accepted the '+(agree&&agree.count>1?'proposals':'proposal')+' at '+money(c)+'. If that is right, send it as it is.':'If the proposal is right, send it as it is. When they accept, the deal’s value becomes '+money(c+fy)+(fy?', the first year of its plan included':'')+', and its history keeps the old one.')+' If the deal is right, send a revised proposal first.',yes:'Send at '+money(c),danger:true});
 }
 
 /* ==== agreement packages: start (extracted + EXECUTED by tests/presence/agreement_packages_test.mjs) ==== */
@@ -847,25 +850,44 @@ const unfilledBlanks=(text)=>String(text==null?'':text).match(DDS_BLANK_RE)||[];
 // proposal is accepted, the agreement describes what they chose: its headline, the package and its
 // points, the add-ons, what is always included, what the studio will do and when, and the price as
 // accepted; then the same Project Agreement terms. What is left to fill is the signature line.
+// Sales item 373: the accepted proposals an agreement covers. `agree` is the server's word for which they are and what
+// they come to: the deal read's to_agree for one written now, a draft's own agrees for one already written. It is there
+// only when that isn't simply the newest accepted proposal, and this page never adds the figures up itself.
+function coveredProposals(proposals,agree){
+  if(agree&&Array.isArray(agree.ids)){const l=(proposals||[]).filter(p=>p&&agree.ids.includes(p.id));if(l.length===agree.ids.length)return l;}
+  const p=acceptedProposal(proposals);return p?[p]:[];
+}
 // The newest accepted proposal that no newer version replaced (the deal read lists newest first).
 function acceptedProposal(proposals){return (proposals||[]).find(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by)||null;}
 function proposalHeadOf(p){const h=p&&p.page&&p.page.cover?String(p.page.cover.title||'').trim():'';if(h)return h;const t=String((p&&p.title)||'').trim();return t&&!/^proposal$/i.test(t)?t:'';}
-function agreementFromProposal(p,tz){
-  const page=p.page&&p.page.price?p.page:null,T=propTotals(p.line_items),items=T.items;
-  const head=proposalHeadOf(p)||'The project described below';
-  const ch=page&&page.chosen&&page.chosen.package?page.chosen:null;
-  const pk=ch?(page.price.packages||[]).find(x=>x.id===ch.package)||null:null;
-  const adds=ch?(page.price.addons||[]).filter(a=>(ch.addons||[]).includes(a.id)):[];
-  const inPk=pk?(page.price.addons||[]).filter(a=>(a.in||[]).includes(pk.id)):[];
-  const always=page?(page.price.lines||[]).filter(l=>String(l.label||'').trim()):[];
-  const sec=(k)=>page?(page.sections||[]).find(x=>x.kind===k):null;
-  const doS=sec('do'),whenS=sec('when');
-  const said=(x)=>String(x||'').trim();
-  const pkgLine=pk?said(pk.name)+(adds.length?', with '+adds.map(a=>said(a.name)).join(' and '):''):(items.length===1?said(items[0].label):'The work in the accepted proposal');
-  const weeks=whenS?(whenS.items||[]).filter(i=>said(i.text)||said(i.date)).length:0;
-  const liveBy=whenS?said(whenS.live_by):'';
-  const cents=[...items.map(i=>lineC(i.qty,i.unit_cents)),T.discount,T.tax,T.total].some(c=>c%100!==0);
+// Sales item 373: `ps` is one accepted proposal, or every one the agreement covers (coveredProposals), newest first.
+function agreementFromProposal(ps,tz){
+  const all=(Array.isArray(ps)?ps.slice().reverse():[ps]), many=all.length>1;
+  const said=(x)=>String(x||'').trim(), sec=(page,k)=>page?(page.sections||[]).find(x=>x.kind===k):null;
+  const each=all.map(p=>{
+    const page=p.page&&p.page.price?p.page:null,T=propTotals(p.line_items),items=T.items;
+    const ch=page&&page.chosen&&page.chosen.package?page.chosen:null;
+    const pk=ch?(page.price.packages||[]).find(x=>x.id===ch.package)||null:null;
+    const adds=ch?(page.price.addons||[]).filter(a=>(ch.addons||[]).includes(a.id)):[];
+    const inPk=pk?(page.price.addons||[]).filter(a=>(a.in||[]).includes(pk.id)):[];
+    const always=page?(page.price.lines||[]).filter(l=>said(l.label)):[];
+    const doS=sec(page,'do'),whenS=sec(page,'when');
+    const pkgLine=pk?said(pk.name)+(adds.length?', with '+adds.map(a=>said(a.name)).join(' and '):''):(items.length===1?said(items[0].label):'The work in the accepted proposal');
+    const built=[];
+    if(pk){built.push(said(pk.name)+(said(pk.blurb)?': '+said(pk.blurb):''));for(const t of (pk.points||[]))if(said(t))built.push('  - '+said(t));}
+    for(const a of adds)built.push(said(a.name)+(said(a.detail)?': '+said(a.detail):''));
+    for(const a of inPk)built.push(said(a.name)+(said(a.detail)?': '+said(a.detail):'')+' (included in '+said(pk.name)+')');
+    for(const l of always)built.push(said(l.label)+' (always included)');
+    if(!page)for(const i of items)built.push(said(i.label));
+    const plan=T.meta.recurring&&Number(T.meta.recurring.cents)>0?T.meta.recurring:null;
+    return {p,T,items,pkgLine,built,plan,head:proposalHeadOf(p),dos:doS?(doS.items||[]).filter(i=>said(i.title)||said(i.text)):[],steps:whenS?(whenS.items||[]).filter(i=>said(i.text)||said(i.date)):[],liveBy:whenS?said(whenS.live_by):''};
+  });
+  const one=each[0], total=each.reduce((n,x)=>n+x.T.total,0), name=(x)=>x.head||x.pkgLine;
+  const weeks=many?0:one.steps.length, liveBy=many?'':one.liveBy;
+  const cents=each.flatMap(({T,items,plan})=>[...items.map(i=>lineC(i.qty,i.unit_cents)),T.discount,T.tax,T.total,many&&plan?plan.cents:0]).concat(total).some(c=>c%100!==0);
   const row=(label,c)=>{const l=said(label);return (l.length>46?l.slice(0,45)+'…':l).padEnd(48,' ')+(c<0?'-':'')+docMoney(Math.abs(c),cents);};
+  const and=(list)=>list.length<3?list.join(' and '):list.slice(0,-1).join(', ')+' and '+list[list.length-1];
+  const days=[...new Set(all.filter(p=>p.decided_at).map(p=>niceDay(p.decided_at,tz)))];
   const out=[];
   out.push(`{{studio_name_upper}}
 Project Agreement & Scope of Work
@@ -874,34 +896,34 @@ PROJECT SUMMARY
 
 Studio:         {{studio_name}}
 Client:         {{client_company}}
-Project:        ${head}
-Package:        ${pkgLine}
+Project:        ${many?and(each.map(name)):one.head||'The project described below'}
+Package:        ${many?'The work in the '+all.length+' accepted proposals':one.pkgLine}
 Project fee:    {{deal_value}} (flat)
 Payment:        50% deposit ({{deposit_amount}}) to begin · 50% ({{balance_amount}}) due before launch
 Revisions:      2 rounds included, see Agreement §3
 Timeline:       ${liveBy?'Live by '+liveBy+', as set out below':weeks?weeks+' weeks, as set out below':'As set out below; it depends on timely client input'}
 Effective date: {{today}}
 
-This is one document and one signature. The scope of work below is what {{client_name}} chose in the proposal they accepted${p.decided_at?' on '+niceDay(p.decided_at,tz):''}; the Project Agreement that follows it sets the terms that govern the work.`);
+This is one document and one signature. The scope of work below is what {{client_name}} chose in the ${many?all.length+' proposals':'proposal'} they accepted${days.length?' on '+and(days):''}; the Project Agreement that follows it sets the terms that govern the work.`);
   const sc=['SCOPE OF WORK',''];let n=0;
+  // with several proposals, each part of the scope says which one it is from
+  const under=(x,lines)=>many?[name(x)+':',...lines,'']:lines;
+  const part=(title,of)=>{const has=each.filter(x=>of(x).length);if(has.length)sc.push(`${++n}. ${title}`,'',...has.flatMap(x=>under(x,of(x))),...(many?[]:['']));};
   sc.push(`${++n}. THE PRICE, AS ACCEPTED`,'');
-  for(const i of items)sc.push(row(said(i.label)+(Math.round(Number(i.qty)*100)!==100?' × '+(+i.qty):''),lineC(i.qty,i.unit_cents)));
-  if(T.discount>0)sc.push(row('Discount',-T.discount));
-  if(T.tax>0)sc.push(row('Tax'+(T.meta.tax_pct!=null?' ('+(+T.meta.tax_pct)+'%)':''),T.tax));
+  for(const x of each){
+    const T=x.T,lines=x.items.map(i=>row(said(i.label)+(Math.round(Number(i.qty)*100)!==100?' × '+(+i.qty):''),lineC(i.qty,i.unit_cents)));
+    if(T.discount>0)lines.push(row('Discount',-T.discount));
+    if(T.tax>0)lines.push(row('Tax'+(T.meta.tax_pct!=null?' ('+(+T.meta.tax_pct)+'%)':''),T.tax));
+    if(many&&x.plan)lines.push(row((said(x.plan.label)||'Plan')+', each '+(x.plan.every==='year'?'year':'month'),Math.round(Number(x.plan.cents))));
+    sc.push(...under(x,lines));
+  }
   // the standard payment passages, word for word, so a proposal paid in parts rewrites them (partsIntoAgreement)
-  sc.push(row('Project fee',T.total),HALF_PASSAGES.table,'',HALF_PASSAGES.fee,'','The project fee is fixed. It changes only if we both agree in writing to add something that is not described in this document.','');
-  const built=[];
-  if(pk){built.push(said(pk.name)+(said(pk.blurb)?': '+said(pk.blurb):''));for(const t of (pk.points||[]))if(said(t))built.push('  - '+said(t));}
-  for(const a of adds)built.push(said(a.name)+(said(a.detail)?': '+said(a.detail):''));
-  for(const a of inPk)built.push(said(a.name)+(said(a.detail)?': '+said(a.detail):'')+' (included in '+said(pk.name)+')');
-  for(const l of always)built.push(said(l.label)+' (always included)');
-  if(!page)for(const i of items)built.push(said(i.label));
-  if(built.length)sc.push(`${++n}. WHAT GETS BUILT`,'',...built,'');
-  const dos=doS?(doS.items||[]).filter(i=>said(i.title)||said(i.text)):[];
-  if(dos.length)sc.push(`${++n}. WHAT THE STUDIO WILL DO`,'',...dos.map(i=>[said(i.title),said(i.text)].filter(Boolean).join(': ')),'');
-  const steps=whenS?(whenS.items||[]).filter(i=>said(i.text)||said(i.date)):[];
-  if(steps.length||liveBy)sc.push(`${++n}. TIMELINE`,'',...steps.map(i=>[said(i.title),said(i.date)].filter(Boolean).join(', ')+(said(i.text)?': '+said(i.text):'')),...(liveBy?['Live by '+liveBy+'.']:[]),'The timeline depends on timely client input: content, feedback and approvals.','');
-  if(said(p.terms))sc.push(`${++n}. GOOD TO KNOW`,'',said(p.terms),'');
+  sc.push(row('Project fee',total),HALF_PASSAGES.table,'',HALF_PASSAGES.fee,'','The project fee is fixed. It changes only if we both agree in writing to add something that is not described in this document.','');
+  part('WHAT GETS BUILT',x=>x.built);
+  part('WHAT THE STUDIO WILL DO',x=>x.dos.map(i=>[said(i.title),said(i.text)].filter(Boolean).join(': ')));
+  const plans=each.filter(x=>x.steps.length||x.liveBy);
+  if(plans.length)sc.push(`${++n}. TIMELINE`,'',...plans.flatMap(x=>under(x,[...x.steps.map(i=>[said(i.title),said(i.date)].filter(Boolean).join(', ')+(said(i.text)?': '+said(i.text):'')),...(x.liveBy?['Live by '+x.liveBy+'.']:[])])),'The timeline depends on timely client input: content, feedback and approvals.','');
+  part('GOOD TO KNOW',x=>said(x.p.terms)?[said(x.p.terms)]:[]);
   out.push(sc.join('\n').trim());
   out.push(DDS_AGREEMENT_LEGAL);
   return out.join('\n\n');
@@ -937,12 +959,50 @@ async function confirmMoneyBlanks(text){
 // sales item 228: sending the corrected agreement after Take it back says what happens to its deposit: a
 // fresh one from the new price when the old one was voided, or the open one as it is. Moved here from the
 // Pipeline in round ten (review M2) so the client's page asks it too. next: the deal read's deposit_next;
-// conId: the agreement being sent. True when it's fine to send.
-async function askCorrectedDeposit(next,conId){
+// conId: the agreement being sent. True when it's fine to send. sales item 373: a fresh one is also made when the
+// agreement covers work accepted after the last deposit was (fresh_after_void), and promised only then: a deposit
+// voided with nothing new to agree stays voided. agree: a saved draft's own figures, which say what was invoiced since.
+async function askCorrectedDeposit(next,conId,agree){
+  if(agree&&agree.billed_since&&!(await ddsConfirm({title:'Is some of this billed already?',text:agree.billed_since+' If it is for the same work, choose Not now, remove this draft, and write the agreement again without that proposal.',yes:'Send it as it is',no:'Not now'})))return false;
   const n=next;if(!n||n.contract_id!==conId)return true;
-  if(n.mint&&n.fresh)return await ddsConfirm({title:'Send the corrected agreement?',text:'The old deposit request was voided, so a fresh one for '+money(n.amount_cents)+', from the new price, goes with it. They can pay it the moment they sign.',yes:'Send it',no:'Not now'});
-  if(n.open&&n.new_cents&&n.open.amount_cents!==n.new_cents)return await ddsConfirm({title:'Send the corrected agreement?',text:'The deposit request already open, '+money(n.open.amount_cents)+', goes with it as it is. This agreement’s price makes it '+money(n.new_cents)+'. To ask for that instead, choose Not now, void the open one, then send: a fresh one is made from the new price.',yes:'Send it as it is',no:'Not now'});
+  const title=n.corrected!==false?'Send the corrected agreement?':'Send this agreement?';
+  if(n.mint&&n.fresh)return await ddsConfirm({title,text:'The old deposit request was voided, so a fresh one for '+money(n.amount_cents)+', from the new price, goes with it. They can pay it the moment they sign.',yes:'Send it',no:'Not now'});
+  if(n.open&&n.new_cents&&n.open.amount_cents!==n.new_cents)return await ddsConfirm({title,text:'The deposit request already open, '+money(n.open.amount_cents)+', goes with it as it is. This agreement’s price makes it '+money(n.new_cents)+'. To ask for that instead, choose Not now, void the open one, then '+(n.fresh_after_void||n.corrected!==false?'send: a fresh one is made from the new price.':'request the new amount yourself before you send.'),yes:'Send it as it is',no:'Not now'});
   return true;
+}
+// Sales item 373: which accepted proposals this agreement is for, a tick on each, on the Pipeline and the client's page.
+// The server says which start ticked (never work already billed), each price and what the ticked ones come to; a changed
+// tick asks it again, and nothing is added up here. o: {agree, proposals, tz, ask(ids) the server's answer, may() is it
+// fine to write the words again, set(answer) the page takes it, busy(on) its Send and Save wait, note}. Null with one or none.
+function agreementTicks(o){
+  const list=o.agree&&Array.isArray(o.agree.choices)?o.agree.choices:[];if(list.length<2)return null;
+  const el=(t,css,text)=>{const x=document.createElement(t);if(css)x.style.cssText=css;if(text)x.textContent=text;return x;};
+  const box=el('fieldset','border:1px solid var(--line);border-radius:10px;padding:6px 12px 10px;margin:0 0 8px;min-width:0');box.id='conTicks';
+  box.appendChild(el('legend','font-size:13px;font-weight:600;padding:0 4px','What this agreement covers'));
+  const say=el('p','margin:4px 0 0;font-size:13.5px');say.id='conTicksSay';say.setAttribute('role','status');
+  const total=(a)=>a.count+' of '+list.length+' ticked, '+a.price+' in this agreement.';
+  const marks=[];
+  for(const c of list){
+    const p=(o.proposals||[]).find(x=>x&&x.id===c.id),when=p&&p.decided_at?niceDay(p.decided_at,o.tz):'';
+    const row=el('label','display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:10px 0;box-sizing:border-box;cursor:pointer;font-size:14.5px;font-weight:400;color:var(--ink)');
+    const i=el('input','width:20px;height:20px;min-height:0;margin:1px 0 0;flex:none');i.type='checkbox';i.value=c.id;i.checked=!!c.ticked;
+    const t=el('span','min-width:0;overflow-wrap:anywhere');
+    t.appendChild(el('b','',(p&&proposalHeadOf(p))||'Proposal'));t.appendChild(document.createTextNode(', '+c.price+(when?', accepted '+when:'')));
+    if(c.billed)t.appendChild(el('span','display:block;color:var(--soft);font-size:13px',c.billed));
+    row.appendChild(i);row.appendChild(t);box.appendChild(row);marks.push(i);
+    i.addEventListener('change',async()=>{
+      const ids=marks.filter(m=>m.checked).map(m=>m.value);
+      if(!ids.length){i.checked=true;say.textContent='At least one has to stay ticked.';return;}
+      if(!(await o.may())){i.checked=!i.checked;return;}
+      marks.forEach(m=>{m.disabled=true;});o.busy(true);say.textContent='Working out the price…';
+      try{const r=await o.ask(ids);if(!r||!r.to_agree)throw new Error('');await o.set(r);say.textContent=total(r.to_agree);}
+      catch(e){i.checked=!i.checked;say.textContent=(e&&e.message)||'That didn’t go through, so nothing changed. Try again in a moment.';}
+      marks.forEach(m=>{m.disabled=false;});o.busy(false);if(box.isConnected)i.focus();
+    });
+  }
+  say.textContent=total(o.agree);box.appendChild(say);
+  if(o.note)box.appendChild(el('p','margin:4px 0 0;font-size:13px;color:var(--soft)',o.note));
+  return box;
 }
 
 // Sales item 106: the third guard. The proposal the agreement goes with is paid in parts,
@@ -950,5 +1010,5 @@ async function askCorrectedDeposit(next,conId){
 // promise the client something else. Same confirm idiom. Returns true when it's fine to send.
 async function confirmHalfAndHalf(text,plan){
   if(!plan||!HALF_AND_HALF_RE.test(String(text==null?'':text)))return true;
-  return ddsConfirm({title:'Send the agreement as it stands?',text:'The proposal is paid in '+plan.parts.length+' parts, but this agreement still says half to begin and half before launch.\n\nThe invoices will follow the '+plan.parts.length+' parts.',yes:'Send as it stands',danger:true});
+  return ddsConfirm({title:'Send the agreement as it stands?',text:'The '+(plan.many?'proposals are':'proposal is')+' paid in '+plan.parts.length+' parts, but this agreement still says half to begin and half before launch.\n\nThe invoices will follow the '+plan.parts.length+' parts.',yes:'Send as it stands',danger:true});
 }

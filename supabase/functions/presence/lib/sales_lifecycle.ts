@@ -580,7 +580,7 @@ export function agreedProposals<T extends { status?: unknown; line_items?: unkno
   return (list || []).filter((p) => !!p && !p.deleted_at && p.status === 'accepted' && !splitLineItems(p.line_items).meta?.superseded_by);
 }
 /** A proposal's own versions among these (itself, the ones it revised, the ones that replaced it), and the first of them. */
-function versionsOf<T extends { id?: unknown; line_items?: unknown }>(list: T[], p: T): { ids: Set<string>; first: T } {
+export function versionsOf<T extends { id?: unknown; line_items?: unknown }>(list: T[], p: T): { ids: Set<string>; first: T } {
   const byId = new Map(list.map((x) => [String(x.id), x]));
   const ids = new Set<string>([String(p.id)]);
   let first: T = p;

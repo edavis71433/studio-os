@@ -1479,6 +1479,7 @@ async function doNext(act,id,btn){
   if(act==='start_building'){startBuilding(btn);return;}
   if(act==='finish_site'){location.assign(id?'/presence.html?client='+encodeURIComponent(id):'/sites.html');return;}
   if(act==='monthly_care'){const r=d&&d.retainer;if(r&&r.status&&r.status!=='canceled'){seeRow('#bRecurring');return;}openBilling('retainer');return;}   // a plan already set up: where it stands
+  if(act==='change_retainer'){if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'&dtab=billing'));return;}   // sales item 374: the retainer's amount is changed on the deal
   if(act==='open_project'){if(id)location.assign(agHref('projects.html','project='+encodeURIComponent(id)));else if(availTabs().includes('delivery'))showTab('delivery');return;}
   if(act==='open_trash'){location.assign('/sites.html#trash');return;}
   if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)));   // a job this page doesn't know yet: the deal has it
@@ -1540,31 +1541,35 @@ async function checkAgreement(act,id,btn){
   // a draft to check and send; or (review S2) one written before they chose, which can't be sent and is written again
   const draft=(DEAL.contracts||[]).find(k=>k.id===id&&k.status==='draft')||null;
   const stale=!!(draft&&draft.waits&&draft.waits.error==='agreement_before_choice');
-  const acc=acceptedProposal(props);
-  let text='',title='';
+  // sales item 373: every accepted proposal with no agreement yet goes in one; the server says which and what they come to
+  const agree=draft&&!stale?(draft.agrees||null):(DEAL.to_agree||null), acc=coveredProposals(props,agree)[0]||null;
+  let text='',title='',write=null;
   if(draft&&typeof draft.body==='string'&&draft.body&&(act==='send_agreement'||stale)){text=draft.body;title=draft.title||'';}
   else if(acc){
     const biz=await apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
-    const plan=dealParts(props), T=propTotals(acc.line_items), recur=(T.meta||{}).recurring||null;
-    const raw=planIntoAgreement(plan?partsIntoAgreement(agreementFromProposal(acc,docTz(DEAL)),plan.parts,plan.total).text:agreementFromProposal(acc,docTz(DEAL)),recur,T.total).text;
-    text=fillDocPlaceholders(raw,docPlaceholderValues(dealForDocs(d,props),c,biz,undefined,docTz(DEAL)));
+    write=(agree)=>{   // its words, for the proposals ticked
+      const covers=coveredProposals(props,agree), plan=dealParts(props,agree), T=propTotals(covers[0].line_items), recur=agree?agree.plan:(T.meta||{}).recurring||null, own=agreementFromProposal(covers,docTz(DEAL));
+      const raw=planIntoAgreement(plan?partsIntoAgreement(own,plan.parts,plan.total).text:own,recur,agree?agree.total_cents:T.total).text;
+      return fillDocPlaceholders(raw,docPlaceholderValues(dealForDocs(d,props,agree),c,biz,undefined,docTz(DEAL)));
+    };
+    text=write(agree);
     const who=String(c.name||d.title||'').trim(); title=who?'Service agreement — '+who:'Service agreement';
   }
   back();
   if(!text){location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'&dtab=billing'));return;}   // nothing to write it from here: the deal's own editor
-  openConDlg({draft:text===(draft&&draft.body)?draft:null,stale:stale&&text===(draft&&draft.body),acc,text,title});
+  openConDlg({draft:text===(draft&&draft.body)?draft:null,stale:stale&&text===(draft&&draft.body),acc,agree,text,title,write,next:DEAL.deposit_next});
 }
 // Review S1: whether a deposit invoice goes with the agreement, from what the server will do (the deal read's
 // deposit_next for a saved draft after a corrected one) or the accepted price and its parts, never the words
 function depositWords(o){
-  const n=DEAL.deposit_next;
-  if(o.draft&&n&&n.contract_id===o.draft.id){
+  const n=o.next;
+  if(n&&n.contract_id===(o.draft?o.draft.id:'')){
     if(n.mint)return ' A deposit invoice for '+fmtC(n.amount_cents)+' goes with it.';
     if(n.open)return ' The deposit invoice already open, '+fmtC(n.open.amount_cents)+', goes with it as it is.';
     return '';
   }
-  const once=o.acc?propTotals(o.acc.line_items).total:(Number(DEAL.deal&&DEAL.deal.expected_value_cents)||0);
-  const parts=dealParts(DEAL.proposals||[]);
+  const once=o.agree?o.agree.total_cents:o.acc?propTotals(o.acc.line_items).total:(Number(DEAL.deal&&DEAL.deal.expected_value_cents)||0);
+  const parts=dealParts(DEAL.proposals||[],o.agree);
   if(!(once>0)||(parts&&parts.parts&&parts.parts[0]&&parts.parts[0].when!=='sign'))return '';
   return ' The deposit invoice goes with it.';
 }
@@ -1572,19 +1577,25 @@ function openConDlg(o){
   const d=DEAL.deal, c=DEAL.contact||{};
   let dlg=$('conDlg');
   if(!dlg){dlg=document.createElement('dialog');dlg.id='conDlg';dlg.setAttribute('aria-labelledby','conH');document.body.appendChild(dlg);}
-  const when=o.acc&&o.acc.decided_at?' on '+atLabel(o.acc.decided_at):'';
-  const deposit=depositWords(o);
+  const several=o.agree&&o.agree.count>1?o.agree.count:0, ticks=!o.draft&&o.write&&o.agree&&Array.isArray(o.agree.choices)&&o.agree.choices.length>1?o.agree.choices.length:0;
+  const when=!several&&o.acc&&o.acc.decided_at?' on '+atLabel(o.acc.decided_at):'';
   // a draft already saved is sent as it is (agreements have no edit); its words change by writing it again,
   // which removes the never-sent draft first, as the Pipeline's Make it again does (sales item 269)
   const fixed=!!o.draft;
   dlg.innerHTML=`<form method="dialog" id="conForm"><h2 id="conH" tabindex="-1">Check the agreement</h2>
-    <p class="consub">${o.stale?'This draft was written before they chose, so it can’t be sent. Write it again from what they accepted.':fixed?'Your drafted agreement. Read it, then send it for their signature.'+esc(deposit):`Written from the proposal they accepted${esc(when)}. Read it and change any words, then send it for their signature.${esc(deposit)}`}</p>
+    <p class="consub">${o.stale?'This draft was written before they chose, so it can’t be sent. Write it again from what they accepted.':fixed?(several?'Your drafted agreement, for '+several+' proposals they accepted. ':'Your drafted agreement. ')+'Read it, then send it for their signature.':`${ticks?'They accepted '+ticks+' proposals with no agreement yet. Tick the ones this agreement is for':several?'They accepted '+several+' proposals with no agreement yet. This one covers them all, '+fmtC(o.agree.total_cents)+' in total':'Written from the proposal they accepted'+esc(when)}. Read it and change any words, then send it for their signature.`}<span id="conDep">${o.stale?'':esc(depositWords(o))}</span></p>
     <label for="conTitle">Title</label><input id="conTitle" maxlength="200" value="${esc(o.title)}"${fixed?' readonly':''}>
     <label for="conText">The agreement</label><textarea id="conText" spellcheck="true"${fixed?' readonly':''}>${esc(o.text)}</textarea>
     <p class="conerr" id="conErr" role="alert" hidden></p>
     <div class="confoot"><button type="button" class="abtn" id="conNo">Cancel</button>${fixed?(o.acc?'<button type="button" class="abtn" data-needs="delete" id="conRemake">Write it again from the proposal</button>':''):'<button type="button" class="abtn" id="conSave">Save as a draft</button>'}${o.stale?'':'<button type="submit" class="abtn primary" id="conSend">Send for signature</button>'}</div></form>`;
   const err=(m)=>{const e=$('conErr');e.textContent=m;e.hidden=false;};
   const busy=(on)=>{['conSend','conSave','conNo','conRemake'].forEach(i=>{const b=$(i);if(b)b.disabled=on;});};
+  // sales item 373: a changed tick writes the words again, from the server's figures for the ones ticked
+  const box=ticks?agreementTicks({agree:o.agree,proposals:DEAL.proposals||[],tz:docTz(DEAL),busy,
+    ask:async(ids)=>{const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id)+'/contracts','POST',{preview:true,covers:ids});if(!r.ok||!r.body||!r.body.data)throw new Error((r.body&&r.body.message)||'');return r.body.data;},
+    may:async()=>$('conText').value===o.text||await ddsConfirm({title:'Write the agreement again?',text:'Its words are written again for the proposals you ticked, so the words you changed here are lost.',yes:'Write it again',no:'Keep my words'}),
+    set:(r)=>{o.agree=r.to_agree;o.next=r.deposit_next;o.acc=coveredProposals(DEAL.proposals||[],o.agree)[0]||null;o.text=o.write(o.agree);$('conText').value=o.text;$('conDep').textContent=depositWords(o);}}):null;
+  if(box)$('conForm').insertBefore(box,$('conForm').querySelector('label[for="conTitle"]'));
   let made=false;   // review S3: a draft saved here is on the deal now, even when its send failed
   dlg.addEventListener('close',()=>{if(made)reloadDeal();},{once:true});
   // the draft that goes: the one already saved, else this one, saved now
@@ -1592,9 +1603,9 @@ function openConDlg(o){
     if(o.draft)return o.draft.id;
     const title=($('conTitle').value||'').trim()||'Service agreement', text=$('conText').value||'';
     if(!text.trim())throw new Error('Add the agreement’s words first.');
-    const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id)+'/contracts','POST',{title,body:text,proposal_id:o.acc?o.acc.id:undefined});
+    const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id)+'/contracts','POST',{title,body:text,proposal_id:o.acc?o.acc.id:undefined,...(o.agree?{covers:o.agree.ids}:{})});
     if(!r.ok||!r.body||!r.body.data||!r.body.data.id)throw new Error((r.body&&r.body.message)||'The agreement didn’t save just now. Nothing was sent.');
-    o.draft={id:r.body.data.id,body:text,title};made=true;
+    o.draft={id:r.body.data.id,body:text,title};made=true;if(box)box.disabled=true;   // it is written now, for the ones ticked
     return r.body.data.id;
   };
   $('conNo').addEventListener('click',()=>dlg.close());
@@ -1606,17 +1617,19 @@ function openConDlg(o){
     busy(true);$('conErr').hidden=true;
     const r=await apiAg('/sales/contracts/'+encodeURIComponent(o.draft.id),'DELETE');
     if(!r.ok){busy(false);err((r.body&&r.body.message)||'That draft couldn’t be removed just now. Nothing changed.');return;}
-    const gone=o.draft.id;dlg.close();DEAL.contracts=(DEAL.contracts||[]).filter(k=>k.id!==gone);
+    const gone=o.draft.id,was=DEAL;dlg.close();
+    await reloadDeal();   // which proposals it is for now, and its deposit, are the server's to say (sales item 373)
+    if(!DEAL||DEAL.error){DEAL=was;DEAL.contracts=(DEAL.contracts||[]).filter(k=>k.id!==gone);}
     checkAgreement('write_agreement',o.acc.id,null);});
   $('conForm').addEventListener('submit',async(e)=>{e.preventDefault();$('conErr').hidden=true;
     const text=$('conText').value||'';
     // the four checks the Pipeline's Save & send runs, in its order, then who it goes to
     if(!(await confirmBlanks(text)))return err('Not sent. Fill in the blanks, then send it.');
     if(!(await confirmMoneyBlanks(text)))return err('Not sent. Set the deal value in Details first.');
-    if(!(await confirmHalfAndHalf(text,dealParts(DEAL.proposals||[]))))return err('Not sent. Make the payment wording match the parts first.');
-    if(!(await confirmPriceMismatch(d,DEAL.proposals||[])))return err('Not sent. Make the deal’s value and the proposal agree first.');
+    if(!(await confirmHalfAndHalf(text,dealParts(DEAL.proposals||[],o.agree))))return err('Not sent. Make the payment wording match the parts first.');
+    if(!(await confirmPriceMismatch(d,DEAL.proposals||[],o.agree)))return err('Not sent. Make the deal’s value and the proposal agree first.');
     // review M2: after an agreement was taken back, what sending this one does about its deposit (sales item 228)
-    if(o.draft&&!(await askCorrectedDeposit(DEAL.deposit_next,o.draft.id)))return err('Not sent. Nothing changed.');
+    if(!(await askCorrectedDeposit(o.next,o.draft?o.draft.id:'',fixed?o.agree:null)))return err('Not sent. Nothing changed.');
     if(!(await askSendOf('agreement')))return;
     busy(true);
     let cid='';try{cid=await save();}catch(x){err(x&&x.message?x.message:'That didn’t save. Nothing was sent.');busy(false);return;}
@@ -2111,6 +2124,8 @@ function renderBillingTab(host){
     const cardLink=(r.status==='active'||r.status==='past_due')&&r.stripe_customer_id?act('data-ret-cardlink="1"','Email the card link','Email the client a link to Stripe’s page for a new card'):'';
     ongoing+=`<div class="rrow brow"><span class="rt"><strong>Retainer</strong> · ${esc(fmtC(r.amount_cents))} every ${r.interval==='year'?'year':'month'}${rpLine?`<span class="s">${esc(rpLine)}</span>`:''}</span><span class="racts">${st}${(r.status==='pending'&&r.checkout_url)?act(`data-copy="${esc(r.checkout_url)}"`,'Copy authorization link'):''}${cardLink}${act('data-ret-cancel="1" data-needs="delete"','Cancel retainer')}</span></div>`;
     if(r.status==='past_due')ongoing+=`<p class="muted" style="font-size:13.5px;margin:6px 0 4px">The last charge didn’t go through. Stripe tries the card again over the next few days. ${cardLink?'Email the card link so the client can put in a new card on Stripe’s own page; they can also do it from their portal.':'The client can put in a new card once Stripe names their customer.'}</p>`;
+    // sales item 374: a plan they accepted that the retainer doesn't bill, and what to do; nothing changes by itself
+    const ps=DEAL.plan_short;if(ps)ongoing+=`<p class="planshort" id="planShort" style="font-size:13.5px;margin:6px 0 4px"><strong>${esc(ps.words)}</strong> ${esc(ps.fix)}${ps.status==='active'?` <a class="link" href="${esc(link+'&dtab=billing')}">Change the amount →</a>`:''}</p>`;
   }else if(rpLine){ongoing+=`<div class="rrow brow"><span class="rt"><strong>Earlier retainer</strong><span class="s">${esc(rpLine)}</span></span><span class="racts">${act('data-bform="retainer"','Set up a retainer')}</span></div>`;}
   const recs=Array.isArray(DEAL.recurring)?DEAL.recurring:[];
   ongoing+=recs.map(s=>{
