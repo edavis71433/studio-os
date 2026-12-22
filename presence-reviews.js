@@ -264,7 +264,7 @@ function rvPaidCard(host, paid, rvDest) {
       const row = el("label"); row.style.cssText = "display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line,#eee);border-radius:10px;margin-bottom:6px;font-size:13.5px;cursor:pointer";
       const cb = el("input"); cb.type = "checkbox"; cb.value = p.contact_id; boxes.push(cb);
       const who = el("span", null, p.name || p.email); who.style.fontWeight = "600";
-      const what = el("span", "hint", (p.purpose === "deposit" ? "Deposit" : "Paid") + (p.title ? " — " + p.title : "") + (p.paid_at ? " · " + bkWhenLabel(String(p.paid_at).slice(0, 10)) : ""));
+      const what = el("span", "hint", (p.purpose === "deposit" ? "Deposit" : "Paid") + (p.title ? " — " + p.title : "") + (p.paid_at ? " · " + bkWhenLabel(ddsDate.ymd(p.paid_at)) : ""));
       what.style.cssText = "font-size:12.5px";
       row.append(cb, who, what); cp.appendChild(row);
     });
@@ -329,7 +329,7 @@ function rvRow(r, press) {
   head.appendChild(rvStars(r.rating));
   const who = el("span", null, r.reviewer_name || "A customer"); who.style.cssText = "font-weight:600";
   head.appendChild(who);
-  if (r.created_at) { const d = el("span", "hint", bkWhenLabel(String(r.created_at).slice(0, 10))); d.style.cssText = "font-size:12px;color:var(--soft,#888)"; head.appendChild(d); }
+  if (r.created_at) { const d = el("span", "hint", bkWhenLabel(ddsDate.ymd(r.created_at))); d.style.cssText = "font-size:12px;color:var(--soft,#888)"; head.appendChild(d); }
   row.appendChild(head);
   const mark = el("span", "rv-mark"); mark.style.cssText = "font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--dds-warn-soft,#fef3c7);color:var(--dds-warn,#92400e)";   // builder item 915
   if (r.body) { const q = el("p", null, "“" + r.body + "”"); q.style.cssText = "margin:8px 0 0;color:var(--ink,#3d3646);font-size:14px;line-height:1.5"; row.appendChild(q); }

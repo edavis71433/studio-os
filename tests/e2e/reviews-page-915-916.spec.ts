@@ -98,6 +98,16 @@ test.describe('the page’s own script', () => {
   });
 });
 
+test.describe('on the clock of the person reading it (735)', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('a review left, and an invoice paid, at 6 PM in Burbank say that day', async ({ page }) => {
+    const at = '2026-12-20T02:00:00Z';
+    await openReviews(page, { reviews: [rev(1, { created_at: at })], wall: HOME, paid: [{ contact_id: 'c1', name: 'Pat Example', email: 'pat@example.com', purpose: 'balance', title: 'Website', paid_at: at }] });
+    await expect(row(page, 1)).toContainText('Sat, Dec 19');
+    await expect(card(page, /^Just paid you/)).toContainText('Sat, Dec 19');
+  });
+});
+
 test.describe('where an approved review shows (915)', () => {
   test('on no page: it says so, and its button puts a Reviews wall at the end of Home', { tag: '@layout' }, async ({ page }) => {
     const w = await openReviews(page, { reviews: [rev(1)], wall: NONE });
