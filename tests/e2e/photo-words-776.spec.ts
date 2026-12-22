@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 import { smallTargets, say } from './helpers/tap-walk';
 
 // ── Builder item 776: descriptions for a site's photos, drafted from the pictures (photo-words.js) ──
@@ -30,6 +31,7 @@ interface Stand { drafts: Sent[]; saves: Sent[]; lists: number; filesRead: numbe
 async function files(page: Page, photos: Photo[] = SITE, over: { ai?: unknown; context?: unknown } = {}): Promise<Stand> {
   const s: Stand = { drafts: [], saves: [], lists: 0, filesRead: 0, onDraft: () => null, onSave: () => null, onList: () => null };
   const file = (p: Photo) => ({ id: p.id, name: p.words || 'Photo', kind: 'image', mime: 'image/jpeg', alt_text: p.words, tags: [], collection: '', metadata: {}, asset_status: 'approved', state: 'approved', favorite: false, in_use: true, bytes: 200000, width: 1200, height: 900, created_at: '2026-12-01T10:00:00Z', thumb: p.thumb });
+  await pinClock(page, '2026-12-21T18:00:00Z', { ticking: true });   // it runs on: Stop tells a double press by the time between them
   await page.addInitScript(() => { try { localStorage.setItem('dds-display:files', 'grid'); } catch { /* denied */ } });
   await installApp(page, { api: {
     '/assets/collections': { data: [] },
@@ -252,7 +254,7 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await open(page);
     await screen(page).getByRole('button', { name: 'Write descriptions' }).dblclick();   // a double press starts it once, and doesn't stop it
     await expect(foot(page)).toHaveText('Writing 20 descriptions. The first ones take a few seconds.');
-    await page.waitForTimeout(750);
+    await page.clock.fastForward(1000);   // past the moment in which a second press is taken for a double one
     await press(page, 'Stop');
     await expect(foot(page)).toHaveText('Stopping after these.');
     first.go();

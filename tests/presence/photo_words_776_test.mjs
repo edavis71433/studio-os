@@ -7,7 +7,9 @@
 // Drives the real routes against the pretend PostgREST. The AI and the photo store are stand-ins:
 // no request leaves this machine. Every name here is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
 
+pinClock('2026-12-21T18:00:00Z');   // the photos below were added this month
 const db = installFakePostgrest({ columns: true });
 const pg = globalThis.fetch;
 Deno.env.set('ANTHROPIC_KEY', 'test-key-no-network');
