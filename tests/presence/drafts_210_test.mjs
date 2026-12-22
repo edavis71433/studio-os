@@ -632,7 +632,8 @@ for (const [what, change] of [
   ['the same, merged before the app kept the old address', () => merged({}, false)],
   // a customer deleted for good: their row is gone, and their number stays behind on the record that was set aside with them
   ['a record from when they were a customer, deleted for good since', () => { aside(CL, 'lena@ortiz.example', 50, { client_id: CLIENT_L }); filed(); }],
-  ['the same, and the deal they became one by', () => { aside(CL, 'lena@ortiz.example', 50, { client_id: CLIENT_L }); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won' })); }],
+  ['a contact brought back from Recently deleted by itself, after their customer was deleted for good', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_L })); }],
+  ['a record from when they were a customer, deleted for good since, and the deal they became one by', () => { aside(CL, 'lena@ortiz.example', 50, { client_id: CLIENT_L }); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won' })); }],
   ['their record merged twice, and no word from any of the three', () => mergedTwice()],
   ['someone else’s record merged into another person’s', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example'), contact(CL2, 'Ben', HOME, { deleted_at: day(-2), merged_into: CB })); wroteFrom(HOME); }],
 ]) {
@@ -729,6 +730,14 @@ const known = (at, stage) => { start({ presence_form_submissions: [] }, at); set
   db.tables.presence_contacts.push(contact(CL3, 'Omar Haddad', 'omar@haddad.example')); wroteFrom(HOME);
   const r = await list();
   ok('C1b two people gone quiet, one of them answered from another address: the other is still drafted', (r.data?.drafts || []).filter((x) => x.kind === 'enquiry').map((x) => x.to.email).join() === 'omar@haddad.example', JSON.stringify((r.data?.drafts || []).map((x) => x.to.email)));
+}
+{
+  // …and one of them a customer still, the other only the number of one deleted for good: each is judged by their own
+  start();
+  db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_L }), contact(CL3, 'Omar Haddad', 'omar@haddad.example', { client_id: CLIENT_A }));
+  db.tables.presence_form_submissions.push(enquiry(uuid('8'), 'Omar Haddad', 'omar@haddad.example', { created_at: day(-6), status: 'new' }));
+  const r = await list(), drafted = (r.data?.drafts || []).filter((x) => x.kind === 'enquiry').map((x) => x.to.email).join();
+  ok('C1k two people gone quiet, one a customer and one whose customer was deleted for good: only the second is drafted, and the first is said', drafted === 'lena@ortiz.example' && left(r, 'enquiry')?.id === uuid('8'), JSON.stringify([drafted, left(r, 'enquiry')]));
 }
 start();
 {

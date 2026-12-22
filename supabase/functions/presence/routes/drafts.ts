@@ -372,18 +372,18 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
   ]);
   // who they are, and every other address of theirs: an answer from any of them is an answer
   const book = await bookOf(site, PEOPLE, people, filed, since);
-  // a customer deleted for good leaves its number behind on a record set aside with it, so those are looked up
-  const old = ids([...book.contacts.values()].filter((p) => p.deleted_at).map((p) => p.client_id));
+  // a customer deleted for good leaves its number behind on their contact, so those are looked up
+  const numbers = ids([...book.contacts.values()].map((p) => p.client_id));
   const [rest, notes, closes, said, kept] = await Promise.all([
     from([...new Set([...book.contacts.values(), ...book.mails].map((x) => normEmail(x.email)))].filter((x) => x && !emails.includes(x))),
     byIds(`presence_deal_events?${site}&kind=eq.note&created_at=gt.${since}&select=id,deal_id,detail,created_at`, 'deal_id', ids(book.deals.map((d) => d.id))),
     readCloseDates(book.deals.filter((d) => dealOutcome(d) === 'lost'), site),
-    saidP, byIds('clients?select=id', 'id', old, 'id.asc'),
+    saidP, byIds('clients?select=id', 'id', numbers, 'id.asc'),
   ]);
   if (closes.partial) throw new ReadFailed('when their deals closed');
   const [asked, booked, held] = own.map((rows, i) => [...rows, ...rest[i]]), onDeals = touchesIn(notes);
   /** A customer the studio still has. */
-  const there = (k: unknown) => !!k && gone.clients.get(String(k)) !== 'deleted' && (!old.includes(String(k)) || kept.some((c) => String(c.id) === String(k)));
+  const there = (k: unknown) => !!k && gone.clients.get(String(k)) !== 'deleted' && (!numbers.includes(String(k)) || kept.some((r) => String(r.id) === String(k)));
   return quiet.map((e) => {
     const id = String(e.id), email = normEmail(e.email), at = ms(e.created_at), word = lastWord(e as never)?.at || at;
     const filing = filed.find((f) => normEmail(f.email) === email), them = whose(book, email, filing), theirs = [...them.values()], live = theirs.filter((p) => !p.deleted_at);
