@@ -527,7 +527,7 @@ const lmetaText=(list)=>{
   const count=list.length;
   const owed=list.reduce((a,c)=>a+(Number(OWED[String(c.client_id)])||0),0);
   const sortCol=COLS.find(x=>x[0]===SORT.key)||COLS[0];
-  return `${count} customer${count===1?'':'s'}${owed?` · ${fmtOwed(owed)} owed to you`:''} · ${updatedLabel()}${DISPLAY==='table'?` · Sorted by ${sortCol[1]} — ${SORT.dir>0?'ascending':'descending'}`:''}`;
+  return `${count} customer${count===1?'':'s'}${owed?` · ${fmtOwed(owed)} owed to you`:''}${OWED_UNSURE?' · Some invoices couldn’t be matched to a customer just now, so these amounts may be short':''} · ${updatedLabel()}${DISPLAY==='table'?` · Sorted by ${sortCol[1]} — ${SORT.dir>0?'ascending':'descending'}`:''}`;
 };
 // Builder item 165: the one page header (shell.css .dds-ph). The title is always
 // Customers; the view picker sits beside it (on the Customers tab), the line under
@@ -591,7 +591,7 @@ function tableHtml(list){
 // Sales review item 42: a card earns its place with a fact — what they owe you
 // (GET /sales/receivables, the same open invoices as Who owes you) and what is
 // waiting — never the same "all clear" badge on every card.
-let OWED={},OWED_INFO={};
+let OWED={},OWED_INFO={},OWED_UNSURE=false;   // sales item 403: whose some invoices are couldn't be read
 function cardsHtml(list){
   const rows=list.map(c=>{
     const id=esc(c.client_id);
@@ -1073,6 +1073,7 @@ async function load(){
   if(seq!==REQ_SEQ)return;
   { const d=ny&&ny.ok&&ny.body&&ny.body.data; if(d)NEEDS={sites:new Map(Object.entries(d.next_by_site||{})),clients:new Map(Object.entries(d.next_by_client||{}))}; }
   // item 42: what each customer owes, for the cards (best-effort: a failed read just shows no amount)
+  OWED_UNSURE=!!(rv&&rv.ok&&rv.body&&rv.body.data&&rv.body.data.unsure);
   OWED={};OWED_INFO={};for(const i of ((rv&&rv.ok&&rv.body&&rv.body.data&&rv.body.data.items)||[])){if(i&&i.client_id&&(i.state==='upcoming'||i.state==='overdue')){const k=String(i.client_id);OWED[k]=(OWED[k]||0)+(Number(i.amount_cents)||0);
     // part 2: the preview says what's overdue, or when the next one is due
     const f=OWED_INFO[k]||(OWED_INFO[k]={late:0,due:''});if(i.state==='overdue')f.late+=Number(i.amount_cents)||0;else if(i.due_date&&(!f.due||i.due_date<f.due))f.due=String(i.due_date);}}

@@ -11,7 +11,7 @@ const list = (r: { ok?: boolean; json?: unknown } | null): any[] | null => (r &&
  *  people, and one signs in: another person's own work waits for Start building to say whose it is (it showed, could be paid
  *  and could be cancelled in the wrong portal). A customer nobody has invited yet has no sign-in of their own (a Co-owner or
  *  Staff seat on their site may still sign in, and sees what the owner would): until they do, the one person linked to them is
- *  them, and with two or more it waits as above. Never an email or a phone alone: those can be shared. The person and the deal
+ *  them, and with two or more it waits as above. Their other addresses ("Also writes from") are theirs too (sales item 404). Never an email or a phone alone: those can be shared. The person and the deal
  *  must be the same business's, and neither removed. Newest change first, `select` beside the columns the rule reads. Null
  *  when it couldn't be read, so "none" is never a failed read. */
 export async function dealsOfCustomer(clientId: string, o: { siteId?: string; select?: string; filter?: string } = {}): Promise<any[] | null> {
@@ -20,7 +20,9 @@ export async function dealsOfCustomer(clientId: string, o: { siteId?: string; se
   const [people, signIn] = await Promise.all([svc(`presence_contacts?client_id=eq.${clientId}${site}&deleted_at=is.null&select=id,site_id,email&limit=200`).catch(() => null).then(list), signInEmails([clientId])]);
   if (!people || !signIn) return null;
   const emails = signIn.get(clientId);   // null: nobody signs in to them yet
-  const siteOf = new Map(people.filter((p) => UUID_RE.test(String(p.id)) && (emails === null ? people.length === 1 : emails?.has(normEmail(p.email)))).map((p) => [String(p.id), String(p.site_id)]));
+  const signs = await whoSignsIn(people, () => emails);
+  if (!signs) return null;
+  const siteOf = new Map(people.filter((p) => UUID_RE.test(String(p.id)) && (emails === null ? people.length === 1 : signs.has(String(p.id)))).map((p) => [String(p.id), String(p.site_id)]));
   const theirs = `converted_client_id.eq.${clientId}`;
   const who = siteOf.size ? `or=(${theirs},contact_id.in.(${[...siteOf.keys()].join(',')}))` : `converted_client_id=eq.${clientId}`;
   const cols = [...new Set(['id', 'site_id', 'contact_id', 'converted_client_id', ...(o.select || '').split(',').filter(Boolean)])].join(',');
@@ -46,19 +48,44 @@ export async function customerOfDeal(siteId: string, deal: { converted_client_id
 export async function customersOfPeople(siteId: string, contactIds: string[]): Promise<Map<string, string> | null> {
   const out = new Map<string, string>(), ids = [...new Set(contactIds)].filter((x) => UUID_RE.test(x));
   for (let k = 0; k < ids.length; k += 100) {
-    const people = list(await svc(`presence_contacts?site_id=eq.${siteId}&id=in.(${ids.slice(k, k + 100).join(',')})&client_id=not.is.null&deleted_at=is.null&select=id,client_id,email&limit=100`).catch(() => null));
+    const people = list(await svc(`presence_contacts?site_id=eq.${siteId}&id=in.(${ids.slice(k, k + 100).join(',')})&client_id=not.is.null&deleted_at=is.null&select=id,site_id,client_id,email&limit=100`).catch(() => null));
     const signIn = people && await signInEmails(people.map((p) => String(p.client_id)));
     if (!people || !signIn) return null;
     // customers nobody signs in to yet: how many people each has
     const quiet = [...new Set(people.map((p) => String(p.client_id)).filter((c) => signIn.get(c) === null))];
     const linked = quiet.length ? list(await svc(`presence_contacts?site_id=eq.${siteId}&client_id=in.(${quiet.join(',')})&deleted_at=is.null&select=client_id&limit=1000`).catch(() => null)) : [];
-    if (!linked) return null;
+    const signs = await whoSignsIn(people, (p) => signIn.get(String(p.client_id)));
+    if (!linked || !signs) return null;
     for (const p of people) {
       const c = String(p.client_id), emails = signIn.get(c);
-      if (emails === null ? linked.filter((x) => String(x.client_id) === c).length === 1 : emails?.has(normEmail(p.email))) out.set(String(p.id), c);
+      if (emails === null ? linked.filter((x) => String(x.client_id) === c).length === 1 : signs.has(String(p.id))) out.set(String(p.id), c);
     }
   }
   return out;
+}
+
+/** Of these people, the ones whose own address, or one of their others on that business's list, is one their customer signs in
+ *  with (`of`). The others are read only when somebody's own isn't. Null when they couldn't be read. */
+async function whoSignsIn(people: any[], of: (p: any) => Set<string> | null | undefined): Promise<Set<string> | null> {
+  const out = new Set(people.filter((p) => of(p)?.has(normEmail(p.email))).map((p) => String(p.id)));
+  const left = people.filter((p) => of(p)?.size && !out.has(String(p.id)) && UUID_RE.test(String(p.id)));
+  for (let k = 0; k < left.length; k += 100) {
+    const some = new Map(left.slice(k, k + 100).map((p) => [String(p.id), p]));
+    const got = list(await svc(`presence_person_emails?contact_id=in.(${[...some.keys()].join(',')})&select=contact_id,site_id,email&limit=1000`).catch(() => null));
+    if (!got) return null;
+    for (const o of got) { const p = some.get(String(o.contact_id)); if (p && (!p.site_id || String(p.site_id) === String(o.site_id)) && of(p)?.has(normEmail(o.email))) out.add(String(o.contact_id)); }
+  }
+  return out;
+}
+
+/** Sales item 404: a linked person's email was changed (their name wasn't). When the old one is what their customer signs in
+ *  with, it stays on their record as another address, or their next job would leave their own portal. Best-effort. */
+export async function keepSignInAddress(siteId: string, person: { id: string; email?: unknown }, now: string): Promise<void> {
+  const was = normEmail(person.email), client = String(list(await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${siteId}&select=client_id&limit=1`).catch(() => null))?.[0]?.client_id || '');
+  if (!client) return;
+  await svc(`presence_person_emails?site_id=eq.${siteId}&contact_id=eq.${person.id}&email=eq.${encodeURIComponent(normEmail(now))}`, { method: 'DELETE' }).catch(() => null);   // their own address isn't another one
+  if (!was || !(await signInEmails([client]).catch(() => null))?.get(client)?.has(was)) return;
+  await svc('presence_person_emails?on_conflict=site_id,email', { method: 'POST', headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' }, body: JSON.stringify({ site_id: siteId, email: was, contact_id: person.id, added_by: 'email changed' }) }).catch(() => null);
 }
 
 /** The emails each customer signs in with; null for one nobody signs in to yet (no email and no person of their own on file,

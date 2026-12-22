@@ -1068,6 +1068,9 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     }
     if (!Object.keys(patch).length) return json({ error: 'empty_update' }, 400, cors);
     let up = await svc(`presence_contacts?id=eq.${id}&site_id=eq.${site.id}&select=id,name,email,phone,company,notes,updated_at,custom`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+    // sales item 404: the address their customer signs in with stays theirs when it is corrected. A new name with it is somebody else
+    const same = (x: unknown, y: unknown) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase();
+    if (up.ok && rows(up)[0] && 'email' in patch && !same(patch.email, contact.email) && same(nameAfter, contact.name)) await (await import('../lib/customer_invoices.ts')).keepSignInAddress(site.id, { id, email: contact.email }, String(patch.email || ''));
     // sales item 211, deploy-order tolerance: before APPLY-0287 the note has no column; it is saved alone, so it says so
     if (!up.ok && 'good_to_know' in patch && missingInsertColumns(up.json, up.text, ['good_to_know']).length) {
       return json({ error: 'fields_unavailable', message: '“Good to know about them” needs a quick database update before it can be saved.' }, 409, cors);
@@ -1285,7 +1288,10 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // what each client owes. Both null on an unconverted deal.
   const dealCustomer: Record<string, { client_id: string | null; site_id: string | null }> = {};
   const contactOfDeal = new Map<string, string>();
-  if (dealIds.length) for (const d of rows(await svc(`presence_deals?id=in.(${dealIds.join(',')})&site_id=eq.${site.id}&select=id,title,converted_client_id,converted_site_id,contact_id`))) {
+  // sales item 403: part of whose invoice is whose couldn't be read, so a customer's total may be short; Customers and Home say so
+  let unsure = false;
+  const known = (r: { ok: boolean; json?: unknown }) => { if (!r.ok) unsure = true; return rows(r); };
+  if (dealIds.length) for (const d of known(await svc(`presence_deals?id=in.(${dealIds.join(',')})&site_id=eq.${site.id}&select=id,title,converted_client_id,converted_site_id,contact_id`))) {
     dealById[String(d.id)] = String(d.title || '');
     dealCustomer[String(d.id)] = { client_id: d.converted_client_id ? String(d.converted_client_id) : null, site_id: d.converted_site_id ? String(d.converted_site_id) : null };
     if (!d.converted_client_id && !d.converted_site_id && UUID_RE.test(String(d.contact_id || ''))) contactOfDeal.set(String(d.id), String(d.contact_id));
@@ -1293,9 +1299,10 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // sales item 375: a second deal for someone already a customer isn't converted, so its invoice was named by the
   // deal's title. Whose it is, by the one rule (lib/customer_invoices.ts), while they're still the studio's. Best-effort, like the names.
   if (contactOfDeal.size) {
-    const whose = await (await import('../lib/customer_invoices.ts')).customersOfPeople(site.id, [...contactOfDeal.values()]) || new Map<string, string>();
+    const got = await (await import('../lib/customer_invoices.ts')).customersOfPeople(site.id, [...contactOfDeal.values()]), whose = got || new Map<string, string>();
+    if (!got) unsure = true;
     const mine = [...new Set(whose.values())], links: any[] = [];
-    for (let k = 0; k < mine.length; k += 100) links.push(...rows(await svc(`presence_service_links?agency_site_id=eq.${site.id}&customer_client_id=in.(${mine.slice(k, k + 100).join(',')})&status=eq.active&select=customer_client_id,customer_site_id&limit=1000`).catch(() => ({ json: [] }))));
+    for (let k = 0; k < mine.length; k += 100) links.push(...known(await svc(`presence_service_links?agency_site_id=eq.${site.id}&customer_client_id=in.(${mine.slice(k, k + 100).join(',')})&status=eq.active&select=customer_client_id,customer_site_id&limit=1000`).catch(() => ({ ok: false, json: [] }))));
     for (const [dealId, contactId] of contactOfDeal) {
       const id = whose.get(contactId) || '', theirs = links.filter((l: any) => String(l.customer_client_id) === id);
       if (theirs.length) dealCustomer[dealId] = { client_id: id, site_id: String(theirs.find((l: any) => l.customer_site_id)?.customer_site_id || '') || null };
@@ -1317,7 +1324,7 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   const buckets = moneyBuckets([...items, ...paid], today);
   // total_cents = what is still WAITING on a client (upcoming + overdue) — a
   // processing payment is on its way, not due; it has its own number.
-  return { items, paid, buckets, paid_window_days: PAID_WINDOW_DAYS, total_cents: buckets.upcoming.cents + buckets.overdue.cents, overdue_cents: buckets.overdue.cents, processing_cents: buckets.processing.cents };
+  return { items, paid, buckets, unsure, paid_window_days: PAID_WINDOW_DAYS, total_cents: buckets.upcoming.cents + buckets.overdue.cents, overdue_cents: buckets.overdue.cents, processing_cents: buckets.processing.cents };
 }
 
 /** Builder item 615's follow-up: the customers behind a studio's invoices, by name (lib/customer_names.ts,

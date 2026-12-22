@@ -557,6 +557,13 @@ test.describe('Agency home — one home, one roster', () => {
     const ids = await page.locator('#studio .stat').evaluateAll((els) => els.map((e) => e.id));
     expect(ids.indexOf('stat-in')).toBe(ids.indexOf('stat-won') + 1);
   });
+  test('sales item 403: Owed to you says when some invoices couldn’t be matched to a customer', async ({ page }) => {
+    const owed = { data: { items: [], paid: [], buckets: { paid: { count: 0, cents: 0 }, processing: { count: 0, cents: 0 }, upcoming: { count: 1, cents: 120000 }, overdue: { count: 0, cents: 0 } }, total_cents: 120000, overdue_cents: 0, processing_cents: 0, unsure: true } };
+    await installApp(page, { api: { ...homeApi, '/sales/receivables': owed } });
+    await page.goto('/agency.html');
+    await expect(page.locator('#owed .ov')).toHaveText('$1,200');
+    await expect(page.locator('#owed')).toContainText('Some couldn’t be matched to a customer just now.');
+  });
   test('the studio strip: money tiles, This week and Key deals from the studio’s own site', async ({ page }) => {
     const owed = { data: { items: [{ id: 'i1', title: 'Deposit', amount_cents: 120000, due_date: ymd(5), status: 'open', state: 'upcoming', overdue: false, deal_id: DEAL, deal: 'Cedar Garage — new website', client_id: null, customer_site_id: null }],
       paid: [], buckets: { paid: { count: 0, cents: 0 }, processing: { count: 0, cents: 0 }, upcoming: { count: 1, cents: 120000 }, overdue: { count: 0, cents: 0 } }, total_cents: 120000, overdue_cents: 0, processing_cents: 0 } };

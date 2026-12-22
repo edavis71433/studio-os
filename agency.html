@@ -1165,7 +1165,7 @@ function paintOwed(){
   const line=n?`${n} invoice${n===1?'':'s'}, ${late?late+' late':'nothing late'}`:'Nothing is owed right now';
   const unsent=needAll().filter(r=>r.kind==='unsent');
   const nsy=unsent.length?`<p class="os nsy">${unsent.length===1?'1 more is':unsent.length+' more are'} written but not sent yet. <a href="${esc(unsent[0].href)}" data-noscope="1">${unsent.length===1?'Send it':'See them'}</a></p>`:'';
-  host.innerHTML=`<a class="oall" href="/invoices.html" data-noscope="1"><p class="ok" id="owedHead">Owed to you</p><p class="ov">${esc(money(total))}</p><p class="os${late?' late':''}">${esc(line)}</p></a>${nsy}`;
+  host.innerHTML=`<a class="oall" href="/invoices.html" data-noscope="1"><p class="ok" id="owedHead">Owed to you</p><p class="ov">${esc(money(total))}</p><p class="os${late?' late':''}">${esc(line)}</p></a>${AR_DATA.unsure?'<p class="os">Some couldn’t be matched to a customer just now.</p>':''}${nsy}`;
   const go=host.querySelector('.nsy a');if(go&&unsent.length>1)go.setAttribute('href','#needs'),go.addEventListener('click',(e)=>{e.preventDefault();QTAB='needs';QKIND='unsent';NEEDS_EXPANDED=true;paintNeeds();const nh=$('needs');if(nh&&nh.scrollIntoView)nh.scrollIntoView({block:'start',behavior:'smooth'});});
   host.hidden=false;
 }
