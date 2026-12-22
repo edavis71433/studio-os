@@ -5,8 +5,9 @@
 // to the one visitors still saw. The form is now looked for in the version that is live, and read
 // by that version's own questions, its thank-you words and its own services. While a new version
 // goes up, visitors can have either page in front of them, so both are asked, and what either takes
-// is taken (builder item 976). The draft is asked last: it is all a site has before its first
-// publish. A read that fails is never "no such form": it stops here (ReadFailed), and the route
+// is taken (builder item 976). Two pages can have a form of one name, each with questions of its own,
+// so the page a message comes from is asked first (item 979). The draft is asked last: it is all a site
+// has before its first publish. A read that fails is never "no such form": it stops here (ReadFailed), and the route
 // asks the visitor to try again. Its owner's list of answers looks in the same two places (item 979).
 // Loaded when a form is sent or its answers are opened (routes/commercial.ts), not at every wake of the server.
 import { svc, mustRows } from './db.ts';
@@ -54,15 +55,22 @@ async function theDraft(siteId: string): Promise<{ blocks: unknown; pages: any[]
   return { blocks: read(draft?.blocks), pages: pages.map((p) => ({ ...p, blocks: read(p.blocks) })) };
 }
 
-/** The form of that name on a version's pages. */
-function askedBy(v: any, formId: string): FormDefinition | undefined {
-  const own = formsNamed(v, formId)[0]?.def;
+/** The forms of that name on a version's pages. */
+function askedBy(v: any, formId: string): FormAt[] {
+  const own = formsNamed(v, formId);
   // builder item 555: a health practice's pages carry the built-in call back form, whatever the draft holds
-  if (!own) return formId === CALL_BACK_FORM.id && isHealthPractice(v?.industry) ? CALL_BACK_FORM : undefined;
+  if (!own.length) return formId === CALL_BACK_FORM.id && isHealthPractice(v?.industry) ? [{ def: CALL_BACK_FORM, at: [] }] : [];
   // builder item 589: a quote form's page offers the services of its own version, in their order; one
   // published before that offers the starter's four, so either is taken
   const services = [...(Array.isArray(v.offerings) ? v.offerings : [])].sort((a, b) => (a?.sort_order ?? 0) - (b?.sort_order ?? 0)).map((o) => o?.name);
-  return withServiceChoices(own, [...services, ...QUOTE_SERVICE_CHOICES]);
+  return own.map((f) => ({ ...f, def: withServiceChoices(f.def, [...services, ...QUOTE_SERVICE_CHOICES]) }));
+}
+
+/** Of a version's forms of one name, the one on the page a message says it is from. From any other page it is the
+ *  first: a link to the form opens that one there (lib/popup.ts). */
+function onPage(forms: FormAt[], from: unknown): FormAt[] {
+  const page = String(from ?? '').replace(/(^|\/)index\.html$/, '').replace(/^\/+|\/+$/g, ''), on = forms.filter((f) => f.at.includes(page));
+  return on.length ? on : forms.slice(0, 1);
 }
 
 /** A message read by one form: the form, its questions that take files, and what the read says. */
@@ -88,27 +96,33 @@ const asksThis = (def: FormDefinition, raw: Raw): boolean =>
   && def.fields.every((f) => SILENT.has(f.type) || Object.hasOwn(raw, f.key));
 
 /** Builder item 976: the form to read a message by, of those it can have come from, in order. The ones that ask what
- *  its page asked go first: an answer left blank there is still missing, whatever the other page asks. Of those, one
- *  that takes the answers, and the one that keeps the most of them; when none does, the first says what is wrong. */
-function bestRead(forms: FormDefinition[], raw: Raw, files: Files): FormSent {
-  const asking = forms.filter((f) => asksThis(f, raw));
+ *  its page asked go first: an answer left blank there is still missing, whatever another page asks. The page it names
+ *  is believed first (item 979); a page with scripts off names Home, so then any page's form that asks this will do. Of
+ *  those, one that takes the answers, and the one that keeps the most of them; when none does, the first says what is wrong. */
+function bestRead(here: FormAt[], all: FormAt[], raw: Raw, files: Files): FormSent & FormAt {
+  const asking = [here, all].map((l) => l.filter((f) => asksThis(f.def, raw))).find((l) => l.length) || here;
   const kept = (r: FormSent) => (r.read.ok ? Object.values(r.read.sub.values).join('').length : -1);
-  return (asking.length ? asking : forms).map((f) => readBy(f, raw, files)).reduce((best, r) => (kept(r) > kept(best) ? r : best));
+  return asking.map((f) => ({ ...f, ...readBy(f.def, raw, files) })).reduce((best, r) => (kept(r) > kept(best) ? r : best));
 }
 
 /** The form a visitor's message came from, and the message read by it, or null when the site has none of that name. */
 export async function formSentFrom(siteId: string, formId: string, raw: Raw, files: Files): Promise<FormSent | null> {
-  const [seen, now] = await Promise.all([versionsSeen(siteId), theDraft(siteId)]), draft = formsNamed(now, formId)[0]?.def;
-  const forms = seen.map((v) => askedBy(v, formId)).filter((f): f is FormDefinition => !!f);
-  if (forms.length) {
-    const best = bestRead(forms, raw, files);
-    // builder item 543: its alerts go where the owner says now, published or not; a form the draft has lost keeps its own
-    return draft && best.def !== CALL_BACK_FORM ? { ...best, def: { ...best.def, notify: draft.notify } } : best;
+  const [seen, now] = await Promise.all([versionsSeen(siteId), theDraft(siteId)]);
+  const live = seen.map((v) => askedBy(v, formId)), all = live.flat(), from = raw.source_page;
+  let mine = formsNamed(now, formId);
+  if (all.length) {
+    const best = bestRead(live.flatMap((l) => onPage(l, from)), all, raw, files);
+    // builder item 543: its alerts go where the owner says now, published or not: as the draft has it on that page, or on
+    // one that had none (it was moved). A form the draft has lost keeps its own, and the built-in one has none.
+    const is = best.def === CALL_BACK_FORM ? undefined : mine.find((f) => f.at[0] === best.at[0]) || mine.find((f) => !all.some((x) => x.at[0] === f.at[0]));
+    return is ? { ...best, def: { ...best.def, notify: is.def.notify } } : best;
   }
-  if (!draft) return formId === CALL_BACK_FORM.id ? readBy(CALL_BACK_FORM, raw, files) : null;   // which any site has when it keeps no form of that name
-  if (!hasStarterServiceChoices(draft)) return readBy(draft, raw, files);
-  const services = await rows(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=name&order=sort_order.asc,created_at.asc&limit=200`, 'the services');
-  return readBy(withServiceChoices(draft, [...services.map((o) => o?.name), ...QUOTE_SERVICE_CHOICES]), raw, files);
+  if (!mine.length) return formId === CALL_BACK_FORM.id ? readBy(CALL_BACK_FORM, raw, files) : null;   // which any site has when it keeps no form of that name
+  if (mine.some((f) => hasStarterServiceChoices(f.def))) {
+    const services = await rows(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=name&order=sort_order.asc,created_at.asc&limit=200`, 'the services');
+    mine = mine.map((f) => ({ ...f, def: withServiceChoices(f.def, [...services.map((o) => o?.name), ...QUOTE_SERVICE_CHOICES]) }));
+  }
+  return bestRead(onPage(mine, from), mine, raw, files);
 }
 
 /** Builder item 979: one form, for its owner's list of its answers, or null when it's nowhere: as the page they have

@@ -411,6 +411,67 @@ const SAM = { form_id: 'contact', name: 'Sam', email: 'sam@visitor.example', det
   }
 }
 
+// ═══ 11. two forms of one name, on two pages (builder item 979) ═══
+// A page copied with a form inside a Blocks section, or the ready-made Contact page added twice, gives two pages a
+// form of one name. The first one's questions read both pages' messages: an answer only the second asks for was
+// dropped, and a question only the first needs refused them. The page a message names decides now.
+{
+  const GUESTS = { key: 'guests', label: 'How many guests?', type: 'number', required: true };
+  const ROOM = { key: 'room', label: 'Which room?', type: 'text', required: true };
+  const HOME = withForm({ notify: ['home@shop.example'], fields: [...CONTACT.fields, ROOM] });
+  const PARTY = withForm({ title: 'Book a party', confirmation_text: 'See you at the party.', notify: ['party@shop.example'], fields: [...CONTACT.fields, GUESTS] });
+  const party = (blocks = [PARTY], slug = 'parties') => ({ slug, title: 'Parties', blocks });
+  const two = (more = {}) => version({ blocks: [HOME], pages: [{ slug: 'about-us', title: 'About us', blocks: [] }, party()], ...more });
+  const last = () => kept().at(-1)?.fields || {};
+  const to = () => JSON.stringify(alerts().map((e) => e.to));
+  const FROM_PARTY = { ...SAM, source_page: '/parties/' };
+
+  await world({ versions: [two()], blocks: [HOME], pages: [party()] });
+  const r = await said(await post({ ...FROM_PARTY, guests: '12' }));
+  await settled();
+  ok('a message from the second page is read by that page’s own questions: its answer is kept, and the first page’s question isn’t asked of it', r.status === 200 && last().guests === '12' && kept().length === 1, JSON.stringify([r, last()]));
+  ok('…with its own thank-you words, form name and people to tell', r.data?.message === 'See you at the party.' && to() === JSON.stringify(['party@shop.example']) && alerts()[0]?.html.includes('The “Book a party” form'), JSON.stringify([r, to()]));
+  emails.length = 0;
+  const h = await said(await post({ ...SAM, room: 'Garden' }));
+  await settled();
+  ok('…and one from the first page by the first’s', h.status === 200 && last().room === 'Garden' && h.data?.message === 'Thanks, we’ll write back.' && to() === JSON.stringify(['home@shop.example']), JSON.stringify([h, last(), to()]));
+  const no = await said(await post({ ...FROM_PARTY, guests: '' })), noRoom = await said(await post({ ...SAM, room: '' }));
+  ok('what each page needs is still needed there', no.status === 400 && no.field === 'guests' && noRoom.status === 400 && noRoom.field === 'room' && kept().length === 2, JSON.stringify([no, noRoom]));
+  ok('the page’s address counts however it is written', (await post({ ...FROM_PARTY, source_page: '/parties', details: 'Without its last slash', guests: '3' })).status === 200 && last().guests === '3' && (await post({ ...FROM_PARTY, source_page: '/parties/index.html', details: 'With its file’s name', guests: '4' })).status === 200 && last().guests === '4', JSON.stringify(last()));
+  ok('with scripts off a page doesn’t name itself: its questions tell which one it was', (await post({ ...SAM, details: 'No scripts here', guests: '5' }, true)).headers.get('location') === 'https://shop.example/thanks/' && last().guests === '5', JSON.stringify(last()));
+
+  // the same questions on both, needed on one only
+  const NEEDS = withForm({ fields: [{ ...CONTACT.fields[0], required: true }, CONTACT.fields[1], CONTACT.fields[2]] });
+  await world({ versions: [version({ blocks: [NEEDS], pages: [party([withForm()])] })] });
+  const bare = { ...SAM, name: '' };
+  const strict = await said(await post(bare));
+  ok('the same questions on both, one of them needed on the first page only: left blank there, it is refused', strict.status === 400 && strict.field === 'name' && !kept().length, JSON.stringify(strict));
+  ok('…and on the second page it isn’t', (await post({ ...bare, source_page: '/parties/' })).status === 200 && kept().length === 1);
+  // a link to the form opens the first of that name over any other page (lib/popup.ts)
+  const over = await said(await post({ ...bare, source_page: '/about-us/' }));
+  ok('opened by a link over a page without one, it is the first page’s form', over.status === 400 && over.field === 'name' && kept().length === 1, JSON.stringify(over));
+  ok('…filled in, it is taken', (await post({ ...SAM, source_page: '/about-us/' })).status === 200 && kept().length === 2);
+
+  // whose people are told, when the draft has moved on
+  const told = async (draft) => { await world({ versions: [two()], ...draft }); await post({ ...FROM_PARTY, guests: '12' }); await post({ ...SAM, room: 'Garden' }); await settled(); return to(); };
+  const say = (f, who) => ({ ...f, notify: [who] });
+  ok('its alerts go where the owner says now, on each page', (await told({ blocks: [say(HOME, 'home.now@shop.example')], pages: [party([say(PARTY, 'party.now@shop.example')])] })) === JSON.stringify(['party.now@shop.example', 'home.now@shop.example']), to());
+  ok('…on a page whose address changed in the draft, too', (await told({ blocks: [say(HOME, 'home.now@shop.example')], pages: [party([say(PARTY, 'party.now@shop.example')], 'events')] })) === JSON.stringify(['party.now@shop.example', 'home.now@shop.example']), to());
+  ok('…and a form the draft has lost keeps its own, not the other page’s', (await told({ blocks: [], pages: [party([say(PARTY, 'party.now@shop.example')])] })) === JSON.stringify(['party.now@shop.example', 'home@shop.example']), to());
+  await world({ versions: [version({ blocks: [say(HOME, 'home@shop.example')] })], pages: [{ slug: 'write', title: 'Write', blocks: [say(HOME, 'home.now@shop.example')] }] });
+  await post({ ...SAM, room: 'Garden' }); await settled();
+  ok('…one the owner moved to another page goes with it', to() === JSON.stringify(['home.now@shop.example']), to());
+
+  // sections under the Contact page's own words, a new version on its way up, and a site that was never published
+  await world({ versions: [version({ blocks: [HOME], pages: [{ slug: 'contact_sections', title: 'Contact', serves: 'contact', blocks: [PARTY] }] })] });
+  ok('a form under the Contact page’s own words is that page’s', (await post({ ...SAM, source_page: '/contact/', guests: '6' })).status === 200 && last().guests === '6', JSON.stringify(last()));
+  await world({ versions: [version({ blocks: [HOME], pages: [party([withForm()])], made: new Date(Date.now() - 86400_000).toISOString() }), two({ status: 'deploying', made: new Date(Date.now() - 20_000).toISOString() })] });
+  const upNow = await said(await post({ ...FROM_PARTY, guests: '7' })), asItWas = await said(await post({ ...FROM_PARTY, details: 'From the page as it was' })), missing = await said(await post({ ...FROM_PARTY, guests: '' }));
+  ok('while a new version goes up, that page is read by its old or its new questions, and no other page’s', upNow.status === 200 && kept()[0]?.fields.guests === '7' && asItWas.status === 200 && kept().length === 2 && missing.status === 400 && missing.field === 'guests', JSON.stringify([upNow, asItWas, missing]));
+  await world({ blocks: [HOME], pages: [party()] });
+  ok('a site that was never published: by its draft’s pages, the same way', (await post({ ...FROM_PARTY, guests: '8' })).status === 200 && last().guests === '8' && (await post({ ...SAM, room: 'Loft' })).status === 200 && last().room === 'Loft', JSON.stringify(last()));
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ A LIVE FORM KEEPS TAKING MESSAGES (builder items 923 and 976): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);
