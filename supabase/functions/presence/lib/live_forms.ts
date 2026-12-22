@@ -55,22 +55,23 @@ async function theDraft(siteId: string): Promise<{ blocks: unknown; pages: any[]
   return { blocks: read(draft?.blocks), pages: pages.map((p) => ({ ...p, blocks: read(p.blocks) })) };
 }
 
+const BUILT_IN: FormAt = { def: CALL_BACK_FORM, at: ['contact'] };
 /** The forms of that name on a version's pages. */
 function askedBy(v: any, formId: string): FormAt[] {
-  const own = formsNamed(v, formId);
-  // builder item 555: a health practice's pages carry the built-in call back form, whatever the draft holds
-  if (!own.length) return formId === CALL_BACK_FORM.id && isHealthPractice(v?.industry) ? [{ def: CALL_BACK_FORM, at: [] }] : [];
   // builder item 589: a quote form's page offers the services of its own version, in their order; one
   // published before that offers the starter's four, so either is taken
-  const services = [...(Array.isArray(v.offerings) ? v.offerings : [])].sort((a, b) => (a?.sort_order ?? 0) - (b?.sort_order ?? 0)).map((o) => o?.name);
-  return own.map((f) => ({ ...f, def: withServiceChoices(f.def, [...services, ...QUOTE_SERVICE_CHOICES]) }));
+  const services = [...(Array.isArray(v?.offerings) ? v.offerings : [])].sort((a, b) => (a?.sort_order ?? 0) - (b?.sort_order ?? 0)).map((o) => o?.name);
+  const own = formsNamed(v, formId).map((f) => ({ ...f, def: withServiceChoices(f.def, [...services, ...QUOTE_SERVICE_CHOICES]) }));
+  // builder item 555: a health practice's pages carry the built-in call back form, beside any of its own of that name (item 979)
+  return formId === CALL_BACK_FORM.id && isHealthPractice(v?.industry) ? [...own, BUILT_IN] : own;
 }
 
 /** Of a version's forms of one name, the one on the page a message says it is from. From any other page it is the
- *  first: a link to the form opens that one there (lib/popup.ts). */
+ *  first: a link to the form opens that one there (lib/popup.ts). "Message us" has the built-in one on every page. */
 function onPage(forms: FormAt[], from: unknown): FormAt[] {
-  const page = String(from ?? '').replace(/(^|\/)index\.html$/, '').replace(/^\/+|\/+$/g, ''), on = forms.filter((f) => f.at.includes(page));
-  return on.length ? on : forms.slice(0, 1);
+  const page = String(from ?? '').replace(/(^|\/)index\.html$/, '').replace(/^\/+|\/+$/g, '');
+  const own = forms.filter((f) => f !== BUILT_IN), on = own.filter((f) => f.at.includes(page));
+  return [...(on.length ? on : own.slice(0, 1)), ...forms.slice(own.length)];
 }
 
 /** A message read by one form: the form, its questions that take files, and what the read says. */
@@ -114,7 +115,7 @@ export async function formSentFrom(siteId: string, formId: string, raw: Raw, fil
     const best = bestRead(live.flatMap((l) => onPage(l, from)), all, raw, files);
     // builder item 543: its alerts go where the owner says now, published or not: as the draft has it on that page, or on
     // one that had none (it was moved). A form the draft has lost keeps its own, and the built-in one has none.
-    const is = best.def === CALL_BACK_FORM ? undefined : mine.find((f) => f.at[0] === best.at[0]) || mine.find((f) => !all.some((x) => x.at[0] === f.at[0]));
+    const is = best.def === CALL_BACK_FORM ? undefined : mine.find((f) => f.at[0] === best.at[0]) || mine.find((f) => !all.some((x) => x !== BUILT_IN && x.at[0] === f.at[0]));
     return is ? { ...best, def: { ...best.def, notify: is.def.notify } } : best;
   }
   if (!mine.length) return formId === CALL_BACK_FORM.id ? readBy(CALL_BACK_FORM, raw, files) : null;   // which any site has when it keeps no form of that name
@@ -130,7 +131,7 @@ export async function formSentFrom(siteId: string, formId: string, raw: Raw, fil
  *  visitors can still give is left out. And the pages visitors see it on; a site with no version kept goes by its draft. */
 export async function formAnswered(siteId: string, formId: string, page: string): Promise<{ def: FormDefinition; pages: string[] } | null> {
   const [seen, now] = await Promise.all([versionsSeen(siteId), theDraft(siteId)]);
-  const mine = formsNamed(now, formId), live = seen.flatMap((v) => formsNamed(v, formId)), all = [...mine, ...live];
+  const mine = formsNamed(now, formId), live = seen.flatMap((v) => askedBy(v, formId)), all = [...mine, ...live];
   const first = all.find((f) => f.at.includes(page)) || all[0];
   if (!first) return null;
   const asked = [first, ...all].flatMap((f) => f.def.fields);

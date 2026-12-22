@@ -472,6 +472,56 @@ const SAM = { form_id: 'contact', name: 'Sam', email: 'sam@visitor.example', det
   ok('a site that was never published: by its draft’s pages, the same way', (await post({ ...FROM_PARTY, guests: '8' })).status === 200 && last().guests === '8' && (await post({ ...SAM, room: 'Loft' })).status === 200 && last().room === 'Loft', JSON.stringify(last()));
 }
 
+// ═══ 12. a health practice's own form that has the built-in one's name (builder item 979) ═══
+// The Contact page, the card on Home and "Message us" carry the built-in call back form. A form of the
+// owner's named call_back judged its messages too: its extra question refused them on pages that never ask it.
+{
+  const OFFICE = { key: 'office', label: 'Which office?', type: 'text', required: true };
+  const ASKS = [{ key: 'name', label: 'Your name', type: 'text', required: true }, { key: 'phone', label: 'Phone', type: 'phone', required: true }];
+  const OWN = { type: 'form', id: 'call_back', title: 'Call our office', kind: 'contact', confirmation_text: 'We’ll ring you.', notify: ['desk@shop.example'], fields: [...ASKS, OFFICE] };
+  const CALL = { form_id: 'call_back', name: 'Sam', phone: '(555) 010-0142' };
+  const last = () => kept().at(-1)?.fields || {};
+  const to = () => JSON.stringify(alerts().map((e) => e.to));
+  const dental = (own = OWN, more = {}) => version({ industry: 'dental', blocks: [own], ...more });
+
+  await world({ versions: [dental()], blocks: [OWN] });
+  const built = await said(await post({ ...CALL, best_time: 'Evening', source_page: '/contact/' }));
+  await settled();
+  ok('the Contact page’s built-in form isn’t held to the questions of the owner’s own', built.status === 200 && last().best_time === 'Evening' && built.data?.message === 'Thank you. We’ll call you back soon.', JSON.stringify([built, last()]));
+  ok('…and its alert goes to the business, not to the other form’s people', to() === JSON.stringify(['front@shop.example']), to());
+  ok('…nor “Message us” and the card on the page that has the owner’s own', (await post({ ...CALL, name: 'Ana', source_page: '/' })).status === 200 && kept().length === 2, JSON.stringify(last()));
+  await settled(); emails.length = 0;
+  const own = await said(await post({ ...CALL, office: 'Burbank', source_page: '/' }));
+  await settled();
+  ok('the owner’s own is read by its own questions, with its own words and people', own.status === 200 && last().office === 'Burbank' && own.data?.message === 'We’ll ring you.' && to() === JSON.stringify(['desk@shop.example']), JSON.stringify([own, last(), to()]));
+  const blank = await said(await post({ ...CALL, office: '', source_page: '/' }));
+  ok('…what it needs is still needed there', blank.status === 400 && blank.field === 'office' && kept().length === 3, JSON.stringify(blank));
+  const bare = await said(await post({ ...CALL, phone: '', source_page: '/contact/' }));
+  ok('…and so is what the built-in one needs', bare.status === 400 && bare.field === 'phone' && kept().length === 3, JSON.stringify(bare));
+
+  // the owner's own asks a question a page sends nothing for while it is blank
+  const PICK = { ...OWN, fields: [...ASKS, { key: 'office', label: 'Which office?', type: 'radio', required: true, choices: ['Burbank', 'Glendale'] }] };
+  await world({ versions: [dental(PICK)], blocks: [PICK] });
+  ok('a question the built-in page never asked is no reason to refuse it', (await post({ ...CALL, source_page: '/contact/' })).status === 200 && kept().length === 1);
+  await world({ versions: [version({ industry: 'plumber', blocks: [PICK] })], blocks: [PICK] });
+  const plumber = await said(await post({ ...CALL, source_page: '/contact/' }));
+  ok('…on the site of a business without that page, it is still needed', plumber.status === 400 && plumber.field === 'office' && !kept().length, JSON.stringify(plumber));
+
+  // the starter's own five questions, under the owner's words
+  const SAME = { ...OWN, fields: [...ASKS, { key: 'best_time', label: 'Best time to call', type: 'radio', choices: ['Morning', 'Afternoon', 'Evening', 'Any time'] }] };
+  await world({ versions: [dental(SAME)], blocks: [SAME] });
+  const alike = await said(await post({ ...CALL, best_time: 'Morning', source_page: '/' }));
+  await settled();
+  ok('both ask the same: the owner’s own words and people, as before', alike.status === 200 && alike.data?.message === 'We’ll ring you.' && to() === JSON.stringify(['desk@shop.example']), JSON.stringify([alike, to()]));
+
+  // …and the owner's list of the answers has a column for all of them
+  await world({ versions: [dental()], blocks: [OWN] });
+  db.tables.presence_visits = [['/', 'a'], ['/contact/', 'b']].map(([path, who]) => ({ site_id: SID, kind: 'pageview', path, ts: new Date(Date.now() - 86400_000).toISOString(), visitor_hash: who }));
+  await post({ ...CALL, best_time: 'Evening', source_page: '/contact/' });
+  const list = await said(await handleFormAnswers(new Request('https://db.test/functions/v1/presence/forms/answers?form=call_back'), { id: SID }, {}));
+  ok('its answers have a column for what the built-in one asks, and count who saw either', (list.data?.form?.fields || []).map((f) => f.key).join() === 'name,phone,office,best_time' && list.data.rows[0].values.best_time === 'Evening' && list.data.last30.seen === 2, JSON.stringify(list));
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ A LIVE FORM KEEPS TAKING MESSAGES (builder items 923 and 976): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);
