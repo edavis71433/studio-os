@@ -72,7 +72,7 @@ export async function handleCalendarFeed(token: string): Promise<Response> {
   const now = Date.now(), nowIso = new Date(now).toISOString();
   const from = new Date(now - 30 * 86400000).toISOString(), to = new Date(now + 365 * 86400000).toISOString();
   const [appts, ident, tasks] = await Promise.all([
-    svc(`presence_appointments?site_id=eq.${siteId}&status=in.(pending,confirmed)&slot_start=gte.${encodeURIComponent(from)}&slot_start=lte.${encodeURIComponent(to)}&select=id,type_name,slot_start,duration_min,customer_name,status&order=slot_start.asc&limit=500`),
+    svc(`presence_appointments?site_id=eq.${siteId}&status=in.(pending,confirmed,completed,no_show)&slot_start=gte.${encodeURIComponent(from)}&slot_start=lte.${encodeURIComponent(to)}&select=id,type_name,slot_start,duration_min,customer_name,status&order=slot_start.asc&limit=500`),
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => ({ ok: false, json: [] } as any)),
     loadMyTasks(siteId, owner).catch(() => ({ all: [], partial: true })),
   ]);

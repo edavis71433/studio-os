@@ -75,6 +75,7 @@ export function aggregateApproved(reviews: ReadonlyArray<{ rating: number; statu
 // Pure: filters to approved + valid, orders newest first (stable), caps to `max`,
 // and shapes each into the render-facing item. `date` (if present) is passed straight
 // through for datePublished in the Review JSON-LD.
+import { todayIn } from './special_dates.ts';
 export interface DisplayReview { author: string; rating: number; body: string; reply?: string; date?: string }
 /** What the wall shows for a reviewer who left no name. It is not a name, so the business data
  *  Google reads leaves such a review out of its list (builder item 383: nothing invented). */
@@ -83,7 +84,8 @@ export interface ReviewRow {
   reviewer_name?: string; rating?: number; body?: string; status?: string;
   owner_reply?: string; approved_at?: string | null; created_at?: string | null;
 }
-export function shapeReviewsForDisplay(rows: ReadonlyArray<ReviewRow>, max = 24): DisplayReview[] {
+/** Each dated the day it was approved where the business is (`tz`; builder item 735: one approved after 4 PM in Burbank was dated the next day). */
+export function shapeReviewsForDisplay(rows: ReadonlyArray<ReviewRow>, max: number, tz: string): DisplayReview[] {
   const approved = rows.filter((r) =>
     r.status === 'approved' &&
     Number.isFinite(Number(r.rating)) && Number(r.rating) >= RATING_MIN && Number(r.rating) <= RATING_MAX &&
@@ -93,7 +95,7 @@ export function shapeReviewsForDisplay(rows: ReadonlyArray<ReviewRow>, max = 24)
   return approved.slice(0, limit).map((r) => {
     const item: DisplayReview = { author: s(r.reviewer_name, CAP.name) || UNNAMED_REVIEWER, rating: Math.trunc(Number(r.rating)), body: s(r.body, CAP.body) };
     const reply = s(r.owner_reply, CAP.reply); if (reply) item.reply = reply;
-    const date = String(r.approved_at || r.created_at || '').slice(0, 10);
+    const date = todayIn(String(r.approved_at || r.created_at || ''), tz);
     if (/^\d{4}-\d{2}-\d{2}$/.test(date)) item.date = date;
     return item;
   });

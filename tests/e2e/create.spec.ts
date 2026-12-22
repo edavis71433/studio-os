@@ -263,7 +263,7 @@ test.describe('+ Create', () => {
     await dlg(page).locator('.cr-go').click();
     await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent — emailed to Jane Doe');
     expect(writes(calls)).toEqual([`POST /sales/deals/${D1}/invoice`]);
-    expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).toEqual({ purpose: 'service', amount_cents: 125000, due_date: day(7), title: '50% deposit' });
+    expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).toEqual({ purpose: 'service', amount_cents: 125000, expect_cents: 125000, due_date: day(7), title: '50% deposit' });
   });
 
   // builder item 811, live check Dec 20: this sheet had no late fee tick, so an invoice sent from here took the Settings
@@ -282,6 +282,33 @@ test.describe('+ Create', () => {
     await dlg(page).locator('.cr-go').click();
     await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent');
     expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).toMatchObject({ amount_cents: 50000, late_fee: false });
+  });
+
+  // builder item 839. The first line's row has no words box, and reading the lines tripped on it: nothing added up and the
+  // invoice couldn't be sent with a second line
+  test('send an invoice: another line adds up and goes with it; with a tax rate, each line has a tick', async ({ page }) => {
+    let rate = 0;
+    await installApp(page, { api: { ...FIXTURES, '/settings': () => ({ data: { late_fee_mode: 'off', invoice_tax_rate: rate } }) } as never });
+    const calls = await salesServer(page);
+    for (rate of [0, 9.5]) {
+      await page.goto('/agency.html');
+      await openForm(page, 'Send an invoice');
+      await option(page, 'Jane Doe').click();
+      await expect(dlg(page).locator('#cr-late-off')).toBeVisible();   // Settings has answered
+      await expect(dlg(page).locator('#cr-tax input')).toHaveCount(rate ? 1 : 0);
+      await dlg(page).locator('#cr-what').fill('Sign'); await dlg(page).locator('#cr-amt').fill('100');
+      await dlg(page).locator('#cr-addline').click();
+      await dlg(page).locator('.cr-ll').fill('Hours'); await dlg(page).locator('.cr-la').fill('50');
+      await expect(dlg(page).locator('#cr-amt')).toHaveValue('$150');
+      if (rate) await dlg(page).getByRole('checkbox', { name: 'Tax the first line (9.5%)' }).check();
+      await expect(dlg(page).locator('#cr-preview .cr-paybtn')).toHaveText(rate ? 'Pay $159.50' : 'Pay $150');
+      await dlg(page).locator('.cr-go').click();
+      await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent');
+    }
+    const [plain, taxed] = calls.filter((c) => c.path.endsWith('/invoice')).map((c) => c.body!);
+    expect(plain).toMatchObject({ amount_cents: 15000, lines: [{ label: 'Sign', qty: 1, amount_cents: 10000 }, { label: 'Hours', qty: 1, amount_cents: 5000 }] });
+    expect(plain).not.toHaveProperty('tax_pct');
+    expect(taxed).toMatchObject({ amount_cents: 15000, tax_pct: 9.5, lines: [{ label: 'Sign', qty: 1, amount_cents: 10000, taxed: true }, { label: 'Hours', qty: 1, amount_cents: 5000 }] });
   });
 
   test('send an invoice: with late fees off, one quiet line says where to turn them on, and the send says nothing of one', async ({ page }) => {
@@ -380,7 +407,22 @@ test.describe('+ Create', () => {
     expect(calls.find((c) => c.path.endsWith('/tasks'))!.body).toEqual({ title: 'Price the add-ons', due_date: nextMonday() });
   });
 
-  test('a proposal: only open deals, and it lands on the deal with a new proposal open', async ({ page }) => {
+  // sales item 375: only open deals were offered, so a customer whose deal is won was never found by name
+  test('a proposal for someone with no open deal starts one on the press, not before', async ({ page }) => {
+    await installApp(page, { api: { ...FIXTURES, [`/sales/deals/${NEW_DEAL}`]: dealDetail(NEW_DEAL, 'Sam Lee — project'), [`/sales/deals/${NEW_DEAL}/tasks`]: { data: [] } } });
+    const calls = await salesServer(page);
+    await page.goto('/agency.html');
+    await openForm(page, 'Send a proposal');
+    await dlg(page).locator('#cr-who').fill('sam');
+    await expect(option(page, 'Sam Lee')).toContainText('No open deal');
+    await option(page, 'Sam Lee').click();
+    await expect(dlg(page).locator('.cr-go')).toHaveText('Start a deal and open it');
+    expect(writes(calls)).toEqual([]);
+    await dlg(page).locator('.cr-go').click();
+    await page.waitForURL(new RegExp(`/pipeline\\.html\\?deal=${NEW_DEAL}`));
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ title: 'Sam Lee — project', contact_id: 'c3' }]);
+  });
+  test('a proposal: open deals first, and it lands on the deal with a new proposal open', async ({ page }) => {
     await installApp(page, { api: FIXTURES });
     await salesServer(page);
     await page.goto('/agency.html');
@@ -391,7 +433,7 @@ test.describe('+ Create', () => {
     await expect(list).not.toContainText('Old job');                                       // won
     await expect(list).not.toContainText('Lost one');
     await dlg(page).locator('#cr-who').fill('old');
-    await expect(dlg(page).locator('#cr-who-hint')).toHaveText('No one matches “old”. A proposal needs an open deal.');
+    await expect(dlg(page).locator('#cr-who-hint')).toHaveText('No one matches “old”.');
     await dlg(page).locator('#cr-who').fill('finch');
     await option(page, 'Blue Finch').click();
     await expect(dlg(page).locator('.cr-go')).toHaveText('Open the proposal');
@@ -506,7 +548,7 @@ test.describe('+ Create', () => {
   test('an open invoice for a different amount: it says so, and offers to send a second one beside it', async ({ page }) => {
     await installApp(page, { api: FIXTURES });
     const calls = await salesServer(page, { invoice: (body, n) => n === 1
-      ? { status: 409, json: { error: 'amount_mismatch', message: 'There’s an open $2,500 invoice on this deal.' } }
+      ? { status: 409, json: { error: 'amount_mismatch', amount_cents: 51800, newest_id: 'inv-9', message: 'There’s an open $2,500 invoice on this deal.' } }
       : { status: 201, json: { data: { id: 'inv-3' }, url: 'https://pay.example/inv-3', emailed: true, reused: false, amount_cents: body.amount_cents } } });
     await page.goto('/agency.html');
     await openForm(page, 'Send an invoice');
@@ -520,6 +562,25 @@ test.describe('+ Create', () => {
     const sent = calls.filter((c) => c.path.endsWith('/invoice')).map((c) => c.body || {});
     expect(sent.map((b) => b.force)).toEqual([undefined, true]);                           // only the yes sends one beside it
     expect(sent.map((b) => b.amount_cents)).toEqual([50000, 50000]);
+    expect(sent.map((b) => b.expect_cents)).toEqual([50000, 51800]);   // sales items 380, 386: the number the form showed, then the one it says yes to
+    expect(sent.map((b) => b.newest_id)).toEqual([undefined, 'inv-9']);                    // sales item 387: said about the invoices it knew of
+  });
+
+  test('sales item 386: costs waiting on the deal are in what they get before the press, and that number is sent', async ({ page }) => {
+    await installApp(page, { api: { ...FIXTURES, [`/sales/deals/${D1}/costs`]: { data: { items: [], unbilled_cents: 1800 } } } });
+    const calls = await salesServer(page, { invoice: (_b, n) => n === 1 ? { status: 409, json: { error: 'amount_changed', amount_cents: 52000, message: 'x' } } : { status: 201, json: { data: { id: 'inv-4' }, url: 'https://pay.example/inv-4', emailed: true, reused: false } } });
+    await page.goto('/agency.html');
+    await openForm(page, 'Send an invoice');
+    await option(page, 'Jane Doe').click();
+    await dlg(page).locator('#cr-amt').fill('500');
+    await expect(dlg(page).locator('#cr-costs')).toHaveText('With the $18 in costs waiting on this deal, as its own lines.');
+    await expect(dlg(page).locator('.cr-paybtn')).toHaveText('Pay $518');
+    await dlg(page).locator('.cr-go').click();
+    await expect(dlg(page).locator('.cr-err')).toContainText('It comes to $520 now, not $518, so nothing was sent.');   // a cost added since
+    await expect(dlg(page).locator('.cr-paybtn')).toHaveText('Pay $520');
+    await dlg(page).locator('.cr-go').click();
+    await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent — emailed to Jane Doe');
+    expect(calls.filter((c) => c.path.endsWith('/invoice')).map((c) => [c.body!.amount_cents, c.body!.expect_cents])).toEqual([[50000, 51800], [50000, 52000]]);
   });
 
   test('Pipeline catches up after a create, quietly', async ({ page }) => {

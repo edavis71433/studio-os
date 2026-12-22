@@ -12,7 +12,7 @@
 //                          from another agency (insert-only, then verify)
 //   requestConnection    — a studio's pending request to the person at an email
 //   pendingRequestsFor   — the requests waiting on one owner's emails
-import { svc } from './db.ts';
+import { svc, mustRows } from './db.ts';
 import { pgrstQuoted, validEmail } from '../commerce/account.ts';
 import { UUID_RE } from './uuid.ts';
 
@@ -23,9 +23,11 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as
  *  for a customer bridged before that table — an active link from this site. */
 export async function isCustomerOfStudio(studioSiteId: string, clientId: string): Promise<boolean> {
   if (!UUID_RE.test(String(studioSiteId)) || !UUID_RE.test(String(clientId))) return false;
-  const primary = rows(await svc(`presence_customer_agency?customer_client_id=eq.${clientId}&select=agency_site_id&limit=1`))[0];
+  // builder 888: a read that failed stops the step (502, try again). It read as "not yours", so your own customer
+  // was asked for permission
+  const primary = mustRows(await svc(`presence_customer_agency?customer_client_id=eq.${clientId}&select=agency_site_id&limit=1`), 'their studio')[0];
   if (primary) return String(primary.agency_site_id) === String(studioSiteId);
-  return rows(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=project_id&limit=1`)).length > 0;
+  return mustRows(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=project_id&limit=1`), 'their link').length > 0;
 }
 
 export type PortfolioClaim = 'linked' | 'already' | 'owned_elsewhere' | 'is_home' | 'failed';

@@ -4,7 +4,8 @@
 // the first three place ids there, who came up ahead most often, and what it cost at
 // Google's prices. Nothing else from Google is kept.
 //
-// The monthly job scans each client the studio switched the grid on for, on the 1st:
+// The monthly job scans each client the studio switched the grid on for, in the month's last
+// week on the client's own clock (builder item 735):
 //   • one client per run of the job (up to three searches, a few seconds each);
 //   • the month is CLAIMED first (a compare-and-swap on the setting), so two ticks
 //     never both scan; a client whose scan fails is tried again on later ticks, three
@@ -12,6 +13,8 @@
 //   • each run also clears the coordinates of scans older than 30 days (Google's rule).
 // "Scan now" (routes/rank_grid.ts) uses the same scanAndKeep.
 import { svc } from '../lib/db.ts';
+import { studioZones, monthIn, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
+import { knownTimeZone, wallToUtc } from '../lib/zoned_time.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import {
   COORDS_KEEP_DAYS, afterGridFailure, gridDueNow, normalizeGridSetting, placesAllowanceTurnsOver, rivalsOf, scanCost, scanGrid, summarize,
@@ -73,12 +76,16 @@ export async function clearOldCoordinates(nowIso: string): Promise<void> {
   }).catch(() => null);
 }
 
+/** Builder item 735: could the scan be due on some clock on earth (12 hours behind London to 14 ahead)? Only then is the
+ *  client's own asked for, so on most runs nobody's is. */
+const dueSomewhere = (r: { site_id: string; body: string }, nowIso: string): boolean => {
+  try { const s = normalizeGridSetting(JSON.parse(r.body)); return ['Etc/GMT+12', 'UTC', 'Etc/GMT-14'].some((tz) => gridDueNow(s, nowIso, r.site_id, tz)); } catch { return false; }
+};
 /** The job. Counts clients: scanned, failed, skipped. `skipped_no_key` when Google's key
  *  isn't set (nothing claimed, nothing failed); `not_ready` before migration 0209; `resting`
  *  when Google's daily allowance for the platform is used up: the month is given back
  *  without counting a try, and the next tick asks again. */
 export async function runRankGridScans(limit = 1, nowIso = new Date().toISOString()): Promise<{ scanned: number; failed: number; skipped: number; skipped_no_key?: true; not_ready?: true; resting?: true }> {
-  const month = nowIso.slice(0, 7);
   await clearOldCoordinates(nowIso);
   // builder item 382: once Google said the allowance is used up, stay quiet until it turns over;
   // each refused try used to spend more refused searches every 15 minutes, starving Prospects
@@ -87,23 +94,26 @@ export async function runRankGridScans(limit = 1, nowIso = new Date().toISOStrin
   if (ops && ops.places_rest_until && Date.parse(String(ops.places_rest_until)) > Date.parse(nowIso)) return { scanned: 0, failed: 0, skipped: 0, resting: true };
   const q = await svc(`presence_sales_templates?kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.rankGrid)}&deleted_at=is.null&select=site_id,body&limit=500`).catch(() => null);
   let scanned = 0, failed = 0, skipped = 0;
+  const maybe = rows(q).filter((r) => dueSomewhere(r, nowIso)).map((r) => String(r.site_id)), zones = new Map<string, string>();
+  for (let i = 0; i < maybe.length; i += 100) for (const [id, tz] of await studioZones(maybe.slice(i, i + 100))) zones.set(id, tz);   // a read that fails ends the run, and the tick says so
   for (const r of rows(q)) {
     if (scanned + failed >= limit) break;
     let seen; try { seen = normalizeGridSetting(JSON.parse(r.body)); } catch { skipped++; continue; }
-    if (!gridDueNow(seen, nowIso, r.site_id)) { skipped++; continue; }   // item 382: each client on its own day
+    const own = zones.get(String(r.site_id)) || '', tz = knownTimeZone(own) ? own : STUDIO_DEFAULT_TZ, month = monthIn(nowIso, tz);
+    if (!gridDueNow(seen, nowIso, r.site_id, tz)) { skipped++; continue; }   // item 382: each client on its own day
     if (!Deno.env.get('PLACES_KEY')) return { scanned, failed, skipped: skipped + 1, skipped_no_key: true };
     // the table first: without it there is nowhere to keep a scan
     const ready = await svc('presence_rank_grid_scans?select=id&limit=1').catch(() => null);
     if (!ready || !ready.ok) return { scanned, failed, skipped, not_ready: true };
     let before: string | null = null;
     const claimed = await SAVE(r.site_id, (s) => {
-      if (!gridDueNow(s, nowIso, r.site_id)) throw new NotDue();
+      if (!gridDueNow(s, nowIso, r.site_id, tz)) throw new NotDue();
       before = s.month;
       return { ...s, month };
     }).catch(() => null);
     if (!claimed) { skipped++; continue; }
     // a search already scanned this month (a try that failed halfway) isn't scanned twice
-    const done = new Set(rows(await svc(`presence_rank_grid_scans?site_id=eq.${r.site_id}&kind=eq.monthly&scanned_at=gte.${month}-01T00:00:00Z&select=phrase&limit=20`).catch(() => null)).map((x) => String(x.phrase).toLowerCase()));
+    const done = new Set(rows(await svc(`presence_rank_grid_scans?site_id=eq.${r.site_id}&kind=eq.monthly&scanned_at=gte.${new Date(wallToUtc(Date.parse(`${month}-01`), tz)).toISOString()}&select=phrase&limit=20`).catch(() => null)).map((x) => String(x.phrase).toLowerCase()));
     let why: string | null = null;
     for (const phrase of claimed.phrases) {
       if (done.has(phrase.toLowerCase())) continue;

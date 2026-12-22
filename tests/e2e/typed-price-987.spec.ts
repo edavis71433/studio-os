@@ -1,0 +1,235 @@
+import { test, expect, type Page, type Route, type Locator } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { installApp, animationsDone, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
+
+// Builder item 987: in Bookings a service's price typed as "1,200" was saved as $1 and "$60" as no price at all, both
+// under a green Saved, so a client's visitors were offered a $1,200 job for $1. "Deposit to book" and "Price to book
+// online" read the box the same way. Now one amount is read as it is written ("$1,200", "1200", "95.50"), and anything
+// else is said beside its box, with nothing saved. The server's half: tests/presence/typed_price_987_test.mjs.
+// Every name is made up.
+test.beforeEach(async ({ page }) => { await pinClock(page); });   // builder item 421
+
+type Body = Record<string, unknown>;
+type Row = Body & { id: string };
+const SAY = 'Write one amount, like 60 or 1,200, or leave it empty for none.';
+const json = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(status < 400 ? { data } : data) });
+const CTX = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: false, is_operator: false, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/today.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null } };
+const DEPOSITS = { on: true, why: null, say: '', connect_ready: true, account: { business_name: 'Maple Lane Gardens', charges_enabled: true, details_submitted: true, payouts_enabled: true, disconnected: false, test: false, checked_at: '2026-11-22T17:00:00Z' } };
+const SETTINGS = { enabled: true, intro: '', weekly: [[], [], [], [], [], [], []], closed_dates: [], slot_interval_min: 30, buffer_min: 0, lead_time_hours: 2, max_days_ahead: 60, timezone: 'America/Los_Angeles', auto_confirm: true, self_manage: true, calendar: { on: false }, deposits: DEPOSITS };
+const money = (c: unknown) => (c == null ? '' : `$${Number(c) % 100 ? (Number(c) / 100).toFixed(2) : Number(c) / 100}`);
+const service = (id: string, name: string, over: Body = {}): Row => ({ id, name, duration_min: 30, price_cents: 4500, price_text: '$45', description: '', active: true, sort_order: 0, offering_id: null, pay_url: '', pay_host: '', deposit_cents: null, deposit_refund_hours: null, deposit_text: '', deposit_rule: '', ...over });
+
+/** The editor at `at`, its booking services answered as the server does; `sent` is each save. */
+async function open(page: Page, at: string, types: Row[], offerings: Row[] = []) {
+  const sent: Array<{ how: string; body: Body }> = [];
+  await installApp(page, { api: {
+    '/portal/context': CTX,
+    '/site': { data: { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1 }, identity: { business_name: 'Maple Lane Gardens', description: 'Hello' }, location: { city: 'Burbank' } } },
+    '/settings': { data: { blocks: [], section_meta: { blocks: [], pages: {} }, pages: [] } },
+    '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/health': { data: {} }, '/notes': { data: [] }, '/moments': { data: [] },
+    '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'h' } },
+    '/dev/customization': { data: { theme_tokens: { accent: '#111111' }, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
+    '/schedule': { data: { scheduled: [] } }, '/content-library': { data: [] },
+    '/offerings': { data: offerings }, '/bookings/settings': { data: SETTINGS }, '/bookings/appointments': { data: { appointments: [], scope: 'upcoming', pending: 0, next: null } },
+  } as never });
+  await page.route(/\/functions\/v1\/presence\/(bookings\/types|offerings\/[^/]+\/booking)/, (route: Route) => {
+    const path = new URL(route.request().url()).pathname.split('/presence')[1], how = route.request().method();
+    if (how === 'GET') return route.fulfill(json({ types }));
+    const body = route.request().postDataJSON() as Body;
+    sent.push({ how: `${how} ${path}`, body });
+    // the server's own limit (routes/booking.ts): a price up to $100,000
+    if (Number(body.price_cents) > 10_000_000) return route.fulfill(json({ error: 'validation', field: 'price_cents', message: 'Write one amount up to $100,000, like 60 or 1,200.' }, 422));
+    if (how === 'PUT') {
+      const id = path.split('/')[2], from = offerings.find((o) => o.id === id)!;
+      let t = types.find((x) => x.offering_id === id);
+      if (!t) types.push(t = service('t9', String(from.name), { offering_id: id, price_cents: null, price_text: '' }));
+      Object.assign(t, { active: body.bookable, duration_min: body.duration_min }, 'price_cents' in body ? { price_cents: body.price_cents, price_text: money(body.price_cents) } : {});
+      return route.fulfill(json({ offering_id: id, type: t, future: 0, price_asked: true }));
+    }
+    let t = types.find((x) => path.endsWith('/' + x.id));
+    if (!t) types.push(t = service(`t${types.length + 1}`, String(body.name)));
+    // a save that names no price has none, as the server reads it
+    Object.assign(t, body, { price_cents: body.price_cents ?? null, price_text: money(body.price_cents) }, 'deposit_cents' in body ? { deposit_text: body.deposit_cents ? `${money(body.deposit_cents)} deposit` : '' } : {});
+    return route.fulfill(json(t, how === 'POST' ? 201 : 200));
+  });
+  await page.goto(`/presence.html${at}`);
+  return { sent, types };
+}
+const services = (page: Page) => page.locator('#view-bookings .card').filter({ hasText: 'What customers can book' });
+const form = (page: Page) => page.locator('#view-bookings .bk-sform');
+const press = async (page: Page, b: Locator) => { await b.focus(); await page.keyboard.press('Enter'); };
+/** Beside its box: the words, tied to it for a screen reader, and the box marked. */
+async function saidBeside(page: Page, box: Locator, words = SAY) {
+  await expect(box).toHaveAttribute('aria-invalid', 'true');
+  const note = page.locator(`#${(await box.getAttribute('aria-describedby'))!.split(' ').pop()}`);
+  await expect(note).toHaveText(words);
+  await expect(note).toBeVisible();
+  const [b, n] = [(await box.boundingBox())!, (await note.boundingBox())!];
+  expect(n.y).toBeGreaterThanOrEqual(b.y + b.height - 1);
+  expect(n.y - (b.y + b.height)).toBeLessThan(24);
+  return note;
+}
+
+test.describe('A typed price is read as it was written, or said (builder item 987)', () => {
+  test('Bookings, a service’s price: one amount is saved as it was typed', async ({ page }) => {
+    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class')]);
+    for (const [typed, cents, reads] of [['1,200', 120000, '$1200'], ['$60', 6000, '$60'], ['$1,200.50', 120050, '$1200.50'], ['95.5', 9550, '$95.50'], ['0', 0, '$0']] as const) {
+      await services(page).getByRole('button', { name: 'Edit' }).click();
+      await form(page).getByLabel('Price (optional)').fill(typed);
+      await form(page).getByRole('button', { name: 'Save' }).click();
+      await expect(services(page)).toContainText(`30 min · ${reads}`);
+      await expect(form(page)).toHaveCount(0);
+      expect(sent.at(-1)!.body.price_cents, typed).toBe(cents);
+    }
+    // an empty box is no price, as before
+    await services(page).getByRole('button', { name: 'Edit' }).click();
+    await form(page).getByLabel('Price (optional)').fill('');
+    await form(page).getByRole('button', { name: 'Save' }).click();
+    await expect(form(page)).toHaveCount(0);
+    await expect(services(page)).not.toContainText('$');
+    expect(sent.at(-1)!.body.price_cents ?? null).toBeNull();
+  });
+
+  test('Bookings, a service’s price: anything else is said beside the box, and nothing is saved', async ({ page }) => {
+    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class')]);
+    await services(page).getByRole('button', { name: 'Edit' }).click();
+    const box = form(page).getByLabel('Price (optional)');
+    for (const typed of ['60 to 80', 'free', '1.200,50', '12,34', '$']) {
+      await box.fill(typed);
+      await press(page, form(page).getByRole('button', { name: 'Save' }));
+      const note = await saidBeside(page, box);
+      await expect(box).toBeFocused();
+      await expect(box).toHaveValue(typed);
+      expect(sent, typed).toEqual([]);
+      // typing again takes the words away
+      await page.keyboard.type('1');
+      await expect(note).toBeHidden();
+      await expect(box).not.toHaveAttribute('aria-invalid', 'true');
+    }
+    await box.fill('$1,200');
+    await press(page, form(page).getByRole('button', { name: 'Save' }));
+    await expect(services(page)).toContainText('30 min · $1200');
+    expect(sent.map((s) => s.body.price_cents)).toEqual([120000]);
+  });
+
+  test('more than the server takes: its own words come beside the box too', async ({ page }) => {
+    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class')]);
+    await services(page).getByRole('button', { name: 'Edit' }).click();
+    const box = form(page).getByLabel('Price (optional)');
+    await box.fill('200,000');
+    await press(page, form(page).getByRole('button', { name: 'Save' }));
+    await saidBeside(page, box, 'Write one amount up to $100,000, like 60 or 1,200.');
+    await expect(box).toBeFocused();
+    await box.fill('2,000');
+    await press(page, form(page).getByRole('button', { name: 'Save' }));
+    await expect(services(page)).toContainText('30 min · $2000');
+    expect(sent.map((s) => s.body.price_cents)).toEqual([20000000, 200000]);
+  });
+
+  test('Bookings, the deposit: read the same way', async ({ page }) => {
+    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class')]);
+    await services(page).getByRole('button', { name: 'Edit' }).click();
+    const box = form(page).getByLabel('Deposit to book (optional)');
+    for (const typed of ['20 to 40', 'half', '1.000,00']) {
+      await box.fill(typed);
+      await press(page, form(page).getByRole('button', { name: 'Save' }));
+      await saidBeside(page, box);
+      await expect(box).toBeFocused();
+      expect(sent, typed).toEqual([]);
+    }
+    for (const [typed, cents, reads] of [['1,000', 100000, '$1000 deposit'], ['$25', 2500, '$25 deposit']] as const) {
+      await box.fill(typed);
+      await form(page).getByRole('button', { name: 'Save' }).click();
+      await expect(services(page)).toContainText(reads);
+      expect(sent.at(-1)!.body.deposit_cents, typed).toBe(cents);
+      await services(page).getByRole('button', { name: 'Edit' }).click();
+    }
+  });
+
+  test('a new service, both boxes wrong: each says so, and the keyboard is in the first', async ({ page }) => {
+    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class')]);
+    await services(page).getByRole('button', { name: '＋ Add a service' }).click();
+    await form(page).getByLabel('Name').fill('Garden visit');
+    await form(page).getByLabel('Price (optional)').fill('60 to 80');
+    await form(page).getByLabel('Deposit to book (optional)').fill('a third');
+    await press(page, form(page).getByRole('button', { name: 'Add service' }));
+    await saidBeside(page, form(page).getByLabel('Deposit to book (optional)'));
+    await saidBeside(page, form(page).getByLabel('Price (optional)'));
+    await expect(form(page).getByLabel('Price (optional)')).toBeFocused();
+    expect(sent).toEqual([]);
+    // the words read well in light and in dark
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.evaluate((s) => document.documentElement.setAttribute('data-theme', s), scheme);
+      await animationsDone(page);
+      const { violations } = await new AxeBuilder({ page }).include('#view-bookings .bk-sform').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      expect(violations.map((v) => `${scheme}: ${v.id} ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
+    }
+  });
+
+  test('after Save the person is at the service just saved, with the keyboard on it', async ({ page }) => {
+    const { sent } = await open(page, '#bookings', Array.from({ length: 14 }, (_, i) => service(`t${i + 1}`, `Visit ${i + 1} to the garden`, { sort_order: i })));
+    // a row reads its name and its length in one go, so the number stands inside the name: “Visit 1” with “30 min” after it was 13 too
+    const row = services(page).locator('div:has(> div + button)').filter({ hasText: 'Visit 13 to the garden' });
+    await row.getByRole('button', { name: 'Edit' }).click();
+    await form(page).getByLabel('Price (optional)').fill('1,200');
+    await press(page, form(page).getByRole('button', { name: 'Save' }));
+    await expect(row).toContainText('30 min · $1200');
+    await expect(row.getByRole('button', { name: 'Edit' })).toBeFocused();
+    await expect(row).toBeInViewport();
+    expect(sent.map((s) => s.how)).toEqual(['PATCH /bookings/types/t13']);
+  });
+
+  test('Add them all: a price over what a booking can ask is left for the owner, and every service is added', async ({ page }) => {
+    const off = (id: string, name: string, price_text: string, sort_order: number): Row => ({ id, name, category: 'Services', price_text, description: '', is_visible: true, sort_order });
+    const { sent } = await open(page, '#bookings', [service('t0', 'Site visit')], [off('o1', 'Water heaters', 'From $400', 0), off('o2', 'A whole new garden', 'From $150,000', 1), off('o3', 'Leak repair', '$60', 2)]);
+    await page.getByRole('button', { name: 'Add them all at 60 minutes' }).click();
+    await expect(page.getByText('3 services added at 60 minutes each').first()).toBeVisible();
+    expect(sent.map((s) => [s.how, s.body.price_cents])).toEqual([['PUT /offerings/o1/booking', 40000], ['PUT /offerings/o2/booking', undefined], ['PUT /offerings/o3/booking', 6000]]);
+  });
+
+  test('Services, “Price to book online”: read the same way, and Done keeps a wrong one on screen', async ({ page }) => {
+    const OFF = [{ id: 'o2', name: 'Water heaters', category: 'Services', price_text: 'From $400', description: '', is_visible: true, sort_order: 0 }];
+    const { sent, types } = await open(page, '#offerings', [service('t0', 'Leak repair')], OFF);
+    await page.locator('[data-offering="o2"] .dish').click();
+    const ed = page.locator('[data-offering="o2"] .editor'), box = ed.getByLabel('Price to book Water heaters online'), tick = ed.getByRole('checkbox', { name: 'Can be booked online' });
+    await ed.getByText('Can be booked online').click();
+    await expect(box).toBeVisible();
+    expect(sent.map((s) => s.body)).toEqual([{ bookable: true, duration_min: 60 }]);
+    for (const [typed, cents] of [['1,200', 120000], ['$60', 6000]] as const) {
+      await box.fill(typed);
+      await box.press('Tab');
+      await expect.poll(() => sent.at(-1)!.body, typed).toEqual({ bookable: true, duration_min: 60, price_cents: cents });
+    }
+    const before = sent.length;
+    await box.fill('60 to 80');
+    await box.press('Tab');
+    await saidBeside(page, box);
+    expect(sent.length).toBe(before);
+    // Done would have put the words away with nobody told
+    await press(page, ed.getByRole('button', { name: 'Done' }));
+    await expect(box).toBeFocused();
+    await expect(ed).toHaveCount(1);
+    expect(sent.length).toBe(before);
+    // unticked, booking stops; ticked again with those words still there, it is said again and nothing starts
+    await ed.getByText('Can be booked online').click();
+    await expect.poll(() => sent.at(-1)!.body).toEqual({ bookable: false, duration_min: 60 });
+    await expect(box).toBeHidden();
+    await ed.getByText('Can be booked online').click();
+    await saidBeside(page, box);
+    await expect(tick).not.toBeChecked();
+    expect(sent.length).toBe(before + 1);
+    await box.fill('$75');
+    await ed.getByText('Can be booked online').click();
+    await expect.poll(() => sent.at(-1)!.body).toEqual({ bookable: true, duration_min: 60, price_cents: 7500 });
+    await expect(tick).toBeChecked();
+    // an emptied box takes the price away: it said nothing, and visitors went on seeing the old one
+    await box.fill('');
+    await box.press('Tab');
+    await expect.poll(() => sent.at(-1)!.body).toEqual({ bookable: true, duration_min: 60, price_cents: null });
+    expect(types.find((t) => t.offering_id === 'o2')!.price_cents).toBeNull();
+    await press(page, ed.getByRole('button', { name: 'Done' }));
+    await expect(ed).toHaveCount(0);
+  });
+});

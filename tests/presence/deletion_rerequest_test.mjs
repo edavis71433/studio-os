@@ -52,7 +52,7 @@ const SITE = '11111111-1111-4111-8111-111111111111';
 }
 
 // ═══ A fake PostgREST — including the on-conflict semantics raiseNotice needs ═
-const world = { sites: [], clients: [], deletions: [], notices: [], entitlements: [], escaped: [] };
+const world = { sites: [], clients: [], deletions: [], notices: [], entitlements: [], locations: [], escaped: [] };
 const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const matches = (row, key, expr) => {
   if (expr === 'is.null') return row[key] === null || row[key] === undefined;
@@ -67,6 +67,7 @@ const matches = (row, key, expr) => {
 const TABLES = {
   presence_sites: 'sites', clients: 'clients', presence_account_deletions: 'deletions',
   presence_plan_notices: 'notices', presence_entitlements: 'entitlements',
+  presence_locations: 'locations',   // whose clock the closing day is told on (builder item 735)
 };
 let uid = 0;
 let breakDeletionInsert = false;   // F5 hook — see section 9

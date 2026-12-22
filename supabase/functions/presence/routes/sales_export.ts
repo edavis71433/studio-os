@@ -39,6 +39,7 @@ import { leadReplies, leadNote } from './commercial.ts';
 import { studioZone, localClock } from '../lib/studio_clock.ts';   // sales item 233: the studio's own day
 import { invoiceNo } from '../lib/documents.ts';
 import { invoiceNotSent } from '../lib/money_state.ts';
+import { surveyAnswersFor, surveyCells } from '../lib/survey_answers.ts';   // builder item 863
 import { PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 
 // Bug hunt F6 (Nov 10): one read used to ask for 5,000 rows, but the database answers at
@@ -86,8 +87,8 @@ async function readAll(path: string): Promise<Read> {
 
 // item 47: before APPLY-0145 the estimates and recurring tables don't exist yet,
 // which means "none yet" — not "couldn't be read just now"
-async function readNew(path: string): Promise<Read> {
-  const r = await readPages(`${path}&deleted_at=is.null`);
+async function readNew(path: string, marksDeleted = true): Promise<Read> {   // false: a table whose rows are deleted for good, with no such column
+  const r = await readPages(marksDeleted ? `${path}&deleted_at=is.null` : path);
   if ('rows' in r) return r;
   return r.failed && tableMissing(r.failed) ? { rows: [], cut: false } : null;
 }
@@ -195,23 +196,30 @@ export function costExportRows(costs: any[], invoices: any[] | null, dealTitle: 
   return costs.map((c) => [dealTitle(c.deal_id), c.label, dollars(c.amount_cents), s(c.spent_on).slice(0, 10), c.bill === false ? 'no' : 'yes', c.invoice_id ? (invoiceNo(byId.get(s(c.invoice_id))?.number) || 'yes') : '', c.note, day(c.created_at)]);
 }
 
-export async function handleSalesExport(site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
-  // owners always; a team seat only when its role may export (site_roles.ts)
+/** Whether this caller may download everything: the owner always; a team seat only when its role may export
+ *  (site_roles.ts). Builder 783d (plan 2.7, 4; decision 4): on a studio's home, every client's records come with it, so
+ *  only an Owner or Admin (a Co-owner seat there) does; a Staff seat, by role or given, doesn't. A check that can't be
+ *  read refuses. The account's own export asks it too, before it adds what the clients wrote (services.ts). */
+export async function mayExportAll(site: SiteRow, principal: Principal): Promise<'yes' | 'role' | 'home'> {
   const role = String((principal as any)?.member?.role || '');
-  if (role && (!isSiteRole(role) || !siteCan(role, 'export'))) {
-    return new Response(JSON.stringify({ error: 'forbidden', message: 'Downloading everything is for the studio’s owner.' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
-  }
-  // Builder 783d (plan 2.7, 4; decision 4): on a studio's home, every client's records come with it, so only an
-  // Owner or Admin (a Co-owner seat there) downloads everything; a Staff seat, by role or given, doesn't. A check
-  // that can't be read refuses.
+  if (role && (!isSiteRole(role) || !siteCan(role, 'export'))) return 'role';
   if (role && role !== 'business_owner') {
     // review of PR 711 (S2): the home on record, else the guess for a studio with none, as the other gates read it
     const { studioHomeOf } = await import('../lib/studio_home.ts');
     const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
-    if (!h.ok || h.studio) return new Response(JSON.stringify({ error: 'forbidden', message: 'Downloading everything from the studio’s own site is for its Owners and Admins.' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
+    if (!h.ok || h.studio) return 'home';
+  }
+  return 'yes';
+}
+export async function handleSalesExport(site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
+  const may = await mayExportAll(site, principal);
+  if (may !== 'yes') {
+    const message = may === 'role' ? 'Downloading everything is for the studio’s owner.' : 'Downloading everything from the studio’s own site is for its Owners and Admins.';
+    return new Response(JSON.stringify({ error: 'forbidden', message }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
   const id = site.id;
   const labelsP = loadStageLabels(id).catch(() => null);
+  const surveysP = surveyAnswersFor(id);   // builder item 863: null when they can't be read, and READ-ME.txt says so
   const reads = await Promise.all([
     readAll(`presence_contacts?site_id=eq.${id}&select=*`),
     readAll(`presence_deals?site_id=eq.${id}&select=*`),
@@ -233,11 +241,16 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     readAll(`presence_project_messages?site_id=eq.${id}&select=*`),
     readAll(`presence_support_messages?site_id=eq.${id}&select=*`),
     readNew(`presence_customer_costs?site_id=eq.${id}&select=*`),   // sales item 233 (APPLY-0250; before it, none yet)
+    readNew(`presence_customer_time?site_id=eq.${id}&select=*`, false),   // sales item 199 (APPLY-0675; before it, none yet)
   ]);
   const labels = await labelsP;
-  const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs, costs] = reads.map((r) => (r ? r.rows : null));
+  const surveys = await surveysP;
+  // sales item 199, third read, 2: the words of a time note are for the studio's own team (the rule /sales/time answers
+  // by); whoever that page refuses gets the time, and no note. A team that couldn't be read is a no
+  const timeWordsOk = reads[reads.length - 1]?.rows.some((t: any) => s(t.note)) ? await import('../lib/customer_time.ts').then((m) => m.readsTimeHere(site, principal)).catch(() => null) : true;
+  const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs, costs, times] = reads.map((r) => (r ? r.rows : null));
   // which reads reached the bound, by the file each one fills (said so in READ-ME.txt)
-  const CUT_FILE = ['contacts.csv', 'deals.csv', 'proposals.csv', 'agreements.csv', 'invoices-and-payments.csv', 'enquiries.csv', 'support-requests.csv', 'tasks.csv', 'tasks.csv', 'tasks.csv', 'customers.csv', 'estimates.csv', 'recurring-invoices.csv', 'history.csv', 'history.csv', 'messages.csv', 'messages.csv', 'costs.csv'];
+  const CUT_FILE = ['contacts.csv', 'deals.csv', 'proposals.csv', 'agreements.csv', 'invoices-and-payments.csv', 'enquiries.csv', 'support-requests.csv', 'tasks.csv', 'tasks.csv', 'tasks.csv', 'customers.csv', 'estimates.csv', 'recurring-invoices.csv', 'history.csv', 'history.csv', 'messages.csv', 'messages.csv', 'costs.csv', 'time.csv'];
   // sales item 233: every moment is filed on the studio's own day
   const zone = await studioZone(id);
   const day = studioDayOf(zone);
@@ -252,7 +265,8 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   }
   const fieldDefs = await loadContactFieldDefs(id).catch(() => []);
   // the customers behind this studio's service links (one batched read)
-  const clientIds = [...new Set((links || []).map((l: any) => s(l.customer_client_id)).filter((x: string) => UUID_RE.test(x)))];
+  // the ones with a link, and (sales item 199) the ones known only by a won deal whose time or costs were logged
+  const clientIds = [...new Set([...(links || []), ...(times || []), ...(costs || [])].map((l: any) => s(l.customer_client_id)).filter((x: string) => UUID_RE.test(x)))];
   let clients: any[] | null = [];
   for (let i = 0; i < clientIds.length && clients; i += 100) {
     const r = await svc(`clients?id=in.(${clientIds.slice(i, i + 100).join(',')})&select=id,name,email,contact_email,created_at`).catch(() => null);
@@ -292,12 +306,18 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     // sales item 233: the number, how it was paid, what was refunded and any late fee
     { name: 'invoices-and-payments.csv', header: INVOICE_EXPORT_HEADER, rows: invoices && invoiceExportRows(invoices, dealTitle, day) },
     { name: 'costs.csv', header: COST_EXPORT_HEADER, rows: costs && costExportRows(costs, invoices, dealTitle, day) },   // sales item 233
+    // sales item 199: time logged on each customer
+    { name: 'time.csv', header: ['Customer', 'Day', 'Minutes', 'Note', 'Logged on'],
+      rows: times && clients && times.map((t) => [clientName(t.customer_client_id), s(t.day).slice(0, 10), t.minutes, timeWordsOk ? t.note : '', day(t.created_at)]) },
     { name: 'enquiries.csv', header: ['Name', 'Email', 'Phone', 'Message', 'Page', 'Status', 'Spam', 'Received'],
       rows: enquiries && enquiries.map((e) => [e.name, e.email, e.phone, e.message, e.source_page, e.status, e.spam ? 'yes' : '', day(e.created_at)]) },
     { name: 'support-requests.csv', header: ['Subject', 'From', 'Status', 'Priority', 'Opened', 'Resolved', 'First message'],
       rows: support && support.map((r) => [r.subject, clientById.get(s(r.client_id))?.name || (s(r.requester).includes('@') ? r.requester : ''), r.status, r.priority, day(r.created_at), day(r.resolved_at), r.body]) },
     { name: 'history.csv', header: HISTORY_HEADER, rows: history },
     { name: 'messages.csv', header: MESSAGES_HEADER, rows: messages },
+    // builder item 863: what clients said when a project was done
+    { name: 'survey-answers.csv', header: ['Project', 'Customer', 'Email', 'Rating', 'What they wrote', 'Answered'],
+      rows: surveys && surveys.map((a) => { const w = surveyCells(a.message); return [s(projectById.get(s(a.project_id))?.name), clientName(a.client_id) || a.name, a.email, w.rating, w.words, day(a.at)]; }) },
     { name: 'tasks.csv', header: ['For', 'Task', 'Due', 'Status'],
       rows: dealTasks && tasks ? [
         // sales item 360: a person's or a customer's to-do says whose ("Deal: " with nothing after it), and your own says so
@@ -312,9 +332,10 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     `Your studio's data, downloaded ${today}.`,
     '',
     'Each file opens in Excel, Numbers or Google Sheets. Amounts are in dollars.',
-    'history.csv holds every call, email, meeting and note you logged. messages.csv holds your conversations with customers.',
-    'invoices-and-payments.csv gives each invoice its number, how it was paid, what was refunded and any late fee. costs.csv holds what you paid out for customers, and the invoice each one went on.',
+    'history.csv holds every call, email, meeting and note you logged. messages.csv holds your conversations with customers. survey-answers.csv holds what clients said when their project was done.',
+    'invoices-and-payments.csv gives each invoice its number, how it was paid, what was refunded and any late fee. costs.csv holds what you paid out for customers, and the invoice each one went on. time.csv holds the time you logged on each customer.',
     `Dates are your studio's own day (${zone || 'America/Los_Angeles'}).`,
+    ...(timeWordsOk ? [] : ['', timeWordsOk === null ? 'The notes in time.csv are left out: we couldn\'t check just now that you\'re on the studio\'s team. Download again in a minute to get them.' : 'The notes in time.csv are left out: only the studio\'s team can read them.']),
     ...(missing.length ? ['', `These couldn't be read just now, so they aren't included: ${missing.join(', ')}. Download again in a minute to get them.`] : []),
     // F6: a table past the bound says where it stops, never a file that just ends
     ...(cutFiles.length ? ['', `These hold only their first ${(EXPORT_PAGE * EXPORT_PAGES).toLocaleString('en-US')} rows, oldest first: ${[...new Set(cutFiles)].join(', ')}. Write to us for the rest.`] : []),

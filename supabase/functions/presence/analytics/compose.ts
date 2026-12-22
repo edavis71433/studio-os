@@ -44,6 +44,7 @@ export interface Insight {
   detail?: string;            // one short supporting clause
   href?: string;              // where to act on it
   tone?: 'good' | 'neutral' | 'attention';
+  act?: string;               // what it asks of them, when it does (Insights said "Nothing to do" above an unanswered inquiry)
 }
 
 /** Inquiries — the realest customer metric (presence_form_submissions). AN-1/AN-3. */
@@ -64,7 +65,8 @@ export function inquiriesInsight(createdAts: string[], byKind: { contact: number
   const detail = unread > 0
     ? `${plural(unread, 'inquiry is', 'inquiries are')} still waiting for a reply.`
     : (parts.length ? `This ${w}: ${parts.join(', ')}.` : '');
-  return { key: 'inquiries', title: 'Inquiries', sentence, number: current, detail, href: '/inbox.html#enquiries', tone };
+  return { key: 'inquiries', title: 'Inquiries', sentence, number: current, detail, href: '/inbox.html#enquiries', tone,
+    ...(unread > 0 ? { act: unread === 1 ? 'Reply to the one still waiting.' : 'Reply to the ones still waiting.' } : {}) };
 }
 
 /** Publishing activity — from presence_publishes. AN-1/AN-2 (the real "website" signal). */

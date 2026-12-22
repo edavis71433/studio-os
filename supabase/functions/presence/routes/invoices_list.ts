@@ -6,6 +6,7 @@
 // recorded by hand is its own paid row (payment_for = the invoice it paid toward): the page shows
 // it under that invoice and counts it as money in. The page works out its totals and month
 // picker from these rows on its own day. Up to INVOICES_MAX; past that, `partial` says so.
+import { studioTaxRate } from '../lib/tax_rate.ts';   // builder item 839
 import { json } from '../../_shared/http.ts';
 import { svc, svcPages } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -13,6 +14,8 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { moneyState, invoiceNotSent, partsCentsById } from '../lib/money_state.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
+import { studioZone } from '../lib/studio_clock.ts';
+import { todayIn } from '../lib/special_dates.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 /** Sales item 170: a customer's name printed twice when the business and the person were the
@@ -29,19 +32,25 @@ export async function handleSalesInvoicesList(req: Request, site: SiteRow, cors:
   const [book, repeating] = await Promise.all([readInvoiceBook(site, today), readRepeating(site).catch(() => null)]);
   if (!book) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now.' }, 502, cors);
   // builder item 811: the bills that repeat (null when they couldn't be read: the page says so)
-  return json({ data: { items: book.items, today, partial: book.partial, repeating } }, 200, cors);
+  // builder item 839: the Change dialog's tick (none when no rate is set; `tax_unread` when it couldn't be read, so the dialog says so)
+  const tax = await studioTaxRate(site.id);
+  return json({ data: { items: book.items, today, partial: book.partial, repeating, ...(tax.ok ? tax.rate ? { tax_rate: tax.rate } : {} : { tax_unread: true }) } }, 200, cors);
 }
 
 /** Builder item 811 (the Dec 15 whole-app review): the money that repeats on the studio's deals, each recurring
  *  invoice and each retainer, so Invoices shows every bill in one place. Each is started, changed and stopped on
  *  its deal; Invoices lists them and links there. Ended ones are left out. null when a read fails. */
 export async function readRepeating(site: SiteRow): Promise<any[] | null> {
+  const zoneQ = studioZone(site.id).catch(() => '');
   const [rec, ret] = await Promise.all([
-    svcPages(`presence_recurring_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=in.(active,paused)&select=id,deal_id,title,amount_cents,every,next_on,status`, 'created_at'),
+    svcPages(`presence_recurring_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=in.(active,paused)&select=id,deal_id,title,amount_cents,every,next_on,status,taxed`, 'created_at'),
     svcPages(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&retainer=not.is.null&select=id,title,contact_id,converted_client_id,retainer`, 'created_at'),
   ]);
   if (!rec || !ret) return null;
   const live = ret.rows.filter((d: any) => d && d.retainer && typeof d.retainer === 'object' && ['pending', 'active', 'past_due'].includes(String(d.retainer.status || '')));
+  // builder item 735: a retainer's next charge is a moment, told as the studio's own day (its text is London's: a day late for one set up after 4 PM in Burbank)
+  const zone = await zoneQ;
+  for (const d of live) if (d.retainer.current_period_end) d.retainer = { ...d.retainer, current_period_end: todayIn(String(d.retainer.current_period_end), zone) };
   const dealIds = [...new Set(rec.rows.map((r: any) => String(r.deal_id || '')).filter((x: string) => UUID_RE.test(x)))].filter((id) => !live.some((d: any) => d.id === id));
   const chunk = (list: string[]) => { const out: string[][] = []; for (let i = 0; i < list.length; i += 100) out.push(list.slice(i, i + 100)); return out; };
   const more = (await Promise.all(chunk(dealIds).map((c) => svc(`presence_deals?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,title,contact_id,converted_client_id`).then(rows).catch(() => [] as any[])))).flat();
@@ -60,7 +69,7 @@ export async function readRepeating(site: SiteRow): Promise<any[] | null> {
   };
   const every = (v: unknown) => (v === 'year' ? 'year' : v === 'quarter' ? 'quarter' : 'month');
   return [
-    ...rec.rows.map((r: any) => ({ kind: 'recurring', id: String(r.id), deal_id: r.deal_id || null, title: String(r.title || 'Recurring invoice'), amount_cents: Number(r.amount_cents) || 0, every: every(r.every), status: String(r.status || 'active'), next_on: r.status === 'active' ? (r.next_on || null) : null, ...who(String(r.deal_id || '')) })),
+    ...rec.rows.map((r: any) => ({ kind: 'recurring', id: String(r.id), deal_id: r.deal_id || null, title: String(r.title || 'Recurring invoice'), amount_cents: Number(r.amount_cents) || 0, ...(r.taxed === true ? { taxed: true } : {}), every: every(r.every), status: String(r.status || 'active'), next_on: r.status === 'active' ? (r.next_on || null) : null, ...who(String(r.deal_id || '')) })),
     ...live.map((d: any) => ({ kind: 'retainer', id: String(d.id), deal_id: String(d.id), title: String(d.title || 'Retainer'), amount_cents: Number(d.retainer.amount_cents) || 0, every: d.retainer.interval === 'year' ? 'year' : 'month', status: String(d.retainer.status), next_on: d.retainer.status === 'active' ? (String(d.retainer.current_period_end || '').slice(0, 10) || null) : null, ...who(String(d.id)) })),
   ];
 }
