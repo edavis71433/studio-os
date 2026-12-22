@@ -433,6 +433,12 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 .dds-dlg.danger .dlg-row .ask-ok{background:var(--dds-bad);color:var(--dds-card)}
 .dds-dlg .dlg-row button:focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
 @media (max-width:480px){.dds-dlg .dlg-row button{flex:1 1 40%}}
+/* sales item 414: a button that named somebody pushed "Keep them" out of its box. In every box the row of
+   buttons wraps, a button with a name on it wraps its words, and a name with nowhere to break breaks */
+.dds-dlg,html.dds-app dialog{overflow-wrap:break-word}
+html.dds-app dialog :is(.row2,.same-m,.nd-same-m,.dupe-match,.sheet-foot){flex-wrap:wrap}
+.dds-dlg .dlg-row button,html.dds-app dialog :is(.row2,.same-m,.nd-same-m,.dupe-match,.sheet-foot) > .btn{max-width:100%;white-space:normal}
+html.dds-app dialog :is(.same-m,.nd-same-m,.dupe-match) > div{min-width:0}
 
 /* ── The sign-in has run out (shell-kit.js): once, under the top bar, with the way back ── */
 #dds-signin-again{position:fixed;top:var(--dds-shell-h,54px);left:0;right:0;z-index:2147483003;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;

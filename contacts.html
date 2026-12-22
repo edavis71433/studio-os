@@ -1358,7 +1358,7 @@ async function askDelete(id){
   let h=`<h3>Remove ${esc(b.name||who)}?</h3>`;
   if(items.length)h+=`<ul class="delfacts">${items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`;
   h+=`<p class="note">${esc(b.message||'')}</p>`;
-  h+=`<div class="row2"><button type="button" class="btn ghost" id="del-cancel">Keep them</button><button type="button" class="btn" id="del-go" style="background:var(--bad);border-color:var(--bad);color:#fff">Remove ${esc(b.name||who)}</button></div>`;
+  h+=`<div class="row2"><button type="button" class="btn ghost" id="del-cancel">Keep them</button><button type="button" class="btn" id="del-go" style="background:var(--bad);border-color:var(--bad);color:#fff">Remove them</button></div>`;
   $('delBody').innerHTML=h;
   if(!$('delDlg').open)$('delDlg').showModal();
   $('del-cancel').onclick=()=>$('delDlg').close();
