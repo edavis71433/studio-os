@@ -14,7 +14,9 @@ const COACH = await import('../../supabase/functions/presence/routes/coach.ts');
 let pass = 0, fail = 0; const failed = [];
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, note); } };
 const site = { id: SITE, client_id: CLIENT, status: 'live', edition: 'presence', last_published_at: '2026-12-21T17:00:00Z' };
-const snap = (id, verification) => ({ id, site_id: SITE, content: { identity: { business_name: 'Fern Hill Gardens' }, settings: { ...(verification ? { verification } : {}) } }, created_at: '2026-12-21T16:59:00Z' });
+// a kept version as the journey's read answers it: only the codes' part, `v` (select=v:content->settings->verification),
+// null when the version has none; the pretend database gives back the row as it is seeded
+const snap = (id, verification) => ({ id, site_id: SITE, v: verification || null, created_at: '2026-12-21T16:59:00Z' });
 const world = ({ codes = {}, publishes = [], snapshots = [] }) => { db.madeUp = []; db.reset({
   presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', edition: 'presence', created_at: '2026-10-01T00:00:00Z' }],
   presence_publishes: publishes, presence_snapshots: snapshots,
@@ -40,6 +42,8 @@ ok('A4: …the same words', /^Not listed on search yet\./.test(s?.note || '') &&
 world({ codes: { google_site_verification: 'google-code-827' }, publishes: [pub(uuid('6'), SNAP_OLD, '2026-12-20T10:00:00Z'), pub(uuid('7'), SNAP_NEW, '2026-12-21T17:00:00Z')], snapshots: [snap(SNAP_OLD, null), snap(SNAP_NEW, { google: 'google-code-827' })] });
 s = await step();
 ok('A5: once the live version carries the code, it ticks', s?.achieved === true, JSON.stringify(s));
+const asked = db.reads('presence_snapshots').map((c) => c.url);
+ok('A5b: …reading only the codes’ part of the live version, never the whole of it', asked.length === 1 && asked[0].includes('select=v:content->settings->verification') && !/select=content(&|$)/.test(asked[0]), JSON.stringify(asked));
 ok('A6: …dated by the publish that put it live', s?.at === '2026-12-21T17:00:00Z', s?.at);
 
 // a Bing code, live
@@ -52,6 +56,7 @@ world({ publishes: [pub(uuid('7'), SNAP_NEW, '2026-12-21T17:00:00Z')], snapshots
 s = await step();
 ok('A8: no code: not ticked, and it says what the Google page says', s?.achieved === false && /^Not listed on search yet\./.test(s?.note || '') && !/next publish/.test(s?.note || ''), JSON.stringify(s));
 ok('A9: no read named a column its table doesn’t have', db.madeUp.length === 0, db.madeUp.join(' | '));
+ok('A10: with no code typed, the live version isn’t read at all', db.reads('presence_snapshots').length === 0, JSON.stringify(db.reads('presence_snapshots')));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { console.log('Failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

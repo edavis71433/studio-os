@@ -101,12 +101,13 @@ export async function handleCoachJourney(site: SiteRow, cors: Record<string, str
   const code = arr(codes)[0] || {};
   const saved = !!(String(code.google_site_verification || '').trim() || String(code.bing_site_verification || '').trim());
   // builder item 827 (live check, Dec 21): "Findable on search" ticked as a code was typed, before any publish. It ticks
-  // when the version live on the site carries a code (read only when one is typed, and there is a live version)
+  // when the version live on the site carries a code (read only when one is typed, and there is a live version; only
+  // the codes' part of it, as routes/sales.ts reads a proposal page's price)
   const live = arr(lastLive)[0];
   let onLive = false;
   if (saved && live?.snapshot_id) {
-    const snap = arr(await svc(`presence_snapshots?id=eq.${live.snapshot_id}&site_id=eq.${site.id}&select=content&limit=1`).catch(() => ({ json: [] })))[0];
-    const v = snap?.content?.settings?.verification || {};
+    const snap = arr(await svc(`presence_snapshots?id=eq.${live.snapshot_id}&site_id=eq.${site.id}&select=v:content->settings->verification&limit=1`).catch(() => ({ json: [] })))[0];
+    const v = snap?.v && typeof snap.v === 'object' ? snap.v : {};
     onLive = !!(String(v.google || '').trim() || String(v.bing || '').trim());
   }
   const e = arr(ent)[0] || {};
