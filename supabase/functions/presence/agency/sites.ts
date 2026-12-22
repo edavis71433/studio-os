@@ -1209,6 +1209,9 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (hasOwner(client)) return json({ error: 'has_owner', message: 'This site already has an owner.' }, 409, cors);
     const own = await deps.ownSite();
     if (!own) return json({ error: 'no_studio_site', message: 'Invitations go out from your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
+    // builder item 868: someone in Recently deleted comes back first, whole. When that can't be done nothing is made and nobody is emailed
+    const back = await (await import('../lib/deleted_customer.ts')).bringBackDeleted(own.id, client.id, siteId).catch(() => 'failed' as const);
+    if (back === 'failed') return json({ error: 'write_failed', message: 'We couldn’t get their project ready just now, so nothing was sent. Please try again in a moment.' }, 502, cors);
     const login = await attachOwnerLogin(client.id, email, person || String(client.name || ''));
     if (!login.ok) return inviteRefused(login.error, cors);
     const label = String(client.name || '').trim() || 'New customer';
@@ -1221,7 +1224,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const invited = await sendCustomerInvite(own.id, email, true).catch(() => false);
     // builder item 192: the page to share when the email didn't go out (it shows this studio's name)
     const portal_url = `${appBase()}/portal.html?studio=${own.id}`;
-    return json({ data: { site_id: siteId, email, invited, portal_url } }, 200, cors);
+    return json({ data: { site_id: siteId, email, invited, portal_url, ...(back ? { restored: back.name, people_note: back.people_note } : {}) } }, 200, cors);
   }
 
   // ── Move to trash (item 154): the site goes offline (the short "temporarily

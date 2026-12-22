@@ -33,6 +33,7 @@
     '#custDlg .done{text-align:center;padding:var(--dds-s2,8px) 0 var(--dds-s1,4px)}',
     '#custDlg .same-m{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e3e0d8)}',   // sales item 190
     '#custDlg .same-m .btn{min-height:44px}',
+    '@media (max-width:640px){#cust-same .three{flex-direction:column-reverse}#cust-same .three .btn{width:100%;min-height:48px}}',   // builder item 868: three answers, one under the other on a phone
     '#custDlg .done .tick{width:48px;height:48px;border-radius:50%;background:var(--dds-good-soft,#e7f1ea);color:var(--dds-good,#33664b);display:flex;align-items:center;justify-content:center;font-size:22px;margin:0 auto var(--dds-s3,12px)}',
     '#custDlg .done p{color:var(--dds-soft,#6b6478);font-size:14px;margin:6px 0 0}',
     '#custDlg .cu-lead{font-size:13.5px;color:var(--dds-soft,#6b6478);margin:0 0 var(--dds-s2,8px);line-height:1.5}',
@@ -161,7 +162,7 @@
     inviteTick('cu', !!contactOf($('cu-email').value).email);
     var h3 = document.querySelector('#cust-fields h3'); if (h3) h3.textContent = OPEN.title || 'Add a customer';
     $('cust-fields').style.display = ''; $('cust-done').style.display = 'none'; $('cust-done').innerHTML = '';
-    $('cust-same').style.display = 'none'; $('cust-same').innerHTML = ''; SAME_OK = false;
+    $('cust-same').style.display = 'none'; $('cust-same').innerHTML = ''; SAME_OK = false; BACK = null; AS_NEW = false;
     var sb = $('cu-submit'); if (sb) { sb.disabled = false; sb.textContent = 'Save customer'; }
     // Name is the box's first field, so showModal already focuses it; the late nudge never
     // pulls focus back from a field someone has moved to (item 199's focus race)
@@ -202,7 +203,10 @@
     if (ticks.inv && !email) { toastWith(O, 'Type their email, or untick Invite them to their portal.', true); $('cu-email').focus(); btn.disabled = false; btn.textContent = 'Save customer'; return; }
     var body = { mode: 'connect', save: true, name: name || undefined, business_name: business_name || undefined, email: email || undefined, phone: phone || undefined };
     if (OPEN.enquiry && OPEN.enquiry.id) body.source_submission_id = OPEN.enquiry.id;   // builder item 808: the enquiry it came from leaves the queue
+    if (AS_NEW) { body.new_anyway = true; AS_NEW = false; }
     return Promise.resolve().then(function () { return O.request('POST', '/sales/customers', body); }).then(function (r) {
+      var gone = r && r.status === 409 && r.body && r.body.error === 'recently_deleted' && r.body.customer;   // builder item 868
+      if (gone) { btn.disabled = false; btn.textContent = 'Save customer'; showDeleted(gone); return 'stop'; }
       if (!r || !r.ok) {
         failed(r && r.status === 403 ? 'Customers are part of your plan’s business tools — an upgrade adds them.' : (r && r.body && r.body.message) || '');
         return 'stop';
@@ -293,14 +297,52 @@
     $('cu-same-add').focus();
   }
 
+  // builder item 868: they are in Recently deleted. The server changed nothing and said who, so this asks: bring
+  // them back whole, as Restore does, and the same Save goes on; or, for somebody who never had a sign-in, save
+  // a new customer and leave the deleted one where it is. (It brought them back by itself, and said "nothing new was made".)
+  var BACK = null, AS_NEW = false;
+  function showDeleted(k) {
+    var box = $('cust-same'), who = String(k.name || '').trim() || 'This customer', day = k.deleted_at && window.ddsDate ? window.ddsDate.short(k.deleted_at) : '';
+    box.innerHTML = '<h3 style="margin:0 0 6px">' + esc(who) + ' is in Recently deleted</h3><p class="opt" style="margin:0 0 10px">' + (day ? 'They were deleted on ' + esc(day) + '. ' : '')
+      + 'Bring them back, and their project and their people come back too' + (k.website ? ', and their website comes out of the Trash' : '') + '.' + (k.can_add ? ' Or save a new customer, and the deleted one stays where it is.' : '') + '</p>'
+      + '<div class="row2' + (k.can_add ? ' three' : '') + '"><button type="button" class="btn ghost" id="cu-same-back">Go back</button>' + (k.can_add ? '<button type="button" class="btn ghost" id="cu-same-new">Save as new</button>' : '') + '<button type="button" class="btn" id="cu-same-add">Bring them back</button></div>';
+    $('cust-fields').style.display = 'none'; box.style.display = '';
+    var fields = function () { box.style.display = 'none'; box.innerHTML = ''; $('cust-fields').style.display = ''; };
+    var save = function () { fields(); SAME_OK = true; $('custForm').requestSubmit(); };
+    $('cu-same-back').onclick = function () { fields(); $('cu-email').focus(); };
+    if (k.can_add) $('cu-same-new').onclick = function () { AS_NEW = true; save(); };
+    $('cu-same-add').onclick = function () {
+      var b = $('cu-same-add'), opening = OPEN, busy = function (on) { [].forEach.call(box.querySelectorAll('button'), function (x) { x.disabled = on; }); b.textContent = on ? 'Bringing them back…' : 'Bring them back'; };
+      var no = function (m) { toastWith(O, m || 'They didn’t come back just now. Please try again.', true); busy(false); };
+      busy(true);
+      window.ddsCustomerDelete.restore(O, k.client_id).then(function (r) {
+        if (!r || !(r.ok || r.status === 404)) { no(r && r.body && r.body.message); return; }   // 404: somebody brought them back already
+        if (OPEN !== opening || !$('custDlg').open) {   // the box was closed meanwhile: they are back all the same, and nothing else is saved
+          toastWith(O, who + ' is back on Customers.');
+          if (O.done) Promise.resolve().then(function () { return O.done(); }).catch(function () { /* the list catches up on its next load */ });
+          return;
+        }
+        BACK = Object.assign({ client_id: k.client_id, name: who }, r.ok && r.body && r.body.data);
+        save();
+      }, function () { no(''); });
+    };
+    $('cu-same-add').focus();
+  }
+
   function showDone(d, name, business_name, email, done) {
     done = done || {};
+    var back = BACK && d.client_id === BACK.client_id ? BACK : null; BACK = null;
     var who = esc(business_name || name || email);
     var heading, line, openBtn = '';
     if (d.requested) {
       // final pass S1: an account that isn't yours yet is asked, never taken
       heading = 'Request sent';
       line = who + ' already has a Studio OS account, so they need to say yes first. They’ll see your request the next time they sign in.';
+    } else if (back) {
+      // builder item 868: what came back with them, and what couldn't
+      heading = esc(back.name) + ' is back';
+      line = 'They’re on your Customers list again, with their project and their people.' + (back.site ? ' ' + esc(back.site.restored ? 'Their website is back on Sites.' : back.site.message || 'Their website is still in the Trash on Sites.') : '')
+        + (back.people_note ? ' ' + esc(back.people_note) : '') + (done.invited === true || done.web ? '' : ' Nobody was emailed.');
     } else if (d.connected && d.name) {
       // sales item 268: the email is another customer's, so say whose, and name the record Open opens
       heading = 'This email belongs to ' + esc(d.name);

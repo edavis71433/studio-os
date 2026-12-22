@@ -631,7 +631,7 @@
           go.addEventListener('click', function () {
             if (run.running || run.stop) return;
             run.running = true; go.disabled = true; file.disabled = true; closer.textContent = 'Stop';   // no second file under a running one
-            var counts = { added: 0, updated: 0, existed: 0, skipped: 0, failed: 0 }, done = 0, i = 0, ctx = { onExisting: how.onExisting || 'skip', importId: null, fileName: how.fileName || '' };
+            var counts = { added: 0, updated: 0, existed: 0, skipped: 0, deleted: 0, failed: 0 }, done = 0, i = 0, ctx = { onExisting: how.onExisting || 'skip', importId: null, fileName: how.fileName || '' };
             function finish(stopped) {
               run.running = false;
               if (host.__ddsImport === run) { host.__ddsImport = null; host.innerHTML = ''; }

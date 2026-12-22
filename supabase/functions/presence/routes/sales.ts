@@ -4646,16 +4646,14 @@ export async function inviteParts(studioSiteId: string, studioName: string): Pro
  *  empty project. Returns which happened (bridged / already owned elsewhere). */
 export async function bridgeCustomerToStudio(opts: {
   agencySiteId: string; clientId: string; customerSiteId: string | null; label: string;
-}): Promise<{ bridged: boolean; projectId: string | null; ownedElsewhere: boolean; restored?: string }> {
+}): Promise<{ bridged: boolean; projectId: string | null; ownedElsewhere: boolean; restored?: { name: string; people_left: number; people_note: string } }> {
   const { agencySiteId, clientId, customerSiteId, label } = opts;
+  // builder item 868: someone in Recently deleted comes back whole first, and their link is live before it is looked for, so two presses never make two projects
+  const restored = await (await import('../lib/deleted_customer.ts')).bringBackDeleted(agencySiteId, clientId, customerSiteId);
   const links = await linksForCustomer(clientId);
   const mine = links.find((l) => l.agency_site_id === agencySiteId);
-  if (mine) return { bridged: true, projectId: mine.project_id, ownedElsewhere: false };   // reuse — no duplicate project
+  if (mine) return { bridged: true, projectId: mine.project_id, ownedElsewhere: false, ...(restored ? { restored } : {}) };   // reuse — no duplicate project
   if (links.length) return { bridged: false, projectId: null, ownedElsewhere: true };       // linked to a DIFFERENT agency already
-  // builder item 868: someone in Recently deleted comes back whole, with the project they had (`restored`: their name)
-  const restored = await (await import('../lib/deleted_customer.ts')).bringBackDeleted(agencySiteId, clientId, customerSiteId);
-  const theirs = restored ? (await linksForCustomer(clientId)).find((l) => l.agency_site_id === agencySiteId) : null;
-  if (restored && theirs) return { bridged: true, projectId: theirs.project_id, ownedElsewhere: false, restored };
   const ins = await svc('presence_projects', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: agencySiteId, client_id: clientId, name: String(label || 'New project').slice(0, 200), description: '', status: 'active', client_visible: true }) });
   const project = rows(ins)[0];
@@ -4747,6 +4745,9 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
   // and emailed a sign-in link with nothing ticked. Only a request that says 'provision' (+ New site's Duplicate,
   // sites.html) sets them up; 'connect' alone is the Customers CSV import's.
   const mode = b.mode === 'provision' ? 'provision' : b.mode === 'connect' && b.save !== true ? 'connect' : 'save';
+  // builder item 868: someone in Recently deleted is asked about, never brought back by a spreadsheet's row (routes/customers.ts)
+  const away = (email ? validEmail(email) : mode === 'save' && phone && name) ? await (await import('./customers.ts')).inRecentlyDeleted(site.id, { email, phone, anyway: b.new_anyway === true }, cors) : null;
+  if (away) return away;
   // sales item 150: a customer can be saved with a name and a phone and no email (a plumber who
   // gave a mobile number). Setting them up now (provision) still needs the address their sign-in
   // link goes to. The refusal no longer talks about an invitation that is not sent.
@@ -4770,7 +4771,7 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
     if (existing) {
       // Already this studio's customer → (re)connect: idempotent, nothing taken.
       const clientId = existing.id;
-      await (await import('../lib/deleted_customer.ts')).bringBackDeleted(site.id, clientId);   // builder item 868: someone in Recently deleted comes back first, so the contact found below is the one they had
+      await (await import('../lib/deleted_customer.ts')).bringBackDeleted(site.id, clientId);   // builder item 868: deleted over 30 days ago and not let go yet: back first, so the contact found below is the one they had
       const customerSite = rows(await svc(`presence_sites?client_id=eq.${clientId}&select=id&limit=1`))[0];
       const managed = await linkAgencyPortfolio(principal, customerSite?.id, email);
       const ct = await ensureConnectContact(site.id, email, name);   // record them in the CRM

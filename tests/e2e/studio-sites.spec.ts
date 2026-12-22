@@ -245,6 +245,18 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(dlg).toBeHidden();
   });
 
+  // builder item 868: the invite brings a customer in Recently deleted back whole, and says so
+  test('Invite the owner, somebody who was in Recently deleted: it says they are back', async ({ page }) => {
+    const note = 'One of their people is still in Recently deleted, because somebody else in Contacts has that email now.';
+    await openSites(page, [JUNIPER], { invite: { data: { site_id: 's4', email: 'june@juniper.example', invited: true, portal_url: '', restored: 'Juniper Floral', people_note: note } } });
+    await page.locator('.scard[data-site="s4"]').getByRole('button', { name: 'Invite the owner' }).click();
+    const dlg = page.locator('#invDlg');
+    await dlg.locator('#inv-email').fill('june@juniper.example');
+    await dlg.locator('#inv-submit').click();
+    await expect(dlg.locator('#inv-done')).toContainText(`Juniper Floral was in Recently deleted, and is back on Customers with their project. ${note}`);
+    await expect(dlg.locator('#inv-done')).not.toContainText('is now one of your customers');
+  });
+
   test('Invite the owner, refused: the reason is said and the box stays open to fix it', async ({ page }) => {
     await openSites(page, [JUNIPER], { inviteStatus: 409, invite: { error: 'account_exists', message: 'That email already has a Studio OS account, so it can’t be a new owner here. Use another address for this business.' } });
     await page.locator('.scard[data-site="s4"]').getByRole('button', { name: 'Invite the owner' }).click();

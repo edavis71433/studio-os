@@ -57,4 +57,14 @@ test.describe('item 595 — See a client’s portal, per customer', () => {
     await expect(page.locator('.dds-toast').last()).toContainText('Review & Test Shop is back from Recently deleted, and linked. Their portal is ready to see.');
     await expect(page.locator('#pick').getByRole('link', { name: 'See Review Test Shop’s portal' })).toBeVisible();
   });
+  test('…and when one of their people couldn’t come back, linking says that too', async ({ page }) => {
+    const note = 'One of their people is still in Recently deleted, because somebody else in Contacts has that email now.';
+    await installApp(page, { api: { '/portal/context': CTX_STUDIO, '/agency/portal/asks': { data: { asks: [], more: false } } } });
+    await page.route('**/functions/v1/presence/agency/portal/overview', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OVERVIEW(false)) }));
+    await page.route(`**/functions/v1/presence/agency/portal/sites/${S2}/link`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { site_id: S2, linked: true, project_id: 'p1', restored: true, name: 'Review & Test Shop', people_left: 1, people_note: note } }) }));
+    await page.goto('/client-portal.html');
+    await page.getByRole('button', { name: 'See a client’s portal' }).click();
+    await page.locator('#pick').getByRole('button', { name: 'Link Review Test Shop to a customer' }).click();
+    await expect(page.locator('.dds-toast').last()).toContainText(`Review & Test Shop is back from Recently deleted, and linked. Their portal is ready to see. ${note}`);
+  });
 });

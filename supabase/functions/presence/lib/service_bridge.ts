@@ -33,8 +33,6 @@ export async function ensureBridge(agencySiteId: string, projectId: string, cust
     // with no site in hand leaves the stored one alone instead of writing a null over it
     body: JSON.stringify({ agency_site_id: agencySiteId, project_id: projectId, customer_client_id: customerClientId, ...(customerSiteId ? { customer_site_id: customerSiteId } : {}), deal_id: dealId, status: 'active' }),
   });
-  // builder item 868: a project (a won deal's, + New project) for someone in Recently deleted brings back the rest of them
-  if (r.ok) await (await import('./deleted_customer.ts')).bringBackDeleted(agencySiteId, customerClientId, customerSiteId).catch(() => null);
   return r.ok;
 }
 
@@ -62,6 +60,8 @@ export async function ensureProjectForDeal(opts: {
   agencySiteId: string; deal: DealForHandoff; clientId: string | null; customerSiteId: string | null; actor: string; actorKind: string;
 }): Promise<{ ok: boolean; project: any | null; idempotent: boolean; conflict?: boolean }> {
   const { agencySiteId, deal, clientId, customerSiteId, actor, actorKind } = opts;
+  // builder item 868: someone in Recently deleted comes back first, with the project they had. When that can't be done, nothing is made
+  if (clientId && !(await (await import('./deleted_customer.ts')).bringBackDeleted(agencySiteId, clientId, customerSiteId).then(() => true, () => false))) return { ok: false, project: null, idempotent: false };
 
   // already handed off → return the existing project (+ ensure the bridge)
   if (deal.created_project_id) {

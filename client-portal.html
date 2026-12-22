@@ -191,7 +191,7 @@ function render(){
     const r=await api('/agency/portal/sites/'+encodeURIComponent(id)+'/link','POST',{});
     if(!r.ok){b.disabled=false;toast((r.body&&r.body.message)||'That didn’t link just now. Try again in a moment.',true);return;}
     const back=r.body&&r.body.data&&r.body.data.restored;   // builder item 868: they were in Recently deleted, and this brought them back
-    toast(back?`${r.body.data.name||(c?c.name:'It')} is back from Recently deleted, and linked. Their portal is ready to see.`:`${c?c.name:'It'} is linked. Their portal is ready to see.`);
+    toast(back?`${r.body.data.name||(c?c.name:'It')} is back from Recently deleted, and linked. Their portal is ready to see.${r.body.data.people_note?' '+r.body.data.people_note:''}`:`${c?c.name:'It'} is linked. Their portal is ready to see.`);
     if(pick.close)pick.close();
     await load();const p2=$('pick');if(p2){if(p2.showModal)p2.showModal();else p2.setAttribute('open','');}
   }));

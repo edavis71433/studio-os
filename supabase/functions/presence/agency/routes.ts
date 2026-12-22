@@ -542,7 +542,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (!b || b.ownedElsewhere) return json({ error: b?.ownedElsewhere ? 'owned_elsewhere' : 'link_failed', message: b?.ownedElsewhere ? 'This business is already another studio’s customer, so it can’t be linked here.' : 'We couldn’t link it just now. Try again in a moment.' }, b?.ownedElsewhere ? 409 : 502, cors);
       forgetAgencyReads(member.agency_id);
       // builder item 868: a customer who was in Recently deleted came back with this; the page says so, by name
-      return json({ data: { site_id: siteId, linked: true, project_id: b.projectId, ...(b.restored ? { restored: true, name: b.restored } : {}) } }, 200, cors);
+      return json({ data: { site_id: siteId, linked: true, project_id: b.projectId, ...(b.restored ? { restored: true, ...b.restored } : {}) } }, 200, cors);
     }
     const sm = route.match(/^\/agency\/portal\/clients\/([^/]+)\/sign-in-link$/);
     if (sm && method === 'POST') {

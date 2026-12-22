@@ -465,7 +465,7 @@ function importCustomers(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
   k.importPanel(z,{back:'#importCsv',
     title:'Import customers from a spreadsheet',
-    help:'One row per customer with their email; a name and business name help. Nobody is emailed and no account is made: anyone who already has a Studio OS account gets a request to accept you the next time they sign in, and the rest are saved to your contacts. To make one a customer, use Add a customer with their email.',
+    help:'One row per customer with their email; a name and business name help. Nobody is emailed and no account is made: anyone who already has a Studio OS account gets a request to accept you the next time they sign in, and the rest are saved to your contacts. Anyone in Recently deleted stays there. To make one a customer, use Add a customer with their email.',
     noun:'customer',
     // item 97: "Business Phone" or "Business Street" is never the business's name, and "first"/"last"
     // are names only beside "name" ("Last activity" was glued onto names) — the Contacts rules
@@ -473,8 +473,8 @@ function importCustomers(){
     ready:(keys)=>keys.includes('email')?'':'We couldn’t find an email column. Check the first row has a header like “Email”.',
     toItem:(o)=>{const email=String(o.email||'').toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return null;return{email,name:o.name||[o.first,o.last].filter(Boolean).join(' '),business_name:o.business||''};},
     label:(it)=>it.business_name||it.name||it.email,
-    send:async(it)=>{const r=await api('/sales/customers','POST',{mode:'connect',email:it.email,name:it.name,business_name:it.business_name});if(!r.ok)return'failed';const d=(r.body&&r.body.data)||{};return d.requested?'skipped':d.connected?'added':d.pending?'existed':'added';},
-    summary:(c)=>`${c.added} already yours · ${c.existed} saved to your contacts${c.skipped?` · ${c.skipped} asked to accept you`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}.`,
+    send:async(it)=>{const r=await api('/sales/customers','POST',{mode:'connect',email:it.email,name:it.name,business_name:it.business_name});if(!r.ok)return r.body&&r.body.error==='recently_deleted'?'deleted':'failed';const d=(r.body&&r.body.data)||{};return d.requested?'skipped':d.connected?'added':d.pending?'existed':'added';},
+    summary:(c)=>`${c.added} already yours · ${c.existed} saved to your contacts${c.skipped?` · ${c.skipped} asked to accept you`:''}${c.deleted?` · ${c.deleted} in Recently deleted, left there`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}.`,
     done:()=>load(),
   });
 }

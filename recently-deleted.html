@@ -190,12 +190,15 @@ async function restore(btn){
   if(nx)nx.focus();
   // a customer whose website went with them: it comes back too, unless it couldn't (a full plan, gone from the Trash)
   const st=kind==='customer'&&r.ok&&r.body&&r.body.data&&r.body.data.site;
+  const note=(kind==='customer'&&r.ok&&r.body&&r.body.data&&r.body.data.people_note)||'';   // builder item 868: a person of theirs who couldn't come back, and keeps a row of their own here
   // sales item 221: a deal's proposal, estimate or agreement that went with it goes back out with it
   const out=kind==='deal'&&r.ok&&r.body&&r.body.data&&r.body.data.put_back;
-  if(st&&st.restored===false)toast(`${row.name||row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  if(st&&st.restored===false)toast(`${row.name||row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}${note?' '+note:''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  else if(note)toast(`${row.name||row.title} is back in Customers${st&&st.restored?', with their website':''}. ${note}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else if(r.ok&&row.via==='merge')toast(`${row.title} is back in Contacts, on their own again${row.into?`, with what moved to ${row.into}`:''}.`,false,{label:'Open',onClick:()=>{location.href=row.open;}});   // sales item 271
   else if(r.ok)toast(`${row.name||row.title} is back in ${row.home}${kind==='customer'&&/ and their /.test(row.title)?', with their people':''}${st&&st.restored?', with their website':''}${out?', and what was out with the client is out again':''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else toast(`${row.title} was already back.`);
+  if(note){await load();const h=$('main').querySelector('h1');if(h)h.focus();}
 }
 async function load(){
   if(await inClientNow()){$('main').innerHTML=`<div class="center"><h2>Recently deleted lives at the studio level.</h2><p class="muted">You’re looking at one client. What you delete belongs to your studio.</p><p style="margin-top:16px"><a class="link" data-noscope href="/recently-deleted.html">Leave this client and open Recently deleted →</a></p></div>`;return;}
