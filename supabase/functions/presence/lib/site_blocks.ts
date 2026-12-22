@@ -2341,9 +2341,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           const v = b.file.variants || {};
           const href = b.file.original || v.w1600 || v.w800 || v.w400 || Object.values(v)[0];
           if (href) {
-            const name = b.label || b.file.alt || 'file';
+            const name = b.label || b.file.alt || 'file', says = /^download\b/i.test(name) ? name : 'Download ' + name;   // builder item 965: once
             const icon = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
-            html = `<section class="block wrap block-download">${b.title ? h2(b.title, '', 'title') : ''}<p class="dl-row"><a class="dl" href="${attr(href)}" download rel="noopener" aria-label="${attr('Download ' + name)}">${icon}<span>Download ${esc(name)}</span></a></p></section>`;
+            html = `<section class="block wrap block-download">${b.title ? h2(b.title, '', 'title') : ''}<p class="dl-row"><a class="dl" href="${attr(href)}" download rel="noopener" aria-label="${attr(says)}">${icon}<span>${esc(says)}</span></a></p></section>`;
           }
         }
         break;
@@ -2551,6 +2551,12 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .block-cta .cta-text{font-size:1.2rem;font-weight:700;margin:0}
 .team-card .team-photo{margin:-2px 0 10px}
 .team-card .team-photo img{width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:10px;display:block}
+/* builder item 965: a package and a team member wear the look each design gives its services (its .svc .nm, .pr and .ds).
+   Their sizes are here, in ems, so a section's own text size moves them with the words under them. */
+.price-tier .nm,.team-card .nm{font-size:1.1em;line-height:1.35}
+.price-tier .pr{font-size:1.4em;line-height:1.25;margin-top:4px;white-space:normal}
+.team-card .pr{font-size:.92em;font-weight:600;margin-top:2px;white-space:normal}
+.team-card .ds{font-size:.95em}
 .partners{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:26px;align-items:center}
 .partners li{margin:0}
 .partners img{height:44px;width:auto;max-width:150px;object-fit:contain;display:block}

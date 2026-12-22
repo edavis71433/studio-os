@@ -1,0 +1,71 @@
+// ── Shared sections that looked unfinished, in all eight designs (builder items 965 to 967, 959) ──
+//   deno run --allow-read --allow-env tests/presence/section_looks_965_test.mjs
+// The live check of Dec 22 found sections whose look each design had given to its services only.
+// This draws one page of them in every design with the real renderer, and reads what each word
+// gets as CSS settles it (style_cascade.mjs). What only a browser can say, whether a figure fits
+// on one line and whether the keyboard reaches a strip, is in tests/e2e/looks-and-dates-dec-22.spec.ts.
+import { renderSnapshot } from '../../supabase/functions/presence/lib/render.ts';
+import { composeBlocks } from '../../supabase/functions/presence/lib/serializer.ts';
+import { TEMPLATES, fixture } from './full_fixture.mjs';
+import { parseHtml, elementsIn, sheetsOf, cascade, contrastOf, hexOf, textOf } from './style_cascade.mjs';
+import { FILE_ID } from '../../scripts/thumbnails/samples.ts';
+
+const results = [];
+const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
+const ref = (id) => (id === FILE_ID ? { alt: 'Price list', variants: {}, original: '/files/price-list.pdf' } : { alt: 'A photo', variants: { w400: '/img/a-400.webp', w800: '/img/a-800.webp' }, width: 1600, height: 1200 });
+
+/** A design's home page with these sections on it: { all (its elements), css (what CSS gives them) }. */
+async function draw(slug, blocks, view = { width: 1280, height: 900 }) {
+  const page = fixture(slug), composed = composeBlocks(blocks, () => null, ref, { reviewsWall: REVIEWS });
+  page.content.settings = { ...(page.content.settings || {}), blocks: composed.blocks, blocks_src: composed.src };
+  const files = await renderSnapshot(page, { baseUrl: 'https://shop.example', formEndpoint: 'https://db.example/f' });
+  const doc = parseHtml(String(files['index.html'])), all = [...elementsIn(doc)];
+  return { all, css: cascade(doc, [...sheetsOf(all.find((e) => e.tag === 'head'), files), ...sheetsOf(all.find((e) => e.tag === 'body'), files)], view) };
+}
+const REVIEWS = { items: ['Tidy and fairly priced.', 'They explained everything.', 'Fixed in an hour.'].map((body, i) => ({ author: `Guest ${i + 1}`, rating: 5, body })), aggregate: { count: 128, average: 4.9 } };
+const inside = (el, cls) => { for (let e = el; e; e = e.parent) if (e.classes.has(cls)) return true; return false; };
+const pick = (page, box, cls) => page.all.find((e) => e.classes.has(cls) && inside(e.parent, box));
+/** The face of an element's words: what the design's own rules say, not what it inherits. */
+const face = (page, el) => ['font-family', 'font-weight', 'letter-spacing'].map((p) => page.css.computedRaw(el, p) ?? '').join(' | ');
+const colour = (page, el) => hexOf(page.css.colourOf(el));
+/** A size in ems of the words around it: em as written, rem against the design's own base. */
+const ems = (page, el) => { const v = page.css.computedRaw(el, 'font-size') ?? '1em', m = /^([\d.]+)(r?em)$/.exec(v.trim()); return m ? Number(m[1]) : NaN; };
+
+// ═══ 965: a package and a team member wear the look the design gives its services ═══
+const TIERS = [{ name: 'Standard', price_text: '$129', features: ['Everything in Basic', 'One repair'] }, { name: 'Complete', price_text: 'From $1,250 a year', features: ['A year of check-ups'] }];
+const TEAM = [{ name: 'Maya Torres', role: 'Owner', bio: 'Started the shop in 2009.' }, { name: 'Sam Lee', role: 'Lead technician' }];
+const FEATURES = [{ title: 'Fair prices', text: 'You approve the price first.' }];
+for (const slug of TEMPLATES) {
+  const page = await draw(slug, [{ type: 'features', title: 'Why us', items: FEATURES }, { type: 'pricing', title: 'Packages', tiers: TIERS }, { type: 'team', title: 'The team', members: TEAM }]);
+  const service = pick(page, 'svc', 'nm'), words = page.all.find((e) => e.tag === 'li' && inside(e, 'price-tier'));
+  for (const [what, box] of [['package', 'price-tier'], ['team member', 'team-card']]) {
+    const nm = pick(page, box, 'nm');
+    ok(`[${slug}] a ${what}’s name has the face and colour of a service’s name`, face(page, nm) === face(page, service) && colour(page, nm) === colour(page, service), `${face(page, nm)} ${colour(page, nm)} against ${face(page, service)} ${colour(page, service)}`);
+    ok(`[${slug}] and is larger than the words under it, in step with the section’s own text size`, ems(page, nm) > 1 && /em$/.test(page.css.computedRaw(nm, 'font-size')) && !/rem$/.test(page.css.computedRaw(nm, 'font-size')), page.css.computedRaw(nm, 'font-size') ?? 'nothing says');
+  }
+  const price = pick(page, 'price-tier', 'pr'), name = pick(page, 'price-tier', 'nm');
+  ok(`[${slug}] a package’s price is a step larger than its name, in a colour of its own`, ems(page, price) >= ems(page, name) * 1.2 && colour(page, price) !== colour(page, words), `${ems(page, price)}em against ${ems(page, name)}em, ${colour(page, price)} against ${colour(page, words)}`);
+  ok(`[${slug}] and a long one may take two lines`, !/nowrap/.test(page.css.computedRaw(price, 'white-space') ?? ''));
+  const role = pick(page, 'team-card', 'pr'), bio = pick(page, 'team-card', 'ds'), who = pick(page, 'team-card', 'nm');
+  ok(`[${slug}] a team member’s role is smaller than the name, in the price’s colour`, ems(page, role) < 1 && colour(page, role) === colour(page, price) && colour(page, role) !== colour(page, who), `${ems(page, role)}em ${colour(page, role)}`);
+  ok(`[${slug}] and the words about them are the quiet ones a service’s are`, colour(page, bio) === colour(page, pick(page, 'svc', 'ds')) && ems(page, bio) < 1);
+  for (const [what, el] of [['price', price], ['role', role], ['name', who]]) { const on = page.css.behind(el).colour, r = contrastOf(page.css.colourOf(el), on); ok(`[${slug}] the ${what} reads (4.5 to 1 or better)`, r >= 4.5, `${r.toFixed(2)} to 1`); }
+}
+// On a bold band every card gets a faint fill of its own; Editorial's are bare lines elsewhere, so their words met the fill's edge.
+for (const slug of TEMPLATES) for (const background of ['accent', 'dark']) {
+  const page = await draw(slug, [{ type: 'pricing', title: 'Packages', tiers: TIERS, look: { background } }]), card = page.all.find((e) => e.classes.has('price-tier'));
+  const side = page.css.computedRaw(card, 'padding-inline') ?? page.css.computedRaw(card, 'padding') ?? '', px = side.trim().split(/\s+/).map(parseFloat);
+  ok(`[${slug}] a package on the ${background} band keeps its words off the edge of its box`, (px[1] ?? px[0]) >= 16, side);
+}
+// ═══ 965: the Download button says the word once ═══
+{
+  const label = async (label) => { const page = await draw('business-classic', [{ type: 'download', title: 'Our price list', file_id: FILE_ID, label }]); const a = page.all.find((e) => e.classes.has('dl')); return [textOf(a).trim(), a.attrs['aria-label']]; };
+  for (const [typed, reads] of [['Download the price list', 'Download the price list'], ['download our menu', 'download our menu'], ['Care guide (PDF)', 'Download Care guide (PDF)'], ['', 'Download Price list']]) {
+    const [shown, said] = await label(typed);
+    ok(`a Download labelled “${typed}” reads “${reads}”, and is read out the same`, shown === reads && said === reads, `${shown} / ${said}`);
+  }
+}
+
+const bad = results.filter((r) => !r).length;
+console.log(`\n${results.length - bad}/${results.length} passed`);
+if (bad) Deno.exit(1);
