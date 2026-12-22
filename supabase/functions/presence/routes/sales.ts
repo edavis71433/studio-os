@@ -223,11 +223,11 @@ async function flowDocuments(siteId: string, dealId: string, linkedId?: string, 
  *  inside it) and saved as PDF via the browser. 90-day exp: an emailed copy is a
  *  keepable record, so it outlives the 30-day accept/sign links. Null when no
  *  signing secret is configured. */
-async function docLink(kind: DocKind, id: string, siteId: string): Promise<string | null> {
+async function docLink(kind: DocKind, id: string, siteId: string, emailed = true): Promise<string | null> {
   const secret = linkSecret();
   if (!secret) return null;
   // e: 1 = this copy went out in an email, so opening it is the client opening it (item 69)
-  const token = await signDocToken({ t: 'doc', k: kind, id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + 90 * 86400, e: 1 }, secret);
+  const token = await signDocToken({ t: 'doc', k: kind, id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + 90 * 86400, ...(emailed ? { e: 1 } : {}) }, secret);
   return docViewerUrl(token);
 }
 /** The same emailed-copy link, for the receipt a recorded payment sends (routes/invoice_payments.ts). */
@@ -4121,7 +4121,7 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   const pdfName = pdfFileName(tok.k, row);
   // sales item 172: an unpaid invoice's page can say "Paid another way? Tell us", posted under its own token
   const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null, saidPaidStops: (Number(row.said_paid_refused) || 0) >= 2 } : {};   // sales item 226
-  const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, ...said });
+  const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, pageUrl: docViewerUrl(token), ...said });
   const { deal_id: _deal, ...data } = row;
   if (asPdf) {
     return new Response(documentPdf(tok.k, data, brand, ctx), { status: 200, headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${pdfName}"`, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });

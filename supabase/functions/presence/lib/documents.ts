@@ -104,6 +104,7 @@ export interface DocContext {
   saidPaidUrl?: string | null;     // sales item 172: where the page posts "Paid another way? Tell us" (the invoice's own token)
   saidPaid?: { method?: string; on?: string; pauses?: unknown } | null;   // sales item 172: what the client already told us (226: pauses false after two Not received)
   saidPaidStops?: boolean;         // sales item 226: the studio twice found nothing, so telling us pauses nothing now
+  pageUrl?: string | null;         // sales item 412: this document's page online, which has every name in full when the PDF can't write one
 }
 /** Sales item 145 (Nov 22 2026 review): what a paid invoice's page and PDF say when money went
  *  back after it. The row stays `paid` and carries refunded_cents and dispute_status (APPLY-0233);

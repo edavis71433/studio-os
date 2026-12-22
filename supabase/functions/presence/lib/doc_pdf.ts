@@ -14,6 +14,8 @@ import {
 import { splitLineItems, computeProposalTotals, subtotalOf } from './sales_lifecycle.ts';
 import { agreementBlocks } from './agreement_layout.ts';   // sales item 88: the agreement as a document
 import { scheduleView } from './proposal_schedule.ts';   // sales item 106: paid in parts
+import { plainLetters } from '../../_shared/letters.ts';
+import { LEFT_OUT, canPrint, leftOutNote, losesAccent, markLetter } from '../../_shared/pdf_letters.ts';   // sales item 412
 
 const INK: Rgb = [0.106, 0.082, 0.145];
 const SOFT: Rgb = [0.42, 0.392, 0.471];
@@ -58,7 +60,7 @@ function head(pdf: PdfDoc, brand: DocBrand, o: { label: string; no?: string; tit
   const bandH = 96 + titleLines.length * 24 + (o.sub ? 16 : 0);
   pdf.rect(0, 792 - bandH, 612, bandH, t.band);
   // the mark and the name
-  const letter = (brand.name.trim().match(/[A-Za-z0-9]/) || [''])[0].toUpperCase();
+  const letter = markLetter(brand.name);
   if (letter) { pdf.rect(L, 742, 20, 20, t.mark); pdf.text(L + 10 - textWidth(letter, 'B', 11) / 2, 748, letter, { font: 'B', size: 11, color: WHITE }); }
   pdf.text(L + (letter ? 28 : 0), 747.5, brand.name, { font: 'B', size: 12.5, color: WHITE });
   pdf.textRight(R, 748, `${o.label}${o.no ? '  ' + o.no : ''}`.toUpperCase(), { font: 'B', size: 9, color: WHITE });
@@ -83,7 +85,8 @@ function boxes(f: Flow, cols: Array<{ title: string; lines: string[] }>): void {
   const live = cols.filter((c) => c.lines.length);
   if (!live.length) return;
   const gapX = 18, bw = (W - gapX * (live.length - 1)) / live.length, size = 9.5, lead = 13.5;
-  const wrapped = live.map((c) => c.lines.flatMap((l) => wrapText(l, 'R', size, bw)));
+  // a name and a business that both can't be written stand as one "(see note)", not two under each other
+  const wrapped = live.map((c) => c.lines.flatMap((l) => wrapText(l, 'R', size, bw)).filter((l, i, all) => l !== LEFT_OUT || all[i - 1] !== LEFT_OUT));
   const h = 18 + Math.max(...wrapped.map((w) => w.length)) * lead;
   f.need(h + 16);
   live.forEach((c, i) => {
@@ -156,8 +159,20 @@ function feet(pdf: PdfDoc, left: string, run?: { name: string; what: string; col
     });
   }
 }
+/** Sales item 412: once, at the end, when a name or words are in an alphabet the PDF can't write (or `also` has
+ *  something to say): where they are in full, and a link to that page. */
+function fullNames(f: Flow, where: string, url: string | null | undefined, color: Rgb, also = ''): void {
+  const say = f.pdf.leftOut ? leftOutNote(url || !where.startsWith('on the page online') ? where : '') : also;
+  if (!say) return;
+  const label = 'Open the page online', size = 9.5;
+  f.gap(8);
+  f.para(say, { size, color: INK });
+  if (!url || !say.includes('page online')) return;
+  f.para(label, { font: 'B', size, color });
+  f.pdf.link(L, f.y, textWidth(label, 'B', size), size * 1.45, url);
+}
 const fromLines = (ctx: DocContext | null | undefined, brand: DocBrand) => partyLines(ctx?.studio ? { ...ctx.studio, name: brand.name } : null);
-const forWhom = (ctx?: DocContext | null) => String(ctx?.billTo?.company || ctx?.billTo?.name || '').trim();
+const forWhom = (ctx?: DocContext | null) => { const who = String(ctx?.billTo?.company || ctx?.billTo?.name || '').trim(); return canPrint(who) ? who : ''; };   // a heading says "for" only when it can say who
 const brandOf = (b?: Partial<DocBrand> | null): DocBrand => ({ name: (b?.name || '').trim() || 'Studio OS', accent: b?.accent || '#5b3fa0', accentDark: b?.accentDark || '#3a2470' });
 
 // ── INVOICE / DEPOSIT REQUEST / RECEIPT ──────────────────────────────────────
@@ -208,6 +223,7 @@ export function invoicePdf(v: any, brandIn?: Partial<DocBrand> | null, ctx?: Doc
   f.para(paid ? 'Thank you. This is your receipt of payment.'
     : voided ? 'This request was voided and is no longer payable.'
     : `${no ? `Please quote ${no} with any payment by check or transfer. ` : ''}Keep this document for your records.`, { size: 9, color: SOFT });
+  fullNames(f, 'on the page online', ctx?.pageUrl, t.deep);
   feet(pdf, `${brand.name}${no ? ' · ' + label + ' ' + no : ''}`, { name: brand.name, what: `${label}${no ? ' ' + no : ''}`, color: t.band });
   return pdf.bytes();
 }
@@ -221,7 +237,7 @@ export function statementPdf(s: StatementIn, brandIn?: Partial<DocBrand> | null)
   const brand = brandOf(brandIn);
   const pdf = newPdf(`Statement — ${s.who}`);
   const t = tones(brand);
-  const f = head(pdf, brand, { label: `Statement for ${s.who}`, title: `${s.from.slice(5, 7)}/${s.from.slice(8, 10)}/${s.from.slice(0, 4)} to ${s.to.slice(5, 7)}/${s.to.slice(8, 10)}/${s.to.slice(0, 4)}`, sub: `Issued ${s.issued}`, figureLabel: 'Balance', figure: s.closing });
+  const f = head(pdf, brand, { label: canPrint(s.who) ? `Statement for ${s.who}` : 'Statement', title: `${s.from.slice(5, 7)}/${s.from.slice(8, 10)}/${s.from.slice(0, 4)} to ${s.to.slice(5, 7)}/${s.to.slice(8, 10)}/${s.to.slice(0, 4)}`, sub: `Issued ${s.issued}`, figureLabel: 'Balance', figure: s.closing });
   boxes(f, [{ title: 'From', lines: partyLines({ ...s.studio, name: brand.name }) }, { title: 'For', lines: partyLines(s.billTo) }, { title: 'Days', lines: [`Opening balance ${s.opening}`, `Closing balance ${s.closing}`, `${s.lines.length} line${s.lines.length === 1 ? '' : 's'}`] }]);
   // the table: Day · What · Owed · Paid · Balance
   const size = 9.5, lead = 13;
@@ -247,7 +263,8 @@ export function statementPdf(s: StatementIn, brandIn?: Partial<DocBrand> | null)
   f.gap(10);
   panel(f, [`Balance at the end of these days: ${s.closing}`], { bg: t.tint, bold: true });
   f.para('A statement, not an invoice: each invoice has its own pay link. Have a question about it? Reply to the email it came with.', { size: 9, color: SOFT });
-  feet(pdf, `${brand.name} · Statement for ${s.who}`, { name: brand.name, what: 'Statement', color: t.band });
+  fullNames(f, 'on each invoice’s page online', null, t.deep);
+  feet(pdf, `${brand.name} · Statement${canPrint(s.who) ? ` for ${s.who}` : ''}`, { name: brand.name, what: 'Statement', color: t.band });
   return pdf.bytes();
 }
 
@@ -278,6 +295,7 @@ function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: Do
   if (parts) { f.para('How you’ll pay', { font: 'B', size: 10 }); table(f, parts.map((r) => ({ label: `Part ${r.n} of ${r.of} · ${r.words}`, amount: money(r.amount_cents, currency) })), [], tn.tint, 'PART'); }
   if (p?.terms) { f.para('Good to know', { font: 'B', size: 10 }); f.para(p.terms, { size: 9.5, color: SOFT }); f.gap(6); }
   f.para(o.note, { size: 9, color: SOFT });
+  fullNames(f, 'on the page online', ctx?.pageUrl, tn.deep);
   feet(pdf, `${brand.name} · ${o.label}`, { name: brand.name, what: `${o.label} · ${title}`.slice(0, 70), color: tn.band });
   return pdf.bytes();
 }
@@ -326,7 +344,7 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
     const colW = (W - 24) / 2, top = f.y;
     cols.forEach((col, i) => {
       const x = L + i * (colW + 24);
-      pdf.text(x, top - 10, col.k.toUpperCase(), { font: 'B', size: 8, color: SOFT });
+      pdf.text(x, top - 10, (canPrint(col.k) ? col.k : i ? 'For the studio' : 'For the client').toUpperCase(), { font: 'B', size: 8, color: SOFT });
       pdf.text(x, top - 32, wrapText(col.name, 'B', 15, colW)[0] || '', { font: 'B', size: 15, color: accent });
       pdf.line(x, top - 38, x + colW, top - 38, INK, 0.75);
       pdf.text(x, top - 50, wrapText(col.who, 'R', 8.5, colW)[0] || '', { size: 8.5, color: SOFT });
@@ -352,6 +370,8 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
   } else {
     f.para('This copy is not an executed agreement until it is signed.', { size: 9, color: SOFT });
   }
+  fullNames(f, `on the page online${signed ? ', exactly as it was signed' : ''}`, ctx?.pageUrl, tn.deep,
+    signed && ctx?.pageUrl && [title, c?.body, c?.signer_name, c?.countersigned_name, brand.name].some(losesAccent) ? 'This PDF can’t show every accent, so some letters are plain here. The page online has it exactly as it was signed.' : '');
   feet(pdf, `${brand.name} · ${signed ? 'Signed agreement' : 'Agreement'}`, { name: brand.name, what: `${signed ? 'Signed agreement' : 'Agreement'} · ${title}`.slice(0, 70), color: tn.band });
   return pdf.bytes();
 }
@@ -366,7 +386,7 @@ export function documentPdf(kind: DocKind, data: any, brand?: Partial<DocBrand> 
 /** The file name a document downloads as: "Invoice-0013.pdf", "Receipt-0013.pdf",
  *  "Proposal-Website-refresh.pdf". Pure. */
 export function pdfFileName(kind: DocKind, data: any): string {
-  const slug = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  const slug = (s: unknown) => plainLetters(s || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   if (kind === 'charge') return `Receipt-${slug(data?.title) || 'retainer'}.pdf`;   // sales item 163
   if (kind === 'invoice') {
     const label = invoiceDocLabel(data).replace(/ /g, '-');

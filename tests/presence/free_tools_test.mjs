@@ -225,7 +225,7 @@ ok('gate: a scan that fails with a known cost settles to that cost', fake.state.
 // ── structural ──
 const pageJs = read('tool-report.js');
 const { pdfString, wrap, textWidth } = await import('../../supabase/functions/_shared/tools/pdf.ts');
-ok('pdf: parentheses and backslashes escaped; curly quotes and dashes in WinAnsi; emoji safe', pdfString('a (b) \\ c') === 'a \\(b\\) \\\\ c' && pdfString('\u2019\u2014') === '\\222\\227' && pdfString('\u{1F600}') === '?');
+ok('pdf: parentheses and backslashes escaped; curly quotes and dashes in WinAnsi; an emoji prints nothing, never "?" (sales item 412)', pdfString('a (b) \\ c') === 'a \\(b\\) \\\\ c' && pdfString('\u2019\u2014') === '\\222\\227' && pdfString('Hi \u{1F600}!') === 'Hi!');
 ok('pdf: wrapping keeps every line inside the width, long words broken', wrap('word '.repeat(60), 'F1', 10, 200).every((l) => textWidth(l, 'F1', 10) <= 200) && wrap('x'.repeat(300), 'F1', 10, 100).length > 2);
 ok('report page: never uses innerHTML (report text is untrusted)', !/innerHTML/.test(pageJs));
 // Audit 4.2-4.6, 4.10, 4.11: delivery glue.

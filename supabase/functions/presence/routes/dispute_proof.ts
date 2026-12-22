@@ -76,7 +76,7 @@ export async function handleDisputeProof(_req: Request, site: SiteRow, principal
   const dsp = rows(r)[0];
   if (!dsp) return json({ error: 'not_found', message: 'That dispute isn’t here.' }, 404, cors);
 
-  const [{ docRow }, { docContextFor }, { documentPdf, pdfFileName }, { loadEmailBrand }, { mergeDealTimeline }, { notifLabel }] = await Promise.all([
+  const [{ docRow, docLinkFor }, { docContextFor }, { documentPdf, pdfFileName }, { loadEmailBrand }, { mergeDealTimeline }, { notifLabel }] = await Promise.all([
     import('./sales.ts'), import('../lib/doc_context.ts'), import('../lib/doc_pdf.ts'), import('../lib/email_brand.ts'), import('../crm/deal_activity.ts'), import('../lib/notifications.ts'),
   ]);
   const brand = await loadEmailBrand(site.id).catch(() => undefined);
@@ -90,7 +90,8 @@ export async function handleDisputeProof(_req: Request, site: SiteRow, principal
   const pdfOf = async (kind: 'invoice' | 'contract' | 'proposal', docId: string): Promise<boolean> => {
     const row = await docRow(kind, docId, site.id);
     if (!row) return false;
-    const ctx = await docContextFor(site.id, kind, row).catch(() => null);
+    // its page online, for a name the PDF can't write; opening it from here is not the client opening it (item 69)
+    const ctx = await docContextFor(site.id, kind, row, { pageUrl: await docLinkFor(kind, docId, site.id, false).catch(() => null) }).catch(() => null);
     const { deal_id: _d, ...data } = row;
     add(pdfFileName(kind, row), documentPdf(kind, data, brand, ctx));
     return true;
