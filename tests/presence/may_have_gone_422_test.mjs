@@ -135,6 +135,10 @@ try {
   ok('the same words sent twice on purpose are two emails', got.length === 3 && replies().length === 3, [got.length, replies()]);
   seed(); mode = { silent: true }; await reply(); await reply(); mode = {}; r = await reply('Yes, we do. Are you free on Monday?');
   ok('no answer twice: kept once; other words are another message', r.status === 200 && got.length === 2 && replies().map((x) => !!x.unsure).join() === 'true,false', [got.length, replies()]);
+  seed(); mode = { silent: true }; await reply(); mode = { status: 429, took: false }; r = await reply(); mode = {};
+  ok('…a second press the service turns away for now still says that the first may have gone', honest(r) && replies().length === 1 && replies()[0].unsure === true && (await reply()).status === 200 && got.length === 1, [r, replies()]);
+  seed(); mode = { silent: true }; db.failMethod.set('presence_form_submissions', 'PATCH'); r = await reply(); db.failMethod.delete('presence_form_submissions'); mode = {};
+  ok('…and when that can’t be kept on the enquiry, the same words still never reach them twice', honest(r) && !replies().length && (await reply()).status === 200 && got.length === 1, [r, replies(), got.length]);
   seed(); mode = { status: 422, took: false }; r = await reply(); mode = {};
   ok('reply, refused: nothing went, nothing is kept, and it can be sent again', r.error === 'not_sent' && !replies().length && (await reply()).status === 200 && got.length === 1, [r, replies()]);
 } finally { restore(); }

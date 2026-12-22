@@ -631,10 +631,10 @@ export async function handleFormReply(req: Request, jwt: string, site: SiteRow, 
   const words = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].slice(0, 12).map((x) => x.toString(16).padStart(2, '0')).join('');
   const key = `enqreply-${id}-${had.filter((r) => r.body === body && !r.unsure).length}-${words}-${tag(email)}`;
   const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: true, asBusiness: true, siteId: site.id, result, key });
-  const came = cameOf(sent, result);
-  if (came === 'unsure') {
+  const came = cameOf(sent, result), before = had.some((r) => r.unsure && r.body === body);
+  if (came === 'unsure' || (before && came === 'not_now')) {
     // kept on the enquiry as it stands, which goes on waiting for an answer. When that can't be kept, the key still holds
-    if (!had.some((r) => r.unsure && r.body === body)) await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ fields: { ...fields, __studio_replies: had.concat([{ body, at: new Date().toISOString(), unsure: true }]).slice(-LEAD_REPLIES_KEPT) } }) }).catch(() => null);
+    if (!before) await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ fields: { ...fields, __studio_replies: had.concat([{ body, at: new Date().toISOString(), unsure: true }]).slice(-LEAD_REPLIES_KEPT) } }) }).catch(() => null);
     return json({ error: 'may_have_gone', message: 'The email service gave no clear answer, so your reply may have gone. Press Send again to make sure: the same reply never reaches them twice.' }, 502, cors);
   }
   if (came !== 'sent') return json({ error: 'not_sent', message: 'We couldn’t send that just now — nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
