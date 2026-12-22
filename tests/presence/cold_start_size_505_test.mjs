@@ -56,6 +56,13 @@ const LOADED_WHEN_NEEDED = ['lib/broadcast.ts', 'lib/footer_words.ts', 'routes/a
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
 
+// Dec 21 evening (builders 850, 851 and 853): with PRs 731, 732 and 733 in, 5.379 MB loaded at every wake, 1.4 kB under
+// the figure, and these three add 4.8 kB (whose day a section, an event or a line on Home's list goes by, and a post's
+// links to the site's own pages). A client's Do next (agency/do_next.ts and lib/do_next.ts, 19 kB) loads when it is
+// asked for now, as the monthly report already loaded it: 5.364 MB in 384 files, and 5.30 MB in 380 with the line above.
+// The figure stays 5.38 MB.
+LOADED_WHEN_NEEDED.push('agency/do_next.ts', 'lib/do_next.ts');
+
 const FN = new URL('../../supabase/functions/', import.meta.url);
 const ENTRY = new URL('presence/index.ts', FN);
 const STATIC = /^\s*(?:import|export)\s+(type\s+)?([^;]*?)from\s+['"](\.[^'"]+)['"]/gm;

@@ -41,7 +41,8 @@ import { runDeletionSweep } from '../commerce/deletion.ts';
 import { runBillingReconcile } from '../commerce/entitlement_sync.ts';
 import { runStripeCheck } from '../commerce/stripe_check.ts';   // sales item 130: the daily check against Stripe
 import { summarizeHealthCenter } from '../lib/health_center.ts';
-import { outsideForCheck, outsideConfigured, readOutsideNow, runOutsideReads } from '../ops/outside_reads.ts';   // builder item 501: the host's and the photo library's answers, kept a day
+import { githubHealth, keptGithub, runOutsideChore } from '../ops/outside_copies.ts';   // builder item 754: the daily outside copy and the nightly full run
+import { outsideForCheck, outsideConfigured, readOutsideNow } from '../ops/outside_reads.ts';   // builder item 501: the host's and the photo library's answers, kept a day
 import { choresDue } from '../ops/chore_cadence.ts';   // builder item 502: one read says which hourly and daily chores are due
 import { timingSafeEqual } from '../../_shared/hmac.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
@@ -518,7 +519,8 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
       const [outside, readings] = await Promise.all([outsideP, readingsP]);
       // builder item 363: the studio's own domain, from the same read of the ops row
       const ownDomain = readings && readings.ownDomain ? await import('../ops/own_domain.ts').then((m) => m.ownDomainLine(readings.ownDomain as never, nowIso)).catch(() => null) : null;
-      return { hosting: outside ? outside.host : null, stock: outside ? outside.stock : null, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }), ownDomain };
+      return { hosting: outside ? outside.host : null, stock: outside ? outside.stock : null, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }), ownDomain,
+        ...(readings === undefined ? {} : { github: githubHealth(keptGithub(readings?.outsideRow), nowIso) }) };   // builder item 754: from the same read; a row that couldn't be read is "can't tell"
     })(),
   });
 }
@@ -724,7 +726,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
             ['traffic_week', () => runTrafficWeek()],   // builder item 526: each live site's page views against its usual week, once a week, for Health
             ['hosting_watch', () => runHostingWatch()],   // builder item 526: the credits' level every 6 hours; one email per level a billing period
             ['limits_watch', () => runLimitsWatch()],   // builder item 551: the email and database limits once a day; one email per level a month
-            ['outside_reads', () => runOutsideReads()],   // builder item 501: the host's plan and the photo library's answer, asked once a day and kept for the 5-minute check
+            ['outside_reads', () => runOutsideChore()],   // builder item 501: the host's plan and the photo library's answer, asked once a day and kept for the 5-minute check
             ['google_reviews', () => runGoogleReviewsRefresh(10)],   // builder item 545: copies older than 21 days go (Google's limit is 30, with room for backups), and the ticked reviews a day old are read again
             ['monthly_reports', () => runMonthlyReports(20)],   // builder list item 58: last month's report to each switched-on client, on the 4th to 6th of a month
             ['rank_grids', () => runRankGridScans(1)],   // builder list item 185: one switched-on client's monthly map rank grid at most (a few seconds a search)
@@ -817,7 +819,7 @@ export async function handleSystem(req: Request, route: string, method: string, 
       await step('traffic_week', () => runTrafficWeek());                          // builder item 526: each live site's page views against its usual week, once a week
       await step('hosting_watch', () => runHostingWatch());                        // builder item 526: the credits' level every 6 hours; one email per level a billing period
       await step('limits_watch', () => runLimitsWatch());                          // builder item 551: the email and database limits once a day; one email per level a month
-      await step('outside_reads', () => runOutsideReads());                        // builder item 501: the host's plan and the photo library's answer, once a day, kept for the 5-minute check
+      await step('outside_reads', () => runOutsideChore());                        // builder item 501: the host's plan and the photo library's answer, once a day, kept for the 5-minute check
       await step('google_reviews', () => runGoogleReviewsRefresh(10));             // builder item 545: copies older than 21 days go (Google's limit is 30, with room for backups), and the ticked reviews a day old are read again
       await step('monthly_reports', () => runMonthlyReports(20));                  // builder list item 58: last month's report to each switched-on client (last_month dedupes)
       await step('rank_grids', () => runRankGridScans(1));                         // builder list item 185: one switched-on client's monthly map rank grid at most (month claimed first)

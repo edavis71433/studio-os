@@ -2840,7 +2840,7 @@ $('invForm').onsubmit=async(e)=>{
 let NSEQ=0;
 async function mountNeeds(){
   const gen=++NSEQ;
-  let r;try{r=await api('/agency/needs-you');}catch(_){return;}
+  let r;try{r=await api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset());}catch(_){return;}   // builder item 853: on this device's day, as Home asks
   if(gen!==NSEQ||!r.ok||!r.body||!r.body.data)return;   // best-effort: without it the cards keep the website's own state
   NEXT=r.body.data.next_by_site||{};NEEDS_ROWS=Array.isArray(r.body.data.rows)?r.body.data.rows:[];
   const nh=$('needsHost');if(nh)nh.innerHTML=needsHtml();

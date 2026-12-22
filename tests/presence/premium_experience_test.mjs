@@ -42,13 +42,15 @@ const NOW = '2026-07-08T12:00:00Z';
 
 // ═══ PT-8 — Admin Health Center (one read, honest) ═══
 {
-  const healthy = summarizeHealthCenter({ nowIso: NOW, cronLastRunAt: '2026-07-08T11:50:00Z', secretsMissingRequired: [], domainsWatched: 3, domainsExpiringSoon: 0, billing: { active: 5, paused: 0, lapsed: 0 }, aiConfigured: true, aiOpsThisMonth: 12, emailConfigured: true, sitesLive: 5, failedPublishes: 0, failedRuns: 0, activeNotices: 0, backupsVerified: true });
-  ok('health center: all-good → overall ok, one area per concern', healthy.overall === 'ok' && healthy.areas.length === 10);
+  const healthy = summarizeHealthCenter({ nowIso: NOW, cronLastRunAt: '2026-07-08T11:50:00Z', secretsMissingRequired: [], domainsWatched: 3, domainsExpiringSoon: 0, billing: { active: 5, paused: 0, lapsed: 0 }, aiConfigured: true, aiOpsThisMonth: 12, emailConfigured: true, sitesLive: 5, failedPublishes: 0, failedRuns: 0, activeNotices: 0, backupsVerified: true, github: { copy: { state: 'ok', words: 'The newest outside copy of the database is from Jul 8, 2:11 AM Pacific.' }, nightly: { state: 'ok', words: 'It passed.' } } });
+  ok('health center: all-good → overall ok, one area per concern', healthy.overall === 'ok' && healthy.areas.length === 11);
   const troubled = summarizeHealthCenter({ nowIso: NOW, cronLastRunAt: '2026-07-08T09:00:00Z', secretsMissingRequired: ['SCHEDULER_SECRET'], domainsWatched: 3, domainsExpiringSoon: 1, billing: { active: 4, paused: 1, lapsed: 2 }, aiConfigured: false, emailConfigured: false, aiOpsThisMonth: 0, sitesLive: 4, failedPublishes: 1, failedRuns: 2, activeNotices: 3, backupsVerified: false });
   ok('health center: stale cron flagged attention', troubled.areas.find((a) => a.key === 'cron').state === 'attention');
   ok('health center: billing trouble + missing config + errors + expiring domain all flagged', ['billing', 'platform', 'errors', 'domains', 'alerts'].every((k) => troubled.areas.find((a) => a.key === k).state === 'attention'));
   ok('health center: unconfigured AI/email read as "off", not broken', troubled.areas.find((a) => a.key === 'ai').state === 'off' && troubled.areas.find((a) => a.key === 'email').state === 'off');
   ok('health center: backups honest — attention until a restore drill is confirmed', troubled.areas.find((a) => a.key === 'backups').state === 'attention' && healthy.areas.find((a) => a.key === 'backups').state === 'ok');
+  // builder item 754: a tried restore alone said "backed up every day" with nothing checked
+  ok('health center: with no word from GitHub about the daily copy, Backups isn’t known, never ok', summarizeHealthCenter({ nowIso: '2026-07-08T09:10:00Z', cronLastRunAt: null, secretsMissingRequired: [], domainsWatched: 0, domainsExpiringSoon: 0, billing: { active: 0, paused: 0, lapsed: 0 }, aiConfigured: true, emailConfigured: true, aiOpsThisMonth: 0, sitesLive: 0, failedPublishes: 0, failedRuns: 0, activeNotices: 0, backupsVerified: true }).areas.find((a) => a.key === 'backups').state === 'unknown');
   ok('health center: overall attention when anything needs a look', troubled.overall === 'attention');
 }
 

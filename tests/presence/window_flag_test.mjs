@@ -42,7 +42,7 @@ const { windowedBlocks, nextWindowBoundary, blocksNeedRewindow } = await import(
 const { runWindowExpiries } = await import('../../supabase/functions/presence/ops/scheduler.ts');
 const LIVE_AT = '2026-01-01T00:00:00.000Z';                         // when every site's live bytes were rendered
 const PAST = '2026-02-01T00:00:00.000Z';                            // a boundary between then and now
-const FUTURE = '2099-01-01T00:00:00.000Z';
+const FUTURE = '2099-01-01T00:00:00.000Z', FUTURE_AT = '2099-01-01T08:00:00.000Z';   // a whole day, which starts at midnight where the business is (builder item 851): Burbank, for a site with no address
 const SITES = {
   s1: { content: { settings: { blocks: [{ type: 'features' }] } } },                                   // nothing timed
   s2: { content: { settings: { blocks: [{ type: 'cta', show_from: FUTURE }] } } },                    // timed, later
@@ -82,7 +82,7 @@ const sweep = async () => { calls = []; patches = []; posts = []; return runWind
   ok('B1: it asks only for live sites whose instant has come or isn’t known', !!siteRead && siteRead.includes('status=eq.live') && siteRead.includes('or=(next_window_at.is.null,next_window_at.lte.'));
   const flag = (id) => patches.filter((p) => p.id === id).map((p) => p.body.next_window_at);
   ok('B2: a site with nothing timed is marked never', JSON.stringify(flag('s1')) === '["infinity"]', JSON.stringify(flag('s1')));
-  ok('B3: a site timed for later gets that instant', JSON.stringify(flag('s2')) === JSON.stringify([FUTURE]), JSON.stringify(flag('s2')));
+  ok('B3: a site timed for later gets that day’s start, by its own clock', JSON.stringify(flag('s2')) === JSON.stringify([FUTURE_AT]), JSON.stringify(flag('s2')));
   const queued = posts.map((p) => p.site_id).sort();
   ok('B4: a section that came down since the live publish is re-emitted', queued.includes('s3'));
   ok('B5: so is one on a custom page, which the sweep used to miss', queued.includes('s4'));

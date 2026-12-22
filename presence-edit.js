@@ -2675,7 +2675,7 @@ function blockStyleRow(idx, blk, sub, flat) {
 function blockWindowRow(idx, blk, sub, flat) {
   const from = (blk && blk.show_from ? String(blk.show_from) : "").slice(0, 10);
   const until = (blk && blk.show_until ? String(blk.show_until) : "").slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = siteToday();   // builder item 851: the business's own day
   const set = !!(from || until);
   const det = flat ? el("div", "ins-when") : el("details");
   if (!flat) { det.style.cssText = "margin-top:8px;border-top:1px dashed var(--line,#e5e5e5);padding-top:8px"; if (set) det.open = true; }
@@ -7816,8 +7816,8 @@ function ipeSerializeMd(root, notes) {
       // refuse anyway stays plain text: never an [x](javascript:…) lump.
       if (/^tel:/i.test(href)) href = href.replace(/[\s()]/g, '');
       else href = href.replace(/[)\s]/g, (c2) => (c2 === ')' ? '%29' : encodeURIComponent(c2)));
-      const okHref = /^https:\/\/[^\s]+$/i.test(href) || /^mailto:[^\s]+@[^\s]+$/i.test(href) || /^tel:\+?[\d\-().\s]+$/i.test(href);
-      if (!okHref) { note('That link’s address isn’t https, mailto, or tel — its text was kept, the link wasn’t.'); return s2; }
+      const okHref = /^https:\/\/[^\s]+$/i.test(href) || /^mailto:[^\s]+@[^\s]+$/i.test(href) || /^tel:\+?[\d\-().\s]+$/i.test(href) || !!ownPathOf(href);   // builder item 850: and the site's own pages, as the page draws them
+      if (!okHref) { note('That link’s address isn’t https, mailto, tel or a page of your own — its text was kept, the link wasn’t.'); return s2; }
       const text = s2.replace(/\]/g, '').replace(/\n/g, ' ');
       if (!text.trim()) { note('That link’s text was only “]” characters — it was kept as plain text.'); return s2; }
       if (text !== s2) note('A “]” can’t sit inside a link’s text — it was removed so the link survives.');
@@ -8691,14 +8691,14 @@ async function ipeLink() {
   if (here) try { s.el.focus(); ipeRestoreSel(); } catch (_) {}
   if (!url) return;
   let u = String(url).trim();
-  if (u && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;   // rtLink's bare-domain rule
+  if (u && !ownPathOf(u) && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;   // rtLink's bare-domain rule
   // Review fix 6: mirror the server's safeHref allowlist (https/mailto/tel).
   // A scheme the repaint would silently un-link (javascript:, data:, http:,
   // relative tricks) must never sit in the live session DOM looking like a
   // link — refuse it honestly instead. Drift is caught by the pure pin
   // against lib/markdown.ts.
-  if (!/^https:\/\/[^\s]+$/i.test(u) && !/^mailto:[^\s]+@[^\s]+$/i.test(u) && !/^tel:\+?[\d\-().\s]+$/i.test(u)) {
-    toast('Links must be https, mailto, or tel — that link wasn’t added.', true);
+  if (!/^https:\/\/[^\s]+$/i.test(u) && !/^mailto:[^\s]+@[^\s]+$/i.test(u) && !/^tel:\+?[\d\-().\s]+$/i.test(u) && !ownPathOf(u)) {
+    toast('Links must be https, mailto, tel, or a page of your own like /book/ — that link wasn’t added.', true);
     return;
   }
   let on = false;
@@ -10543,7 +10543,7 @@ function dcBuildTree(main) {
   // builder item 326: Layers is this page's sections, so it says so; the other pages follow it
   host.appendChild(el("div", "dc-tree-hd", "Sections on this page"));
   const pages = dcPageList(), open = pages.find((pg) => pg.slug === DC_PAGE);
-  if (open) { host.appendChild(dcPageTreeRow(open, true)); dcTreeSectionRows(host, main); }   // the OPEN page expands to its sections
+  if (open) { host.appendChild(dcPageTreeRow(open, true)); dcTreeSectionRows(host, main); dcTreeOffRows(host, main); }   // the OPEN page expands to its sections, then the ones not on it now (item 851)
   else host.appendChild(el("div", "dc-tree-empty", "This page has no sections of its own. Press its words on the page to change them."));
   const rest = pages.filter((pg) => pg !== open);
   if (rest.length) host.appendChild(el("div", "dc-tree-hd dc-tree-hd-more", "Your other pages"));
@@ -10596,6 +10596,32 @@ function dcTreeSectionRows(host, main) {
     }
   });
   cmOrphanRows(host, main);   // G11: feedback whose section was removed still surfaces
+}
+// Builder item 851: a section outside its dates, and an Events section whose events have all passed, draw nothing, so
+// nothing on the page opened them again. They stay in Layers, each saying why, and open from here.
+function offPageWhy(b) {
+  if (!b) return "";
+  const today = siteToday(), from = String(b.show_from || "").slice(0, 10), until = String(b.show_until || "").slice(0, 10), day = (d) => (window.ddsDate ? ddsDate.short(d) : d);
+  if (from && until && from > until) return "Never shows: it ends before it starts";
+  if (until && until < today) return "Ended " + day(until);
+  if (from && from > today) return "Starts " + day(from);
+  const items = b.type === "events" && Array.isArray(b.items) ? b.items : [];
+  return items.length && items.every((it) => it && it.repeat !== "weekly" && /^\d{4}-\d{2}-\d{2}$/.test(it.date || "") && it.date < today) ? "All its events have passed" : "";
+}
+function dcTreeOffRows(host, main) {
+  if (CM_ON) return;   // item 99: Comments mode has no settings to open
+  const drawn = new Set(); Array.prototype.forEach.call(main.children, (n) => { const c = eeClassify(n); if (c && c.kind === "block") drawn.add(c.bi); });
+  const off = (BLOCKS_WORK || []).map((b, bi) => ({ b, bi, why: drawn.has(bi) ? "" : offPageWhy(b) })).filter((x) => x.why);
+  if (!off.length) return;
+  host.appendChild(el("div", "dc-tree-hd dc-tree-hd-more", "Not on the page now"));
+  off.forEach(({ b, bi, why }) => {
+    const def = BLOCK_DEFS.find((x) => x.type === b.type), row = el("div", "dc-tree-row block under-page off");
+    const go = el("button", "dc-tree-main"); go.type = "button"; go.title = "Open its settings";
+    go.appendChild(Object.assign(el("span", "dc-tree-ico"), { innerHTML: trayIcon(b.type) }));
+    const txt = el("span", "dc-tree-txt"); txt.appendChild(el("span", "dc-tree-name", (def && def.name) || b.type || "Section")); txt.appendChild(el("span", "dc-tree-meta", why));
+    go.appendChild(txt); go.addEventListener("click", () => eeEditBlock(bi, b.show_from || b.show_until ? "when" : "content"));
+    row.appendChild(go); host.appendChild(row);
+  });
 }
 // the quiet ⠿ drag handle on tree rows: touch-action:none (like the canvas grip)
 // so touch drags actually drag instead of panning; any pointer type starts here.

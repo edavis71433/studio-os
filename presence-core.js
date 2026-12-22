@@ -422,7 +422,7 @@ async function rtLink(ta) {
   // Make links "just work": a bare domain gets https:// so the renderer accepts it
   // (published links must be https / mailto: / tel: — anything else renders as text).
   let u = url.trim();
-  if (u && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u;
+  if (u && !ownPathOf(u) && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u;   // builder item 850: "/book/" is a page of their own
   const text = sel || u;
   const md = "[" + text + "](" + u + ")";
   ta.value = v.slice(0, at) + md + v.slice(at + sel.length);
@@ -2473,7 +2473,12 @@ const blogLists = () => ({
   categories: Array.isArray(S.settings && S.settings.post_categories) ? S.settings.post_categories : [],
   authors: Array.isArray(S.settings && S.settings.post_authors) ? S.settings.post_authors : [],
 });
+// builder item 850: a page of the site's own ("/book/"), by the server's rule (lib/markdown.ts ownPath): one slash first, no
+// backslash, space or control character
+const ownPathOf = (u) => (/^\/(?!\/)[^\s\\\u0000-\u001f\u007f-\u009f]*$/.test(String(u || "")) ? String(u) : null);
 const siteTz = () => (S.location && S.location.timezone) || "America/Los_Angeles";
+// builder item 851: today for the business, as YYYY-MM-DD. The UTC day is already tomorrow from 4 PM in Burbank
+const siteToday = () => { const f = (tz) => new Date().toLocaleDateString("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }); try { return f(siteTz()); } catch (_) { return f("America/Los_Angeles"); } };
 const blogWhen = (iso) => new Date(iso).toLocaleString("en-US", { timeZone: siteTz(), weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(/, (\d{1,2}:\d{2}) (AM|PM)$/, (_m, t, ap) => " · " + t + " " + ap.toLowerCase());
 const postState = (p) => (p.status === "published" ? "live" : p.status === "scheduled" ? "sched" : "draft");
 // builder item 458: the one live rule's "has it gone live once" (GET /site's live.published), so a site
