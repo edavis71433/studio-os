@@ -713,12 +713,13 @@ async function domainAccessRoute(req: Request, method: string, siteId: string, o
   return json({ data: { ...view, access: normalizeAccess(next, domain) } }, 200, cors);
 }
 
-/** The Sites and Domains routes, or null when the route is someone else's. */
 /** The studio's own time zone, '' when it has none or the read fails (then Pacific, lib/studio_clock.ts). */
 async function ownZone(deps: SitesDeps): Promise<string> {
   const own = await deps.ownSite().catch(() => null);
   return own ? await studioZone(own.id).catch(() => '') : '';
 }
+
+/** The Sites and Domains routes, or null when the route is someone else's. */
 export async function handleAgencySites(req: Request, route: string, method: string, member: AgencyMember, principal: Principal, cors: Record<string, string>, deps: SitesDeps): Promise<Response | null> {
   const now = new Date().toISOString();
 
