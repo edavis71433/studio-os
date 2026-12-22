@@ -218,7 +218,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     readAll(`presence_proposals?site_id=eq.${id}&select=*`),
     readAll(`presence_contracts?site_id=eq.${id}&select=*`),
     readAll(`presence_invoices?site_id=eq.${id}&select=*`),
-    readAll(`presence_form_submissions?site_id=eq.${id}&select=*`),
+    readPages(`presence_form_submissions?site_id=eq.${id}&select=*`).then((r) => ('rows' in r ? r : null)),   // builder item 885: an enquiry has no deleted_at to ask about (a wrong column refused the first read of every download)
     readAll(`presence_support_requests?site_id=eq.${id}&select=*`),
     readAll(`presence_deal_tasks?site_id=eq.${id}&select=*`),
     readAll(`presence_tasks?site_id=eq.${id}&select=*`),

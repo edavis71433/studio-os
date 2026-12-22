@@ -175,7 +175,7 @@ try {
   const stampOnly = await epochAfter(() => svc(`clients?id=eq.${CUST}`, { method: 'PATCH', body: JSON.stringify({ portal_seen_at: '2026-11-22T21:00:00.000Z' }) }));
   const withMore = await epochAfter(() => svc(`clients?id=eq.${CUST}`, { method: 'PATCH', body: JSON.stringify({ portal_seen_at: '2026-11-22T21:00:00.000Z', email: 'owner@customer.example' }) }));
   const other = await epochAfter(() => svc(`clients?id=eq.${CUST}`, { method: 'PATCH', body: JSON.stringify({ email: 'owner@customer.example' }) }));
-  const added = await epochAfter(() => svc('clients', { method: 'POST', body: JSON.stringify({ portal_seen_at: '2026-11-22T21:00:00.000Z' }) }));
+  const added = await epochAfter(() => svc('clients', { method: 'POST', body: JSON.stringify({ name: 'New Customer', portal_seen_at: '2026-11-22T21:00:00.000Z' }) }));
   ok('the portal\'s "last opened" stamp forgets no remembered sign-in or seat (it went out on every visit to Home)', stamp === 0 && stampOnly === 0, `${stamp} ${stampOnly}`);
   ok('…any other write to clients still forgets them all: another column beside it, another column, a new row', withMore === 1 && other === 1 && added === 1, `${withMore} ${other} ${added}`);
 } finally {

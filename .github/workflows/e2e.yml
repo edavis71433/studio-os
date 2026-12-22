@@ -26,6 +26,7 @@ name: E2E (Playwright)
 # On pull requests and on main, the tablet runs only what a tablet adds: the tests
 # tagged @touch and @layout. The nightly run tests the tablet in full, with the desktop
 # and the phone, and GitHub emails a failed nightly run like any failed scheduled one.
+# The nightly run also holds the quick suites harder than a pull request does (`strict`).
 #
 # To make this a REQUIRED gate: Settings → Branches → protect `main` and add
 # "browser" as a required status check: the last job below, not a device. Leave
@@ -357,3 +358,22 @@ jobs:
           retention-days: 7
           overwrite: true
           if-no-files-found: error
+
+  # Builder item 885: the quick suites (scripts/ci-pure-tests.sh) again, held harder than ci.yml holds them on a pull
+  # request. There, a suite on tests/presence/fake_pgrst.mjs is held to the real columns and lists. Here a NOT NULL
+  # column left empty is refused too, and a suite with a stand-in of its own has each request go to the strict one
+  # first (tests/presence/strict_run.mjs). A pull request gets no slower: this is for the night and a run by hand, and
+  # nothing waits for it. A failure names the suite, what was refused and the line of the app that sent it.
+  strict:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.9.1"
+      - name: The quick suites, on a stand-in that refuses all the real database refuses
+        env:
+          FAKE_PGRST_NOT_NULL: all
+        run: bash scripts/ci-pure-tests.sh
