@@ -67,10 +67,14 @@ function movedSince(b: any, inv: { title?: unknown; amount_cents?: unknown; line
   const o = b?.opened, was = Math.round(Number(o?.amount_cents)), now = Math.round(Number(inv.amount_cents) || 0);
   if (!o || typeof o !== 'object' || !Number.isFinite(was)) return { b };
   const linesToo = o.lines !== undefined, first = moneySays(o.lines, o.title, was);
+  const { amount_cents: _a, lines: _l, tax_pct: _t, ...rest } = b;
+  // Lines that never added up to the amount ($400 with its one line at $500, changed before the line followed it): a page
+  // that showed those lines sends their sum back when only the title was changed. Nobody touched the money
+  const sum = Array.isArray(o.lines) && o.lines.length ? o.lines.reduce((n: number, l: any) => n + Math.round(Number(l?.amount_cents) || 0), 0) : was;
+  if (sum !== was && b.lines !== undefined && Math.round(Number(b.amount_cents)) === sum && first === moneySays(b.lines, b.title ?? o.title, sum)) return { b: rest };
   if (was === now && (!linesToo || first === moneySays(inv.lines, inv.title, now))) return { b };
   const sent = b.amount_cents === undefined || b.amount_cents === null || b.amount_cents === '' ? was : Math.round(Number(b.amount_cents));
   if (sent === was && (b.lines === undefined || first === moneySays(b.lines, b.title ?? o.title, sent))) {
-    const { amount_cents: _a, lines: _l, tax_pct: _t, ...rest } = b;
     return { b: rest };
   }
   const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -139,7 +143,7 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   let follows: InvoiceLineIn[] | null = null;
   const kept = lines === undefined && partsPaidCents === 0 && Array.isArray(inv.lines) && inv.lines.length === 1 ? cleanLines(inv.lines) : null;
   if (kept?.ok) {
-    const l = kept.lines[0], cents = amount ?? l.amount_cents, label = patch.title !== undefined && l.label === String(inv.title || '') ? String(patch.title) : l.label;
+    const l = kept.lines[0], cents = amount ?? (l.qty === 1 ? Math.round(Number(inv.amount_cents) || 0) : l.amount_cents), label = patch.title !== undefined && l.label === String(inv.title || '') ? String(patch.title) : l.label;
     if (l.qty === 1 || cents === l.amount_cents) follows = [{ ...l, label, amount_cents: cents, ...(l.unit_cents !== undefined && l.qty === 1 ? { unit_cents: cents } : {}) }];
   }
   // …and the same line with a late fee or its tax under it, when the title is all that changes (sales item 405)

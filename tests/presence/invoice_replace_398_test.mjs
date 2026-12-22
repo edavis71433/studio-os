@@ -28,7 +28,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const S = await import('../../supabase/functions/presence/routes/sales.ts');
 const id = (p, k) => `${p}0000000-0000-4000-8000-${String(k).padStart(12, '0')}`;
 const SITE = id('a', 1), DEAL = id('b', 1), OLD = id('c', 1), WHO = id('d', 2);
-const site = { id: SITE, client_id: id('d', 1), status: 'live', edition: 'presence' }, me = { kind: 'staff', userId: id('f', 1), email: 'owner@studio.test', jwt: 'j', requestId: 't' };
+const site = { id: SITE, client_id: id('d', 1), status: 'live', edition: 'presence' }, ME = { kind: 'staff', userId: id('f', 1), email: 'owner@studio.test', jwt: 'j', requestId: 't' };
 const inv = (k, o) => ({ id: id('c', k), site_id: SITE, deal_id: DEAL, customer_client_id: null, title: 'Deposit', description: 'Deposit', number: k, amount_cents: 5000, currency: 'usd', purpose: 'deposit', status: 'open', due_date: null, link_gen: 0, stripe_url: 'https://pay.example/plink_old' + k, stripe_payment_link_id: 'plink_old' + k, payment_for: null, recurring_id: null, processing_since: null, paid_at: null, first_sent_at: '2026-12-10T00:00:00Z', refunded_cents: 0, late_fee_cents: 0, lines: null, deleted_at: null, created_at: `2026-12-1${k}T00:00:00Z`, updated_at: '2026-12-10T00:00:00Z', ...o });
 const cost = (o) => ({ id: id('7', 1), site_id: SITE, deal_id: DEAL, customer_client_id: null, label: 'Domain', amount_cents: 1800, spent_on: '2026-12-10', receipt_media_id: null, bill: true, invoice_id: null, note: '', deleted_at: null, created_at: '2026-12-10T00:00:00Z', updated_at: '2026-12-10T00:00:00Z', ...o });
 const seed = ({ invoices = [inv(1)], costs = [], proposals = [] } = {}) => { mails = []; stripeOff = false; onLink = null; on = new Set(invoices.map((i) => i.stripe_payment_link_id).filter(Boolean)); db.reset({
@@ -36,7 +36,7 @@ const seed = ({ invoices = [inv(1)], costs = [], proposals = [] } = {}) => { mai
   presence_deals: [{ id: DEAL, site_id: SITE, title: 'Corner Café', stage: 'won', contact_id: WHO, converted_client_id: null, converted_site_id: null, deleted_at: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }],
   presence_contacts: [{ id: WHO, site_id: SITE, name: 'Sam Lee', email: 'sam@client.test', deleted_at: null }],
   presence_invoices: invoices, presence_proposals: proposals, presence_customer_costs: costs, presence_money_returns: [], presence_deal_events: [], presence_plan_notices: [], presence_contracts: [], clients: [] }); };
-const bill = async (b) => { const r = await S.handleSalesInvoice(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ purpose: 'deposit', ...b }) }), site, me, DEAL, {}); return { status: r.status, body: await r.json() }; };
+const bill = async (b, me = ME) => { const r = await S.handleSalesInvoice(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ purpose: 'deposit', ...b }) }), site, me, DEAL, {}); return { status: r.status, body: await r.json() }; };
 const all = () => db.tables.presence_invoices.filter((i) => !i.deleted_at), open = () => all().filter((i) => i.status === 'open'), old = () => all().find((i) => i.id === OLD);
 const untouched = () => all().length === 1 && old().status === 'open' && on.has('plink_old1') && on.size === 1 && !mails.length;
 
@@ -94,6 +94,50 @@ for (const [what, o, extra, says] of [
 }
 seed(); r = await bill({ amount_cents: 11333, replace_id: id('c', 9), newest_id: OLD, expect_cents: 11333 });
 ok('one that isn’t this deal’s: refused', r.status === 409 && untouched(), r);
+
+// ═══ the right to void (Dec 22: a seat that may only make invoices could void one from here) ═══
+const seat = (role) => ({ kind: 'client', userId: id('f', 2), email: 'pat@studio.test', jwt: 'j', requestId: 't', member: { site_id: SITE, role, cleared: false } });
+seed(); const from = db.log.length;
+r = await bill({ amount_cents: 11333, replace_id: OLD, newest_id: OLD, expect_cents: 11333 }, seat('business_staff'));
+const gate = await (await (await import('../../supabase/functions/presence/lib/member_gate.ts')).memberWriteGate(new Request('https://fn.test/x', { method: 'POST' }), `/sales/invoices/${OLD}/void`, 'POST', seat('business_staff').member, {})).json();
+ok('a seat that can’t void can’t replace: the words Void gives, and nothing changes', r.status === 403 && same(r.body, gate) && untouched(), r);
+ok('…said before anything of the old invoice is read', !JSON.stringify(db.log.slice(from)).includes(OLD), db.log.slice(from));
+r = await bill({ amount_cents: 11333, replace_id: OLD, newest_id: OLD }, seat('business_staff'));
+ok('…and the first press, before any yes, tells it nothing of the old one', r.status === 403 && !/50/.test(r.body.message), r);
+r = await bill({ amount_cents: 11333, force: true, newest_id: OLD, expect_cents: 11333 }, seat('business_staff'));
+ok('…it can still send another', r.status === 201 && open().length === 2, r);
+seed(); r = await bill({ amount_cents: 11333, replace_id: OLD, newest_id: OLD, expect_cents: 11333 }, seat('business_owner'));
+ok('the business’s owner can replace', r.status === 201 && old().status === 'void', r);
+
+// ═══ which one, by name ═══
+const page = { purpose: 'service', title: 'Extra page', amount_cents: 30000, number: 42 };
+seed({ invoices: [inv(1, page)] });
+r = await bill({ purpose: 'service', amount_cents: 32500 });
+ok('the button has its number, title and sum', r.body.open_invoices?.[0]?.name === 'invoice #0042, Extra page, $300.00' && r.body.open_invoices[0].can_replace === true, r.body.open_invoices);
+r = await bill({ purpose: 'service', amount_cents: 32500, replace_id: OLD, newest_id: OLD });
+ok('…and so does the question', r.body.message === 'Invoice #0042, Extra page, $300.00, is voided, its link stops working, and this one for $325.00 takes its place.', r.body.message);
+seed({ invoices: [inv(1, { ...page, number: null, stripe_url: null, stripe_payment_link_id: null, first_sent_at: null })] });
+r = await bill({ purpose: 'service', amount_cents: 32500, replace_id: OLD, newest_id: OLD });
+ok('one never sent has no number: its sum and title', r.body.message === 'Invoice for $300.00, Extra page, was never sent. It is voided, and this one for $325.00 takes its place.', r.body.message);
+
+// ═══ never a repeating invoice or a plan's part ═══
+const at = '2026-12-05T10:00:00.123456+00:00';
+for (const [what, o, extra, says] of [
+  ['a monthly invoice', { title: 'Website care', number: 7, amount_cents: 15000, recurring_id: id('9', 1), recurring_for: '2026-12-01' }, [], 'Invoice #0007, Website care, $150.00, is a repeating invoice, so use Change or Void on that invoice itself. Nothing was sent.'],
+  ['a part signing made', { title: 'Part 2 of 3', number: 8, created_by: 'payment-plan' }, [], 'Invoice #0008, Part 2 of 3, $50.00, is part of a payment plan, so use Change or Void on that invoice itself. Nothing was sent.'],
+  ['…one renamed since', { title: 'Second half', number: 8, created_by: 'payment-plan' }, [], /is part of a payment plan/],
+  ['a part set to go by itself', { title: 'Balance', number: 8, send_on_due: true }, [], /is part of a payment plan/],
+  ['a part of a plan set up on the deal (its parts are saved together)', { title: 'Balance', number: 8, created_at: at }, [inv(2, { title: 'Deposit', created_at: at, status: 'paid', paid_at: at })], /is part of a payment plan/],
+  ['…its other part voided since', { title: 'Balance', number: 8, created_at: at }, [inv(2, { title: 'Deposit', created_at: at, status: 'void' })], /is part of a payment plan/],
+]) {
+  seed({ invoices: [inv(1, { purpose: 'service', ...o }), ...extra] }); const before = all().length;
+  r = await bill({ purpose: 'service', amount_cents: 30000, title: 'Extra page' });
+  ok(`${what}: the page isn’t offered Replace for it`, r.status === 409 && r.body.open_invoices?.find((i) => i.id === OLD)?.can_replace === false, r.body);
+  for (const expect_cents of [undefined, 30000]) {
+    r = await bill({ purpose: 'service', amount_cents: 30000, title: 'Extra page', replace_id: OLD, newest_id: OLD, expect_cents });
+    ok(`…and refused if asked for anyway${expect_cents ? ', with the yes' : ''}`, r.status === 409 && r.body.error === 'conflict' && (typeof says === 'string' ? r.body.message === says : says.test(r.body.message)) && old().status === 'open' && all().length === before && !mails.length, r.body);
+  }
+}
 seed(); const real = globalThis.fetch; let done = false;
 globalThis.fetch = async (input, init = {}) => {   // paid between the look and the void
   const u = String(typeof input === 'string' ? input : input.url);

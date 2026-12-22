@@ -45,6 +45,21 @@ e = edit({ amount_cents: 5000 });
 ok('a new amount for 3 of something, from a page without the lines: refused, since the line wouldn’t add up', !e.ok && /lines/.test(e.message), e);
 e = edit({ amount_cents: 5000 }, inv({ lines: [{ label: 'Photo prints', qty: 1, unit_cents: 3000, amount_cents: 3000 }] }));
 ok('…for one of something, the line follows the amount', e.ok && e.patch.amount_cents === 5000 && same([e.patch.lines?.[0]?.amount_cents, e.patch.lines?.[0]?.unit_cents], [5000, 5000]), e);
+
+// Dec 22: Pipeline changed $500.00 to $400.00 before the line followed it, so the line still says $500.00
+const cut = inv({ title: 'Website', amount_cents: 40000, lines: [{ label: 'Website', qty: 1, amount_cents: 50000 }] }), opened = { title: cut.title, amount_cents: 40000, lines: cut.lines };
+e = edit({ title: 'New website', amount_cents: 50000, lines: [{ label: 'New website', qty: 1, amount_cents: 50000, taxed: false }], opened }, cut);
+ok('only the title changed, from a page that shows the old line: the amount stays $400.00', e.ok && e.patch.title === 'New website' && !('amount_cents' in e.patch) && same(e.changes.map((c) => c.field), ['title']), e);
+ok('…and the line comes down to it', e.patch.lines?.[0]?.amount_cents === 40000, e.patch.lines);
+e = edit({ title: 'New website', opened }, cut);
+ok('…the same from a page that says nothing of the money', e.ok && !('amount_cents' in e.patch) && e.patch.lines?.[0]?.amount_cents === 40000, e);
+e = edit({ title: 'Website', amount_cents: 45000, lines: null, opened }, cut);
+ok('a new amount is still taken', e.ok && e.patch.amount_cents === 45000 && e.patch.lines === null, e);
+e = edit({ title: 'Website', amount_cents: 60000, lines: [{ label: 'Website', qty: 1, amount_cents: 60000, taxed: false }], opened }, cut);
+ok('…and a new amount on the line', e.ok && e.patch.amount_cents === 60000, e);
+e = edit({ title: 'Website', opened }, cut);
+ok('…and nothing changed changes nothing', e.ok && !e.changes.length, e);
+
 const taxed = [{ ...line, taxed: true }, { label: 'Tax (10%)', qty: 1, amount_cents: 300, tax_pct: 10 }];
 e = edit({ title: 'Photo prints', amount_cents: 3000, lines: [{ ...line, taxed: false }] }, inv({ amount_cents: 3300, lines: taxed }));
 ok('taking the tax off 3 of something leaves the 3', e.ok && e.patch.amount_cents === 3000 && e.patch.lines?.[0]?.qty === 3, e);

@@ -344,7 +344,9 @@
       list.map(function (v, i) {
         var sum = window.ddsMoney(v.amount_cents || 0);
         return btn(i ? ' data-oa-resend="' + i + '"' : ' id="' + o.ids[0] + '" data-oa-resend="0"', o.cls, (v.not_sent ? 'Send' : 'Resend') + ' the ' + sum + ' ' + kind) +
-          (save ? '' : btn(' data-oa-replace="' + i + '"', o.go, list.length > 1 ? 'Replace the ' + sum + ' one' : 'Replace it'));
+          // replacing voids: the same right as Void, never for a repeating invoice or a plan's part (the server refuses both),
+          // and with several open the page doesn't lean toward one of them
+          (save || v.can_replace === false ? '' : btn(' data-needs="delete" data-oa-replace="' + i + '"', list.length > 1 ? o.cls : o.go, v.name ? 'Replace ' + v.name : list.length > 1 ? 'Replace the ' + sum + ' one' : 'Replace it'));
       }).join('') + btn(' id="' + o.ids[1] + '"', o.cls, save ? 'Save another' : 'Send another' + (r.error === 'already_open' ? '' : want ? ' for ' + window.ddsMoney(want) : ' for the new amount')) + '</div></div>';
     var on = function (b, fn) { b.onclick = function () { host.querySelectorAll('button').forEach(function (x) { x.disabled = true; }); fn(); }; };
     host.querySelectorAll('[data-oa-resend]').forEach(function (b) { on(b, function () { o.resend(list[b.dataset.oaResend]); }); });

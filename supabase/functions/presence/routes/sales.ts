@@ -50,7 +50,7 @@ import { documentPdf, pdfFileName } from '../lib/doc_pdf.ts';   // sales item 82
 import { docContextFor } from '../lib/doc_context.ts';   // sales item 81: from, billed to, dates, part payments
 import { declineReason, declineWords, validSignerEmail, maskEmail, agreementHtml } from '../lib/agreement_layout.ts';   // sales item 88
 import { partsIntoAgreement, planIntoAgreement } from '../lib/agreement_words.ts';   // sales items 106, 349
-import { normalizeSchedule, scheduleView, signingPart, partsAtSigning, type SchedulePart } from '../lib/proposal_schedule.ts';   // sales items 106, 349
+import { normalizeSchedule, scheduleView, signingPart, partsAtSigning, isPlanPart, type SchedulePart } from '../lib/proposal_schedule.ts';   // sales items 106, 349
 import { readPage, checkChoice, defaultChoice, lineItemsFor, withChosen, choiceWords, hasChoices, linesWithPlan } from '../lib/proposal_page.ts';   // sales item 178; 329: a page's plan
 import { pageForView } from './proposal_pages.ts';   // sales item 178: the page, with its cover photo's link
 import {
@@ -67,6 +67,8 @@ import {
   buildActivityDetail, mergeDealTimeline, lastContactedAt, type DealActivityKind,
   markMine, dealChanges,   // sales items 186 and 191
 } from '../crm/deal_activity.ts';
+import { seatCan } from '../lib/site_roles.ts';
+import { ROLE_REFUSED } from '../lib/member_gate.ts';
 import { composeContactDetail } from '../crm/contact_detail.ts';
 import { normalizeFieldDefs, normalizeFieldValues, applyFieldValues, type CustomFieldDef } from '../crm/custom_fields.ts';
 import { findPossibleDuplicates, phoneKey } from '../crm/dedupe.ts';
@@ -2490,16 +2492,39 @@ export function firstNameOf(name: unknown): string {
   return /^[\p{L}][\p{L}'’.-]{0,30}$/u.test(w) ? w : '';
 }
 
+/** Every invoice of a deal and the moment it was saved, for isPlanPart; null when it couldn't be read. */
+const dealInvoiceMoments = async (siteId: string, dealId: string): Promise<any[] | null> => {
+  const r = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&payment_for=is.null&select=id,created_at&order=created_at.desc&limit=500`).catch(() => null);
+  return r?.ok ? rows(r) : null;
+};
+/** Which invoice, for a button or a question: "invoice #0042, Extra page, $300.00", or "invoice for $300.00, Extra page" while
+ *  it has no number. Pure. */
+export function invoiceName(i: { number?: unknown; title?: unknown; purpose?: unknown; amount_cents?: unknown }): string {
+  const what = i.purpose === 'deposit' ? 'deposit request' : 'invoice', no = invoiceNo(i.number), title = String(i.title || '').trim();
+  const sum = '$' + ((Number(i.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const words = title && !/^(deposit|invoice)$/i.test(title) ? `, ${title.length > 60 ? title.slice(0, 59).trimEnd() + '…' : title}` : '';
+  return no ? `${what} ${no}${words}, ${sum}` : `${what} for ${sum}${words}`;
+}
+/** …at the start of a sentence, with the comma that closes it. Pure. */
+const invoiceIs = (i: Parameters<typeof invoiceName>[0]): string => { const s = invoiceName(i); return s.charAt(0).toUpperCase() + s.slice(1) + (s.includes(', ') ? ',' : ''); };
+
 /** Sales item 398: the open invoice "Replace it" was pressed on, read again: this deal's, of the same kind, with no money on
  *  it or on its way. `open: false` when it is no longer one that can be (the caller says so once it knows of no newer one). */
-async function toReplace(siteId: string, dealId: string, b: any, cors: Record<string, string>): Promise<Response | { row: any; open: boolean }> {
+async function toReplace(siteId: string, dealId: string, b: any, principal: Principal, cors: Record<string, string>): Promise<Response | { row: any; open: boolean }> {
   const id = String(b.replace_id || ''), purpose = b.purpose === 'deposit' ? 'deposit' : 'service';
   const no = (message: string, status = 409, error = 'conflict') => json({ error, message }, status, cors);
+  // Replacing voids, and making an invoice is a smaller right: a seat that may not press Void can't do it from here
+  if (principal.member && !seatCan(principal.member, 'delete')) return no(ROLE_REFUSED, 403, 'forbidden');
   if (!UUID_RE.test(id) || b.send === false) return json({ error: 'bad_request' }, 400, cors);
   const r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deal_id=eq.${dealId}&deleted_at=is.null&select=*&limit=1`).catch(() => null);
   if (!r?.ok) return no('We couldn’t read the open one just now, so nothing was sent. Try again.', 502, 'read_failed');
   const row = rows(r)[0];
   if (!row || row.status !== 'open' || (row.purpose || 'service') !== purpose) return { row: row || { id }, open: false };
+  // a repeating invoice is made once for its date, and a plan's parts add up to its total: neither has another in its place
+  const all = await dealInvoiceMoments(siteId, dealId);
+  if (!all) return no('We couldn’t check whether that one is part of a plan, so nothing was sent. Try again.', 502, 'read_failed');
+  const why = row.recurring_id ? 'a repeating invoice' : isPlanPart(row, all) ? 'part of a payment plan' : '';
+  if (why) return no(`${invoiceIs(row)} is ${why}, so use Change or Void on that invoice itself. Nothing was sent.`);
   if (row.processing_since) return no('The client has already paid that one, and the payment is on its way from their bank. Nothing was sent.');
   const { partPaidOn } = await import('./invoice_payments.ts'), paid = await partPaidOn(siteId, id);
   if (paid === null) return no('We couldn’t check whether part of it is paid, so nothing was sent. Try again.', 502, 'read_failed');
@@ -2532,7 +2557,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   const { unbilledCosts, costLines, costsOn } = await import('./costs.ts');
   // Sales item 398: "Replace it": this one goes in the place of an open one, which is voided with its link. What the old
   // one billed is free again, and the costs on it come along.
-  const old = b.replace_id ? await toReplace(site.id, dealId, b, cors) : null;
+  const old = b.replace_id ? await toReplace(site.id, dealId, b, principal, cors) : null;
   if (old instanceof Response) return old;
   const [waiting, riding] = b.add_costs === false ? [[], []] : await Promise.all([unbilledCosts(site.id, dealId), old?.open ? costsOn(site.id, old.row.id) : []]);
   const costs = waiting && riding && [...waiting, ...riding];
@@ -2618,11 +2643,11 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   const purpose = b.purpose === 'deposit' ? 'deposit' : 'service';
   // the deal's newest open invoice, and its newest one of any kind (sales item 387)
   const ours = `presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&purpose=eq.${purpose}&deleted_at=is.null`;
-  const [openRead, lastRead] = await Promise.all([svc(`${ours}&status=eq.open&select=*&order=created_at.desc&limit=50`), svc(`${ours}&status=in.(open,paid)&payment_for=is.null&select=id,amount_cents,status&order=created_at.desc&limit=1`)]);
-  if (!openRead.ok || !lastRead.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+  const [moments, openRead, lastRead] = await Promise.all([dealInvoiceMoments(site.id, dealId), svc(`${ours}&status=eq.open&select=*&order=created_at.desc&limit=50`), svc(`${ours}&status=in.(open,paid)&payment_for=is.null&select=id,amount_cents,status&order=created_at.desc&limit=1`)]);
+  if (!moments || !openRead.ok || !lastRead.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
   const opens = rows(openRead);
   let inv = opens[0];
-  const open_invoices = opens.map((i) => ({ id: i.id, number: i.number ?? null, title: i.title, amount_cents: i.amount_cents, not_sent: invoiceNotSent(i) }));
+  const open_invoices = opens.map((i) => ({ id: i.id, number: i.number ?? null, title: i.title, amount_cents: i.amount_cents, not_sent: invoiceNotSent(i), name: invoiceName(i), can_replace: !i.recurring_id && !isPlanPart(i, moments) }));
   const last = rows(lastRead)[0], newest_id = last ? String(last.id) : null;
   // what the costs came to that rode on an open invoice whose pay link failed: this press finishes that one (sales item 362)
   const rode = inv && !inv.stripe_url && !costs.length ? (await (await import('./costs.ts')).costsByInvoice(site.id, dealId).catch(() => null))?.get(String(inv.id)) || 0 : 0;
@@ -2656,8 +2681,8 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   }
   if (old && !old.open) return json({ error: 'conflict', message: 'That one isn’t open any more, so nothing was sent. Load the page again to see it.' }, 409, cors);
   if (old && seen !== amountCents) {   // said first, with both numbers; the yes comes back with the number shown
-    const what = purpose === 'deposit' ? 'deposit request' : 'invoice', onIt = (riding || []).reduce((n, c) => n + c.amount_cents, 0);
-    return json({ error: 'replace_check', amount_cents: amountCents, newest_id, message: `${invoiceNotSent(old.row) ? `The ${what} for ${usd2(old.row.amount_cents)} was never sent. It is voided` : `The ${what} for ${usd2(old.row.amount_cents)} is voided and its link stops working`}, and a new one for ${usd2(amountCents)} is sent.${onIt ? ` The ${usd2(onIt)} in costs on the old one goes with it.` : ''}` }, 409, cors);
+    const onIt = (riding || []).reduce((n, c) => n + c.amount_cents, 0), name = invoiceIs(old.row);
+    return json({ error: 'replace_check', amount_cents: amountCents, newest_id, message: `${invoiceNotSent(old.row) ? `${name} was never sent. It is voided` : `${name} is voided, its link stops working`}, and this one for ${usd2(amountCents)} takes its place.${onIt ? ` The ${usd2(onIt)} in costs on the old one goes with it.` : ''}` }, 409, cors);
   }
   if (inv && (b.force === true || old)) { reused = false; inv = null; }   // explicit "yes, another one"
   // HONESTY GUARD: an open invoice exists and the amount asked for — typed, or

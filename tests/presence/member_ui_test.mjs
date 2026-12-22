@@ -49,6 +49,7 @@ const CONTROLS = [
   ['DELETE /projects/templates/:id', 'projects.html', `api('/projects/templates/'+b.dataset.delPtpl,'DELETE')`, ['data-needs="delete" data-del-ptpl=']],   // sales item 106
   ['DELETE /sales/todo-templates/:id', 'pipeline.html', `api('/sales/todo-templates/'+b.dataset.delTtpl,'DELETE')`, ['data-needs="delete" data-del-ttpl=']],   // sales item 106: a saved to-do list
   ['POST /sales/invoices/:id/void', 'pipeline.html', `const at='/sales/invoices/'+b.dataset.voidInv+'/void'`, ['data-needs="delete" data-void-inv="${esc(i.id)}"', 'data-needs="delete" data-void-inv="${v.id}"']],
+  ['POST /sales/invoices/:id/void', 'deal-path.js', `replace_id: list[`, ['data-needs="delete" data-oa-replace=']],   // sales item 398: Replace it voids the old one
   ['POST /sales/contracts/:id/withdraw', 'pipeline.html', `api('/sales/contracts/'+b.dataset.withdrawCon+'/withdraw','POST',{})`, ['data-needs="delete" data-withdraw-con=']],
   ['POST /sales/proposals/:id/withdraw', 'pipeline.html', `api('/sales/proposals/'+b.dataset.withdrawProp+'/withdraw','POST',{})`, ['data-needs="delete" data-withdraw-prop=']],   // sales item 321: Withdraw   // sales item 181: Take it back
   ['POST /sales/invoices/:id/void', 'crm.html', `const at='/sales/invoices/'+b.getAttribute('data-void-inv')+'/void'`, ['data-void-inv="${esc(v.id)}" data-needs="delete"']],

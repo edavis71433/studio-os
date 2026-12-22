@@ -71,4 +71,26 @@ for (const p of PAGES) {
     expect(posted[2].replace_id).toBe(one.id);
     await expect(page.locator('.dds-toast').filter({ hasText: 'its payment link may still work' })).toBeVisible();
   });
+  test(`${p.name}: each button names its invoice, none of several leans, and a repeating one has no Replace`, async ({ page }) => {
+    await installApp(page, { api: api() });
+    const named = (o: Record<string, unknown>, name: string, can_replace = true) => ({ ...o, name, can_replace });
+    await route(page, [asked([named(two, 'invoice #0043, Extra page, $75.00'), named(one, 'invoice #0042, Logo, $50.00'), named({ ...one, id: 'm' }, 'invoice #0041, Website care, $150.00', false)])]);
+    await page.goto(p.url); await p.ask(page);
+    const host = page.locator(p.host), all = host.getByRole('button', { name: /^Replace/ });
+    await expect(all).toHaveText(['Replace invoice #0043, Extra page, $75.00', 'Replace invoice #0042, Logo, $50.00']);
+    const look = (l: ReturnType<Page['locator']>) => l.evaluate((x) => x.className + getComputedStyle(x).backgroundColor);
+    for (const b of [all.first(), all.last()]) expect(await look(b)).toBe(await look(page.locator(p.another)));
+    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  });
+  test(`${p.name}: someone who can’t void sees no Replace, and can still send another @touch`, async ({ page }) => {
+    await installApp(page, { api: api() });
+    const posted = await route(page, [asked([one]), sent()]);
+    await page.goto(p.url); await p.ask(page);
+    await expect(page.locator(p.host).getByRole('button', { name: 'Replace it' })).toBeVisible();
+    await page.evaluate(() => document.documentElement.setAttribute('data-dds-lacks', 'owner delete'));   // what shell.js sets for a Staff seat
+    await expect(page.locator(p.host).getByRole('button', { name: 'Replace it' })).toBeHidden();
+    await page.locator(p.another).click();
+    await expect.poll(() => posted.length).toBe(2);
+    expect([posted[1].force, posted[1].replace_id]).toEqual([true, undefined]);
+  });
 }

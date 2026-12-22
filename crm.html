@@ -2493,7 +2493,10 @@ function editForm(row,v){
   if(open){const same=open.getAttribute('data-for')===v.id;clear();if(same)return;}
   const inv=(DEAL&&DEAL.invoices)||[]; const parts=inv.filter(x=>x.payment_for===v.id&&x.status==='paid').reduce((a,b)=>a+(b.amount_cents||0),0);
   const no=invNo(v.number)||'this invoice'; const sent=!!(v.stripe_url||v.first_sent_at||Number(v.link_gen)>0);
-  const kept1=Array.isArray(v.lines)&&v.lines.length===1, lines0=Array.isArray(v.lines)&&v.lines.length?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
+  // lines that don't add up to the amount (its amount was changed without them) never open: their sum would be saved as the
+  // amount when only the title was changed. The amount opens as one line, as for an invoice without any
+  const its=Array.isArray(v.lines)?v.lines:[], off=its.length>0&&!(parts>0)&&its.reduce((n,l)=>n+(Number(l.amount_cents)||0),0)!==Number(v.amount_cents);
+  const kept1=!off&&its.length===1, lines0=!off&&its.length?its:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
   // sales item 341 (review 04 opt5): the late fee's line stays out of Change and rides along as it is; Waive takes it off
   const fee=Number(v.late_fee_cents)||0, feeLine=fee>0&&lines0.length>1?lines0.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
   const lines=ddsTax.bare(feeLine?lines0.filter(l=>l!==feeLine):lines0);
@@ -2525,8 +2528,9 @@ function editForm(row,v){
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked),opened};
-    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||ddsTax.rateOf(v.lines)||kept1||l[0].qty!==1?l:null;   // sales item 392: one line is kept as it is typed
-      if(lines0.length<2&&l.length<2&&(!kept1||lines0[0].label===v.title)){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=l[0].label=w;}}   /* builder item 839: every line says if it is taxed */
+    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||ddsTax.rateOf(lines0)||kept1||l[0].qty!==1?l:null;   // sales item 392: one line is kept as it is typed
+      if(lines0.length<2&&l.length<2&&(!kept1||lines0[0].label===v.title)){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=l[0].label=w;}
+      if(off&&!body.lines&&body.amount_cents===Number(v.amount_cents)){delete body.lines;delete body.amount_cents;}}   /* builder item 839: every line says if it is taxed */
     go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'?today='+recTodayYmd(),'PATCH',body);
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');if(r.body&&r.body.now)Object.assign(v,r.body.now);go.disabled=false;return;}

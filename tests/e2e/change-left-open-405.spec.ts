@@ -76,3 +76,32 @@ test('Pipeline: the same', async ({ page }) => {
   await form.getByRole('button', { name: 'Cancel' }).click(); await page.locator('[data-edit-inv]').first().click();
   await expect(form.locator('#mf-amount')).toHaveValue('165.00');
 });
+
+// Dec 22: $500.00 cut to $400.00 before the one line followed the amount. Change showed the line, and changing only the title billed $500.00.
+const CUT = { title: 'Website', amount_cents: 40000, lines: [{ label: 'Website', qty: 1, amount_cents: 50000 }] };
+test('the customer record: a line that isn’t the amount never opens, and a new title leaves the money alone', async ({ page }) => {
+  await installApp(page, { api: api({ invoices: [invoice(CUT)] }) as never }); const sent = await moved(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await page.locator('[data-edit-inv]').first().click();
+  const form = page.locator('.editform');
+  await expect(form.locator('.dl-a').first()).toHaveValue('400.00'); await expect(form.locator('#ef-total')).toHaveText('$400.00');
+  await form.locator('#ef-title').fill('New website'); await form.locator('#ef-go').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ title: 'New website' }); expect('amount_cents' in sent[0] || 'lines' in sent[0]).toBe(false);
+  await form.locator('.dl-a').first().fill('450'); await form.locator('#ef-go').click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ amount_cents: 45000, lines: null });
+});
+test('the Invoices page: the same', async ({ page }) => {
+  await installApp(page, { api: { '/sales/invoices': { data: { today: '2026-12-13', partial: false, repeating: [], items: [{ ...LIST, id: INV, number_label: '#0014', ...CUT }] } } } as never });
+  const sent = await moved(page);
+  await page.goto('/invoices.html');
+  const dlg = await change(page, '#0014');
+  await expect(dlg.locator('#editAmt')).toHaveValue('400.00'); await expect(dlg.locator('#editLinesWrap')).toBeHidden();
+  await dlg.locator('#editTitle').fill('New website'); await dlg.locator('#editGo').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ title: 'New website' }); expect('amount_cents' in sent[0] || 'lines' in sent[0]).toBe(false);
+  await dlg.locator('#editAmt').fill('450'); await dlg.locator('#editGo').click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ amount_cents: 45000, lines: null });
+});
