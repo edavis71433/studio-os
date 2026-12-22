@@ -128,8 +128,9 @@ export async function filePlaces(siteId: string, mediaId: string): Promise<FileP
   return ID_RE.test(id) ? (await find(siteId, id)).map(plain) : [];
 }
 
-/** What a seat may read of the places. A Designer's or a Developer's sees the website and never the business
- *  (lib/site_roles.ts): what is off the website is one line for them, with no name in it. Pure. */
+/** What a seat may read of the places. A Designer's or a Developer's sees the website and never the business, and a
+ *  client's reviewer only what was shared with them (lib/site_roles.ts): what is off the website is one line for them,
+ *  with no name in it. Pure. */
 export function placesFor(places: FilePlace[], websiteSeat: boolean): FilePlace[] {
   const off = websiteSeat ? places.filter((p) => !p.site) : [];
   return off.length ? [...places.filter((p) => p.site), { surface: 'business', label: OFF_WEBSITE, sent: off.every((p) => p.sent), site: false, holds: off.some((p) => p.holds), hidden: false }] : places;

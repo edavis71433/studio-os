@@ -291,6 +291,15 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   Object.assign(row(NEW), { asset_status: 'pending', metadata: { replaces: OLD, pending_replace: true } });
   const r = await quiet(async () => body(await A.handleAssetStatus(send({ action: 'approve' }), site, owner, NEW, {})));
   ok('1010: approving a replacement moves the email too, and the message keeps its file', r.status === 200 && T('presence_broadcasts')[0].body.includes(NEW) && has(r.json?.data?.affects, 'Holiday hours') && has(r.json?.data?.keeps, 'project message') && await opens(OLD), JSON.stringify(r));
+  // a client's own reviewer may approve one, and sees only what was shared with them
+  const says = [];
+  for (const refused of [false, true]) {
+    start({ presence_broadcasts: [email()], presence_project_messages: [{ id: hex(5, 1), site_id: SITE, project_id: hex(4, 1), attachment_media_id: OLD, body: '', deleted_at: null }] });
+    Object.assign(row(NEW), { asset_status: 'pending', metadata: { replaces: OLD, pending_replace: true } });
+    if (refused) db.failMethod.set('presence_broadcasts', 'PATCH');
+    says.push(await quiet(async () => body(await A.handleAssetStatus(send({ decision: 'approve' }), site, { ...owner, userId: 'u7', email: 'reviewer@example.test', member: { site_id: SITE, role: 'client_reviewer' } }, NEW, {}))));
+  }
+  ok('1010: a client’s reviewer approves one and reads no email or message by name', says.map((x) => x.status).join() === '200,502' && says.every((x) => !/Holiday|project message/.test(JSON.stringify(x.json)) && JSON.stringify(x.json).includes('something outside the website')), JSON.stringify(says));
 }
 
 // ═══ 5. nothing is half done without a word ═══

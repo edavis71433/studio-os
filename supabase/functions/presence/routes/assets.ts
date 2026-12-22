@@ -60,6 +60,7 @@ import { socialCropList } from '../lib/social_crops.ts';
 import { composeSocialCards, HEADLINE_MAX } from '../lib/social_card.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
 import { resolveSiteRoleCached } from '../lib/workspace.ts';
+import { seesFullWorkspace } from '../lib/site_roles.ts';
 import { notifyOwnerOfReviewerDecision } from '../lib/notice.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 
@@ -889,7 +890,7 @@ export async function handleAssetStatus(req: Request, site: SiteRow, principal: 
     if (action === 'approve') {
       // now the approved version goes live: repoint references, retire the old one
       // round eight (L11 #3): every use moves first; the old version is retired and this one approved only then
-      const moved: Repointed = oldId ? await repointReferences(site, oldId, id) : { ok: true, affected: [], keeps: [], publish: false };
+      const moved: Repointed = oldId ? await repointReferences(site, oldId, id, !seesFullWorkspace(role)) : { ok: true, affected: [], keeps: [], publish: false };
       if (!moved.ok) return notMoved(moved.why, cors);
       const affected = moved.affected;
       if (oldId) {
@@ -936,8 +937,9 @@ export async function handleAssetStatus(req: Request, site: SiteRow, principal: 
 // from: a section save landing in between is read again and kept, not written over.
 // Builder item 1010: then the places off the website's pages (lib/file_places.ts): an email waiting to go out, the client
 // portal, a draft proposal, a receipt. `keeps` names what went out with the old file and stays with it, and `publish` says
-// whether anything on the website changed. A Designer's or a Developer's seat (`websiteSeat`) moves them the same, as it
-// moves the Brand Kit's email logo, and reads only that something outside the website uses the file.
+// whether anything on the website changed. A seat that never sees the business (`websiteSeat`: a Designer's, a Developer's,
+// a client's reviewer approving one) moves them the same, as it moves the Brand Kit's email logo, and reads only that
+// something outside the website uses the file.
 type Repointed = { ok: true; affected: string[]; keeps: string[]; publish: boolean } | { ok: false; why: string };
 async function repointReferences(site: SiteRow, fromId: string, toId: string, websiteSeat = false): Promise<Repointed> {
   const onSite = await repointSite(site, fromId, toId);
