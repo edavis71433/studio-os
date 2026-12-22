@@ -66,6 +66,12 @@ for (const slug of TEMPLATES) for (const background of ['accent', 'dark']) {
   }
 }
 
+// ═══ 966: a set of figures carries how wide its widest one is, so its cards can shrink it (the browser test measures it) ═══
+for (const [figures, says] of [[['1,200+', '15 yrs', '4.9★'], '--fig:3.9'], [['98%', '4.9★'], '--fig:2.8'], [['Over 10 years of care'], '--fig:3.1'], [['1,200+', 'hello@averylongname.com'], null]]) {
+  const page = await draw('atelier', [{ type: 'stats', title: 'In numbers', items: figures.map((value) => ({ value, label: 'So far' })) }]), set = page.all.find((e) => e.classes.has('stats'));
+  ok(`${figures.join(', ')}: ${says ? `the set is measured (${says})` : 'a word no card could hold keeps the rule that it may break'}`, set.classes.has('stats-fit') === !!says && (set.attrs.style ?? null) === says, set.attrs.style ?? 'no measure');
+}
+
 const bad = results.filter((r) => !r).length;
 console.log(`\n${results.length - bad}/${results.length} passed`);
 if (bad) Deno.exit(1);

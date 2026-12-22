@@ -1427,6 +1427,13 @@ export function plainPrice(p?: string | null): { price: string; priceCurrency: s
   const m = /^\s*([$£€]?)\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*$/.exec(String(p ?? ''));
   return m ? { price: m[2].replace(/,/g, '') + (m[3] || ''), priceCurrency: PRICE_CURRENCY[m[1]] || 'USD' } : undefined;
 }
+/** Builder item 966: about how wide a figure is, in ems of its bold face, so a card half a phone wide can hold it on one
+ *  line. One too long for that ("Over 10 years of care") is measured by its longest word, and wraps between its words. */
+const figureEms = (v: string): number => {
+  const wide = (t: string) => [...t].reduce((n, c) => n + (/[\s.,:;'’!|iljI]/.test(c) ? .36 : /[MWmw@%&★…—]/.test(c) ? 1 : /[a-z]/.test(c) ? .62 : .7), 0);
+  const all = wide(v);
+  return all <= 6.6 ? all : Math.max(...v.split(/\s+/).map(wide));
+};
 // Item 329: a plan's price in the 'plans' design, big up to its first number ("$129", "From $95")
 // and the rest small (" a month"). The words are only split, never changed, so the element still
 // reads as the owner typed it; a price with no number in it is drawn at one size.
@@ -1861,10 +1868,12 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         html = `<section class="block wrap block-features">${h2(b.title, 'Why choose us', 'title')}<div class="svc-grid">${b.items.map((it, i) =>
           `<div class="svc">${it.icon ? (LINE_ICONS[it.icon.replace(/^icon:/, '')] && it.icon.startsWith('icon:') ? `<div class="svc-ic svc-ic-line" aria-hidden="true">${lineIcon(it.icon.slice(5))}</div>` : `<div class="svc-ic" aria-hidden="true">${esc(it.icon)}</div>`) : ''}<div class="nm"${dds(`items.${i}.title`)}>${esc(it.title)}</div>${it.text ? `<div class="ds"${dds(`items.${i}.text`)}>${esc(it.text)}</div>` : ''}</div>`).join('')}</div></section>`;
         break;
-      case 'stats':
-        html = `<section class="block alt block-stats"><div class="wrap">${h2(b.title, 'By the numbers', 'title')}<div class="cards stats">${b.items.map((it, i) =>
+      case 'stats': {
+        const fig = Math.max(...b.items.map((it) => figureEms(it.value)));   // the whole set takes the size of its widest; a word no card could hold keeps the old rule
+        html = `<section class="block alt block-stats"><div class="wrap">${h2(b.title, 'By the numbers', 'title')}<div class="cards stats${fig <= 8 ? ' stats-fit' : ''}"${fig <= 8 ? ` style="--fig:${fig.toFixed(1)}"` : ''}>${b.items.map((it, i) =>
           `<div class="card stat"><div class="stat-v"${dds(`items.${i}.value`)}>${esc(it.value)}</div><div class="stat-l"${dds(`items.${i}.label`)}>${esc(it.label)}</div></div>`).join('')}</div></div></section>`;
         break;
+      }
       case 'team':
         html = `<section class="block wrap block-team">${h2(b.title, 'Meet the team', 'title')}<div class="cards">${b.members.map((m, i) =>
           `<div class="card team-card">${m.media ? `<div class="team-photo">${blockImg(m.media, esc, attr, '(max-width:640px) 100vw, 220px')}</div>` : ''}<div class="nm"${dds(`members.${i}.name`)}>${esc(m.name)}</div>${m.role ? `<div class="pr"${dds(`members.${i}.role`)}>${esc(m.role)}</div>` : ''}${m.bio ? `<p class="ds"${dds(`members.${i}.bio`)}>${esc(m.bio)}</p>` : ''}</div>`).join('')}</div></section>`;
@@ -2538,7 +2547,9 @@ const onBands = (sel: string, self = '') => `.block.block--bg-accent${self} ${se
 // fainter line.
 const BAND_TAB_ON = ['accent', 'dark'].flatMap((b) => Array.from({ length: CAP.tabs }, (_, i) => `.block.block-tabs.block--bg-${b} .tab-radio:nth-of-type(${i + 1}):checked~.tab-strip .tab-label:nth-of-type(${i + 1})`)).join(',');
 export const BLOCK_CSS = `.stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-.card.stat{text-align:center}.stat-v{font-size:2rem;font-weight:800;color:var(--accent-dark,var(--accent))}.stat-l{color:var(--soft);font-size:.95rem;margin-top:4px}
+.card.stat{text-align:center;padding-inline:12px}.stat-v{font-size:2rem;font-weight:800;color:var(--accent-dark,var(--accent))}.stat-l{color:var(--soft);font-size:.95rem;margin-top:4px}
+/* builder item 966: a figure keeps to one line, and the set shrinks with its cards when it can't at 2rem (--fig, its widest one in ems) */
+@supports (width:1cqw){.stats-fit .card.stat{container-type:inline-size}.stats-fit .stat-v{overflow-wrap:normal;font-size:min(2rem,calc(100cqw / var(--fig)))}}
 ol.process{margin:8px 0 0 0;padding:0;list-style:none;counter-reset:step}
 ol.process li{counter-increment:step;position:relative;padding:14px 0 14px 46px;border-bottom:1px solid var(--line)}
 ol.process li::before{content:counter(step);position:absolute;left:0;top:12px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}

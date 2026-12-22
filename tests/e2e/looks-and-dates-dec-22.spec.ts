@@ -2,6 +2,10 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { bookingScript, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
+import { validateBlocks, resolveBlockMedia, renderSiteBlocks, BLOCK_CSS } from '../../supabase/functions/presence/lib/site_blocks';
+import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Small faults seen on the live site, Dec 21 and 22 2026 (builder items 872 and 959 to 967, 873, 920).
 
@@ -99,5 +103,55 @@ test.describe('builder 872: a date typed by hand', () => {
     await typed(page, '12242026');
     await expect.poll(() => asked.at(-1)).toBe('2026-12-24');
     expect(asked.filter((d) => !d.startsWith('2026-'))).toEqual([]);
+  });
+});
+
+// ── the shared sections, on a client's page in every design ──
+const DESIGNS = ['atelier', 'aurora', 'business-classic', 'editorial', 'harbor', 'meadow', 'restaurant-classic', 'slate'];
+const SHOP = 'https://shop.example', PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAKCAIAAAAy3EnLAAAAFElEQVR42mPYsmoBSYhhVMPQ1AAALgk+0OxUxMMAAAAASUVORK5CYII=', 'base64');
+const photo = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
+/** A design's own page, from its committed sample, with these sections on it as the renderer draws them today. */
+async function designPage(page: Page, design: string, blocks: unknown[], ctx: Record<string, unknown> = {}) {
+  const dir = join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`), file = (path: string) => readFileSync(join(dir, path));
+  const ref = (id: string) => ({ alt: `Photo ${id.slice(-1)}`, variants: { w400: '/img/a.png', w800: '/img/b.png' }, width: 1600, height: 1000 });
+  const drawn = renderSiteBlocks(resolveBlockMedia(validateBlocks(blocks as never), ref as never), { esc, attr, safeHref, ...ctx } as never).map((b) => b.html).join('\n');
+  const html = file('index.html').toString().replace(/(<main[^>]*>)[\s\S]*(<\/main>)/, (_m, open, close) => open + drawn + close).replace('</head>', `<style>${BLOCK_CSS}</style></head>`);
+  await page.route(`${SHOP}/**`, (route) => route.fulfill({ status: 404, body: '' }));
+  await page.route(`${SHOP}/img/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+  await page.route(`${SHOP}/assets/site.css`, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: file('assets/site.css') }));
+  await page.route(`${SHOP}/`, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
+  await page.goto(`${SHOP}/`);
+}
+
+// The figure stayed 2rem in a card half a phone wide, in a section whose words may break anywhere.
+test.describe('builder 966: a big figure keeps to one line', { tag: '@layout' }, () => {
+  const SETS = [['1,200+', '15 yrs', '4.9★'], ['10,000+', '25 years', '98%', '4.9★'], ['$1.2 million', '1,000,000+', '24/7']];
+  for (const design of DESIGNS) test(`on a client’s page [${design}]`, async ({ page }) => {
+    for (const set of SETS) {
+      await designPage(page, design, [{ type: 'stats', title: 'In numbers', items: set.map((value) => ({ value, label: 'Happy customers' })) }]);
+      for (const width of [320, 360, 375, 390, 430, 768, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        const got = await page.locator('.stat-v').evaluateAll((els) => els.map((e) => {
+          const words = document.createRange(); words.selectNodeContents(e);
+          const t = words.getBoundingClientRect(), card = e.parentElement!.getBoundingClientRect();
+          return { figure: e.textContent, lines: new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size, inside: t.left >= card.left && t.right <= card.right, size: Math.round(parseFloat(getComputedStyle(e).fontSize) * 10) / 10 };
+        }));
+        expect(got.map((g) => g.figure)).toEqual(set);
+        expect(got.filter((g) => g.lines !== 1 || !g.inside), `at ${width} wide`).toEqual([]);
+        expect(new Set(got.map((g) => g.size)).size, `one size for the whole set at ${width} wide`).toBe(1);
+        expect(got[0].size, `still a big figure at ${width} wide`).toBeGreaterThanOrEqual(19);
+      }
+    }
+  });
+  test('one too long for a line wraps between its words, never inside one', async ({ page }) => {
+    await designPage(page, 'atelier', [{ type: 'stats', title: 'In numbers', items: [{ value: 'Over 10 years of care', label: 'Since 2009' }, { value: '10,000+', label: 'Jobs' }] }]);
+    await page.setViewportSize({ width: 375, height: 800 });
+    const lines = await page.locator('.stat-v').first().evaluate((e) => {
+      const text = e.firstChild!, out: string[] = []; let top = NaN;
+      for (let i = 0; i < text.textContent!.length; i++) { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); const b = r.getBoundingClientRect(), c = text.textContent![i]; if (c === ' ') { if (out.length) out[out.length - 1] += c; continue; } if (Math.abs(b.top - top) > 4 || !out.length) { out.push(''); top = b.top; } out[out.length - 1] += c; }
+      return out.map((l) => l.trim());
+    });
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join(' ').split(' ')).toEqual(['Over', '10', 'years', 'of', 'care']);
   });
 });
