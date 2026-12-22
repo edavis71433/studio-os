@@ -197,6 +197,9 @@ const say = (g) => `${g.right.length} right, ${g.wrong.length} wrong, ${g.none.l
   ok('…a studio inside a client, or a business, starts at Website, and Take me there opens the hours there', /^Press Website/.test(cl.steps[0].text) && cl.go.href === '/presence.html#hours' && cl.go.scoped === true && si.go.href === '/presence.html#hours');
   ok('…then Business details, the Hours card and Publish, as the drawing has it', st.steps.map((s) => s.text).slice(1).join(' / ') === 'Press Business details / Set the times in the Hours card / Press Publish');
   ok('…and the step that names the client has words for when the question names one', /\{name\}/.test(st.steps[0].named || ''));
+  // builder item 774: Ask once matched pieces of words ("steam" found "team", "postcode" found "post")
+  const pieces = ['design', 'signal', 'steam', 'postcode', 'facebook', 'planet', 'explain', 'homework'].map((q) => [q, H.answerHelp(q, 'studio')]).filter(([, a]) => a.sure || a.near.length);
+  ok('"team" and "post" are answered, but a word that only holds a piece of one of ours finds nothing', H.answerHelp('team', 'studio').sure && H.answerHelp('post', 'studio').sure && pieces.length === 0, pieces.map(([q, a]) => `${q}: ${a.id}`).join(' | '));
   const team = H.answerHelp('give my assistant access', 'studio'), teamSite = H.answerHelp('give my assistant access', 'site');
   ok('a teammate: a studio’s Team in Settings, a business’s Team & access', team.steps.some((s) => /Team$/.test(s.text)) && teamSite.steps.some((s) => /Team & access/.test(s.text)) && teamSite.go.href === '/sharing.html');
   const howto = H.answerHelp('make a new page', 'site');
