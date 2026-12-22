@@ -19,7 +19,7 @@
 // holds, and only a draft that failed can be tried again.
 import { json } from '../../_shared/http.ts';
 import { svc, svcCount } from '../lib/db.ts';
-import { generateDraft, acceptDraft, sameQuestion } from '../writer/engine.ts';
+import { generateDraft, acceptDraft, sameName, plainName } from '../writer/engine.ts';
 import { anthropicModel } from '../writer/model.ts';
 import { loadPlan, draftingDenial } from '../commerce/enforce.ts';
 import { meterModel, raiseCapacityNoticeIfNeeded, checkAiCeiling, ceilingDenial } from '../commerce/metering.ts';
@@ -79,7 +79,7 @@ export function starterRequest(ask: FirstDraftAsk, kind: string, name: string): 
    heaters", "Drain cleaning."). Each landed as another service beside theirs, and theirs stayed without a line. */
 const SMALL_WORDS = new Set(['a', 'an', 'and', 'the', 'of', 'for', 'in', 'with', 'our', 'your', 'service', 'services']);
 /** A service's words without their endings, so "Water heaters" and "water heater" are the same. */
-const stems = (name: unknown): Set<string> => new Set(sameQuestion(name).split(' ').filter((w) => w && !SMALL_WORDS.has(w)).map((w) => {
+const stems = (name: unknown): Set<string> => new Set(plainName(name).split(' ').filter((w) => w && !SMALL_WORDS.has(w)).map((w) => {
   const s = w.replace(/ies$/, 'y').replace(/(?:ations?|ments?|ings?|ers?|ed|es|s|e)$/, '');
   return (s.length >= 3 ? s : w.replace(/s$/, '')).replace(/(.)\1$/, '$1');
 }));
@@ -87,13 +87,16 @@ const within = (a: Set<string>, b: Set<string>) => a.size > 0 && [...a].every((w
 /** What was drafted for each service they typed, under the name they typed: the one with the same name, else the same
  *  words, else one whose words hold all of the other's. Each is used once; one that fits none is left out. Pure. */
 export function onlyTheirServices<T extends { name: string }>(typed: readonly string[], drafted: readonly T[]): T[] {
-  const left = drafted.map((o) => ({ o, name: sameQuestion(o?.name), words: stems(o?.name) })), got = new Map<string, T>();
-  const fits: Array<(name: string, words: Set<string>, d: typeof left[number]) => boolean> = [
-    (name, _w, d) => !!name && d.name === name, (_n, w, d) => within(w, d.words) && within(d.words, w), (_n, w, d) => within(w, d.words) || within(d.words, w),
+  const left = [...drafted], got = new Map<string, T>();
+  const fits: Array<(typed: string, drafted: string) => boolean> = [
+    (a, b) => sameName(a) === sameName(b),
+    (a, b) => !!plainName(a) && plainName(a) === plainName(b),
+    (a, b) => within(stems(a), stems(b)) && within(stems(b), stems(a)),
+    (a, b) => within(stems(a), stems(b)) || within(stems(b), stems(a)),
   ];
   for (const fit of fits) for (const t of typed) {
-    const at = got.has(t) ? -1 : left.findIndex((d) => fit(sameQuestion(t), stems(t), d));
-    if (at >= 0) got.set(t, { ...left.splice(at, 1)[0].o, name: t });
+    const at = got.has(t) ? -1 : left.findIndex((d) => fit(t, d?.name));
+    if (at >= 0) got.set(t, { ...left.splice(at, 1)[0], name: t });
   }
   return typed.flatMap((t) => got.get(t) ?? []);
 }

@@ -96,6 +96,12 @@ const SID = '11111111-1111-4111-8111-111111111111';
   ok('739: with no service typed, none is added', !F.draftEdits({ identity: { description: 'x' }, offerings_new: drafted }, ask({ services: [], blog: false }), 'Ridge Plumbing').offerings_new.length);
   const pair = F.draftEdits({ offerings_new: [{ name: 'Water heater repair', description: 'Repairs.' }, { name: 'Water heaters', description: 'All of it.' }] }, ask({ services: ['Heater repair', 'Water heaters'], blog: false }), 'R');
   ok('739: two services alike each get their own line', pair.offerings_new.map((o) => `${o.name}: ${o.description}`).join(' | ') === 'Heater repair: Repairs. | Water heaters: All of it.', JSON.stringify(pair.offerings_new));
+  // names in any alphabet, and two that differ only by their signs
+  const other = ['理髪', 'カラー VIP', '理髪 VIP', 'Uñas', 'C++ lessons', 'C# lessons'];
+  const theirs = F.onlyTheirServices(other, [...other].reverse().map((name) => ({ name, description: name })));
+  ok('739: a name in another alphabet, or told apart by its signs, keeps its own line', theirs.map((o) => o.name).join() === other.join() && theirs.every((o) => o.name === o.description), JSON.stringify(theirs));
+  const signs = EN.composeMerged({ identity: {}, offerings: other.map((name, i) => ({ id: `s${i}`, name, category: 'Services', description: '', price_text: '', sort_order: i + 1 })), faqs: [], posts: [] }, { offerings_new: other.map((name) => ({ name, category: 'Services', description: name })) }, null).offerings;
+  ok('739: and each lands on its own service on the site', signs.length === other.length && signs.every((o) => o.description === o.name), JSON.stringify(signs.map((o) => [o.name, o.description])));
   const site = { identity: {}, offerings: TYPED.map((name, i) => ({ id: `o${i}`, name, category: 'Services', description: '', price_text: '', sort_order: i + 1 })), faqs: [], posts: [] };
   const merged = EN.composeMerged(site, { offerings_new: [{ name: 'Drain  cleaning.', category: 'Services', description: 'Clogs cleared.' }] }, null);
   ok('739: a drafted name that differs only by a full stop or a space is the same service', merged.offerings.length === 3 && merged.offerings[2].description === 'Clogs cleared.', String(merged.offerings.length));

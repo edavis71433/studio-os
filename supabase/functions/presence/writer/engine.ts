@@ -196,6 +196,11 @@ export async function generateDraft(site: SiteRow, req: WriterRequest, model: Mo
  *  question the site already asks. Pure. */
 export const sameQuestion = (q: unknown) => String(q || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** A service's name as typed, for finding the same one, and in plain words: letters of any alphabet, no accents, no
+ *  punctuation but the + and # that tell two names apart (builder item 739). Pure. */
+export const sameName = (n: unknown) => String(n || '').trim().toLowerCase();
+export const plainName = (n: unknown) => String(n || '').normalize('NFKD').toLowerCase().replace(/\p{M}+/gu, '').replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
+
 /** Builder item 758: a post's address from its title, numbered past any address the site has used (deleted
  *  and draft posts too: the database holds one address per post for a site, migration 0015). Pure. */
 export function freePostSlug(title: string, taken: ReadonlySet<string>): string {
@@ -226,11 +231,14 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
     // service with the same name is the same service: it gets the line written for it (and a price, when it
     // had none), never a second copy
     // builder item 739: nor does a full stop or a space make it another one ("Drain cleaning.")
-    const key = (n: unknown) => sameQuestion(n) || String(n || '').trim().toLowerCase();
-    const byName = new Map((merged.offerings || []).map((o, i) => [key(o.name), i]));
+    const names = (merged.offerings || []).map((o) => o.name);
+    const find = (n: string) => {
+      const at = names.findIndex((x) => sameName(x) === sameName(n));
+      return at >= 0 || !plainName(n) ? at : names.findIndex((x) => plainName(x) === plainName(n));
+    };
     const fresh = p.offerings_new.filter((o) => {
-      const at = byName.get(key(o.name));
-      if (at === undefined) return true;
+      const at = find(o.name);
+      if (at < 0) return true;
       const had = merged.offerings[at];
       merged.offerings[at] = { ...had, ...(!String(had.description || '').trim() && o.description ? { description: o.description } : {}), ...(!String(had.price_text || '').trim() && o.price_text ? { price_text: o.price_text } : {}) };
       return false;
