@@ -60,7 +60,8 @@ export function sectionChanges(live: Sec[], draft: Sec[], off: { live?: OffSecti
 }
 
 // ── what is different inside one section ──
-const LOOK = new Set(['look', 'style', 'variant', 'side', 'aspect', 'size', 'align', 'width', 'gap', 'column', 'zoom', 'span', 'x', 'y', 'w', 'h', 'z', 'hide_on_phone', 'max', 'focal', 'icon']);
+const LOOK = new Set(['look', 'style', 'variant', 'side', 'aspect', 'size', 'align', 'width', 'gap', 'column', 'zoom', 'span', 'x', 'y', 'w', 'h', 'z', 'hide_on_phone', 'focal', 'icon']);
+const SETS = new Set(['type', 'kind', 'min', 'max']);
 const LINK = new Set(['url', 'link', 'links', 'href', 'directions_url', 'follow']);
 const pic = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v) && ('variants' in v || 'original' in v);
 /** The parts of a section that differ, with how many of its photos or links there are to change. */
@@ -70,17 +71,23 @@ export function sectionParts(a: Sec, b: Sec, key: (v: unknown) => string): Map<s
   const walk = (x: unknown, y: unknown, k: string): void => {
     if (key(x) === key(y)) return;
     if (LOOK.has(k)) return add('look');
+    // the read of PR 739: a question's kind changed on its own was passed over, so there was nothing to publish. With one
+    // side only, its row came or went, and the rest of the row says so
+    if (SETS.has(k)) { if (x != null && y != null) add('settings'); return; }
     if (LINK.has(k)) return add('link');
     if (k === 'reviews' || k === 'aggregate') return add('reviews');
     if (k === 'alt' || pic(x) || pic(y)) return add('photo');
     if (Array.isArray(x) || Array.isArray(y)) { const n = Math.max((x as unknown[] | null)?.length || 0, (y as unknown[] | null)?.length || 0); for (let i = 0; i < n; i++) walk(obj(x)[i], obj(y)[i], k); return; }
-    if ((x && typeof x === 'object') || (y && typeof y === 'object')) { for (const n of new Set([...Object.keys(obj(x)), ...Object.keys(obj(y))])) if (n !== 'id' && n !== 'type' && n !== 'kind') walk(obj(x)[n], obj(y)[n], n); return; }
+    if ((x && typeof x === 'object') || (y && typeof y === 'object')) { for (const n of new Set([...Object.keys(obj(x)), ...Object.keys(obj(y))])) if (n !== 'id') walk(obj(x)[n], obj(y)[n], n); return; }
     add(typeof (y ?? x) === 'string' || typeof (y ?? x) === 'number' ? 'words' : 'settings');
   };
   for (const n of new Set([...Object.keys(a), ...Object.keys(b)])) if (!['id', 'type', 'title', 'show_from', 'show_until'].includes(n)) walk(a[n], b[n], n);
   if (!sectionTitle(a) !== !sectionTitle(b)) add('words');   // a heading given or taken; one put in another's words is a new name
   return out;
 }
+
+/** A value less every id in it: which one a thing is, never what it shows. */
+const shown = (v: unknown): unknown => (Array.isArray(v) ? v.map(shown) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'id').map(([k, x]) => [k, shown(x)])) : v);
 
 // ── the sentences ──
 const join = (list: string[]): string => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] || '');
@@ -101,7 +108,7 @@ export function sectionSentences(c: SectionChanges, page: string, say: { quote: 
   line(c.started, 'now shows', 'now show', 'on');
   const alike = new Map<string, { parts: string[]; list: Sec[] }>(), days: Sec[] = [];
   for (const [a, b] of c.changed) {
-    const ta = sectionTitle(a), tb = sectionTitle(b), stack = kind(b) === 'stack';
+    const ta = sectionTitle(a), tb = sectionTitle(b), stack = kind(b) === 'stack', before = out.length + days.length;
     if (['show_from', 'show_until'].some((k) => (a[k] || '') !== (b[k] || ''))) days.push(b);
     if (stack) { if (say.key({ ...a, id: 0, show_from: 0, show_until: 0 }) !== say.key({ ...b, id: 0, show_from: 0, show_until: 0 })) out.push(say.stack(a, b)); continue; }
     if (ta && tb && ta !== tb) out.push(`${say.quote(ta)} is renamed ${say.quote(tb)} on ${page}.`);
@@ -112,10 +119,12 @@ export function sectionSentences(c: SectionChanges, page: string, say: { quote: 
     if (found.has('photo')) parts.push(many((_k, x) => pic(x)) ? 'photos' : 'photo');
     if (found.has('link')) parts.push(many((k, x) => LINK.has(k) && typeof x === 'string' && !!x) ? 'links' : 'link');
     for (const p of ['reviews', 'settings', 'look']) if (found.has(p)) parts.push(p);
-    if (!parts.length) continue;
+    // two that differ are never passed over: with no part to name, and nothing said of them yet, the section "changes"
+    if (!parts.length && (out.length + days.length > before || say.key(shown(a)) === say.key(shown(b)))) continue;
     const g = alike.get(parts.join()) || { parts, list: [] }; g.list.push(b); alike.set(parts.join(), g);
   }
   for (const { parts, list } of alike.values()) {
+    if (!parts.length) { line(list, 'changes', 'change', 'on'); continue; }
     const one = parts.length === 1 && ['look', 'photo', 'link'].includes(parts[0]);
     out.push(`The ${join(parts)} ${parts.includes('look') || parts.includes('settings') ? 'of' : 'in'} ${N(list)} ${one ? 'changes' : 'change'} on ${page}.`);
   }

@@ -1141,11 +1141,14 @@ document.addEventListener("keydown", (e) => {
 const yearTyped = (t) => (t.type === "date" && t.value ? parseInt(t.value, 10) : 2000), yearWhole = (t) => yearTyped(t) > 999 && yearTyped(t) < 10000;
 document.addEventListener("focusin", (e) => { const t = e.target; if (t.type === "date" && yearWhole(t)) t.__held = t.value; });
 document.addEventListener("change", (e) => { const t = e.target; if (!yearWhole(t)) e.stopImmediatePropagation(); else if (t.type === "date") t.__held = t.value; }, true);
-document.addEventListener("focusout", (e) => {
-  const t = e.target, y = yearTyped(t); if (yearWhole(t)) return;
-  if (y < 10 || y > 99) { t.value = t.__held || ""; return; }
-  t.value = "20" + t.value.slice(2); t.dispatchEvent(new Event("change", { bubbles: true }));
-});
+function yearDone(t) {
+  if (yearWhole(t)) return;
+  const two = yearTyped(t) > 9 && yearTyped(t) < 100;
+  t.value = two ? "20" + t.value.slice(2) : t.__held || "";
+  t.dispatchEvent(new Event("input", { bubbles: true }));   // as a browser sends them: the special dates form listens to this one
+  if (two) t.dispatchEvent(new Event("change", { bubbles: true }));
+}
+document.addEventListener("focusout", (e) => yearDone(e.target));
 
 /* ── whispers & autosave (identical PUTs) ── */
 const debounces = {}, debounceFns = {};
@@ -1668,7 +1671,10 @@ function sdFormState(fromTick) {
   const day = $("sdDate").value, ok = sdIsDay(day);
   $("sdWd").textContent = ok ? SD_WEEKDAYS[sdUtc(day).getUTCDay()] : "";
   const saved = ok ? specialFromState().find((x) => x.date === day) : null;
-  if (saved && $("sdForm").dataset.filled !== day) sdFill(saved);   // item 578: its saved hours, not the typed ones
+  if (saved && $("sdForm").dataset.filled !== day) {   // item 578: its saved hours, not the typed ones
+    sdFill(saved); SD_FRESH = true;
+    sdSay(sdWords(day) + " is already on your list. Here’s how it’s set now. Change what you like, then save.", null, true);
+  }
   const closed = $("sdClosed").checked;
   if (fromTick && !closed && ok) {
     const wk = hoursFromState().find((d) => d.day === ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][sdUtc(day).getUTCDay()]);
@@ -1681,14 +1687,20 @@ function sdFormState(fromTick) {
   [$("sdOpen"), $("sdClose"), ...sdMore().querySelectorAll("input")].forEach((x) => { x.disabled = closed; });
   sdMore().querySelectorAll(".sd-rm-iv").forEach((b) => { b.hidden = closed; });
   $("sdAddIv").hidden = closed || sdIntervals().length >= HOURS_MAX_OPENINGS;
-  const have = !!saved;
+  const have = !!saved, b = $("btnSdSave"), words = have ? "Save this date" : "Add this date";
   $("sdFormH").textContent = have ? "Change " + sdWords(day) : "Add a date";
-  $("btnSdSave").textContent = have ? "Save this date" : "Add this date";
+  if (b.textContent !== words) b.textContent = words;   // left alone under a press: Safari drops the press of a button redrawn meanwhile
 }
 function sdCloseForm() { $("sdForm").hidden = true; $("btnSdAdd").hidden = false; }
-function sdSay(msg, focus) { const m = $("sdMsg"); m.textContent = msg; m.hidden = false; if (focus) focus.focus(); }
+function sdSay(msg, focus, info) { const m = $("sdMsg"); m.textContent = msg; m.classList.toggle("sd-info", !!info); m.hidden = false; if (focus) focus.focus(); }
+// A two-digit year is finished as the box is left, by the very press on Add or by Enter in the box. A day that turns out
+// to be on the list has only then brought in its hours and note: that press shows them, and never saves.
+let SD_FRESH = false;
+["pointerdown", "keydown"].forEach((k) => $("sdForm").addEventListener(k, () => { SD_FRESH = false; }, true));
 async function sdSubmit(ev) {
   ev.preventDefault();
+  yearDone($("sdDate"));
+  if (SD_FRESH) { SD_FRESH = false; return; }
   const day = $("sdDate").value, today = sdToday(), closed = $("sdClosed").checked;
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
@@ -1710,7 +1722,7 @@ async function sdSubmit(ev) {
 $("btnSdAdd").addEventListener("click", () => sdOpenForm(""));
 $("btnSdCancel").addEventListener("click", () => { sdCloseForm(); $("btnSdAdd").focus(); });
 $("sdForm").addEventListener("submit", sdSubmit);
-$("sdDate").addEventListener("input", () => sdFormState());
+$("sdDate").addEventListener("input", () => { $("sdMsg").hidden = true; sdFormState(); });
 $("sdClosed").addEventListener("change", () => sdFormState(true));
 // The Do next line's "Thanksgiving is Thursday: are you open?" (#hours-2026-11-26): the form,
 // that date filled in, focus on Closed all day
@@ -2188,28 +2200,34 @@ function bkLength(min) {
 }
 const bkCardName = (x) => String((x && x.name) || "").trim().slice(0, 120);
 const bkCardText = (t) => [bkLength(t.duration_min), t.price_cents == null || t.price_cents === "" ? "" : "$" + (Number(t.price_cents) / 100).toFixed(Number(t.price_cents) % 100 ? 2 : 0)].filter(Boolean).join(" · ");
-// a booking service as its line on the services list has it: the name, and a plain price
-const bkAsListed = (t, o) => ({ ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
+// a booking service as its line on the services list has it: the name, and a plain price. While the list hides the line, its
+// booking form goes on with its own name and price (lib/one_services.ts followPlan), and so does its card
+const svcHidden = (o) => !!o && o.is_visible === false;
+const bkAsListed = (t, o) => (svcHidden(o) ? t : { ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
 // One service's change, as a card would say it: every way the card could have been filled in, and what it says now.
 // `t` and `o`: the booking service and its line on the services list, as they were (either can be missing); `nt`, `no`: as they are.
 function bkCardMove(t, o, nt, no) {
   const on = (x) => !!(x && x.id && x.active !== false), line = (x, l) => bkCardText(l ? bkAsListed(x, l) : x), price = (l) => String((l && l.price_text) || "").trim();
+  const its = (x, l) => bkCardName(on(x) && svcHidden(l) ? x : l) || bkCardName(x);
   const texts = on(t) ? [line(t), line(t, o)] : on(nt) ? [""] : [];   // by its name alone, before it could be booked
   if (price(o)) texts.push(price(o));
-  return { names: [bkCardName(t), bkCardName(o)].filter(Boolean), texts, heading: bkCardName(no) || bkCardName(nt), text: on(nt) ? line(nt, no) : price(no) };
+  return { names: [bkCardName(t), its(t, o)].filter(Boolean), texts, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
 }
 const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
 // On their way: a page change and the publish review wait for them (dcSavePendingEdits)
 let CARDS_FOLLOWING = Promise.resolve();
 const cardsOut = (p) => { CARDS_FOLLOWING = Promise.all([CARDS_FOLLOWING, p]).catch(() => {}); return p; };
-// Resolves to what to say, "" when no card changed. It never throws: the service itself is saved by now.
+// Resolves to what to say, "" when no card is concerned. It never throws: the service itself is saved by now.
+// `other`: the part about a card with the service's name and other words, the owner's or old ones. It is never changed,
+// so it's said when the length or the price did: "Saved" alone would read as if the card had followed.
 function bkCardsFollow(moves, many) {
-  const none = { said: "", failed: false }, on = new Set();
+  const none = { said: "", other: "", failed: false }, on = new Set(), off = new Set();
   moves = moves.filter((m) => m.heading && m.names.length);
   if (!moves.length || (S.settings && S.settings.health_practice)) return Promise.resolve(none);
   const text = (c) => String(c.text || "").trim();
-  const move = (cards, m) => {
+  const move = (cards, m, slug) => {
     const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()));
+    if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
     return cards.map((c) => {
       const filled = !!c && m.texts.includes(text(c));
       if (!mine.includes(c) || (!filled && mine.length > 1)) return c;   // two services of one name: the one its words say
@@ -2220,18 +2238,19 @@ function bkCardsFollow(moves, many) {
   };
   const follow = (blocks, slug) => (blocks || []).map((b) => {
     if (!b || b.type !== "cards" || !Array.isArray(b.cards) || !BK_CARDS.test(String(b.id || ""))) return b;
-    const cards = moves.reduce(move, b.cards); if (cards.every((c, i) => c === b.cards[i])) return b;
+    const cards = moves.reduce((l, m) => move(l, m, slug), b.cards); if (cards.every((c, i) => c === b.cards[i])) return b;
     if (slug !== undefined) on.add(slug);
     return { ...b, cards };
   });
   const body = () => {
-    on.clear();
+    on.clear(); off.clear();
     const home = follow(S.settings && S.settings.blocks, ""), pages = dcPagesArr().map((p) => { const blocks = follow(p && p.blocks, p && p.slug); return p && on.has(p.slug) ? { ...p, blocks } : p; });
     return on.size ? { ...(on.has("") ? { blocks: home } : {}), ...([...on].some(Boolean) ? { pages } : {}) } : null;
   };
-  if (!body()) return Promise.resolve(none);
-  const at = [...on].map((s) => (s ? "“" + ((dcPageObj(s) || {}).title || s) + "”" : "your home page"));
-  const its = (many ? " Their cards on " : " Its card on ") + (at.length > 1 ? at.slice(0, -1).join(", ") + " and " : "") + at[at.length - 1];
+  const at = (set) => { const l = [...set].map((s) => (s ? "“" + ((dcPageObj(s) || {}).title || s) + "”" : "your home page")); return (l.length > 1 ? l.slice(0, -1).join(", ") + " and " : "") + l[l.length - 1]; };
+  const change = body(), other = off.size ? (many ? " A card on " : " Its card on ") + at(off) + " says something else. Look there." : "";
+  if (!change) return Promise.resolve({ ...none, said: other, other });
+  const its = (many ? " Their cards on " : " Its card on ") + at(on);
   const again = (json) => { try { return json ? JSON.stringify(follow(JSON.parse(json))) : json; } catch (_) { return json; } };
   // quiet: Bookings has no Undo, and a service's own step takes its card back with it
   return cardsOut(settingsPut(body, () => {
@@ -2245,17 +2264,22 @@ function bkCardsFollow(moves, many) {
     const ae = document.activeElement;
     if (on.has(DC_PAGE || "") && !(ae && ae.closest && ae.closest("#blocksCard"))) renderBlocksCard();
     scheduleChangesRefresh(); refreshDesignPreview(); stageStale();
-  }, true).then((r) => (r ? { said: its + (many ? " say so too. Publish to show them on your live site." : " says so too. Publish to show it on your live site."), failed: false } : none), () => ({ said: its + (many ? " still say the old words. Change them there, then publish." : " still says the old words. Change it there, then publish."), failed: true })));
+  }, true).then((r) => (r ? { said: its + (many ? " say so too. Publish to show them on your live site." : " says so too. Publish to show it on your live site.") + other, other, failed: false } : none), (e) => ({ failed: true, other: "", said: its + (many ? " still say the old words." : " still says the old words.")
+    + (e && e.body && e.body.error === "section_locked" ? " Your studio locked a section there. Ask them to change it." : many ? " Change them there, then publish." : " Change it there, then publish.") })));
 }
-// A service on the list saved with another name or price, in its row, on the page or by Undo: its card goes with it. Its
-// booking form follows when a version is published, and so does the card, so nothing more is said unless it failed.
+// A service on the list saved with another name or price, in its row, on the page or by Undo, hidden or shown again: its
+// card goes with it. Its booking form follows when a version is published, and so does the card, so nothing more is said
+// unless it failed or its card says something else.
 const svcCardFollows = (o, was) => cardsOut(svcCardMoves(o, was));
 async function svcCardMoves(o, was) {
-  if (!o || (was.name === o.name && was.price_text === o.price_text) || !bkHasCards()) return;
+  if (!o || (was.name === o.name && was.price_text === o.price_text && svcHidden(was) === svcHidden(o)) || !bkHasCards()) return;
   let types = null; try { types = (await api("GET", "/bookings/types")).data.types; } catch (_) { /* said below */ }
   if (!Array.isArray(types)) { toast("The card on Book a visit may still say the old words. Look there before you publish.", true); return; }
-  const t = types.find((x) => x && x.offering_id === o.id) || null, f = await bkCardsFollow([bkCardMove(t, was, t, o)]);
-  if (f.failed) toast(f.said.trim(), true);
+  const t = types.find((x) => x && x.offering_id === o.id) || null, on = (x) => !!x && x.active !== false;
+  // a booking service typed by hand under the same name: that card is its own, and Bookings keeps its name
+  if (!on(t) && types.some((x) => on(x) && bkCardName(x) === bkCardName(was))) return;
+  const f = await bkCardsFollow([bkCardMove(t, was, t, o)]);
+  if (f.failed || f.other) toast((f.failed ? f.said : f.other).trim(), f.failed);
 }
 async function readSvcBook() {
   try {
@@ -2388,13 +2412,13 @@ function dishEditor(o) {
     catch (err) { toast(nice(err), true); }
   }));
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
-    try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false });
-      Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
+    try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false }), was = { ...o };
+      Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
     async (body) => {
-      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { name: o.name, price_text: o.price_text }; Object.assign(o, r.data);
+      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; Object.assign(o, r.data);
       await svcCardFollows(o, was);   // builder item 859
     }, renderOfferings, { col: "offerings", id: o.id });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
@@ -5752,6 +5776,7 @@ function hbPageChip(pg, changes, live, firstPublish) {
   }
   const fresh = pcNewPage(pg, changes), n = firstPublish || fresh ? 0 : changes.filter((ch) => pcChangeOn(ch, pg)).length;   // builder item 857: its sections' changes too
   if (n) { chip.classList.add("warn"); chip.appendChild(document.createTextNode(`${n} change${n === 1 ? "" : "s"} waiting`)); }
+  else if (pg.slug && (dcPageObj(pg.slug) || {}).access === "private") { chip.appendChild(document.createTextNode("Private")); chip.title = "Kept off your live site"; }
   else if (live && !fresh) { chip.classList.add("good"); chip.appendChild(document.createTextNode("Published")); }
   else { chip.appendChild(document.createTextNode("Not live yet")); if (live) chip.title = "Not live yet: " + PC_NEW_SAYS; }
   return chip;
@@ -5967,6 +5992,7 @@ function renderPagesListNow() {
 // The template's own pages and the menu's links open their settings, since their words live
 // on other tabs.
 function pcChangeOn(ch, pg) {
+  if (ch.kept) return false;   // a private page's own: a publish takes nothing of it to the live site
   if (pg.sections.indexOf(ch.section) >= 0) return true;
   // builder item 857: a change on a page carries it ("" is Home). About and Contact keep their sections on a page of their own (item 618)
   if (typeof ch.page === "string") { const comp = dcCompanionFor(pg.key); return ch.page === (pg.key === "home" ? "" : pg.slug || (comp ? comp.slug : null)); }
@@ -12000,7 +12026,7 @@ async function undoStep(rec, dir) {
       const r = await call;
       const rows = S[rec.col] || (S[rec.col] = []);
       if (rec.kind === "patch") {
-        const row = rows.find((x) => x.id === rec.id), was = { name: row && row.name, price_text: row && row.price_text };
+        const row = rows.find((x) => x.id === rec.id), was = { ...row };
         if (row) Object.assign(row, r.data || (back ? rec.before : rec.after));
         if (rec.col === "offerings") await svcCardFollows(row, was);   // builder item 859
       }
