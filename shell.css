@@ -210,7 +210,7 @@ html.dds-has-shell.dds-has-ctxbar body{padding-top:calc(var(--dds-shell-h) + var
 .dds-nav .sec .menu a.rec{overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .dds-nav .sec .menu a.qa{color:var(--dds-p);font-weight:600}
 .dds-right{display:flex;align-items:center;gap:var(--dds-s1);flex:0 0 auto}
-.dds-ic{width:34px;height:34px;border:none;background:none;color:var(--dds-soft);cursor:pointer;display:grid;place-items:center;font-size:16px;position:relative}
+.dds-ic{width:34px;height:34px;border-radius:var(--dds-r);border:none;background:none;color:var(--dds-soft);cursor:pointer;display:grid;place-items:center;font-size:16px;position:relative}
 .dds-ic:hover{background:var(--dds-p-soft);color:var(--dds-p)}
 .dds-ic .dot{position:absolute;top:7px;right:7px;min-width:15px;height:15px;padding:0 var(--dds-s1);border-radius:999px;color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;font-family:var(--dds-sans)}
 .dds-search{display:flex;align-items:center;gap:var(--dds-s2);background:var(--dds-bg);border:1px solid var(--dds-line);padding:6px var(--dds-s3);color:var(--dds-faint);font-size:13px;cursor:text;min-width:150px}
