@@ -5,6 +5,8 @@
 // Real handlers against the shared in-memory PostgREST; all names made up.
 //   deno run --allow-read --allow-env --allow-net tests/presence/prospects_routes_test.mjs
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock();   // the call-backs hold calendar dates
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const SITE = uuid('1'), OWNER = uuid('2'), U = uuid('3');
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@example.com' } }, ownSite: { 'jwt-owner': SITE } });
