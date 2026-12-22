@@ -253,7 +253,8 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   }
   const fieldDefs = await loadContactFieldDefs(id).catch(() => []);
   // the customers behind this studio's service links (one batched read)
-  const clientIds = [...new Set((links || []).map((l: any) => s(l.customer_client_id)).filter((x: string) => UUID_RE.test(x)))];
+  // the ones with a link, and (sales item 199) the ones known only by a won deal whose time or costs were logged
+  const clientIds = [...new Set([...(links || []), ...(times || []), ...(costs || [])].map((l: any) => s(l.customer_client_id)).filter((x: string) => UUID_RE.test(x)))];
   let clients: any[] | null = [];
   for (let i = 0; i < clientIds.length && clients; i += 100) {
     const r = await svc(`clients?id=in.(${clientIds.slice(i, i + 100).join(',')})&select=id,name,email,contact_email,created_at`).catch(() => null);

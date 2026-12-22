@@ -92,7 +92,9 @@ export interface ErasePlan {
   /** the records one of their addresses comes off (it was let in there as an other address) */
   taken_from?: string[];
   /** testimonials and Google review copies under their name: a person ticks the ones that are theirs */
-  maybe?: { testimonials: Array<{ id: string; author: string; quote: string; shown: boolean }>; google: Array<{ id: string; reviewer: string; comment: string }> };
+  maybe?: { testimonials: Array<{ id: string; author: string; quote: string; shown: boolean }>; google: Array<{ id: string; reviewer: string; comment: string }>; time?: Array<{ id: string; day: string; customer: string; note: string }> };
+  /** the business writes notes on the time it logs (sales item 199), so one may name them in a way no search finds */
+  time_kept?: boolean;
   /** a list that came back full: the run goes round again before the person is erased */
   more: boolean;
 }
@@ -137,7 +139,7 @@ export interface Gathered {
   stays: any[]; takenFrom: any[];
   enquiries: any[]; deletedEnquiries: any[]; bookings: any[]; reviews: any[]; sentEmails: any[]; heldEmails: any[];
   newsletters: any[]; threads: any[]; outbox: any[]; deletedCustomers: any[];
-  todos: any[]; timeline: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; summaries: any[]; timeNotes: any[];
+  todos: any[]; timeline: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; summaries: any[]; timeNotes: any[]; timeKept: boolean;
   maybe: NonNullable<ErasePlan['maybe']>; more: boolean;
 }
 /** `before`: Erase again's date bound (H2). `noPhone`: the copy leaves out a message or booking that only shares their
@@ -236,12 +238,16 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     subjects.length ? svc(`presence_sales_ai?site_id=eq.${siteId}&kind=eq.summary&subject=in.(${subjects.map((x) => `"${x}"`).join(',')})${b}&select=id&limit=200`).catch(() => null) : none,   // quoted: a colon is reserved in an in-list
   ]);
   if (!inv || !inv.ok || !notes || !notes.ok) return null;
-  // sales item 199: notes on time logged for the customer they are the person of (the time itself stays)
+  // sales item 199: notes on time logged that are surely about them (the time itself stays), and the ones that may be
   const theirCards = [who.contact, ...who.merged, ...otherRecords].filter(Boolean);
   const { timeNotesAbout } = await import('../lib/customer_time.ts');
-  const timeNotes = await timeNotesAbout(siteId, [...theirCards.map((x) => String(x.client_id || '')), ...deals.map((d) => String(d.converted_client_id || ''))],
-    { ids: [...going], names: theirCards.flatMap((x) => { const nm = String(x.name || '').trim(); return [nm, nm.split(/\s+/)[0]]; }), emails }, b);
-  if (!timeNotes) return null;
+  const time = await timeNotesAbout(siteId, [...theirCards.map((x) => String(x.client_id || '')), ...deals.map((d) => String(d.converted_client_id || ''))],
+    { ids: [...going], names: theirCards.map((x) => String(x.name || '')), emails }, b);
+  if (!time) return null;
+  const mayBe = opts.before ? [] : time.maybe;   // Erase again offers no ticks
+  const onIds = [...new Set(mayBe.map((x) => String(x.customer_client_id)).filter((x) => UUID_RE.test(x)))];
+  const onNames = new Map<string, string>();
+  for (let i = 0; i < onIds.length; i += 100) for (const x of rows(await svc(`clients?id=in.(${onIds.slice(i, i + 100).join(',')})&select=id,name`).catch(() => null))) onNames.set(String(x.id), String(x.name || '').trim());
   // a testimonial or a Google review copy carries a name only: offered to tick, never taken on a guess
   const nm = String(who.contact?.name || '').trim();
   const asName = nm.length >= 3 && !nm.includes('@') && !opts.before ? encodeURIComponent(nm) : '';
@@ -264,10 +270,11 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     deletedCustomers: byId(exact(dcE.filter((d) => d && d.ok), 'email')),
     todos: rows(td), timeline: rows(tl), deals, invoices: rows(inv), agreements: ag && ag.ok ? rows(ag) : [],
     dealNotes: rows(notes).filter((r) => r && r.detail && typeof r.detail === 'object' && typeof r.detail.activity_kind === 'string'),
-    summaries: sm && sm.ok ? rows(sm) : [], timeNotes,
+    summaries: sm && sm.ok ? rows(sm) : [], timeNotes: time.sure, timeKept: time.any,
     maybe: {
       testimonials: (tm && tm.ok ? rows(tm) : []).filter((t) => sameName(t.author) && UUID_RE.test(String(t.id))).map((t) => ({ id: String(t.id), author: String(t.author || ''), quote: String(t.quote || '').slice(0, 160), shown: t.is_visible !== false })),
       google: (gr && gr.ok ? rows(gr) : []).filter((g) => sameName(g.reviewer) && /^\d{1,18}$/.test(String(g.id))).map((g) => ({ id: String(g.id), reviewer: String(g.reviewer || ''), comment: String(g.comment || '').slice(0, 160) })),
+      time: mayBe.map((x) => ({ id: String(x.id), day: String(x.day || '').slice(0, 10), customer: onNames.get(String(x.customer_client_id)) || '', note: String(x.note || '') })),
     },
     more: full,
   };
@@ -290,9 +297,9 @@ const planOf = (g: Gathered): ErasePlan => ({
   sent_emails: g.sentEmails.map((x) => String(x.id)), held_emails: g.heldEmails.map((x) => String(x.id)), other_addresses: g.addresses.map((x) => String(x.id)),
   newsletters: g.newsletters.map((x) => String(x.id)), threads: g.threads.map((x) => String(x.id)), outbox: g.outbox.map((x) => String(x.id)),
   deal_notes: g.dealNotes.map((x) => String(x.id)), summaries: g.summaries.map((x) => String(x.id)), time_notes: g.timeNotes.map((x) => String(x.id)), deleted_customers: g.deletedCustomers.map((x) => String(x.id)),
-  maybe: g.maybe, more: g.more,
+  maybe: g.maybe, time_kept: g.timeKept, more: g.more,
 });
-const nothingKept = (p: ErasePlan) => !p.has_record && ![p.other_addresses, p.enquiries, p.deleted_enquiries, p.bookings, p.reviews, p.sent_emails, p.held_emails, p.newsletters || [], p.threads || [], p.outbox || [], p.deleted_customers || [], p.other_records || []].some((l) => l.length);
+const nothingKept = (p: ErasePlan) => !p.has_record && ![p.other_addresses, p.enquiries, p.deleted_enquiries, p.bookings, p.reviews, p.sent_emails, p.held_emails, p.newsletters || [], p.threads || [], p.outbox || [], p.deleted_customers || [], p.other_records || [], p.time_notes || []].some((l) => l.length);
 
 /** Everything that would go, read once. Null when a read failed: nothing is guessed. */
 export async function erasePlanFor(siteId: string, key: PersonKey, opts: { before?: string } = {}): Promise<ErasePlan | 'not_found' | null> {
@@ -311,7 +318,7 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
   const others = (p.emails || []).filter((e) => e !== p.email.toLowerCase()).length;
   const told = len(p.enquiries) + len(p.deleted_enquiries) + len(p.bookings) + len(p.reviews);
   const goes = [
-    p.has_record === false ? `Everything kept here under ${p.email}` : `${p.name}${p.email ? `, ${p.email}` : ''}, and everything written about them here`,
+    p.has_record === false ? `Everything kept here under ${p.email}` : `${p.name}${p.email ? `, ${p.email}` : ''}: their record here, with everything written on it`,
     ...(others ? [n(others, 'other email address of theirs', 'other email addresses of theirs')] : []),
     ...(p.taken_from || []).slice(0, 10).map((x) => `Their address comes off ${x}`),
     ...(p.enquiries.length + p.deleted_enquiries.length ? [n(p.enquiries.length + p.deleted_enquiries.length, 'message they sent, with its files', 'messages they sent, with their files')] : []),
@@ -327,7 +334,7 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
     ...(p.todos ? [n(p.todos, 'to-do about them', 'to-dos about them')] : []),
     ...(p.timeline ? [n(p.timeline, 'call, email or note on their timeline', 'calls, emails and notes on their timeline')] : []),
     ...(len(p.deal_notes) ? [n(len(p.deal_notes), 'call, email or note logged on their deals', 'calls, emails and notes logged on their deals')] : []),
-    ...(len(p.time_notes) ? [n(len(p.time_notes), 'note on time logged for their business; the time itself stays', 'notes on time logged for their business; the time itself stays')] : []),
+    ...(len(p.time_notes) ? [n(len(p.time_notes), 'note on time logged about them; the time itself stays', 'notes on time logged about them; the time itself stays')] : []),
     ...(len(p.summaries) ? [n(len(p.summaries), 'AI summary of them or their deals', 'AI summaries of them or their deals')] : []),
     ...(len(p.deleted_customers) ? ['Their name and email on your list of deleted customers'] : []),
     ...(p.merged_ids.length ? [n(p.merged_ids.length, 'older record of theirs merged into this one', 'older records of theirs merged into this one')] : []),
@@ -343,6 +350,9 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
     'If they unsubscribed, their email stays on the do-not-email list, so they are never emailed again',
     // builder item 794: what the database can't take back by itself
     ...(p.shown_reviews ? ['Their review stays on your live website until you publish again, and in the saved versions made before today'] : []),
+    // sales item 199: notes on time logged, found by words, so what no search can be sure of is said
+    ...(len(p.maybe?.time) ? [`${n(len(p.maybe?.time), 'note on time logged may be about them. Tick it below if it is, or it stays', 'notes on time logged may be about them. Tick the ones that are, or they stay')}`] : []),
+    ...(p.time_kept ? ['A note on time logged that calls them something else, or uses only their first name on another customer’s time'] : []),
     // the coordinator's rule of Dec 20: a record joined to them only by an other address stays, named
     ...(p.stay_lines || []).slice(0, 10),
     'Copies in the daily backups go by themselves within 35 days',
@@ -350,11 +360,12 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
   return { goes, kept };
 }
 
-const NO_TICKS = { testimonials: [] as string[], google: [] as string[] };
+type Ticks = { testimonials: string[]; google: string[]; time?: string[] };
+const NO_TICKS: Ticks = { testimonials: [], google: [], time: [] };
 /** Carry out a plan. The first step that fails stops the run, named, with what it erased so far (review of 794a,
  *  L1); every step is safe to repeat. `keepPerson`: a list came back full, so the person and their addresses stay
- *  for another round. `also`: the testimonials and Google review copies a person ticked as theirs (builder item 794). */
-export async function carryOut(siteId: string, contactId: string, p: ErasePlan, keepPerson = false, also: { testimonials: string[]; google: string[] } = NO_TICKS): Promise<{ ok: true; counts: Record<string, number> } | { ok: false; step: string; counts: Record<string, number> }> {
+ *  for another round. `also`: the testimonials, Google review copies and notes on time logged a person ticked as theirs (builder item 794). */
+export async function carryOut(siteId: string, contactId: string, p: ErasePlan, keepPerson = false, also: Ticks = NO_TICKS): Promise<{ ok: true; counts: Record<string, number> } | { ok: false; step: string; counts: Record<string, number> }> {
   const c: Record<string, number> = { enquiries: 0, bookings: 0, reviews: 0, sent_emails: 0, held_emails: 0, other_addresses: 0, todos: 0, timeline: 0, merged: 0, other_records: 0, newsletters: 0, threads: 0, outbox: 0, deal_notes: 0, time_notes: 0, ai_summaries: 0, testimonials: 0, google_reviews: 0, deleted_customers: 0, record: 0, deals_kept: p.deals, invoices_kept: p.invoices };
   const stop = (step: string) => ({ ok: false as const, step, counts: c });
   const gone = async (table: string, ids: string[], size = 100): Promise<boolean> => {
@@ -396,7 +407,8 @@ export async function carryOut(siteId: string, contactId: string, p: ErasePlan, 
     ['email_outbox', p.outbox || [], 'outbox', 'outbox'], ['presence_deal_events', p.deal_notes || [], 'deal notes', 'deal_notes'], ['presence_sales_ai', p.summaries || [], 'AI summaries', 'ai_summaries'],
   ];
   for (const [table, ids, step, key] of steps) { if (!(await gone(table, ids))) return stop(step); c[key] = ids.length; }
-  for (let i = 0, t = p.time_notes || []; i < t.length; i += 100) {   // sales item 199: the words go, the minutes stay
+  const ticked = (also.time || []).filter((x) => (p.maybe?.time || []).some((t) => t.id === x));
+  for (let i = 0, t = [...(p.time_notes || []), ...ticked]; i < t.length; i += 100) {   // sales item 199: the words go, the minutes stay
     const d = await svc(`presence_customer_time?site_id=eq.${siteId}&id=in.(${t.slice(i, i + 100).join(',')})`, { method: 'PATCH', body: JSON.stringify({ note: '' }) }).catch(() => null);
     if (!d || !d.ok) return stop('notes on time logged');
     c.time_notes = t.length;
@@ -446,7 +458,7 @@ export async function carryOut(siteId: string, contactId: string, p: ErasePlan, 
 /** Run a whole erase for one key: round after round while a list came back full, the person last. The counts add
  *  up, the kept counts are the last round's; a run that stops part way still says what it erased (L1). Review of
  *  794a (M1): the record's id comes with the plan, never from a second read that could fail into "no record". */
-async function eraseRounds(siteId: string, key: PersonKey, first: ErasePlan, also: { testimonials: string[]; google: string[] }, before = ''): Promise<{ ok: true; counts: Record<string, number>; shown: boolean } | { ok: false; step: string; message: string; counts: Record<string, number> }> {
+async function eraseRounds(siteId: string, key: PersonKey, first: ErasePlan, also: Ticks, before = ''): Promise<{ ok: true; counts: Record<string, number>; shown: boolean } | { ok: false; step: string; message: string; counts: Record<string, number> }> {
   let p = first;
   const counts: Record<string, number> = {};
   const add = (cs: Record<string, number>) => { for (const [k, v] of Object.entries(cs)) counts[k] = k.endsWith('_kept') ? v : (counts[k] || 0) + v; };
@@ -515,7 +527,7 @@ async function eraseFor(req: Request, method: string, site: SiteRow, principal: 
   const words = planWords(plan);
   if (method === 'GET') {
     return json({ data: { name: plan.name, email: plan.email, has_record: plan.has_record !== false, nothing, goes: nothing ? [] : words.goes, kept: words.kept, stays: plan.stay_lines || [],
-      confirm_with: plan.email ? 'email' : 'word', maybe: plan.maybe || { testimonials: [], google: [] } } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+      confirm_with: plan.email ? 'email' : 'word', maybe: plan.maybe || { testimonials: [], google: [], time: [] } } }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
   if (nothing) return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
   const typed = String(body.confirm ?? '').trim().toLowerCase();
@@ -523,7 +535,7 @@ async function eraseFor(req: Request, method: string, site: SiteRow, principal: 
   const fits = plan.email ? typed === plan.email.toLowerCase() || plan.emails.includes(typed) : typed === 'erase';
   if (!fits) return json({ error: 'confirm', message: plan.email ? 'Type their email address exactly, to show it’s the right person.' : 'Type the word erase to confirm.' }, 400, cors);
   const ticked = (Array.isArray(body.also) ? body.also : []).map(String);
-  const also = { testimonials: ticked.filter((x) => x.startsWith('t:')).map((x) => x.slice(2)), google: ticked.filter((x) => x.startsWith('g:')).map((x) => x.slice(2)) };
+  const also = { testimonials: ticked.filter((x) => x.startsWith('t:')).map((x) => x.slice(2)), google: ticked.filter((x) => x.startsWith('g:')).map((x) => x.slice(2)), time: ticked.filter((x) => x.startsWith('n:')).map((x) => x.slice(2)) };
   const person = { emails: plan.mark_emails || plan.emails, phone: plan.phone };
   const run = await eraseRounds(site.id, key, plan, also);
   if (!run.ok) {
@@ -626,7 +638,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
     signing, doNotEmail, more: g.more,
   };
   const zip = copyZip(copy);
-  return new Response(zip.bytes.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${zip.name}"`, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Cache-Control': 'no-store' } });   // the page names the file as the server does
+  return new Response(zip.bytes.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${zip.name}"`, 'Access-Control-Expose-Headers': 'Content-Disposition, X-DDS-Maybe-Notes', 'X-DDS-Maybe-Notes': String((g.maybe.time || []).length), 'Cache-Control': 'no-store' } });   // the page says how many notes on time logged may be about them and are left out, and names the file as the server does
 }
 
 /** GET /people/erasures: each erase on this business, newest first: when, who did it, its counts. Never who went. */

@@ -1826,7 +1826,7 @@ function editContact(host){
     <div style="display:flex;gap:9px;justify-content:flex-end;margin-top:14px"><button id="ec-cancel">Cancel</button><button class="primary" id="ec-save">Save</button></div></div></section>
     <section><div class="card"><p class="muted" style="margin:0 0 10px;font-size:13.5px">Removing a contact takes them off your contact list. Their deals, agreements, invoices and projects are never deleted with them.</p>
     <button id="ec-del" data-needs="delete" style="border-color:transparent;color:var(--bad)">Delete this contact</button>
-    <p class="muted" style="margin:14px 0 10px;font-size:13.5px">When someone asks to be deleted, erase them: the messages they sent, their bookings and reviews, and everything written about them here go for good.</p>
+    <p class="muted" style="margin:14px 0 10px;font-size:13.5px">When someone asks to be deleted, erase them: the messages they sent, their bookings and reviews, and everything written on their record go for good. You see the list first.</p>
     <button id="ec-erase" data-needs="delete" style="border-color:transparent;color:var(--bad)">Erase this person</button></div></section>`;
   const ecTags=window.ddsListKit?window.ddsListKit.tagInput($('ec-tagbox'),Array.isArray(c.tags)?c.tags:[],{id:'ec-tags',label:'Tags'}):null;   // item 89
   $('ec-cancel').onclick=()=>loadDetails(host);

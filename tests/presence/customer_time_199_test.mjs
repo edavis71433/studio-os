@@ -92,6 +92,15 @@ ok('…nor touch an entry by its id', r.status === 404 && T('presence_customer_t
 r = await call('jwt-mate', 'POST', '/sales/time', { client_id: C3, minutes: 5 });
 ok('a customer that isn’t the studio’s takes no time', r.status === 404 && T('presence_customer_time').length === 3);
 
+// review of this branch, 1: a Staff seat on this studio's own site, held by someone who isn't on its team but owns
+// another studio (a bookkeeper): their seat opens the site, their own studio's team role must not open the time here
+for (const [method, path, body] of [['GET', `/sales/time?client_id=${C1}`], ['POST', '/sales/time', { client_id: C1, minutes: 5 }], ['PATCH', `/sales/time/${E1}`, { minutes: 1 }], ['DELETE', `/sales/time/${E1}`], ['PUT', '/sales/time/report', { client_id: C1, show: true }]]) {
+  r = await call('jwt-rival', method, path, body);
+  ok(`someone on another studio's team, with a seat on this site, is refused: ${method}`, r.status === 403 && !JSON.stringify(r.body).includes('Menu') && T('presence_customer_time').length === 3 && T('presence_customer_time')[0].minutes === 90, JSON.stringify(r));
+}
+db.fail.add('presence_agency_members'); r = await list('jwt-mate'); db.fail.delete('presence_agency_members');
+ok('a team that couldn’t be read says so, never that they aren’t on it', r.status === 502, JSON.stringify(r));
+
 // ── changing and removing ──
 r = await call('jwt-mate2', 'PATCH', `/sales/time/${E1}`, { minutes: 5 });
 ok('someone else’s entry can’t be changed', r.status === 403 && T('presence_customer_time')[0].minutes === 90);
@@ -136,20 +145,59 @@ const send = async (show_time) => { mails.length = 0; await M.sendReport({ id: W
 const offMail = await send(false), onMail = await send(true);
 ok('the report goes without a word about time until it is ticked', offMail.length > 200 && !/Time we spent/.test(offMail), offMail.slice(0, 200));
 ok('…and once ticked it gives the total, never the note', /Time we spent for you this month: 3 hours 20 minutes\./.test(onMail) && !/slow payer/.test(onMail), onMail.length + '');
+// review of this branch, 10: the client's studio couldn't be found, so the ticked line can't be written: the preview says so
+const sendAs = async (opts) => { mails.length = 0; await M.sendReport({ id: WS1, client_id: C1, edition: 'studio_os' }, win, M.normalizeReportSetting({ enabled: true, pdf: false, show_time: true }), 'rosa@oak.test', opts); return String(mails[0]?.html || ''); };
+db.fail.add('presence_service_links'); db.fail.add('presence_agency_clients');
+const lost = await sendAs({ preview: true }), lostCopy = await sendAs({ copy: true }), lostReal = await sendAs({});
+db.fail.delete('presence_service_links'); db.fail.delete('presence_agency_clients');
+ok('a studio that couldn’t be found: the preview and the studio’s copy say the time is left out', /The time you spent is left out/.test(lost) && /The time you spent is left out/.test(lostCopy), String(lost.length));
+ok('…and the client’s own report says nothing of it', lostReal.length > 200 && !/time you spent|Time we spent/.test(lostReal));
 globalThis.fetch = inner;
 
 // ── Erase this person, Download what we keep ──
-db.reset(world([entry(E1, { note: 'Call about the menu' }), entry(E2, { customer_client_id: C2, note: 'Rosa mentioned here' })]));
+// a note goes on its own only when it is surely about them: they are the customer's one person, or it has their full
+// name on that customer's time, or their email address. One that may be about them is offered to tick.
+const E4 = id(34), E5 = id(35), E6 = id(36), E7 = id(37);
+const offered = (p) => (p?.maybe?.time || []).map((x) => x.id).sort().join();
+const person = (n, name, email, client) => ({ id: n, site_id: STUDIO, client_id: client, name, email, deleted_at: null, created_at: '2026-01-02T00:00:00Z' });
+const note = (x) => T('presence_customer_time').find((r) => r.id === x)?.note;
+db.reset(world([entry(E1, { note: 'Call about the menu' }), entry(E2, { customer_client_id: C2, note: 'Rosa Diaz mentioned here' }), entry(E3, { customer_client_id: C2, note: 'Menu photos' })]));
 let p = await E.erasePlan(STUDIO, P1);
 ok('Erase this person finds the notes on their business’s time', p && p.time_notes.join() === E1, JSON.stringify(p && p.time_notes));
-ok('…says so in the dialog', E.planWords(p).goes.some((x) => /1 note on time logged/.test(x)));
+ok('…and offers the one on another customer’s time that names them', offered(p) === E2 && p.maybe.time[0].note === 'Rosa Diaz mentioned here' && p.maybe.time[0].customer === 'Pine Cafe', JSON.stringify(p && p.maybe));
+ok('…says so in the dialog', E.planWords(p).goes.some((x) => /1 note on time logged/.test(x)) && E.planWords(p).kept.some((x) => /1 note on time logged may be about them/.test(x)), JSON.stringify(E.planWords(p)));
+ok('…and never says everything written about them goes', !/everything written about them/i.test(JSON.stringify(E.planWords(p))));
 let done = await E.carryOut(STUDIO, P1, p);
-ok('…clears the words and keeps the minutes', done.ok && done.counts.time_notes === 1 && T('presence_customer_time').find((x) => x.id === E1).note === '' && T('presence_customer_time').find((x) => x.id === E1).minutes === 60 && T('presence_customer_time').find((x) => x.id === E2).note !== '');
-const w = world([entry(E1, { note: 'Rosa asked for new photos' }), entry(E3, { note: 'Ben wants a new logo' })]);
-w.presence_contacts.push({ id: P2, site_id: STUDIO, client_id: C1, name: 'Ben Oak', email: 'ben@oak.test', deleted_at: null, created_at: '2026-01-02T00:00:00Z' });
+ok('…clears the words and keeps the minutes; one left unticked stays', done.ok && done.counts.time_notes === 1 && note(E1) === '' && T('presence_customer_time').find((x) => x.id === E1).minutes === 60 && note(E2) === 'Rosa Diaz mentioned here', JSON.stringify(done));
+
+// the reviewer's cases: letters inside another word, a surname alone, a two-letter first name
+let w = world([entry(E1, { note: 'Dana asked for a new estimate' }), entry(E3, { note: 'Tim wants a new logo' }), entry(E4, { note: 'Tim Oak signed the estimate' })]);
+w.presence_contacts.push(person(P2, 'Tim Oak', 'tim@oak.test', C1));
+db.reset(w); p = await E.erasePlan(STUDIO, P2);
+ok('“tim” is not found inside “estimate”: Dana’s note is neither taken nor offered', p && p.time_notes.join() === E4 && offered(p) === E3, JSON.stringify(p && [p.time_notes, p.maybe.time]));
+w = world([entry(E1, { note: 'Call with Mrs. Diaz about her divorce' }), entry(E3, { note: 'Rosa’s new photos' }), entry(E4, { customer_client_id: C2, note: 'DIAZ sent them our way' }), entry(E5, { note: 'Ben wants a new logo' }), entry(E6, { customer_client_id: C2, note: 'Write to rosa@oak.test.' }), entry(E7, { note: 'Ask about prosaic wording' })]);
+w.presence_contacts.push(person(P2, 'Ben Oak', 'ben@oak.test', C1));
+db.reset(w); p = await E.erasePlan(STUDIO, P1);
+ok('a surname alone is found, on any customer, and offered; an email address is sure', p && p.time_notes.join() === E6 && offered(p) === [E1, E3, E4].sort().join(), JSON.stringify(p && [p.time_notes, p.maybe.time]));
+done = await E.carryOut(STUDIO, P1, p, false, { testimonials: [], google: [], time: [E1, E5] });
+ok('…a ticked one goes, one that was never offered doesn’t', done.ok && done.counts.time_notes === 2 && note(E1) === '' && note(E6) === '' && note(E3) === 'Rosa’s new photos' && note(E5) === 'Ben wants a new logo', JSON.stringify(done));
+w = world([entry(E1, { note: 'Jo to send the logo' }), entry(E3, { note: 'A job to finish' }), entry(E4, { note: 'José Álvarez, by phone' })]);
+w.presence_contacts = [person(P1, 'Jo Alvarez', 'jo@oak.test', C1), person(P2, 'Ben Oak', 'ben@oak.test', C1)];
+db.reset(w); p = await E.erasePlan(STUDIO, P1);
+ok('a two-letter first name is searched, as a word; accents don’t hide a name', p && !p.time_notes.length && offered(p) === [E1, E4].join(), JSON.stringify(p && [p.time_notes, p.maybe.time]));
+w = world([entry(E1, { note: 'Menu photos' })]);
+w.presence_contacts = [person(P1, 'Rosa Diaz', 'rosa@oak.test', C1)];
+w.presence_deals.push({ id: id(65), site_id: STUDIO, contact_id: P2, converted_client_id: C1, converted_site_id: null, deleted_at: null });
+db.reset(w); p = await E.erasePlan(STUDIO, P1);
+ok('a customer’s other person known only by their deal still counts as another person', p && !p.time_notes.length, JSON.stringify(p && p.time_notes));
+ok('a name’s words: no titles, no “Jr.”, no “de la”', L.nameWords('Dr. María de la Cruz-Peña Jr.').join() === 'maria,cruz,pena' && L.nameWords('Bo').join() === 'bo' && L.nameWords('J. Smith').join() === 'smith', L.nameWords('Dr. María de la Cruz-Peña Jr.').join());
+// Download what we keep: only the notes that are surely theirs, and how many were left out, for the page to say
+w = world([entry(E1, { note: 'Dana asked for a new estimate' }), entry(E3, { note: 'Tim wants a new logo' }), entry(E4, { note: 'Tim Oak signed it' })]);
+w.presence_contacts.push(person(P2, 'Tim Oak', 'tim@oak.test', C1));
 db.reset(w);
-p = await E.erasePlan(STUDIO, P1);
-ok('where the business has other people, only the notes that name this one go', p && p.time_notes.join() === E1, JSON.stringify(p && p.time_notes));
+const zipR = await E.handlePeopleCopy(new Request(`https://x.test/people/data?contact=${P2}`), 'GET', studioSite, { ...who('jwt-owner'), kind: 'staff' }, {});
+const zipT = new TextDecoder().decode(await zipR.arrayBuffer());
+ok('the download has the note that is theirs, not Dana’s, and says one was left out', zipR.status === 200 && zipT.includes('Tim Oak signed it') && !zipT.includes('Dana asked') && !zipT.includes('wants a new logo') && zipR.headers.get('X-DDS-Maybe-Notes') === '1' && /X-DDS-Maybe-Notes/.test(zipR.headers.get('Access-Control-Expose-Headers') || ''), `${zipR.status} ${zipR.headers.get('X-DDS-Maybe-Notes')}`);
 db.fail.add('presence_customer_time');
 ok('a failed read stops the erase plan: nothing is guessed', (await E.erasePlan(STUDIO, P1)) === null);
 db.fail.delete('presence_customer_time');

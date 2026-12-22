@@ -15,6 +15,7 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var toast = function (m, bad) { if (window.ddsToast) window.ddsToast(m, bad ? 'err' : 'ok'); };
   var said = function (b, fallback) { return b && typeof b.message === 'string' && b.message ? b.message : fallback; };
+  var dayWords = function (d) { var t = new Date(String(d || '') + 'T12:00:00'); return isNaN(t) ? '' : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
   function css() {
     if (document.getElementById('dds-erase-css')) return;
     var st = document.createElement('style'); st.id = 'dds-erase-css';
@@ -41,7 +42,8 @@
       var url = URL.createObjectURL(await r.blob());
       var a = document.createElement('a'); a.href = url; a.download = m ? m[1] : 'what-we-keep.zip';
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-      toast('Downloaded. The zip is in your Downloads folder: read it before you send it on.');
+      var left = parseInt(r.headers.get('x-dds-maybe-notes') || '0', 10) || 0;   // sales item 199
+      toast('Downloaded. The zip is in your Downloads folder: read it before you send it on.' + (left ? ' ' + (left === 1 ? '1 note on time logged may be about them and isn’t in it.' : left + ' notes on time logged may be about them and aren’t in it.') + ' Erase this person lists ' + (left === 1 ? 'it' : 'them') + ' before anything goes.' : ''));
       return true;
     } catch (_) { toast('The download didn’t start. Try again in a moment.', true); return false; }
     finally { if (b && b.isConnected) { b.disabled = false; b.textContent = was; } }
@@ -51,13 +53,16 @@
   function dialog(p, focusBack, send, after) {
     css();
     var byEmail = p.confirm_with === 'email';
-    var maybe = p.maybe || {}, tm = Array.isArray(maybe.testimonials) ? maybe.testimonials : [], gr = Array.isArray(maybe.google) ? maybe.google : [];
+    var maybe = p.maybe || {}, tm = Array.isArray(maybe.testimonials) ? maybe.testimonials : [], gr = Array.isArray(maybe.google) ? maybe.google : [], tn = Array.isArray(maybe.time) ? maybe.time : [];
     var pick = Array.isArray(p.choose) ? p.choose : [];
     var old = document.getElementById('eraseDlg'); if (old) old.remove();
     var dlg = document.createElement('dialog'); dlg.id = 'eraseDlg'; dlg.className = 'erasedlg'; dlg.setAttribute('aria-labelledby', 'eraseH');
     var ticks = tm.length + gr.length ? '<fieldset><legend>Under their name, and maybe theirs. Tick the ones that are, and they go too</legend>' +
       tm.map(function (t) { return '<label class="tick"><input type="checkbox" value="t:' + esc(t.id) + '"><span>Testimonial by ' + esc(t.author) + ': “' + esc(t.quote) + '”' + (t.shown ? ', shown on your website' : '') + '</span></label>'; }).join('') +
       gr.map(function (g) { return '<label class="tick"><input type="checkbox" value="g:' + esc(g.id) + '"><span>Google review copy by ' + esc(g.reviewer) + ': “' + esc(g.comment) + '”. The review itself stays on Google</span></label>'; }).join('') + '</fieldset>' : '';
+    // sales item 199: a note on time logged that only has their surname, say
+    if (tn.length) ticks += '<fieldset><legend>Notes on time logged that may be about them. Tick the ones that are, and the words go. The time stays</legend>' +
+      tn.map(function (n) { return '<label class="tick"><input type="checkbox" value="n:' + esc(n.id) + '"><span>' + esc([dayWords(n.day), n.customer].filter(Boolean).join(', ')) + ': “' + esc(n.note) + '”</span></label>'; }).join('') + '</fieldset>';
     if (pick.length) ticks += '<fieldset><legend>' + esc(p.chooseLegend || 'Tick who goes') + '</legend>' + pick.map(function (c) { return '<label class="tick"><input type="checkbox" value="' + esc(c.value) + '"' + (c.checked ? ' checked' : '') + '><span>' + esc(c.label) + '</span></label>'; }).join('') + '</fieldset>';
     dlg.innerHTML = '<form method="dialog" id="eraseForm" novalidate><h2 id="eraseH">' + esc(p.title || ('Erase ' + p.name + ' for good?')) + '</h2>' +
       '<p class="muted">This can’t be undone. It doesn’t go to Recently deleted.</p>' +

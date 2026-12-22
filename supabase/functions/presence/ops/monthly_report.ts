@@ -699,7 +699,9 @@ export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth
   // sales item 261: what the studio did that month for this client (the "This month" board), when it wrote it
   const care = await import('../lib/care_month.ts').then((m) => m.careForReport(site.id, `${win.month}-01`)).catch(() => '');
   // sales item 199: the month's time, only when the studio ticked it on this customer
-  const time = setting.show_time ? await import('../lib/customer_time.ts').then((m) => m.timeLineForReport(studio, site.client_id, win.month)).catch(() => '') : '';
+  // the studio couldn't be found: its own reads (the preview, its copy) say the line is missing, the client's report leaves it out
+  const time = !setting.show_time ? '' : !studio ? (opts.preview || opts.copy ? 'The time you spent is left out: we couldn’t find which studio logged it. Send a preview again in a moment to check.' : '')
+    : await import('../lib/customer_time.ts').then((m) => m.timeLineForReport(studio, site.client_id, win.month)).catch(() => 'We couldn’t read the time we spent for you this time.');
   const { subject, html } = reportHtml(data, { studioName: brand.name, note: setting.note, clientName: opts.clientName ?? null, pdf: file, off: setting.parts_off, proposal: opts.proposal ?? null, care, time });
   const attachments = file ? [{ filename: file, content: reportPdf(data, { studioName: brand.name, accent: brand.accent, clientName: opts.clientName ?? null, siteName: data.siteName || 'Your website', off: setting.parts_off, proposal: opts.proposal ?? null }) }] : undefined;
   const mark = opts.preview ? '[Preview] ' : opts.copy ? '[Your copy] ' : '';

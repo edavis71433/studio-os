@@ -14,7 +14,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { tableMissing } from '../lib/table_missing.ts';
-import { studioMember } from '../agency/auth.ts';
+import { teamSeatHere } from '../lib/studio_home.ts';
 import { studioZone, localClock } from '../lib/studio_clock.ts';
 import { checkTime, monthSpan, monthTime, totalMinutes, timeWords, TIME_NOTE_MAX } from '../lib/customer_time.ts';
 
@@ -33,11 +33,12 @@ async function tableState(): Promise<'here' | 'missing' | null> {
   if (!r) return null;
   return tableMissing(r) ? 'missing' : null;
 }
-/** The caller on the business's side: may they be here, and are they its owner? A failed check refuses. */
-async function whoAsks(principal: Principal): Promise<{ studio: boolean; owner: boolean; agencyId: string }> {
+/** The caller on the business's side: a place on the team of the studio whose home this is, and are they its owner?
+ *  Null when that couldn't be read. */
+async function whoAsks(site: SiteRow, principal: Principal): Promise<{ studio: boolean; owner: boolean; agencyId: string } | null> {
   if (principal.kind === 'staff' || principal.kind === 'system') return { studio: true, owner: principal.kind === 'system' || principal.role === 'owner', agencyId: '' };
-  const m = await studioMember(principal).catch(() => null);
-  return { studio: !!m, owner: m?.role === 'owner', agencyId: String(m?.agency_id || '') };
+  const m = await teamSeatHere(site, principal);
+  return m.ok ? { studio: !!m.seat, owner: m.seat?.role === 'owner', agencyId: String(m.seat?.agency_id || '') } : null;
 }
 /** Is this customer the business's, and their website? The rule customerOfThisStudio reads, but a read
  *  that failed throws: it must not say "isn't on your list". */
@@ -57,7 +58,8 @@ async function names(agencyId: string, ids: string[]): Promise<Map<string, strin
 }
 
 export async function handleCustomerTime(req: Request, route: string, site: SiteRow, principal: Principal, cors: Cors): Promise<Response> {
-  const who = await whoAsks(principal);
+  const who = await whoAsks(site, principal);
+  if (!who) return unread(cors, 'your place on the team');
   if (!who.studio) return json({ error: 'forbidden', message: 'Only your studio can see or log time.' }, 403, cors);
   const me = UUID_RE.test(String(principal.userId || '')) ? String(principal.userId) : '';
   const method = req.method;

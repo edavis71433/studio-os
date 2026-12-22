@@ -55,24 +55,68 @@ export async function monthTime(studioSiteId: string, clientId: string, month: s
 }
 export const totalMinutes = (rows: any[]): number => rows.reduce((n, r) => n + Math.max(0, Math.round(Number(r?.minutes) || 0)), 0);
 
-/** The entries whose note is about a person (Erase this person, Download what we keep). The time is the
- *  business's own record of its work and stays; a note is somebody's words. On the customers this person's
- *  records belong to (`clientIds`): every note when they are that customer's only person, else the notes
- *  that name them, so erasing one of a company's people leaves what was written about the others. [] before
- *  0675; null when a read failed: nothing is guessed. */
-export async function timeNotesAbout(siteId: string, clientIds: string[], who: { ids: string[]; names: string[]; emails: string[] }, bound = ''): Promise<any[] | null> {
-  const ids = [...new Set(clientIds.filter((x) => UUID_RE.test(x)))];
-  if (!ids.length) return [];
-  const list = await svc(`presence_customer_time?site_id=eq.${siteId}&customer_client_id=in.(${ids.join(',')})${bound}&select=*&order=day.asc,id.asc&limit=1000`).catch(() => null);
-  if (!list) return null;
-  if (!list.ok) return tableMissing(list) ? [] : null;
-  const found = Array.isArray(list.json) ? list.json as any[] : [];
-  if (!found.length) return [];
-  const people = await svc(`presence_contacts?site_id=eq.${siteId}&client_id=in.(${ids.join(',')})&deleted_at=is.null&select=id,client_id&limit=1000`).catch(() => null);
-  if (!people?.ok || !Array.isArray(people.json)) return null;
-  const shared = new Set((people.json as any[]).filter((p) => !who.ids.includes(String(p.id))).map((p) => String(p.client_id)));
-  const words = [...who.names, ...who.emails].map((x) => String(x || '').trim().toLowerCase()).filter((x) => x.length >= 3);
-  return found.filter((r) => { const t = String(r.note || '').toLowerCase(); return !!t && (!shared.has(String(r.customer_client_id)) || words.some((w) => t.includes(w))); });
+const plain = (v: unknown) => String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+const NOT_A_NAME = new Set(['mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'prof', 'rev', 'sir', 'jr', 'sr', 'ii', 'iii', 'iv', 'phd', 'md', 'dds', 'esq', 'de', 'la', 'las', 'los', 'del', 'da', 'di', 'du', 'van', 'von', 'der', 'den', 'the', 'and', 'of']);
+/** The words of a person's name worth looking for, first name first: no titles, no initials, no "de la". Pure. */
+export function nameWords(name: unknown): string[] {
+  const t = plain(name);
+  if (t.includes('@')) return [];
+  return [...new Set(t.split(/[\s\-,/&()"]+/).map((w) => w.replace(/^[.']+|[.']+$/g, '')).filter((w) => /^\p{L}[\p{L}\p{N}.']+$/u.test(w) && !NOT_A_NAME.has(w)))];
+}
+const literal = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** These words in a text as whole words: "tim" is not in "estimate". Pure. */
+const hasWord = (text: string, w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${literal(w)}(?![\\p{L}\\p{N}])`, 'u').test(text);
+const hasEmail = (text: string, e: string) => new RegExp(`(?<![\\p{L}\\p{N}._%+-])${literal(e)}(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])`, 'u').test(text);
+/** Does this note name them: 'sure' (their email address; on their own customer's time, their full name), 'maybe'
+ *  (their surname alone, or a full name on another customer's time; on their own customer's, their first name alone
+ *  too), or not at all. Pure. */
+export function namesThem(note: unknown, who: { names: string[]; emails: string[] }, theirCustomer: boolean): 'sure' | 'maybe' | '' {
+  const t = plain(note);
+  if (!t) return '';
+  if (who.emails.some((e) => plain(e).includes('@') && hasEmail(t, plain(e)))) return 'sure';
+  let maybe = false;
+  for (const name of who.names) {
+    const w = nameWords(name), first = w[0], last = w[w.length - 1];
+    if (!first) continue;
+    if (w.length > 1 && theirCustomer && [plain(name), `${first} ${last}`, `${last}, ${first}`].some((x) => hasWord(t, x))) return 'sure';
+    maybe = maybe || (w.length === 1 || theirCustomer ? w : w.slice(1)).some((x) => hasWord(t, x));
+  }
+  return maybe ? 'maybe' : '';
+}
+
+export interface TimeNotes { sure: any[]; maybe: any[]; any: boolean }
+/** The notes on time logged that are about a person (Erase this person, Download what we keep), from every note the
+ *  business has. `clientIds` are the customers their records belong to: every note there is theirs when they are that
+ *  customer's only person. The rest go by namesThem: `sure` ones go on their own, `maybe` ones are only ever offered
+ *  for a person to tick. `any`: the business has notes at all. All empty before 0675; null when a read failed:
+ *  nothing is guessed. */
+export async function timeNotesAbout(siteId: string, clientIds: string[], who: { ids: string[]; names: string[]; emails: string[] }, bound = ''): Promise<TimeNotes | null> {
+  const at = `presence_customer_time?site_id=eq.${siteId}&note=neq.${bound}&select=*`;
+  const got = await svcPages(at, 'id');
+  if (!got || got.truncated) {
+    const r = got ? null : await svc('presence_customer_time?select=id&limit=1').catch(() => null);
+    return r && !r.ok && tableMissing(r) ? { sure: [], maybe: [], any: false } : null;
+  }
+  const notes = got.rows.filter((r) => String(r.note || '').trim()).sort((a, z) => String(a.day).localeCompare(String(z.day)) || String(a.id).localeCompare(String(z.id)));
+  const ids = [...new Set(clientIds.filter((x) => UUID_RE.test(x)))], mine = new Set(ids);
+  const shared = new Set<string>();
+  if (notes.some((r) => mine.has(String(r.customer_client_id)))) {
+    // the customer's other people: on its record, or on a deal it was won by
+    const [people, deals] = await Promise.all([
+      svcPages(`presence_contacts?site_id=eq.${siteId}&client_id=in.(${ids.join(',')})&deleted_at=is.null&select=id,client_id`, 'id'),
+      svcPages(`presence_deals?site_id=eq.${siteId}&converted_client_id=in.(${ids.join(',')})&contact_id=not.is.null&deleted_at=is.null&select=id,contact_id,converted_client_id`, 'id'),
+    ]);
+    if (!people || !deals) return null;
+    for (const p of people.rows) if (!who.ids.includes(String(p.id))) shared.add(String(p.client_id));
+    for (const d of deals.rows) if (!who.ids.includes(String(d.contact_id))) shared.add(String(d.converted_client_id));
+  }
+  const out: TimeNotes = { sure: [], maybe: [], any: notes.length > 0 };
+  for (const r of notes) {
+    const c = String(r.customer_client_id), theirs = mine.has(c);
+    const how = theirs && !shared.has(c) ? 'sure' : namesThem(r.note, who, theirs);
+    if (how) out[how].push(r);
+  }
+  return out;
 }
 
 /** The report's one line: the total only, never a note or a day. '' when nothing was logged. When the
