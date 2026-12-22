@@ -2513,7 +2513,7 @@ function editForm(row,v){
     <label class="docf-title">Title<input type="text" id="ef-title" maxlength="200" value="${esc(v.title||'')}"></label>
     <div class="docf-lines" id="ef-lines">${lines.map((l,i)=>docLine(l,i,false,tax)).join('')}</div>
     ${parts>0?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${esc(fmtC(parts))} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.</p>`:'<button type="button" class="link-btn" id="ef-add">+ another line</button>'}
-    <div class="brow2" style="margin-top:10px"><div><label>Due (blank = on receipt)<input type="date" id="ef-due" value="${esc(String(v.due_date||'').slice(0,10))}"></label></div><label>Note on the invoice (optional)<input type="text" id="ef-note" maxlength="300" value="${esc(v.description||'')}"></label></div>
+    <div class="brow2" style="margin-top:10px"><div><label>Due (blank = on receipt)<input type="date" id="ef-due" value="${esc(String(v.due_date||'').slice(0,10))}"></label></div><label>Note on the invoice (optional)<input type="text" id="ef-note" maxlength="300" value="${esc(v.note??v.description??'')}"></label></div>
     ${feeLine&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Its late fee of ${esc(fmtC(fee))} stays on it: Waive the late fee takes it off.</p>`:''}
     <div class="docf-tax" id="ef-tax" hidden></div>${!tax&&DEAL.tax_unread&&!ddsTax.own(lines)&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${ddsTax.UNREAD}</p>`:''}
     <div class="docf-total"><span>Amount due</span><b id="ef-total">${esc(fmtC(v.amount_cents))}</b></div>

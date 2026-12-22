@@ -13,6 +13,7 @@ import {
   type DocBrand, type DocContext, type DocKind, replacedNote,
 } from './documents.ts';
 import { splitLineItems, computeProposalTotals, subtotalOf } from './sales_lifecycle.ts';
+import { typedNote } from './invoice_note.ts';   // sales item 438
 import { agreementBlocks } from './agreement_layout.ts';   // sales item 88: the agreement as a document
 import { scheduleView } from './proposal_schedule.ts';   // sales item 106: paid in parts
 
@@ -194,6 +195,8 @@ export function invoicePdf(v: any, brandIn?: Partial<DocBrand> | null, ctx?: Doc
     { label: paid ? 'Total paid' : voided ? 'Total (voided)' : settling ? 'Payment on its way' : 'Amount due', amount: money(paid ? billed : amount, currency), bold: true },
   ];
   table(f, rows, totals, paid ? GOOD_BG : t.tint, 'WHAT THIS COVERS');
+  const typed = typedNote(v, ctx?.forWhat, lines);   // sales item 438: the studio's note, under the lines
+  if (typed) { f.para('Note', { font: 'B', size: 10 }); f.para(typed, { size: 9.5, color: SOFT }); f.gap(6); }
   if (paid && back.state && back.state !== 'part') panel(f, [back.pill + '. ' + back.line, paidLine(v, tz)], { bg: [0.953, 0.933, 0.941], color: [0.639, 0.259, 0.227], bold: true });
   else if (paid) panel(f, [paidLine(v, tz), ...payments.map((p) => 'Earlier part payment: ' + paidLine(p, tz)), ...(back.state === 'part' ? [back.line] : [])], { bg: GOOD_BG, color: GOOD, bold: true });
   if (!paid && !voided && !settling && v?.stripe_url) {

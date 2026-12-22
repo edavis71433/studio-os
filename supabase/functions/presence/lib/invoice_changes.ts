@@ -16,6 +16,7 @@ import { quarterQty } from './sales_lifecycle.ts';   // sales item 185
 import { centsSent, amountSays } from './amount.ts';   // builder item 996: the pages' own words for what isn't one amount
 import { dayLabel } from './documents.ts';
 import { invoiceNotSent } from './money_state.ts';   // sales item 238
+import { typedNote } from './invoice_note.ts';   // sales item 438
 import { withTax, taxOn, taxRate, taxRateOf, isTaxLine, NO_RATE, RATE_MOVED } from './invoice_tax.ts';   // builder item 839
 
 export interface InvoiceLineIn { label: string; qty: number; amount_cents: number; unit_cents?: number; taxed?: boolean; tax_pct?: number }   // unit_cents: the price each (sales items 234, 236); taxed, tax_pct: lib/invoice_tax.ts
@@ -105,10 +106,15 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (!title) return { ok: false, error: 'validation', message: 'Give the invoice a title.' };
     if (title !== String(inv.title || '')) { patch.title = title; changes.push({ field: 'title', from: String(inv.title || ''), to: title }); }
   }
+  // Sales item 438: the note box is empty when the words kept there are the server's own, so an empty box says nothing of
+  // them (a page from before sends them back as they are). Its title changed, those words follow it: an old title left
+  // there would print as a note
+  const kept0 = String(inv.description || ''), t0 = String(inv.title || '');
   if (b?.description !== undefined) {
-    const d = tidy(b.description, 1000);
-    if (d !== String(inv.description || '')) { patch.description = d; changes.push({ field: 'description', from: String(inv.description || ''), to: d }); }
+    const d = tidy(b.description, 1000), had = typedNote(inv);
+    if (d !== had && d !== kept0) { patch.description = d; changes.push({ field: 'description', from: had, to: d }); }
   }
+  if (patch.title !== undefined && patch.description === undefined && t0 && (kept0 === t0 || kept0.startsWith(t0 + ' — '))) patch.description = (patch.title + kept0.slice(t0.length)).slice(0, 1000);
   if (b?.due_date !== undefined) {
     const raw = b.due_date === null ? '' : String(b.due_date || '').trim();
     if (raw && !okYmd(raw)) return { ok: false, error: 'validation', message: 'Enter the due date as a day (YYYY-MM-DD), or leave it blank for “on receipt”.' };
@@ -184,6 +190,10 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   if (amountChanges) { patch.amount_cents = amount; changes.push({ field: 'amount_cents', from: was, to: amount }); }
   if (follows && linesSay(follows) !== wasLines) patch.lines = follows;   // said by the title or the amount it follows
   if (linesChange) { patch.lines = lines; changes.push({ field: 'lines', from: Array.isArray(inv.lines) ? inv.lines : null, to: lines }); }
+  // Sales item 438: a note typed on an invoice for one plain amount is printed under its line, so it gets that line: its
+  // title, for the whole amount. The note used to take its place
+  const title = String(patch.title ?? inv.title ?? '') || 'Invoice', has = 'lines' in patch ? patch.lines : inv.lines;
+  if (changes.some((c) => c.field === 'description') && typedNote({ title, description: patch.description }) && !(Array.isArray(has) && has.length)) patch.lines = [{ label: title, qty: 1, amount_cents: (amount ?? was) + partsPaidCents }];
   // Dec 13 2026 review, 04 #4: the stored late fee follows its line. Taking the "Late fee" line off
   // (or changing it) with Change left late_fee_cents as it was: the balance invoice billed the fee
   // again, Waive took a second fee off, and every reminder still said a late fee was in the amount.

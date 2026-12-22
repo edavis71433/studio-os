@@ -25,7 +25,7 @@ import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { raiseNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink } from '../commerce/stripe.ts';
-import { stampFirstSent, dropUnheldLink } from '../lib/pay_link.ts';
+import { stampFirstSent, dropUnheldLink, payWords } from '../lib/pay_link.ts';
 import {
   localClock, sendDue, headsUpDue, twoUnpaidInARow, afterSend, resumeOn, nextOccurrence,
   validateRecurringStart, validateRecurringChange, recurringInvoiceTitle, monthLabel, dayLabel, addDays,
@@ -150,7 +150,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
   if (!inv.stripe_url && inv.status === 'open') {
     let link: { url: string; id: string };
     try {
-      link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || inv.title), invoiceId: inv.id });
+      link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', ...(await payWords({ ...inv, site_id: s.site_id, deal_id: s.deal_id })), invoiceId: inv.id });
     } catch { return noLink(inv.id); }   // the row stands; the next tick finishes it under the same idempotency key
     const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&status=eq.open&amount_cents=eq.${Number(inv.amount_cents)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
     // sales item 409: a link the invoice didn't take (its amount changed, or it was paid, while Stripe made it) is switched off

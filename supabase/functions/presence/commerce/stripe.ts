@@ -159,14 +159,18 @@ export const payLinkKey = (invoiceId: string, gen?: unknown): string => {
   const g = Math.max(0, Math.trunc(Number(gen) || 0));
   return g ? `${invoiceId}-g${g}` : invoiceId;
 };
-type LinkAsk = { amountCents: number; currency?: string; description: string; invoiceId: string; gen?: unknown };
+/** `was` (sales item 438): the words an earlier version asked in, when they were others (the studio's note, as the name of
+ *  what is paid for). Stripe refuses a key used with other words, and a new key would make a second link for an invoice that
+ *  has one there: so the same key is asked again in the words it was first used with, and Stripe hands that very link back. */
+type LinkAsk = { amountCents: number; currency?: string; description: string; was?: string; invoiceId: string; gen?: unknown };
 export async function createServicePaymentLink(p: LinkAsk): Promise<{ url: string; id: string }> {
-  const key = payLinkKey(p.invoiceId, p.gen);
-  try { return await linkUnder(key, p); } catch (e) {
-    // sales item 389: a draft's amount changed after a Send that never went through. Its count stays (raising it would make
-    // the draft read as sent), so the old key is refused with the new amount: the new amount gets a key of its own
-    if (!(e instanceof StripeError && e.status === 400 && /idempotent/i.test(e.message))) throw e;
-    return await linkUnder(`${key}-a${Math.max(1, Math.round(p.amountCents))}`, p);
+  const key = payLinkKey(p.invoiceId, p.gen), words = p.was && p.was !== p.description ? [p.description, p.was] : [p.description];
+  // sales item 389: a draft's amount changed after a Send that never went through. Its count stays (raising it would make
+  // the draft read as sent), so the old key is refused with the new amount: the new amount gets a key of its own
+  const asks = [key, `${key}-a${Math.max(1, Math.round(p.amountCents))}`].flatMap((k) => words.map((description) => ({ k, description })));
+  for (let i = 0; ; i++) {
+    try { return await linkUnder(asks[i].k, { ...p, description: asks[i].description }); }
+    catch (e) { if (i === asks.length - 1 || !(e instanceof StripeError && e.status === 400 && /idempotent/i.test(e.message))) throw e; }
   }
 }
 async function linkUnder(key: string, p: LinkAsk): Promise<{ url: string; id: string }> {

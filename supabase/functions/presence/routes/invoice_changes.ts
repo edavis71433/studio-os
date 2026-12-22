@@ -225,7 +225,8 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   // sales item 220 (Nov 29 2026 review): a cost whose line was taken off is let go, so it waits
   // for the next invoice (it used to stay tied to this one for good, never billed)
   let costsFreed: Array<{ id: string; label: string; amount_cents: number }> = [];
-  if ('lines' in v.patch) {
+  // (not when all that changed is that a plain amount got its line, for the note under it: sales item 438)
+  if ('lines' in v.patch && (inv.lines?.length || v.changes.some((c) => c.field === 'lines'))) {
     const { costsOnInvoice, droppedCosts, freeCostsOf } = await import('./costs.ts');
     // lines taken down to none: the invoice is one line now, its title for the whole amount
     const after = v.patch.lines === null ? [{ label: String(v.patch.title ?? inv.title ?? ''), amount_cents: Math.round(Number(v.patch.amount_cents ?? inv.amount_cents) || 0) }] : v.patch.lines;

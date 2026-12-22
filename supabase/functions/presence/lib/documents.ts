@@ -24,6 +24,7 @@ import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { UUID_RE } from './uuid.ts';
 import { agreementHtml, agreementBlocks, agreementContents } from './agreement_layout.ts';   // sales item 88: headings and numbered sections
 import { scheduleView } from './proposal_schedule.ts';   // sales item 106: paid in parts
+import { typedNote } from './invoice_note.ts';   // sales item 438
 
 // ── the studio's identity on the page (structurally the EmailBrand shape) ─────
 export interface DocBrand { name: string; accent: string; accentDark: string; logoUrl?: string | null }   // logoUrl: the studio's logo, a signed https link (item 59)
@@ -645,7 +646,9 @@ export function renderInvoiceDocument(v: any, brandIn?: Partial<DocBrand> | null
     : voided ? 'This request was voided and is no longer payable.'
     : settling ? 'Your payment is on its way. A bank payment takes a few days to arrive, and there is nothing more to do. You’ll get a receipt when it lands.'
     : `Payment is processed securely.${no ? ` Please quote ${no} with any payment by check or transfer.` : ''} This document is your copy of the request.`;
-  const body = `${parties}${table}<p class="note">${esc(note)}</p>${otherWays.length ? `<p class="note print-only">Other ways to pay: ${esc(otherWays.join(' · '))}</p>` : ''}`;
+  // sales item 438: the studio's "Note on the invoice", under the lines, as a proposal's Good to know is
+  const typed = typedNote(v, ctx?.forWhat, lines);
+  const body = `${parties}${table}${typed ? `<div class="hr"></div><div class="lbl" style="margin-bottom:8px">Note</div><p class="terms">${esc(typed)}</p>` : ''}<p class="note">${esc(note)}</p>${otherWays.length ? `<p class="note print-only">Other ways to pay: ${esc(otherWays.join(' · '))}</p>` : ''}`;
   // the side card: the amount and the one thing to do next
   const dueWords = v?.due_date ? `Due ${dayLabel(v.due_date, tz)}.` : 'Due on receipt.';
   const dl = ctx?.pdfUrl ? pdfButton(paid ? 'Download the receipt' : 'Download PDF', paid) : '';

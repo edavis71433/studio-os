@@ -1,0 +1,154 @@
+// ── Sales 438: a note on the invoice reaches the client as a note ───────────────────────────────
+//   deno run --allow-read --allow-env --allow-net tests/presence/invoice_note_438_test.mjs
+// "Note on the invoice" (“Thank you for choosing us”) was on no paper and no PDF. It was kept where the server keeps its own
+// name for the work, so Stripe's page asked $500 for "Thank you for choosing us". Now it is printed under the lines, and that
+// page says the invoice's title. The hard half is Stripe's rule: the same key is refused with other words, and a new key makes
+// a second link. So a link made under the note's words is handed back, never made again. Every name here is made up.
+Deno.env.set('STRIPE_SECRET', 'sk_test_fake_438'); Deno.env.set('RESEND_KEY', 'test-resend-key'); Deno.env.set('SITE_URL', 'https://app.example');
+import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-22T20:00:00Z', { ticking: true });
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
+const jres = (b, s = 200, headers = {}) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json', ...headers } });
+let byKey = {}, off = [], n = 0, saveFails = false; const names = {}, inner = globalThis.fetch;
+globalThis.fetch = async (input, init = {}) => {
+  const url = String(typeof input === 'string' ? input : input.url), u = new URL(url);
+  if (u.hostname === 'api.resend.com') return jres({ id: 'm' });
+  if (u.pathname.endsWith('/rpc/rate_hit')) return jres(true);
+  if (saveFails && init.method === 'PATCH' && url.includes('/presence_invoices?') && String(init.body).includes('stripe_payment_link_id":"plink')) return jres({ message: 'timeout' }, 500);
+  if (u.hostname !== 'api.stripe.com') return inner(input, init);
+  const body = String(init.body || ''), p = new URLSearchParams(body), path = u.pathname.replace('/v1/', ''), key = new Headers(init.headers).get('idempotency-key') || '';
+  if (path.startsWith('payment_links/')) { const id = path.split('/')[1], on = p.get('active') === 'true'; off = off.filter((x) => x !== id); if (!on) off.push(id); return jres({ id, active: on }); }
+  // Stripe's own rule: the same key answers the same thing, and is refused with other details
+  if (byKey[key]) return byKey[key].body === body ? jres(byKey[key].answer, 200, { 'Idempotent-Replayed': 'true' }) : jres({ error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } }, 400);
+  const id = (path === 'prices' ? 'price_' : 'plink_') + (++n), answer = path === 'prices' ? { id } : { id, url: 'https://pay.example/' + n };
+  if (path === 'prices') names[id] = { name: p.get('product_data[name]'), cents: Number(p.get('unit_amount')) }; else answer.price = p.get('line_items[0][price]');
+  byKey[key] = { body, answer };
+  return jres(answer);
+};
+let pass = 0, fail = 0;
+const ok = (t, c, note = '') => { if (c) { pass++; console.log('PASS ', t); } else { fail++; console.log('FAIL ', t, typeof note === 'string' ? note : JSON.stringify(note)); } };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const P = '../../supabase/functions/presence';
+const [S, CH, LIST, D, PDF, ST, LC, SAMPLE] = await Promise.all(['routes/sales', 'routes/invoice_changes', 'routes/invoices_list', 'lib/documents', 'lib/doc_pdf', 'commerce/stripe', 'commerce/lifecycle', 'lib/sample_invoice'].map((x) => import(`${P}/${x}.ts`)));
+const SITE = '11111111-1111-4111-8111-111111111111', DEAL = 'dddddddd-0000-4000-8000-000000000001', PERSON = 'eeeeeeee-0000-4000-8000-000000000001', INV = 'ffffffff-0000-4000-8000-000000000001';
+const WORK = 'A new website for Corner Café', THANKS = 'Thank you for choosing us';
+const site = { id: SITE, client_id: 'c0000000-0000-4000-8000-000000000001' }, me = { kind: 'staff', userId: 'aaaaaaaa-0000-4000-8000-000000000001', email: 'owner@studio.test', jwt: 'j', requestId: 't' };
+const PROP = { id: 'abababab-0000-4000-8000-000000000001', site_id: SITE, deal_id: DEAL, title: WORK, status: 'sent', page: null, line_items: [{ label: 'Website', qty: 1, unit_cents: 500000 }], created_at: '2026-12-01T00:00:00Z', deleted_at: null };
+const stored = (over = {}) => ({ id: INV, site_id: SITE, deal_id: DEAL, title: 'Balance at launch', description: 'Balance at launch', number: 12, amount_cents: 50000, currency: 'usd', purpose: 'service', status: 'open', stripe_url: null, stripe_payment_link_id: null, link_gen: 0, first_sent_at: null, processing_since: null, payment_for: null, lines: null, late_fee_cents: 0, late_fee_waived_at: null, refunded_cents: 0, due_date: null, deleted_at: null, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...over });
+const seed = (invoices = [], over = {}) => { off = []; byKey = {}; saveFails = false; db.reset({
+  presence_sites: [{ ...site }], presence_settings: [{ site_id: SITE }], presence_identity: [{ site_id: SITE, business_name: 'Bright Studio', email: 'hello@studio.test' }],
+  presence_deals: [{ id: DEAL, site_id: SITE, title: 'Corner Café, likes to haggle', stage: 'won', contact_id: PERSON, converted_client_id: null, deleted_at: null }],
+  presence_contacts: [{ id: PERSON, site_id: SITE, name: 'Sam Lee', email: 'sam@client.test', deleted_at: null }],
+  presence_invoices: invoices, presence_proposals: [{ ...PROP }], presence_contracts: [], presence_customer_costs: [], presence_money_returns: [], presence_recurring_invoices: [], presence_estimates: [], presence_deal_events: [], presence_plan_notices: [], presence_locations: [], clients: [], ...over }); };
+const call = async (fn, id, b, method = 'POST') => { const r = await fn(new Request('https://fn.test/x?today=2026-12-22', { method, ...(b ? { body: JSON.stringify(b) } : {}) }), site, me, id, {}); return { status: r.status, body: await r.json() }; };
+const bill = (b) => call(S.handleSalesInvoice, DEAL, b), send = () => call(S.handleSalesInvoiceSend, INV, {}), change = (b) => call(CH.handleInvoiceEdit, INV, { resend: false, ...b }, 'PATCH');
+const row = (id = INV) => db.tables.presence_invoices.find((i) => i.id === id), only = () => db.tables.presence_invoices[0];
+/** The links Stripe holds that still take money: what each is for and how much. */
+const links = () => Object.values(byKey).filter((x) => x.answer.url && !off.includes(x.answer.id)).map((x) => ({ id: x.answer.id, ...names[x.answer.price] }));
+
+// ── 1. the paper and its PDF ──
+const paper = (v, ctx = {}) => D.renderInvoiceDocument(v, { name: 'Bright Studio', accent: '#5b3fa0' }, { forWhat: WORK, ...ctx });
+const text = (html) => html.replace(/<(style|script)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, '|').replace(/\s*\|[\s|]*/g, '|');
+const pdf = (v, ctx = {}) => new TextDecoder().decode(PDF.invoicePdf(v, { name: 'Bright Studio', accent: '#5b3fa0' }, { forWhat: WORK, ...ctx }));
+const LINES = [{ label: 'Design', qty: 1, amount_cents: 30000 }, { label: 'Photos', qty: 2, amount_cents: 20000 }];
+const NOTED = stored({ description: THANKS, lines: LINES });
+ok('the paper prints a typed note under the lines, before what happens next', /\|Photos\|2\|\$200\.00\|Amount due\|\$500\.00\|Note\|Thank you for choosing us\|Payment is processed securely/.test(text(paper(NOTED))), text(paper(NOTED)).slice(0, 900));
+ok('…once, and never as one of the lines', paper(NOTED).split(THANKS).length === 2);
+ok('its PDF prints it under the lines too', (() => { const t = pdf(NOTED), a = t.indexOf('Photos'), b = t.indexOf(THANKS); return a > 0 && b > a && /\(Note\)/.test(t); })());
+ok('…on a paid one (its receipt) and a voided one as well', [{ status: 'paid', paid_at: '2026-12-10T10:00:00Z' }, { status: 'void' }].every((o) => text(paper({ ...NOTED, ...o })).includes('|Note|' + THANKS) && pdf({ ...NOTED, ...o }).includes(THANKS)));
+{ const bad = paper(stored({ description: '<img src=x onerror=alert(1)> & "you"', lines: LINES }));
+  ok('a note is escaped, never drawn as part of the page', !bad.includes('<img src=x') && bad.includes('&lt;img src=x onerror=alert(1)&gt; &amp;'), bad.slice(bad.indexOf('Note</div>'), bad.indexOf('Note</div>') + 160)); }
+const quiet = (v, ctx) => !/\|Note\|/.test(text(paper(v, ctx))) && !/\(Note\)/.test(pdf(v, ctx));
+for (const [what, over, ctx] of [
+  ['nothing typed: the title', { description: 'Balance at launch' }],
+  ['…with the work’s name after it', { description: `Balance at launch — ${WORK}` }],
+  ['…with the deal’s own title after it, as invoices were named until Nov 30', { description: 'Balance at launch — Corner Café, likes to haggle' }],
+  ['…a title nobody typed', { title: 'December', description: 'Balance' }], ['…and that with the work’s name', { title: 'December', description: `Deposit — ${WORK}` }],
+  ['…the title it had before it was changed, with the work’s name', { title: 'December', description: `Launch balance — ${WORK}` }],
+  ['a note that only repeats a line', { description: 'Design' }],
+  ['no words at all', { description: '' }], ['…or none stored', { description: null }],
+]) ok(`no note is printed for ${what}`, quiet(stored({ lines: LINES, ...over }), ctx), text(paper(stored({ lines: LINES, ...over }), ctx)).slice(0, 700));
+for (const [what, v, line] of [
+  ['the server’s own words are its line', stored({ description: `Balance at launch — ${WORK}` }), `Balance at launch — ${WORK}`],
+  ['a note typed before today is its line', stored({ description: 'Homepage, first half' }), 'Homepage, first half'],
+  ['with neither, its title is', stored({ description: '' }), 'Balance at launch'],
+  ['one with a late fee added since keeps both lines', stored({ description: 'Homepage, first half', amount_cents: 52500, late_fee_cents: 2500, lines: [{ label: 'Homepage, first half', qty: 1, amount_cents: 50000 }, { label: 'Late fee (added 2026-12-20)', qty: 1, amount_cents: 2500 }] }), 'Homepage, first half'],
+]) ok(`an older invoice with no lines reads as it did: ${what}`, text(paper(v)).includes(`|Description|Qty|Amount|${line}|$500.00|`) && quiet(v), text(paper(v)).slice(0, 700));
+ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sampleInvoice('2026-12-22T20:00:00Z')));
+
+// ── 2. a new invoice ──
+seed(); let r = await bill({ amount_cents: 50000, title: 'Balance at launch', description: THANKS });
+ok('a note typed on a new invoice: Stripe’s page asks $500 for its title and the work, never for the note', r.status === 201 && same(links().map((l) => [l.name, l.cents]), [[`Balance at launch — ${WORK}`, 50000]]), [r.status, links()]);
+ok('…the invoice keeps the note, and its line is its title', only().description === THANKS && same(only().lines, [{ label: 'Balance at launch', qty: 1, amount_cents: 50000 }]), only());
+ok('…so its paper has both', /\|Balance at launch\|\$500\.00\|Amount due\|\$500\.00\|Note\|Thank you for choosing us\|/.test(text(paper(only()))), text(paper(only())).slice(0, 700));
+seed([], { presence_proposals: [] }); r = await bill({ amount_cents: 50000, purpose: 'deposit', title: 'Deposit', description: THANKS });
+ok('…a deposit, for work with no name of its own yet: "Deposit"', same(links().map((l) => l.name), ['Deposit']) && only().lines?.[0]?.label === 'Deposit', [links(), only().lines]);
+seed(); r = await bill({ amount_cents: 50000, title: 'Balance at launch', description: THANKS, lines: LINES });
+ok('…with lines typed too, they stay as they are', same(only().lines?.map((l) => l.label), ['Design', 'Photos']) && same(links().map((l) => l.name), [`Balance at launch — ${WORK}`]), [only().lines, links()]);
+seed(); r = await bill({ amount_cents: 50000, title: 'Balance at launch' });
+ok('with no note nothing changes: no line of its own, and the same words at Stripe', only().lines == null && only().description === `Balance at launch — ${WORK}` && same(links().map((l) => l.name), [`Balance at launch — ${WORK}`]), [only(), links()]);
+
+// ── 3. the pages' note box, and Change ──
+seed([stored({ description: `Balance at launch — ${WORK}` }), stored({ id: INV.replace(/1$/, '2'), number: 13, description: THANKS, lines: LINES })]);
+r = await call(S.handleSalesDeal, DEAL, null, 'GET'); const notes = (list) => list.slice().sort((a, b) => a.number - b.number).map((i) => i.note);
+ok('a deal says which of its invoices have a note somebody typed', same(notes(r.body.data.invoices), ['', THANKS]), r.body.data.invoices.map((i) => [i.number, i.note, i.description]));
+r = await LIST.handleSalesInvoicesList(new Request('https://fn.test/x?today=2026-12-22'), site, {}).then((x) => x.json());
+ok('…and so does the Invoices page', same(notes(r.data.items), ['', THANKS]), r.data.items.map((i) => [i.number, i.note]));
+const pages = await Promise.all(['crm.html', 'pipeline.html', 'invoices.html'].map((f) => Deno.readTextFile(new URL('../../' + f, import.meta.url))));
+ok('the three Change forms open with that note', /id="ef-note"[^`]*?value="\$\{esc\(v\.note\?\?v\.description\?\?''\)\}"/.test(pages[0]) && /description:v\.note\?\?v\.description\?\?''/.test(pages[1]) && /\$\('editNote'\)\.value=i\.note\|\|''/.test(pages[2]));
+
+const plain = { description: `Balance at launch — ${WORK}`, stripe_url: 'https://pay.example/old', stripe_payment_link_id: 'plink_old', first_sent_at: '2026-12-02T10:00:00Z' };
+seed([stored(plain)]); r = await change({ title: 'Balance at launch', description: '', due_date: null });
+ok('Change with the note box left empty changes nothing (the server’s own words are no note to take off)', r.body.changed === false && row().description === plain.description, [r.body, row().description]);
+r = await change({ title: 'Balance at launch', description: plain.description });
+ok('…nor does a page from before this, which sends those words back', r.body.changed === false && row().description === plain.description, r.body);
+r = await change({ title: 'Balance at launch', description: THANKS });
+ok('a note typed in Change is kept as a note, and the plain amount gets its line', r.status === 200 && same(r.body.words, ['note changed']) && row().description === THANKS && same(row().lines, [{ label: 'Balance at launch', qty: 1, amount_cents: 50000 }]), [r.body, row()]);
+ok('…on the paper it reads under it, and the link the client has stays the one they have', /\|Balance at launch\|\$500\.00\|Amount due\|\$500\.00\|Note\|Thank you for choosing us\|/.test(text(paper(row()))) && row().stripe_payment_link_id === 'plink_old' && !Object.keys(byKey).length && !off.length, [row(), Object.keys(byKey), off]);
+r = await change({ title: 'Final balance', description: THANKS });
+ok('…the title changed later: its line follows, the note stays', same(row().lines?.map((l) => l.label), ['Final balance']) && row().description === THANKS, row());
+r = await change({ title: 'Final balance', description: '' });
+ok('…the note taken out: gone from the paper, which keeps its line', same(r.body.words, ['note removed']) && quiet(row()) && text(paper(row())).includes('|Final balance|$500.00|'), [r.body.words, row()]);
+seed([stored({ ...plain, lines: LINES })]); r = await change({ title: 'December', description: '' });
+ok('a title changed on an invoice with no note: the server’s words follow it, so the old title never prints as a note', row().title === 'December' && row().description === `December — ${WORK}` && quiet(row(), { forWhat: '' }) && same(r.body.words, ['title: “Balance at launch” to “December”']), [r.body.words, row()]);
+seed([stored({ ...plain, title: 'Deposit', description: 'Deposit' }), stored({ id: INV.replace(/1$/, '3'), payment_for: INV, status: 'paid', paid_method: 'check', paid_at: '2026-12-10T10:00:00Z', amount_cents: 20000, number: null })]);
+r = await change({ title: 'Deposit', description: THANKS });
+ok('part of it already paid: its line is the whole amount, as every line list is', same(row().lines, [{ label: 'Deposit', qty: 1, amount_cents: 70000 }]) && /\|Deposit\|\$700\.00\|/.test(text(paper(row(), { payments: [{ amount_cents: 20000, paid_method: 'check', paid_at: '2026-12-10T10:00:00Z' }] }))), row().lines);
+{ const COST = { id: 'cccccccc-0000-4000-8000-000000000009', site_id: SITE, deal_id: DEAL, label: 'Stock photos', amount_cents: 50000, invoice_id: INV, spent_on: '2026-12-01', note: '', created_at: '2026-12-01T00:00:00Z', deleted_at: null };
+  seed([stored(plain)], { presence_customer_costs: [COST] }); await change({ title: 'Balance at launch', description: THANKS });
+  ok('…a cost billed on it stays billed on it: only a line taken off lets one go', db.tables.presence_customer_costs[0].invoice_id === INV && row().lines?.length === 1, [db.tables.presence_customer_costs[0], row().lines]); }
+
+// ── 4. Stripe's rule: the same key with other words is refused, and a new key would be a second link ──
+seed([stored({ ...plain, description: THANKS })]); r = await send();
+ok('an invoice that holds its link is never asked for again', r.status === 200 && !Object.keys(byKey).length && row().stripe_payment_link_id === 'plink_old', [r.status, Object.keys(byKey)]);
+const before = (gen = 0, cents = 50000) => ST.createServicePaymentLink({ amountCents: cents, currency: 'usd', description: THANKS, invoiceId: INV, gen });   // how every version until today asked
+for (const [what, over, gen] of [['a first Send', {}, 0], ['one made after a part payment', { link_gen: 2, first_sent_at: '2026-12-02T10:00:00Z' }, 2]]) {
+  seed([stored({ description: THANKS, lines: LINES, ...over })]); const made = await before(gen); r = await send();
+  ok(`${what}: Stripe made its link yesterday under the note, and our save of it was lost: Send hands out that very link`, r.status === 200 && row().stripe_payment_link_id === made.id && links().length === 1, [r.body, made, links()]);
+}
+seed([stored({ description: THANKS, lines: null, amount_cents: 50000 })]); await before(0, 40000); r = await send();
+ok('…made for another amount (sales 389): that one can’t be used, so the new amount gets its own, under the title', r.status === 200 && links().find((l) => l.id === row().stripe_payment_link_id)?.cents === 50000 && links().find((l) => l.id === row().stripe_payment_link_id)?.name === `Balance at launch — ${WORK}`, links());
+seed([stored({ description: THANKS, lines: LINES })]); saveFails = true; r = await send(); saveFails = false;
+ok('Send’s save fails and it is pressed again: one link, asked for twice in the same words', r.body.warning === 'link_failed' && (r = await send()).status === 200 && r.body.warning === undefined && links().length === 1 && row().stripe_payment_link_id === links()[0].id, [r.body, links()]);
+seed([stored({ description: THANKS, lines: LINES })]); await Promise.all([send(), send()]);
+ok('two Sends at once share it', links().length === 1 && !off.length, [links(), off]);
+seed([stored({ ...plain, description: THANKS, lines: null })]); r = await change({ amount_cents: 60000, lines: null });
+ok('a new amount still makes one new link (its own number) and switches the old one off, now under the title', row().link_gen === 1 && off.includes('plink_old') && same(links().map((l) => [l.name, l.cents]), [[`Balance at launch — ${WORK}`, 60000]]), [row().link_gen, off, links()]);
+{ seed([stored({ description: THANKS, lines: LINES })]); const real = ST.createServicePaymentLink; let why = '';
+  byKey[`price-${INV}`] = { body: 'other', answer: {} }; byKey[`price-${INV}-a50000`] = { body: 'other', answer: {} };
+  try { await real({ amountCents: 50000, description: 'A', was: 'B', invoiceId: INV }); } catch (e) { why = e.message; }
+  ok('every way refused: it says so, and makes nothing', /idempotent/i.test(why) && !links().length, why); }
+
+// ── 5. nobody asks Stripe for an invoice's link in the note's words ──
+seed([stored({ description: THANKS, title: 'Part 2', due_date: '2026-12-23', send_on_due: true })]); await LC.runPlanPartsByThemselves(Date.now());
+ok('a plan’s part that goes by itself: its title', same(links().map((l) => l.name), [`Part 2 — ${WORK}`]), links());
+const asks = [];
+for (const dir of ['routes', 'lib', 'commerce']) for await (const f of Deno.readDir(new URL(`${P}/${dir}`, import.meta.url))) {
+  const src = f.name.endsWith('.ts') ? await Deno.readTextFile(new URL(`${P}/${dir}/${f.name}`, import.meta.url)) : '';
+  for (const m of src.matchAll(/await createServicePaymentLink\(\{([^\n]*)/g)) asks.push([f.name, m[1]]);
+}
+const raw = asks.filter(([, a]) => !/payWords\(/.test(a));
+ok('every other place asks through the one rule, but the two that name the work themselves (a plan’s first part, an agreement’s deposit)', asks.length === 7 && raw.length === 2 && raw.every(([f]) => f === 'sales.ts') && raw.some(([, a]) => /first\.description/.test(a)) && raw.some(([, a]) => /amountCents: deposit_cents, currency: 'usd', description, /.test(a)), asks);
+console.log(`\n════ THE NOTE ON AN INVOICE (sales 438): ${pass}/${pass + fail} PASSED ════`);
+if (fail) Deno.exit(1);
