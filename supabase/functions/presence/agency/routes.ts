@@ -1513,10 +1513,22 @@ function crashesForList(principal: Principal, now: string): Promise<number | nul
   if (principal.kind !== 'staff') return Promise.resolve(null);
   return svcCount(`ops_errors?created_at=gte.${encodeURIComponent(new Date(Date.parse(now) - 24 * 3600_000).toISOString())}`).catch(() => null);
 }
+
+/** Builder item 754: the daily outside copy of the database has stopped, for platform staff only (the backups are the
+ *  platform's). What the hourly check kept, never a call out. Null for everyone else, or when it can't be read. */
+async function lateCopyForList(principal: Principal): Promise<{ gap: string; what: string } | null> {
+  if (principal.kind !== 'staff') return null;
+  try {
+    const [{ keptGithub, lateCopyRow }, { readOpsState }] = await Promise.all([import('../ops/outside_copies.ts'), import('../lib/ops_state.ts')]);
+    const row = await readOpsState('outside_reads');
+    return row ? lateCopyRow(keptGithub(row.outside_reads)) : null;
+  } catch { return null; }
+}
 async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, today?: string, tzo?: number) {
     const { needsYouPayload, dealNoticeIds, staleDealNotices } = await needsYouMod();   // round ten: loaded on first use
     const hostingP = hostingForList(principal, now);   // side by side with the reads below
     const crashesP = crashesForList(principal, now);   // builder item 460: platform staff only, beside it
+    const lateCopyP = lateCopyForList(principal);   // builder item 754: the same
     // builder 783c (plan 2.7, 2): the studio's own rows (money, deals, requests, its Inbox) are for the roles that
     // reach its whole book; the others get their clients' rows, as before
     const [input, own] = await Promise.all([sharedGather(member.agency_id, now), homeReach(member.role) === 'full' ? ownSiteOf(jwt, principal, member) : Promise.resolve(null)]);
@@ -1669,6 +1681,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       quiet: [...quietSites(notify)],   // item 126
       hosting: await hostingP,   // builder item 358
       crashes: await crashesP,   // builder item 460
+      lateCopy: await lateCopyP,   // builder item 754
     });
     // partial = a slot could not be read (the list may be missing rows, never wrong ones); own_site=false = no studio site to read money/support/deals from
     // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was

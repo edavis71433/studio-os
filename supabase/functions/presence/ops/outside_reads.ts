@@ -35,6 +35,13 @@ export function keptOutsideReads(v: unknown): OutsideReads | null {
   return { at: r.at, host: obj(r.host) as HostCredits | null, stock: obj(r.stock) as StockHealth | null };
 }
 
+/** Builder item 754: what GitHub said about the daily copy and the nightly run is kept beside these
+ *  (ops/outside_copies.ts), so writing fresh answers keeps it. Pure. */
+function keepingGithub(fresh: OutsideReads, was: unknown): OutsideReads {
+  const github = was && typeof was === 'object' ? (was as { github?: unknown }).github : undefined;
+  return github === undefined ? fresh : { ...fresh, github } as OutsideReads;
+}
+
 /** How old the kept answers are, in ms; Infinity when there are none. Pure. */
 export function outsideAge(r: OutsideReads | null, nowMs: number): number {
   return r ? Math.max(0, nowMs - Date.parse(r.at)) : Infinity;
@@ -66,16 +73,18 @@ export async function outsideForCheck(nowIso: string, row: { outside_reads?: unk
   const kept = row ? keptOutsideReads(row.outside_reads) : null;
   if (kept && outsideAge(kept, Date.parse(nowIso)) < OUTSIDE_STALE_MS) return { host: kept.host, stock: kept.stock, kept: true };
   const fresh = await outsideDeps.readNow(nowIso, 0);
-  if (row) await writeOpsState({ outside_reads: fresh }).catch(() => false);   // before 0426 the row can't hold it: asked fresh each time, as before
+  if (row) await writeOpsState({ outside_reads: keepingGithub(fresh, row.outside_reads) }).catch(() => false);   // before 0426 the row can't hold it: asked fresh each time, as before
   return { host: fresh.host, stock: fresh.stock, kept: false };
 }
 
 /** The daily chore: ask both once a day and keep the answers. Counts only. */
-export async function runOutsideReads(nowIso = new Date().toISOString()): Promise<{ read?: number; kept?: boolean; skipped_not_due?: true; skipped_unmigrated?: true }> {
-  const row = await readOpsState('outside_reads').catch(() => null);
+export async function runOutsideReads(nowIso = new Date().toISOString(), given?: { outside_reads?: unknown } | null): Promise<{ read?: number; kept?: boolean; skipped_not_due?: true; skipped_unmigrated?: true }> {
+  const row = given === undefined ? await readOpsState('outside_reads').catch(() => null) : given;   // `given`: the hourly job's own read of the row (ops/outside_copies.ts)
   if (!row) return { skipped_unmigrated: true };   // before migration 0426 (no column): the check asks fresh, as before
   // builder item 751: a few minutes' grace, so the daily read keeps its hour
   if (outsideAge(keptOutsideReads(row.outside_reads), Date.parse(nowIso)) < OUTSIDE_READS_EVERY_MS - SLOT_GRACE_MS) return { skipped_not_due: true };
   const fresh = await outsideDeps.readNow(nowIso, HOST_COUNT_WAIT_MS);
-  return { read: 1, kept: await writeOpsState({ outside_reads: fresh }) };
+  const value = keepingGithub(fresh, row.outside_reads), kept = await writeOpsState({ outside_reads: value });
+  if (given && kept) given.outside_reads = value;   // what the row holds now, for the rest of the same job
+  return { read: 1, kept };
 }
