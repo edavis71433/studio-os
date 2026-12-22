@@ -356,10 +356,11 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-  # Builder item 885: the quick suites (scripts/ci-pure-tests.sh) again, on a stand-in database that also refuses a
-  # NOT NULL column left empty, as the real one does. ci.yml holds every suite to the real columns and lists on each
-  # pull request, and that run gets no slower: this is for the night and a run by hand, and nothing waits for it. A
-  # failure names the suite, what was refused and the line of the app that sent it.
+  # Builder item 885: the quick suites (scripts/ci-pure-tests.sh) again, held harder than ci.yml holds them on a pull
+  # request. There, a suite on tests/presence/fake_pgrst.mjs is held to the real columns and lists. Here a NOT NULL
+  # column left empty is refused too, and a suite with a stand-in of its own has each request go to the strict one
+  # first (tests/presence/strict_run.mjs). A pull request gets no slower: this is for the night and a run by hand, and
+  # nothing waits for it. A failure names the suite, what was refused and the line of the app that sent it.
   strict:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

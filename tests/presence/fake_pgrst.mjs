@@ -257,7 +257,7 @@ export function installFakePostgrest(opts = {}) {
       if (maxRows && out.length > maxRows) out = out.slice(0, maxRows);
       return method === 'HEAD' ? new Response(null, { status: 200, headers: { 'content-range': `*/${out.length}` } }) : reply(out.map((r) => picked(table, u.searchParams.get('select'), r)));
     }
-    const prefer = h.get('Prefer') || ''; const rep = prefer.includes('return=representation');
+    const wanted = h.get('Prefer') || ''; const rep = wanted.includes('return=representation');
     if (method === 'POST') {
       const conflictCols = (u.searchParams.get('on_conflict') || '').split(',').filter(Boolean);
       const out = [];
@@ -276,10 +276,10 @@ export function installFakePostgrest(opts = {}) {
         const pool = [...rows, ...pending];
         const clash = conflictCols.length ? pool.find((r) => conflictCols.every((k) => String(r[k]) === String(rec[k]))) : clashOf(table, pool, rec);
         // builder item 885: with no on_conflict, PostgREST forgives a clash on the primary key alone; one on any other rule is a 409
-        const cols = TABLES[table] || {}, forgiven = conflictCols.length || Object.keys(cols).filter((c) => cols[c].key).every((c) => String(clash?.[c]) === String(rec[c]));
+        const cols = TABLES[table] || {}, forgiven = conflictCols.length || Object.keys(cols).filter((c) => cols[c].key).every((c) => String(clash?.[c]) === String(rec[c])), prefer = forgiven ? wanted : '';
         if (clash) {
-          if (prefer.includes('ignore-duplicates') && forgiven) continue;
-          if (prefer.includes('merge-duplicates') && forgiven && rows.includes(clash)) { Object.assign(clash, rec0); out.push(clash); continue; }
+          if (prefer.includes('ignore-duplicates')) continue;
+          if (prefer.includes('merge-duplicates') && rows.includes(clash)) { Object.assign(clash, rec0); out.push(clash); continue; }
           return reply({ code: '23505', message: 'duplicate key value violates unique constraint' }, 409);
         }
         if (excludedBy(table, pool, rec)) return reply(EXCLUDED, 400);
