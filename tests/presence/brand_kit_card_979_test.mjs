@@ -107,6 +107,18 @@ const ORDER = ['brandKitCard', 'designCard', 'sectionsCard', 'blocksCard', 'form
   ok('979: someone who may not set the look has no card, as before', !not.kit());
 }
 
+{ // "Apply my brand" after the kit was changed: by "Build & apply" in this same card, or in another window
+  const NEWER = { ...KIT, primary: '#1f4d3a', heading_font: 'Lora' }, puts = (e) => e.site.sent.filter(([m, r]) => m === 'PUT' && r === '/dev/brand-kit').map((x) => x[2].brand_kit);
+  const e = await open(); e.site.kit = { ...NEWER };
+  await e.press('Apply my brand');
+  ok('979: “Apply my brand” keeps the colour saved last, with the type the site has now (was: the colour this card opened with)', ...same(puts(e).map((k) => [k.primary, k.heading_font]), [['#1f4d3a', 'Fraunces']]));
+  const as = await open(); await as.press('Apply my brand');
+  ok('979: with the type and corners as the kit has them, it only applies it', ...same([puts(as), as.site.said], [[], ['Brand applied — publish to take it live']]));
+  const no = await open(); no.site.kit = 502;
+  await no.press('Apply my brand');
+  ok('979: a kit that can’t be read just then: it says so, and nothing is saved or applied', ...same([no.site.sent, no.site.said], [[], ['! The brand kit couldn’t load just now. Please try again.']]));
+}
+
 // ═══ 2 · where the two cards stand ═══
 {
   const lost = await open({ look: 502 });

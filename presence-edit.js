@@ -856,12 +856,11 @@ async function mountBrandKitCard() {
     applySaved.addEventListener("click", async () => {
       applySaved.disabled = true; const was = applySaved.textContent; applySaved.textContent = "Applying…";
       try {
-        // the saved kit takes today's type and corners first, so re-applying it can't bring back older ones
-        const now = typeAndCorners();
-        if ((kit.heading_font || undefined) !== now.heading_font || (kit.body_font || undefined) !== now.body_font || String(kit.corner || "") !== now.corner) {
-          await api("PUT", "/dev/brand-kit", { brand_kit: { logo_media_id: kit.logo_media_id || null, primary: kit.primary, ...now } });
-          Object.assign(kit, now);
-        }
+        // the saved kit takes today's type and corners first, so re-applying it can't bring back older ones. It is read again
+        // (builder item 979): "Build & apply" here, or a save in another window, may have changed it since this card was drawn
+        const saved = (await api("GET", "/dev/brand-kit")).data.brand_kit, now = typeAndCorners();
+        if (saved && ((saved.heading_font || undefined) !== now.heading_font || (saved.body_font || undefined) !== now.body_font || String(saved.corner || "") !== now.corner))
+          await api("PUT", "/dev/brand-kit", { brand_kit: { logo_media_id: saved.logo_media_id || null, primary: saved.primary, ...now } });
         const r = await api("POST", "/dev/brand-kit/apply", {});
         const d = (r && r.data) || {};
         DESIGN_TOKENS = d.applied_tokens || DESIGN_TOKENS;
