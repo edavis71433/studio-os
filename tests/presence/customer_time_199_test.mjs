@@ -5,6 +5,7 @@
 // only after the tick, and only the total; Erase this person, Download and the full export know it.
 // Every name is made up.
 Deno.env.set('SITE_URL', 'https://app.test');
+Deno.env.set('RESEND_KEY', 'test-resend-key');   // read as the mail code loads
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 // Sunday Dec 20 2026, 9 pm Pacific: already Monday the 21st in UTC
@@ -123,6 +124,19 @@ ok('a month with nothing logged sends no line', (await L.timeLineForReport(STUDI
 db.fail.add('presence_customer_time');
 ok('a failed read says so in the report too', /couldn’t read/.test(await L.timeLineForReport(STUDIO, C1, '2026-12')));
 db.fail.delete('presence_customer_time');
+
+// the email itself: nothing until the tick, then the total and never the note
+const mails = []; const inner = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  if (new URL(String(url)).hostname === 'api.resend.com') { mails.push(JSON.parse(String(init.body || '{}'))); return new Response(JSON.stringify({ id: 'mail' }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+  return inner(url, init);
+};
+const win = { month: '2026-12', startIso: '2026-12-01T08:00:00Z', endIso: '2027-01-01T08:00:00Z', label: 'December 2026' };
+const send = async (show_time) => { mails.length = 0; await M.sendReport({ id: WS1, client_id: C1, edition: 'studio_os' }, win, M.normalizeReportSetting({ enabled: true, pdf: false, show_time }), 'rosa@oak.test', { preview: true }); return String(mails[0]?.html || ''); };
+const offMail = await send(false), onMail = await send(true);
+ok('the report goes without a word about time until it is ticked', offMail.length > 200 && !/Time we spent/.test(offMail), offMail.slice(0, 200));
+ok('…and once ticked it gives the total, never the note', /Time we spent for you this month: 3 hours 20 minutes\./.test(onMail) && !/slow payer/.test(onMail), onMail.length + '');
+globalThis.fetch = inner;
 
 // ── Erase this person, Download what we keep ──
 db.reset(world([entry(E1, { note: 'Call about the menu' }), entry(E2, { customer_client_id: C2, note: 'Rosa mentioned here' })]));
