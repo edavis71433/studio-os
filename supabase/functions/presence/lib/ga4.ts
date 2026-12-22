@@ -52,14 +52,13 @@ export function ga4RunReportBody(startDate: string, endDate: string, dimensions:
 }
 
 /** A recent-days window for the on-demand read (the connections card's "recent
- *  visitors"). `now` passed in for determinism; end date is YESTERDAY — GA4's
- *  intraday numbers for today are still settling, and a number that shrinks on
- *  refresh reads as broken. */
-export function ga4RecentWindow(now: Date, days = 30): { startDate: string; endDate: string } {
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const end = new Date(now.getTime() - 86_400_000);
-  const start = new Date(end.getTime() - (Math.max(1, days) - 1) * 86_400_000);
-  return { startDate: iso(start), endDate: iso(end) };
+ *  visitors"). It ends YESTERDAY — GA4's intraday numbers for today are still
+ *  settling, and a number that shrinks on refresh reads as broken. In Google's own
+ *  words for a day, which it reads on the clock the property counts in (builder item
+ *  735, review F486): from 4 PM in Burbank, London's yesterday is today, half counted.
+ *    https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/DateRange */
+export function ga4RecentWindow(days = 30): { startDate: string; endDate: string } {
+  return { startDate: `${Math.max(1, days)}daysAgo`, endDate: 'yesterday' };
 }
 
 export interface Ga4Totals { visitors: number | null; sessions: number | null; pageviews: number | null; hasRows: boolean; }

@@ -50,7 +50,7 @@ import {
   followsBusinessHours, bookingHoursFromBusiness, withSpecialDates, openDays, addDays, DAYS_SPAN_MAX,
   payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES,
 } from '../lib/booking.ts';
-import { depositsState, depositFor, openDepositPage, settleDeposit, letGo, depositOnCancel, keepDeposit, accountView, DEPOSITS_SAY, type DepositOnCancel } from '../commerce/deposits.ts';   // builder item 312, part two
+import { depositsState, depositFor, openDepositPage, settleDeposit, letGo, depositOnCancel, depositOnMark, accountView, DEPOSITS_SAY, type DepositOnCancel } from '../commerce/deposits.ts';   // builder item 312, part two
 import { UUID_RE } from '../lib/uuid.ts';
 import { normEmail, emailMatch } from '../lib/contact_email.ts';
 import { findPhoneContact, addPhoneContact } from '../lib/lead_contact.ts';
@@ -65,6 +65,7 @@ import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
 import { hmacHex } from '../../_shared/hmac.ts';
 import { isHealthPractice, bookableTypes, visitName } from '../lib/health_practice.ts';   // builder item 555
 import { plainCents, BOOKING_MIN } from '../lib/one_services.ts';   // builder item 740
+import { PAST_PAGE, pastFrom, pastNext, pastQuery, depositWords } from '../lib/booking_past.ts';   // builder item 893
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_DT_RE = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
@@ -152,7 +153,8 @@ async function bookableType(siteId: string, typeId: string): Promise<Appointment
   const n = row ? normalizeAppointmentType(row) : null;
   return n && n.ok ? n.type : null;
 }
-/** Review Dec 13, 22 #1 and #6: the taken bookings a filter picks, in order, or null when they
+/** (Builder item 893: one marked "They came" while it is still going on keeps its time till it ends.)
+ *  Review Dec 13, 22 #1 and #6: the taken bookings a filter picks, in order, or null when they
  *  couldn't all be read. A read that fails must never look like a free diary (every time was once
  *  offered as open), and the database gives at most 1,000 rows a read, so a long reach is read a
  *  page at a time. Past 20 pages it says so (null) rather than guess. */
@@ -160,7 +162,7 @@ const TAKEN_PAGE = 1000, TAKEN_PAGES_MAX = 20;
 async function takenRows(siteId: string, filter: string): Promise<any[] | null> {
   const got: any[] = [];
   for (let page = 0; page < TAKEN_PAGES_MAX; page++) {
-    const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN})&${filter}&select=id,slot_start_local,duration_min&order=slot_start_local.asc,id.asc&limit=${TAKEN_PAGE}&offset=${page * TAKEN_PAGE}`).catch(() => null);
+    const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN},completed)&${filter}&select=id,slot_start_local,duration_min&order=slot_start_local.asc,id.asc&limit=${TAKEN_PAGE}&offset=${page * TAKEN_PAGE}`).catch(() => null);
     if (!r || !r.ok || !Array.isArray(r.json)) return null;
     got.push(...r.json);
     if (r.json.length < TAKEN_PAGE) return got;
@@ -890,6 +892,13 @@ function payLinkFrom(b: any): { ok: true; url: string | undefined } | { ok: fals
   const c = payLinkCheck(b.pay_url);
   return c.ok ? { ok: true, url: c.url } : c;
 }
+/** Builder item 987: a price a save names is whole cents up to $100,000, or nothing. Anything else ("1,200" or "$60" as
+ *  they were typed, half a cent, too much) used to be saved as no price without a word; now it is said, nothing written. */
+function priceNo(b: any, cors: Record<string, string>): Response | null {
+  const v = b?.price_cents, n = typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v;
+  if (v == null || v === '' || (Number.isInteger(n) && n >= 0 && n <= 10_000_000)) return null;
+  return json({ error: 'validation', field: 'price_cents', message: 'Write one amount up to $100,000, like 60 or 1,200.' }, 422, cors);
+}
 
 export async function handleBookingTypesList(site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const r = await svc(`presence_appointment_types?site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}&order=sort_order.asc,name.asc&limit=60`);
@@ -901,6 +910,7 @@ export async function handleBookingTypeCreate(req: Request, site: SiteRow, _prin
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const n = normalizeAppointmentType(b);
   if (!n.ok) return json({ error: 'validation', message: n.error }, 422, cors);
+  const no = priceNo(b, cors); if (no) return no;
   const pay = payLinkFrom(b);
   if (!pay.ok) return json({ error: 'validation', field: 'pay_url', message: pay.error }, 422, cors);
   const dep = await depositFrom(b, site.id);
@@ -916,6 +926,7 @@ export async function handleBookingTypeUpdate(req: Request, site: SiteRow, id: s
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const n = normalizeAppointmentType({ ...b, id });
   if (!n.ok) return json({ error: 'validation', message: n.error }, 422, cors);
+  const no = priceNo(b, cors); if (no) return no;
   const pay = payLinkFrom(b);
   if (!pay.ok) return json({ error: 'validation', field: 'pay_url', message: pay.error }, 422, cors);
   const dep = await depositFrom(b, site.id);
@@ -964,7 +975,8 @@ export async function handleOfferingBooking(req: Request, site: SiteRow, offerin
     return json({ data: { offering_id: offeringId, type: ownerType(rows(up)[0]), future: typeof future === 'number' ? future : null } }, 200, cors);
   }
   const dur = Number.isInteger(b.duration_min) ? Math.min(BOOKING_MIN.max, Math.max(BOOKING_MIN.min, b.duration_min)) : (cur?.duration_min ?? BOOKING_MIN.start);
-  const asked = b.price_cents === null ? null : Number.isInteger(b.price_cents) && b.price_cents >= 0 && b.price_cents <= 10_000_000 ? b.price_cents : undefined;
+  const no = priceNo(b, cors); if (no) return no;
+  const asked = b.price_cents === undefined || b.price_cents === '' ? undefined : b.price_cents === null ? null : Number(b.price_cents);
   const plain = plainCents(off.price_text);
   const price = plain !== null ? plain : asked !== undefined ? asked : (cur?.price_cents ?? null);
   const body = { name: String(off.name || '').slice(0, 120), duration_min: dur, price_cents: price, active: true, sort_order: off.sort_order ?? 0, updated_at: now };
@@ -982,33 +994,40 @@ export async function handleOfferingBooking(req: Request, site: SiteRow, offerin
   return json({ data: { offering_id: offeringId, type: ownerType(rows(w)[0]), future: 0, price_asked: plain === null } }, cur || reread ? 200 : 201, cors);
 }
 
-/** Upcoming appointments (default) or ?scope=past for history. */
+/** Upcoming appointments (default) or ?scope=past for the ones that have been. */
 export async function handleBookingAppointments(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const u = new URL(req.url);
-  const scope = u.searchParams.get('scope') === 'past' ? 'past' : 'upcoming';
   const nowIso = new Date().toISOString();
+  if (u.searchParams.get('scope') === 'past') return pastAppointments(site, u.searchParams.get('from') || '', nowIso, cors);
+  const scope = 'upcoming';
   // every column (*): reads the same before and after 0383 adds the deposit's
-  const base = `presence_appointments?site_id=eq.${site.id}&select=*`;
-  const q = scope === 'past'
-    ? `${base}&slot_start=lt.${nowIso}&order=slot_start.desc&limit=100`
-    : `${base}&status=in.(${TAKEN})&slot_start=gte.${nowIso}&order=slot_start.asc&limit=100`;
-  const r = await svc(q);
+  const r = await svc(`presence_appointments?site_id=eq.${site.id}&select=*&status=in.(${TAKEN})&slot_start=gte.${nowIso}&order=slot_start.asc&limit=100`);
   if (!r.ok) return unavailable(cors);
   const appts = rows(r).map((a) => ownerAppt(a));
   // builder item 745 (review 22 #18): the list stops at 100, so a full one asks the database how many
   // there are and how many wait to be confirmed; the page says "and N more" (pending was counted from
   // the 100 shown)
-  let pending = scope === 'upcoming' ? appts.filter((a) => a.status === 'pending').length : 0, more = 0;
+  let pending = appts.filter((a) => a.status === 'pending').length, more = 0;
   if (appts.length >= 100) {
-    const range = scope === 'past' ? `slot_start=lt.${nowIso}` : `status=in.(${TAKEN})&slot_start=gte.${nowIso}`;
     const [total, waiting] = await Promise.all([
-      svcCount(`presence_appointments?site_id=eq.${site.id}&${range}`),
-      scope === 'upcoming' ? svcCount(`presence_appointments?site_id=eq.${site.id}&status=eq.pending&slot_start=gte.${nowIso}`) : Promise.resolve(0),
+      svcCount(`presence_appointments?site_id=eq.${site.id}&status=in.(${TAKEN})&slot_start=gte.${nowIso}`),
+      svcCount(`presence_appointments?site_id=eq.${site.id}&status=eq.pending&slot_start=gte.${nowIso}`),
     ]);
     if (total !== null) more = Math.max(0, total - appts.length);
     if (waiting !== null) pending = Math.max(pending, waiting);
   }
   return json({ data: { appointments: appts, scope, pending, more } }, 200, cors);
+}
+
+/** Builder item 893: the bookings that have been, newest first, a page at a time; `next` is where the page
+ *  after it starts, null at the end. A read that fails says so, never "none". */
+async function pastAppointments(site: SiteRow, raw: string, nowIso: string, cors: Record<string, string>): Promise<Response> {
+  const from = raw ? pastFrom(raw) : null;
+  if (raw && !from) return json({ error: 'bad_place', message: 'We couldn’t find that place in the list. Reload the page and try again.' }, 400, cors);
+  const r = await svc(pastQuery(site.id, nowIso, from)).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return json({ error: 'try_again', message: 'We couldn’t read your past appointments just now. Try again in a moment.' }, 502, cors);
+  const shown = rows(r).slice(0, PAST_PAGE);
+  return json({ data: { appointments: shown.map((a) => ownerAppt(a)), scope: 'past', next: rows(r).length > PAST_PAGE ? pastNext(shown, from) : null } }, 200, cors);
 }
 
 const APPT_COLS = ['id', 'type_name', 'slot_start', 'slot_start_local', 'duration_min', 'timezone', 'price_cents', 'customer_name', 'customer_email', 'customer_phone', 'customer_address', 'note', 'status', 'source', 'created_at'];   // customer_address: builder item 471 (0440)
@@ -1019,9 +1038,8 @@ function ownerAppt(a: any): Record<string, unknown> {
   out.price_text = priceText(a.price_cents);
   out.when = humanSlot(String(a.slot_start_local || ''));
   if (a.deposit_cents && a.deposit_state) {
-    const d = priceText(a.deposit_cents);
     out.deposit_state = a.deposit_state;
-    out.deposit_text = { due: `Waiting for the ${d} deposit`, paid: `${d} deposit paid`, refunded: `${d} deposit refunded`, kept: `${d} deposit kept`, released: `${d} deposit not paid`, refund_failed: `${d} deposit: refund it in your Stripe` }[String(a.deposit_state)] || '';
+    out.deposit_text = depositWords(a);
     if (a.status === 'held') out.hold_until = a.hold_until || null;
   }
   return out;
@@ -1082,30 +1100,44 @@ async function clearBookingNotices(siteId: string, apptId: string): Promise<void
   }).catch(() => {});
 }
 
-/** Mark a past appointment 'completed' or 'no_show' — the OWNER action the
- *  booking_followup nudge (commerce/lifecycle.runBookingFollowups) asks for. Never
- *  auto-invoked and never messages the customer. Transitions from pending/confirmed
- *  (an owner may reconcile either). 'no_show' requires migration 0100's widened
- *  status CHECK: pre-apply the PATCH fails the CHECK and returns no row → a calm
- *  "can't be updated" 404, never a throw.
- *
- *  WIRED: dispatched from index.ts in the booking action block — the route regex
- *  includes complete|no_show and routes them here:
- *    const m = route.match(/^\/bookings\/appointments\/([0-9a-f-]{36})\/(confirm|cancel|complete|no_show)$/);
- *    if (m && method === 'POST') { …; return handleBookingMark(site, m[1], m[2], principal, cors); }
- */
-export async function handleBookingMark(site: SiteRow, id: string, action: 'complete' | 'no_show', _principal: Principal, cors: Record<string, string>): Promise<Response> {
-  const status = action === 'complete' ? 'completed' : 'no_show';
-  const up = await svc(`presence_appointments?id=eq.${id}&site_id=eq.${site.id}&status=in.(pending,confirmed)&select=id`, {
-    method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ status, updated_at: new Date().toISOString() }),
-  });
-  if (!up.ok) return json({ error: 'unavailable', message: 'That status needs a one-time database update (0100) before it can be set.' }, 503, cors);
-  if (!rows(up)[0]) return json({ error: 'not_found', message: 'That booking can’t be updated (it may already be handled).' }, 404, cors);
-  if (status === 'no_show') await keepDeposit(id);   // item 312: a no-show keeps the deposit
-  // The owner acted → dismiss the "mark it done / no-show" nudge (and any stale new-booking alert).
-  runAfterResponse(clearBookingNotices(site.id, id).catch(() => {}));
-  return json({ data: { ok: true, status } }, 200, cors);
+/** Builder item 893: "They came" (complete) or "No-show", said by the business once the time has started, and
+ *  changed whenever it was wrong. Nothing is sent to the customer. `was` is how the page showed the booking: when
+ *  it has been marked the other way since, nothing is written over and the answer is the booking as it is now. The
+ *  same press again (a double press, an answer that was lost) is the same yes. The deposit's word changes in the
+ *  same write, only over what was just read, so a refund landing meanwhile stands. */
+export async function handleBookingMark(site: SiteRow, id: string, action: 'complete' | 'no_show', _principal: Principal, cors: Record<string, string>, req?: Request): Promise<Response> {
+  const to = action === 'complete' ? 'completed' : 'no_show';
+  const b: any = req ? await req.json().catch(() => null) : null;
+  let was = String(b?.was || '');
+  const open = (s: unknown) => s === 'pending' || s === 'confirmed';
+  const where = `presence_appointments?id=eq.${id}&site_id=eq.${site.id}`;
+  const no = (status: number, error: string, message: string, a?: any) => json({ error, message, ...(a ? { data: { appointment: ownerAppt(a) } } : {}) }, status, cors);
+  const look = async (): Promise<any | null | undefined> => { const r = await svc(`${where}&select=*&limit=1`).catch(() => null); return r && r.ok && Array.isArray(r.json) ? (r.json[0] || null) : undefined; };
+  const said = (a: any) => {
+    runAfterResponse(clearBookingNotices(site.id, id).catch(() => {}));   // Home's question, and a new booking nobody opened
+    const who = String(a.customer_name || '').trim().slice(0, 60), kept = to === 'no_show' && a.deposit_state === 'kept' ? priceText(a.deposit_cents) : '';
+    return json({ data: { ok: true, status: a.status, appointment: ownerAppt(a), message: `Saved: ${who || 'they'} ${to === 'completed' ? 'came' : 'didn’t come'}.${kept ? ` Their ${kept} deposit is kept.` : ''}` } }, 200, cors);
+  };
+  for (let turn = 0; turn < 3; turn++) {
+    const a = await look();
+    if (a === undefined) return no(502, 'try_again', 'We couldn’t read that booking just now, so nothing was changed. Try again in a moment.');
+    if (!a) return no(404, 'not_found', 'That booking isn’t on this site.');
+    if (a.status === 'canceled') return no(409, 'canceled', 'This booking was canceled, so there is nothing to mark.', a);
+    if (a.status === 'held') return no(409, 'held', 'This time is only held until its deposit is paid.', a);
+    if (Date.parse(String(a.slot_start)) > Date.now()) return no(409, 'too_soon', 'This booking is still to come. You can say how it went once it starts.', a);
+    const deposit = depositOnMark(a, to);
+    if (a.status === to && !Object.keys(deposit).length) return said(a);
+    was ||= String(a.status);
+    if (a.status !== to && a.status !== was && !(open(a.status) && open(was))) return no(409, 'changed', a.status === 'no_show' ? 'This one is already marked No-show. Press They came again to change it.' : a.status === 'completed' ? 'This one is already marked They came. Press No-show again to change it.' : 'This booking was just changed. Press again if it’s still right.', a);
+    const up = await svc(`${where}&status=eq.${a.status}${a.deposit_state ? `&deposit_state=eq.${a.deposit_state}` : ''}&select=*`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: to, ...deposit, updated_at: new Date().toISOString() }) }).catch(() => null);
+    if (up && up.ok && rows(up)[0]) return said(rows(up)[0]);
+    if (up && up.ok) continue;   // someone was a moment earlier: look again
+    const now = await look();   // the save may have gone through though its answer didn't
+    if (now && now.status === to) return said(now);
+    break;
+  }
+  return no(502, 'try_again', 'That didn’t save, so the booking is as it was. Try again in a moment.');
 }
 
 /** Item 312: what happened to a deposit when its booking was canceled, in the customer's words. */
@@ -1485,6 +1517,8 @@ export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: st
   runAfterResponse(Promise.all([
     // the reminders follow the new time: the ones the old time had sent are forgotten
     svc(`presence_plan_notices?kind=eq.booking_reminder&period=like.${encodeURIComponent(`remind:${a.id}:`)}*`, { method: 'DELETE' }),
+    // builder item 893: and "Did …'s appointment happen?" asked about the old time; the new one asks for itself
+    svc(`presence_plan_notices?kind=eq.booking_followup&period=eq.${encodeURIComponent(`noshow:${a.id}`)}`, { method: 'DELETE' }),
     tell ? notifyCustomer(site.id, row, String(row.status), was) : Promise.resolve(),
   ]).catch(() => {}));
   return json({ data: { ok: true, appointment: row, told: tell, when: humanSlot(slot) || slot } }, 200, cors);

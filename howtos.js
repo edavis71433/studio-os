@@ -30,12 +30,16 @@
   const pic = (h) => "/thumbs/howtos/" + h.id + ".jpg";
   const words = (h) => (h.title + " " + h.group + " " + h.steps.join(" ") + " " + h.kw.join(" ")).toLowerCase();
 
+  // Builder item 854: the editor's own dialog opens in Edit site, so a first step there starts at what comes after
+  // "Press Edit site, then": a button by its name ("Press Look, …"), anything else as it is ("Double-click the photo.")
+  const fromHere = (s) => s.replace(/^Press Edit site, (?:then|and) (.)/, (_, c) => (c === c.toUpperCase() ? "Press " + c : c.toUpperCase()));
+
   // One how-to's body: the picture, the four steps, where to do it
   function body(h, inEditor) {
     // builder item 657: the editor's dialog opens in Edit site, so a how-to done there has nowhere to send you
     const here = inEditor && h.go.href === "/presence.html#design";
     return '<img class="howto-pic" src="' + esc(pic(h)) + '" alt="' + esc(h.alt) + '" width="640" height="400" loading="lazy" decoding="async">'
-      + '<ol class="howto-steps">' + h.steps.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ol>"
+      + '<ol class="howto-steps">' + h.steps.map((s) => "<li>" + esc(inEditor ? fromHere(s) : s) + "</li>").join("") + "</ol>"
       + (here ? "" : '<p class="howto-go"><a href="' + esc(h.go.href) + '">' + esc(h.go.label) + " →</a></p>");
   }
 

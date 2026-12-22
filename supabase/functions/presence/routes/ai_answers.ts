@@ -12,21 +12,23 @@ import { readReportSetting } from '../ops/monthly_report.ts';
 import { aiInputsFor } from '../ops/ai_checks.ts';
 import { ENGINES } from '../../_shared/tools/ai_visibility/engines.ts';
 import { AI_QUESTIONS_MAX, applyQuestions, costWords, normalizeQuestions, questionKind } from '../lib/ai_watch.ts';
+import { monthIn, studioZone } from '../lib/studio_clock.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
 
-/** The first of next month, as the card says it ("Dec 1"). Pure. */
-export function nextCheckDay(nowIso: string): string {
-  const d = new Date(nowIso);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** The first of next month where the client is, as the card says it ("Dec 1"). Pure. */
+export function nextCheckDay(nowIso: string, tz?: string): string {
+  const [y, m] = monthIn(nowIso, tz).split('-').map(Number);
+  return new Date(Date.UTC(y, m, 1)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 export async function handleAiGet(site: SiteRow, cors: Record<string, string>) {
   const nowIso = new Date().toISOString();
-  const [setting, qs, checksQ, inputs] = await Promise.all([
+  const [setting, tz, qs, checksQ, inputs] = await Promise.all([
     readReportSetting(site.id).catch(() => null),
+    studioZone(site.id).catch(() => ''),   // builder item 735: at 4 PM on Dec 31 in Burbank the next check was "Feb 1"
     readReservedJson(site.id, RESERVED_NAMES.aiQuestions),
     svc(`presence_ai_checks?site_id=eq.${site.id}&select=month,checked_at,engines,asked,named,results&order=month.desc&limit=6`).catch(() => null),
     aiInputsFor(site).catch(() => null),
@@ -45,7 +47,7 @@ export async function handleAiGet(site: SiteRow, cors: Record<string, string>) {
     watch: {
       enabled: setting?.ai_checks === true,
       last_result: setting?.ai_result || null,
-      next: nextCheckDay(nowIso),
+      next: nextCheckDay(nowIso, tz),
       cost: costWords(texts.length || 7),
     },
     months: checks.slice().reverse().map((c) => ({ month: String(c.month), asked: Number(c.asked) || 0, named: Number(c.named) || 0, checked_at: c.checked_at })),

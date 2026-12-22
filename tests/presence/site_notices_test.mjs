@@ -4,7 +4,7 @@
 // day are UPDATE notices with their own landing; the studio's bell gets the news
 // per client site, each named and scoped; the migration and its apply pack name
 // both kinds.
-import { spikeSites, spikeWords, daysBefore, dayOf, SPIKE_MIN_VIEWS } from '../../supabase/functions/presence/ops/traffic_spikes.ts';
+import { spikeSites, spikeWords, daysBefore, SPIKE_MIN_VIEWS } from '../../supabase/functions/presence/ops/traffic_spikes.ts';
 import { siteNews, SITE_NEWS_KINDS } from '../../supabase/functions/presence/agency/routes.ts';
 import { noticeTier, UPDATE_NOTICE_KINDS } from '../../supabase/functions/presence/lib/inbox_feed.ts';
 import { noticeHrefFor, STUDIO_WEBSITE_NOTICE_KINDS } from '../../supabase/functions/presence/routes/workspace.ts';
@@ -14,8 +14,7 @@ const ok = (n, p) => { results.push({ n, p }); if (!p) console.log(`FAIL  ${n}`)
 const read = (p) => Deno.readTextFileSync(new URL('../../' + p, import.meta.url));
 
 // days
-ok('daysBefore steps whole UTC days', daysBefore('2026-11-10', 1) === '2026-11-09' && daysBefore('2026-03-01', 1) === '2026-02-28');
-ok('dayOf takes the UTC day', dayOf('2026-11-09T23:59:59.000Z') === '2026-11-09');
+ok('daysBefore steps whole days', daysBefore('2026-11-10', 1) === '2026-11-09' && daysBefore('2026-03-01', 1) === '2026-02-28');
 
 // the fold
 const DAY = '2026-11-09';
@@ -33,9 +32,9 @@ ok('a new site with two earlier days has no usual yet', spikeSites(rows('e', { '
 ok('three earlier days are enough, and quiet days count as zero', (() => { const s = spikeSites(rows('f', { '2026-11-06': 7, '2026-11-07': 7, '2026-11-08': 7, [DAY]: 20 }), DAY); return s.length === 1 && s[0].usual === 3; })());
 ok('views outside the eight days are ignored', spikeSites(rows('g', { '2026-10-20': 500, ...usual, [DAY]: 25 }), DAY).length === 0);
 ok('the busiest spike comes first', (() => { const s = spikeSites(rows('h', { ...usual, [DAY]: 90 }).concat(rows('i', { ...usual, [DAY]: 35 })), DAY); return s.map((x) => x.site_id).join() === 'h,i'; })());
-const w = spikeWords(spikes[0], 'bacchus.example');
-ok('the words name the number, the ratio and the site', w.headline === 'A busy day: 40 page views yesterday' && /about 4 times a usual day for bacchus\.example/.test(w.body) && /Analytics/.test(w.body));
-ok('without a host the words still read', !/for $/.test(spikeWords(spikes[0], null).body));
+const w = spikeWords(spikes[0], 'bacchus.example', DAY);
+ok('the words name the number, the ratio and the site', w.headline === 'A busy day: 40 page views on Nov 9' && /about 4 times a usual day for bacchus\.example/.test(w.body) && /Analytics/.test(w.body));
+ok('without a host the words still read', !/for $/.test(spikeWords(spikes[0], null, DAY).body));
 
 // the kinds
 ok('both kinds are updates, never asks', noticeTier('site_published') === 'update' && noticeTier('traffic_spike') === 'update' && UPDATE_NOTICE_KINDS.has('site_published'));

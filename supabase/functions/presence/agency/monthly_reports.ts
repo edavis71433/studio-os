@@ -9,7 +9,7 @@
 // emailed), so there is one setting and one set of rules, not a second copy of them.
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { can, agencySiteIds } from './auth.ts';
+import { can, agencySiteIds, studioOwnSiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import { RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeReportSetting, blockedReason, reportSiteLive } from '../ops/monthly_report.ts';
@@ -59,7 +59,7 @@ export function reportRows(i: {
 export async function handleMonthlyReports(route: string, method: string, member: AgencyMember, cors: Record<string, string>): Promise<Response | null> {
   if (route !== '/agency/monthly-reports' || method !== 'GET') return null;
   if (!can(member.role, 'read')) return json({ error: 'forbidden', message: 'Your role doesn’t include this.' }, 403, cors);
-  const ids = await agencySiteIds(member.agency_id);
+  const [ids, own] = await Promise.all([agencySiteIds(member.agency_id), studioOwnSiteIds(member.agency_id)]);
   if (!ids.length) return json({ data: { rows: [], can_change: can(member.role, 'manage_clients') } }, 200, cors);
   const list = `(${ids.join(',')})`;
   const [sitesQ, namesQ, setQ] = await Promise.all([
@@ -88,5 +88,6 @@ export async function handleMonthlyReports(route: string, method: string, member
   // sales item 285: the same name for each customer as Home and Customers (lib/customer_names.ts)
   const { customerNamesBySite } = await import('../lib/customer_names.ts');
   const display = await customerNamesBySite(ids, (path) => svc(path).then((r) => (Array.isArray(r.json) ? r.json as any[] : []))).catch(() => ({} as Record<string, string>));
-  return json({ data: { rows: reportRows({ ids, sites, names: rows(namesQ), display, clients, settings, suppressed }), can_change: can(member.role, 'manage_clients') } }, 200, cors);
+  return json({ data: { rows: reportRows({ ids, sites, names: rows(namesQ), display, clients, settings, suppressed }).filter((r) => r.enabled || !own.has(String(r.site_id))),   // builder item 629: the studio's own site gets no client report (one already on stays, to be turned off)
+      can_change: can(member.role, 'manage_clients') } }, 200, cors);
 }

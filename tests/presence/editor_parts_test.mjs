@@ -117,9 +117,9 @@ const pieces = ['ddsPartIn', 'ddsPart', 'ddsWith', 'ddsStub', ...STANDINS].map((
 const srcDecl = nodeText(topConst(C, 'DDS_PART_SRC'));
 const names = [...STANDINS];
 const make = new Function('window', 'document', 'toast', 'debounceFlush', [
-  srcDecl, 'const DDS_PART_AT = {};', `const DDS_STANDINS = new Set([${names.join(', ')}]);`, ...pieces,
+  srcDecl, 'const DDS_PART_AT = {};', 'let CARDS_FOLLOWING = Promise.resolve();', `const DDS_STANDINS = new Set([${names.join(', ')}]);`, ...pieces,
   `for (const n of ${JSON.stringify(names)}) window[n] = eval(n);`,
-  'return { ddsPart, ddsWith, standins: new Map([...DDS_STANDINS].map((f) => [f.name, f])) };',
+  'return { ddsPart, ddsWith, standins: new Map([...DDS_STANDINS].map((f) => [f.name, f])), cardsOut: (p) => { CARDS_FOLLOWING = p; } };',
 ].join('\n'));
 function pretendPage() {
   const added = [], toasts = [], flushed = [];
@@ -138,7 +138,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const door = doors[0], skip = skips[0];
   ok(`before the part is in, a do-nothing (${skip}) does nothing and loads nothing`, pg.window[skip]('x') === undefined && pg.added.length === 0);
   const answer = pg.window[door]('a', 2);
-  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=7' && answer instanceof Promise);
+  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=9' && answer instanceof Promise);
   const again = pg.window[doors[1]]();
   ok('a second door while it loads asks for it once', pg.added.length === 1);
   pg.arrive({});
@@ -175,6 +175,9 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const saved = await pg.window.dcSavePendingEdits();
   ok('before the part is in, saving what waits flushes the Business tab’s typing and answers “saved”', saved === true && pg.flushed.join() === 'identity:,location:' && pg.added.length === 0, `${saved} ${pg.flushed}`);
   pg.window.__ddsParts = { edit: true };
+  // builder item 859: a service changed in Bookings takes its card with it, and Publish waits for that too
+  let landed = false; pg.cardsOut(new Promise((r) => setTimeout(() => { landed = true; r(); }, 5)));
+  ok('…and waits for a card still following its service', (await pg.window.dcSavePendingEdits()) === true && landed);
   pg.window.dcSavePendingEdits = (k) => `own ${k}`;
   ok('…once it’s in, the part’s own runs', (await pg.standins.get('dcSavePendingEdits')('keep')) === 'own keep');
 }

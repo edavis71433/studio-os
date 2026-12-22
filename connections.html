@@ -269,11 +269,12 @@ const iconFor = (key) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[KE
 
 // the customer's own numbers, in plain words (from the read cache)
 // Item 95: "as of today", "as of yesterday", or the date in words, as the rest of the page says it.
-// (the data's own day, in the page's lowercase words around the shell's one date format)
+// (the reader's own day, in the page's lowercase words around the shell's one date format. Builder item 735: the day was
+// cut from the moment's text, which is London's, so numbers read after 4 PM in Burbank said tomorrow's date)
 function asOfWords(iso){
-  const day=String(iso).slice(0,10), n=ddsDate.days(day);
-  if(n===null)return day;
-  return n===0?'today':n===-1?'yesterday':ddsDate.short(day);
+  const n=ddsDate.days(iso);
+  if(n===null)return String(iso).slice(0,10);
+  return n===0?'today':n===-1?'yesterday':ddsDate.short(iso);
 }
 function dataLine(d){
   if(!d) return '';

@@ -24,9 +24,11 @@
 //     with them (90 days there) or stays on Sites, the studio's choice. Restore
 //     (POST /sales/customers/:id/restore, also from Recently deleted) puts back exactly
 //     that for 30 days; then ops/customer_trash.ts lets the row go.
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows } from '../lib/db.ts';
+import { sameName } from '../crm/dedupe.ts';
 import { validEmail, attachOwnerLogin } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -91,7 +93,12 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   // the person, found or made in the studio's contacts (one email, one person: K1); with no email
   // (sales item 150), the same phone is the same person
   // sales item 346: a read that failed is not "nobody with that email"
-  const findPerson = async () => mustRows(await svc(`presence_contacts?site_id=eq.${site.id}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(phone)}`}&deleted_at=is.null&select=id,client_id,company,name,phone&limit=1`), 'their contact')[0] || null;
+  // sales item 383: …and the same name, since a couple or an office can share a phone. Linked to the wrong customer, a
+  // person's invoices would be listed in that customer's portal.
+  const findPerson = async () => {
+    const found = mustRows(await svc(`presence_contacts?site_id=eq.${site.id}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(phone)}`}&deleted_at=is.null&select=id,client_id,company,name,phone&limit=${email ? 1 : 20}`), 'their contact');
+    return (email ? found[0] : found.find((c: any) => !String(c.name || '').trim() || sameName(c.name, o.name))) || null;
+  };
   let person = await findPerson();
   if (person && UUID_RE.test(String(person.client_id || '')) && (await studioLinks(site.id, String(person.client_id))).length) {
     return json({ data: { mode: 'save', saved: true, already: true, created: false, client_id: person.client_id, contact_id: person.id, email } }, 200, cors);
@@ -106,7 +113,7 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   const undo = () => svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => null);   // the link and project go with it (cascade)
   // the studio's project and link: this is what puts them on Customers with a profile
   const { bridgeCustomerToStudio } = await import('./sales.ts');
-  const br = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: null, label: o.label }).catch(() => ({ bridged: false, projectId: null, ownedElsewhere: false }));
+  const br = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: null, label: o.label, links: [] }).catch(() => ({ bridged: false, projectId: null, ownedElsewhere: false }));
   if (!br.bridged || !br.projectId) { await undo(); return json({ error: 'write_failed', message: 'We couldn’t save them just now. Please try again.' }, 502, cors); }
   // the person, linked to the customer (their business name on the contact, when it has none)
   if (!person) {
@@ -167,9 +174,18 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   const [client, ws, people] = await Promise.all([
     svc(`clients?id=eq.${clientId}&select=id,name,email,contact_email,contact_id&limit=1`).then(one),
     siteOfClient(clientId),
-    svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email,company&order=created_at.asc&limit=5`).then(rows).catch(() => [] as any[]),
+    // sales item 377: everyone there, oldest first, each with their Good to know (0287): a draft reads them all
+    (async () => {
+      const read = (cols: string) => svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=${cols}&order=created_at.asc&limit=25`);
+      const q = await read('id,name,email,company,good_to_know');
+      return rows(q.ok ? q : await read('id,name,email,company'));
+    })().catch(() => [] as any[]),
   ]);
   if (!client) return notYours(cors);
+  // sales item 377: the deals a Delete leaves on the board, so its question can say so; null when they can't be read
+  const theirs = (people as any[]).map((p) => String(p.id)).filter((x) => UUID_RE.test(x));
+  const openDeals = await svc(`presence_deals?site_id=eq.${site.id}&or=(converted_client_id.eq.${clientId}${theirs.length ? `,contact_id.in.(${theirs.join(',')})` : ''})&stage=not.in.(won,lost)&deleted_at=is.null&select=id,title&order=created_at.asc&limit=20`)
+    .then((r) => (r.ok ? rows(r).map((d: any) => ({ id: String(d.id), title: String(d.title || 'Deal') })) : null)).catch(() => null);
   // builder item 522: a site moving here keeps its old address on file; the profile says where it moves from
   const elsewhere = ws ? await elsewhereAddress(ws.id) : '';
   const website = websiteState(ws, ws && ws.edition === 'monitor' ? elsewhere : '');
@@ -186,6 +202,8 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     next_job,
     business_name: String(client.name || ''),
     person: person ? { name: String(person.name || ''), email: String(person.email || ''), company: String(person.company || '') } : null,
+    people: (people as any[]).map((p) => ({ id: String(p.id), name: String(p.name || ''), email: String(p.email || ''), ...(p.good_to_know === undefined ? {} : { good_to_know: String(p.good_to_know ?? '') }) })),
+    open_deals: openDeals,
     // item 458: state_words is the one live rule's (Live, Offline, Not answering, Not live yet), as on Sites and Home
     website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), state_words: ws ? siteState(ws, ws).words : null, last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed',
       moving_from: website === 'ours' && elsewhere && !sameSiteName(ws?.custom_domain, elsewhere) ? elsewhere : null },
@@ -194,24 +212,33 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
+/** Sales item 375: the project a customer's path goes by: one still going before a finished one, and one put away
+ *  (archived) last. It was the newest link's, so archiving that one said Build and Go live were done. */
+export async function customerProject(siteId: string, clientId: string, known?: Link[]): Promise<{ id: string; status: string } | null> {
+  const pids = [...new Set((known || await studioLinks(siteId, clientId)).map((l) => String(l.project_id || '')).filter((x) => UUID_RE.test(x)))];
+  if (!pids.length) return null;
+  const list = rows(await svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${siteId}&deleted_at=is.null&select=id,status&limit=50`)) as Array<{ id: string; status: string }>;
+  const rank = (p: { status: string }) => (p.status === 'archived' ? 2 : p.status === 'complete' ? 1 : 0);
+  return list.sort((a, b) => rank(a) - rank(b) || pids.indexOf(String(a.id)) - pids.indexOf(String(b.id)))[0] || null;
+}
+
 /** Round ten: a customer's next job from lib/next_step.ts, with their project and any monthly
  *  plan on their deals. */
 async function customerNextJob(site: SiteRow, clientId: string, links: Link[], website: { state: WebsiteState; live: boolean; site_id: string | null; in_trash: boolean }) {
   const { nextStep } = await import('../lib/next_step.ts');
   const { todayIn } = await import('../lib/special_dates.ts');
   const { studioZone } = await import('../lib/studio_clock.ts');
-  const pid = links.find((l) => UUID_RE.test(String(l.project_id || '')))?.project_id || '';
   const [project, deals, tz] = await Promise.all([
-    pid ? svc(`presence_projects?id=eq.${pid}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
+    customerProject(site.id, clientId, links).catch(() => null),
     // review M4: a deals read that fails is not "no monthly care": null, and the rule says nothing about care
-    svc(`presence_deals?site_id=eq.${site.id}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=20`).then((r) => (r.ok && Array.isArray(r.json) ? r.json as any[] : null)).catch(() => null),
+    dealsOfCustomer(clientId, { siteId: site.id, select: 'retainer' }),
     studioZone(site.id).catch(() => ''),
   ]);
   const care = deals === null ? null : deals.some((d: any) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')));
   // review S9: the plan accepted on their deals, so a customer's own page names it as the deal's does
   const ids = (deals || []).map((d: any) => String(d?.id || '')).filter((x: string) => UUID_RE.test(x));
   const proposals = ids.length ? await svc(`presence_proposals?site_id=eq.${site.id}&deal_id=in.(${ids.join(',')})&status=eq.accepted&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`).then(rows).catch(() => [] as any[]) : [];
-  return nextStep({ customer: { client_id: clientId, website }, project, proposals, care_active: care, today: todayIn(nowIso(), tz || null) });
+  return nextStep({ customer: { client_id: clientId, website }, project, proposals, by_hand: deals !== null && !deals.length, care_active: care, today: todayIn(nowIso(), tz || null) });
 }
 
 // ═══ Create website: the site for THEIR record ════════════════════════════════════
@@ -505,16 +532,47 @@ export async function deletedCustomers(studioSiteId: string): Promise<any[] | nu
 }
 
 /** The /sales/customers/:id routes. */
+/** Sales item 375: POST /sales/customers/:id/people adds someone to a customer: a new contact tied to them, or
+ *  someone already in the contacts who is no other customer's. Nobody is emailed, and it opens no portal. */
+export async function handleCustomerPerson(req: Request, site: SiteRow, clientId: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(clientId) || !(await studioLinks(site.id, clientId)).length) return notYours(cors);
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  const text = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const name = text(b.name, 120), email = normEmail(text(b.email, 160)), phone = text(b.phone, 40);
+  if (!name) return json({ error: 'validation', message: 'Type their name.' }, 422, cors);
+  if (email && !validEmail(email)) return json({ error: 'validation', message: 'That email doesn’t look right.' }, 422, cors);
+  const find = async () => (email ? mustRows<any>(await svc(`presence_contacts?site_id=eq.${site.id}&${emailMatch(email)}&deleted_at=is.null&select=id,name,client_id,phone&limit=1`), 'their contact')[0] || null : null);
+  const failed = () => json({ error: 'write_failed', message: 'That didn’t save just now. Please try again.' }, 502, cors);
+  let person = await find();
+  if (!person) {
+    const company = String(one(await svc(`clients?id=eq.${clientId}&select=name&limit=1`).catch(() => null))?.name || '').slice(0, 160);
+    const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, name, email, phone, company, notes: '', client_id: clientId }) });
+    if (ins.ok && one(ins)) return json({ data: { id: String(one(ins).id), name, added: true } }, 201, cors);
+    person = isUniqueViolation(ins) ? await find() : null;   // saved by someone else a moment ago
+    if (!person) return failed();
+  }
+  const who = String(person.name || name);
+  if (String(person.client_id || '') === clientId) return json({ data: { id: String(person.id), name: who, added: false, already: true } }, 200, cors);
+  if (UUID_RE.test(String(person.client_id || '')) && (await studioLinks(site.id, String(person.client_id))).length) return json({ error: 'other_customer', message: `That email belongs to ${who}, who is with another of your customers.` }, 409, cors);
+  const patch: Record<string, unknown> = { client_id: clientId };
+  if (!String(person.name || '').trim()) patch.name = name;
+  if (phone && !String(person.phone || '').trim()) patch.phone = phone;
+  const up = await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+  if (!up.ok || !one(up)) return failed();
+  return json({ data: { id: String(person.id), name: who, added: true, known: true } }, 200, cors);
+}
+
 export async function handleCustomerRoute(req: Request, route: string, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response | null> {
   // sales item 262: End our work together, a list of its own (routes/customer_ending.ts)
   if (/^\/sales\/customers\/[0-9a-f-]{36}\/ending(?:\/[a-z]+)?$/.test(route)) return (await import('./customer_ending.ts')).handleCustomerEnding(req, route, method, site, principal, cors);
-  const m = route.match(/^\/sales\/customers\/([0-9a-f-]{36})(?:\/(invite|delete|restore|website))?$/);
+  const m = route.match(/^\/sales\/customers\/([0-9a-f-]{36})(?:\/(invite|delete|restore|website|people))?$/);
   if (!m) return null;
   const [, id, what] = m;
   if (!what && method === 'GET') return handleCustomerRead(site, principal, id, cors);
   if (what === 'invite' && method === 'POST') return handleCustomerInvite(req, site, principal, id, cors);
   if (what === 'delete' && method === 'POST') return handleCustomerDelete(req, site, principal, id, cors);
   if (what === 'restore' && method === 'POST') return handleCustomerRestore(site, principal, id, cors);
+  if (what === 'people' && method === 'POST') return handleCustomerPerson(req, site, id, cors);
   if (what === 'website' && method === 'POST') return handleCustomerElsewhere(req, site, principal, id, cors);
   return json({ error: 'method_not_allowed' }, 405, cors);
 }

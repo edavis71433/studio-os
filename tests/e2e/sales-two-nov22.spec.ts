@@ -206,7 +206,7 @@ test.describe('item 189 — Prospects for a calling session', () => {
     // a call-back day goes on your To-dos, and the note says so
     await row.getByLabel(/Call Fresh Fades Barbershop back on/).fill(day(3));
     await expect.poll(() => saves.length).toBe(3);
-    expect(saves[1]).toEqual({ method: 'POST', path: '/sales/tasks', body: { title: 'Call back Fresh Fades Barbershop on (818) 555-0102', due_date: day(3) } });
+    expect(saves[1]).toEqual({ method: 'POST', path: '/sales/tasks', body: { title: 'Call back Fresh Fades Barbershop on (818) 555-0102', due_date: day(3), prospect_id: P1 } });
     expect((saves[2].body as { notes: string }).notes).toMatch(/no answer\.\nCall back \w{3}, Nov 25\.$/);
     await expect(toastWith(page, 'On your To-dos for')).toBeVisible();
     // the list filters by status and by town
