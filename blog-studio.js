@@ -123,10 +123,16 @@
 
   /* ── the post's markdown, both ways ── */
   const IMG_LINE = /^!\[([^\]\n]{0,200})\]\(media:([0-9a-f-]{36})(?:\s+"([^"\n]{0,200})")?\)$/i;
-  const safeHref = (u) => /^(https:\/\/|mailto:|tel:)\S+$/i.test(String(u || "").trim()) ? String(u).trim() : "";
+  /* Builder item 850: the links a post keeps are the ones the site draws (lib/markdown.ts inline, safeHref and ownPath):
+     https, email, phone, one of the site's forms, and a page of the site's own, by the rule the editor shares
+     (presence-core.js ownPathOf). As there, http is asked for over https, and an address may hold a pair of brackets.
+     A link this rule refused was saved as plain words by the next key pressed. */
+  const safeHref = (u) => { const s = String(u || "").trim().replace(/^http:\/\//i, "https://"); return /^(https:\/\/\S+|mailto:\S+@\S+|tel:\+?[\d().-]+)$/i.test(s) || /^#form-[a-z0-9_]{1,40}$/.test(s) ? s : ownPathOf(s) || ""; };
+  const inMd = (href) => /^(?:[^()\s]|\([^()\s]*\))+$/.test(href) ? href : href.replace(/\)/g, "%29");   // brackets that don't pair would end the link early
+  const TYPED = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
   function inlineMd(t) {
     let s = escH(t);
-    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => { const href = safeHref(url.replace(/&amp;/g, "&")); return href ? `<a href="${escH(href)}">${text}</a>` : text; });
+    s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\)|\()+)\)/g, (_m, text, url) => { const href = safeHref(url.replace(/&(amp|lt|gt|quot|#39);/g, (_e, k) => TYPED[k])); return href ? `<a href="${escH(href)}">${text}</a>` : text; });
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
     return s;
@@ -172,7 +178,7 @@
         if (!inner.trim()) { s += inner; return; }
         if (tag === "STRONG" || tag === "B") s += `**${inner.trim()}**`;
         else if (tag === "EM" || tag === "I") s += `*${inner.trim()}*`;
-        else if (tag === "A") { const href = safeHref(c.getAttribute("href")); s += href ? `[${inner.trim()}](${href})` : inner; }
+        else if (tag === "A") { const href = safeHref(c.getAttribute("href")); s += href ? `[${inner.trim()}](${inMd(href)})` : inner; }
         else s += inner;
       });
       return s;
@@ -312,8 +318,8 @@
       else if (cmd === "list") document.execCommand("insertUnorderedList");
       else if (cmd === "link") {
         const sel = window.getSelection(); const range = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-        host.askText("Link to", { hint: "A web address that starts with https://, or an email or phone link.", placeholder: "https://", ok: "Add the link" }).then((url) => {
-          const href = safeHref(url); if (!url) return; if (!href) { host.toast("Use a full address that starts with https://", true); return; }
+        host.askText("Link to", { hint: "A web address that starts with https://, a page of your own like /book/, or an email or phone link.", placeholder: "https://", ok: "Add the link" }).then((url) => {
+          const href = safeHref(url); if (!url) return; if (!href) { host.toast("Use a full address that starts with https://, or a page of your own like /book/", true); return; }
           body.focus(); if (range) { sel.removeAllRanges(); sel.addRange(range); }
           if (range && !range.collapsed) document.execCommand("createLink", false, href);
           else document.execCommand("insertHTML", false, `<a href="${escH(href)}">${escH(href.replace(/^https:\/\//, ""))}</a>`);
@@ -515,6 +521,14 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
     }
     // Preview: the post alone, as a visitor reads it; one button brings the tools back
     const endPv = btn("bs-endpv", "Back to writing");
+    // A post's links can be pressed in Preview, and the app has to stay: an outside address opens in a tab of its own,
+    // and a page or a form of the site's own, which isn't here to open, says where it goes.
+    body.addEventListener("click", (e) => {
+      const a = e.target.closest("a[href]"), to = a ? a.getAttribute("href") : "";
+      if (!a || body.isContentEditable || /^(mailto|tel):/i.test(to)) return;
+      e.preventDefault();
+      if (/^https:/i.test(to)) window.open(to, "_blank", "noopener"); else host.toast(to.charAt(0) === "#" ? "On your site this opens your form." : `On your site this opens ${to}`);
+    });
     preview.addEventListener("click", () => {
       selectFig(null); closeMenu(); root.classList.add("previewing"); body.contentEditable = "false"; title.readOnly = true;
       bar.appendChild(endPv); endPv.focus();
