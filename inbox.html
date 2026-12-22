@@ -256,7 +256,8 @@
   .bub-m{font-size:11.5px;color:var(--faint);padding:0 6px}
   .cv-ev{align-self:stretch;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--faint);margin:2px 0}
   .cv-ev:before,.cv-ev:after{content:"";flex:1;height:1px;background:var(--line)}
-  .cv-ev span{max-width:80%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cv-ev span,.cv-ev a{max-width:80%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  @media (pointer:coarse){.cv-ev a{line-height:44px}}   /* builder 837: a file's line opens it, so it takes a finger */
   /* ── the timeline — kept in sync with crm.html by hand (.tl-month/.ti blocks) ── */
   .tl-month{font-size:12px;color:var(--faint);font-weight:500;margin:var(--dds-s5,20px) 0 var(--dds-s1,4px);display:flex;align-items:center;gap:var(--dds-s2,8px)}
   .tl-month:after{content:"";flex:1;height:1px;background:var(--line)}
@@ -623,9 +624,12 @@ function siteItems(){
 }
 // builder 805: "Sent you 2 messages and a file", from what each of their conversations holds since the studio last wrote
 function askPreview(rows){
-  let m=0,f=0,c=0;for(const r of rows){const a=r&&r.asks;if(!a)continue;m+=Number(a.messages)||0;f+=Number(a.files)||0;c+=(Array.isArray(a.decisions)?a.decisions:[]).filter(d=>d&&d.decision&&d.decision!=='approved').length;}
-  const sent=[m?(m===1?'a message':m+' messages'):'',f?(f===1?'a file':f+' files'):''].filter(Boolean);
-  const parts=[c?(c===1?'Asked for a change':'Asked for '+c+' changes'):'',sent.length?(c?'sent you ':'Sent you ')+sent.join(' and '):''].filter(Boolean);
+  let m=0,f=0,c=0;const nm=[];for(const r of rows){const a=r&&r.asks;if(!a)continue;m+=Number(a.messages)||0;f+=Number(a.files)||0;for(const x of (Array.isArray(a.sent_files)?a.sent_files:[])){const t=String((x&&x.title)||'').trim();if(t)nm.push('“'+(t.length>40?t.slice(0,39).trimEnd()+'…':t)+'”');}c+=(Array.isArray(a.decisions)?a.decisions:[]).filter(d=>d&&d.decision&&d.decision!=='approved').length;}
+  // builder 837: a file goes by its name, as on Home (agency/needs_you.ts askWords); past two, the newest two and how many more
+  const names=nm.slice(0,Math.min(f,2)),rest=f-names.length;
+  const sent=[m?(m===1?'a message':m+' messages'):''].concat(!f?[]:!names.length?[f===1?'a file':f+' files']:rest>0?names.concat(rest===1?'1 more file':rest+' more files'):names).filter(Boolean);
+  const list=sent.length>1?sent.slice(0,-1).join(', ')+' and '+sent[sent.length-1]:(sent[0]||'');
+  const parts=[c?(c===1?'Asked for a change':'Asked for '+c+' changes'):'',list?(c?'sent you ':'Sent you ')+list:''].filter(Boolean);
   return parts.join(' and ')||'Sent you a message';
 }
 // newest first; undated items (approvals) stay on top, as they're waiting
@@ -1543,6 +1547,7 @@ function convItem(m){
   if(m.kind==='message')return{id,kind:'message',type:'message',title:mine?'You sent a message':'The client sent a message',body,at,meta:null};
   if(m.kind==='support')return{id,kind:'support',type:'message',title:(mine?'You':'The client')+' opened a support request'+(m.subject?' — '+m.subject:''),body,at,meta:'Support'+(m.status?' · '+String(m.status).replace(/_/g,' '):'')};
   if(m.kind==='support_reply')return{id,kind:'support_reply',type:'message',title:mine?'You replied':'The client replied',body,at,meta:'Support'};
+  if(m.kind==='client_file')return{id,kind:'client_file',type:'message',title:'The client sent a file'+(m.subject?': '+m.subject:''),body:null,at,meta:'File',href:m.media_id?'/files.html?focus='+encodeURIComponent(m.media_id):m.project_id?'/projects.html?project='+encodeURIComponent(m.project_id):null};
   if(m.kind==='enquiry')return{id,kind:'enquiry',type:'message',title:'The client reached out from your website',body,at,meta:'Website enquiry'};
   if(m.kind==='booking')return{id,kind:'booking',type:'call',title:m.subject||'The client booked a call',body,at,meta:'Booking'};
   if(m.kind==='broadcast')return{id,kind:'broadcast',type:'email',title:'You sent an update'+(m.subject?' — '+m.subject:''),body,at,meta:'Update'};
@@ -1573,6 +1578,8 @@ function renderTL(host,items){
       const mine=mineOf(it);
       const about=it.kind==='message'?'':String(it.meta||'');
       html+=`<div class="bub ${mine?'mine':'theirs'}"><div class="bub-w">${qh(it.body)}</div><div class="bub-m">${mine?'You':'Them'} · ${esc(timeOf(it.at))}${about?' · '+esc(about):''}</div></div>`;
+    }else if(it.kind==='client_file'&&it.href){   // builder 837: a file they sent opens from its line; it lives in the studio's own Files, so no ?client=
+      html+=`<div class="cv-ev"><a class="link" href="${esc(it.href)}">${esc(it.title)} · ${esc(timeOf(it.at))}</a></div>`;
     }else{
       const one=it.body?String(it.body).replace(/\s+/g,' ').trim():'';
       html+=`<div class="cv-ev"${one?` title="${esc(one)}"`:''}><span>${esc(it.title)}${one?': '+esc(one.length>90?one.slice(0,89)+'…':one):''} · ${esc(timeOf(it.at))}</span></div>`;

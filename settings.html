@@ -263,8 +263,9 @@
   #yourData .dlrow{margin-top:0;padding-top:0;border-top:0}   /* sales item 299: the card's first row */
   .dlrow b{font-size:14px;font-weight:600} .dlrow .hint{font-size:12.5px;color:var(--faint);margin-top:2px;max-width:46ch}
   @media (max-width:767px){.dlrow .btn{min-height:44px}}
-  /* builder item 794: someone asks about their data */
-  .pdrow{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap;align-items:center}.pdrow input{flex:1 1 220px;min-height:44px}.pdrow .btn{min-height:44px}
+  /* builder item 794: someone asks about their data; builder 820: an ended plan shows that card alone */
+  .plan-ended section.card:not(#personData),.plan-ended #cards,.plan-ended .setnav{display:none!important}
+  .pdrow{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap;align-items:center}.pdrow input{flex:1 1 220px;min-height:44px;border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:0 12px;font:inherit;font-size:14px;background:var(--card);color:var(--ink)}.pdrow input:focus{outline:2px solid var(--p);outline-offset:1px;border-color:var(--p)}.pdrow input[aria-invalid="true"]{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}   /* builder 828: the same box as the rest of Settings */.pdrow .btn{min-height:44px}
   .pdfound{margin-top:var(--dds-s3,12px);font-size:14px}.pdfound ul{margin:6px 0 10px;padding-left:18px}.pdfound li{overflow-wrap:anywhere}.pdacts{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap}.pdacts .btn{min-height:44px}
   #personData .btn.danger{color:var(--bad,#b3261e)}   /* readable in dark too: --bad turns light there */
   .pdlog{list-style:none;margin:6px 0 0;padding:0;font-size:13.5px}.pdlog li{display:flex;gap:var(--dds-s3,12px);align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}.pdlog .by{color:var(--faint);font-size:12.5px}.pdlog .btn{min-height:44px}
@@ -1043,8 +1044,12 @@ async function lookPerson(e) {
   const d = r.body.data;
   if (d.nothing) { said.textContent = 'Nothing is kept about ' + email + ' here.'; return; }
   PD_EMAIL = email; said.textContent = '';
+  // builder 828: the lines come from the erase's own list. What only the erase does stays out; another record of the same person
+  // is kept here, and is in the download, so it's named, worded for this list (a deleted one waits in Recently deleted)
+  const keptLines = (d.goes || []).slice(1).filter((g) => !/^(The notices in your bell|Their address comes off)/.test(g))
+    .map((g) => String(g).replace(/^Also (.+?)(, already deleted)?$/, (_, who, gone) => (who === 'A record with no name' ? 'Another record, with no name' : 'Another record: ' + who) + (gone ? ', in Recently deleted' : '')));
   found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here, only what they sent or were sent'}</p>
-    <p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${(d.goes || []).slice(1).map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <div class="pdacts"><button class="btn sm" type="button" id="pdCopy">Download what we keep</button><button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button></div>`;
   found.hidden = false;
   $('pdCopy').addEventListener('click', async () => { if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
@@ -1053,6 +1058,14 @@ async function lookPerson(e) {
     ddsPersonData.erase({ find: { path: '/people/find', body: { email: PD_EMAIL } }, post: '/people/erase', body: { email: PD_EMAIL }, scope: SCOPE, who: d.name, button: $('pdErase'),
       done: () => { $('pdFound').hidden = true; $('pdFound').innerHTML = ''; $('pdEmail').value = ''; $('pdEmail').focus(); loadErasures(); } });
   });
+}
+function planEndedOnly() {
+  document.body.classList.add('plan-ended');
+  const pd = $('personData'); if (!pd) return;
+  const note = document.createElement('p'); note.id = 'planEnded'; note.className = 'hint'; note.setAttribute('role', 'status');
+  note.textContent = 'Your plan has ended. You can still answer a customer who asks what you keep about them, or asks to be deleted.';
+  pd.parentNode.insertBefore(note, pd);
+  pd.hidden = false; $('pdFind').addEventListener('submit', lookPerson); loadErasures();
 }
 async function loadErasures() {
   const host = $('pdLog'); if (!host) return;
@@ -1313,11 +1326,15 @@ function memberHtml(m) {
   // your own row: matched by the member id /agency/me returns, or by email — either is enough
   const mine = !!TEAM_ME && ((!!TEAM_ME.member_id && m.id === TEAM_ME.member_id) || (!!TEAM_ME.email && String(m.email).toLowerCase() === String(TEAM_ME.email).toLowerCase()));
   const revoked = m.status === 'revoked';
-  const roleCtl = canManageTeam() && !mine && !revoked
-    ? `<select data-role="${esc(m.id)}" aria-label="Role for ${esc(m.email)}">${Object.keys(ROLE_WORD).map((k) => `<option value="${k}"${m.role === k ? ' selected' : ''}>${ROLE_WORD[k]}</option>`).join('')}</select>`
+  // builder 834: only an owner gives or takes the Owner role (agency/routes.ts, builder 742), so anyone else sees an
+  // Owner's row as plain words, and no Owner among the roles they can give
+  const ownerOnly = m.role === 'owner' && !(TEAM_ME && TEAM_ME.role === 'owner');
+  const changes = canManageTeam() && !mine && !ownerOnly;
+  const roleCtl = changes && !revoked
+    ? `<select data-role="${esc(m.id)}" aria-label="Role for ${esc(m.email)}">${Object.keys(ROLE_WORD).filter((k) => k !== 'owner' || (TEAM_ME && TEAM_ME.role === 'owner')).map((k) => `<option value="${k}"${m.role === k ? ' selected' : ''}>${ROLE_WORD[k]}</option>`).join('')}</select>`
     : `<span class="rolew">${esc(ROLE_WORD[m.role] || m.role)}${mine ? ' · you' : ''}${revoked ? ' · removed' : ''}</span>`;   // builder 782: team rows are never 'invited'; who hasn't signed in is said under the name
-  const said = canManageTeam() && !mine && !revoked ? `<span class="fs" id="fs-m-${esc(m.id)}" role="status"></span>` : '';   // item 165
-  const act = canManageTeam() && !mine ? (revoked ? `<button class="btn sm" type="button" data-restore="${esc(m.id)}">Restore</button>` : `${!m.user_id ? `<button class="btn sm" type="button" data-again="${esc(m.id)}">Send again</button>` : ''}<button class="btn sm" type="button" data-revoke="${esc(m.id)}">Remove</button>`) : '';
+  const said = changes && !revoked ? `<span class="fs" id="fs-m-${esc(m.id)}" role="status"></span>` : '';   // item 165
+  const act = changes ? (revoked ? `<button class="btn sm" type="button" data-restore="${esc(m.id)}">Restore</button>` : `${!m.user_id ? `<button class="btn sm" type="button" data-again="${esc(m.id)}">Send again</button>` : ''}<button class="btn sm" type="button" data-revoke="${esc(m.id)}">Remove</button>`) : '';
   // builder 782: someone invited who has never signed in (their sign-in id is learned at the first one)
   const notYet = !revoked && !mine && !m.user_id ? '<span class="seatnote notyet">Hasn’t signed in yet.</span>' : '';
   // builder item 220: the role's sentence under the name
@@ -3465,6 +3482,8 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     try { CTX = window.ddsContext ? await window.ddsContext() : null; } catch (_) { CTX = null; }
     if (!CTX) { const r = await api('/portal/context'); CTX = (r.ok && r.body && r.body.data) || null; }
     ctxIn();
+    // builder 820: a business whose plan has ended still answers a customer who asks about their data: the data card alone
+    if (CTX && CTX.plan_ended) { planEndedOnly(); return; }
     paintScope();
     paintOwnerWords();
     renderCards();

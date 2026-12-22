@@ -2850,6 +2850,7 @@ function convItem(m){
   if(m.kind==='message')return{id,kind:'message',type:'message',title:mine?'You sent a message':'The client sent a message',body,at,meta:null,href:null};
   if(m.kind==='support')return{id,kind:'support',type:'message',title:(mine?'You':'The client')+' opened a support request'+(m.subject?' — '+m.subject:''),body,at,meta:'Support'+(m.status?' · '+String(m.status).replace(/_/g,' '):''),href:null};
   if(m.kind==='support_reply')return{id,kind:'support_reply',type:'message',title:mine?'You replied':'The client replied',body,at,meta:'Support',href:null};
+  if(m.kind==='client_file')return{id,kind:'client_file',type:'message',title:'The client sent a file'+(m.subject?': '+m.subject:''),body:null,at,meta:'File',href:m.media_id?'/files.html?focus='+encodeURIComponent(m.media_id):m.project_id?'/projects.html?project='+encodeURIComponent(m.project_id):null};
   if(m.kind==='enquiry')return{id,kind:'enquiry',type:'message',title:'The client reached out from your website',body,at,meta:'Website enquiry',href:null};
   if(m.kind==='booking')return{id,kind:'booking',type:'call',title:m.subject||'The client booked a call',body,at,meta:'Booking',href:null};
   if(m.kind==='broadcast')return{id,kind:'broadcast',type:'email',title:'You sent an update'+(m.subject?' — '+m.subject:''),body,at,meta:'Update',href:null};

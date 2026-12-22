@@ -115,6 +115,25 @@ const site = (id) => db.tables.presence_sites.find((s) => s.id === id);
   db.reset(w); sent.length = 0; down.add('maple-lane.example');
   const r5 = await quiet(() => W.runWatchedUptime());
   ok('361: an address given on the card is checked on the round', r5.checked === 2 && site(ADDRESSED).uptime_fail_streak === 1, JSON.stringify(r5));
+  // builder item 836 (which finishes 652): an address saved in the watched-site record (Add a customer, "watch it")
+  // and not proven yet shows on Sites, which says it is checked every 15 minutes; no round ever visited it
+  const SAVED = uuid('4'), INSIDE = uuid('5'), w2 = world();
+  for (const id of [SAVED, INSIDE]) {
+    w2.presence_sites.push({ id, client_id: uuid('d'), edition: 'monitor', status: 'ready', last_published_at: null, custom_domain: null, netlify_site_id: null, uptime_ok: null, uptime_fail_streak: 0, uptime_checked_at: null });
+    w2.presence_agency_clients.push({ site_id: id, agency_id: 'ag1', status: 'active' });
+  }
+  w2.presence_monitor_connections.push({ site_id: SAVED, url: 'https://fig-tree.example/', domain: 'fig-tree.example', status: 'pending' }, { site_id: INSIDE, url: 'https://inside.example/', domain: 'inside.example', status: 'pending' });
+  Object.defineProperty(Deno, 'resolveDns', { configurable: true, value: async (host) => (host === 'inside.example' ? ['10.0.0.5'] : ['93.184.216.34']) });
+  w2.presence_service_links.push({ customer_site_id: SAVED, agency_site_id: STUDIO, status: 'active', created_at: '2026-11-01T00:00:00Z' });
+  db.reset(w2); sent.length = 0; down.add('fig-tree.example');
+  const r6 = await quiet(() => W.runWatchedUptime());
+  ok('836: a saved address nobody has proven yet is checked on the round, as its Sites card says', r6.checked === 2 && site(SAVED).uptime_fail_streak === 1 && !!site(SAVED).uptime_checked_at, JSON.stringify([r6, site(SAVED).uptime_fail_streak]));
+  ok('836: …but one that leads inside a private network is never visited, nor called down', !site(INSIDE).uptime_checked_at && site(INSIDE).uptime_fail_streak === 0, JSON.stringify(site(INSIDE)));
+  moveClock('2026-12-06T19:00:00.000Z');
+  const r7 = await quiet(() => W.runWatchedUptime());
+  const { siteState } = await import(`${P}/lib/site_live.ts`);
+  const said = siteState(site(SAVED), site(SAVED));
+  ok('836: …and a second miss tells the studio once, never the client, and Sites says it is down (652)', r7.confirmed_down === 1 && sent.length === 1 && sent[0].to === 'studio@studio.test' && said.down === true && said.words === 'Not answering, hosted elsewhere', JSON.stringify([r7, sent.map((m) => m.to), said]));
 }
 
 // ═══ 361: a site on its own host takes its address from its Sites card ═══
