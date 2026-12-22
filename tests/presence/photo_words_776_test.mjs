@@ -228,7 +228,7 @@ const mediaWrites = () => db.writes('presence_media').length, eventsFor = (id) =
   ok('…each picture is named before it, the task comes last, and the answer has a set shape', content[0]?.text === 'Photo 1:' && content[1]?.type === 'image' && content.at(-1)?.type === 'text' && b.output_config?.format?.type === 'json_schema');
   ok('…with the business and its town, and never the words the photo has now', /Maple & Main Barbers/.test(content.at(-1).text) && /Fairview/.test(content.at(-1).text) && !/Lakeview|IMG_2034/.test(JSON.stringify(b)));
   ok('…small copies, not the originals', store.signs.every((s) => s.body?.transform?.width === 512), JSON.stringify(store.signs[0]));
-  ok('…sent as the kind they really are (was: a JPEG sent as WebP, which the AI refuses)', content.filter((c) => c.type === 'image').every((c) => c.source.media_type === 'image/jpeg') && store.accepts.every((a) => /webp/.test(a)));
+  ok('…sent as the kind they really are (was: a JPEG sent as WebP)', content.filter((c) => c.type === 'image').every((c) => c.source.media_type === 'image/jpeg') && store.accepts.every((a) => /webp/.test(a)));
   ok('nothing is saved by a draft', mediaWrites() === 0 && !db.writes('presence_change_events').length && !db.writes('presence_posts').length);
   ok('its cost goes in the usage record, once a request', meter.length === 1 && meter[0].p_client_id === CLIENT && meter[0].p_site_id === SITE && meter[0].p_input_tokens === 900 && meter[0].p_output_tokens === 180, JSON.stringify(meter));
   store.kind = 'webp'; ai.calls = [];
@@ -321,7 +321,7 @@ for (const mode of ['down', 'busy', 'limit']) {
   const about = { name: 'Maple & Main Barbers', town: 'Fairview', health: false };
   const words = (raw, over = {}, seen = '') => { const r = W.checkDraft(raw, { ...about, ...over }, seen); return r.ok ? r.words : `(${r.reason})`; };
   const cases = [
-    ['A photo of a barber sweeping hair', 'A barber sweeping hair'], ['This image shows a row of sinks.', 'A row of sinks'], ['“A red chair by a mirror”', 'A red chair by a mirror'],
+    ['A photo of a barber sweeping hair', 'A barber sweeping hair'], ['This image shows a row of sinks.', 'A row of sinks'], ['A beautiful, professional photo of a cake', 'A cake'], ['A framed photo of a family on a wall', 'A framed photo of a family on a wall'], ['“A red chair by a mirror”', 'A red chair by a mirror'],
     ['A young woman getting a haircut', 'A woman getting a haircut'], ['An elderly man in a barber chair', 'A man in a barber chair'], ['A happy, smiling man at the counter', 'A smiling man at the counter'],
     ['A Black man having his beard trimmed', 'A man having his beard trimmed'], ['Two Asian women at a counter', 'Two women at a counter'], ['A diverse group of people around a table', 'A group of people around a table'],
     ['A black barber chair by a white wall', 'A black barber chair by a white wall'], ['An old wooden sign beside a door', 'An old wooden sign beside a door'], ['Asian pear tart on a plate', 'Asian pear tart on a plate'],

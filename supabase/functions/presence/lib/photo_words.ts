@@ -200,7 +200,7 @@ export function readWords(text: string, n: number): Map<number, { description: s
 export type DraftCheck = { ok: true; words: string } | { ok: false; reason: 'no_answer' | 'health' | 'name' };
 
 const CLOSE_UP = /^(?:(?:this|the|an?)\s+)?(close-?up)\s+(?:image|photo(?:graph)?|picture|shot|view)\s+of\b/i;   // "A close-up photo of a cake": "Close-up of a cake"
-const OPENER = /^(?:in\s+(?:this|the)\s+(?:image|photo|photograph|picture),?\s+|(?:this|the|an?)?\s*(?:(?:beautiful|professional|high-quality|stock|colou?r|clear|bright|blurry|blurred)\s+){0,2}(?:image|photo(?:graph)?|picture|pic|screenshot|snapshot)\s+(?:of|showing|shows|depicting|depicts|featuring|features|captures)\s+)/i;
+const OPENER = /^(?:in\s+(?:this|the)\s+(?:image|photo|photograph|picture),?\s+|(?:this|the|an?)?\s*(?:(?:beautiful|professional|high-quality|stock|colou?r|clear|bright|blurry|blurred),?\s+){0,2}(?:image|photo(?:graph)?|picture|pic|screenshot|snapshot)\s+(?:of|showing|shows|depicting|depicts|featuring|features|captures)\s+)/i;
 const ABBREVIATED = /\b(?:st|dr|mr|mrs|ms|no|ave|rd|blvd|inc|co|jr|sr|est|vs)\.$/i;
 function firstSentence(s: string): string {
   let out = '';

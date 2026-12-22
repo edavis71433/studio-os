@@ -16,8 +16,7 @@ const PHOTO_KINDS = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 /** A small copy of a photo, with nothing of where or when it was taken, as the kind its own bytes say
  *  it is, or null when it won't open. The photo store picks a copy's kind from what the request accepts;
- *  the one-photo suggestion asked for none and called every answer WebP, and the AI turns down a photo
- *  whose kind is not the one it was told. */
+ *  the one-photo suggestion asked for none and called every answer WebP, whatever came back. */
 export async function smallCopy(photo: { storage_path: string; mime?: string | null }): Promise<{ bytes: Uint8Array; mime: string } | null> {
   const url = await signThumb(photo.storage_path, photo.mime || '', COPY_WIDTH);
   if (!url) return null;
