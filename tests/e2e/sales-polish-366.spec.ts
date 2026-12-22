@@ -146,6 +146,50 @@ test.describe('sales item 366: a row reads as a row, and its own button opens it
   });
 });
 
+// Builder item 896: on a phone the customer's name was drawn over the person's, and took the presses meant for it
+test.describe('builder item 896: on a phone, a person and their customer each have a line', () => {
+  const LONG = 'Harbor and Quill Family Dental Practice of Burbank and Glendale', EMAIL = 'maximiliana.konstantinopoulou@averylongdomainname.example';
+  const at = (n: number) => `cccccccc-0000-4000-8000-00000000090${n}`;
+  const person = (n: number, name: string, over = {}) => ({ id: at(n), name, email: `p${n}@people.example`, phone: '', company: '', client_id: null, tags: [], updated_at: '2026-01-05T17:00:00Z', ...over });
+  const people = [person(1, 'Priya Shah', { client_id: 'c-long', company: LONG }), person(2, 'Robin Vale', { client_id: 'c-harbor', company: 'Harbor Bakery Wholesale' }), person(3, 'Sam Lee', { company: 'Quill & Fern' }), person(4, EMAIL, { client_id: 'c-harbor' }), person(5, 'Bartholomew Featherstonehaugh-Cholmondeley the Younger')];
+  const api = { ...API, '/studio/customers': { data: [...CUSTOMERS.data, { ...CUSTOMERS.data[0], client_id: 'c-long', name: LONG, customer_site_id: 's-long' }] }, '/sales/contacts': { data: people } };
+
+  test('long names never lie over each other, each gets its own presses, and nothing runs off the side', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installApp(page, { api });
+    await page.goto('/customers.html?tab=people');
+    await expect(page.locator('tr[data-person]')).toHaveCount(people.length);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'the page is no wider than the phone').toBeLessThanOrEqual(0);
+    for (const [n, name, customer] of [[1, 'Priya Shah', LONG], [2, 'Robin Vale', 'Harbor Bakery'], [4, EMAIL, 'Harbor Bakery']] as Array<[number, string, string]>) {
+      const row = page.locator(`tr[data-person="${at(n)}"]`), who = row.getByRole('link', { name, exact: true }), their = row.getByRole('link', { name: `${customer} ↗`, exact: true });
+      await who.scrollIntoViewIfNeeded();
+      const a = (await who.boundingBox())!, b = (await their.boundingBox())!;
+      expect(b.y, `${customer} is under ${name}`).toBeGreaterThanOrEqual(a.y + a.height - 1);
+      expect(Math.abs(b.x - a.x), 'and starts where the name does').toBeLessThanOrEqual(1);
+      // what a finger meets in the middle of each line of each name is that name
+      for (const l of [who, their]) expect(await l.evaluate((e) => [...e.getClientRects()].every((r) => e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))))).toBe(true);
+    }
+    // said once: the business under a person's name is left out when it is the customer's own name, and kept when it isn't
+    await expect(page.locator(`tr[data-person="${at(1)}"]`).getByText(LONG).filter({ visible: true })).toHaveCount(1);
+    await expect(page.locator(`tr[data-person="${at(2)}"]`).getByText('Harbor Bakery Wholesale')).toBeVisible();
+    // someone who isn't a customer yet still says so beside their name, however long it is
+    for (const n of [3, 5]) {
+      const row = page.locator(`tr[data-person="${at(n)}"]`), a = (await row.getByRole('link').first().boundingBox())!, b = (await row.getByText('Not yet').boundingBox())!;
+      expect(b.x).toBeGreaterThan(a.x + a.width - 1);
+      expect(b.x + b.width).toBeLessThanOrEqual(390);
+    }
+  });
+
+  test('on a computer the table is as it was: the business under the name, the customer in its own column', async ({ page }, info) => {
+    test.skip(info.project.name === 'mobile', 'the phone has no columns');
+    await installApp(page, { api });
+    await page.goto('/customers.html?tab=people');
+    const row = page.locator(`tr[data-person="${at(1)}"]`);
+    await expect(row.locator('td[data-col="name"]').getByText(LONG)).toBeVisible();
+    await expect(row.locator('td[data-col="customer"]').getByRole('link', { name: `${LONG} ↗` })).toBeVisible();
+  });
+});
+
 test.describe('sales item 366: links and words that say what they do', () => {
   const DASH = { data: { period: 'this_month', generated_at: '2026-07-17T14:14:00Z', website: { traffic: null, search: null },
     sales: { pipeline: null, won: null, enquiries: null, support: null, recent_wins: [], invoices: { paid_cents: 270000, sent_cents: 90000, overdue_cents: 25000, outstanding_cents: 115000, paid_count: 3, sent_count: 1, overdue_count: 1 } } } };

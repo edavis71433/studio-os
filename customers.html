@@ -229,7 +229,11 @@
     table[aria-label="People"] tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-bottom:1px solid var(--line)}
     table[aria-label="People"] tbody tr:last-child{border-bottom:0}
     table[aria-label="People"] tbody td{border-bottom:0}
-    table[aria-label="People"] td[data-col="email"],table[aria-label="People"] td[data-col="phone"],table[aria-label="People"] td.acts{display:none}
+    table[aria-label="People"] td[data-col="email"],table[aria-label="People"] td[data-col="phone"],table[aria-label="People"] td.acts,.has-cust .pn.twice{display:none}
+    /* builder item 896: a customer has a line of their own, under the person: a long name was drawn over the person's and took their presses */
+    table[aria-label="People"] .nm>span:last-child,.has-cust td[data-col="customer"]{min-width:0;overflow-wrap:anywhere}
+    .has-cust td[data-col="name"]{padding-bottom:0}
+    .has-cust td[data-col="customer"]{grid-column:1/-1;padding-top:var(--dds-s1,4px);padding-left:58px}
   }
   .pill.lead{background:var(--dds-up,#f7f6fb);color:var(--soft);text-transform:none}
   /* the preview: a panel beside the list, laid over it below 1180px, a sheet on phones */
@@ -724,8 +728,8 @@ function peopleHtml(){
     // sales item 324: a customer on the list opens as one; someone whose customer was deleted opens as themself
     const cust=custOf(c),cid=cust&&'customer_site_id' in cust?cust.client_id:'';
     const rec=cid?(cust.customer_site_id?`/crm.html?client=${esc(cust.customer_site_id)}`:`/crm.html?client_id=${esc(cid)}`):`/crm.html?contact=${esc(c.id)}&tab=details`;
-    const nm=c.name||c.email||'Someone';
-    return `<tr data-person="${esc(c.id)}"><td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(nm))}</span><span><a href="${rec}" data-noscope="1">${esc(nm)}</a><button type="button" class="dds-rowgo quiet" tabindex="0" data-prev="${esc(c.id)}" aria-label="Preview ${esc(nm)}"></button>${c.company?`<span class="pn">${esc(c.company)}</span>`:''}</span></span></td><td data-col="email">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'—'}</td><td data-col="phone">${c.phone&&telOf(c.phone)?`<a href="${esc(telOf(c.phone))}">${esc(phoneWords(c.phone))}</a>`:esc(c.phone||'—')}</td><td data-col="customer">${cid?`<a href="${rec}" data-noscope="1">${esc((cust&&cust.name)||c.company||'Customer')} ↗</a>`:'<span class="pill lead">Not yet</span>'}</td><td class="acts"><a class="rowact" href="${rec}" data-noscope="1">${cid?'Customer details':'Details'}</a></td></tr>`;
+    const nm=c.name||c.email||'Someone',their=(cust&&cust.name)||c.company||'Customer';
+    return `<tr data-person="${esc(c.id)}"${cid?' class="has-cust"':''}><td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(nm))}</span><span><a href="${rec}" data-noscope="1">${esc(nm)}</a><button type="button" class="dds-rowgo quiet" tabindex="0" data-prev="${esc(c.id)}" aria-label="Preview ${esc(nm)}"></button>${c.company?`<span class="pn${cid&&c.company===their?' twice':''}">${esc(c.company)}</span>`:''}</span></span></td><td data-col="email">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'—'}</td><td data-col="phone">${c.phone&&telOf(c.phone)?`<a href="${esc(telOf(c.phone))}">${esc(phoneWords(c.phone))}</a>`:esc(c.phone||'—')}</td><td data-col="customer">${cid?`<a href="${rec}" data-noscope="1">${esc(their)} ↗</a>`:'<span class="pill lead">Not yet</span>'}</td><td class="acts"><a class="rowact" href="${rec}" data-noscope="1">${cid?'Customer details':'Details'}</a></td></tr>`;
   }).join('');
   return `<div class="tscroll people"><table aria-label="People"><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Customer</th><th scope="col" class="acts"><span class="sr-only">Actions</span></th></tr></thead><tbody>${trs}</tbody></table></div>`+pMoreHtml();
 }
