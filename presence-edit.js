@@ -10529,7 +10529,7 @@ function dcBuildTree(main) {
   // builder item 326: Layers is this page's sections, so it says so; the other pages follow it
   host.appendChild(el("div", "dc-tree-hd", "Sections on this page"));
   const pages = dcPageList(), open = pages.find((pg) => pg.slug === DC_PAGE);
-  if (open) { host.appendChild(dcPageTreeRow(open, true)); dcTreeSectionRows(host, main); }   // the OPEN page expands to its sections
+  if (open) { host.appendChild(dcPageTreeRow(open, true)); dcTreeSectionRows(host, main); dcTreeOffRows(host, main); }   // the OPEN page expands to its sections, then the ones not on it now (item 851)
   else host.appendChild(el("div", "dc-tree-empty", "This page has no sections of its own. Press its words on the page to change them."));
   const rest = pages.filter((pg) => pg !== open);
   if (rest.length) host.appendChild(el("div", "dc-tree-hd dc-tree-hd-more", "Your other pages"));
@@ -10566,7 +10566,7 @@ function dcPageTreeRow(pg, cur) {
 // The sections of the currently-open page, nested (indented) under its page row.
 function dcTreeSectionRows(host, main) {
   const secs = main.querySelectorAll(":scope > section, :scope > nav.block-toc");
-  if (!secs.length) { host.appendChild(el("div", "dc-tree-empty2", "No sections yet — use ＋ Add section on the canvas.")); dcTreeOffRows(host, main); cmOrphanRows(host, main); return; }
+  if (!secs.length) { host.appendChild(el("div", "dc-tree-empty2", "No sections yet — use ＋ Add section on the canvas.")); cmOrphanRows(host, main); return; }
   Array.prototype.forEach.call(secs, (el2) => {
     const c = eeClassify(el2);
     const row = dcTreeRow(el2, c); row.classList.add("under-page"); host.appendChild(row);
@@ -10581,7 +10581,6 @@ function dcTreeSectionRows(host, main) {
       }
     }
   });
-  dcTreeOffRows(host, main);
   cmOrphanRows(host, main);   // G11: feedback whose section was removed still surfaces
 }
 // Builder item 851: a section outside its dates, and an Events section whose events have all passed, draw nothing, so
