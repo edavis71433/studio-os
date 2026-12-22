@@ -228,7 +228,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       ...['people', 'customer', 'enquiry'].map((c) => ({ all: ['add', 'sheet', c], w: 4 })),
       { all: ['import', 'undo'], w: 4 }, { all: ['add', 'peoplelist'] }, { all: ['add', 'everyone', 'customer'] }, { all: ['import'], w: 2 }, { all: ['sheet'], w: 2 },
     ],
-    not: ['export', 'download', 'restore', 'someone', 'teammate', 'portal', 'project', 'site', 'page', 'blog', 'photo', 'invoice', 'proposal', 'estimate', 'agreement', 'documents', 'booking', 'review'],
+    not: ['export', 'outward', 'download', 'restore', 'someone', 'teammate', 'portal', 'project', 'site', 'page', 'blog', 'photo', 'invoice', 'proposal', 'estimate', 'agreement', 'documents', 'booking', 'review'],
     steps: {
       all: [
         { text: 'Press Customers in the menu, then People, then Add or edit people', marks: [

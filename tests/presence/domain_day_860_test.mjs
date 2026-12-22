@@ -78,5 +78,22 @@ const LA = 'America/Los_Angeles', NY = 'America/New_York';
   eq('Health says it too', [health(NOON, LATE).words, health(EIGHT, NINE).words], ['noon.example: Expires in 14 days', 'noon.example: Expires in 14 days']);
   eq('…and one that ends in 31 days is left alone there, as on Domains', health('2027-01-21T20:00:00+00:00', LATE), { state: 'ok', words: 'noon.example, renews Jan 21' });
 }
+// ═══ Health’s front lists every studio’s sites: each row goes by its own studio’s clock ═══
+// 9:30 PM in Burbank is 5:30 AM on the 22nd in London, where a domain that ends at 4 AM UTC on Jan 5 ends that day, not on Jan 4
+{
+  const front = (at, zone, over = {}) => quietly(at, async () => { db.reset({ ...world(zone), ...over }); return (await (await H.handleHealthSites({}, at)).json()).data; });
+  const words = (d, n) => d.rows.find((r) => r.site_id === id(n))?.domain.words;
+  const london = await front(LATE, 'Europe/London'), there = await told(LATE, 'Europe/London', 'today=2026-12-22&tzo=0');
+  eq('a studio in London: Health counts from its Dec 22, as its own Domains page does', [words(london, 1), words(london, 2), words(london, 3)], ['noon.example: Expires in 13 days', 'eight.example: Expires in 14 days', 'tonight.example: Expires today']);
+  eq('…the same words as Domains', [1, 2, 3, 4].map((n) => words(london, n)), ['noon', 'eight', 'tonight', 'gone'].map((k) => `${k}.example: ${there[k].words}`));
+  const burbank = await front(LATE, LA), home = await told(LATE, LA, 'today=2026-12-21&tzo=480');
+  eq('a studio in Burbank: the same words as its Domains page too', [1, 2, 3, 4].map((n) => words(burbank, n)), ['noon', 'eight', 'tonight', 'gone'].map((k) => `${k}.example: ${home[k].words}`));
+  const far = [{ id: id(80), site_id: OWN, timezone: 'Europe/London', created_at: OLD }];
+  const later = world('Europe/London').presence_sites.map((s) => ({ ...s, domain_expires_at: '2027-02-05T04:00:00+00:00', cert_expires_at: '2027-03-05T04:00:00+00:00', last_published_at: '2026-12-02T05:00:00+00:00' }));
+  const row = (await front(LATE, 'Europe/London', { presence_sites: later, presence_locations: far })).rows.find((r) => r.site_id === id(1));
+  eq('…and its other days are on that clock: the renewal, the padlock and the last publish', [row.domain.words, row.padlock.words, row.publish.words], ['noon.example, renews Feb 5', 'On, renews by itself before Mar 5', 'Dec 2']);
+  const cut = await quietly(LATE, async () => { db.reset(world('Europe/London')); const f = globalThis.fetch; globalThis.fetch = (u, i) => (/presence_locations|presence_agencies/.test(String(u)) ? Promise.resolve(new Response('{}', { status: 500 })) : f(u, i)); try { return (await (await H.handleHealthSites({}, LATE)).json()).data; } finally { globalThis.fetch = f; } });
+  eq('…and when the clocks can’t be read, every row is still there, in Pacific time', [cut.rows.length, words(cut, 1)], [london.rows.length, 'noon.example: Expires in 14 days']);
+}
 console.log(`\n════ THE DAY A DOMAIN ENDS (builder item 860): ${pass}/${pass + fail} PASSED ════`);
 if (fail) Deno.exit(1);

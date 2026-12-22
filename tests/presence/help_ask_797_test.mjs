@@ -124,10 +124,11 @@ const OTHER_WORDS = [
 // builder item 860: bringing in a list. Contacts, Customers and Pipeline all did it, and Help had no word about it
 const IMPORT_WORDS = ['import my contacts', 'how do I import a spreadsheet', 'upload my customer list', 'add customers from excel', 'import a csv', 'import my clients from another tool', 'bring my customers over from another tool', 'import deals',
   'bring in my mailing list', 'how do I add a list of people', 'import from google contacts', 'can I upload a csv of leads', 'add all my customers at once', 'transfer my customer list', 'where do I import contacts', 'import all my contacts',
-  'how do I undo an import', 'bring in a list', 'import customers', 'upload a contact list'];
+  'how do I undo an import', 'bring in a list', 'import customers', 'upload a contact list', 'transfer my customers from squarespace', 'how do I transfer my contacts'];
 // …and words close to those that mean something else, or could: never answered with it as if sure
 const NOT_IMPORT = ['export my customer list', 'download a spreadsheet of my customers', 'import photos', 'import my website', 'import my blog posts', 'import my old invoices', 'import my calendar', 'bring back a customer I deleted', 'where is my customer list',
-  'how do I bring in more customers', 'attach an excel file to an email', 'upload a spreadsheet', 'add someone to my mailing list', 'email my customer list', 'delete my contact list', 'put a price list on my site', 'turn a contact into a customer', 'add a customer', 'import'];
+  'how do I bring in more customers', 'attach an excel file to an email', 'upload a spreadsheet', 'add someone to my mailing list', 'email my customer list', 'delete my contact list', 'put a price list on my site', 'turn a contact into a customer', 'add a customer', 'import',
+  'transfer my customer to another studio', 'transfer my contacts out', 'transfer my clients to another company', 'how do I transfer my contacts to a new phone'];
 // nothing in Studio OS's help answers these: it must say it isn't sure, never guess
 const NOT_OURS = ['what is the weather today', 'how do I bake bread', 'send a text message to all my customers', 'can you build me an app', 'asdf qwer', 'tell me a joke', 'who won the game last night', 'help', 'what is the capital of France'];
 
@@ -167,7 +168,7 @@ const say = (g) => `${g.right.length} right, ${g.wrong.length} wrong, ${g.none.l
   ok('…and none wrong', g.wrong.length === 0, g.wrong.join(' | '));
   const im = await grade(IMPORT_WORDS.map((q) => [q, ['import_list']]));
   console.log(`   bringing in a list: ${say(im)}${im.none.length ? `; none: ${im.none.join(' | ')}` : ''}`);
-  ok('860: twenty ways to ask about bringing in a list: at least 18 right, and none wrong', im.right.length >= 18 && im.wrong.length === 0, `${say(im)} ${im.wrong.join(' | ')}`);
+  ok('860: ways to ask about bringing in a list: all but two right, and none wrong', im.right.length >= IMPORT_WORDS.length - 2 && im.wrong.length === 0, `${say(im)} ${im.wrong.join(' | ')}`);
   const taken = [];
   for (const q of NOT_IMPORT) { const d = await ask(q); if (given(d) && d.id === 'import_list') taken.push(q); }
   ok('…and words close to it that mean something else are never answered with it', taken.length === 0, taken.join(' | '));

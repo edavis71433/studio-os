@@ -512,24 +512,33 @@
     // come back with column i's amounts written so they read one way, 298.3750 or 1200, from a CSV and an Excel file
     // alike. A reading that is a guess, because nothing in the column settles it, puts its sentence in `asks`.
     function plainAmounts(rows, i, asks) {
-      var bare = function (r) { return String(r[i] || '').replace(/[^0-9.,]/g, ''); };
-      var some = function (re) { return rows.some(function (r, n) { return n > 0 && re.test(bare(r)); }); };
+      // a cell with two amounts, "$5,000 - $8,000" or "5-10k", is the first of them: it went in as $50,008,000
+      var two = /^(\D*(\d(?:[\d.,\s]*\d)?))\s*(k\b)?\s*(?:[-–—+\/&]|to\b|or\b|and\b|plus\b)\D*(\d[\d.,]*)\s*(k\b)?/i;
+      rows = rows.map(function (r, n) {
+        var m = n && two.exec(r[i] || ''); if (!m) return r;
+        asks[2] = asks[2] || 'A cell with two amounts, like ' + String(r[i]).trim() + ', is read as the first one.';
+        var out = r.slice(); out.own = r.own; out[i] = m[1] + (m[3] || (m[5] && parseFloat(m[2]) < parseFloat(m[4]) ? 'k' : '')); return out;
+      });
+      var bare = function (r) { return String(r[i] || '').replace(/[^0-9.,]/g, ''); }, kilo = function (r) { return /\d\s*k\b/i.test(r[i]); };
+      var some = function (re) { return rows.some(function (r, n) { return n > 0 && !kilo(r) && re.test(bare(r)); }); };   // 2.5k says nothing about the 1.125 beside it
       var either = /^([1-9]\d{0,2})\.(\d{3})$/, three = /^(0\d*|\d{4,}|\d{1,3}(,\d{3})+)?\.\d{3}$/;   // 1200.000, 0.500 and 1,250.500 can only be decimals
       var threes = some(three), point = threes || some(/\.(\d{1,2}|\d{4,})$/);   // the column uses a point for its decimals: 19.29
       var groups = some(/\.\d{3}[.,]|^[^,]*,\d{1,2}$/);                         // …or for its thousands: 1.200,50, or 950,50
       var zero = some(/^[1-9]\d{0,2}\.\d\d0$/);                                // no spreadsheet writes a number's last 0, so 1.200 is somebody's thousands
+      // cents after a comma, 950,50, may be a slip in an American list, so 2,345 there stays thousands and is asked about; after 1.200,50 a comma can only be decimal
+      var cents = some(/^[^,]*,\d{1,2}$/) && !some(/,\d{3}[.,]/), euro = some(/\.\d{3},/);
       return rows.map(function (r, n) {
-        var t = bare(r), m = either.exec(t), to = null;
-        if (!n || !/\.\d{3}$/.test(t)) return r;
+        var t = bare(r), c = cents && /^([1-9]\d{0,2}),(\d{3})$/.exec(t), m = c || either.exec(t), to = null;
+        if (!n || !c && !/\.\d{3}$/.test(t)) return r;
         if (r.own && r.own[i]) to = t + '0';                                     // an Excel number is its own: its point is a decimal one
-        else if (/\d\s*k\b/i.test(r[i])) to = t.replace(/[.,]/g, '');            // 2.375k is 2375
+        else if (kilo(r)) to = t.replace(/[.,]/g, '');                           // 2.375k is 2375
         else if (three.test(t)) to = t + '0';
         else if (m) {
-          var big = (groups || zero) && !point || !(threes && !groups) && m[2].slice(-1) === '0';
+          var big = c ? !euro || m[2].slice(-1) === '0' : (groups || zero) && !point || !(threes && !groups) && m[2].slice(-1) === '0';
           var small = m[1] * 100 + Math.round(('0.' + m[2]) * 100), whole = m[1] + m[2];
-          if (big ? point || !groups : groups || !point) asks[big ? 1 : 0] = asks[big ? 1 : 0] || 'Amounts like ' + String(r[i]).trim() + ' are read as ' + window.ddsMoney(big ? whole * 100 : small)
+          if (c || (big ? point || !groups : groups || !point)) asks[big ? 1 : 0] = asks[big ? 1 : 0] || 'Amounts like ' + String(r[i]).trim() + ' are read as ' + window.ddsMoney(big ? whole * 100 : small)
             + '. If yours means ' + window.ddsMoney(big ? small : whole * 100) + ', write it as ' + (big ? (small / 100).toFixed(2) : whole) + ' in the file and choose it again.';
-          to = big ? whole : t + '0';
+          to = big ? whole : m[1] + '.' + m[2] + '0';
         }
         if (to === null) return r;
         var out = r.slice(); out.own = r.own; out[i] = to; return out;
@@ -538,7 +547,7 @@
     // host: an element to fill. o: {title, help, mapHeader(h)→key|null, ready(keys)→'' or a message, toItem(obj, exact)→item|null,
     // label(item)→string, noun, send(item)→Promise<'added'|'existed'|'skipped'|'failed'>, summary(counts)→string, done()}
     // The key `value` is an amount of money: plainAmounts reads its column, and an item's value_cents is shown beside its label
-    // before anything goes in.
+    // before anything goes in. skip(item)→why, in words, for one that is never brought in: it is counted, and listed nowhere.
     // Sales item 122: a page that can take the whole file at once gives sendAll(items, ctx)→Promise<counts> instead;
     // then the file goes in ONE request (Contacts), not five rows at a time. send stays for the pages without it.
     function importPanel(host, o) {
@@ -615,15 +624,16 @@
           var why = o.ready(keys); if (why) { prev.innerHTML = '<p class="muted"></p>'; prev.firstChild.textContent = why; return; }
           // counted before the cut: an 800-row file said "500 found", finished "500 imported" and never named the other 300
           var asks = [], plain = keys.reduce(function (rs, k, i) { return k === 'value' ? plainAmounts(rs, i, asks) : rs; }, rows);
-          var all = plain.slice(1).map(function (r) { return o.toItem(csvObject(keys, r), run.exact); }).filter(Boolean);
+          var found = plain.slice(1).map(function (r) { return o.toItem(csvObject(keys, r), run.exact); }).filter(Boolean), kind = '';
+          var all = found.filter(function (it) { var w = o.skip && o.skip(it); kind = w || kind; return !w; }), out = found.length - all.length;
           var items = all.slice(0, IMPORT_MAX), left = all.length - items.length;
-          if (!items.length) { prev.innerHTML = '<p class="muted">None of the rows had what an import needs.</p>'; return; }
-          var many = function (n) { return n + ' ' + o.noun + (n === 1 ? '' : 's'); };
+          var many = function (n) { return n + ' ' + o.noun + (n === 1 ? '' : 's'); }, skipped = out ? ', ' + out + ' ' + kind + ' skipped' : '';
+          if (!items.length) { prev.innerHTML = '<p class="muted"></p>'; prev.firstChild.textContent = out ? many(out) + ' in the file' + skipped + ', so there is nothing to bring in.' : 'None of the rows had what an import needs.'; return; }
           prev.innerHTML = '<p class="muted" style="margin:10px 0 6px"></p><button type="button" class="btn dds-csvgo"></button> <span class="muted dds-csvlive" role="status" aria-live="polite"></span>';
           // builder item 860: the amounts as they were read, beside the names and in all, before anything goes in
-          var worth = items.reduce(function (n, it) { return n + (it.value_cents || 0); }, 0);
-          prev.querySelector('p').textContent = (left ? many(all.length) + ' in the file — this imports the first ' + IMPORT_MAX + '. Put the other ' + left + ' in a second file and import that. First few: '
-            : worth ? many(items.length) + ' found, ' + window.ddsMoney(worth) + ' in all. First few: ' : many(items.length) + ' found — first few: ')
+          var worth = items.reduce(function (n, it) { return n + (it.value_cents || 0); }, 0), sum = worth ? ', ' + window.ddsMoney(worth) + ' in all' : '';
+          prev.querySelector('p').textContent = (left ? many(found.length) + ' in the file' + skipped + ' — this imports the first ' + IMPORT_MAX + sum + '. Put the other ' + left + ' in a second file and import that. First few: '
+            : many(items.length) + (out ? ' to bring in' : ' found') + sum + skipped + (worth ? '. First few: ' : ' — first few: '))
             + items.slice(0, 3).map(function (it) { return o.label(it) + (it.value_cents ? ' ' + window.ddsMoney(it.value_cents) : ''); }).join(worth ? ' · ' : ', ') + (items.length > 3 ? '…' : '');
           asks.forEach(function (ask) { var p = document.createElement('p'); p.className = 'muted dds-csvask'; p.style.margin = '0 0 10px'; p.textContent = ask; prev.insertBefore(p, prev.querySelector('.dds-csvgo')); });
           var go = prev.querySelector('.dds-csvgo'), live = prev.querySelector('.dds-csvlive');
@@ -631,7 +641,7 @@
           go.addEventListener('click', function () {
             if (run.running || run.stop) return;
             run.running = true; go.disabled = true; file.disabled = true; closer.textContent = 'Stop';   // no second file under a running one
-            var counts = { added: 0, updated: 0, existed: 0, skipped: 0, deleted: 0, failed: 0 }, done = 0, i = 0, ctx = { onExisting: how.onExisting || 'skip', importId: null, fileName: how.fileName || '' };
+            var counts = { added: 0, updated: 0, existed: 0, skipped: out, deleted: 0, failed: 0 }, done = 0, i = 0, ctx = { onExisting: how.onExisting || 'skip', importId: null, fileName: how.fileName || '' };
             function finish(stopped) {
               run.running = false;
               if (host.__ddsImport === run) { host.__ddsImport = null; host.innerHTML = ''; }

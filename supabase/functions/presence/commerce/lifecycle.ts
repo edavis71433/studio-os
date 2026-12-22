@@ -45,7 +45,8 @@ import { planWords } from './catalog.ts';   // builder item 426: plans in the wo
 import { sendEmail } from './account.ts';
 import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
-import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
+import { studioZone, studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
+import { endOn } from '../agency/needs_dates.ts';   // builder item 860: the one count of days left
 import { dayIn } from '../lib/day_in.ts';   // builder item 735
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
@@ -616,9 +617,14 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
  *  names the site's own domain) is said as one that sends visitors on, and the platform isn't told,
  *  since its lapse stops old links, not the website. Says whether a reminder went out. */
 async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: string, forwardsTo: string | null = null): Promise<boolean> {
-  const days = daysUntil(info.expires_at, nowIso);
+  const near = daysUntil(info.expires_at, nowIso);
+  if (!info.expires_at || near === null || near > 30) return false;
+  // builder item 860: days left as Domains counts them, on the studio's own calendar. Whole 24 hours were counted, so at 4:30 PM
+  // on Dec 19 a domain that ends on Dec 21 "expires tomorrow". Once its moment has passed it has expired, that same day too
+  const studioSite = await studioSiteFor(site.id);
+  const days = near < 0 ? near : endOn(info.expires_at, nowIso, studioSite ? await studioZone(studioSite).catch(() => '') : '')?.days ?? near;
   const rung = expiryRung(days);
-  if (!rung || !info.expires_at || days === null) return false;
+  if (!rung) return false;
   const words = forwardsTo ? forwardExpiryWords(site.custom_domain, forwardsTo, days, info.registrar) : expiryWords(site.custom_domain, days, info.registrar);
   const period = domainExpiryPeriod(site.custom_domain, info.expires_at, rung);
   const fresh = await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'domain_expiry', period: domainExpiryPeriod(site.custom_domain, info.expires_at, rung), headline: words.headline, body: words.body });
@@ -639,7 +645,6 @@ async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: strin
   }
   // the studio that looks after this client gets a copy of every rung (it used to be told only inside 7 days, and only the platform)
   // item 267: the studio through its service link, else its list of sites (a site made with "+ New site" has no link yet)
-  const studioSite = await studioSiteFor(site.id);
   if (studioSite && await studioWantsEmail(String(studioSite), site.id)) await emailOperator(String(studioSite), `${site.custom_domain} ${words.when}`, `${html}<p>${clientEmail ? 'Your client has been sent the same reminder.' : 'Your client has no email on their record, so they haven’t been told.'}</p>`, 'domain-expiry');
   if (!forwardsTo && (rung === '7' || rung === '1' || rung === 'expired')) {
     // OPERATIONAL, to the platform operator (critical:true — an opt-out must not silence it; a bounce/complaint still does).

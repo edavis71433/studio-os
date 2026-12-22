@@ -2027,8 +2027,8 @@ function importDeals(){
       return{title,stage,value_cents:Number.isFinite(v)?v:0,email:String(o.email||'').toLowerCase(),name:who,company:o.company||'',close:d};
     },
     label:(it)=>it.title,
+    skip:(it)=>it.stage==='won'||it.stage==='lost'?'won or lost':'',
     send:async(it)=>{
-      if(it.stage==='won'||it.stage==='lost')return'skipped';
       let contact_id;
       if(it.email||it.name){try{const c=await api('/sales/contacts','POST',{name:it.name||undefined,email:it.email||undefined,company:it.company||undefined});contact_id=c&&c.data&&c.data.id;}catch(_){/* the deal still comes in, without a contact */}}
       await api('/sales/deals','POST',{title:it.title,stage:it.stage,expected_value_cents:it.value_cents,contact_id,expected_close:it.close||undefined,source:'import'});

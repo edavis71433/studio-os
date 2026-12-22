@@ -68,6 +68,8 @@ export const CONCEPTS: Readonly<Record<string, readonly string[]>> = {
   export: ['export', 'download my data', 'my data', 'take my data', 'backup of my data'],
   // builder item 860: bringing in a list: the act, the file it is in, the people in it
   import: ['import', 'importing', 'bring in my', 'bring in a list', 'bring in the list', 'bring over my', 'bring my customer over', 'bring my client over', 'bring my contact over', 'transfer my customer', 'transfer my client', 'transfer my contact'],
+  // …and a list on its way out, which the words above also match: "transfer my customer to another studio"
+  outward: ['to another', 'to a new', 'to a different', 'contact out', 'customer out', 'client out', 'list out', 'contact away', 'customer away', 'client away'],
   sheet: ['spreadsheet', 'excel', 'csv', 'xlsx', 'xls'],
   peoplelist: ['list of people', 'bring in a list', 'bring in the list', 'bring in my list', 'list of customer', 'list of client', 'list of contact', 'list of lead', 'contact list', 'customer list', 'client list', 'people list', 'google contact', 'address book'],
   people: ['contact', 'people'],

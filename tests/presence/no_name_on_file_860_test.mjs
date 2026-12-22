@@ -36,7 +36,8 @@ const seed = (o = {}) => { mail.length = 0; broken = null; db.reset({
   presence_contacts: [],
 }); };
 const send = (fields) => { const fd = new FormData(); for (const [k, v] of Object.entries({ source_page: '/about/', _hp: '', ...fields })) fd.append(k, v); return handleFormSubmit(new Request(`${FN}/forms/${SID}/submit`, { method: 'POST', body: fd, headers: { accept: 'application/json' } }), SID, visitorCors); };
-const settle = () => new Promise((r) => setTimeout(r, 60));   // the reply to a message goes after the answer
+/** The email to `who`, waited for: some go out after the answer, and a fixed 60 ms fell short on a busy Mac. */
+const mailTo = async (who, subject) => { const got = () => mail.find((m) => [].concat(m.to)[0] === who && subject.test(m.subject)); for (let n = 0; n < 400 && !got(); n++) await new Promise((r) => setTimeout(r, 25)); return got(); };
 const band = (m) => (/font-weight:600;font-size:19px[^>]*>([^<]*)</.exec(String(m?.html || '')) || [])[1];
 const says = (m) => ({ from: (/^"([^"]*)"/.exec(String(m?.from || '')) || [])[1], subject: m?.subject, band: band(m) });
 const platform = () => mail.filter((m) => /Studio OS/.test(JSON.stringify(m))).map((m) => m.subject);
@@ -44,14 +45,12 @@ const platform = () => mail.filter((m) => /Studio OS/.test(JSON.stringify(m))).m
 /** Join the list, open the page, press the button; then someone else writes in. */
 async function walk() {
   const r = await send({ form_kind: 'signup', email: 'sam@customer.example', consent: 'yes' });
-  const first = mail[0], t = decodeURIComponent((/join\.html\?t=([^"&]+)/.exec(String(first?.html || '')) || [])[1] || '');
+  const first = await mailTo('sam@customer.example', /^Confirm/), t = decodeURIComponent((/join\.html\?t=([^"&]+)/.exec(String(first?.html || '')) || [])[1] || '');
   const page = (await (await handleJoinGet(new Request(`${FN}/join?t=${encodeURIComponent(t)}`), {})).json()).data;
   await handleJoinPost(new Request(`${FN}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t }) }), {});
-  await settle();
-  const welcome = mail[1];
+  const welcome = await mailTo('sam@customer.example', /^Welcome/);
   await send({ form_kind: 'contact', name: 'Pat Lee', email: 'pat@customer.example', message: 'Do you make wedding cakes?' });
-  await settle();
-  const reply = mail.find((m) => [].concat(m.to)[0] === 'pat@customer.example');
+  const reply = await mailTo('pat@customer.example', /^We got your message/);
   return { status: r.status, first, page, welcome, reply };
 }
 

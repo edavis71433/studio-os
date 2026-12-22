@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { gzipSync } from 'node:zlib';
-import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { headerAction } from './helpers/page-header';
 
@@ -126,6 +126,7 @@ const shown = async (page: Page) => {
 const importAll = async (page: Page, n: number) => {
   await zone(page).getByRole('button', { name: `Import ${n}`, exact: true }).click();
   await expect(zone(page).locator('input[type=file]')).toHaveCount(0);   // the sheet closes when it's done
+  await settled(page);   // …and the page reads its list again: a test that ended before that sent the read past its stand-ins
 };
 
 test.beforeEach(async ({ page }) => { await pinClock(page); });
@@ -305,6 +306,63 @@ test.describe('item 860: an amount reads the same from a CSV as from an Excel fi
     await expect(zone(page)).not.toContainText('Amounts like');
     await importAll(page, 1);
     expect(sent).toEqual({ 'Website rebuild': 123400 });
+  });
+
+  test('won and lost deals stay out, so neither the total nor the button counts them', async ({ page }) => {
+    const sent = await pipeline(page), words = zone(page).locator('.dds-csvprev');
+    await pick(page, 'deals.csv', 'Deal,Stage,Value\r\nBig job,Closed Won,"30,000"\r\nNew site,Proposal,"1,200"\r\nOld quote,Lost,"4,000"\r\nNew menu,Lead,300\r\n');
+    await expect(words).toContainText('2 deals to bring in, $1,500 in all, 2 won or lost skipped. First few: New site $1,200 · New menu $300');
+    await expect(words, 'nothing that stays out is listed as going in').not.toContainText(/Big job|Old quote|35,/);
+    await importAll(page, 2);
+    expect(sent).toEqual({ 'New site': 120000, 'New menu': 30000 });
+    await expect(page.locator('.dds-toast, #ddsToast, [role=status]').filter({ hasText: '2 deals added · 2 won or lost skipped.' }).first()).toBeVisible();
+    // the same with no amounts, then a file with nothing else in it
+    await openSheet(page, '#importDeals');
+    await pick(page, 'names.csv', 'Deal,Stage\r\nBig job,Won\r\nNew site,Proposal\r\n');
+    await expect(words).toContainText('1 deal to bring in, 1 won or lost skipped — first few: New site');
+    await pick(page, 'done.csv', 'Deal,Stage,Value\r\nBig job,Won,"30,000"\r\nOld quote,Lost,"4,000"\r\n');
+    await expect(words).toHaveText('2 deals in the file, 2 won or lost skipped, so there is nothing to bring in.');
+    await expect(zone(page).getByRole('button', { name: /^Import/ })).toHaveCount(0);
+  });
+
+  test('a file of more than 500 says what the first 500 come to', async ({ page }) => {
+    await pipeline(page);
+    const rows = Array.from({ length: 522 }, (_, i) => `Job ${i + 1},${i < 2 ? 'Won' : 'Lead'},100`);
+    await pick(page, 'deals.csv', ['Deal,Stage,Value', ...rows].join('\r\n'));
+    await expect(zone(page).locator('.dds-csvprev')).toContainText('522 deals in the file, 2 won or lost skipped — this imports the first 500, $50,000 in all. Put the other 20 in a second file and import that. First few: Job 3 $100 · Job 4 $100 · Job 5 $100…');
+    await expect(zone(page).getByRole('button', { name: 'Import 500', exact: true })).toBeVisible();
+  });
+
+  test('two amounts in one cell, “$5,000 - $8,000”: the first is used, and the sheet says so', async ({ page }) => {
+    const rows: Array<[string, string]> = [['Website rebuild', '$5,000 - $8,000'], ['Photo day', '5-10k'], ['Sign', '$900 to $1k'], ['Mural', '$1,200 + $50 a month'], ['Fair', '2,500'], ['Refund', '-12.5']];
+    const [excel, saved] = await bothWays(page, rows, rows);
+    expect(saved.sent).toEqual({ 'Website rebuild': 500000, 'Photo day': 500000, Sign: 90000, Mural: 120000, Fair: 250000, Refund: 1250 });
+    expect(excel.sent).toEqual(saved.sent);
+    for (const s of [excel.says, saved.says]) expect(s).toContain('A cell with two amounts, like $5,000 - $8,000, is read as the first one.');
+    const [, europe] = await bothWays(page, [['Website rebuild', '1.200 - 1.500'], ['Photo day', '1 200 – 1 500']], [['Website rebuild', '1.200 - 1.500'], ['Photo day', '1 200 – 1 500']]);
+    expect(europe.sent).toEqual({ 'Website rebuild': 120000, 'Photo day': 120000 });
+  });
+
+  test('a “2.5k” in the column settles nothing for the rest, so 1.125 beside it is asked about', async ({ page }) => {
+    const rows: Array<[string, string]> = [['Website rebuild', '2.5k'], ['Photo day', '1.125']];
+    const [excel, saved] = await bothWays(page, rows, rows);
+    expect(saved.sent).toEqual({ 'Website rebuild': 250000, 'Photo day': 113 });
+    expect(excel.sent).toEqual(saved.sent);
+    for (const s of [excel.says, saved.says]) expect(s).toContain('Amounts like 1.125 are read as $1.13. If yours means $1,125, write it as 1125 in the file and choose it again.');
+  });
+
+  test('a column whose cents come after a comma: 298,375 there is $298.38, and 1,200 is still $1,200', async ({ page }) => {
+    for (const [want, ask, rows] of [
+      [{ 'Website rebuild': 120050, 'Photo day': 29838, Sign: 95000 }, 'Amounts like 298,375 are read as $298.38. If yours means $298,375, write it as 298375 in the file and choose it again.', [['Website rebuild', '1.200,50'], ['Photo day', '298,375'], ['Sign', '950,00']]],
+      [{ 'Website rebuild': 95050, Mural: 120000 }, 'Amounts like 1,200 are read as $1,200. If yours means $1.20, write it as 1.20 in the file and choose it again.', [['Website rebuild', '950,50'], ['Mural', '1,200']]],
+      [{ 'Website rebuild': 95050, Mural: 234500 }, 'Amounts like 2,345 are read as $2,345. If yours means $2.35, write it as 2.35 in the file and choose it again.', [['Website rebuild', '950,50'], ['Mural', '2,345']]],   // one slip in an American list
+      [{ 'Website rebuild': 120050, 'Photo day': 29837500 }, '', [['Website rebuild', '1,200.50'], ['Photo day', '298,375']]],   // the usual American column: a comma is its thousands
+    ] as Array<[Record<string, number>, string, Array<[string, string]>]>) {
+      const [excel, saved] = await bothWays(page, rows, rows);
+      expect(saved.sent).toEqual(want);
+      expect(excel.sent).toEqual(want);
+      for (const s of [excel.says, saved.says]) { if (ask) expect(s).toContain(ask); else expect(s).not.toContain('Amounts like'); }
+    }
   });
 
   test('deals with no amounts are listed by name alone', async ({ page }) => {
