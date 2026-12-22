@@ -253,9 +253,12 @@ render(inp.value.trim());load();
 
 // ── Tag filter (published updates index) ─────────────────────────────────────
 
-/** The tag string for an article's data-tags attribute (space-joined, escaped). */
+/** Builder item 971: between a post's tags stands a mark no tag can hold (normalizeTags takes it out).
+ *  It was a space, so "live music" was looked for among "live" and "music", and every post went. */
+const TAG_MARK = '|';
+/** The tag string for an article's data-tags attribute (joined at the mark, escaped). */
 export function postTagsAttr(tags: string[], attr: Esc): string {
-  return tags.length ? ` data-tags="${attr(tags.join(' '))}"` : '';
+  return tags.length ? ` data-tags="${attr(tags.join(TAG_MARK))}"` : '';
 }
 
 /** A small, visible tag list under an update (in-index + on the post). */
@@ -270,7 +273,7 @@ export function postTagsHtml(tags: string[], esc: Esc): string {
 export function tagFilterBar(posts: Array<{ tags?: unknown }>, esc: Esc, attr: Esc): string {
   const tags = uniquePostTags(posts);
   if (!tags.length) return '';
-  const chips = [`<button type="button" class="tagchip on" data-tag="" aria-pressed="true">All</button>`]
+  const chips = [`<button type="button" class="tagchip on" data-tag="" aria-pressed="true">All tags</button>`]
     .concat(tags.map((t) => `<button type="button" class="tagchip" data-tag="${attr(t)}" aria-pressed="false">${esc(t)}</button>`))
     .join('');
   return `<div class="tagbar" role="group" aria-label="Filter updates by tag" hidden>${chips}</div>`;
@@ -288,7 +291,7 @@ bar.addEventListener('click',function(e){
   var b=e.target.closest('.tagchip');if(!b)return;
   var tag=b.getAttribute('data-tag')||'';
   [].slice.call(bar.querySelectorAll('.tagchip')).forEach(function(c){var on=c===b;c.classList.toggle('on',on);c.setAttribute('aria-pressed',String(on));});
-  arts.forEach(function(a){var t=(a.getAttribute('data-tags')||'').split(' ');a.hidden=tag?t.indexOf(tag)<0:false;});
+  arts.forEach(function(a){var t=(a.getAttribute('data-tags')||'').split('${TAG_MARK}');a.hidden=tag?t.indexOf(tag)<0:false;});
 });
 })();`;
   return `<script>${js.replace(/<\//g, '<\\/')}</script>`;

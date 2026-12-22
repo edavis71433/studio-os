@@ -150,6 +150,10 @@ jobs:
               supabase/functions/presence/lib/health_practice.ts) run=true ;;
               # site-top-619-623.spec.ts measures a header drawn with these rules (builder item 621).
               supabase/functions/presence/lib/search_css.ts) run=true ;;
+              # visitor-words-971.spec.ts presses the tags of a blog drawn with the first of these, which reaches the rest (builder item 971).
+              supabase/functions/presence/lib/post_render.ts) run=true ;;
+              supabase/functions/presence/lib/search_index.ts) run=true ;;
+              supabase/functions/presence/lib/blog.ts) run=true ;;
               # sites-fixes-dec-13.spec.ts draws a form, its rules and its words with these (review Dec 13, L06 #2).
               supabase/functions/presence/lib/forms.ts) run=true ;;
               supabase/functions/presence/lib/markdown.ts) run=true ;;
