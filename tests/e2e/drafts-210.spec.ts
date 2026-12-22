@@ -448,7 +448,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
     const heard = () => page.evaluate(() => (window as unknown as { __heard: number }).__heard), during = await heard();
     await dlg.getByRole('button', { name: 'Close' }).first().click();
     await expect(dlg).toBeHidden();
-    expect(during - await heard(), 'and nothing listens once it is closed').toBe(2);
+    await expect.poll(async () => during - await heard(), 'and nothing listens once it is closed').toBe(2);   // the browser says it closed a moment after it is gone
     await expect(row).toBeVisible();
   });
   test('a small phone, and one on its side: the words have what room there is, and nothing is over them', { tag: '@layout' }, async ({ page }) => {
