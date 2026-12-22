@@ -272,7 +272,7 @@ const mediaWrites = () => db.writes('presence_media').length, eventsFor = (id) =
 {
   fresh(); hourly = false;
   const r = await draft([NAMED]);
-  ok('too many in an hour: refused, nothing sent', r.status === 429 && r.json?.error === 'rate_limited' && ai.calls.length === 0);
+  ok('too many in an hour: refused, nothing sent, and how long to wait is true', r.status === 429 && r.json?.error === 'rate_limited' && ai.calls.length === 0 && /in an hour/.test(r.json?.message || '') && /type/i.test(r.json?.message || '') && !/minute/.test(r.json?.message || ''), JSON.stringify(r.json));
 }
 {
   fresh(); store.broken.add(NAMED);
@@ -377,6 +377,13 @@ for (const mode of ['down', 'busy', 'limit']) {
   fresh((w) => { w.presence_settings[0].industry_key = 'dental'; }); ai.words = { [NAMED]: 'A patient smiling in a dental chair', [COVER]: 'A dental chair by a window' };
   const r = await draft([NAMED, COVER]);
   ok('a health practice: a draft that hints at a patient is dropped with the reason, the other kept', missed(r, NAMED)?.reason === 'health' && drafted(r, COVER) === 'A dental chair by a window' && /patient/i.test(ai.calls[0].system), JSON.stringify(r.json));
+}
+
+{
+  fresh(); ai.words = { [NAMED]: 'Maple & Main Barbers staff at work', [COVER]: 'A person who is sick in a chair' };
+  const r = await draft([NAMED, COVER]);
+  const name = missed(r, NAMED), health = missed(r, COVER);
+  ok('a draft dropped for a name or for health says so without claiming more than was seen', name?.reason === 'name' && /the business, the town or a person/.test(name.message) && health?.reason === 'health' && /could/.test(health.message) && /yourself/.test(health.message), JSON.stringify(r.json));
 }
 
 // ═══ 6. Save ═══
@@ -636,6 +643,17 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
   const one = photos.find((p) => p.kind === 'stock');
   await call(() => R.handlePhotoWordsSave(req({ items: [{ id: one.id, words: 'Four barber chairs facing a long mirror', was: one.words, by: 'person' }] }), there, owner, {}));
   ok('…until somebody describes them there', of(await call(() => R.handlePhotoWordsList(there, {})), one.id)?.kind === 'described');
+}
+
+{
+  // a description longer than this screen takes, kept as it is, is never cut; and Files' details take 500 letters, so this does too
+  const long = `A row of barber chairs. ${'Beside them stand a mirror, a shelf and a lamp. '.repeat(14)}`.trim(), typed = `A barber shop. ${'x'.repeat(8)} ${'It has a long shelf. '.repeat(21)}`.trim().slice(0, 480).trim();
+  fresh((w) => { w.presence_media.find((m) => m.id === NAMED).alt_text = long; w.presence_media.find((m) => m.id === NAMED).metadata = { stock_id: 'x1' }; });
+  let r = await save([{ id: NAMED, words: long, was: long, by: 'person' }]);
+  ok('kept as they are: a long description loses nothing', long.length > 600 && r.status === 200 && r.json?.data?.saved?.[0]?.words === long && row(NAMED).alt_text === long, `${row(NAMED).alt_text.length} of ${long.length}`);
+  fresh();
+  r = await save([{ id: NAMED, words: typed, was: 'IMG_2034', by: 'person' }]);
+  ok('typed: as long as Files’ own details allow', r.status === 200 && row(NAMED).alt_text === typed, `${row(NAMED).alt_text.length} of ${typed.length} ${JSON.stringify(r.json).slice(0, 200)}`);
 }
 
 // ═══ 12. who may, and what an open editor is told ═══

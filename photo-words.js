@@ -18,7 +18,7 @@
   if (window.ddsPhotoWords) return;
 
   var OPEN = false;    // one screen at a time
-  var READS_WELL = 125, MOST = 300;   // lib/photo_words.ts PHOTO_WORDS_MAX; what the store keeps
+  var READS_WELL = 125, MOST = 500;   // lib/photo_words.ts PHOTO_WORDS_MAX; as long as Files' own details allow
   var CHECK = 'Drafted by AI. Check it against the photo.';
   var KEEPS = ['guess', 'stock', 'place'];   // words that may be right as they are
 
@@ -256,11 +256,20 @@
     }
 
     // ── the one Save ──
+    /** What a Save that failed says. `rest`: how many are left when some of it was kept, else 0. No answer
+        may still have saved, so nobody is told that it didn't. */
+    function unsaid(res, rest) {
+      var why = said(res, ''), v = (res.body && res.body.data) || {}, others = count(rest, 'The other one ', 'The other {n} ');
+      var unsure = !why || (v.left || []).some(function (one) { return one.reason === 'no_answer'; });
+      if (!rest) return why || 'No answer came, so those descriptions may not have saved. Press Save again in a minute.';
+      if (unsure) return others + 'may not have saved: no answer came. Press Save again in a minute.';
+      return others + 'didn’t save. ' + (res.body.error === 'save_failed' ? 'Press Save again.' : why);
+    }
     async function save() {
       var todo = unsaved(); if (saving || !todo.length) return;
       saving = true; tell('Saving…'); todo.forEach(function (r) { letGo(r); r.box.readOnly = true; }); rows.forEach(paintRow); paint();
-      var kept = 0, fresh = 0, left = 0, bad = '', posts = [], texts = [];
-      for (var i = 0; i < todo.length && !bad; i += perSave) {
+      var kept = 0, fresh = 0, left = 0, fail = null, posts = [], texts = [];
+      for (var i = 0; i < todo.length && !fail; i += perSave) {
         var some = todo.slice(i, i + perSave), by = new Map(some.map(function (r) { return [r.p.id, r]; }));
         var res = await ask('POST', '/media/words', { items: some.map(function (r) {
           var t = typed(r), one = { id: r.p.id, words: t, was: r.p.words || '', by: r.drafts.indexOf(t) >= 0 ? 'ai' : 'person' };
@@ -282,13 +291,13 @@
           // someone else wrote words for it: they are shown, and another press of Save is a choice made knowing them
           if (typeof one.words === 'string' && clean(one.words) !== clean(r.p.words)) { r.p.words = one.words; r.p.needs = false; r.p.why = ''; }
         });
-        if (!res.ok) bad = said(res, 'Those descriptions didn’t save. Nothing was changed. Press Save again.');
+        if (!res.ok) fail = res;
       }
       saving = false; if (closed) return;
       todo.forEach(function (r) { r.box.readOnly = false; }); rows.forEach(paintRow); paint();
       var ok = kept ? count(kept, 'Saved.', 'Saved {n} descriptions.') + (fresh ? count(fresh, ' It goes live', ' They go live') + ' the next time this site is published.' : '') : '';
       if (posts.length) ok += ' ' + posts.join(' and ') + (posts.length === 1 ? ' still has' : ' still have') + ' the old words in the post itself. Change them there.';
-      tell([ok, bad || (left ? count(left, 'One didn’t save, and says why.', '{n} didn’t save, and each says why.') : '')].filter(Boolean).join(' '), !!bad || left > 0);
+      tell([ok, fail ? unsaid(fail, kept ? todo.length - kept : 0) : left ? count(left, 'One didn’t save, and says why.', '{n} didn’t save, and each says why.') : ''].filter(Boolean).join(' '), !!fail || left > 0);
       if (kept && o.onSaved) o.onSaved(kept, texts);
     }
 

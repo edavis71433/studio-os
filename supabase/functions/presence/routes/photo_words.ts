@@ -12,7 +12,7 @@ import { isImageMime, signThumb } from '../lib/media.ts';
 import { vocabFor } from '../lib/industry_vocab.ts';
 import { fewAtATime } from '../lib/few_at_a_time.ts';
 import { afterResponseOrNow } from '../lib/after_response.ts';
-import { rateAllow, tooMany } from '../lib/ratelimit.ts';
+import { rateAllow } from '../lib/ratelimit.ts';
 import { checkAiCeiling, ceilingDenial, recordUsage } from '../commerce/metering.ts';
 import { anthropicPhotosModel, type NoAnswer, type PhotosAnswer } from '../writer/vision.ts';
 import { aboutSite, smallCopy } from '../lib/photo_look.ts';
@@ -31,7 +31,7 @@ type Site = Pick<SiteRow, 'id' | 'client_id'>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const DRAFT_MAX = 8;     // photos in one question to the AI: past 20 it reads them worse
 export const SAVE_MAX = 25;     // descriptions in one Save; the page sends more in turns
-const WORDS_MAX = 300;          // what the store keeps (routes/media.ts)
+const WORDS_MAX = 500;          // as long as Files' own details allow (routes/assets.ts)
 const DRAFTS_AN_HOUR = 60;      // questions a site may ask: 480 photos
 const THUMBS_MAX = 300;         // small pictures signed for one list
 const TYPE_IT = 'You can type each description yourself.';
@@ -141,8 +141,8 @@ const MISSED: Record<Miss, string> = {
   refused: 'The AI wouldn’t describe this photo. Please type a description yourself.',
   no_answer: 'No description you could use came back. Try again, or type one yourself.',
   busy: 'The AI didn’t answer about this one. Try again in a minute, or type a description yourself.',
-  health: 'The draft said something about someone’s health, so it was dropped. Please type a description yourself.',
-  name: 'The draft named the business, and the photo doesn’t show its name, so it was dropped. Try again, or type one yourself.',
+  health: 'The draft could be read as saying something about someone’s health, so it was dropped. Please type a description yourself.',
+  name: 'The draft named the business, the town or a person, so it was dropped. Try again, or type one yourself.',
 };
 const WHY: Record<NoAnswer, Miss> = { refused: 'refused', cut: 'no_answer', photo: 'unreadable', down: 'busy' };
 
@@ -158,7 +158,7 @@ export async function handlePhotoWordsDraft(req: Request, site: Site, principal:
     const d = ceilingDenial(cors);
     return json({ ...d.body, message: `This month’s AI is used up on your plan. It starts again next month. ${TYPE_IT}` }, d.status, cors);
   }
-  if (!(await rateAllow(`photo-words:${site.id}`, DRAFTS_AN_HOUR, 3600))) return tooMany(cors, 600);
+  if (!(await rateAllow(`photo-words:${site.id}`, DRAFTS_AN_HOUR, 3600))) return json({ error: 'rate_limited', message: `That’s as many drafts as one site can have in an hour. Try again in an hour. ${TYPE_IT}` }, 429, cors);
 
   const { photos, words } = await photosOnSite(site.id, new Map(ids.map((id) => [id, ''])));
   const missed: Array<{ id: string; reason: Miss; message: string }> = [], drafts: Array<{ id: string; words: string }> = [];
@@ -272,7 +272,7 @@ export async function handlePhotoWordsSave(req: Request, site: Site, principal: 
     const p = photos.get(id), byAi = it.by === 'ai';
     if (!p) return leave(id, 'not_here');
     if (p.kind === 'stand_in') return leave(id, 'stand_in');
-    const now = plain(String(it.words ?? '').slice(0, 2000)).slice(0, WORDS_MAX).trim(), has = String(p.row.alt_text ?? '');
+    const typed = plain(it.words), has = String(p.row.alt_text ?? ''), now = typed === plain(has) ? typed : typed.slice(0, WORDS_MAX).trim();   // words kept as they are are never cut
     if (now.length < 3) return leave(id, 'too_short');
     if (notWords(now)) return leave(id, 'not_words');
     if (quiet) return leave(id, 'no_answer');

@@ -391,6 +391,26 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
   });
 
+  test('a long Save that stops part way says how many are left, and never that nothing changed', async ({ page }) => {
+    const many = Array.from({ length: 30 }, (_, i) => photo(i + 1, `IMG_20${10 + i}`, 'file_name', 'That is the file’s name.'));
+    const s = await files(page, many);
+    const all = (sent: Sent) => ({ body: { data: { saved: (sent.items || []).map((x) => ({ id: x.id, words: x.words })), left: [] } } });
+    s.onSave = (sent, n) => (n === 1 || n === 4 ? all(sent) : n === 2
+      ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: (sent.items || []).map((x) => ({ id: x.id, reason: 'failed', message: 'This one didn’t save. Press Save again.' })) } } }
+      : { status: 504, body: {} });
+    await open(page);
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toContainText('30 are ready to check.', { timeout: 15000 });
+    await press(page, 'Save 30 descriptions');
+    await expect(foot(page)).toHaveText('Saved 25 descriptions. They go live the next time this site is published. The other 5 didn’t save. Press Save again.');
+    // no answer at all: it may have saved, so nobody is told that it didn't
+    await press(page, 'Save 5 descriptions');
+    await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Press Save again in a minute.');
+    await press(page, 'Save 5 descriptions');
+    await expect(foot(page)).toHaveText('Saved 5 descriptions. They go live the next time this site is published.');
+    expect(s.saves.map((x) => (x.items || []).length)).toEqual([25, 5, 5, 5]);
+  });
+
   test('a list that won’t load says so and can be tried again; a site with nothing to do says that', async ({ page }) => {
     const s = await files(page);
     s.onList = (n) => (n === 1 ? { status: 502, body: { error: 'read_failed', message: 'x' } } : n === 2 ? null : { body: { data: { photos: n === 3 ? [DONE] : [], counts: {}, ai: { ready: true }, draft_max: 8, save_max: 25 } } });
