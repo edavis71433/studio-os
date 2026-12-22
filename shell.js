@@ -512,12 +512,13 @@
     // come back with column i's amounts written so they read one way, 298.3750 or 1200, from a CSV and an Excel file
     // alike. A reading that is a guess, because nothing in the column settles it, puts its sentence in `asks`.
     function plainAmounts(rows, i, asks) {
-      // a cell with two amounts, "$5,000 - $8,000" or "5-10k", is the first of them: it went in as $50,008,000
-      var two = /^(\D*(\d(?:[\d.,\s]*\d)?))\s*(k\b)?\s*(?:[-–—+\/&]|to\b|or\b|and\b|plus\b)\D*(\d[\d.,]*)\s*(k\b)?/i;
+      // a cell with more than one number, "$5,000 - $8,000" or "5,000 (3 pages)", is no one amount, and its digits run
+      // together made $50,008,000: it is left blank, and the sheet says so
+      var more = /\d\D*[^\d\s.,'’]\D*\d/;
       rows = rows.map(function (r, n) {
-        var m = n && two.exec(r[i] || ''); if (!m) return r;
-        asks[2] = asks[2] || 'A cell with two amounts, like ' + String(r[i]).trim() + ', is read as the first one.';
-        var out = r.slice(); out.own = r.own; out[i] = m[1] + (m[3] || (m[5] && parseFloat(m[2]) < parseFloat(m[4]) ? 'k' : '')); return out;
+        if (!n || (r.own && r.own[i]) || !more.test(r[i] || '')) return r;
+        asks[2] = asks[2] || 'A cell with more than one number, like ' + String(r[i]).trim() + ', is left blank. Write one amount there and choose the file again, or add it on the deal later.';
+        var out = r.slice(); out.own = r.own; out[i] = ''; return out;
       });
       var bare = function (r) { return String(r[i] || '').replace(/[^0-9.,]/g, ''); }, kilo = function (r) { return /\d\s*k\b/i.test(r[i]); };
       var some = function (re) { return rows.some(function (r, n) { return n > 0 && !kilo(r) && re.test(bare(r)); }); };   // 2.5k says nothing about the 1.125 beside it

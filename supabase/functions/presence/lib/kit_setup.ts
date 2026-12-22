@@ -39,25 +39,11 @@ import { splitLineItems, packLineItems, normalizeDiscount, normalizeTaxPct } fro
 import { normalizeSchedule } from './proposal_schedule.ts';
 import { formsIn } from './forms.ts';
 import { swapName, print53, formsForCopy } from './site_layout.ts';
+import { SETUP_SWITCHES, WEBSITE_SWITCHES, WAITING_WORDS, listWords, type SetupSwitch, type Waiting } from './setup_waiting.ts';   // builder item 761
 
 // ── the switches and the words around them (presence_settings, migrations 0134, 0137, 0175) ──
-export const SETUP_SWITCHES = ['auto_ack_enquiries', 'enquiry_followups', 'invoice_reminders', 'invoice_overdue_repeat', 'quote_expiry_reminders', 'review_requests', 'deal_nudges'] as const;
-export type SetupSwitch = typeof SETUP_SWITCHES[number];
-/** What waits to be turned on: a switch, or online booking. */
-export type Waiting = SetupSwitch | 'booking';
-/** The two a studio turns on inside a client (their website's replies; the rest are the office's). */
-export const WEBSITE_SWITCHES: readonly SetupSwitch[] = ['auto_ack_enquiries', 'enquiry_followups'];
-/** Each one in the words the New site sheet and the client's Do next list use. */
-export const WAITING_WORDS: Record<Waiting, string> = {
-  auto_ack_enquiries: 'the reply to each new enquiry',
-  enquiry_followups: 'follow-ups to quiet enquiries',
-  invoice_reminders: 'reminders for unpaid invoices',
-  invoice_overdue_repeat: 'one more invoice reminder a week later',
-  quote_expiry_reminders: 'the note a week before a quote runs out',
-  review_requests: 'the review ask when a project is done',
-  deal_nudges: 'the nudge when a deal goes quiet',
-  booking: 'online booking',
-};
+export { SETUP_SWITCHES, WEBSITE_SWITCHES, WAITING_WORDS, listWords };
+export type { SetupSwitch, Waiting };
 export const SETUP_WORDS = ['auto_ack_message', 'enquiry_followup_1_message', 'enquiry_followup_2_message'] as const;
 export type SetupWord = typeof SETUP_WORDS[number];
 /** The days, with each column's standard value: a site still on it has none of its own. */
@@ -383,9 +369,4 @@ export function normalizeFromTemplate(raw: unknown): FromTemplate | null {
 export function stillWaiting(rec: FromTemplate | null, now: { settings: Record<string, unknown> | null; bookingOn: boolean | null }): Waiting[] {
   if (!rec) return [];
   return rec.waiting.filter((k) => (k === 'booking' ? now.bookingOn === false : !!now.settings && now.settings[k] !== true));
-}
-
-/** "a, b and c". Pure. */
-export function listWords(xs: string[]): string {
-  return xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }

@@ -13,10 +13,11 @@
 // Each check is also saved as an ordinary AI Visibility report (tool_reports), so the
 // Search tab's existing AI card and its report link show the newest one.
 import { svc, svcPaged } from '../lib/db.ts';
+import { monthIn, studioZones } from '../lib/studio_clock.ts';
 import { insert } from '../../_shared/tools/db.ts';
 import { logUsage, spendCapReached } from '../../_shared/tools/guard.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
-import { runAiVisibility, type AiScanDeps } from '../../_shared/tools/ai_visibility/scan.ts';
+import type { AiScanDeps } from '../../_shared/tools/ai_visibility/scan.ts';
 import { ENGINES, enabledEngines } from '../../_shared/tools/ai_visibility/engines.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeReportSetting, type ReportSetting } from './monthly_report.ts';
@@ -73,20 +74,31 @@ export async function aiInputsFor(site: SiteRow): Promise<{ businessName: string
   return { businessName, city, businessType, url: address ? address.url : null, questions: stored.length ? stored : defaultQuestions({ businessName, city, businessType }) };
 }
 
-/** The job. Returns what it did; `resting` when the spend cap stopped it. */
+/** Builder item 735: could the check be due on some clock on earth (12 hours behind London to 14 ahead)? Only then is
+ *  the client's own asked for. */
+const dueSomewhere = (body: string, nowIso: string): boolean => {
+  try { const s = normalizeReportSetting(JSON.parse(body)); return ['Etc/GMT+12', 'Etc/GMT-14'].some((tz) => aiDueNow(s, nowIso, tz)); } catch { return false; }
+};
+/** The job. Returns what it did; `resting` when the spend cap stopped it. The month is the client's own: on London's,
+ *  January's check ran, and was paid for, from 4 PM on Dec 31 in Burbank. */
 export async function runAiChecks(limit = 1, nowIso = new Date().toISOString()): Promise<{ checked: number; failed: number; skipped: number; resting?: boolean; not_ready?: boolean }> {
-  const month = nowIso.slice(0, 7);
+  let zones = new Map<string, string>();
   // Item 209 (review file 06, finding 63): every client with the report on, a page at a
   // time in a set order, until this run's checks are done. One read of 500 in no order
   // used to be all of it, so a client past it was never checked.
   const settings = (async function* () {
-    for await (const page of svcPaged(`presence_sales_templates?kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.monthlyReport)}&deleted_at=is.null&select=site_id,body`, 'site_id.asc', AI_PAGE, AI_PAGES)) yield* page as Array<{ site_id: string; body: string }>;
+    for await (const page of svcPaged(`presence_sales_templates?kind=eq.proposal&name=eq.${encodeURIComponent(RESERVED_NAMES.monthlyReport)}&deleted_at=is.null&select=site_id,body`, 'site_id.asc', AI_PAGE, AI_PAGES)) {
+      const list = page as Array<{ site_id: string; body: string }>;
+      zones = await studioZones(list.filter((r) => dueSomewhere(r.body, nowIso)).map((r) => r.site_id));   // a read that fails ends the run, and the tick says so
+      yield* list;
+    }
   })();
   let checked = 0, failed = 0, skipped = 0;
   for await (const r of settings) {
     if (checked + failed >= limit) break;
     let seen: ReportSetting; try { seen = normalizeReportSetting(JSON.parse(r.body)); } catch { skipped++; continue; }
-    if (!aiDueNow(seen, nowIso)) { skipped++; continue; }
+    const tz = zones.get(r.site_id), month = monthIn(nowIso, tz);
+    if (!aiDueNow(seen, nowIso, tz)) { skipped++; continue; }
     const trash = await theTrash();   // builder item 750: nothing is paid to look at a client in the Trash; when it can't be read, nobody is looked at this round
     if (!trash || trash.sites.has(String(r.site_id))) { skipped++; continue; }
     if (!enabledEngines().length) return { checked, failed, skipped, resting: true };
@@ -97,9 +109,10 @@ export async function runAiChecks(limit = 1, nowIso = new Date().toISOString()):
     const site = rows(await svc(`presence_sites?id=eq.${r.site_id}&select=*&limit=1`).catch(() => null))[0] as SiteRow | undefined;
     if (!site) { skipped++; continue; }
     const inputs = await aiInputsFor(site);
+    const { runAiVisibility } = await import('../../_shared/tools/ai_visibility/scan.ts');   // builder item 761: before the month is claimed, so a scan that can't load leaves it to a later run
     let before: string | null = null;
     const claimed = await SAVE(site.id, (s) => {
-      if (!aiDueNow(s, nowIso)) throw new NotDue();
+      if (!aiDueNow(s, nowIso, tz)) throw new NotDue();
       before = leftOver(s.ai_claim, month, nowIso) ? s.ai_claim.was : s.ai_month;   // builder item 701
       // a client without a name or a town can't be asked about: handled for the month, said why
       return inputs ? takeAiMonth(s, month, nowIso) : { ...s, ai_claim: undefined, ai_month: month, ai_result: { month, status: 'failed', reason: 'no_name_or_town', at: nowIso } };

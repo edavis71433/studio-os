@@ -25,6 +25,7 @@ export interface PreviewCacheEntry {
   blockers: number;
   warnings: number;
   businessName?: string; // for the watermark on a cache hit (no content reload)
+  live?: boolean; // the site has been published: which words a press that can't work yet gets (builder item 918)
 }
 
 /** Content-addressed key. `disc` is the draft hash (kind 'draft') or the snapshot

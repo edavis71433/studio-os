@@ -23,6 +23,7 @@ import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { studioZone } from '../lib/studio_clock.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { connectionActorKind } from '../lib/actor_kind.ts';
 import { gbpProblem } from '../lib/gbp.ts';
@@ -168,16 +169,17 @@ export async function handleGoogleReviewsPublic(req: Request, siteId: string): P
   if (!(await rateAllow(`gwall:ip:${clientIp(req)}`, 120, 60))) return new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { ...headers, 'Cache-Control': 'no-store', 'Retry-After': '60' } });
   const nowMs = Date.now();
   const since = new Date(nowMs - GOOGLE_COPY_DAYS * 86_400_000).toISOString();
-  const [siteQ, trashQ, q, listing] = await Promise.all([
+  const [siteQ, trashQ, q, listing, tz] = await Promise.all([
     svc(`presence_sites?id=eq.${siteId}&select=status,offline_at&limit=1`).catch(() => null),
     svc(`presence_agency_clients?site_id=eq.${siteId}&status=eq.trashed&select=site_id&limit=1`).catch(() => null),
     svc(`presence_google_reviews?site_id=eq.${siteId}&read_at=gte.${encodeURIComponent(since)}&select=reviewer,anonymous,rating,comment,reply,written_at,read_at&order=written_at.desc&limit=${SHOW_MAX}`).catch(() => null),
     svc(`presence_connected_data?site_id=eq.${siteId}&provider_key=eq.${KEY}&select=data&limit=1`).catch(() => null),
+    studioZone(siteId).catch(() => ''),
   ]);
   if (!siteQ?.ok || !trashQ?.ok) return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503, headers: { ...headers, 'Cache-Control': 'no-store' } });
   const s = rowsOf(siteQ)[0] as { status?: string; offline_at?: string | null } | undefined;
   if (!s || s.offline_at || CLOSED.has(String(s.status)) || rowsOf(trashQ).length) return answer({ error: 'not_found' }, 404);
-  const reviews = wallReviews(rowsOf(q), nowMs);
+  const reviews = wallReviews(rowsOf(q), nowMs, tz);
   const maps = String(rowsOf(listing)[0]?.data?.listing_maps_uri || '');
   const listingUrl = reviews.length && /^https:\/\/[^\s"'<>]+$/.test(maps) ? maps.slice(0, 500) : null;
   return answer({ data: { reviews, listing_url: listingUrl } });

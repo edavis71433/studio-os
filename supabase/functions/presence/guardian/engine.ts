@@ -12,6 +12,7 @@ import { meterModel, checkAiCeiling } from '../commerce/metering.ts';
 import { guardianFindings, sanitizeGuardianFindings, observeLearning, GUARDIAN_CATEGORIES } from './rules.ts';
 import type { BrandProfile, GuardianFinding, VisualInput } from './rules.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { ownNumbers } from '../lib/own_numbers.ts';
 
 export interface BrandReviewSummary {
   ok: boolean; report_id: string | null; findings: number;
@@ -35,6 +36,19 @@ export async function loadProfile(siteId: string): Promise<BrandProfile> {
   } as BrandProfile;
 }
 
+/** Builder item 911: the business's own numbers, the emergency line's and each location's with the main one. Read here
+ *  and not off the fact sheet, which is also what the writer is told. null when they can't be read: then no number in
+ *  the copy is called wrong on a guess. */
+async function ownNumbersOf(siteId: string): Promise<string[] | null> {
+  const [ident, place] = await Promise.all([
+    svc(`presence_identity?site_id=eq.${siteId}&select=phone,emergency_line&limit=1`),
+    svc(`presence_locations?site_id=eq.${siteId}&select=phone,second_location&order=created_at.asc&limit=1`),
+  ]);
+  if (!ident.ok || !place.ok) return null;
+  const main = place.json?.[0];
+  return ownNumbers({ identity: ident.json?.[0], locations: [main, main?.second_location] });
+}
+
 const GUARDIAN_SYSTEM = `You protect a small business's brand consistency. You CRITIQUE only — never rewrite, never invent facts or claims.
 Look ONLY for: contradictory_messaging (two passages that disagree), personality (mixed voices), tone_drift, professionalism, terminology (same thing named differently), headlines.
 A contradiction finding MUST quote both sides verbatim in supporting_evidence.
@@ -45,16 +59,17 @@ Merchant language. Under 8 findings. Consistent content deserves zero findings.`
 export async function runBrandReview(site: SiteRow, scope: { kind: 'site' | 'section'; section?: string }): Promise<BrandReviewSummary> {
   const t0 = Date.now();
   try {
-    const [facts, profile, mediaQ] = await Promise.all([
+    const [facts, profile, own, mediaQ] = await Promise.all([
       buildFactSheet(site),
       loadProfile(site.id),
+      ownNumbersOf(site.id),
       svc(`presence_media?site_id=eq.${site.id}&deleted_at=is.null&select=id,width,height,alt_text&limit=100`),
     ]);
     const visual: VisualInput = { media: mediaQ.json ?? [] };
     // Builder item 737 (review Dec 13, L04 #12b): the finding counter is no longer reset here. It is one
     // number for the whole worker; a second review resetting it while this one waited on the AI gave two
     // findings in one report the same id, and Dismiss closed both. Never reset, no id repeats.
-    const det = guardianFindings(facts, profile, visual, scope);
+    const det = guardianFindings(facts, profile, visual, scope, own);
 
     let modelFindings: GuardianFinding[] = [];
     let modelName = '';

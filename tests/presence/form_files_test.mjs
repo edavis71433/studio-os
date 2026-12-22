@@ -162,7 +162,7 @@ const GOOD = { name: 'Ana', email: 'ana@customer.example', details: 'The gutter 
 
 // ═══ C · the spreadsheet, the editor, the Inbox ═══
 {
-  const win = {};
+  const win = { ddsDate: { ymd: () => '2026-11-09' } };   // the day where the reader is (shell-kit.js), which the file is named for (builder item 735)
   new Function('window', 'document', read('form-answers.js'))(win, {});
   const { csv, fileName, seenLine } = win.DDSFormAnswers;
   const data = { form: { title: 'Request a quote', fields: [{ key: 'name', label: 'Your name' }, { key: 'details', label: 'Tell us more' }] }, rows: [
@@ -173,10 +173,10 @@ const GOOD = { name: 'Ana', email: 'ana@customer.example', details: 'The gutter 
   ok('spreadsheet: marked as UTF-8, one header row of the questions', text.startsWith('\ufeff') && lines[0] === 'Sent,Your name,Tell us more,Status' && lines.length === 3);
   ok('…an answer that looks like a formula is only words', lines[1].includes(`"'=HYPERLINK(""http://evil.example"")"`) && lines[1].endsWith(',New'));
   ok('…commas and quotes stay inside their cell', lines[2].includes('"Old one, ""quoted"", with, commas"') && lines[2].endsWith(',Replied'));
-  ok('…named for the form and the day', /^request-a-quote-answers-\d{4}-\d{2}-\d{2}\.csv$/.test(fileName('Request a quote')));
+  ok('…named for the form and the day', fileName('Request a quote') === 'request-a-quote-answers-2026-11-09.csv');
   ok('seen and sent, in words', seenLine({ seen: 214, sent: 9 }) === 'In the last 30 days about 214 visitors saw it and 9 sent it (4.2%).' && /couldn’t be counted/.test(seenLine({ seen: null, sent: 2 })) && /No visits to its page were counted/.test(seenLine({ seen: 0, sent: 0 })));
   const ed = editorSource();
-  ok('editor: “Photo or file” is a field type, and each form has Answers', ed.includes('["file", "Photo or file"]') && ed.includes('const ans = el("button", "ff-btn", "Answers");') && ed.includes('s.src = "/form-answers.js?v=1"') && ed.includes('get: (route) => api("GET", route)'));
+  ok('editor: “Photo or file” is a field type, and each form has Answers', ed.includes('["file", "Photo or file"]') && ed.includes('const ans = el("button", "ff-btn", "Answers");') && /s\.src = "\/form-answers\.js\?v=\d+"/.test(ed) && ed.includes('get: (route) => api("GET", route)'));
   const ib = read('inbox.html');
   ok('Inbox: an enquiry’s files, each opened by its own ten-minute link', ib.includes('${leadFilesHtml(l)}') && ib.includes("api('/forms/inbox/'+encodeURIComponent(it.lead_id)+'/files/'+encodeURIComponent(b.getAttribute('data-lfile')))") && ib.includes('Sent with it:'));
   const idx = read('supabase/functions/presence/index.ts');

@@ -355,9 +355,15 @@ export async function depositOnCancel(appt: any, refundable: boolean): Promise<D
   }
 }
 
-/** A no-show keeps the deposit. */
-export async function keepDeposit(apptId: string): Promise<void> {
-  await svc(`presence_appointments?id=eq.${apptId}&deposit_state=eq.paid`, { method: 'PATCH', body: JSON.stringify({ deposit_state: 'kept', updated_at: new Date().toISOString() }) }).catch(() => {});
+/** Builder item 893: what "They came" or "No-show" writes about the deposit, with the mark itself: a no-show's
+ *  paid deposit is kept, and one marked by mistake is paid again. Only the word changes: the money went into the
+ *  business's own Stripe when it was paid, and one given back stays given back. Its confirmation counts as told
+ *  from then on, so the sweep below never confirms a booking that has been. Pure. */
+export function depositOnMark(appt: any, status: 'completed' | 'no_show', now = new Date().toISOString()): Record<string, string> {
+  const state = String(appt?.deposit_state || '');
+  if (state !== 'paid' && state !== 'kept') return {};
+  const next = status === 'no_show' ? 'kept' : 'paid';
+  return { ...(next !== state ? { deposit_state: next } : {}), ...(appt.deposit_told_at === null ? { deposit_told_at: now } : {}) };
 }
 
 /** A refund the business made in its own Stripe (charge.refunded): the booking says so. Reads

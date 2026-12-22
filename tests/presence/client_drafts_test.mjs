@@ -68,8 +68,9 @@ const post = (b) => new Request('https://x/', { method: 'POST', body: JSON.strin
 // ═══ pure: the pages and the notes ═══
 {
   const pages = D.draftPages(CONTENT);
-  ok('pages: Home first, then each page once, junk and repeats skipped', JSON.stringify(pages.map((p) => p.slug)) === JSON.stringify(['', 'menu', 'visit-us']));
-  ok('pages: a page with no title reads as its slug in words', pages[2].title === 'Visit us' && pages[1].title === 'Our menu' && pages[0].title === 'Home');
+  // builder item 918: the pages every site has come in between, in its menu's order (tests/presence/draft_presses_918_test.mjs)
+  ok('pages: Home first, then each page once, junk and repeats skipped', JSON.stringify(pages.map((p) => p.slug)) === JSON.stringify(['', 'services', 'about', 'contact', 'menu', 'visit-us']), JSON.stringify(pages));
+  ok('pages: a page with no title reads as its slug in words', pages[5].title === 'Visit us' && pages[4].title === 'Our menu' && pages[0].title === 'Home');
   ok('pages: nothing at all is still Home', JSON.stringify(D.draftPages(null)) === JSON.stringify([{ slug: '', title: 'Home' }]));
   const rows = D.noteRows([
     { id: 'a', page_slug: '', block_id: 'gallery:b2', body: 'Brighter?', status: 'open', created_at: 't1' },
@@ -106,7 +107,7 @@ const post = (b) => new Request('https://x/', { method: 'POST', body: JSON.strin
   let j = await r.json();
   ok('read: the home page of the draft comes back drawn, with its links kept inside the portal', r.status === 200 && j.data.page === '' && j.data.html.includes('href="#dds-draft-page=%2Fmenu%2F"') && j.data.html.includes('href="https://elsewhere.example/"'));
   ok('read: the drawn page carries the draft badge and is never cached (the photo links expire)', j.data.html.includes('presence-preview-badge') && r.headers.get('Cache-Control') === 'no-store');
-  ok('read: it lists the pages, this page’s parts and the client’s notes', j.data.pages.length === 3 && JSON.stringify(j.data.sections.map((s) => s.name)) === JSON.stringify(['Features', 'Photo gallery']) && j.data.notes[0].part === 'Features');
+  ok('read: it lists the pages, this page’s parts and the client’s notes', j.data.pages.length === 6 && JSON.stringify(j.data.sections.map((s) => s.name)) === JSON.stringify(['Features', 'Photo gallery']) && j.data.notes[0].part === 'Features');
   ok('read: the snapshot must be a version of the caller’s own site', calls.some((c) => c.url.includes('presence_snapshots') && c.url.includes(`id=eq.${SNAP}`) && c.url.includes(`site_id=eq.${SITE.id}`)));
   ok('read: notes are only the client’s own, on their own site', calls.some((c) => c.url.includes('presence_section_comments') && c.url.includes(`site_id=eq.${SITE.id}`) && c.url.includes('author_kind=eq.client')));
   calls = installFetch({});

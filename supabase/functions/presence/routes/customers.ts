@@ -26,7 +26,7 @@
 //     that for 30 days; then ops/customer_trash.ts lets the row go.
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, mustRows, ReadFailed } from '../lib/db.ts';
+import { svc, mustRows, ReadFailed, isReadFailed } from '../lib/db.ts';
 import { validEmail, attachOwnerLogin, findClientByEmail } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -64,6 +64,24 @@ async function studioLinks(studioSiteId: string, clientId: string): Promise<Link
   // sales item 346: a read that failed stops the step (502, try again); it read as "not one of
   // yours", and Save then made a second customer for someone who already was one
   return mustRows<Link>(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=id,project_id,customer_site_id,status&order=created_at.desc&limit=50`), 'their links');
+}
+/** Sales item 407: people in this studio's contacts, each with whether they are its customer yet: true, false, or null
+ *  when that couldn't be read (never taken for "no"). The same rule Save goes by: a live link to the record their
+ *  contact belongs to. The check behind "is this someone you already have?" never said, so Add a customer stopped
+ *  for a contact as it does for another customer, and answering an enquiry makes its sender a contact. */
+export async function withCustomer<P extends { id?: string }>(studioSiteId: string, people: P[]): Promise<Array<P & { customer: boolean | null }>> {
+  const ids = people.map((p) => String(p.id || '')).filter((id) => UUID_RE.test(id));
+  try {
+    const kept = ids.length ? mustRows<{ id: string; client_id: string | null }>(await svc(`presence_contacts?site_id=eq.${studioSiteId}&id=in.(${ids.join(',')})&select=id,client_id`), 'your contacts') : [];
+    const recordOf = new Map(kept.filter((c) => UUID_RE.test(String(c.client_id || ''))).map((c) => [String(c.id), String(c.client_id)]));
+    const records = [...new Set(recordOf.values())];
+    const links = records.length ? mustRows<{ customer_client_id: string }>(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=in.(${records.join(',')})&status=eq.active&select=customer_client_id`), 'your customers') : [];
+    const live = new Set(links.map((l) => String(l.customer_client_id)));
+    return people.map((p) => ({ ...p, customer: live.has(recordOf.get(String(p.id || '')) || '') }));
+  } catch (e) {
+    if (!isReadFailed(e)) throw e;
+    return people.map((p) => ({ ...p, customer: null }));
+  }
 }
 /** Their workspace (one per client record), when they have one. */
 async function siteOfClient(clientId: string): Promise<{ id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null; offline_at?: string | null; uptime_fail_streak?: number | null } | null> {

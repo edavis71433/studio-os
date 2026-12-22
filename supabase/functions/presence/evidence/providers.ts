@@ -10,6 +10,7 @@ import { makeEmit } from './contract.ts';
 import { OPTIMIZATION_PROVIDERS } from '../optimization/providers.ts';
 import { connectedProvider } from '../connected/evidence.ts';
 import { PACK_PROVIDERS } from '../industry/compose.ts';
+import { numbersIn } from '../lib/own_numbers.ts';
 
 export interface Provider {
   name: string;
@@ -24,7 +25,6 @@ const metaDesc = (h: string) => one(h, /<meta\s+name="description"\s+content="([
 const bodyText = (h: string) => (h.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
 const words = (s: string) => (s ? s.split(/\s+/).length : 0);
 const daysBetween = (a: string, b: string) => Math.floor((new Date(a).getTime() - new Date(b).getTime()) / 86400000);
-const digits = (s: string) => (s || '').replace(/\D/g, '');
 const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 /** Flesch reading ease — arithmetic, not intelligence. */
@@ -210,8 +210,8 @@ export const PROVIDERS: Provider[] = [
         const d = daysBetween(i.now, i.lastLocationChangeAt);
         if (d >= 30) emit('business_info.closed_longstanding', 'draft', 'temporarily_closed', { days: d, since: i.lastLocationChangeAt.slice(0, 10) });
       }
-      const a = digits(id.phone || ''), b = digits(loc.phone || '');
-      if (a && b && a !== b) emit('business_info.phone_mismatch', 'draft', 'phone', { a: id.phone || '', b: loc.phone || '' });
+      const a = numbersIn(id.phone), b = numbersIn(loc.phone);   // builder item 911: one number typed two ways is one number
+      if (a.length && b.length && !b.some((n) => a.includes(n))) emit('business_info.phone_mismatch', 'draft', 'phone', { a: id.phone || '', b: loc.phone || '' });
     }
   } },
 

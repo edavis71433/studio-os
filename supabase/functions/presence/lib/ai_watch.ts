@@ -11,6 +11,7 @@
 import { buildPrompts, type Prompt } from '../../_shared/tools/ai_visibility/prompts.ts';
 import { nameTokens } from '../../_shared/tools/ai_visibility/extract.ts';
 import { leftOver, type MonthClaim } from './month_claim.ts';   // builder item 701
+import { localClock } from './recurring_invoices.ts';
 
 export const AI_QUESTIONS_MAX = 10;
 export const AI_QUESTION_MAX_CHARS = 200;
@@ -115,14 +116,15 @@ export function costWords(n: number): string {
 }
 
 /** Is this month's check due? The switch on and this month not handled yet: switched on
- *  mid-month, the first check comes on the next run, then on the 1st of each month. Pure. */
-export function aiDueNow(s: { ai_checks?: boolean; ai_month?: string | null; ai_claim?: MonthClaim }, nowIso: string): boolean {
-  const month = aiMonth(nowIso);
+ *  mid-month, the first check comes on the next run, then on the 1st of each month. The month
+ *  on the clock in `tz`, the client's (builder item 735), Pacific without one. Pure. */
+export function aiDueNow(s: { ai_checks?: boolean; ai_month?: string | null; ai_claim?: MonthClaim }, nowIso: string, tz?: string): boolean {
+  const month = aiMonth(nowIso, tz);
   return s.ai_checks === true && (s.ai_month !== month || leftOver(s.ai_claim, month, nowIso));   // builder item 701: or its run was cut off
 }
-const aiMonth = (nowIso: string): string => nowIso.slice(0, 7);
+const aiMonth = (nowIso: string, tz?: string): string => localClock(tz, Date.parse(nowIso)).ymd.slice(0, 7);
 /** What the card says became of the last check: one cut off as its month ended didn't finish (builder item 701). Pure. */
-export function aiResultNow<R extends { month: string } | null>(s: { ai_result: R; ai_claim?: MonthClaim }, nowIso: string): R | { month: string; status: 'failed'; reason: string; at: string } {
+export function aiResultNow<R extends { month: string } | null>(s: { ai_result: R; ai_claim?: MonthClaim }, nowIso: string, tz?: string): R | { month: string; status: 'failed'; reason: string; at: string } {
   const c = s.ai_claim;
-  return c && c.month < aiMonth(nowIso) && c.month > (s.ai_result?.month || '') ? { month: c.month, status: 'failed', reason: 'cut_off', at: c.at } : s.ai_result;
+  return c && c.month < aiMonth(nowIso, tz) && c.month > (s.ai_result?.month || '') ? { month: c.month, status: 'failed', reason: 'cut_off', at: c.at } : s.ai_result;
 }

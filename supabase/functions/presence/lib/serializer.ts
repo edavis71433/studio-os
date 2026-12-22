@@ -17,6 +17,8 @@ import { tableMissing } from './table_missing.ts';
 import { isImageMime } from './media.ts';
 import type { Snapshot, SnapshotContent, MediaRef, TemplateManifest, SnapshotDevLayer, SiteBlock } from './render_types.ts';
 import { RESERVED_NAMES } from './reserved_store.ts';
+import { sectionTitle } from './section_words.ts';
+import type { OffSection } from './section_changes.ts';   // builder item 857
 import { placeMapFor, placeMapAddress } from './place_map_core.ts';   // builder item 749 (the small pure part)
 import { validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from './devmode.ts';
 import { validateBlocksWithMap, resolveBlockMediaTracked, renderSiteBlocks, REALIZED_BLOCK_TYPES, wordsCut, type BlockResolveExtras, type MediaRefFn } from './site_blocks.ts';
@@ -159,14 +161,22 @@ export function composeBlocks(
   ref: MediaRefFn,
   extras?: BlockResolveExtras,
   keepEmpty = false,
-): { blocks: SiteBlock[]; src: number[]; cut: number[] } {
+): { blocks: SiteBlock[]; src: number[]; cut: number[]; off: OffSection[] } {
   const r1 = resolveLinkedBlocksTracked(raw, lookup);
   const vm = validateBlocksWithMap(r1.blocks);
   const m = resolveBlockMediaTracked(vm.blocks, ref, extras);
   const blocks = m.blocks, src = m.src.map((i) => r1.src[vm.map[i].src_index]);
   // builder item 667: the stored sections whose words the check cut, for the publish check to name
   const cut = vm.blocks.flatMap((b, i) => (wordsCut(r1.blocks[vm.map[i].src_index], b) ? [r1.src[vm.map[i].src_index]] : []));
-  if (!keepEmpty) return { blocks, src, cut };
+  // builder item 857: the stored sections that draw nothing as the site stands (a map with no address to show, a
+  // gallery with no photos), so the publish check can say one stopped showing, not that it was removed
+  const off = (Array.isArray(raw) ? raw : []).flatMap((row, i): OffSection[] => {
+    if (src.includes(i)) return [];
+    const at = r1.src.indexOf(i), b = at >= 0 ? r1.blocks[at] : row, title = sectionTitle(b).slice(0, 80);
+    const type = String((b as { type?: unknown } | null)?.type || '');
+    return type ? [{ type, ...(title ? { title } : {}) }] : [];
+  });
+  if (!keepEmpty) return { blocks, src, cut, off };
   // Item 259: for the builder's canvas only, a section that validation or the photo step
   // dropped because it has nothing to show yet comes back as a placeholder in its place, with
   // its stored index, so the owner sees it, finds it in Layers and can fill it in.
@@ -181,7 +191,7 @@ export function composeBlocks(
     rows.push({ b: { type: 'empty', of: type, ...(title ? { title } : {}) } as SiteBlock, i: at });
   });
   rows.sort((x, y) => x.i - y.i);
-  return { blocks: rows.map((r) => r.b), src: rows.map((r) => r.i), cut };
+  return { blocks: rows.map((r) => r.b), src: rows.map((r) => r.i), cut, off };
 }
 
 // Wave-1 G7: per-page SHARE image — the owner stores a media ID in
@@ -400,7 +410,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   // block can render + carry its schema without the pure engine reading the DB.
   const approvedReviews = reviewsArr as any[];
   const reviewsWall = approvedReviews.length
-    ? { items: shapeReviewsForDisplay(approvedReviews, 24), aggregate: aggregateApproved(approvedReviews) }
+    ? { items: shapeReviewsForDisplay(approvedReviews, 24, siteZone(locArr)), aggregate: aggregateApproved(approvedReviews) }
     : undefined;
   const googleWall = Array.isArray(rows.presence_google_reviews) && rows.presence_google_reviews.length > 0;   // builder item 545
 
@@ -445,7 +455,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
     const title = (String(p?.title || '').trim().slice(0, 80)) || slug;
     const pc = compose(Array.isArray(p?.blocks) ? p.blocks : []);
     // items 48 and 120: who can see it, and whether it shows the header and footer (absent = as before)
-    const base = { slug, title, blocks: pc.blocks, blocks_src: pc.src, ...(pc.cut.length ? { blocks_cut: pc.cut } : {}), ...pageShowFields(p) };
+    const base = { slug, title, blocks: pc.blocks, blocks_src: pc.src, ...(pc.cut.length ? { blocks_cut: pc.cut } : {}), ...(pc.off.length ? { blocks_off: pc.off } : {}), ...pageShowFields(p) };
     return p?.hideNav === true ? { ...base, hideNav: true } : base;
   }).filter((p): p is { slug: string; title: string; blocks: SiteBlock[]; blocks_src: number[]; hideNav?: boolean } & PageShow => !!p);
 
@@ -524,6 +534,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
       blocks: homeBlocks.blocks,
       blocks_src: homeBlocks.src,
       ...(homeBlocks.cut.length ? { blocks_cut: homeBlocks.cut } : {}),   // builder item 667
+      ...(homeBlocks.off.length ? { blocks_off: homeBlocks.off } : {}),   // builder item 857
       // Multi-page: only present when the owner has custom pages (absent = byte-identical).
       ...(customPages.length ? { pages: customPages } : {}),
       // Editable global nav — only present when the owner set one (absent = default nav).
@@ -626,14 +637,14 @@ export async function draftSectionHtml(siteId: string, manifest: TemplateManifes
     // builder item 554: an Outside tool section draws, as in the whole draft, only with a tool the studio names
     text.includes('"tool"') ? q(`presence_settings?site_id=eq.${siteId}&select=outside_tools&limit=1`) : Promise.resolve([]),
     text.includes('"reviews_wall"') ? q(`presence_google_reviews?site_id=eq.${siteId}&select=id&limit=1`) : Promise.resolve([]),   // builder item 545
-    // builder item 851: a section's days, and an event's, go by the business's own time zone, as in the whole draft
-    /"(show_from|show_until|events)"/.test(text) ? q(`presence_locations?site_id=eq.${siteId}&select=timezone&order=created_at.asc&limit=1`) : Promise.resolve([]),
+    // builder item 851: a section's days, an event's and a review's go by the business's own time zone, as in the whole draft
+    /"(show_from|show_until|events|reviews_wall)"/.test(text) ? q(`presence_locations?site_id=eq.${siteId}&select=timezone&order=created_at.asc&limit=1`) : Promise.resolve([]),
   ]);
   const mediaById = new Map<string, MediaRow>((media as MediaRow[]).map((m) => [m.id, m]));
   const used = new Set<string>(), originals = new Set<string>();
   const ref = (id: string | null | undefined, opts?: { original?: boolean }): MediaRef | null => { const m = id ? mediaById.get(id) : undefined; if (m) { used.add(m.id); if (opts?.original) originals.add(m.id); } return toRef(m, manifest, !!opts?.original); };
   const approved = reviewsArr as any[];
-  const extras = { ...(approved.length ? { reviewsWall: { items: shapeReviewsForDisplay(approved, 24), aggregate: aggregateApproved(approved) } } : {}), ...((googleRows as unknown[]).length ? { googleWall: true } : {}), ...(text.includes('"tool"') ? { tools: normalizeTools((toolRows as Array<{ outside_tools?: unknown }>)[0]?.outside_tools) } : {}) };
+  const extras = { ...(approved.length ? { reviewsWall: { items: shapeReviewsForDisplay(approved, 24, siteZone(places)), aggregate: aggregateApproved(approved) } } : {}), ...((googleRows as unknown[]).length ? { googleWall: true } : {}), ...(text.includes('"tool"') ? { tools: normalizeTools((toolRows as Array<{ outside_tools?: unknown }>)[0]?.outside_tools) } : {}) };
   const composed = composeBlocks(rawBlocks, (id) => lib.get(id) ?? null, ref, extras, true);   // item 259: the canvas shows an empty section as a placeholder
   const rendered = renderSiteBlocks(composed.blocks, { esc, attr, safeHref, now, tz: siteZone(places), src: composed.src });
   const hit = rendered.find((r) => r.html.includes(` data-dds-src="${index}"`));

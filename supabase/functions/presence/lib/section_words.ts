@@ -21,3 +21,23 @@ export function sectionWords(type: unknown): string {
   const n = SECTION_NAME[String(type || '')];
   return n ? `The ${n.toLowerCase()} section` : 'A section';
 }
+/** Builder item 857: the kinds that read as a thing of their own in a sentence, one and more than one:
+ *  "the map", "2 photo galleries". The rest are "the text section". */
+const NOUN: Record<string, [string, string]> = {
+  map: ['map', 'maps'], gallery: ['photo gallery', 'photo galleries'], video: ['video', 'videos'], table: ['table', 'tables'],
+  form: ['form', 'forms'], carousel: ['slideshow', 'slideshows'], divider: ['divider', 'dividers'], toc: ['table of contents', 'tables of contents'],
+  cta: ['call-to-action banner', 'call-to-action banners'], partners: ['logo strip', 'logo strips'], reviews: ['review badge', 'review badges'],
+  appointment: ['booking button', 'booking buttons'], newsletter: ['newsletter sign-up', 'newsletter sign-ups'], tool: ['outside tool', 'outside tools'], linked: ['saved section', 'saved sections'],
+};
+/** A section with no heading, by its kind, as part of a sentence. Pure. */
+export function sectionNoun(type: unknown, more = false): string {
+  const t = String(type || ''), own = NOUN[t], n = SECTION_NAME[t];
+  return own ? own[more ? 1 : 0] : `${n ? `${n.toLowerCase()} ` : ''}section${more ? 's' : ''}`;
+}
+/** A section's own heading, '' with none: its title, or the first heading inside a Blocks section. Pure. */
+export function sectionTitle(b: unknown): string {
+  const s = (b && typeof b === 'object' ? b : {}) as { type?: unknown; title?: unknown; items?: unknown };
+  const plain = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const inside = s.type === 'stack' && Array.isArray(s.items) ? (s.items as Array<{ kind?: unknown; text?: unknown }>).find((it) => it && it.kind === 'heading' && plain(it.text)) : null;
+  return plain(s.title) || plain(inside?.text);
+}

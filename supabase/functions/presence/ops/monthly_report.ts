@@ -910,7 +910,7 @@ async function reportCard(site: SiteRow, s: ReportSetting, principal: { email?: 
   await Promise.all(s.cc.map(async (e) => { const r = await suppressionOf(e, scope).catch(() => null); if (r) ccBlocked[e] = r === 'opt_out' ? 'unsubscribed' : 'bounced'; }));
   const pr = await proposalFor(site, s, month, nowIso, true).catch(() => ({ next: null, options: [] as Proposal[] }));
   return {
-    ...s, claim: undefined, ai_claim: undefined, last_result: reportResult(s, nowIso), ai_result: aiResultNow(s, nowIso), note_max: REPORT_NOTE_MAX, next_month: month, blocked: at?.host === '' ? 'no_website' : reach ? reach.blocked : null, ai_questions: n, ai_cost: costWords(n),
+    ...s, claim: undefined, ai_claim: undefined, last_result: reportResult(s, nowIso), ai_result: aiResultNow(s, nowIso, tz), note_max: REPORT_NOTE_MAX, next_month: month, blocked: at?.host === '' ? 'no_website' : reach ? reach.blocked : null, ai_questions: n, ai_cost: costWords(n),
     to: reach?.email || null, client_name: reach?.name || null, me: principal.email || null,
     cc_max: REPORT_CC_MAX, cc_blocked: ccBlocked, quiet_default: QUIET_DEFAULT, propose_max: PROPOSE_TEXT_MAX,
     parts: partsFor(theirs).map((k) => ({ key: k, words: REPORT_PART_WORDS[k] })), ...(theirs ? { watched: true } : {}),   // builder item 943

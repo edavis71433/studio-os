@@ -60,7 +60,8 @@ ok('FIX3: Today sources its needs count from ctx.attention_count (the bell badge
   /const bellCount = \(ctx && typeof ctx\.attention_count === 'number'\) \? ctx\.attention_count : shown/.test(today) &&
   /const needs = Math\.max\(shown, bellCount\)/.test(today));
 ok('FIX3: when the bell rings but nothing is renderable inline, Today points to the Inbox (no false all-clear)',
-  /if\(shown === 0 && bellCount > 0\)\{[\s\S]*?\/inbox\.html/.test(today));
+  /if\(shown === 0 && bellCount > 0\) feedRows \+= inboxRow\(bellCount\);/.test(today) &&
+  /const inboxRow=\(k\)=>`<a class="moment attn todo" href="\$\{esc\(scopeHref\('\/inbox\.html'\)\)\}">/.test(today));
 
 // ── FIX 4: missing-required content shows in the main feed, not only Attention Center
 // item 209: the Content Tree's count is kept on the site (lib/unfinished.ts), not rebuilt per open

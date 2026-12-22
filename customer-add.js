@@ -33,7 +33,9 @@
     '#custDlg .done{text-align:center;padding:var(--dds-s2,8px) 0 var(--dds-s1,4px)}',
     '#custDlg .same-m{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e3e0d8)}',   // sales item 190
     '#custDlg .same-m .btn{min-height:44px}',
-    '@media (max-width:640px){#cust-same .three{flex-direction:column-reverse}#cust-same .three .btn{width:100%;min-height:48px}}',   // builder item 868: three answers, one under the other on a phone
+    '#cust-same .btn{display:inline-flex;align-items:center;justify-content:center;text-align:center}',
+    '#custDlg .row2{display:flex;gap:var(--dds-s2,8px);justify-content:flex-end;margin-top:var(--dds-s4,16px)}',   // sales item 407: the Inbox gave the buttons no row of their own, so they touched
+    '@media (max-width:640px){#cust-same .row2{flex-direction:column-reverse}#cust-same .row2 .btn{width:100%;min-height:48px}}',   // builder item 868: a question's answers, one under the other on a phone
     '#custDlg .done .tick{width:48px;height:48px;border-radius:50%;background:var(--dds-good-soft,#e7f1ea);color:var(--dds-good,#33664b);display:flex;align-items:center;justify-content:center;font-size:22px;margin:0 auto var(--dds-s3,12px)}',
     '#custDlg .done p{color:var(--dds-soft,#6b6478);font-size:14px;margin:6px 0 0}',
     '#custDlg .cu-lead{font-size:13.5px;color:var(--dds-soft,#6b6478);margin:0 0 var(--dds-s2,8px);line-height:1.5}',
@@ -42,6 +44,7 @@
     '.cu-ticks{border:0;padding:0;margin:12px 0 4px;display:flex;flex-direction:column;gap:8px}',
     '.cu-ticks legend{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dds-p,#5b3fa0);margin:0 0 8px;padding:0}',
     '.cu-tick{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--dds-line,#eee9e0);border-radius:12px;padding:12px 14px;cursor:pointer;font-size:14px;color:var(--dds-ink,#1b1525);background:var(--dds-card,#fff)}',
+    '.cu-ticks .cu-tick{display:flex;margin:0;font-size:14px;font-weight:400;color:var(--dds-ink,#1b1525)}',   // sales item 407: a page's own `.dbody label` put the tick on a line above its words, all of them bold
     '.cu-tick:has(input:checked){border:2px solid var(--dds-p,#5b3fa0);background:var(--dds-p-soft,#efeafa);padding:11px 13px}',
     '.cu-tick:has(input:disabled){opacity:.65;cursor:not-allowed}',
     '.cu-tick input{width:auto;min-height:0;margin-top:3px;accent-color:var(--dds-p,#5b3fa0)}',
@@ -105,13 +108,14 @@
     + '<h3>Add a customer</h3>'
     + '<p class="cu-lead">Saves them to your customers, with a page for your work for them. Nothing is made or sent unless you tick it below.</p>'
     + '<label for="cu-name">Their name</label>'
-    + '<input id="cu-name" maxlength="120" placeholder="Jane Doe" autocomplete="off">'
+    + '<input id="cu-name" type="text" maxlength="120" placeholder="Jane Doe" autocomplete="off">'
     + '<label for="cu-biz">Business name <span class="opt">(optional)</span></label>'
-    + '<input id="cu-biz" maxlength="120" placeholder="Acme Bakery" autocomplete="off">'
+    + '<input id="cu-biz" type="text" maxlength="120" placeholder="Acme Bakery" autocomplete="off">'
     // builder item 484: one box, an email or a phone (it was two, "Email (or a phone)" beside "Phone (optional)").
     // It keeps the email box's id, which the browser tests have always filled.
     + '<label for="cu-email">Email or phone</label>'
-    + '<input id="cu-email" type="text" maxlength="160" placeholder="jane@acmebakery.com or (555) 123-4567" autocomplete="off" autocapitalize="off" spellcheck="false">'
+    + '<input id="cu-email" type="text" maxlength="160" placeholder="jane@acmebakery.com or (555) 123-4567" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="cu-phone-too">'
+    + '<p class="opt" id="cu-phone-too" style="margin:6px 0 0;font-size:13px" hidden></p>'   // sales item 407
     + TICKS('cu')
     + '<div class="row2"><button type="button" class="btn ghost" id="cu-cancel">Cancel</button><button type="submit" class="btn" id="cu-submit">Save customer</button></div>'
     + '</div>'
@@ -141,6 +145,13 @@
     if (!keep) t.checked = !!known;
     if (why) why.textContent = em ? 'We email ' + em + ' a link to sign in to their portal, on your studio’s brand.' : (p === 'cu' ? 'Type their email above, and we email them a link to sign in to their portal.' : 'We email them a link to sign in to their portal.');
   }
+  // sales item 407: the one box holds their email, so the phone their enquiry came with goes along by itself, to the
+  // check, the save and the details (it was left out of all three); a line under the box says so
+  function phoneToo() { return String((OPEN.enquiry && OPEN.enquiry.phone) || '').trim(); }
+  function phoneLine() {
+    var el = $('cu-phone-too'), ph = phoneToo(), on = !!(ph && contactOf($('cu-email').value).email);
+    el.hidden = !on; el.textContent = on ? 'Their phone, ' + (window.ddsPhoneWords ? window.ddsPhoneWords(ph) : ph) + ', is saved if they have none yet.' : '';
+  }
   function toastWith(o, m, bad, action) { try { if (o && o.toast) o.toast(m, bad, action); else if (window.ddsToast) window.ddsToast(m, bad ? 'err' : 'ok', action); } catch (_) { /* a toast is never worth an error */ } }
   function css() {
     if (document.getElementById('dds-custdlg-css')) return;
@@ -159,7 +170,7 @@
     // enquiry also offers its deal (ticked, as Make customer always made one)
     $('cu-t-deal').hidden = !OPEN.enquiry; $('cu-deal').checked = !!OPEN.enquiry;
     $('cu-web').checked = false;
-    inviteTick('cu', !!contactOf($('cu-email').value).email);
+    inviteTick('cu', !!contactOf($('cu-email').value).email); phoneLine();
     var h3 = document.querySelector('#cust-fields h3'); if (h3) h3.textContent = OPEN.title || 'Add a customer';
     $('cust-fields').style.display = ''; $('cust-done').style.display = 'none'; $('cust-done').innerHTML = '';
     $('cust-same').style.display = 'none'; $('cust-same').innerHTML = ''; SAME_OK = false; BACK = null; AS_NEW = false;
@@ -180,7 +191,7 @@
     // sales item 150: an email or a phone saves them; with a phone alone, a name says who this is
     if (said.none) { toastWith(O, 'Enter their email or phone number to save them.', true); $('cu-email').focus(); return; }
     if (said.bad) { toastWith(O, said.bad, true); $('cu-email').focus(); return; }
-    var email = said.email, phone = said.phone;
+    var email = said.email, phone = said.phone || phoneToo();
     if (!email && !name) { toastWith(O, 'Enter their name too, so you know who this is.', true); $('cu-name').focus(); return; }
     var btn = $('cu-submit'); btn.disabled = true; btn.textContent = 'Saving…';
     var failed = function (m) { toastWith(O, m || 'We couldn’t save them just now.', true); btn.disabled = false; btn.textContent = 'Save customer'; };
@@ -190,7 +201,13 @@
       var q = new URLSearchParams(); if (name || business_name) q.set('name', name || business_name); if (email) q.set('email', email); if (phone) q.set('phone', phone);
       return Promise.resolve().then(function () { return O.request('GET', '/sales/people/check?' + q.toString()); }).then(function (r) {
         var m = r && r.ok && r.body && r.body.data && Array.isArray(r.body.data.matches) ? r.body.data.matches : [];
-        if (m.length) { btn.disabled = false; btn.textContent = 'Save customer'; showSame(m); return; }
+        // sales item 407: the same email is a contact's who isn't a customer yet (answering an enquiry makes its sender
+        // one): that is who this is, so they are saved as the customer. Only a customer who looks the same is still
+        // asked about. No `customer` in the answer is an older server, and is asked as before.
+        var same = m.filter(function (x) { return (x.reasons || []).indexOf('same email') >= 0; })[0], contact = !!same && same.customer === false;
+        if (same && same.customer === null) { failed('We couldn’t check your customers just now, so nothing was saved. Try again in a moment.'); return; }
+        if (contact) m = m.filter(function (x) { return x.customer === true; });
+        if (m.length || (contact && !itsThem(same, name, email))) { btn.disabled = false; btn.textContent = 'Save customer'; if (m.length) showSame(m); else showContact(same); return; }
         SAME_OK = true; return submit(e);
       }, function () { SAME_OK = true; return submit(e); });
     }
@@ -260,7 +277,7 @@
   function sameList(ks) { var w = (ks || []).map(function (k) { return SAME_WORDS[k] || k; }); return w.length < 2 ? (w[0] || '') : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1]; }
   function showSameEmail(m) {
     var box = $('cust-same'), who = m.name || m.email || 'someone you already have';
-    var name = $('cu-name').value.trim(), business_name = $('cu-biz').value.trim(), said = contactOf($('cu-email').value), email = said.email || '', phone = said.phone || '';
+    var name = $('cu-name').value.trim(), business_name = $('cu-biz').value.trim(), said = contactOf($('cu-email').value), email = said.email || '', phone = said.phone || phoneToo();
     box.innerHTML = '<h3 style="margin:0 0 6px">This email belongs to ' + esc(who) + '</h3><p class="opt" style="margin:0 0 10px">' + esc(email) + ' is saved on ' + esc(who) + '. One email belongs to one person, so add what you typed to them, or use another email for ' + esc(business_name || name || 'this customer') + '.</p>'
       + '<div class="same-m"><div><b>' + esc(who) + '</b><div class="opt">' + esc([m.email, m.phone].filter(Boolean).join(' · ')) + '</div></div><a class="btn ghost" id="cu-same-open" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open ' + esc(who) + '</a></div>'
       + '<div class="row2"><button type="button" class="btn ghost" id="cu-same-back">Use another email</button><button type="button" class="btn" id="cu-same-add">Add these details to them</button></div>';
@@ -285,11 +302,28 @@
     };
     $('cu-same-add').focus();
   }
+  // sales item 407: is this contact plainly who was meant? Their own enquiry, or no other name typed.
+  function itsThem(m, name, email) {
+    var low = function (s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase(); };
+    return !!(OPEN.enquiry && low((OPEN.prefill || {}).email) === low(email)) || !name || !m.name || low(m.name) === low(name);
+  }
+  // …and when another name was typed, say whose email it is, and make them the customer on one press
+  function showContact(m) {
+    var box = $('cust-same'), who = m.name || m.email, as = $('cu-biz').value.trim() || $('cu-name').value.trim();
+    box.innerHTML = '<h3 style="margin:0 0 6px">' + esc(who) + ' is in your contacts</h3><p class="opt" style="margin:0 0 10px">This is their email, and they aren’t a customer yet. Make them your customer as ' + esc(as) + ', and their own name stays. For somebody else, use another email.</p>'
+      + '<div class="same-m"><div><b>' + esc(who) + '</b><div class="opt">' + esc([m.email, m.phone].filter(Boolean).join(' · ')) + '</div></div><a class="btn ghost" aria-label="Open ' + esc(who) + '" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open</a></div>'
+      + '<div class="row2"><button type="button" class="btn ghost" id="cu-same-back">Use another email</button><button type="button" class="btn" id="cu-same-add">Make them a customer</button></div>';
+    $('cust-fields').style.display = 'none'; box.style.display = '';
+    var fields = function () { box.style.display = 'none'; box.innerHTML = ''; $('cust-fields').style.display = ''; };
+    $('cu-same-back').onclick = function () { fields(); var el = $('cu-email'); el.focus(); el.select(); };
+    $('cu-same-add').onclick = function () { fields(); SAME_OK = true; $('custForm').requestSubmit(); };
+    $('cu-same-add').focus();
+  }
   function showSame(matches) {
     for (var i = 0; i < matches.length; i++) if ((matches[i].reasons || []).indexOf('same email') >= 0) return showSameEmail(matches[i]);
     var box = $('cust-same');
     box.innerHTML = '<h3 style="margin:0 0 6px">Is this someone you already have?</h3><p class="opt" style="margin:0 0 10px">It looks like:</p>'
-      + matches.slice(0, 3).map(function (m) { var why = (m.reasons || []).join(', '); return '<div class="same-m"><div><b>' + esc(m.name || m.email || m.phone || 'Someone') + '</b>' + (why ? '<div class="opt">' + esc(why) + '</div>' : '') + '</div><a class="btn ghost" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open</a></div>'; }).join('')
+      + matches.slice(0, 3).map(function (m) { var why = (m.customer === true ? ['your customer already'] : []).concat(m.reasons || []).join(', '); return '<div class="same-m"><div><b>' + esc(m.name || m.email || m.phone || 'Someone') + '</b>' + (why ? '<div class="opt">' + esc(why) + '</div>' : '') + '</div><a class="btn ghost" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open</a></div>'; }).join('')
       + '<div class="row2"><button type="button" class="btn ghost" id="cu-same-back">Go back</button><button type="button" class="btn" id="cu-same-add">Add as new anyway</button></div>';
     $('cust-fields').style.display = 'none'; box.style.display = '';
     $('cu-same-back').onclick = function () { box.style.display = 'none'; box.innerHTML = ''; $('cust-fields').style.display = ''; $('cu-name').focus(); };
@@ -305,7 +339,7 @@
     var box = $('cust-same'), who = String(k.name || '').trim() || 'This customer', day = k.deleted_at && window.ddsDate ? window.ddsDate.short(k.deleted_at) : '';
     box.innerHTML = '<h3 style="margin:0 0 6px">' + esc(who) + ' is in Recently deleted</h3><p class="opt" style="margin:0 0 10px">' + (day ? 'They were deleted on ' + esc(day) + '. ' : '')
       + 'Bring them back, and their project and their people come back too' + (k.website ? ', and their website comes out of the Trash' : '') + '.' + (k.can_add ? ' Or save a new customer, and the deleted one stays where it is.' : '') + '</p>'
-      + '<div class="row2' + (k.can_add ? ' three' : '') + '"><button type="button" class="btn ghost" id="cu-same-back">Go back</button>' + (k.can_add ? '<button type="button" class="btn ghost" id="cu-same-new">Save as new</button>' : '') + '<button type="button" class="btn" id="cu-same-add">Bring them back</button></div>';
+      + '<div class="row2"><button type="button" class="btn ghost" id="cu-same-back">Go back</button>' + (k.can_add ? '<button type="button" class="btn ghost" id="cu-same-new">Save as new</button>' : '') + '<button type="button" class="btn" id="cu-same-add">Bring them back</button></div>';
     $('cust-fields').style.display = 'none'; box.style.display = '';
     var fields = function () { box.style.display = 'none'; box.innerHTML = ''; $('cust-fields').style.display = ''; };
     var save = function () { fields(); SAME_OK = true; $('custForm').requestSubmit(); };
@@ -387,7 +421,7 @@
     document.body.appendChild(holder.firstChild);
     $('cu-cancel').onclick = function () { $('custDlg').close(); };
     $('custForm').onsubmit = submit;
-    $('cu-email').addEventListener('input', function () { inviteTick('cu', false, true); });
+    $('cu-email').addEventListener('input', function () { inviteTick('cu', false, true); phoneLine(); });
   }
 
   // ── Start building (builder items 807 and 808): the same ticks for a won deal (Convert) or a customer ──

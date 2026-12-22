@@ -758,12 +758,13 @@ export async function possibleSamePeople(siteId: string, who: { name?: string; p
   return findPossibleDuplicates({ name: who.name, phone: who.phone, email: who.email }, all, 5);
 }
 /** GET /sales/people/check?name=&email=&phone= → { matches }: Add a customer and + Create ask
- *  before adding someone, the way Add a contact does. A read: it saves nothing. */
+ *  before adding someone, the way Add a contact does. A read: it saves nothing. Each match says
+ *  whether they are a customer yet (`customer`, sales item 407). */
 export async function handlePeopleCheck(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const u = new URL(req.url);
   const name = clean(u.searchParams.get('name'), 120), email = clean(u.searchParams.get('email'), 160).toLowerCase(), phone = clean(u.searchParams.get('phone'), 40);
   if (!name && !email && !phone) return json({ data: { matches: [] } }, 200, cors);
-  return json({ data: { matches: await possibleSamePeople(site.id, { name, email, phone }) } }, 200, cors);
+  return json({ data: { matches: await (await import('./customers.ts')).withCustomer(site.id, await possibleSamePeople(site.id, { name, email, phone })) } }, 200, cors);
 }
 
 /** Item 69 (and 89): insert a row; when the database doesn't have one of the newer
@@ -1938,7 +1939,7 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
       today: todayIn(nowIso(), parts.tz || null),
       ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project } : {}),
     };
-    return nextStep(facts);
+    return nextStep({ ...facts, now: nowIso() });
   } catch { return null; }   // the deal read stands without it; the page then shows no card
 }
 

@@ -225,15 +225,18 @@ const check = async (iso) => { clock(iso); return await quiet(() => AI.runAiChec
   for (const min of [0, 45, 90, 135, 180]) { clock(after(min)); if (await cutOff(() => AI.runAiChecks(1, after(min)), { method: 'POST', has: 'presence_ai_checks' })) n++; }
   ok('an AI check that is cut off every time is tried three times, not for ever, and said', n === 3 && stored(c.ws).ai_result?.status === 'failed', JSON.stringify({ n, s: stored(c.ws) }));
 }
-{
-  world('2026-11-30T23:50:00.000Z');
-  const c = watchedOne();
+// The month is the client's own (builder item 735), Pacific here: November ends at 08:00 in Greenwich, not at midnight there
+for (const [cut, then] of [['2026-11-30T23:50:00.000Z', '2026-12-01T00:25:00.000Z'], ['2026-12-01T07:50:00.000Z', '2026-12-01T08:25:00.000Z']]) {
+  world(cut);
+  const c = watchedOne(), over = then > '2026-12-01T08';
   Object.assign(db.tables.presence_sales_templates.find((r) => r.site_id === c.ws), { body: JSON.stringify({ enabled: false, ai_checks: true, ai_month: '2026-10' }) });
-  await cutOff(() => AI.runAiChecks(1, '2026-11-30T23:50:00.000Z'), { method: 'POST', has: 'presence_ai_checks' });
-  clock('2026-12-01T00:05:00.000Z');
-  ok('cut off as the month ends: the card says that month’s check didn’t finish', (await card(c)).ai_result?.status === 'failed' && (await card(c)).ai_result.month === '2026-11', JSON.stringify((await card(c)).ai_result));
-  await check('2026-12-01T00:20:00.000Z');
-  ok('…and the new month has its own', stored(c.ws).ai_month === '2026-12' && stored(c.ws).ai_result?.status === 'checked', JSON.stringify(stored(c.ws)));
+  await cutOff(() => AI.runAiChecks(1, cut), { method: 'POST', has: 'presence_ai_checks' });
+  clock(then);
+  const said = (await card(c)).ai_result;
+  ok(over ? 'cut off as the month ends: the card says that month’s check didn’t finish' : 'cut off as Greenwich’s month ends: theirs isn’t over, so nothing is said to have failed',
+    over ? said?.status === 'failed' && said.month === '2026-11' : said === null, JSON.stringify(said));
+  await check(then);
+  ok(over ? '…and the new month has its own' : '…and that month’s check is done after all', stored(c.ws).ai_month === (over ? '2026-12' : '2026-11') && stored(c.ws).ai_result?.status === 'checked', JSON.stringify(stored(c.ws)));
 }
 globalThis.fetch = inner;
 void setting; void STUDIO;

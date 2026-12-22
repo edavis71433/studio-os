@@ -15,7 +15,8 @@ import { previewUrlMap } from '../lib/media.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
 import { liveContent } from '../lib/page_access.ts';
 import { injectPreviewBadge, hashPreviewPassword, verifyPreviewPassword, mintPreviewPass, verifyPreviewPass, draftLinkUrl, newPreviewToken, shapePreviewStatus, signPreviewImages, absoluteLibraryFonts } from '../lib/preview_env.ts';
-import { pageInOne, onlyItsOwnScripts, type PageUse } from '../lib/page_in_one.ts';
+import { pageInOne, linksInside, onlyItsOwnScripts, type PageUse } from '../lib/page_in_one.ts';
+import { publishedOnce } from '../lib/site_live.ts';
 import { rateAllow, clientIp } from '../lib/ratelimit.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { signPreviewToken, verifyPreviewToken, previewLinkSecret, clampTtlSeconds } from '../lib/preview_link.ts';
@@ -134,13 +135,13 @@ async function stagedPreviewHtml(siteId: string, snapshotId: string, page: strin
   if (!hit) {
     const loaded = await loadStagedSnapshot(snapshotId);
     if (!loaded || !snapshotContentUsable(loaded.snapshot.content)) return { status: 410, html: shell('This preview can’t be shown.') };
-    const site = await svc(`presence_sites?id=eq.${siteId}&select=id,custom_domain,netlify_site_id&limit=1`);
+    const site = await svc(`presence_sites?id=eq.${siteId}&select=id,custom_domain,netlify_site_id,status,last_published_at&limit=1`);
     const s = site.json?.[0] || {};
     const baseUrl = siteOrigin(s) || 'https://preview.invalid';
     const snap = shared ? { ...loaded.snapshot, content: liveContent(loaded.snapshot.content, new Set()).content } : loaded.snapshot;
     let fileMap: Record<string, string | Uint8Array>;
     try { fileMap = await renderSnapshot(snap, { baseUrl }); } catch { return { status: 500, html: shell('We couldn’t draw this preview.') }; }
-    hit = { fileMap, mediaManifest: loaded.mediaManifest, blockers: 0, warnings: 0, businessName: (loaded.snapshot.content as any)?.identity?.business_name || '' };
+    hit = { fileMap, mediaManifest: loaded.mediaManifest, blockers: 0, warnings: 0, businessName: (loaded.snapshot.content as any)?.identity?.business_name || '', live: publishedOnce(s) };
     previewCache.set(key, hit);
   }
 
@@ -152,10 +153,10 @@ async function stagedPreviewHtml(siteId: string, snapshotId: string, page: strin
   html = signPreviewImages(html!, await previewUrlMap(hit.mediaManifest as any[]));
   // builder item 554: the site's own fonts, from their private copies
   if (html!.includes('url(/fonts/own/')) html = await (await import('../lib/own_fonts_store.ts')).withOwnFontLinks(html!, siteId);
-  html = pageInOne(html!, hit.fileMap, use);
+  html = pageInOne(html!, hit.fileMap, use, hit.live);
   html = absoluteLibraryFonts(html, appUrl());
-  // keep navigation INSIDE the preview (same door the visitor arrived through)
-  html = html!.replace(/href="\/(?!\/)([^"#?]*)"/g, (_m, p1) => `href="${navBase}${encodeURIComponent('/' + p1)}"`);
+  // keep navigation INSIDE the preview (same door the visitor arrived through), a link to a part of a page too (builder item 918)
+  html = linksInside(html!, navBase, page);
   // noindex + the honest preview badge (the draft watermark)
   html = html!.replace('</head>', `<meta name="robots" content="noindex,nofollow"></head>`);
   html = injectPreviewBadge(html!, hit.businessName || '');

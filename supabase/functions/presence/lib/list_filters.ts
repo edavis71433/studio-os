@@ -6,7 +6,7 @@
 // server, which reads its list a page at a time (routes/sales.ts). Pure: the route
 // reads the rows, this decides.
 import { normalizeFoundVia } from './found_via.ts';
-import { isDealActivityKind } from '../crm/deal_activity.ts';
+import { isDealActivityKind } from '../crm/deal_kinds.ts';
 
 export const QUIET_DAYS = [30, 60, 90] as const;
 export type QuietDays = typeof QUIET_DAYS[number];

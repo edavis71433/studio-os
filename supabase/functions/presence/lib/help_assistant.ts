@@ -144,7 +144,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'booking',
     q: 'How do I set up online booking?',
-    a: 'Add a Booking section to a page, then set your services, hours and appointments in the Bookings tab. It shows a calm, phone-friendly booking box on your site, with no outside calendar loaded.',
+    a: 'Add a Booking section to a page, then set your services, hours and appointments in the Bookings tab. It shows a calm, phone-friendly booking box on your site, with no outside calendar loaded. Once a booking’s time has come, say how it went under Past appointments there: They came or No-show.',
     links: [{ href: '/presence.html#bookings', label: 'Set up Bookings' }],
     signals: [{ all: ['booking'], w: 3 }],
     steps: onWebsite([
