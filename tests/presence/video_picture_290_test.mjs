@@ -21,8 +21,8 @@ const J = (x, status = 200) => new Response(JSON.stringify(x), { status, headers
 globalThis.fetch = (url, init = {}) => {
   const u = new URL(String(url));
   if (u.host === 'db.test' && u.pathname.startsWith('/storage/v1/object/upload/sign/')) {
-    if ((init.method || 'GET') === 'PUT') { PUTS.push({ path: u.pathname, type: init.headers['Content-Type'], bytes: init.body.length }); return Promise.resolve(J({})); }
-    return Promise.resolve(J({ url: u.pathname.replace('/storage/v1', '') + '?token=t' }));
+    if ((init.method || 'GET') === 'PUT') { PUTS.push({ path: u.pathname, type: init.headers['Content-Type'], bytes: init.body.length }); return STORE(init); }
+    return (u.pathname.includes('/upload/sign/') && ASKED_STORE) ? ASKED_STORE(init, u) : Promise.resolve(J({ url: u.pathname.replace('/storage/v1', '') + '?token=t' }));
   }
   if (u.host === 'db.test' && u.pathname === '/storage/v1/object/copy') return Promise.resolve(J({}));
   if (u.host === 'db.test' && u.pathname.startsWith('/storage/')) return Promise.resolve(J([]));
@@ -30,6 +30,7 @@ globalThis.fetch = (url, init = {}) => {
   OUT.push({ url: u.href, redirect: init.redirect, ua: init.headers?.['User-Agent'], signal: !!init.signal, referrer: init.headers?.Referer });
   return Promise.resolve(ANSWER(u, init));
 };
+let STORE = () => Promise.resolve(J({})), ASKED_STORE = null;   // the file store's answers: to a picture sent, and to where it may go
 let NAMES = async (_host, type) => (type === 'A' ? ['142.250.72.14'] : []);
 Object.defineProperty(Deno, 'resolveDns', { configurable: true, value: (...a) => NAMES(...a) });
 
@@ -206,6 +207,19 @@ const draft = () => { db.reset({
   start(); ANSWER = YOUTUBE; const names = NAMES; NAMES = () => new Promise(() => {});
   const [deaf, ms2] = await took(() => put({ blocks: [{ type: 'video', url: link(fresh()) }] }));
   ok('F3. a name that can’t be looked up in time: the same', deaf.status === 200 && ms2 < 2000 && !OUT.length && !kept().blocks[0].thumb, `${Math.round(ms2)}ms ${OUT.length}`);
+  // the file store itself: slow to say where the picture goes, slow to take it, or the line drops
+  NAMES = names;
+  const store = async (what, set) => {
+    start(); ANSWER = YOUTUBE; set();
+    const [r, took3] = await took(() => put({ blocks: [{ type: 'video', url: link(fresh()) }] }));
+    STORE = () => Promise.resolve(J({})); ASKED_STORE = null;
+    ok(`F5. ${what}: the same, and nothing half-made is left in Files`, r.status === 200 && took3 < 2000 && !kept().blocks[0].thumb && !files().filter((f) => !f.deleted_at).length, `${r.status} ${Math.round(took3)}ms ${JSON.stringify(files())}`);
+  };
+  const never = (init) => new Promise((_, no) => init.signal?.addEventListener('abort', () => no(init.signal.reason)));
+  const orStop = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r(J({})), 2500))]);   // a test never hangs on it
+  await store('a file store that never takes the picture', () => { STORE = (init) => orStop(never(init)); });
+  await store('one that never says where it goes', () => { ASKED_STORE = (init, u) => Promise.race([never(init), new Promise((r) => setTimeout(() => r(J({ url: u.pathname.replace('/storage/v1', '') + '?token=t' })), 2500))]); });
+  await store('one whose line drops', () => { STORE = () => Promise.reject(new TypeError('connection reset')); });
   AbortSignal.timeout = limit;
   start(); NAMES = async (_h, t) => (t === 'A' ? ['10.0.0.5'] : []);
   const inside = await put({ blocks: [{ type: 'video', url: link(fresh()) }] }); NAMES = names;
@@ -325,6 +339,68 @@ const draft = () => { db.reset({
   kept().blocks[0] = { type: 'video', title: 'See us', url: link(a), poster_id: chosen, thumb: { of: `youtube:${a}`, id: own } };
   const now = await publish(), mine = covers(now.out['index.html'])[0].img;
   ok('J6. the owner’s own cover comes before the video’s', fileOf(mine, now.mediaManifest) === chosen && fileOf(home[0].img) === own, JSON.stringify([mine, home[0].img]));
+}
+
+// ═══ K · a site or a page copied from another, and a note that didn't save ═══
+{
+  // The copy's picture is a file of its own, without the note of which video it is of. The first save there used to ask YouTube
+  // for it again; when YouTube no longer gave it, the cover that was there came off without a word.
+  const COPY = '29029029-0000-4000-8000-000000000003', SECTION = '29000000-0000-4000-8000-0000000000c1';
+  const { layoutFromSite, applyLayoutTo } = await import(`${P}/agency/kit_io.ts`);
+  const { svc: s } = await import(`${P}/lib/db.ts`);
+  const on = (id) => ({ ...whole, id });
+  const saveOn = async (id, blocks) => { const r = await handleSettings(new Request('https://db.test/functions/v1/presence/settings', { method: 'PUT', body: JSON.stringify({ blocks }) }), s, on(id), { ...client, scope: { site_id: id } }, {}); return r.status; };
+  const has = (id) => clone(db.tables.presence_settings.find((x) => x.site_id === id)?.blocks || []), own = (id) => files().filter((f) => f.site_id === id && !f.deleted_at);
+  const a = fresh(), b = fresh(), c = fresh(), d = fresh();
+  const copied = async () => {
+    draft(); db.tables.presence_sites.push(on(COPY)); db.tables.presence_identity.push({ site_id: COPY, business_name: 'Copper Line Plumbing', tagline: '', description: '', story: '' });
+    db.tables.presence_content_library = [{ id: SECTION, site_id: SITE, name: 'Our film', kind: 'block', payload: { type: 'video', url: link(d) } }];
+    ANSWER = YOUTUBE;
+    await saveOn(SITE, [{ type: 'video', title: 'See us', url: link(a) }, { type: 'columns', columns: [{ block: { type: 'stack', items: [{ kind: 'video', url: link(b) }] } }] }, { type: 'video', url: link(c) }, { type: 'linked', ref: SECTION }]);
+    const lib = await handleContentLibraryUpdate(new Request('https://db.test/x', { method: 'PATCH', body: JSON.stringify({ block: { type: 'video', url: link(d) } }) }), site, studio, SECTION, {});
+    const layout = await layoutFromSite(SITE, { label: 'Larkspur Joinery' });
+    const r = await applyLayoutTo(layout, COPY, { ...client, scope: null }, { label: 'Larkspur Joinery' });
+    OUT = [];
+    return { lib: lib.status, applied: r.applied };
+  };
+  const covers = (bl) => [bl[0].thumb?.id, bl[1].columns[0].block.items[0].thumb?.id, bl[2].thumb?.id];
+  const made = await copied(), before = covers(has(COPY));
+  ok('K0. (the copy: four pictures of its own, each on its video, none saying which video it is of)', made.lib === 200 && made.applied && own(COPY).length === 4 && before.every((id) => own(COPY).some((f) => f.id === id)) && own(COPY).every((f) => !f.metadata.video), JSON.stringify([made, before, own(COPY)]));
+  const was = await draftHashForSite(on(COPY)); await VP.ownPictures(COPY, has(COPY));
+  ok('K1a. noting which video a copied picture is of leaves the draft’s version as it was, so nobody’s next save is refused for it', !!was && was === await draftHashForSite(on(COPY)) && own(COPY).filter((f) => f.metadata.video).length === 3, was);
+  await copied();
+  let st = await saveOn(COPY, [...has(COPY), { type: 'richtext', body: 'One new sentence' }]);
+  ok('K1. the first save on it: each video keeps its picture, YouTube isn’t asked, and no picture is there twice', st === 200 && covers(has(COPY)).every((id) => own(COPY).some((f) => f.id === id)) && !OUT.length && own(COPY).length === 4, JSON.stringify([st, OUT.length, own(COPY).length]));
+  ok('K2. …and each says from then on which video it is of, in the folder the others are in', covers(has(COPY)).map((id) => own(COPY).find((f) => f.id === id)).every((f, i) => f.metadata.video === `youtube:${[a, b, c][i]}` && f.metadata.source === 'youtube' && f.metadata.copied_from === 'Larkspur Joinery' && f.collection === VP.PICTURE_FOLDER), JSON.stringify(own(COPY).map((f) => [f.metadata, f.collection])));
+  db.log.length = 0; await saveOn(COPY, [...has(COPY)]);
+  ok('K3. …so the save after that looks once, as ever', fileReads() === 1 && !db.log.some((l) => l.method === 'PATCH' && l.url.includes('/presence_media')), String(fileReads()));
+  await copied(); ANSWER = () => new Response('', { status: 404 });
+  const had = covers(has(COPY)); st = await saveOn(COPY, [...has(COPY), { type: 'richtext', body: 'One new sentence' }]);
+  ok('K4. YouTube no longer gives the picture: the copy’s covers stay', st === 200 && had.every(Boolean) && covers(has(COPY)).join() === had.join() && own(COPY).length === 4, JSON.stringify(covers(has(COPY))));
+  // a saved section on the copy
+  await copied(); const sec = db.tables.presence_content_library.find((x) => x.site_id === COPY), pic1 = sec.payload.thumb?.id;
+  await handleContentLibraryUpdate(new Request('https://db.test/x', { method: 'PATCH', body: JSON.stringify({ block: { type: 'video', title: 'Our film', url: link(d) } }) }), on(COPY), studio, sec.id, {});
+  ok('K5. the same for a saved section changed there', !!pic1 && sec.payload.title === 'Our film' && sec.payload.thumb?.id === pic1 && !OUT.length && own(COPY).length === 4, JSON.stringify([pic1, sec.payload, OUT.length]));
+  // what a save says is no proof: only what is stored
+  await copied(); const theirs = has(COPY), wrong = theirs[2].thumb.id; theirs[0].thumb.id = wrong;
+  await saveOn(COPY, theirs);
+  ok('K6. another picture of the site’s put in by hand isn’t taken: the video keeps its own', covers(has(COPY))[0] && covers(has(COPY))[0] !== wrong && !OUT.length, JSON.stringify([wrong, covers(has(COPY))]));
+  // a new link on the copy: its own picture, asked for once
+  await copied(); const e = fresh(), next = has(COPY); next[0] = { ...next[0], url: link(e) };
+  await saveOn(COPY, next);
+  ok('K7. a new link there gets the new video’s picture', covers(has(COPY))[0] && has(COPY)[0].thumb.of === `youtube:${e}` && !own(COPY).slice(0, 4).some((f) => f.id === has(COPY)[0].thumb.id) && OUT.length === 1, JSON.stringify([has(COPY)[0], OUT.length]));
+  // one the copy's owner put in the Trash isn't brought back
+  await copied(); const gone = has(COPY)[0].thumb.id; files().find((f) => f.id === gone).deleted_at = '2026-12-21T18:30:00Z';
+  await saveOn(COPY, has(COPY));
+  ok('K8. one put in the Trash there isn’t used: a new copy is made', !!gone && has(COPY)[0].thumb?.id && has(COPY)[0].thumb.id !== gone && OUT.length === 1);
+
+  // the small write that says which video a picture is of fails once
+  draft(); ANSWER = YOUTUBE; const real = globalThis.fetch, f1 = fresh();
+  globalThis.fetch = (u, i = {}) => (i.method === 'PATCH' && String(u).includes('/presence_media?') ? Promise.resolve(J({ message: 'busy' }, 503)) : real(u, i));
+  st = await saveOn(SITE, [{ type: 'video', url: link(f1) }]); globalThis.fetch = real;
+  const first = has(SITE)[0].thumb?.id; OUT = [];
+  const st2 = await saveOn(SITE, has(SITE));
+  ok('K9. a picture whose note didn’t save: the next save knows it, and doesn’t bring a second', st === 200 && st2 === 200 && !!first && has(SITE)[0].thumb?.id === first && files().length === 1 && files()[0].metadata?.video === `youtube:${f1}` && !OUT.length, JSON.stringify([first, has(SITE)[0], files().length, OUT.length]));
 }
 
 const failed = results.filter((x) => !x).length;

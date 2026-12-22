@@ -7,6 +7,7 @@
 // signed transform URLs into the rendered HTML (the one preview-specific
 // wrapper the contract allows).
 import { svc, mustRows, isReadFailed } from './db.ts';
+import { fetchT } from '../../_shared/fetch_t.ts';
 import { tableMissing } from './table_missing.ts';
 import type { MediaManifestEntry } from './serializer.ts';
 import { magicMatchesMime, stripJpegExif, mediaQuota, quotaExceeded } from './media_guard.ts';
@@ -65,7 +66,7 @@ export async function mediaUsage(siteId: string): Promise<{ files: number; bytes
 /** Issue a signed upload URL + create the media row in one call (G1 §8).
  *  Format-aware: images require alt text; documents require a name (stored in the
  *  same alt_text column, which satisfies the a11y CHECK and doubles as the title). */
-export async function createUpload(siteId: string, req: { mime: string; bytes: number; alt_text: string; width?: number; height?: number; content_hash?: string }, door: UploadDoor = SITE_DOOR) {
+export async function createUpload(siteId: string, req: { mime: string; bytes: number; alt_text: string; width?: number; height?: number; content_hash?: string; until?: AbortSignal }, door: UploadDoor = SITE_DOOR) {
   const isDoc = !isImageMime(req.mime);   // anything but a website photo is named, not described
   if (!door.takes(req.mime)) return { error: 'unsupported_type', message: door.typeWords };
   const cap = door.cap(req.mime);
@@ -95,13 +96,13 @@ export async function createUpload(siteId: string, req: { mime: string; bytes: n
   const storagePath = `${BUCKET}/${path}`;
 
   // signed upload URL (storage API, service role)
-  const r = await fetch(`${SB_URL}/storage/v1/object/upload/sign/${BUCKET}/${path}`, {
+  const r = await fetchT(`${SB_URL}/storage/v1/object/upload/sign/${BUCKET}/${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${SB_SERVICE}`, apikey: SB_SERVICE, 'Content-Type': 'application/json' },
-    body: '{}',
-  });
-  const j = await r.json().catch(() => null);
-  if (!r.ok || !j?.url) return { error: 'upload_url_failed', message: 'We couldn’t start that upload — please try again.' };
+    body: '{}', signal: req.until,
+  }).catch(() => null);
+  const j = await r?.json().catch(() => null);
+  if (!r?.ok || !j?.url) return { error: 'upload_url_failed', message: 'We couldn’t start that upload — please try again.' };
 
   // Item 115: the file's SHA-256, worked out by the page that holds the bytes, so a
   // later upload of the same file is caught exactly (0063's column; nothing wrote it
@@ -120,8 +121,9 @@ export async function createUpload(siteId: string, req: { mime: string; bytes: n
  *  pipeline (createUpload issues the row + signed URL; we PUT the bytes server-side
  *  via the service role). Optionally tag a collection + provenance metadata. Once
  *  here it's an ordinary asset (variants, usage, publish, tagging all unchanged).
- *  Rolls the row back if the byte upload fails, so a failure leaves nothing dangling. */
-export async function importImage(siteId: string, bytes: Uint8Array, mime: string, alt: string, extra?: { width?: number; height?: number; collection?: string; metadata?: Record<string, unknown> }) {
+ *  Rolls the row back if the byte upload fails, so a failure leaves nothing dangling: one the line dropped on, or
+ *  that ran out of time, too. A caller somebody is waiting on names its own limit (`until`). */
+export async function importImage(siteId: string, bytes: Uint8Array, mime: string, alt: string, extra?: { width?: number; height?: number; collection?: string; metadata?: Record<string, unknown>; until?: AbortSignal }) {
   // M6: this is the ONE path where the function holds the raw bytes, so validate
   // + sanitize here. (1) Magic-byte check — the binary signature must match the
   // declared type, rejecting malformed files and polyglots before they enter the
@@ -132,10 +134,10 @@ export async function importImage(siteId: string, bytes: Uint8Array, mime: strin
     return { error: 'invalid_image', message: 'That file isn’t a valid image — please try another.' };
   }
   const clean = mime === 'image/jpeg' ? stripJpegExif(bytes) : bytes;
-  const res = await createUpload(siteId, { mime, bytes: clean.byteLength, alt_text: alt, width: extra?.width, height: extra?.height });
+  const res = await createUpload(siteId, { mime, bytes: clean.byteLength, alt_text: alt, width: extra?.width, height: extra?.height, until: extra?.until });
   if ('error' in res) return res;
-  const put = await fetch(res.upload_url, { method: 'PUT', headers: { Authorization: `Bearer ${SB_SERVICE}`, apikey: SB_SERVICE, 'Content-Type': mime, 'x-upsert': 'true' }, body: clean as unknown as BodyInit });
-  if (!put.ok) {
+  const put = await fetchT(res.upload_url, { method: 'PUT', headers: { Authorization: `Bearer ${SB_SERVICE}`, apikey: SB_SERVICE, 'Content-Type': mime, 'x-upsert': 'true' }, body: clean as unknown as BodyInit, signal: extra?.until }, 30_000).catch(() => null);
+  if (!put?.ok) {
     await svc(`presence_media?id=eq.${res.media_id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: new Date().toISOString() }) });
     return { error: 'upload_failed', message: 'That image couldn’t be imported — please try another.' };
   }
