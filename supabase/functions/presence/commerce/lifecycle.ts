@@ -1041,6 +1041,12 @@ export function invoiceReminderSlot(inv: { due_date?: unknown; created_at?: unkn
   return null;
 }
 export const invoiceReminderPeriod = (invoiceId: string, slot: InvoiceReminderSlot): string => `invremind:${invoiceId}:${slot}`;
+/** Sales item 416: the due day's reminder goes after that day when the invoice went out on it, or when reminders came on
+ *  late, and it said "is due today". The day in words, "yesterday" or "on December 18"; '' on the due day itself. Pure. */
+export function dueWas(dueYmd: string | null, todayYmd: string): string {
+  const d = dueYmd ? daysFromTo(dueYmd, todayYmd) : 0;
+  return d < 1 ? '' : d === 1 ? 'yesterday' : `on ${new Date(dueYmd + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}`;
+}
 /** Item 87: which leg actually goes today. The again-leg waits until a week after the
  *  after-leg went (`afterAt`, when its ledger row was written); with no after-leg yet,
  *  that one goes first. Every other leg goes as the schedule says. Pure. */
@@ -1060,16 +1066,16 @@ export function invoiceReminderMore(docUrl: string | null | undefined, linkColor
 }
 /** `undated` (sales item 118): an invoice with no due date said "due on receipt" in its
  *  email, and a week later the reminder said "due today", a date nobody had set. */
-export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, title: string, undated = false, lateFeeCents = 0, words?: Partial<ReminderWords> | null): { subject: string; line: string } {
+export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, title: string, undated = false, lateFeeCents = 0, words?: Partial<ReminderWords> | null, was = ''): { subject: string; line: string } {
   const name = title || what;
   // sales item 167: a late fee that was added is said plainly, in the overdue reminders
   const fee = lateFeeCents > 0 && (slot === 'after' || slot === 'again') ? ` A late fee of $${(lateFeeCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} was added, as agreed, so the amount now includes it.` : '';
-  const base = invoiceReminderBase(slot, what, amount, name, undated);
+  const base = invoiceReminderBase(slot, what, amount, name, undated, was);
   // Sales item 239 (Nov 29 2026 review, file 04 finding 19): the four reminders were fixed sentences.
   // The owner's own words for this leg take the line's place (the subject, the amount on the Pay
   // button and the invoice's own link go as before). An invoice with no due date gets its first
-  // nudge a week after it was sent, so "the day it's due" words never go on one: ours do.
-  const own = slot === 'due' && undated ? '' : followupWords(words?.[slot]);
+  // nudge a week after it was sent, so "the day it's due" words never go on one: ours do. Nor once that day has passed.
+  const own = slot === 'due' && (undated || was) ? '' : followupWords(words?.[slot]);
   const line = own ? escWords(own) : base.line;
   return { subject: base.subject, line: line + fee };
 }
@@ -1077,20 +1083,21 @@ export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' |
 function escWords(w: string): string {
   return w.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)).replace(/\n+/g, '<br>');
 }
-function invoiceReminderBase(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, name: string, undated: boolean): { subject: string; line: string } {
+function invoiceReminderBase(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, name: string, undated: boolean, was: string): { subject: string; line: string } {
   if (slot === 'due' && undated) return { subject: `A quick reminder — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> we sent last week is still open. The same secure link works whenever you're ready — nothing expires.` };
   if (slot === 'before') return { subject: `Coming up — ${name} (${amount})`, line: `A quick heads-up: the ${what} for <strong>${amount}</strong> is due in a few days. The same secure link works whenever you're ready — nothing expires.` };
+  if (slot === 'due' && was) return { subject: `Was due ${was}: ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> was due ${was}. The same secure link works whenever you’re ready, and nothing expires.` };
   if (slot === 'due') return { subject: `Due today — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> is due today. The same secure link works whenever you're ready — nothing expires.` };
   if (slot === 'again') return { subject: `Still open — ${name} (${amount})`, line: `A second reminder, a week after the last: the ${what} for <strong>${amount}</strong> is still open. If something is holding it up, just reply and we’ll sort it out together.` };
   return { subject: `A gentle reminder — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> is still open. The same secure link works whenever you're ready — nothing expires.` };
 }
 /** What the studio reads on the after-leg. An invoice with a due date gets three
  *  reminders and one without gets two, so "the third and last" was wrong for those. Pure. */
-export function invoiceReminderOperatorBody(slot: InvoiceReminderSlot, hasEmail: boolean, undated: boolean, again = false): string {
+export function invoiceReminderOperatorBody(slot: InvoiceReminderSlot, hasEmail: boolean, undated: boolean, again = false, late = false): string {
   if (!hasEmail) return 'There’s no client email on this deal, so no automatic nudge went out — a personal note (or adding their email to the contact) is the way forward.';
   if (slot === 'after') return `We nudged the client with the same secure link — the ${undated ? 'second' : 'third'} automatic reminder${again ? '. One more goes in a week if it stays unpaid' : ' and the last'}. If it stays quiet, a personal note usually lands best.`;
   if (slot === 'again') return 'A second reminder went a week after the overdue one. It was the last automatic one.';
-  return `Automatic reminder sent (${slot === 'before' ? 'a week before the due date' : undated ? 'a week after it was sent' : 'on the due date'}).`;
+  return `Automatic reminder sent (${slot === 'before' ? 'a week before the due date' : undated ? 'a week after it was sent' : late ? 'after the due date' : 'on the due date'}).`;
 }
 /** The line a reminder that did NOT leave raises (sales item 118). Its own period, under
  *  the invoice's reminder prefix, so paying or voiding the invoice takes it down too. */
@@ -1795,6 +1802,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
       const what: 'deposit' | 'invoice' = inv.purpose === 'deposit' ? 'deposit' : 'invoice';
       const undated = !ymdOf(inv.due_date);
+      const was = dueWas(ymdOf(inv.due_date), localClock(zones.get(String(inv.site_id)), nowMs).ymd);   // sales item 416
       // Discover the client email FIRST — the notice must tell the truth about
       // whether a nudge actually went out (and never burn the once-ever dedupe
       // on a claim that didn't happen). The client is the invoice's deal contact.
@@ -1811,7 +1819,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       const operatorHears = slot === 'after';
       if (!operatorHears && !email) continue;   // nothing to send and nobody to tell — wait for the after-leg
       const period = invoiceReminderPeriod(inv.id, slot);
-      const created = await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: invoiceReminderPeriod(inv.id, slot), headline: operatorHears ? `Still unpaid — ${inv.title || what} (${amount})` : `${slot === 'again' ? 'Second reminder sent' : 'Reminder sent'} — ${inv.title || what} (${amount})`, body: invoiceReminderOperatorBody(slot, !!email, undated, (await automationSettingsFor(inv.site_id, settingsCache)).invoice_overdue_repeat), status: operatorHears ? 'active' : 'dismissed' });
+      const created = await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: invoiceReminderPeriod(inv.id, slot), headline: operatorHears ? `Still unpaid — ${inv.title || what} (${amount})` : `${slot === 'again' ? 'Second reminder sent' : 'Reminder sent'} — ${inv.title || what} (${amount})`, body: invoiceReminderOperatorBody(slot, !!email, undated, (await automationSettingsFor(inv.site_id, settingsCache)).invoice_overdue_repeat, !!was), status: operatorHears ? 'active' : 'dismissed' });
       if (!created) continue;   // this leg already went — never nag
       if (!email) { reminded++; continue; }   // the studio was told there is nobody to email
       // Sales item 118: the row above is only the CLAIM (so two sweeps can't both email).
@@ -1822,7 +1830,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       try {
         const brand = await loadEmailBrand(inv.site_id);
         const words = (await automationSettingsFor(inv.site_id, settingsCache)).invoice_reminder_words;   // sales item 239: in the studio's own words, when it wrote some
-        const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), undated, Number(inv.late_fee_cents) || 0, words);   // sales item 167: the fee, announced
+        const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), undated, Number(inv.late_fee_cents) || 0, words, was);   // sales item 167: the fee, announced
         const btn = `<a href="${inv.stripe_url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${amount} securely →</a>`;
         // Sales item 92: a reminder offers more than "pay": the invoice itself, and a reply
         const { docLinkFor } = await import('../routes/sales.ts');
