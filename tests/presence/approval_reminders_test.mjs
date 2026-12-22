@@ -167,6 +167,7 @@ function installFake(rows) {
       return jr([{ id }], 200);
     }
     if (url.includes('presence_service_links')) return jr([{ customer_client_id: CUST }]);
+    if (url.includes('presence_projects?')) return jr([{ id: PROJ }]);   // builder 954: a link is always to a real project, shown to its client
     if (url.includes('clients?id=eq.')) return jr([{ email: 'client@biz.test', name: 'Biz' }]);
     if (url.includes('presence_plan_notices') && method === 'POST') {
       const key = `${body?.kind}|${body?.period}`;

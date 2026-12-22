@@ -5,7 +5,7 @@
 // the convert handoff (create project + bridge, idempotent) and the /client/*
 // endpoints (resolve which projects a customer may see).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
-import { svc } from './db.ts';
+import { svc, mustRows } from './db.ts';
 import { siteOrigin } from './site.ts';
 import { UUID_RE, UUID_RE as SUPPORT_UUID_RE, UUID_RE as UUID } from './uuid.ts';
 
@@ -57,25 +57,29 @@ export interface DealForHandoff { id: string; title?: string | null; created_pro
  *  deal.created_project_id (race-safe), links the bridge, and records a handoff
  *  event. Re-running returns the existing project (never a duplicate). */
 export async function ensureProjectForDeal(opts: {
-  agencySiteId: string; deal: DealForHandoff; clientId: string | null; customerSiteId: string | null; actor: string; actorKind: string;
+  agencySiteId: string; deal: DealForHandoff; clientId: string | null; customerSiteId: string | null; actor: string; actorKind: string; targetDate?: string | null;
 }): Promise<{ ok: boolean; project: any | null; idempotent: boolean; conflict?: boolean }> {
   const { agencySiteId, deal, clientId, customerSiteId, actor, actorKind } = opts;
 
   // already handed off → return the existing project (+ ensure the bridge)
   if (deal.created_project_id) {
-    const existing = rows(await svc(`presence_projects?id=eq.${deal.created_project_id}&site_id=eq.${agencySiteId}&deleted_at=is.null&select=*&limit=1`))[0];
+    const had = await svc(`presence_projects?id=eq.${deal.created_project_id}&site_id=eq.${agencySiteId}&deleted_at=is.null&select=*&limit=1`);
+    if (!had.ok || !Array.isArray(had.json)) return { ok: false, project: null, idempotent: false };   // builder 954: one that couldn't be read isn't gone, so no second one is made
+    let existing = rows(had)[0];
+    // builder 954: the date asked for at Start building goes on a project that has none; one it has stays
+    if (existing && opts.targetDate && !existing.target_date) existing = rows(await svc(`presence_projects?id=eq.${existing.id}&site_id=eq.${agencySiteId}&target_date=is.null&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ target_date: opts.targetDate }) }))[0] || existing;
     if (existing) { await ensureBridge(agencySiteId, existing.id, clientId, customerSiteId, deal.id); return { ok: true, project: existing, idempotent: true }; }
   }
 
   const ins = await svc('presence_projects', { method: 'POST', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ site_id: agencySiteId, client_id: clientId, deal_id: deal.id, name: String(deal.title || 'New project').slice(0, 200), description: '', status: 'active', client_visible: true }) });
+    body: JSON.stringify({ site_id: agencySiteId, client_id: clientId, deal_id: deal.id, name: String(deal.title || 'New project').slice(0, 200), description: '', status: 'active', client_visible: true, ...(opts.targetDate ? { target_date: opts.targetDate } : {}) }) });
   const project = rows(ins)[0];
   if (!project) return { ok: false, project: null, idempotent: false };
 
   // claim the handoff atomically (UNIQUE created_project_id backs this)
-  const claim = await svc(`presence_deals?id=eq.${deal.id}&site_id=eq.${agencySiteId}&created_project_id=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ created_project_id: project.id }) });
-  if (!rows(claim)[0]) { // lost the race → drop our orphan, return the winner
-    await svc(`presence_projects?id=eq.${project.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: nowIso() }) }).catch(() => {});
+  const claim = await svc(`presence_deals?id=eq.${deal.id}&site_id=eq.${agencySiteId}&created_project_id=${deal.created_project_id ? `eq.${deal.created_project_id}` : 'is.null'}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ created_project_id: project.id }) });
+  if (!rows(claim)[0]) { // lost the race → drop our orphan (nameless, so Recently deleted doesn't offer it: builder 954), return the winner
+    await svc(`presence_projects?id=eq.${project.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: nowIso(), name: '' }) }).catch(() => {});
     const fresh = rows(await svc(`presence_deals?id=eq.${deal.id}&site_id=eq.${agencySiteId}&select=created_project_id&limit=1`))[0];
     const won = fresh?.created_project_id ? rows(await svc(`presence_projects?id=eq.${fresh.created_project_id}&site_id=eq.${agencySiteId}&deleted_at=is.null&select=*&limit=1`))[0] : null;
     if (won) { await ensureBridge(agencySiteId, won.id, clientId, customerSiteId, deal.id); return { ok: true, project: won, idempotent: true }; }
@@ -113,8 +117,19 @@ export async function linksForCustomer(customerClientId: string): Promise<Link[]
  *  agency_site_id the data lives on) or null. This is the tenant-isolation gate
  *  for every /client/* project action. */
 export async function linkForCustomerProject(customerClientId: string, projectId: string): Promise<Link | null> {
+  if (customerClientId && projectId && !(await shownProjects([projectId], '')).length) return null;   // builder 954: hidden from them, or deleted
   if (!customerClientId || !projectId) return null;
   return rows(await svc(`presence_service_links?project_id=eq.${projectId}&customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&limit=1`))[0] || null;
+}
+
+/** Builder 954: of these projects, the ones still there and shown to the client, so nothing names or opens one the
+ *  studio hid or deleted. `studio` is whose projects they are ('' only where a client's links may be of several).
+ *  `hiddenToo` is for the studio's own pages: the ones still there, hidden or not.
+ *  A read that fails stops the step (ReadFailed, 502): it is never "none". */
+export async function shownProjects(ids: unknown[], studio: unknown, hiddenToo = false): Promise<string[]> {
+  const want = [...new Set((ids || []).map((x) => String(x || '')))].filter((x) => UUID_RE.test(x));
+  if (!want.length) return [];
+  return mustRows(await svc(`presence_projects?id=in.(${want.join(',')})${studio ? `&site_id=eq.${studio}` : ''}&deleted_at=is.null${hiddenToo ? '' : '&client_visible=is.true'}&select=id&limit=${want.length}`), 'their projects').map((p) => String(p.id));
 }
 
 /** Given an approval / deliverable / survey / support id, resolve the project it
@@ -278,6 +293,7 @@ export async function emailBridgedCustomer(agencySiteId: string, projectId: stri
     if (!email) return false;
     // builder item 339: everyone on the client's account hears (the co-owners they added), not one address;
     // item 340: and a tap on the phone that said yes to alerts (best-effort, after the email)
+    if (!(await shownProjects([projectId], agencySiteId)).length) return false;   // builder 954: hidden from them or deleted, and the button would open nothing
     const others = await accountPeople(String(link.customer_site_id || ''), email);
     const { sendEmail } = await import('../commerce/account.ts');
     const { loadEmailBrand } = await import('./email_brand.ts');
@@ -386,7 +402,7 @@ export async function emailCustomerSiteLive(customerSiteId: string): Promise<boo
   try {
     if (!customerSiteId) return false;
     const [linkR, siteR] = await Promise.all([
-      svc(`presence_service_links?customer_site_id=eq.${customerSiteId}&status=eq.active&select=project_id,agency_site_id&order=created_at.desc&limit=1`),
+      svc(`presence_service_links?customer_site_id=eq.${customerSiteId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&order=created_at.desc&limit=1`),
       svc(`presence_sites?id=eq.${customerSiteId}&select=id,custom_domain,netlify_site_id&limit=1`),
     ]);
     const link = rows(linkR)[0];
@@ -399,6 +415,9 @@ export async function emailCustomerSiteLive(customerSiteId: string): Promise<boo
       `<p>It’s official — your website is live. Here it is:</p>` +
       `<p><a href="${escHtml(liveUrl)}" style="font-weight:600">${escHtml(host)}</a></p>` +
       `<p>Go take a look and enjoy the moment. Next we’ll walk through everything together so you know exactly how it all works — and if you spot anything you’d like changed, just reply and tell me.</p>`;
+    // builder 954: with that project hidden or deleted the news still goes, and its button opens their portal
+    const shown = await shownProjects([link.project_id], link.agency_site_id).catch(() => []);
+    if (!shown.length) return await emailCustomerByClient(String(link.agency_site_id), String(link.customer_client_id || '') || null, 'Your website is live — here’s the link', body);
     return await emailBridgedCustomer(String(link.agency_site_id), String(link.project_id), 'Your website is live — here’s the link', body);
   } catch { return false; }
 }

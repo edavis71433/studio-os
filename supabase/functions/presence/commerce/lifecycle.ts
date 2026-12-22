@@ -43,7 +43,7 @@ import { leadFollowupDue, leadFollowupCopy, renewalReminderWindow, renewalNotice
 import { supportAgingDue, supportAgingPeriod, SUPPORT_AGING_DAYS } from '../lib/intake.ts';
 import { planWords } from './catalog.ts';   // builder item 426: plans in the words Sites uses
 import { sendEmail } from './account.ts';
-import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
+import { emailOperator, emailBridgedCustomer, ownerReplyTo, shownProjects } from '../lib/service_bridge.ts';
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
 import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
@@ -2145,7 +2145,9 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
   const due = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>;
   // L04 #1, L03 #5: each studio's own day and morning, not London's
   const zones = await studioZones(due.map((a) => String(a.site_id)));
+  const shown = new Set(await shownProjects(due.map((a) => a.project_id), ''));   // builder 954: nobody is chased about a project hidden from them or deleted
   for (const a of due) {
+    if (!shown.has(String(a.project_id))) continue;
     const kind = approvalReminderDue(a, nowIso, zones.get(String(a.site_id)) || '');
     if (!kind || !a.project_id) continue;
     // claim today's reminder FIRST — the previous stamp in the WHERE is the race guard

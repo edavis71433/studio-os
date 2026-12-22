@@ -352,7 +352,7 @@ export function buildNav(c: NavContext): NavSection[] {
   if (c.role === 'business_owner' || c.isOperator) settings.push(hid('plan', 'Your plan', '/settings.html#billing', 'Your Studio OS plan, when it renews, and how to change it — not the invoices you send.'));
   if (studioLevel) settings.push(hid('team', 'Team', '/settings.html#team', 'Who is on your studio’s team, their roles, and the seats your plan covers. Invite a teammate here.'));
   // sales item 83: ⌘K "deleted", "restore" or "trash" finds the one place deleted deals, contacts and to-dos wait
-  if (studioLevel && f.hasRelationship) settings.push(hid('deleted', 'Recently deleted', '/recently-deleted.html', 'Deals, contacts and to-dos deleted in the last 30 days, each with Restore (trash, undo).'));
+  if (studioLevel && f.hasRelationship) settings.push(hid('deleted', 'Recently deleted', '/recently-deleted.html', 'Deals, projects, contacts and to-dos deleted in the last 30 days, each with Restore (trash, undo).'));
   // builder item 800: the retainer clients' page is Monthly care (it was "This month")
   if (studioLevel && f.hasRelationship) settings.push(hid('care', 'Monthly care', '/care.html', 'Your monthly care clients: their website, what they asked for, and what you did this month (retainers).'));
   if (f.hasClientPortal && has(c, 'invite')) settings.push(hid('sharing', 'Sharing & access', '/sharing.html', 'Who can sign in — your team, what clients can see, reviewer links.'));

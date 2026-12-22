@@ -11,7 +11,7 @@
 // - The client's email records are saved when a domain is attached; if they vanish
 //   later (usually deleted while connecting the website), owner and studio are told at
 //   once, with the old values to put back.
-import { emailOperator } from './service_bridge.ts';
+import { emailOperator, shownProjects } from './service_bridge.ts';
 import { studioWantsEmail } from './site_notify.ts';
 import { clientReach, studioSiteFor } from './client_reach.ts';
 import { loadEmailBrand } from './email_brand.ts';
@@ -175,6 +175,8 @@ export async function oldHostTodo(siteId: string, domain: string, nowIso: string
     svc(`presence_service_links?customer_site_id=eq.${siteId}&status=eq.active&select=project_id,agency_site_id&order=created_at.desc&limit=1`).catch(() => null),
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => null),
   ]);
+  const on = String(rows(link)[0]?.project_id || '');
+  if (on && !(await shownProjects([on], rows(link)[0]?.agency_site_id, true).catch(() => [on])).length) return false;   // builder 954: that project was deleted, and its steps with it
   const host = String(rows(old)[0]?.host || rows(conn)[0]?.domain || '');
   const l = rows(link)[0];
   if (!host || !l?.project_id || !l?.agency_site_id) return false;

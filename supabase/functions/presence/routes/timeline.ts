@@ -13,7 +13,7 @@ import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
-import { linksForCustomer } from '../lib/service_bridge.ts';
+import { linksForCustomer, shownProjects } from '../lib/service_bridge.ts';
 import { buildWebsiteTimeline } from '../lib/website_timeline.ts';
 
 const PROVIDER_LABEL: Record<string, string> = Object.fromEntries(CONNECTED_PROVIDERS.map((p: any) => [p.key, p.name]));
@@ -63,7 +63,8 @@ export async function handleWebsiteTimeline(site: SiteRow, cors: Record<string, 
   let projectEvents: any[] = [];
   try {
     if (site.client_id && !websiteOnly) {
-      const links = await linksForCustomer(site.client_id);
+      const all = await linksForCustomer(site.client_id), shown = await shownProjects(all.map((l) => l.project_id), '');   // builder 954: never one hidden from them
+      const links = all.filter((l) => shown.includes(String(l.project_id)));
       if (links.length) {
         // group linked project ids by the agency site their data lives on
         const bySite = new Map<string, string[]>();

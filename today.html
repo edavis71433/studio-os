@@ -791,7 +791,8 @@ async function waitingCard(){
   let projects=null;
   try{projects=(await apiGet('/projects')).data;}catch(_){return;}
   if(!Array.isArray(projects))return;
-  const act=projects.filter(p=>p&&p.id&&p.status!=='complete'&&p.status!=='archived').slice(0,6);
+  // builder item 954: one hidden from the client waits on nobody, they can't see what it asks
+  const act=projects.filter(p=>p&&p.id&&p.client_visible!==false&&p.status!=='complete'&&p.status!=='archived').slice(0,6);
   if(!act.length)return;
   const rows=[];
   // Item 86: one read for every project's open approvals (/projects/progress). Until the

@@ -12,7 +12,7 @@ import { svc } from '../lib/db.ts';
 import { signDownload, createUpload, STUDIO_DOOR } from '../lib/media.ts';
 import { verifyStoredUpload, discardRejectedUpload } from '../lib/upload_check.ts';
 import { downloadName } from '../lib/client_files.ts';
-import { linksForCustomer, linkForCustomerProject, linkForCustomerVia, emailCustomerByClient, notifyStudioOfClientAction, healSupportOwners } from '../lib/service_bridge.ts';
+import { linksForCustomer, linkForCustomerProject, linkForCustomerVia, emailCustomerByClient, notifyStudioOfClientAction, healSupportOwners, shownProjects } from '../lib/service_bridge.ts';
 import { csatRatingsForProject } from '../lib/csat.ts';
 import { clientMayTick } from '../lib/project_checklist.ts';
 import { deriveTaskState, compareOrder, clampLimit, clampOffset, progressOf, reportSummary } from '../lib/service_delivery.ts';
@@ -605,7 +605,7 @@ export async function handleClientNotifications(req: Request, site: SiteRow, pri
   const links = await linksForCustomer(me);
   if (!links.length) return json({ data: [], unread_count: 0 }, 200, cors);
   const s = links[0].agency_site_id; // a customer's delivery lives on their converting agency's site
-  const ids = links.filter((l) => l.agency_site_id === s).map((l) => l.project_id);
+  const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954: no news of one hidden from them or deleted
   const limit = clampLimit(new URL(req.url).searchParams.get('limit'));
   const [evR, supR, seenR] = await Promise.all([
     ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,detail,project_id,created_at&order=created_at.desc&limit=${limit}`) : Promise.resolve({ json: [] }),
@@ -1094,6 +1094,9 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   }
   // group by customer — the newest link is the primary project; sum open support
   // across ALL their projects so the roster shows one honest "needs you" count.
+  // builder 954: a deleted project is nobody's: the newest one still there stands for them, and a customer
+  // with none left stays on the list with no project. When the read failed, the links are all there is to go by.
+  const there = (l: any) => !(projectsR as any).ok || !!projectById[String(l.project_id || '')];
   const byCustomer = new Map<string, any>();
   for (const l of links) {
     const cid = l.customer_client_id ? String(l.customer_client_id) : '';
@@ -1108,7 +1111,7 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
         business_name: clean(names.business_name, 200),
         person_name: clean(names.person_name, 200),
         email: clean(c.email, 200),
-        project_id: l.project_id || null,
+        project_id: there(l) ? l.project_id || null : null,
         project_name: proj ? clean(proj.name, 200) : '',
         status: proj ? proj.status : 'active',
         customer_site_id: l.customer_site_id || null,
@@ -1117,8 +1120,11 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
       });
     }
     const row = byCustomer.get(cid);
-    row.project_count += 1;
     row.open_support += supportByProject[String(l.project_id)] || 0;
+    if (!there(l)) continue;
+    row.project_count += 1;
+    const next = row.project_id ? null : projectById[String(l.project_id)];
+    if (next) Object.assign(row, { project_id: l.project_id, project_name: clean(next.name, 200), status: next.status });
   }
   for (const [cid, n] of Object.entries(supportByClient)) { const row = byCustomer.get(cid); if (row) row.open_support += n; }
   // sales item 262: a customer whose work with the studio is ending reads Leaving, then Past client

@@ -28,6 +28,7 @@ import { linksForCustomer, healUnstampedSupport } from '../lib/service_bridge.ts
 import { resolveSite } from '../lib/site.ts';
 import { resolveMemberSite } from '../lib/workspace.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { shownProjects } from '../lib/service_bridge.ts';   // builder 954: which projects are still there
 import { CONTACT_MORE_COLS, addressLine } from '../lib/contact_fields.ts';
 import { withSentEmails } from '../lib/record_files.ts';   // sales item 203
 import { cleanSearch, phoneDigits, phonePattern, phoneHas, snippet, arrangeResults, shortDate, invoiceNumberQuery, personFoundBy, LOGGED_WORD, type SearchResult } from '../lib/record_search.ts';
@@ -51,7 +52,7 @@ async function crmContext(site: SiteRow, studioSiteId: string): Promise<{ deal_i
     const dealId = (Array.isArray(dealR.json) ? dealR.json[0]?.id : null) || null;
     if (dealId) ctx.deal_id = dealId;
     const mine = links.find((l) => String(l.agency_site_id) === studioSiteId);
-    if (mine?.project_id) ctx.project_id = mine.project_id;
+    if (mine?.project_id && (await shownProjects([mine.project_id], studioSiteId, true)).length) ctx.project_id = mine.project_id;
   } catch { /* doorways are additive — never block the profile */ }
   return ctx;
 }
@@ -220,6 +221,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     can.deals ? loadStageLabels(S).catch(() => DEFAULT_STAGE_LABEL) : Promise.resolve(DEFAULT_STAGE_LABEL),
   ]);
   if (asked && failed === asked) return json({ error: 'read_failed', message: 'Search couldn’t load just now.' }, 502, cors);
+  // builder 954: a step or a message on a deleted project opens nothing, so it isn't found (a read that fails leaves them in)
+  const onProjects = [...projectTasks, ...projectMsgs].map((x: any) => x.project_id);
+  const stillHere = onProjects.length ? await shownProjects(onProjects, S, true).catch(() => null) : null;
+  if (stillHere) for (const list of [projectTasks, projectMsgs]) list.splice(0, list.length, ...list.filter((x: any) => stillHere.includes(String(x.project_id))));
   const results: SearchResult[] = [];
   const add = (r: SearchResult) => { results.push(r); };
   const dealHref = (id: unknown, tab = 'deal') => `/crm.html?deal=${id}&tab=${tab}`;
@@ -468,6 +473,8 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       }
       return null;
     };
+    // builder 954: every project of theirs, a deleted one too, so what was said on it stays on their record
+    const theirsP = clientId ? svc(`presence_projects?client_id=eq.${clientId}&site_id=eq.${AS}&select=id,deleted_at,client_visible&limit=200`).then((r) => (r.ok ? arr(r) : null)).catch(() => null) : Promise.resolve(null);
     const [links, dealRow, ident] = await Promise.all([
       clientId ? linksForCustomer(clientId).catch(() => [] as any[]) : Promise.resolve([] as any[]),   // additive
       readDeal(),
@@ -481,6 +488,11 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
     // target: adopt the first active bridge link's project as the top-level
     // projectId so reply_to resolves. A caller that DID pass ?project= is untouched.
     if (!projectId && projectIds.length) projectId = projectIds[0];
+    const theirs = (await theirsP) || [];
+    for (const p of theirs) if (!projectIds.includes(String(p.id))) projectIds.push(String(p.id));
+    // builder 954: …and an answer goes to a project they can open: this one, else their newest that is, else none
+    const away = (id: string) => theirs.some((p: any) => String(p.id) === id && (p.deleted_at || !p.client_visible));
+    if (away(projectId)) projectId = projectIds.find((id) => !away(id)) || '';
     let srcSub = '';
     if (dealRow) { if (!dealId) dealId = String(dealRow.id); srcSub = String(dealRow.source_submission_id || ''); }
 
@@ -782,6 +794,7 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       const lk = one(await svc(`presence_service_links?customer_client_id=eq.${clientId}&agency_site_id=eq.${AS}&status=eq.active&select=project_id,customer_site_id&order=created_at.desc&limit=1`).catch(() => ({ json: [] })));
       if (lk && lk.project_id && UUID_RE.test(String(lk.project_id))) { projectId = String(lk.project_id); if (!customerSiteId && lk.customer_site_id) customerSiteId = String(lk.customer_site_id); }
     }
+    const openP = projectId ? shownProjects([projectId], AS, true).catch(() => [projectId]) : Promise.resolve([] as string[]);   // builder 954
 
     // batch B (final pass, Nov 8): once the ids are known, the header, the
     // highlights and both related lists only need them — one round, side by
@@ -894,6 +907,7 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
     const [header, highlights, related_projects, related_deals, personId, onList] = await Promise.all([headerP, highlightsP, relatedProjectsP, relatedDealsP, personP, onListP]);
     const closedSite = onList === false && !!clientId;
     if (closedSite) customerSiteId = '';
+    if (projectId && !(await openP).length) projectId = '';   // builder 954: deleted, so their record opens without it
 
     const sections = { overview: !!customerSiteId, messages: !!(projectId || clientId), deal: !!dealId, delivery: !!projectId, details: !!contactId };
     const default_tab = projectId ? 'delivery' : (dealId ? 'deal' : (customerSiteId ? 'overview' : 'details'));

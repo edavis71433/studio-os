@@ -4,7 +4,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { isStudioSide, loadProject } from './projects.ts';
+import { isStudioSide, loadProject, hiddenFromClient } from './projects.ts';
 import { handleApprovalsCreate } from './project_delivery.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -45,6 +45,7 @@ export async function handleProjectAsks(req: Request, jwt: string, site: SiteRow
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   if (!isAskKind(b?.kind)) return json({ error: 'validation', message: 'Ask for one of these: a question, a file to look at, an OK on something, the website draft or the questionnaire.' }, 422, cors);
+  const hidden = hiddenFromClient(project, cors); if (hidden) return hidden;   // builder 954: they'd be asked for something they can't open
   const kind = b.kind as string;
   // the same request the old buttons made, through their own handlers: every rule, email and reminder stays
   const inner = (body: unknown) => new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

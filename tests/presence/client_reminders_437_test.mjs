@@ -177,6 +177,7 @@ const at = (daysAgo, h = 0) => new Date(Date.parse(NOW) - daysAgo * 86400000 - h
     const u = String(url);
     if (/api\.resend\.com/.test(u)) { sent.push(JSON.parse(String(init.body))); return jsonRes({ id: 'e' }); }
     if (/\/rest\/v1\/presence_service_links\?/.test(u)) return jsonRes([{ customer_client_id: '33333333-3333-4333-8333-333333333333', customer_site_id: null }]);
+    if (/\/rest\/v1\/presence_projects\?/.test(u)) return jsonRes([{ id: PROJ }]);   // builder 954: a link is always to a real project, shown to its client
     if (/\/rest\/v1\/clients\?/.test(u)) return jsonRes([{ email: 'owner@example.com' }]);
     if (/\/rest\/v1\/presence_identity\?/.test(u)) return jsonRes([{ business_name: 'Marlow & Co' }]);
     if (/\/rest\/v1\//.test(u)) return jsonRes([]);
