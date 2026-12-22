@@ -6,6 +6,8 @@
 // scheduled job here has two clients alike in everything but the Trash. The one in use is written to. The one in
 // the Trash isn't, and nothing of theirs is marked as sent, so once they're restored they get it. When the Trash
 // can't be read, nobody is written to and nothing is marked, and the next round does the work.
+// One is different on purpose: the note before a yearly retainer. Its card is charged in the Trash too, and nobody
+// is charged without a word before it.
 // The database, the email service, Stripe, the registry and DNS are stand-ins. Every name is made up.
 for (const [k, v] of Object.entries({ APPROVAL_SECRET: 'approval-secret-750', STRIPE_SECRET: 'sk_test_fake_750', FEED_TOKEN_SECRET: 'feed-secret-750' })) Deno.env.set(k, v);
 import { client, db, monthOf, out, quiet, settled, stored, STUDIO, STUDIO_CLIENT, tally, world } from './elsewhere_world.mjs';
@@ -41,7 +43,6 @@ const JOBS = [
   { name: 'the daily domain round', client: (n) => ({ domain: `${n}.example` }), due: (c) => out.registry.set(c.site().custom_domain, { ends: ahead(6.5), registrar: 'Old Names Inc' }), run: () => L.runDomainWatch(), marked: (c) => !!c.site().domain_checked_at },
   { name: 'an enquiry waiting a day', due: (c) => enquiry(c, 2), run: () => L.runLeadFollowups() },
   { name: 'follow-ups to the client’s own enquiries', due: (c) => { settings(c.ws, { enquiry_followups: true }); enquiry(c, 4); }, run: () => L.runEnquiryFollowups(), to: asker },
-  { name: 'the note before a yearly retainer', due: (c) => deal(c, { retainer: { status: 'active', interval: 'year', amount_cents: 120000, current_period_end: ahead(5), stripe_subscription_id: 'sub_y', stripe_customer_id: 'cus_y' } }), run: () => L.runRetainerRenewalNotes(), studio: true },
   { name: 'nudges about the client’s own deals', due: (c) => { settings(c.ws, { deal_nudges: true, deal_nudge_days: 3 }); add('presence_deals', { id: uid(), site_id: c.ws, title: 'Quiet deal', stage: 'proposal', contact_id: null, converted_client_id: null, deleted_at: null, created_at: ago(20), updated_at: ago(6), last_contacted_at: null, next_step_at: null, assigned_to: null }); }, run: () => L.runDealFollowups() },
   { name: 'the client’s own to-dos due', due: (c) => add('presence_deal_tasks', { id: uid(), site_id: c.ws, deal_id: null, contact_id: null, client_id: null, title: 'Order cups', due_date: day(0), status: 'open', assigned_to: null, deleted_at: null, created_at: ago(3) }), run: () => L.runDealTaskReminders() },
   { name: 'a support request waiting', due: (c) => add('presence_support_requests', { id: uid(), site_id: c.ws, subject: 'A question', status: 'open', priority: 'normal', updated_at: ago(5), created_at: ago(6), assigned_to: null, deleted_at: null }), run: () => L.runSupportAging() },
@@ -97,6 +98,43 @@ for (const job of JOBS) {
   const lines = studioLines();
   await run();
   ok(`${job.name}: the Trash can’t be read: nobody is written to and nothing is marked`, !out.mails.length && !both.some((c) => heard(c) || marked(c)) && studioLines() === lines, JSON.stringify({ mails: out.mails.map((m) => [m.to, m.subject]), notices: T().presence_plan_notices.map((n) => [n.kind, n.period]) }));
+}
+
+// ═══ a yearly retainer: the card is charged in the Trash too, so the word before it goes ═══
+{
+  world(NOW);
+  const two = ['In Use Bakery', 'Trashed Bakery'].map((name) => client({ name, trashed: name === 'Trashed Bakery' }));
+  for (const c of two) deal(c, { retainer: { status: 'active', interval: 'year', amount_cents: 120000, current_period_end: ahead(5), stripe_subscription_id: 'sub_y', stripe_customer_id: 'cus_y' } });
+  const to = (c) => out.mails.filter((m) => m.to.includes(c.email)), lines = () => T().presence_plan_notices.filter((n) => n.client_id === STUDIO_CLIENT && /^retainer:.*:renew:/.test(n.period));
+  for (let i = 0; i < 2; i++) { await quiet(() => L.runRetainerRenewalNotes()); await settled(); }
+  for (const c of two) ok(`the note before a yearly retainer: ${c.name} gets it once, with the day and the amount`, to(c).length === 1 && /renews on December 10, 2026/.test(to(c)[0].subject) && /\$1,200\.00/.test(to(c)[0].html), JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+  ok('…and the studio has its line for each of the two', lines().length === 2, JSON.stringify(lines().map((n) => n.headline)));
+}
+
+// ═══ their next piece of work, not won yet: the deal isn't tied to the customer, its person is ═══
+{
+  world(NOW);
+  settings(STUDIO, { quote_expiry_reminders: true, invoice_reminders: true, invoice_remind_after_days: 2, deal_nudges: true, deal_nudge_days: 3 });
+  const two = ['In Use Bakery', 'Trashed Bakery'].map((name) => client({ name, trashed: name === 'Trashed Bakery' }));
+  for (const c of two) {
+    const d = deal(c, { stage: 'proposal', converted_client_id: null, updated_at: ago(6), last_contacted_at: null, next_step_at: null, assigned_to: null });
+    c.deal = d;
+    T().presence_contacts.find((p) => p.id === d.contact_id).client_id = c.cid;
+    add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: d.id, title: 'Photo agreement', status: 'sent', sent_at: ago(5), terms_snapshot: {}, deleted_at: null, created_at: ago(5), updated_at: ago(5) });
+    add('presence_estimates', { id: uid(), site_id: STUDIO, deal_id: d.id, title: 'Spring photos', status: 'sent', sent_at: ago(1), expires_at: ahead(5), line_items: [], deleted_at: null, created_at: ago(1), updated_at: ago(1) });
+    invoice(c, d);
+  }
+  const [used, gone] = two, to = (c) => out.mails.filter((m) => m.to.includes(c.email)).length;
+  const round = async () => { for (const run of [L.runSalesDocReminders, L.runQuoteExpiryReminders, L.runInvoiceReminders]) await quiet(() => run()); await settled(); };
+  await round();
+  ok('an open deal: a client in use hears of the agreement, the estimate and the invoice', to(used) === 3, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+  ok('an open deal: a client in the Trash hears of none of them', to(gone) === 0, JSON.stringify(out.mails.filter((m) => m.to.includes(gone.email)).map((m) => m.subject)));
+  await quiet(() => L.runDealFollowups()); await settled();
+  const nudged = (c) => T().presence_plan_notices.some((n) => n.client_id === STUDIO_CLIENT && n.period.includes(c.deal.id));
+  ok('…and the studio is still reminded of its own open deals, theirs too', nudged(used) && nudged(gone), JSON.stringify(T().presence_plan_notices.filter((n) => n.client_id === STUDIO_CLIENT).map((n) => [n.kind, n.period])));
+  inTrash(gone, false);
+  await round();
+  ok('an open deal: restored, they hear of all three', to(gone) === 3 && to(used) === 3, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
 }
 
 // ═══ what the studio reads for a payment plan's part that waits ═══

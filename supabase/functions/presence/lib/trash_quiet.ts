@@ -29,7 +29,9 @@ export async function theTrash(): Promise<Trash | null> {
     const inUse = new Set((await rowsOf('presence_sites', 'client_id', theirs, 'id,client_id')).filter((r) => !sites.has(String(r.id))).map((r) => String(r.client_id)));
     const gone = theirs.filter((c) => !inUse.has(c));
     out.clients = new Set(gone);
-    out.deals = new Set(ids((await rowsOf('presence_deals', 'converted_client_id', gone, 'id')).map((r) => r.id)));
+    // their deals: the ones that made them a customer, and those not won yet, which only their person ties to them
+    const people = ids((await rowsOf('presence_contacts', 'client_id', gone, 'id')).map((r) => r.id));
+    out.deals = new Set(ids([...await rowsOf('presence_deals', 'converted_client_id', gone, 'id'), ...await rowsOf('presence_deals', 'contact_id', people, 'id')].map((r) => r.id)));
     out.projects = new Set(ids((await rowsOf('presence_service_links', 'customer_client_id', gone, 'id,project_id')).map((r) => r.project_id)));
     return out;
   } catch { return null; }

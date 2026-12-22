@@ -1300,7 +1300,7 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
   let noted = 0;
   for (const d of due) {
     if (noted >= limit) break;
-    if (trash.sites.has(String(d.site_id)) || trash.deals.has(String(d.id))) continue;   // builder item 750
+    if (trash.sites.has(String(d.site_id))) continue;   // builder item 750. A client in the Trash does get it: their card is charged there too, and nobody is charged without a word before it
     const siteQ = await svc(`presence_sites?id=eq.${d.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;

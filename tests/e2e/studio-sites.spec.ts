@@ -602,7 +602,7 @@ test.describe('Sites: the trash (item 154)', () => {
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('h3')).toHaveText('Move Bistro Nine to the trash?');
     await expect(dlg.locator('li')).toHaveCount(7);   // builder item 534: the plan pauses, and the calmer way for a client who leaves; 750: no reports or reminders
-    await expect(dlg).toContainText('No reports or reminders are emailed to them while it’s in the Trash.');
+    await expect(dlg).toContainText('No reports or reminders are emailed to them while it’s in the Trash. A yearly retainer is still charged, and the note before it still goes.');
     await expect(dlg).toContainText('Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.');
     await expect(dlg).toContainText('It goes offline now: visitors see a short “temporarily offline” page.');
     await expect(dlg).toContainText('For 90 days you can restore it from the Trash at the foot of this page.');
