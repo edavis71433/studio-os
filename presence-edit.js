@@ -1398,7 +1398,7 @@ const SECTION_ALIAS = {
 const SECTION_FINDS = {
   accordion: "faq faqs questions answers", tabs: "faq questions", toc: "jump links",
   reviews_wall: "testimonial testimonials reviews what customers say", reviews: "testimonial testimonials stars",
-  partners: "clients brands", video: "embed film", cta: "contact call hero", tool: "embed widget iframe calendly opentable google maps vagaro square booksy glossgenius resy tock mindbody timetable donate donation listings", spotlight: "hero welcome", title: "headline",
+  partners: "clients brands", video: "embed film", cta: "contact call hero", tool: "booking embed widget iframe calendly opentable google maps vagaro square booksy glossgenius resy tock mindbody timetable donate donation listings", spotlight: "hero welcome", title: "headline",
   image_text: "about story", image: "picture", gallery: "pictures portfolio",
   newsletter: "form subscribe mailing list", booking: "form reservations reserve contact", appointment: "contact reservations reserve",
   map: "contact address directions location find us", social: "contact instagram facebook follow",
@@ -3549,14 +3549,18 @@ function toolNo(raw, tools, studio) {   // why what was pasted can't go here, an
 }
 // A whole link or a company's code, pasted: it takes the place of what was in the box, read down to its address (the
 // text as it was copied, before the box runs its lines together). A piece of a link goes in at the caret, as anywhere.
-function pasteWhole(box) {
+function pasteWhole(box, tidy) {
+  let took = false;
+  const said = () => box.dispatchEvent(new Event("change", { bubbles: true }));
   box.addEventListener("paste", (e) => {
-    const t = (e.clipboardData && e.clipboardData.getData("text")) || "", at = pastedLink(t), put = webLink(at) ? at : t.trim();
+    const t = (e.clipboardData && e.clipboardData.getData("text")) || "", at = pastedLink(t), put = webLink(at) ? (tidy && tidy(at)) || at : t.trim();
     if (box.readOnly || (!PASTED_CODE.test(t) && !webLink(at))) return;   // read-only: a section the studio locked
-    e.preventDefault(); box.select();
-    if (!document.execCommand("insertText", false, put)) box.value = put;   // typed in, so Undo in the box brings back what was there
-    box.dispatchEvent(new Event("change", { bubbles: true }));
+    e.preventDefault(); box.select(); took = true;
+    if (!document.execCommand("insertText", false, put)) box.value = put;   // typed in, so Undo in the box (⌘Z) brings back what was there
+    said();
   });
+  // …and what it brings back is kept at once, as the paste was: after the card, which takes it for typing and would wait for the box to be left
+  box.addEventListener("input", (e) => { if (took && /^history/.test(e.inputType || "")) setTimeout(() => { if (box.isConnected) said(); }); });
 }
 // The line under a link box: read out when it changes, and brought into view, since on a phone it can sit below the panel's edge
 function saysUnder(box) {
@@ -3573,7 +3577,7 @@ function videoLinkBox(box, commit) {
   let good = box.value;
   const link = () => linkKept(box.value, good), says = saysUnder(box), tell = (changed) => { const no = !!box.value.trim() && !webLink(pastedLink(box.value)); says(videoNo(box.value) + (no && good ? " Nothing was changed." : ""), no, changed); };
   pasteWhole(box); tell();
-  box.addEventListener("change", () => { commit(); if (LIVE_PROBE) return; good = link(); if (webLink(pastedLink(box.value))) box.value = good; tell(true); });
+  box.addEventListener("change", () => { commit(); if (LIVE_PROBE) return; good = link(); if (webLink(pastedLink(box.value)) && box.value !== good) box.value = good; tell(true); });
   return link;
 }
 // The picture over a video: one the owner chose, or with none the video's own, which the save copies into Files (the
@@ -3627,15 +3631,15 @@ function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
   // left empty, the heading and the button say what the page says: shown in the boxes in gray
   const words = (t) => { const w = t ? TOOL_WORDS[t.name] : null; ti.placeholder = w ? w[0] : "Section heading (optional)"; btn.placeholder = w ? w[1] : "“Open” and the tool’s name"; };
   words(was); says(was ? toolYes(was) : "");
-  pasteWhole(link);
+  pasteWhole(link, (at) => (toolLink(at) || {}).url);
   link.addEventListener("change", () => {
     const v = link.value.trim(), t = toolLink(v);
-    if (t) { link.value = t.url; commit({ name: (tools.find((x) => x.url === t.url) || {}).name || "", url: t.url }); if (pick) pick.value = ""; words(said()); }   // the very link the studio named keeps the studio's name for it
+    if (t) { if (link.value !== t.url) link.value = t.url; commit({ name: (tools.find((x) => x.url === t.url) || {}).name || "", url: t.url }); if (pick) pick.value = ""; words(said()); }   // the very link the studio named keeps the studio's name for it
     else if (!v && said()) { commit({ name: "", url: "" }); words(null); }
     says(t ? toolYes(t) : v ? toolNo(v, tools, S.isStudio) + ((BLOCKS_WORK[idx] || {}).url ? " Nothing was changed." : "") : "", !t && !!v, true);
   });
   pillRow(sub, "Height once open", [["Short", "s"], ["Medium", ""], ["Tall", "l"]], (o) => String((BLOCKS_WORK[idx] || {}).height || "") === o[1], (o) => { commit({ height: o[1] || undefined }); renderBlocksCard(); });
-  sub.appendChild(el("div", "hint", "Visitors see a button first. Nothing from the tool loads until they press it, and your privacy page names it."));
+  sub.appendChild(el("div", "hint", "Visitors see a button first. Nothing from the tool loads until they press it, and your privacy page names it. In Preview, the button opens it in a new tab."));
   if (!S.isStudio) return;
   // the studio's list: name a tool for this site, or take one away
   const box = el("div", "tool-studio f554-box");

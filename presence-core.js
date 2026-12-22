@@ -11641,7 +11641,7 @@ const BLOCK_DEFS = [
   // FD-T17 media blocks — pick from your photo library (one media pipeline).
   { type: "gallery", name: "Photo gallery", mediaKind: "gallery", hint: "A grid of photos from your library." },
   { type: "before_after", name: "Before & after", mediaKind: "ba", hint: "Pairs of photos that show your work." },
-  { type: "video", name: "Video", mediaKind: "video", hint: "A YouTube or Vimeo video plays right on your page when a visitor presses it. Nothing from either loads before that. With no cover of your own, the video’s own picture is used." },
+  { type: "video", name: "Video", mediaKind: "video", hint: "A YouTube or Vimeo video plays right on your page when a visitor presses it. Nothing from either loads before that. With no cover of your own, the video’s own picture is used. In Preview, it opens in a new tab." },
   { type: "partners", name: "Trusted by (logo strip)", mediaKind: "gallery", hint: "Logos of brands you work with — instant credibility. Pick them from your files." },
   { type: "reviews", name: "Review rating badge", reviewsSimple: true, hint: "" },
   { type: "reviews_wall", name: "Reviews wall", reviewsWallSimple: true, hint: "Show the real reviews customers leave on your site, with their stars. Collect and approve them in the Reviews tab." },
