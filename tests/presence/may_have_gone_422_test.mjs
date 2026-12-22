@@ -36,7 +36,7 @@ globalThis.fetch = async (url, init = {}) => {
 let restore = pinClock('2026-12-19T03:30:00Z');   // 7:30 PM there, so the evening run (clock.mjs) moves none of the hours below
 const at = (iso) => { restore(); restore = pinClock(iso); };
 const P = '../../supabase/functions/presence';
-const [LC, IC, DL, CM, DA] = await Promise.all(['commerce/lifecycle.ts', 'routes/invoice_changes.ts', 'routes/documents_list.ts', 'routes/commercial.ts', 'crm/deal_activity.ts'].map((f) => import(`${P}/${f}`)));
+const [LC, IC, DL, CM, DA, NY] = await Promise.all(['commerce/lifecycle.ts', 'routes/invoice_changes.ts', 'routes/documents_list.ts', 'routes/commercial.ts', 'crm/deal_activity.ts', 'agency/needs_you.ts'].map((f) => import(`${P}/${f}`)));
 
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const SITE = uuid('a'), CLIENT = uuid('b'), DEAL = uuid('c'), CONTACT = uuid('d'), INV = uuid('e'), DOC = uuid('1'), LEAD = uuid('2');
@@ -53,7 +53,7 @@ const seed = (iso = '2026-12-18T17:00:00Z') => { at(iso); mode = {}; got = []; k
 const T = (t) => db.tables[t] || [], ask = (path, body = {}) => new Request(`https://fn.test${path}`, { method: 'POST', body: JSON.stringify(body) });
 const says = async (p) => { const r = await quiet(() => p); return { status: r.status, ...(await r.json()) }; };
 // the pretend database dates a new line by a clock of its own, in November: it gets the moment it was written
-const stamp = () => { for (const n of T('presence_plan_notices')) if (Date.parse(n.created_at) < Date.parse('2026-11-30')) n.created_at = new Date().toISOString(); };
+const stamp = () => { for (const n of [...T('presence_plan_notices'), ...T('presence_deal_events')]) if (Date.parse(n.created_at) < Date.parse('2026-11-30')) n.created_at = new Date().toISOString(); };
 const invoice = async () => { const r = await says(IC.handleInvoiceRemindNow(ask(`/sales/invoices/${INV}/remind`), site, owner, INV, {})); stamp(); return r; };
 const agreement = () => says(DL.handleDocumentRemind(ask('/sales/documents/remind', { kind: 'contract', id: DOC }), site, owner, {}));
 const reply = (body = 'Yes, we do. When can we talk?') => says(CM.handleFormReply(ask(`/forms/inbox/${LEAD}/reply`, { body }), 'jwt', site, owner, LEAD, {}));
@@ -68,7 +68,7 @@ try {
   for (const [what, m] of [...LOST, ...NEVER]) {
     seed(); mode = m; const first = await invoice(); mode = {}; const line = history().join(), then = await invoice();
     ok(`invoice, ${what}: it says it may have gone, and so does the deal’s history`, honest(first) && /may have gone/.test(line), [first, line, notices()]);
-    ok('…pressed again: one email in all, and now it says it went', got.length === 1 && then.status === 200 && then.data?.sent === true && !notices().join().includes('May have gone'), [then, got.length, notices()]);
+    ok('…pressed again: one email in all, and now it says it went, once, in the history too', got.length === 1 && then.status === 200 && then.data?.sent === true && !notices().join().includes('May have gone') && history().join('|') === 'Reminder sent by hand — $1,200', [then, got.length, notices(), history()]);
     const third = await invoice(); await sweep();
     ok('…a third press and the hourly job send nothing more that day', got.length === 1 && third.error === 'already_today', [third, got.length]);
   }
@@ -76,7 +76,21 @@ try {
   ok('invoice, no answer twice: one email, and one line in the history', got.length === 1 && history().length === 1, [got.length, history()]);
   await sweep();
   ok('…and the hourly job leaves it alone', got.length === 1, notices());
-  seed(); mode = { status: 422, took: false }; let r = await invoice(); mode = {};
+  seed(); mode = { silent: true }; await invoice(); mode = {};
+  const both = await Promise.all([invoice(), invoice()]);
+  ok('…and pressed twice at the same moment after that: one email, one line in the history', got.length === 1 && both.every((x) => x.status === 200) && history().join('|') === 'Reminder sent by hand — $1,200', [both, got.length, history()]);
+  seed(); mode = { silent: true }; await invoice(); mode = { status: 429, took: false }; let r = await invoice(); mode = {};
+  ok('…a second press the service turns away for now still says that the first may have gone', honest(r) && /May have gone/.test(notices().join()) && history().length === 1 && (await invoice()).status === 200 && got.length === 1, [r, notices(), history()]);
+  // a press that stopped in the middle: its line is there, and nobody wrote down what became of it
+  const stopped = (ago) => { seed(); T('presence_plan_notices').push({ id: uuid('9'), site_id: SITE, client_id: CLIENT, kind: 'deal_followup', period: `invremind:${INV}:due`, status: 'dismissed', headline: 'Reminder sent — Website build', body: LC.BY_HAND_GOING, created_at: new Date(Date.now() - ago).toISOString(), updated_at: new Date(Date.now() - ago).toISOString() }); };
+  stopped(5 * 60_000); r = await invoice();
+  ok('a press that stopped in the middle can be pressed again, and goes under the same key', r.status === 200 && got.length === 1 && got[0].key === LC.reminderKey(`invremind:${INV}:due`, 'jordan@client.example') && history().length === 1, [r, got.map((g) => g.key), history()]);
+  stopped(10_000); r = await invoice();
+  ok('…but one still at work isn’t doubled, and nothing says it went', !got.length && r.error === 'already_today' && /may already have gone/.test(r.message), [r, got.length]);
+  seed(); T('presence_plan_notices').push({ id: uuid('9'), site_id: SITE, client_id: CLIENT, kind: 'deal_followup', period: `invremind:${INV}:now:2026-12-18`, status: 'dismissed', headline: 'Reminder sent', body: 'May have gone from Drafts for your OK, press 1.', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+  r = await invoice();
+  ok('one from Drafts for your OK that may have gone is left alone: it went under another key', !got.length && r.error === 'already_today' && /may already have gone/.test(r.message), [r, got.length]);
+  seed(); mode = { status: 422, took: false }; r = await invoice(); mode = {};
   ok('invoice, refused by the service: it didn’t go, nothing is kept, and it can be pressed again', r.error === 'send_failed' && !notices().length && !history().length && (await invoice()).status === 200 && got.length === 1, [r, notices()]);
   seed(); mode = { status: 422, took: false }; await invoice(); T('presence_contacts')[0].email = 'jordan.ellis@client.example'; mode = {}; r = await invoice();
   ok('…also to an address put right in between', r.status === 200 && got.length === 1 && JSON.stringify(got[0].to).includes('jordan.ellis@'), [r, got]);
@@ -90,6 +104,15 @@ try {
   }
   seed('2026-12-18T17:20:00Z'); mode = { silent: true }; await sweep(); mode = {}; r = await invoice();
   ok('…and Remind now in between makes no second one', got.length === 1 && r.status === 200, [r, got.length]);
+
+  // ═══ Home ═══
+  const home = (...lines) => NY.buildNeedsYou({ clients: [], invoices: [{ id: INV, amount_cents: 120000, due_date: '2026-12-18', status: 'open', deal_id: DEAL, deal: 'Maple & Rye' }], reminders: lines.map(([slot, body]) => ({ period: `invremind:${INV}${slot}`, body, at: '2026-12-18T17:00:00Z' })), today: '2026-12-18' }).find((x) => x.kind === 'money');
+  let row = home([':due', 'Automatic reminder sent (on the due date).']);
+  ok('Home says that a reminder went out today when one did', /^Reminder went out today/.test(row.when) && row.verb === 'Customer details', row);
+  for (const body of [LC.BY_HAND_UNSURE, LC.BY_HAND_GOING, 'May have gone from Drafts for your OK, press 1.']) { row = home([':due', body]); ok('…only that it may have gone when nobody can say, and Resend stays', /^A reminder may have gone today/.test(row.when) && row.verb === 'Resend', row); }
+  for (const [slot, body] of [[':due:failed', 'Our reminder email to the client didn’t go out.'], [':latefee', 'A late fee was added.'], [':draft:2026-12-18', 'Send it?'], [':after', 'There’s no client email on this deal, so no automatic nudge went out.']]) { row = home([slot, body]); ok(`…and nothing of the kind for ${slot}`, !/eminder/.test(row.when) && row.verb === 'Resend', row); }
+  row = home([':due', 'Automatic reminder sent (on the due date).'], [':now:2026-12-18', LC.BY_HAND_UNSURE]);
+  ok('…and one that surely went is said as such, whatever became of another', /^Reminder went out today/.test(row.when), row);
 
   // ═══ Remind on Documents ═══
   for (const [what, m] of LOST) {

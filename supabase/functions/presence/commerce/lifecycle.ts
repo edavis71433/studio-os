@@ -43,12 +43,12 @@ import { clearFoundPlans } from '../platform/plan_found.ts';
 import { leadFollowupDue, leadFollowupCopy, renewalReminderWindow, renewalNoticePeriod, renewalReminderCopy } from '../lib/commercial.ts';
 import { supportAgingDue, supportAgingPeriod, SUPPORT_AGING_DAYS } from '../lib/intake.ts';
 import { planWords } from './catalog.ts';   // builder item 426: plans in the words Sites uses
-import { sendEmail } from './account.ts';
+import { sendEmail, type SendResult } from './account.ts';
 import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
 import { studioZone, studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
 import { dayIn } from '../lib/day_in.ts';   // builder item 735
-import { cameOf, tag, MAYBE } from '../lib/reminder_once.ts';   // sales item 422
+import { cameOf, tag, MAYBE, NOBODY_TO_EMAIL, reminderLine } from '../lib/reminder_once.ts';   // sales item 422
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -1087,6 +1087,12 @@ export function legToSend(slot: InvoiceReminderSlot, afterAt: string | null, now
 /** An invoice reminder's own key at the email service: its line in the ledger, and whom it goes to (sales item 422). The job and
  *  Remind now take the same line, so whichever tries again, the same reminder never goes twice. Pure. */
 export const reminderKey = (period: string, email: string): string => `${period.replace(/:/g, '-')}-${tag(email)}`;
+/** Sales item 422: what the line of a reminder by hand says before the email service has taken the email, and when it gave no clear
+ *  answer. The press writes the first one before it sends, so one that stopped in the middle is seen for what it is. */
+export const BY_HAND_GOING = `${MAYBE}: you sent this reminder by hand, and no answer about it has come back yet.`;
+export const BY_HAND_UNSURE = `${MAYBE}: you sent this reminder by hand, and the email service gave no clear answer. Press Remind now again to make sure.`;
+/** A press still at work is never this old: the email service has ten seconds to answer. */
+const BY_HAND_STOPPED_MS = 2 * 60_000;
 /** The line of a reminder by hand on a day with no automatic one. */
 export const handReminderPeriod = (invoiceId: string, ymd: string): string => `invremind:${invoiceId}:now:${ymd}`;
 /** Which of today's automatic reminders hasn't gone yet, by the invoice's lines in the ledger (`doneAt`: each one's key, and when
@@ -1098,20 +1104,23 @@ export function legLeft(id: string, slot: InvoiceReminderSlot | null, doneAt: Ma
 /** Sales item 425: Remind now at 8:50 and the hourly job at 9:20 both wrote to the client, in the same words. A reminder by hand
  *  stands for the automatic one of that day: it takes that one's own line in the ledger (`leg`), so only one of the two can go, also
  *  in the same second. On a day without one, or with the reminders off, it takes the day's line, which the job looks for too.
- *  `went`: one reached them today, on the studio's own day. `open`: today's line by hand that may or may not have gone (422). `nobody`: the overdue one found no email to go to. A read that fails
- *  throws, so nothing is sent on a guess. */
-export async function reminderByHand(inv: { id: string; site_id: string; deal_id: string | null; purpose?: unknown; due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; stripe_url?: unknown }, clientId: string, nowMs = Date.now()): Promise<{ today: string; leg: InvoiceReminderSlot | null; period: string; went: boolean; open: string | null; nobody: boolean; auto: AutomationSettings }> {
+ *  `went`: one reached them today, on the studio's own day; `maybe`: nobody can say whether it did (sales item 422). `open`: that
+ *  one was by hand, so pressing again tries the same email under its own key (`unsaid`: the
+ *  press stopped before it could say so in the deal's history). `nobody`: the overdue one found no email to go to. A
+ *  read that fails throws, so nothing is sent on a guess. */
+export async function reminderByHand(inv: { id: string; site_id: string; deal_id: string | null; purpose?: unknown; due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; stripe_url?: unknown }, clientId: string, nowMs = Date.now()): Promise<{ today: string; leg: InvoiceReminderSlot | null; period: string; went: boolean; maybe: boolean; open: { period: string; at: string; unsaid: boolean } | null; nobody: boolean; auto: AutomationSettings }> {
   const [tz, auto, told] = await Promise.all([studioZone(inv.site_id), automationSettingsFor(inv.site_id),
     svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=like.${encodeURIComponent(`invremind:${inv.id}*`)}&select=period,body,created_at&order=created_at.desc&limit=1000`)]);
   if (auto === AUTOMATION_DEFAULTS) throw new Error('reminder by hand: the settings read failed');
   const lines = mustRows<{ period: string; body?: string; created_at: string }>(told, 'their reminders'), doneAt = new Map(lines.map((r) => [r.period, r.created_at]));
-  const today = localClock(tz, nowMs).ymd, row = { ...inv }, one = new RegExp(`^invremind:${inv.id}(?::(?:before|due|after|again|now:.*))?$`), nobody = (r: { body?: string }) => String(r.body || '').startsWith(NOBODY_TO_EMAIL);
+  const today = localClock(tz, nowMs).ymd, row = { ...inv };
   // a deposit waits for its agreement, and its days count from the signing (sales item 417), as in the job
   const counts = auto.invoice_reminders && (row.purpose !== 'deposit' || await (await import('../lib/deposit_agreement.ts')).signedFirst([row])(row, auto, today, tz));
   const leg = counts ? legLeft(inv.id, invoiceReminderSlot(row, today, auto.invoice_remind_after_days, auto.invoice_overdue_repeat, tz), doneAt, nowMs) : null;
-  const open = lines.find((r) => one.test(r.period) && String(r.body || '').startsWith(MAYBE) && dayIn(r.created_at, tz) === today)?.period || null;
-  return { today, leg, open, auto, period: leg ? invoiceReminderPeriod(inv.id, leg) : handReminderPeriod(inv.id, today),
-    went: lines.some((r) => one.test(r.period) && !nobody(r) && dayIn(r.created_at, tz) === today), nobody: lines.some(nobody) };
+  const todays = lines.flatMap((r) => { const said = reminderLine(r.period, r.body); return said && dayIn(r.created_at, tz) === today ? [{ ...r, ...said }] : []; });
+  const open = todays.find((r) => r.body === BY_HAND_UNSURE || (r.body === BY_HAND_GOING && nowMs - Date.parse(r.created_at) > BY_HAND_STOPPED_MS));
+  return { today, leg, open: open ? { period: open.period, at: open.created_at, unsaid: open.body === BY_HAND_GOING } : null, auto, period: leg ? invoiceReminderPeriod(inv.id, leg) : handReminderPeriod(inv.id, today),
+    went: todays.length > 0, maybe: todays.length > 0 && todays.every((r) => r.maybe), nobody: lines.some((r) => String(r.body || '').startsWith(NOBODY_TO_EMAIL)) };
 }
 /** Sales item 92: under a reminder's button, the way to answer it. Reminders used to offer
  *  only "Pay"; someone who paid another way, or has a question, can reply (it lands in the
@@ -1151,7 +1160,6 @@ function invoiceReminderBase(slot: InvoiceReminderSlot, what: 'deposit' | 'invoi
   if (slot === 'again') return { subject: `Still open — ${name} (${amount})`, line: `A second reminder, a week after the last: the ${what} for <strong>${amount}</strong> is still open. If something is holding it up, just reply and we’ll sort it out together.` };
   return { subject: `A gentle reminder — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> is still open. The same secure link works whenever you're ready — nothing expires.` };
 }
-const NOBODY_TO_EMAIL = 'There’s no client email on this deal';
 /** What it reads there when that reminder went by hand, in place of the automatic one (sales item 425). Pure. */
 export const byHandOperatorBody = (again: boolean): string => `You sent this reminder by hand, in place of the automatic one. ${again ? 'One more goes in a week if it stays unpaid' : 'No more go by themselves'}. If it stays quiet, a personal note usually lands best.`;
 /** What the studio reads on the after-leg. An invoice with a due date gets three

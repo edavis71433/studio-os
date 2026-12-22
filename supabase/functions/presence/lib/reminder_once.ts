@@ -94,6 +94,14 @@ export function whatCame(r: SendResult): NonNullable<Once['came']> {
 export const cameOf = (ok: boolean, r: SendResult): NonNullable<Once['came']> => (ok ? 'sent' : whatCame(r));
 /** How a kept line begins while its email may have gone and nobody knows (Drafts for your OK reads the same words). */
 export const MAYBE = 'May have gone';
+/** How the line of a reminder begins that found nobody to email. */
+export const NOBODY_TO_EMAIL = 'There’s no client email on this deal';
+/** What one of an invoice's lines in the ledger says of a reminder: one went, or may have. Null for every other line (it didn't
+ *  send, a late fee, "Send it?"), and when there was nobody to email. Pure. */
+export function reminderLine(period: unknown, body: unknown): { id: string; maybe: boolean } | null {
+  const id = /^invremind:([^:]+)(?::(?:before|due|after|again|now:.*))?$/.exec(String(period || ''))?.[1], b = String(body || '');
+  return id && !b.startsWith(NOBODY_TO_EMAIL) ? { id, maybe: b.startsWith(MAYBE) } : null;
+}
 
 /** An email that goes one time only (sales item 423, lib/email_outbox.ts): did another run, or another press, write it so
  *  lately that it is still at it? Then that one writes down that it went. Pure but for the clock. */
