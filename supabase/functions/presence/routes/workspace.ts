@@ -474,8 +474,8 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   if (step) return `/pipeline.html?deal=${step[1]}`;
   // item 47: an approved or passed-on estimate, a recurring invoice's heads-up or
   // its pause — each period starts <what>:<deal id>, so it opens that deal's Billing
-  const billing = /^(estimate|estdeclined|recurnext|recurpause):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
-  if (billing && ((n.kind === 'deal_signed' && billing[1] === 'estimate') || (n.kind === 'deal_followup' && (billing[1] === 'estdeclined' || billing[1] === 'recurpause')) || (n.kind === 'invoice_upcoming' && billing[1] === 'recurnext'))) {
+  const billing = /^(estimate|estdeclined|recurnext|recurpause|recurlink|recuremail):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
+  if (billing && ((n.kind === 'deal_signed' && billing[1] === 'estimate') || (n.kind === 'deal_followup' && /^(estdeclined|recurpause|recurlink|recuremail)$/i.test(billing[1])) || (n.kind === 'invoice_upcoming' && billing[1] === 'recurnext'))) {
     return `/pipeline.html?deal=${billing[2]}&dtab=billing`;
   }
   // sales item 128: a retainer's lines (approved, payment didn't go through, ended,

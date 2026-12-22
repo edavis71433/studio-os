@@ -131,6 +131,7 @@ const TERMINAL_OK = [
   { kind: 'deal_followup', marker: 'extrawork:', why: 'extrawork:<approval> — a change request beyond the included rounds is answered once; a new request mints a new id' },
   { kind: 'deal_followup', marker: 'extradone:', why: 'extradone:<estimate> — an Extra work estimate is approved once; its to-do and draft invoice are made once' },
   { kind: 'deal_followup', marker: 'estdeclined:', why: 'estdeclined:<deal>:<estimate> — an estimate gets one answer; a fresh estimate mints a new id' },
+  { kind: 'deal_followup', marker: 'linkPeriod(', why: 'recurlink:<deal>:<schedule>:<date> — one row per send date whose payment link could not be made; the invoice going out, or that date being skipped, changed, paused or stopped, removes it' },
   { kind: 'deal_followup', marker: 'pausePeriod(', why: 'recurpause:<deal>:<schedule>:<date> — one row per send date that could not go out; resuming clears it, and a later pause is on a later date' },
   // sales item 87: the recipes, each a silent ledger row that gates ONE email
   { kind: 'lead_followup', marker: 'enqfollow:', why: 'enqfollow:<enquiry>:<1|2> — each of an enquiry\'s two follow-ups goes once, ever, by design; a new enquiry mints a new id' },
