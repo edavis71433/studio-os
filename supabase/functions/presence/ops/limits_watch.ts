@@ -8,7 +8,8 @@
 import { dueAgain } from './chore_cadence.ts';   // builder item 751
 import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
 import { readSizes, readSentBy, emailUseOf, callsUseOf, dbUseOf, emailMeter, databaseMeter, allowances, levelRank, type MeterLevel, type EmailUse, type CallsUse, type DbUse, type SentBy } from '../lib/usage_meters.ts';
-import { tellPlatform, readTrafficWeek } from './hosting_watch.ts';
+import { lazyRoutes } from '../lib/lazy.ts';
+const { tellPlatform, readTrafficWeek } = lazyRoutes(() => import('./hosting_watch.ts'));   // builder item 761: loaded when there is something to tell, or on a database from before 0356
 import type { TrafficWeek } from '../lib/health_center.ts';
 
 /** How often the watch looks. */

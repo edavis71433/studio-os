@@ -13,9 +13,9 @@
 // Now the studio gets a Needs you line, and the billing check (runBillingReconcile) sends the pause
 // to Stripe again until Stripe takes it, then takes the line down.
 import { svc } from './db.ts';
+import { TRASH_PAUSE_NOTE } from './trash_pause.ts';
+export { TRASH_PAUSE_NOTE };
 
-/** The note on a plan the Trash paused. One word: it is matched exactly in filters. */
-export const TRASH_PAUSE_NOTE = 'site-in-trash';
 /** Was this plan paused because its site went to the Trash? Pure. */
 export const isTrashPause = (note: unknown): boolean => String(note ?? '') === TRASH_PAUSE_NOTE;
 

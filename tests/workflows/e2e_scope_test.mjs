@@ -134,7 +134,7 @@ const madeOf = {};
 for (const EVENT of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) madeOf[EVENT] = (await decide('main', { EVENT, BEFORE: BASE })).parts || [];
 const partsOf = (p, event) => madeOf[event].filter((x) => x.project === p);
 for (const event of Object.keys(madeOf)) {
-  ok(`${event}: each device in playwright.config.ts gets machines, and only those`, projects.length === 3 && madeOf[event].length > 0 && madeOf[event].every((x) => projects.includes(x.project)) && projects.every((p) => partsOf(p, event).length > 0), madeOf[event].map((x) => `${x.project} ${x.shard}/${x.shards}`).join(', '));
+  ok(`${event}: each device in playwright.config.ts gets machines, and only those`, projects.length === 4 && madeOf[event].length > 0 && madeOf[event].every((x) => projects.includes(x.project)) && projects.every((p) => partsOf(p, event).length > 0), madeOf[event].map((x) => `${x.project} ${x.shard}/${x.shards}`).join(', '));
   for (const p of projects) {
     const list = partsOf(p, event), n = list[0]?.shards;
     ok(`${event}, ${p}: each part from 1 to ${n} once, and every part agrees how many there are`, !!n && list.length === n && list.every((x) => x.shards === n) && list.map((x) => x.shard).sort((a, b) => a - b).join() === Array.from({ length: n }, (_, i) => i + 1).join(), list.map((x) => `${x.shard}/${x.shards}`).join(', '));
@@ -145,6 +145,12 @@ for (const event of Object.keys(madeOf)) {
 }
 ok('the tablet is one part on a pull request and on main, where it runs its touch and layout tests alone (item 767)', partsOf('tablet', 'pull_request').length === 1 && partsOf('tablet', 'push').length === 1);
 ok('…and three in the nightly run and a run by hand, where it runs in full', partsOf('tablet', 'schedule').length === 3 && partsOf('tablet', 'workflow_dispatch').length === 3);
+// Builder item 843: Chrome at an Android phone's size, for what a visitor opens: published pages, booking and forms.
+const visitorSpecs = [...(CONFIG.match(/const VISITOR_SPECS = \[([^\]]*)\]/)?.[1] || '').matchAll(/'([\w-]+)'/g)].map((m) => m[1]);
+const notThere = visitorSpecs.filter((n) => { try { return !Deno.statSync(new URL(`../e2e/${n}.spec.ts`, import.meta.url)).isFile; } catch { return true; } });
+ok('Chrome runs at an Android phone\'s size, one machine, on the visitor\'s tests alone (item 843)', /\{ name: 'android', use: \{ \.\.\.devices\['Pixel 7'\] \}, testMatch: VISITOR_SPECS\.map\(/.test(CONFIG) && Object.keys(madeOf).every((e) => partsOf('android', e).length === 1));
+ok('…every file it names is there, so one that is renamed isn\'t dropped in silence', visitorSpecs.length > 0 && notThere.length === 0, notThere.join(', '));
+ok('…and it holds published pages, booking and forms', ['published-sites-nov-29', 'booking-471', 'forms-474'].every((n) => visitorSpecs.includes(n)));
 // Four workers were measured slower than two on the phone's WebKit, and timed out a test (item 419).
 ok('each machine runs two workers, the number measured fastest', /^ {2}workers: process\.env\.CI \? 2 : undefined,$/m.test(CONFIG));
 // Two parts uploading under one name make the second upload fail, and that part with it.

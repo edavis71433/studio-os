@@ -14,6 +14,17 @@ process.env.TZ = 'UTC';
 // runs on this Mac.
 if (!process.env.LIVE_GUARD_PORT) process.env.LIVE_GUARD_PORT = String(41000 + ((process.pid * 17) % 20000));
 
+// Builder item 843: roughly four in ten phones in the US are Android, and no test ran as one. Chrome at an Android
+// phone's size runs these files alone: what a visitor opens, so published pages, booking and forms. The studio's own
+// pages stay with the other three devices. tests/workflows/e2e_scope_test.mjs checks that every file named is there.
+const VISITOR_SPECS = [
+  'blocks-57', 'copyright-year-838', 'google-wall-545', 'header-fold-470', 'join-list', 'looks-473', 'message-bubble',
+  'photo-once-nov-30', 'popup', 'published-sites-nov-22', 'published-sites-nov-29', 'site-features-554',
+  'site-top-619-623', 'sites-fixes-dec-13', 'website-slips-828',
+  'booking-471', 'booking-deposits-312', 'booking-manage', 'booking-off-830',
+  'form-check', 'form-files', 'forms-474', 'site-send',
+];
+
 // ── Studio OS browser E2E (Phase PW) ─────────────────────────────────────────
 // The suite is HERMETIC: a local static server serves the real HTML/JS/CSS, and
 // every test stubs the Supabase client + mocks the /functions/v1/presence API
@@ -65,6 +76,7 @@ export default defineConfig({
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
     { name: 'tablet', use: { ...devices['iPad (gen 7)'] } },
     { name: 'mobile', use: { ...devices['iPhone 13'] } },
+    { name: 'android', use: { ...devices['Pixel 7'] }, testMatch: VISITOR_SPECS.map((name) => `**/${name}.spec.ts`) },
   ],
   webServer: {
     command: 'npx http-server . -p 4173 -c-1 --silent',

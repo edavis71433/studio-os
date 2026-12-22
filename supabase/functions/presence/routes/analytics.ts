@@ -10,7 +10,8 @@ import { loadStageLabels } from '../lib/stage_names.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { agencySiteIds, can, studioMember } from '../agency/auth.ts';
-import { sharedGather } from '../agency/routes.ts';
+import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: only the studio's own overview needs its gather
+const { sharedGather } = lazyRoutes(() => import('../agency/routes.ts'));
 import { buildPortfolio, filterPortfolio } from '../agency/portfolio.ts';
 import {
   portfolioInsights, websiteRows, foldPortfolioVisitors, PORTFOLIO_VISITS_CAP,
