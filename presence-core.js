@@ -4381,7 +4381,7 @@ async function loadBookings(again) {
 // Every Save and Confirm drew the whole page again from "Loading bookings…", which went back to the top.
 const bkPut = (how, ...x) => loadBookingExtras().then((m) => m.put[how](...x)).catch(() => loadBookings(true));
 // The keyboard goes to a button and the page goes with it: when a tall form closes, Safari stays at the page's foot with the button above the screen.
-const bkLand = (n) => { n.focus(); requestAnimationFrame(() => { const r = n.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; if (mid < 64 || mid > innerHeight - 88) n.scrollIntoView({ block: "center" }); }); };
+const bkLand = (n) => { n.focus(); requestAnimationFrame(() => { const r = n.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; if (mid < 64 || mid > innerHeight - ($("dock").offsetHeight ? 88 : 0)) n.scrollIntoView({ block: "center" }); }); };   // a phone has a bar at the foot
 const bkGiven = (r) => (r && r.data && r.data.appointment) || {};   // the booking as it stands now, in an answer
 // a refusal that says how the booking stands (somebody else was a moment before): its row says so too
 function bkTold(err, row) {

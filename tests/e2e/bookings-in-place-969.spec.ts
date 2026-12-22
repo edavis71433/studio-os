@@ -107,6 +107,7 @@ test.describe('A press on Bookings changes its own row (builder item 969, F837)'
     await half.fill('Leaf clearing');
     const seven = booking(page, 'Customer 7');
     await seven.scrollIntoViewIfNeeded();
+    if (page.viewportSize()!.width > 760) await seven.evaluate((e) => window.scrollBy(0, e.getBoundingClientRect().bottom - innerHeight + 12));   // the last row on the screen: the page stays there too
     const at = await y(page, seven);
     await press(page, seven.getByRole('button', { name: 'Confirm' }));
     await expect(toast(page)).toContainText('Confirmed — the customer was emailed');
@@ -116,13 +117,15 @@ test.describe('A press on Bookings changes its own row (builder item 969, F837)'
     expect(await y(page, seven)).toBe(at);
     // Cancel: the row stays, saying so and what became of the deposit, with nothing left to press on it
     const eight = booking(page, 'Customer 8');
+    await eight.getByRole('button', { name: 'Cancel' }).focus();
+    const there = await y(page, eight);
     await press(page, eight.getByRole('button', { name: 'Cancel' }));
     await expect(toast(page)).toContainText('Canceled — the customer was emailed');
     await expect(eight).toContainText('Canceled');
     await expect(eight).toContainText('$20 deposit refunded');
     await expect(eight.getByRole('button')).toHaveCount(0);
     await expect(eight).toBeFocused();
-    expect(await y(page, seven)).toBe(at);
+    expect(await y(page, eight)).toBe(there);
     await expect(half).toHaveValue('Leaf clearing');
     expect(calls.map((c) => c.how)).toEqual(['POST /bookings/appointments/a7/confirm', 'POST /bookings/appointments/a8/cancel']);
     await samePage(page, reads);
