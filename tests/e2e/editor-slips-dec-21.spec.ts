@@ -112,7 +112,7 @@ test.describe('builder 854: Replace in Files, and its undo, stay on the file', (
     await expect(panel.locator('.ptitle')).toHaveText('photo-first-green');
     await expect.poll(() => marked(page)).toEqual([id(2)]);
     await panel.getByRole('button', { name: 'Close file details' }).click();
-    await expect(page.locator(`[data-open="${id(2)}"]`)).toBeFocused();   // the keyboard's place too
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest<HTMLElement>('[data-open]')?.dataset.open)).toBe(id(2));   // the keyboard's place too, on the row or its name
   });
 
   test('words someone wrote stay, and the panel says to check them', async ({ page }) => {

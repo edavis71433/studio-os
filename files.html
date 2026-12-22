@@ -1649,7 +1649,7 @@ async function followFile(id){
   closeDetail();await load();
   if(!id||$('panel').classList.contains('on'))return;   // another file was opened while the list was read again
   const card=document.querySelector('.tile[data-open="'+CSS.escape(id)+'"],tr[data-open="'+CSS.escape(id)+'"]');
-  if(card)card.focus({preventScroll:true});   // so closing the panel comes back to it
+  if(card)(card.querySelector('.dds-rowgo')||card).focus({preventScroll:true});   // so closing the panel comes back to it: in a row, to the name that opens it
   await openDetail(id);
 }
 const when=(iso)=>ddsDate.ago(iso);   // calendar days (the shell's): it counted 24-hour blocks, so last night's file read "today"
