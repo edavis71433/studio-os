@@ -153,7 +153,7 @@ async function crashAnswer(req: Request, e: unknown, cors: Record<string, string
   // 502, not 503: the pages read a 503 as "not switched on yet" (Bookings, Reviews, stock photos).
   if (isReadFailed(e)) {
     console.error(`[presence] stopped on a failed read: ${routeOf(req.url)}: ${(e as Error).message}`);
-    return json({ error: 'read_failed', message: 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 502, { ...cors, 'Retry-After': '5' });
+    return json({ error: 'read_failed', message: e.say || 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 502, { ...cors, 'Retry-After': '5' });
   }
   const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
   try {

@@ -42,7 +42,7 @@
 import { json } from '../../_shared/http.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import type { SiteRow } from '../lib/site.ts';
-import { svc, svcPages } from '../lib/db.ts';
+import { ReadFailed, svc, svcPages } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { filePathsOf, removeFormFiles } from '../lib/form_files.ts';
 import { restoreEnquiry } from '../lib/deleted_rows.ts';
@@ -100,6 +100,11 @@ const LIST = 500;
 type Rows = { ok?: boolean; json?: unknown } | null;
 /** Review of 794a (H2): Erase again reads only what is dated before the erase it repeats, what a restore brought back. */
 const upTo = (before: string | undefined, col = 'created_at') => (before ? `&${col}=lte.${encodeURIComponent(before)}` : '');
+/** Builder item 685: a place that can't be looked through stops the look-up, the copy and the erase before anything is
+ *  done, and the answer names it (index.ts says a ReadFailed's own words). Never "erased" with something of theirs left. */
+const looked = (reads: Rows[], where: string): void => {
+  if (reads.some((r) => !r || !r.ok)) throw new ReadFailed(where, 0, `We couldn’t look through ${where} just now, so we stopped there and changed nothing. Try again in a moment.`);
+};
 
 /** Who the key names on this site. Null when a read failed: nothing is guessed. */
 async function whoIs(siteId: string, key: PersonKey, before = ''): Promise<Who | 'not_found' | null> {
@@ -109,7 +114,8 @@ async function whoIs(siteId: string, key: PersonKey, before = ''): Promise<Who |
     const contact = rows(c)[0];
     if (!contact) return 'not_found';
     const m = await svc(`presence_contacts?site_id=eq.${siteId}&merged_into=eq.${key.contactId}${upTo(before)}&select=*&limit=50`).catch(() => null);
-    const merged = (m && m.ok ? rows(m) : []).filter((x) => UUID_RE.test(String(x.id)));   // before merges existed: none
+    looked([m], 'their older records');
+    const merged = rows(m).filter((x) => UUID_RE.test(String(x.id)));
     const email = String(contact.email || '').trim();
     return { contact, merged, ids: [key.contactId, ...merged.map((x) => String(x.id))], email, phone: phoneDigits(contact.phone) || merged.map((x) => phoneDigits(x.phone)).find(Boolean) || '', name: String(contact.name || email || 'This person') };
   }
@@ -219,6 +225,9 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const all = [td, tl, dl, bkC, rvC, seC, enqP, bkP, ...enqE, ...bkE, ...rvE, ...seE, ...heldE, ...nlE, ...thE, ...obE];
   if (!all.every((r) => r && r.ok)) return null;
   // before 0358 there are no kept enquiries to read, and the deleted-customers list is the studio's alone: those reads may fail without stopping the plan
+  // (that was so until builder item 685: 0358 has long been on, so one that fails now stops it)
+  looked(goneE, 'Recently deleted');
+  looked(dcE, 'your list of deleted customers');
   const exact = (lists: Rows[], col: string | ((r: any) => unknown)) =>
     lists.flatMap((l) => rows(l)).filter((r) => emails.some((e) => sameEmail(typeof col === 'string' ? r[col] : col(r), e)));
   const noEmailSamePhone = (r: any, emailCol: string, phoneCol: string) => !String(r[emailCol] ?? '').trim() && phoneDigits(r[phoneCol]) === phone;
@@ -232,9 +241,11 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     dealIds.length ? svc(`presence_invoices?site_id=eq.${siteId}&deal_id=in.(${dealList})&select=*&limit=1000`).catch(() => null) : none,
     dealIds.length ? svc(`presence_deal_events?site_id=eq.${siteId}&deal_id=in.(${dealList})&kind=eq.note${b}&select=*&limit=1000`).catch(() => null) : none,
     dealIds.length ? svc(`presence_contracts?site_id=eq.${siteId}&deal_id=in.(${dealList})&select=id,deal_id,title,status,signer_name,signer_email,signed_at,sent_at,created_at&limit=200`).catch(() => null) : none,
-    // AI summaries of them or their deals (sales item 108); before 0201 there are none to read
+    // AI summaries of them or their deals (sales item 108)
     subjects.length ? svc(`presence_sales_ai?site_id=eq.${siteId}&kind=eq.summary&subject=in.(${subjects.map((x) => `"${x}"`).join(',')})${b}&select=id&limit=200`).catch(() => null) : none,   // quoted: a colon is reserved in an in-list
   ]);
+  looked([ag], 'their agreements');
+  looked([sm], 'the AI summaries');
   if (!inv || !inv.ok || !notes || !notes.ok) return null;
   // a testimonial or a Google review copy carries a name only: offered to tick, never taken on a guess
   const nm = String(who.contact?.name || '').trim();
@@ -243,6 +254,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     svc(`presence_testimonials?site_id=eq.${siteId}&deleted_at=is.null&author=ilike.${asName}&select=id,author,quote,is_visible&limit=20`).catch(() => null),
     svc(`presence_google_reviews?site_id=eq.${siteId}&reviewer=ilike.${asName}&select=id,reviewer,comment&limit=20`).catch(() => null),
   ]) : [null, null];
+  if (asName) looked([tm, gr], 'your testimonials and Google reviews');
   const sameName = (v: unknown) => String(v ?? '').trim().toLowerCase() === nm.toLowerCase();
   const lists = [enqE, goneE, bkE, rvE, seE, heldE, nlE, thE, obE];
   const full = lists.some((ls) => ls.some((l) => rows(l).length >= LIST)) || [dl, bkC, rvC, seC, pe, enqP, bkP].some((l) => rows(l).length >= LIST);
@@ -446,7 +458,7 @@ async function eraseRounds(siteId: string, key: PersonKey, first: ErasePlan, als
     if (!done.ok) return { ok: false, step: done.step, counts, message: `Part of it is erased, but the ${done.step} step didn’t go through. Press Erase again: it picks up where it stopped.` };
     if (!p.more) break;
     if (round >= 19) return { ok: false, step: 'more', counts, message: 'A great deal is erased, and there is still more. Press Erase again to finish.' };
-    const again = await erasePlanFor(siteId, key, { before });
+    const again = await erasePlanFor(siteId, key, { before }).catch(() => null);   // some is erased by now: the words below say so
     if (!again || again === 'not_found') return { ok: false, step: 'read again', counts, message: 'Part of it is erased, but reading what is left didn’t go through. Press Erase again: it picks up where it stopped.' };
     p = again;
   }
@@ -592,6 +604,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
     dealIds.length ? svc(`presence_sign_evidence?site_id=eq.${site.id}&deal_id=in.(${dealIds.join(',')})&select=doc_kind,doc_id,signer_name,ip,created_at&limit=200`).catch(() => null) : empty,
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).catch(() => null),
   ]);
+  for (const [asked, r, where] of [[threadIds, msgs, 'their conversations'], [sendIds, casts, 'the newsletters sent to them'], [dealIds, signs, 'the signing records']] as const) if (asked.length) looked([r], where);
   const subj = new Map(rows(casts).map((x) => [String(x.id), String(x.subject || '')]));
   let doNotEmail: PersonCopy['doNotEmail'] = null;
   if (g.emails[0]) {
