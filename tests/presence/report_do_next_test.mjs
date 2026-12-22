@@ -152,7 +152,7 @@ const extras = R.foldExtras({
   const other = await N.handleDoNext(new Request('http://x'), '/agency/sites/22222222-2222-4222-8222-222222222222/do-next', 'GET', member, {}, {}, deps);
   eq('route: a site that isn’t the studio’s is not found', other.status, 404);
   const src = { routes: read(`${P}/agency/routes.ts`), idx: read(`${P}/index.ts`) };
-  ok('wired: the studio’s routes and the report’s PDF', /handleDoNext\(req, route, method, member, principal, cors, \{ needs: \(\) => computeStudioNeeds\(member, principal, jwt, now\) \}\)/.test(src.routes) && /route === '\/report\/monthly\/pdf' && method === 'GET'\)/.test(src.idx));
+  ok('wired: the studio’s routes and the report’s PDF', /handleDoNext\(req, route, method, member, principal, cors, \{ needs: \(\) => computeStudioNeeds\(member, principal, jwt, now, here\), today: here\.today \}\)/.test(src.routes) && /route === '\/report\/monthly\/pdf' && method === 'GET'\)/.test(src.idx));
 }
 
 restoreClock();

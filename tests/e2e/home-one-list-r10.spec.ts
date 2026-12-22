@@ -273,7 +273,7 @@ test.describe('806: the other lists open Home’s or feed it', () => {
     ];
     await installApp(page, { api: { '/portal/context': SCOPED_CTX(SITE1, 'Harbor Lane Bakery'), '/crm/record': { data: { identity: { customer_site_id: SITE1 } } } } });
     await page.route(/\/functions\/v1\/presence\/agency\/sites(\/|$|\?)/, (route) => route.fulfill(json({ data: [{ id: SITE1, name: 'Harbor Lane Bakery' }], partial: false })));
-    await page.route(/\/functions\/v1\/presence\/agency\/sites\/[^/]+\/do-next$/, (route) => route.fulfill(json({ data: { items: ITEMS, more: 0, decided: [] } })));
+    await page.route(/\/functions\/v1\/presence\/agency\/sites\/[^/]+\/do-next(\?|$)/, (route) => route.fulfill(json({ data: { items: ITEMS, more: 0, decided: [] } })));
     await page.goto(`/today.html?client=${SITE1}`);
     const card = page.locator('#do-next');
     await expect(card.locator('.dn-list li')).toHaveCount(2);

@@ -46,8 +46,12 @@
 // (16 kB) loads when first used, by a save that has those words, the drawing and the publish check of a site with them,
 // so a wake gains only the few lines that carry them, about 4.8 kB: 5.358 MB in 384 files against main 50eece2c's 5.353
 // (with the file loaded at every wake it was 22.5 kB). The figure stays 5.38 MB.
+// Dec 21 evening (builders 850, 851 and 853): with PRs 731, 732 and 733 in, 5.379 MB loaded at every wake, 1.4 kB under
+// the figure, and these three add 4.8 kB (whose day a section, an event or a line on Home's list goes by, and a post's
+// links to the site's own pages). A client's Do next (agency/do_next.ts and lib/do_next.ts, 19 kB) loads when it is
+// asked for now, as the monthly report already loaded it: 5.364 MB in 384 files. The figure stays 5.38 MB.
 const MAX_COLD_START_BYTES = 5_380_000;
-const LOADED_WHEN_NEEDED = ['lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
+const LOADED_WHEN_NEEDED = ['lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts', 'agency/do_next.ts', 'lib/do_next.ts'];
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
