@@ -287,6 +287,23 @@ for (const kind of ['invoice', 'proposal', 'enquiry']) {
   const s = await send(d?.key, d?.body), sentThen = mail.out.length, again = await press(kind);
   ok(`B27 ${kind}: a mark whose answer was lost is taken back, so it can still go`, s.error === 'write_failed' && sentThen === 0 && again.status === 200 && mail.out.length === 1, JSON.stringify([s.status, s.error, sentThen, again.status, again.error]));
 }
+// …and only its own: a mark another press wrote a moment before, under the same key, is that press's proof that it went
+for (const [kind, table, period] of [['invoice', 'deal_followup', `invremind:${IA}:now:2026-11-20`], ['proposal', 'deal_followup', `expiry:${PB}`], ['enquiry', 'lead_followup', `enqfollow:${EL}:hand`]]) {
+  start();
+  const d = of(await list(), kind); let theirs = null;
+  gate.lost = 'presence_plan_notices';
+  gate.before = (m, t) => { if (!theirs && m === 'POST' && t === 'presence_plan_notices') db.tables.presence_plan_notices.push(theirs = { id: uuid('7'), site_id: STUDIO, client_id: STUDIO_CLIENT, kind: table, period, status: 'dismissed', headline: 'Reminder sent', body: 'Sent from Drafts for your OK, press 1.', created_at: NOW }); };
+  const s = await send(d?.key, d?.body); gate.before = null;
+  ok(`B29 ${kind}: another press’s mark is never taken off, even when this one’s answer was lost`, !!theirs && s.status === 502 && mail.out.length === 0 && db.tables.presence_plan_notices.includes(theirs), JSON.stringify([s.status, s.error, db.tables.presence_plan_notices.map((n) => n.period)]));
+}
+{
+  start();
+  const d = of(await list(), 'proposal'), theirs = { remind_count: 2, reminded_at: day(0, 19) };
+  mail.mode = 'refused';
+  gate.before = (m, t) => { if (m === 'DELETE' && t === 'presence_plan_notices') Object.assign(rowIn('presence_proposals', PB), theirs); };
+  const s = await send(d?.key, d?.body), row = rowIn('presence_proposals', PB); gate.before = null; mail.mode = 'ok';
+  ok('B30 a reminder sent from the Documents page while ours was being undone keeps its count and its time', s.status === 502 && row.remind_count === theirs.remind_count && row.reminded_at === theirs.reminded_at, JSON.stringify([s.error, row.remind_count, row.reminded_at]));
+}
 // the marks themselves: each on a key the automatic reminders or Remind now already use, and nothing personal in one
 {
   const form = { invoice: new RegExp(`^invremind:${IA}:(now:2026-11-20|due|after)$`), proposal: new RegExp(`^expiry:${PB}$`), enquiry: new RegExp(`^enqfollow:${EL}:(hand|1|2)$`) }, count = { invoice: 3, proposal: 1, enquiry: 3 };
@@ -505,6 +522,7 @@ const people = [
   ['who said spam', () => db.tables.suppressed_emails.push({ email: 'ana@juniper.example', reason: 'complaint', scope: 'all', created_at: day(-3) }), /spam/],
   ['with no email', () => Object.assign(rowIn('presence_contacts', CA), { email: '' }), /no email/],
   ['with a payment dispute open', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: null, deal_id: DA, kind: 'dispute', status: 'open', happened_at: day(-2), amount_cents: 100 }), /dispute/],
+  ['with a dispute open on another of their deals, under another contact', () => { Object.assign(rowIn('presence_deals', DB), { converted_client_id: CLIENT_A }); Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: null, deal_id: DB, kind: 'dispute', status: 'open', happened_at: day(-2), amount_cents: 100 }); }, /dispute/],
   ['who won a dispute against the studio', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'dispute', status: 'lost', happened_at: day(-20), amount_cents: 100 }), /dispute/],
   ['given money back on it', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'refund', status: 'succeeded', happened_at: day(-50), amount_cents: 100 }), /[Mm]oney was given back/],
   ['with a refund on its way', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'refund', status: 'pending', happened_at: day(-1), amount_cents: 100 }), /[Mm]oney was given back/],
@@ -523,6 +541,8 @@ const goneFrom = [
   ['archived', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A, converted_site_id: SITE_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' }); }, /archived/],
   ['archived, known only by their contact’s customer record', () => { Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' }); }, /archived/],
   ['archived, known by their customer record only', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' }); }, /archived/],
+  ['archived, named only on the invoice', () => { Object.assign(rowIn('presence_invoices', IA), { customer_client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' }); }, /archived/],
+  ['archived, whose invoice names only their website', () => { Object.assign(rowIn('presence_invoices', IA), { customer_site_id: SITE_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' }); }, /archived/],
   ['in the Trash', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A, converted_site_id: SITE_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); }, /deleted/],
   ['deleted', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A }); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Ana', email: 'ana@juniper.example', deleted_at: day(-2), restored_at: null, closed_at: null }); }, /deleted/],
   ['whose person was deleted', () => Object.assign(rowIn('presence_contacts', CA), { deleted_at: day(-1) }), /deleted/],
@@ -633,10 +653,16 @@ for (const [name, rows, want] of [['its agreement signed yesterday', [agreement(
   start({ presence_invoices: [invoice(IA, DA, { purpose: 'deposit', due_date: null })], presence_contracts: rows });
   ok(`E19 a deposit made by hand, ${name}, is ${want ? '' : 'not '}asked for`, !!of(await list(), 'invoice') === want, JSON.stringify(left(await list(), 'invoice')));
 }
+// a due date that passed while they were still deciding: they get two days with it, then it is asked for by its date
+for (const [n, want] of [[1, false], [2, true]]) {
+  start({ presence_invoices: [invoice(IA, DA, { purpose: 'deposit', title: 'Deposit' })], presence_contracts: [agreement(DA, 'signed', { signed_at: day(-n) })] });
+  const d = of(await list(), 'invoice');
+  ok(`E19a a deposit past its due date, its agreement signed ${n} day${n > 1 ? 's' : ''} ago, is ${want ? '' : 'not '}asked for`, !!d === want && (!want || /was due on November 8/.test(d.body)), JSON.stringify([d?.why, left(await list(), 'invoice')?.why]));
+}
 // one the app made as its agreement went out carries that agreement's key, and no other agreement speaks for it
 {
   const A1 = uuid('0'), A2 = '99999999-0000-4000-8000-000000000001', ago = (n) => ({ signed_at: day(-n) }), a = (id, status, more = {}) => agreement(DA, status, { id, ...more });
-  for (const [name, rows, want] of [['signed twelve days ago', [a(A1, 'signed', ago(12))], true], ['signed yesterday, after an earlier one', [a(A2, 'signed', ago(30)), a(A1, 'signed', ago(1))], false], ['still out, after an earlier one was signed', [a(A2, 'signed', ago(30)), a(A1, 'sent')], false],
+  for (const [name, rows, want] of [['signed twelve days ago', [a(A1, 'signed', ago(12))], true], ['signed yesterday, after an earlier one', [a(A2, 'signed', ago(30)), a(A1, 'signed', ago(1))], false], ['signed six days ago', [a(A1, 'signed', ago(6))], false], ['still out, after an earlier one was signed', [a(A2, 'signed', ago(30)), a(A1, 'sent')], false],
     ['signed twelve days ago, with new work’s agreement out', [a(A1, 'signed', ago(12)), a(A2, 'sent')], true], ['taken back', [a(A1, 'voided')], false], ['taken back, and the corrected one signed twelve days ago', [a(A1, 'voided'), a(A2, 'signed', ago(12))], true], ['not there any more', [], false]]) {
     start({ presence_invoices: [invoice(IA, DA, { purpose: 'deposit', title: 'Deposit', due_date: null, mint_key: `agreement-deposit:${A1}` })], presence_contracts: rows });
     const d = of(await list(), 'invoice');
@@ -733,6 +759,14 @@ start();
   db.failMethod.set('presence_deal_events', 'POST');
   const s = await send(d?.key, d?.body);
   ok('F8 it went but couldn’t be kept on the record: both are said, and it is not offered again', s.status === 200 && s.data?.sent === true && s.data?.saved === false && /couldn’t/.test(s.message || '') && !of(await list(), 'invoice'), JSON.stringify(s));
+}
+start();
+{
+  const d = of(await list(), 'enquiry');
+  gate.before = (m, t) => { if (m === 'PATCH' && t === 'presence_form_submissions') throw new TypeError('connection reset'); };
+  const s = await send(d?.key, d?.body); gate.before = null;
+  const more = await press('enquiry');
+  ok('F8a the connection dropped once an enquiry’s email had gone: it says it went, and it is not offered again', s.status === 200 && s.data?.sent === true && s.data?.saved === false && /It went to lena@ortiz\.example/.test(s.message || '') && more.status === -1 && mail.out.length === 1, JSON.stringify([s.status, s.data, s.message, more.status, mail.out.length]));
 }
 start();
 {

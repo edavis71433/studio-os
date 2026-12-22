@@ -446,6 +446,7 @@ async function sendEnquiry(c: Ctx, f: Case, body: string, jwt: string, principal
   const result: SendResult = {};
   const r = await handleFormReply(new Request('https://studio.os/forms/reply', { method: 'POST', body: JSON.stringify({ body }) }), jwt, c.site, principal, f.id, cors, result).catch(() => null);
   const kept = r && r.ok ? ((await r.json().catch(() => null)) as { data?: { saved?: boolean } } | null)?.data?.saved !== false : false;
+  // the sender's own answer counts too. Nothing in handleFormReply can fail once its email has gone, and if that ever changes, it still went
   if ((r && r.ok) || result.state === 'sent' || result.state === 'queued') return went(f.draft!.to.email, kept, cors);
   if (result.why === 'no_answer') return mayHaveGone(cors);
   const back = await marks.giveBack();

@@ -208,8 +208,8 @@ export function invoiceCase(inv: InvoiceFacts, x: InvoiceContext, p: Person, bus
   const title = text(inv.title), plain = !title || /^(invoice|deposit)$/i.test(title), named = plain ? '' : ` (${title})`;
   const what = `${inv.purpose === 'deposit' ? 'deposit invoice' : 'invoice'}${no ? ` ${no}` : ''}`;
   const due = dayWords(l.due, today), sent = dayWords(l.sent, today), signedOn = l.signed ? dayWords(l.signed, today) : '';
-  // with part of it paid, nobody can say how much of what is left is the fee
-  const fee = cents(inv.late_fee_cents) > 0 && x.parts_cents <= 0 ? ` That includes a late fee of ${usd(inv.late_fee_cents)}.` : '';
+  // said only while none of it is paid: after that, nobody can say how much of what is left is the fee
+  const fee = cents(inv.late_fee_cents) > 0 ? ` That includes a late fee of ${usd(inv.late_fee_cents)}.` : '';
   const line = x.parts_cents > 0
     ? `There’s ${amount} left to pay on your ${what}${named}. ${l.dated ? `It was due on ${due}` : signedOn ? `You signed our agreement on ${signedOn}` : `We sent it on ${sent}`}, and it’s still open on our side.`
     : l.dated ? `Your ${what} for ${amount}${named} was due on ${due}, and it’s still open on our side.${fee}`
