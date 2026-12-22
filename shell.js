@@ -3245,7 +3245,7 @@
   // "Sign in" link, and nothing asked again. Now the frame asks again by itself, after a second, then less and less often,
   // and at once when the connection comes back or the person comes back to the tab. From the second miss it says so, with
   // a button. The page is left as it is, with whatever was typed.
-  var menuMisses = 0, menuTimer = 0, inFrame = false;
+  var menuMisses = 0, menuTimer = 0, askSoon = false, inFrame = false;
   // the sign-in library keeps a sign-in on this device until they sign out or the service refuses it
   function signInKept() { if (TOKEN) return true; try { return !!localStorage.getItem('dds-portal-auth'); } catch (_) { return false; } }
   function menuLater() {
@@ -3261,10 +3261,11 @@
       say.querySelector('button').addEventListener('click', function () { this.textContent = 'Trying…'; askMenu(); });
     }
     clearTimeout(menuTimer);
-    menuTimer = setTimeout(askMenu, [1000, 3000, 10000, 30000][menuMisses++] || 60000);
+    var wait = [1000, 3000, 10000, 30000][menuMisses++] || 60000;
+    menuTimer = setTimeout(askMenu, askSoon ? 1000 : wait); askSoon = false;
   }
   function askMenu() {
-    if (!menuTimer) return;   // only while a next try is due, so never two at once
+    if (!menuTimer) { askSoon = true; return; }   // one is on its way, and never two at once: if it fails, the next goes in a second
     clearTimeout(menuTimer); menuTimer = 0;
     inFrame = root.contains(document.activeElement);
     openMenu();
