@@ -1190,7 +1190,7 @@ function weekTodos(list){
 // already in hand, and each one opens its deal.
 function recentWins(list){
   const start=Date.now()-90*86400000;
-  return(Array.isArray(list)?list:[]).filter(d=>d&&d.id&&(d.stage==='won'||d.converted_client_id||d.converted_at))
+  return(Array.isArray(list)?list:[]).filter(d=>d&&d.id&&isWonDeal(d))
     .map(d=>({d,ms:Date.parse(String(d.converted_at||d.updated_at||''))})).filter(x=>Number.isFinite(x.ms)&&x.ms>=start)
     .sort((a,b)=>b.ms-a.ms).slice(0,4).map(x=>x.d);
 }
@@ -1232,7 +1232,7 @@ function statTiles(s,deals){
       if(cur||prev)chip=diff>0?{txt:money(diff)+' more than '+mon,cls:'up'}:diff<0?{txt:money(-diff)+' less than '+mon,cls:''}:{txt:'Same as '+mon,cls:''};
       if(ser.vals.some(v=>v>0))spark=ser.vals;
     }
-    t.push({id:'stat-won',k:'Won this month',v:money(s.won_month.value_cents),s:n?plur(n,'deal'):'Nothing closed yet',tone:'good',href:'/pipeline.html',chip,spark});
+    t.push({id:'stat-won',k:'Won this month',v:money(s.won_month.value_cents),s:n?plur(n,'deal')+' · plans count a full year':'Nothing closed yet',tone:'good',href:'/pipeline.html',chip,spark});
   }
   // sales item 215: Money in beside Won this month, Analytics' own figure (money paid this month,
   // by the studio's day), so the two pages show the same number; an older server sends none

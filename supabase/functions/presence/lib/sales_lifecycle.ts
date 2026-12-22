@@ -3,6 +3,7 @@
 // idempotent convert decision — all pure (no DB, no network) so the commercial
 // rules are unit-testable and deterministic. routes/sales.ts wires these to the
 // site-scoped tables.
+import { isWonDeal } from './deal_closes.ts';   // sales item 360: the one rule for won
 
 export type Stage = 'lead' | 'qualified' | 'proposal' | 'contract' | 'won' | 'lost';
 export const STAGES: Stage[] = ['lead', 'qualified', 'proposal', 'contract', 'won', 'lost'];
@@ -630,11 +631,6 @@ export function agreedValue(list: Array<{ status?: unknown; line_items?: unknown
 }
 /** Builder item 812: the invoices that make a deal's worth: not void, not deleted, not a part paid toward another. */
 export const DEAL_WORTH_INVOICES = 'deleted_at=is.null&status=neq.void&payment_for=is.null';
-/** A deal that became a customer (or was marked won) — the honest "won" set,
- *  matching the convert route (stage 'won' + converted_client_id/converted_at). */
-function summaryIsWon(d: DealForSummary): boolean {
-  return !!d.converted_client_id || !!d.converted_at || d.stage === 'won' || d.stage === 'converted';
-}
 /** When a deal closed — its newest move into Won or Not a fit when known (`closedAt`,
  *  lib/deal_closes.ts, bug hunt H1), else won → converted_at, else its last move (updated_at). */
 function summaryClosedAt(d: DealForSummary, closedAt: Record<string, string> = {}): string {
@@ -669,7 +665,7 @@ export function summarizePipeline(deals: unknown, nowIso: string, windowDays = W
   for (const d of list) {
     if (!d || typeof d !== 'object') continue;
     const value = summaryCents(d.expected_value_cents);
-    if (summaryIsWon(d)) {
+    if (isWonDeal(d)) {
       const at = summaryClosedAt(d, closedAt);
       if (monthOf(at) === monthKey) { wonMonthCount++; wonMonthValue += value; }
       const t = Date.parse(at);

@@ -8,9 +8,17 @@
 // for both now; the reads are handed in, so the shaping stays pure.
 import { UUID_RE } from './uuid.ts';
 
-/** Won or Not a fit, the way the reports count it; '' while the deal is open. Pure. */
-export function dealOutcome(d: { converted_client_id?: unknown; stage?: unknown }): 'won' | 'lost' | '' {
-  return (d && (d.converted_client_id || d.stage === 'won')) ? 'won' : (d && d.stage === 'lost' ? 'lost' : '');
+/** Is this deal won? Marked won, or turned into a customer (converted_at stays when that customer is later
+ *  erased; 'converted' is an older stage name). Sales item 360 (F475): the one rule. The pipeline's totals,
+ *  the reports, recent wins and the contact's delete box each had their own, so a deal could be won on Home
+ *  and missing from Analytics. agency.html isWonDeal mirrors it. Pure. */
+export function isWonDeal(d: { converted_client_id?: unknown; converted_at?: unknown; stage?: unknown } | null | undefined): boolean {
+  return !!d && (!!d.converted_client_id || !!d.converted_at || d.stage === 'won' || d.stage === 'converted');
+}
+
+/** Won or Not a fit; '' while the deal is open. Pure. */
+export function dealOutcome(d: { converted_client_id?: unknown; converted_at?: unknown; stage?: unknown }): 'won' | 'lost' | '' {
+  return isWonDeal(d) ? 'won' : (d && d.stage === 'lost' ? 'lost' : '');
 }
 
 /** The events read for one batch of closed deals (ids checked by the caller). Builder item

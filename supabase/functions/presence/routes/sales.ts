@@ -79,7 +79,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { emailConfirmed } from '../../_shared/auth.ts';   // builder item 487: the invite's door needs a confirmed sign-in
 import { UUID_RE } from '../lib/uuid.ts';
 import { teamOf, isMine, mineFilter, ownerToSet, type Team } from '../lib/team_owner.ts';   // item 37: owners and Mine
-import { readCloseDates } from '../lib/deal_closes.ts';
+import { readCloseDates, isWonDeal } from '../lib/deal_closes.ts';
 import { cleanRounds, roundsUsed, roundsLine } from '../lib/revision_rounds.ts';   // sales item 179
 import { reopenEnquiry } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';   // item 110 (K1): one person, one email, whatever its capitals
@@ -967,7 +967,7 @@ async function contactAttachments(siteId: string, contactId: string) {
   if (!dealRows.ok) unknown.push('deals');
   const deals = rows(dealRows);
   counts.deals = deals.length;
-  counts.won_deals = deals.filter((d: any) => d.stage === 'won' || d.converted_client_id || d.converted_at).length;
+  counts.won_deals = deals.filter(isWonDeal).length;
   const ids = deals.map((d: any) => d.id).filter(Boolean);
   if (ids.length) {
     const inList = `in.(${ids.join(',')})`;
