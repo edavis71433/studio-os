@@ -878,7 +878,7 @@ function evtLabel(e){
   // sales items 126, 127 (mirrors crm/deal_activity.ts moneyBackLine): a refund made in Stripe, a dispute, or a payment undone
   // sales items 162, 165, 166 (the same words crm/deal_activity.ts gives the record)
   if(e.kind==='invoice_changed')return(d.purpose==='deposit'?'Deposit request changed':'Invoice changed')+(Array.isArray(d.words)&&d.words.length?' — '+d.words.join('; '):'');
-  if(e.kind==='invoice_reminded')return'Reminder sent by hand'+(d.amount_cents?' — '+money(d.amount_cents):'');
+  if(e.kind==='invoice_reminded')return(d.unsure?'Reminder by hand may have gone':'Reminder sent by hand')+(d.amount_cents?' — '+money(d.amount_cents):'');
   if(e.kind==='money_back')return(d.undone?'Money given back, undone':'Money given back')+(d.amount_cents?' — '+money(d.amount_cents):'')+(d.method?' by '+String(d.method).replace('_',' '):'')+(d.note&&!d.undone?' · '+String(d.note).slice(0,120):'');   // sales item 225 (mirrors crm/deal_activity.ts)
   if(e.kind==='payment_undone'){const a=d.amount_cents?' — '+money(d.amount_cents):'';if(d.refund)return(d.applies_to==='extra'?'Extra payment refunded':d.applies_to==='void'?'Payment on a withdrawn invoice refunded':d.full?'Refunded in full':'Refunded')+a;if(d.dispute==='opened'||d.dispute==='reopened')return(d.inquiry?'Card company asked about the payment':d.bank?'Bank payment disputed':d.dispute==='reopened'?'Dispute reopened':'Payment disputed')+a;if(d.dispute==='won')return'Dispute won'+a;if(d.dispute==='closed')return'Card company’s question closed';if(d.dispute==='lost')return'Dispute lost'+a;return'Payment undone'+a;}
   return EVT_LABEL[e.kind]||String(e.kind||'').replace(/_/g,' ');

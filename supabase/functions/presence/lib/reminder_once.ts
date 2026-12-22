@@ -89,12 +89,18 @@ export function whatCame(r: SendResult): NonNullable<Once['came']> {
   return s === 401 || s === 403 || s === 429 ? 'not_now' : 'nobody';   // too many at once, or the key: it passes. The rest is about this email
 }
 
+/** Sales item 422: what a send came to. When nobody can say whether it went, whoever pressed hears that, never that nothing
+ *  went, and the same email goes again only under its own key, so no second one can arrive. Pure. */
+export const cameOf = (ok: boolean, r: SendResult): NonNullable<Once['came']> => (ok ? 'sent' : whatCame(r));
+/** How a kept line begins while its email may have gone and nobody knows (Drafts for your OK reads the same words). */
+export const MAYBE = 'May have gone';
+
 /** An email that goes one time only (sales item 423, lib/email_outbox.ts): did another run, or another press, write it so
  *  lately that it is still at it? Then that one writes down that it went. Pure but for the clock. */
 export const wroteJustNow = (r: SendResult): boolean => !!r.before && Date.now() - Date.parse(r.before) < HOLD_MS;
 
 /** A short code for an address, so each person's copy has a key of its own. Pure. */
-const tag = (to: string): string => [...to.toLowerCase()].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16_777_619) >>> 0, 2_166_136_261).toString(36);
+export const tag = (to: string): string => [...to.toLowerCase()].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16_777_619) >>> 0, 2_166_136_261).toString(36);
 
 /** Send it to everyone on the client's account, the client's own address first. While theirs may still go nobody
  *  else's does, so a second try never mails the others twice. True when somebody has it. */

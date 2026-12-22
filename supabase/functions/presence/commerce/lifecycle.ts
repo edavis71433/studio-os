@@ -48,6 +48,7 @@ import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/servic
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
 import { studioZone, studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
 import { dayIn } from '../lib/day_in.ts';   // builder item 735
+import { cameOf, tag, MAYBE } from '../lib/reminder_once.ts';   // sales item 422
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -1083,6 +1084,9 @@ export function legToSend(slot: InvoiceReminderSlot, afterAt: string | null, now
   const at = Date.parse(afterAt);
   return Number.isFinite(at) && nowMs - at >= INVOICE_AGAIN_DAYS * 86400_000 - 12 * 3600_000 ? 'again' : null;
 }
+/** An invoice reminder's own key at the email service: its line in the ledger, and whom it goes to (sales item 422). The job and
+ *  Remind now take the same line, so whichever tries again, the same reminder never goes twice. Pure. */
+export const reminderKey = (period: string, email: string): string => `${period.replace(/:/g, '-')}-${tag(email)}`;
 /** The line of a reminder by hand on a day with no automatic one. */
 export const handReminderPeriod = (invoiceId: string, ymd: string): string => `invremind:${invoiceId}:now:${ymd}`;
 /** Which of today's automatic reminders hasn't gone yet, by the invoice's lines in the ledger (`doneAt`: each one's key, and when
@@ -1094,9 +1098,9 @@ export function legLeft(id: string, slot: InvoiceReminderSlot | null, doneAt: Ma
 /** Sales item 425: Remind now at 8:50 and the hourly job at 9:20 both wrote to the client, in the same words. A reminder by hand
  *  stands for the automatic one of that day: it takes that one's own line in the ledger (`leg`), so only one of the two can go, also
  *  in the same second. On a day without one, or with the reminders off, it takes the day's line, which the job looks for too.
- *  `went`: one reached them today, on the studio's own day. `nobody`: the overdue one found no email to go to. A read that fails
+ *  `went`: one reached them today, on the studio's own day. `open`: today's line by hand that may or may not have gone (422). `nobody`: the overdue one found no email to go to. A read that fails
  *  throws, so nothing is sent on a guess. */
-export async function reminderByHand(inv: { id: string; site_id: string; deal_id: string | null; purpose?: unknown; due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; stripe_url?: unknown }, clientId: string, nowMs = Date.now()): Promise<{ today: string; leg: InvoiceReminderSlot | null; period: string; went: boolean; nobody: boolean; auto: AutomationSettings }> {
+export async function reminderByHand(inv: { id: string; site_id: string; deal_id: string | null; purpose?: unknown; due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; stripe_url?: unknown }, clientId: string, nowMs = Date.now()): Promise<{ today: string; leg: InvoiceReminderSlot | null; period: string; went: boolean; open: string | null; nobody: boolean; auto: AutomationSettings }> {
   const [tz, auto, told] = await Promise.all([studioZone(inv.site_id), automationSettingsFor(inv.site_id),
     svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=like.${encodeURIComponent(`invremind:${inv.id}*`)}&select=period,body,created_at&order=created_at.desc&limit=1000`)]);
   if (auto === AUTOMATION_DEFAULTS) throw new Error('reminder by hand: the settings read failed');
@@ -1105,7 +1109,8 @@ export async function reminderByHand(inv: { id: string; site_id: string; deal_id
   // a deposit waits for its agreement, and its days count from the signing (sales item 417), as in the job
   const counts = auto.invoice_reminders && (row.purpose !== 'deposit' || await (await import('../lib/deposit_agreement.ts')).signedFirst([row])(row, auto, today, tz));
   const leg = counts ? legLeft(inv.id, invoiceReminderSlot(row, today, auto.invoice_remind_after_days, auto.invoice_overdue_repeat, tz), doneAt, nowMs) : null;
-  return { today, leg, auto, period: leg ? invoiceReminderPeriod(inv.id, leg) : handReminderPeriod(inv.id, today),
+  const open = lines.find((r) => one.test(r.period) && String(r.body || '').startsWith(MAYBE) && dayIn(r.created_at, tz) === today)?.period || null;
+  return { today, leg, open, auto, period: leg ? invoiceReminderPeriod(inv.id, leg) : handReminderPeriod(inv.id, today),
     went: lines.some((r) => one.test(r.period) && !nobody(r) && dayIn(r.created_at, tz) === today), nobody: lines.some(nobody) };
 }
 /** Sales item 92: under a reminder's button, the way to answer it. Reminders used to offer
@@ -1886,6 +1891,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       // be fired and forgotten: a bounce or an outage still read "We nudged the client",
       // and that reminder was never tried again.
       let sent = false;
+      const result: SendResult = {};
       try {
         const brand = await loadEmailBrand(inv.site_id);
         const words = (await automationSettingsFor(inv.site_id, settingsCache)).invoice_reminder_words;   // sales item 239: in the studio's own words, when it wrote some
@@ -1898,18 +1904,22 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
         // Sales item 74: money they owe always reaches them (critical, so no unsubscribe on it); their answer lands in the Inbox
         // Sales item 237: a reminder is not kept in the outbox (a reminder that waits a day is noise, and it
         // could carry an old link or amount). One that doesn't go comes off below, and the next sweep sends a fresh one.
-        sent = await sendEmail(email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${more}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id }).catch(() => false);
+        sent = await sendEmail(email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${more}`, brand, { critical: true, asBusiness: true, siteId: inv.site_id, result, key: reminderKey(period, email) }).catch(() => false);
       } catch { sent = false; }
       const failedPeriod = invoiceReminderFailedPeriod(inv.id, slot);
-      if (sent) {
+      const came = cameOf(sent, result);
+      if (came === 'sent') {
         reminded++;
         await clearNotice(clientId, 'deal_followup', failedPeriod).catch(() => {});   // an earlier try that failed is history now
         continue;
       }
       // It did not leave: the claim comes off, so the next sweep tries this leg again,
-      // and the studio is told once, in words that are true.
+      // and the studio is told once, in words that are true. Sales item 422: with no clear answer
+      // it may have gone. The next sweep's try has the same key, so no second one can arrive.
       await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=eq.${encodeURIComponent(period)}`, { method: 'DELETE' }).catch(() => {});
-      await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: invoiceReminderFailedPeriod(inv.id, slot), headline: `Reminder didn’t send — ${inv.title || what} (${amount})`, body: 'Our reminder email to the client didn’t go out. We’ll try again on the next run. If their address is wrong, fix it on the contact, or send them a personal note.' });
+      await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: invoiceReminderFailedPeriod(inv.id, slot), ...(came === 'unsure'
+        ? { headline: `Reminder may have gone — ${inv.title || what} (${amount})`, body: 'The email service gave no clear answer, so our reminder may have gone or not. We ask again on the next run, and they never get it twice.' }
+        : { headline: `Reminder didn’t send — ${inv.title || what} (${amount})`, body: 'Our reminder email to the client didn’t go out. We’ll try again on the next run. If their address is wrong, fix it on the contact, or send them a personal note.' }) });
     }
   };
   for (let page = 0; page < INVOICE_PAGES && tried < limit; page++) {

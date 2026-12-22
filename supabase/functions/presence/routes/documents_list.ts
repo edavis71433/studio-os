@@ -22,7 +22,8 @@ import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { splitLineItems, proposalTotals, callerToday, acceptedValueCents } from '../lib/sales_lifecycle.ts';
 import { linesWithPlan } from '../lib/proposal_page.ts';   // sales item 329: a page's plan
-import { sendEmail } from '../commerce/account.ts';
+import { sendEmail, type SendResult } from '../commerce/account.ts';
+import { cameOf, tag } from '../lib/reminder_once.ts';   // sales item 422
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand } from '../lib/email_brand.ts';
 import { localClock, studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
 import { flowLink, dealEvent, docLinkFor } from './sales.ts';
@@ -159,9 +160,10 @@ export function remindCopy(kind: DocKind, o: { title?: unknown; studio?: string 
 }
 
 /** Send Remind's email. 'no_email' when the deal has nobody to send to; 'failed' when the
- *  sending service didn't take it. Not kept for a later retry: a reminder that waits could land
+ *  sending service didn't take it; 'unsure' when it gave no clear answer, so it may have gone
+ *  (sales item 422). Not kept for a later retry: a reminder that waits could land
  *  after they have answered, so a failed one simply isn't spent and Remind can be pressed again. */
-async function emailReminder(siteId: string, dealId: string, kind: DocKind, url: string | null, d: Record<string, unknown>, nth: number): Promise<'sent' | 'no_email' | 'failed'> {
+async function emailReminder(siteId: string, dealId: string, kind: DocKind, url: string | null, d: Record<string, unknown>, nth: number): Promise<'sent' | 'no_email' | 'failed' | 'unsure'> {
   if (!url || !UUID_RE.test(dealId)) return 'failed';
   try {
     const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=contact_id&limit=1`))[0];
@@ -172,8 +174,10 @@ async function emailReminder(siteId: string, dealId: string, kind: DocKind, url:
     const btn = `<a href="${url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${copy.label}</a>`;
     const reply = '<p style="color:#6b6478;font-size:14px;margin-top:14px">Have a question? Just reply to this email.</p>';
     // a document they are waiting on, sent because the studio pressed Remind: like the first email
-    const ok = await sendEmail(email, copy.subject, `${emailBand(copy.kicker, copy.subject)}<p>${copy.line}</p><p class="cta">${btn}</p>${reply}`, brand, { critical: true, asBusiness: true, siteId });
-    return ok ? 'sent' : 'failed';
+    const result: SendResult = {};
+    const ok = await sendEmail(email, copy.subject, `${emailBand(copy.kicker, copy.subject)}<p>${copy.line}</p><p class="cta">${btn}</p>${reply}`, brand, { critical: true, asBusiness: true, siteId, result, key: `docremind-${d.id}-${nth}-${tag(email)}` });
+    const came = cameOf(ok, result);
+    return came === 'sent' || came === 'unsure' ? came : 'failed';
   } catch { return 'failed'; }
 }
 
@@ -299,19 +303,21 @@ export async function handleDocumentRemind(req: Request, site: SiteRow, principa
   const stamp = await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&status=eq.sent&remind_count=lt.${n + 1}${n === 0 ? '&reminded_at=is.null' : ''}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ reminded_at: at, remind_count: n + 1 }) });
   if (!stamp.ok) return json({ error: 'conflict', message: 'That didn’t go through just now. Nothing was sent. Try again.' }, 409, cors);
   if (!rows(stamp)[0]) return json({ error: 'already_reminded', message: 'A reminder just went from another window, so nothing more was sent.' }, 409, cors);
-  let sent: 'sent' | 'no_email' | 'failed' = 'failed';
+  let sent: 'sent' | 'no_email' | 'failed' | 'unsure' = 'failed';
   try {
     const url = kind === 'estimate' ? await estimateLink(site.id, id) : await flowLink(site.id, dealId, kind === 'proposal' ? id : null);   // sales item 320: a proposal's reminder opens it
     sent = await emailReminder(site.id, dealId, kind, url, d, n + 1);
   } catch { sent = 'failed'; }
-  if (sent !== 'sent') {
+  if (sent === 'no_email' || sent === 'failed') {
     // nothing reached them, so this reminder isn't spent: put the count and the day back
     await svc(`${TABLE[kind]}?id=eq.${id}&site_id=eq.${site.id}&remind_count=eq.${n + 1}`, { method: 'PATCH', body: JSON.stringify({ reminded_at: d.reminded_at || null, remind_count: stored }) }).catch(() => {});
     return json(sent === 'no_email'
       ? { error: 'not_sent', message: 'There’s no email for them on this deal, so nothing was sent. Add one to the deal, then press Remind.' }
       : { error: 'not_sent', message: 'The reminder couldn’t be sent just now, so nothing went and it isn’t used up. Try again in a few minutes.' }, 409, cors);
   }
-  if (UUID_RE.test(dealId)) await dealEvent(site.id, dealId, 'note', principal, { detail: { change: 'reminded', what: kind, doc_id: id, nth: n + 1 } });
+  if (UUID_RE.test(dealId)) await dealEvent(site.id, dealId, 'note', principal, { detail: { change: 'reminded', what: kind, doc_id: id, nth: n + 1, ...(sent === 'unsure' ? { unsure: true } : {}) } });
   const after = { reminded_at: at, remind_count: n + 1 };
+  // sales item 422: it may have gone, so it counts: a second press sends nothing more
+  if (sent === 'unsure') return json({ error: 'may_have_gone', ...after, next_remind_at: nextRemindAt(after), message: 'The email service gave no clear answer, so this reminder may have gone. To be safe it counts as sent, so they never get it twice. Look for a reply, or give them a call.' }, 502, cors);
   return json({ data: { ok: true, kind, id, ...after, next_remind_at: nextRemindAt(after) } }, 200, cors);
 }
