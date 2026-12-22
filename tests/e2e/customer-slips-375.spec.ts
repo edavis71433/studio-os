@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Ten small slips with customers (sales item 375, Dec 21 2026), the pages' part. The server's part is in
 // tests/presence/customer_slips_375_test.mjs; the Inbox after Resolve is in inbox.spec.ts
@@ -11,6 +12,7 @@ const P1 = 'aaaaaaaa-3750-4375-8375-000000000001', P2 = 'aaaaaaaa-3750-4375-8375
 test.describe('375: small slips with customers', () => {
   test('Add a customer says only what is ticked happens, with a tick already on', async ({ page }) => {
     await installApp(page, { api: { '/studio/customers': { data: [] } } });
+    await pinClock(page, '2026-12-13T18:00:00Z');
     await page.goto('/customers.html');
     await page.locator('#addCust').click();
     await expect(page.locator('#custDlg .cu-lead').first()).toContainText('Only what’s ticked below is made or sent.');
@@ -22,6 +24,7 @@ test.describe('375: small slips with customers', () => {
       '/studio/customers': { data: [{ client_id: CID, name: 'Harbor Bakery', email: 'ivy@harbor.example' }] },
       '/sales/contacts': { data: [{ id: P2, name: 'Harbor Bakery', email: 'orders@harbor.example', client_id: null }, { id: P1, name: 'Ivy Moss', email: 'ivy@harbor.example', client_id: CID }] },
     } as never });
+    await pinClock(page, '2026-12-13T18:00:00Z');
     await page.goto('/todos.html');
     await page.locator('#addWho').focus();
     const offered = page.locator('#whoList option');
@@ -37,6 +40,7 @@ test.describe('375: small slips with customers', () => {
       [`GET /broadcasts/${BC}`]: { data: { broadcast: { ...row, body: 'We are closed Friday.' }, audience_label: '', recipient_count: 0, suppressed_count: 0, preview_subject: '', preview_html: '' } },
       [`DELETE /broadcasts/${BC}`]: () => { gone.push(BC); return { data: { ok: true } }; },
     } as never });
+    await pinClock(page, '2026-12-13T18:00:00Z');
     await page.goto('/broadcasts.html');
     return gone;
   };
@@ -71,6 +75,7 @@ test.describe('375: small slips with customers', () => {
       [`/sales/contacts/${P1}`]: { data: { contact: { id: P1, name: 'Ivy Moss', good_to_know: '' }, deals: [] } },
       [`POST /sales/customers/${CID}/people`]: (b: Body) => { sent.push(b); return { data: { id: P2, name: b.name, added: true } }; },
     } as never });
+    await pinClock(page, '2026-12-13T18:00:00Z');
     await page.goto(`/crm.html?client_id=${CID}`);
     await expect(page.locator('section.gtk')).toHaveCount(1);
     await page.locator('#act-more').click();

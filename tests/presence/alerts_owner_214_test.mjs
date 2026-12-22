@@ -5,6 +5,8 @@
 // were named by the start of their email ("info@" became "Info"). Now an alert about a teammate's own deal,
 // to-do or request goes to them; the follow-up is the caller's; and each seat can carry a name.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-13T18:00:00Z', { ticking: true });   // 10 am Pacific
 
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };

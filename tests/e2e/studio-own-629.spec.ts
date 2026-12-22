@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder 629: Sites' ⋯ menu marks a site as the studio's own, and takes the mark off.
 // The server's half is tests/presence/studio_own_629_test.mjs.
@@ -18,6 +19,7 @@ test('Sites: a site is marked as the studio’s own, and unmarked', async ({ pag
     'GET /agency/sites': () => ({ data: [row({ studio_own: own, no_owner: !own })], partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, can_people: true, trash: [], trash_days: 90 }),
     [`PATCH /agency/clients/${OWN}`]: (b: { studio_own: boolean }) => { sent.push(b); own = b.studio_own; return { data: { site_id: OWN, status: 'active', studio_own: own } }; },
   } as never });
+  await pinClock(page, '2026-12-13T18:00:00Z');
   await page.goto('/sites.html');
   const card = page.locator(`.scard[data-site="${OWN}"]`), more = card.getByRole('button', { name: /^More for/ }), item = (n: string) => page.getByRole('menuitem', { name: n });
   await expect(card).toContainText('No owner yet');
