@@ -1,0 +1,77 @@
+import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { installApp } from './helpers/app';
+import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
+
+// Sales item 422, the pages' half (the server half is in tests/presence/may_have_gone_422_test.mjs): when the email service
+// gave no clear answer, Documents and the Inbox say that the message may have gone, never that nothing went, and a second
+// press is safe. Every name is made up.
+
+const DOC = 'b3333333-3333-4333-8333-333333333333', DEAL = '22222222-2222-4222-8222-222222222222';
+const at = (d: number) => daysFrom(PINNED_NOW, d);
+const PATIENT = { timeout: 20_000 };
+const REPLY = /\/functions\/v1\/presence\/forms\/inbox\/l-1\/reply$/;
+const enquiry = (replies: unknown[]) => ({ id: 'l-1', form_kind: 'contact', name: 'Lena Ortiz', email: 'lena@example.com', phone: '', message: 'Do you redo dental sites?', source_page: '/contact/', status: 'read', created_at: at(-1), replies });
+const inboxOf = (replies: unknown[]) => ({
+  '/portal/feed': { data: { role: 'business_owner', moments: [], notices: [], last_published: null, pending_approvals: [], client_messages: [], enquiries: [] } },
+  '/forms/inbox': { data: { submissions: [enquiry(replies)], unread: 0 } },
+  '/notifications': { data: [], unread_count: 0 },
+});
+async function openEnquiry(page: Page, replies: unknown[] = []) {
+  await pinClock(page);
+  await installApp(page, { api: inboxOf(replies) });
+  await page.goto('/inbox.html#enquiries');
+  await page.locator('#rows [role=option]').filter({ hasText: 'Lena Ortiz' }).first().click();
+  await expect(page.locator('#rpane .pname')).toContainText('Lena Ortiz');
+  return page.locator('#rpane');
+}
+
+test.describe('item 422: a message that may have gone says so @touch', () => {
+  test('Documents: the reminder counts, the row says when the next can go, and Remind is gone', async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: { '/sales/documents': { data: { today: PINNED_NOW.slice(0, 10), partial: false, items: [{ kind: 'contract', id: DOC, deal_id: DEAL, deal_title: 'Juniper Floral website', deal_gone: false, title: 'Care plan', version: 1, business: 'Juniper Floral', person: 'Sam Lee', amount_cents: 240000, state: 'out', replaced_by: null, sent_at: at(-2), opened_at: null, decided_at: null, created_at: at(-2), reminded_at: null, remind_count: 0, next_remind_at: null, can_remind: true }] } } } });
+    let presses = 0;
+    await page.route((u) => u.pathname.endsWith('/functions/v1/presence/sales/documents/remind'), (route) => { presses++; return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'may_have_gone', reminded_at: PINNED_NOW, remind_count: 1, next_remind_at: at(7), message: 'The email service gave no clear answer, so this reminder may have gone. To be safe it counts as sent, so they never get it twice. Look for a reply, or give them a call.' }) }); });
+    await page.goto('/documents.html');
+    const row = page.locator(`[data-doc="${DOC}"]`).filter({ visible: true });
+    await row.getByRole('button', { name: 'Remind them about Care plan' }).click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'this reminder may have gone' })).toBeVisible(PATIENT);
+    await expect(row).toContainText('Reminded Nov 22, one more from Nov 29');
+    await expect(row.getByRole('button', { name: /Remind/ })).toHaveCount(0);
+    expect(presses).toBe(1);
+  });
+
+  test('Inbox: a reply that may have gone keeps its words in the box; sent again, it stands once, as sent', async ({ page }) => {
+    const words = 'Hi Lena, yes we do. When can we talk?', bodies: string[] = [];
+    const pane = await openEnquiry(page);
+    await page.route(REPLY, (route) => {
+      bodies.push(route.request().postDataJSON().body);
+      return route.fulfill(bodies.length === 1
+        ? { status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'may_have_gone', message: 'The email service gave no clear answer, so your reply may have gone. Press Send again to make sure: the same reply never reaches them twice.' }) }
+        : { status: 200, contentType: 'application/json', body: JSON.stringify({ data: { sent: true, at: PINNED_NOW, status: 'replied' } }) });
+    });
+    await pane.locator('#leadBody').fill(words);
+    await pane.getByRole('button', { name: 'Send reply', exact: true }).click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'your reply may have gone' })).toBeVisible(PATIENT);
+    await expect(pane.locator('#leadBody')).toHaveValue(words);
+    await pane.getByRole('button', { name: 'Send reply', exact: true }).click();
+    await expect(pane.locator('.lreply')).toHaveCount(1, PATIENT);
+    await expect(pane.locator('.lreply')).toContainText('You replied');
+    expect(bodies).toEqual([words, words]);
+  });
+
+  test('Inbox: the enquiry says which reply may not have arrived; sent again, that line becomes "You replied"', async ({ page }) => {
+    const words = 'Yes, we do.';
+    const pane = await openEnquiry(page, [{ body: 'Thanks for writing.', at: at(-1) }, { body: words, at: at(0), unsure: true }]);
+    await expect(pane.locator('.lreply')).toHaveCount(2);
+    await expect(pane.locator('.lreply').nth(0)).toContainText('You replied');
+    await expect(pane.locator('.lreply').nth(1)).toContainText('Your reply may not have arrived');
+    const axe = await new AxeBuilder({ page }).include('#rpane .lreply').withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+    await page.route(REPLY, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { sent: true, at: PINNED_NOW, status: 'replied' } }) }));
+    await pane.locator('#leadBody').fill(words);
+    await pane.getByRole('button', { name: 'Send reply', exact: true }).click();
+    await expect(pane.getByText('may not have arrived')).toHaveCount(0, PATIENT);
+    await expect(pane.locator('.lreply')).toHaveCount(2);
+  });
+});
