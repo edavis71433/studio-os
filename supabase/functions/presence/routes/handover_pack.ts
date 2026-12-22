@@ -212,7 +212,8 @@ async function notify(site: SiteRow, principal: Principal, studio: boolean, cors
   const base = (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
   const portal = who.siteId ? `${base}/portal.html?studio=${encodeURIComponent(who.siteId)}` : `${base}/client.html`;
   const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-  const first = String(owner?.name || '').trim().split(/\s+/)[0] || '';
+  const { personToGreet } = await import('../lib/customer_names.ts');   // builder item 972: a person, never the business's first word
+  const first = await personToGreet(who.siteId, { clientId: String(site.client_id || ''), clientName: owner?.name, customerSiteId: site.id }, (path) => svc(path).then(rows));
   const sent = await sendEmail(to, 'Your hand-over pack is ready',
     `<p>${first ? `Hi ${esc(first)},` : 'Hello,'}</p><p>Everything you need to run your website on your own is ready in one download: your website as plain files, your photos and files, your domain and the records that keep your email working, your customers' enquiries, bookings and reviews, and your invoices from ${esc(who.name)}.</p><p>Sign in to your portal, open <strong>Account</strong>, and press <strong>Download your hand-over pack</strong>.</p><p class="cta"><a href="${esc(portal)}" style="display:inline-block;background:${brand?.accent || '#5b3fa0'};color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none">Open your portal</a></p>`,
     brand, { critical: true, siteId: who.siteId || undefined });

@@ -101,13 +101,14 @@ export function clientAskCopy(kind: ClientAskKind, title: string, studio = ''): 
   const who = String(studio || '').trim() || 'Your studio';
   const name = (title || '').trim() || WHAT[kind][0];
   const verb = kind === 'questionnaire' ? 'Answer them' : kind === 'approval' ? 'Take a look' : 'Open it';
+  const end = /[.?!…]$/.test(name) ? '' : '.';   // builder item 972: "Can we use your logo?" needs no full stop after it
   const subject = `${who} needs something from you: ${name}`;
   const lead = kind === 'todo'
-    ? `${escHtml(who)} has a to-do for you: <strong>${escHtml(name)}</strong>.`
+    ? `${escHtml(who)} has a to-do for you: <strong>${escHtml(name)}</strong>${end}`
     : kind === 'questionnaire'
-    ? `${escHtml(who)} has a few questions for you: <strong>${escHtml(name)}</strong>.`
-    : `${escHtml(who)} would like your OK on <strong>${escHtml(name)}</strong>.`;
-  return { subject, preview: `${verb} in your client portal when you have a minute.`, html: `${emailPreheader(`${verb} in your client portal when you have a minute.`)}<p>${lead}</p><p>${verb} in your client portal when you have a minute. Nothing moves until you do, so there is no rush, and no hurry either.</p>` };
+    ? `${escHtml(who)} has a few questions for you: <strong>${escHtml(name)}</strong>${end}`
+    : `${escHtml(who)} would like your OK on <strong>${escHtml(name)}</strong>${end}`;
+  return { subject, preview: `${verb} in your client portal when you have a minute.`, html: `${emailPreheader(`${verb} in your client portal when you have a minute.`)}<p>${lead}</p><p>${verb} in your client portal when you have a minute. There’s no rush.</p>` };
 }
 
 const STILL: Record<ClientAskKind, string> = {

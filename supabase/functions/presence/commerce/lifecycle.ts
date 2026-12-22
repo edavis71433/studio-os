@@ -796,7 +796,7 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
         // emailOperator, not `presence_identity.email || silence` — see the note at
         // the top of this file's operator-mail section (and lib/service_bridge.ts).
         const brand = await loadEmailBrand(lead.site_id);   // BR-1: on the owner's brand
-        await emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet.</p><p class="cta"><a href="${base}/inbox.html#enquiries?sel=lead:${encodeURIComponent(lead.id)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p><p style="color:#938ba3;font-size:13px">Called them, or answered another way? Open it and press I’ve dealt with it. Nothing more is asked about it.</p>`, 'lead_followup').catch(() => false);   // waited for (L03 #3)
+        await emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet.</p><p class="cta"><a href="${base}/inbox.html#enquiries?sel=lead:${encodeURIComponent(lead.id)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p><p style="color:#6b6478;font-size:13px">Called them, or answered another way? Open it and press I’ve dealt with it. Nothing more is asked about it.</p>`, 'lead_followup').catch(() => false);   // waited for (L03 #3)
       }
     }
     if (leads.length < PAGE) break;
@@ -2680,20 +2680,17 @@ export async function runApexDriftWatch(limit = 10): Promise<{ checked: number; 
     const reached = res.resolved && !res.ok ? await pageSeenAt(site.custom_domain, target).catch(() => null) : null;
     if (reached && reached.serving === 'latest') { await clearNotice(site.client_id, 'apex_drift'); recovered++; continue; }
     if (res.resolved && !res.ok) {
+      // builder item 972: plain words, and what happens next (lib/domain_astray.ts, loaded late)
+      const [studio, astray] = await Promise.all([studioSiteFor(site.id), import('../lib/domain_astray.ts')]);
       const fresh = await raiseNotice({
         siteId: site.id, clientId: site.client_id, kind: 'apex_drift', period: `apex:${periodOf(nowIso)}`,
         headline: 'Your domain isn’t pointing at your site',
-        body: `${res.reason} Visitors typing ${site.custom_domain} may reach the wrong place. The platform can prepare the exact record to fix it — the preferred setup follows your site automatically.`,
+        body: astray.astrayBell(site.custom_domain, !!studio),
       });
       if (fresh) {
         drifted++;
         const cl = await svc(`clients?id=eq.${encodeURIComponent(site.client_id)}&select=email,name&limit=1`);
-        if (cl.json?.[0]?.email) {
-          const brand = await loadEmailBrand(site.id);   // BR-1: on the customer's brand
-          // Transactional (the domain is actively broken) → critical, survives an opt-out.
-          sendEmail(cl.json[0].email, `Action needed: ${site.custom_domain} isn’t pointing at your site`,
-            `<p><strong>${escHtml(site.custom_domain)}</strong> isn’t pointing at your website right now.</p><p>${escHtml(res.reason)}</p><p>The platform can prepare the exact DNS record to fix it — the preferred setup (an ALIAS/CNAME-flattening record where your host supports it) follows your site automatically and never needs updating.</p>`, brand, { critical: true }).catch(() => {});
-        }
+        if (cl.json?.[0]?.email) await astray.tellAstray(cl.json[0].email, site, studio);
         // OPERATIONAL, to the platform operator (critical:true — same reason the
         // customer's copy above carries it: the domain is actively broken).
         const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
