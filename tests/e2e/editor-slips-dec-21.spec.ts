@@ -232,8 +232,12 @@ test.describe('builder 854: the words on a section’s own buttons', () => {
       await edit(page, bi);
       await expect(page.locator('#blocksCard').getByRole('button', { name: '+ ' + words })).toBeVisible();
       await page.evaluate(() => (window as any).closeSettingsPanel());
-      await frame.locator('#main > .block').nth(bi).click();
-      await expect(frame.locator('#dds-dc-bar .dc-addblk')).toHaveAttribute('aria-label', `${words} to this section`);
+      const add = frame.locator('#dds-dc-bar .dc-addblk'), label = `${words} to this section`;
+      await expect(async () => {   // opening its panel can bring its toolbar up already, over the section's middle, as on an iPad
+        if ((await add.count()) && (await add.getAttribute('aria-label')) === label) return;
+        await frame.locator('#main > .block').nth(bi).click({ timeout: 1500 });
+        expect(await add.getAttribute('aria-label', { timeout: 1500 })).toBe(label);
+      }).toPass();
     };
     await says(0, 'Add an event');
     await says(1, 'Add an area');
@@ -276,5 +280,86 @@ test.describe('builder 854: where visitors come from', () => {
     const card = page.locator('section.card', { has: page.getByRole('heading', { name: 'Where visitors come from' }) });
     await expect(card).toContainText('Facebook');
     await expect(card.getByText(/Show \d+ more/)).toHaveCount(0);
+  });
+});
+
+test.describe('builder 858: a page never published', () => {
+  test('says "Not live yet" beside its name, in the Pages card and on the Pages tab, on a site that is live', async ({ page }) => {
+    const LIVE = { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'abc' }, live: { is_live: true, published: true }, identity: { business_name: 'Fern Hill Gardens' }, location: {} };
+    const team = { slug: 'our-team', title: 'Our team', blocks: [{ type: 'title', title: 'Our team' }] }, prices = { slug: 'prices', title: 'Prices', blocks: [{ type: 'title', title: 'Prices' }] };
+    let changes: Block[] = [];
+    await mountCanvas(page, { settings: { blocks: BLOCKS, section_meta: META, pages: [team, prices] }, beforeGoto: async (p) => {
+      await p.route(/\/functions\/v1\/presence\/site(\?|$)/, (r) => fulfil(r, LIVE));
+      await p.route('**/functions/v1/presence/changes**', (r) => fulfil(r, { count: changes.length, first_publish: false, blockers: 0, warnings: 0, draft_hash: 'h', changes }));
+    } });
+    changes = [{ section: 'site', sentence: 'New page: “Our team”.', page: 'our-team', new_page: true }, { section: 'site', sentence: 'The words in “Prices” change on “Prices”.', page: 'prices' }];
+    await page.evaluate(() => (0, eval)('scheduleChangesRefresh()'));
+    await expect(page.locator('#btnPublish')).toHaveText('Publish 2 changes');
+    const bar = page.locator('#dcPageCount'), row = (name: string) => page.locator('#pagesCard .pc-row').filter({ has: page.locator('.pp-name', { hasText: new RegExp(`^${name}$`) }) });
+    await expect(bar).toHaveText('Live');
+    await page.locator('#dcPageSwitch').click();
+    await expect(row('Our team').locator('.hb-chip')).toHaveText('Not live yet');
+    await expect(row('Our team').locator('.hb-chip')).toHaveAttribute('title', 'Not live yet: this page goes live the next time you publish');
+    await expect(row('Prices').locator('.hb-chip')).toHaveText('1 change');
+    await row('Our team').locator('.pc-open').click();
+    await expect(bar).toHaveText('Not live yet');
+    await expect(bar).toHaveAttribute('title', 'This page goes live the next time you publish');
+    await page.evaluate(() => (window as any).go('pages'));
+    const tab = (key: string) => page.locator(`#pagesList .hb-row[data-page="${key}"] .hb-chip`);
+    await expect(tab('page:our-team')).toHaveText('Not live yet');
+    await expect(tab('page:prices')).toHaveText('1 change waiting');
+    await expect(tab('about')).toHaveText('Published');
+  });
+});
+
+test.describe('builder 858: Look, Colours after a restore', () => {
+  test('shows the logo the site has now, not the one that went', async ({ page }) => {
+    const settings: Block = { blocks: BLOCKS, section_meta: META, logo_media_id: 'logo1' };
+    await mountCanvas(page, { settings, beforeGoto: async (p) => {
+      await p.route('**/functions/v1/presence/settings', (r) => (r.request().method() === 'GET' ? fulfil(r, settings) : r.fallback()));
+      await p.route('**/functions/v1/presence/media', (r) => fulfil(r, [{ id: 'logo1', alt_text: 'The new logo', mime: 'image/png', thumb: DOT + '#1' }, { id: 'logo2', alt_text: 'The first logo', mime: 'image/png', thumb: DOT + '#2' }]));
+      await p.route('**/functions/v1/presence/dev/brand-kit', (r) => fulfil(r, { brand_kit: { logo_media_id: null, primary: '#2f5d8a' } }));
+    } });
+    await page.evaluate(() => { (0, eval)('openSettingsPanel("styles"); stylesTab("colours")'); });
+    const card = page.locator('#brandKitCard'), restored = () => page.evaluate(() => (0, eval)('refreshAll().then(workFromRestored)'));
+    await expect(card.locator('img[src$="#1"]')).toHaveCount(1);
+    settings.logo_media_id = 'logo2'; await restored();   // what a restore does once the draft is back
+    await expect(card.locator('img[src$="#2"]')).toHaveCount(1);
+    await expect(card.locator('img')).toHaveCount(1);
+    settings.logo_media_id = null; await restored();
+    await expect(card.locator('img')).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Choose logo' })).toBeAttached();
+  });
+});
+
+test.describe('builder 858: Smart rules', () => {
+  test('stay open once a rule is added, with the new rule ready to fill in, and stay as they were left', async ({ page }) => {
+    const form = { type: 'form', id: 'quote', title: 'Ask for a quote', kind: 'contact', fields: [{ key: 'name', label: 'Your name', type: 'text' }, { key: 'size', label: 'How big?', type: 'text' }], rules: [] };
+    await mountCanvas(page, { html: PAGE_HTML(section('form', 0, '<h2 data-dds-field="title">Ask for a quote</h2>')), settings: { blocks: [form], section_meta: metaOf(['form']) } });
+    await page.evaluate(() => (window as any).openSettingsPanel('forms'));
+    const card = page.locator('#formsCard'), rules = card.locator('details', { hasText: 'Smart rules' }), after = card.locator('details', { hasText: 'After they send it' });
+    await rules.locator('summary').click();
+    await rules.getByRole('button', { name: '+ Add rule' }).click();
+    await expect(rules).toHaveAttribute('open', '');
+    await expect(rules.locator('.ff-rule')).toHaveCount(1);
+    await expect(rules.locator('.ff-rule').getByLabel('Which question it goes by')).toBeFocused();
+    await expect(after).not.toHaveAttribute('open', '');
+    await rules.locator('.ff-rule').getByLabel('How to compare the answer').selectOption('notEmpty');   // it draws the card again
+    await expect(rules).toHaveAttribute('open', '');
+    await rules.locator('summary').click();
+    await card.getByRole('button', { name: '+ Add field' }).click();
+    await expect(card.locator('input[placeholder="Question / label"]')).toHaveCount(3);
+    await expect(rules).not.toHaveAttribute('open', '');
+  });
+});
+
+test.describe('builder 858: Layers and the sections under Contact', () => {
+  test('calls the page Contact, at /contact/', async ({ page }) => {
+    const under = { slug: 'contact-sections', title: 'Contact', serves: 'contact', hideNav: true, blocks: [{ type: 'title', title: 'Find us' }] }, thanks = { slug: 'thanks', title: 'Thank you', hideNav: true, blocks: [{ type: 'title', title: 'Thank you' }] };
+    await mountCanvas(page, { settings: { blocks: BLOCKS, section_meta: META, pages: [under, thanks] } });
+    await page.evaluate(() => (window as any).openTrayPanel('contents'));
+    const rows = page.locator('#designTreeList .dc-tree-row.pagerow');
+    await expect(rows.locator('.dc-tree-name')).toHaveText(['Home', 'Contact', 'Thank you (hidden)']);
+    await expect(rows.locator('.dc-tree-meta')).toHaveText(['home page', '/contact/', '/thanks/']);
   });
 });

@@ -850,6 +850,7 @@ async function mountBrandKitCard() {
     if (st.logo_media_id === ((S.settings && S.settings.logo_media_id) || null)) return;
     try {
       await settingsPut({ logo_media_id: st.logo_media_id });
+      if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();
       toast(id ? "Logo saved. Publish to show it on your live site." : "Logo taken off. Publish to take it off your live site.");
       scheduleChangesRefresh(); refreshDesignPreview();
       if ($("hfCard") && $("hfCard").dataset.which === "header") renderHFCard("header");
@@ -901,7 +902,11 @@ async function mountBrandKitCard() {
   colorRow.append(colorInput, hexInput); card.appendChild(colorRow);
   // Item 457: once a look, palette or colour is saved, the field shows the colour the site's buttons
   // have now, as the Styles tab does (designCardRedraw calls this after every such save)
-  BRAND_KIT_FOLLOW = () => { const c = styleBrandColour(DESIGN_TOKENS, kit && kit.primary, dcSiteColours().accent); if (c && c !== st.primary) { st.primary = c; colorInput.value = c; hexInput.value = c; } };
+  // Builder item 858: and the logo the site has now: after a restore this card kept the one that went
+  BRAND_KIT_FOLLOW = () => {
+    const c = styleBrandColour(DESIGN_TOKENS, kit && kit.primary, dcSiteColours().accent); if (c && c !== st.primary) { st.primary = c; colorInput.value = c; hexInput.value = c; }
+    if (S.settings && "logo_media_id" in S.settings && (S.settings.logo_media_id || null) !== st.logo_media_id) { st.logo_media_id = S.settings.logo_media_id || null; showLogo(); }
+  };
   // Colours from my logo: read the logo's main colours and offer each as the brand colour
   const fromLogo = el("div", "st-logo");
   const lb = el("button", "dc-actbtn", "Colours from my logo"); lb.type = "button"; lb.title = "Read the main colours in your logo and offer them as the brand colour";
@@ -4198,6 +4203,11 @@ function openFormAnswers(form, btn) {
     .catch(() => toast("The answers couldn’t open just now. Try again in a moment."));
 }
 let FF_HELP_OPEN = false;   // item 571
+// Builder item 858: "+ Add rule" draws the card again, and Smart rules folded shut over the new rule. A form's
+// folds stay as they were left, and the focus stays with the rule being worked on.
+const FF_OPEN = new Set();
+function ffFold(d, key) { d.open = FF_OPEN.has(key); d.addEventListener("toggle", () => { if (d.isConnected) FF_OPEN[d.open ? "add" : "delete"](key); }); }
+function ffRuleFocus(fi, ri, sel) { const box = document.querySelectorAll("#formsCard .ff-rules")[fi], at = box && (ri == null ? box : box.querySelectorAll(".ff-rule")[ri]), n = at && at.querySelector(sel); if (!n) return; n.focus(); if (document.activeElement !== n) setTimeout(() => n.focus(), 0); }   // Safari won't focus inside a fold drawn open this instant
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
@@ -4300,7 +4310,7 @@ function renderFormsCard() {
     panel.appendChild(addF);
 
     // smart rules (optional) — the whitelisted conditional logic
-    const rulesBox = el("details"); rulesBox.style.cssText = "margin-top:10px";
+    const rulesBox = el("details", "ff-rules"), foldKey = DC_PAGE + "#" + (form.id || fi); rulesBox.style.cssText = "margin-top:10px"; ffFold(rulesBox, foldKey + " rules");
     const rsum = el("summary", null, "Smart rules (optional) — show/hide fields based on answers"); rsum.style.cssText = "cursor:pointer;font-size:12.5px;font-weight:600;color:var(--plum-deep,#3a2470)";
     rulesBox.appendChild(rsum);
     const fieldOpts = form.fields.filter((f) => f.key).map((f) => [f.key, f.label || f.key]);
@@ -4327,7 +4337,7 @@ function renderFormsCard() {
       };
       rr.appendChild(el("span", null, "When"));
       rr.appendChild(pick("Which question it goes by", fieldOpts, when.field, "Pick a question", (v) => commitRule("when", { field: v })));
-      rr.appendChild(pick("How to compare the answer", FF_OPS, when.op, "Pick one", (v) => { commitRule("when", { op: v }); renderFormsCard(); }));
+      rr.appendChild(pick("How to compare the answer", FF_OPS, when.op, "Pick one", (v) => { commitRule("when", { op: v }); renderFormsCard(); ffRuleFocus(fi, ri, '[aria-label="How to compare the answer"]'); }));
       if (!plain) {
         const val = el("input"); val.type = "text"; val.placeholder = "value"; val.setAttribute("aria-label", "The answer it waits for"); val.value = when.value != null ? when.value : ""; val.style.cssText = FF_IN + ";width:110px;margin:0";
         val.addEventListener("change", () => commitRule("when", { value: val.value })); rr.appendChild(val);
@@ -4336,16 +4346,16 @@ function renderFormsCard() {
       rr.appendChild(pick("What it does", FF_ACTIONS, then.action, "Pick one", (v) => commitRule("then", { action: v })));
       rr.appendChild(pick("Which question it changes", fieldOpts, then.target, "Pick a question", (v) => commitRule("then", { target: v })));
       const rdel = icoBtn("x", "Remove this rule", null, 14); rdel.style.cssText = FF_BTN;
-      rdel.addEventListener("click", () => { FORMS_WORK[fi].rules.splice(ri, 1); renderFormsCard(); });
+      rdel.addEventListener("click", () => { FORMS_WORK[fi].rules.splice(ri, 1); renderFormsCard(); ffRuleFocus(fi, null, ".ff-addrule"); });
       rr.append(rdel, miss); rulesBox.appendChild(rr); say();
     });
-    const addR = el("button", null, "+ Add rule"); addR.type = "button"; addR.style.cssText = FF_BTN; addR.style.marginTop = "8px";
-    addR.addEventListener("click", () => { FORMS_WORK[fi].rules = (FORMS_WORK[fi].rules || []).concat({ when: { field: (fieldOpts[0] || [""])[0], op: "equals", value: "" }, then: { action: "show", target: (fieldOpts[0] || [""])[0] } }); renderFormsCard(); });
+    const addR = el("button", "ff-addrule", "+ Add rule"); addR.type = "button"; addR.style.cssText = FF_BTN; addR.style.marginTop = "8px";
+    addR.addEventListener("click", () => { FORMS_WORK[fi].rules = (FORMS_WORK[fi].rules || []).concat({ when: { field: (fieldOpts[0] || [""])[0], op: "equals", value: "" }, then: { action: "show", target: (fieldOpts[0] || [""])[0] } }); renderFormsCard(); ffRuleFocus(fi, FORMS_WORK[fi].rules.length - 1, "select"); });
     rulesBox.appendChild(addR);
     panel.appendChild(rulesBox);
 
     // after-submit settings
-    const after = el("details"); after.style.cssText = "margin-top:8px";
+    const after = el("details"); after.style.cssText = "margin-top:8px"; ffFold(after, foldKey + " after");
     const asum = el("summary", null, "After they send it"); asum.style.cssText = rsum.style.cssText;
     after.appendChild(asum);
     const sub = el("input"); sub.type = "text"; sub.placeholder = "Submit button label (e.g. Send)"; sub.value = form.submit_label || ""; sub.style.cssText = FF_IN + ";margin-top:8px";
@@ -5705,6 +5715,7 @@ function dcPageStatus(chip) {
   // look". It keeps to where the page stands live; what the check found is the Pages card's dot.
   if (acc === "private") { word = "Private"; tone = ""; says = "Kept in your draft: it isn’t on your live site or in its menu"; }
   else if (!ctx.siteLive || ctx.firstPublish) { word = "Not live yet"; tone = ""; says = "Your site goes live the first time you publish"; }
+  else if (pcNewPage(pg, ctx.changes)) { word = "Not live yet"; tone = ""; says = PC_NEW_SAYS[0].toUpperCase() + PC_NEW_SAYS.slice(1); }
   else {
     const n = pg ? ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length : 0;
     if (n) { word = n + (n === 1 ? " change" : " changes"); tone = "warn"; says = n + (n === 1 ? " change on this page is" : " changes on this page are") + " waiting to go live"; }
@@ -10580,10 +10591,11 @@ function dcPageTreeRow(pg, cur) {
   const row = el("div", "dc-tree-row pagerow" + (cur ? " sel" : ""));
   const mn = el("button", "dc-tree-main"); mn.type = "button"; mn.title = "Open this page to edit it";
   mn.appendChild(Object.assign(el("span", "dc-tree-ico"), { innerHTML: uiIcon(pg.slug ? "page" : "home") }));
-  const hidden = pg.slug && dcPageObj(pg.slug) && dcPageObj(pg.slug).hideNav;
+  const under = dcCompanionKey(pg.slug);   // builder item 858: Contact's own sections read "Contact (hidden)", /contact-sections/
+  const hidden = pg.slug && !under && dcPageObj(pg.slug) && dcPageObj(pg.slug).hideNav;
   const txt = el("span", "dc-tree-txt");
-  txt.appendChild(el("span", "dc-tree-name", pg.title + (hidden ? " (hidden)" : "")));
-  txt.appendChild(el("span", "dc-tree-meta", pg.slug ? ("/" + pg.slug + "/") : "home page"));
+  txt.appendChild(el("span", "dc-tree-name", (under ? dcPageTitle(pg.slug) : pg.title) + (hidden ? " (hidden)" : "")));
+  txt.appendChild(el("span", "dc-tree-meta", pg.slug ? ("/" + (under || pg.slug) + "/") : "home page"));
   mn.appendChild(txt);
   mn.addEventListener("click", () => dcSwitchPage(pg.slug));
   row.appendChild(mn);

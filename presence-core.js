@@ -5646,10 +5646,10 @@ function hbPageChip(pg, changes, live, firstPublish) {
     chip.classList.add(HB_TREE_FLAG[tp.status]); chip.appendChild(document.createTextNode(tp.status_label)); chip.title = treeHint(tp);   // item 327
     return chip;
   }
-  const n = firstPublish ? 0 : changes.filter((ch) => pcChangeOn(ch, pg)).length;   // builder item 857: its sections' changes too
+  const fresh = pcNewPage(pg, changes), n = firstPublish || fresh ? 0 : changes.filter((ch) => pcChangeOn(ch, pg)).length;   // builder item 857: its sections' changes too
   if (n) { chip.classList.add("warn"); chip.appendChild(document.createTextNode(`${n} change${n === 1 ? "" : "s"} waiting`)); }
-  else if (live) { chip.classList.add("good"); chip.appendChild(document.createTextNode("Published")); }
-  else chip.appendChild(document.createTextNode("Not live yet"));
+  else if (live && !fresh) { chip.classList.add("good"); chip.appendChild(document.createTextNode("Published")); }
+  else { chip.appendChild(document.createTextNode("Not live yet")); if (live) chip.title = "Not live yet: " + PC_NEW_SAYS; }
   return chip;
 }
 function hbOpenPage(pg) {
@@ -5873,6 +5873,10 @@ function pcChangeOn(ch, pg) {
   const t = String(pg.title || ""), q = "“" + (t.length > 48 ? t.slice(0, 47) + "…" : t) + "”";
   return s.slice(-(q.length + 5)) === " on " + q + ".";
 }
+// Builder item 858: a page made since the last publish isn't on the live site yet, so its status says that,
+// never "Live" or a count of changes. About's and Contact's own sections aren't a page of their own (no slug here).
+const PC_NEW_SAYS = "this page goes live the next time you publish";
+const pcNewPage = (pg, changes) => !!(pg && pg.slug) && changes.some((ch) => ch.new_page && ch.page === pg.slug);
 // Builder item 285: a status pill with many words pushed the page's name out of its row ("Home"
 // showed only "Needs something before publishing"). The name comes first (presence.css gives it a
 // floor); since item 479 the pill is a dot alone (pcChip), its words in its title.
@@ -5896,6 +5900,7 @@ function pcChip(pg, ctx) {
   const tp = hbTreePage(pg);
   if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); return say(String(tp.status_label || ""), treeHint(tp)); }
   if (!ctx.siteLive || ctx.firstPublish) return say("Not live yet", "Not live yet: your site goes live the first time you publish");
+  if (pcNewPage(pg, ctx.changes)) return say("Not live yet", "Not live yet: " + PC_NEW_SAYS);
   const n = ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length;
   if (!n) return null;   // live and nothing waiting: nothing to say
   chip.classList.add("warn");

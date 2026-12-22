@@ -14,6 +14,8 @@ export interface Change {
   entity_id?: string;
   /** The page it is on, when it is about one: '' for the home page, else one of the owner's own. */
   page?: string;
+  /** builder item 858: that page isn't on the live site yet, so its status says so. */
+  new_page?: true;
 }
 
 export interface ChangeSet { count: number; changes: Change[]; first_publish: boolean }
@@ -344,9 +346,12 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   }
   for (const p of ds.pages || []) {
     const say = (sentence: string) => out.push({ section: 'site', sentence, page: p.slug });
-    const prev = lPages.get(p.slug) || moved.get(p.slug);
+    // builder item 858: the sections under About and Contact are kept as a page, and the page they show on is live
+    // already: the first one added there read as "New page: “Contact”."
+    const prev = lPages.get(p.slug) || moved.get(p.slug) || (p.serves ? { ...p, blocks: [] } : undefined);
     if (!prev) {
-      say(p.access === 'private' ? `New page ${q(p.title)}, kept private.` : `New page: ${q(p.title)}.`);
+      if (p.access === 'private') say(`New page ${q(p.title)}, kept private.`);
+      else out.push({ section: 'site', sentence: `New page: ${q(p.title)}.`, page: p.slug, new_page: true });
       continue;
     }
     if (moved.has(p.slug)) say(prev.title !== p.title ? `Renamed ${q(prev.title)} to ${q(p.title)}; its old address forwards to the new one.` : `${q(p.title)} moves to a new address; the old one forwards to it.`);
@@ -365,7 +370,11 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
       if (ftr) say(p.noFooter ? `${q(p.title)} leaves out the footer.` : `${q(p.title)} shows the footer again.`);
     }
   }
-  for (const p of ls.pages || []) if (!dPages.has(p.slug) && !movedFrom.has(p.slug)) out.push({ section: 'site', sentence: `The page ${q(p.title)} is removed.` });
+  for (const p of ls.pages || []) {
+    if (dPages.has(p.slug) || movedFrom.has(p.slug)) continue;
+    if (p.serves) blockDelta(p, { ...p, blocks: [] }, q(p.title), p.slug);
+    else out.push({ section: 'site', sentence: `The page ${q(p.title)} is removed.` });
+  }
 
   // ── redirects (rare; keep honest) ──
   // item 262: a forward that only explains a rename above is not a second change

@@ -99,5 +99,34 @@ const lift = (file, name, ctx = {}) => {
   ok('857: an answer from before the page was carried is still read by its words', on({ section: 'site', sentence: '1 section added on “Our team”.' }, TEAM) && on({ section: 'site', sentence: '1 section changed on your home page.' }, HOME));
 }
 
+// ── 858: a page never published, and an address with nothing in it ──
+{
+  const TEAM = { slug: 'our-team', title: 'Our team', blocks: [{ type: 'richtext', title: 'Meet us', body: 'Two of us.' }] };
+  const news = (page, live = {}) => describeChanges(draft({ pages: [page] }), draft(live)).changes.filter((c) => c.page === 'our-team');
+  ok('858: a new page’s change says it is one', JSON.stringify(news(TEAM).map((c) => [c.sentence, c.new_page])) === JSON.stringify([['New page: “Our team”.', true]]), JSON.stringify(news(TEAM)));
+  ok('858: one kept private doesn’t: it goes nowhere when you publish', news({ ...TEAM, access: 'private' }).every((c) => !c.new_page));
+  ok('858: a change to a page that is live doesn’t', news({ ...TEAM, title: 'The team' }, { pages: [TEAM] }).length === 1 && news({ ...TEAM, title: 'The team' }, { pages: [TEAM] }).every((c) => !c.new_page));
+
+  // the sections under Contact are kept as a page, and Contact is live already
+  const UNDER = { slug: 'contact-sections', title: 'Contact', serves: 'contact', hideNav: true, blocks: [{ type: 'richtext', title: 'Say hello', body: 'Come in.' }] };
+  const under = (now, live) => describeChanges(draft(now), draft(live)).changes.map((c) => [c.sentence, c.page, c.new_page]);
+  ok('858: the first section under Contact isn’t a “New page”', JSON.stringify(under({ pages: [UNDER] }, {})) === JSON.stringify([['“Say hello” is added to “Contact”.', 'contact-sections', null]]), JSON.stringify(under({ pages: [UNDER] }, {})));
+  ok('858: and the last one taken off isn’t “The page is removed”', JSON.stringify(under({}, { pages: [UNDER] })) === JSON.stringify([['“Say hello” is removed from “Contact”.', 'contact-sections', null]]), JSON.stringify(under({}, { pages: [UNDER] })));
+
+  const { renderSnapshot } = await import(`${P}/lib/render.ts`);
+  const html = async (loc, more = {}) => {
+    const s = buildSnapshot({ presence_identity: [{ business_name: 'Fern Hill Gardens' }], presence_locations: [{ hours: [], ...loc }], presence_offerings: [], presence_testimonials: [], presence_faqs: [], presence_posts: [], presence_media: [], presence_redirects: [], presence_settings: [{}], presence_dev_customizations: [], presence_reviews: [], presence_content_library: [], ...more }, manifest, { templateSlug: 'business-classic', templateVersion: '1.0.0', now: '2026-12-21T20:00:00Z' }).snapshot;
+    const files = await renderSnapshot(s, { baseUrl: 'https://fern.example', siteId: 's1' }), text = (p) => String(files instanceof Map ? files.get(p) : files[p] || '');
+    return { home: text('index.html'), contact: text('contact/index.html'), privacy: text('privacy/index.html') };
+  };
+  const bare = await html({ address_line1: '', city: '', region: '', postal_code: '', phone: '(818) 555-0100' });
+  ok('858: with no address, no page says a lone comma (the footer, and Contact’s “Reach us”)', bare.home.length > 500 && bare.contact.length > 500 && !/<address>\s*,?\s*<\/address>/.test(bare.home + bare.contact), (bare.contact.match(/<address>[^<]*<\/address>/g) || []).join());
+  ok('858: and the privacy page starts with the phone, not a dot', !/(?:^|>)[^<]*\s{2,}·/.test(bare.privacy) && /\(818\) 555-0100/.test(bare.privacy));
+  const town = await html({ address_line1: '', city: 'Sampletown', region: '', postal_code: '' });
+  ok('858: a town alone is the town', /<address>Sampletown<\/address>/.test(town.home));
+  const whole = await html({ address_line1: '1 Sample Way', address_line2: 'Suite 2', city: 'Sampletown', region: 'CA', postal_code: '90000' });
+  ok('858: a whole address reads as it did', /<address>1 Sample Way<br>Suite 2<br>Sampletown, CA 90000<\/address>/.test(whole.home) && /<address>1 Sample Way<br>Suite 2<br>Sampletown, CA 90000<\/address>/.test(whole.contact));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

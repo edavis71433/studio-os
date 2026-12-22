@@ -68,9 +68,13 @@ export function secondLocationContent(stored: unknown, main: LocationContent | n
   };
 }
 
+/** An address's last line, from the parts there are: "Glendale, CA 91203", "Glendale", or nothing.
+ *  Builder item 858: with no address the footer and "Reach us" showed a lone comma. Pure. */
+export const townLine = (l: { city?: string; region?: string; postal_code?: string }): string =>
+  [l.city, [l.region, l.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+
 /** One line for a location's address: "410 Brand Blvd, Glendale, CA 91203". Pure. */
 export function addressLine(l: { address_line1?: string; address_line2?: string; city?: string; region?: string; postal_code?: string } | null | undefined): string {
   if (!l) return '';
-  const town = [l.city, [l.region, l.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-  return [l.address_line1, l.address_line2, town].filter(Boolean).join(', ');
+  return [l.address_line1, l.address_line2, townLine(l)].filter(Boolean).join(', ');
 }

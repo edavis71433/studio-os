@@ -28,6 +28,7 @@ import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from '
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
+import { townLine } from './second_location.ts';
 import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS } from './site_shell.ts';
 import { dialable, dialNumber } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
@@ -294,7 +295,7 @@ export const SPECIAL_JS =
 
 function contactBits(c: SnapshotContent): { addr: string; tel: string; mail: string } {
   const l = loc0(c); const i = c.identity;
-  const addr = l && !goesOut(c) ? [l.address_line1, l.address_line2, `${l.city}, ${l.region} ${l.postal_code}`].filter(Boolean).map(esc).join('<br>') : '';
+  const addr = l && !goesOut(c) ? [l.address_line1, l.address_line2, townLine(l)].filter(Boolean).map(esc).join('<br>') : '';
   const phone = (l?.phone || i.phone || '').trim();
   const dial = dialNumber(phone);   // review Dec 13, 02 #5: the number as typed, dialling the first number in it
   const tel = dial ? `<a href="tel:${attr(dial)}">${esc(phone)}</a>` : phone ? esc(phone) : '';
