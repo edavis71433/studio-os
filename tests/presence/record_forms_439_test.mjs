@@ -3,52 +3,64 @@
 // A new invoice said "From your studio" where the studio's name goes, on every studio. Two causes, either enough alone: the
 // page asked the shell for the name while it was still being read, before the shell was in, so it never asked; and the
 // shell's answer (GET /portal/context) has no such name for a studio, so asking later would have said the same. The name is
-// Business details' own, the one the invoice prints. And the Note of a cost was a bare browser box. Names are made up.
+// Business details' own, the one the invoice prints. And the Note of a cost was a bare browser box. The page's own forms are
+// opened here, on a stand-in for the page; tests/e2e/invoice-forms-438.spec.ts opens them in a browser, with the real shell
+// coming in after the page. Every name is made up.
+import { liftFrom } from './page_fns.mjs';
+import { parseHtml, elementsIn, sheetsOf, cascade } from './style_cascade.mjs';
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + String(typeof note === 'string' ? note : JSON.stringify(note)).slice(0, 500) : ''}`); };
-const read = (f) => Deno.readTextFileSync(new URL('../../' + f, import.meta.url)), crm = read('crm.html');
+const wait = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+/** A customer's record with no form open. `answer` is what its server says to Business details. Each id in the HTML a form
+ *  writes is an element of the page, as in a browser. */
+const record = (answer) => {
+  const p = { asked: [], els: {}, html: '', agreement: null }, nothing = () => {};
+  const el = (text = '') => ({ textContent: text, value: '', children: [1], classList: { add: nothing }, addEventListener: nothing, focus: nothing, select: nothing, scrollIntoView: nothing, querySelector: () => null });
+  const host = Object.defineProperty(el(), 'innerHTML', { set(html) { p.html = html; for (const [, id, text] of html.matchAll(/id="([\w-]+)"[^>]*>([^<]*)/g)) p.els[id] = el(text); host.firstElementChild = el(); } });
+  p.els.bform = p.els.payhost = host;
+  const plain = (text) => ({ text });
+  Object.assign(p, liftFrom('crm.html', ['IDENT_NAME', 'studioName', 'esc', 'fmtC', 'invNo', 'billingForm', 'payForm', 'costForm', 'checkAgreement'], { extra: 'let BILL_TOTAL;', scope: {
+    $: (id) => p.els[id] || null, REC: {}, DEAL: { deal: { id: 'd1' }, contact: { name: 'Sam Lee', company: 'Corner Café', email: 'sam@example.com' }, proposals: [{ line_items: [] }] },
+    apiAg: async (path) => { p.asked.push(path); if (answer instanceof Error) throw answer; return answer; },
+    ddsMoney: (cents) => '$' + cents / 100, ddsAmount: { soFar: () => 0 }, ddsTax: { on: () => 0 }, recTodayYmd: () => '2026-12-22', callName: (n) => n, paintTax: nothing, docLine: () => '', docLines: () => [], leftOfProposal: () => null, leftToBill: () => null, moneyBackWords: () => [], costsWaiting: () => 0, finishing: () => null, costsWords: () => '',
+    // the agreement's own words are sales-docs' work: here, only whose name goes into them
+    agreementKit: async () => true, coveredProposals: (list) => list, dealParts: () => null, propTotals: () => ({ total: 100, meta: {} }), agreementFromProposal: () => '{{studio}} and {{client}}', planIntoAgreement: plain, dealForDocs: nothing, docTz: nothing, docPlaceholderValues: (deal, c, studio) => ({ studio, client: c.name }),
+    fillDocPlaceholders: (text, v) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => v[k]), openConDlg: (o) => { p.agreement = o.text; },
+  } }));
+  /** What the form says after "From": the moment it opens, and once the server has answered. */
+  p.from = async (kind) => { p.billingForm(kind); const first = p.els['bf-from']?.textContent; await wait(); return [first, p.els['bf-from']?.textContent]; };
+  return p;
+};
+const named = (business_name) => ({ ok: true, body: { data: { business_name } } });
 
 // ── 1. the name ──
-const NAME = (crm.match(/^const studioName=.*$/m) || [''])[0], KEPT = (crm.match(/^let IDENT_NAME=''/m) || [''])[0], FILL = (crm.match(/studioName\(\)\.then\(n=>\{const f=\$\('bf-from'\);.*?\}\);/) || [''])[0];
-const FROM = (crm.match(/From (<span id="bf-from">)?\$\{esc\((.*?)\)\}(<\/span>)? · /) || [])[0] || '';
-ok('the pieces are there: the read, the line and what fills it in', !!NAME && !!KEPT && !!FILL && FROM.includes('id="bf-from"'), { NAME, KEPT, FILL, FROM });
-/** The form opened `times` times on a page whose server answers `answer` for Business details. */
-const open = async (answer, times = 1) => {
-  const asked = []; let span = null; const shown = [];
-  const page = new Function('apiAg', 'esc', '$', `${NAME || 'const studioName=()=>Promise.resolve("");'}\n${KEPT || "let IDENT_NAME=''"};\nreturn { line: () => \`${FROM}\`, fill: () => { ${FILL} } };`)(
-    async (path) => { asked.push(path); if (answer instanceof Error) throw answer; return answer; }, (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'), () => span);
-  for (let i = 0; i < times; i++) { const html = page.line(); span = { textContent: html.replace(/<[^>]+>/g, '').replace(/^From | · $/g, '') }; const first = span.textContent; page.fill(); await new Promise((r) => setTimeout(r, 0)); shown.push([first, span.textContent]); }
-  return { asked, shown };
-};
-const good = { ok: true, body: { data: { business_name: 'Example Studio' } } };
-let r = await open(good, 2);
-ok('a new invoice says the studio’s own name, from Business details', r.asked[0] === '/identity' && r.shown[0][1] === 'Example Studio', r);
-ok('…and the next form opened has it from the start', r.shown[1][0] === 'Example Studio', r.shown);
-for (const [what, answer] of [['no name saved yet', { ok: true, body: { data: { business_name: null } } }], ['somebody who may not read it', { ok: false, status: 403, body: {} }], ['a read that fails', new Error('no connection')]]) { r = await open(answer); ok(`${what}: “your studio”, as a sentence`, r.shown[0][1] === 'your studio', r.shown); }
-ok('the agreement written from here takes the same name (it did already)', /const biz=await studioName\(\);/.test(crm));
-{ // why it stayed empty: the shell isn't in when this script runs, and its answer has no name to give
-  const at = crm.indexOf('<script src="/shell.js" defer>'), ask = crm.search(/^if\(window\.ddsContext\)/m);
-  ok('nothing on the page asks the shell while the page is still being read (shell.js comes in after it)', at > 0 && ask < 0, crm.slice(ask, ask + 160));
-  const from = (f, a, b) => { const s = read('supabase/functions/presence/' + f), i = s.indexOf(a); return s.slice(i, s.indexOf(b, i)); };
-  const answers = [from('routes/workspace.ts', '    site_role: role,\n    capabilities: caps,', '\n  } }, 200, cors);'), from('lib/studio_home.ts', '    site_role: null, capabilities: [], studio_only: true,', '\n  } }, 200,')];
-  ok('…and the shell’s answer has no name of the studio’s own under either word it was asked for', answers.every((a) => a.length > 400 && !/^\s+(studio_name|business_name)\b/m.test(a)));
-  ok('…so no page asks it for one', ['crm.html', 'pipeline.html', 'invoices.html', 'customers.html', 'contacts.html'].every((f) => !/ddsContext\(\)[^\n]*\.(studio_name|business_name)/.test(read(f))));
+for (const [kind, what] of [['invoice', 'a new invoice'], ['deposit', 'a deposit request'], ['proposal', 'a proposal'], ['estimate', 'an estimate']]) {
+  const p = record(named('Example Studio')), shown = await p.from(kind);
+  ok(`${what} says the studio’s own name, from Business details`, shown[1] === 'Example Studio' && p.asked.join() === '/identity', [shown, p.asked]);
 }
+{ const p = record(named('Salt & <b>Co</b>')); await p.from('invoice');
+  ok('…the next form opened has it from the start, as plain words', (await p.from('estimate'))[1] === 'Salt & <b>Co</b>' && p.html.includes('From <span id="bf-from">Salt &amp; &lt;b&gt;Co&lt;/b&gt;</span> · '), p.html.slice(0, 400)); }
+for (const [what, answer] of [['no name saved yet', named(null)], ['somebody who may not read it', { ok: false, status: 403, body: {} }], ['a read that fails', new Error('no connection')]]) {
+  const shown = await record(answer).from('invoice');
+  ok(`${what}: “your studio”, as a sentence`, shown.join() === 'your studio,your studio', shown);
+}
+{ const p = record(named('Example Studio')); await p.checkAgreement('write_agreement', '', null);
+  ok('an agreement written from here is by the same name, as it was', p.agreement === 'Example Studio and Sam Lee', p.agreement); }
 
 // ── 2. the box ──
-/** Every box somebody types in on a form of the page, and whether something round it gives it its look: a row of the form (.brow2) or a label for one box (.docf-title). */
-const boxes = (name) => {
-  const a = crm.indexOf('host.innerHTML=`', crm.indexOf('function ' + name + '(')), html = crm.slice(a, crm.indexOf('`;', a)), open = [], out = [];
-  for (const [, close, tag, rest] of html.matchAll(/<(\/?)(div|label|fieldset|input)\b([^>]*)>/g)) {
-    if (tag !== 'input') { if (close) open.pop(); else open.push(rest); }
-    else if (/type="(text|date)"/.test(rest)) out.push([/id="([^"]+)"/.exec(rest)[1], open.some((c) => /class="(brow2|docf-title)"/.test(c))]);
-  }
-  return out;
+const file = (f) => Deno.readTextFileSync(new URL('../../' + f, import.meta.url));
+const sheets = sheetsOf(parseHtml(file('crm.html')), { 'fonts/brand.css': file('fonts/brand.css'), 'shell.css': file('shell.css') });
+/** Every box somebody types in on a form, with the look the page's own styles give it and its caption. */
+const looks = (html) => {
+  const doc = parseHtml(`<html><body>${html}</body></html>`), c = cascade(doc, sheets), of = (e, props) => props.map((k) => `${k}: ${c.computedRaw(e, k)}`).join('; ');
+  return [...elementsIn(doc)].filter((e) => e.tag === 'input' && /^(text|date)$/.test(e.attrs.type)).map((e) => ({ id: e.attrs.id, box: of(e, ['border', 'border-radius', 'background-color', 'color', 'padding', 'font-family', 'font-size', 'width']), caption: of(e.parent, ['font-size', 'font-weight', 'color']) }));
 };
-ok('both give a box the same border', /\.brow2 input,\.brow2 select\{[^}]*border:1px solid var\(--line\)/.test(crm) && /\.docf-title input\{[^}]*border:1px solid var\(--line\)/.test(crm));
-for (const [what, name, ids] of [['a cost', 'costForm', 'co-label co-amt co-on co-note'], ['a payment', 'payForm', 'pf-amt pf-on pf-note pf-private']]) {
-  const got = boxes(name);
-  ok(`${what}: every box has its look, its Note too`, got.map((b) => b[0]).join(' ') === ids && got.every((b) => b[1]), got);
+for (const [what, open, ids] of [['a cost', (p) => p.costForm(p.els.bform, { id: 'd1' }), 'co-label co-amt co-on co-note'], ['a payment', (p) => p.payForm({ classList: { add() {} } }, { id: 'i1', number: 13, title: 'Balance', amount_cents: 50000 }), 'pf-amt pf-on pf-note pf-private']]) {
+  const p = record(named('Example Studio')); open(p);
+  const got = looks(p.html), first = got[0] || {};
+  ok(`${what}: its Note has the border, the fill and the size of the boxes beside it`, got.map((b) => b.id).join(' ') === ids && /border: 1px solid /.test(first.box) && got.every((b) => b.box === first.box), got.map((b) => [b.id, b.box]));
+  ok(`…and its caption is theirs`, got.length === 4 && got.every((b) => b.caption === first.caption), got.map((b) => [b.id, b.caption]));
 }
 
 const bad = results.filter((x) => !x).length;

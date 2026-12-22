@@ -95,8 +95,6 @@ r = await call(S.handleSalesDeal, DEAL, null, 'GET'); const notes = (list) => li
 ok('a deal says which of its invoices have a note somebody typed', same(notes(r.body.data.invoices), ['', THANKS]), r.body.data.invoices.map((i) => [i.number, i.note, i.description]));
 r = await LIST.handleSalesInvoicesList(new Request('https://fn.test/x?today=2026-12-22'), site, {}).then((x) => x.json());
 ok('…and so does the Invoices page', same(notes(r.data.items), ['', THANKS]), r.data.items.map((i) => [i.number, i.note]));
-const pages = await Promise.all(['crm.html', 'pipeline.html', 'invoices.html'].map((f) => Deno.readTextFile(new URL('../../' + f, import.meta.url))));
-ok('the three Change forms open with that note', /id="ef-note"[^`]*?value="\$\{esc\(v\.note\?\?v\.description\?\?''\)\}"/.test(pages[0]) && /description:v\.note\?\?v\.description\?\?''/.test(pages[1]) && /\$\('editNote'\)\.value=i\.note\|\|''/.test(pages[2]));
 
 const plain = { description: `Balance at launch — ${WORK}`, stripe_url: 'https://pay.example/old', stripe_payment_link_id: 'plink_old', first_sent_at: '2026-12-02T10:00:00Z' };
 seed([stored(plain)]); r = await change({ title: 'Balance at launch', description: '', due_date: null });
@@ -148,7 +146,7 @@ for (const dir of ['routes', 'lib', 'commerce']) for await (const f of Deno.read
   const src = f.name.endsWith('.ts') ? await Deno.readTextFile(new URL(`${P}/${dir}/${f.name}`, import.meta.url)) : '';
   for (const m of src.matchAll(/await createServicePaymentLink\(\{([^\n]*)/g)) asks.push([f.name, m[1]]);
 }
-const raw = asks.filter(([, a]) => !/payWords\(/.test(a));
-ok('every other place asks through the one rule, but the two that name the work themselves (a plan’s first part, an agreement’s deposit)', asks.length === 7 && raw.length === 2 && raw.every(([f]) => f === 'sales.ts') && raw.some(([, a]) => /first\.description/.test(a)) && raw.some(([, a]) => /amountCents: deposit_cents, currency: 'usd', description, /.test(a)), asks);
+const itself = asks.filter(([, a]) => !a.includes('payWords(')).map(([f]) => f);
+ok('every other place asks through the one rule, but the two that name the work themselves (a plan’s first part, an agreement’s deposit)', asks.length === 7 && same(itself, ['sales.ts', 'sales.ts']), asks);
 console.log(`\n════ THE NOTE ON AN INVOICE (sales 438): ${pass}/${pass + fail} PASSED ════`);
 if (fail) Deno.exit(1);

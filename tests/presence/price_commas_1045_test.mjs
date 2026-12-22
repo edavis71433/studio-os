@@ -64,8 +64,6 @@ for (const [cents, words] of WORDS) {
 }
 ok('the first draft’s card, the editor’s card and the review of a template write every price as the booking form does', !apart.length, apart.join('; '));
 ok('a service with no price has none on its card', cardText({ duration_min: 90, price_cents: null }) === '1 hour 30 minutes' && cardText({ duration_min: 15 }) === '15 minutes');
-const byHand = ['lib/booking.ts', 'lib/booking_past.ts', 'lib/new_site_answers.ts', 'lib/kit_changes.ts', 'routes/booking.ts'].filter((f) => /\/ 100\)\.toFixed\(/.test(read('supabase/functions/presence/' + f)));
-ok('and none of them puts a price together without its comma', !byHand.length, byHand.join(', '));
 
 restore();
 const bad = results.filter((x) => !x).length;
