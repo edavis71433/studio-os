@@ -778,7 +778,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
       (r as typeof r & { recorded?: boolean }).recorded = true;
       if (!r.address) r.address = `https://${h}`;
     }
-    const partial = [extraQ, planQ, seatQ, ownerQ, linkQ, studioQ, openQ, copiedQ].some((q) => (q as { ok?: boolean }).ok === false) || !pins.ok || !recorded;
+    let partial = [extraQ, planQ, seatQ, ownerQ, linkQ, studioQ, openQ, copiedQ].some((q) => (q as { ok?: boolean }).ok === false) || !pins.ok || !recorded;
     // builder 668: the cards' days are the studio's own calendar day, not London's
     const studioDay = await studioToday(now, (await deps.ownSite().catch(() => null))?.id);
     // builder item 534: a client who is leaving says so on their card, with their last day (before 0336: none)
@@ -792,8 +792,10 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // builder item 492: a client who owes the studio says so on their card: an invoice the studio sent
     // them that is past its due date. The card only says it; nothing is ever taken down by itself.
     // privacy-r10 (E): what a client owes is the studio's book, for the roles that reach all of it (plan 2.4)
-    const unpaidQ = ids.length && homeReach(member.role) === 'full' ? await svc(`presence_invoices?customer_site_id=in.(${ids.join(',')})&deleted_at=is.null&status=eq.open&select=customer_site_id,status,due_date,amount_cents,stripe_url,first_sent_at,link_gen,processing_since,dispute_status&limit=1000`).catch(soft) : await none;
-    for (const [siteId, u] of unpaidBySite(rowsOf(unpaidQ), studioDay)) {
+    const book = ids.length && homeReach(member.role) === 'full' ? await deps.ownSite().catch(() => undefined) : null;
+    const overdue = book === undefined ? null : book ? await (await import('./overdue_sites.ts')).overdueWithSites(book.id, (input.sites as Array<{ id: string; client_id?: string | null }>).filter((s) => ids.includes(s.id)), studioDay).catch(() => null) : [];
+    if (!overdue) partial = true;
+    for (const [siteId, u] of unpaidBySite(overdue || [], studioDay)) {
       const r = rows.find((x) => x.site_id === siteId) as (typeof rows)[number] & { unpaid?: unknown } | undefined;
       if (r) r.unpaid = u;
     }

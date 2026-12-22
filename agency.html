@@ -1280,6 +1280,16 @@ function pipelineStripHtml(s,deals){
 //    that owns it. An older server without the route keeps This week. ──
 let MYTASKS=null,MYT_ALL=false;
 const MYT_SHOW=6;
+// sales item 325: a to-do done anywhere on Home leaves My to-dos and its count, and the side menu counts again
+// (it kept "1 late", and the tab "My to-dos 2", until a reload)
+function taskGone(t){
+  if(!MYTASKS||!MYTASKS.items.includes(t))return;
+  MYTASKS.items=MYTASKS.items.filter(x=>x!==t);MYTASKS.total=Math.max(0,MYTASKS.total-1);
+  const hasNow=typeof MYTASKS.now==='number';if(hasNow&&!t.later)MYTASKS.now=Math.max(0,MYTASKS.now-1);   // item 158
+  // item 53: that project's next step moves up (the lowest place on its checklist)
+  if(t.kind==='project_task'&&!t.later){const nx=MYTASKS.items.filter(x=>x.later&&x.parent_id===t.parent_id).sort((a,b)=>(a.order??1e9)-(b.order??1e9))[0];if(nx){nx.later=false;if(hasNow)MYTASKS.now++;}}
+}
+function dueAgain(){try{if(window.ddsDueRefresh)window.ddsDueRefresh();}catch(_){/* the side menu's count catches up on its own read */}}
 function myTaskDoneReq(t){
   if(t.kind==='next_step')return['PATCH','/sales/deals/'+encodeURIComponent(t.id),{next_step:'',next_step_at:'',step_done:true}];   // sales item 191: a line in the deal's history
   if(t.kind==='deal_task')return['PATCH','/sales/deal-tasks/'+encodeURIComponent(t.id),{status:'done'}];
@@ -1321,14 +1331,11 @@ function wireMyTasks(){
     const [m,path,body]=myTaskDoneReq(t);
     let r;try{r=await apiSend(m,path,body);}catch(_){r={ok:false,body:{}};}
     if(!r.ok){b.disabled=false;toast((r.body&&r.body.message)||'That didn’t save — try again in a moment.',true);return;}
-    MYTASKS.items=MYTASKS.items.filter(x=>x!==t);MYTASKS.total=Math.max(0,MYTASKS.total-1);
-    const hasNow=typeof MYTASKS.now==='number';if(hasNow&&!t.later)MYTASKS.now=Math.max(0,MYTASKS.now-1);   // item 158
-    // item 53: that project's next step moves up (the lowest place on its checklist)
-    if(t.kind==='project_task'&&!t.later){const nx=MYTASKS.items.filter(x=>x.later&&x.parent_id===t.parent_id).sort((a,b)=>(a.order??1e9)-(b.order??1e9))[0];if(nx){nx.later=false;if(hasNow)MYTASKS.now++;}}
+    taskGone(t);
+    dropRow(({next_step:'deal:',project_task:'ptask:'}[t.kind]||'task:')+t.id);   // sales item 325: and its row on Needs you, the same to-do
     // batch C: focus moves to the next to-do's Done (or the heading), not to <body>
     const at=[...card.querySelectorAll('.trow')].findIndex(r=>r.getAttribute('data-task')===key);
-    toast('Done: '+t.title);paintMyTasks();
-    try{if(window.ddsDueRefresh)window.ddsDueRefresh();}catch(_){/* the side menu's count catches up on its own read */}   // sales item 325: it kept "1 late" until a reload
+    toast('Done: '+t.title);paintMyTasks();dueAgain();
     const rows=[...document.querySelectorAll('#my-tasks .trow')];const row=rows[Math.min(Math.max(at,0),rows.length-1)];
     const nx=(row&&(row.querySelector('button.tdone')||row.querySelector('a')))||document.querySelector('#my-tasks .rh');if(nx)nx.focus();
   }));
@@ -1766,7 +1773,8 @@ async function doneRow(key,btn){
   const list=Array.isArray(res)?res:[res],bad=list.find(x=>!x||!x.ok);
   if(bad){if(btn)btn.disabled=false;toast((bad&&bad.body&&bad.body.message)||'That didn’t save — try again in a moment.',true);return false;}
   const refocus=btn?focusAfter(key):null;
-  dropRow(key);paintNeeds();nextAfter(r);if(refocus)refocus();
+  const tk=/^(deal|task|ptask):([0-9a-f-]{36})$/i.exec(key),t=tk&&MYTASKS&&MYTASKS.items.find(x=>x.id===tk[2]&&x.kind==={deal:'next_step',task:'deal_task',ptask:'project_task'}[tk[1].toLowerCase()]);
+  dropRow(key);if(t)taskGone(t);if(tk)dueAgain();paintNeeds();nextAfter(r);if(refocus)refocus();
   toast('Done: '+r.name);
   try{if(window.ddsBellRefresh)window.ddsBellRefresh();}catch(_){}
   return true;

@@ -102,7 +102,7 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
   const all = rowsOf(d);
   const draft = all.find((r) => r.key === `unsent:${INV.draft}`);
   ok('812: the invoice written but not sent is on Home’s list', !!draft, JSON.stringify(all.map((r) => r.key)));
-  ok('812: …named by its customer, in the drawing’s words, with Send', draft && draft.name === 'Northside Dental' && draft.what === 'send your invoice: $1,200, written but not sent yet' && draft.verb === 'Send', JSON.stringify(draft));
+  ok('812: …named by its customer, in the drawing’s words, with Send', draft && draft.name === 'Northside Dental' && draft.what === 'send your invoice: $1,200, Website, second half, written but not sent yet' && draft.verb === 'Send', JSON.stringify(draft));
   ok('812: …and Send opens the invoice on its deal, where Send is pressed (nothing goes by itself)', draft && draft.href === `/crm.html?deal=${D3}&tab=billing`, draft && draft.href);
   ok('812: …the customer’s own row, so their record and Plan my week find it', draft && draft.site_id === cs(3) && draft.client_id === cc(3), JSON.stringify(draft));
   ok('812: a plan part set to go by itself, a recurring invoice and one already sent are not asked about', !all.some((r) => [INV.part, INV.recurring, INV.sent].some((x) => String(r.key).includes(x))), JSON.stringify(all.map((r) => r.key)));

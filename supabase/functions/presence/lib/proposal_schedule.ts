@@ -19,7 +19,9 @@ export type PayWhen = 'sign' | 'date' | 'days' | 'done';
 // Sales item 238: `auto` on a dated part ('date' or 'days'): signing makes its invoice ready to go by
 // itself, a few days before its date (commerce/lifecycle.ts runPlanPartsByThemselves), instead of
 // waiting for the studio's Send. A part with no date never goes by itself.
-export interface SchedulePart { pct: number; when: PayWhen; date?: string; days?: number; auto?: true }
+// Sales item 373: `cents` on every part when an agreement adds up proposals paid in different ways (lib/agreement_covers.ts):
+// the amounts are then the sums themselves, not percents of a total. Never read from a proposal or a request.
+export interface SchedulePart { pct: number; when: PayWhen; date?: string; days?: number; auto?: true; cents?: number }
 export const MAX_PARTS = 6;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WHENS: ReadonlySet<string> = new Set(['sign', 'date', 'days', 'done']);
@@ -62,6 +64,7 @@ export function normalizeSchedule(raw: unknown): { ok: true; parts: SchedulePart
 /** Each part's amount: its percent of the total, whole cents, the last taking what
  *  rounding left so they always add up exactly. Pure. */
 export function scheduleAmounts(parts: SchedulePart[], totalCents: number): number[] {
+  if (parts.length && parts.every((p) => Number.isInteger(p.cents))) return parts.map((p) => p.cents as number);
   const total = Math.max(0, Math.trunc(Number(totalCents)) || 0);
   const out = parts.map((p) => Math.floor(total * p.pct / 100));
   if (out.length) out[out.length - 1] = total - out.slice(0, -1).reduce((n, x) => n + x, 0);
@@ -180,12 +183,13 @@ export function partsPassages(parts: SchedulePart[], totalCents: number): Record
   const n = parts.length;
   const ph = parts.map(partPhrases);
   const pad = (label: string) => label + ' '.repeat(Math.max(2, 56 - label.length));
-  const terms = parts.map((p, i) => `${p.pct}% ${ph[i].terms}`);
+  const sums = parts.length > 0 && parts.every((p) => Number.isInteger(p.cents));   // sales item 373: sums, not percents
+  const terms = parts.map((p, i) => `${sums ? m(amounts[i]) : p.pct + '%'} ${ph[i].terms}`);
   const sep = terms.some((t) => t.includes(',')) ? '; ' : ', ';
   return {
-    cover: `Payment:        In ${n} parts: ` + parts.map((p, i) => `${p.pct}% (${m(amounts[i])}) ${ph[i].short}`).join(' · '),
-    table: parts.map((p, i) => pad(`Part ${i + 1} of ${n}, ${ph[i].short}, ${p.pct} percent`) + m(amounts[i])).join('\n'),
-    fee: `The project fee of ${m(total)} is paid in ${COUNT_WORDS[n] || n} parts. ` + parts.map((p, i) => `Part ${i + 1}, ${p.pct} percent or ${m(amounts[i])}, is due ${ph[i].clause}.`).join(' ') + ' The site goes live once every part due by launch is received.',
+    cover: `Payment:        In ${n} parts: ` + parts.map((p, i) => `${sums ? m(amounts[i]) : `${p.pct}% (${m(amounts[i])})`} ${ph[i].short}`).join(' · '),
+    table: parts.map((p, i) => pad(`Part ${i + 1} of ${n}, ${ph[i].short}${sums ? '' : `, ${p.pct} percent`}`) + m(amounts[i])).join('\n'),
+    fee: `The project fee of ${m(total)} is paid in ${COUNT_WORDS[n] || n} parts. ` + parts.map((p, i) => `Part ${i + 1}, ${sums ? '' : `${p.pct} percent or `}${m(amounts[i])}, is due ${ph[i].clause}.`).join(' ') + ' The site goes live once every part due by launch is received.',
     terms: `The total project fee is paid in ${n} parts: ` + (n === 2 ? terms.join(' and ') : terms.slice(0, -1).join(sep) + sep + 'and ' + terms[n - 1]) + '.'
       + (parts[0].when === 'sign' ? ' The first part is a non-refundable deposit due before work begins.' : ''),
   };
@@ -199,37 +203,39 @@ export function partsPassages(parts: SchedulePart[], totalCents: number): Record
  *  and the fee clause add "then $150 a month". Only those exact passages change, after the parts
  *  (partsIntoAgreement) and before the placeholders. pipeline.html mirrors this for the agreement it
  *  drafts. Pure. */
-export function planIntoAgreement(text: string | null | undefined, plan: { label?: unknown; cents?: unknown; every?: unknown } | null | undefined, oneTimeCents: number): { text: string; changed: number } {
+export function planIntoAgreement(text: string | null | undefined, plan: { label?: unknown; cents?: unknown; every?: unknown; also?: { cents?: unknown } } | null | undefined, oneTimeCents: number): { text: string; changed: number } {
   let out = String(text ?? '');
   const cents = Math.max(0, Math.round(Number(plan?.cents) || 0));
   const every = plan?.every === 'year' ? 'year' : plan?.every === 'month' ? 'month' : '';
   if (!cents || !every) return { text: out, changed: 0 };
-  const m = formatMoney(cents, cents % 100 !== 0);
+  // sales item 373: several proposals' plans added up, one sum by the month and one by the year
+  const yearly = Math.max(0, Math.round(Number(plan?.also?.cents) || 0)), each = yearly ? 'month and year' : every;
+  const m = formatMoney(cents, cents % 100 !== 0) + (yearly ? ` a month and ${formatMoney(yearly, yearly % 100 !== 0)} a year` : '');
   const label = String(plan?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || (every === 'year' ? 'yearly plan' : 'monthly plan');
   const Label = label.charAt(0).toUpperCase() + label.slice(1);
   // sales item 370: a plan named "The project" (a deal's own package) read "The The project"
   const the = 'the ' + label.replace(/^the\s+/i, ''), The = 'T' + the.slice(1);
-  const per = `${m} a ${every}`;
+  const per = yearly ? m : `${m} a ${every}`;
   const pad = (l: string) => l + ' '.repeat(Math.max(2, 56 - l.length));
   let changed = 0;
   const swap = (a: string | RegExp, b: (hit: string) => string) => { const was = out; out = typeof a === 'string' ? out.split(a).join(b(a)) : out.replace(a, (hit) => b(hit)); if (out !== was) changed++; };
   if (!(Math.round(Number(oneTimeCents) || 0) > 0)) {
     swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m, () => `Plan:           ${per} (${label})`);
     swap(HALF_PASSAGES.cover, () => `Payment:        ${per}, from when the plan starts. No deposit.`);
-    swap(HALF_PASSAGES.table, () => pad(`${Label}, each ${every}`) + m);
-    swap(HALF_PASSAGES.fee, () => `There is no one-time project fee and no deposit. ${The} is ${per}, paid each ${every} from when it starts.`);
-    swap(HALF_PASSAGES.terms, () => `There is no deposit. ${The} of ${per} is paid each ${every} in advance.`);
-    swap(/^Project fee {2,}\$0(\.00)?$/m, () => pad(`${Label}, each ${every}`) + m);
+    swap(HALF_PASSAGES.table, () => pad(`${Label}, each ${each}`) + m);
+    swap(HALF_PASSAGES.fee, () => `There is no one-time project fee and no deposit. ${The} is ${per}, paid each ${each} from when it starts.`);
+    swap(HALF_PASSAGES.terms, () => `There is no deposit. ${The} of ${per} is paid each ${each} in advance.`);
+    swap(/^Project fee {2,}\$0(\.00)?$/m, () => pad(`${Label}, each ${each}`) + m);
     // sales item 370 (Dec 14 live check): the ending terms and the kickoff still named a deposit, though the
     // agreement says three times there is none. Plain facts only; the lawyer's pass has the wording
     // (reports/lawyer-review-2026-11-30/proposed-changes-dec-13.md)
     swap('(b) the initial deposit is non-refundable;', () => '(b) plan payments already made are non-refundable;');
-    swap(' If Studio terminates without cause, Client receives a pro-rata refund of any unused deposit.', () => ` If Studio terminates without cause, Client receives a pro-rata refund of the plan payment for the rest of the current ${every}.`);
+    swap(' If Studio terminates without cause, Client receives a pro-rata refund of any unused deposit.', () => ` If Studio terminates without cause, Client receives a pro-rata refund of the plan payment for the rest of the current ${yearly ? 'month or year' : every}.`);
     swap(/Agreement signed, deposit received,/g, () => 'Agreement signed, plan started,');
   } else {
     swap(/^Project fee: {4}\{\{deal_value\}\} \(flat\)$/m, (hit) => `${hit}, then ${per}`);
-    swap(' The site goes live once the balance is received.', (hit) => `${hit} Then ${the} is ${per}, paid each ${every} from when it starts.`);
-    swap(' The site goes live once every part due by launch is received.', (hit) => `${hit} Then ${the} is ${per}, paid each ${every} from when it starts.`);
+    swap(' The site goes live once the balance is received.', (hit) => `${hit} Then ${the} is ${per}, paid each ${each} from when it starts.`);
+    swap(' The site goes live once every part due by launch is received.', (hit) => `${hit} Then ${the} is ${per}, paid each ${each} from when it starts.`);
   }
   return { text: out, changed };
 }

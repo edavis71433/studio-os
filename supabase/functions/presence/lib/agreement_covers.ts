@@ -1,0 +1,111 @@
+// ── Which accepted proposals an agreement covers, and what they come to (sales item 373) ──
+// With two proposals accepted before any agreement was signed, the agreement described, priced and asked the
+// deposit of the newest alone. An agreement now covers every accepted proposal that has no signed agreement yet,
+// and records which when it is written (terms_snapshot.covers), so its price, its one deposit and its later parts
+// stay those of the work its words describe, whatever is accepted after. An unsigned agreement covers nothing for
+// good: sending a newer one replaces it, so the newer one has to carry its work too. Pure.
+import { agreedProposals, proposalForAgreement, versionsOf, splitLineItems, proposalTotals, acceptedValueCents, normalizeRecurring } from './sales_lifecycle.ts';
+import { normalizeSchedule, scheduleAmounts, presetSchedule, type SchedulePart } from './proposal_schedule.ts';
+
+type Prop = { id?: unknown; status?: unknown; line_items?: unknown; deleted_at?: unknown; created_at?: unknown; decided_at?: unknown };
+type Agreement = { status?: unknown; deleted_at?: unknown; created_at?: unknown; signed_at?: unknown; proposal_id?: unknown; terms_snapshot?: unknown };
+const time = (v: unknown): number => Date.parse(String(v || ''));
+const newestFirst = (a: Prop, b: Prop): number => String(b.created_at || '').localeCompare(String(a.created_at || ''));
+
+/** The proposals an agreement recorded when it was written; none on one written before sales item 373. */
+export function recordedCovers(agreement: Agreement | null | undefined): string[] {
+  const c = (agreement?.terms_snapshot as { covers?: unknown } | null | undefined)?.covers;
+  return Array.isArray(c) ? [...new Set(c.map(String))].slice(0, 50) : [];
+}
+
+/** The proposals one agreement goes with, newest first: the ones it recorded, each at its newest version (a revised
+ *  one counts at its revised price), else the one its age points to. Empty when neither says: the caller's own pick
+ *  stands. `list` needs the replaced versions too. */
+export function proposalsOfAgreement<T extends Prop>(list: T[] | null | undefined, agreement: Agreement | null | undefined): T[] {
+  const all = (list || []).filter((x) => !!x && !x.deleted_at);
+  const out = new Map<string, T>();
+  for (const id of recordedCovers(agreement)) {
+    const p = all.find((x) => String(x.id) === id);
+    if (!p) continue;
+    const { ids } = versionsOf(all, p);
+    const now = all.filter((x) => ids.has(String(x.id)) && (x.status === 'accepted' || x.status === 'sent') && !splitLineItems(x.line_items).meta?.superseded_by).sort(newestFirst)[0] || p;
+    out.set(String(now.id), now);
+  }
+  if (out.size) return [...out.values()].sort(newestFirst);
+  const one = proposalForAgreement(all, agreement);
+  return one ? [one] : [];
+}
+
+/** The accepted proposals with no signed agreement yet, newest first: what an agreement written now covers. A signed
+ *  one from before it recorded this covers the proposal it names, else the newest it could have been written from. */
+export function proposalsToAgree<T extends Prop>(list: T[] | null | undefined, agreements: Agreement[] | null | undefined): T[] {
+  const all = (list || []).filter((x) => !!x && !x.deleted_at), agreed = agreedProposals(all);
+  const done = new Set<string>();
+  const cover = (p: T | undefined) => { if (p) for (const id of versionsOf(all, p).ids) done.add(id); };
+  for (const k of agreements || []) {
+    if (!k || k.deleted_at || k.status !== 'signed') continue;
+    const said = recordedCovers(k);
+    if (said.length) { for (const id of said) cover(all.find((x) => String(x.id) === id)); continue; }
+    if (k.proposal_id && all.some((x) => String(x.id) === String(k.proposal_id))) { cover(all.find((x) => String(x.id) === String(k.proposal_id))); continue; }
+    const written = time(k.created_at), signed = time(k.signed_at);
+    cover(agreed.filter((p) => {
+      const { ids, first } = versionsOf(all, p);
+      const made = time(first.created_at), yes = Math.min(...all.filter((x) => ids.has(String(x.id)) && x.status === 'accepted').map((x) => time(x.decided_at)).filter(Number.isFinite));
+      return !(made > written) && !(yes > signed);   // a time that can't be read rules nothing out
+    }).sort(newestFirst)[0]);
+  }
+  return agreed.filter((p) => !done.has(String(p.id))).sort(newestFirst);
+}
+
+export interface AgreementPlan { label: string; cents: number; every: 'month' | 'year'; also?: { cents: number; every: 'year' } }
+export interface AgreementFigures { ids: string[]; count: number; total_cents: number; value_cents: number; parts: SchedulePart[] | null; plan: AgreementPlan | null }
+
+/** What these proposals come to in one agreement: the prices added up, one set of payment parts, and the plans added
+ *  up. All paid the same way keep that way, on the added-up price. Paid in different ways, each payment keeps its own
+ *  time and amount and the ones due at the same time are added, so what is due at signing is still one deposit; a
+ *  proposal with no parts is the standard half to begin, half when the work is done. */
+export function agreementFigures(list: Prop[]): AgreementFigures {
+  const each = list.map((p) => ({ p, total: Math.min(1_000_000_00, proposalTotals(p.line_items).total_cents), value: acceptedValueCents(p.line_items) }));
+  const total = Math.min(1_000_000_00, each.reduce((n, x) => n + x.total, 0));
+  const priced = each.filter((x) => x.total > 0).map((x) => { const s = normalizeSchedule(splitLineItems(x.p.line_items).meta?.schedule ?? null); return { total: x.total, parts: s.ok ? s.parts : null }; });
+  let parts: SchedulePart[] | null = priced[0]?.parts || null;
+  if (priced.some((x) => JSON.stringify(x.parts) !== JSON.stringify(parts))) {
+    const due = new Map<string, SchedulePart & { cents: number }>();
+    for (const x of priced) {
+      const own = x.parts || presetSchedule('half')!, amounts = scheduleAmounts(own, x.total);
+      own.forEach((q, i) => {
+        if (!(amounts[i] > 0)) return;
+        const key = `${q.when}:${q.date || q.days || ''}`, had = due.get(key);
+        if (!had) { due.set(key, { ...q, cents: amounts[i] }); return; }
+        had.cents += amounts[i];
+        if (!q.auto) delete had.auto;   // it goes by itself only when every payment in it was set to
+      });
+    }
+    const order = { sign: 0, days: 1, date: 2, done: 3 };
+    const merged = [...due.values()].sort((a, b) => order[a.when] - order[b.when] || (a.days || 0) - (b.days || 0) || String(a.date || '').localeCompare(String(b.date || '')));
+    if (merged.length > 1) parts = merged.map((q) => ({ ...q, pct: Math.max(1, Math.round(q.cents * 100 / total)) }));
+  }
+  const plans = each.filter((x) => x.value.plan).map((x) => normalizeRecurring(splitLineItems(x.p.line_items).meta?.recurring)).filter((r) => !!r) as AgreementPlan[];
+  const sum = (every: string) => plans.filter((r) => r.every === every).reduce((n, r) => n + r.cents, 0);
+  const month = sum('month'), year = sum('year');
+  const plan: AgreementPlan | null = plans.length < 2 ? (plans[0] || null)
+    : month && year ? { label: 'monthly and yearly total', cents: month, every: 'month', also: { cents: year, every: 'year' } }
+    : { label: month ? 'monthly total' : 'yearly total', cents: month || year, every: month ? 'month' : 'year' };
+  return { ids: list.map((p) => String(p.id)), count: list.length, total_cents: total, value_cents: Math.min(1_000_000_00, total + month * 12 + year), parts, plan };
+}
+
+/** Sales item 328: the deal's payment schedule, when one was made (a proposal's later parts, or one set up from the
+ *  deal's value: "Deposit" and "Balance", or "Payment 1 of 2"). A schedule's payments are written together, in one
+ *  insert, so they share the moment they were made; invoices made one at a time never do, and a deposit with a stray
+ *  invoice is no plan. How many of its payments still stand, or null. Pure. */
+export function paymentPlanOf(invoices: Array<{ created_at?: unknown; status?: unknown; payment_for?: unknown; recurring_id?: unknown; deleted_at?: unknown }> | null | undefined): { count: number } | null {
+  const made = new Map<string, { all: number; live: number }>();
+  for (const v of Array.isArray(invoices) ? invoices : []) {
+    if (!v || v.payment_for || v.recurring_id || v.deleted_at || !v.created_at) continue;
+    const k = String(v.created_at), g = made.get(k) || { all: 0, live: 0 };
+    g.all++; if (v.status !== 'void') g.live++;
+    made.set(k, g);
+  }
+  const best = [...made.values()].filter((g) => g.all > 1 && g.live > 0).sort((a, b) => b.live - a.live)[0];
+  return best ? { count: best.live } : null;
+}

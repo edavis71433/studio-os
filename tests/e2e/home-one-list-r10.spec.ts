@@ -24,7 +24,7 @@ const STUDIO_CTX = { data: {
 const SITE1 = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaa1', SITE2 = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaa2', SITE3 = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaa3';
 const DEAL3 = 'dddddddd-3333-4333-8333-dddddddddd03', TASK1 = 'eeeeeeee-1111-4111-8111-eeeeeeeeeee1';
 const ROWS = [
-  { key: 'unsent:inv-1', kind: 'unsent', site_id: SITE3, client_id: 'c3', name: 'Northside Dental', what: 'send your invoice: $1,200, written but not sent yet', when: 'Written Dec 18', verb: 'Send', href: `/crm.html?deal=${DEAL3}&tab=billing` },
+  { key: 'unsent:inv-1', kind: 'unsent', site_id: SITE3, client_id: 'c3', name: 'Northside Dental', what: 'send your invoice: $1,200, Website, second half, written but not sent yet', when: 'Written Dec 18', verb: 'Send', href: `/crm.html?deal=${DEAL3}&tab=billing` },
   { key: 'message:client:c1', kind: 'message', site_id: SITE1, client_id: 'c1', name: 'Harbor Lane Bakery', what: 'sent you 2 messages', when: 'Today', verb: 'Reply', href: '/crm.html?project=p1&tab=messages', waiting: 2 },
   { key: 'message:client:c2', kind: 'message', site_id: SITE2, client_id: 'c2', name: 'Juniper Yoga', what: 'approved “Homepage design”', when: 'Today', verb: 'Open', href: '/crm.html?project=p2&tab=delivery', waiting: 0, seen: { thread_key: 'client:c2' } },
   { key: `task:${TASK1}`, kind: 'task', site_id: SITE3, client_id: 'c3', name: 'Northside Dental', what: 'Call about the holiday hours', when: 'Due today', verb: 'Done', href: `/pipeline.html?deal=${DEAL3}`, task: { kind: 'deal_task', id: TASK1, parent_id: DEAL3 } },
@@ -111,11 +111,24 @@ test.describe('round ten: Home is the one list (Figma 1:2)', () => {
     await page.screenshot({ path: info.outputPath('home.png'), fullPage: false });
   });
 
+  test('sales 325: Done on a to-do in Needs you takes it off My to-dos and the side menu, with no reload', async ({ page }) => {
+    const tasks = { data: { items: [{ kind: 'deal_task', id: TASK1, parent_id: DEAL3, title: 'Call about the holiday hours', due: '2020-01-02', context: 'Northside website', href: `/pipeline.html?deal=${DEAL3}`, blocked: false, later: false, order: null }], total: 1, now: 1 } };
+    await openHome(page, { '/sales/my-tasks': tasks });
+    const phone = (page.viewportSize()?.width || 0) < 761;
+    await expect(page.locator('#qt-tasks')).toHaveText('My to-dos 1');
+    if (!phone) await expect(page.locator('#dds-due')).toHaveAttribute('aria-label', 'To-dos: 1 late');
+    await page.route((u) => u.pathname.endsWith(`/sales/deal-tasks/${TASK1}`), (r) => { tasks.data = { items: [], total: 0, now: 0 }; return r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{}}' }); });
+    await page.locator(`#needsList .row[data-need="task:${TASK1}"]`).getByRole('button', { name: 'Done: Call about the holiday hours' }).click();
+    await expect(page.locator('#needs #qt-needs')).toHaveText('Needs you 3');
+    await expect(page.locator('#qt-tasks')).toHaveText(/^My to-dos( 0)?$/);
+    await expect(page.locator('#dds-due')).toBeHidden();
+  });
+
   test('812: an invoice not sent yet reads so, and Send opens it; a client’s approval and a file are rows', async ({ page }) => {
     await openHome(page);
     const unsent = page.locator('#needsList .row[data-need="unsent:inv-1"]');
     await expect(unsent).toContainText('Northside Dental');
-    await expect(unsent).toContainText('Send your invoice: $1,200, written but not sent yet · Written Dec 18');
+    await expect(unsent).toContainText('Send your invoice: $1,200, Website, second half, written but not sent yet · Written Dec 18');
     await expect(unsent.locator('a.rowact')).toHaveText('Send');
     await expect(unsent.locator('a.rowact')).toHaveAttribute('href', `/crm.html?deal=${DEAL3}&tab=billing`);
     const phone = (page.viewportSize()?.width || 0) < 761;

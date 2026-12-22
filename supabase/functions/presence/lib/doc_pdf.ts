@@ -9,7 +9,7 @@
 import { PdfDoc, rgb, textWidth, wrapText, type PdfFont, type Rgb } from './pdf.ts';
 import {
   money, utcStamp, invoiceNo, dayLabel, paidLine, partyLines, invoiceLines, invoiceDocLabel, mixHex, invoiceReturnWords, payOtherLines, signedFromLines, yesLine, estimateDetails, planOnlyOf,
-  type DocBrand, type DocContext, type DocKind,
+  type DocBrand, type DocContext, type DocKind, replacedNote,
 } from './documents.ts';
 import { splitLineItems, computeProposalTotals, subtotalOf } from './sales_lifecycle.ts';
 import { agreementBlocks } from './agreement_layout.ts';   // sales item 88: the agreement as a document
@@ -282,14 +282,16 @@ function linesPdf(p: any, brandIn: Partial<DocBrand> | null | undefined, ctx: Do
   return pdf.bytes();
 }
 export function proposalPdf(p: any, brand?: Partial<DocBrand> | null, ctx?: DocContext | null): Uint8Array<ArrayBuffer> {
-  const note = p?.status === 'accepted' ? ['Accepted. Thank you.', yesLine(p, 'Accepted', ctx?.tz)].filter(Boolean).join(' ') : p?.status === 'declined' ? 'This proposal was declined.' : p?.status === 'withdrawn' ? 'Your studio withdrew this proposal, so it can no longer be accepted.' : 'This is a proposal. Nothing is final until you accept.';
-  return linesPdf(p, brand, ctx, { label: 'Proposal', note, state: p?.status === 'accepted' ? 'ACCEPTED' : p?.status === 'declined' ? 'DECLINED' : p?.status === 'withdrawn' ? 'WITHDRAWN' : '', stateColor: p?.status === 'accepted' ? GOOD : SOFT });
+  const gone = replacedNote('proposal', p);
+  const note = gone ? [gone, p?.status === 'accepted' ? yesLine(p, 'Accepted', ctx?.tz) : ''].filter(Boolean).join(' ') : p?.status === 'accepted' ? ['Accepted. Thank you.', yesLine(p, 'Accepted', ctx?.tz)].filter(Boolean).join(' ') : p?.status === 'declined' ? 'This proposal was declined.' : p?.status === 'withdrawn' ? 'Your studio withdrew this proposal, so it can no longer be accepted.' : 'This is a proposal. Nothing is final until you accept.';
+  return linesPdf(p, brand, ctx, { label: 'Proposal', note, state: gone ? 'REPLACED' : p?.status === 'accepted' ? 'ACCEPTED' : p?.status === 'declined' ? 'DECLINED' : p?.status === 'withdrawn' ? 'WITHDRAWN' : '', stateColor: p?.status === 'accepted' && !gone ? GOOD : SOFT });
 }
 export function estimatePdf(e: any, brand?: Partial<DocBrand> | null, ctx?: DocContext | null): Uint8Array<ArrayBuffer> {
-  const note = e?.status === 'approved' ? ['Approved. Thank you.', yesLine(e, 'Approved', ctx?.tz)].filter(Boolean).join(' ') : e?.status === 'declined' ? 'You chose not now on this estimate.' : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'
+  const gone = replacedNote('estimate', e);
+  const note = gone ? [gone, e?.status === 'approved' ? yesLine(e, 'Approved', ctx?.tz) : ''].filter(Boolean).join(' ') : e?.status === 'approved' ? ['Approved. Thank you.', yesLine(e, 'Approved', ctx?.tz)].filter(Boolean).join(' ') : e?.status === 'declined' ? 'You chose not now on this estimate.' : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'
     : 'This is an estimate, not a final price. Nothing is charged until you get an invoice.';   // its term is in Details now (sales item 296)
   const no = invoiceNo(e?.number);
-  return linesPdf(e, brand, ctx, { label: no ? 'Estimate ' + no : 'Estimate', note, state: e?.status === 'approved' ? 'APPROVED' : '', stateColor: GOOD, details: estimateDetails(e, ctx?.tz) });
+  return linesPdf(e, brand, ctx, { label: no ? 'Estimate ' + no : 'Estimate', note, state: gone ? 'REPLACED' : e?.status === 'approved' ? 'APPROVED' : '', stateColor: gone ? SOFT : GOOD, details: estimateDetails(e, ctx?.tz) });
 }
 
 // ── AGREEMENT (a signed one carries its certificate of record) ───────────────
@@ -300,8 +302,8 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
   const pdf = newPdf(`${signed ? 'Signed agreement' : 'Agreement'} — ${title}`);
   const tn = tones(brand);
   const f = head(pdf, brand, { label: signed ? 'Signed agreement' : 'Agreement', title,
-    sub: signed ? 'Executed copy: this is the signed document of record.' : c?.status === 'sent' ? 'Sent for signature, not yet signed.' : 'Draft, not yet sent for signature.',
-    state: signed ? (c?.countersigned_name ? 'SIGNED BY BOTH' : 'SIGNED') : c?.status === 'sent' ? 'AWAITING SIGNATURE' : 'DRAFT' });
+    sub: signed ? 'Executed copy: this is the signed document of record.' : c?.replaced ? replacedNote('contract', c) : c?.status === 'sent' ? 'Sent for signature, not yet signed.' : 'Draft, not yet sent for signature.',
+    state: signed ? (c?.countersigned_name ? 'SIGNED BY BOTH' : 'SIGNED') : c?.replaced ? 'REPLACED' : c?.status === 'sent' ? 'AWAITING SIGNATURE' : 'DRAFT' });
   // sales item 88: a title, numbered headings, paragraphs and list items (lib/agreement_layout.ts)
   const accent = rgb(brand.accentDark, rgb(brand.accent));
   for (const b of agreementBlocks(c?.body)) {

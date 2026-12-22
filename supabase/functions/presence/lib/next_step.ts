@@ -82,14 +82,14 @@ export interface NextFacts {
   /** the deal, when there is one (a customer added on their own has none) */
   deal?: {
     id?: unknown; stage?: unknown; expected_value_cents?: unknown; converted_client_id?: unknown;
-    created_project_id?: unknown; retainer?: { status?: unknown } | null;
+    created_project_id?: unknown; retainer?: { status?: unknown; amount_cents?: unknown; interval?: unknown; ends_at?: unknown; change?: { amount_cents?: unknown; applied_at?: unknown } | null } | null;
   } | null;
   /** newest first, as the deal read sends them */
   proposals?: NextProposal[] | null;
   contracts?: NextContract[] | null;
   invoices?: NextInvoice[] | null;
   /** recurring invoices on the deal (lib/recurring_invoices.ts) */
-  recurring?: Array<{ status?: unknown }> | null;
+  recurring?: Array<{ status?: unknown; every?: unknown; amount_cents?: unknown; deleted_at?: unknown }> | null;
   /** they wrote (a website enquiry) and nobody has answered yet: no reply sent from the
    *  Inbox, no call, email or meeting logged on the deal */
   awaiting_reply?: boolean;
@@ -147,6 +147,35 @@ export function agreedPlan(list: NextProposal[] | null | undefined): { cents: nu
 const planWords = (pl: { cents: number; every: 'month' | 'year' }): string => `${money(pl.cents)} a ${pl.every}`;
 /** A retainer set up on the deal: running, behind on a payment, or waiting for their yes. */
 const retainerSet = (d: NextFacts['deal']): boolean => ['active', 'past_due', 'trialing', 'pending'].includes(str(d?.retainer?.status));
+
+/** Sales item 374: the retainer bills less than they agreed to. A second monthly plan accepted while a retainer runs
+ *  can't start a second one, so it was never billed and nothing said so. Every agreed plan is added up and set beside
+ *  what the retainer charges (its new amount when a change is saved) and any recurring invoice on the deal, by the
+ *  year, so a yearly plan counts too. Null when nothing is short, or when the retainer is set to end. It only says so:
+ *  the amount changes when the studio changes it. Pure. */
+export interface PlanShort { agreed: string; bills: string; words: string; fix: string; amount_cents: number; every: 'month' | 'year'; status: string; key: string }
+export function planShort(proposals: NextProposal[] | null | undefined, retainer: NonNullable<NextFacts['deal']>['retainer'], recurring?: NextFacts['recurring']): PlanShort | null {
+  if (!retainerSet({ retainer }) || retainer?.ends_at) return null;
+  const pls = live(proposals).filter((p) => str(p.status) === 'accepted' && !replaced(p)).map(planOf).filter((p) => !!p) as Array<{ cents: number; every: 'month' | 'year' }>;
+  const sum = (e: string) => pls.filter((p) => p.every === e).reduce((a, p) => a + p.cents, 0);
+  const month = sum('month'), year = sum('year');
+  const every = retainer?.interval === 'year' ? 'year' as const : 'month' as const, times = every === 'year' ? 1 : 12;
+  const change = retainer?.change && !retainer.change.applied_at ? cents(retainer.change.amount_cents) : 0;
+  const amount = change || cents(retainer?.amount_cents);
+  const other = live(recurring as Array<{ status?: unknown; every?: unknown; amount_cents?: unknown; deleted_at?: unknown }> | null).filter((r) => str(r.status) === 'active')
+    .reduce((a, r) => a + cents(r.amount_cents) * (r.every === 'year' ? 1 : r.every === 'quarter' ? 4 : 12), 0);
+  const gap = month * 12 + year - amount * times - other;
+  if (!amount || gap < 100) return null;   // under a dollar a year is rounding
+  const agreed = [month ? `${money(month)} a month` : '', year ? `${money(year)} a year` : ''].filter(Boolean).join(' and ');
+  const bills = agreed === `${money(every === 'month' ? month : year)} a ${every}` ? money(amount) : `${money(amount)} a ${every}`;
+  const status = str(retainer?.status), to = amount + Math.round(gap / times);
+  return { agreed, bills, amount_cents: to, every, status, key: `${month}-${year}-${amount}${every}${other ? '-' + other : ''}`,
+    words: `They agreed to ${agreed}. ${other ? `The retainer bills ${bills}, and recurring invoices don’t cover the rest.` : `The retainer ${change ? 'will bill' : 'bills'} ${bills}.`}`,
+    fix: status === 'pending' ? `They haven’t said yes to it yet, so cancel it and set it up again at ${money(to)} a ${every}.`
+      : status === 'past_due' ? `Its last charge didn’t go through. Once it has, change the amount to ${money(to)} a ${every}.`
+      : change ? `To bill it all, press Keep the old amount, then change the amount to ${money(to)} a ${every}.`
+      : `Nothing changes by itself. To bill it all, change the amount to ${money(to)} a ${every}: the client is emailed first, and the same card pays it.` };
+}
 
 /** A proposal's one-time total, after discount and tax. */
 function proposalCents(p: NextProposal): number {
@@ -214,6 +243,10 @@ function moneyFirst(f: NextFacts, s: NextStep): NextStep | null {
     return { ...s, state: 'todo', key: `${s.step}:unsent:${str(unsent.id)}`, title: `${invoiceName(unsent)} is written and not sent yet.`,
       words: `${amt ? money(amt) + '. ' : ''}Check it, then send it.`, button: { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, after: ['They pay: you get told.'] };
   }
+  // sales item 374: a plan they agreed to that the retainer doesn't bill
+  const short = planShort(f.proposals, f.deal?.retainer, f.recurring);
+  if (short) return { ...s, state: 'todo', key: `${s.step}:planshort`, title: 'The retainer bills less than they agreed to.', words: `${short.words} ${short.fix}`,
+    button: short.status === 'active' || short.status === 'trialing' ? { label: 'Change the amount', act: 'change_retainer' } : { label: 'See the retainer', act: 'monthly_care' }, after: [] };
   return null;
 }
 
@@ -240,6 +273,9 @@ function pathStep(f: NextFacts): NextStep | null {
   const sentCon = cons.find((c) => str(c.status) === 'sent') || null;
   const draftCon = cons.find((c) => str(c.status) === 'draft') || null;
   const accepted = props.find((p) => str(p.status) === 'accepted') || null;
+  // sales item 373: one agreement covers every accepted proposal with no agreement yet, so all of them are read here
+  const yes = props.filter((p) => str(p.status) === 'accepted'), yesCents = yes.reduce((a, p) => a + proposalCents(p), 0);
+  const fromYes = yes.length > 1 ? `It’s drafted from the ${yes.length} proposals they accepted.` : 'It’s drafted from the proposal they accepted.';
   const reminders = remindWords(f.invoice_reminders);
 
   // signed: the deposit, then building
@@ -258,10 +294,10 @@ function pathStep(f: NextFacts): NextStep | null {
     // As the server decides it (depositPlanFor): a schedule's first part when they sign, else the signed words
     // asking for a deposit, and a one-time price to take it from.
     const signedCon = cons.find((c) => str(c.status) === 'signed') || null;
-    const sched = accepted ? splitLineItems(accepted.line_items).meta.schedule : null;
-    const asks = Array.isArray(sched) && sched.length ? str((sched[0] as { when?: unknown })?.when) === 'sign'
-      : /deposit/i.test(str(signedCon?.body)) && !/\bno deposit\b/i.test(str(signedCon?.body));
-    const priced = accepted ? proposalCents(accepted) > 0 : cents(deal?.expected_value_cents) > 0;
+    const scheds = yes.filter((p) => proposalCents(p) > 0).map((p) => splitLineItems(p.line_items).meta.schedule);
+    const asks = scheds.some((s) => Array.isArray(s) && s.length > 0 && str((s[0] as { when?: unknown })?.when) === 'sign')
+      || ((!scheds.length || scheds.some((s) => !Array.isArray(s) || !s.length)) && /deposit/i.test(str(signedCon?.body)) && !/\bno deposit\b/i.test(str(signedCon?.body)));
+    const priced = accepted ? yesCents > 0 : cents(deal?.expected_value_cents) > 0;
     if (!deposit && asks && priced) {
       return make('deposit', 'todo', 'missing', 'They signed. No deposit invoice is on this deal.', 'Their agreement asks for a deposit. Request it, or start building without one.', { label: 'Request a deposit', act: 'request_deposit' }, [AFTER_PAY, AFTER_BOX], null, f);
     }
@@ -295,15 +331,15 @@ function pathStep(f: NextFacts): NextStep | null {
     const remake = why === 'agreement_before_choice';
     return make('agreement', 'todo', remake ? 'remake' : 'send', accepted ? 'They said yes. Write the agreement.' : 'The agreement is written. Check it, then send it.',
       remake ? 'The draft was written before they chose, so it is made again from what they accepted. Check it, then send. The deposit invoice goes with it.'
-        : accepted ? 'It’s drafted from the proposal they accepted. Check it, then send. The deposit invoice goes with it.' : 'Check it, then send. The deposit invoice goes with it.',
+        : accepted ? `${fromYes} Check it, then send. The deposit invoice goes with it.` : 'Check it, then send. The deposit invoice goes with it.',
       { label: 'Check and send', act: remake ? 'write_agreement' : 'send_agreement', id: str(draftCon.id) || null }, [AFTER_SIGN, AFTER_PAY], null, f);
   }
 
   // they accepted: the agreement is next (sales item 369: never the Proposal sent tips)
   if (accepted) {
-    const once = proposalCents(accepted);
+    const once = yesCents;
     return make('agreement', 'todo', 'write', 'They said yes. Write the agreement.',
-      once ? 'It’s drafted from the proposal they accepted. Check it, then send. The deposit invoice goes with it.' : 'It’s drafted from the proposal they accepted. Check it, then send.',
+      once ? `${fromYes} Check it, then send. The deposit invoice goes with it.` : `${fromYes} Check it, then send.`,
       { label: 'Check and send', act: 'write_agreement', id: str(accepted.id) || null }, once ? [AFTER_SIGN, AFTER_PAY] : ['They sign: you get told.', AFTER_BOX], null, f);
   }
 

@@ -155,6 +155,37 @@ test.describe('builder 807: the path and one button that does the job, here', ()
     expect(String((made[0] as Record<string, unknown>).body)).toMatch(/PROJECT SUMMARY/);
   });
 
+  test('sales 373: two accepted proposals with no agreement yet: one agreement covers both, and says the total before it goes', async ({ page }) => {
+    const made: Record<string, unknown>[] = [];
+    const EXTRA = { ...ACCEPTED, id: 'bbbbbbbb-3333-4333-8333-bbbbbbbbbbbb', title: 'Photos', total_cents: 50000, subtotal_cents: 50000, line_items: [{ label: 'Photo day', qty: 1, unit_cents: 50000 }] };
+    const both = { ids: [EXTRA.id, PROP], count: 2, total_cents: 350000, value_cents: 350000, parts: null, plan: null };
+    await installApp(page, { api: API({ stage: 'proposal', expected_value_cents: 350000 }, { proposals: [EXTRA, ACCEPTED], next_job: NEXT.accepted, to_agree: both }, {
+      [`POST /sales/deals/${DEAL}/contracts`]: (b: unknown) => { made.push(b as Record<string, unknown>); return { data: { id: CON, status: 'draft' } }; },
+      [`POST /sales/contracts/${CON}/send`]: () => ({ data: { id: CON, status: 'sent' }, url: 'https://app.example/s/x', emailed: true, deposit: { minted: true, amount_cents: 175000 } }),
+    }) });
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const dlg = page.locator('#conDlg');
+    await expect(dlg.locator('.consub')).toContainText('They accepted 2 proposals with no agreement yet. This one covers them all, $3,500 in total');
+    await expect(dlg.locator('#conText')).toHaveValue(/Website build[\s\S]*Photo day|Photo day[\s\S]*Website build/);
+    await expect(dlg.locator('#conText')).toHaveValue(/\$3,500/);
+    await onAsk(page, () => true);
+    await dlg.locator('#conSend').click();
+    await expect.poll(() => made.length).toBe(1);
+    expect(made[0].covers).toEqual(both.ids);
+  });
+
+  test('sales 374: the client’s page says the retainer bills less than they agreed to, and its button opens the place to change it', async ({ page }) => {
+    const words = 'They agreed to $200 a month. The retainer bills $150.', fix = 'Nothing changes by itself. To bill it all, change the amount to $200 a month.';
+    const short = { step: 'care', done: ['enquiry', 'proposal', 'agreement', 'deposit', 'build'], state: 'todo', key: 'care:planshort', title: 'The retainer bills less than they agreed to.', words: words + ' ' + fix, button: { label: 'Change the amount', act: 'change_retainer' }, after: [] };
+    await installApp(page, { api: API({ stage: 'won', retainer: { status: 'active', amount_cents: 15000, interval: 'month', stripe_subscription_id: 'sub_x' } }, { proposals: [ACCEPTED], next_job: short, plan_short: { words, fix, amount_cents: 20000, every: 'month', status: 'active', agreed: '$200 a month', bills: '$150', key: 'k' } }) });
+    await page.goto(`/crm.html?deal=${DEAL}&tab=billing`);
+    await expect(page.locator('#planShort')).toContainText(words);
+    await expect(card(page)).toContainText('The retainer bills less than they agreed to.');
+    await card(page).locator('#nxGo').click();
+    await expect(page).toHaveURL(new RegExp(`/pipeline(\\.html)?\\?.*deal=${DEAL}`));
+  });
+
   test('a draft already written is sent as it stands; its words change only by writing it again', async ({ page }) => {
     const DRAFT = { id: CON, title: 'Service agreement — Ivy Chen', status: 'draft', body: 'PROJECT SUMMARY\nThe agreement as drafted.', created_at: '2026-12-15T10:00:00Z' };
     const next = { ...NEXT.accepted, key: 'agreement:send', button: { label: 'Check and send', act: 'send_agreement', id: CON } };

@@ -154,8 +154,8 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
     if (s1.text !== s2.text || s1.changed !== s2.changed || s1.left !== s2.left) drift = `${k} ${JSON.stringify(c)} ${total}`;
   }
   ok('pipeline.html’s mirror writes exactly what the server writes, for every package and split', !drift, drift);
-  ok('pipeline.html: the drafted agreement follows the parts of the proposal it goes with', /const CON_PLAN=dealParts\(data\.proposals\);/.test(pipe) && (pipe.match(/fillDocPlaceholders\(withParts\(/g) || []).length === 3 && /id='conParts'/.test(pipe));
-  ok('pipeline.html: an agreement still saying half and half asks before every send', (pipe.match(/confirmHalfAndHalf\((?:k|v)\.body,dealParts\(data\.proposals\)\)/g) || []).length === 3);
+  ok('pipeline.html: the drafted agreement follows the parts of the proposal it goes with', /const CON_PLAN=dealParts\(data\.proposals,AGREE\);/.test(pipe) && (pipe.match(/fillDocPlaceholders\(withParts\(/g) || []).length === 3 && /id='conParts'/.test(pipe));
+  ok('pipeline.html: an agreement still saying half and half asks before every send', (pipe.match(/confirmHalfAndHalf\((?:k|v)\.body,dealParts\(data\.proposals,(?:k\.agrees|data\.to_agree)\)\)/g) || []).length === 3);
 }
 
 const passed = results.filter((r) => r.p).length;
