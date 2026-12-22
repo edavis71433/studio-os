@@ -35,12 +35,13 @@ import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
 import { BOOKING_FILES } from './site_send.ts';
 import { normHex } from './brand_kit.ts';
-import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';   // builder item 555
+import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES, withoutTreatmentNames } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
-import { drawnFooterLinks, sitePaths, privacyAway, publishYear, footerLinksHtml, withOwnWords, type FooterLink } from './footer_words.ts';   // builder item 529
+import { drawnFooterLinks, sitePaths, privacyAway, publishYear, footerLinksHtml, withOwnWords, YEAR_JS, type FooterLink } from './footer_words.ts';   // builder items 529 and 838
 
-/** The site's script file: the phone menu (lib/site_shell.ts) and the gallery and carousel (lib/site_blocks.ts). */
-export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}`;
+/** The site's script file: the phone menu (lib/site_shell.ts), the gallery and carousel (lib/site_blocks.ts), and the
+ *  copyright year kept current (builder item 838, lib/footer_words.ts). */
+export const SITE_JS = `${MENU_JS}\n${BLOCK_JS}\n${YEAR_JS}`;
 export const SITE_JS_PATH = `/assets/site-${fnv(SITE_JS)}.js`;
 import type { PostCategory } from './blog.ts';
 import type { FileMap, HolidayException, HoursDay, LocationContent, MediaRef, RenderFn, Snapshot, SnapshotContent, SiteConfig, SiteBlock } from './render_types.ts';
@@ -581,7 +582,7 @@ ${o.body}
     <div>${footHours}</div>
   </div>${footColumns(c)}${x.foot.line ? `
   <p class="foot-line">${esc(x.foot.line)}</p>` : ''}
-  <div class="credit"><span>© ${x.foot.year ? `${esc(x.foot.year)} ` : ''}${esc(i.business_name)}</span><span>${footerLinksHtml(legalFooterLinks(), x.foot.privacyAt, x.foot.links, esc)}</span>${credit}</div>
+  <div class="credit"><span>© ${x.foot.year ? `<span class="credit-year">${esc(x.foot.year)}</span> ` : ''}${esc(i.business_name)}</span><span>${footerLinksHtml(legalFooterLinks(), x.foot.privacyAt, x.foot.links, esc)}</span>${credit}</div>
 </div></footer>
 ${o.body.includes('id="open-now"') || o.body.includes('id="hc_today"') ? `<script id="hours-data" type="application/json">${loc0(c) ? hoursData(c).replaceAll('<', '\\u003c') : '{}'}</script>
 <script>${OPEN_NOW_JS}</script>
@@ -1018,7 +1019,7 @@ ${c.faqs.length === 0 ? '<p>Questions? Get in touch — we answer fast.</p>' : '
 // as a template styles no select box.
 function callBackForm(endpoint: string, br: string, fs: string): string {
   const times = CALL_TIMES.map((t, i) => `<label for="f-time-${i}" style="display:inline-flex;align-items:center;gap:6px;margin:6px 16px 0 0;font-weight:400"><input type="radio" id="f-time-${i}" name="best_time" value="${attr(t)}" style="width:auto;margin:0"> ${esc(t)}</label>`).join('');
-  return `<form method="post" action="${attr(endpoint)}" class="card" style="margin-top:24px">
+  return `<form method="post" action="${attr(endpoint)}" class="card presence-form" style="margin-top:24px">
 <h2>Request a call back</h2>
 <input type="hidden" name="form_id" value="${CALL_BACK_ID}">
 <input type="hidden" name="form_kind" value="contact">
@@ -1040,11 +1041,14 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
   // Restaurant Classic styles its fields inline, with a line break after each label.
   const inline = !!look.classic?.inlineForm;
   const br = inline ? '<br>' : '', fs = inline ? ' style="width:100%;padding:10px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,8px));background:var(--card,#fff);color:var(--ink)"' : '';   // builder item 473: the same field as every form's
-  // builder item 555: a health practice's page asks for a call back (callBackForm, above), never a message
+  // builder item 555: a health practice's page asks for a call back (callBackForm, above), never a message.
+  // Builder item 828 (live check, Dec 21): either form looked unlike the site's other forms; both wear the forms' own
+  // class, so the stylesheet's field rules for forms (lib/site_blocks.ts) draw their boxes as a Form section's are.
+  // Not the forms' inline style block: it would take the Contact page past its page weight (builder item 211).
   const form = site.formEndpoint && isHealthPractice(c.settings?.industry)
     ? callBackForm(site.formEndpoint, br, fs)
     : site.formEndpoint
-    ? `<form method="post" action="${attr(site.formEndpoint)}" class="card" style="margin-top:24px" data-one-of="email phone">
+    ? `<form method="post" action="${attr(site.formEndpoint)}" class="card presence-form" style="margin-top:24px" data-one-of="email phone">
 <h2>Send us a message</h2>
 <input type="hidden" name="form_kind" value="contact">
 <input type="hidden" name="source_page" value="/contact/">
@@ -1184,6 +1188,10 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Phase SD: "Show this page on Google?" — noindex + sitemap exclusion per page,
     // and per-page search headline/description overrides. Plain choices, our plumbing.
     const noidx = new Set(c.settings?.pages_noindex || []);
+    const healthSite = isHealthPractice(c.settings?.industry);   // builder item 555: its pages name no treatment
+    // Builder item 695 (live check, Dec 21): a page hidden from Google takes what is under it along. With Updates
+    // hidden, its posts and category pages leave the sitemap and the feed and say noindex too; visitors still read them.
+    const postsOnGoogle = noidx.has('updates') ? [] : c.posts.filter((p) => !p.noindex);
     const pseo = c.settings?.page_seo || {};
     // Wave-1 G7: the same page_seo map now carries optional SHARE overrides — they
     // feed the og:/twitter: tags via the ONE shared seoHead; absent = same bytes.
@@ -1215,7 +1223,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // builder item 749: the map drawn of that address (lib/place_map.ts), for the Contact page and Map sections
     const placeMap = !goesOut(c) ? c.settings?.place_map?.image || undefined : undefined;
     const place = l0 && l0.address_line1 && !goesOut(c) ? { name: i.business_name, address: [l0.address_line1, l0.address_line2, l0.city, [l0.region, l0.postal_code].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', ') } : undefined;
-    const blocks = renderSiteBlocks(c.settings?.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place, placeMap });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
+    const blocks = renderSiteBlocks(withoutTreatmentNames(c.settings?.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place, placeMap });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
     const ldBiz = ldBusiness(c, site, v, !!classic?.reservations, ogImg || '');
     // Phase RV: fold the HONEST reviews schema (AggregateRating + Review, approved rows
     // only) onto the ONE business node — home only, where the reviews_wall is visible.
@@ -1228,7 +1236,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // own page that serves each (its companion), drawn with the same engine and stamps as any page's.
     const more = (kind: 'about' | 'contact') => {
       const cp = (c.settings?.pages || []).find((p) => companionKind(p) === kind);
-      const bl = cp ? renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap }) : [];
+      const bl = cp ? renderSiteBlocks(withoutTreatmentNames(cp.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap }) : [];
       return { html: bl.map((b) => b.html).join(''), ld: bl.flatMap((b) => (b.ld ? [b.ld] : [])) };
     };
     const aboutMore = more('about'), contactMore = more('contact');
@@ -1278,7 +1286,7 @@ export function makeRender(look: TemplateLook): RenderFn {
           ld: [ldCrumbs(site, [[i.business_name, '/'], ['Updates', '/updates/'], [p.title, `/updates/${p.slug}/`]]), postLd(site, i.business_name, p, ogImg)],
           ogImage: p.hero?.variants?.w1600, active: 'updates', ogType: 'article', published: p.published_at, feed: true, body: postPageBody(c, p, postDraw(look, loc0(c)?.timezone, endAction(c, v))),   // builder item 474: a post ends with the site's main action
         });
-        if (p.noindex) markNoindex(`updates/${p.slug}/index.html`);
+        if (p.noindex || noidx.has('updates')) markNoindex(`updates/${p.slug}/index.html`);
       }
       // Builder list item 40: a page per category, listed like the Updates page
       for (const cat of postCategories(c)) {
@@ -1296,7 +1304,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     let reviewsShown = !!rSchema;
     for (const cp of (c.settings?.pages || [])) {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
-      const cblocks = renderSiteBlocks(cp.blocks, { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap });
+      const cblocks = renderSiteBlocks(withoutTreatmentNames(cp.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap });
       const cpReviews = reviewsShown ? null : reviewsSchema(cp.blocks, snapshot.created_at);
       if (cpReviews) reviewsShown = true;
       page(`/${cp.slug}/`, {
@@ -1332,13 +1340,13 @@ export function makeRender(look: TemplateLook): RenderFn {
     // item 99: no page records when it last changed, so only a post (its own date) carries one
     const lastmod = '';
     const KEY_PATHS: Array<[string, string]> = [['offerings', v.offeringPath], ['about', '/about/'], ...(hasFaq ? [['faq', '/faq/'] as [string, string]] : []), ['contact', '/contact/']];
-    const urls: Array<{ loc: string; lastmod: string }> = [{ loc: '/', lastmod }, ...KEY_PATHS.filter(([k]) => !noidx.has(k)).map(([, p]) => ({ loc: p, lastmod })), ...(noidx.has('updates') ? [] : listPages.map((p) => ({ loc: p, lastmod }))), ...(ownPrivacy ? [] : [{ loc: '/privacy/', lastmod }]), { loc: '/accessibility/', lastmod }, ...c.posts.filter((p) => !p.noindex).map((p) => ({ loc: `/updates/${p.slug}/`, lastmod: String(p.published_at || snapshot.created_at).slice(0, 10) })), ...(c.settings?.pages || []).filter((cp) => !noidx.has(`page:${cp.slug}`) && !companionKind(cp)).map((cp) => ({ loc: `/${cp.slug}/`, lastmod }))];
+    const urls: Array<{ loc: string; lastmod: string }> = [{ loc: '/', lastmod }, ...KEY_PATHS.filter(([k]) => !noidx.has(k)).map(([, p]) => ({ loc: p, lastmod })), ...(noidx.has('updates') ? [] : listPages.map((p) => ({ loc: p, lastmod }))), ...(ownPrivacy ? [] : [{ loc: '/privacy/', lastmod }]), { loc: '/accessibility/', lastmod }, ...postsOnGoogle.map((p) => ({ loc: `/updates/${p.slug}/`, lastmod: String(p.published_at || snapshot.created_at).slice(0, 10) })), ...(c.settings?.pages || []).filter((cp) => !noidx.has(`page:${cp.slug}`) && !companionKind(cp)).map((cp) => ({ loc: `/${cp.slug}/`, lastmod }))];
     const indent = classic ? '  ' : '';
     files['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `${indent}<url><loc>${esc(site.baseUrl + u.loc)}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`;
     files['robots.txt'] = classic ? `User-agent: *\nAllow: /\n\nSitemap: ${site.baseUrl}/sitemap.xml\n` : `User-agent: *\nAllow: /\nDisallow: /thanks/\nDisallow: /not-sent/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`;
     // RSS feed for /updates/ — subscribers + SEO (a WordPress default the SMB builders lack)
     {
-      const feedItems = c.posts.filter((p) => !p.noindex).slice(0, 20).map((p) => {
+      const feedItems = postsOnGoogle.slice(0, 20).map((p) => {
         const link = esc(site.baseUrl + `/updates/${p.slug}/`);
         const pub = p.published_at ? `<pubDate>${new Date(p.published_at).toUTCString()}</pubDate>` : '';
         const desc = p.excerpt ? `<description>${esc(p.excerpt)}</description>` : '';

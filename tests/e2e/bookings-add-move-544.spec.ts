@@ -165,3 +165,36 @@ test.describe('The empty upcoming list says what is missing (builder item 657)',
     await expect(upcoming(page).locator('.hint').last()).toHaveText('Nothing booked yet. Once a service is set up, bookings appear here.');
   });
 });
+
+// Builder item 828 (live checks, Dec 21): a booking a year away showed no year, and a health practice's Add a booking
+// offered a Note that the server then dropped (its bookings keep no note, builder item 555).
+test.describe('Small slips in Bookings (builder item 828)', () => {
+  test('a booking in another year says its year; one this year doesn’t', async ({ page }) => {
+    const NEXT_YEAR = { ...WITH_MAIL, id: 'a3', slot_start: '2027-12-29T17:00:00Z', slot_start_local: '2027-12-29T09:00', customer_name: 'Ray Far' };
+    await installApp(page, { api: editor([WITH_MAIL, NEXT_YEAR]) as never });
+    await page.goto('/presence.html#bookings');
+    await expect(upcoming(page).getByText('Wed, Dec 29, 2027 · 9:00 AM · Yard check-up visit')).toBeVisible();
+    await expect(upcoming(page).getByText('Wed, Nov 25 · 6:00 PM · Yard check-up visit')).toBeVisible();
+  });
+
+  test('a health practice’s Add a booking asks for no note, and sends none', async ({ page }) => {
+    const sent: Array<Record<string, unknown>> = [];
+    await installApp(page, { api: { ...editor([]), '/bookings/settings': { data: { ...SETTINGS, health_practice: true } } } as never });
+    await page.route(/\/functions\/v1\/presence\/bookings\/appointments(\?.*)?$/, (route: Route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sent.push(route.request().postDataJSON());
+      return route.fulfill(json({ ok: true, appointment: { id: 'n1', status: 'confirmed', source: 'owner' }, told: false }, 201));
+    });
+    await page.goto('/presence.html#bookings');
+    await upcoming(page).getByRole('button', { name: '＋ Add a booking' }).click();
+    const form = upcoming(page).locator('form.bk-new-booking');
+    await expect(form.getByLabel('Customer’s name')).toBeVisible();
+    await expect(form.getByLabel('Note (optional)')).toHaveCount(0);
+    await form.getByLabel('Day', { exact: true }).fill('2026-11-25');
+    await form.getByLabel('Time', { exact: true }).fill('10:00');
+    await form.getByLabel('Customer’s name').fill('Sam Tooth');
+    await form.getByRole('button', { name: 'Add booking' }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).not.toHaveProperty('note');
+  });
+});

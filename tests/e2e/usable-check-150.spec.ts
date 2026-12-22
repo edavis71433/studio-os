@@ -18,6 +18,7 @@ const home = (described = false) => HEAD + '<header><a href="/">Marlow’s Kitch
 const ABOUT = HEAD + '<main id="main"><section class="hero" data-dds-core="hero"><h1>About</h1></section>'
   + sec('a', 0, 'richtext', '<h2 data-dds-field="title">Who we are</h2><p>Bakers</p>')
   + sec('b', 1, 'team', '<h2 data-dds-field="title">Our team</h2><p>Grey on cream</p><p>More grey</p>', 'faint') + '</main></body></html>';
+const CONTACT = HEAD + '<main id="main"><section class="hero" data-dds-core="hero"><h1>Contact</h1></section>' + sec('a', 0, 'gallery', '<h2 data-dds-field="title">Our shop</h2><img src="' + PX + '" width="40" height="40">') + '</main></body></html>';
 const NEWPAGE = HEAD + '<main id="main"><section class="hero" data-dds-core="hero"><h1>New page</h1></section>' + sec('a', 0, 'richtext', '<h2 data-dds-field="title">Lessons</h2><p>Soon</p>') + '</main></body></html>';
 
 const BLOCKS = [{ type: 'title', title: 'Fresh bread, every morning', subtitle: 'Baked daily' }, { type: 'richtext', title: 'Our story', body: 'Hello' }, { type: 'gallery', title: 'From the oven' }];
@@ -38,8 +39,8 @@ const API = {
 };
 type Kept = { ticks: Record<string, boolean>; last: null | { at: string; fix: number; passed: number; worst: string } };
 
-async function mount(page: Page, opts: { hash?: string; kept?: Kept; described?: () => boolean; aboutFails?: boolean; tickFails?: boolean } = {}) {
-  let settings: Record<string, unknown> = { blocks: BLOCKS, pages: PAGES, section_meta: META };
+async function mount(page: Page, opts: { hash?: string; kept?: Kept; described?: () => boolean; aboutFails?: boolean; tickFails?: boolean; pages?: unknown[] } = {}) {
+  let settings: Record<string, unknown> = { blocks: BLOCKS, pages: opts.pages || PAGES, section_meta: META };
   let kept: Kept = opts.kept || { ticks: { photo_words: false, zoom: false, captions: false }, last: null };
   const saves: Array<Record<string, any>> = [], reads: string[] = [];
   await installApp(page, { api: { ...API, '/portal/context': CTX, '/settings': { data: settings } } });
@@ -62,6 +63,9 @@ async function mount(page: Page, opts: { hash?: string; kept?: Kept; described?:
     const at = new URL(route.request().url()).searchParams.get('page') || '/';
     reads.push(at);
     if (at === '/about/' && opts.aboutFails) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'no' }) });
+    // builder item 825: a page of sections serving Contact is drawn on Contact; its own address is not a page
+    if (at === '/contact-sections/') return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not_found', message: 'That page isn’t in the draft.' }) });
+    if (at === '/contact/') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: CONTACT });
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: at === '/about/' ? ABOUT : at === '/new-page/' ? NEWPAGE : home(opts.described ? opts.described() : false) });
   });
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1 })); } catch { /* storage may be denied */ } });
@@ -95,6 +99,16 @@ test.describe('Usable by everyone: the fix list (builder item 150)', () => {
     await expect(page.locator('iframe.ue-frame')).toHaveCount(0);   // nothing left behind
     await sheet(page).getByRole('button', { name: 'Done' }).click();
     await expect(sheet(page)).toBeHidden();
+  });
+
+  // builder item 825 (live check, Dec 21): Contact with sections of its own was never read: the check asked for its
+  // page of sections at /contact-sections/, which answers "not found"
+  test('Contact with sections of its own is read where visitors see it, at /contact/', async ({ page }) => {
+    const { reads } = await mount(page, { pages: [...PAGES, { slug: 'contact-sections', title: 'Contact', hideNav: true, serves: 'contact', blocks: [{ type: 'gallery', title: 'Our shop' }] }] });
+    await openCheck(page);
+    expect(reads).toContain('/contact/');
+    expect(reads).not.toContain('/contact-sections/');
+    await expect(sheet(page).locator('.ue-where').filter({ hasText: /^Contact · Our shop$/ })).toHaveCount(1);
   });
 
   test('a tick is kept with the site and the count follows; one that doesn’t save goes back', async ({ page }) => {

@@ -55,6 +55,7 @@ const OWNERS = {
   'block--bg-accent': ['sections', 'a section’s brand-colour band; the templates with light Features cards turn them see-through on it'],
   'block--bg-dark': ['sections', 'a section’s dark band; the templates with light Features cards turn them see-through on it'],
   // items 305 and 306: the shell's rules (lib/site_shell.ts, in every template's stylesheet) size these for a thumb and set the no-script line
+  'presence-form': ['both', 'a form: a Form section’s, and since builder item 828 the contact page’s own, so the section styles’ field rules draw both forms’ boxes alike'],
   'ff-noscript': ['both', 'the no-script line in every form (item 305): the sections draw it, the shell styles the contact form’s'],
   ghost: ['both', 'a quieter button: the template draws it, and the shell keeps it readable on a photo (item 292)'],
   'map-dir': ['both', 'the Map section’s directions link; the shell makes it a full-height tap on a phone (item 306)'],

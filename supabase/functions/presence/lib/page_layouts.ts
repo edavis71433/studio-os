@@ -264,6 +264,24 @@ export function listReadyPages(): ReadyPage[] {
   return [...PURPOSE_PAGES, ...HOME_PAGES];
 }
 
+/** Builder item 704 (live checks, Dec 21): a landscaper that goes to its customers got a Book a visit page saying
+ *  "Before you come". Its section for a visit at the customer's own place; the lines to replace are sample words
+ *  (lib/layout_sample_lines.ts), so the publish check names them until the owner writes them. */
+const VISIT_AT_THEIRS: StoredBlock = { type: 'accordion', title: 'Before we come to you', items: [
+  { summary: 'Changing or cancelling', body: 'Say how much notice you need.' },
+  { summary: 'Getting ready for us', body: 'Say what to have ready: a way in, somewhere to park, pets kept inside.' },
+] } as StoredBlock;
+
+/** The ready-made pages as one business sees them: one that goes to its customers gets Book a visit's words for a
+ *  visit at their place; every other page, and every other business, as listReadyPages gives them. Pure. */
+export function readyPagesFor(o: { goesOut?: boolean } = {}): ReadyPage[] {
+  const pages = listReadyPages();
+  if (!o.goesOut) return pages;
+  return pages.map((p) => (p.key !== 'book_a_visit' ? p : {
+    ...p, blocks: p.blocks.map((b) => ((b as { type?: string; title?: string }).type === 'accordion' && (b as { title?: string }).title === 'Before you come' ? structuredClone(VISIT_AT_THEIRS) : b)),
+  }));
+}
+
 /** The sections that wait for the owner's own photos: a ready-made page brings them empty. */
 export const PHOTO_SECTIONS: ReadonlySet<string> = new Set(['gallery', 'before_after', 'carousel', 'partners']);
 

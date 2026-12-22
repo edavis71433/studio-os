@@ -25,7 +25,7 @@ import { normalizePayload, landSavedPage, cleanSavedName } from '../lib/saved_pa
 import { addCopiedPage } from '../lib/copied_record.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { getTemplate } from '../lib/render.ts';
-import { listReadyPages, PAGE_GROUPS } from '../lib/page_layouts.ts';
+import { readyPagesFor, PAGE_GROUPS } from '../lib/page_layouts.ts';
 import { starterKeyFor } from '../lib/starter_layouts.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -34,12 +34,15 @@ import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 const rows = <T,>(r: { ok?: boolean; json?: unknown }): T[] => (r.ok !== false && Array.isArray(r.json) ? r.json as T[] : []);
 
 export async function handleReadyPages(site: SiteRow, cors: Record<string, string>) {
-  let industry = 'generic';
-  try {
-    const r = await svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`);
-    if (r.ok && Array.isArray(r.json) && r.json[0]?.industry_key) industry = String(r.json[0].industry_key);
-  } catch { /* the generic layout leads */ }
-  return json({ data: { groups: PAGE_GROUPS, pages: listReadyPages(), recommended: starterKeyFor(industry) } }, 200, cors);
+  let industry = 'generic', goesOut = false;
+  // builder item 704: a business that goes to its customers gets Book a visit's words for a visit at their place
+  const [r, l] = await Promise.all([
+    svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => null),
+    svc(`presence_locations?site_id=eq.${site.id}&select=goes_to_customers&order=created_at.asc&limit=1`).catch(() => null),
+  ]);
+  if (r?.ok && Array.isArray(r.json) && r.json[0]?.industry_key) industry = String(r.json[0].industry_key);   // else the generic layout leads
+  if (l?.ok && Array.isArray(l.json) && l.json[0]?.goes_to_customers === true) goesOut = true;   // else the words for a visit to them
+  return json({ data: { groups: PAGE_GROUPS, pages: readyPagesFor({ goesOut }), recommended: starterKeyFor(industry) } }, 200, cors);
 }
 
 export async function handlePageFromSaved(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
