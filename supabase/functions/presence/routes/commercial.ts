@@ -14,7 +14,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { insertSnapshot } from '../lib/draft_settings.ts';
-import { sendEmail, platformSenderName } from '../commerce/account.ts';
+import { sendEmail, platformSenderName, type SendResult } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import { ensureLeadContact, ensurePhoneContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
@@ -613,7 +613,7 @@ export function leadReplyHtml(body: string, original: string): string {
   const quoted = original ? `<p style="margin-top:18px;color:#6b6478;font-size:13px">You wrote:</p><blockquote style="margin:0;padding-left:12px;border-left:3px solid #e2dff0;color:#6b6478;font-size:13px">${esc(original).replace(/\n/g, '<br>')}</blockquote>` : '';
   return paras + quoted;
 }
-export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
+export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, result?: SendResult) {   // sales item 210: `result` says why an email didn’t go
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   const body = typeof b?.body === 'string' ? b.body.trim() : '';
@@ -629,7 +629,7 @@ export async function handleFormReply(req: Request, jwt: string, site: SiteRow, 
   await ensureLeadContact(site.id, email, String(sub.name || ''), String(sub.phone || '')).catch(() => {});
   const kind = sub.form_kind === 'quote' ? 'quote request' : sub.form_kind === 'booking' ? 'booking request' : 'message';
   const brand = await loadEmailBrand(site.id);
-  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: true, asBusiness: true, siteId: site.id });
+  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: true, asBusiness: true, siteId: site.id, ...(result ? { result } : {}) });
   if (!sent) return json({ error: 'not_sent', message: 'We couldn’t send that just now — nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
   const at = new Date().toISOString();
   const fields = sub.fields && typeof sub.fields === 'object' ? sub.fields : {};

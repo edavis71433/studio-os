@@ -218,6 +218,7 @@ const DECIDED = {
     'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
     'POST /sales/invoices/:id/waive-late-fee',   // sales item 224: taking a late fee off an unpaid invoice is a change to it, like Change
     'POST /sales/documents/remind',   // sales item 180: re-sending a client's link, once
+    'POST /sales/drafts/send',   // sales item 210: one drafted follow-up, on one press
     'POST /visibility/check', 'PUT /visibility/follow', 'PUT /visibility/phrases', 'PUT /site/usable', 'PUT /visibility/ai/questions', 'POST /approve/send', 'POST /assets/:id/duplicate', 'POST /assets/:id/remove-background', 'POST /assets/:id/cutout',
     'POST /assets/:id/replace', 'POST /assets/:id/rollback', 'POST /assets/:id/suggest', 'POST /assets/bulk', 'POST /assets/folders/move',
     'POST /assets/:id/put-back',   // builder list item 218: taking a file out of the Trash deletes nothing
@@ -630,6 +631,7 @@ const WRITE_HANDLERS = [
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)
   'handleStripeConnect', 'handleStripeRefresh', 'handleStripeDisconnect',   // builder item 312: POST /bookings/stripe/(connect|refresh|disconnect) (open: the route keeps connect and disconnect to the owner)
   'handleProjectAsks', 'handleProjectWrapReview',   // builder item 810: POST /projects/:id/asks and /wrap/review (edit, like the project writes beside them)
+  'handleDrafts',   // sales item 210: POST /sales/drafts/send (edit; the route answers only the studio's own team, at Account manager or above)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');

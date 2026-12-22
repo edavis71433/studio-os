@@ -1,0 +1,572 @@
+// ── Sales item 210: Drafts for your OK ──────────────────────────────────────────────────
+//   deno run --allow-read --allow-env --allow-net tests/presence/drafts_210_test.mjs
+//
+// Follow-ups already written, waiting for the studio's yes: an overdue invoice, a proposal about to
+// run out, an enquiry that went quiet. This suite is laid out by what must never happen:
+//   A  nothing is sent without a press on that one message, and there is no "send all"
+//   B  nobody gets the same nudge twice: two presses, two windows, the automatic reminders (the real
+//      sweeps are run here, before and after), Remind now, and two drafts for one person
+//   C  Send reads the record again first, and says why it stopped
+//   D  do-not-send, bounces, archived and deleted customers, disputes and refunds; and who may see it
+//   E  a draft states only what the record holds, and a failed read never reads as "nothing to send"
+//   F  what it writes on the record, Skip, and Home's one row
+// The database, the email service and Stripe are stand-ins that refuse made-up columns, blanks the
+// real tables refuse, and hand back only the columns a read names. Every name and number is made up.
+import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+
+const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
+const AG = uuid('a'), STUDIO = uuid('1'), STUDIO_CLIENT = uuid('2'), OTHER = uuid('5'), OTHER_CLIENT = uuid('6');
+const users = { owner: 'owner', manager: 'account_manager', designer: 'designer', writer: 'content_strategist', developer: 'developer', helper: 'support', reader: 'readonly' };
+const uid = (n) => `0000000${n}-0000-4000-8000-000000000000`;
+const USERS = Object.fromEntries(Object.keys(users).map((k, i) => [`jwt-${k}`, { id: uid(i + 1), email: `${k}@studio.test` }]));
+USERS['jwt-stranger'] = { id: uid(9), email: 'stranger@else.test' };
+const db = installFakePostgrest({ users: USERS, ownSite: { 'jwt-owner': STUDIO }, notNull: true, columns: true, unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
+Deno.env.set('RESEND_KEY', 're_test_key');
+Deno.env.set('RESEND_API_URL', 'https://resend.test/emails');
+Deno.env.set('SITE_URL', 'https://app.example');
+Deno.env.set('APPROVAL_SECRET', 'approval-secret-drafts');
+Deno.env.set('STRIPE_SECRET', 'sk_test_made_up');   // Resend asks whether Stripe is connected; nothing here ever reaches it
+
+const results = [];
+const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
+const eq = (n, a, b) => ok(n, JSON.stringify(a) === JSON.stringify(b), `got ${JSON.stringify(a)}`);
+const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
+const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+// the email service: takes it, refuses it, or never answers. `before` runs as a send arrives.
+const mail = { mode: 'ok', out: [] };
+const gate = { before: null, slow: null };
+const pg = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  const u = new URL(typeof url === 'string' ? url : url.url);
+  if (u.hostname === 'resend.test') {
+    if (mail.mode === 'refused') return jres(503, { name: 'internal_server_error' });
+    const m = JSON.parse(String(init.body || '{}'));
+    mail.out.push({ to: m.to, subject: m.subject, html: String(m.html || ''), text: String(m.text || ''), headers: m.headers || {} });
+    if (mail.mode === 'no_answer') throw new TypeError('connection reset');   // it may have gone: nobody can say
+    return jres(200, { id: `em_${mail.out.length}` });
+  }
+  if (u.hostname === 'api.stripe.com') return jres(500, { error: { message: 'no Stripe in this suite' } });
+  if (u.pathname === '/rest/v1/rpc/rate_hit') return jres(200, true);
+  if (gate.slow && u.pathname.endsWith(gate.slow)) await new Promise((r) => setTimeout(r, 5));
+  const method = String(init.method || 'GET').toUpperCase(), table = u.pathname.replace('/rest/v1/', '');
+  if (method === 'GET' || method === 'HEAD' || !db.tables[table]) return pg(url, init);
+  // The stand-in stamps what is written from a clock of its own (noon on Nov 8, then on by a second). The real tables
+  // stamp it with now(), and presence_invoices has no trigger that moves updated_at: only what the code writes does
+  const was = new Map(db.tables[table].map((r) => [r, r.updated_at]));
+  const r = await pg(url, init), now = new Date().toISOString(), own = /^2026-11-08T12:/;
+  for (const row of db.tables[table] || []) {
+    if (own.test(String(row.created_at))) row.created_at = now;
+    if (own.test(String(row.updated_at))) row.updated_at = table === 'presence_invoices' && was.has(row) && !/"updated_at"/.test(String(init.body || '')) ? was.get(row) : now;
+  }
+  return r;
+};
+
+const NOW = '2026-11-20T18:00:00Z';   // 10 am on Friday Nov 20 in Burbank
+let restore = pinClock(NOW);
+const moveTo = (iso) => { restore(); restore = pinClock(iso); };
+const day = (n, hour = 18) => new Date(Date.parse(NOW) + n * 86_400_000 + (hour - 18) * 3_600_000).toISOString();   // n days from today
+const ymd = (n) => day(n).slice(0, 10);
+
+const P = '../../supabase/functions/presence';
+const D = await import(`${P}/routes/drafts.ts`).catch((e) => ({ missing: String(e && e.message || e) }));
+const L = await import(`${P}/lib/drafts.ts`);
+const LIFE = await import(`${P}/commerce/lifecycle.ts`);
+const AGENCY = await import(`${P}/agency/routes.ts`);
+const AUTH = await import(`${P}/agency/auth.ts`);
+const INV = await import(`${P}/routes/invoice_changes.ts`);
+const DOCS = await import(`${P}/routes/documents_list.ts`);
+const COM = await import(`${P}/routes/commercial.ts`);
+
+// ── the made-up studio ──
+const studio = { id: STUDIO, client_id: STUDIO_CLIENT, status: 'live', edition: 'presence' };
+const who = (k) => ({ kind: 'client', userId: USERS[`jwt-${k}`].id, email: USERS[`jwt-${k}`].email, jwt: `jwt-${k}`, requestId: 't' });
+const owner = who('owner');
+const DA = uuid('b'), CA = uuid('c'), IA = uuid('d');   // Ana: a deal, a contact, an overdue invoice
+const DB = '11111111-2222-4333-8444-555555555501', CB = '11111111-2222-4333-8444-555555555502', PB = '11111111-2222-4333-8444-555555555503';   // Ben: a proposal running out
+const EL = '11111111-2222-4333-8444-555555555504';   // Lena: an enquiry gone quiet
+const SITE_A = '11111111-2222-4333-8444-555555555505', CLIENT_A = '11111111-2222-4333-8444-555555555506';
+const deal = (id, contact, more = {}) => ({ id, site_id: STUDIO, contact_id: contact, title: 'Website', stage: 'contract', source: 'website', source_submission_id: null, converted_client_id: null, converted_site_id: null, created_at: day(-60), updated_at: day(-60), deleted_at: null, ...more });
+const contact = (id, name, email, more = {}) => ({ id, site_id: STUDIO, name, email, phone: '', company: '', client_id: null, deleted_at: null, created_at: day(-60), updated_at: day(-60), ...more });
+const invoice = (id, dealId, more = {}) => ({ id, site_id: STUDIO, deal_id: dealId, customer_client_id: null, customer_site_id: null, title: 'Homepage design', description: '', amount_cents: 65000, currency: 'usd', purpose: 'service', status: 'open',
+  stripe_url: `https://pay.example/${id.slice(0, 4)}`, stripe_payment_link_id: 'plink_1', due_date: ymd(-12), number: 42, created_at: day(-19), updated_at: day(-19), first_sent_at: day(-19), processing_since: null, payment_for: null, paid_at: null,
+  late_fee_cents: 0, late_fee_waived_at: null, client_says_paid: null, refunded_cents: 0, dispute_status: null, link_gen: 0, lines: null, deleted_at: null, recurring_id: null, send_on_due: false, ...more });
+const proposal = (id, dealId, more = {}) => ({ id, site_id: STUDIO, deal_id: dealId, title: 'Website refresh', line_items: [{ label: 'Website', qty: 1, unit_cents: 480000 }], subtotal_cents: 480000, currency: 'usd', status: 'sent', version: 1, page: null,
+  sent_at: day(-25), expires_at: day(5), first_viewed_at: day(-24), decided_at: null, reminded_at: null, remind_count: 0, created_at: day(-26), updated_at: day(-25), deleted_at: null, ...more });
+const enquiry = (id, name, email, more = {}) => ({ id, site_id: STUDIO, form_kind: 'contact', name, email, phone: '', message: 'Do you redo dental sites? We would like online booking too.', source_page: '/contact', status: 'read', spam: false, fields: {}, created_at: day(-6), ...more });
+const notice = (period, at, more = {}) => ({ id: crypto.randomUUID(), site_id: STUDIO, client_id: STUDIO_CLIENT, kind: 'deal_followup', period, headline: 'x', body: 'x', status: 'dismissed', created_at: at, updated_at: at, ...more });
+const world = (more = {}) => ({
+  presence_sites: [studio, { id: OTHER, client_id: OTHER_CLIENT, status: 'live', edition: 'presence' }, { id: SITE_A, client_id: CLIENT_A, status: 'live', edition: 'presence' }],
+  clients: [{ id: STUDIO_CLIENT, name: 'Pine Studio', email: 'owner@studio.test', deleted_at: null }, { id: CLIENT_A, name: 'Ana Ruiz', email: 'ana@juniper.example', deleted_at: null }],
+  presence_agencies: [{ id: AG, name: 'Pine Studio', status: 'active', seat_limit: 10, client_limit: 25, plan: 'studio', branding: {}, home_site_id: STUDIO }],
+  presence_agency_members: Object.entries(users).map(([k, role], i) => ({ id: uid(i + 1).replace('-0000-4000', '-1111-4000'), agency_id: AG, user_id: USERS[`jwt-${k}`].id, email: `${k}@studio.test`, role, status: 'active', created_at: day(-200), last_seen_at: NOW, agency: { id: AG, name: 'Pine Studio', status: 'active', seat_limit: 10, client_limit: 25, plan: 'studio', branding: {}, home_site_id: STUDIO } })),
+  presence_agency_clients: [],
+  presence_identity: [{ site_id: STUDIO, business_name: 'Pine Studio' }],
+  presence_locations: [{ id: uuid('7'), site_id: STUDIO, timezone: 'America/Los_Angeles', address_line1: '1 Pine St', address_line2: '', city: 'Burbank', region: 'CA', postal_code: '91502', created_at: day(-300) }],
+  presence_settings: [{ site_id: STUDIO, invoice_reminders: false, invoice_remind_after_days: 2, invoice_overdue_repeat: false, quote_expiry_reminders: false, enquiry_followups: false, late_fee_mode: 'off', late_fee_value: 0, late_fee_days: 7 }],
+  presence_deals: [deal(DA, CA), deal(DB, CB, { stage: 'proposal' })],
+  presence_contacts: [contact(CA, 'Ana Ruiz', 'ana@juniper.example'), contact(CB, 'Ben Cole', 'ben@cole.example')],
+  presence_invoices: [invoice(IA, DA)],
+  presence_proposals: [proposal(PB, DB)],
+  presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example')],
+  presence_plan_notices: [notice(`remind:${PB}`, day(-22))],   // the always-on "Still there for you" went out three days after it was sent
+  presence_money_returns: [], presence_deleted_customers: [], presence_needs_snoozes: [], suppressed_emails: [], presence_appointments: [], presence_support_requests: [], presence_deal_events: [], presence_person_events: [], presence_contracts: [], presence_estimates: [],
+  ...more,
+});
+const start = (more = {}, at = NOW) => { moveTo(at); mail.mode = 'ok'; mail.out = []; gate.slow = null; db.reset(world(more)); db.honourSelect = true; };
+const call = async (method, route, body, as = owner, site = studio) => {
+  if (!D.handleDrafts) return { status: 0, data: null, error: 'the route is not built' };
+  const req = new Request('https://x.test' + route, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const r = await quiet(() => D.handleDrafts(req, route, as.jwt, site, as, {}));
+  return { status: r.status, ...(await r.json().catch(() => ({}))) };
+};
+const list = (as, site) => call('GET', '/sales/drafts', undefined, as, site);
+const send = (key, body, as) => call('POST', '/sales/drafts/send', { key, body }, as);
+const of = (r, kind) => (r.data?.drafts || []).find((d) => d.kind === kind) || null;
+const left = (r, kind) => (r.data?.left_out || []).find((d) => d.kind === kind) || null;
+const press = async (kind, as) => { const d = of(await list(as), kind); return d ? await send(d.key, d.body, as) : { status: -1, error: 'no draft to press' }; };
+const settings = (patch) => Object.assign(db.tables.presence_settings[0], patch);
+const rowIn = (table, id) => db.tables[table].find((r) => r.id === id);
+/** The app's own automatic reminders, run now with every switch on. How many emails went. */
+const sweeps = async () => {
+  settings({ invoice_reminders: true, invoice_overdue_repeat: true, quote_expiry_reminders: true, enquiry_followups: true, enquiry_followup_1_days: 3, enquiry_followup_2_days: 7 });
+  const before = mail.out.length;
+  await quiet(async () => { await LIFE.runInvoiceReminders(20, Date.now()); await LIFE.runSalesDocReminders(20); await LIFE.runEnquiryFollowups(20); });
+  return mail.out.slice(before).map((m) => `${m.to}: ${m.subject}`);
+};
+
+ok('the route is there', !!D.handleDrafts, D.missing || '');
+
+// ═══ 0. the three drafts, as the studio reads them ═══
+start();
+{
+  const r = await list();
+  eq('three drafts are waiting: the proposal, the invoice, the enquiry', (r.data?.drafts || []).map((d) => `${d.kind} ${d.to.email}`), ['proposal ben@cole.example', 'invoice ana@juniper.example', 'enquiry lena@ortiz.example']);
+  ok('each says who it is to, why it is here today, and the whole message', (r.data?.drafts || []).length === 3 && r.data.drafts.every((d) => d.to.name && d.to.email && d.why.length > 10 && d.subject && d.body.length > 60 && d.href));
+  ok('nothing failed, and the list says so', JSON.stringify(r.data?.failed) === '[]');
+  ok('the invoice links to its deal’s Billing, the enquiry opens in the Inbox', of(r, 'invoice')?.href === `/crm.html?deal=${DA}&tab=billing` && of(r, 'enquiry')?.href === `/inbox.html#enquiries?sel=lead:${EL}`);
+}
+
+// ═══ A. nothing without a press on that one message ═══
+start();
+{
+  await list();
+  const changed = () => db.log.filter((c) => c.method !== 'GET' && c.method !== 'HEAD' && !c.url.includes('/rpc/') && !c.url.includes('presence_agency_members')).map((c) => `${c.method} ${c.url}`);
+  ok('A1 opening the list sends nothing and writes nothing', D.handleDrafts && mail.out.length === 0 && changed().length === 0, changed().join(' | '));
+  const all = await list();
+  const keys = (all.data?.drafts || []).map((d) => d.key), words = of(all, 'invoice')?.body || 'x';
+  for (const [name, body] of [
+    ['a list of keys', { key: keys, body: words }], ['every key in one string', { key: keys.join(','), body: words }], ['"all"', { key: 'all', body: words }],
+    ['a star', { key: '*', body: words }], ['keys instead of key', { keys, body: words }], ['no key', { body: words }], ['a kind with no record', { key: 'draft:invoice:', body: words }],
+  ]) { const r = await call('POST', '/sales/drafts/send', body); ok(`A2 ${name} sends nothing`, r.status === 400 && mail.out.length === 0, `${r.status} ${mail.out.length}`); }
+  for (const body of ['', '   \n ', null, 42, ['x']]) { const r = await send(keys[0], body); ok(`A3 no words (${JSON.stringify(body)}) sends nothing`, r.status === 422 && mail.out.length === 0, `${r.status}`); }
+  const long = await send(keys[0], 'x'.repeat(4001));
+  ok('A4 more than 4,000 characters is refused, nothing sent', long.status === 422 && mail.out.length === 0);
+  ok('A5 only a press reaches Send: a GET is refused', (await call('GET', '/sales/drafts/send')).status === 405 && mail.out.length === 0);
+  const one = await send(of(all, 'invoice')?.key, words);
+  ok('A6 one press sends one email, to that one person', one.status === 200 && mail.out.length === 1 && mail.out[0].to === 'ana@juniper.example', JSON.stringify([one.status, mail.out.map((m) => m.to)]));
+  eq('A7 …and the others still wait', (await list()).data?.drafts.map((d) => d.kind), ['proposal', 'enquiry']);
+}
+start();
+{
+  const d = of(await list(), 'invoice');
+  await send(d?.key, `Hello Ana,\n\nMy own words <b>here</b> & now.`);
+  ok('A8 the words sent are the words in the box, as text', mail.out[0]?.html.includes('My own words &lt;b&gt;here&lt;/b&gt; &amp; now.') && !mail.out[0].html.includes('still open on our side'));
+  ok('A9 the pay button is the invoice’s own link and amount', mail.out[0]?.html.includes('href="https://pay.example/dddd"') && /Pay \$650\.00 securely/.test(mail.out[0].html));
+}
+
+// ═══ B. nobody gets the same nudge twice ═══
+for (const kind of ['invoice', 'proposal', 'enquiry']) {
+  start();
+  const d = of(await list(), kind);
+  const first = await send(d?.key, d?.body), second = await send(d?.key, d?.body);
+  ok(`B1 ${kind}: a second press sends nothing more, and says why`, first.status === 200 && second.status === 409 && !!second.message && mail.out.length === 1, JSON.stringify([first.status, second.status, second.message, mail.out.length]));
+  start();
+  const e = of(await list(), kind);
+  gate.slow = '/presence_plan_notices';
+  const both = await Promise.all([send(e?.key, e?.body), send(e?.key, e?.body), send(e?.key, e?.body)]);
+  gate.slow = null;
+  ok(`B2 ${kind}: three windows at the same moment send one email`, mail.out.length === 1 && both.filter((r) => r.status === 200).length === 1 && both.filter((r) => r.status === 409).length === 2, JSON.stringify([both.map((r) => r.status), mail.out.length]));
+}
+// the automatic reminders, still to go: no draft, and the list says it is covered
+for (const [kind, patch, words] of [
+  ['invoice', { invoice_reminders: true }, /automatic reminders cover/],
+  ['proposal', { quote_expiry_reminders: true }, /automatic reminder covers/],
+  ['enquiry', { enquiry_followups: true, enquiry_followup_1_days: 7, enquiry_followup_2_days: 14 }, /automatic follow-up goes by itself/],
+]) {
+  start(); settings(patch);
+  const r = await list();
+  ok(`B3 ${kind}: with its automatic reminder still to go there is no draft, and the list says so`, !of(r, kind) && words.test(left(r, kind)?.why || ''), JSON.stringify(left(r, kind)));
+  start();
+  const d = of(await list(), kind);
+  settings(patch);   // switched on while the list was open
+  const s = await send(d?.key, d?.body);
+  ok(`B4 ${kind}: switched on while the list was open, Send stops and says so`, s.status === 409 && words.test(s.message || '') && mail.out.length === 0, JSON.stringify([s.status, s.message]));
+}
+// …and the ones that went: the real sweeps first, then the list
+start();
+{
+  const went = await sweeps();
+  ok('B5 the automatic reminders send their three (so this check means something)', went.length === 3, went.join(' | '));
+  const r = await list();
+  eq('B6 …and then none of the three is drafted', (r.data?.drafts || []).map((d) => d.kind), []);
+}
+// the other way round: a draft sent, then every switch turned on
+for (const kind of ['invoice', 'proposal', 'enquiry']) {
+  start();
+  const s = await press(kind);
+  const to = mail.out[0]?.to;
+  const went = [...(await sweeps())];
+  for (const n of [1, 2, 3, 6]) { moveTo(day(n)); went.push(...(await sweeps())); }
+  ok(`B7 ${kind}: once a draft went, the automatic one for the same thing never goes on top of it`, s.status === 200 && !!to && went.filter((m) => m.startsWith(to + ':')).length === 0, JSON.stringify([s.status, went]));
+}
+// reminded by hand elsewhere: the draft goes with it
+start();
+{
+  const r1 = await quiet(() => INV.handleInvoiceRemindNow(new Request('https://x.test/', { method: 'POST' }), studio, owner, IA, {}));
+  const r = await list();
+  ok('B8 Remind now on the invoice takes its draft away for a week', r1.status === 200 && !of(r, 'invoice') && /went on November 20/.test(left(r, 'invoice')?.why || ''), JSON.stringify([r1.status, left(r, 'invoice')]));
+  moveTo(day(7));
+  ok('B9 …and a week later it may be asked again, once more', !!of(await list(), 'invoice'));
+  const r2 = await quiet(() => DOCS.handleDocumentRemind(new Request('https://x.test/', { method: 'POST', body: JSON.stringify({ kind: 'proposal', id: PB }) }), studio, owner, {}));
+  start();
+  await quiet(() => DOCS.handleDocumentRemind(new Request('https://x.test/', { method: 'POST', body: JSON.stringify({ kind: 'proposal', id: PB }) }), studio, owner, {}));
+  ok('B10 Remind on the Documents page takes the proposal’s draft away', !of(await list(), 'proposal') && r2.status !== 500);
+}
+start();
+{
+  const d = of(await list(), 'invoice');
+  const { handleSalesInvoiceSend } = await import(`${P}/routes/sales.ts`);
+  const again = await quiet(() => handleSalesInvoiceSend(new Request('https://x.test/', { method: 'POST' }), studio, owner, IA, {}));
+  const sentOnce = mail.out.length, r = await list(), s = await send(d?.key, d?.body);
+  ok('B10a Resend on the invoice leaves only the row’s own time, and that is enough to hold the draft for a week', again.status === 200 && sentOnce === 1 && !of(r, 'invoice') && /sent again or changed on November 20\. A reminder can go from November 27/.test(left(r, 'invoice')?.why || '') && s.status === 409 && mail.out.length === 1, JSON.stringify([again.status, sentOnce, left(r, 'invoice'), s.status, s.message]));
+}
+start();
+{
+  await press('proposal');
+  const p = rowIn('presence_proposals', PB);
+  ok('B11 the Documents page counts the draft as a reminder, so its own Remind waits a week', p.remind_count === 1 && p.reminded_at === new Date().toISOString());
+}
+// a late fee email is about to go by itself: it names the invoice and changes its link
+start({ presence_settings: [{ site_id: STUDIO, invoice_reminders: false, invoice_remind_after_days: 2, invoice_overdue_repeat: false, quote_expiry_reminders: false, enquiry_followups: false, late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 13 }] });
+{
+  const r = await list();
+  ok('B12 the day before a late fee’s own email, the invoice isn’t drafted, and the list says so', !of(r, 'invoice') && /late fee/i.test(left(r, 'invoice')?.why || ''), JSON.stringify(left(r, 'invoice')));
+}
+start({ presence_plan_notices: [notice(`remind:${PB}`, day(-22)), notice(`invremind:${IA}:latefee`, day(-3), { status: 'active' })] });
+ok('B13 three days after a late fee’s email, the invoice isn’t drafted', !of(await list(), 'invoice'));
+// one person, two things
+const ANA2 = { presence_deals: [deal(DA, CA), deal(DB, CA, { stage: 'proposal' })] };   // Ben's proposal is now Ana's
+start(ANA2);
+{
+  const r = await list();
+  const anas = (r.data?.drafts || []).filter((d) => d.to.email === 'ana@juniper.example');
+  ok('B14 one person with two things due gets one message at a time', anas.length === 1 && anas[0].kind === 'proposal' && /One at a time/.test(left(r, 'invoice')?.why || ''), JSON.stringify([anas.map((a) => a.kind), left(r, 'invoice')]));
+  await press('proposal');
+  const after = await list();
+  ok('B15 …and the other waits two days after the first went', !of(after, 'invoice') && /something else/.test(left(after, 'invoice')?.why || ''), JSON.stringify(left(after, 'invoice')));
+  moveTo(day(2));
+  ok('B16 …then it is offered', !!of(await list(), 'invoice'));
+}
+start({ ...ANA2, presence_contacts: [contact(CA, 'Ana Ruiz', 'Ana@Juniper.Example'), contact(CB, 'Ana Ruiz', 'ana@juniper.example ')], presence_deals: [deal(DA, CA), deal(DB, CB, { stage: 'proposal' })] });
+eq('B17 the same address in other capitals is the same person', (await list()).data?.drafts.map((d) => d.kind), ['proposal', 'enquiry']);
+// the email service: refused is undone, silence is not
+for (const kind of ['invoice', 'proposal', 'enquiry']) {
+  start();
+  const d = of(await list(), kind);
+  mail.mode = 'refused';
+  const s = await send(d?.key, d?.body);
+  mail.mode = 'ok';
+  const again = await press(kind);
+  ok(`B18 ${kind}: one the email service refused isn’t used up: it says nothing went, and can go again`, s.status === 502 && /[Nn]othing/.test(s.message || '') && again.status === 200 && mail.out.length === 1, JSON.stringify([s.status, s.message, again.status, mail.out.length]));
+  start();
+  const e = of(await list(), kind);
+  mail.mode = 'no_answer';
+  const m = await send(e?.key, e?.body);
+  mail.mode = 'ok';
+  const more = await press(kind);
+  ok(`B19 ${kind}: one that got no answer may have gone, so it says so and is never offered again`, m.status === 502 && /may have gone/.test(m.message || '') && more.status === -1 && mail.out.length === 1, JSON.stringify([m.status, m.message, more.status, mail.out.length]));
+}
+// a mark that can't be written means nothing is sent
+for (const kind of ['invoice', 'proposal', 'enquiry']) {
+  start();
+  const d = of(await list(), kind);
+  db.failMethod.set('presence_plan_notices', 'POST');
+  const s = await send(d?.key, d?.body);
+  ok(`B20 ${kind}: when the send-once mark can’t be written, nothing goes`, s.status === 502 && mail.out.length === 0, JSON.stringify([s.status, mail.out.length]));
+}
+start();
+{
+  const d = of(await list(), 'proposal');
+  db.failMethod.set('presence_proposals', 'PATCH');
+  const s = await send(d?.key, d?.body);
+  db.failMethod.clear();
+  ok('B21 a proposal whose own reminder count can’t be written sends nothing, and gives the mark back', s.status === 502 && mail.out.length === 0 && !db.tables.presence_plan_notices.some((n) => n.period === `expiry:${PB}`) && !!of(await list(), 'proposal'), JSON.stringify([s.status, mail.out.length]));
+}
+
+// ═══ C. Send reads the record again first ═══
+const stops = [
+  ['invoice', 'paid', () => Object.assign(rowIn('presence_invoices', IA), { status: 'paid', paid_at: NOW }), /has been paid/],
+  ['invoice', 'voided', () => Object.assign(rowIn('presence_invoices', IA), { status: 'void' }), /was voided/],
+  ['invoice', 'deleted', () => Object.assign(rowIn('presence_invoices', IA), { deleted_at: NOW }), /isn’t here any more/],
+  ['invoice', 'being paid', () => Object.assign(rowIn('presence_invoices', IA), { processing_since: NOW }), /on its way/],
+  ['invoice', 'said to be paid', () => Object.assign(rowIn('presence_invoices', IA), { client_says_paid: { at: NOW } }), /say they’ve paid/],
+  ['invoice', 'given a later date', () => Object.assign(rowIn('presence_invoices', IA), { due_date: ymd(9) }), /isn’t late/],
+  ['invoice', 'changed by hand', () => Object.assign(rowIn('presence_invoices', IA), { amount_cents: 40000, updated_at: NOW }), /sent again or changed on November 20/],
+  ['invoice', 'without a pay link', () => Object.assign(rowIn('presence_invoices', IA), { stripe_url: null }), /no pay link/],
+  ['proposal', 'accepted', () => Object.assign(rowIn('presence_proposals', PB), { status: 'accepted', decided_at: NOW }), /accepted this proposal/],
+  ['proposal', 'declined', () => Object.assign(rowIn('presence_proposals', PB), { status: 'declined', decided_at: NOW }), /said no/],
+  ['proposal', 'withdrawn', () => Object.assign(rowIn('presence_proposals', PB), { status: 'withdrawn' }), /isn’t out with them/],
+  ['proposal', 'run out', () => moveTo(day(6)), /has run out/],
+  ['proposal', 'replaced by a newer one', () => db.tables.presence_proposals.push(proposal(uuid('8'), DB, { sent_at: day(-1), created_at: day(-1), expires_at: day(29) })), /newer proposal/],
+  ['proposal', 'on a deal closed as Not a fit', () => Object.assign(rowIn('presence_deals', DB), { stage: 'lost' }), /Not a fit/],
+  ['enquiry', 'answered in the Inbox', () => Object.assign(rowIn('presence_form_submissions', EL), { status: 'replied', fields: { __studio_replies: [{ body: 'Hello', at: NOW }] } }), /You replied to them on November 20/],
+  ['enquiry', 'marked Replied', () => Object.assign(rowIn('presence_form_submissions', EL), { status: 'replied' }), /marked Replied/],
+  ['enquiry', 'written again', () => db.tables.presence_form_submissions.push(enquiry(uuid('8'), 'Lena Ortiz', 'LENA@ortiz.example', { created_at: day(-1), status: 'new' })), /in touch again/],
+  ['enquiry', 'answered by them', () => db.tables.presence_support_requests.push({ id: uuid('8'), site_id: STUDIO, project_id: null, client_id: null, subject: 'Re', body: 'x', status: 'open', requester: 'Lena@ortiz.example', created_at: day(-1), updated_at: day(-1), deleted_at: null }), /in touch again/],
+  ['enquiry', 'booked', () => db.tables.presence_appointments.push({ id: uuid('8'), site_id: STUDIO, customer_email: 'lena@ortiz.example', customer_phone: '', note: '', status: 'confirmed', slot_start: day(3), slot_end: day(3, 19), created_at: day(-1) }), /made a booking/],
+  ['enquiry', 'made into a deal', () => db.tables.presence_deals.push(deal(uuid('8'), null, { source_submission_id: EL, stage: 'lead' })), /deal or a customer record/],
+  ['enquiry', 'marked not a fit', () => Object.assign(rowIn('presence_form_submissions', EL), { status: 'not_a_fit' }), /put away/],
+  ['enquiry', 'marked spam', () => Object.assign(rowIn('presence_form_submissions', EL), { spam: true }), /put away/],
+  ['enquiry', 'told no follow-ups', () => Object.assign(rowIn('presence_form_submissions', EL), { fields: { __followups_off: true } }), /turned follow-ups off/],
+  ['enquiry', 'erased', () => { db.tables.presence_form_submissions = []; }, /isn’t here any more/],
+  ['enquiry', 'phoned, and the call logged', () => { db.tables.presence_contacts.push(contact(uuid('8'), 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_person_events.push({ id: uuid('9'), site_id: STUDIO, contact_id: uuid('8'), client_id: null, kind: 'call', body: 'Spoke', subject: '', occurred_at: day(-2), created_at: day(-2), deleted_at: null, via: 'log', actor: 'x', actor_kind: 'client' }); }, /in touch with them on November 18/],
+];
+for (const [kind, what, change, words] of stops) {
+  start();
+  const d = of(await list(), kind);
+  change();
+  const s = await send(d?.key, d?.body);
+  ok(`C1 ${kind} ${what} since: not chased, and it says why`, !!d && s.status === 409 && words.test(s.message || '') && /[Nn]othing was sent/.test(s.message) && mail.out.length === 0, JSON.stringify([!!d, s.status, s.message, mail.out.length]));
+}
+start();
+{
+  const d = of(await list(), 'invoice');
+  Object.assign(rowIn('presence_invoices', IA), { amount_cents: 40000, stripe_url: 'https://pay.example/new' });
+  const s = await send(d?.key, d?.body);
+  ok('C2 an amount changed since: nothing goes, and the fresh words come back to read', s.status === 409 && s.error === 'changed' && mail.out.length === 0 && /\$400\.00/.test(s.draft?.body || '') && s.draft?.key !== d?.key, JSON.stringify([s.status, s.error]));
+}
+{
+  // every read Send makes, failed one at a time: nothing goes, and it never says it did
+  start();
+  const d0 = of(await list(), 'invoice'), p0 = of(await list(), 'proposal'), e0 = of(await list(), 'enquiry');
+  for (const d of [d0, p0, e0]) {
+    if (!d) { ok('C3 (no draft to try)', false); continue; }
+    start();
+    db.log = [];
+    const pre = await quiet(async () => { mail.mode = 'refused'; const r = await send(d.key, d.body); mail.mode = 'ok'; return r; });
+    const read = [...new Set(db.log.filter((c) => c.method === 'GET' && c.url.startsWith('/rest/v1/')).map((c) => c.url.slice('/rest/v1/'.length).split('?')[0]))];
+    const bad = [];
+    // what the answer can do without: the email's look (name, logo) and the counts beside a send
+    // presence_sites and clients: the shared sender asks them where a reply should go, on every email the app sends (C4 fails the one read of presence_sites that is this list's own)
+    const looks = new Set(['presence_media', 'presence_entitlements', 'presence_site_members', 'ops_state', 'presence_agency_members', 'presence_sites', 'clients']);
+    for (const t of read.filter((x) => !looks.has(x))) {
+      start();
+      db.fail.add(t);
+      const s = await send(d.key, d.body).catch((e) => ({ status: e?.name === 'ReadFailed' ? 502 : 500 }));
+      if (mail.out.length || s.status === 200) bad.push(`${t} (${s.status}, ${mail.out.length} sent)`);
+    }
+    ok(`C3 ${d.kind}: any one of its ${read.length} reads failing stops the send`, pre.status === 502 && read.length >= 6 && bad.length === 0, bad.join(', ') || read.join(', '));
+  }
+}
+{
+  // which customer an archived website belongs to is read from presence_sites: unreadable, nobody can be cleared
+  const bad = [];
+  for (const kind of ['proposal', 'invoice', 'enquiry']) {
+    start({ presence_agency_clients: [{ site_id: SITE_A, agency_id: AG, status: 'archived' }] });
+    const d = of(await list(), kind);
+    db.fail.add('presence_sites');
+    const s = await send(d?.key, d?.body), r = await list();
+    if (!d || s.status !== 502 || mail.out.length || of(r, kind) || !(r.status === 502 || r.data?.failed.includes(kind))) bad.push(`${kind} (${!!d} ${s.status}, ${mail.out.length} sent, list ${r.status} ${JSON.stringify(r.data?.failed)})`);
+  }
+  ok('C4 when the archived customers can’t be told apart, nothing is listed or sent, and it says so', bad.length === 0, bad.join(' | '));
+}
+
+// ═══ D. who is never written to, and who may see it ═══
+const people = [
+  ['unsubscribed from this studio', () => db.tables.suppressed_emails.push({ email: 'ana@juniper.example', reason: 'opt_out', scope: STUDIO, created_at: day(-3) }), /unsubscribed/],
+  ['unsubscribed from everyone', () => db.tables.suppressed_emails.push({ email: 'ana@juniper.example', reason: 'opt_out', scope: 'all', created_at: day(-3) }), /unsubscribed/],
+  ['whose address bounced', () => db.tables.suppressed_emails.push({ email: 'ana@juniper.example', reason: 'bounce', scope: 'all', created_at: day(-3) }), /bounced/],
+  ['who said spam', () => db.tables.suppressed_emails.push({ email: 'ana@juniper.example', reason: 'complaint', scope: 'all', created_at: day(-3) }), /spam/],
+  ['with no email', () => Object.assign(rowIn('presence_contacts', CA), { email: '' }), /no email/],
+  ['with a payment dispute open', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: null, deal_id: DA, kind: 'dispute', status: 'open', happened_at: day(-2), amount_cents: 100 }), /dispute/],
+  ['who won a dispute against the studio', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'dispute', status: 'lost', happened_at: day(-20), amount_cents: 100 }), /dispute/],
+  ['given money back on it', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'refund', status: 'succeeded', happened_at: day(-50), amount_cents: 100 }), /[Mm]oney was given back/],
+  ['with a refund on its way', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'refund', status: 'pending', happened_at: day(-1), amount_cents: 100 }), /[Mm]oney was given back/],
+  ['who paid part of it this week', () => db.tables.presence_invoices.push(invoice(uuid('8'), DA, { payment_for: IA, status: 'paid', paid_at: day(-2), amount_cents: 20000, number: 43 })), /paid part of it on November 18/],
+];
+for (const [what, change, words] of people) {
+  start(); change();
+  const r = await list();
+  ok(`D1 a customer ${what} is left out, and the list says why`, r.status === 200 && !of(r, 'invoice') && words.test(left(r, 'invoice')?.why || ''), JSON.stringify(left(r, 'invoice')));
+  start();
+  const d = of(await list(), 'invoice'); change();
+  const s = await send(d?.key, d?.body);
+  ok(`D2 …and ${what} after the list was opened, Send stops`, s.status === 409 && words.test(s.message || '') && mail.out.length === 0, JSON.stringify([s.status, s.message]));
+}
+const goneFrom = [
+  ['archived', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A, converted_site_id: SITE_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' }); }, /archived/],
+  ['archived, known by their customer record only', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' }); }, /archived/],
+  ['in the Trash', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A, converted_site_id: SITE_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); }, /deleted/],
+  ['deleted', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A }); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Ana', email: 'ana@juniper.example', deleted_at: day(-2), restored_at: null, closed_at: null }); }, /deleted/],
+  ['whose person was deleted', () => Object.assign(rowIn('presence_contacts', CA), { deleted_at: day(-1) }), /deleted/],
+  ['whose deal was deleted', () => Object.assign(rowIn('presence_deals', DA), { deleted_at: day(-1) }), /deleted/],
+  ['who is the example', () => Object.assign(rowIn('presence_deals', DA), { source: 'example' }), /example/],
+];
+for (const [what, change, words] of goneFrom) {
+  start(); change();
+  const r = await list();
+  ok(`D3 a customer ${what} has no draft`, r.status === 200 && !of(r, 'invoice') && !left(r, 'invoice'), JSON.stringify([of(r, 'invoice')?.key, left(r, 'invoice')]));
+  start();
+  const d = of(await list(), 'invoice'); change();
+  const s = await send(d?.key, d?.body);
+  ok(`D4 …and ${what} after the list was opened, Send stops and says so`, s.status === 409 && words.test(s.message || '') && mail.out.length === 0, JSON.stringify([s.status, s.message]));
+}
+start(); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Lena', email: 'Lena@Ortiz.example', deleted_at: day(-2), restored_at: null, closed_at: null });
+ok('D5 a deleted customer’s old enquiry has no draft', !of(await list(), 'enquiry'));
+start(); db.tables.presence_contacts.push(contact(uuid('8'), 'Lena Ortiz', 'lena@ortiz.example', { deleted_at: day(-2) }));
+ok('D6 …nor one whose person was deleted', !of(await list(), 'enquiry'));
+start({ suppressed_emails: [{ email: 'ana@juniper.example', reason: 'opt_out', scope: OTHER, created_at: day(-3) }] });
+ok('D7 an unsubscribe from another business is that business’s: this studio may still write', !!of(await list(), 'invoice'));
+start(); db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'dispute', status: 'won', happened_at: day(-20), amount_cents: 100 });
+ok('D8 a dispute the studio won stops nothing', !!of(await list(), 'invoice'));
+start({ suppressed_emails: [{ email: 'lena@ortiz.example', reason: 'opt_out', scope: STUDIO, created_at: day(-3) }, { email: 'ben@cole.example', reason: 'bounce', scope: 'all', created_at: day(-3) }] });
+eq('D9 the same goes for a proposal and an enquiry', (await list()).data?.drafts.map((d) => d.kind), ['invoice']);
+// who may see it: the same people whose Home already shows money, deals and enquiries
+for (const k of ['designer', 'writer', 'developer', 'helper', 'reader', 'stranger']) {
+  start();
+  const d = of(await list(), 'invoice');
+  const r = await list(who(k)), s = await send(d?.key, d?.body, who(k));
+  ok(`D10 a ${k} is refused, with no names in the answer`, r.status === 403 && s.status === 403 && mail.out.length === 0 && !/Ana|juniper|650/.test(JSON.stringify([r, s])), JSON.stringify([r.status, s.status]));
+}
+start();
+ok('D11 an account manager, who already sees the book, sees the drafts and can send one', (await list(who('manager'))).data?.drafts.length === 3 && (await press('invoice', who('manager'))).status === 200);
+start();
+{
+  const inside = { ...owner, scope: { site_id: SITE_A, name: 'Ana Ruiz' } };
+  ok('D12 inside a client’s workspace there are none: they are the studio’s own', (await list(inside, { id: SITE_A, client_id: CLIENT_A, status: 'live' })).status === 403);
+  ok('D13 nor on any site that isn’t the studio’s home', (await list(owner, { id: OTHER, client_id: OTHER_CLIENT, status: 'live' })).status === 403);
+}
+start({ presence_invoices: [invoice(IA, DA), invoice(uuid('8'), uuid('9'), { site_id: OTHER, title: 'Not yours' })], presence_form_submissions: [enquiry(uuid('8'), 'Someone Else', 'else@else.example', { site_id: OTHER })], presence_proposals: [proposal(PB, DB, { site_id: OTHER })] });
+{
+  const r = await list();
+  eq('D14 another business’s records never appear', r.data?.drafts.map((d) => d.id), [IA]);
+  const s = await send(`draft:invoice:${uuid('8')}:${ymd(-12)}:65000`, 'hello there');
+  ok('D15 …nor can one be sent by its id', s.status === 409 && /isn’t here any more/.test(s.message || '') && mail.out.length === 0, JSON.stringify([s.status, s.message]));
+}
+
+// ═══ E. only what the record holds, and a failed read is said ═══
+const numbersIn = (t) => [...String(t || '').matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, ''));
+start();
+{
+  const r = await list(), inv = of(r, 'invoice'), pro = of(r, 'proposal'), enq = of(r, 'enquiry');
+  ok('E1 the invoice draft: its number, amount, title and due day, and no other figure', /invoice #0042 for \$650\.00 \(Homepage design\) was due on November 8/.test(inv?.body || '') && numbersIn(inv?.body).every((n) => ['0042', '650.00', '8'].includes(n)), inv?.body);
+  ok('E2 the proposal draft: its title, the day it went and the day it runs out, and no other figure', /“Website refresh”, on October 26\. It’s good until November 25/.test(pro?.body || '') && numbersIn(pro?.body).every((n) => ['26', '25'].includes(n)), pro?.body);
+  ok('E3 the enquiry draft: the day they wrote, and no other figure', /On November 14 you sent us a message/.test(enq?.body || '') && numbersIn(enq?.body).every((n) => ['14'].includes(n)), enq?.body);
+  ok('E4 it greets by the name on file and signs with the business’s name', [['Ana', inv], ['Ben', pro], ['Lena', enq]].every(([n, d]) => d?.body.startsWith(`Hi ${n},`) && d.body.endsWith('Pine Studio')));
+  ok('E5 no agreement, earlier reminder, phone call or apology it can’t know about', (r.data?.drafts || []).length === 3 && r.data.drafts.every((d) => !/as agreed|agreement|remind(ed|er)|we (called|phoned|spoke)|sorry|haven’t (replied|heard|answered)|as promised/i.test(d.body)), r.data?.drafts.map((d) => d.body).join('\n---\n'));
+  ok('E6 “opened it” only when the page was opened', /They’ve opened it/.test(pro?.why || ''));
+}
+start({ presence_proposals: [proposal(PB, DB, { first_viewed_at: null, title: '' })], presence_contacts: [contact(CA, '', 'ana@juniper.example'), contact(CB, 'Ben Cole', 'ben@cole.example')], presence_invoices: [invoice(IA, DA, { due_date: null, title: 'Invoice', number: null, late_fee_cents: 2500 })], presence_identity: [{ site_id: STUDIO, business_name: '' }] });
+{
+  const r = await list(), inv = of(r, 'invoice'), pro = of(r, 'proposal');
+  ok('E7 no due date on file: it says the day it was sent, never a due date', /We sent your invoice for \$650\.00 on November 1,/.test(inv?.body || '') && !/due/.test(inv.body), inv?.body);
+  ok('E8 a late fee on it is said, with its amount', /includes a late fee of \$25\.00/.test(inv?.body || ''));
+  ok('E9 no name on file: “Hi,”; no business name: no name under “Thank you,”', inv?.body.startsWith('Hi,') && inv.body.endsWith('Thank you,'));
+  ok('E10 a proposal with no title and never opened says neither', !!pro && !/“”|undefined|null/.test(pro.subject + pro.body + pro.why) && /haven’t opened it yet/.test(pro.why), pro?.body);
+}
+start({ presence_invoices: [invoice(IA, DA, { amount_cents: 45000 }), invoice(uuid('8'), DA, { payment_for: IA, status: 'paid', paid_at: day(-10), amount_cents: 20000, number: 43 })] });
+ok('E11 part of it paid: what is left, said as what is left', /There’s \$450\.00 left to pay on your invoice #0042/.test(of(await list(), 'invoice')?.body || ''));
+start({}, '2026-11-21T06:30:00Z');   // 10:30 pm on Friday in Burbank: already Saturday in London
+{
+  const r = await list();
+  ok('E12 late in the evening it is still the studio’s day: twelve days late, not thirteen', /12 days ago/.test(of(r, 'invoice')?.why || '') && /in 5 days/.test(of(r, 'proposal')?.why || ''), JSON.stringify([of(r, 'invoice')?.why, of(r, 'proposal')?.why]));
+}
+start({ presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { status: 'replied', created_at: day(-12), fields: { __studio_replies: [{ body: 'Yes we do.', at: day(-7) }] } })] });
+ok('E13 an enquiry the studio answered a week ago: it says you wrote back, on that day', /On November 13 we wrote back to you about your message/.test(of(await list(), 'enquiry')?.body || ''));
+// a failed read, one at a time: said, and never an empty list that looks like "nothing to send"
+{
+  start();
+  db.log = [];
+  await list();
+  const read = [...new Set(db.log.filter((c) => c.method === 'GET' && c.url.startsWith('/rest/v1/')).map((c) => c.url.slice('/rest/v1/'.length).split('?')[0]))].filter((t) => t !== 'presence_agency_members');
+  const bad = [];
+  for (const t of read) {
+    start(); db.fail.add(t);
+    const r = await list().catch((e) => ({ status: e?.name === 'ReadFailed' ? 502 : 500 }));
+    const said = r.status === 502 || (r.status === 200 && r.data.failed.length > 0 && r.data.failed.every((k) => !r.data.drafts.some((d) => d.kind === k)));
+    if (!said) bad.push(`${t} (${r.status} ${JSON.stringify(r.data?.failed)} ${(r.data?.drafts || []).length} drafts)`);
+  }
+  ok(`E14 each of the ${read.length} tables it reads, failed one at a time, is said`, read.length >= 12 && bad.length === 0, bad.join(' | ') || read.join(', '));
+}
+start(); db.fail.add('presence_proposals');
+{
+  const r = await list();
+  ok('E15 proposals that can’t be read are named, and the other two still wait', JSON.stringify(r.data?.failed) === '["proposal"]' && r.data.drafts.length === 2, JSON.stringify(r.data?.failed));
+}
+
+// ═══ F. on the record, Skip, and Home's row ═══
+start();
+{
+  await press('invoice'); await press('proposal'); await press('enquiry');
+  const onDeal = (id) => db.tables.presence_deal_events.filter((e) => e.deal_id === id);
+  const ev = onDeal(DA)[0];
+  ok('F1 the invoice’s email is on the deal, as other emails are: subject, words, who and when', onDeal(DA).length === 1 && ev.kind === 'note' && ev.detail.activity_kind === 'email' && ev.detail.via === 'app' && /still open on our side/.test(ev.detail.body) && ev.detail.subject === 'A gentle reminder: Homepage design ($650.00)' && ev.actor === 'owner@studio.test', JSON.stringify(onDeal(DA)));
+  ok('F2 the proposal’s too', onDeal(DB).length === 1 && /good until November 25/.test(onDeal(DB)[0].detail.body));
+  const e = rowIn('presence_form_submissions', EL);
+  ok('F3 the enquiry keeps the reply and is marked Replied', e.status === 'replied' && e.fields.__studio_replies?.length === 1 && /check in/.test(e.fields.__studio_replies[0].body));
+  ok('F4 the marks left behind hold no name, address or words', db.tables.presence_plan_notices.filter((n) => n.created_at >= NOW || /:now:|expiry:|:hand/.test(n.period)).every((n) => !/Ana|Ben|Lena|juniper|cole|ortiz/i.test(n.headline + n.body)));
+  ok('F5 the proposal’s email can be unsubscribed from, like its automatic one; the other two can’t', /unsubscribe/i.test(mail.out.find((m) => m.to.startsWith('ben'))?.html || '') && !/unsubscribe/i.test(mail.out.find((m) => m.to.startsWith('ana'))?.html || 'unsubscribe'));
+  ok('F6 the proposal’s button opens that proposal', /href="https:\/\/app\.example\/sign\.html\?t=/.test(mail.out.find((m) => m.to.startsWith('ben'))?.html || ''));
+  ok('F7 the enquiry’s email shows what they wrote', /online booking too/.test(mail.out.find((m) => m.to.startsWith('lena'))?.html || ''));
+}
+start();
+{
+  const d = of(await list(), 'invoice');
+  db.failMethod.set('presence_deal_events', 'POST');
+  const s = await send(d?.key, d?.body);
+  ok('F8 it went but couldn’t be kept on the record: both are said, and it is not offered again', s.status === 200 && s.data?.sent === true && s.data?.saved === false && /couldn’t/.test(s.message || '') && !of(await list(), 'invoice'), JSON.stringify(s));
+}
+// Skip is Home's own Snooze: the draft's key, two weeks
+const member = { agency_id: AG, member_id: uid(1), email: 'owner@studio.test', role: 'owner', agency_name: 'Pine Studio', seat_limit: 10, client_limit: 25, plan: 'studio', branding: {}, home_site_id: STUDIO };
+const agency = async (method, route, body, m = member, p = owner) => { const r = await quiet(() => AGENCY.handleAgency(new Request('https://x.test' + route, { method, ...(body ? { body: JSON.stringify(body) } : {}) }), route.split('?')[0], method, m, p, {})); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+start();
+{
+  const d = of(await list(), 'invoice');
+  const s = await agency('POST', '/agency/needs-you/snooze', { key: d?.key, days: L.SKIP_DAYS });
+  const r = await list();
+  ok('F9 a skipped draft is gone, and the list says when it comes back', s.status === 200 && !of(r, 'invoice') && /comes back December 4/.test(left(r, 'invoice')?.why || '') && left(r, 'invoice')?.key === d?.key, JSON.stringify([s.status, left(r, 'invoice')]));
+  const stop = await send(d?.key, d?.body);
+  ok('F10 a skipped one can’t be sent from a window left open', stop.status === 409 && mail.out.length === 0, JSON.stringify([stop.status, stop.message]));
+  Object.assign(rowIn('presence_invoices', IA), { amount_cents: 90000 });
+  ok('F11 it comes back sooner when something changes', !!of(await list(), 'invoice'));
+  Object.assign(rowIn('presence_invoices', IA), { amount_cents: 65000 });
+  await agency('POST', '/agency/needs-you/wake', { key: d?.key });
+  ok('F12 Undo brings it straight back', !!of(await list(), 'invoice'));
+  await agency('POST', '/agency/needs-you/snooze', { key: d?.key, days: L.SKIP_DAYS });
+  moveTo(day(15));
+  ok('F13 …and so do two weeks', !!of(await list(), 'invoice'));
+}
+// Home's one row
+const home = async (role = 'owner', k = 'owner') => { const r = await agency('GET', `/agency/needs-you?today=${ymd(0)}&tzo=480`, null, { ...member, role }, who(k)); return { ...r, row: (r.data?.items || r.data?.rows || []).filter((x) => x.kind === 'drafts') }; };
+start();
+{
+  const h = await home();
+  ok('F14 Home has one row for them, with how many and what they are', h.status === 200 && h.row.length === 1 && h.row[0].name === 'Drafts for your OK' && /3 messages/.test(h.row[0].what) && /1 proposal running out, 1 overdue invoice and 1 quiet enquiry/.test(h.row[0].when) && h.row[0].href === '/agency.html#drafts', JSON.stringify([h.status, h.row, Object.keys(h.data || {})]));
+  ok('F15 reading Home sends nothing', mail.out.length === 0);
+  await press('invoice');
+  ok('F16 …and the count follows a send at once', /2 messages/.test((await home()).row[0]?.what || ''));
+}
+start({ presence_invoices: [], presence_proposals: [], presence_form_submissions: [] });
+{ const h = await home(); ok('F17 nothing to OK: no row', h.status === 200 && h.row.length === 0); }
+start(); db.fail.add('presence_proposals');
+{ const h = await home(); ok('F18 a read that failed: Home says part of its list couldn’t be read', h.status === 200 && h.data?.partial === true && !/3 messages/.test(h.row[0]?.what || ''), JSON.stringify([h.data?.partial, h.row])); }
+start();
+{ const h = await home('designer', 'designer'); ok('F19 a designer’s Home has no such row', h.status === 200 && h.row.length === 0); }
+void AUTH; void COM;
+
+restore();
+const failed = results.filter((r) => !r.p);
+console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
+if (failed.length) { console.log('FAILED:\n' + failed.map((f) => '  ' + f.n).join('\n')); Deno.exit(1); }
