@@ -16,6 +16,7 @@
 //     reminder, or entitlement read (all product=eq.presence) can ever see it.
 //
 // Pure cores up top (exhaustively unit-tested); the impure webhook sync below.
+import { centsSent, amountSays } from '../lib/amount.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc } from '../lib/db.ts';
 import { stripeMetaOf, stripeSubscriptionIdOf, subscriptionPeriodEnd, invoicePaidCents, invoicePaidAt, subscriptionAmount } from './stripe_shape.ts';
@@ -62,9 +63,9 @@ export function billingRailFor(md: Record<string, unknown> | null | undefined): 
 // ── validation ───────────────────────────────────────────────────────────────
 export interface RetainerInput { amount_cents: number; interval: RetainerInterval; }
 export function validateRetainerInput(amountCents: unknown, interval: unknown): { ok: true; value: RetainerInput } | { ok: false; error: string } {
-  const amt = Math.trunc(Number(amountCents));
-  if (!Number.isFinite(amt) || amt < 100) return { ok: false, error: 'Enter a retainer amount of at least $1.00.' };
-  if (amt > 100_000_000) return { ok: false, error: 'That amount is over $1,000,000 — double-check it and try again.' };
+  const amt = centsSent(amountCents);   // builder item 996
+  if (amt === undefined) return { ok: false, error: amountSays() };
+  if (amt === null || amt < 100) return { ok: false, error: 'Enter a retainer amount of at least $1.00.' };
   if (interval !== 'month' && interval !== 'year') return { ok: false, error: 'Choose monthly or annual billing.' };
   return { ok: true, value: { amount_cents: amt, interval } };
 }
@@ -626,7 +627,7 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
           const { emailOperator } = await import('../lib/service_bridge.ts');
           const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
           const base = appBase();
-          await emailOperator(siteId, copy.headline, `<p>${esc(copy.body)}</p>`, 'retainer_approved', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}&dtab=billing` }).catch(() => false);   // L03 #3: waited for
+          await emailOperator(siteId, copy.headline, `<p>${esc(copy.body)}</p>`, 'retainer_approved', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}&dtab=billing` }, { deal: dealId }).catch(() => false);   // L03 #3: waited for
         }
       }
     } catch { /* the retainer is live either way */ }
@@ -665,7 +666,7 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
             const { emailOperator } = await import('../lib/service_bridge.ts');
             // the fix is on the deal now (Email the card link, or set it up again), not in Stripe
             const href = `${appBase()}/pipeline.html?deal=${dealId}&dtab=billing`;
-            await emailOperator(siteId, copy.subject, copy.html, 'retainer_status', { label: 'Open the deal', href }).catch(() => false);   // L03 #3: waited for, inside Stripe's message (the line already holds its send-once key)
+            await emailOperator(siteId, copy.subject, copy.html, 'retainer_status', { label: 'Open the deal', href }, { deal: dealId }).catch(() => false);   // L03 #3: waited for, inside Stripe's message (the line already holds its send-once key)
           }
         }
       }
@@ -708,7 +709,7 @@ async function syncExtraSubscription(type: string, obj: any, x: { dealId: string
         const fresh = await raiseNotice({ siteId: x.siteId, clientId, kind: 'retainer_status', period: retainerTwicePeriod(x.dealId, x.subId), headline: copy.headline, body: copy.body });
         if (fresh) {
           const { emailOperator } = await import('../lib/service_bridge.ts');
-          await emailOperator(x.siteId, copy.headline, `<p>${copy.body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))}</p>`, 'retainer_status', { label: 'Open it in Stripe', href: `https://dashboard.stripe.com/subscriptions/${x.subId}` }).catch(() => false);   // L03 #3: waited for
+          await emailOperator(x.siteId, copy.headline, `<p>${copy.body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))}</p>`, 'retainer_status', { label: 'Open it in Stripe', href: `https://dashboard.stripe.com/subscriptions/${x.subId}` }, { deal: x.dealId, business: true }).catch(() => false);   // L03 #3: waited for
         }
       }
     } catch { /* the extra is remembered either way */ }

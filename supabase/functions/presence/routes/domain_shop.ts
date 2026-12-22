@@ -34,6 +34,7 @@ import { getSite } from '../lib/netlify.ts';
 import { NETLIFY_APEX_IP } from '../platform/dns.ts';
 import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';
 import { nc, namecomConfigured, namecomSandbox, centsOf, domainName, ownerContact, ncRefused } from '../lib/registrar_namecom.ts';
+import { amountSays, centsSent } from '../lib/amount.ts';   // builder item 996
 import { raiseNotice } from '../lib/notice.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { studioZone } from '../lib/studio_clock.ts';
@@ -566,10 +567,11 @@ export async function handleShopPrice(req: Request, method: string, site: SiteRo
   if (!mine) return say(403, 'studio_only', 'Only the studio sets its own price.', cors);
   const b = await bodyOf(req);
   const cur = await pricesOf(studio) || {};
-  const m = b.markup_cents === undefined ? Number(cur.markup_cents ?? 0) : Math.round(Number(b.markup_cents));
-  if (!Number.isFinite(m) || m < 0 || m > 100000) return say(422, 'validation', 'Your price on top is from $0 to $1,000 a year.', cors);
-  const lim = b.client_limit_cents === undefined ? await clientLimitOf(studio) : Math.round(Number(b.client_limit_cents));
-  if (!Number.isFinite(lim) || lim < 0 || lim > 100000) return say(422, 'validation', 'The most a client may spend on their own is from $0 to $1,000 an order.', cors);
-  if (!await writeReservedJson(studio, RESERVED_NAMES.domainPrices, { markup_cents: m, client_limit_cents: lim }, principal.email || 'studio')) return say(503, 'not_saved', 'That didn’t save just now. Please try again.', cors);
-  return json({ data: { markup_cents: m, client_limit_cents: lim } }, 200, cors);
+  // builder item 996: read as every other amount is, and said in the same words; none is $0
+  const m = b.markup_cents === undefined ? Number(cur.markup_cents ?? 0) : centsSent(b.markup_cents, 100000);
+  if (m === undefined) return say(422, 'validation', amountSays(100000), cors);
+  const lim = b.client_limit_cents === undefined ? await clientLimitOf(studio) : centsSent(b.client_limit_cents, 100000);
+  if (lim === undefined) return say(422, 'validation', 'The most a client may spend on their own is from $0 to $1,000 an order.', cors);
+  if (!await writeReservedJson(studio, RESERVED_NAMES.domainPrices, { markup_cents: m || 0, client_limit_cents: lim || 0 }, principal.email || 'studio')) return say(503, 'not_saved', 'That didn’t save just now. Please try again.', cors);
+  return json({ data: { markup_cents: m || 0, client_limit_cents: lim || 0 } }, 200, cors);
 }

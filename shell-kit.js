@@ -637,6 +637,78 @@
     return t.replace(BIZ_RE, biz || 'your business');
   }
 
+  // ── An amount typed by hand (builder item 996) ───────────────────────────────
+  // parseFloat read "1,200" as $1 and "$60" as nothing; keeping only the digits read "60 to 80" as $6,080 and "5k" as $5,
+  // and each was saved under a Saved. So every box for money or a percent, on every page with this file, is read here,
+  // and tests/presence/typed_money_996_test.mjs refuses a page that reads one by itself.
+  //   ddsAmount.cents('$1,200.50') → 120050 · '5k' → 500000 · '' → null · not one amount → undefined
+  //   ddsAmount.percent('7.25%') → 7.25 · '' → null · not one percent from 0 to 100 → undefined
+  //   ddsAmount.either('10%', 'fixed') → { mode: 'percent', value: 10 } · ('$60', 'percent') → { mode: 'fixed', value: 6000 };
+  //     a bare number is the kind the page is set to
+  //   ddsAmount.read(box, how) → the same from a box; what is wrong is said beside it, until it is typed in again, and the
+  //     keyboard goes back there. how.none: an empty box means none, or what the words given here say ('to bill what’s left') ·
+  //     how.need: what an empty box says · how.least, how.most: the least and the most it takes, in cents (without none, an
+  //     empty box is under the least) · how.minus: a minus is an amount too · how.percent, how.either: the kind ·
+  //     how.within: the row its words go at the end of · how.still: said, the keyboard stays · how.quiet: read, nothing said
+  //   ddsAmount.all([[box, how], …]) → what each says, or null when one is wrong: each is said, the keyboard goes to the first
+  //   ddsAmount.soFar(box, how) → for a total that follows the typing: a half-typed "1,2" keeps the last amount it read
+  //   ddsAmount.beside(box, 'Words', within) says something else there (the server's own no); '' takes it away
+  //   ddsAmount.words({ mode, value }) → "10%" or "$60"
+  var ONE_PERCENT = 'Write one percent from 0 to 100, like 10 or 7.25', whyN = 0;
+  function typedCents(text, minus) {
+    var s = String(text == null ? '' : text).trim(); if (!s) return null;
+    var m = /^([-−]?)\s*\$?\s*([-−]?)\s*(\d{1,3}(?:,\d{3})+|\d*)(\.\d{0,2})?\s*(k?)$/i.exec(s), less = !!m && !!(m[1] || m[2]);
+    if (!m || !/\d/.test(s) || (less && !minus)) return undefined;
+    var n = Math.round((m[3].replace(/,/g, '') + (m[4] || '')) * (m[5] ? 100000 : 100));
+    return less ? -n : n;
+  }
+  function typedPercent(text) {
+    var s = String(text == null ? '' : text).trim(); if (!s) return null;
+    var m = /^(\d{1,3}(?:\.\d{0,4})?|\.\d{1,4})\s*%?$/.exec(s);
+    return m && Number(m[1]) <= 100 ? Number(m[1]) : undefined;
+  }
+  function isPercent(text, set) { var s = String(text == null ? '' : text).trim(); return /%$/.test(s) || (set === 'percent' && !/^\$|k$/i.test(s)); }
+  function typedEither(text, set) {
+    var pct = isPercent(text, set), v = pct ? typedPercent(text) : typedCents(text);
+    return v == null ? v : { mode: pct ? 'percent' : 'fixed', value: v };
+  }
+  function readAmount(box, how) {
+    how = how || {};
+    var pct = how.percent || (!!how.either && isPercent(box.value, how.either)), v = pct ? typedPercent(box.value) : typedCents(box.value, how.minus);
+    var over = !pct && how.most && v != null && Math.abs(v) > how.most, under = !pct && how.least && v !== undefined && !(v === null && how.none) && !(Math.abs(v || 0) >= how.least);
+    var why = v === null && (how.need || !under) ? how.need || '' : v !== undefined && !over && !under ? ''
+      : (pct ? ONE_PERCENT : 'Write one amount' + (over ? ' up to ' + money(how.most) : under ? ' of at least ' + money(how.least) : '') + ', like 60 or ' + (how.most < 120000 ? '12.50' : '1,200')) + (how.none ? ', or leave it empty ' + (how.none === true ? 'for none' : how.none) + '.' : '.');
+    if (!how.quiet) { sayBeside(box, why, how.within); if (why && !how.still) box.focus(); }
+    return why ? undefined : how.either && v !== null ? { mode: pct ? 'percent' : 'fixed', value: v } : v;
+  }
+  function readAll(list) {
+    var first = null, out = list.map(function (x) { var v = readAmount(x[0], Object.assign({}, x[1], { still: true })); if (v === undefined && !first) first = x[0]; return v; });
+    if (first) first.focus();
+    return first ? null : out;
+  }
+  function soFar(box, how) {
+    var v = readAmount(box, Object.assign({}, how, { quiet: true }));
+    if (v !== undefined) box.ddsLast = v;
+    return v !== undefined ? v : box.ddsLast == null ? null : box.ddsLast;
+  }
+  // under the box, outside its label (whose words are its name)
+  function sayBeside(box, why, within) {
+    var n = box.getAttribute('data-why') && document.getElementById(box.getAttribute('data-why'));
+    if (!n) {
+      if (!why) return;
+      n = document.createElement('div'); n.className = 'dds-why'; n.id = 'dds-why-' + (++whyN); n.setAttribute('role', 'alert');
+      var row = within && box.closest(within);
+      if (row) row.appendChild(n); else (box.closest('label') || box).insertAdjacentElement('afterend', n);
+      box.setAttribute('data-why', n.id);
+      box.setAttribute('aria-describedby', ((box.getAttribute('aria-describedby') || '') + ' ' + n.id).trim());
+      box.addEventListener('input', function () { sayBeside(box, ''); });
+    }
+    n.textContent = why || ''; n.hidden = !why;
+    if (why) box.setAttribute('aria-invalid', 'true'); else box.removeAttribute('aria-invalid');
+  }
+  var AMOUNT = { cents: typedCents, percent: typedPercent, either: typedEither, read: readAmount, all: readAll, soFar: soFar, beside: sayBeside, words: function (v) { return !v ? '' : v.mode === 'percent' ? v.value + '%' : money(v.value); } };
+  window.ddsAmount = AMOUNT;
+
   // ── A date typed by hand (builder items 854 and 872) ─────────────────────────
   // A browser sends "change" at each digit, so 12242026 passes through the years 0002, 0020 and 0202, and typing
   // over a day passes through other days: a box that acts by itself (the editor's Until, a call back on Prospects)
@@ -680,7 +752,7 @@
   }
   if (window.document) watchDays(window.document);   // the quick tests load this file with no page
 
-  window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice, apiBase: apiBase };
+  window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice, apiBase: apiBase, amount: AMOUNT };
   window.ddsFillIn = fillIn;   // sales item 203
   window.ddsApi = api;
   window.ddsToast = toast;
@@ -703,5 +775,20 @@
   window.ddsCallName = callName;
   window.ddsPhoneWords = phoneWords;
   window.ddsMoney = money;
+  // Builder item 839: the tax a form shows before it is saved. The server's lib/invoice_tax.ts does the sum that is
+  // billed; this is its copy, held to it by tests/presence/invoice_tax_839_test.mjs. A page never says what is taxed.
+  window.ddsTax = {
+    UNREAD: 'We couldn’t read your tax rate, so there is no tick to add tax. Close this and open it again to try once more.',
+    ONE_LINE: 'With one line, its words are the title. Write them in just one of the two.',
+    // the title a one-line invoice is saved with: new words on its line are its title; null: changed in both places
+    one: function (title, was, label) { return !label || label === (was || 'Invoice') || label === title ? title : title === (was || '') ? label : null; },
+    on: function (lines, pct) {
+      var base = (lines || []).reduce(function (n, l) { return n + (l && l.taxed === true ? Math.round(Number(l.amount_cents) || 0) : 0); }, 0);
+      return base > 0 && pct > 0 ? Math.round(base * Math.round(pct * 1000) / 100000) : 0;
+    },
+    rateOf: function (lines) { var t = (lines || []).filter(function (l) { return l && l.tax_pct > 0; })[0]; return t ? Number(t.tax_pct) : null; },
+    bare: function (lines) { return (lines || []).filter(function (l) { return l && l.tax_pct === undefined; }); },
+    own: function (lines) { return (lines || []).some(function (l) { return l && l.tax_pct === undefined && /^(?:sales\s+)?tax(?:\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?)?$/i.test(String(l.label || '').trim()); }); }
+  };
   window.ddsDate = DATE;
 })();

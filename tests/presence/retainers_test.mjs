@@ -66,7 +66,8 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   ok('non-numeric amount rejected', validateRetainerInput('abc', 'month').ok === false);
   ok('amount over $1,000,000 rejected', validateRetainerInput(100000001, 'month').ok === false);
   ok('bad interval rejected', validateRetainerInput(50000, 'week').ok === false);
-  ok('amount is truncated to whole cents', (() => { const r = validateRetainerInput(1999.9, 'month'); return r.ok && r.value.amount_cents === 1999; })());
+  // builder item 996: 19.99 times 100 is 1998.9999999999998, and cutting it took a cent off (rounded everywhere else since sales item 349)
+  ok('an amount is rounded to whole cents', [[19.99 * 100, 1999], [1999.4, 1999], [1999.9, 2000]].every(([sent, kept]) => { const r = validateRetainerInput(sent, 'month'); return r.ok && r.value.amount_cents === kept; }));
 }
 
 // ═══ 4. Stripe status → calm retainer status ═══

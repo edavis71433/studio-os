@@ -4,6 +4,7 @@
 // rules are unit-testable and deterministic. routes/sales.ts wires these to the
 // site-scoped tables.
 
+import { centsSent, amountSays, MOST_CENTS } from './amount.ts';   // builder item 996
 export type Stage = 'lead' | 'qualified' | 'proposal' | 'contract' | 'won' | 'lost';
 export const STAGES: Stage[] = ['lead', 'qualified', 'proposal', 'contract', 'won', 'lost'];
 
@@ -59,10 +60,10 @@ export function normalizeLineItems(raw: unknown): { ok: true; items: LineItem[];
     const label = String((r && (r as any).label) || '').trim().slice(0, 200);
     // sales item 185: halves and quarters (2.5 hours), refused out loud otherwise, never cut down
     const qty = quarterQty((r as any)?.qty);
-    const unit = Math.round(Number((r as any)?.unit_cents));   // sales item 349 (L08 #14g): rounded, never cut ($19.99 sent as 1998.9999 stored $19.98)
+    const unit = centsSent((r as any)?.unit_cents);   // sales item 349 (L08 #14g): rounded, never cut ($19.99 sent as 1998.9999 stored $19.98)
     if (!label) return { ok: false, error: 'each line item needs a label' };
     if (qty === null || qty < 0 || qty > 1_000_000) return { ok: false, error: `The quantity for “${label}” must be a whole number, a half or a quarter, like 2, 2.5 or 0.25.` };
-    if (!Number.isFinite(unit) || unit < 0 || unit > 1_000_000_00) return { ok: false, error: `invalid price for “${label}”` };
+    if (unit == null) return { ok: false, error: amountSays(MOST_CENTS, label) };   // builder item 996: a line with no price sent was $0
     items.push({ label, qty, unit_cents: unit });
   }
   return { ok: true, items, subtotal_cents: subtotalOf(items) };

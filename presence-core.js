@@ -1169,7 +1169,7 @@ function editorAutosave(ed, read, patch, close, row) {
   const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
   ed._flush = flush; ed._close = close;
   ed.addEventListener("change", (e) => { if (e.target.matches("[data-k]")) { clearTimeout(t); t = setTimeout(flush, 250); } });
-  ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await flush()) close(); });
+  ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await ed._flush()) close(); });   // the card's own: a service's asks its booking's save too
 }
 // Builder item 442: Escape closed every inline editor at once, before its last field had saved
 // (a field only saves on its change event, which a browser may not send for a field removed with
@@ -2170,13 +2170,13 @@ function renderOfferings() {
 // a name, a price, the order and a removal reach the booking form when a version is published, never from a draft save.
 let SVC_BOOK;
 const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
-const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim());
-// Builder item 987: parseFloat made "1,200" one dollar and "$60" nothing, both under a green Saved. A box's one amount
-// ("$1,200", "1200", "95.50") in cents, null when it is empty, and undefined when it isn't one: the box says so, nothing is saved
+const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim()) && bkPriceCents(t) <= 1e7;   // $100,000: a booking's price goes no higher (priceNo, routes/booking.ts)
+// Builder item 987: parseFloat made "1,200" one dollar and "$60" nothing, both under a green Saved. A box's one amount in
+// cents, null when it is empty, and undefined when it isn't one: the box says so, nothing is saved. Item 996: read as everywhere (shell-kit.js)
 function typedCents(inp) {
-  const s = inp.value.trim(), m = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d*)(\.\d{0,2})?$/.exec(s), good = !s || (!!m && /\d/.test(s));
-  boxWhy(inp, good ? "" : "Write one amount, like 60 or 1,200, or leave it empty for none.");
-  return !good ? undefined : s ? Math.round((m[1].replace(/,/g, "") + (m[2] || "")) * 100) : null;
+  const c = ddsAmount.cents(inp.value);
+  boxWhy(inp, c === undefined ? "Write one amount, like 60 or 1,200, or leave it empty for none." : "");
+  return c;
 }
 let WHY_N = 0;
 // beside the box (never inside its label, whose words are its name) until it is typed in again
@@ -2190,8 +2190,8 @@ function boxWhy(inp, why) {
   }
   fieldRefused(inp, inp.dataset.why, why);
 }
-// the server's own no about an amount goes there too
-const priceRefused = (err, inp, key) => !!inp && !!err && err.status === 422 && !!err.body && err.body.field === key && (boxWhy(inp, nice(err)), true);
+// the server's own no about an amount goes there too, while the box is on screen: said where nobody can see it, it was said to no one
+const priceRefused = (err, inp, key) => !!inp && !!inp.offsetParent && !!err && err.status === 422 && !!err.body && err.body.field === key && (boxWhy(inp, nice(err)), true);
 const svcBookTag = () => Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" });
 // ── Builder item 859: Book a visit's cards follow the service they were filled in from ──
 // A first draft and Add a page write each card once: from a booking service, its name, then its length and price; with
@@ -2373,9 +2373,9 @@ function dishLine(o, wash) {
   left.appendChild(nm);
   if (o.description) left.appendChild(el("div", "dd", o.description));
   row.append(left, el("span", "lead"), el("span", "dp", o.price_text || "—"));
-  row.addEventListener("click", () => {
+  row.addEventListener("click", async () => {
     const open = holder.querySelector(".editor");
-    if (open) { open.remove(); return; }
+    if (open) { if (await open._flush()) open.remove(); return; }
     holder.appendChild(dishEditor(o));
   });
   const line = el("div", "dishrow"); line.appendChild(row);
@@ -2412,16 +2412,12 @@ function dishEditor(o) {
       <button class="danger" data-act="del" data-needs="delete">Remove for good</button>
     </div>`;
   const bk = ed.querySelector("[data-book]");
-  if (bk) {
-    const more = ed.querySelector(".svc-book-more");
-    bk.addEventListener("change", async () => { bk.disabled = true; const done = await svcBook(o, bk.checked, ed); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
-    ed.querySelectorAll("[data-book-min],[data-book-price]").forEach((n) => n.addEventListener("change", () => { if (bk.checked) svcBook(o, true, ed); }));
-  }
   ed.querySelector('[data-act="photo"]').addEventListener("click", () => openPicker(async (mediaId) => {
-    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
+    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); scheduleChangesRefresh(); if (await ed._flush()) renderOfferings(); }
     catch (err) { toast(nice(err), true); }
   }));
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
+    if (!(await ed._flush())) return;
     try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false }), was = { ...o };
       Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
     catch (err) { toast(nice(err), true); }
@@ -2430,7 +2426,25 @@ function dishEditor(o) {
     async (body) => {
       const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; Object.assign(o, r.data);
       await svcCardFollows(o, was);   // builder item 859
-    }, () => { const bad = ed.isConnected && ed.querySelector("[aria-invalid]"); if (bad) bad.focus(); else renderOfferings(); }, { col: "offerings", id: o.id });
+    }, () => renderOfferings(), { col: "offerings", id: o.id });
+  // Builder item 996: the booking's length and price save by themselves as they change, and closing the card asked neither.
+  // Safari sends no "change" for a box taken away with the cursor in it, so a price typed and then Escape was gone without
+  // a word; and the server's no to one came after Done had closed the card. Every way to close it waits for that save
+  // now, sends what was never sent, and stays while the price is wrong or wasn't taken
+  if (bk) {
+    const more = ed.querySelector(".svc-book-more"), min = ed.querySelector("[data-book-min]"), pb = ed.querySelector("[data-book-price]"), words = ed._flush;
+    const at = () => min.value + "|" + (pb ? pb.value : "");
+    let booked = at(), sent = {};   // what the last save that took held, and the last one sent (`out`: its answer, until it comes)
+    const bookSave = (want) => { const s = sent = { at: at() }; return s.out = svcBook(o, want, ed).then((ok) => { s.out = null; if (ok) booked = s.at; return ok; }); };
+    const bookDone = () => (!bk.checked || at() === (sent.out ? sent.at : booked) ? sent.out || true : bookSave(true));
+    bk.addEventListener("change", async () => { bk.disabled = true; const done = await bookSave(bk.checked); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
+    [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
+    ed._flush = async () => {
+      const ok = await bookDone(), kept = await words(), bad = ed.querySelector("[aria-invalid]");
+      if (bad) bad.focus();
+      return ok && kept && !bad;
+    };
+  }
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -3359,9 +3373,9 @@ async function domainShop(panel) {
     const studio = (r.results || []).find((x) => x.cost_cents !== undefined);
     if (studio) {   // the studio's own price on top, said where it applies
       markupBox.hidden = false; markupBox.replaceChildren();
-      const mi = el("input"); mi.type = "number"; mi.min = "0"; mi.max = "1000"; mi.step = "1"; mi.value = String(Math.round((studio.markup_cents || 0) / 100)); mi.setAttribute("aria-label", "Your price on top, dollars a year");
+      const mk = studio.markup_cents || 0, mi = el("input"); mi.type = "text"; mi.inputMode = "decimal"; mi.autocomplete = "off"; mi.style.cssText = "flex:0 0 auto;width:110px;min-width:0"; mi.value = (mk / 100).toFixed(mk % 100 ? 2 : 0); mi.setAttribute("aria-label", "Your price on top, dollars a year");
       const ms = el("button", "textact", "Save your price on top"); ms.type = "button";
-      ms.addEventListener("click", async () => { ms.disabled = true; try { await api("PUT", "/domains/shop/price", { markup_cents: Math.round(Number(mi.value || 0) * 100) }); toast("Saved. Prices now include it."); row.requestSubmit(); } catch (err) { toast(nice(err), true); } ms.disabled = false; });
+      ms.addEventListener("click", async () => { const m = ddsAmount.read(mi, { none: true, most: 100000, within: ".shop-markup" }); if (m === undefined) return; ms.disabled = true; try { await api("PUT", "/domains/shop/price", { markup_cents: m || 0 }); toast("Saved. Prices now include it."); row.requestSubmit(); } catch (err) { toast(nice(err), true); } ms.disabled = false; });
       markupBox.append(shopLine("Your price on top, a year:"), mi, ms);
     }
   });
@@ -3872,7 +3886,9 @@ function renderFoundations(f, plans, dom) {
         a.download = "my-website-export.json";
         a.click();
         URL.revokeObjectURL(a.href);
-        toast("Exported. It's all in there — and it's all yours.");
+        // review of 863 (5): answers that couldn't be read aren't "all in there"
+        if (r.data && r.data.project_survey_answers === null) toast("Exported, but the answers to “How did it go?” couldn’t be read just now. Download it again in a few minutes to have those too.", true);
+        else toast("Exported. It's all in there — and it's all yours.");
       } catch (err) { toast(nice(err), true); }
     });
     acts.appendChild(b);
@@ -4652,6 +4668,7 @@ function bkServiceRow(t) {
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
   // builder item 740: one services list. Its name, price and order come from the service on the site's list
   if (t.offering_id) { const on = el("div", "hint bk-on-list"); on.style.margin = "2px 0 0"; on.appendChild(document.createTextNode("On your services list: its name, a plain price and its order follow it there when you publish. ")); const a = el("button", "textact", "Open it"); a.type = "button"; a.addEventListener("click", () => go("offerings")); on.appendChild(a); info.appendChild(on); }
+  if (t.price_cents > 0 && t.deposit_cents > t.price_cents) info.appendChild(el("div", "hint bk-dep-over", "The deposit is more than the price. Press Edit to change it.")).style.margin = "2px 0 0";   // builder item 996: a publish can bring a lower price
   const edit = el("button", null, "Edit"); edit.style.cssText = BK_BTN;
   const del = el("button", null, "Remove"); del.dataset.needs = "delete"; del.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 631: Cancel puts the row back as it was, with Edit to press again
@@ -4693,6 +4710,7 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
     const body = { name: name.value.trim(), duration_min: +dur.value || 30, description: desc.value.trim() };
     const cents = typedCents(price), dc = typedCents(depAmt) || null, bad = box.querySelector("[aria-invalid]");   // builder item 987
     if (bad) { bad.focus(); return; }
+    if (cents && dc > cents) { boxWhy(depAmt, "The deposit can’t be more than the price."); depAmt.focus(); return; }   // builder item 996
     if (cents != null) body.price_cents = cents;
     const pv = pay.value.trim(); if (pv !== ((t && t.pay_url) || "")) body.pay_url = pv;   // item 312: sent only when changed, so an emptied box clears it
     // item 312, part two: the deposit and its rule, sent only when changed
@@ -4753,8 +4771,10 @@ async function bkMakeBookable(b, more) {
   catch (err) { if (err && err.status === 503) { const { offering_id: _o, ...plain } = b; return api("POST", "/bookings/types", plain); } throw err; }
   const id = r && r.data && r.data.type && r.data.type.id;
   const { offering_id: _o, name: _n, duration_min: _d, price_cents: _p, ...rest } = b;
-  // its place in the order stays the service's: a save that names none would put it first
-  if (more && id && Object.keys(rest).some((k) => rest[k] !== "" && rest[k] != null)) { const p = await api("PATCH", "/bookings/types/" + id, { ...rest, name: r.data.type.name, duration_min: r.data.type.duration_min, ...(Number.isInteger(r.data.type.sort_order) ? { sort_order: r.data.type.sort_order } : {}), ...(b.price_cents != null ? { price_cents: b.price_cents } : r.data.type.price_cents != null ? { price_cents: r.data.type.price_cents } : {}) }); if ((bkTypeOf(p) || {}).id) r = p; }
+  // its place in the order stays the service's: a save that names none would put it first. Builder item 996: the link takes the list's
+  // plain price, so another one typed in this form was gone under "Saved"
+  const p = b.price_cents ?? null;
+  if (more && id && (p !== (r.data.type.price_cents ?? null) || Object.keys(rest).some((k) => rest[k] !== "" && rest[k] != null))) { const a = await api("PATCH", "/bookings/types/" + id, { ...rest, name: r.data.type.name, duration_min: r.data.type.duration_min, ...(Number.isInteger(r.data.type.sort_order) ? { sort_order: r.data.type.sort_order } : {}), price_cents: p }); if ((bkTypeOf(a) || {}).id) r = a; }
   return r;
 }
 // The services the site already lists, not yet bookable, offered with their words filled in: [the box], or [] with none left

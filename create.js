@@ -40,15 +40,6 @@
       default: return /^\d{4}-\d{2}-\d{2}$/.test(String(choice)) ? String(choice) : '';
     }
   }
-  // "$1,200.50" → 120050; "5k" or "$2.5K" → thousands (item 97: "5k" was dropped and the deal
-  // saved with no value); nothing usable → 0
-  function crCents(v) {
-    var s = String(v == null ? '' : v).replace(/[$\s,]/g, '');
-    var k = /^(\d+(?:\.\d+)?)k$/i.exec(s);
-    if (k) return Math.round(Number(k[1]) * 100000);
-    if (!/^\d+(\.\d{1,2})?$/.test(s)) return 0;
-    return Math.round(Number(s) * 100);
-  }
   function crMoney(c) {
     var n = (Number(c) || 0) / 100;
     return '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
@@ -123,7 +114,7 @@
     if (kind === 'call') return 'Log call';
     if (kind === 'invoice') return needsDeal ? 'Start a deal and send' : 'Send invoice';
     if (kind === 'todo') return 'Add to-do';
-    if (kind === 'proposal') return 'Open the proposal';
+    if (kind === 'proposal') return needsDeal ? 'Start a deal and open it' : 'Open the proposal';
     if (kind === 'deal') return 'Add deal';
     if (kind === 'project') return 'Create project';
     return 'Save';
@@ -134,7 +125,7 @@
     { kind: 'call', icon: 'phone', label: 'Log a call', sub: 'Pick who, jot what you said', key: 'l' },
     { kind: 'deal', icon: 'pipeline', label: 'New deal', sub: 'Name, value, who — it lands on the board', key: 'd' },
     { kind: 'invoice', icon: 'receipt', label: 'Send an invoice', sub: 'Who, how much — they get a Pay button', key: 'i' },
-    { kind: 'proposal', icon: 'doc', label: 'Send a proposal', sub: 'Pick the deal; it opens ready to fill', key: 'p' },
+    { kind: 'proposal', icon: 'doc', label: 'Send a proposal', sub: 'Pick who it’s for; it opens ready to fill', key: 'p' },
     { kind: 'customer', icon: 'customers', label: 'Add a customer', sub: 'Their workspace and sign-in', key: 'c' },
     // builder item 801: one door for inviting anyone; it asks who they are and opens the right place
     { kind: 'invite', icon: 'invite', label: 'Invite someone', sub: 'A teammate, a client, or someone at their business', key: 'v' },
@@ -419,10 +410,10 @@
     deal: ['New deal', 'It starts as a new lead on your board'],
     invoice: ['Send an invoice', 'They get an email with a Pay button — card or bank'],
     todo: ['Add a to-do', 'It shows in My to-dos on Home'],
-    proposal: ['Send a proposal', 'Pick the deal; its proposal opens ready to fill'],
+    proposal: ['Send a proposal', 'Pick who it’s for; it opens ready to fill'],
     project: ['New project', 'A checklist for the work you do for a customer'],
   };
-  var WHO_LABEL = { call: 'Who did you talk to?', invoice: 'Who is it for?', todo: 'Which deal is it for?', proposal: 'Which deal?' };
+  var WHO_LABEL = { call: 'Who did you talk to?', invoice: 'Who is it for?', todo: 'Which deal is it for?', proposal: 'Who is it for?' };
   function openForm(kind, preset) {
     if (!TITLES[kind]) kind = 'call';
     mode = kind;
@@ -467,12 +458,11 @@
     clientIdentity().then(function (who) {
       if (!who || S !== mine || !dlg || !dlg.open || S.pick) return;
       if (who.deal_id && S.kind !== 'deal') return presetPick(String(who.deal_id));
-      if (!who.contact_id || S.kind === 'proposal') return;
+      if (!who.contact_id) return;
       return api('/sales/contacts/' + encodeURIComponent(who.contact_id)).then(function (r) {
         var d = r.ok && r.body && r.body.data, c = d && (d.contact || d);
         if (!c || !c.id || S !== mine || !dlg.open || S.pick) return;
-        var cand = { kind: 'contact', id: c.id, deal_id: '', title: '', stage: '', open: false, value_cents: 0, name: String(c.name || c.email || 'Someone'), pname: String(c.name || ''), company: String(c.company || ''), email: String(c.email || '') };
-        SHOWN = [cand]; choose(0);
+        SHOWN = [personCand(c)]; choose(0);
       });
     }, function () { /* the search still works */ });
   }
@@ -490,7 +480,11 @@
       });
     }).then(function (c) {
       if (!c || S !== mine || !dlg || !dlg.open || S.pick) return;   // closed, reopened or already picked meanwhile
-      if (S.kind === 'proposal' && !c.open) return;
+      if (S.kind === 'proposal' && !c.open) {   // their deal is won: the proposal is for them, on a deal of its own
+        var d = DATA.deals.filter(function (x) { return x && x.id === c.deal_id; })[0], p = d && DATA.contacts.filter(function (x) { return x && x.id === d.contact_id; })[0];
+        if (!p) return;
+        c = personCand(p);
+      }
       SHOWN = [c]; choose(0);
     }, function () { /* the search still works */ });
   }
@@ -535,9 +529,11 @@
       '<label class="cr-l" for="cr-amt">Amount</label>' +
       '<input id="cr-amt" class="cr-in cr-money" inputmode="decimal" required placeholder="$700" aria-describedby="cr-amt-h">' +
       '<p class="cr-sub" id="cr-amt-h" hidden>The lines added up.</p>' +
+      '<div id="cr-tax"></div>' +
       '<div class="cr-fill" id="cr-fill" hidden></div>' +
       '<span class="cr-l">Due</span>' + chips('due', 'When is it due?', [['receipt', 'On receipt'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days']], '14') +
       '<div id="cr-late"></div>' +
+      '<p class="cr-sub" id="cr-costs" role="status" hidden></p>' +
       '<div class="cr-preview" id="cr-preview" aria-live="polite"></div>';
     if (kind === 'todo') return '<label class="cr-l" for="cr-what">What needs doing?</label>' +
       '<input id="cr-what" class="cr-in" maxlength="200" required placeholder="e.g. Call about the homepage photos">' +
@@ -661,25 +657,49 @@
   }
   function wireDeal(f) {
     var v = f.querySelector('#cr-value');
-    v.addEventListener('blur', function () { var c = crCents(v.value); if (c) v.value = crMoney(c); });
+    v.addEventListener('blur', function () { var c = ddsAmount.cents(v.value); if (c) v.value = crMoney(c); });
   }
   // sales item 170: an invoice can have more than one line. "What for" is the first line; each
   // extra line has its own words and amount, and the amount box becomes the lines added up.
+  // builder item 996: every amount here is read the one way (shell-kit.js ddsAmount). While one is half typed the sum keeps
+  // the last amount, and Send says what is wrong beside its box: an extra line's "free" went out on the invoice as $0
+  var CR_LINE = { within: '.cr-line > div' };
   function crLines() {
     var out = [];
-    [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { out.push({ label: r.querySelector('.cr-ll').value.trim(), amount_cents: crCents(r.querySelector('.cr-la').value) }); });
+    [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { if (!r.querySelector('.cr-ll')) return; var t = r.querySelector('.cr-ltax'), l = { label: r.querySelector('.cr-ll').value.trim(), amount_cents: ddsAmount.soFar(r.querySelector('.cr-la')) || 0 }; if (t && t.checked) l.taxed = true; out.push(l); });
     return out;
   }
+  // Builder item 839: with a tax rate in Settings, a tick for each line; none set, nothing shows. The server does the sum.
+  var TAX = 0;
+  function crTaxTick(cls, words) { return '<label class="cr-tick" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" class="' + cls + '"><span>' + esc(words) + ' (' + TAX + '%)</span></label>'; }
+  function crTaxed() {   // every line with its amount, the ticked ones marked
+    var extra = crLines(), first = dlg.querySelector('#cr-first'), t = dlg.querySelector('.cr-tax0');
+    var ab = first || dlg.querySelector('#cr-amt'), one = { amount_cents: ab ? ddsAmount.soFar(ab) || 0 : 0 };
+    if (t && t.checked) one.taxed = true;
+    return [one].concat(extra);
+  }
+  function crTaxNow() { return TAX ? window.ddsTax.on(crTaxed(), TAX) : 0; }
+  // a rate that couldn't be read is said where its tick would be: silence reads as "no rate", and the tax is left off
+  function crTaxUnread() { var box = dlg && dlg.querySelector('#cr-tax'); if (box) box.innerHTML = '<p class="cr-sub" id="cr-tax-no">' + 'We couldn’t read your tax rate, so there is no tick to add tax. Close this and open it again to try once more.' + '</p>'; }
+  function crTaxBox(rate) {
+    var box = dlg && dlg.querySelector('#cr-tax'); if (!box || !(rate > 0)) return;
+    TAX = Number(rate); box.innerHTML = crTaxTick('cr-tax0', 'Add tax');
+    [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { if (r.querySelector('.cr-ll')) r.insertAdjacentHTML('beforeend', crTaxTick('cr-ltax', 'Tax this line')); });
+    crTaxWords();
+  }
+  function crTaxWords() { var s = dlg.querySelector('#cr-tax .cr-tick span'); if (s) s.textContent = (dlg.querySelector('#cr-first') ? 'Tax the first line' : 'Add tax') + ' (' + TAX + '%)'; }
   function crSumLines() {
+    crTaxWords();
     var extra = crLines(); if (!extra.length) { var h0 = dlg.querySelector('#cr-amt-h'); if (h0) h0.hidden = true; var a0 = dlg.querySelector('#cr-amt'); if (a0) a0.readOnly = false; return; }
-    var first = crCents(dlg.querySelector('#cr-first') ? dlg.querySelector('#cr-first').value : '');
+    var f1 = dlg.querySelector('#cr-first'), first = f1 ? ddsAmount.soFar(f1) || 0 : 0;
     var sum = first + extra.reduce(function (n, l) { return n + (l.amount_cents || 0); }, 0);
-    var a = dlg.querySelector('#cr-amt'); a.value = sum ? crMoney(sum) : ''; a.readOnly = true;
+    var a = dlg.querySelector('#cr-amt'); a.value = sum ? crMoney(sum) : ''; a.readOnly = true; ddsAmount.beside(a, '');
     var h = dlg.querySelector('#cr-amt-h'); if (h) h.hidden = false;
   }
   function wireInvoice(f) {
     var a = f.querySelector('#cr-amt'), w = f.querySelector('#cr-what');
     a.addEventListener('input', preview); w.addEventListener('input', preview);
+    TAX = 0; f.addEventListener('change', function (e) { if (e.target.classList.contains('cr-tax0') || e.target.classList.contains('cr-ltax')) preview(); });
     var add = f.querySelector('#cr-addline');
     if (add) add.addEventListener('click', function () {
       var host = f.querySelector('#cr-lines');
@@ -689,17 +709,17 @@
         host.querySelector('#cr-first').addEventListener('input', function () { crSumLines(); preview(); });
       }
       var n = host.querySelectorAll('.cr-line').length;
-      host.insertAdjacentHTML('beforeend', '<div class="cr-line"><label class="cr-l" for="cr-ll' + n + '">Line ' + (n + 1) + '</label><div style="display:grid;grid-template-columns:1fr 120px 36px;gap:6px;align-items:center"><input id="cr-ll' + n + '" class="cr-in cr-ll" maxlength="200" placeholder="e.g. Logo refresh"><input class="cr-in cr-money cr-la" inputmode="decimal" placeholder="$250" aria-label="Amount for line ' + (n + 1) + '"><button type="button" class="cr-change cr-rm" aria-label="Remove line ' + (n + 1) + '">×</button></div></div>');
+      host.insertAdjacentHTML('beforeend', '<div class="cr-line"><label class="cr-l" for="cr-ll' + n + '">Line ' + (n + 1) + '</label><div style="display:grid;grid-template-columns:1fr 120px 36px;gap:6px;align-items:center"><input id="cr-ll' + n + '" class="cr-in cr-ll" maxlength="200" placeholder="e.g. Logo refresh"><input class="cr-in cr-money cr-la" inputmode="decimal" placeholder="$250" aria-label="Amount for line ' + (n + 1) + '"><button type="button" class="cr-change cr-rm" aria-label="Remove line ' + (n + 1) + '">×</button></div>' + (TAX ? crTaxTick('cr-ltax', 'Tax this line') : '') + '</div>');
       var row = host.lastElementChild;
       row.querySelector('.cr-ll').focus();
       row.querySelector('.cr-la').addEventListener('input', function () { crSumLines(); preview(); });
       row.querySelector('.cr-rm').addEventListener('click', function () { row.remove(); if (host.querySelectorAll('.cr-line').length === 1) { var first = host.querySelector('.cr-line-first'); if (first) { a.value = first.querySelector('#cr-first').value; first.remove(); } } crSumLines(); preview(); });
       crSumLines(); preview();
     });
-    a.addEventListener('blur', function () { var c = crCents(a.value); if (c) a.value = crMoney(c); preview(); });
+    a.addEventListener('blur', function () { var c = ddsAmount.cents(a.value); if (c) a.value = crMoney(c); preview(); });
     f.querySelector('#cr-fill').addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-amt]') : null; if (!b) return;
-      a.value = crMoney(Number(b.getAttribute('data-amt'))); if (!w.value && b.getAttribute('data-what')) w.value = b.getAttribute('data-what'); preview();
+      a.value = crMoney(Number(b.getAttribute('data-amt'))); ddsAmount.beside(a, ''); if (!w.value && b.getAttribute('data-what')) w.value = b.getAttribute('data-what'); preview();
     });
     preview();
     crLateFee(f);
@@ -712,11 +732,12 @@
     api('/settings').then(function (r) {
       var st = r.ok && r.body && r.body.data;
       if (!dlg || !dlg.open || !box.isConnected) return;
-      if (!st) { lateTick(box, 'the one in Settings'); return; }
+      if (!st) { lateTick(box, 'the one in Settings'); crTaxUnread(); return; }
+      crTaxBox(Number(st.invoice_tax_rate) || 0);
       var mode = st.late_fee_mode, val = Math.trunc(Number(st.late_fee_value)) || 0, days = Math.max(1, Math.min(90, Math.trunc(Number(st.late_fee_days)) || 7));
       if ((mode === 'flat' || mode === 'percent') && val > 0) lateTick(box, (mode === 'percent' ? val + '%' : crMoney(val)) + ' after ' + days + ' day' + (days === 1 ? '' : 's') + ', from Settings');
       else box.innerHTML = '<p class="cr-sub" id="cr-late-off">Late fees are off. You can turn them on in <a href="/settings.html#invoiceCard" data-noscope="1" style="color:inherit;text-decoration:underline">Settings</a>.</p>';
-    }, function () { if (box.isConnected) lateTick(box, 'the one in Settings'); });
+    }, function () { if (box.isConnected) { lateTick(box, 'the one in Settings'); crTaxUnread(); } });
   }
   function lateTick(box, words) {
     box.innerHTML = '<label class="cr-tick" style="display:flex;gap:8px;align-items:flex-start;margin:10px 0 4px"><input type="checkbox" id="cr-latefee" checked><span>Add the late fee if it’s paid late: ' + esc(words) + '</span></label>';
@@ -739,9 +760,14 @@
     });
   }
   var SHOWN = [];
+  function personCand(c) { return { kind: 'contact', id: c.id, deal_id: '', title: '', stage: '', open: false, value_cents: 0, name: String(c.name || c.email || 'Someone'), pname: String(c.name || ''), company: String(c.company || ''), email: String(c.email || '') }; }
   function pool() {
     var all = (DATA && DATA.cands) || [];
-    if (S.kind === 'proposal') return all.filter(function (c) { return c.kind === 'deal' && c.open; });
+    if (S.kind === 'proposal') {   // sales item 375: open deals, then everyone with none (a customer's name found nothing); theirs starts on the press
+      var ds = DATA ? DATA.deals : [], has = {};
+      ds.forEach(function (d) { if (d && d.contact_id && CR_OPEN.indexOf(d.stage) >= 0) has[d.contact_id] = 1; });
+      return all.filter(function (c) { return c.kind === 'deal' && c.open; }).concat((DATA ? DATA.contacts : []).filter(function (c) { return c && c.id && !has[c.id]; }).map(personCand));
+    }
     if (S.kind === 'deal') {   // the person a new deal is with: people, not deals
       var seen = {}, out = [];
       (DATA ? DATA.contacts : []).forEach(function (c) { if (c && c.id && !seen[c.id]) { seen[c.id] = 1; out.push({ kind: 'contact', id: c.id, deal_id: '', name: String(c.name || c.email || 'Someone'), pname: String(c.name || ''), company: String(c.company || ''), email: String(c.email || ''), title: '', stage: '' }); } });
@@ -776,12 +802,12 @@
     SHOWN = q ? all.filter(function (c) { return crMatch(c, q); }).slice(0, 8)
       : (S.kind === 'deal' ? all.slice(0, 5) : crSuggest(all, 5));
     if (!q && !SHOWN.length && S.kind !== 'deal') SHOWN = all.slice(0, 5);
-    hint.textContent = q ? (SHOWN.length ? 'Matches' : 'No one matches “' + q + '”.' + (S.kind === 'proposal' ? ' A proposal needs an open deal.' : ''))
-      : (S.kind === 'deal' ? 'People you know' : S.kind === 'call' ? 'Due a call, and recent' : S.kind === 'invoice' ? 'Your customers' : 'Your open deals');   // sales item 170: an invoice's list is customers, won or not
+    hint.textContent = q ? (SHOWN.length ? 'Matches' : 'No one matches “' + q + '”.')
+      : (S.kind === 'deal' ? 'People you know' : S.kind === 'call' ? 'Due a call, and recent' : S.kind === 'invoice' ? 'Your customers' : S.kind === 'proposal' && !(SHOWN[0] && SHOWN[0].kind === 'deal') ? 'People you know' : 'Your open deals');   // sales item 170: an invoice's list is customers, won or not
     if (S.active >= SHOWN.length) S.active = SHOWN.length ? 0 : -1;
     list.innerHTML = SHOWN.map(function (c, i) {
       var who = c.name ? c.name + (c.company ? ' · ' + c.company : '') : c.title;
-      var sub = c.kind === 'contact' ? (c.email ? c.email + ' · ' : '') + (S.kind === 'deal' ? 'Contact' : 'No deal yet')
+      var sub = c.kind === 'contact' ? (c.email ? c.email + ' · ' : '') + (S.kind === 'deal' ? 'Contact' : S.kind === 'proposal' ? 'No open deal' : 'No deal yet')
         : (c.name ? c.title + ' · ' : '') + (STAGE[c.stage] || c.stage) + (c.next_step && c.open ? ' · next: ' + c.next_step : '');
       return '<div role="option" class="cr-opt-row" id="cr-o-' + i + '" data-i="' + i + '" aria-selected="' + (i === S.active ? 'true' : 'false') + '">' +
         '<span class="cr-av" aria-hidden="true">' + esc(initials(c.name || c.title)) + '</span>' +
@@ -809,7 +835,7 @@
   }
   function paintPicked() {
     var c = S && S.pick, picked = dlg && dlg.querySelector('#cr-picked'); if (!c || !picked) return;
-    var sub = c.kind === 'contact' ? (S.kind === 'deal' ? (c.email || 'Contact') : S.kind === 'invoice' ? 'No deal yet — one starts for them' : 'No deal yet — kept on them') : (c.name ? c.title + ' · ' : '') + (STAGE[c.stage] || c.stage);
+    var sub = c.kind === 'contact' ? (S.kind === 'deal' ? (c.email || 'Contact') : S.kind === 'invoice' ? 'No deal yet — one starts for them' : S.kind === 'proposal' ? 'No open deal. One starts for them' : 'No deal yet — kept on them') : (c.name ? c.title + ' · ' : '') + (STAGE[c.stage] || c.stage);
     picked.innerHTML = '<span class="cr-av" aria-hidden="true">' + esc(initials(c.name || c.title)) + '</span>' +
       '<span class="cr-ot"><b>' + esc(c.name ? c.name + (c.company ? ' · ' + c.company : '') : c.title) + '</b><small>' + esc(sub) + '</small></span>' +
       '<button type="button" class="cr-change">Change</button>';
@@ -827,14 +853,28 @@
       '<button type="button" class="cr-chip" data-amt="' + half + '" data-what="50% deposit">50% of the deal · ' + esc(crMoney(half)) + '</button>' +
       '<button type="button" class="cr-chip" data-amt="' + v + '" data-what="Full payment">Full · ' + esc(crMoney(v)) + '</button>';
   }
+  // Sales item 386: costs waiting on the deal ride on its next invoice, so they are in the number shown before the press,
+  // and that number is what is billed, or nothing. S.wait: null when they couldn't be read (said), 0 until they are.
+  function lookCosts() {
+    var c = S.pick, id = c && c.kind === 'deal' ? c.deal_id : '', mine = S;
+    if (S.waitOf === id) return;
+    S.waitOf = id; S.wait = 0;
+    if (id) api('/sales/deals/' + encodeURIComponent(id) + '/costs').then(function (r) {
+      return r.ok ? Number(((r.body || {}).data || {}).unbilled_cents) || 0 : r.status === 503 || r.status === 404 ? 0 : null;   // 503: before the costs table
+    }, function () { return null; }).then(function (w) { if (S === mine && S.waitOf === id) { S.wait = w; preview(); } });
+  }
   function preview() {
     var box = dlg && dlg.querySelector('#cr-preview'); if (!box) return;
-    var amt = crCents((dlg.querySelector('#cr-amt') || {}).value);
+    lookCosts();
+    var ab = dlg.querySelector('#cr-amt'), amt = ab ? ddsAmount.soFar(ab) || 0 : 0, tax = amt && S.kind === 'invoice' ? crTaxNow() : 0, cs = dlg.querySelector('#cr-costs');
+    cs.textContent = S.wait === null ? 'We couldn’t read the costs waiting on this deal, so they aren’t in this total.' : S.wait ? 'With the ' + crMoney(S.wait) + ' in costs waiting on this deal, as its own lines.' : '';
+    cs.hidden = !cs.textContent;
+    if (amt) amt += tax + (S.wait || 0);
     var who = S.pick && S.pick.name ? S.pick.name : 'they';   // the email names the project; this names the person
     var due = crDue(S.due);
     var when = due ? new Date(due + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
     box.innerHTML = '<span class="cr-pl">What ' + esc(who === 'they' ? 'they get' : who + ' gets') + '</span>' +
-      '<b>' + esc((dlg.querySelector('#cr-what') || {}).value || 'Invoice') + ' — ' + (amt ? esc(crMoney(amt)) : '$—') + (when ? ' due ' + esc(S.due === 'receipt' ? 'on receipt' : when) : '') + '</b>' +
+      '<b>' + esc((dlg.querySelector('#cr-what') || {}).value || 'Invoice') + ' — ' + (amt ? esc(crMoney(amt)) : '$—') + (when ? ' due ' + esc(S.due === 'receipt' ? 'on receipt' : when) : '') + '</b>' + (tax ? '<span class="cr-pl">With ' + esc(crMoney(tax)) + ' tax (' + TAX + '%)</span>' : '') +
       '<span class="cr-paybtn" aria-hidden="true">Pay ' + (amt ? esc(crMoney(amt)) : '') + '</span>';
   }
   function note() {
@@ -844,7 +884,7 @@
     if (S.kind === 'call') t = c ? (c.kind === 'contact' ? 'Saved on ' + (c.name || 'them') + ', with no deal needed' : 'Saved on this deal') : 'Pick who you talked to';
     else if (S.kind === 'invoice') t = c ? (c.kind === 'contact' ? 'Starts a deal for ' + (c.name || 'them') + '; the invoice is saved on it' : 'Saved on this deal, under Invoices') : 'Pick who it’s for';
     else if (S.kind === 'todo') t = c ? 'Shows in your To-dos and on Home' : 'Pick who it’s for';
-    else if (S.kind === 'proposal') t = c ? 'Opens the deal with a new proposal' : 'Pick an open deal';
+    else if (S.kind === 'proposal') t = c ? (c.kind === 'contact' ? 'Starts a deal for ' + (c.name || 'them') + '; nothing is sent yet' : 'Opens the deal with a new proposal') : 'Pick who it’s for';
     else if (S.kind === 'deal') t = 'Starts as a new lead';
     else if (S.kind === 'project') t = 'It opens on Projects when it’s made';
     n.textContent = t;
@@ -888,9 +928,10 @@
   }
   // a person shown as "no deal yet": their newest usable deal ('' when none)
   function lookDeal(c) {
+    var openOnly = !!(S && S.kind === 'proposal');   // a won deal is done: a new proposal goes on an open one, or a new one
     if (!c._look) c._look = api('/sales/contacts/' + encodeURIComponent(c.id)).then(function (r0) {
       if (!r0.ok) { c._look = null; return Promise.reject(msg(r0, 'Couldn’t check their deals just now — please try again.')); }
-      var have = crPickDeal(r0.body && r0.body.data && Array.isArray(r0.body.data.deals) ? r0.body.data.deals : []);
+      var have = crPickDeal(r0.body && r0.body.data && Array.isArray(r0.body.data.deals) ? r0.body.data.deals.filter(function (d) { return !openOnly || CR_OPEN.indexOf(d && d.stage) >= 0; }) : []);
       if (have && c.kind === 'contact') become(c, have.id, have.title, have.stage);
       return c.kind === 'deal' ? c.deal_id : '';
     }, function () { c._look = null; return Promise.reject('Couldn’t check their deals just now — please try again.'); });
@@ -949,16 +990,23 @@
     var need = function (msgText, focusSel) { fail(msgText); var el = focusSel && f.querySelector(focusSel); if (el) el.focus(); };
     var k = S.kind, c = S.pick;
     if (k === 'project' && !val('cr-pjname')) return need('A project needs a name.', '#cr-pjname');
-    if (k !== 'deal' && k !== 'project' && !c) return need(k === 'call' ? 'Pick who you talked to.' : k === 'invoice' ? 'Pick who the invoice is for.' : k === 'proposal' ? 'Pick the deal.' : 'Pick who it’s for.', '#cr-who');
+    if (k !== 'deal' && k !== 'project' && !c) return need(k === 'call' ? 'Pick who you talked to.' : k === 'invoice' ? 'Pick who the invoice is for.' : 'Pick who it’s for.', '#cr-who');
     if (k === 'deal' && !val('cr-title')) return need('Give the deal a name.', '#cr-title');
-    // item 97: a value that isn't a number is said, never saved as no value
-    if (k === 'deal' && val('cr-value') && !crCents(val('cr-value'))) return need('Write the value as a number, like 2500 or 2.5k.', '#cr-value');
-    if (k === 'invoice' && !crCents(val('cr-amt'))) return need('Enter the amount.', '#cr-amt');
+    // item 97: a value that isn't a number is said, never saved as no value (up to $1,000,000, the server's own limit: more was cut to it)
+    if (k === 'deal' && ddsAmount.read(f.querySelector('#cr-value'), { none: true, most: 100000000 }) === undefined) return;
+    if (k === 'invoice') {
+      var many = crLines().length > 0, boxes = many ? [[f.querySelector('#cr-first'), {}]] : [[f.querySelector('#cr-amt'), {}]];
+      if (many) [].slice.call(f.querySelectorAll('.cr-la')).forEach(function (x) { boxes.push([x, CR_LINE]); });
+      if (!ddsAmount.all(boxes)) return;
+      if (!ddsAmount.cents(val('cr-amt'))) return need('Enter the amount.', '#cr-amt');
+    }
     if (k === 'invoice' && crLines().some(function (l) { return !l.label; })) return need('Every line needs a few words saying what it is for.', '#cr-lines .cr-ll');
     if (k === 'todo' && !val('cr-what')) return need('Say what needs doing.', '#cr-what');
-    if (k === 'proposal') { close(); location.assign('/pipeline.html?deal=' + encodeURIComponent(c.deal_id) + '&dtab=billing&compose=proposal'); return; }
+    var openProposal = function (id) { close(); location.assign('/pipeline.html?deal=' + encodeURIComponent(id) + '&dtab=billing&compose=proposal'); };
+    if (k === 'proposal' && c.kind === 'deal') { openProposal(c.deal_id); return; }
     S.busy = true; if (go) go.disabled = true;
     var p;
+    if (k === 'proposal') p = ensureDeal(c).then(openProposal);   // sales item 375
     if (k === 'call') {
       var body = crCallBody(S.outcome, val('cr-notes'));
       var when = val('cr-when');
@@ -989,7 +1037,7 @@
       // their own deal, or a server without the person routes yet: the deal path, as before
       p = p ? p.catch(function (e) { return e && e.useDeal ? viaDeal() : Promise.reject(e); }) : viaDeal();
     } else if (k === 'deal') {
-      var title = val('cr-title'), cents = crCents(val('cr-value'));
+      var title = val('cr-title'), cents = ddsAmount.cents(val('cr-value'));
       var person = S.someoneNew ? { name: val('cr-pname'), email: val('cr-pemail') } : null;
       if (person && !person.name && !person.email) person = null;
       // sales item 190: someone new is checked first, the way Add a contact checks ("is this someone
@@ -1014,7 +1062,7 @@
         done('Deal added — ' + title, CLIENT ? hrefFor(id, 'deal') : '/pipeline.html?deal=' + encodeURIComponent(id));
       });
     } else if (k === 'invoice') {
-      var amt = crCents(val('cr-amt')), what = val('cr-what');
+      var amt = ddsAmount.cents(val('cr-amt')), what = val('cr-what');
       p = ensureDeal(c).then(function (id) {
         var b = { purpose: 'service', amount_cents: amt, due_date: crDue(S.due) };
         if (what) b.title = what;
@@ -1022,13 +1070,25 @@
         var extra = crLines().filter(function (l) { return l.label || l.amount_cents; });
         if (extra.length) {
           var firstEl = dlg.querySelector('#cr-first');
-          b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: crCents(firstEl ? firstEl.value : '') }].concat(extra.map(function (l) { return { label: l.label, qty: 1, amount_cents: l.amount_cents }; }));
+          b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: (firstEl && ddsAmount.cents(firstEl.value)) || 0 }].concat(extra.map(function (l) { var x = { label: l.label, qty: 1, amount_cents: l.amount_cents }; if (l.taxed) x.taxed = true; return x; }));
         }
-        if (S.force) b.force = true;
+        var t0 = dlg.querySelector('.cr-tax0');
+        if ((t0 && t0.checked) || extra.some(function (l) { return l.taxed; })) {   // builder item 839
+          if (!b.lines) b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: amt }];
+          if (t0 && t0.checked) b.lines[0].taxed = true;
+          b.tax_pct = TAX;
+        }
+        var plain = amt + crTaxNow();   // the amount and its tax; the rest of the server's number is the costs
+        b.expect_cents = plain + (mine.waitOf === id && mine.wait || 0);   // sales items 380, 386: the number this form shows
+        if (mine.force) { b.force = true; if (mine.newest) b.newest_id = mine.newest; }   // sales item 387: the invoices it was said about
         var lf = dlg.querySelector('#cr-latefee'); if (lf) b.late_fee = lf.checked;   // builder item 811: the tick says; no tick, the route's own default
         return api('/sales/deals/' + encodeURIComponent(id) + '/invoice', { method: 'POST', body: b }).then(function (r) {
-          if (r.status === 409 && !S.force && r.body && r.body.error === 'amount_mismatch') {
-            S.offerSecond = true;
+          var why = r.status === 409 && r.body && r.body.error;
+          // the server's number is today's: the form shows it, and the next press is about it
+          if ((why === 'amount_mismatch' || why === 'amount_changed' || why === 'already_open') && r.body.amount_cents >= plain) { mine.waitOf = id; mine.wait = r.body.amount_cents - plain; if (stillMine()) preview(); }
+          if (why === 'amount_changed') return Promise.reject('It comes to ' + crMoney(r.body.amount_cents) + ' now, not ' + crMoney(b.expect_cents) + ', so nothing was sent. Press Send invoice again if that’s right.');
+          if (why === 'amount_mismatch' || (why === 'already_open' && b.force)) {
+            mine.offerSecond = true; mine.newest = r.body.newest_id || '';
             return Promise.reject(msg(r, 'There’s already an open invoice for a different amount on this deal.'));
           }
           if (!r.ok) return Promise.reject(msg(r, r.status === 409 ? 'There’s already an open invoice for a different amount on this deal — open the deal to send or void it.' : 'That invoice didn’t send — please try again.'));

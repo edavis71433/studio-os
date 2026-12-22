@@ -176,6 +176,19 @@ const decide = async (body) => res(await SALES.handleSalesProposalDecide(req('PO
   const get = await res(await PAGES.handleProposalPageGet(site, made.id, cors));
   ok('the editor reads the page, the person and the services', get.status === 200 && get.body?.data?.page?.design === 'colour' && get.body.data.contact?.name === 'Sam Lee' && get.body.data.services.length === 4 && get.body.data.from_lines === false);
 }
+// sales item 378: an extra proposal opened at the deal's whole value, which counts the work already agreed and its plan
+{
+  const start = async (over, body = { design: 'colour', start: 'deal' }) => { world(over); row('presence_deals', DEAL).expected_value_cents = 480000;
+    const c = await res(await PAGES.handleProposalPageCreate(req('POST', `/sales/deals/${DEAL}/proposals/page`, body), site, DEAL, cors)); const made = row('presence_proposals', c.body?.data?.id);
+    return made ? [made.page.price.packages.map((p) => p.cents).join(), made.subtotal_cents] : c.status; };
+  const first = (status, over = {}) => ({ id: OLD, site_id: SITE, deal_id: DEAL, title: 'First job', line_items: [{ label: 'Website', qty: 1, unit_cents: 480000 }], subtotal_cents: 480000, currency: 'usd', terms: '', status, version: 1, created_at: ago(9), deleted_at: null, ...over });
+  const con = (status) => ({ id: CON, site_id: SITE, deal_id: DEAL, title: 'Agreement', body: 'x', content_hash: 'h', status, created_at: ago(5), deleted_at: null });
+  eq('378: the first proposal starts at the deal’s value', await start({ presence_proposals: [], presence_contracts: [con('draft')] }), ['480000', 480000]);
+  eq('378: …also after one they declined, withdrew or have not answered, or one put in the Trash', [await start({ presence_proposals: [first('declined'), { ...first('sent'), id: PROP }], presence_contracts: [] }), await start({ presence_proposals: [first('accepted', { deleted_at: ago(1) })], presence_contracts: [] })], [['480000', 480000], ['480000', 480000]]);
+  eq('378: an extra one, with work already agreed, starts at nothing', await start({ presence_proposals: [first('accepted')], presence_contracts: [] }), ['0', 0]);
+  eq('378: …and so does one after a signed agreement with no proposal', await start({ presence_proposals: [], presence_contracts: [con('signed')] }), ['0', 0]);
+  eq('378: …the services ticked on Start keep their own prices', await start({ presence_proposals: [first('accepted')], presence_contracts: [] }, { design: 'colour', packages: ['Template build'] }), ['180000', 180000]);
+}
 {
   world({ presence_proposals: [{ id: OLD, site_id: SITE, deal_id: DEAL, title: 'Proposal', line_items: [{ label: 'Website design', qty: 1, unit_cents: 240000 }], subtotal_cents: 240000, currency: 'usd', terms: '', status: 'draft', version: 1, created_at: ago(4), deleted_at: null }] });
   const get = await res(await PAGES.handleProposalPageGet(site, OLD, cors));

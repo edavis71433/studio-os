@@ -1,6 +1,8 @@
 // ── Invoice billing rules the record and the deal page share (sales items 107, 108) ──
 // Pure: no I/O, no clock beyond what the caller passes. routes/sales.ts reads
 // the rows and asks these; tests/presence/invoice_billing_test.mjs pins them.
+import { taxAdded } from './invoice_tax.ts';
+import { feeAddedOn } from './late_fee_day.ts';
 
 /** What the accepted proposal still has to bill: its total, less every invoice
  *  already raised on the deal (open or paid, any purpose: a deposit is part of
@@ -13,32 +15,53 @@
  *  "already billed". A $3,000 job whose $1,500 deposit picked up a $75 late fee used to
  *  leave a balance of $1,425. An invoice and its part payments count as one (a part
  *  payment is its own paid row, payment_for = the invoice), so the fee and the costs
- *  come off their sum once. */
+ *  come off their sum once. Builder item 839: `tax_extra_cents` is tax added to an invoice made by
+ *  hand when the proposal has none (taxOnTop below); it is on top of the price too. */
 export function leftToBill(proposalTotalCents: unknown, invoices: unknown, returns: unknown = []): { total_cents: number; billed_cents: number; left_cents: number; back_cents: number; at_stake_cents: number } {
   const total = Math.max(0, Math.round(Number(proposalTotalCents) || 0));
   let billed = 0, back = 0, stake = 0;
   for (const g of billedGroups(invoices, returns)) { billed += g.job_cents; back += g.back_cents; stake += g.at_stake_cents; }
   return { total_cents: total, billed_cents: billed, left_cents: Math.max(0, total - billed), back_cents: back, at_stake_cents: stake };
 }
+/** The rows that say what a deal has billed: open and paid ones, and a voided invoice that part was paid toward (its parts
+ *  still count, and only it knows how much of them was tax or a late fee: second read of the money branches, Dec 21). */
+export function billingRows(invoices: unknown): any[] {
+  const list = ((Array.isArray(invoices) ? invoices : []) as any[]).filter((i) => i && !i.deleted_at && !i.recurring_id);
+  const live = (i: any) => ['open', 'paid'].includes(String(i.status || 'open'));
+  const paidToward = new Set(list.filter((i) => live(i) && i.payment_for).map((i) => String(i.payment_for)));
+  return list.filter((i) => live(i) || (i.status === 'void' && paidToward.has(String(i.id ?? ''))));
+}
+/** Builder item 839: marks the tax added by hand to each invoice (`tax_extra_cents`) as on top of a price that had none.
+ *  `taxed`: whether each agreed proposal carries tax of its own. When they all do, an invoice's tax is part of the price
+ *  billed, and nothing is marked. When some do and some don't, nothing says which proposal an invoice was for, so its tax
+ *  could be either: nothing is worked out, and the words say so (Dec 21 review: it was taken as part of the price, and
+ *  $95.00 was never billed). Empty words when there is nothing to ask. */
+export function taxOnTop(taxed: boolean[], invoices: any[]): string {
+  const withTax = billingRows(invoices).filter((i) => taxAdded(i.lines) > 0);
+  if (!withTax.length || (taxed.length && taxed.every(Boolean))) return '';
+  if (!taxed.some(Boolean)) { for (const i of withTax) i.tax_extra_cents = taxAdded(i.lines); return ''; }
+  const names = withTax.map((i) => Number(i.number) > 0 ? `#${String(Math.trunc(Number(i.number))).padStart(4, '0')}` : `“${String(i.title || 'Invoice').slice(0, 60)}”`);
+  const one = names.length === 1;
+  return `One accepted proposal has tax and another doesn’t, and ${one ? 'invoice' : 'invoices'} ${one ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names.at(-1)} had tax added by hand. We can’t tell which proposal ${one ? 'it was' : 'they were'} for, so type the amount to bill.`;
+}
 /** The invoices on a deal that bill a piece of the job: each invoice with its part payments
  *  folded in, and what of it was the job's price (`job_cents`: the whole, less its late fee
  *  and its costs). Voided, removed and recurring rows are left out. A part payment whose
- *  invoice is not in the list stands alone.
+ *  invoice is not in the list stands alone. One whose invoice was voided keeps its own share of that
+ *  invoice's tax and late fee: of $500 plus $50 tax, $275 paid is $250 of the price and $25 of the tax. The late fee is
+ *  shared only over what was paid after the day on its own line: $250 paid before a $25 fee came is all the price's.
  *  Sales item 343 (Dec 13 2026, decided for Eric): only money the studio KEPT counts. A refund
  *  that went through (in Stripe or given back by hand: both raise the row's refunded_cents) and
  *  a dispute that was lost come off, so "+ Invoice" left blank bills that money again; it was
  *  counted as paid and the client, refunded in full, was asked for half. Money back comes off
- *  the late fee and the costs first, then the job (`back_cents`: the job's money that went back).
+ *  the late fee and the costs first, then the job (`back_cents`: the job's money that went back). Tax added by hand is
+ *  shared, not first: of $500 plus $47.50 tax, $100 back is $91.32 of the price and $8.68 of the tax.
  *  A dispute still open counts as kept until it is decided; `at_stake_cents` is the job's money
  *  it could take. `returns` are the deal's presence_money_returns rows: a lost dispute's own
  *  counted_cents, else (none listed) all that was left on the row. crm.html billedOnDeal holds
  *  the same sums (tests/presence/money_r9_test.mjs). Pure. */
-export function billedGroups(invoices: unknown, returns: unknown = []): Array<{ id: string; row: any; whole_cents: number; extra_cents: number; job_cents: number; back_cents: number; at_stake_cents: number; refunded_cents: number; lost_cents: number }> {
-  const list = ((Array.isArray(invoices) ? invoices : []) as any[]).filter((i) => {
-    if (!i || i.deleted_at || i.recurring_id) return false;
-    const s = String(i.status || 'open');
-    return s === 'open' || s === 'paid';
-  });
+export function billedGroups(invoices: unknown, returns: unknown = []): Array<{ id: string; row: any; whole_cents: number; extra_cents: number; tax_cents: number; job_cents: number; back_cents: number; at_stake_cents: number; refunded_cents: number; lost_cents: number }> {
+  const list = billingRows(invoices);
   const cents = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
   const rets = ((Array.isArray(returns) ? returns : []) as any[]).filter((r) => r && r.kind === 'dispute' && r.invoice_id);
   const disputed = (i: any, status: string, field: string) => {
@@ -48,25 +71,34 @@ export function billedGroups(invoices: unknown, returns: unknown = []): Array<{ 
     return i.dispute_status === status ? left : 0;
   };
   const ids = new Set(list.map((i) => String(i.id ?? '')).filter(Boolean));
-  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number; refunded: number; lost: number; open: number }>();
+  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number; fee: number; paid: Array<[string, number]>; tax: number; refunded: number; lost: number; open: number; gone: number }>();
   const order: string[] = [];
   list.forEach((i, n) => {
     const own = String(i.id ?? '') || `row${n}`;
     const key = i.payment_for && ids.has(String(i.payment_for)) && String(i.payment_for) !== own ? String(i.payment_for) : own;
     let g = groups.get(key);
-    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0, refunded: 0, lost: 0, open: 0 }; groups.set(key, g); order.push(key); }
-    g.whole_cents += cents(i.amount_cents);
-    g.refunded += cents(i.refunded_cents);
-    g.lost += disputed(i, 'lost', 'counted_cents');
-    g.open += disputed(i, 'open', 'amount_cents');
-    if (key === own) { g.row = i; g.extra_cents += cents(i.late_fee_cents) + cents(i.cost_cents); }
+    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0, fee: 0, paid: [], tax: 0, refunded: 0, lost: 0, open: 0, gone: 0 }; groups.set(key, g); order.push(key); }
+    if (i.status === 'void') g.gone = cents(i.amount_cents);   // what was withdrawn: never billed
+    else {
+      g.whole_cents += cents(i.amount_cents); g.paid.push([String(i.paid_at || '').slice(0, 10), cents(i.amount_cents)]);
+      g.refunded += cents(i.refunded_cents);
+      g.lost += disputed(i, 'lost', 'counted_cents');
+      g.open += disputed(i, 'open', 'amount_cents');
+    }
+    if (key === own) { g.row = i; g.fee = cents(i.late_fee_cents); g.extra_cents += g.fee + cents(i.cost_cents); g.tax += cents(i.tax_extra_cents); }
   });
   return order.map((k) => {
     const g = groups.get(k)!;
-    const jobAll = Math.max(0, g.whole_cents - g.extra_cents);
-    const kept = Math.max(0, g.whole_cents - g.refunded - g.lost);
-    const job = Math.min(jobAll, kept);
-    return { id: g.id, row: g.row, whole_cents: g.whole_cents, extra_cents: g.extra_cents, job_cents: job, back_cents: jobAll - job, at_stake_cents: Math.min(job, g.open), refunded_cents: g.refunded, lost_cents: g.lost };
+    if (g.gone) {
+      const on = feeAddedOn(g.row?.lines), after = g.paid.reduce((n, [day, c]) => n + (on && day && day <= on ? 0 : c), 0);
+      const fee = g.fee ? (g.fee * after) / (after + g.gone) : 0, rest = g.whole_cents + g.gone - g.fee;
+      const part = (c: number) => rest > 0 ? (c * (g.whole_cents - fee)) / rest : 0;   // the costs and the tax: over all but the fee
+      g.extra_cents = Math.round(fee + part(g.extra_cents - g.fee)); g.tax = Math.round(part(g.tax));
+    }
+    const billed = Math.max(0, g.whole_cents - g.extra_cents), jobAll = Math.max(0, billed - g.tax);   // the price and its tax; the price
+    const share = (c: number) => billed > 0 ? Math.round((Math.min(billed, c) * jobAll) / billed) : 0;   // what of it is the price's
+    const job = jobAll - share(Math.max(0, g.refunded + g.lost - g.extra_cents));
+    return { id: g.id, row: g.row, whole_cents: g.whole_cents, extra_cents: g.extra_cents + g.tax, tax_cents: g.tax, job_cents: job, back_cents: jobAll - job, at_stake_cents: Math.min(job, share(g.open)), refunded_cents: g.refunded, lost_cents: g.lost };
   });
 }
 
@@ -91,7 +123,7 @@ export function moneyBackWords(invoices: unknown, returns: unknown, tz?: string 
       const last = (xs: any[], f: string) => xs.map((x) => String(x[f] || x.happened_at || '')).sort().pop() || '';
       if (g.refunded_cents > 0 && !g.lost_cents) {
         const on = day(last(mine('refund', (s) => s === 'succeeded' || s === 'pending'), 'happened_at'));
-        out.push(`${all ? `The ${m(g.back_cents)} ${what}` : `${m(g.back_cents)} of the ${what}`} was refunded${on ? ' on ' + on : ''}, so it is left to bill again.`);
+        out.push(`${g.tax_cents ? `${m(g.back_cents)} of the price on ${what}` : all ? `The ${m(g.back_cents)} ${what}` : `${m(g.back_cents)} of the ${what}`} was refunded${on ? ' on ' + on : ''}, so it is left to bill again.`);
         refunds++;
       } else if (g.lost_cents > 0 && !g.refunded_cents) {
         const on = day(last(mine('dispute', (s) => s === 'lost'), 'closed_at'));
@@ -194,9 +226,9 @@ export function validatePayment(b: any, inv: { status?: unknown; amount_cents?: 
   if (inv.status !== 'open') return { ok: false, error: 'bad_state', message: 'This invoice was voided, so it can’t take a payment.' };
   if (inv.processing_since) return { ok: false, error: 'processing', message: 'The client already paid this online, and the payment is on its way. Nothing to record.' };
   const due = Math.round(Number(inv.amount_cents) || 0);
-  const raw = b?.amount_cents;
-  const amount = raw === undefined || raw === null || raw === '' ? due : Math.round(Number(raw));
-  if (!Number.isFinite(amount) || amount < 1) return { ok: false, error: 'validation', message: 'Enter the amount you received.' };
+  const sent = centsSent(b?.amount_cents), amount = sent === null ? due : sent;
+  if (amount === undefined) return { ok: false, error: 'validation', message: amountSays() };   // builder item 996
+  if (amount < 1) return { ok: false, error: 'validation', message: 'Enter the amount you received.' };
   if (amount > due) return { ok: false, error: 'more_than_due', message: `That’s more than the ${'$' + (due / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} due on this invoice. Record what’s due here.` };
   const on = String(b?.paid_on || todayYmd).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || !Number.isFinite(Date.parse(on + 'T12:00:00Z')) || on < '2000-01-01') return { ok: false, error: 'validation', message: 'Enter the day you were paid.' };
@@ -211,6 +243,7 @@ export function validatePayment(b: any, inv: { status?: unknown; amount_cents?: 
 export const paidAtOf = (ymd: string) => `${ymd}T12:00:00.000Z`;
 
 import { readQty, lineCents } from './sales_lifecycle.ts';   // sales item 185
+import { centsSent, amountSays } from './amount.ts';
 /** Sales item 81: the lines an invoice billed from the accepted proposal carries —
  *  the proposal's own lines, its discount and tax, then everything already billed
  *  on the deal coming off ("Less deposit #0012"), so the lines add up to exactly
