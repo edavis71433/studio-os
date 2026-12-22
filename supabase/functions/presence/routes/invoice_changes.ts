@@ -193,7 +193,9 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
     rate = got2.rate;
   }
   const v = validateInvoiceEdit(b, inv, parts, today, rate);
-  if (!v.ok) return json({ error: v.error, message: v.message }, v.error === 'not_found' ? 404 : v.error === 'validation' ? 422 : 409, cors);
+  // sales item 405: an invoice that moved since the form opened says what it is now, so Change opens on that
+  const now = !v.ok && v.error === 'invoice_moved' ? { now: { title: inv.title, amount_cents: Math.round(Number(inv.amount_cents) || 0), lines: inv.lines ?? null, late_fee_cents: Math.max(0, Math.round(Number(inv.late_fee_cents) || 0)) } } : {};
+  if (!v.ok) return json({ error: v.error, message: v.message, ...now }, v.error === 'not_found' ? 404 : v.error === 'validation' ? 422 : 409, cors);
   if (!v.changes.length) return json({ data: inv, changed: false, changes: [] }, 200, cors);
   const amountChanges = 'amount_cents' in v.patch;
   const hadLink = !!inv.stripe_url;
@@ -207,7 +209,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   // replace. A draft nobody sent has none, so its count stays as it is: raising it made the draft read
   // as sent, and the reminder sweep's net then made it a live pay link.
   if (amountChanges && (inv.stripe_url || inv.first_sent_at)) Object.assign(patch, { stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1 });
-  const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}${sameLink(inv)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
+  const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges || 'lines' in v.patch ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}${sameLink(inv)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
   const up = await svc(guard, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen', 'send_on_due']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
   let updated = rows(up)[0] || null;

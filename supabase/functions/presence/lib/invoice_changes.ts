@@ -55,6 +55,28 @@ export function linesSay(lines: unknown): string {
   return JSON.stringify(Array.isArray(lines) ? lines.map((l: any) => [String(l?.label ?? ''), Number(l?.qty) || 1, Math.round(Number(l?.amount_cents) || 0), ...(l?.taxed === true ? ['taxed'] : [])]) : null);
 }
 
+// Sales item 405: a Change form left open sends the amount and the lines it opened with, whatever was typed, so changing
+// only the title took off a late fee added since and emailed the client the old amount. Each page now says what its form
+// opened with (`opened`: title, amount_cents, lines). When the invoice has moved since, money nobody touched is left as it
+// is stored, and money that was changed is refused. A page from before says nothing of it, and works as it did.
+const moneySays = (lines: unknown, title: unknown, cents: unknown): string => {
+  const l = Array.isArray(lines) && lines.length ? lines.filter((x: any) => x && x.tax_pct === undefined) : [{ label: title, qty: 1, amount_cents: cents }];
+  return linesSay(l.map((x: any) => ({ ...x, label: tidy(x.label, 200) === tidy(title, 200) ? '' : tidy(x.label, 200) })));   // '': the title, which its line follows
+};
+function movedSince(b: any, inv: { title?: unknown; amount_cents?: unknown; lines?: unknown }): { b: any } | { message: string } {
+  const o = b?.opened, was = Math.round(Number(o?.amount_cents)), now = Math.round(Number(inv.amount_cents) || 0);
+  if (!o || typeof o !== 'object' || !Number.isFinite(was)) return { b };
+  const linesToo = o.lines !== undefined, first = moneySays(o.lines, o.title, was);
+  if (was === now && (!linesToo || first === moneySays(inv.lines, inv.title, now))) return { b };
+  const sent = b.amount_cents === undefined || b.amount_cents === null || b.amount_cents === '' ? was : Math.round(Number(b.amount_cents));
+  if (sent === was && (b.lines === undefined || first === moneySays(b.lines, b.title ?? o.title, sent))) {
+    const { amount_cents: _a, lines: _l, tax_pct: _t, ...rest } = b;
+    return { b: rest };
+  }
+  const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return { message: `This invoice changed since you opened it: ${was === now ? 'its lines are different now' : `it’s ${usd(now)} now, not ${usd(was)}`}. Nothing was saved. Press Cancel, then Change, to see it as it is.` };   // under 160 characters: pipeline.html nice() hides a longer one
+}
+
 /** What may change on this invoice, and what it changes to. `inv` is the row as stored;
  *  `partsPaidCents` is what has been paid toward it in parts (0 = nothing). Pure.
  *    not open, settling, or a part payment's own row  → refused (bad_state)
@@ -67,6 +89,9 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   if (s === 'paid') return { ok: false, error: 'already_paid', message: 'A paid invoice is a record and stays as it is. To correct it, give money back on it or send a new one.' };
   if (s !== 'open') return { ok: false, error: 'bad_state', message: 'This invoice was voided, so there is nothing to change. Send a new one.' };
   if (inv.processing_since) return { ok: false, error: 'processing', message: 'The client has already paid this and the payment is on its way, so it can’t change now.' };
+  const moved = movedSince(b, inv);   // sales item 405
+  if ('message' in moved) return { ok: false, error: 'invoice_moved', message: moved.message };
+  b = moved.b;
   const patch: Record<string, unknown> = {};
   const changes: InvoiceChange[] = [];
   if (b?.title !== undefined) {
@@ -116,6 +141,11 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   if (kept?.ok) {
     const l = kept.lines[0], cents = amount ?? l.amount_cents, label = patch.title !== undefined && l.label === String(inv.title || '') ? String(patch.title) : l.label;
     if (l.qty === 1 || cents === l.amount_cents) follows = [{ ...l, label, amount_cents: cents, ...(l.unit_cents !== undefined && l.qty === 1 ? { unit_cents: cents } : {}) }];
+  }
+  // …and the same line with a late fee or its tax under it, when the title is all that changes (sales item 405)
+  else if (patch.title !== undefined && lines === undefined && amount === undefined && partsPaidCents === 0 && Array.isArray(inv.lines)) {
+    const own = (inv.lines as any[]).filter((l) => l && l.tax_pct === undefined && !/^late fee\b/i.test(String(l.label || '').trim()));
+    if (own.length === 1 && own[0].label === String(inv.title || '')) follows = (inv.lines as any[]).map((l) => (l === own[0] ? { ...l, label: String(patch.title) } : l));
   }
   if (lines && lines.length) {
     const sum = lines.reduce((n, l) => n + l.amount_cents, 0);

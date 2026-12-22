@@ -697,7 +697,7 @@ function editTaxSay(x){const p=$('editTax');p.hidden=!x;p.textContent=x?`Tax (${
 // down the wrong road (Waive is one), so it rides along as it is, and the form says where it comes off
 const feeKept=()=>EDITING&&EDITING.feeLine?Number(EDITING.feeLine.amount_cents)||0:0;
 function openEdit(i,back){
-  EDITING={i,back};
+  EDITING={i,back,opened:{title:i.title||'',amount_cents:Number(i.amount_cents)||0,lines:i.lines||null}};   // sales item 405: what the form opened with
   const parts=partsOf(i).reduce((a,p)=>a+(Number(p.amount_cents)||0),0);
   $('editWhat').textContent=[i.number_label,i.business||i.person,money(wholeOf(i))].filter(Boolean).join(' · ');
   $('editTitle').value=i.title||'';$('editDue').value=String(i.due_date||'').slice(0,10);$('editNote').value=i.note||'';$('editErr').hidden=true;
@@ -728,7 +728,7 @@ $('editForm').addEventListener('submit',async(e)=>{
   e.preventDefault();if(!EDITING)return;
   const err=(m)=>{const x=$('editErr');x.textContent=m;x.hidden=false;};
   const i=EDITING.i;
-  const body={title:$('editTitle').value.trim(),due_date:$('editDue').value||null,description:$('editNote').value.trim(),resend:!$('editResendWrap').hidden&&$('editResend').checked};
+  const body={title:$('editTitle').value.trim(),due_date:$('editDue').value||null,description:$('editNote').value.trim(),resend:!$('editResendWrap').hidden&&$('editResend').checked,opened:EDITING.opened};
   if(!body.title)return err('Give the invoice a title.');
   if(!$('editAmt').disabled||!$('editLinesWrap').hidden){
     if(!$('editLinesWrap').hidden){body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');const t=body.lines.some(l=>l.taxed),x=ddsTax.on(body.lines,EDITING.tax);if(t)body.tax_pct=EDITING.tax;if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,x);if(EDITING.one&&body.lines.length===1){const l=body.lines[0],w=ddsTax.one(body.title,i.title,l.label);if(w===null)return err(ddsTax.ONE_LINE);body.title=l.label=w;if(!t&&!EDITING.kept&&l.qty===1)body.lines=null;}}
@@ -737,7 +737,7 @@ $('editForm').addEventListener('submit',async(e)=>{
   const go=$('editGo');go.disabled=true;
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'?today='+ymd(),'PATCH',body);
   go.disabled=false;
-  if(!r.ok)return err((r.body&&r.body.message)||'That didn’t save. Nothing changed. Try again.');
+  if(!r.ok){if(r.body&&r.body.now)Object.assign(i,r.body.now);return err((r.body&&r.body.message)||'That didn’t save. Nothing changed. Try again.');}
   $('editDlg').close();
   const b=r.body||{};
   if(!b.changed){toast('Nothing changed.');return;}
