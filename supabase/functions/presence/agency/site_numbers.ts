@@ -49,13 +49,15 @@ export function visitWindows(nowIso: string): { startIso: string; priorStartIso:
   return { startIso: new Date(now - VISIT_DAYS * day).toISOString(), priorStartIso: new Date(now - 2 * VISIT_DAYS * day).toISOString(), endIso: new Date(now).toISOString(), label: `last ${VISIT_DAYS} days`, priorLabel: `the ${VISIT_DAYS} days before` };
 }
 
-/** The days a health reading is taken from: today or yesterday for now; the days
+/** The days a health reading is taken from: the site's today or yesterday for now; the days
  *  around a month ago (26 to 34 back) for then, the one nearest 30 days winning. A kept day
- *  is the site's own (builder item 735), and one ahead of London is on tomorrow already. */
+ *  is the site's own (builder item 735) and these are counted on London's: one ahead of it is on
+ *  tomorrow already, and from 4 PM in Burbank yesterday there is two days back here, so a site
+ *  checked in the evening keeps its score until the next evening's check. */
 export function healthDays(nowIso: string): { current: string[]; then: string[] } {
   const base = Date.parse(nowIso.slice(0, 10) + 'T00:00:00Z');
   const day = (back: number) => new Date(base - back * 86_400_000).toISOString().slice(0, 10);
-  return { current: [day(-1), day(0), day(1)], then: [30, 29, 31, 28, 32, 27, 33, 26, 34].map(day) };
+  return { current: [day(-1), day(0), day(1), day(2)], then: [30, 29, 31, 28, 32, 27, 33, 26, 34].map(day) };
 }
 
 export interface SiteFacts { id: string; client_id: string | null; edition: string | null; status: string | null; last_published_at: string | null }

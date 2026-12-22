@@ -87,7 +87,12 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
   eq('months: on Nov 11 it is October against September', N.monthsCompared('2026-11-11T10:00:00Z'), { month: '2026-10', prior: '2026-09', label: 'October', priorLabel: 'September', sinceIso: '2026-09-01T00:00:00.000Z' });
   eq('months: in January it reaches back over the year', N.monthsCompared('2027-01-02T00:00:00Z').month + ' ' + N.monthsCompared('2027-01-02T00:00:00Z').prior, '2026-12 2026-11');
   const d = N.healthDays('2026-11-11T23:59:00Z');
-  eq('health days: today, then yesterday; tomorrow first, which a clock ahead of London is on (builder item 735)', d.current, ['2026-11-12', '2026-11-11', '2026-11-10']);
+  eq('health days: today, then the two before; tomorrow first, which a clock ahead of London is on (builder item 735)', d.current, ['2026-11-12', '2026-11-11', '2026-11-10', '2026-11-09']);
+  // a site checked at 8:15 each evening in Burbank: on Dec 22 its newest day is Dec 21, all day, until that evening's check
+  const S = [{ id: 'evening', client_id: 'c', edition: 'presence', status: 'live', last_published_at: '2026-06-01T00:00:00Z' }], row = (day, score) => ({ site_id: 'evening', day, score, critical: 0, warning: 0 });
+  const at = (nowIso) => N.foldSiteNumbers({ sites: S, month: '2026-11', prior: '2026-10', nowIso, counterOff: new Set(), connected: new Set(), visits: [], visitsReady: true, clicks: [], health: [row('2026-12-20', 71), row('2026-12-21', 88)] }).evening.health;
+  eq('health days: the evening check’s score stays up the whole next day: noon, 4:30 PM and 8 PM in Burbank', ['2026-12-22T20:00:00Z', '2026-12-23T00:30:00Z', '2026-12-23T04:00:00Z'].map((t) => at(t)?.score), [88, 88, 88]);
+  eq('health days: a check from three days back is no longer called current', at('2026-12-25T00:30:00Z'), null);
   eq('health days: 30 days back first, then out to 26 and 34', [d.then[0], d.then.length, d.then.includes('2026-10-08'), d.then.includes('2026-10-16')], ['2026-10-12', 9, true, true]);
 }
 
