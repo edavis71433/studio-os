@@ -34,6 +34,7 @@ export const out = {
   stopAt: null,
   dns: new Map(),   // records by "MX name", "TXT name" or "A name"; a name with no "A" here is at 198.51.100.7
   machines: new Map(), dialled: [],   // an address: the port of a server the test started here. Any other address has nobody there
+  sendsTo: new Map(), at: new Map(),   // a website that sends its visitors on: where to. A name's own addresses: [] is a name with none any more; a name not here is at a public one
 };
 const isAt = (f, method, full, sent) => (f.method || 'GET') === method && full.includes(f.has) && (!f.body || sent.includes(f.body));
 /** Runs `job` until the request `at` ({ method, has, body?, answered? }), where the run is cut off as when the server is stopped: nothing after it happens. `answered`: that request itself still lands. */
@@ -48,6 +49,8 @@ let links = 0;
 // a connection made without fetch goes to the test's own server for that address, or to nobody: never outside
 const dial = Deno.connect;
 Deno.connect = (o) => { out.dialled.push(`${o.hostname}:${o.port}`); const port = out.machines.get(o.hostname); return port ? dial({ hostname: '127.0.0.1', port }) : Promise.reject(new Error('connection refused')); };
+// …and a name looked up without fetch is answered here too
+Deno.resolveDns = async (name, type) => { const at = out.at.get(String(name)); if (at && !at.length) throw new Deno.errors.NotFound('no record found'); return type === 'A' ? at || ['93.184.216.34'] : []; };
 const reply = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 let open = 0;   // what is being asked or sent right now
 globalThis.fetch = async (url, init) => { open++; try { return await answer(url, init); } finally { open--; } };
@@ -86,6 +89,8 @@ const answer = async (url, init = {}) => {
   if (u.hostname !== DB_HOST) {
     out.visited.push(u.hostname);
     if (out.down.has(u.hostname)) throw new TypeError('connection refused');
+    const on = out.sendsTo.get(u.hostname);
+    if (on) return init.redirect === 'manual' ? new Response(null, { status: 302, headers: { Location: on } }) : answer(on, init);
     return new Response('<h1>Their own website</h1>', { status: 200, headers: { 'Content-Type': 'text/html' } });
   }
   const full = decodeURIComponent(u.pathname + u.search);
@@ -118,7 +123,7 @@ export const clock = (now) => { if (restore) restore(); restore = pinClock(now);
 export function world(now) {
   if (now) clock(now);
   made = 0; open = 0;
-  Object.assign(out, { mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [], refuse: [], keys: new Map(), repeats: [], mailLost: 0, stopAt: null, dns: new Map(), machines: new Map(), dialled: [] });
+  Object.assign(out, { mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [], refuse: [], keys: new Map(), repeats: [], mailLost: 0, stopAt: null, dns: new Map(), machines: new Map(), dialled: [], sendsTo: new Map(), at: new Map() });
   db.reset({
     presence_sites: [{ id: STUDIO, client_id: STUDIO_CLIENT, edition: 'presence', status: 'live', custom_domain: null, netlify_site_id: null, last_published_at: '2026-01-05T00:00:00+00:00' }],
     clients: [{ id: STUDIO_CLIENT, name: 'Bright Studio', email: OWNER, status: 'active' }],

@@ -61,7 +61,7 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
     for (const a of rowsOf<{ id?: string; custom_domain?: string }>(addressed)) if (a.id && a.custom_domain && !urlOf.has(String(a.id)) && sameSiteName(elsewhereHost({ edition: 'monitor', ...a }, recorded.get(String(a.id))), a.custom_domain)) urlOf.set(String(a.id), `https://${String(a.custom_domain).toLowerCase()}/`);
     // builder item 836 (which finishes 652): an address saved in the record but not proven yet (Add a customer,
     // "watch it") shows on its Sites card, which says it is checked every 15 minutes; no round visited it. Nobody
-    // proved it, so each step of the visit goes through the public-address guard, and one it refuses is left alone.
+    // proved it, so one whose own address isn't a public one is left alone.
     const unproven = new Set<string>();
     for (const c of rowsOf<Conn>(conns)) { const host = c.site_id && !urlOf.has(String(c.site_id)) ? recordedHost(c) : ''; if (host) { urlOf.set(String(c.site_id), `https://${host}/`); unproven.add(String(c.site_id)); } }
     if (!urlOf.size) return out;
@@ -79,9 +79,9 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
         const site = sites[cursor++];
         const url = urlOf.get(site.id);
         if (!url) continue;
-        const guarded = unproven.has(site.id);
-        if (guarded && !(await assertPublicHttpUrl(url).then(() => true, () => false))) continue;
-        const probe = await probeSite(url, guarded ? (u, init) => guardedFetch(u, init, { maxHops: 10 }) : undefined).catch(() => ({ ok: false }));
+        if (unproven.has(site.id) && !(await assertPublicHttpUrl(url).then(() => true, () => false))) continue;
+        // every look at a watched website goes through the same guard, each step of it; one it refuses is a miss: nobody can open that address
+        const probe = await probeSite(url, (u, init) => guardedFetch(u, init, { maxHops: 20 })).catch(() => ({ ok: false }));
         probes.push({ site, url, ok: !!probe.ok });
       }
     };

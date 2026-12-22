@@ -331,4 +331,32 @@ const notices = (c) => T().presence_plan_notices.filter((n) => n.client_id === c
     ok(`${whose}’s free address is known as one: nobody is told that it runs out, and its sheet says there’s nothing to renew`, !to(c.email).length && !studioMails().some((m) => m.subject.includes(c.site().custom_domain)) && !c.site().domain_expires_at && J(sheet?.lines).includes(`The address is a free one from ${whose}, so there’s no domain to renew.`), J([out.mails.map((m) => [m.to, m.subject]), sheet?.lines]));
   }
 }
+// ═══ 11. Every look at a watched website goes through the same guard ═══
+{
+  const KINDS = [['on its Sites card', { domain: 'moved.example' }], ['on their own page', { record: 'moved.example' }], ['on their own page, and proven', { record: 'moved.example', proof: 'verified' }]];
+  /** One website with its address in one of the three places, answering until now; `set` says what has changed since. Three rounds. */
+  const watch = async (o, set) => {
+    world(NOW);
+    const c = client({ name: 'Moved Bakery', ok: true, ...o });
+    set();
+    for (const t of ['20:15', '20:30', '20:45']) { later(`2026-12-22T${t}:00Z`); await quiet(() => runWatchedUptime()); }
+    await settled();
+    return c;
+  };
+  const told = () => studioMails().map((m) => m.subject), DOWN = J(['Moved Bakery: moved.example isn’t answering']);
+  for (const [where, o] of KINDS) {
+    let c = await watch(o, () => out.sendsTo.set('moved.example', 'http://10.0.0.5/'));
+    ok(`its address ${where}: sent on to one that isn’t public, the round doesn’t go there`, out.visited.includes('moved.example') && !out.visited.includes('10.0.0.5'), J(out.visited));
+    ok('…it isn’t called answering, and the studio hears so, once', c.site().uptime_ok === false && J(told()) === DOWN, J([c.site().uptime_ok, told()]));
+    c = await watch(o, () => ['moved.example', ...Array.from({ length: 14 }, (_, i) => `step-${i}.moved.example`)].forEach((n, i, all) => out.sendsTo.set(n, `https://${all[i + 1] || 'home.moved.example'}/`)));
+    ok('…sent on fifteen times to public ones, it answers as it did', c.site().uptime_ok === true && !!c.site().uptime_checked_at && out.visited.filter((n) => n === 'home.moved.example').length === 3 && !told().length, J([c.site().uptime_ok, out.visited, told()]));
+    c = await watch(o, () => { out.at.set('moved.example', []); out.down.add('moved.example'); });
+    ok('…its name has no address any more: the studio hears so, once', c.site().uptime_ok === false && J(told()) === DOWN, J([c.site().uptime_ok, told()]));
+  }
+  // its name now leads somewhere that isn't public, as a host does with a website it has closed
+  for (const [where, o] of [KINDS[0], KINDS[2]]) {
+    const c = await watch(o, () => out.at.set('moved.example', ['127.0.0.1']));
+    ok(`its address ${where}: its name now leads to one that isn’t public, so nobody can open it: never visited, and the studio hears so, once`, !out.visited.length && c.site().uptime_ok === false && J(told()) === DOWN, J([out.visited, c.site().uptime_ok, told()]));
+  }
+}
 done();
