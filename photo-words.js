@@ -108,7 +108,7 @@
       img.src = p.thumb; box.appendChild(img); return box;
     }
     function makeRow(p) {
-      var r = { p: p, skip: false, busy: false, turn: 0, drafts: [], before: '', box: null }, nth = ++made, id = 'phw' + nth;
+      var r = { p: p, skip: false, busy: false, turn: 0, drafts: [], sent: [], before: '', box: null }, nth = ++made, id = 'phw' + nth;
       var li = r.li = el('li', 'phw-row'), top = el('div'), edit = r.edit = el('div', 'phw-edit');
       r.where = el('p', 'phw-where'); r.where.append(el('span', 'phw-sr', 'Photo ' + nth + ': '), place(p)); r.now = el('p', 'phw-now'); r.now.id = id + 'n';
       top.append(r.where, r.now); li.append(picture(p), top, edit);
@@ -124,16 +124,17 @@
       r.shut = !p.needs;   // one that has a description opens when it is asked for
       if (r.shut) box.value = clean(p.words);
       box.addEventListener('input', function () { r.said = ''; paintRow(r); paint(); });
-      b.change.onclick = function () { r.shut = false; paintRow(r); box.focus(); };
-      b.ai.onclick = function () { if (!resting(b.ai)) writeOne(r); };
-      b.back.onclick = function () { box.value = r.before; r.before = ''; r.said = ''; paintRow(r); paint(); box.focus(); };
-      b.keep.onclick = function () { box.value = clean(p.words); r.said = 'These words stay as they are once you press Save.'; r.bad = false; paintRow(r); paint(); box.focus(); };
-      b.skip.onclick = function () {
+      var on = function (k, fn) { b[k].onclick = function () { if (!resting(b[k])) fn(); }; };   // while a Save is on its way they all rest: the words in the box are the ones it holds
+      on('change', function () { r.shut = false; paintRow(r); box.focus(); });
+      on('ai', function () { writeOne(r); });
+      on('back', function () { box.value = r.before; r.before = ''; r.said = ''; r.shut = false; paintRow(r); paint(); box.focus(); });
+      on('keep', function () { box.value = clean(p.words); r.said = 'These words stay as they are once you press Save.'; r.bad = false; paintRow(r); paint(); box.focus(); });
+      on('skip', function () {
         letGo(r);
         if (!r.p.needs) { box.value = clean(r.p.words); r.shut = true; r.said = r.before = ''; paintRow(r); if (r.li.parentNode === list) { putAway(r); paint(); line.focus(); } else { paint(); b.change.focus(); } return; }
         r.skip = true; paintRow(r); paint(); b.undo.focus();
-      };
-      b.undo.onclick = function () { r.skip = false; paintRow(r); paint(); b.skip.focus(); };
+      });
+      on('undo', function () { r.skip = false; paintRow(r); paint(); b.skip.focus(); });
       paintRow(r); return r;
     }
     function label(b, text) { b.firstChild.nodeValue = text; }
@@ -144,11 +145,12 @@
       r.li.classList.toggle('skipped', r.skip); r.lab.hidden = r.box.hidden = !on;
       r.box.placeholder = r.busy ? 'Writing…' : 'Say what the photo shows';
       if (r.busy) r.li.setAttribute('aria-busy', 'true'); else r.li.removeAttribute('aria-busy');
+      Object.keys(b).forEach(function (k) { rest(b[k], saving || (k === 'ai' && r.busy)); });
       b.change.hidden = !r.shut; b.undo.hidden = !r.skip; b.skip.hidden = !on; label(b.skip, p.needs ? 'Skip' : 'Leave it as it was');
-      b.ai.hidden = r.skip || !able.ready; label(b.ai, r.busy ? 'Writing…' : t || !p.needs ? 'Write again' : 'Write this one'); rest(b.ai, r.busy || saving);
-      b.back.hidden = !on || !r.before || r.before === t; label(b.back, r.drafts.indexOf(r.before) >= 0 ? 'Put the last draft back' : 'Put my words back'); b.keep.hidden = !on || !p.needs || !!t || KEEPS.indexOf(p.kind) < 0;
+      b.ai.hidden = r.skip || !able.ready; label(b.ai, r.busy ? 'Writing…' : t || !p.needs ? 'Write again' : 'Write this one');
+      b.back.hidden = r.skip || !r.before || r.before === t; label(b.back, r.drafts.indexOf(r.before) >= 0 ? 'Put the last draft back' : 'Put my words back'); b.keep.hidden = !on || !p.needs || !!t || KEEPS.indexOf(p.kind) < 0;
       var note = r.said || (t && byAi ? CHECK : ''), long = t.length > READS_WELL ? 'That is ' + t.length + ' characters. About ' + READS_WELL + ' reads best.' : '';
-      r.note.textContent = on ? [note, long].filter(Boolean).join(' ') : ''; r.note.classList.toggle('bad', !!(on && r.said && r.bad));
+      r.note.textContent = on ? [note, long].filter(Boolean).join(' ') : r.shut && !r.skip && r.said || ''; r.note.classList.toggle('bad', !!(!r.skip && r.said && r.bad));   // one shut by someone else's words says so
     }
 
     // ── the whole list ──
@@ -271,32 +273,36 @@
       var kept = 0, fresh = 0, left = 0, maybe = false, fail = null, posts = [], texts = [];
       for (var i = 0; i < todo.length && !fail; i += perSave) {
         var some = todo.slice(i, i + perSave), by = new Map(some.map(function (r) { return [r.p.id, r]; }));
-        var res = await ask('POST', '/media/words', { items: some.map(function (r) {
+        var items = some.map(function (r) {
           var t = typed(r), one = { id: r.p.id, words: t, was: r.p.words || '', by: r.drafts.indexOf(t) >= 0 ? 'ai' : 'person' };
           if (!r.p.needs && one.by === 'ai') one.again = true;   // asked for on this photo, over words it had
+          // sent before, and never answered: found on the photo now, those words are this person's, not someone else's
+          var sent = r.sent.filter(function (x) { return x !== t; }); if (sent.length) one.sent = sent;
           return one;
-        }) });
-        var v = (res.body && res.body.data) || {};
+        });
+        var res = await ask('POST', '/media/words', { items: items }), v = (res.body && res.body.data) || {}, unsure = new Map(items.map(function (one) { return [one.id, one.words]; }));
         texts = texts.concat(v.posts || []);
         (v.saved || []).forEach(function (one) {
           var r = by.get(one.id); if (!r) return;
-          kept++; if (clean(one.words) !== clean(r.p.words)) fresh++;
+          kept++; unsure.delete(one.id); r.sent = []; if (clean(one.words) !== clean(r.p.words)) fresh++;
           r.p.words = one.words; r.p.needs = false; r.p.kind = 'described'; r.box.value = clean(one.words); r.said = r.before = ''; r.skip = false; r.shut = true; putAway(r);
-          if (one.post_left) posts.push('“' + one.post_left + '”');
+          (one.posts_left || []).forEach(function (title) { if (posts.indexOf('“' + title + '”') < 0) posts.push('“' + title + '”'); });
         });
         (v.left || []).forEach(function (one) {
           var r = by.get(one.id); if (!r) return;
-          left++; maybe = maybe || one.reason === 'no_answer'; r.said = one.message || 'This one didn’t save. Press Save again.'; r.bad = true;
+          left++; maybe = maybe || one.reason === 'no_answer'; if (one.reason !== 'no_answer' && one.reason !== 'failed') unsure.delete(one.id); r.said = one.message || 'This one didn’t save. Press Save again.'; r.bad = true;
           if (one.reason === 'not_here') { rows = rows.filter(function (other) { return other !== r; }); r.edit.hidden = true; r.now.textContent = r.said; }
-          // someone else wrote words for it: they are shown, and another press of Save is a choice made knowing them
-          if (typeof one.words === 'string' && clean(one.words) !== clean(r.p.words)) { r.p.words = one.words; r.p.needs = false; r.p.why = ''; }
+          // someone else wrote words for it: theirs stay however often Save is pressed, and what was in the box is a press away
+          if (one.words) { r.before = typed(r); r.p.words = one.words; r.p.needs = false; r.p.kind = 'described'; r.p.why = ''; r.box.value = clean(one.words); r.shut = true; }
         });
+        unsure.forEach(function (words, id) { var r = by.get(id); r.sent = r.sent.concat(words).slice(-5); });
         if (!res.ok) fail = res;
       }
       saving = false; if (closed) return;
       todo.forEach(function (r) { r.box.readOnly = false; }); rows.forEach(paintRow); paint();
       var ok = kept ? count(kept, 'Saved.', 'Saved {n} descriptions.') + (fresh ? count(fresh, ' It goes live', ' They go live') + ' the next time this site is published.' : '') : '';
-      if (posts.length) ok += ' ' + posts.join(' and ') + (posts.length === 1 ? ' still has' : ' still have') + ' the old words in the post itself. Change them there.';
+      if (posts.length > 4) posts.splice(3, posts.length, posts.length - 3 + ' more posts');
+      if (posts.length) ok += ' ' + (posts.length === 1 ? posts[0] + ' still has the old words in the post itself.' : posts.slice(0, -1).join(', ') + ' and ' + posts[posts.length - 1] + ' still have the old words in the posts themselves.') + ' Change them there.';
       tell([ok, fail ? unsaid(fail, kept ? todo.length - kept : 0) : left ? count(left, maybe ? 'One may not have saved, and says why.' : 'One didn’t save, and says why.', maybe ? '{n} may not have saved, and each says why.' : '{n} didn’t save, and each says why.') : ''].filter(Boolean).join(' '), !!fail || left > 0);
       if (kept && o.onSaved) o.onSaved(kept, texts);
     }

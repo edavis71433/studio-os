@@ -803,7 +803,7 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
   let sameWords = false;
   if (typeof b.alt_text === 'string' && b.alt_text.trim().length >= 3) {
     const words = b.alt_text.trim().slice(0, 500);
-    if (words === cur.alt_text) sameWords = true; else patch.alt_text = words;
+    if (words === cur.alt_text) sameWords = true; else { patch.alt_text = words; meta.alt_ok = words; }   // alt_ok: a person's words, on the photo itself (routes/photo_words.ts)
   }
   // rename → metadata.title; favorite → metadata.favorite; caption/description → metadata
   if (typeof b.name === 'string' && b.name.trim()) { meta.title = b.name.trim().slice(0, 200); metaTouched = true; }

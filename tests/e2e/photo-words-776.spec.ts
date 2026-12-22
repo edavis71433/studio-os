@@ -23,7 +23,7 @@ const STAND = photo(6, 'Placeholder image for Haircuts', 'stand_in', 'This is a 
 const SITE = [NAMED, HOLD, STOCK, GUESS, STAND, DONE];
 const DRAFT: Record<string, string> = { [NAMED.id]: 'A row of three black barber chairs facing a long mirror', [HOLD.id]: 'Two barbers standing beside a shop window', [STOCK.id]: 'A red, white and blue barber pole on a brick wall', [GUESS.id]: 'A wooden counter with combs and a glass jar', [DONE.id]: 'Close-up of scissors trimming a short beard' };
 
-type Sent = { ids?: string[]; again?: boolean; items?: Array<{ id: string; words: string; was: string; by: string; again?: boolean }> };
+type Sent = { ids?: string[]; again?: boolean; items?: Array<{ id: string; words: string; was: string; by: string; again?: boolean; sent?: string[] }> };
 type Reply = { status?: number; body: unknown } | null;
 interface Stand { drafts: Sent[]; saves: Sent[]; named: Array<string | undefined>; lists: number; filesRead: number; onDraft: (s: Sent, n: number) => Reply | Promise<Reply>; onSave: (s: Sent, n: number) => Reply | Promise<Reply>; onList: (n: number) => Reply }
 
@@ -357,9 +357,9 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     expect(s.saves).toEqual([{ items: [{ id: GUESS.id, words: 'Front counter', was: 'Front counter', by: 'person' }] }]);
   });
 
-  test('a photo someone else described meanwhile keeps their words until the next press; one that failed can be saved again', async ({ page }) => {
+  test('a photo someone else described meanwhile keeps their words, however often Save is pressed; one that failed can be saved again', async ({ page }) => {
     const s = await files(page);
-    s.onSave = (sent, n) => (n > 1 ? null : { body: { data: { saved: [{ id: STOCK.id, words: DRAFT[STOCK.id], post_left: 'Spring hours' }], left: [
+    s.onSave = (sent, n) => (n > 1 ? null : { body: { data: { saved: [{ id: STOCK.id, words: DRAFT[STOCK.id], posts_left: ['Spring hours', 'Winter hours'] }], left: [
       { id: NAMED.id, reason: 'changed', message: 'Someone changed this photo’s description a moment ago, so theirs was kept.', words: 'Chairs by the mirror' },
       { id: HOLD.id, reason: 'failed', message: 'This one didn’t save. Press Save again.' },
       { id: GUESS.id, reason: 'not_here', message: 'This photo isn’t on the site any more, so nothing was saved for it.' },
@@ -367,17 +367,21 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await open(page);
     await press(page, 'Write descriptions');
     await press(page, 'Save 4 descriptions');
-    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published. “Spring hours” still has the old words in the post itself. Change them there. 3 didn’t save, and each says why.');
-    await expect(row(page, 1)).toContainText('Now: “Chairs by the mirror”');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published. “Spring hours” and “Winter hours” still have the old words in the posts themselves. Change them there. 3 didn’t save, and each says why.');
+    await expect(row(page, 1)).toContainText('“Chairs by the mirror”');
     await expect(row(page, 1)).toContainText('Someone changed this photo’s description a moment ago, so theirs was kept.');
     await expect(row(page, 4)).toContainText('This photo isn’t on the site any more');
     await expect(row(page, 4).getByRole('textbox')).toHaveCount(0);
-    await press(page, 'Save 2 descriptions');
-    await expect(foot(page)).toHaveText('Saved 2 descriptions. They go live the next time this site is published.');
-    expect(s.saves[1]).toEqual({ items: [
-      { id: NAMED.id, words: DRAFT[NAMED.id], was: 'Chairs by the mirror', by: 'ai', again: true },
-      { id: HOLD.id, words: DRAFT[HOLD.id], was: 'Placeholder', by: 'ai' },
-    ] });
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+    expect(s.saves[1], 'the next press leaves their words alone').toEqual({ items: [{ id: HOLD.id, words: DRAFT[HOLD.id], was: 'Placeholder', by: 'ai' }] });
+    // the draft is a press away, for whoever wants it after all
+    await inRow(page, 1, 'Put the last draft back').click();
+    await expect(box(page, 1)).toHaveValue(DRAFT[NAMED.id]);
+    await expect(row(page, 1)).toContainText('Now: “Chairs by the mirror”');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toContainText('Saved.');
+    expect(s.saves[2]).toEqual({ items: [{ id: NAMED.id, words: DRAFT[NAMED.id], was: 'Chairs by the mirror', by: 'ai', again: true }] });
   });
 
   test('a Save that fails keeps every word in its box', async ({ page }) => {
@@ -425,6 +429,32 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(row(page, 2)).toContainText('No answer came for this one, so it may not have saved. Press Save again.');
     await press(page, 'Save 1 description');
     await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+  });
+
+  test('a Save nobody answered is told with the next one, so their own words are never taken for someone else’s; and nothing in a row moves while it saves', async ({ page }) => {
+    const s = await files(page), gate = held();
+    s.onSave = async (_sent, n) => (n === 1 ? { status: DROPPED, body: {} } : n === 3 ? gate.gate : null);
+    await open(page);
+    await box(page, 1).fill('Three blak barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toContainText('may not have saved');
+    await box(page, 1).fill('Three black barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toContainText('Saved.');
+    expect(s.saves[1]).toEqual({ items: [{ id: NAMED.id, words: 'Three black barber chairs', was: 'IMG_2034', by: 'person', sent: ['Three blak barber chairs'] }] });
+    // their own words can't be put back under a Save that is on its way with the draft
+    await screen(page).getByText('2 photos already have a description').click();
+    await inRow(page, 6, 'Write again').click();
+    await expect(box(page, 6)).toHaveValue(DRAFT[DONE.id]);
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saving…');
+    for (const name of ['Put my words back', 'Leave it as it was']) await expect(inRow(page, 6, name)).toHaveAttribute('aria-disabled', 'true');
+    await inRow(page, 6, 'Put my words back').click({ force: true });
+    await expect(box(page, 6)).toHaveValue(DRAFT[DONE.id]);
+    gate.go();
+    await expect(foot(page)).toContainText('Saved.');
+    await expect(row(page, 6)).toContainText(`“${DRAFT[DONE.id]}”`);
+    await expect(inRow(page, 6, 'Change')).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   test('a list that won’t load says so and can be tried again; a site with nothing to do says that', async ({ page }) => {

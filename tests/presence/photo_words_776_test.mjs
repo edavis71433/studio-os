@@ -479,8 +479,9 @@ for (const mode of ['down', 'busy', 'limit']) {
 }
 {
   fresh(); db.failMethod.set('presence_posts', 'PATCH');
+  db.tables.presence_posts.push({ ...post(), id: hex(3, 2), title: 'Winter hours', slug: 'winter-hours' });
   const r = await save([{ id: INPOST, words: 'A red barber chair', was: 'IMG_7001', by: 'ai' }]);
-  ok('the photo is saved but the post couldn’t be: both said', row(INPOST).alt_text === 'A red barber chair' && r.json?.data?.saved?.[0]?.post_left === 'A new chair', JSON.stringify(r.json));
+  ok('the photo is saved but its two posts couldn’t be: both are named', row(INPOST).alt_text === 'A red barber chair' && same([...(r.json?.data?.saved?.[0]?.posts_left || [])].sort(), ['A new chair', 'Winter hours']), JSON.stringify(r.json));
 }
 // The database gives up on a slow answer after its time limit, and the write may have landed by then.
 // `landed`: it did its work and only the answer was lost. `reads` too: nothing answers at all.
@@ -499,14 +500,14 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
 {
   fresh(stockInPost); const slow = silent('presence_posts', 9);
   const one = [{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }], first = await whatever(() => save(one)); slow.back();
-  ok('a post whose write never answers is named, and the photo’s own words are saved', first.status === 200 && row(INPOST).alt_text === 'A red barber chair' && first.json?.data?.saved?.[0]?.post_left === 'A new chair', JSON.stringify(first));
+  ok('a post whose write never answers is named, and the photo’s own words are saved', first.status === 200 && row(INPOST).alt_text === 'A red barber chair' && same(first.json?.data?.saved?.[0]?.posts_left, ['A new chair']), JSON.stringify(first));
   const again = await whatever(() => save(one));
-  ok('…and the same Save sent again finishes the post', again.status === 200 && again.json?.data?.saved?.length === 1 && !again.json.data.saved[0].post_left && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(again)} ${post().body_md}`);
+  ok('…and the same Save sent again finishes the post', again.status === 200 && again.json?.data?.saved?.length === 1 && !again.json.data.saved[0].posts_left && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(again)} ${post().body_md}`);
 }
 {
   fresh(stockInPost); const slow = silent('presence_posts', 1, { landed: true });
   const r = await whatever(() => save([{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }])); slow.back();
-  ok('a post’s write that landed with its answer lost isn’t called left behind', r.status === 200 && !r.json?.data?.saved?.[0]?.post_left && post().body_md === line('A red barber chair', INPOST), JSON.stringify(r));
+  ok('a post’s write that landed with its answer lost isn’t called left behind', r.status === 200 && !r.json?.data?.saved?.[0]?.posts_left && post().body_md === line('A red barber chair', INPOST), JSON.stringify(r));
   ok('…and the change log has it', db.tables.presence_change_events.filter((e) => e.entity_type === 'post' && e.entity_id === POST).length === 1);
 }
 {
@@ -523,7 +524,7 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
 {
   fresh(stockInPost); const one = [{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }];
   const both = await Promise.all([save(one), save(one)]);
-  ok('a Save sent twice at the same moment: both say saved, and each change is in the log once', both.every((r) => r.status === 200 && r.json?.data?.saved?.length === 1 && !r.json.data.saved[0].post_left) && eventsFor(INPOST).length === 1 && eventsFor(POST).length === 1 && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(both.map((r) => r.json))} ${eventsFor(INPOST).length} ${eventsFor(POST).length}`);
+  ok('a Save sent twice at the same moment: both say saved, and each change is in the log once', both.every((r) => r.status === 200 && r.json?.data?.saved?.length === 1 && !r.json.data.saved[0].posts_left) && eventsFor(INPOST).length === 1 && eventsFor(POST).length === 1 && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(both.map((r) => r.json))} ${eventsFor(INPOST).length} ${eventsFor(POST).length}`);
 }
 {
   // nothing answers any more: said once, and nobody waits a time limit for each of 25 photos in turn
@@ -533,6 +534,53 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
   const r = await whatever(() => save(many.map((id) => ({ id, words: 'A door', was: `IMG_${id.slice(-4)}`, by: 'person' })))); slow.back();
   ok('the database stops answering: every photo is said, after five tries and not twenty-five', r.status === 502 && r.json?.data?.left?.length === 25 && slow.seen.writes === 5, `${r.status} ${slow.seen.writes} ${JSON.stringify(r).slice(0, 300)}`);
   ok('…without promising that nothing was changed, which it can’t know', /may not have saved/.test(r.json?.message || '') && !/Nothing was changed/.test(r.json?.message || '') && /may not have saved/.test(r.json?.data?.left?.[0]?.message || ''), JSON.stringify(r.json).slice(0, 300));
+}
+// Only the change log said who wrote a photo's words, in a write of its own. When that one was lost, a person's words
+// went back on the list as the stock photographer's, and the next "Write descriptions" and Save put the AI's over them.
+const STOCK_WORDS = 'A serene garden in Lakeview, Farland', OURS = 'Our own front garden in June';
+{
+  fresh(); db.failMethod.set('presence_change_events', 'POST');
+  const r = await save([{ id: COVER, words: OURS, was: STOCK_WORDS, by: 'person' }, { id: GUESS, words: 'The kitchen counter, with bread', was: 'Kitchen counter', by: 'person' }]), l = await list();
+  ok('the change log wouldn’t take its line: the words are still a person’s', r.json?.data?.saved?.length === 2 && of(l, COVER)?.kind === 'described' && of(l, GUESS)?.kind === 'described', JSON.stringify([of(l, COVER), of(l, GUESS)]));
+}
+{
+  fresh(); const slow = silent('presence_media', 1, { landed: true, reads: true }), one = [{ id: COVER, words: OURS, was: STOCK_WORDS, by: 'person' }];
+  const r = await whatever(() => save(one)); slow.back();
+  const l = await list();
+  ok('the words landed, no answer came, and the screen was closed: still a person’s words', r.status === 502 && row(COVER).alt_text === OURS && of(l, COVER)?.kind === 'described', `${JSON.stringify(r)} ${JSON.stringify(of(l, COVER))}`);
+  const again = await save(one); await save(one);
+  ok('…and pressed again it is saved, and in the history once', again.json?.data?.saved?.length === 1 && eventsFor(COVER).length === 1, `${JSON.stringify(again.json)} ${eventsFor(COVER).length}`);
+}
+{
+  // someone names the photo and tags it while its description is being saved
+  fresh(); let once = true; const was = globalThis.fetch;
+  globalThis.fetch = (url, init = {}) => { if (once && (init.method || 'GET').toUpperCase() === 'PATCH' && String(url).includes('/presence_media')) { once = false; Object.assign(row(NAMED), { tags: ['beard'], metadata: { title: 'Beard trim', favorite: true }, updated_at: T(9) }); } return was(url, init); };
+  const r = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'ai' }]); globalThis.fetch = was;
+  ok('a name and a tag given at that moment are kept, and so is the description', r.json?.data?.saved?.length === 1 && row(NAMED).alt_text === 'A barber trimming a beard' && row(NAMED).metadata.title === 'Beard trim' && row(NAMED).metadata.favorite === true && same(row(NAMED).tags, ['beard']), `${JSON.stringify(r.json)} ${JSON.stringify(row(NAMED))}`);
+}
+{
+  // the words landed and no answer came; then a typo is put right and Save is pressed again
+  const typo = 'A red barbr chair', lost = async (by) => { fresh(stockInPost); const slow = silent('presence_media', 1, { landed: true, reads: true }); await whatever(() => save([{ id: INPOST, words: typo, was: CAPTION, by }])); slow.back(); };
+  await lost('person');
+  const r = await save([{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'person', sent: [typo] }]);
+  ok('their own words, saved without an answer, are never called someone else’s', r.json?.data?.saved?.length === 1 && row(INPOST).alt_text === 'A red barber chair' && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(r.json)} ${post().body_md}`);
+  await lost('ai');
+  const ai2 = await save([{ id: INPOST, words: 'A chair in a barber shop', was: CAPTION, by: 'ai', sent: [typo] }]);
+  ok('…nor is a draft of theirs that landed', ai2.json?.data?.saved?.length === 1 && row(INPOST).alt_text === 'A chair in a barber shop', JSON.stringify(ai2.json));
+  await lost('person'); Object.assign(row(INPOST), { alt_text: 'The chair by the door' });
+  const no = await save([{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'person', sent: [typo] }]);
+  ok('…but words somebody else wrote since are kept', left(no, INPOST)?.reason === 'changed' && left(no, INPOST)?.words === 'The chair by the door' && row(INPOST).alt_text === 'The chair by the door', JSON.stringify(no.json));
+}
+{
+  // keeping the words a photo has is a write too
+  fresh(); let slow = silent('presence_media', 1, { landed: true });
+  const r = await whatever(() => save([{ id: COVER, words: STOCK_WORDS, was: STOCK_WORDS, by: 'person' }])); slow.back();
+  ok('words kept as they are, the answer lost: said as kept, since they were', r.status === 200 && r.json?.data?.saved?.length === 1 && of(await list(), COVER)?.kind === 'described', JSON.stringify(r.json));
+  const many = Array.from({ length: 25 }, (_, i) => ph(60 + i));
+  fresh((w) => { for (const id of many) w.presence_media.push(photo(id, STOCK_WORDS, stock)); w.presence_settings[0].blocks.push({ type: 'gallery', image_ids: many }); });
+  slow = silent('presence_media', 99, { reads: true });
+  const all = await whatever(() => save(many.map((id) => ({ id, words: STOCK_WORDS, was: STOCK_WORDS, by: 'person' })))); slow.back();
+  ok('…and when nothing answers, five tries and not twenty-five, and no promise that nothing changed', all.status === 502 && slow.seen.writes === 5 && /may not have saved/.test(all.json?.message || '') && !/Nothing was changed/.test(JSON.stringify(all.json)), `${slow.seen.writes} ${JSON.stringify(all.json).slice(0, 300)}`);
 }
 {
   // the count is one line in Files' health and one row in the Search tab: it never takes them down with it
@@ -567,6 +615,8 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
   ok('…a save with nothing changed is still answered as saved', only.status === 200 && only.json?.data?.ok === true, JSON.stringify(only.json));
   await patch(COVER, { alt_text: 'A striped pole by the door' });
   ok('…and a real change does', same(eventsFor(COVER).at(-1)?.detail?.fields, ['alt_text']) && of(await list(), COVER)?.kind === 'described');
+  await patch(GUESS, { name: 'Bread on the kitchen counter', alt_text: 'Bread on the kitchen counter' });
+  ok('…and one typed as the photo’s name too is a person’s, not “the file’s name”', of(await list(), GUESS)?.kind === 'described', JSON.stringify(of(await list(), GUESS)));
 }
 {
   fresh(); ai.words = { [NAMED]: 'Photo of a young man at Maple & Main Barbers' };
@@ -643,6 +693,34 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
   const one = photos.find((p) => p.kind === 'stock');
   await call(() => R.handlePhotoWordsSave(req({ items: [{ id: one.id, words: 'Four barber chairs facing a long mirror', was: one.words, by: 'person' }] }), there, owner, {}));
   ok('…until somebody describes them there', of(await call(() => R.handlePhotoWordsList(there, {})), one.id)?.kind === 'described');
+  // a photo whose section has words of its own is on no list here; there, the section may lose them
+  fresh(); Object.assign(row(OWNALT), { alt_text: STOCK_WORDS, ...stock });
+  const went = await quiet(() => R.withWordsKind(SITE, [{ id: OWNALT }, { id: MINE }, { id: hex(2, 98) }]));
+  ok('…and one its section describes takes its mark along too', !of(await list(), OWNALT) && went[0].words === 'stock' && !('words' in went[1]) && !('words' in went[2]), JSON.stringify(went));
+}
+{
+  // photos brought in from an old website: one it said nothing about was given its page's title for a description
+  const I = await import(`${P}/routes/site_import.ts`), HOST = 'old-bakery.example', was = globalThis.fetch;
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(64).fill(1)]);
+  const page = '<html><head><title>About us</title></head><body><main><h1>About us</h1><p>We bake every morning, and the shop opens at seven.</p><img src="/img/one.png"><h2>The team</h2><p>Five of us work here most days.</p><img src="/img/two.png" alt="Loaves on a rack"></main></body></html>';
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.hostname === HOST) return /\.png$/.test(u.pathname) ? new Response(PNG, { headers: { 'content-type': 'image/png' } }) : new Response(page, { headers: { 'content-type': 'text/html' } });
+    if (u.pathname.includes('/upload/sign/')) return reply({ url: '/object/upload/sign/x?token=t' });
+    if (u.pathname.startsWith('/storage/v1/object/upload')) return reply({});
+    return was(url, init);
+  };
+  fresh((w) => { w.presence_settings[0].page_seo = {}; Object.assign(w, { presence_redirects: [], presence_dev_customizations: [], presence_sales_templates: [], presence_sites: [{ ...site }] }); });
+  const had = new Set(db.tables.presence_media.map((m) => m.id));
+  const b = await call(() => I.handleImportBring(req({ from: HOST, urls: [`https://${HOST}/about-us`] }), site, owner, {})); globalThis.fetch = was;
+  const l = await list(), came = db.tables.presence_media.filter((m) => !had.has(m.id)), kinds = Object.fromEntries(came.map((m) => [m.alt_text, of(l, m.id)?.kind ?? null]));
+  ok('a photo an old website said nothing about has only its page’s title: it still needs a description', came.length === 2 && kinds['About us'] === 'place', `${JSON.stringify(b.json).slice(0, 200)} ${JSON.stringify(kinds)}`);
+  ok('…and one it described is described', [undefined, null, 'described'].includes(kinds['Loaves on a rack']) && !came.find((m) => m.alt_text === 'Loaves on a rack')?.metadata?.words_were, JSON.stringify(kinds));
+  // brought in before that was marked: the words are the title of a page here
+  const old = { collection: 'import', metadata: { source: 'old_site', from: `https://${HOST}/img/x.png`, page: `https://${HOST}/team` } };
+  fresh((w) => { Object.assign(w.presence_media.find((m) => m.id === NAMED), { alt_text: 'Team', ...old }); Object.assign(w.presence_media.find((m) => m.id === HOLDER), { alt_text: 'Loaves on a rack', ...old }); w.presence_media.find((m) => m.id === MINE).alt_text = 'Team'; });
+  const o = await list();
+  ok('…also when it came in before this', of(o, NAMED)?.kind === 'place' && of(o, HOLDER)?.kind === 'described' && of(o, MINE)?.kind === 'described', JSON.stringify([NAMED, HOLDER, MINE].map((id) => of(o, id)?.kind)));
 }
 
 {

@@ -20,7 +20,8 @@ const KINDS = ['described', 'empty', 'placeholder', 'file_name', 'guess', 'stock
 export type WordsKind = typeof KINDS[number];
 export interface PhotoRow { id: string; alt_text?: string | null; collection?: string | null; metadata?: Record<string, unknown> | null; created_at?: string | null }
 export interface LogLine { entity_id?: string | null; action?: string | null; summary?: string | null; provenance?: string | null; detail?: { fields?: unknown } | null; created_at?: string | null }
-export interface Known { row: PhotoRow; log: LogLine[] }
+/** `place`: its words are the title of a page here, and it came in from an old website. */
+export interface Known { row: PhotoRow; log: LogLine[]; place?: boolean }
 
 /** The editor began filling a first description in from the file's name on Nov 22 2026 (item 317);
  *  until then it asked for the words before it took the photo, so an older one is a person's. */
@@ -32,7 +33,7 @@ const named = (l: LogLine, field: string): boolean => Array.isArray(l.detail?.fi
 const when = (v: unknown): number => Date.parse(String(v || '')) || 0;
 const isStock = (r: PhotoRow): boolean => !!meta(r).stock_id || r.collection === 'stock';
 const sameAsTitle = (r: PhotoRow): boolean => { const t = plain(meta(r).title); return !!t && t.toLowerCase() === plain(r.alt_text).toLowerCase(); };
-/** A person looked at these very words and kept them (Save, on the screen). */
+/** A person stood by these very words: they wrote them, or checked them and pressed Save. */
 const kept = (r: PhotoRow): boolean => { const w = plain(r.alt_text); return !!w && plain(meta(r).alt_ok) === w; };
 /** The change log says someone wrote this photo's words. A file's name still standing as both its
  *  title and its words was never written, whatever an old "Updated file details" line says. */
@@ -63,7 +64,7 @@ export function kindOf(k: Known, source: (id: string) => Known | null = () => nu
   const were = KINDS.find((x) => x === m.words_were);
   if (were && needsWords(were)) return were;
   if (isStock(row)) return 'stock';
-  if (m.source === 'content_form' || m.copied_from === 'their questionnaire answers') return 'place';
+  if (k.place || m.source === 'content_form' || m.copied_from === 'their questionnaire answers') return 'place';
   if (sameAsTitle(row)) return 'file_name';
   if (!m.edited_from && when(row.created_at) >= GUESSED_SINCE && log.some((l) => l.action === 'create' && l.summary === 'Added a photo' && l.provenance === 'human' && named(l, 'alt_text'))) return 'guess';
   return 'described';

@@ -1342,7 +1342,7 @@ function renderDetail(){
   const altLooksLikeName=(()=>{
     const alt=String(a.alt_text||'').trim(),title=String((a.metadata&&a.metadata.title)||'').trim();
     if(!alt||a.kind!=='image')return false;
-    if(title&&alt.toLowerCase()===title.toLowerCase())return true;
+    if(title&&alt.toLowerCase()===title.toLowerCase())return String((a.metadata&&a.metadata.alt_ok)||'').trim()!==alt;   // alt_ok: a person wrote or kept these words
     return /^(img|dsc[nf]?|pxl|mvimg|dji|gopr|screenshot|screen shot|whatsapp image|photo|image|picture)[\s_.-]*\d[\w\s.:()-]*$/i.test(alt)||/^\d[\d_.\s-]{5,}$/.test(alt);
   })();
   const ver=d.versions&&d.versions.has_history?`<div class="vrow">Replaced a previous version.<button class="btn" onclick="rollback('${a.id}')">Undo replace</button></div>`:'';
