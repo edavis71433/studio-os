@@ -133,6 +133,7 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     await expect(page.locator('.aiscore')).toContainText('35');
     await expect(page.locator('.sub').first()).toContainText('your score beside two nearby businesses');
     await expect(page.locator('.foot')).toContainText('Prepared by Davis Digital Studio');
+    await expect(page.locator('.foot')).toContainText('Opening this page is counted');   // review 2 of Prospects, 12
     await expect(page.getByRole('button', { name: 'Print / save as PDF' })).toBeVisible();
   });
   test('sales item 354: a plain date and real plurals, in front of a prospect', async ({ page }) => {

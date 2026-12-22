@@ -38,7 +38,7 @@ import { studioBrandOf } from './studio_brand.ts';
 import { PAGE_WEIGHT_LIMIT_KB, TYPICAL_PAGE_KB } from '../lib/page_weight.ts';
 import { townOf } from '../lib/town.ts';
 import { businessKey, onSharedHost } from '../lib/prospect_keys.ts';
-import { packNotes } from '../lib/pitch_notes.ts';
+import { packNotes, ownAddress } from '../lib/pitch_notes.ts';
 import { parseUA } from '../lib/visits.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -155,7 +155,7 @@ async function pickRivals(site: SiteRow, p: any, town: string): Promise<Array<{ 
 /** What the PROSPECT may read about each piece: scores and names, never a reason. */
 function publicPieces(pieces: any) {
   const p = pieces && typeof pieces === 'object' ? pieces : {};
-  const you = p.you ? { name: clean(p.you.name, 200), domain: p.you.domain || null, summary: p.you.summary || null, no_site: p.you.why === 'no_site' } : null;
+  const you = p.you ? { name: clean(p.you.name, 200), domain: p.you.domain || null, summary: p.you.summary || null, no_site: p.you.why === 'no_site' && !ownAddress(p.you) } : null;
   const rivals = (Array.isArray(p.rivals) ? p.rivals : []).map((r: any) => ({ name: clean(r?.name, 120), summary: r?.summary || null })).filter((r: any) => r.name);
   const ai = p.ai && p.ai.summary ? { summary: p.ai.summary } : null;
   return { you, rivals, ai };
@@ -226,7 +226,7 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
 
   // ONE expensive thing per request, in a fixed order
   if (!pieces.you) {
-    if (!p.website || p.site_health === 'no_website') {   // one our look couldn't open is tried here, and is "not checked" if it won't open
+    if (!host(p.website) || onSharedHost(p.website)) {   // whatever the row's label was (review 2, 6); one our look couldn't open is tried here, and is "not checked" if it won't open
       pieces.you = { name: p.business_name, domain: host(p.website) || null, summary: null, why: 'no_site' };
     } else {
       const got = await reviewFor(String(p.website), String(p.industry || ''), town, 'pitch pack: the prospect');

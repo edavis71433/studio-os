@@ -38,7 +38,7 @@ const world = () => { db.reset({ presence_sites: [{ id: SITE, client_id: OWNER }
 // the quick look is faked per-URL: what each prospect's site looks like
 PX.quickDeps.fetchPage = async (url) => {
   if (url.includes('down.example')) return null;
-  if (url.includes('plain.example')) return { ok: true, status: 200, url: 'http://plain.example/', html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
+  if (url.includes('plain.example')) return url.startsWith('https:') ? null : { ok: true, status: 200, url: 'http://plain.example/', html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
   if (url.includes('moved.example')) return { ok: true, status: 200, url: 'https://moved.example/', html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
   if (url.includes('robotpage.example')) return { ok: true, status: 202, html: '<html><head><meta http-equiv="refresh" content="0"></head></html>' };
   if (url.includes('old-diner.example')) return { ok: true, status: 200, html: '<html><body>Welcome to our diner</body></html>' };
@@ -77,7 +77,7 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
     row(9, { website: 'https://old-diner.example', site_health: 'decent', score: 30 }),
   ];
   const before = structuredClone(db.tables.presence_prospects);
-  placesAnswer = { places: [place('Works Plumbing', 'https://works.example/home'), place('Robot Plumbing', 'https://robotpage.example/'), place('Down Plumbing', 'https://down.example'), place('Twin Plumbing', 'https://second-twin.example'), place('New Site Plumbing', 'https://new-site.example', '(818) 555-0105'), place('Same Name Plumbing', 'https://elsewhere.example', '(213) 555-0177'), place('Old Diner', 'https://old-diner.example/')] };
+  placesAnswer = { places: [place('Works Plumbing', 'https://works.example/?utm_source=google'), place('Robot Plumbing', 'https://robotpage.example/'), place('Down Plumbing', 'https://down.example'), place('Twin Plumbing', 'https://second-twin.example'), place('New Site Plumbing', 'https://new-site.example', '(818) 555-0105'), place('Same Name Plumbing', 'https://elsewhere.example', '(213) 555-0177'), place('Old Diner', 'https://old-diner.example/')] };
   const r = await search();
   ok('354: the saved row takes a fresh look: label, score, reason and the day', of(1).site_health === 'decent' && of(1).score === 30 && of(1).site_reason === '' && String(of(1).site_checked_at).slice(0, 10) === nowIso(), JSON.stringify(of(1)));
   ok('354: …for the worse too, with why', of(9).site_health === 'dated' && of(9).score === 65 && /phone/.test(of(9).site_reason), JSON.stringify(of(9)));
@@ -90,6 +90,15 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   ok('354: a removed row and another studio’s are left alone', JSON.stringify(of(6)) === JSON.stringify(before[5]) && JSON.stringify(of(7)) === JSON.stringify(before[6]));
   ok('354: the page is told which rows changed, in words', JSON.stringify((r.body.data.updated || []).map((x) => [x.id, x.health_word]).sort()) === JSON.stringify([[id(1), 'Website looks fine'], [id(5), 'Website looks fine'], [id(9), of(9) && r.body.data.finds.find((f) => f.business_name === 'Old Diner').health_word]]), JSON.stringify(r.body.data.updated));
   ok('354: the search itself still adds no business', db.tables.presence_prospects.length === before.length);
+  // review 2 of Prospects, 10: Toast, DoorDash and the like give every business a page at one address
+  db.tables.presence_prospects = [row(1, { business_name: 'Joe’s Diner', website: 'https://www.toasttab.com/local/order/joes-diner', site_health: 'decent', score: 30 }), row(2, { business_name: 'Old Name Diner', website: 'https://old-diner.example/', site_health: 'decent', score: 30 }), row(3, { business_name: 'Joe’s Grill', website: 'https://joesgrill.example/about', site_health: 'unreachable', score: 85, site_reason: null })];
+  const joe = JSON.stringify(of(1));
+  placesAnswer = { places: [place('Bob’s Diner', 'https://www.toasttab.com/local/order/bobs-old-diner.example'), place('New Name Diner', 'https://old-diner.example/?utm_source=google'), place('JOE’S GRILL', 'https://joesgrill.example/')] };
+  const toast = (await search()).body.data;
+  ok('review 2, 10: another business’s page on the same ordering site never changes this one’s look', JSON.stringify(of(1)) === joe, JSON.stringify(of(1)));
+  ok('…the same page is the same business, whatever Google calls it now', of(2).site_health === 'dated', JSON.stringify(of(2)));
+  ok('…and the same name at the same address is too, on another page', of(3).site_health === 'decent', JSON.stringify(of(3)));
+  ok('…Bob isn’t “already saved” because Joe is, and can be saved', toast.finds.find((f) => f.business_name === 'Bob’s Diner').already_saved === false && toast.finds.filter((f) => f.already_saved).length === 2 && (await res(await PX.handleProspects(req('POST', '/sales/prospects', { prospects: toast.finds }), site, owner, cors))).body.data.saved.map((p) => p.business_name).join() === 'Bob’s Diner', JSON.stringify(toast.finds));
   db.tables.presence_prospects = [row(1, { website: 'https://works.example', site_health: 'unreachable', score: 85 })];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, i = {}) => (i.method === 'PATCH' ? new Response('{}', { status: 500 }) : realFetch(u, i));
@@ -448,6 +457,12 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   ok('255: on To-dos (and Home) it opens that prospect, by name', list.length === 1 && list[0].href === `/prospects.html?prospect=${P}` && list[0].context === 'Old Diner' && list[0].for === 'prospect', JSON.stringify(list));
   r = await add({ title: 'Call back Old Diner', due_date: '2027-01-09', prospect_id: P });
   ok('255: a new day moves the same to-do (each change of date added another)', r.status === 200 && r.body.data.moved === true && open().length === 1 && open()[0].due_date === '2027-01-09', JSON.stringify(open()));
+  // review 2 of Prospects, 7: words somebody put on the to-do since are theirs
+  Object.assign(open()[0], { title: 'Call back Old Diner, ask for Kim, after 3', deal_id: null, assigned_to: uuid('f') });
+  const { due_date: _d, updated_at: _u, ...held } = structuredClone(open()[0]);
+  r = await add({ title: 'Call back Old Diner', due_date: '2027-01-09', prospect_id: P });
+  const { due_date: _d2, updated_at: _u2, ...now2 } = open()[0];
+  ok('review 2, 7: a new call-back day moves the day and nothing else', JSON.stringify(now2) === JSON.stringify(held) && r.body.data.title === held.title, JSON.stringify(open()[0]));
   const row = (await res(await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors))).body.data[0];
   ok('255: the prospect shows the day it is set for', row.call_back && row.call_back.due === '2027-01-09', JSON.stringify(row));
   open()[0].status = 'done';

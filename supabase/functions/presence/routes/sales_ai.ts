@@ -396,7 +396,7 @@ export async function firstEmailInMyWords(e: FirstEmail, jwt: string, site: Site
   try {
     const m = firstEmailMessages(e, st.writing);
     const asked = await askClaude(m.system, m.user, 700, 20_000);
-    const frame = asked.ok ? checkedFrame(asked.text, e) : '';
+    const frame = asked.ok ? checkedFrame(asked.text, e, st.writing) : '';
     await record(g.payer, 'draft', `prospect:${prospectId}`, null, asked.cents, !!frame, principal, g.hold);
     return { frame, why: frame ? '' : 'failed' };
   } finally { await release(g.hold); }
