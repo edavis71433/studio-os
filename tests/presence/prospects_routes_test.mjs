@@ -242,6 +242,15 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   seed({ website: null, site_health: 'no_website', site_reason: '' }, { pieces: { you: { why: 'no_site', summary: null }, rivals: [], ai: null } });
   r = await draft();
   ok('255: no website: said as it is, with the pack’s link', /couldn’t find a website for Old Diner/.test(r.d.body) && r.d.body.includes(TOKEN) && !/stood out/.test(r.d.body), r.d.body);
+  // a robot check today says nothing about the site: the row keeps what was known, the email claims none of it
+  const kept = () => { const x = db.tables.presence_prospects[0]; return [x.site_health, x.site_reason, x.score].join('|'); };
+  seed({ website: 'https://robotpage.example' });
+  r = await draft();
+  ok('255: a look that couldn’t tell keeps what was known (pressing Draft turned “Not made for phones” into “Not checked”)', kept() === 'dated|phone|65', kept());
+  ok('255: …and the email claims nothing that couldn’t be seen today', r.status === 200 && r.d.body.startsWith('Hi there,') && !/stood out|phones|secure|title|couldn’t find|load/.test(r.d.body), r.d.body);
+  seed({ website: 'https://robotpage.example', site_health: 'unreachable', site_reason: null, score: 85 });
+  r = await draft();
+  ok('255: a site kept as not loading that answers a robot check did answer: “Not checked” from now on', kept() === 'unknown||50' && !/load/.test(r.d.body), kept() + r.d.body);
   // the pack can't be read: not "no pack"
   seed({}, pieces(FINDS)); db.fail.add('presence_pitch_packs');
   ok('255: a pack that couldn’t be read is never “no pack yet”', (await draft()).status === 502);
@@ -283,6 +292,14 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   const old = db.tables.presence_prospects.find((p) => p.business_name === 'Old Diner'); old.site_reason = null;
   list = (await res(await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors))).body.data;
   ok('255: a row from before says it plainly, and is looked at again for next time', list[1].health_word === 'Website needs work' && old.site_reason === 'phone,no_title', JSON.stringify(old));
+  // ten that only ever answer a robot check, ahead of one that can be read: each gets one turn, then the next in line
+  db.tables.presence_prospects = [...Array(10)].map((_, i) => ({ ...old, id: crypto.randomUUID(), business_name: `Robot ${i}`, website: `https://robotpage.example/${i}`, site_reason: null, score: 65 })).concat({ ...old, id: crypto.randomUUID(), business_name: 'Last Diner', site_reason: null, score: 60 });
+  const visit = async () => { await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors); return db.tables.presence_prospects; };
+  let all = await visit();
+  ok('255: opening the list keeps what was known about a robot-checked site, and doesn’t ask it again', all.slice(0, 10).every((p) => p.site_health === 'dated' && p.score === 65 && p.site_reason === '') && all[10].site_reason === null, JSON.stringify(all.map((p) => [p.site_health, p.site_reason, p.score])));
+  all = await visit();
+  ok('255: …so the next visit reaches the ones behind them', all[10].site_reason === 'phone,no_title', JSON.stringify(all[10]));
+  db.tables.presence_prospects = [old];
   const csv = await (await PX.handleProspectsExport(site, owner, cors)).text();
   ok('255: the download has the words and no score', !/Score|\b65\b|\b95\b/.test(csv) && /Not made for phones/.test(csv), csv);
 }

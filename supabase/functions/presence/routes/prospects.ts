@@ -201,13 +201,17 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
 }
 
 function withWord(p: any) { return { ...p, health_word: healthWord(p.site_health, p.site_reason) }; }
-/** Sales item 255: a fresh quick look at one prospect's website, kept on its row. A look that couldn't
- *  tell keeps what was known. Before APPLY-0655 (no site_reason) the answer is used and not kept. */
+/** Sales item 255: a fresh quick look at one prospect's website, kept on its row. Answers the row as today's
+ *  look saw it. A look that couldn't tell (a robot check) keeps what was known on the row, but answers "unknown",
+ *  so an email claims nothing we couldn't see today; a row kept as not loading did answer, so it is "unknown" now.
+ *  Its reason is written as '' when there was none, so the list's ten a visit move on to the next ones.
+ *  Before APPLY-0655 (no site_reason) the answer is used and not kept. */
 async function lookAgain(siteId: string, p: any): Promise<any> {
-  const look = await quickSiteLook(p.website || '').catch(() => null);
-  if (!look) return p;
+  const look = await quickSiteLook(p.website || '').catch(() => ({ health: 'unknown', score: 50 } as { health: string; score: number; reason?: string }));
   const seen = { site_health: look.health, site_reason: look.reason || '', score: look.score };
-  await svc(`presence_prospects?id=eq.${p.id}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(seen) }).catch(() => null);
+  const keep: Record<string, unknown> = look.health !== 'unknown' ? seen
+    : { ...(p.site_health === 'unreachable' ? { site_health: 'unknown', score: look.score } : {}), ...(p.site_reason === null ? { site_reason: '' } : {}) };
+  if (Object.keys(keep).length) await svc(`presence_prospects?id=eq.${p.id}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(keep) }).catch(() => null);
   return { ...p, ...seen };
 }
 /** A read of prospects with why each website needs work, or as it was before APPLY-0655. */
