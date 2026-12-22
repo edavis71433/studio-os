@@ -7,7 +7,8 @@
 //   · a gentle reminder after 3 days and again after 7 while it is still open, for a
 //     to-do, an unanswered questionnaire, and a pending approval with no due date
 //     (runClientReminders, a step of the daily tick in routes/system.ts, signed as system);
-//   · a switch per client in Settings › their portal (portal settings, reminders_off).
+//   · a switch per client in Settings › their portal (portal settings, reminders_off), for these
+//     and for the reminders about an approval with a due date (builder item 1003).
 // A shared file gets the "shared a file" email it already had (routes/project_delivery.ts)
 // and no reminder: a file asks nothing of them.
 // The decision is pure (clientReminderDue) and the once-only gate is the row's own
@@ -172,9 +173,23 @@ export async function emailClientAsk(agencySiteId: string, projectId: string, ki
 async function studioName(siteId: string): Promise<string> {
   try { const b = await loadEmailBrand(siteId); return b.name === EMAIL_BRAND_DEFAULT.name ? '' : b.name; } catch { return ''; }
 }
+// ── What is asked before any reminder goes to a client. Every job that reminds one asks these two, this file's and the hourly
+// one about approvals with a due date (commerce/lifecycle.ts runApprovalReminders), which asked neither (builder item 1003).
+/** Of these projects, the ones whose client may be reminded (builder 709, review 05 #9): active, shown to them and still
+ *  there. One that is on hold, complete, archived or hidden gets no nag, and its email's button would open "That project
+ *  isn't here". null: that couldn't be read, so nothing goes this run (never a guess). */
+export async function remindableProjects(ids: Array<string | null | undefined>): Promise<Set<string> | null> {
+  const want = [...new Set(ids.map((x) => String(x || '')).filter(Boolean))], live = new Set<string>();
+  for (let i = 0; i < want.length; i += 100) {
+    const q = await svc(`presence_projects?id=in.(${want.slice(i, i + 100).join(',')})&status=eq.active&client_visible=is.true&deleted_at=is.null&select=id`).catch(() => null);
+    if (!q || !q.ok) return null;
+    for (const r of rows(q)) live.add(String(r.id));
+  }
+  return live;
+}
 /** The studio turned reminders off for this client (Settings › their portal). null: that couldn't be
  *  read. It counted as "on" (item 697), so a client whose reminders are off got one that day. */
-async function remindersOff(agencySiteId: string, projectId: string): Promise<boolean | null> {
+export async function remindersOff(agencySiteId: string, projectId: string): Promise<boolean | null> {
   try {
     const linkQ = await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&status=eq.active&select=customer_site_id&limit=1`);
     if (!linkQ.ok) return null;
@@ -254,16 +269,8 @@ export async function runClientReminders(limit = 50, nowIso = new Date().toISOSt
   // one email per project: what waits on that client, in the order it was asked
   const byProject = new Map<string, Due[]>();
   for (const d of due) { const k = `${d.row.site_id}|${d.row.project_id}`; const g = byProject.get(k) || []; g.push(d); byProject.set(k, g); }
-  // builder 709 (review 05 #9): each due project is read once; a project that is not active (on hold,
-  // complete, archived) or not shown to the client gets no nag, and its email's button would open
-  // "That project isn't here". A failed read sends nothing this run (never a guess).
-  const ids = [...new Set(due.map((d) => String(d.row.project_id || '')).filter(Boolean))];
-  const live = new Set<string>();
-  for (let i = 0; i < ids.length; i += 100) {
-    const q = await svc(`presence_projects?id=in.(${ids.slice(i, i + 100).join(',')})&status=eq.active&client_visible=is.true&deleted_at=is.null&select=id`).catch(() => null);
-    if (!q || !q.ok) return out;
-    for (const r of rows(q)) live.add(String(r.id));
-  }
+  const live = await remindableProjects(due.map((d) => d.row.project_id));
+  if (!live) { out.failures++; return out; }   // builder item 1003: said, so the 15-minute job tries again today
   const zones = new Map<string, string>();
   for (const group of byProject.values()) {
     if (out.reminded >= limit) break;

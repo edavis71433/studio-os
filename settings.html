@@ -2592,10 +2592,10 @@ function paintPortalParts() {
   }).join('');
   $('portalPartsRows').querySelectorAll('[data-pp]').forEach((b) => b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') === 'true') return; const k = b.getAttribute('data-pp'); savePortalPart(k, b.getAttribute('aria-checked') !== 'true'); }));
   $('portalResetRow').hidden = !(c && Object.keys(c.choices || {}).length) || locked;
-  // builder item 336: whether this client gets the gentle reminders about to-dos and questionnaires
+  // builder item 336: whether this client gets the gentle reminders about to-dos, questionnaires and approvals (1003: dated ones too)
   if (c) {
     const on = c.reminders !== false, busy = PORTAL_BUSY.has('reminders');
-    $('portalPartsRows').insertAdjacentHTML('beforeend', `<div class="swrow" data-portal-part="reminders"><button type="button" class="sw" role="switch" id="sw-pp-reminders" aria-checked="${on ? 'true' : 'false'}" aria-labelledby="sw-pp-reminders-l"${locked || busy ? ' aria-disabled="true"' : ''}></button><div class="t"><b id="sw-pp-reminders-l">Reminders${PORTAL_SAVED === 'reminders' ? '<span class="nsaved" role="status">Saved</span>' : ''}</b><div class="how">One email when you put a to-do or a questionnaire to ${esc(who)}, then a gentle reminder after 3 and 7 days while it waits. Off, they get nothing about it by email.</div></div></div>`);
+    $('portalPartsRows').insertAdjacentHTML('beforeend', `<div class="swrow" data-portal-part="reminders"><button type="button" class="sw" role="switch" id="sw-pp-reminders" aria-checked="${on ? 'true' : 'false'}" aria-labelledby="sw-pp-reminders-l"${locked || busy ? ' aria-disabled="true"' : ''}></button><div class="t"><b id="sw-pp-reminders-l">Reminders${PORTAL_SAVED === 'reminders' ? '<span class="nsaved" role="status">Saved</span>' : ''}</b><div class="how">One email when you put a to-do or a questionnaire to ${esc(who)}, then a gentle reminder after 3 and 7 days while it waits. Approvals get reminders too: after 3 and 7 days, or with a due date the day before and 1, 3 and 7 days late. Off, none of these go. The email that first asks for an OK always does.</div></div></div>`);
     $('sw-pp-reminders').addEventListener('click', async (e) => {
       const b = e.currentTarget; if (b.getAttribute('aria-disabled') === 'true') return;
       const want = b.getAttribute('aria-checked') !== 'true';
