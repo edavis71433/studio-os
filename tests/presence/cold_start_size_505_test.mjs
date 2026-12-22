@@ -69,7 +69,7 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 LOADED_WHEN_NEEDED.push('agency/do_next.ts', 'lib/do_next.ts');
 // Dec 22, builder item 761: the seven engines of the studio's bulk actions loaded with every studio page, though none needs one.
 // They load when their action is asked for (bulk_engines_761_test.mjs takes each away in turn): the everyday routes are 4.96 MB
-// in 354 files, 5.28 in 381 before. The figure stays 5.33 MB, for the branches waiting to merge.
+// in 356 files, 5.28 in 381 before. The figure stays 5.33 MB, for the branches waiting to merge.
 LOADED_WHEN_NEEDED.push(...['evidence', 'judgment', 'recommendation', 'moments', 'coach', 'reviewer', 'guardian'].map((e) => `${e}/engine.ts`));
 
 const FN = new URL('../../supabase/functions/', import.meta.url);
@@ -164,6 +164,7 @@ call('the 15-minute job, with only what runs every time and nothing to do', due(
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));
+ok('the job with nothing to do doesn\'t load all a deal\'s activity for its four kinds (crm/deal_kinds.ts)', exists(presence('crm/deal_activity.ts').href) && !due(['tick']).has(presence('crm/deal_activity.ts').href));
 
 // ── Builder item 761: a list one file keeps and another fills as it loads ────────────────
 // industry/compose.ts puts the kinds of business on industry/registry.ts's list as it loads. While every file loaded at
