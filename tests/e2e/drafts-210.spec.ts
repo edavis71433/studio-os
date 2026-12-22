@@ -298,6 +298,22 @@ test.describe('sales item 210: Drafts for your OK', () => {
     expect(posts).toHaveLength(3);
   });
 
+  // The host in front of the app can answer for it: one that gave up waiting (504), one that ran out of room (Supabase's
+  // 546, whose own words are for whoever looks after the server). The app's own refusals always carry their code
+  test('an answer that isn’t the app’s own is no answer: it may have gone, so it never says it didn’t', async ({ page }) => {
+    const { card, posts } = await open(page, { sends: [{ status: 504, body: {} }, { status: 546, body: { code: 'WORKER_LIMIT', message: 'Function failed due to not having enough compute resources' } }, FX.sent.invoice] });
+    const c = card('Ana Ruiz');
+    for (const n of [1, 2]) {
+      await btn(c, 'Send').click();
+      await expect.poll(() => posts.length).toBe(n);
+      await expect.soft(c.getByRole('alert')).toHaveText('We didn’t hear back, so we can’t tell if it went. Press Send again: if it did go, it won’t go twice.');
+      await expect(btn(c, 'Send')).toBeEnabled();
+    }
+    await btn(c, 'Send').click();
+    await expect(c).toContainText('Sent to ana@juniper.example.');
+    expect(posts).toHaveLength(3);
+  });
+
   test('a list that couldn’t be read never says there is nothing; a part that couldn’t is named; Try again reads it again', async ({ page }) => {
     const { dlg } = await open(page, { lists: [FX.list_failed, { status: 0, body: {}, drop: true }, FX.some_failed, FX.list] });
     await expect(dlg.getByRole('alert')).toContainText('Your drafts couldn’t be read just now. That doesn’t mean there are none.');

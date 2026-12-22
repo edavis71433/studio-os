@@ -591,7 +591,8 @@ async function keepOnDeal(siteId: string, dealId: string, principal: Principal, 
 }
 const went = (to: string, saved: boolean, cors: Record<string, string>) => json({ data: { sent: true, saved, to }, message: saved ? 'Sent, and it’s on their record.' : `It went to ${to}, but we couldn’t keep a copy on their record.` }, 200, cors);
 
-/** An enquiry's follow-up goes as a reply from the Inbox does: from the same route, kept on the enquiry, marked Replied. */
+/** An enquiry's follow-up goes as a reply from the Inbox does: from the same route, kept on the enquiry, marked Replied. Only this one
+ *  can be unsubscribed from, like the automatic follow-ups. */
 async function sendEnquiry(c: Ctx, f: Case, body: string, jwt: string, principal: Principal, cors: Record<string, string>): Promise<Response> {
   // its own, and the two the automatic follow-ups ask: one that may have gone leaves the enquiry waiting, so nothing on it would stop them
   const marks = marker(c, 'lead_followup');
@@ -599,7 +600,7 @@ async function sendEnquiry(c: Ctx, f: Case, body: string, jwt: string, principal
   if (took !== 'created') return await unheld(took, marks.giveBack, cors);
   const { handleFormReply } = await import('./commercial.ts');
   const result: SendResult = {};
-  const r = await handleFormReply(new Request('https://studio.os/forms/reply', { method: 'POST', body: JSON.stringify({ body }) }), jwt, c.site, principal, f.id, cors, result).catch(() => null);
+  const r = await handleFormReply(new Request('https://studio.os/forms/reply', { method: 'POST', body: JSON.stringify({ body }) }), jwt, c.site, principal, f.id, cors, result, true).catch(() => null);
   const kept = r && r.ok ? ((await r.json().catch(() => null)) as { data?: { saved?: boolean } } | null)?.data?.saved !== false : false;
   // the sender's own answer counts too. Nothing in handleFormReply can fail once its email has gone, and if that ever changes, it still went
   if ((r && r.ok) || result.state === 'sent' || result.state === 'queued') { await marks.sure(); return went(f.draft!.to.email, kept, cors); }

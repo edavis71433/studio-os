@@ -484,6 +484,17 @@ const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222
   for (let i = 0; i < 3; i++) { await quiet(() => LC.runSalesDocReminders(20)); await settle(); }
   const tries = world.mail.filter((m) => /^Still there for you/.test(String(m.subject))).length;
   ok('review M3: a reminder whose send got no answer isn’t tried again (it may have reached them)', tries === 1 && notices().some((n) => n.period === `remind:${DOC}`) && !notices().some((n) => /^retry:/.test(n.period)), `tried ${tries}`);
+  // sales item 210: nor is one that a gateway in front of the mail service answered for: the service had it, and was slow to say so
+  const doc = { ...db.tables.presence_proposals.find((x) => x.id === DOC) }, wrong = [];
+  for (const status of [502, 504, 520, 522, 524]) {
+    seed({ proposals: [{ ...doc }] });
+    world.mailAnswer = (b) => (/^Still there for you/.test(String(b.subject)) ? status : null);
+    for (let i = 0; i < 3; i++) await quiet(() => LC.runSalesDocReminders(20));
+    await settle();
+    const got = world.mail.filter((m) => /^Still there for you/.test(String(m.subject))).length;
+    if (got !== 1 || !notices().some((n) => n.period === `remind:${DOC}`) || notices().some((n) => /^retry:|^remindfail:/.test(n.period))) wrong.push(`${status}: ${got} emails`);
+  }
+  ok('210: …nor is one that a gateway answered for: 502, 504, 520, 522 or 524 (it was tried three times, and each may have reached them)', wrong.length === 0, wrong.join(', '));
 }
 {
   // M4: a failed "already answered" read drops questionnaires this run

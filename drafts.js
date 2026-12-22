@@ -285,7 +285,8 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
       going--;
       const settled = r.ok || code === 'stopped' || code === 'already_sent' || code === 'may_have_gone';
       if (settled) { changed = true; keep(c.d, c.d.body); }
-      const text = r.ok ? (b.data && b.data.saved ? `Sent to ${b.data.to}. It’s on their record.` : said(r, 'Sent.')) : r.status === 0 ? 'We didn’t hear back, so we can’t tell if it went. Press Send again: if it did go, it won’t go twice.' : said(r, 'That didn’t go out. Try again in a moment.');
+      // no answer, or one with no code of ours: that is the host in front of the app, and it can't say whether it went
+      const text = r.ok ? (b.data && b.data.saved ? `Sent to ${b.data.to}. It’s on their record.` : said(r, 'Sent.')) : r.status === 0 || !code ? 'We didn’t hear back, so we can’t tell if it went. Press Send again: if it did go, it won’t go twice.' : said(r, 'That didn’t go out. Try again in a moment.');
       if (closed) { o.toast(`${c.who}: ${text}`, !r.ok); if (settled) o.done(true); return; }   // they closed the list while it went
       busy(c, false, 'Sending…');
       if (settled) over(c, r.ok ? 'good' : code === 'may_have_gone' ? 'warn' : '', text);

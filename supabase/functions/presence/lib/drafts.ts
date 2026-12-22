@@ -326,6 +326,13 @@ export function lastWord(e: EnquiryFacts): { at: number; ours: boolean } | null 
   const wrote = msOf(e.created_at);
   return wrote === null || String(e.status || '') === 'replied' ? null : { at: wrote, ours: false };
 }
+/** " Your note of November 18: “Called back, she wants a quote in March”", when the studio kept one on it (commercial.ts leadNote) since
+ *  the last word: it may be the reason not to press. For the card alone, never the message. Pure. */
+function notedSince(e: EnquiryFacts, since: number, today: string, day: Day): string {
+  const n = e.fields && typeof e.fields === 'object' ? (e.fields as Record<string, any>).__studio_note : null;
+  const at = msOf(n?.at), said = [...text(n?.body, 1000)];
+  return !said.length || at === null || at <= since ? '' : ` Your note of ${dayWords(dayOf(iso(at), day.tz), today)}: “${said.length > 140 ? said.slice(0, 139).join('').trimEnd() + '…' : said.join('')}”`;
+}
 /** How long after the last word it is quiet: `first` is the day the studio chose for its first follow-up (follow_ups.ts). */
 const quietAfter = (w: { ours: boolean }, first: number): number => (w.ours ? Math.max(QUIET_AFTER_REPLY_DAYS, first) : first);
 export function enquiryState(e: EnquiryFacts, day: Day, first: number = FOLLOWUP_DEFAULT_DAYS[0]): Stop | null {
@@ -376,7 +383,7 @@ export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, busin
   const key = `draft:enquiry:${e.id}:${Math.floor(w.at / 1000)}`;
   return { ...base, key, draft: {
     key, kind: 'enquiry', id: String(e.id), to: { name: p.name, email: p.email },
-    why: w.ours ? `You replied ${lastDay}. Nothing back in your Inbox since.` : `They wrote ${lastDay}. There’s no reply on record.`,
+    why: (w.ours ? `You replied ${lastDay}. Nothing back in your Inbox since.` : `They wrote ${lastDay}. There’s no reply on record.`) + notedSince(e, w.at, today, day),
     subject: `Re: ${about}`,
     body: signed([hello(p.name), `${opening} If you’d still like a hand, just reply to this email and we’ll pick it up from there.`,
       'If now isn’t the right time, that’s fine too.'], business),

@@ -54,6 +54,7 @@ globalThis.fetch = async (url, init = {}) => {
     const m = JSON.parse(String(init.body || '{}'));
     mail.out.push({ to: m.to, subject: m.subject, html: String(m.html || ''), text: String(m.text || ''), headers: m.headers || {}, from: String(m.from || ''), reply_to: String(m.reply_to || '') });
     if (mail.mode === 'no_answer') throw new TypeError('connection reset');   // it may have gone: nobody can say
+    if (mail.mode > 0) return new Response(`<html><h1>${mail.mode}</h1></html>`, { status: mail.mode, headers: { 'content-type': 'text/html' } });   // nor when a gateway in front of it gave up waiting
     return jres(200, { id: `em_${mail.out.length}` });
   }
   if (u.hostname === 'api.stripe.com') return jres(500, { error: { message: 'no Stripe in this suite' } });
@@ -450,6 +451,18 @@ for (const kind of ['invoice', 'proposal', 'enquiry']) {
   mail.mode = 'ok';
   const more = await press(kind);
   ok(`B19 ${kind}: one that got no answer may have gone, so it says so and is never offered again`, m.status === 502 && /may have gone/.test(m.message || '') && more.status === -1 && mail.out.length === 1, JSON.stringify([m.status, m.message, more.status, mail.out.length]));
+  // the email service has it, and a gateway in front of it gave up waiting for the service to say so
+  const wrong = [];
+  for (const status of [502, 504, 520, 522, 524]) {
+    start();
+    const g = of(await list(), kind);
+    mail.mode = status;
+    const t = await send(g?.key, g?.body);
+    mail.mode = 'ok';
+    const twice = await press(kind);
+    if (t.status !== 502 || !/may have gone/.test(t.message || '') || twice.status !== -1 || mail.out.length !== 1) wrong.push(`${status}: “${t.message}” then ${twice.status}, ${mail.out.length} emails`);
+  }
+  ok(`B19a ${kind}: …and so may one that a gateway answered for (502, 504, 520, 522 or 524), so nobody gets it twice`, wrong.length === 0, wrong.join(' | '));
 }
 // two windows, one press each, and the email service refuses: neither may be told that it went
 for (const kind of ['invoice', 'proposal', 'enquiry']) {
@@ -1046,6 +1059,24 @@ if (!EVENING) {
 }
 start({ presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { status: 'replied', created_at: day(-12), fields: { __studio_replies: [{ body: 'Yes we do.', at: day(-7) }] } })] });
 ok('E13 an enquiry the studio answered a week ago: it says you wrote back, on that day', /On November 13 we wrote back to you about your message/.test(of(await list(), 'enquiry')?.body || ''));
+// the studio's own note on an enquiry (the Inbox: “Your note, never sent to them”) may be the reason not to press: “called back, she wants a quote in March”
+const noted = (body, at, fields = {}, row = {}) => ({ presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { fields: { __studio_note: { body, at }, ...fields }, ...row })] });
+const answered = [{ __studio_replies: [{ body: 'Yes we do.', at: day(-7) }] }, { status: 'replied', created_at: day(-12) }];
+start(noted('Called back.\nShe wants a quote in March', '2026-11-19T06:30:00Z'));   // 10:30 in the evening of the 18th, in Burbank
+{
+  const d = of(await list(), 'enquiry');
+  ok('E13a a note the studio wrote since they did is on the card, with its day', d?.why === 'They wrote November 14. There’s no reply on record. Your note of November 18: “Called back. She wants a quote in March”', d?.why);
+  const s = await send(d?.key, d?.body), m = mail.out[0];
+  ok('E13b …and nowhere in the message, nor in the email that goes', s.status === 200 && mail.out.length === 1 && !/March|Called back/.test([d.subject, d.body, d.quote, m.subject, m.html, m.text].join(' ')), JSON.stringify([s.status, mail.out.length, d?.body]));
+}
+start(noted('Called back', day(-2), ...answered));
+{ const d = of(await list(), 'enquiry'); ok('E13c …and so is one written since the studio’s own reply', d?.why === 'You replied November 13. Nothing back in your Inbox since. Your note of November 18: “Called back”', d?.why); }
+for (const [what, more] of [['from before the studio’s own reply', noted('Called back', day(-9), ...answered)], ['with no day on it', noted('Called back', '')], ['with nothing in it', noted(' \n ', day(-2))]]) {
+  start(more); const d = of(await list(), 'enquiry');
+  ok(`E13d a note ${what} isn’t`, !!d && !/Your note/.test(d.why), d?.why);
+}
+start(noted('a'.repeat(300), day(-2)));
+{ const d = of(await list(), 'enquiry'); ok('E13e a long note is cut, and says so', / Your note of November 18: “a{139}…”$/.test(d?.why || ''), d?.why); }
 // someone here wrote to them by hand, or called: the card says so, so a follow-up doesn't land on top of it unnoticed
 start({ presence_deal_events: [logged(DA, 'email', day(-1)), logged(DA, 'call', day(-9)), logged(DB, 'meeting', day(-3)), logged(DB, 'note', day(-1))] });
 {
@@ -1217,9 +1248,27 @@ start();
   const e = rowIn('presence_form_submissions', EL);
   ok('F3 the enquiry keeps the reply and is marked Replied', e.status === 'replied' && e.fields.__studio_replies?.length === 1 && /check in/.test(e.fields.__studio_replies[0].body));
   ok('F4 the marks left behind hold no name, address or words', db.tables.presence_plan_notices.filter((n) => n.created_at >= NOW || /:now:|expiry:|:hand/.test(n.period)).every((n) => !/Ana|Ben|Lena|juniper|cole|ortiz/i.test(n.headline + n.body)));
-  ok('F5 the proposal’s email can be unsubscribed from, like its automatic one; the other two can’t', /unsubscribe/i.test(mail.out.find((m) => m.to.startsWith('ben'))?.html || '') && !/unsubscribe/i.test(mail.out.find((m) => m.to.startsWith('ana'))?.html || 'unsubscribe'));
+  const to = (who) => mail.out.find((m) => m.to.startsWith(who)) || { html: '', text: '', headers: {} }, all = (m) => m.html + m.text + JSON.stringify(m.headers);
+  for (const [what, m] of [['proposal', to('ben')], ['enquiry', to('lena')]]) {
+    ok(`F5 the ${what}’s email can be unsubscribed from, like its automatic one: a link in it, and the header mail apps read`, /href="[^"]*unsubscribe[^"]*"/i.test(m.html) && /Unsubscribe: https:/.test(m.text) && /^<https:/.test(m.headers['List-Unsubscribe'] || '') && m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click', JSON.stringify([m.headers, m.text.slice(-200)]));
+    ok(`F5a …and the ${what}’s has the studio’s postal address at its foot`, [m.html, m.text].every((t) => t.includes('1 Pine St, Burbank, CA 91502')), m.text.slice(-200));
+  }
+  ok('F5b the invoice’s can’t, like its automatic one: an unsubscribe never stops a bill', !!to('ana').html && !/unsubscribe/i.test(all(to('ana'))));
   ok('F6 the proposal’s button opens that proposal', /href="https:\/\/app\.example\/sign\.html\?t=/.test(mail.out.find((m) => m.to.startsWith('ben'))?.html || ''));
   ok('F7 the enquiry’s email shows what they wrote', /online booking too/.test(mail.out.find((m) => m.to.startsWith('lena'))?.html || ''));
+}
+// they unsubscribe in the moment between the press and the email: only the send itself is left to stop it
+start();
+{
+  const d = of(await list(), 'enquiry');
+  gate.before = (m, t) => { if (m === 'POST' && t === 'presence_plan_notices' && !db.tables.suppressed_emails.length) db.tables.suppressed_emails.push({ email: 'lena@ortiz.example', reason: 'opt_out', scope: STUDIO, created_at: NOW }); };
+  const s = await send(d?.key, d?.body); gate.before = null;
+  ok('F5c an enquiry’s follow-up stops at the send when they unsubscribed a moment ago, and says so', s.status === 409 && /can’t be emailed\. Nothing was sent/.test(s.message || '') && mail.out.length === 0 && rowIn('presence_form_submissions', EL).status === 'read', JSON.stringify([s.status, s.message, mail.out.length]));
+}
+start();
+{
+  const r = await quiet(() => COM.handleFormReply(new Request(`https://x.test/forms/inbox/${EL}/reply`, { method: 'POST', body: JSON.stringify({ body: 'Yes, we do. When can we talk?' }) }), 'jwt-owner', studio, owner, EL, {}));
+  ok('F5d the answer somebody types in the Inbox is as it was: it always arrives, so it offers no unsubscribe', r.status === 200 && mail.out.length === 1 && !/unsubscribe/i.test(mail.out[0].html + mail.out[0].text + JSON.stringify(mail.out[0].headers)), JSON.stringify([r.status, mail.out.length]));
 }
 start();
 {
