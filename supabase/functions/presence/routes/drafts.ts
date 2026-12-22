@@ -387,7 +387,7 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     const let_go = (left > at && !live.some((p) => ms(p.created_at) > left)) || (!live.length && theirs.some((p) => !book.contacts.has(String(p.merged_into || '')) && ms(p.deleted_at) > at));
     // a deal lost before they wrote is over. One closed since is the studio's answer
     const counts = (d: Row) => dealOutcome(d) !== 'lost' || ms(closes.closedAt[String(d.id)] || d.updated_at) > at;
-    const touched = Math.max(0, ...book.logs.filter((t) => them.has(String(t.contact_id))).map((t) => ms(t.occurred_at)), ...onDeals.filter((t) => deals.some((d) => String(d.id) === t.deal)).map((t) => ms(t.at)),
+    const touched = Math.max(0, ...book.logs.filter((t) => them.has(String(t.contact_id))).map((t) => ms(t.occurred_at)), ...onDeals.filter((t) => !t.unsure && deals.some((d) => String(d.id) === t.deal)).map((t) => ms(t.at)),
       ...said.filter((l) => hers(l.to) && !hers(l.by)).map((l) => l.at), ...others.map((r) => lastWord(r as never)).map((w) => (w?.ours ? w.at : 0)));
     const hand = marks.find((m) => m.period === `enqfollow:${id}:hand`);
     const f = enquiryCase(e as never, {
