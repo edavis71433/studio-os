@@ -100,6 +100,27 @@ export async function misfits(page: Page, within = 'body'): Promise<string[]> {
   }, within);
 }
 
+/** Opens the phone's Menu and shuts it again, and says what is wrong in it: a place narrower than its column, or a word
+ *  broken in two. The Menu is the same everywhere, but a page's own rule for a name the frame uses too can reach it. */
+export const barMenu = (page: Page): Promise<string[]> => page.evaluate(() => {
+  const press = document.getElementById('dds-mbar-menu'), out: string[] = [];
+  if (!press || !press.getClientRects().length) return out;
+  press.click();
+  for (const place of Array.from(document.querySelectorAll('#dds-drawer .tgrid > a'))) {
+    const column = parseFloat(getComputedStyle(place.parentElement!).gridTemplateColumns), wide = place.getBoundingClientRect().width;
+    if (Math.abs(wide - column) > 1) out.push(`“${place.textContent}” is ${Math.round(wide)} wide in a column of ${Math.round(column)}`);
+    const words = place.querySelector('.dl')!.firstChild!, one = document.createRange();
+    for (const w of (words.nodeValue || '').matchAll(/\S+/g)) {
+      one.setStart(words, w.index!); one.setEnd(words, w.index! + w[0].length);
+      const lines = new Set(Array.from(one.getClientRects()).map((r) => Math.round(r.top))).size;
+      if (lines > 1) out.push(`“${w[0]}” stands on ${lines} lines`);
+    }
+  }
+  press.click();
+  window.scrollTo(0, 0);
+  return out;
+});
+
 const MENUS = '[aria-haspopup="true"], [aria-haspopup="menu"], [aria-haspopup="listbox"], [popovertarget]';
 /** Presses the page's nth button that opens a menu, one of each kind, and says what it is called; null when there are
  *  no more at this width. The shared bars' own are phone-top-bar-980's. */

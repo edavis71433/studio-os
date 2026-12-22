@@ -3,7 +3,7 @@ import { installApp, settled } from './helpers/app';
 import { APP_PAGES } from './helpers/app-pages';
 import { pinClock, WALK_NOW } from './helpers/clock';
 import { previewHtml } from './helpers/editor';
-import { closeMenus, drawn, longNames, misfits, pressMenu } from './helpers/fit-walk';
+import { barMenu, closeMenus, drawn, longNames, misfits, pressMenu } from './helpers/fit-walk';
 import { DOORS, EVERY, INSIDE, INSIDE_PAGES, OPENED, OWNER, OWNER_PAGES, PAGE_DATA, PORTAL_API, PORTAL_VIEWS, STUDIO } from './phone-walk-980.fixtures';
 
 // ── Builder item 980, the walk (Dec 22 2026): every page fits every phone ──
@@ -41,6 +41,7 @@ async function walk(page: Page): Promise<string[]> {
     await drawn(page);
     await look('body');
     if (!opens) continue;
+    for (const f of await barMenu(page)) wrong.push(`the phone’s Menu, ${width} wide: ${f}`);
     for (let n = 0; n < 12; n++) {
       const name = await pressMenu(page, n);
       if (name === null) break;
