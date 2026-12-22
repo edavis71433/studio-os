@@ -271,12 +271,14 @@
 
     /* saving: one PATCH at a time, the latest words win */
     let saving = false, again = null, failed = false, liveDirty = false, closed = false;
+    let waits = !!(host.waits && host.waits(p));   // builder item 921: published, but not on the site until the next publish
     const label = () => {
       const dot = (cls) => `<span class="bs-dot${cls ? " " + cls : ""}"></span>`;
       const tail = failed ? "Not saved, try again" : saving || again ? "Saving…" : "Saved";
       if (p.status === "scheduled" && p.published_at) state.innerHTML = dot("sched") + escH(`Scheduled · ${whenWords(p.published_at, tz)}`);
       // builder item 458: a post published before the site's first publish isn't on anything yet
       else if (p.status === "published" && !host.siteLive) state.innerHTML = dot("sched") + escH(`Goes out with your first publish · ${tail}`);
+      else if (p.status === "published" && waits) state.innerHTML = dot("sched") + escH(`Goes out with your next publish · ${tail}`);
       else if (p.status === "published") state.innerHTML = dot(liveDirty ? "warn" : "") + escH(liveDirty ? `Live · ${tail === "Saved" ? "Edits not on your site yet" : tail}` : "Live");
       else state.innerHTML = dot(failed ? "warn" : "") + escH(`Draft · ${tail}`);
     };
@@ -442,7 +444,10 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
     function openMenu() {
       const items = [];
       const when = chosenTime();
-      if (p.status === "published") {
+      if (p.status === "published" && host.siteLive && waits) {
+        items.push(["now", "Publish now", "It goes on your site in about a minute. Nothing else in your draft goes with it.", true]);
+        items.push(["draft", "Make it a draft", "It stays off your site until you publish it again.", false]);
+      } else if (p.status === "published") {
         items.push(["update", "Publish my edits", "Your site gets this post as it is now, in about a minute. Nothing else in your draft goes with it.", true]);
         items.push(["unpublish", "Take it off your site", "It goes back to your drafts. You can publish it again any time.", false]);
       } else if (p.status === "scheduled") {
@@ -456,7 +461,7 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
         items.push(["now", "Publish now", "It goes on your site in about a minute. Nothing else in your draft goes with it.", true]);
         items.push(["pick", "Pick a day and time", "We put it on your site then, even if nobody is signed in.", false]);
       }
-      menu.innerHTML = `<div class="bs-mlbl">${p.status === "published" ? (host.siteLive ? "This post is live" : "Waiting for your site’s first publish") : "Publish"}</div>` + items.map(([k, t, s, lead, off]) => `<button type="button" role="menuitem" data-m="${k}"${lead ? ' class="lead"' : ""}${off ? " disabled" : ""}><strong>${escH(t)}</strong><span>${escH(s)}</span></button>`).join("")
+      menu.innerHTML = `<div class="bs-mlbl">${p.status === "published" ? (!host.siteLive ? "Waiting for your site’s first publish" : waits ? "Not on your site yet" : "This post is live") : "Publish"}</div>` + items.map(([k, t, s, lead, off]) => `<button type="button" role="menuitem" data-m="${k}"${lead ? ' class="lead"' : ""}${off ? " disabled" : ""}><strong>${escH(t)}</strong><span>${escH(s)}</span></button>`).join("")
         + (host.siteLive ? "" : `<div class="bs-mnote">Your site isn’t live yet, so the post waits and goes out with your first publish.</div>`);
       const r = pub.getBoundingClientRect();
       menu.style.top = Math.min(window.innerHeight - 40, r.bottom + 8) + "px";
@@ -477,14 +482,20 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
       if (k === "pick") { pickTime = true; toggleCard(true); paintCard(); setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "resched") { pickTime = true; toggleCard(true); const when = chosenTime(); if (when && when !== p.published_at) await schedule(when); else setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "sched") { const when = chosenTime(); if (when) await schedule(when); return; }
-      if (k === "cancel") { await settle(); try { const r = await host.api("PATCH", `/posts/${p.id}`, { status: "draft" }); Object.assign(p, r.data); pickTime = false; host.onSaved(p); paintCard(); paintByline(); label(); host.toast("Not scheduled any more. It’s a draft again."); } catch (err) { host.toast(host.nice(err), true); } return; }
+      if (k === "cancel" || k === "draft") { await settle(); try { const r = await host.api("PATCH", `/posts/${p.id}`, { status: "draft" }); Object.assign(p, r.data); pickTime = false; host.onSaved(p); paintCard(); paintByline(); label(); host.toast(k === "draft" ? "It’s a draft again." : "Not scheduled any more. It’s a draft again."); } catch (err) { host.toast(host.nice(err), true); } return; }
       if (k === "unpublish") { await settle(); try { const r = await host.api("POST", `/posts/${p.id}/unpublish`); p.status = "draft"; liveDirty = false; host.onSaved(p); paintCard(); paintByline(); label(); host.toast((r.data && r.data.message) || "It’s a draft again."); } catch (err) { host.toast(host.nice(err), true); } return; }
       if (k === "now" || k === "update") await publishNow(k === "update");
     });
+    /* builder item 921: the address made from the title may be another post's, a removed one's too: the next free one is taken.
+       One typed by hand is the writer's choice, so there the answer's own sentence is shown */
+    async function patch(body) {
+      try { return await host.api("PATCH", `/posts/${p.id}`, body); }
+      catch (err) { const free = body.slug && !p._slugTouched && err && err.body && err.body.free; if (!free) throw err; return host.api("PATCH", `/posts/${p.id}`, { ...body, slug: free }); }
+    }
     async function schedule(when) {
       await settle();
       try {
-        const r = await host.api("PATCH", `/posts/${p.id}`, { status: "scheduled", published_at: when, ...(p._slugDraft && !p.published_at && !p._slugTouched ? { slug: p._slugDraft } : {}) });
+        const r = await patch({ status: "scheduled", published_at: when, ...(p._slugDraft && !p.published_at && !p._slugTouched ? { slug: p._slugDraft } : {}) });
         Object.assign(p, r.data); host.onSaved(p); paintCard(); paintByline(); label();
         done("Scheduled", `“${p.title}” goes on your site ${whenWords(p.published_at, tz)}. Once it’s live, Email it to your list appears on its card.`, null);
       } catch (err) { host.toast(host.nice(err), true); }
@@ -494,10 +505,11 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
       if (!p.title || p.title === "Untitled post" || !htmlToMd(body).trim()) { host.toast("Give it a title and write something first.", true); return; }
       pub.disabled = true; const was = pub.innerHTML; pub.innerHTML = "<span>Publishing…</span>";
       try {
-        if (!p.published_at && p._slugDraft && !p._slugTouched && p._slugDraft !== p.slug) { const s = await host.api("PATCH", `/posts/${p.id}`, { slug: p._slugDraft }); Object.assign(p, s.data); }
+        if (!p.published_at && p._slugDraft && !p._slugTouched && p._slugDraft !== p.slug) { const s = await patch({ slug: p._slugDraft }); Object.assign(p, s.data); }
         const r = await host.api("POST", `/posts/${p.id}/publish`);
         const d = r.data || {};
         p.status = "published"; if (!p.published_at) p.published_at = new Date().toISOString();
+        if (d.live || !update) { waits = !d.live; p.on_live = !!d.live; }   // builder item 921: saved while another publish is on its way, it isn't on the site yet
         liveDirty = false; host.onSaved(p); paintCard(); paintByline(); label();
         if (d.live) done(update ? "Your edits are live" : "Your post is live", `“${p.title}” is on your Updates page.${update ? "" : " Want your customers to hear about it?"}`, d.url || null);
         else host.toast(d.message || "Saved. It goes out with your next publish.");

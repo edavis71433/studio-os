@@ -2425,7 +2425,7 @@ function dishEditor(o) {
       await svcCardFollows(o, was);   // builder item 859
     }, renderOfferings, { col: "offerings", id: o.id });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
-    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
+    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); removedSays("offerings", o.id); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   });
   return ed;
@@ -2484,12 +2484,24 @@ async function moveCategory(cat, dir) {
   catch (err) { toast(nice(err), true); }
 }
 
+/* builder item 921: a removed service, review, question or post comes back from the message that says it's gone. It is the
+   editor's own Undo step (undoStep), so the two never bring it back twice; a post also waits 30 days in Versions. */
+function removedSays(col, id, words) {
+  const say = words || "Removed", step = DC_UNDO.find((r) => r.kind === "remove" && r.col === col && r.id === id);
+  if (!step) { toast(say); return; }
+  toastAction(say, "Undo", async () => {
+    if (!(await undoRun(step, "undo"))) { removedSays(col, id, words); return; }   // it said why; the way back stays
+    DC_UNDO = DC_UNDO.filter((r) => r !== step); updateUndoButtons();
+    toast(col === "posts" ? postBackSays(step.came) : `“${UNDO_ROW[col][1](step.came)}” is back.`);
+  });
+}
+
 /* two-tap destructive confirm, in words */
-function armDelete(btn, fn) {
+function armDelete(btn, fn, ask) {
   btn.addEventListener("click", () => {
     if (btn.dataset.armed) { fn(); return; }
     btn.dataset.armed = "1"; btn.classList.add("armed");
-    const was = btn.textContent; btn.textContent = "Are you sure? This one really goes.";
+    const was = btn.textContent; btn.textContent = ask || "Are you sure? This one really goes.";
     setTimeout(() => { delete btn.dataset.armed; btn.classList.remove("armed"); btn.textContent = was; }, 3400);
   });
 }
@@ -2529,7 +2541,7 @@ function simpleEditor(entity, collection, fields, rerender, words) {
   });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/${collection}/${entity.id}`);
-      S[collection] = S[collection].filter((x) => x.id !== entity.id); rerender(); toast("Removed"); scheduleChangesRefresh(); }
+      S[collection] = S[collection].filter((x) => x.id !== entity.id); rerender(); removedSays(collection, entity.id); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   });
   return ed;
@@ -2616,6 +2628,12 @@ const postState = (p) => (p.status === "published" ? "live" : p.status === "sche
 // builder item 458: the one live rule's "has it gone live once" (GET /site's live.published), so a site
 // published once and then taken offline still has its posts on it; the status word is the fallback
 const siteIsLive = () => (S.live && typeof S.live.published === "boolean") ? S.live.published : !!(S.site && S.site.status === "live");
+// builder item 921: a post put back after a publish went without it, or brought by an older version, is on the site from the
+// next publish. The server says so as it comes back (on_live), the publish list from then on. One dated after the last
+// publish is on its way there
+const postNew = (p) => ((S.changes && S.changes.changes) || []).some((c) => c.new_post && c.entity_id === p.id);
+const postWaits = (p) => p.status === "published" && p.on_live !== true && (p.on_live === false || (postNew(p) && Date.parse(p.published_at) < Date.parse(S.site && S.site.last_published_at)));
+const postOnSite = (p) => p.status === "published" && siteIsLive() && !postWaits(p);
 function paintBlogFilters() {
   const host = $("blFilters"); if (!host) return;
   const n = { all: S.posts.length, live: 0, sched: 0, draft: 0 };
@@ -2661,9 +2679,9 @@ function renderPosts() {
     const st = postState(p), cat = lists.categories.find((c) => c.id === p.category), au = lists.authors.find((a) => a.id === p.author);
     const card = el("article", "bl-card"); card.dataset.post = p.id;
     const m = p.hero_media_id ? (S.media || []).find((x) => x.id === p.hero_media_id) : null;
-    const chip = st === "live" ? (siteIsLive() ? "Live" : "Ready to publish") : st === "sched" ? "Goes out " + blogWhen(p.published_at) : "Draft";   // 11 #10
+    const chip = st === "live" ? (postOnSite(p) ? "Live" : "Ready to publish") : st === "sched" ? "Goes out " + blogWhen(p.published_at) : "Draft";   // 11 #10
     const when = st === "live" && p.published_at ? fmtDate(p.published_at) : st === "sched" ? "scheduled" : "edited " + fmtDate(p.updated_at || p.published_at || new Date().toISOString());
-    const action = st === "live" && siteIsLive() ? `<a class="bl-act" href="${esc(withClient("/broadcasts.html?post=" + p.id))}">${uiIcon("mail", 15)} Email it to your list</a>`
+    const action = postOnSite(p) ? `<a class="bl-act" href="${esc(withClient("/broadcasts.html?post=" + p.id))}">${uiIcon("mail", 15)} Email it to your list</a>`
       : `<button type="button" class="bl-act" data-open>${st === "sched" ? "Change the time" : st === "live" ? "Edit" : "Keep writing"}</button>`;
     card.innerHTML = `<div class="bl-photo${m && m.thumb ? "" : " none"}">${m && m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : ""}</div>
       <div class="bl-body">
@@ -2674,7 +2692,7 @@ function renderPosts() {
       </div>`;
     card.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => openPost(p)));
     card.querySelector(".bl-photo").addEventListener("click", () => openPost(p));
-    armDelete(card.querySelector('[data-act="del"]'), async () => { if (await deletePost(p)) renderPosts(); });
+    armDelete(card.querySelector('[data-act="del"]'), async () => { if (await deletePost(p)) renderPosts(); }, "Remove it? You can put it back.");
     list.appendChild(card);
   });
 }
@@ -2879,17 +2897,27 @@ async function paintStylesView() {
   STYLES_FRESH = read;   // a failed or refused read is asked again next time
 }
 document.addEventListener("click", (e) => { if (e.target && e.target.closest && e.target.closest("#btnStylesEdit")) { go("design"); setTimeout(() => { if (typeof openSettingsPanel === "function") openSettingsPanel("styles"); }, 60); } });
-// The one place a post is removed: the card's Remove, and the writing screen's.
+// The one place a post is removed: the card's Remove, and the writing screen's. One on the live site stays there until the
+// next publish, and the words say so (builder item 921).
 async function deletePost(p) {
-  try { await api("DELETE", `/posts/${p.id}`); S.posts = S.posts.filter((x) => x.id !== p.id); toast("Removed"); scheduleChangesRefresh(); return true; }
+  const says = postOnSite(p) ? "Removed. It comes off your site with your next publish." : "Removed";
+  try { await api("DELETE", `/posts/${p.id}`); S.posts = S.posts.filter((x) => x.id !== p.id); removedSays("posts", p.id, says); scheduleChangesRefresh(); return true; }
   catch (err) { toast(nice(err), true); return false; }
+}
+/** builder item 921: what a post that is back does next, from the server's own answer. */
+function postBackSays(p) {
+  const name = "“" + (p.title || "Untitled post") + "” is back";
+  return p.time_passed ? name + " as a draft: its time to go out has passed."
+    : p.status === "scheduled" ? name + ". It goes out " + blogWhen(p.published_at) + "."
+    : p.status === "published" && p.on_live === false && siteIsLive() ? name + ". It goes on your site with your next publish."
+    : name + ".";
 }
 let BLOG_STUDIO = null;
 function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=5";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -2923,7 +2951,8 @@ function blogHost() {
     emailHref: (p) => withClient("/broadcasts.html?post=" + p.id),
     // the writing screen offers Remove only to someone who may delete (a role without it isn't shown it)
     canDelete: () => !(window.ddsLacks && window.ddsLacks("delete")),
-    removePost: async (p) => (await askYes(`Remove “${p.title || "this post"}”? It comes off your site with your next publish.`, { ok: "Remove it", danger: true })) && deletePost(p),
+    removePost: async (p) => (await askYes(`Remove “${p.title || "this post"}”? ${postOnSite(p) ? "It comes off your site with your next publish. " : p.status === "scheduled" ? "It won’t go out. " : ""}You can put it back for 30 days, from Versions.`, { ok: "Remove it", danger: true })) && deletePost(p),
+    waits: postWaits,
     onSaved: (p) => { const { _slugDraft, _slugTouched, ...clean } = p; const i = S.posts.findIndex((x) => x.id === p.id); if (i >= 0) S.posts[i] = { ...S.posts[i], ...clean }; scheduleChangesRefresh(); },
     onClose: () => { renderPosts(); const c = document.querySelector(`.bl-card[data-post] .bl-title button`); if (c) c.focus(); },
   };
@@ -7422,7 +7451,9 @@ async function readChanges() {
 }
 function scheduleChangesRefresh() {
   debounce("changes", async () => {
-    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
+    try { const c = await readChanges(), waiting = () => (S.posts || []).filter(postWaits).map((p) => p.id).join(), were = waiting();
+      S.changes = c.data; (S.posts || []).forEach((p) => { if (p.on_live === false && !postNew(p)) delete p.on_live; }); if (waiting() !== were) renderPosts();   // builder item 921: a card's word follows the publish list
+      LEFT_FAILED = false; renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
   }, 1200);
@@ -8637,11 +8668,13 @@ async function siteBringOnline() {
 // Reuses the named-snapshot substrate (checkpoints are stored like launches);
 // preview reuses the launch-preview door, "bring into draft" reuses the shared
 // restore-to-draft engine. The live site is never touched.
-// ── Recently deleted pages (builder list item 154) ──────────────────────────
+// ── Recently deleted pages and posts (builder list items 154 and 921) ───────
 // Restoring a version or a checkpoint never brings a page back (the draft writer
 // leaves pages alone), so every deleted page is kept 30 days on the server, exactly
 // as it was. Put back adds that one page to the draft; nothing else changes, and the
 // live site waits for a publish. Shown only when there is something to put back.
+// A removed blog post waits the same 30 days, in the same list.
+let DELETED_SEQ = 0;
 async function renderDeletedPages() {
   // its own box, just above "More tools", so it never touches the view's static markup
   let box = $("deletedPagesBox");
@@ -8650,23 +8683,30 @@ async function renderDeletedPages() {
     box = document.createElement("div"); box.id = "deletedPagesBox";
     more.parentNode.insertBefore(box, more);
   }
-  let rows = [];
-  try { const d = (await api("GET", "/pages/deleted")).data; rows = Array.isArray(d) ? d : []; } catch (_) { box.innerHTML = ""; return; }
+  // each is read by itself, and one that couldn't be read says so: never "nothing was deleted". A plan or a role without it has none
+  const seq = ++DELETED_SEQ, read = (route) => api("GET", route).then((r) => (Array.isArray(r.data) ? r.data : []), (e) => (e && [402, 403, 404].includes(e.status) ? [] : null));
+  const [pages, posts] = await Promise.all([read("/pages/deleted"), read("/posts/deleted")]);
+  if (seq !== DELETED_SEQ) return;   // a newer read is on its way
+  const rows = [...(pages || []), ...(posts || []).map((p) => ({ ...p, post: true }))].sort((a, b) => Date.parse(b.deleted_at) - Date.parse(a.deleted_at));
+  const missed = [pages ? "" : "pages", posts ? "" : "posts"].filter(Boolean).join(" and ");
   box.innerHTML = "";
-  if (!rows.length) return;
+  if (!rows.length && !missed) return;
   const card = el("div", "field"); card.style.margin = "18px 0";
-  card.appendChild(el("label", null, "Recently deleted pages"));
-  card.appendChild(el("div", "hint", "Kept for 30 days. Putting one back adds it to your pages as it was; nothing else changes, and your live site waits until you publish."));
+  const some = (post) => rows.some((p) => !!p.post === post);
+  card.appendChild(el("label", null, "Recently deleted" + (some(true) && some(false) ? " pages and posts" : some(true) ? " posts" : some(false) ? " pages" : "")));
+  if (rows.length) card.appendChild(el("div", "hint", "Kept for 30 days. Putting one back brings it back as it was; nothing else changes, and your live site waits until you publish."));
+  if (missed) card.appendChild(el("div", "hint", "Deleted " + missed + " couldn’t load just now. Open Versions again in a moment."));
   rows.forEach((p) => {
     const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line,#e5e5e5);padding:10px 0;margin-top:8px";
     const words = el("div"); words.style.cssText = "flex:1;min-width:0";
     words.appendChild(Object.assign(el("strong", null, p.title || p.slug), { style: "display:block;font-size:13.5px" }));
     const d = new Date(p.deleted_at);
     const left = p.days_left === 1 ? "1 day left" : (p.days_left || 0) + " days left";
-    words.appendChild(Object.assign(el("span", null, "Deleted " + d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + (p.sections === 1 ? "1 section" : (p.sections || 0) + " sections") + " · " + left), { style: "font-size:12px;color:var(--soft,#666)" }));
+    const what = p.post ? "blog post" : p.sections === 1 ? "1 section" : (p.sections || 0) + " sections";
+    words.appendChild(Object.assign(el("span", null, "Deleted " + d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + what + " · " + left + (p.on_live ? " · on your site until you publish" : "")), { style: "font-size:12px;color:var(--soft,#666)" }));
     row.appendChild(words);
     const back = el("button", null, "Put back"); back.type = "button";
-    back.setAttribute("aria-label", "Put back the page " + (p.title || p.slug));
+    back.setAttribute("aria-label", "Put back the " + (p.post ? "post " : "page ") + (p.title || p.slug));
     back.style.cssText = "font:inherit;font-size:12px;padding:6px 14px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer;min-height:36px";
     back.addEventListener("click", async () => {
       if (back.disabled) return;
@@ -8675,6 +8715,7 @@ async function renderDeletedPages() {
         // Item 197 (review finding 40): it ran beside the editor's saves, so it could cross one still
         // waiting. It goes after them now, in the same line, and says when the menu doesn't show it.
         if (!(await dcSavePendingEdits())) { back.disabled = false; back.textContent = "Put back"; return; }
+        if (p.post) { toast(postBackSays((await api("POST", `/posts/${p.id}/restore`, {})).data || p)); await refreshAll(); renderDeletedPages(); return; }
         const r = (await settingsTurn(() => api("POST", `/pages/deleted/${p.id}/restore`, {}))).data || {};
         const href = "/" + (r.slug || p.slug) + "/", nav = (S.settings && S.settings.nav) || [];
         const listed = !pgHasCustomNav() || nav.some((it) => it && (it.href === href || (it.children || []).some((k) => k && k.href === href)));
@@ -11979,6 +12020,8 @@ function undoRecWord(rec) {
   const it = nm ? "“" + nm + "”" : one;
   return rec.kind === "patch" ? "the change to " + it : rec.kind === "create" ? "adding " + it : "removing " + it;
 }
+// builder item 921: the rows a removed one stood before, so it comes back to its place among them
+const undoNext = (col, id) => { const rows = S[col] || [], at = rows.findIndex((x) => x.id === id); return at < 0 ? [] : rows.slice(at + 1).map((x) => x.id); };
 function undoPlan(method, route, body) {
   const rec = undoPlanOf(method, route, body);
   if (rec && !rec.word) { try { rec.word = undoRecWord(rec); } catch (_) { /* a step without its name still undoes */ } }
@@ -12010,7 +12053,7 @@ function undoPlanOf(method, route, body) {
   if (method === "PATCH" && row) return { kind: "patch", col, id, before: undoPick(row, Object.keys(body || {})), after: undoClone(body) };
   // Undoing an add removes the row, which a role without delete can't do: no step beats an Undo that gets refused.
   if (method === "POST" && !id) return window.ddsLacks && window.ddsLacks("delete") ? null : { kind: "create", col, id: null, row: undoClone(body) };
-  if (method === "DELETE" && row) return { kind: "remove", col, id, row: undoPick(row, UNDO_LIST_FIELDS[col]) };
+  if (method === "DELETE" && row) return { kind: "remove", col, id, row: undoPick(row, UNDO_LIST_FIELDS[col]), next: undoNext(col, id) };
   return null;
 }
 function undoCommit(rec, j) {
@@ -12031,8 +12074,8 @@ function undoCommit(rec, j) {
   DC_REDO = []; updateUndoButtons();
 }
 const UNDO_RENDER = { offerings: () => renderOfferings(), faqs: () => renderFaqs(), testimonials: () => renderTes(), posts: () => renderPosts() };
-// One at a time, in order: quick presses must not cross on the wire, and a restored
-// row's new id has to land before the next step uses it.
+// One at a time, in order: quick presses must not cross on the wire, and a row has to be back
+// (or gone) before the next step uses it.
 let UNDO_CHAIN = Promise.resolve();
 function undoRun(rec, dir) {
   const step = UNDO_CHAIN.then(() => undoStep(rec, dir));
@@ -12063,7 +12106,9 @@ async function undoStep(rec, dir) {
       let call;
       if (rec.kind === "patch") call = api("PATCH", `/${rec.col}/${rec.id}`, back ? rec.before : rec.after);
       else if ((rec.kind === "create") === back) call = api("DELETE", `/${rec.col}/${rec.id}`);   // undoing an add, or redoing a removal
-      else call = api("POST", `/${rec.col}`, rec.row);
+      // builder item 921: the row itself comes back, not a copy with another id at the end of the list, which lost its online
+      // booking (and for a post was refused, since the removed one still had the address)
+      else call = api("POST", `/${rec.col}/${rec.id}/restore`, { is_visible: (rec.row || {}).is_visible !== false });
       UNDO_QUIET--;
       const r = await call;
       const rows = S[rec.col] || (S[rec.col] = []);
@@ -12072,8 +12117,12 @@ async function undoStep(rec, dir) {
         if (row) Object.assign(row, r.data || (back ? rec.before : rec.after));
         if (rec.col === "offerings") await svcCardFollows(row, was);   // builder item 859
       }
-      else if ((rec.kind === "create") === back) S[rec.col] = rows.filter((x) => x.id !== rec.id);
-      else { if (r.data) { rows.push(r.data); rec.id = r.data.id; } }
+      else if ((rec.kind === "create") === back) { rec.next = undoNext(rec.col, rec.id); S[rec.col] = rows.filter((x) => x.id !== rec.id); }
+      else {
+        rec.came = r.data || rec.row;
+        const { time_passed: _, ...row } = rec.came, at = rows.findIndex((x) => (rec.next || []).includes(x.id));
+        if (r.data && !rows.some((x) => x.id === rec.id)) rows.splice(at < 0 ? rows.length : at, 0, row);
+      }
       UNDO_RENDER[rec.col]();
     }
     whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview();
