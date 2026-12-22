@@ -43,8 +43,8 @@ const constant = (file, name) => { const m = FILES[file].match(new RegExp(`^cons
 const PARTS = [
   constant('core', 'MEDIA_FILL_TYPES'), constant('core', 'BK_CARDS'), constant('core', 'ownPathOf'), constant('edit', 'DC_CLIP_KEY'),
   source('core', 'dcPagesArr'), source('core', 'hbStandardPages'), source('core', 'seoList'),
-  ...['uniqueBlockId', 'blockIdsInUse', 'clItemById', 'dcClipGet', 'dcClipSet', 'dcCopyBlock', 'dcCutBlock', 'dcPasteAt'].map((n) => source('edit', n)),
-  ...['dcFromOtherSite'].filter((n) => has('edit', n)).map((n) => source('edit', n)),
+  ...['uniqueBlockId', 'blockIdsInUse', 'ffSlug', 'ffUniqueId', 'clItemById', 'dcClipGet', 'dcClipSet', 'dcCopyBlock', 'dcCutBlock', 'dcPasteAt'].map((n) => source('edit', n)),
+  ...['dcFromOtherSite', 'ffOwnIds'].filter((n) => has('edit', n)).map((n) => source('edit', n)),
 ].join('\n');
 const newTab = () => { const kept = new Map(); return { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => { kept.set(k, String(v)); }, kept }; };
 /** The editor, open on one site in a tab: its sections and what it said, saved and opened. */

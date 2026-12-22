@@ -24,13 +24,16 @@ interface RawPage { slug?: unknown; title?: unknown; blocks?: unknown; hideNav?:
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
+/** The forms inside a Blocks section: each is a form of its own, with an id of its own. */
+const formsInside = (b: Record<string, unknown>) => (Array.isArray(b.items) ? b.items : []).map((it) => (isObj(it) ? it.form : null)).filter(isObj);
+
 /** All stable block ids present in the given block lists (columns/cards/form
  *  carry one). Used so regenerated ids stay unique SITE-WIDE, not just per page. */
 export function collectBlockIds(...blockLists: unknown[]): Set<string> {
   const out = new Set<string>();
   for (const list of blockLists) {
     if (!Array.isArray(list)) continue;
-    for (const b of list) if (isObj(b) && typeof b.id === 'string' && b.id) out.add(b.id);
+    for (const b of list) if (isObj(b)) for (const { id } of [b, ...formsInside(b)]) if (typeof id === 'string' && id) out.add(id);
   }
   return out;
 }
@@ -38,20 +41,26 @@ export function collectBlockIds(...blockLists: unknown[]): Set<string> {
 /** Deep-copy a block list, REGENERATING every stable id (`<old>_2`, `_3`, … —
  *  the same bump idiom the client's uniqueBlockId and site_blocks' uniqueId use)
  *  so a duplicated page never shares a render key / form-storage id with its
- *  source. `taken` accumulates the minted ids. Pure (input untouched). */
+ *  source: a form inside Blocks too, and a button that opens one of the copied forms
+ *  opens the copy's (builder item 979: a live form posts only its id, so the answers of
+ *  both pages were listed as one form's). `taken` accumulates the minted ids. Pure (input untouched). */
 export function regenerateBlockIds(blocks: unknown, taken: Set<string>): unknown[] {
   if (!Array.isArray(blocks)) return [];
-  return blocks.map((b) => {
+  const forms = new Map<string, string>();
+  const out = blocks.map((b) => {
     const copy = JSON.parse(JSON.stringify(b ?? null));
-    if (isObj(copy) && typeof copy.id === 'string' && copy.id) {
-      const base = copy.id;
+    if (isObj(copy)) for (const own of [copy, ...formsInside(copy)]) {
+      if (typeof own.id !== 'string' || !own.id) continue;
+      const base = own.id;
       let n = 2, id = `${base}_${n}`;
       while (taken.has(id)) id = `${base}_${++n}`;
       taken.add(id);
-      copy.id = id;
+      if (own !== copy || copy.type === 'form') forms.set(base, id);
+      own.id = id;
     }
     return copy;
   });
+  return JSON.parse(JSON.stringify(out).replace(/#form-([a-z0-9_]+)/g, (was, id) => (forms.has(id) ? `#form-${forms.get(id)}` : was)));
 }
 
 /** "<slug>-copy", bumped ("-copy-2", …) past collisions/reserved words, capped. */

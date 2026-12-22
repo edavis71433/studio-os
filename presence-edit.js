@@ -1412,7 +1412,7 @@ async function clSave(idx) {   // CL-1: save a crafted section to the reusable l
 async function clInsert(block) {   // CL-1: insert a saved block into the SAME editor (no second editor)
   if (!block || !block.type) return;
   const def = BLOCK_DEFS.find((d) => d.type === block.type);
-  const copy = JSON.parse(JSON.stringify(block));
+  const [copy] = ffOwnIds([JSON.parse(JSON.stringify(block))]);
   // MULTI-INSTANCE (columns/cards): always add a fresh copy with a new id — never
   // offer to replace, since a site can hold several.
   if (def && def.multi) { copy.id = uniqueBlockId(block.type); BLOCKS_WORK.push(copy); }
@@ -1485,7 +1485,7 @@ function renderLinkedChip(blk, idx, card) {
     if (uses.length > 1) toast("This section appears on: " + uses.map((u) => u.title).join(", ") + " — changes will show everywhere");
   });
   const indep = el("button", null, "Make independent"); indep.type = "button"; indep.style.cssText = miniBtn;
-  indep.addEventListener("click", () => { const it = clItemById(blk.ref); if (!it || !it.block) { toast("Loading the saved section…"); return; } const copy = JSON.parse(JSON.stringify(it.block)); const d = BLOCK_DEFS.find((x) => x.type === copy.type); if (d && d.multi) copy.id = uniqueBlockId(copy.type); BLOCKS_WORK[idx] = copy; renderBlocksCard(); toast("Now independent — edits here won’t affect other places"); });
+  indep.addEventListener("click", () => { const it = clItemById(blk.ref); if (!it || !it.block) { toast("Loading the saved section…"); return; } const [copy] = ffOwnIds([JSON.parse(JSON.stringify(it.block))]); const d = BLOCK_DEFS.find((x) => x.type === copy.type); if (d && d.multi) copy.id = uniqueBlockId(copy.type); BLOCKS_WORK[idx] = copy; renderBlocksCard(); toast("Now independent — edits here won’t affect other places"); });
   row.append(edit, indep); sub.appendChild(row);
   card.appendChild(sub);
 }
@@ -1834,7 +1834,7 @@ async function dcAddPage() {
   if (!(await dcSavePendingEdits())) return;
   const raw = JSON.parse(JSON.stringify(pick.blocks || []));
   await dcFillBookable(raw);   // builder item 482: what can be booked is the site's own, not "A service, Another service, One more"
-  const blocks = raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  const blocks = ffOwnIds(raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; }));
   try {
     await settingsPut(() => {
       const body = { pages: [...dcPagesArr(), { slug, title, blocks }] };
@@ -1890,7 +1890,7 @@ async function dcPickAndApplyLayout() {
   const raw = JSON.parse(JSON.stringify(pick.blocks)), at = DC_PAGE;
   await dcFillBookable(raw);   // builder item 482: as Add a page fills it
   if (DC_PAGE !== at) return;   // another page was opened meanwhile
-  BLOCKS_WORK = raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  BLOCKS_WORK = ffOwnIds(raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; }));
   BLOCK_FOCUS = 0; dcCaptureScroll(); renderBlocksCard(); saveBlocks();
 }
 // ★ Save to your studio (item 216, the studio only): this page, with its sections and copies of
@@ -2194,6 +2194,17 @@ function blockIdsInUse() {
   const arr = (x) => (Array.isArray(x) ? x : []);
   return new Set(lists.flatMap((l) => arr(l).flatMap((b) => [b && b.id, ...arr(b && b.items).map((it) => it && it.form && it.form.id)])).filter(Boolean));
 }
+// Builder item 979: a form that comes along in a copy, by itself or inside Blocks, takes an id no other form on the site
+// has, and a button that opens it opens the copy's. A live form posts only its id, so with two of one number the answers
+// of both pages were listed as one form's. (lib/page_ops.ts does the same for a page copied whole.)
+function ffOwnIds(list) {
+  const used = blockIdsInUse(), to = {};
+  list.forEach((b) => [b && b.type === "form" ? b : null, ...((b && b.items) || []).map((it) => it && it.form)].forEach((f) => {
+    if (!f || !f.id) return;
+    const id = ffUniqueId(f.id, used); if (id !== f.id) to[f.id] = id; f.id = id;
+  }));
+  return JSON.parse(JSON.stringify(list).replace(/#form-([a-z0-9_]+)/g, (was, id) => (to[id] ? "#form-" + to[id] : was)));
+}
 // A freshly-added block is PRE-FILLED with short, editable placeholder content, so it
 // renders on the canvas immediately (never a blank/dropped section) and the owner just
 // edits the words — the same "never a cold start" idea as the starter layouts.
@@ -2296,10 +2307,10 @@ async function applyStarterLayout(starter) {
   if (hasContent && !(await askYes("Start from the “" + starter.name + "” layout? This replaces your current sections with a ready-made set you can then edit. Your existing sections will be removed.", { ok: "Use this layout", danger: true }))) return;
   // Deep copy so the shared suggestion payload is never mutated, and MULTI-INSTANCE
   // ids (columns/cards) stay unique against anything already in the working set.
-  BLOCKS_WORK = JSON.parse(JSON.stringify(starter.blocks)).map((b) => {
+  BLOCKS_WORK = ffOwnIds(JSON.parse(JSON.stringify(starter.blocks)).map((b) => {
     if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id);
     return b;
-  });
+  }));
   BLOCK_FOCUS = 0;
   saveBlocks();   // reuse the existing save → server validateBlocks() proves every block
 }
@@ -5938,7 +5949,7 @@ async function seedStarterIfEmpty() {
   if (!sug || !Array.isArray(sug.starters) || !sug.starters.length) return false;
   const starter = sug.starters.find((s) => s.key === sug.recommendedStarter) || sug.starters[0];
   if (!starter || !Array.isArray(starter.blocks) || !starter.blocks.length) return false;
-  BLOCKS_WORK = JSON.parse(JSON.stringify(starter.blocks)).map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  BLOCKS_WORK = ffOwnIds(JSON.parse(JSON.stringify(starter.blocks)).map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; }));
   BLOCK_FOCUS = 0;
   await saveBlocks();
   return true;
@@ -7021,7 +7032,7 @@ function dcDuplicate(bi) {
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
   dcStepCut("the copy of " + undoBlockName(b));   // builder item 443
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
-  const copy = JSON.parse(JSON.stringify(b)); delete copy._clEdit; delete copy.lock;
+  const [copy] = ffOwnIds([JSON.parse(JSON.stringify(b))]); delete copy._clEdit; delete copy.lock;
   if (def && def.multi) copy.id = uniqueBlockId(b.type);   // multi-instance blocks get a fresh render key
   // G13 fix (review finding 1): compose the insertion shift BEFORE the splice.
   const src = dcCanvasEl(bi);   // item 318: the copy is drawn from the original at once
@@ -7133,13 +7144,14 @@ function dcCutBlock(bi) {
 function dcPasteAt(gap) {
   dcSoloEnd();
   const clip = dcClipGet(); if (!clip) { toast("Nothing copied yet"); return; }
-  const blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock; delete blk._site;
+  let blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock; delete blk._site;
   const from = clip._site === S.site.id ? {} : dcFromOtherSite(blk, clip._site); if (!from) return;   // builder item 983
   dcStepCut("pasting " + undoBlockName(blk));   // builder item 993: words typed just before are a step of their own
   // A copy gets a fresh id. What was cut keeps its own (the second read of PR 739): a form's messages come in under it, and
   // "What you can book" is known by it, so a new one stopped the live form's messages and the cards' new prices.
   const used = blockIdsInUse();
   if (used.has(blk.id)) blk.id = uniqueBlockId(blk.type + "_" + blk.id, used);
+  blk = ffOwnIds([blk])[0];   // builder item 979: and the forms inside it
   const at = Math.max(0, Math.min(gap == null ? BLOCKS_WORK.length : gap, BLOCKS_WORK.length));
   const slot = dcCanvasSlot(at);
   // G13 fix (review finding 1): compose the insertion shift BEFORE the splice.
