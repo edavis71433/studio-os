@@ -32,7 +32,7 @@ import { thingsFromNeeds, thingsFromTasks, thingsFromEstimates, thingsFromRecurr
 import type { WeekThing } from '../lib/week_plan.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { sendEmail } from '../commerce/account.ts';
-import { signThumb, signDownload, isImageMime } from '../lib/media.ts';
+import { signThumb, signDownload, isImageMime, STILL_OPENS } from '../lib/media.ts';
 import { rateAllow, tooMany } from '../lib/ratelimit.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 
@@ -165,7 +165,7 @@ export async function handleClientTools(req: Request, route: string, method: str
     if (sub === 'answers' && method === 'GET') {
       const answers = normalizeAnswers(await readReservedJson(siteId, RESERVED_NAMES.intakeAnswers));
       const ids = [...new Set(Object.values(answers).flatMap((a) => (a.files || []).map((x) => x.id)))];
-      const media = ids.length ? rowsOf<{ id: string; storage_path: string; mime: string }>(await svc(`presence_media?id=in.(${ids.join(',')})&site_id=eq.${siteId}&deleted_at=is.null&select=id,storage_path,mime`).catch(() => null)) : [];
+      const media = ids.length ? rowsOf<{ id: string; storage_path: string; mime: string }>(await svc(`presence_media?id=in.(${ids.join(',')})&site_id=eq.${siteId}&${STILL_OPENS}&select=id,storage_path,mime`).catch(() => null)) : [];
       const byId = new Map(media.map((x) => [x.id, x]));
       const links = await Promise.all(ids.map(async (id) => {
         const x = byId.get(id);

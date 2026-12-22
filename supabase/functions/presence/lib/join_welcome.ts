@@ -18,7 +18,7 @@
 // and the site's own reply address is the fallback when the owner has none.
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 import { renderSubject, buildEmailHtml, cleanBody, cleanSubject } from './broadcast.ts';
-import { loadUpdateExtras } from './update_media.ts';
+import { loadUpdateExtras, mediaIdsIn } from './update_media.ts';
 import { loadEmailBrand } from './email_brand.ts';
 import { ownerReplyTo } from './service_bridge.ts';
 import { sendEmail } from '../commerce/account.ts';
@@ -36,6 +36,17 @@ export interface WelcomeSetting {
   updated_by: string | null; updated_at: string | null;
   sent: number;                // welcome emails that went out, all time
   last_sent_at: string | null;
+  past_photos?: string[];      // photos in the ones that went out, and not in its words any more (builder item 1010)
+}
+
+const PAST_PHOTOS_MAX = 50;
+const idsOf = (v: unknown): string[] => (Array.isArray(v) ? v : []).map((x) => String(x).toLowerCase()).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(-PAST_PHOTOS_MAX);
+/** The photos that went out in a welcome email and aren't in its words now, kept with the setting. Those emails still show
+ *  them, so Replace and the clean-up of old files leave them stored (lib/file_places.ts; builder item 1010). Pure. */
+export function pastPhotos(was: { body?: unknown; sent?: unknown; past_photos?: unknown }, next: { body?: unknown }): { past_photos?: string[] } {
+  const shown = mediaIdsIn(next.body);
+  const past = idsOf([...new Set([...idsOf(was.past_photos), ...(Number(was.sent) > 0 ? mediaIdsIn(was.body) : [])])].filter((id) => !shown.includes(id)));
+  return past.length ? { past_photos: past } : {};
 }
 
 /** The stored setting, cleaned: on unless switched off, the standard words unless changed. Pure. */
@@ -50,6 +61,7 @@ export function normalizeWelcome(raw: unknown): WelcomeSetting {
     updated_at: typeof r.updated_at === 'string' ? r.updated_at : null,
     sent: Number.isFinite(n) && n > 0 ? n : 0,
     last_sent_at: typeof r.last_sent_at === 'string' ? r.last_sent_at : null,
+    ...(idsOf(r.past_photos).length ? { past_photos: idsOf(r.past_photos) } : {}),
   };
 }
 
@@ -67,7 +79,7 @@ export function applyWelcomeChange(cur: WelcomeSetting, b: WelcomeChange, who: s
   if (!known) return { ok: false, message: 'Say whether the welcome email is on, or give its words.' };
   const next: WelcomeSetting = { ...cur, updated_by: who, updated_at: nowIso };
   if (typeof b.enabled === 'boolean') next.enabled = b.enabled;
-  if (b.standard === true) { next.subject = ''; next.body = ''; return { ok: true, setting: next }; }
+  if (b.standard === true) { next.subject = ''; next.body = ''; return { ok: true, setting: { ...next, ...pastPhotos(cur, next) } }; }
   if (typeof b.subject === 'string') {
     const s = cleanSubject(b.subject);
     if (s.length > WELCOME_SUBJECT_MAX) return { ok: false, message: `Keep the subject under ${WELCOME_SUBJECT_MAX} characters.` };
@@ -80,7 +92,7 @@ export function applyWelcomeChange(cur: WelcomeSetting, b: WelcomeChange, who: s
     if (!t) return { ok: false, message: 'Write the message, or put the standard words back.' };
     next.body = t === WELCOME_BODY ? '' : t;
   }
-  return { ok: true, setting: next };
+  return { ok: true, setting: { ...next, ...pastPhotos(cur, next) } };
 }
 
 /** The email for one person: the words with their fill-ins, drawn like an update. Pure. */

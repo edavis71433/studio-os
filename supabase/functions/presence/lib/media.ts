@@ -158,13 +158,21 @@ export async function readMediaSettings(siteId: string, cols: string, late: stri
   }
 }
 
+/** The files that open for something that went out: the ones in Files, and the ones Replace or its Undo put away. A
+ *  message, a sent email or a sent proposal keeps the file it went out with (builder item 1010), so the doors that open a
+ *  file for one read with this in place of deleted_at=is.null. One in the Trash, or put away for any other reason, stays shut. */
+export const STILL_OPENS = 'or=(deleted_at.is.null,metadata->>replaced_by.not.is.null,metadata->>rolled_back_to.not.is.null)';
+
 /** The places that use a file, named for the owner (empty: nothing does). The checks both
  *  doors share: deleteMedia's, and the Trash's (item 218). Round eight (Dec 13 review, L06 #5):
  *  every read has to answer, or this stops with ReadFailed (lib/db.ts): a read that failed gave no
  *  rows, which read as "nothing uses it", and a logo or a gallery photo could go to the Trash. And
- *  three more places are asked: a cost's receipt, and a project or support message's attachment. */
-export async function mediaInUse(siteId: string, mediaId: string): Promise<string[]> {
-  const [off, posts, deliverables, settingsQ, libraryQ, costsQ, projectMsgQ, supportMsgQ] = await Promise.all([
+ *  three more places are asked: a cost's receipt, and a project or support message's attachment.
+ *  Builder item 1010: those three and the other places off the website's pages come from the one list Replace and the
+ *  clean-up ask (lib/file_places.ts). `forGood` counts every place that names it, not only the ones that hold a Delete. */
+export async function mediaInUse(siteId: string, mediaId: string, forGood = false): Promise<string[]> {
+  const { filePlaces } = await import('./file_places.ts');
+  const [off, posts, deliverables, settingsQ, libraryQ, places] = await Promise.all([
     svc(`presence_offerings?site_id=eq.${siteId}&media_id=eq.${mediaId}&deleted_at=is.null&select=name`),
     svc(`presence_posts?site_id=eq.${siteId}&hero_media_id=eq.${mediaId}&deleted_at=is.null&select=title`),
     svc(`presence_deliverables?site_id=eq.${siteId}&media_id=eq.${mediaId}&deleted_at=is.null&select=title`), // P2-D: a shared deliverable protects its file
@@ -177,10 +185,7 @@ export async function mediaInUse(siteId: string, mediaId: string): Promise<strin
     // item 158 (0184): with the site icon; a database without it reads the rest
     readMediaSettings(siteId, 'logo_media_id,og_media_id,cover_media_id,blocks,pages,page_seo,brand_kit', ['icon_media_id']),
     svc(`presence_content_library?site_id=eq.${siteId}&select=name,payload&limit=500`),
-    // round eight (L06 #5): a cost's receipt (0250) and a message's attachment (0077, 0078)
-    svc(`presence_customer_costs?site_id=eq.${siteId}&receipt_media_id=eq.${mediaId}&deleted_at=is.null&select=label&limit=5`),
-    svc(`presence_project_messages?site_id=eq.${siteId}&attachment_media_id=eq.${mediaId}&deleted_at=is.null&select=id&limit=5`),
-    svc(`presence_support_messages?site_id=eq.${siteId}&attachment_media_id=eq.${mediaId}&deleted_at=is.null&select=id&limit=5`),
+    filePlaces(siteId, mediaId),   // a read of one that fails throws ReadFailed
   ]);
   // Builder list item 40: a photo inside a post's text, and an author's photo. Read on their
   // own, so a database without migration 0181 (no post_authors: a 400) still checks everything above.
@@ -194,8 +199,7 @@ export async function mediaInUse(siteId: string, mediaId: string): Promise<strin
   const offRows = need(off, 'menu'), postRows = need(posts, 'updates'), inPostRows = need(inPosts, 'updates\' words'), libRows = need(libraryQ, 'saved sections');
   const settingsRows = need(settingsQ, 'settings');
   const blogRows = !blogQ.ok && blogQ.status === 400 ? [] : need(blogQ, 'authors');
-  const delRows = unlessMissing(deliverables, 'project files'), costRows = unlessMissing(costsQ, 'costs');
-  const projectMsgRows = unlessMissing(projectMsgQ, 'project messages'), supportMsgRows = unlessMissing(supportMsgQ, 'support messages');
+  const delRows = unlessMissing(deliverables, 'project files');
   const s = settingsRows[0] ?? null;
   const siteRefs: string[] = [];
   if (s) {
@@ -219,9 +223,7 @@ export async function mediaInUse(siteId: string, mediaId: string): Promise<strin
     ...inPostRows.map((p: any) => `the post “${p.title}”`),
     ...(blogRows[0]?.post_authors && JSON.stringify(blogRows[0].post_authors).includes(mediaId) ? ['an author’s photo on your blog'] : []),
     ...delRows.map((d: any) => `deliverable “${d.title || 'file'}”`),
-    ...costRows.map((c: any) => `the receipt on the cost “${c.label || 'a cost'}”`),
-    ...(projectMsgRows.length ? ['an attachment in a project message'] : []),
-    ...(supportMsgRows.length ? ['an attachment in a support request'] : []),
+    ...places.filter((p) => forGood || (p.holds && !p.hidden)).map((p) => p.label),
     ...siteRefs,
   ];
   return refs;
@@ -230,8 +232,8 @@ export async function mediaInUse(siteId: string, mediaId: string): Promise<strin
 /** Round eight (L06 #5): what the person reads when the check couldn't be made. */
 export const USAGE_UNKNOWN = 'We couldn’t check where this file is used just now, so it wasn’t deleted. Try again in a moment.';
 /** mediaInUse, or null when a read it needs failed. */
-async function usageOrUnknown(siteId: string, mediaId: string): Promise<string[] | null> {
-  try { return await mediaInUse(siteId, mediaId); }
+async function usageOrUnknown(siteId: string, mediaId: string, forGood = false): Promise<string[] | null> {
+  try { return await mediaInUse(siteId, mediaId, forGood); }
   catch (e) { if (isReadFailed(e) || (e as Error)?.name === 'TimeoutError' || e instanceof TypeError) return null; throw e; }
 }
 
@@ -239,7 +241,7 @@ async function usageOrUnknown(siteId: string, mediaId: string): Promise<string[]
  *  object. Only for the server's own clean-ups now (a public upload that didn't finish);
  *  a person's Delete moves the file to the Trash (trashMedia). */
 export async function deleteMedia(siteId: string, mediaId: string) {
-  const refs = await usageOrUnknown(siteId, mediaId);
+  const refs = await usageOrUnknown(siteId, mediaId, true);
   if (!refs) return { error: 'usage_unknown', message: USAGE_UNKNOWN };
   if (refs.length) return { error: 'in_use', message: `That image is used by ${refs.join(' and ')} — remove it there first.` };
 
@@ -259,7 +261,7 @@ export async function deleteMedia(siteId: string, mediaId: string) {
 export async function trashMedia(siteId: string, mediaId: string, by: string) {
   const refs = await usageOrUnknown(siteId, mediaId);
   if (!refs) return { error: 'usage_unknown', message: USAGE_UNKNOWN };
-  if (refs.length) return { error: 'in_use', message: `That image is used by ${refs.join(' and ')} — remove it there first.` };
+  if (refs.length) return { error: 'in_use', message: `This file is used by ${refs.slice(0, 3).join(' and ')}${refs.length > 3 ? ` and ${refs.length - 3} more` : ''}. Remove it there first, or archive it instead.` };
   const cur = await svc(`presence_media?id=eq.${mediaId}&site_id=eq.${siteId}&deleted_at=is.null&select=metadata&limit=1`);
   if (!cur.ok || !Array.isArray(cur.json)) return { error: 'usage_unknown', message: USAGE_UNKNOWN };   // a failed read isn't "not in Files any more"
   const row = cur.json[0] ?? null;
