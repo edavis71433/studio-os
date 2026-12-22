@@ -281,10 +281,11 @@
       const dot = (cls) => `<span class="bs-dot${cls ? " " + cls : ""}"></span>`;
       if (over) { state.innerHTML = dot("warn") + escH(`${p.status === "scheduled" ? "Scheduled" : p.status === "published" ? "Live" : "Draft"} · Too long to save`); return; }
       const tail = failed ? "Not saved, try again" : saving || again ? "Saving…" : "Saved";
-      if (p.status === "scheduled" && p.published_at) state.innerHTML = dot("sched") + escH(`Scheduled · ${whenWords(p.published_at, tz)}`);
+      // item 1017: a live or scheduled post says it too when a save failed (it said only "Live", or its day)
+      if (p.status === "scheduled" && p.published_at) state.innerHTML = dot(failed ? "warn" : "sched") + escH(`Scheduled · ${failed ? tail : whenWords(p.published_at, tz)}`);
       // builder item 458: a post published before the site's first publish isn't on anything yet
       else if (p.status === "published" && !host.siteLive) state.innerHTML = dot("sched") + escH(`Goes out with your first publish · ${tail}`);
-      else if (p.status === "published") state.innerHTML = dot(liveDirty ? "warn" : "") + escH(liveDirty ? `Live · ${tail === "Saved" ? "Edits not on your site yet" : tail}` : "Live");
+      else if (p.status === "published") { const more = tail !== "Saved" ? tail : liveDirty ? "Edits not on your site yet" : ""; state.innerHTML = dot(more ? "warn" : "") + escH(more ? `Live · ${more}` : "Live"); }
       else state.innerHTML = dot(failed ? "warn" : "") + escH(`Draft · ${tail}`);
     };
     async function flush() {

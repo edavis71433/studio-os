@@ -138,7 +138,7 @@ test('after a save that failed, Publish doesn’t send the older words', async (
   const w = await open(page, LIVE);
   w.failSaves = true;
   await paste(page, 'We close early on the 24th.');
-  await expect(page.locator('.bs-state')).toContainText('Not saved, try again');
+  await expect(page.locator('.bs-state')).toHaveText('Live · Not saved, try again');   // it said only "Live"
   await press(page, /Publish my edits/);
   await expect.poll(async () => (await said(page)).length).toBeGreaterThan(1);   // the save was tried again, and said why
   expect(published(w)).toEqual([]);
@@ -146,4 +146,17 @@ test('after a save that failed, Publish doesn’t send the older words', async (
   await press(page, /Publish my edits/);
   await expect(page.locator('.bs-done')).toContainText('Your edits are live');
   expect(words(w, LIVE).at(-1)).toContain('We close early on the 24th.');
+});
+
+test('a post waiting for its day says that a save failed, and its day again once it is saved', async ({ page }) => {
+  const w = await open(page, WAITING), state = page.locator('.bs-state');
+  await expect(state).toContainText('Scheduled · ');
+  const day = await state.innerText();
+  w.failSaves = true;
+  await paste(page, 'Six courses now.');
+  await expect(state).toHaveText('Scheduled · Not saved, try again');
+  w.failSaves = false;
+  await paste(page, 'With wine.');
+  await expect(state).toHaveText(day);
+  expect(words(w, WAITING).at(-1)).toContain('Six courses now.');
 });
