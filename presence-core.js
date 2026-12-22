@@ -5751,6 +5751,7 @@ function hbPageChip(pg, changes, live, firstPublish) {
   }
   const fresh = pcNewPage(pg, changes), n = firstPublish || fresh ? 0 : changes.filter((ch) => pcChangeOn(ch, pg)).length;   // builder item 857: its sections' changes too
   if (n) { chip.classList.add("warn"); chip.appendChild(document.createTextNode(`${n} change${n === 1 ? "" : "s"} waiting`)); }
+  else if (pg.slug && (dcPageObj(pg.slug) || {}).access === "private") { chip.appendChild(document.createTextNode("Private")); chip.title = "Kept off your live site"; }
   else if (live && !fresh) { chip.classList.add("good"); chip.appendChild(document.createTextNode("Published")); }
   else { chip.appendChild(document.createTextNode("Not live yet")); if (live) chip.title = "Not live yet: " + PC_NEW_SAYS; }
   return chip;
@@ -5966,6 +5967,7 @@ function renderPagesListNow() {
 // The template's own pages and the menu's links open their settings, since their words live
 // on other tabs.
 function pcChangeOn(ch, pg) {
+  if (ch.kept) return false;   // a private page's own: a publish takes nothing of it to the live site
   if (pg.sections.indexOf(ch.section) >= 0) return true;
   // builder item 857: a change on a page carries it ("" is Home). About and Contact keep their sections on a page of their own (item 618)
   if (typeof ch.page === "string") { const comp = dcCompanionFor(pg.key); return ch.page === (pg.key === "home" ? "" : pg.slug || (comp ? comp.slug : null)); }

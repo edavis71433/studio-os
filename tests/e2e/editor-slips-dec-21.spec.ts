@@ -1,7 +1,8 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock } from './helpers/clock';
-import { mountCanvas, draftVersion, PAGE_HTML, BLOCKS, SECTIONS, META } from './helpers/editor';
+import { mountCanvas, draftVersion, pageMenu, PAGE_HTML, BLOCKS, SECTIONS, META } from './helpers/editor';
+import { describeChanges } from '../../supabase/functions/presence/lib/diff.ts';
 
 // The small slips of Dec 21 2026, in the editor and Files: builder items 854 and 858. Every name here is invented.
 
@@ -327,6 +328,31 @@ test.describe('builder 858: a page never published', () => {
     await expect(tab('page:prices')).toHaveText('1 change waiting');
     await expect(tab('about')).toHaveText('Published');
   });
+
+  test('a private page says so in all three places, and nothing on it waits to go live', async ({ page }) => {
+    const LIVE = { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'abc' }, live: { is_live: true, published: true }, identity: { business_name: 'Fern Hill Gardens' }, location: {} };
+    const rota = { slug: 'rota', title: 'Rota', access: 'private', blocks: [{ type: 'title', title: 'Rota' }] }, prices = { slug: 'prices', title: 'Prices', access: 'private', blocks: [{ type: 'title', title: 'Prices' }] };
+    let changes: Block[] = [];
+    await mountCanvas(page, { settings: { blocks: BLOCKS, section_meta: META, pages: [rota, prices] }, beforeGoto: async (p) => {
+      await p.route(/\/functions\/v1\/presence\/site(\?|$)/, (r) => fulfil(r, LIVE));
+      await p.route('**/functions/v1/presence/changes**', (r) => fulfil(r, { count: changes.length, first_publish: false, blockers: 0, warnings: 0, draft_hash: 'h', changes }));
+    } });
+    // one made and kept private, and one that is live and was made private since
+    changes = [{ section: 'site', sentence: 'New page “Rota”, kept private.', page: 'rota', kept: true }, { section: 'site', sentence: '“Prices” comes off your live site and stays private.', page: 'prices' }];
+    await page.evaluate(() => (0, eval)('scheduleChangesRefresh()'));
+    await expect(page.locator('#btnPublish')).toHaveText('Publish 2 changes');
+    const row = (name: string) => page.locator('#pagesCard .pc-row').filter({ has: page.locator('.pp-name', { hasText: new RegExp(`^${name}$`) }) });
+    await page.locator('#dcPageSwitch').click();
+    await expect(row('Rota').locator('.hb-chip')).toHaveText(['Private']);
+    await expect(row('Prices').locator('.hb-chip')).toHaveText(['Private', '1 change']);
+    await row('Rota').locator('.pc-open').click();
+    await expect(page.locator('#dcPageCount')).toHaveText('Private');
+    await page.evaluate(() => (window as any).go('pages'));
+    const tab = (key: string) => page.locator(`#pagesList .hb-row[data-page="${key}"] .hb-chip`);
+    await expect(tab('page:rota')).toHaveText('Private');
+    await expect(tab('page:rota')).toHaveAttribute('title', 'Kept off your live site');
+    await expect(tab('page:prices')).toHaveText('1 change waiting');
+  });
 });
 
 test.describe('builder 858: Look, Colours after a restore', () => {
@@ -490,5 +516,59 @@ test.describe('builder 859: Book a visit’s cards follow their services', () =>
     await expect(page.locator('.dds-toast, .toast').getByText('Saved', { exact: true })).toBeVisible();
     await settled(page);
     expect(writes()).toBe(0);
+  });
+});
+
+test.describe('builder 889: what is done to a page’s place waits on the publish list, with the button', () => {
+  const LIVE = { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'abc' }, live: { is_live: true, published: true }, identity: { business_name: 'Fern Hill Gardens' }, location: {} };
+  const PAGES: Block[] = [{ slug: 'our-promise', title: 'Our promise', blocks: [] }, { slug: 'lost', title: 'Lost', blocks: [] }];
+  // the server's own list, read against the site as it opened
+  async function site(page: Page) {
+    const draft: Block = { blocks: BLOCKS, pages: PAGES }, live = structuredClone(draft);
+    const content = (settings: Block) => ({ identity: { business_name: 'Fern Hill Gardens' }, settings }) as any;
+    await mountCanvas(page, { settings: { ...draft, section_meta: META }, beforeGoto: async (p) => {
+      await p.route(/\/functions\/v1\/presence\/site(\?|$)/, (r) => fulfil(r, LIVE));
+      await p.route('**/functions/v1/presence/settings**', (r) => { if (r.request().method() === 'PUT') Object.assign(draft, r.request().postDataJSON()); return r.fallback(); });
+      await p.route('**/functions/v1/presence/pages/refs**', (r) => fulfil(r, {}));
+      await p.route('**/functions/v1/presence/pages/duplicate', (r) => { draft.pages = [...draft.pages, { ...draft.pages[1], slug: 'lost-copy', title: 'Lost copy' }]; return fulfil(r, { slug: 'lost-copy', title: 'Lost copy', pages: draft.pages }); });
+      await p.route('**/functions/v1/presence/changes**', (r) => { const { count, changes } = describeChanges(content(structuredClone(draft)), content(structuredClone(live))); return fulfil(r, { count, first_publish: false, blockers: 0, warnings: 0, draft_hash: 'h', changes }); });
+    } });
+  }
+  const waits = async (page: Page, sentence: string) => {
+    await expect(page.locator('#btnPublish')).toHaveText('Publish 1 change');   // by itself, with nothing else pressed
+    await page.locator('#dcBtnPublish').click();
+    await expect(page.locator('#ritualWrap .jrow')).toHaveText([new RegExp(sentence)]);
+    await expect(page.locator('#ritActions').getByRole('button', { name: 'Publish this change' })).toBeVisible();
+  };
+  const pane = async (page: Page, id: string) => { await page.locator('#dcPageSwitch').click(); await page.locator(id).click(); };
+
+  test('hidden from the menu, from the page’s own menu', async ({ page }) => {
+    await site(page);
+    await pageMenu(page, 'Our promise', 'Hide from menu');
+    await expect(page.locator('.dds-toast, .toast').getByText('Hidden from the menu. It still opens by its link. Publish to apply.')).toBeVisible();
+    await waits(page, '“Our promise” is hidden from your menu\\.');
+  });
+  test('picked to stand in for the privacy page', async ({ page }) => {
+    await site(page);
+    await pane(page, '#pcLegal');
+    await page.locator('#pcLegalSeg-privacy').getByRole('button', { name: 'One of my pages' }).click();
+    await waits(page, '“Our promise” takes the place of your privacy page\\.');
+  });
+  test('picked for the links that lead nowhere', async ({ page }) => {
+    await site(page);
+    await pane(page, '#pcNotFound');
+    await page.locator('.pc-nf-seg button', { hasText: 'One of my pages' }).click();
+    await waits(page, '“Our promise” shows when someone opens an address that isn’t there\\.');
+  });
+  // the page's other menu items end in the same words, "publish", and lit nothing either
+  for (const [item, more, sentence] of [
+    ['Rename', async (p: Page) => { await p.locator('dialog[open] input').fill('What we promise'); await p.locator('dialog[open]').getByRole('button', { name: 'Next' }).click(); await p.locator('dialog[open]').getByRole('button', { name: 'Save' }).click(); }, 'What we promise'],
+    ['Duplicate page', null, 'New page: “Lost copy”\\.'],
+    ['Delete page', (p: Page) => p.locator('dialog[open]').getByRole('button', { name: 'Delete page' }).click(), 'The page “Our promise” is removed\\.'],
+  ] as const) test(`${item} lights it too`, async ({ page }) => {
+    await site(page);
+    await pageMenu(page, 'Our promise', item);
+    if (more) await more(page);
+    await waits(page, sentence);
   });
 });

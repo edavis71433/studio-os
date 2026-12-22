@@ -96,6 +96,7 @@ const lift = (file, name, ctx = {}) => {
   ok('857: one on a page of the owner’s is that page’s alone', on(ch('team', '“Visit us” on “Our team”: a button added.'), TEAM) && !on(ch('team', '“Visit us” on “Our team”: a button added.'), HOME));
   ok('857: one in the sections under Contact is Contact’s', on(ch('contact-sections', 'The map no longer shows on “Contact”.'), CONTACT) && !on(ch('contact-sections', 'The map no longer shows on “Contact”.'), HOME));
   ok('857: a change about no page is nobody’s, and a detail is still every page’s that shows it', !on({ section: 'site', sentence: 'Your menu changes.' }, HOME) && !on({ section: 'site', sentence: 'Your menu changes.' }, TEAM) && on({ section: 'business', sentence: 'Your tagline changes.' }, HOME));
+  ok('858: a change kept private with its page is waiting for nobody', !on({ ...ch('team', 'New page “Our team”, kept private.'), kept: true }, TEAM) && !on({ ...ch('team', 'The words in “Meet us” change on “Our team”.'), kept: true }, TEAM));
   ok('857: an answer from before the page was carried is still read by its words', on({ section: 'site', sentence: '1 section added on “Our team”.' }, TEAM) && on({ section: 'site', sentence: '1 section changed on your home page.' }, HOME));
 }
 
@@ -126,6 +127,102 @@ const lift = (file, name, ctx = {}) => {
   ok('858: a town alone is the town', /<address>Sampletown<\/address>/.test(town.home));
   const whole = await html({ address_line1: '1 Sample Way', address_line2: 'Suite 2', city: 'Sampletown', region: 'CA', postal_code: '90000' });
   ok('858: a whole address reads as it did', /<address>1 Sample Way<br>Suite 2<br>Sampletown, CA 90000<\/address>/.test(whole.home) && /<address>1 Sample Way<br>Suite 2<br>Sampletown, CA 90000<\/address>/.test(whole.contact));
+}
+
+// ── the read of PR 739: a change that reaches the site is never left off the list ──
+{
+  // a question's kind, changed on its own, read "You're up to date" and had no Publish button
+  const ASK = { type: 'form', id: 'ask', title: 'Ask us', kind: 'quote', submit_label: 'Send', fields: [{ key: 'name', label: 'Your name', type: 'text' }, { key: 'email', label: 'Email', type: 'email' }, { key: 'size', label: 'How big?', type: 'text' }] };
+  const home = (...blocks) => draft({ blocks }), size = (type, more = {}) => ({ ...ASK, fields: [ASK.fields[0], ASK.fields[1], { ...ASK.fields[2], type, ...more }] });
+  const SETS = ['The settings of “Ask us” change on your home page.'];
+  ok('857: a question’s kind is one of the form’s settings', ...only(home(size('textarea')), home(ASK), SETS));
+  ok('857: one of several to tick boxes, with the same choices', ...only(home(size('checkbox', { choices: ['Small', 'Large'] })), home(size('radio', { choices: ['Small', 'Large'] })), SETS));
+  ok('857: what the form is for is too', ...only(home({ ...ASK, kind: 'booking' }), home(ASK), SETS));
+  ok('857: a number question’s most and least are too, not its look or its words', ...only(home(size('number', { min: 2, max: 20 })), home(size('number', { min: 1, max: 10 })), SETS));
+  ok('857: a new question is still words, with what it asks for', ...only(home({ ...ASK, fields: [...ASK.fields, { key: 'when', label: 'When?', type: 'date' }] }), home(ASK), ['The words in “Ask us” change on your home page.']));
+
+  // two sections that differ in a way with no name of its own are named all the same
+  const { sectionChanges, sectionSentences } = await import(`${P}/lib/section_changes.ts`), { canon } = await import(`${P}/lib/diff.ts`);
+  const list = (live, now) => sectionSentences(sectionChanges(live, now, {}, canon), 'your home page', { quote: (s) => `“${s}”`, key: canon, stack: () => '' });
+  const one = (more) => ({ type: 'form', title: 'Ask us', fields: [{ id: 'a', label: 'Name' }], ...more });
+  ok('857: a difference with no name of its own says the section changes', JSON.stringify(list([one({})], [one({ kind: 'quote' })])) === JSON.stringify(['“Ask us” changes on your home page.']), JSON.stringify(list([one({})], [one({ kind: 'quote' })])));
+  ok('857: with no heading, by its kind', JSON.stringify(list([one({ title: '' })], [one({ title: '', kind: 'quote' })])) === JSON.stringify(['The form changes on your home page.']));
+  ok('857: an id inside it is not a change anybody sees', !list([one({})], [one({ fields: [{ id: 'b', label: 'Name' }] })]).length);
+
+  // every kind of section the builder has, each value in it changed on its own: whatever reaches the site is on the list
+  const { storedSections } = await import('./full_fixture.mjs'), { FORM_PRESETS } = await import(`${P}/lib/forms.ts`);
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/, kinds = [...storedSections().flat(), ...FORM_PRESETS.map((p) => p.def)], ids = new Set([PICS[0].id]);
+  const find = (v) => { if (typeof v === 'string' && UUID.test(v)) ids.add(v); else if (v && typeof v === 'object') Object.values(v).forEach(find); }; find(kinds);
+  const media = { presence_media: [...ids].map((id) => ({ ...PICS[0], id, storage_path: `x/${id}.jpg`, variants: { w400: `x/${id}-400.webp`, w800: `x/${id}-800.webp` } })) };
+  const bare = (v) => (Array.isArray(v) ? v.map(bare) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'id').map(([k, x]) => [k, bare(x)])) : v);
+  const others = (k, v) => (k === 'type' ? ['text', 'textarea', 'email', 'phone', 'number', 'date', 'select', 'radio', 'checkbox'] : k === 'kind' ? ['contact', 'quote', 'booking', 'heading', 'text', 'spacer'] : typeof v === 'boolean' ? [!v]
+    : typeof v === 'number' ? [v + 1, v - 1] : typeof v === 'string' ? (UUID.test(v) ? [PICS[0].id] : [`${v} more`, 's', 'm', 'l', 'left', 'center', 'right', 'grid', 'list', 'outline', 'wide', 'full', 'weekly', '2027-03-04']) : []);
+  const unsaid = new Set(); let seen = 0;
+  for (const b of kinds) {
+    const live = draft({ blocks: [b] }, {}, media), was = canon(bare(live.settings.blocks));
+    const walk = (v, path) => {
+      if (v && typeof v === 'object') { for (const [k, x] of Object.entries(v)) if (path.length || k !== 'type') walk(x, [...path, k]); }
+      for (const to of [...others([...path].reverse().find((k) => !/^\d+$/.test(k)), v), undefined]) {
+        if (!path.length || to === v) continue;
+        const next = structuredClone(b), at = path.slice(0, -1).reduce((o, k) => o[k], next), last = path.at(-1);
+        if (to !== undefined) at[last] = to; else if (Array.isArray(at)) at.splice(+last, 1); else delete at[last];
+        const now = draft({ blocks: [next] }, {}, media);
+        if (canon(bare(now.settings.blocks)) === was) continue;   // nothing of it reaches the site
+        seen++; if (!said(now, live).length) unsaid.add(`${b.type} ${path.join('.')}`);
+      }
+    };
+    walk(b, []);
+  }
+  ok('857: nothing changed in any kind of section goes unsaid', kinds.length > 40 && seen > 3000 && !unsaid.size, `${kinds.length} sections, ${seen} changes, unsaid: ${[...unsaid].slice(0, 6).join('; ')}`);
+}
+
+// ── the read of PR 739, and builder 889: the owner's own pages ──
+{
+  const words = (title, body) => ({ type: 'richtext', title, body }), KEEP = words('What we keep', 'Only what you send us.');
+  const own = (o = {}) => ({ slug: 'privacy-policy', title: 'Privacy policy', serves: 'privacy', hideNav: true, blocks: [KEEP], ...o }), TEAM = { slug: 'our-team', title: 'Our team', blocks: [words('Meet us', 'Two of us.')] };
+  const list = (now, live, more = {}) => describeChanges(draft({ pages: now, ...more }), draft({ pages: live, ...more })).changes.map((c) => [c.sentence, c.page ?? null, ...(c.new_page ? ['new'] : []), ...(c.kept ? ['kept'] : [])]);
+  const is = (got, want) => [JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got)];
+  const NEW = ['New page: “Privacy policy”.', 'privacy-policy', 'new'], TAKES = ['“Privacy policy” takes the place of your privacy page.', 'privacy-policy'], GONE = ['The page “Privacy policy” is removed.', null];
+  // a page standing in for Privacy or Accessibility is a page like any other: only the ones that hold About's and Contact's sections are not
+  ok('858: a page made to stand in for Privacy is a new page, whatever is on it', ...is([list([own()], []), list([own({ blocks: [] })], [])], [[NEW, TAKES], [NEW, TAKES]]));
+  ok('858: deleted, it is a page removed, and an empty one can be published too', ...is([list([], [own()]), list([], [own({ blocks: [] })])], [[GONE], [GONE]]));
+  ok('858: a section added to one that is live is that, by name', ...is(list([own({ blocks: [KEEP, words('Who to ask', 'Ring us.')] })], [own()]), [['“Who to ask” is added to “Privacy policy”.', 'privacy-policy']]));
+
+  // builder 889: "Publish to apply", and then nothing to publish
+  const both = (now, live, more) => [...list(now, live, more), ...list(live, now, more)].map((c) => c[0]);
+  const about = (o, more) => both([{ ...TEAM, ...o }], [TEAM], more);
+  ok('889: hidden from the menu, and back in it', ...is(about({ hideNav: true }), ['“Our team” is hidden from your menu.', '“Our team” shows in your menu.']));
+  ok('889: the page for broken links, and none', ...is(about({ notFound: true }), ['“Our team” shows when someone opens an address that isn’t there.', '“Our team” no longer shows when someone opens an address that isn’t there.']));
+  ok('889: the page for Privacy, and ours again', ...is(about({ serves: 'privacy' }), ['“Our team” takes the place of your privacy page.', '“Our team” no longer takes the place of your privacy page.']));
+  ok('889: the page for Accessibility, and ours again', ...is(about({ serves: 'accessibility' }), ['“Our team” takes the place of your accessibility page.', '“Our team” no longer takes the place of your accessibility page.']));
+  ok('889: one page after another in the same place is said once', ...is(both([{ ...TEAM, serves: 'privacy' }, own({ serves: undefined })], [TEAM, own()]), ['“Our team” takes the place of your privacy page.', '“Privacy policy” takes the place of your privacy page.']));
+  ok('889: a copy of the privacy page takes its place only once the first is gone', ...is([list([own(), own({ slug: 'copy', title: 'Copy' })], [own()]), list([own({ slug: 'copy', title: 'Copy' })], [own(), own({ slug: 'copy', title: 'Copy' })])], [[['New page: “Copy”.', 'copy', 'new']], [['“Copy” takes the place of your privacy page.', 'copy'], GONE]]));
+  ok('889: nobody sees it while Privacy opens a page on another website', !about({ serves: 'privacy' }, { privacy_url: 'https://privacy.example.com/' }).length);
+  ok('889: the words on a password box', ...is(both([{ ...TEAM, access: 'password', lockNote: 'Ask us.' }], [{ ...TEAM, access: 'password' }]), Array(2).fill('The words on “Our team”’s password box change.')));
+  const nav = [{ label: 'Home', href: '/' }];
+  ok('889: with a menu of the owner’s own that it isn’t in, only the site’s search is what changes', ...is(about({ hideNav: true }, { nav }), ['“Our team” is left out of your site’s search.', '“Our team” is in your site’s search.']));
+  ok('889: taken out of that menu, it is one change', ...is(describeChanges(draft({ pages: [{ ...TEAM, hideNav: true }], nav }), draft({ pages: [TEAM], nav: [...nav, { label: 'Our team', href: '/our-team/' }] })).changes.map((c) => c.sentence), ['Your menu changes.']));
+
+  // a private page goes nowhere when you publish, so nothing on it waits to go live
+  const SHUT = { ...TEAM, access: 'private' };
+  ok('858: a new private page’s change is marked as kept', ...is(list([SHUT], []), [['New page “Our team”, kept private.', 'our-team', 'kept']]));
+  ok('858: so is one to a page that was private and still is', ...is(list([{ ...SHUT, blocks: [] }], [SHUT]), [['“Meet us” is removed from “Our team”.', 'our-team', 'kept']]));
+  ok('858: a live page made private, or one opened, is not', ...is([list([SHUT], [TEAM]), list([TEAM], [SHUT])], [[['“Our team” comes off your live site and stays private.', 'our-team']], [['“Our team” is open to everyone.', 'our-team']]]));
+
+  // each way a page can stand, to each other way, with each kind of menu: the files the live site gets differ only when the list says so
+  const { renderSnapshot } = await import(`${P}/lib/render.ts`), { liveContent } = await import(`${P}/lib/page_access.ts`), LOCK = '11111111-1111-4111-8111-111111111111';
+  const PAGE = { open: {}, hidden: { hideNav: true }, password: { access: 'password', lock: LOCK, lockNote: 'Ask us.' }, words: { access: 'password', lock: LOCK, lockNote: 'Ask at the desk.' }, private: { access: 'private' }, lost: { notFound: true, hideNav: true }, privacy: { serves: 'privacy', hideNav: true }, access: { serves: 'accessibility' }, bare: { noHeader: true, noFooter: true }, about: { serves: 'about', hideNav: true }, contact: { serves: 'contact', hideNav: true }, empty: { blocks: [] }, 'an empty privacy page': { serves: 'privacy', blocks: [] }, none: null };
+  const wrong = [], quiet = [];
+  for (const [m, menu] of Object.entries({ usual: {}, own: { nav: [...nav, { label: 'Our team', href: '/our-team/' }] }, 'own, without it': { nav }, 'hidden from Google': { nav, pages_noindex: ['page:our-team'] }, 'privacy elsewhere': { privacy_url: 'https://privacy.example.com/' } })) {
+    const all = await Promise.all(Object.entries(PAGE).map(async ([k, o]) => {
+      const c = draft({ pages: [...(o ? [{ ...TEAM, ...o }] : []), { slug: 'prices', title: 'Prices', blocks: [words('What we charge', 'Ask us.')] }], ...menu });
+      const live = liveContent(structuredClone(c), new Set([LOCK])), files = await renderSnapshot({ content: live.content, content_contract_version: manifest.content_contract_version, template_slug: 'business-classic', template_version: '1.0.0', created_at: '2026-12-21T20:00:00Z' }, { baseUrl: 'https://fern.example', siteId: 's1' });
+      return [k, c, JSON.stringify([live.sealed, Object.entries(files).filter(([, f]) => typeof f === 'string')])];
+    }));
+    for (const [k, live, was] of all) for (const [k2, now, is2] of all) if (k !== k2) { const n = said(now, live).length; if (was !== is2 && !n) wrong.push(`${m}: ${k} to ${k2}`); if (was === is2 && n) quiet.push(`${m}: ${k} to ${k2}`); }
+  }
+  ok('889: whatever changes the live site’s files is on the list', !wrong.length, `${wrong.length}: ${wrong.slice(0, 5).join('; ')}`);
+  ok('889: and what changes none of them is only a private page made or removed', quiet.every((x) => /: (private to none|none to private)$/.test(x)), quiet.slice(0, 5).join('; '));
 }
 
 // ── 859: Book a visit's cards follow the service they were filled in from ──

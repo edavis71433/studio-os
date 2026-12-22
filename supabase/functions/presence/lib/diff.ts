@@ -7,6 +7,7 @@ import { normalizeSnapshotContent } from './render_types.ts';
 import type { HoursDay, LocationContent, SnapshotContent } from './render_types.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
 import { sectionChanges, sectionSentences, type OffSection } from './section_changes.ts';   // builder item 857
+import { companionKind } from './page_access.ts';
 
 export interface Change {
   section: 'business' | 'offerings' | 'faqs' | 'testimonials' | 'updates' | 'media' | 'site';
@@ -16,6 +17,8 @@ export interface Change {
   page?: string;
   /** builder item 858: that page isn't on the live site yet, so its status says so. */
   new_page?: true;
+  /** That page is private, and was: a publish takes nothing of it to the live site, so nothing on it waits. */
+  kept?: true;
 }
 
 export interface ChangeSet { count: number; changes: Change[]; first_publish: boolean }
@@ -315,9 +318,9 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   //    sections said "nothing to publish" (builder items 48 and 120 found it). Each change is said
   //    by name, and with its page (builder item 857, lib/section_changes.ts).
   type Listed = { blocks?: unknown[]; blocks_off?: OffSection[] };
-  const blockDelta = (was: Listed, now: Listed, where: string, page: string) => {
+  const blockDelta = (was: Listed, now: Listed, where: string, page: string, kept?: { kept: true }) => {
     const c = sectionChanges((was.blocks || []) as any[], (now.blocks || []) as any[], { live: was.blocks_off, draft: now.blocks_off }, canon);
-    for (const sentence of sectionSentences(c, where, { quote: q, key: canon, stack: (x, y) => stackChange(x, y, ` on ${where}`) })) out.push({ section: 'site', sentence, page });
+    for (const sentence of sectionSentences(c, where, { quote: q, key: canon, stack: (x, y) => stackChange(x, y, ` on ${where}`) })) out.push({ section: 'site', sentence, page, ...kept });
   };
   type Settings = NonNullable<SnapshotContent['settings']>;
   const ds: Settings = d.settings || {}, ls: Settings = l.settings || {};
@@ -344,25 +347,43 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     const twin = (ls.pages || []).find((lp) => !dPages.has(lp.slug) && !movedFrom.has(lp.slug) && jeq(lp.blocks || [], p.blocks || []) && (lp.blocks || []).length > 0);
     if (twin) { moved.set(p.slug, twin); movedFrom.add(twin.slug); }
   }
+  // builder item 889: a page hidden from the menu, or picked for a wrong address, for Privacy or for Accessibility, was
+  // saved ("Publish to apply") and never compared, so there was nothing to publish. The page in each place is the one the
+  // drawing takes (lib/page_access.ts): the first that asks, open to everyone; an own privacy page elsewhere comes first.
+  const PLACE: Record<string, string> = { lost: 'shows when someone opens an address that isn’t there', privacy: 'takes the place of your privacy page', accessibility: 'takes the place of your accessibility page', about: 'shows on your About page', contact: 'shows on your Contact page' };
+  const inPlace = (s: Settings, k: string) => (s.pages || []).find((p) => !p.access && (k === 'lost' ? !!p.notFound : p.serves === k && !(k === 'privacy' && s.privacy?.url)))?.slug;
+  const sameMenu = jeq(ds.nav || [], ls.nav || []), ownMenu = (ds.nav || []).length > 0;
   for (const p of ds.pages || []) {
-    const say = (sentence: string) => out.push({ section: 'site', sentence, page: p.slug });
+    const prev = lPages.get(p.slug) || moved.get(p.slug), now = p.access || 'everyone', was = prev ? prev.access || 'everyone' : now;
+    const kept = now === 'private' && was === now ? { kept: true as const } : undefined, say = (sentence: string) => out.push({ section: 'site', sentence, page: p.slug, ...kept });
     // builder item 858: the sections under About and Contact are kept as a page, and the page they show on is live
     // already: the first one added there read as "New page: “Contact”."
-    const prev = lPages.get(p.slug) || moved.get(p.slug) || (p.serves ? { ...p, blocks: [] } : undefined);
+    if (!prev && companionKind(p)) { blockDelta({ ...p, blocks: [] }, p, q(p.title), p.slug); continue; }
+    const places = () => { for (const k of Object.keys(PLACE)) {
+      const had = !!prev && inPlace(ls, k) === prev.slug, there = inPlace(ds, k);
+      if (had !== (there === p.slug) && (!had || !there)) say(`${q(p.title)} ${had ? 'no longer ' : ''}${PLACE[k]}.`);   // when another page takes over, that one says so
+    } };
     if (!prev) {
-      if (p.access === 'private') say(`New page ${q(p.title)}, kept private.`);
+      if (now === 'private') say(`New page ${q(p.title)}, kept private.`);
       else out.push({ section: 'site', sentence: `New page: ${q(p.title)}.`, page: p.slug, new_page: true });
+      places();
       continue;
     }
     if (moved.has(p.slug)) say(prev.title !== p.title ? `Renamed ${q(prev.title)} to ${q(p.title)}; its old address forwards to the new one.` : `${q(p.title)} moves to a new address; the old one forwards to it.`);
     else if (prev.title !== p.title) say(`The page ${q(prev.title)} is renamed ${q(p.title)}.`);
-    blockDelta(prev, p, q(p.title), p.slug);
-    const was = prev.access || 'everyone', now = p.access || 'everyone';
+    blockDelta(prev, p, q(p.title), p.slug, kept);
     if (was !== now) {
       say(now === 'password' ? `${q(p.title)} will need a password to open.`
         : now === 'private' ? `${q(p.title)} comes off your live site and stays private.`
         : `${q(p.title)} is open to everyone.`);
     } else if (now === 'password' && prev.lock !== p.lock) say(`${q(p.title)} gets a new password.`);
+    if (now === 'password' && was === now && ((prev.lockTitle || '') !== (p.lockTitle || '') || (prev.lockNote || '') !== (p.lockNote || ''))) say(`The words on ${q(p.title)}’s password box change.`);
+    // a menu of the owner's own that changed says so below; in one it isn't in, only the site's own search follows
+    if (now !== 'private' && sameMenu && !!prev.hideNav !== !!p.hideNav) {
+      if (!ownMenu) say(`${q(p.title)} ${p.hideNav ? 'is hidden from' : 'shows in'} your menu.`);
+      else if (now === 'everyone' && was === now && !(ds.pages_noindex || []).includes(`page:${p.slug}`)) say(`${q(p.title)} is ${p.hideNav ? 'left out of' : 'in'} your site’s search.`);
+    }
+    places();
     const hdr = !!prev.noHeader !== !!p.noHeader, ftr = !!prev.noFooter !== !!p.noFooter;
     if (hdr && ftr && !!p.noHeader === !!p.noFooter) say(p.noHeader ? `${q(p.title)} leaves out the header and footer.` : `${q(p.title)} shows the header and footer again.`);
     else {
@@ -372,7 +393,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   }
   for (const p of ls.pages || []) {
     if (dPages.has(p.slug) || movedFrom.has(p.slug)) continue;
-    if (p.serves) blockDelta(p, { ...p, blocks: [] }, q(p.title), p.slug);
+    if (companionKind(p)) blockDelta(p, { ...p, blocks: [] }, q(p.title), p.slug);
     else out.push({ section: 'site', sentence: `The page ${q(p.title)} is removed.` });
   }
 

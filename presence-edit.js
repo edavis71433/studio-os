@@ -1575,7 +1575,7 @@ async function dcMakeCompanion(key) {
   const title = dcPageTitle("~" + key);
   try { await settingsPut(() => ({ pages: [...dcPagesArr(), { slug, title, hideNav: true, serves: key, blocks: [] }] })); }
   catch (err) { toast(nice(err), true); return false; }
-  dcOpenPage(slug); renderPagesBar(); renderBlocksCard(); refreshDesignPreview(); scheduleChangesRefresh();
+  dcOpenPage(slug); dcPagesDone();
   return true;
 }
 // The page tabs live in the Pages card now (renderPagesCard, drawn with the Pages tab's lists).
@@ -1916,7 +1916,7 @@ async function dcAddPage() {
     });
     if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }   // anything typed during that write stays on its own page
     dcOpenPage(slug);
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     toast("Page “" + title + "” created. Change its words, then publish.");
   } catch (err) { toast(nice(err), true); }
 }
@@ -1951,7 +1951,7 @@ async function dcAddSavedPage(saved, title, slug) {
     CL_ITEMS = null;   // the saved sections it links to are this site's own now
     if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }
     if (d.slug) dcOpenPage(d.slug);
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     api("GET", "/media").then((m) => { if (m && Array.isArray(m.data)) S.media = m.data; }).catch(() => {});   // its photos are in Files now
     toast("“" + (d.title || title) + "” added from your studio. Change its words for this business, then publish." + (d.photos_failed ? " " + apCount(d.photos_failed, "photo") + " couldn’t be copied." : ""));
   } catch (err) { toast(nice(err), true); }
@@ -2072,6 +2072,10 @@ function dcPageMenu(slug, anchor) {
   const off = (e) => { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off, true); } };
   setTimeout(() => document.addEventListener("mousedown", off, true), 0);
 }
+// After a change to the site's pages has landed: the bar, this page's sections, its drawing, and what
+// waits to be published. Builder item 889: the page's own menu left the last one out, so its words said
+// "publish" while the Publish button stayed quiet until something else was saved.
+function dcPagesDone() { renderPagesBar(); renderBlocksCard(); refreshDesignPreview(); scheduleChangesRefresh(); }
 async function dcTogglePageNav(slug) {
   if (!(await dcSavePendingEdits())) return;   // this list is built from the saved pages
   const toggled = () => {
@@ -2085,7 +2089,7 @@ async function dcTogglePageNav(slug) {
     }
     return body;
   };
-  try { await settingsPut(toggled); renderPagesBar(); refreshDesignPreview(); toast(dcPageObj(slug) && dcPageObj(slug).hideNav ? "Hidden from the menu — still reachable by its link" : "Shown in the menu"); } catch (err) { toast(nice(err), true); }
+  try { await settingsPut(toggled); renderPagesBar(); refreshDesignPreview(); scheduleChangesRefresh(); toast((dcPageObj(slug) && dcPageObj(slug).hideNav ? "Hidden from the menu. It still opens by its link." : "Shown in the menu.") + " Publish to apply."); } catch (err) { toast(nice(err), true); }
 }
 // G7: duplicate a page ('' = Home) server-side — deep copy with fresh section ids,
 // "<Title> copy" + a "-copy" address; the response carries the whole new pages list.
@@ -2101,7 +2105,7 @@ async function dcDuplicatePage(slug) {
     });
     if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }   // anything typed during the copy stays on its own page
     if (d.slug) dcOpenPage(d.slug);
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     toast("Duplicated — now editing “" + (d.title || "the copy") + "”. Publish when it’s ready.");
   } catch (err) { toast(nice(err), true); }
 }
@@ -2152,7 +2156,7 @@ async function dcSavePageName(slug, title, addr) {
   };
   try {
     await settingsPut(build, () => { if (renamed && DC_PAGE === slug) DC_PAGE = newSlug; });   // the next write finds this page under its new address
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     toast(renamed ? "Renamed — visitors to the old link are redirected to the new address once you publish" : "Renamed — publish to update your live site");
     return newSlug;
   } catch (err) { toast(nice(err), true); return null; }
@@ -2205,7 +2209,7 @@ async function dcDeletePage(slug) {
   try {
     await settingsPut(build);
     if (DC_PAGE === slug) { await dcSavePendingEdits(); dcOpenPage(""); }   // anything typed during that write went with the page, not onto Home
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     // G7: an honest Undo — we still hold the full page (it lives in the draft
     // settings row), so putting it back IS a true restore; a checkpoint (above)
     // covers anything beyond the toast's window.
@@ -2219,7 +2223,7 @@ async function dcDeletePage(slug) {
       };
       try {
         if (!(await settingsPut(restored))) { toast("That page is already back"); return; }
-        renderPagesBar(); renderBlocksCard(); refreshDesignPreview(); toast("Page “" + title + "” restored");
+        dcPagesDone(); toast("Page “" + title + "” restored");
       } catch (err) { toast(nice(err), true); }
     }, 20000);
   } catch (err) { toast(nice(err), true); }
