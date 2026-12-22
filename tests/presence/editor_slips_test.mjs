@@ -128,5 +128,45 @@ const lift = (file, name, ctx = {}) => {
   ok('858: a whole address reads as it did', /<address>1 Sample Way<br>Suite 2<br>Sampletown, CA 90000<\/address>/.test(whole.home) && /<address>1 Sample Way<br>Suite 2<br>Sampletown, CA 90000<\/address>/.test(whole.contact));
 }
 
+// ── 859: Book a visit's cards follow the service they were filled in from ──
+{
+  const { bookingPageBlocks } = await import(`${P}/lib/new_site_answers.ts`);
+  const core = FILES.core, words = core.slice(core.indexOf('const svcPlainPrice ='), core.indexOf('\n', core.indexOf('const svcPlainPrice =')));
+  const block = core.slice(core.indexOf('const BK_CARDS ='), core.indexOf('async function readSvcBook('));
+  /** The editor's own step over a page's sections: what they are afterwards, and how many writes it took. */
+  const follow = async (blocks, moves) => {
+    const S = { settings: { blocks: [], pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks }] } }; let writes = 0;
+    const ctx = { S, dcPagesArr: () => S.settings.pages, dcPageObj: (s) => S.settings.pages.find((x) => x.slug === s), bkPriceCents: lift('core', 'bkPriceCents'), settingsTurn: (fn) => fn(),
+      api: async (_m, _r, sent) => { writes++; return { data: { ...S.settings, ...sent } }; }, document: {}, renderBlocksCard() {}, scheduleChangesRefresh() {}, refreshDesignPreview() {}, stageStale() {} };
+    const { bkCardMove, bkCardsFollow } = new Function(...Object.keys(ctx), `let UNDO_QUIET = 0, BLOCKS_WORK = null, DC_PAGE = '', DC_HIST_LAST = null, DC_STEP_BASE = null, DC_UNDO = [], DC_REDO = [];\n${words}\n${block}\nreturn { bkCardMove, bkCardsFollow };`)(...Object.values(ctx));
+    await bkCardsFollow(moves.map((m) => bkCardMove(...m)));
+    return { blocks: S.settings.pages[0].blocks, writes };
+  };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const sv = (name, duration_min, price_cents, more = {}) => ({ id: 't-' + name + duration_min, name, duration_min, price_cents, active: true, ...more });
+  // what the first draft writes for the service as it was becomes what it would write for it as it is, for every shape of length and price
+  const shapes = [[15, null], [30, 4000], [45, 8950], [60, 9500], [90, 0], [120, 120000], [150, 5], [480, 10000]], odd = [];
+  for (const [m, c] of shapes) for (const [m2, c2] of shapes) {
+    const was = sv('Leak repair', m, c), now = { ...was, name: 'Leak fixing', duration_min: m2, price_cents: c2 }, other = sv('Drain cleaning', m, c);
+    const got = await follow(bookingPageBlocks([was, other]), [[was, null, now, null]]);
+    if (!same(got.blocks, bookingPageBlocks([now, other]))) odd.push(`${m}/${c} to ${m2}/${c2}`);
+  }
+  ok('859: a card the first draft wrote becomes the one it would write now, whatever the length and price', !odd.length, odd.slice(0, 4).join('; '));
+
+  const cards = (list) => [{ type: 'cards', id: 'cards_bookable', cards: list }], after = async (list, ...moves) => (await follow(cards(list), moves)).blocks[0].cards;
+  const short = sv('Haircut', 30, 2000), long = sv('Haircut', 60, 4000), TWO = [{ heading: 'Haircut', text: '30 minutes · $20' }, { heading: 'Haircut', text: '1 hour · $40' }];
+  ok('859: of two services with one name, only the one its words say moves', same(await after(TWO, [long, null, { ...long, name: 'Long haircut', price_cents: 4500 }, null]), [TWO[0], { heading: 'Long haircut', text: '1 hour · $45' }]));
+  const quiet = await follow(cards(TWO), [[short, null, { ...short, description: 'Any age.' }, null]]);
+  ok('859: a change no card shows writes nothing', quiet.writes === 0);
+
+  const line = (name, price_text) => ({ id: 'o1', name, price_text }), booked = sv('Leak repair', 60, 9500, { offering_id: 'o1' });
+  const CARD = [{ heading: 'Leak repair', text: '1 hour · $95' }];
+  ok('859: on the services list, a new plain price is the card’s', same(await after(CARD, [booked, line('Leak repair', '$95'), booked, line('Leak repair', '$1,110')]), [{ heading: 'Leak repair', text: '1 hour · $1110' }]));
+  ok('859: a price in words leaves the number the booking keeps', same(await after(CARD, [booked, line('Leak repair', '$95'), booked, line('Leak fixing', 'From $80')]), [{ heading: 'Leak fixing', text: '1 hour · $95' }]));
+  ok('859: a card filled in from the list alone takes the list’s new price', same(await after([{ heading: 'Leak repair', text: 'From $95' }], [null, line('Leak repair', 'From $95'), null, line('Leak repair', 'From $110')]), [{ heading: 'Leak repair', text: 'From $110' }]));
+  ok('859: one by its name alone gets its length and price once it can be booked', same(await after([{ heading: 'Leak repair' }], [{ ...booked, active: false }, line('Leak repair', '$95'), booked, line('Leak repair', '$95')]), CARD));
+  ok('859: words the owner wrote are never changed, nor a card with none of ours', same(await after([{ heading: 'Leak repair', text: 'Same day.' }, { heading: 'Leaks', text: '1 hour · $95' }], [booked, null, { ...booked, price_cents: 1 }, null]), [{ heading: 'Leak repair', text: 'Same day.' }, { heading: 'Leaks', text: '1 hour · $95' }]));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

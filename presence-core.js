@@ -93,6 +93,7 @@ function waitingPending() { return SAVE_WAITING.size > 0; }
 async function dcSavePendingEdits(keepSession) {
   if (!DDS_STANDINS.has(window.dcSavePendingEdits)) return window.dcSavePendingEdits(keepSession);
   await Promise.all([debounceFlush("identity:"), debounceFlush("location:")]);
+  await CARDS_FOLLOWING;   // builder item 859
   return true;
 }
 function dcSyncPageSwitch(...a) { return ddsStub("edit", "dcSyncPageSwitch", a, false); }
@@ -2171,6 +2172,91 @@ let SVC_BOOK;
 const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim());
 const svcBookTag = () => Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" });
+// ── Builder item 859: Book a visit's cards follow the service they were filled in from ──
+// A first draft and Add a page write each card once: from a booking service, its name, then its length and price; with
+// none, from the services list. A change in Bookings left the card as it was, so a visitor read one price on the page
+// and another when they booked. A card that still says what was filled in now says what its service says, in the draft;
+// words someone wrote stay. A health practice's site never shows these cards (item 555), so nothing follows there.
+const BK_CARDS = /^(?:cards_)?bookable(?:_\d+)?$/;   // the section's own id, as lib/health_practice.ts knows it
+function bkLength(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
+  return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
+}
+const bkCardName = (x) => String((x && x.name) || "").trim().slice(0, 120);
+const bkCardText = (t) => [bkLength(t.duration_min), t.price_cents == null || t.price_cents === "" ? "" : "$" + (Number(t.price_cents) / 100).toFixed(Number(t.price_cents) % 100 ? 2 : 0)].filter(Boolean).join(" · ");
+// a booking service as its line on the services list has it: the name, and a plain price
+const bkAsListed = (t, o) => ({ ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
+// One service's change, as a card would say it: every way the card could have been filled in, and what it says now.
+// `t` and `o`: the booking service and its line on the services list, as they were (either can be missing); `nt`, `no`: as they are.
+function bkCardMove(t, o, nt, no) {
+  const on = (x) => !!(x && x.id && x.active !== false), line = (x, l) => bkCardText(l ? bkAsListed(x, l) : x), price = (l) => String((l && l.price_text) || "").trim();
+  const texts = on(t) ? [line(t), line(t, o)] : on(nt) ? [""] : [];   // by its name alone, before it could be booked
+  if (price(o)) texts.push(price(o));
+  return { names: [bkCardName(t), bkCardName(o)].filter(Boolean), texts, heading: bkCardName(no) || bkCardName(nt), text: on(nt) ? line(nt, no) : price(no) };
+}
+const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
+// On their way: a page change and the publish review wait for them (dcSavePendingEdits)
+let CARDS_FOLLOWING = Promise.resolve();
+const cardsOut = (p) => { CARDS_FOLLOWING = Promise.all([CARDS_FOLLOWING, p]).catch(() => {}); return p; };
+// Resolves to what to say, "" when no card changed. It never throws: the service itself is saved by now.
+function bkCardsFollow(moves, many) {
+  const none = { said: "", failed: false }, on = new Set();
+  moves = moves.filter((m) => m.heading && m.names.length);
+  if (!moves.length || (S.settings && S.settings.health_practice)) return Promise.resolve(none);
+  const text = (c) => String(c.text || "").trim();
+  const move = (cards, m) => {
+    const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()));
+    return cards.map((c) => {
+      const filled = !!c && m.texts.includes(text(c));
+      if (!mine.includes(c) || (!filled && mine.length > 1)) return c;   // two services of one name: the one its words say
+      if (c.heading === m.heading && (!filled || text(c) === m.text)) return c;
+      const { text: old, ...rest } = c, now = filled ? m.text : old;
+      return { ...rest, heading: m.heading, ...(now ? { text: now } : {}) };
+    });
+  };
+  const follow = (blocks, slug) => (blocks || []).map((b) => {
+    if (!b || b.type !== "cards" || !Array.isArray(b.cards) || !BK_CARDS.test(String(b.id || ""))) return b;
+    const cards = moves.reduce(move, b.cards); if (cards.every((c, i) => c === b.cards[i])) return b;
+    if (slug !== undefined) on.add(slug);
+    return { ...b, cards };
+  });
+  const body = () => {
+    on.clear();
+    const home = follow(S.settings && S.settings.blocks, ""), pages = dcPagesArr().map((p) => { const blocks = follow(p && p.blocks, p && p.slug); return p && on.has(p.slug) ? { ...p, blocks } : p; });
+    return on.size ? { ...(on.has("") ? { blocks: home } : {}), ...([...on].some(Boolean) ? { pages } : {}) } : null;
+  };
+  if (!body()) return Promise.resolve(none);
+  const at = [...on].map((s) => (s ? "“" + ((dcPageObj(s) || {}).title || s) + "”" : "your home page"));
+  const its = (many ? " Their cards on " : " Its card on ") + (at.length > 1 ? at.slice(0, -1).join(", ") + " and " : "") + at[at.length - 1];
+  const again = (json) => { try { return json ? JSON.stringify(follow(JSON.parse(json))) : json; } catch (_) { return json; } };
+  return cardsOut(settingsTurn(async () => {
+    const send = body(); if (!send) return none;
+    UNDO_QUIET++; const put = api("PUT", "/settings", send); UNDO_QUIET--;   // no step of its own: Bookings has no Undo, and a service's own step takes its card back with it
+    const r = await put;
+    S.settings = r.data || { ...S.settings, ...send };
+    // the page open in Edit site, and every step Undo could put back, hold the card too: none may bring the old words back
+    if (BLOCKS_WORK) BLOCKS_WORK = follow(BLOCKS_WORK);
+    DC_HIST_LAST = again(DC_HIST_LAST); DC_STEP_BASE = again(DC_STEP_BASE);
+    [...DC_UNDO, ...DC_REDO].forEach((s) => {
+      if (s.kind === "sections") s.snap = again(s.snap);
+      else if (s.kind === "pages") s.changes.forEach((c) => { if (c.page) { c.page = { ...c.page, blocks: follow(c.page.blocks) }; c.sections = undoSections({ blocks: follow(JSON.parse(c.sections)) }); } });
+    });
+    const ae = document.activeElement;
+    if (on.has(DC_PAGE || "") && !(ae && ae.closest && ae.closest("#blocksCard"))) renderBlocksCard();
+    scheduleChangesRefresh(); refreshDesignPreview(); stageStale();
+    return { said: its + (many ? " say so too. Publish to show them on your live site." : " says so too. Publish to show it on your live site."), failed: false };
+  }).catch(() => ({ said: its + (many ? " still say the old words. Change them there, then publish." : " still says the old words. Change it there, then publish."), failed: true })));
+}
+// A service on the list saved with another name or price, in its row, on the page or by Undo: its card goes with it. Its
+// booking form follows when a version is published, and so does the card, so nothing more is said unless it failed.
+const svcCardFollows = (o, was) => cardsOut(svcCardMoves(o, was));
+async function svcCardMoves(o, was) {
+  if (!o || (was.name === o.name && was.price_text === o.price_text) || !bkHasCards()) return;
+  let types = null; try { types = (await api("GET", "/bookings/types")).data.types; } catch (_) { /* said below */ }
+  if (!Array.isArray(types)) { toast("The card on Book a visit may still say the old words. Look there before you publish.", true); return; }
+  const t = types.find((x) => x && x.offering_id === o.id) || null, f = await bkCardsFollow([bkCardMove(t, was, t, o)]);
+  if (f.failed) toast(f.said.trim(), true);
+}
 async function readSvcBook() {
   try {
     const r = await api("GET", "/bookings/types");
@@ -2183,13 +2269,14 @@ async function svcBook(o, want, ed) {
   const min = +((ed && ed.querySelector("[data-book-min]")) || {}).value || 60;
   const pv = ((ed && ed.querySelector("[data-book-price]")) || {}).value || "";
   const p = parseFloat(String(pv).replace(/^\$/, ""));
+  const was = SVC_BOOK instanceof Map ? SVC_BOOK.get(o.id) : null;
   const body = { bookable: want, duration_min: min, ...(want && !svcPlainPrice(o.price_text) && isFinite(p) && p >= 0 ? { price_cents: Math.round(p * 100) } : {}) };
   try {
     const r = await api("PUT", "/offerings/" + o.id + "/booking", body);
     const t = r && r.data && r.data.type;
     if (SVC_BOOK instanceof Map) { if (t) SVC_BOOK.set(o.id, t); else SVC_BOOK.delete(o.id); }
     if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
-    else toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.`);
+    else { const f = await bkCardsFollow([bkCardMove(was, o, t, o)]); toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.` + f.said, f.failed); }
     const nmEl = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish .dn`), tag = nmEl && nmEl.querySelector(".svc-booktag");
     if (want && nmEl && !tag) nmEl.appendChild(svcBookTag()); else if (!want && tag) tag.remove();
     return true;
@@ -2306,7 +2393,10 @@ function dishEditor(o) {
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/offerings/${o.id}`, body); Object.assign(o, r.data); }, renderOfferings, { col: "offerings", id: o.id });
+    async (body) => {
+      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { name: o.name, price_text: o.price_text }; Object.assign(o, r.data);
+      await svcCardFollows(o, was);   // builder item 859
+    }, renderOfferings, { col: "offerings", id: o.id });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -4562,7 +4652,7 @@ let HOWTOS_JS = null;
 function loadHowtos() {
   if (window.DDSHowtos) return Promise.resolve(window.DDSHowtos);
   if (!HOWTOS_JS) HOWTOS_JS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/howtos.js?v=2fa47326";
+    const s = document.createElement("script"); s.src = "/howtos.js?v=6899f5e1";
     s.onload = () => window.DDSHowtos ? res(window.DDSHowtos) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4640,8 +4730,11 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
     save.disabled = true;
     try {
       // builder item 740: a service from the list keeps its place in the order and its tick; an Edit here changes neither
-      if (t && t.id) await api("PATCH", "/bookings/types/" + t.id, t.offering_id ? { ...body, active: t.active !== false, ...(Number.isInteger(t.sort_order) ? { sort_order: t.sort_order } : {}) } : body); else if (t && t.offering_id) await bkMakeBookable({ ...body, offering_id: t.offering_id }, true); else await api("POST", "/bookings/types", body);
-      toast("Saved"); loadBookings();
+      const r = t && t.id ? await api("PATCH", "/bookings/types/" + t.id, t.offering_id ? { ...body, active: t.active !== false, ...(Number.isInteger(t.sort_order) ? { sort_order: t.sort_order } : {}) } : body) : t && t.offering_id ? await bkMakeBookable({ ...body, offering_id: t.offering_id }, true) : await api("POST", "/bookings/types", body);
+      // builder item 859: its card on Book a visit follows. One on the services list goes by the list's name and plain price, as its booking form does from the next publish
+      const o = t && t.offering_id ? (S.offerings || []).find((x) => x.id === t.offering_id) : null;
+      const f = await bkCardsFollow(t ? [bkCardMove(t, o, bkTypeOf(r), o)] : []);
+      toast("Saved" + (f.said ? "." + f.said : ""), f.failed); loadBookings();
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
   const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
@@ -4674,6 +4767,7 @@ function bkFromOffering(o) {
 }
 // Builder item 740: a service of the site's own list made bookable through the one link (PUT /offerings/:id/booking), its
 // other booking settings saved on the booking service it gets; a database before 0633 makes a booking service as before
+const bkTypeOf = (r) => (r && r.data && (r.data.type || r.data)) || null;   // the booking service an answer brought
 async function bkMakeBookable(b, more) {
   let r;
   try { r = await api("PUT", "/offerings/" + b.offering_id + "/booking", { bookable: true, duration_min: b.duration_min || BK_DEFAULT_MIN, ...(b.price_cents != null ? { price_cents: b.price_cents } : {}) }); }
@@ -4692,9 +4786,11 @@ function bkFromSite(offs) {
     const all = el("button", null, "Add them all at " + BK_DEFAULT_MIN + " minutes"); all.type = "button"; all.style.cssText = BK_BTN;
     all.addEventListener("click", async () => {
       all.disabled = true; all.textContent = "Adding…";
-      let added = 0;
-      try { for (const o of offs) { await bkMakeBookable(bkFromOffering(o)); added++; } toast(added + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit."); }
-      catch (err) { toast((added ? added + " added, then: " : "") + nice(err), true); }
+      const added = []; let bad = null;
+      try { for (const o of offs) added.push(bkCardMove(null, o, bkTypeOf(await bkMakeBookable(bkFromOffering(o))), o)); } catch (err) { bad = err; }
+      const f = await bkCardsFollow(added, true);   // builder item 859: one write for all their cards
+      if (bad) toast((added.length ? added.length + " added, then: " : "") + nice(bad) + f.said, true);
+      else toast(added.length + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit." + f.said, f.failed);
       loadBookings();
     });
     head.appendChild(all);
@@ -11911,7 +12007,11 @@ async function undoStep(rec, dir) {
       UNDO_QUIET--;
       const r = await call;
       const rows = S[rec.col] || (S[rec.col] = []);
-      if (rec.kind === "patch") { const row = rows.find((x) => x.id === rec.id); if (row) Object.assign(row, r.data || (back ? rec.before : rec.after)); }
+      if (rec.kind === "patch") {
+        const row = rows.find((x) => x.id === rec.id), was = { name: row && row.name, price_text: row && row.price_text };
+        if (row) Object.assign(row, r.data || (back ? rec.before : rec.after));
+        if (rec.col === "offerings") await svcCardFollows(row, was);   // builder item 859
+      }
       else if ((rec.kind === "create") === back) S[rec.col] = rows.filter((x) => x.id !== rec.id);
       else { if (r.data) { rows.push(r.data); rec.id = r.data.id; } }
       UNDO_RENDER[rec.col]();

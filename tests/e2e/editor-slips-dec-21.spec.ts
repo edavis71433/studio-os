@@ -260,6 +260,23 @@ test.describe('builder 854: Layers calls a section by its heading', () => {
   });
 });
 
+test.describe('builder 854: a Table of contents has Show on', () => {
+  test('it can be left off phones, and keeps that when its heading changes', async ({ page }) => {
+    const BL: Block[] = [{ type: 'toc', title: 'On this page' }, { type: 'title', title: 'What we do' }, { type: 'title', title: 'Where we work' }];
+    const html = PAGE_HTML(section('toc', 0, '<h2 data-dds-field="title">On this page</h2>') + section('title', 1, '<h2>What we do</h2>') + section('title', 2, '<h2>Where we work</h2>', 'title_2'));
+    const { puts } = await mountCanvas(page, { html, settings: { blocks: BL, section_meta: metaOf(['toc', 'title', 'title_2']) } });
+    await edit(page, 0);
+    const card = page.locator('#settingsPanel');
+    await card.getByRole('tab', { name: 'When' }).click();
+    await card.getByRole('button', { name: 'Desktop only' }).click();
+    await expect.poll(() => lastBlocks(puts)?.[0]).toEqual({ type: 'toc', title: 'On this page', look: { hideOn: 'mobile' } });
+    await card.getByRole('tab', { name: 'Content' }).click();
+    await card.getByLabel('Heading').fill('Jump to');
+    await card.getByLabel('Heading').blur();
+    await expect.poll(() => lastBlocks(puts)?.[0]).toEqual({ type: 'toc', title: 'Jump to', look: { hideOn: 'mobile' } });
+  });
+});
+
 test.describe('builder 854: where visitors come from', () => {
   const src = (source: string, visits: number) => ({ source, visits, share: Math.round(visits / 2) });
   const sources = [src('Google', 88), src('Direct', 64), src('Instagram', 20), src('Yelp', 12), src('Facebook', 8), src('Bing', 5), src('Nextdoor', 3)];
@@ -361,5 +378,117 @@ test.describe('builder 858: Layers and the sections under Contact', () => {
     const rows = page.locator('#designTreeList .dc-tree-row.pagerow');
     await expect(rows.locator('.dc-tree-name')).toHaveText(['Home', 'Contact', 'Thank you (hidden)']);
     await expect(rows.locator('.dc-tree-meta')).toHaveText(['home page', '/contact/', '/thanks/']);
+  });
+});
+
+// builder 859: Book a visit's cards were written once, so a service changed in Bookings kept its old name, length or
+// price on the page while the booking picker said the new one
+test.describe('builder 859: Book a visit’s cards follow their services', () => {
+  const type = (id: string, name: string, duration_min: number, price_cents: number | null, offering_id: string | null, i: number) => ({ id, name, duration_min, price_cents, price_text: price_cents == null ? '' : '$' + price_cents / 100, active: true, sort_order: i, offering_id });
+  const offer = (id: string, name: string, price_text: string, i: number) => ({ id, name, price_text, category: 'Services', description: '', is_visible: true, sort_order: i, media_id: null });
+  const TYPES = [type('t1', 'Leak repair', 60, 9500, 'o1', 0), type('t2', 'Drain cleaning', 30, 4000, null, 1), type('t3', 'Water heaters', 120, null, null, 2)];
+  const CARDS = [{ heading: 'Leak repair', text: '1 hour · $95' }, { heading: 'Drain cleaning', text: 'Ask us first.' }, { heading: 'Water heaters', text: '2 hours', image_id: 'pic1' }, { heading: 'Something of ours', text: '1 hour · $95' }];
+  const visit = (cards: Block[]) => ({ slug: 'book-a-visit', title: 'Book a visit', blocks: [{ type: 'title', title: 'Book a visit' }, { type: 'cards', id: 'cards_bookable', title: 'What you can book', cards }, { type: 'cards', id: 'c2', title: 'By hand', cards: [CARDS[0]] }] });
+  const mountVisit = async (page: Page, o: { cards?: Block[]; types?: Block[]; offers?: Block[]; settings?: Block } = {}) => {
+    const types: Block[] = structuredClone(o.types ?? TYPES), offers: Block[] = structuredClone(o.offers ?? [offer('o1', 'Leak repair', '$95', 0)]);
+    const { puts } = await mountCanvas(page, { settings: { blocks: BLOCKS, section_meta: META, pages: [visit(o.cards ?? CARDS)], ...o.settings }, beforeGoto: async (p) => {
+      await p.route('**/functions/v1/presence/bookings/settings', (r) => fulfil(r, { enabled: true, intro: '', weekly: [[], [], [], [], [], [], []], closed_dates: [], slot_interval_min: 30, buffer_min: 0, lead_time_hours: 2, max_days_ahead: 60, timezone: 'America/Los_Angeles', auto_confirm: true }));
+      await p.route('**/functions/v1/presence/bookings/appointments**', (r) => fulfil(r, { appointments: [], scope: 'upcoming', pending: 0 }));
+      await p.route('**/functions/v1/presence/bookings/types**', (r) => {
+        if (r.request().method() !== 'PATCH') return fulfil(r, { types });
+        const t = types.find((x) => r.request().url().endsWith(x.id))!; Object.assign(t, { price_cents: null, ...r.request().postDataJSON() }); return fulfil(r, t);
+      });
+      await p.route('**/functions/v1/presence/offerings**', (r) => {
+        const m = r.request().method(); if (m === 'GET') return fulfil(r, offers);
+        const s = offers.find((x) => r.request().url().includes(x.id))!, b = r.request().postDataJSON();
+        if (m !== 'PUT') return fulfil(r, Object.assign(s, b));
+        let t = types.find((x) => x.offering_id === s.id); if (!t) types.push(t = type('n' + s.id, s.name, 60, null, s.id, types.length));
+        return fulfil(r, { offering_id: s.id, type: Object.assign(t, { duration_min: b.duration_min, active: b.bookable, price_cents: /^\$\d+$/.test(s.price_text) ? +s.price_text.slice(1) * 100 : t.price_cents }), future: 0 });
+      });
+    } });
+    const last = () => ([...puts].reverse().find((p) => Array.isArray(p.pages))?.pages as Block[] | undefined)?.[0].blocks as Block[] | undefined;
+    return { puts, last, cards: () => last()?.[1].cards as Block[] | undefined, writes: () => puts.filter((p) => 'pages' in p).length };
+  };
+  const service = async (page: Page, nth: number, fill: Record<string, string>) => {
+    await page.locator('#view-bookings .card').filter({ hasText: 'What customers can book' }).getByRole('button', { name: 'Edit' }).nth(nth).click();
+    const form = page.locator('#view-bookings .bk-sform');
+    for (const [label, v] of Object.entries(fill)) await form.getByLabel(label).fill(v);
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(form).toHaveCount(0);
+  };
+  const go = (page: Page, view: string) => page.evaluate((v) => { void (window as any).go(v); }, view);
+  const openVisit = async (page: Page) => { await page.evaluate(() => { void (window as any).dcSwitchPage('book-a-visit'); }); await expect(page.locator('#dcPageName')).toHaveText('Book a visit'); };
+  const held = (page: Page) => page.evaluate(() => (0, eval)('BLOCKS_WORK')) as Promise<Block[]>;   // the open page's own list, which its next save sends
+  const SAYS = 'Its card on “Book a visit” says so too. Publish to show it on your live site.';
+
+  test('a new length, price or name in Bookings reaches the card, and words the owner wrote stay', async ({ page }) => {
+    const { cards, writes, last } = await mountVisit(page);
+    await openVisit(page);   // on the canvas behind Bookings, with an edit Undo can take back
+    await page.evaluate(() => (0, eval)('BLOCKS_WORK[0] = { ...BLOCKS_WORK[0], title: "Come and see us" }; blocksSaveNow()'));
+    await expect.poll(() => last()?.[0].title).toBe('Come and see us');
+    await go(page, 'bookings');
+    await service(page, 0, { 'Duration (minutes)': '90' });
+    await expect(page.getByText('Saved. ' + SAYS)).toBeVisible();
+    await expect.poll(() => cards()).toEqual([{ heading: 'Leak repair', text: '1 hour 30 minutes · $95' }, CARDS[1], CARDS[2], CARDS[3]]);
+    await service(page, 1, { Name: 'Drain clearing', 'Price (optional)': '45' });
+    await expect.poll(() => cards()?.[1]).toEqual({ heading: 'Drain clearing', text: 'Ask us first.' });
+    await service(page, 2, { 'Price (optional)': '250.50' });
+    await expect.poll(() => cards()?.[2]).toEqual({ heading: 'Water heaters', text: '2 hours · $250.50', image_id: 'pic1' });
+    const n = writes();
+    await service(page, 2, { 'Description (optional)': 'Any make.' });
+    await settled(page);
+    expect(writes(), 'a change the card doesn’t show writes nothing').toBe(n);
+    // the page open behind Bookings holds the new words, and so does the step Undo puts back
+    const now = ['1 hour 30 minutes · $95', 'Ask us first.', '2 hours · $250.50', '1 hour · $95'];
+    expect((await held(page))[1].cards.map((c: Block) => c.text)).toEqual(now);
+    expect((await held(page))[2].cards, 'cards made by hand are never touched').toEqual([CARDS[0]]);
+    await go(page, 'design');
+    await page.evaluate(() => { void (window as any).dcUndo(); });
+    await expect.poll(() => last()?.[0].title).toBe('Book a visit');
+    expect(cards()?.map((c) => c.text), 'Undo takes back the heading, never the price').toEqual(now);
+  });
+
+  test('a service renamed or re-priced on the list or on the page takes its card with it, and Undo takes both back', async ({ page }) => {
+    const { cards } = await mountVisit(page);
+    await go(page, 'offerings');
+    await page.locator('[data-offering="o1"] .dish').click();
+    const ed = page.locator('[data-offering="o1"] .editor');
+    await expect(ed.locator('[data-book]')).toBeChecked();
+    await ed.locator('[data-book-min]').selectOption('45');
+    await expect(page.getByText(SAYS)).toBeVisible();
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak repair', text: '45 minutes · $95' });
+    await ed.locator('[data-k="name"]').fill('Leak fixing');
+    await ed.locator('[data-k="price_text"]').fill('$105');
+    await ed.locator('[data-act="save"]').click();
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak fixing', text: '45 minutes · $105' });
+    expect(cards()?.slice(1)).toEqual(CARDS.slice(1));
+    // on the page itself: what waits for a save waits for the card too
+    await page.evaluate(() => (0, eval)('ideRowSave({ col: "offerings", id: "o1", field: "price_text" }, "$120", false, null).then(() => dcSavePendingEdits())'));
+    expect(cards()?.[0]).toEqual({ heading: 'Leak fixing', text: '45 minutes · $120' });
+    await page.evaluate(() => { void (window as any).dcUndo(); });
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak fixing', text: '45 minutes · $105' });
+  });
+
+  test('opened straight at Bookings: services added from the list fill their cards in one save, and a refused one says so', async ({ page }) => {
+    const { cards, writes, puts } = await mountVisit(page, { types: [], offers: [offer('o1', 'Leak repair', '$95', 0), offer('o2', 'Drain cleaning', '', 1)], cards: [{ heading: 'Leak repair', text: '$95' }, { heading: 'Drain cleaning' }] });
+    await go(page, 'bookings');
+    await page.reload();   // Edit mode isn't loaded here
+    await page.getByRole('button', { name: 'Add them all at 60 minutes' }).click();
+    await expect(page.getByText('2 services added at 60 minutes each. Change any one with Edit. Their cards on “Book a visit” say so too. Publish to show them on your live site.')).toBeVisible();
+    expect(cards()).toEqual([{ heading: 'Leak repair', text: '1 hour · $95' }, { heading: 'Drain cleaning', text: '1 hour' }]);
+    expect(writes()).toBe(1);
+    await page.route('**/functions/v1/presence/settings**', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"validation","message":"No."}' }) : r.fallback()));
+    await service(page, 1, { 'Duration (minutes)': '45' });
+    await expect(page.getByText('Saved. Its card on “Book a visit” still says the old words. Change it there, then publish.')).toBeVisible();
+    expect(puts.length).toBe(1);
+  });
+
+  test('a health practice’s site never shows these cards, so nothing is written and nothing is promised', async ({ page }) => {
+    const { writes } = await mountVisit(page, { settings: { health_practice: true } });
+    await go(page, 'bookings');
+    await service(page, 0, { 'Duration (minutes)': '90' });
+    await expect(page.locator('.dds-toast, .toast').getByText('Saved', { exact: true })).toBeVisible();
+    await settled(page);
+    expect(writes()).toBe(0);
   });
 });

@@ -1601,6 +1601,7 @@ function pagesBarReveal() {
 async function dcSavePendingEdits(keepSession) {
   if (IDE && !keepSession) ideEnd(true);
   await Promise.all([IDE_SAVING, IDE_ROW_SAVING, debounceFlush("identity:"), debounceFlush("location:")]);
+  await CARDS_FOLLOWING;   // builder item 859: a service renamed on the page takes its card with it
   for (;;) {
     if (IPE && !keepSession) ipeCommit();
     const put = BLOCKS_PUT || (IPE_SAVE_T != null || IPE_SAVE_PENDING ? ipeSaveNow() : blocksDirty() ? blocksSaveNow() : null);
@@ -1924,20 +1925,16 @@ async function dcAddPage() {
 // are now the site's booking services, each with its length and price; with none yet, the services the site lists,
 // each with its own price if it has one (not a menu's dishes or a shop's products: nobody books those). With neither
 // the section is left out: a card never keeps the layout's own line, "How long it takes, and the price."
-function bkLength(min) {
-  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
-  return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
-}
 async function dcFillBookable(blocks) {
   const at = (blocks || []).findIndex((b) => b && b.type === "cards" && b.id === "bookable");
   if (at < 0) return;
   let types = Array.isArray(BK && BK.types) && BK.types.length ? BK.types : null;
   if (!types) { try { const t = await api("GET", "/bookings/types"); types = (t && t.data && Array.isArray(t.data.types)) ? t.data.types : []; } catch (_) { types = []; } }
-  const money = (c) => (c == null || c === "" ? "" : "$" + (Number(c) / 100).toFixed(Number(c) % 100 ? 2 : 0));
   const named = (x) => x && String(x.name || "").trim(), said = (x, text) => ({ heading: String(x.name).trim().slice(0, 120), ...(text ? { text } : {}) });
-  const live = types.filter((t) => named(t) && t.active !== false);
+  // builder item 859: a service on the site's own list, renamed or re-priced and not yet published, goes by its new words here too
+  const live = types.filter((t) => named(t) && t.active !== false).map((t) => { const o = t.offering_id && (S.offerings || []).find((x) => x.id === t.offering_id); return named(o) ? bkAsListed(t, o) : t; });
   const listed = VOCAB === OFFER_WORDS.food || VOCAB === OFFER_WORDS.retail ? [] : (S.offerings || []).filter((o) => named(o) && o.is_visible !== false);
-  const cards = live.length ? live.map((t) => said(t, [bkLength(t.duration_min), money(t.price_cents)].filter(Boolean).join(" · "))) : listed.map((o) => said(o, String(o.price_text || "").trim()));
+  const cards = live.length ? live.map((t) => said(t, bkCardText(t))) : listed.map((o) => said(o, String(o.price_text || "").trim()));
   if (cards.length) blocks[at].cards = cards.slice(0, 12); else blocks.splice(at, 1);
 }
 // A page saved to the studio lands here: the server copies its photos and saved sections into
@@ -3056,7 +3053,7 @@ function renderBlocksCard() {
     // Phase T-STYLE: the shared "Look of this section" options — every content
     // section, but not the presentational divider or the auto-built table of contents.
     if (!def.dividerSimple && !def.tocSimple) blockLookRow(idx, blk, panes || sub);
-    if (def.dividerSimple) showOnRow(panes ? panes.when : sub, idx, blk.look || {});   // builder item 747: the one look a Divider takes
+    if (def.dividerSimple || def.tocSimple) showOnRow(panes ? panes.when : sub, idx, blk.look || {});   // builder items 747 and 854: the one look these two take
     // G27: the per-element style overrides popover — same sections as the look row.
     if (!def.dividerSimple && !def.tocSimple) blockStyleRow(idx, blk, panes ? panes.style : sub, !!panes);
     // Phase EXP: the shared "Show this only for a while" window — same set of sections
@@ -8937,7 +8934,9 @@ async function ideRowSave(r, text, quoted, html) {
   whisper("topWhisper", "saving");
   try {
     const res = await api("PATCH", "/" + r.col + "/" + r.id, { [r.field]: text });
-    const row = (S[r.col] || []).find((x) => x.id === r.id); if (row && res && res.data) Object.assign(row, res.data); else if (row) row[r.field] = text;
+    const row = (S[r.col] || []).find((x) => x.id === r.id), was = { name: row && row.name, price_text: row && row.price_text };
+    if (row && res && res.data) Object.assign(row, res.data); else if (row) row[r.field] = text;
+    if (r.col === "offerings") svcCardFollows(row, was);   // builder item 859: not waited for here; dcSavePendingEdits does
     const now = IDE_UNSAVED.get(key);
     if (!now || now.text === text) ideRowDone(key);   // newer words, typed while this was on its way, still wait
     if (UNDO_RENDER[r.col]) UNDO_RENDER[r.col]();
