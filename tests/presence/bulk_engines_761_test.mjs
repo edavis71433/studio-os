@@ -6,8 +6,8 @@
 // question is another bulk action: that one, the rest and the studio's pages answer as a server does that has loaded every
 // route, and the action that lost its engine says so for each site in plain words, does nothing, and is written where a
 // crash is, so the alarm rings. The monthly AI check asks for its scan the same way, before it takes a client's month.
-// Item 984: a client's Do next asks for the coach only to settle an idea marked there, so the coach's file costs that page
-// nothing else.
+// Item 984: a job set for later whose engine was lost stays queued, and a server that has the engine runs it. A client's
+// Do next asks for the coach only to settle an idea marked there, so the coach's file costs that page nothing else.
 // Drives the real router on a pretend database, from rows the real engines left there. Fake names only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -69,9 +69,10 @@ ok('with nothing missing, each of the seven runs on both sites and says what it 
 ok('…and each leaves something behind, so doing nothing can be told from it (guard)', ENGINES.every((_, i) => left(whole[i]).length > 0), ENGINES.map((e, i) => [e.action, left(whole[i])]));
 ok('…and the studio\'s pages answer (guard)', PAGES.every((_, i) => whole[ENGINES.length + i].status === 200), PAGES.map((p, i) => [p.route, whole[ENGINES.length + i].status]));
 
+const stuck = [];   // the jobs these seven servers couldn't run
 await Promise.all(ENGINES.map(async (gone, g) => {
   const rest = ENGINES.map((_, k) => ENGINES[(g + 1 + k) % ENGINES.length]).slice(0, -1);   // the next one first
-  const job = { id: id('0b', 1), agency_id: AG, action: gone.action, site_ids: SITES, params: {}, status: 'queued', run_after: '2026-12-21T18:00:00Z', created_by: MAIL[0], created_at: '2026-12-21T17:00:00Z' };
+  const job = { id: id('0b', g + 1), agency_id: AG, action: gone.action, site_ids: SITES, params: {}, status: 'queued', run_after: '2026-12-21T18:00:00Z', created_by: MAIL[0], created_at: '2026-12-21T17:00:00Z' };
   const from = { ...tables, presence_agency_jobs: [job] };
   const asks = [...rest.map(bulk), bulk(gone), RUN_DUE, ...PAGES];
   const got = await askServer(asks, { ...world, tables: from, gone: ['agency/routes.ts', gone.file] });
@@ -82,10 +83,18 @@ await Promise.all(ENGINES.map(async (gone, g) => {
   const noted = (own.tables.ops_errors || []).map((x) => [x.kind, x.version, x.detail.includes(`${gone.file} could not be loaded`)]);
   ok('…once, where a crash is, with the reason, so the alarm rings', JSON.stringify(noted) === JSON.stringify([[`presence:Bulk action ${gone.action}`, 'dev', true]]), noted);
   const kept = due.tables.presence_agency_jobs?.[0] || {};
-  ok('…one set for later is marked with the same words', due.status === 200 && kept.status === 'done' && JSON.stringify((kept.results || []).map((x) => [x.site_id, x.ok, x.note])) === JSON.stringify(SITES.map((s) => [s, false, SAYS])), [due.status, kept]);
+  // it was marked done until item 984, and never looked at again, though every row of it says nothing was done
+  ok('…one set for later stays queued, with the same words, and isn\'t counted as run', due.status === 200 && due.body.data.ran === 0 && kept.status === 'queued' && kept.run_after === job.run_after && JSON.stringify((kept.results || []).map((x) => [x.site_id, x.ok, x.note])) === JSON.stringify(SITES.map((s) => [s, false, SAYS])), [due.status, due.body, kept]);
+  stuck.push(kept);
   const wrong = [...rest.slice(1).filter((e, i) => !same(got[i + 1], e)).map((e) => e.action), ...PAGES.filter((p, i) => pages[i].status !== 200 || plain(pages[i].body) !== plain(whole[ENGINES.length + i].body)).map((p) => p.route)];
   ok('…and the other actions and the studio\'s pages answer the same', wrong.length === 0, wrong.join(', '));
 }));
+
+{
+  const runs = await askServer([RUN_DUE, RUN_DUE, RUN_DUE], { ...world, afresh: false, tables: { ...tables, presence_agency_jobs: stuck } });
+  const jobs = runs[2].tables.presence_agency_jobs || [], done = (e) => jobs.some((j) => j.action === e.action && j.status === 'done' && j.results?.length === 2 && j.results.every((x) => x.ok === true && e.says.test(x.note)));
+  ok('a server that has every engine runs those seven, five at a time, and marks each done with what it found', runs.map((r) => r.body?.data?.ran).join() === '5,2,0' && jobs.length === 7 && ENGINES.every(done), runs[0].error || [runs.map((r) => r.body?.data?.ran), jobs.map((j) => [j.action, j.status, j.results])]);
+}
 
 // ── a client's Do next: the one page of the studio's that asked for an engine (builder item 984) ──
 // It needs the coach only when an idea is marked there, so that the coach doesn't suggest it again. The coach's file loaded
