@@ -50,9 +50,9 @@ nav.primary a[aria-current="page"]{color:var(--accent-dark);background:var(--was
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius,10px) + 4px);padding:20px 22px}
 .block.alt .svc{background:var(--paper)}
-.svc .nm{font-weight:700;font-size:1.05rem}
-.svc .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
-.svc .pr{color:var(--accent-dark);font-weight:700;margin-top:10px}
+:is(.svc,.price-tier,.team-card) .nm{font-weight:700;font-size:1.05rem}
+:is(.svc,.price-tier,.team-card) .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
+:is(.svc,.price-tier,.team-card) .pr{color:var(--accent-dark);font-weight:700;margin-top:10px}
 .svc img{width:100%;height:auto;border-radius:10px;margin-top:12px}
 .block--bg-accent .svc,.block--bg-dark .svc{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
 .cat-h{margin-top:34px;padding-bottom:8px;border-bottom:2px solid var(--wash)}
