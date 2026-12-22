@@ -209,6 +209,8 @@ export function padlockAfterCheck(h: { health: string; ssl: { state: string; exp
 // not "serves our deploy", and only comparing the page proves it. So once a day the
 // home page at the domain is compared with the home page at the site's own hosting
 // address, byte for byte, and both names (the bare name and "www.") are checked.
+// Builder item 309: so the hosting address keeps answering with the page itself. Forwarded to the
+// domain, it would be compared with itself, and a parking page would pass as our latest site.
 
 export type Serving = 'latest' | 'old_copy' | 'other' | 'unreachable';
 
@@ -304,6 +306,8 @@ export function domainChecklist(i: { domain: string; names: NameCheck[]; padlock
     const ok = named === String(i.domain || '').toLowerCase();
     out.push({ key: 'address', ok, words: ok ? `Your pages give Google ${i.domain} as their address` : `Your pages still give Google ${named} as their address. Publish again and they give ${i.domain}` });
   }
+  // Builder item 309: pages that went up before there was a domain name no host in that link (lib/built_in_address.ts)
+  if (i.serving === 'latest' && /^\//.test(String(i.canonical || ''))) out.push({ key: 'address', ok: false, words: `Your pages went up before ${i.domain} was connected. Publish again and they give Google ${i.domain} as their address` });
   return out;
 }
 /** The host a page's "real address" link names, or null. Pure. */

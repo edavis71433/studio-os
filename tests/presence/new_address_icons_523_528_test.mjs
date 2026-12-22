@@ -141,7 +141,9 @@ const startsWith = (b, head) => !!b && head.every((x, i) => b[i] === x);
   const ico = fileOf('favicon.ico'), touch = fileOf('apple-touch-icon.png'), home = textOf('index.html');
   ok('528.16: the publish sends favicon.ico and the home-screen icon, so the host’s logo never stands in', startsWith(ico, [0, 0, 1, 0, 3, 0]) && startsWith(touch, PNG));
   ok('528.17: every page names the home-screen icon after its tab icon', /<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml"><link rel="apple-touch-icon" href="\/apple-touch-icon\.png">/.test(home) && /apple-touch-icon\.png/.test(textOf('about/index.html')));
-  ok('523.1: a site on its built-in address names that address to Google', home.includes('<link rel="canonical" href="https://presence-a1000000000.netlify.app/">') || /rel="canonical" href="https:\/\/presence-[a-z0-9]+\.netlify\.app\/"/.test(home), (home.match(/rel="canonical"[^>]*>/) || [''])[0]);
+  // builder item 309: it named the built-in address, which now asks to be left out of search. With no domain yet the link names
+  // no host, so on a domain connected later these same pages are never sent back to it (built_in_address_309_test.mjs)
+  ok('523.1: a site on its built-in address names no host to Google yet', home.includes('<link rel="canonical" href="/">'), (home.match(/rel="canonical"[^>]*>/) || [''])[0]);
   const c0 = await changes();
   ok('523.2: with nothing new, Publish has nothing waiting', c0.count === 0 && !c0.address_waiting);
   // the domain is connected; the draft has a change the owner hasn't published

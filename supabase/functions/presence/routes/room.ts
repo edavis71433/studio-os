@@ -26,7 +26,7 @@ import { normalizeSnapshotContent, snapshotContentUsable } from '../lib/render_t
 import { buildContentTree } from '../lib/content_tree.ts';
 import type { SnapshotContent } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
-import { siteOrigin, siteHosts } from '../lib/site.ts';   // builder items 523 and 529
+import { siteOrigin, siteHosts, waitsForDomain } from '../lib/site.ts';   // builder items 523, 529 and 309
 import type { Principal } from '../../_shared/auth.ts';
 import { lastPublishDetail } from '../lib/actor_kind.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
@@ -185,6 +185,7 @@ export async function addressWaiting(site: SiteRow): Promise<Change | null> {
   const e = ev && ev.ok && Array.isArray(ev.json) ? ev.json[0] : null, l = live && live.ok && Array.isArray(live.json) ? live.json[0] : null;
   if (!e || !l || String(e.created_at) <= String(l.created_at)) return null;
   if (/forwards to|forwarding/i.test(String(e.summary || ''))) return { section: 'site', sentence: 'Your list of domains that forward here goes live.' };
+  if (waitsForDomain(site)) return { section: 'site', sentence: 'Every page asks search engines to wait until a domain of your own is connected.' };   // builder item 309
   return { section: 'site', sentence: `Every page gives Google ${siteOrigin(site).replace(/^https:\/\//, '')} as its address.` };
 }
 
