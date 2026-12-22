@@ -3591,7 +3591,7 @@ function videoCoverRow(host, get, set) {
     if (pic.dataset.of !== (here ? id : "")) { pic.dataset.of = here ? id : ""; pic.textContent = ""; if (here) pic.appendChild(mediaThumb(id)).style.width = "92px"; }
     pick.textContent = v.poster_id ? "Change your cover" : "Choose your own cover";
     back.textContent = key ? "Use the video’s own picture" : "Remove your cover"; back.hidden = !v.poster_id;
-    if (id && !here && VID_ASKED !== id) { VID_ASKED = id; api("GET", "/media").then((r) => { if (r && Array.isArray(r.data)) { S.media = r.data; paint(); } }).catch(() => {}); }   // it came into Files on the save
+    if (id && !here && VID_ASKED !== id) { VID_ASKED = id; api("GET", "/media").then((r) => { if (r && Array.isArray(r.data)) { S.media = r.data; paint(); } }).catch(() => { VID_ASKED = ""; }); }   // it came into Files on the save
   };
   const put = (id) => { set(id); paint(); blocksSaveSoon(); dcLiveFromPanel(); };
   pick.addEventListener("click", () => openPicker((id) => put(id || undefined)));
