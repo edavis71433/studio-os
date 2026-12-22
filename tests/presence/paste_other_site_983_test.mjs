@@ -3,7 +3,7 @@
 // The copy sits in the browser tab, so it is still there when the next client's editor opens in that tab. A form brought
 // the first client's "Send its alerts to" address and thank-you link with it, and one shop's messages were emailed to
 // another shop. Drives the editor's own Copy and Paste in one pretend tab, then the real server: the pasted form takes a
-// message, and the email is read. Made-up names and addresses only.
+// message, and the email is read. Made-up names and addresses only. Last, what Undo takes back after a paste (item 993).
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 
@@ -55,7 +55,7 @@ function editor(tab, site, o = {}) {
     S, sessionStorage: tab, VOCAB: { path: '/services/', label: 'Services' }, BLOCK_DEFS: [{ type: 'form', name: 'Form' }], CL_ITEMS: o.library || null,
     toast: (words, bad) => { did.said.push(words); if (bad) did.bad = true; }, toastAction: (words, label, fn) => { did.said.push(words); did.button = label; did.press = fn; }, dcUndo: () => { did.undo++; },
     saveBlocks: () => { did.saves++; }, eeEditBlock: (i) => { did.opened.push(i); }, lockStop: () => false, hbMoreSections: () => '',
-    ...Object.fromEntries(['dcSoloEnd', 'dcCanvasSlot', 'dcCaptureScroll', 'dcComposeSrcMap', 'dcShiftIndex', 'renderBlocksCard', 'dcCanvasAdded', 'dcCanvasEl', 'dcCanvasDrop'].map((n) => [n, () => {}])),
+    ...Object.fromEntries(['dcSoloEnd', 'dcCanvasSlot', 'dcCaptureScroll', 'dcComposeSrcMap', 'dcShiftIndex', 'renderBlocksCard', 'dcCanvasAdded', 'dcCanvasEl', 'dcCanvasDrop', 'dcStepCut', 'undoBlockName'].map((n) => [n, () => {}])),
   };
   const run = new Function(...Object.keys(ctx), 'WORK', 'PAGE', `let BLOCKS_WORK = WORK, DC_PAGE = PAGE, BLOCK_FOCUS = null, DC_FOCUS_BI = null;\n${PARTS}\nreturn { copy: dcCopyBlock, cut: dcCutBlock, paste: dcPasteAt, keep: dcClipSet, list: () => BLOCKS_WORK };`)(...Object.values(ctx), structuredClone(o.work || []), o.page || '');
   return { ...run, did, get last() { return run.list()[run.list().length - 1]; }, get said() { return did.said[did.said.length - 1] || ''; } };
@@ -230,6 +230,51 @@ const id = (n) => `99999999-0000-4000-8000-0000000009${String(n).padStart(2, '0'
   ok('983: the copy’s own mark is never saved in the page', ![carry(FORM), carry(FORM, { to: A }), carry(text), carryOld(text)].some((x) => /_site/.test(JSON.stringify(x.list()))));
   const none = editor(newTab(), B); none.paste(null);
   ok('983: nothing copied yet is said as before', none.said === 'Nothing copied yet' && none.did.saves === 0);
+}
+
+// ═══ 8 · words typed just before (builder item 993) ═══
+// Typed words wait up to a second for their save, and a step for Undo is cut when the next change starts. Paste and Cut cut
+// none, so the words typed just before went with them, and the message named the section typed in. The editor's own Undo.
+{
+  const whole = (name) => { const m = FILES.core.match(new RegExp(`^const ${name} = [\\s\\S]*?\\n};`, 'm')); if (!m) throw new Error(`no const ${name}`); return m[0]; };
+  const STEPS = [...['undoSectionsRec', 'undoSectionsSame', 'dcStepBase', 'dcStepPending', 'undoSays'].map((n) => constant('core', n)), whole('blockHeading'), whole('undoBlockName'),
+    ...['histSnap', 'dcStepCut', 'dcDiffWord', 'dcHistoryRecord', 'dcHistoryCommit', 'blocksDirty', 'dcApplyHistory', 'dcUndo'].map((n) => source('core', n))].join('\n');
+  const open = (tab, site, work) => {
+    const did = { said: [] }, nothing = () => {};
+    const ctx = {
+      S: { site: { id: site }, media: [], faqs: [], posts: [], settings: { blocks: work, pages: [] } }, sessionStorage: tab, VOCAB: { path: '/services/', label: 'Services' }, CL_ITEMS: null, BLOCK_DEFS: [{ type: 'form', name: 'Form' }, { type: 'richtext', name: 'Text' }],
+      toast: (words) => { did.said.push(words); }, toastAction: (words, _label, press) => { did.said.push(words); did.press = press; }, eeEditBlock: nothing, lockStop: () => false, hbMoreSections: () => '', undoOnItsPage: () => false, $: () => null,
+      ...Object.fromEntries(['dcSoloEnd', 'dcCanvasSlot', 'dcCaptureScroll', 'dcComposeSrcMap', 'dcShiftIndex', 'renderBlocksCard', 'dcCanvasAdded', 'dcCanvasEl', 'dcCanvasDrop', 'updateUndoButtons'].map((n) => [n, nothing])),
+    };
+    const run = new Function(...Object.keys(ctx), 'WORK', `let BLOCKS_WORK = WORK, DC_PAGE = '', BLOCK_FOCUS = null, DC_FOCUS_BI = null, BLOCKS_SAVE_T = null;
+      let DC_UNDO = [], DC_REDO = [], DC_HIST_LAST = JSON.stringify(WORK), DC_HIST_SILENT = false, DC_STEP_BASE = null, DC_STEP_WORD = null, DC_SAVES_LANDED = 0;
+      const saveBlocks = async () => { dcHistoryRecord(); DC_SAVES_LANDED++; dcHistoryCommit(); return true; };
+      ${PARTS}\n${STEPS}
+      return { type: (i, words) => { BLOCKS_WORK[i] = { ...BLOCKS_WORK[i], ...words }; }, copy: dcCopyBlock, cut: dcCutBlock, paste: dcPasteAt, undo: dcUndo, list: () => BLOCKS_WORK };`)(...Object.values(ctx), structuredClone(work));
+    return { ...run, did, get said() { return did.said[did.said.length - 1] || ''; } };
+  };
+  const press = async (fn) => { fn(); await new Promise((done) => setTimeout(done, 0)); };
+  const STORY = { type: 'richtext', id: 'story', title: 'Our story', body: 'We plant gardens.' }, HOURS = { type: 'richtext', id: 'hours', title: 'Opening hours', body: 'Nine to five.' };
+  const typed = { ...STORY, body: 'We plant gardens, big and small.' };
+
+  const tab = newTab(); open(tab, A, [FORM]).copy(0);
+  const e = open(tab, B, [STORY]);
+  e.type(0, { body: typed.body }); e.paste(null);
+  ok('993: words typed, then a paste at once: both are on the page', ...same(e.list(), [typed, PLAIN]));
+  await press(e.did.press);
+  ok('993: Undo on the paste’s message takes the paste alone, and the words stay', ...same(e.list(), [typed]));
+  ok('993: and it names what it took back', e.said === 'Undone: pasting “Ask for a quote”.', e.said);
+  await press(e.undo);
+  ok('993: the words are the step before it', ...same([e.list(), e.said], [[STORY], 'Undone: the change to “Our story”.']));
+
+  const c = open(newTab(), A, [STORY, HOURS]);
+  c.type(0, { body: typed.body }); c.cut(1);
+  ok('993: the same for Cut', ...same(c.list(), [typed]));
+  await press(c.undo);
+  ok('993: Undo puts back what was cut, and the words stay', ...same([c.list(), c.said], [[typed, HOURS], 'Undone: cutting “Opening hours”.']));
+
+  const plain = open(tab, B, [STORY]); plain.paste(null); await press(plain.undo);
+  ok('993: with nothing typed before it, a paste is one step, by the same name', ...same([plain.list(), plain.said], [[STORY], 'Undone: pasting “Ask for a quote”.']));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

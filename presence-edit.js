@@ -7108,7 +7108,7 @@ function dcCopyBlock(bi) {
 function dcCutBlock(bi) {
   dcSoloEnd();
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
-  dcCopyBlock(bi);
+  dcCopyBlock(bi); dcStepCut("cutting " + undoBlockName(b));
   const el2 = dcCanvasEl(bi);
   // G13 fix (review finding 1): same removal shift as dcDelete, pre-splice.
   dcCaptureScroll(); dcComposeSrcMap(BLOCKS_WORK.length, (v) => dcShiftIndex(v, bi, -1)); BLOCKS_WORK.splice(bi, 1); renderBlocksCard();
@@ -7121,6 +7121,7 @@ function dcPasteAt(gap) {
   const clip = dcClipGet(); if (!clip) { toast("Nothing copied yet"); return; }
   const blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock; delete blk._site;
   const from = clip._site === S.site.id ? {} : dcFromOtherSite(blk, clip._site); if (!from) return;   // builder item 983
+  dcStepCut("pasting " + undoBlockName(blk));   // builder item 993: words typed just before are a step of their own
   // A copy gets a fresh id. What was cut keeps its own (the second read of PR 739): a form's messages come in under it, and
   // "What you can book" is known by it, so a new one stopped the live form's messages and the cards' new prices.
   const used = blockIdsInUse();
