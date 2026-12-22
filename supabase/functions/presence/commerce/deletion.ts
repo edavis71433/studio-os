@@ -104,6 +104,9 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
       const erased = await eraseSiteData(String(s.id));
       if (!erased.ok) return { ok: false, error: `customer data on site ${s.id}: ${erased.step}` };
     }
+    // builder item 863: what this account answered to its studio's project survey is filed under the account, on no site
+    const said = await svc(`survey_responses?client_id=eq.${enc(clientId)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    if (!said.ok) return { ok: false, error: 'survey answers: not erased' };
     // 4) DELETE THE AUTH USER — without this the login (and its email/last-IP
     //    metadata) survived "deletion". Runs BEFORE anonymization: a failure here
     //    retries with the lookup email intact (after anonymizing, the user would
@@ -177,6 +180,7 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
         ['signups', `presence_signups?email=eq.${enc(em)}`, { method: 'PATCH', body: JSON.stringify({ email: `deleted-${clientId}@deleted.invalid`, business_name: 'Deleted account' }) }],
         ['devices', `presence_push_subscriptions?email=eq.${enc(em)}`, { method: 'DELETE' }],
         ['help questions', `presence_help_asks?asked_by=eq.${enc(em)}`, { method: 'DELETE' }],   // builder item 797: kept by email when there was no id
+        ['survey answers', `survey_responses?client_email=eq.${enc(em)}`, { method: 'DELETE' }],   // builder item 863: one sent from a link that named no client
         ['free-tool leads', `audit_leads?client_email=eq.${enc(em)}`, { method: 'PATCH', body: JSON.stringify({ client_email: `deleted-${clientId}@deleted.invalid`, business_name: 'Deleted account' }) }],
       ];
       for (const [name, path, init] of steps) {

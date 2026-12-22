@@ -32,9 +32,14 @@ export interface SiteExport {
   deliverables: unknown[];
   support_requests: unknown[];
   survey_responses: unknown[];
+  /** builder item 863: "How did it go?" answers, the ones this account wrote and the ones its own clients
+   *  wrote about projects done here. null: they couldn't be read just now, never "none". */
+  project_survey_answers: unknown[] | null;
 }
 
-export async function buildExport(site: SiteRow): Promise<SiteExport> {
+/** `own`: the account itself is asking, not a studio working inside it. What the account told one studio
+ *  about its work isn't another's to read, so a studio's copy leaves out the answers it wrote. */
+export async function buildExport(site: SiteRow, own = false): Promise<SiteExport> {
   const now = new Date().toISOString();
   const t = getTemplate(site.template_slug, site.template_version);
   const [{ snapshot }, mediaQ, brandQ, docsQ] = await Promise.all([
@@ -63,6 +68,17 @@ export async function buildExport(site: SiteRow): Promise<SiteExport> {
     svc(`presence_support_requests?site_id=eq.${site.id}&select=subject,status,created_at&order=created_at.asc&limit=500`),
     svc(`presence_survey_responses?site_id=eq.${site.id}&select=survey_id,answers,created_at&order=created_at.asc&limit=500`),
   ]);
+
+  // builder item 863: the project survey's answers live in an old table that names the client alone
+  const { surveyAnswersFor } = await import('../lib/survey_answers.ts');
+  const [wrote, given] = await Promise.all([
+    own && site.client_id ? svc(`survey_responses?client_id=eq.${encodeURIComponent(site.client_id)}&select=message,created_at&order=created_at.asc,id.asc&limit=500`) : Promise.resolve({ ok: true, json: [] as any[] }),
+    surveyAnswersFor(site.id),
+  ]);
+  const project_survey_answers = wrote.ok && Array.isArray(wrote.json) && given
+    ? [...wrote.json.map((r: any) => ({ from: 'you', project_id: null, message: r.message, created_at: r.created_at })),
+      ...given.map((a) => ({ from: a.name, project_id: a.project_id, message: a.message, created_at: a.at }))]
+    : null;
 
   // the rendered site — portable, framework-free HTML through the ONE renderer
   let website: Record<string, string> | null = null;
@@ -100,5 +116,6 @@ export async function buildExport(site: SiteRow): Promise<SiteExport> {
     deliverables: delivQ.json ?? [],
     support_requests: supportQ.json ?? [],
     survey_responses: surveyQ.json ?? [],
+    project_survey_answers,
   };
 }
