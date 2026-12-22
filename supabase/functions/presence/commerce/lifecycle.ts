@@ -2066,18 +2066,22 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
   try { link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents) || 0, currency: 'usd', description: String(inv.description || title), invoiceId: inv.id, gen: inv.link_gen }); }
   catch { return 'failed'; }   // tried again on the next run, under the same key, so Stripe makes no second link
   // the claim: the link is written only where none is yet, so this part is sent once
-  const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&processing_since=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id, updated_at: new Date().toISOString() }) });
-  if (!claim.ok || !Array.isArray(claim.json) || !claim.json.length) {
-    if (claim.ok) await (await import('../lib/pay_link.ts')).dropUnheldLink(inv, link.id);   // sales item 389: never left on for an old amount
-    return 'raced';
+  const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&processing_since=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id, updated_at: new Date().toISOString() }) }).catch(() => null);
+  if (!claim?.ok || !Array.isArray(claim.json) || !claim.json.length) {
+    if (claim?.ok) { await (await import('../lib/pay_link.ts')).dropUnheldLink(inv, link.id); return 'raced'; }   // sales item 389: never left on for an old amount
+    // sales item 423: no answer, or it says it failed. The save may have gone through: read it again, and go on if it did
+    const v = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&first_sent_at=is.null&processing_since=is.null&stripe_payment_link_id=eq.${encodeURIComponent(link.id)}&deleted_at=is.null&select=id&limit=1`).catch(() => null);
+    if (!v?.ok || !Array.isArray(v.json) || !v.json.length) return 'raced';
   }
   const amount = Number(inv.amount_cents) || 0;
-  const emailed = await S.emailInvoice(inv.site_id, String(deal.id), title, link.url, amount, inv.id).catch(() => false);
+  const came: import('./account.ts').SendResult = {};   // sales item 423: its first email goes one time only, also when Send is pressed at the same moment
+  const emailed = await S.emailInvoice(inv.site_id, String(deal.id), title, link.url, amount, inv.id, undefined, { once: true, result: came }).catch(() => false);
+  if ((await import('../lib/reminder_once.ts')).wroteJustNow(came)) return 'raced';   // and whoever wrote it writes that down
   const { clearNoticePrefix } = await import('../lib/notice.ts');
   if (clientId) await clearNoticePrefix(clientId, 'deal_followup', `invremind:${inv.id}:draft:`).catch(() => {});   // a "Send it?" raised before the switch was on
   if (emailed) {
     const { stampFirstSent } = await import('../lib/pay_link.ts');
-    await stampFirstSent(inv.id, inv.site_id, new Date().toISOString());   // reminders count from today (sales item 118)
+    await stampFirstSent(inv.id, inv.site_id, came.before || new Date().toISOString());   // reminders count from today (sales item 118)
     await S.dealEvent(inv.site_id, String(deal.id), 'invoice_sent', PLAN_SYS as unknown as Parameters<typeof S.dealEvent>[3], { detail: { invoice_id: inv.id, amount_cents: amount, purpose: inv.purpose || 'service', by_itself: true } });
     if (clientId) await clearNotice(clientId, 'deal_followup', planPartStuckPeriod(inv.id)).catch(() => {});
     return 'sent';

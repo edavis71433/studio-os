@@ -56,6 +56,7 @@ export const sameLink = (inv: { stripe_payment_link_id?: unknown }): string => `
 /** The first time an invoice goes to the client, it remembers the day (sales item
  *  118): reminders count from it. A resend never moves it. Best-effort; before
  *  APPLY-0188 the column is missing and this is a no-op. */
-export async function stampFirstSent(invoiceId: string, siteId: string, nowIso: string): Promise<void> {
-  await svc(`presence_invoices?id=eq.${invoiceId}&site_id=eq.${siteId}&first_sent_at=is.null`, { method: 'PATCH', body: JSON.stringify({ first_sent_at: nowIso }) }).catch(() => {});
+export async function stampFirstSent(invoiceId: string, siteId: string, nowIso: string): Promise<boolean> {
+  const r = await svc(`presence_invoices?id=eq.${invoiceId}&site_id=eq.${siteId}&first_sent_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ first_sent_at: nowIso }) }).catch(() => null);
+  return !!r?.ok && Array.isArray(r.json) && r.json.length > 0;   // did this call write it? (sales item 423: of two that find one that went, one writes the history)
 }

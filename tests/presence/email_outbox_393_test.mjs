@@ -15,6 +15,9 @@
 //   7  two runs at once send it once; done rows go after 30 days
 //   8  mail that isn't kept, and an outbox that can't be written: once, as before
 //   9  the Health page's words, and a run that never sounds the alarm
+//  10  sales item 423: the row was written and only the database's answer was lost: the email goes
+//      under that row's key, so the row's own later try is no second email; and an email that goes
+//      one time only is sent by one of two runs at the same moment, whoever writes its row
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 
@@ -28,14 +31,16 @@ const sql420 = Deno.readTextFileSync(new URL('supabase/migrations/0420_outbox_pr
 const KINDS = [...([...sql420.matchAll(/check \(kind in \(([^)]*)\)\)/g)].pop() || ['', ''])[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);   // the last one: the statement, not the rollback note
 
 const STRICT = { email_outbox: { uuid: ['site_id'], check: { kind: KINDS, status: STATUSES } } };
-const db = installFakePostgrest({ strict: STRICT });
+const db = installFakePostgrest({ strict: STRICT, unique: { email_outbox: [['id']] } });   // its primary key
 Deno.env.set('RESEND_KEY', 're_test_key');
 Deno.env.set('RESEND_API_URL', 'https://resend.test/emails');
 
 // ── a stand-in for the sending service, which remembers keys as the real one does ──
 const resend = { mode: 'ok', deliveries: [], calls: [], byKey: new Map() };
 const pg = globalThis.fetch;
+let lostRow = 0;   // sales item 423: this many of the outbox's next writes are done, and their answer never comes
 globalThis.fetch = async (url, init = {}) => {
+  if (lostRow && init.method === 'POST' && String(url).includes('/rest/v1/email_outbox')) { lostRow--; await pg(url, init); throw new TypeError('connection reset'); }
   if (!String(url).startsWith('https://resend.test/')) return pg(url, init);
   const key = new Headers(init.headers).get('Idempotency-Key');
   const body = String(init.body || '');
@@ -190,12 +195,36 @@ try {
     db.fail.add('email_outbox');
     resend.mode = 'ok';
     const once = await invoice();
-    ok('an outbox that can\'t be written: the email still goes, once, the way it always did', once === true && resend.deliveries.length === 1 && !resend.deliveries[0].key);
+    ok('an outbox that can\'t be written: the email still goes, once, under the key its row would have had', once === true && resend.deliveries.length === 1 && /^outbox-[0-9a-f-]{36}$/.test(resend.deliveries[0].key || ''));
     db.fail.delete('email_outbox');
     resend.mode = 'down';
     db.tables.suppressed_emails.push({ email: 'gone@client.example', reason: 'complaint' });
     const blocked = await invoice('gone@client.example');
     ok('an address on the do-not-email list: nothing kept, nothing sent', blocked === false && rows().length === 0);
+  }
+
+  // ═══ 10. the row was written, and only the answer was lost; an email that goes one time only ═══
+  fresh();
+  {
+    lostRow = 1; const sent = await invoice();
+    ok('423: the row was written and its answer never came: the email goes, under that row\'s key', sent === true && rows().length === 1 && resend.deliveries.length === 1 && resend.deliveries[0].key === O.outboxKey(rows()[0].id), JSON.stringify([rows(), resend.calls.map((c) => c.key)]));
+    ok('423: …and the row is ticked, so it is never tried again', rows()[0].status === 'sent' && rows()[0].payload === null, JSON.stringify(rows()[0]));
+    fresh(); resend.mode = 'lost'; lostRow = 1; await invoice(); moveTo(at(15)); resend.mode = 'ok'; await O.runEmailOutbox();
+    ok('423: neither answer came, though both were done: the later try of its row delivers nothing more', resend.deliveries.length === 1 && resend.calls.length === 2 && rows()[0].status === 'sent', JSON.stringify([rows(), resend.calls.map((c) => c.key)]));
+  }
+  const ONCE = uuid('d'), first = (result = {}, words = 'Here is your invoice.') => sendEmail('pat@client.example', 'Invoice 1042 — $480.00', `<p>${words}</p>`, undefined, { critical: true, siteId: SITE, keep: 'money', once: ONCE, result }).then((went) => ({ went, ...result }));
+  fresh();
+  {
+    const two = await Promise.all([first(), first()]);
+    ok('423: one that goes one time only, written by two at the same moment: one of them sends it', resend.calls.length === 1 && resend.deliveries.length === 1 && rows().length === 1 && rows()[0].id === ONCE, JSON.stringify([two, resend.calls.map((c) => c.key)]));
+    ok('423: …the other hears that it went, and when it was written', two.every((x) => x.went) && two.filter((x) => x.before).length === 1 && Date.parse(two.find((x) => x.before).before) === Date.parse(T0), JSON.stringify(two));
+    moveTo(at(24 * 60)); const day2 = await first({}, 'Here it is, with other words.');
+    ok('423: …a day later, with other words, it still doesn\'t go again', day2.went && day2.state === 'sent' && !!day2.before && resend.calls.length === 1, JSON.stringify(day2));
+    fresh(); resend.mode = 'refuse'; const no = await first(), again = await first();
+    ok('423: refused for good: the first hears so, and one that comes after hears so too, with nothing sent', !no.went && no.state === 'refused' && !no.before && no.status === 422 && !again.went && again.state === 'refused' && !!again.before && resend.calls.length === 1, JSON.stringify([no, again]));
+    fresh(); await first(); const q = globalThis.fetch; globalThis.fetch = async (u, i = {}) => { if ((i.method || 'GET') === 'GET' && String(u).includes('/email_outbox')) throw new TypeError('no answer'); return q(u, i); }; const blind = await first(); globalThis.fetch = q;
+    ok('423: its row is there and can\'t be read: nothing goes, and nobody is told that it went', !blind.went && blind.state === 'refused' && blind.why === 'no_answer' && !blind.before && resend.calls.length === 1, JSON.stringify(blind));
+    ok('423: a key the service knows with other words went before, so it counts as taken; one it is sending now does not', O.tookIt({ ok: false, status: 409, said: 'invalid_idempotent_request' }) && !O.tookIt({ ok: false, status: 409, said: 'concurrent_idempotent_requests' }) && O.tookIt({ ok: true, status: 200, said: '' }) && !O.tookIt({ ok: false, status: 503, said: '' }));
   }
 
   // ═══ sales item 297: a proposal email is kept as a proposal; before 0420, as an agreement, as always ═══

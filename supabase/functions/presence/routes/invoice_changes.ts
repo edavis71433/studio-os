@@ -28,7 +28,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { validateInvoiceEdit, changeWords, validateMoneyBack, remindNowSlot } from '../lib/invoice_changes.ts';
 import { deactivatePaymentLink } from '../commerce/stripe.ts';
-import { mintPayLink, sameLink } from '../lib/pay_link.ts';
+import { mintPayLink, sameLink, stampFirstSent } from '../lib/pay_link.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -242,6 +242,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
     const { emailInvoice } = await import('./sales.ts');
     const note = `This replaces the earlier copy of ${inv.purpose === 'deposit' ? 'deposit request' : 'invoice'}${no ? ' ' + no : ''}: ${words.join('; ')}. The number is the same; please use this one.`;
     resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), Math.round(Number(updated.amount_cents) || 0), id, note).catch(() => false);
+    if (resent && !inv.first_sent_at) await stampFirstSent(id, site.id, nowIso());   // sales item 423: the monthly job sends one that never went
   }
   return json({ data: updated, changed: true, changes: v.changes, words: told, resent, sent_before: wasSent(inv), link_deactivated: linkDeactivated, fresh_link: freshLink, costs_freed: costsFreed.length }, 200, cors);
 }
@@ -415,6 +416,7 @@ export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, pri
   let resent = false;
   if (b.resend !== false && updated.stripe_url && inv.deal_id) {
     resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), now, id, waiveNote(no, inv.purpose, fee, now)).catch(() => false);
+    if (resent && !inv.first_sent_at) await stampFirstSent(id, site.id, nowIso());   // sales item 423
   }
   return json({ data: updated, waived_cents: fee, amount_cents: now, resent, link_deactivated: linkDeactivated, fresh_link: freshLink }, 200, cors);
 }

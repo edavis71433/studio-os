@@ -29,11 +29,13 @@ import { stampFirstSent, dropUnheldLink } from '../lib/pay_link.ts';
 import {
   localClock, sendDue, headsUpDue, twoUnpaidInARow, afterSend, resumeOn, nextOccurrence,
   validateRecurringStart, validateRecurringChange, recurringInvoiceTitle, monthLabel, dayLabel, addDays,
-  pauseNoticeCopy, noLinkCopy, headsUpCopy, everyLabel, type PauseReason, type RecurringEvery,
+  pauseNoticeCopy, notOutCopy, headsUpCopy, everyLabel, type PauseReason, type RecurringEvery,
 } from '../lib/recurring_invoices.ts';
 import { dealEvent, loadDeal, emailInvoice } from './sales.ts';
 import { tableMissing } from './estimates.ts';
 import type { SiteRow } from '../lib/site.ts';
+import type { SendResult } from '../commerce/account.ts';
+import { whatCame, wroteJustNow } from '../lib/reminder_once.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 
@@ -87,8 +89,12 @@ async function clearHeadsUp(clientId: string | null, s: any): Promise<void> {
 //   1. the checks that pause it (no Stripe, no email, the last two unpaid);
 //   2. the invoice for THIS date — the unique (recurring_id, recurring_on) index
 //      means a second attempt finds the first one instead of making another;
-//   3. its pay link, claimed with stripe_url=is.null so only one attempt emails;
-//   4. the schedule moves to its next date, guarded on the date it was on.
+//   3. its pay link, saved with stripe_url=is.null so it holds one link;
+//   4. its email, which can be written one time only (lib/email_outbox.ts, `once`);
+//   5. the schedule moves to its next date, guarded on the date it was on.
+// Sales item 423: a date is done only when its invoice went out, or needs no sending (paid,
+// withdrawn, sent by hand), or the address refused it for good. When an answer is lost or a
+// run is stopped in the middle, the date stays, and the next run goes on from what it finds.
 type SendOutcome = { result: 'sent' | 'paused' | 'stopped' | 'failed' | 'skipped'; invoice_id?: string; emailed?: boolean; reason?: PauseReason };
 export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId: string | null }): Promise<SendOutcome> {
   const deal = await loadDeal(s.site_id, s.deal_id);
@@ -112,7 +118,8 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
   if (!email) return pause('no_email');
 
   // 2. the invoice for this date (a retry finds the one already made)
-  const mine = await svc(`presence_invoices?recurring_id=eq.${s.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=id,title,description,amount_cents,status,processing_since,due_date,recurring_on,stripe_url,created_at&order=recurring_on.desc&limit=6`);
+  const INV = 'id,title,description,amount_cents,status,processing_since,due_date,recurring_on,stripe_url,first_sent_at,created_at';
+  const mine = await svc(`presence_invoices?recurring_id=eq.${s.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=${INV}&order=recurring_on.desc&limit=6`);
   if (!mine.ok) return { result: 'failed' };
   let inv = rows(mine).find((v) => v.recurring_on === s.next_on) || null;
   const again = !!inv;
@@ -134,47 +141,60 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
         title, description: `${title} — ${deal.title || 'ongoing work'}`, amount_cents: billCents, ...(taxLines ? { lines: taxLines } : {}), currency: s.currency || 'usd', purpose: 'service', status: 'open',
         due_date: addDays(ctx.localYmd, Number(s.due_days ?? 14)), created_by: 'recurring', recurring_id: s.id, recurring_on: s.next_on }) });
     inv = rows(ins)[0] || null;
-    if (!inv && ins.status === 409) inv = rows(await svc(`presence_invoices?recurring_id=eq.${s.id}&recurring_on=eq.${s.next_on}&site_id=eq.${s.site_id}&select=id,title,description,amount_cents,status,due_date,recurring_on,stripe_url&limit=1`))[0] || null;
+    if (!inv && ins.status === 409) inv = rows(await svc(`presence_invoices?recurring_id=eq.${s.id}&recurring_on=eq.${s.next_on}&site_id=eq.${s.site_id}&select=${INV}&limit=1`))[0] || null;
     if (!inv) return { result: 'failed' };
   }
 
-  // no link to send it with: this date stays and the next run tries again. One miss often mends itself; from the second
-  // on (the invoice was already here) the studio is told, once for this date
-  const noLink = async (id: string): Promise<SendOutcome> => {
-    if (again && ctx.clientId) { const copy = noLinkCopy(String(inv.title), who); await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: linkPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body }).catch(() => {}); }
+  // no link to send it with, or no word of its email: this date stays and the next run tries again. One miss often mends
+  // itself; from the second on (the invoice was already here) the studio is told, once for this date
+  const notOut = async (id: string, why: 'link' | 'email'): Promise<SendOutcome> => {
+    if (again && ctx.clientId) { const copy = notOutCopy(String(inv.title), who, why); await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: linkPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body }).catch(() => {}); }
     return { result: 'failed', invoice_id: id };
   };
 
-  // 3. its pay link and the email, exactly once
-  let emailed = false, emailFailed = false;
+  // 3. its pay link
   if (!inv.stripe_url && inv.status === 'open') {
     let link: { url: string; id: string };
     try {
       link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || inv.title), invoiceId: inv.id });
-    } catch { return noLink(inv.id); }   // the row stands; the next tick finishes it under the same idempotency key
-    const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&status=eq.open&amount_cents=eq.${Number(inv.amount_cents)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
-    // sales item 409: a link the invoice didn't take (its amount changed, or it was paid, while Stripe made it) is switched off
-    if (claim.ok && !rows(claim)[0]) await dropUnheldLink({ id: inv.id, site_id: s.site_id }, link.id);
-    // still open with no link (the save was refused, or its amount changed meanwhile): this date isn't done, so the next run sends it for what it asks now
-    if (!rows(claim)[0]) { const v = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=status,stripe_url&limit=1`); if (!v.ok || (rows(v)[0]?.status === 'open' && !rows(v)[0]?.stripe_url)) return noLink(inv.id); }
-    if (rows(claim)[0]) {
-      const kind = s.every === 'year' ? 'yearly' : s.every === 'quarter' ? 'quarterly' : 'monthly';
-      const due = inv.due_date ? ` It’s due ${dayLabel(String(inv.due_date))}.` : '';
-      emailed = await emailInvoice(s.site_id, s.deal_id, String(inv.title), link.url, Number(inv.amount_cents), inv.id, `This is your ${kind} invoice for ${s.title}.${due}`);
-      if (emailed) await stampFirstSent(inv.id, s.site_id, new Date().toISOString());   // sales item 118: reminders count from the day it went out
-      // "invoice sent" is written only when the email went. When it didn't, the
-      // schedule still moves on (the invoice and its link exist), but the studio is
-      // told, on the deal and in Needs you, so they can send it again by hand.
-      if (emailed) await dealEvent(s.site_id, s.deal_id, 'invoice_sent', SYS, { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose: 'service', recurring_id: s.id, period: monthLabel(s.next_on) } });
-      else {
-        emailFailed = true;
-        await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'email_failed', recurring_id: s.id, invoice_id: inv.id, title: s.title } });
-        if (ctx.clientId) await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: `recuremail:${s.deal_id}:${s.id}:${s.next_on}`, headline: `${inv.title} didn’t reach ${who || 'the client'}`, body: 'The invoice was made, but the email didn’t go out. Open the deal and send it again.' });
-      }
+    } catch { return notOut(inv.id, 'link'); }   // the row stands; the next tick finishes it under the same idempotency key
+    const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&status=eq.open&amount_cents=eq.${Number(inv.amount_cents)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) }).catch(() => null);
+    if (claim?.ok && rows(claim)[0]) inv = { ...inv, stripe_url: link.url };
+    else {
+      // sales item 409: a link the invoice didn't take (its amount changed, or it was paid, while Stripe made it) is switched off
+      if (claim?.ok) await dropUnheldLink({ id: inv.id, site_id: s.site_id }, link.id);
+      // still open with no link (the save was refused, or its amount changed meanwhile): this date isn't done, so the next run sends it for what it asks now
+      const v = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=${INV}&limit=1`).catch(() => null), now = v?.ok ? rows(v)[0] : null;
+      if (!v?.ok || (now?.status === 'open' && !now.stripe_url)) return notOut(inv.id, 'link');
+      inv = now || { ...inv, status: 'void' };   // the save went through and only its answer was lost, or somebody else's did; or it was paid, withdrawn or removed meanwhile
     }
   }
 
-  // 4. the next date (guarded on this one, so a racing tick can't move it twice)
+  // 4. its email, once: whoever saved the link, and whenever. Another run, or a press on Send, may be writing it this second,
+  // and only one of them can
+  let emailed = false, emailFailed = false;
+  if (inv.status === 'open' && !inv.processing_since && !inv.first_sent_at) {
+    const kind = s.every === 'year' ? 'yearly' : s.every === 'quarter' ? 'quarterly' : 'monthly';
+    const due = inv.due_date ? ` It’s due ${dayLabel(String(inv.due_date))}.` : '';
+    const came: SendResult = {}, said: { changed?: boolean; once: boolean; result: SendResult } = { once: true, result: came };
+    emailed = await emailInvoice(s.site_id, s.deal_id, String(inv.title), String(inv.stripe_url), Number(inv.amount_cents), inv.id, `This is your ${kind} invoice for ${s.title}.${due}`, said);
+    // it was written a moment ago by somebody else, who writes it down here too; or the invoice changed meanwhile: this date stays
+    if (said.changed || wroteJustNow(came)) return { result: 'skipped', invoice_id: inv.id };
+    if (!emailed && (!came.state || whatCame(came) !== 'nobody')) return notOut(inv.id, 'email');   // nobody can tell whether it went, or it may go later
+    const stamped = emailed && await stampFirstSent(inv.id, s.site_id, came.before || new Date().toISOString());   // sales item 118: reminders count from the day it went out
+    // "invoice sent" is written only when the email went. When it didn't, the
+    // schedule still moves on (the invoice and its link exist), but the studio is
+    // told, on the deal and in Needs you, so they can send it again by hand.
+    if (emailed && came.before && !stamped) return { result: 'skipped', invoice_id: inv.id };   // sent by a run that stopped, and written down by another this second
+    if (emailed) await dealEvent(s.site_id, s.deal_id, 'invoice_sent', SYS, { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose: 'service', recurring_id: s.id, period: monthLabel(s.next_on) } });
+    else {
+      emailFailed = true;
+      await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'email_failed', recurring_id: s.id, invoice_id: inv.id, title: s.title } });
+      if (ctx.clientId) await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: `recuremail:${s.deal_id}:${s.id}:${s.next_on}`, headline: `${inv.title} didn’t reach ${who || 'the client'}`, body: 'The invoice was made, but the email didn’t go out. Open the deal and send it again.' });
+    }
+  }
+
+  // 5. the next date (guarded on this one, so a racing tick can't move it twice)
   const next = afterSend({ next_on: s.next_on, anchor_day: Number(s.anchor_day), every: s.every as RecurringEvery, times: s.times == null ? null : Number(s.times), sent_count: Number(s.sent_count) || 0 });
   const adv = await svc(`presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}&next_on=eq.${s.next_on}&status=eq.active&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(next) });
   if (rows(adv)[0]) {
