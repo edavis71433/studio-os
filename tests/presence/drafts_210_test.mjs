@@ -38,7 +38,7 @@ const jres = (status, body) => new Response(JSON.stringify(body), { status, head
 
 // the email service: takes it, refuses it, or never answers. `before` runs as a send arrives.
 const mail = { mode: 'ok', out: [] };
-const gate = { before: null, slow: null };   // before: runs as each request lands, for another window's write in between
+const gate = { before: null, slow: null, missing: '' };   // before: runs as each request lands, for another window's write in between
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(typeof url === 'string' ? url : url.url);
@@ -54,6 +54,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (gate.slow && u.pathname.endsWith(gate.slow)) await new Promise((r) => setTimeout(r, 5));
   const method = String(init.method || 'GET').toUpperCase(), table = u.pathname.replace('/rest/v1/', '');
   if (gate.before) gate.before(method, table);
+  if (gate.missing === table) return jres(404, { code: 'PGRST205', message: `Could not find the table 'public.${table}' in the schema cache` });
   if (method === 'GET' || method === 'HEAD' || !db.tables[table]) return pg(url, init);
   // The stand-in stamps what is written from a clock of its own (noon on Nov 8, then on by a second). The real tables
   // stamp it with now(), and presence_invoices has no trigger that moves updated_at: only what the code writes does
@@ -117,7 +118,7 @@ const world = (more = {}) => ({
   presence_money_returns: [], presence_deleted_customers: [], presence_needs_snoozes: [], suppressed_emails: [], presence_appointments: [], presence_support_requests: [], presence_deal_events: [], presence_person_events: [], presence_contracts: [], presence_estimates: [],
   ...more,
 });
-const start = (more = {}, at = NOW) => { moveTo(at); AGENCY.forgetKeptNeeds(); AUTH.forgetAgencyMembers(); mail.mode = 'ok'; mail.out = []; gate.slow = null; gate.before = null; db.reset(world(more)); db.honourSelect = true; };
+const start = (more = {}, at = NOW) => { moveTo(at); AGENCY.forgetKeptNeeds(); AUTH.forgetAgencyMembers(); mail.mode = 'ok'; mail.out = []; gate.slow = null; gate.before = null; gate.missing = ''; db.reset(world(more)); db.honourSelect = true; };
 const call = async (method, route, body, as = owner, site = studio) => {
   if (!D.handleDrafts) return { status: 0, data: null, error: 'the route is not built' };
   const req = new Request('https://x.test' + route, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -642,6 +643,11 @@ start(); db.fail.add('presence_proposals');
 { const h = await home(); start(); const well = await home(); start(); db.fail.add('suppressed_emails'); const only = await home();
   ok('F18a …and says it for a list only the drafts need, never “nothing” (all well, it doesn’t)', well.data?.partial === false && well.row.length === 1 && only.data?.partial === true && only.row.length === 0, JSON.stringify([well.data?.partial, well.row.length, only.data?.partial, only.row.length]));
   ok('F18 a read that failed: Home says part of its list couldn’t be read', h.status === 200 && h.data?.partial === true && !/3 messages/.test(h.row[0]?.what || ''), JSON.stringify([h.data?.partial, h.row])); }
+start(); gate.missing = 'presence_needs_snoozes';
+{ const [h, r] = [await home(), await list()];
+  ok('F18b a database with no Snooze yet holds nothing back: the drafts are there, and Home’s list is whole', r.status === 200 && r.data?.drafts.length === 3 && h.data?.partial === false && h.row.length === 1, JSON.stringify([r.status, r.data?.drafts?.length, h.data?.partial, h.row.length])); }
+start(); db.fail.add('presence_needs_snoozes');
+{ const r = await list(); ok('F18c …but skips that couldn’t be read are a failed read, never a skipped message offered again', r.status === 502 && r.error === 'read_failed', JSON.stringify([r.status, r.error])); }
 start();
 {
   await agency('POST', '/agency/needs-you/snooze', { key: 'drafts:own', days: 7 });

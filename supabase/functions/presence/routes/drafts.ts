@@ -24,6 +24,7 @@ import { suppressionFor } from '../../_shared/email_infra.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { svc, mustRows, readAll, ReadFailed } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { tableMissing } from '../lib/table_missing.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { normEmail, emailsMatch } from '../lib/contact_email.ts';
 import { studioZone, localClock } from '../lib/studio_clock.ts';
@@ -71,6 +72,16 @@ async function byEmails(path: string, col: string, emails: string[], order = 'cr
 }
 const newest = (list: Array<string | null | undefined>): string | null => list.filter((t): t is string => !!t).sort().pop() || null;
 
+/** What was skipped and hasn't come back. A database without the Snooze table yet holds nothing back, as
+ *  Home's list has it (agency/routes.ts); any other failure is a failed read. */
+async function skipsOf(agencyId: string, nowIso: string): Promise<Row[]> {
+  try {
+    return (await readAll<Row>(`presence_needs_snoozes?agency_id=eq.${agencyId}&row_key=like.${encodeURIComponent('draft:')}*&until=gt.${encodeURIComponent(nowIso)}&select=row_key,until`, { order: 'row_key.asc', tiebreak: null, what: 'what was skipped' })).rows;
+  } catch (e) {
+    if (tableMissing(await svc('presence_needs_snoozes?select=row_key&limit=1').catch(() => null))) return [];
+    throw e;
+  }
+}
 // ── what every case is judged on ──────────────────────────────────────────────────────
 async function context(site: SiteRow, agencyId: string, nowMs: number): Promise<Ctx> {
   const nowIso = new Date(nowMs).toISOString();
@@ -78,13 +89,13 @@ async function context(site: SiteRow, agencyId: string, nowMs: number): Promise<
     studioZone(site.id),
     svc(`presence_settings?site_id=eq.${site.id}&select=${AUTOMATION_COLS_0451},late_fee_mode,late_fee_value,late_fee_days&limit=1`).then((r) => mustRows<Row>(r, 'the studio’s settings')),
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).then((r) => mustRows<Row>(r, 'the studio’s name')),
-    readAll<Row>(`presence_needs_snoozes?agency_id=eq.${agencyId}&row_key=like.${encodeURIComponent('draft:')}*&until=gt.${encodeURIComponent(nowIso)}&select=row_key,until`, { order: 'row_key.asc', tiebreak: null, what: 'what was skipped' }),
+    skipsOf(agencyId, nowIso),
   ]);
   const day: Day = { nowMs, tz: tz || null };
   const returns = once(async () => (await readAll<Row>(`presence_money_returns?site_id=eq.${site.id}&status=in.(pending,succeeded,open,lost)&select=id,invoice_id,deal_id,kind,status,happened_at`, { order: 'happened_at.asc', what: 'refunds and disputes' })).rows);
   return {
     site, agencyId, clientId: String(site.client_id || ''), day, business: String(who[0]?.business_name || '').trim(), auto: automationSettings(sets[0]), fee: sets[0] || null,
-    skips: new Map(skips.rows.map((r) => [String(r.row_key), String(r.until)])), returns,
+    skips: new Map(skips.map((r) => [String(r.row_key), String(r.until)])), returns,
     // customers the studio archived or deleted: by their site, by their customer record, and by address
     gone: once(async () => {
       const [links, deleted] = await Promise.all([
