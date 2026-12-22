@@ -185,7 +185,7 @@ export function drawPin(rgba: Uint8Array, w: number, h: number, px: number, py: 
 
 type Spot = { lat: number; lon: number };
 /** Where the Census Bureau's lookup reaches: the US and its islands. */
-const CENSUS_KNOWS = /^(?:US|PR|GU|VI|AS|MP)$/;
+const CENSUS_KNOWS = /^(?:USA?|UNITED STATES(?: OF AMERICA)?|PR|GU|VI|AS|MP)$/;
 const spotOf = (lat: unknown, lon: unknown): Spot | null => {
   const at = { lat: Number(lat ?? NaN), lon: Number(lon ?? NaN) };
   return Number.isFinite(at.lat) && Number.isFinite(at.lon) && Math.abs(at.lat) <= 85 && Math.abs(at.lon) <= 180 ? at : null;
@@ -217,7 +217,8 @@ const CODES = new Set(Object.values(STATES));
 const wordsOf = (x: unknown) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f.'’]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ')
   .replace(/\b(?:DR )?(?:MARTIN LUTHER KING|M ?L ?K|M ?L KING)(?: JR)?\b/g, 'MLK').split(' ').filter(Boolean).map((w) => SHORT[w] || w);
 const digits = (x: unknown) => String(x ?? '').replace(/\D/g, '');
-const zipOf = (address: string) => (/\b(\d{5})(?:-\d{4})?$/.exec(address) || [])[1] || '';
+/** The ZIP code an address ends with, or ''. Pure. */
+export const zipOf = (address: string) => (/\b(\d{5})(?:-\d{4})?$/.exec(address) || [])[1] || '';
 
 /** The two letters of the state a line ends with, as they were typed: Rocky Mount isn't in Montana. */
 const codeAt = (line: string) => { const end = (line.split(/\s+/).pop() || '').replace(/\./g, '').toUpperCase(); return CODES.has(end) ? end : ''; };
@@ -298,7 +299,7 @@ export async function findAddress(address: string, fetcher: typeof fetch = guard
   const q = String(address || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   if (!q) return { error: 'not_found' };
   // PR 703 review S4: the location's country, so a street that exists elsewhere isn't pinned there. None named is the US (lib/serializer.ts)
-  const cc = String(country || 'US').trim().toUpperCase(), census = CENSUS_KNOWS.test(cc);
+  const cc = String(country || 'US').replace(/\./g, '').trim().toUpperCase(), census = CENSUS_KNOWS.test(cc);
   const ask = census
     ? `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(q.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))}&benchmark=Public_AR_Current&format=json`
     : `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0${/^[A-Z]{2}$/.test(cc) ? `&countrycodes=${cc.toLowerCase()}` : ''}&q=${encodeURIComponent(q)}`;
@@ -320,10 +321,11 @@ export async function findAddress(address: string, fetcher: typeof fetch = guard
 
 /** The map picture for an address: found, its tiles fetched (three at a time, 8 seconds each,
  *  2 MB at most each), put together with the pin, as a PNG. When it can't be, why: the lookup's reason, or
- *  the tiles' the same way (`tiles_403` refused, `tiles_failed` no answer, `tiles` not a picture). */
-export async function drawPlaceMap(address: string, fetcher: typeof fetch = guarded, country = ''): Promise<{ png: Uint8Array; lat: number; lon: number } | { error: string }> {
+ *  the tiles' the same way (`tiles_403` refused, `tiles_failed` no answer, `tiles` not a picture). Found at `had`,
+ *  the spot of the map there is, no picture is made: that one shows it. */
+export async function drawPlaceMap(address: string, fetcher: typeof fetch = guarded, country = '', had: { lat?: number; lon?: number } | null = null): Promise<{ png: Uint8Array; lat: number; lon: number } | { error: string } | Spot> {
   const at = await findAddress(address, fetcher, country);
-  if ('error' in at) return at;
+  if ('error' in at || (had && Math.abs(at.lat - Number(had.lat)) < 1e-5 && Math.abs(at.lon - Number(had.lon)) < 1e-5)) return at;
   const frame = mapFrame(at.lon, at.lat);
   const got: Array<{ width: number; height: number; rgba: Uint8Array } | null> = new Array(frame.tiles.length).fill(null);
   let why = '';   // once one is refused or doesn't come, the rest aren't asked for
