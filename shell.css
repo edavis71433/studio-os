@@ -882,7 +882,7 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
   /* the ? said the same as Ask for help beside it: beside the sidebar it goes */
   html.dds-side #dds-help{display:none}
 }
-@media (pointer:coarse){html.dds-side .dds-askhelp{min-height:44px}}
+@media (pointer:coarse){html.dds-side .dds-askhelp,html.dds-side .dds-due{min-height:44px}}
 /* a laptop's 800-point-tall screen: the rows sit a little closer so all eleven places and the foot fit
    without scrolling (a touch screen keeps its 44-point rows, from the block above, and scrolls) */
 @media (min-width:761px) and (max-height:860px){

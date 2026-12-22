@@ -172,32 +172,36 @@ test.describe('985: a phone held sideways', () => {
 
 test.describe('985: two notes at once', () => {
   type Note = [words: string, kind?: string, button?: string];
-  /** Says the notes one after another, and answers with what is on the screen: its words, and whether two of them touch. */
+  /** Says the notes one after another, and answers with what is on the screen, read from the top down: the words, how far
+      up the lowest one sits, whether two of them touch, and whether one is off the screen. */
   const say = (page: Page, notes: Note[]) => page.evaluate((notes) => {
     const w = window as unknown as { ddsToast: (m: string, k?: string, a?: unknown) => void };
     document.querySelectorAll('.dds-toast').forEach((t) => t.remove());
     for (const [words, kind, button] of notes) w.ddsToast(words, kind, button ? { label: button, onClick() {} } : undefined);
-    const up = Array.from(document.querySelectorAll('.dds-toast')), at = up.map((t) => t.getBoundingClientRect());
-    return { words: up.map((t) => t.querySelector('.t')!.textContent), touching: at.some((a, i) => at.some((b, j) => i < j && a.top < b.bottom && b.top < a.bottom)), off: at.some((r) => r.top < 0 || r.bottom > window.innerHeight) };
+    const at = Array.from(document.querySelectorAll('.dds-toast')).map((t) => ({ words: t.querySelector('.t')!.textContent, r: t.getBoundingClientRect() })).sort((a, b) => a.r.top - b.r.top);
+    return { words: at.map((a) => a.words), low: Math.round(window.innerHeight - at[at.length - 1].r.bottom), touching: at.some((a, i) => i > 0 && at[i - 1].r.bottom > a.r.top), off: at.some((a) => a.r.top < 0 || a.r.bottom > window.innerHeight) };
   }, notes);
 
   test('a plain one said a while ago goes; two said together stay, and so does a failure or a note with a button', async ({ page }) => {
     await open(page, '/agency.html', STUDIO, PAGE_DATA['agency.html'].api);
-    const fine = { touching: false, off: false };
-    // said in one breath (Undo that opens another page says why, and then what it took back): both are there to be read
+    const fine = { low: (await say(page, [['Archived.', 'ok', 'Undo']])).low, touching: false, off: false };   // where one sits that is said alone
+    // said in one breath (Undo that opens another page says why, and then what it took back): both are there, read in the order they were said
     expect(await say(page, [['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['Cedar Garage archived.', 'Cedar Garage restored.'], ...fine });
+    // one with a button keeps the place it has when it is said alone, and the plain one makes room: lifted, it stayed up there for its 20 seconds, over a menu's own buttons on a phone
+    expect(await say(page, [['Now editing: About'], ['Page “Contact” deleted', 'ok', 'Undo']])).toEqual({ words: ['Now editing: About', 'Page “Contact” deleted'], ...fine });
+    expect(await say(page, [['One.'], ['Two.'], ['Three.'], ['Four.', 'ok', 'Undo']])).toEqual({ words: ['One.', 'Two.', 'Three.', 'Four.'], ...fine });
     // said a while apart: the older one goes
     await say(page, [['Cedar Garage archived.']]);
     await page.waitForFunction(() => (document.querySelector('.dds-toast') as Element & { old?: boolean }).old);
     await page.evaluate(() => (window as unknown as { ddsToast: (m: string) => void }).ddsToast('Cedar Garage restored.'));
     await expect(page.locator('.dds-toast .t')).toHaveText(['Cedar Garage restored.']);
     expect(await say(page, [['Cedar Garage archived.'], ['That didn’t save.', 'err']])).toEqual({ words: ['Cedar Garage archived.', 'That didn’t save.'], ...fine });
-    // what went wrong stays to be read, and the next note sits above it
-    expect(await say(page, [['That didn’t save.', 'err'], ['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['That didn’t save.', 'Cedar Garage archived.', 'Cedar Garage restored.'], ...fine });
-    // Undo stays to be pressed
-    expect(await say(page, [['Archived.', 'ok', 'Undo'], ['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['Archived.', 'Cedar Garage archived.', 'Cedar Garage restored.'], ...fine });
+    // what went wrong stays to be read where it is, and the next notes sit above it
+    expect(await say(page, [['That didn’t save.', 'err'], ['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['Cedar Garage archived.', 'Cedar Garage restored.', 'That didn’t save.'], ...fine });
+    // Undo stays to be pressed where it is
+    expect(await say(page, [['Archived.', 'ok', 'Undo'], ['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['Cedar Garage archived.', 'Cedar Garage restored.', 'Archived.'], ...fine });
     // three that stay, one above the other
-    expect(await say(page, [['That didn’t save.', 'err'], ['Archived.', 'ok', 'Undo'], ['The list couldn’t be read.', 'err'], ['Cedar Garage restored.']])).toEqual({ words: ['That didn’t save.', 'Archived.', 'The list couldn’t be read.', 'Cedar Garage restored.'], ...fine });
+    expect(await say(page, [['That didn’t save.', 'err'], ['Archived.', 'ok', 'Undo'], ['The list couldn’t be read.', 'err'], ['Cedar Garage restored.']])).toEqual({ words: ['Cedar Garage restored.', 'The list couldn’t be read.', 'Archived.', 'That didn’t save.'], ...fine });
     // pressed again, the same failure is said once, not in a pile
     expect(await say(page, [['That didn’t save.', 'err'], ['That didn’t save.', 'err'], ['That didn’t save.', 'err']])).toEqual({ words: ['That didn’t save.'], ...fine });
     // and a note still shows, and goes by itself

@@ -236,7 +236,8 @@
   //   failure: it shows "!" and stays up longer; anything else is a success.
   //   action { label, onClick, ms } adds one button ("Undo") and keeps it up 8 s
   //   (or ms). A toast never covers one that holds a button, one that says what went wrong, or a tip
-  //   that's up: it sits just above. A plain one said a while ago goes as the next comes (builder item 985).
+  //   that's up: it sits just above. A plain one said a while ago goes as the next comes; one said in the
+  //   same breath moves up above it, to be read first (builder item 985).
   function isBad(kind) { return kind === 'err' || kind === 'error' || kind === 'bad' || kind === true; }
   function toast(message, kind, action) {
     var bad = isBad(kind);
@@ -250,32 +251,34 @@
       var a = document.createElement('button'); a.type = 'button'; a.className = 'act'; a.textContent = String(action.label);
       a.addEventListener('click', function () { try { action.onClick(); } finally { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 250); } });
       t.appendChild(a); t.classList.add('has-act'); ms = action.ms > 0 ? action.ms : 8000;
-    }
+    } else t.plain = !bad;
     onBody(function () {
-      // an older success goes, and so do the same words again; two said in one breath both stay to be read
-      document.querySelectorAll('.dds-toast:not(.has-act)').forEach(function (o) {
-        if (o.old || o.textContent === t.textContent) o.remove();
+      // A toast that holds a button stays up long enough to press it, and one that says what went wrong stays to
+      // be read. The same for a tip that's up where the toast would land (the editor's first-visit tip in Edit
+      // mode, on a phone). Those keep their place. A plain one said a while ago goes, and so do the same words
+      // again; one said in the same breath makes room for this one.
+      var up = [], move = [t];
+      document.querySelectorAll('.dds-toast.show, .dds-hint.show').forEach(function (o) {
+        if (o.old || (!o.matches('.has-act') && o.textContent === t.textContent)) o.remove();
+        else if (o.plain) move.splice(1, 0, o);
+        else up.push(o);
       });
       document.body.appendChild(t);
-      liftAbove(t);
       void t.offsetWidth;   // so it slides in
+      // this one first, then the plain ones, the newest lowest: each just above whatever is in its way
+      move.forEach(function (m) {
+        for (var n = up.length; n--;) up.forEach(function (o) {
+          var me = m.getBoundingClientRect(), r = o.getBoundingClientRect();
+          if (r.right <= me.left || r.left >= me.right || r.bottom <= me.top || r.top >= me.bottom) return;   // not in its way
+          m.style.bottom = Math.round(window.innerHeight - r.top + 12) + 'px';   // 12: clear of it while it slides in
+        });
+        up.push(m);
+      });
       t.classList.add('show');
-      setTimeout(function () { t.old = !bad; }, 2e3);
+      setTimeout(function () { t.old = t.plain; }, 2e3);
       setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 250); }, ms);
     });
     return t;
-  }
-
-  // A toast that holds a button stays up long enough to press it, and one that says what went wrong
-  // stays to be read; one that comes after goes just above, clear of every one on its way up. The same
-  // for a tip that's up where the toast would land (the editor's first-visit tip in Edit mode, on a phone).
-  function liftAbove(t) {
-    var up = document.querySelectorAll('.dds-toast.show, .dds-hint.show');   // not t itself: it shows once it has its place
-    for (var n = up.length; n--;) up.forEach(function (o) {
-      var me = t.getBoundingClientRect(), r = o.getBoundingClientRect();
-      if (!r.height || r.right <= me.left || r.left >= me.right || r.bottom <= me.top || r.top >= me.bottom) return;   // not in its way
-      t.style.bottom = Math.max(0, Math.round(window.innerHeight - r.top + 12)) + 'px';   // 12: clear of it while it slides in
-    });
   }
 
   // ── The one styled confirm, and its small prompt ────────────────────────────
