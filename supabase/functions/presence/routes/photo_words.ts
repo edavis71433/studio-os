@@ -20,7 +20,7 @@ import { bytesToB64 } from '../lib/media_suggest.ts';
 import {
   checkDraft, COPY_HOPS, inDoubt, kindOf, lineWords, madeFrom, needsWords, notWords, photoPlaces, photoWordsSystem, photoWordsTask,
   PHOTO_WORDS_SCHEMA, plain, postPhotos, readWords, reworded, showsOwnWords, titlesIn, whyWords,
-  type LogLine, type PhotoRow, type PostRow, type SiteWords, type WordsKind,
+  type LogLine, type PhotoRow, type PostRow, type SiteWords, type Titles, type WordsKind,
 } from '../lib/photo_words.ts';
 import type { LibraryItem } from '../lib/dam.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -52,7 +52,7 @@ async function byHundreds<T>(ids: string[], read: (list: string) => Promise<T[]>
 }
 
 /** These photos, and whose words each one has. `titles`: those of the site's pages, sections and posts. */
-async function whoseWords(siteId: string, ids: string[], titles: ReadonlySet<string> = new Set()): Promise<Map<string, { row: MediaRow; kind: WordsKind }>> {
+async function whoseWords(siteId: string, ids: string[], titles: Titles): Promise<Map<string, { row: MediaRow; kind: WordsKind }>> {
   const found = await byHundreds<MediaRow>(ids.filter((id) => UUID.test(id)), (list) => svc(`presence_media?site_id=eq.${siteId}&deleted_at=is.null&id=in.(${list})&select=${MEDIA_COLS}`).then((r) => mustRows(r, 'the photos')));
   const rows = new Map(found.filter((r) => isImageMime(r.mime || '') && r.client_private !== true).map((r) => [r.id, r]));
   // an edited copy, or a new version, began with the words of the photo it came from, which may be a copy
@@ -223,10 +223,12 @@ interface Saved { id: string; words: string; posts_left?: string[] }
 // The database gives up on a slow answer after its time limit (lib/db.ts), and throws. Here that is a
 // failure like any other, so one slow write can't leave the rest of the Save half done and unsaid.
 const unthrown = (asked: ReturnType<typeof svc>) => asked.catch((e) => ({ ok: false, status: 0, json: null, text: String((e as Error)?.message || e) }));
-/** 'failed' may have landed all the same: its answer was what got lost. */
-const patched = async (path: string, change: Record<string, unknown>): Promise<'done' | 'moved' | 'failed'> => {
+/** 'silent': no word from the database, so it may have landed, or may land yet: no answer at all, or a gateway's error page
+ *  (the database's own errors have a code). 'failed': the database turned it down. */
+const patched = async (path: string, change: Record<string, unknown>): Promise<'done' | 'moved' | 'failed' | 'silent'> => {
   const r = await unthrown(svc(path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(change) }));
-  return !r.ok || !Array.isArray(r.json) ? 'failed' : r.json.length ? 'done' : 'moved';
+  if (r.ok) return !Array.isArray(r.json) ? 'silent' : r.json.length ? 'done' : 'moved';
+  return !r.status || (r.status > 500 && typeof r.json?.code !== 'string') ? 'silent' : 'failed';
 };
 /** One row as it is now; undefined when it has gone, null when no answer came. */
 const rowNow = async (path: string): Promise<Record<string, unknown> | undefined | null> => {
@@ -238,7 +240,7 @@ const rowNow = async (path: string): Promise<Record<string, unknown> | undefined
  *  a lost line called a person's words the stock photographer's. It lands only on the photo as it was read, so a name
  *  or a tag given meanwhile is kept, by going again from there. `there`: another press had just saved the same words.
  *  `sent`: words of theirs from a Save nobody answered, which may land only now. */
-type Kept = { out: 'done' | 'there' | 'gone' | 'failed' | 'quiet' } | { out: 'theirs'; words: string };
+type Kept = { out: 'done' | 'there' | 'gone' | 'failed' | 'silent' | 'quiet' } | { out: 'theirs'; words: string };
 async function keepWords(mine: string, now: string, first: MediaRow, sent: string[]): Promise<Kept> {
   const has = plain(first.alt_text), stood = (r: MediaRow) => plain((r.metadata || {}).alt_ok);
   let row = first;
@@ -251,7 +253,7 @@ async function keepWords(mine: string, now: string, first: MediaRow, sent: strin
     if (says === now && stood(it) === now) return { out: out === 'moved' ? 'there' : 'done' };   // it had landed
     // somebody wrote words of their own since, or stood by the ones it has
     if (says !== now && !sent.includes(says) && (says !== has || (stood(it) === says && stood(first) !== says))) return { out: 'theirs', words: says };
-    if (out === 'failed') return { out };
+    if (out === 'failed' || out === 'silent') return { out };
     row = it;
   }
   return { out: 'failed' };
@@ -268,18 +270,18 @@ async function inHistory(siteId: string, id: string, since: string): Promise<boo
 async function rewordPosts(site: Site, principal: Principal, posts: PostRow[], changes: Array<{ id: string; was: string; now: string }>) {
   const left = new Map<string, Set<string>>(), texts: Array<{ id: string; body_md: string }> = [];
   const redo = (text: string) => changes.reduce((t, c) => reworded(t, c.id, c.was, c.now), text);
-  let quiet = false;   // the database stopped answering: the other posts are named, not waited for
+  let quiet = false, lost = false;   // quiet: the database stopped answering, so the other posts are named, not waited for. lost: a write nobody answered may land yet
   for (let post of posts) {
     const mine = changes.filter((c) => postPhotos(post.body_md).some((p) => p.id === c.id && p.alt && p.alt === lineWords(c.was)));
     if (!mine.length) continue;
     const at = `presence_posts?id=eq.${post.id}&site_id=eq.${site.id}&deleted_at=is.null`;
-    let done = false, ours = false;
+    let done = false, ours = false, silent = false;
     for (let go = 0; !quiet; go++) {
       const text = String(post.body_md || ''), next = redo(text);
       if (next === text) { done = true; break; }
       if (go === 2) break;
       const out = await patched(`${at}&updated_at=eq.${encodeURIComponent(String(post.updated_at))}`, { body_md: next });
-      ours = out !== 'moved';
+      ours = out !== 'moved'; silent = out === 'silent';
       if (out === 'done') { done = true; post = { ...post, body_md: next }; break; }
       // someone was typing in it, or no answer came: read it as it is now, and go again from there
       const now = await rowNow(`${at}&select=id,title,status,hero_media_id,body_md,updated_at`);
@@ -289,9 +291,10 @@ async function rewordPosts(site: Site, principal: Principal, posts: PostRow[], c
     }
     if (done) texts.push({ id: post.id, body_md: String(post.body_md || '') });
     if (done && ours) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: post.id, action: 'update', summary: 'Updated a photo description in a blog post', principal, provenance: 'human', fields: ['body_md'] });
+    lost ||= !done && silent;
     if (!done) for (const c of mine) left.set(c.id, (left.get(c.id) || new Set<string>()).add(plain(post.title) || 'Untitled'));
   }
-  return { left, texts, quiet };
+  return { left, texts, quiet: quiet || lost };
 }
 /** A photo was described somewhere else, in Files' own details: the posts that copied its old words follow, or they would
  *  keep them for good. Gives back what to tell the person, or '' when all is well. */
@@ -335,6 +338,7 @@ export async function handlePhotoWordsSave(req: Request, site: Site, principal: 
     if (kept.out === 'theirs') return leave(id, 'changed', kept.words);
     if (kept.out === 'gone') return leave(id, 'not_here');
     if (kept.out === 'quiet') { quiet = true; return leave(id, 'no_answer'); }
+    if (kept.out === 'silent') return leave(id, 'no_answer');   // read since, and not there yet: it may still land
     if (kept.out === 'failed') return leave(id, 'failed');
     saved.push({ id, words: now });
     // the posts may still have any words this page knew it by: a Save that stopped part way hadn't got to them
@@ -346,7 +350,7 @@ export async function handlePhotoWordsSave(req: Request, site: Site, principal: 
   const inPosts = await rewordPosts(site, principal, siteWords.posts, changes);
   for (const s of saved) if (inPosts.left.has(s.id)) s.posts_left = [...inPosts.left.get(s.id)!];
   if (!saved.length && left.some((l) => l.reason === 'failed' || l.reason === 'no_answer')) {
-    return json({ error: 'save_failed', message: quiet ? 'No answer came, so those descriptions may not have saved. Press Save again in a minute.' : 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved, left } }, 502, cors);
+    return json({ error: 'save_failed', message: left.some((l) => l.reason === 'no_answer') ? 'No answer came, so those descriptions may not have saved. Press Save again in a minute.' : 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved, left } }, 502, cors);
   }
   return json({ data: { saved, left, posts: inPosts.texts, ...(inPosts.quiet ? { posts_unsure: true } : {}) } }, 200, cors);
 }

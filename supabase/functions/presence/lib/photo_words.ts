@@ -20,8 +20,9 @@ const KINDS = ['described', 'empty', 'placeholder', 'file_name', 'guess', 'stock
 export type WordsKind = typeof KINDS[number];
 export interface PhotoRow { id: string; alt_text?: string | null; collection?: string | null; metadata?: Record<string, unknown> | null; created_at?: string | null }
 export interface LogLine { entity_id?: string | null; action?: string | null; summary?: string | null; provenance?: string | null; detail?: { fields?: unknown } | null; created_at?: string | null }
-/** `titles`: those of the site's pages, sections and posts, which an old website's photo may have for words. */
-export interface Known { row: PhotoRow; log: LogLine[]; titles?: ReadonlySet<string> }
+/** The site's titles, which an old website's photo may have for words: its pages' and posts' own, and its sections' headings. */
+export interface Titles { pages: Set<string>; headings: Set<string> }
+export interface Known { row: PhotoRow; log: LogLine[]; titles?: Titles }
 
 /** The editor began filling a first description in from the file's name on Nov 22 2026 (item 317);
  *  until then it asked for the words before it took the photo, so an older one is a person's. */
@@ -44,21 +45,26 @@ const written = (k: Known): boolean => k.log.some((l) => l.action === 'update' &
 const titleKey = (v: unknown): string => plain(v).slice(0, 120).trim().toLowerCase();
 /** Every title in these pages, sections and posts, and in what Google shows for them: "About us | Maple Barbers" is
  *  the page "About us" too. Pure. */
-export function titlesIn(v: unknown, out = new Set<string>(), depth = 0): Set<string> {
+export function titlesIn(v: unknown, out: Titles = { pages: new Set(), headings: new Set() }, section = false, depth = 0): Titles {
   if (!v || typeof v !== 'object' || depth > 12) return out;
+  const inside = section || typeof (v as { type?: unknown }).type === 'string';
   for (const [key, x] of Object.entries(v)) {
-    if (key === 'title' && typeof x === 'string') { for (const t of [x, x.split(/\s+[|·•–—-]\s+/)[0]]) if (plain(t).length >= 3) out.add(titleKey(t)); }
-    else titlesIn(x, out, depth + 1);
+    if (key === 'title' && typeof x === 'string') { for (const t of [x, x.split(/\s+[|·•–—-]\s+/)[0]]) if (plain(t).length >= 3) (inside ? out.headings : out.pages).add(titleKey(t)); }
+    else titlesIn(x, out, inside, depth + 1);
   }
   return out;
 }
+/** What a page is usually called says nothing about a photo, whoever wrote it under one. */
+const A_USUAL_PAGE = /^(?:home(?:\s?page)?|welcome|about(?:\s+(?:us|me))?|(?:our|the)\s+(?:story|team|work|services|company|menu)|(?:meet\s+the\s+)?team|contact(?:\s+(?:us|me))?|get\s+in\s+touch|(?:photo\s+)?gallery|portfolio|projects|services|what\s+we\s+do|menu|blog|news|updates|events|shop|store|products|pricing|prices|rates|faqs?|testimonials|reviews|locations?|hours|directions|find\s+us|book(?:\s+(?:now|online))?|appointments|careers)$/i;
 /** An old website's photo with nothing said about it was given the title of its page for words. Its page may have been
- *  renamed since, so the page's old address says so too: /our-story.html, or the old site's own name. Pure. */
-function underAPagesName(r: PhotoRow, titles: ReadonlySet<string> = new Set()): boolean {
+ *  renamed since, so the page's old address says so too: /our-story.html, or the old site's own name. The old home page's
+ *  title became a heading here; the headings of any other page may be words its owner took from the photo. Pure. */
+function underAPagesName(r: PhotoRow, titles?: Titles): boolean {
   if (!fromOldSite(r)) return false;
-  if (titles.has(titleKey(r.alt_text))) return true;
+  const words = titleKey(r.alt_text);
+  if (A_USUAL_PAGE.test(words) || titles?.pages.has(words)) return true;
   const bare = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  try { const at = new URL(String(meta(r).page)), last = decodeURIComponent(at.pathname).split('/').filter(Boolean).pop(); return bare(last ? last.replace(/\.\w{2,5}$/, '') : at.hostname.replace(/^www\./, '').split('.')[0]) === bare(plain(r.alt_text)); } catch { return false; }
+  try { const at = new URL(String(meta(r).page)), last = decodeURIComponent(at.pathname).split('/').filter(Boolean).pop(); return ((!last || /^(?:index|home|default)\b/i.test(last)) && !!titles?.headings.has(words)) || bare(last ? last.replace(/\.\w{2,5}$/, '') : at.hostname.replace(/^www\./, '').split('.')[0]) === bare(plain(r.alt_text)); } catch { return false; }
 }
 
 /** The photo a duplicate, an edited copy, or a new version, was made from. */
@@ -86,6 +92,8 @@ export function kindOf(k: Known, source: (id: string) => Known | null = () => nu
   const were = KINDS.find((x) => x === m.words_were);
   if (were && needsWords(were)) return were;
   if (isStock(row)) return 'stock';
+  // what an old website itself said of a photo describes it, even where its page has the same name: "Brown leather wallet"
+  if (were === 'described' && !A_USUAL_PAGE.test(plain(row.alt_text))) return 'described';
   if (underAPagesName(row, k.titles) || m.source === 'content_form' || m.copied_from === 'their questionnaire answers') return 'place';
   if (sameAsTitle(row)) return 'file_name';
   if (!m.edited_from && when(row.created_at) >= GUESSED_SINCE && log.some((l) => l.action === 'create' && l.summary === 'Added a photo' && l.provenance === 'human' && named(l, 'alt_text'))) return 'guess';
@@ -101,7 +109,7 @@ export function whyWords(k: WordsKind, r: PhotoRow): string {
     case 'file_name': return 'That is the file’s name.';
     case 'guess': return 'That is a first guess from the file’s name.';
     case 'stock': return 'That is the stock photographer’s caption.';
-    case 'place': return fromOldSite(r) ? 'That is a title from the old website, not what the photo shows.' : 'That says where the photo goes, not what it shows.';
+    case 'place': return fromOldSite(r) ? 'That is a title from the old website, not what the photo shows.' : meta(r).source === 'content_form' || meta(r).copied_from ? 'That says where the photo goes, not what it shows.' : 'That doesn’t say what the photo shows.';
     case 'stand_in': return 'This is a stand-in picture. Swap it for a photo of the business, then describe that.';
     default: return '';
   }

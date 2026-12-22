@@ -570,11 +570,12 @@ for (const mode of ['down', 'busy', 'limit']) {
 }
 // The database gives up on a slow answer after its time limit, and the write may have landed by then.
 // `landed`: it did its work and only the answer was lost. `reads` too: nothing answers at all.
-const silent = (table, times, { landed = false, reads = false } = {}) => {
+// `gateway`: its own error page comes in place of the database's answer
+const silent = (table, times, { landed = false, reads = false, gateway = false } = {}) => {
   const was = globalThis.fetch, seen = { writes: 0, reads: 0 };
   globalThis.fetch = async (url, init = {}) => {
     const method = (init.method || 'GET').toUpperCase(), hit = String(url).includes(`/${table}?`);
-    if (hit && method === 'PATCH') { seen.writes++; if (times-- > 0) { if (landed) await was(url, init); throw new DOMException('Signal timed out.', 'TimeoutError'); } }
+    if (hit && method === 'PATCH') { seen.writes++; if (times-- > 0) { if (landed) await was(url, init); if (gateway) return new Response('<html><body><h1>504 Gateway Time-out</h1></body></html>', { status: 504 }); throw new DOMException('Signal timed out.', 'TimeoutError'); } }
     else if (hit && reads && method === 'GET' && seen.writes) { seen.reads++; throw new DOMException('Signal timed out.', 'TimeoutError'); }
     return was(url, init);
   };
@@ -586,6 +587,7 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
   fresh(stockInPost); const slow = silent('presence_posts', 9);
   const one = [{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }], first = await whatever(() => save(one)); slow.back();
   ok('a post whose write never answers is named, and the photo’s own words are saved', first.status === 200 && row(INPOST).alt_text === 'A red barber chair' && same(first.json?.data?.saved?.[0]?.posts_left, ['A new chair']), JSON.stringify(first));
+  ok('…and it may land yet, so it isn’t said for certain', first.json?.data?.posts_unsure === true, JSON.stringify(first));
   const again = await whatever(() => save(one));
   ok('…and the same Save sent again finishes the post', again.status === 200 && again.json?.data?.saved?.length === 1 && !again.json.data.saved[0].posts_left && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(again)} ${post().body_md}`);
 }
@@ -599,7 +601,20 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
   fresh(stockInPost); const slow = silent('presence_media', 1);
   const both = [{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'ai' }, { id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }];
   const r = await whatever(() => save(both)); slow.back();
-  ok('one photo’s write never answers: the other is saved, its post too, and the one is said', r.status === 200 && same(r.json?.data?.saved?.map((x) => x.id), [INPOST]) && left(r, NAMED)?.reason === 'failed' && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(r)} ${post().body_md}`);
+  ok('one photo’s write never answers: the other is saved, its post too, and the one is said', r.status === 200 && same(r.json?.data?.saved?.map((x) => x.id), [INPOST]) && left(r, NAMED)?.reason === 'no_answer' && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(r)} ${post().body_md}`);
+  // it lands a moment after Save looked: said as not known, so the page tells the next Save what it sent, and nobody is told someone else wrote it
+  Object.assign(row(NAMED), { alt_text: 'A barber trimming a beard', updated_at: T(12) });
+  const next = await save([{ id: NAMED, words: 'A barber trimming a long beard', was: 'IMG_2034', by: 'person', sent: ['A barber trimming a beard'] }]);
+  ok('…and lands after all: the next Save knows those words for theirs', next.json?.data?.saved?.length === 1 && row(NAMED).alt_text === 'A barber trimming a long beard', JSON.stringify(next.json));
+  fresh(); const lone = silent('presence_media', 1);
+  const one = await whatever(() => save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'person' }])); lone.back();
+  ok('…on its own too: nobody is told that nothing was changed', one.status === 502 && /may not have saved/.test(one.json?.message || '') && !/Nothing was changed/.test(one.json?.message || ''), JSON.stringify(one.json));
+  fresh(); const door = silent('presence_media', 1, { gateway: true });
+  const shut = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'person' }]); door.back();
+  ok('…and so it goes for a gateway’s error page, which isn’t the database’s word', left(shut, NAMED)?.reason === 'no_answer' && /may not have saved/.test(shut.json?.message || ''), JSON.stringify(shut.json));
+  fresh(); db.failMethod.set('presence_media', 'PATCH');
+  const no = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'person' }]); db.failMethod.delete('presence_media');
+  ok('…but one the database turned down didn’t save, and that is what it says', left(no, NAMED)?.reason === 'failed' && no.status === 502, JSON.stringify(no.json));
 }
 {
   fresh(); const slow = silent('presence_media', 1, { landed: true });
@@ -748,6 +763,16 @@ const meanwhile = async (id, change, items) => {
   fresh(stockInPost); db.fail.add('presence_posts');
   const blind = await patch(INPOST, { alt_text: 'A red barber chair' });
   ok('…and posts that couldn’t be read are said to be unread', blind.status === 200 && /couldn’t check your blog posts/.test(blind.json?.data?.note || ''), JSON.stringify(blind.json));
+  // the photo's write lands and its answer is lost: pressed again, the words are the same, so the post would keep the old ones for good
+  fresh(stockInPost); let slow = silent('presence_media', 1, { landed: true });
+  const lost = await whatever(() => patch(INPOST, { alt_text: 'A red barber chair' })); slow.back();
+  ok('…and when the photo’s own answer is lost, but the words landed, the post follows all the same', lost.status === 200 && lost.json?.data?.asset?.alt_text === 'A red barber chair' && post().body_md === line('A red barber chair', INPOST) && eventsFor(INPOST).length === 1, `${JSON.stringify(lost).slice(0, 300)} ${post().body_md}`);
+  fresh(stockInPost); slow = silent('presence_media', 1, { landed: true, gateway: true });
+  const page = await whatever(() => patch(INPOST, { alt_text: 'A red barber chair' })); slow.back();
+  ok('…a gateway’s error page in its place too (was: “That file isn’t here”)', page.status === 200 && post().body_md === line('A red barber chair', INPOST), JSON.stringify(page).slice(0, 200));
+  fresh(stockInPost); slow = silent('presence_media', 1);
+  const never = await whatever(() => patch(INPOST, { alt_text: 'A red barber chair' })); slow.back();
+  ok('…one that didn’t land is still an error, and nothing else moved', !!never.threw && row(INPOST).alt_text === CAPTION && post().body_md === line(CAPTION, INPOST) && !eventsFor(INPOST).length, JSON.stringify(never).slice(0, 200));
   fresh((w) => { w.presence_posts[0].body_md = line('My own words for this post', INPOST); });
   await patch(INPOST, { alt_text: 'A red barber chair' }); await patch(INPOST, { tags: ['chair'] });
   ok('…but words a person wrote in the post stay', post().body_md === line('My own words for this post', INPOST) && !eventsFor(POST).length, post().body_md);
@@ -864,24 +889,32 @@ const meanwhile = async (id, change, items) => {
   const I = await import(`${P}/routes/site_import.ts`), HOST = 'old-bakery.example', was = globalThis.fetch;
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(64).fill(1)]);
   const page = '<html><head><title>About us</title></head><body><main><h1>About us</h1><p>We bake every morning, and the shop opens at seven.</p><img src="/img/one.png"><h2>The team</h2><p>Five of us work here most days.</p><img src="/img/two.png" alt="Loaves on a rack"></main></body></html>';
+  const wallet = '<html><head><title>Brown leather wallet</title></head><body><main><h1>Brown leather wallet</h1><p>Stitched by hand, with room for six cards and a few notes.</p><img src="/img/wallet.png" alt="Brown leather wallet"><h2>About us</h2><p>We have made these at the same bench since the start.</p><img src="/img/bench.png" alt="About us"></main></body></html>';
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
-    if (u.hostname === HOST) return /\.png$/.test(u.pathname) ? new Response(PNG, { headers: { 'content-type': 'image/png' } }) : new Response(page, { headers: { 'content-type': 'text/html' } });
+    if (u.hostname === HOST) return /\.png$/.test(u.pathname) ? new Response(PNG, { headers: { 'content-type': 'image/png' } }) : new Response(u.pathname === '/wallet' ? wallet : page, { headers: { 'content-type': 'text/html' } });
     if (u.pathname.includes('/upload/sign/')) return reply({ url: '/object/upload/sign/x?token=t' });
     if (u.pathname.startsWith('/storage/v1/object/upload')) return reply({});
     return was(url, init);
   };
   fresh((w) => { w.presence_settings[0].page_seo = {}; Object.assign(w, { presence_redirects: [], presence_dev_customizations: [], presence_sales_templates: [], presence_sites: [{ ...site }] }); });
   const had = new Set(db.tables.presence_media.map((m) => m.id));
-  const b = await call(() => I.handleImportBring(req({ from: HOST, urls: [`https://${HOST}/about-us`] }), site, owner, {})); globalThis.fetch = was;
-  const l = await list(), came = db.tables.presence_media.filter((m) => !had.has(m.id)), kinds = Object.fromEntries(came.map((m) => [m.alt_text, of(l, m.id)?.kind ?? null]));
+  const b = await call(() => I.handleImportBring(req({ from: HOST, urls: [`https://${HOST}/about-us`] }), site, owner, {}));
+  await call(() => I.handleImportBring(req({ from: HOST, urls: [`https://${HOST}/wallet`] }), site, owner, {})); globalThis.fetch = was;
+  const l = await list(), all = db.tables.presence_media.filter((m) => !had.has(m.id)), shop = all.filter((m) => /wallet$/.test(m.metadata.page)), came = all.filter((m) => !shop.includes(m)), kinds = Object.fromEntries(came.map((m) => [m.alt_text, of(l, m.id)?.kind ?? null]));
   ok('a photo an old website said nothing about has only its page’s title: it still needs a description', came.length === 2 && kinds['About us'] === 'place', `${JSON.stringify(b.json).slice(0, 200)} ${JSON.stringify(kinds)}`);
-  ok('…and one it described is described', [undefined, null, 'described'].includes(kinds['Loaves on a rack']) && !came.find((m) => m.alt_text === 'Loaves on a rack')?.metadata?.words_were, JSON.stringify(kinds));
+  ok('…and one it described is described', [undefined, null, 'described'].includes(kinds['Loaves on a rack']) && came.find((m) => m.alt_text === 'Loaves on a rack')?.metadata?.words_were === 'described', JSON.stringify(kinds));
+  const sold = Object.fromEntries(shop.map((m) => [m.alt_text, [of(l, m.id)?.kind ?? null, m.metadata.words_were]]));
+  ok('…also when it is what its page is called: a product’s photo, in the old website’s own words', shop.length === 2 && same(sold['Brown leather wallet'], ['described', 'described']), JSON.stringify(sold));
+  ok('…but a page’s usual name says nothing about a photo, whoever gave it', sold['About us']?.[0] === 'place', JSON.stringify(sold));
   // brought in before that was marked: the words are the title of a page here
   const old = { collection: 'import', metadata: { source: 'old_site', from: `https://${HOST}/img/x.png`, page: `https://${HOST}/team` } };
   fresh((w) => { Object.assign(w.presence_media.find((m) => m.id === NAMED), { alt_text: 'Team', ...old }); Object.assign(w.presence_media.find((m) => m.id === HOLDER), { alt_text: 'Loaves on a rack', ...old }); w.presence_media.find((m) => m.id === MINE).alt_text = 'Team'; });
   const o = await list();
   ok('…also when it came in before this', of(o, NAMED)?.kind === 'place' && of(o, HOLDER)?.kind === 'described' && of(o, MINE)?.kind === 'described', JSON.stringify([NAMED, HOLDER, MINE].map((id) => of(o, id)?.kind)));
+  // the owner likes those words, and heads a section with them
+  db.tables.presence_settings[0].pages.push({ slug: 'bread', title: 'Our bread', blocks: [{ type: 'richtext', title: 'Loaves on a rack', body: 'x' }] });
+  ok('…a section headed with a photo’s own words doesn’t make them a title', of(await list(), HOLDER)?.kind === 'described', JSON.stringify(of(await list(), HOLDER)));
 }
 
 {

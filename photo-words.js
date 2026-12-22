@@ -90,7 +90,10 @@
 
     var rows = [], able = { ready: false }, atOnce = 8, perSave = 25, doneFold = null;
     var writing = false, stop = false, startedAt = 0, saving = false, asking = false, closed = false, made = 0;
-    var tell = function (text, bad) { say.textContent = [text, owed()].filter(Boolean).join(' '); say.classList.toggle('bad', !!bad); };
+    /** `whole`: the text says how a Save went, for every photo in it. */
+    var tell = function (text, bad, whole) { say.textContent = [text, whole ? '' : unanswered(), owed()].filter(Boolean).join(' '); say.classList.toggle('bad', !!bad); };
+    /** Words nobody knows are saved or not, said under every other message until a Save is answered. */
+    function unanswered() { return saving || !unsaved().some(function (r) { return r.sent.length; }) ? '' : 'The last Save may not have gone through. Press Save again.'; }
     /** The blog posts that still have a photo's old words, said under every message for as long as that is true. */
     function owed() {
       var names = [], maybe = false;
@@ -154,7 +157,7 @@
     function paintRow(r) {
       if (!r.box) return;
       var p = r.p, b = r.b, t = typed(r), byAi = r.drafts.indexOf(t) >= 0, on = !r.skip && !r.shut, words = clean(p.words), now = r.sent.length ? 'Before the last Save: “' : 'Now: “';
-      r.now.textContent = r.skip ? 'Skipped for now. ' + (r.sent.length ? 'The last Save may have changed it already.' : 'It stays on this list.') : !p.needs ? (r.shut ? '“' + words + '”' : now + words + '”') : (p.kind === 'empty' || p.kind === 'placeholder' || !words ? p.why || '' : now + words + '”. ' + (p.why || ''));
+      r.now.textContent = r.skip ? 'Skipped for now. ' + (r.sent.length ? 'The last Save may have changed it already.' : 'It stays on this list.') : !p.needs ? (r.shut ? '“' + words + '”' : now + words + '”') : (p.kind === 'empty' || p.kind === 'placeholder' || !words ? (!r.sent.length ? p.why || '' : words ? now + words + '”.' : 'Before the last Save it had no description.') : now + words + '”. ' + (p.why || ''));
       r.li.classList.toggle('skipped', r.skip); r.lab.hidden = r.box.hidden = !on;
       r.box.placeholder = r.busy ? 'Writing…' : 'Say what the photo shows';
       if (r.busy) r.li.setAttribute('aria-busy', 'true'); else r.li.removeAttribute('aria-busy');
@@ -220,7 +223,7 @@
       var res = await ask('POST', '/assets/words', over ? { ids: [some[0].p.id], again: true } : { ids: some.map(function (r) { return r.p.id; }) });
       if (closed) return null;
       var v = (res.ok && res.body && res.body.data) || {}, got = new Map(), miss = new Map();
-      (v.drafts || []).forEach(function (one) { got.set(one.id, clean(one.words)); }); (v.missed || []).forEach(function (one) { miss.set(one.id, one.message); });
+      (v.drafts || []).forEach(function (one) { got.set(one.id, clean(one.words)); }); (v.missed || []).forEach(function (one) { miss.set(one.id, one); });
       var took = [], none = 0;
       some.forEach(function (r, i) {
         if (r.turn !== turns[i]) return;
@@ -229,9 +232,12 @@
         else if (words) {
           // their own words are the ones to give back, however many drafts come after them, or somebody else's words
           var theirs = r.before && r.drafts.indexOf(r.before) < 0;
-          if (!theirs || (r.drafts.indexOf(was) < 0 && was !== clean(r.p.words))) r.before = was;
+          if (!theirs || (was && r.drafts.indexOf(was) < 0 && was !== clean(r.p.words))) r.before = was;
           took.push(r); r.drafts.push(words); r.box.value = words;
-        } else if (res.ok) { none++; r.said = miss.get(r.p.id) || 'No draft came back for this one. Try again, or type a description yourself.'; r.bad = true; }
+        } else if (res.ok) {
+          var no = miss.get(r.p.id) || {}; none++; r.bad = true;
+          r.said = no.reason === 'has_words' && r.sent.length ? 'This photo has a description now, maybe from your last Save. For a new draft, press Write this one.' : no.message || 'No draft came back for this one. Try again, or type a description yourself.';
+        }
         paintRow(r);
       });
       if (!res.ok) {
@@ -268,7 +274,7 @@
     async function writeOne(r) {
       if (r.busy || saving) return;
       r.shut = false; tell('');
-      var got = await draft([r], !r.p.needs); if (!got) return;
+      var got = await draft([r], !r.p.needs || r.sent.length > 0); if (!got) return;   // words of theirs from a Save nobody answered may be on it by now
       if (got.bad) tell(got.bad, true); else if (got.took.length) tell(r.box.value !== r.at ? 'A new draft is ready to check.' : 'The new draft came out the same.');
       paint();
     }
@@ -315,13 +321,14 @@
           if (one.words) { r.sent = []; r.before = typed(r); r.p.words = one.words; r.p.needs = false; r.p.kind = 'described'; r.p.why = ''; r.box.value = clean(one.words); r.shut = true; }
         });
         // turned away at the door (signed out, the site moved on): nothing was saved, and nobody need wonder
-        if (!(res.status >= 400 && res.status < 500)) unsure.forEach(function (words, id) { var r = by.get(id); r.sent = r.sent.concat(words).slice(-5); });
+        if (!(res.status >= 400 && res.status < 500)) unsure.forEach(function (words, id) { var r = by.get(id); r.sent = r.sent.concat(words).slice(-5); r.maybe = r.owes.length > 0; });
         if (!res.ok) fail = res;
       }
       saving = false; if (closed) return;
       todo.forEach(function (r) { r.box.readOnly = false; }); rows.forEach(paintRow); paint();
       var ok = kept ? count(kept, 'Saved.', 'Saved {n} descriptions.') + (fresh ? count(fresh, ' It goes live', ' They go live') + ' the next time this site is published.' : '') : '';
-      tell([ok, fail ? unsaid(fail, kept ? todo.length - kept : 0) : left ? count(left, maybe ? 'One may not have saved, and says why.' : 'One didn’t save, and says why.', maybe ? '{n} may not have saved, and each says why.' : '{n} didn’t save, and each says why.') : ''].filter(Boolean).join(' '), !!fail || left > 0);
+      var open = unsaved(), rest = todo.filter(function (r) { return open.indexOf(r) >= 0; }).length, others = kept && fail ? todo.length - kept - rest : 0;   // others: someone else described them, or they are gone
+      tell([ok, others ? count(others, 'One was left alone, and says why.', '{n} were left alone, and each says why.') : '', fail ? unsaid(fail, kept ? rest : 0) : left ? count(left, maybe ? 'One may not have saved, and says why.' : 'One didn’t save, and says why.', maybe ? '{n} may not have saved, and each says why.' : '{n} didn’t save, and each says why.') : ''].filter(Boolean).join(' '), !!fail || left > 0, true);
       if (kept && o.onSaved) o.onSaved(kept, texts);
     }
 
@@ -330,10 +337,10 @@
     async function close() {
       if (asking || closed) return;
       if (saving) { tell('Saving. One moment.'); return; }
-      var n = unsaved().length;
+      var u = unsaved(), n = u.length, maybe = u.some(function (r) { return r.sent.length; });
       if (n) {
         asking = true;
-        var go = await window.ddsConfirm({ title: 'Close without saving?', text: count(n, 'One description isn’t saved yet.', '{n} descriptions aren’t saved yet.'), yes: 'Close without saving', no: 'Keep going', danger: true });
+        var go = await window.ddsConfirm({ title: 'Close without saving?', text: maybe ? count(n, 'One description may not be saved yet.', '{n} descriptions may not be saved yet.') : count(n, 'One description isn’t saved yet.', '{n} descriptions aren’t saved yet.'), yes: 'Close without saving', no: 'Keep going', danger: true });
         asking = false; if (!go) return;
       }
       finish();

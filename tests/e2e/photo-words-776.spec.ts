@@ -498,20 +498,74 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await inRow(page, 1, 'Put my words back').click();
     await expect(box(page, 1)).toHaveValue('My three chairs');
     await expect(row(page, 1)).toContainText('Now: “Chairs by the mirror”');
+    // and so they do when the box is emptied before the next draft
+    await box(page, 4).fill('Our own counter');
+    await inRow(page, 4, 'Write again').click();
+    await expect(box(page, 4)).toHaveValue(DRAFT[GUESS.id]);
+    await box(page, 4).fill('');
+    await inRow(page, 4, 'Write this one').click();
+    await expect(box(page, 4)).toHaveValue(DRAFT[GUESS.id]);
+    await inRow(page, 4, 'Put my words back').click();
+    await expect(box(page, 4)).toHaveValue('Our own counter');
+  });
+
+  test('after a Save nobody answered, no line on the screen says more than anyone knows', async ({ page }) => {
+    const s = await files(page);
+    // that Save had landed: the server has words for the photo, and turns away a draft nobody asked for again
+    s.onSave = (_sent, n) => (n === 1 ? { status: DROPPED, body: {} } : null);
+    s.onDraft = (sent) => (sent.again ? null : { body: { data: { drafts: (sent.ids || []).filter((x) => x !== HOLD.id).map((x) => ({ id: x, words: DRAFT[x] })), missed: [{ id: HOLD.id, reason: 'has_words', message: 'Someone already described this photo, so it was left alone.' }] } } });
+    await open(page);
+    await box(page, 2).fill('Two barbers at the window');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Check your connection, then press Save again.');
+    await expect(row(page, 2), 'it may not say that any more').toContainText('Before the last Save: “Placeholder”.');
+    await expect(row(page, 2)).not.toContainText('It only says');
+    // it was this person, not someone else, who described it
+    await box(page, 2).fill('');
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toHaveText('3 are ready to check. Change any that are off, then press Save. One has no draft, and says why.');
+    await expect(row(page, 2)).toContainText('This photo has a description now, maybe from your last Save. For a new draft, press Write this one.');
+    await inRow(page, 2, 'Write this one').click();
+    await expect(box(page, 2)).toHaveValue(DRAFT[HOLD.id]);
+    expect(s.drafts.at(-1)).toEqual({ ids: [HOLD.id], again: true });
+    await expect(foot(page), 'a draft that comes doesn’t take the warning away').toHaveText('A new draft is ready to check. The last Save may not have gone through. Press Save again.');
+    await box(page, 2).fill('Two barbers at the window');
+    await close(page);
+    await expect(page.getByRole('dialog', { name: 'Close without saving?' })).toContainText('4 descriptions may not be saved yet.');
+    await page.getByRole('button', { name: 'Keep going' }).click();
+    await press(page, 'Save 4 descriptions');
+    await expect(foot(page)).toHaveText('Saved 4 descriptions. They go live the next time this site is published.');
+  });
+
+  test('a post that had the old words before a Save nobody answered may have the new ones by now', async ({ page }) => {
+    const s = await files(page, [NAMED, DONE]);
+    s.onSave = (sent, n) => (n === 2 ? { status: DROPPED, body: {} } : { body: { data: { saved: (sent.items || []).map((x) => ({ id: x.id, words: x.words, ...(n === 1 ? { posts_left: ['Spring hours'] } : {}) })), left: [] } } });
+    await open(page);
+    await box(page, 1).fill('Three black barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published. “Spring hours” still has the old words in the post itself. Change them there.');
+    await screen(page).getByText('2 photos already have a description').click();
+    await inRow(page, 1, 'Change').click();
+    await box(page, 1).fill('Three chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Check your connection, then press Save again. “Spring hours” may still have the old words in the post itself. Check it there.');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
   });
 
   test('a long Save that stops part way says how many are left, and never that nothing changed', async ({ page }) => {
     const many = Array.from({ length: 30 }, (_, i) => photo(i + 1, `IMG_20${10 + i}`, 'file_name', 'That is the file’s name.'));
     const s = await files(page, many);
-    const all = (sent: Sent) => ({ body: { data: { saved: (sent.items || []).map((x) => ({ id: x.id, words: x.words })), left: [] } } });
-    s.onSave = (sent, n) => (n === 1 || n === 5 ? all(sent) : n === 4 ? { status: DROPPED, body: {} } : n === 2
+    const all = (sent: Sent, but = '') => ({ body: { data: { saved: (sent.items || []).filter((x) => x.id !== but).map((x) => ({ id: x.id, words: x.words })), left: but ? [{ id: but, reason: 'changed', message: 'Someone changed this photo’s description a moment ago, so theirs was kept.', words: 'Chairs by the mirror' }] : [] } } });
+    s.onSave = (sent, n) => (n === 1 ? all(sent, many[6].id) : n === 5 ? all(sent) : n === 4 ? { status: DROPPED, body: {} } : n === 2
       ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: (sent.items || []).map((x) => ({ id: x.id, reason: 'failed', message: 'This one didn’t save. Press Save again.' })) } } }
       : { status: 504, body: {} });
     await open(page);
     await press(page, 'Write descriptions');
     await expect(foot(page)).toContainText('30 are ready to check.', { timeout: 15000 });
     await press(page, 'Save 30 descriptions');
-    await expect(foot(page)).toHaveText('Saved 25 descriptions. They go live the next time this site is published. The other 5 didn’t save. Press Save again.');
+    await expect(foot(page)).toHaveText('Saved 24 descriptions. They go live the next time this site is published. One was left alone, and says why. The other 5 didn’t save. Press Save again.');
+    await expect(row(page, 7)).toContainText('so theirs was kept');
     // no answer at all: it may have saved, so nobody is told that it didn't
     await press(page, 'Save 5 descriptions');
     await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Press Save again in a minute.');

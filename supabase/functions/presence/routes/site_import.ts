@@ -132,9 +132,10 @@ async function bringPhoto(siteId: string, src: string, alt: string, title: strin
     if (!r.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(mime)) { await r.body?.cancel().catch(() => {}); return null; }
     const bytes = await readCapped(r, PHOTO_BYTES);
     if (!bytes || !bytes.length) return null;
-    // builder item 776: the old page's title is not what a photo shows, so one with only that still needs a description
+    // builder item 776: the old page's title is not what a photo shows, so one with only that still needs a description;
+    // what the old website itself said of it is one
     const own = alt.length >= 3, words = own ? alt : title.length >= 3 ? title : 'A photo from the old website';
-    const res = await importImage(siteId, bytes, mime, words.slice(0, 300), { collection: 'import', metadata: { source: 'old_site', from: src.slice(0, 500), page: fromPage.slice(0, 500), ...(own ? {} : { words_were: 'place' }) } });
+    const res = await importImage(siteId, bytes, mime, words.slice(0, 300), { collection: 'import', metadata: { source: 'old_site', from: src.slice(0, 500), page: fromPage.slice(0, 500), words_were: own ? 'described' : 'place' } });
     return 'error' in res ? null : String((res as { media_id?: string }).media_id || '') || null;
   } catch { return null; }
 }
