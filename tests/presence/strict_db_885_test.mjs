@@ -8,7 +8,7 @@
 //   · the stand-in (fake_pgrst.mjs): a value off the list, a column or a table that isn't there, rows that
 //     don't match, each answered as PostgREST answers it, and said aloud, so a suite can't pass over one;
 //   · the nightly strict run (strict_run.mjs), which holds a suite's own small stand-in to the same;
-//   · what is still excused (strict_excused.json): the three values named at the end, and no others.
+//   · what is still excused (strict_excused.json): the one value named at the end, and no others.
 // The reader was held against a real Postgres when it was written (Dec 21 2026: every migration but the
 // fenced three, run on PGlite): 193 tables, their primary keys, 2,517 columns and 198 lists, name by
 // name, no difference. The made-up SQL below was put to it too.
@@ -76,7 +76,7 @@ is('every rule with a list in it is read as one, but the two that say more than 
 ok('it finds the lists there are', Object.keys(L).length >= 195 && Object.values(L).every((v) => v.length > 0), `${Object.keys(L).length}`);
 const has = (k, ...v) => ok(`${k} takes ${v.join(', ')}`, v.every((x) => L[k]?.includes(x)), JSON.stringify(L[k]));
 has('presence_project_events.kind', 'project_created', 'client_reminded', 'client_upload', 'task_done', 'checklist_steps_added');   // 0075, then rebuilt by 0305 and 0307
-has('presence_plan_notices.kind', 'capacity', 'care_month', 'upload_warning', 'domain_spend');                                  // 0037, a dozen lists since, rebuilt by 0359, 0425 and 0555
+has('presence_plan_notices.kind', 'capacity', 'care_month', 'upload_warning', 'domain_spend', 'update_held');                   // 0037, a dozen lists since, rebuilt by 0359, 0425, 0555 and 0705
 has('presence_appointments.status', 'pending', 'no_show', 'held');                                                               // 0099, 0100, 0383
 is('a site’s states, as 0018 widened them', L['presence_sites.status'], ['draft', 'provisioning', 'ready', 'live', 'paused', 'archived', 'deleting']);
 is('a plan’s states, widened in a do block (0082)', L['presence_entitlements.status'], ['active', 'paused', 'lapsed', 'deleted']);
@@ -166,15 +166,15 @@ delete EXCUSED['strict_db_885_test.mjs'];
 is('an excused suite may write its one value and no other, and not with checks: true or FAKE_PGRST_CHECKS=all', excused, [[201, 400], [400, 400], [400, 400]]);
 console.error = err; SWITCHES.forEach((k, i) => { if (before[i] !== undefined) Deno.env.set(k, before[i]); });
 
-const MAY = ['broadcast_resume_738_test.mjs', 'projects_b810_test.mjs', 'sales_reminders_222_test.mjs'];   // Dec 21 2026: a name goes when its line does, and none is added
+const MAY = ['projects_b810_test.mjs'];   // Dec 21 2026: a name goes when its line does, and none is added (0705 let two go)
 const { about: _, ...left } = EXCUSED, wrong = [];
 for (const [name, { takes, why }] of Object.entries(left)) {
   const [, column, value] = /^(\w+\.\w+) = (\S+)$/.exec(takes) || [];
-  if (!MAY.includes(name)) wrong.push(`${name} isn't one of the ${MAY.length} there were: fix the app, the database's list or the suite's row instead`);
+  if (!MAY.includes(name)) wrong.push(`${name} isn't one that may be excused (${MAY.join(', ')}): fix the app, the database's list or the suite's row instead`);
   else if (!L[column] || !String(why || '').trim()) wrong.push(`${name} has to say the column and value it takes, and why`);
   else if (L[column].includes(value)) console.log(`NOTE  ${column} takes ${value} now: ${name}'s line in strict_excused.json does nothing and can go`);
 }
-ok(`${Object.keys(left).length} suites still write one value the real database refuses, and only fewer from here`, wrong.length === 0, wrong.join(' | '));
+ok(`suites that still write one value the real database refuses: ${Object.keys(left).length}, and only fewer from here`, wrong.length === 0, wrong.join(' | '));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
