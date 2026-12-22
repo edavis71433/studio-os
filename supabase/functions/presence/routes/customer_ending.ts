@@ -27,6 +27,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { tableMissing as missingTable } from '../lib/table_missing.ts';   // builder item 868
 import { can, studioMember } from '../agency/auth.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { readPortalSettings, normalizePortal, applyClientChange, forgetPortalOff } from '../lib/portal_settings.ts';
@@ -208,7 +209,6 @@ export function endingStatus(e: EndingRow | null | undefined, left: number | nul
 // ═══ the reads ═══════════════════════════════════════════════════════════════════════════
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
 const one = (r: { ok?: boolean; json?: unknown } | null | undefined): any => rows(r)[0] || null;
-const missingTable = (r: { ok?: boolean; status?: number; text?: string } | null) => !!r && !r.ok && (r.status === 404 || /42P01|PGRST205|presence_customer_endings/.test(String(r.text || '')));
 const nowIso = () => new Date().toISOString();
 const notYours = (cors: Record<string, string>) => json({ error: 'not_found', message: 'That customer isn’t one of yours.' }, 404, cors);
 const unavailable = (cors: Record<string, string>) => json({ error: 'unavailable', message: 'Ending your work together needs one database step first.' }, 503, cors);
@@ -322,9 +322,12 @@ async function begin(site: SiteRow, principal: Principal, clientId: string, row:
     return answer(next, { moved: true });
   }
   const ins = await svc('presence_customer_endings', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ studio_site_id: site.id, client_id: clientId, last_day: day, started_at: nowIso(), started_by: by, steps: {} }) });
+  if (!ins.ok && ins.status === 409) {   // two presses at once: the one already begun, written in the history by the press that began it
+    const begun = (await openEnding(site.id, clientId)).row;
+    if (begun) return answer(begun, { begun: true });
+  }
   if (missingTable(ins)) return unavailable(cors);
-  let made = one(ins) as EndingRow | null;
-  if (!ins.ok && ins.status === 409) made = (await openEnding(site.id, clientId)).row;   // two presses at once: the one already begun
+  const made = one(ins) as EndingRow | null;
   if (!made) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   await history(site, clientId, `Began ending our work with ${await nameOf(clientId)}: their last day is ${shortDay(day)}`, principal);
   return answer(made, { begun: true }, 201);

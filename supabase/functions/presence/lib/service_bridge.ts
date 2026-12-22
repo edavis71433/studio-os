@@ -33,6 +33,8 @@ export async function ensureBridge(agencySiteId: string, projectId: string, cust
     // with no site in hand leaves the stored one alone instead of writing a null over it
     body: JSON.stringify({ agency_site_id: agencySiteId, project_id: projectId, customer_client_id: customerClientId, ...(customerSiteId ? { customer_site_id: customerSiteId } : {}), deal_id: dealId, status: 'active' }),
   });
+  // builder item 868: a project (a won deal's, + New project) for someone in Recently deleted brings back the rest of them
+  if (r.ok) await (await import('./deleted_customer.ts')).bringBackDeleted(agencySiteId, customerClientId, customerSiteId).catch(() => null);
   return r.ok;
 }
 

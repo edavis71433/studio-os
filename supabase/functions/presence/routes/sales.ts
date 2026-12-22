@@ -4646,12 +4646,16 @@ export async function inviteParts(studioSiteId: string, studioName: string): Pro
  *  empty project. Returns which happened (bridged / already owned elsewhere). */
 export async function bridgeCustomerToStudio(opts: {
   agencySiteId: string; clientId: string; customerSiteId: string | null; label: string;
-}): Promise<{ bridged: boolean; projectId: string | null; ownedElsewhere: boolean }> {
+}): Promise<{ bridged: boolean; projectId: string | null; ownedElsewhere: boolean; restored?: string }> {
   const { agencySiteId, clientId, customerSiteId, label } = opts;
   const links = await linksForCustomer(clientId);
   const mine = links.find((l) => l.agency_site_id === agencySiteId);
   if (mine) return { bridged: true, projectId: mine.project_id, ownedElsewhere: false };   // reuse — no duplicate project
   if (links.length) return { bridged: false, projectId: null, ownedElsewhere: true };       // linked to a DIFFERENT agency already
+  // builder item 868: someone in Recently deleted comes back whole, with the project they had (`restored`: their name)
+  const restored = await (await import('../lib/deleted_customer.ts')).bringBackDeleted(agencySiteId, clientId, customerSiteId);
+  const theirs = restored ? (await linksForCustomer(clientId)).find((l) => l.agency_site_id === agencySiteId) : null;
+  if (restored && theirs) return { bridged: true, projectId: theirs.project_id, ownedElsewhere: false, restored };
   const ins = await svc('presence_projects', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: agencySiteId, client_id: clientId, name: String(label || 'New project').slice(0, 200), description: '', status: 'active', client_visible: true }) });
   const project = rows(ins)[0];
@@ -4766,6 +4770,7 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
     if (existing) {
       // Already this studio's customer → (re)connect: idempotent, nothing taken.
       const clientId = existing.id;
+      await (await import('../lib/deleted_customer.ts')).bringBackDeleted(site.id, clientId);   // builder item 868: someone in Recently deleted comes back first, so the contact found below is the one they had
       const customerSite = rows(await svc(`presence_sites?client_id=eq.${clientId}&select=id&limit=1`))[0];
       const managed = await linkAgencyPortfolio(principal, customerSite?.id, email);
       const ct = await ensureConnectContact(site.id, email, name);   // record them in the CRM

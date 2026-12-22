@@ -22,6 +22,7 @@ import { guardedFetch, assertPublicHttpUrl } from '../../_shared/tools/url_guard
 import { fetchPublic } from '../../_shared/site_discovery.ts';
 import { detectPlatform } from '../monitor/adapters.ts';
 import { suggestTargets, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
+import { tableMissing as missingTable } from '../lib/table_missing.ts';
 import { keptAddress, paperState, checkVerdict, missedAddresses, oldHomeFacts, moveSteps, outsideSteps, sameSiteName, foldFolders, OLD_PAGES_MAX, CHECK_BATCH, MISSED_DAYS } from '../lib/old_addresses.ts';
 import { readZone, bareDomain } from '../platform/dns.ts';   // builder item 525: where the mailboxes live
 import { emailFacts } from '../platform/email_providers.ts';
@@ -31,8 +32,7 @@ import type { Hop, CheckState } from '../lib/old_addresses.ts';
 const DAY_MS = 86_400_000;
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
 const one = (r: { ok?: boolean; json?: unknown } | null | undefined): any => rows(r)[0] || null;
-// before migration 0327 the two tables aren't there: say so plainly, and save nothing
-const missingTable = (r: { ok?: boolean; status?: number; text?: string } | null | undefined) => !!r && !r.ok && (r.status === 404 || /42P01|PGRST205|presence_old_(pages|sites)/.test(String(r.text || '')));
+// before migration 0327 the two tables aren't there (missingTable): say so plainly, and save nothing
 const notReady = (cors: Record<string, string>) => json({ error: 'needs_database_step', message: 'Keeping the old page list needs one database step first. Your forwards work as before.' }, 503, cors);
 const UA = 'Mozilla/5.0 (compatible; StudioOS-Forwards/1.0; +https://davisdigitalstudio.com)';
 

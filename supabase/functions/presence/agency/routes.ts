@@ -541,7 +541,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const b = await bridgeCustomerToStudio({ agencySiteId: own.id, clientId, customerSiteId: siteId, label: mine.name || 'Website' }).catch(() => null);
       if (!b || b.ownedElsewhere) return json({ error: b?.ownedElsewhere ? 'owned_elsewhere' : 'link_failed', message: b?.ownedElsewhere ? 'This business is already another studio’s customer, so it can’t be linked here.' : 'We couldn’t link it just now. Try again in a moment.' }, b?.ownedElsewhere ? 409 : 502, cors);
       forgetAgencyReads(member.agency_id);
-      return json({ data: { site_id: siteId, linked: true, project_id: b.projectId } }, 200, cors);
+      // builder item 868: a customer who was in Recently deleted came back with this; the page says so, by name
+      return json({ data: { site_id: siteId, linked: true, project_id: b.projectId, ...(b.restored ? { restored: true, name: b.restored } : {}) } }, 200, cors);
     }
     const sm = route.match(/^\/agency\/portal\/clients\/([^/]+)\/sign-in-link$/);
     if (sm && method === 'POST') {
@@ -799,7 +800,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       : await svc('presence_needs_snoozes?on_conflict=agency_id,row_key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({ agency_id: member.agency_id, row_key: key, until, created_by: principal.email || principal.userId || null, created_at: now }) });   // a re-snooze restarts "since when" (bug hunt A2)
     if (!r.ok) {
-      const missing = r.status === 404 || /presence_needs_snoozes/.test(String(r.text || ''));
+      const missing = (await import('../lib/table_missing.ts')).tableMissing(r);   // builder item 868
       return json({ error: missing ? 'unavailable' : 'write_failed', message: missing ? 'Snooze isn’t switched on yet — it needs one database step.' : 'That didn’t save — please try again.' }, missing ? 503 : 502, cors);
     }
     forgetAgencyReads(member.agency_id); for (const k of [...needsTotals.keys()]) if (k.startsWith(member.agency_id + '|')) needsTotals.delete(k);   // the next read (and the bell) recounts, everyone's
