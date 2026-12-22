@@ -321,7 +321,8 @@ export function buildSites(i: SitesInput) {
       thumb: hosted ? (state.key === 'not_live' ? 'draft' : 'live') : null,
       copied: (i.copied && i.copied[p.site_id]) || null,
       // item 135: made with + New site and nobody invited yet (only said when the client was read)
-      no_owner: ownerBy.has(clientId) && !hasOwner(ownerBy.get(clientId)),
+      no_owner: !p.studio_own && ownerBy.has(clientId) && !hasOwner(ownerBy.get(clientId)),
+      studio_own: p.studio_own === true,   // builder item 629: the studio's own, so nobody is invited to it
       // item 53: who owns it, in words, and a transfer of ownership still waiting
       owner: hasOwner(ownerBy.get(clientId)) ? ownerWho(ownerBy.get(clientId), contactName.get(String(ownerBy.get(clientId)?.contact_id || '')) || null) : null,
       transfer: (i.transfers && i.transfers[p.site_id]) || null,
@@ -720,7 +721,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // builder item 615's follow-up: only the websites the studio made or looks after. A workspace made
     // only for a customer's portal (Invite to their portal, no website anywhere) stays off Sites; the
     // customer is on Customers, and their profile offers Create website.
-    const portfolio = filterPortfolio(buildPortfolio(input), {}).filter((r) => !r.portal_only);
+    const portfolio = filterPortfolio(buildPortfolio(input), { own: true }).filter((r) => !r.portal_only);
     const ids = portfolio.map((r) => r.site_id);
     const clientIds = [...new Set((input.sites as Array<{ id: string; client_id?: string }>).filter((s) => ids.includes(s.id)).map((s) => String(s.client_id || '')).filter((x) => UUID_RE.test(x)))];
     const IN = `in.(${ids.join(',')})`;
@@ -967,7 +968,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const input = await deps.gather(member.agency_id, now);
     // builder item 615's follow-up: a workspace made only for a customer's portal has no domain, and is
     // no website, so it isn't on Sites' Domains either
-    const portfolio = filterPortfolio(buildPortfolio(input), {}).filter((r) => !r.portal_only);
+    const portfolio = filterPortfolio(buildPortfolio(input), { own: true }).filter((r) => !r.portal_only);
     const ids = portfolio.map((r) => r.site_id);
     const soft = () => ({ ok: false, json: null as unknown });
     const [extraQ, own] = await Promise.all([

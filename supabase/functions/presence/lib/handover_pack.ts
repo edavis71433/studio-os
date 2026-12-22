@@ -78,7 +78,7 @@ export function invoicesCsv(rows: any[], numberLabel: (n: unknown) => string, tz
   return { count: list.filter((r) => !r.payment_for).length, text: toCsv(['Number', 'What for', 'Amount', 'Status', 'Sent', 'Due', 'Paid on', 'How paid'],
     list.map((r) => {
       const parent = r.payment_for ? byId.get(String(r.payment_for)) : null;
-      return [numberLabel((parent || r).number), parent ? `Part payment toward ${String(parent.title || 'an invoice')}` : r.title, dollars(r.amount_cents), r.status === 'paid' ? 'Paid' : r.processing_since ? 'Payment on its way' : 'Open', dayOf(r.first_sent_at || (parent ? '' : r.created_at)), dayOf(r.due_date), dayOf(r.paid_at), r.paid_method || (r.status === 'paid' ? 'Card or bank, through Stripe' : '')];
+      return [numberLabel((parent || r).number), parent ? `Part payment toward ${String(parent.title || 'an invoice')}` : r.title, dollars(r.amount_cents), r.status === 'paid' ? 'Paid' : r.processing_since ? 'Payment on its way' : invoiceNotSent(r) ? 'Not sent yet' : 'Open', dayOf(r.first_sent_at || (parent ? '' : r.created_at)), dayOf(r.due_date), dayOf(r.paid_at), r.paid_method || (r.status === 'paid' ? 'Card or bank, through Stripe' : '')];
     })) };
 }
 

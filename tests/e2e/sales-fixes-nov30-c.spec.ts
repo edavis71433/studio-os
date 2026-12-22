@@ -61,6 +61,22 @@ test.describe('275 + 276: Start a proposal', () => {
     expect(sent).toEqual([{ design: 'photo', start: 'deal' }]);
   });
 
+  // sales item 378: the deal's value counts the work already agreed, so an extra proposal or estimate never opens at it
+  test('an extra proposal starts at nothing, and says so; so do the plain price list and an estimate', async ({ page }) => {
+    const first = { id: PAGE_ID, title: 'Website', status: 'accepted', version: 1, line_items: [{ label: 'Website', qty: 1, unit_cents: 480000 }], subtotal_cents: 480000, created_at: '2026-11-20T12:00:00Z', decided_at: '2026-11-22T12:00:00Z' };
+    await installApp(page, { api: { ...dealApi({ proposals: [first] }) } });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await page.locator('#addProp').click();
+    const from = startBox(page).locator('label', { has: page.locator('input[name="ppFrom"][value="deal"]') });
+    await expect(from).toHaveText('One package, priced on the page. The work they already agreed to isn’t in it.');
+    await startBox(page).locator('#ppPlain').click();
+    await expect(page.locator('#propForm .pl-price').first()).toHaveValue('');
+    await expect(page.locator('#propForm .pl-label').first()).toHaveValue('');
+    await page.locator('#plCancel').click();
+    await page.locator('#addEst').click();
+    await expect(page.locator('#estForm .pl-price').first()).toHaveValue('');
+  });
+
   test('Packages from your services: the ticked ones go, in order; with none ticked it asks', async ({ page }) => {
     const sent = await openStart(page, { ai_on: true, can_switch: true, ready: true });
     await expect(startBox(page).locator('#ppAi')).not.toBeChecked();   // sales item 334: the person ticks it

@@ -659,11 +659,21 @@ const REACH={};let PROJ_UNSEEN='';
 async function reachOf(cid){
   if(!STUDIO||!cid)return null;
   if(cid in REACH)return REACH[cid];
-  try{const r=await api('/sales/customers/'+encodeURIComponent(cid));const d=(r&&r.data)||{},pt=d.portal||{};REACH[cid]={unseen:pt.state==='none'&&!String(pt.email||'').trim(),name:String(d.business_name||'')};}
+  try{const r=await api('/sales/customers/'+encodeURIComponent(cid));const d=(r&&r.data)||{},pt=d.portal||{};REACH[cid]={unseen:pt.state==='none'&&!String(pt.email||'').trim(),invited:!!pt.state&&pt.state!=='none',email:!!String(pt.email||'').trim(),name:String(d.business_name||'')};}
   catch(_){REACH[cid]=null;}
   return REACH[cid];
 }
 const UNSEEN_TOAST=(pid)=>PROJ_UNSEEN===pid?'. They can’t see it until they’re invited to their portal or have an email':'';   // item 563
+// Sales item 377: what a to-do given to the client really does. The form promised an email to someone with no email
+// address, and "They’ll see it on their Home" to someone never invited. What isn't known promises nothing.
+let PROJ_REACH=null;
+function theirsWords(done){
+  const r=PROJ_REACH,sees=done?'They see it on their Home':'They’ll see it on their Home';
+  if(!r)return sees+'.';
+  if(!r.invited&&!r.email)return 'They can’t see it until they’re invited to their portal or have an email.';
+  if(!r.invited)return 'It goes to their email. They haven’t been invited to their portal yet.';
+  return r.email?sees+' and get an email.':sees+'. No email is on file for them.';
+}
 const UNSEEN_TAG='<span class="tag unseen" title="They have no portal and no email yet, so nothing tells them about it">They can’t see it yet</span>';
 function customerName(p){
   if(!p.client_id)return 'Internal';
@@ -1263,7 +1273,7 @@ function stepMoreHtml(s){
   // who does it: a standard step's owner is the step's own, so only a free step changes hands
   const owner=s.standard?'':(s.owner==='client'
     ?`<button type="button" class="btn ghost sm" data-own="studio" data-own-task="${esc(s.id)}">Your studio does it</button>`
-    :`<button type="button" class="btn ghost sm" data-own="client" data-own-task="${esc(s.id)}" title="They’ll see it on their Home and get an email">The client does it</button>`);
+    :`<button type="button" class="btn ghost sm" data-own="client" data-own-task="${esc(s.id)}" title="${esc(theirsWords())}">The client does it</button>`);
   if(!moves&&!owner)return '';
   return `<details class="smore"><summary aria-label="More for ${esc(s.title||'this step')}">⋯</summary><div class="smore-b">${moves}${owner}</div></details>`;
 }
@@ -1294,7 +1304,7 @@ function addStepForm(id,phases,CHK){
   const missing=(CHK||[]).filter(s=>!s.present).length;
   host.innerHTML=`<form class="mini" id="sfForm" aria-label="Add a step">
     <label for="sf-title">What needs doing?</label><input id="sf-title" maxlength="200" autocomplete="off">
-    <fieldset class="sf-who"><legend>Who does it?</legend><label class="chk"><input type="radio" name="sf-who" id="sf-who-studio" value="studio" checked> Your studio</label><label class="chk"><input type="radio" name="sf-who" id="sf-who-client" value="client"> The client</label><p class="mut" id="sf-who-note" hidden>They’ll see it on their Home and get an email.</p></fieldset>
+    <fieldset class="sf-who"><legend>Who does it?</legend><label class="chk"><input type="radio" name="sf-who" id="sf-who-studio" value="studio" checked> Your studio</label><label class="chk"><input type="radio" name="sf-who" id="sf-who-client" value="client"> The client</label><p class="mut" id="sf-who-note" hidden>${esc(theirsWords())}</p></fieldset>
     <label for="sf-due">Due <span class="mut">(optional)</span></label><input id="sf-due" type="date">
     ${phases.length?`<label for="sf-phase">Part of</label><select id="sf-phase"><option value="">No phase</option>${phases.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select>`:''}
     <div class="row2" style="justify-content:flex-end">${missing?`<button type="button" class="linkbtn" id="sfStandard" style="margin-right:auto">Or pick from the ${missing} standard step${missing===1?'':'s'}</button>`:''}<button type="button" class="btn ghost sm" id="sfCancel">Cancel</button><button type="submit" class="btn sm" id="sfAdd">Add step</button></div>
@@ -1309,7 +1319,7 @@ function addStepForm(id,phases,CHK){
     if($('sf-due').value)body.due_date=$('sf-due').value;
     const ph=$('sf-phase');if(ph&&ph.value)body.milestone_id=ph.value;
     save.disabled=true;
-    try{await api('/projects/'+id+'/tasks','POST',body);host.innerHTML='';toast(body.client_action_required?'Step added. They’ll see it on their Home.':'Step added.');openProject(id,{keepSides:true});}
+    try{await api('/projects/'+id+'/tasks','POST',body);host.innerHTML='';toast(body.client_action_required?'Step added. '+theirsWords():'Step added.');openProject(id,{keepSides:true});}
     catch(err){toast(nice(err),true);save.disabled=false;}};
   $('sf-title').focus();
 }
@@ -1504,7 +1514,7 @@ async function openProject(id,opts){
     if(seq!==PROJ_SEQ)return;
     const cust=customerName(p);
     const unseen=!!(reach&&reach.unseen&&p.client_visible!==false);   // item 563: nothing shared here reaches them
-    PROJ_UNSEEN=unseen?id:'';   // the asks, drawn after, say it too
+    PROJ_REACH=reach;PROJ_UNSEEN=unseen?id:'';   // the asks, drawn after, say it too
     const nextP=(P_NEXT[p.status]||[]);
     // builder item 810: the one progress list, and whether every step is done (the Wrap up card)
     const {steps,count}=stepsOf(data);
@@ -1535,7 +1545,8 @@ async function openProject(id,opts){
       ['Target date',p.target_date?esc(niceDay(p.target_date)):'—'],
       // builder item 810: the one list's own count, so the tile and the list never disagree
       ['Progress',count.total?`${count.pct}% <span style="font-family:var(--sans);font-size:12px;color:var(--soft)">· ${count.done}/${count.total} steps</span>`:'—'],
-      ['Waiting on them',(rp?String(Number(rp.pending_approvals||0))+(Number(rp.pending_approvals||0)===1?' approval':' approvals'):'—')+(unseen?'<span class="hl-unseen">They can’t see it yet</span>':'')],
+      // sales item 377: a finished project waits on nobody, as the board and the list already say
+      ['Waiting on them',(/^(complete|archived)$/.test(p.status||'')?'Nothing':rp?String(Number(rp.pending_approvals||0))+(Number(rp.pending_approvals||0)===1?' approval':' approvals'):'—')+(unseen?'<span class="hl-unseen">They can’t see it yet</span>':'')],
       ['Files',rp?String(Number(rp.shared_files||0))+' shared':'—'],
     ];
     if(rp&&Number(rp.open_client_actions||0)>0)hl.push(['Client actions',String(Number(rp.open_client_actions))+' open']);
@@ -1675,7 +1686,7 @@ async function openProject(id,opts){
     $('detailInner').querySelectorAll('[data-tdone]').forEach(cb=>cb.onchange=async()=>{cb.disabled=true;try{await api('/projects/'+id+'/tasks/'+cb.dataset.tdone,'PATCH',{status:cb.checked?'done':'todo'});reopen();}catch(e){toast(nice(e),true);cb.checked=!cb.checked;cb.disabled=false;}});
     $('detailInner').querySelectorAll('[data-mdone]').forEach(cb=>cb.onchange=async()=>{cb.disabled=true;try{await api('/projects/'+id+'/milestones/'+cb.dataset.mdone,'PATCH',{status:cb.checked?'complete':'open'});reopen();}catch(e){toast(nice(e),true);cb.checked=!cb.checked;cb.disabled=false;}});
     $('detailInner').querySelectorAll('[data-task]').forEach(b=>b.onclick=once(b,async()=>{await api('/projects/'+id+'/tasks/'+b.dataset.task,'PATCH',{status:b.dataset.to});reopen();}));
-    $('detailInner').querySelectorAll('[data-own]').forEach(b=>b.onclick=once(b,async()=>{const theirs=b.dataset.own==='client';await api('/projects/'+id+'/tasks/'+b.dataset.ownTask,'PATCH',{client_action_required:theirs});toast(theirs?'It’s theirs now. They see it on their Home and get an email.':'Your studio does it now.');reopen();}));
+    $('detailInner').querySelectorAll('[data-own]').forEach(b=>b.onclick=once(b,async()=>{const theirs=b.dataset.own==='client';await api('/projects/'+id+'/tasks/'+b.dataset.ownTask,'PATCH',{client_action_required:theirs});toast(theirs?'It’s theirs now. '+theirsWords(true):'Your studio does it now.');reopen();}));
     // deliverables
     if($('addFile'))$('addFile').onclick=()=>shareFile(id);
     $('detailInner').querySelectorAll('[data-dl]').forEach(b=>b.onclick=async()=>{try{const r=await api('/projects/'+id+'/deliverables/'+b.dataset.dl+'/download');window.open(r.data.url,'_blank','noopener');}catch(e){toast(nice(e),true);}});

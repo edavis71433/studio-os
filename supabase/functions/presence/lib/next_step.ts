@@ -103,6 +103,8 @@ export interface NextFacts {
     website?: { state?: unknown; live?: unknown; site_id?: unknown; in_trash?: unknown; left?: unknown } | null;
   } | null;
   project?: { id?: unknown; status?: unknown } | null;
+  /** sales item 379: the customer never came through a deal (added by hand), so no step of a sale happened */
+  by_hand?: boolean;
   /** a monthly plan already running for them (a retainer, a recurring invoice, a care plan); null when the
    *  read that would say failed, and then the rule says nothing about monthly care */
   care_active?: boolean | null;
@@ -264,7 +266,7 @@ function pathStep(f: NextFacts): NextStep | null {
 
   // ── after the sale: they are a customer ──
   const converted = !!str(deal?.converted_client_id) || (!deal && !!f.customer);
-  if (converted) return afterSale(f);
+  if (converted) return f.by_hand && !deal ? onlyDone(f, afterSale(f)) : afterSale(f);
 
   // ── the sale ──
   const props = live(f.proposals).filter((p) => !replaced(p));
@@ -280,6 +282,8 @@ function pathStep(f: NextFacts): NextStep | null {
   const agreement = cons.find((c) => str(c.status) === 'signed') || draftCon, said = props.filter((p) => str(p.status) === 'accepted');
   const forIds = said.length > 1 && !signed && !recordedCovers(draftCon).length ? toAgree(live(f.proposals), said, live(f.invoices)).ids : null;
   const yes = forIds ? said.filter((p) => forIds.includes(str(p.id))) : said.length > 1 && recordedCovers(agreement).length ? proposalsOfAgreement(live(f.proposals), agreement) : said;
+  // sales item 371: Needs you and the bell list this step in place of the notice, so a second yes says it is one here too
+  const saidYes = said.length > 1 ? 'They accepted another proposal. Write the agreement.' : 'They said yes. Write the agreement.';
   const yesCents = yes.reduce((a, p) => a + proposalCents(p), 0);
   const fromYes = yes.length > 1 ? `It’s drafted from the ${yes.length} proposals they accepted.` : 'It’s drafted from the proposal they accepted.';
   const reminders = remindWords(f.invoice_reminders);
@@ -308,12 +312,12 @@ function pathStep(f: NextFacts): NextStep | null {
       return make('deposit', 'todo', 'missing', 'They signed. No deposit invoice is on this deal.', 'Their agreement asks for a deposit. Request it, or start building without one.', { label: 'Request a deposit', act: 'request_deposit' }, [AFTER_PAY, AFTER_BOX], null, f);
     }
     const paidDeposit = deposit && str(deposit.status) === 'paid';
-    return make('build', 'todo', 'start', paidDeposit ? 'They paid the deposit. Start building.' : 'They signed. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['Their project gets the usual steps, ready to work through.', 'A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
+    return make('build', 'todo', 'start', paidDeposit ? 'They paid the deposit. Start building.' : 'They signed. Start building.', 'Make their project and their website, and invite them to their portal. Only what’s ticked in the box is made or sent.', { label: 'Start building', act: 'start_building' }, ['Their project gets the usual steps, ready to work through.', 'A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
   }
 
   // won by hand or by the signature rule, not a customer yet: building is next
   if (stage === 'won' || stage === 'converted') {
-    return make('build', 'todo', 'start', 'They’re ready. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
+    return make('build', 'todo', 'start', 'They’re ready. Start building.', 'Make their project and their website, and invite them to their portal. Only what’s ticked in the box is made or sent.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
   }
 
   // the agreement is with them
@@ -335,7 +339,7 @@ function pathStep(f: NextFacts): NextStep | null {
       return make('proposal', 'waiting', 'choosing', 'The proposal is with them.', 'They choose first. The agreement you drafted goes out after they accept, priced from what they chose.', out ? { label: 'See the proposal', act: 'see_proposal', id: str(out.id) || null } : null, ['They accept: the next step is to send the agreement.'], 'proposal', f);
     }
     const remake = why === 'agreement_before_choice';
-    return make('agreement', 'todo', remake ? 'remake' : 'send', accepted ? 'They said yes. Write the agreement.' : 'The agreement is written. Check it, then send it.',
+    return make('agreement', 'todo', remake ? 'remake' : 'send', accepted ? saidYes : 'The agreement is written. Check it, then send it.',
       remake ? 'The draft was written before they chose, so it is made again from what they accepted. Check it, then send. The deposit invoice goes with it.'
         : accepted ? `${fromYes} Check it, then send. The deposit invoice goes with it.` : 'Check it, then send. The deposit invoice goes with it.',
       { label: 'Check and send', act: remake ? 'write_agreement' : 'send_agreement', id: str(draftCon.id) || null }, [AFTER_SIGN, AFTER_PAY], null, f);
@@ -344,7 +348,7 @@ function pathStep(f: NextFacts): NextStep | null {
   // they accepted: the agreement is next (sales item 369: never the Proposal sent tips)
   if (accepted) {
     const once = yesCents;
-    return make('agreement', 'todo', 'write', 'They said yes. Write the agreement.',
+    return make('agreement', 'todo', 'write', saidYes,
       once ? `${fromYes} Check it, then send. The deposit invoice goes with it.` : `${fromYes} Check it, then send.`,
       { label: 'Check and send', act: 'write_agreement', id: str(accepted.id) || null }, once ? [AFTER_SIGN, AFTER_PAY] : ['They sign: you get told.', AFTER_BOX], null, f);
   }
@@ -374,7 +378,7 @@ function pathStep(f: NextFacts): NextStep | null {
     if (unsent) return make('deposit', 'todo', 'unsent', 'An invoice is written and not sent yet.', `${cents(unsent.amount_cents) ? money(cents(unsent.amount_cents)) + ', n' : 'N'}ot sent yet. Check it, then send it.`, { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, ['They pay: you get told.'], null, f);
     const open = inv.find((i) => str(i.status || 'open') === 'open') || null;
     if (open) return make('deposit', 'waiting', 'invoice', 'An invoice is with them.', [`${cents(open.amount_cents) ? money(cents(open.amount_cents)) + ' is' : 'It is'} waiting to be paid.`, open.processing_since ? '' : reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(open.id) || null }, [AFTER_PAY], null, f);
-    return make('build', 'todo', 'start', 'They paid. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], null, f);
+    return make('build', 'todo', 'start', 'They paid. Start building.', 'Make their project and their website, and invite them to their portal. Only what’s ticked in the box is made or sent.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], null, f);
   }
 
   // the enquiry
@@ -384,6 +388,14 @@ function pathStep(f: NextFacts): NextStep | null {
   // builder item 818: the tips are for writing it (what's in, the budget, send it while it's fresh). A deal still at New
   // lead showed the New lead ones, "Reply the same day", under a step with nothing to reply to
   return make('proposal', 'todo', 'write', 'Write the proposal.', 'Start it from what they asked for. They can read it and accept it online.', { label: 'Write the proposal', act: 'write_proposal' }, ['You send it: they get a link to read it and accept it.', 'They accept: the agreement is written from it for you to check.'], 'qualified', f);
+}
+
+/** Sales item 379: a customer added by hand showed Enquiry, Proposal, Agreement and Deposit ticked, though none of it
+ *  happened. Their path ticks only what is there: a website made here (or a finished project), live, and care running. */
+function onlyDone(f: NextFacts, s: NextStep): NextStep {
+  const w = f.customer?.website, ours = str(w?.state) === 'ours' && !w?.in_trash, project = str(f.project?.status);
+  const real: Partial<Record<PathStep, boolean>> = { build: ours || project === 'complete' || project === 'archived', golive: ours && !!w?.live, lookafter: true };
+  return { ...s, done: s.done.filter((p) => !!real[p]) };
 }
 
 /** After the sale: building, going live, looking after. */

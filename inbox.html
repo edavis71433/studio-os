@@ -1666,7 +1666,7 @@ async function setSupportStatus(host,it,to,ctl){
   if(pr.ok){
     toast(to==='resolved'?'Resolved — nice work.':to==='closed'?'Closed.':'Status updated.');
     it.status=to;it.chip='Support · '+String(to).replace(/_/g,' ');
-    if(to==='resolved'||to==='closed'){ITEMS=ITEMS.filter(x=>x.id!==it.id);SEL='';renderList();renderPane();renderConsole();bumpBell();return true;}
+    if(to==='resolved'||to==='closed'){ITEMS=ITEMS.filter(x=>x.id!==it.id);SEL='';renderConsole();renderList();renderPane();bumpBell();return true;}   // sales item 375: renderConsole draws the empty frame, so it goes first (last, it left the Inbox blank)
     renderList();paneSupport(host,it);return true;
   }
   toast((pr.body&&pr.body.message)||'That didn’t update — refresh and try again.','err');

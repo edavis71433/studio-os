@@ -79,7 +79,7 @@ const { handleEstimateCreate, handleEstimateSend, handleEstimateDecide, handleEs
 const { handleRecurringStart, handleRecurringChange, handleRecurringAction } = lazyRoutes(() => import('./routes/recurring_invoices.ts'));   // sales review item 47
 const { handleInvoicePayment, handleInvoicePaymentUndo } = lazyRoutes(() => import('./routes/invoice_payments.ts'));   // sales review item 77
 import { handleEmailLogAddress } from './routes/email_log.ts';   // sales review item 69: the log-this-email address   // sales review item 69: the sending-domain line
-const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
+const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastDelete, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
 const { handleWelcomeGet, handleWelcomePut, handleWelcomeTest } = lazyRoutes(() => import('./routes/list_welcome.ts'));   // builder list item 221
 import { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleFormSubmit, handleFormInbox, handleFormStatus, handleFormReply, handleApproveSend, handleApproveGet, handleApprovePost, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost, handleFormFile, handleFormAnswers, handleFormDelete, handleJoinGet, handleJoinPost } from './routes/commercial.ts';
 const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleOfferingBooking, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark , handleOwnerBookingCreate, handleOwnerBookingMove } = lazyRoutes(() => import('./routes/booking.ts'));
@@ -938,6 +938,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     let m = route.match(/^\/broadcasts\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') return handleBroadcastGet(site, m[1], cors);
     if (m && method === 'PATCH') return handleBroadcastUpdate(req, site, m[1], cors);
+    if (m && method === 'DELETE') return handleBroadcastDelete(site, m[1], cors);   // sales item 375: a saved one, never sent
     m = route.match(/^\/broadcasts\/([0-9a-f-]{36})\/send$/);
     if (m && method === 'POST') return handleBroadcastSend(req, site, principal, m[1], cors);
     m = route.match(/^\/broadcasts\/([0-9a-f-]{36})\/test$/);

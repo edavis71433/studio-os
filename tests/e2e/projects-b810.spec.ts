@@ -256,7 +256,7 @@ test.describe('B810: one progress list', () => {
     await page.locator('#addStepBtn').click();
     await page.locator('#sf-title').fill('Check the opening hours');
     await page.locator('#sf-who-client').check();
-    await expect(page.locator('#stepForm')).toContainText('They’ll see it on their Home');
+    await expect(page.locator('#stepForm')).toContainText('It goes to their email. They haven’t been invited to their portal yet.');
     await page.locator('#sf-phase').selectOption('m1');
     const req = posted(page, '/projects/p1/tasks');
     await page.locator('#sfAdd').click();

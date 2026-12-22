@@ -79,7 +79,7 @@ function clean(s: string): string {
   return out.trim();
 }
 
-type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true };
+type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'rate' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true };
 // Item 72: a JSON field's limits. Without them a 40 MB pages list was stored and then re-read
 // on every load, preview, publish, hash and sweep. The size is the saved text's length; the
 // shape checks only what every reader assumes (a list of objects, an object), never a
@@ -191,7 +191,7 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   invoice_reminder_before_message: { max: 1200 }, invoice_reminder_due_message: { max: 1200 }, invoice_reminder_after_message: { max: 1200 }, invoice_reminder_again_message: { max: 1200 },
   invoice_reminders_asked: { kind: 'bool' },   // sales item 166 (0249): asked once, whichever way it was answered
   // sales items 167, 168 (0250): the "On every invoice" card: how else to pay, a tax number, the next number, the late fee
-  invoice_pay_other: { max: 600 }, invoice_tax_id: { max: 80 }, invoice_number_start: { kind: 'int', min: 1, max: 999999 },
+  invoice_pay_other: { max: 600 }, invoice_tax_id: { max: 80 }, invoice_tax_rate: { kind: 'rate', max: 30 }, invoice_number_start: { kind: 'int', min: 1, max: 999999 },
   late_fee_mode: { max: 8 }, late_fee_value: { kind: 'int', min: 0, max: 1000000 }, late_fee_days: { kind: 'int', min: 1, max: 90 },
   // sales item 88 (0176): who signs agreements for the studio — added beside the client's signature
   signs_as_name: { max: 120 }, signs_as_title: { max: 80 },
@@ -271,6 +271,8 @@ function validateFields(payload: Record<string, unknown>, spec: Record<string, F
       cleanBody[key] = m || null; fields.push(key); continue;
     }
     if (rule.kind === 'int') { const n = Number(v); if (!Number.isFinite(n)) { errors.push({ field: key, message: `${key} must be a number.` }); continue; } const t = Math.trunc(n); if ((rule.min !== undefined && t < rule.min) || (rule.max !== undefined && t > rule.max)) { errors.push({ field: key, message: `${key} must be between ${rule.min ?? '…'} and ${rule.max ?? '…'}.` }); continue; } cleanBody[key] = t; fields.push(key); continue; }
+    // builder item 839: a percent with up to three decimals; blank is off
+    if (rule.kind === 'rate') { const blank = v === null || String(v).trim() === ''; const n = blank ? 0 : Math.round(Number(v) * 1000) / 1000; if (!Number.isFinite(n) || n < 0 || n > (rule.max ?? 100)) { errors.push({ field: key, message: `Enter a rate from 0 to ${rule.max ?? 100}, like 9.5.`, plain: true }); continue; } cleanBody[key] = n; fields.push(key); continue; }
     if (rule.kind === 'uuid') { if (v === null || v === '') { cleanBody[key] = null; fields.push(key); continue; } if (!UUID_RE.test(String(v))) { errors.push({ field: key, message: `${key} isn’t a valid reference.` }); continue; } cleanBody[key] = v; fields.push(key); continue; }
     if (rule.kind === 'json') {
       const problem = rule.json ? jsonFieldProblem(v, rule.json) : null;
@@ -570,6 +572,8 @@ const ICON_SETTINGS_COLS = 'icon_media_id';
 const ASKED_SETTINGS_COLS = 'invoice_reminders_asked';
 // The 0250 columns (sales items 167, 168: the "On every invoice" card and the late fee).
 const INVOICE_SETTINGS_COLS = 'invoice_pay_other,invoice_tax_id,invoice_number_start,late_fee_mode,late_fee_value,late_fee_days';
+// The 0670 column (builder item 839: the studio's own sales tax rate, 0 = off).
+const TAX_SETTINGS_COLS = 'invoice_tax_rate';
 // The 0255 column on presence_locations (builder list item 334's "We go to our customers").
 // Business details shows the switch only when a read returns it, so before the pack the
 // switch stays hidden and every other field reads and saves as before.
@@ -592,7 +596,7 @@ const FOOTER_WORDS_SETTINGS_COLS = 'footer_line,footer_links,privacy_words,priva
 // Newest apply pack first. A database without a pack's columns 400s the widened select,
 // so a read or a save steps down one pack at a time; Settings never goes dark ahead of one.
 // (0255's column sits right after 0184's: it is only ever in the location's read, which holds no icon or invoice column, so it steps down first there all the same)
-const OPTIONAL_SETTINGS_COLS = [FOOTER_WORDS_SETTINGS_COLS, REMINDER_WORDS_SETTINGS_COLS, HOURS_SETTINGS_COLS, FOOTER_SETTINGS_COLS, TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
+const OPTIONAL_SETTINGS_COLS = [TAX_SETTINGS_COLS, FOOTER_WORDS_SETTINGS_COLS, REMINDER_WORDS_SETTINGS_COLS, HOURS_SETTINGS_COLS, FOOTER_SETTINGS_COLS, TOOLS_SETTINGS_COLS, BUBBLE_SETTINGS_COLS, MAILING_SETTINGS_COLS, ICON_SETTINGS_COLS, GOES_SETTINGS_COLS, INVOICE_SETTINGS_COLS, ASKED_SETTINGS_COLS, PLACE_SETTINGS_COLS, BLOG_SETTINGS_COLS, SIGNER_SETTINGS_COLS, RECIPE_SETTINGS_COLS, SEARCH_SETTINGS_COLS, POPUP_SETTINGS_COLS, CRAWLER_SETTINGS_COLS, AD_SETTINGS_COLS, VISIT_SETTINGS_COLS, REVIEW_SETTINGS_COLS, AUTOMATION_SETTINGS_COLS];
 function selectSteps(select: string): string[] {
   const out = [select];
   let s = select;
@@ -606,7 +610,7 @@ function selectSteps(select: string): string[] {
 const SETTINGS_CFG = {
   table: 'presence_settings', entityType: 'settings', noun: 'site settings', fields: SETTINGS_FIELDS,
   select: 'site_id,category_order,cover_media_id,logo_media_id,og_media_id,announcement_text,announcement_url,announcement_expires_at,industry_key,google_site_verification,bing_site_verification,hero_layout,nav_style,sections_hidden,sections_order,footer_hours,footer_social,pages_noindex,page_seo,blocks,pages,nav,updated_at'
-    + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS + ',' + TOOLS_SETTINGS_COLS + ',' + FOOTER_SETTINGS_COLS + ',' + REMINDER_WORDS_SETTINGS_COLS + ',' + FOOTER_WORDS_SETTINGS_COLS,
+    + ',' + TAX_SETTINGS_COLS + ',' + AUTOMATION_SETTINGS_COLS + ',' + REVIEW_SETTINGS_COLS + ',' + VISIT_SETTINGS_COLS + ',' + AD_SETTINGS_COLS + ',' + CRAWLER_SETTINGS_COLS + ',' + POPUP_SETTINGS_COLS + ',' + SEARCH_SETTINGS_COLS + ',' + RECIPE_SETTINGS_COLS + ',' + BLOG_SETTINGS_COLS + ',' + SIGNER_SETTINGS_COLS + ',' + ICON_SETTINGS_COLS + ',' + ASKED_SETTINGS_COLS + ',' + INVOICE_SETTINGS_COLS + ',' + MAILING_SETTINGS_COLS + ',' + BUBBLE_SETTINGS_COLS + ',' + TOOLS_SETTINGS_COLS + ',' + FOOTER_SETTINGS_COLS + ',' + REMINDER_WORDS_SETTINGS_COLS + ',' + FOOTER_WORDS_SETTINGS_COLS,
   conflict: 'site_id', summary: 'Updated site settings',
 } as const;
 

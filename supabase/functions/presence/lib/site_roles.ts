@@ -202,6 +202,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /sales/deals/${ID}/retainer/cancel`,
     `POST /sales/recurring/${ID}/stop`,   // sales review item 47: stopping a recurring invoice ends its billing, like cancelling a retainer
     'DELETE /broadcasts/lists/[A-Za-z0-9-]{6,40}',   // sales review items 31 + 39: removing a picked list
+    `DELETE /broadcasts/${ID}`,   // sales item 375: a saved update nobody was sent
     `POST /sales/contacts/imports/${ID}/undo`,   // sales review item 86: undoing an import takes the people it added off the list
     `POST /sales/contacts/${ID}/(merge|unmerge)`,   // items 86 + 105: a merge folds one record away (and its undo brings it back)
     `POST /sales/customers/${ID}/delete`,   // builder item 241: a customer added by mistake leaves Customers (their website to the Trash or kept)
@@ -313,7 +314,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `PATCH /sales/logs/${ID}`,   // sales item 186: correcting or removing a call, email, meeting or note you logged (only your own: the route checks)
     `POST /sales/(contacts|deals)/${ID}/restore`,   // sales item 83: bringing back a deleted deal loses nothing, like a contact
     `POST /sales/enquiries/${ID}/restore`,   // builder item 546: an enquiry back from Recently deleted, like a contact
-    `POST /sales/customers/${ID}/(restore|invite|website)`,   // builder item 241: a deleted customer comes back; their portal invite, like the deal's resend-invite; the address of a site they keep elsewhere
+    `POST /sales/customers/${ID}/(restore|invite|website|people)`,   // builder item 241: a deleted customer comes back; their portal invite, like the deal's resend-invite; the address of a site they keep elsewhere
     `(POST|DELETE) /sales/customers/${ID}/ending`,   // sales item 262: their last day, and They're staying; nothing is sent or cancelled by it
     `POST /sales/customers/${ID}/ending/(invoice|pack|site|portal)`,   // sales item 262: nothing more to bill, the hand-over pack email (like the record's own), the website's last day, the portal's 30 days
     'PUT /sales/services',

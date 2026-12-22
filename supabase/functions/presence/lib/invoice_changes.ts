@@ -14,8 +14,9 @@
 import { PAY_METHODS, type PayMethod } from './invoice_billing.ts';
 import { quarterQty } from './sales_lifecycle.ts';   // sales item 185
 import { invoiceNotSent } from './money_state.ts';   // sales item 238
+import { withTax, taxOn, taxRate, taxRateOf, isTaxLine, NO_RATE, RATE_MOVED } from './invoice_tax.ts';   // builder item 839
 
-export interface InvoiceLineIn { label: string; qty: number; amount_cents: number; unit_cents?: number }   // unit_cents: the price each (sales items 234, 236)
+export interface InvoiceLineIn { label: string; qty: number; amount_cents: number; unit_cents?: number; taxed?: boolean; tax_pct?: number }   // unit_cents: the price each (sales items 234, 236); taxed, tax_pct: lib/invoice_tax.ts
 export interface InvoiceEdit { title?: string; description?: string; due_date?: string | null; amount_cents?: number; lines?: InvoiceLineIn[] | null }
 export interface InvoiceChange { field: 'title' | 'description' | 'due_date' | 'amount_cents' | 'lines' | 'send_on_due' | 'late_fee_cents'; from: unknown; to: unknown }
 
@@ -42,7 +43,7 @@ export function cleanLines(raw: unknown): { ok: true; lines: InvoiceLineIn[] } |
     // sales items 234, 236: a line priced as a quantity times a price each keeps that price each, when
     // the two make its total; a line typed as a total (or a minus line) keeps none
     const unit = Math.trunc(Number(l?.unit_cents));
-    lines.push({ label, qty, amount_cents: cents, ...(l?.unit_cents !== undefined && l?.unit_cents !== null && Number.isFinite(unit) && Math.round(qty * unit) === cents ? { unit_cents: unit } : {}) });
+    lines.push({ label, qty, amount_cents: cents, ...(l?.unit_cents !== undefined && l?.unit_cents !== null && Number.isFinite(unit) && Math.round(qty * unit) === cents ? { unit_cents: unit } : {}), ...(l?.taxed === true ? { taxed: true } : {}) });
   }
   if (!lines.length) return { ok: false, message: 'Keep at least one line.' };
   return { ok: true, lines };
@@ -50,7 +51,7 @@ export function cleanLines(raw: unknown): { ok: true; lines: InvoiceLineIn[] } |
 /** The lines as the client reads them: words, quantity and amount. A price each that rides along
  *  changes none of those, so it is no change on its own (sales item 234). Pure. */
 export function linesSay(lines: unknown): string {
-  return JSON.stringify(Array.isArray(lines) ? lines.map((l: any) => [String(l?.label ?? ''), Number(l?.qty) || 1, Math.round(Number(l?.amount_cents) || 0)]) : null);
+  return JSON.stringify(Array.isArray(lines) ? lines.map((l: any) => [String(l?.label ?? ''), Number(l?.qty) || 1, Math.round(Number(l?.amount_cents) || 0), ...(l?.taxed === true ? ['taxed'] : [])]) : null);
 }
 
 /** What may change on this invoice, and what it changes to. `inv` is the row as stored;
@@ -58,7 +59,7 @@ export function linesSay(lines: unknown): string {
  *    not open, settling, or a part payment's own row  → refused (bad_state)
  *    amount or lines while something was paid toward it → refused (part_paid)
  *    nothing different                                 → ok with no changes */
-export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_since?: unknown; payment_for?: unknown; title?: unknown; description?: unknown; due_date?: unknown; amount_cents?: unknown; lines?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; send_on_due?: unknown } | null, partsPaidCents: number, todayYmd: string): { ok: true; patch: Record<string, unknown>; changes: InvoiceChange[] } | { ok: false; error: string; message: string } {
+export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_since?: unknown; payment_for?: unknown; title?: unknown; description?: unknown; due_date?: unknown; amount_cents?: unknown; lines?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; send_on_due?: unknown } | null, partsPaidCents: number, todayYmd: string, rate: number | null = null): { ok: true; patch: Record<string, unknown>; changes: InvoiceChange[] } | { ok: false; error: string; message: string } {
   if (!inv) return { ok: false, error: 'not_found', message: 'That invoice is no longer here.' };
   if (inv.payment_for) return { ok: false, error: 'bad_state', message: 'That’s a payment, not an invoice. Undo it and record it again if it was wrong.' };
   const s = String(inv.status || 'open');
@@ -88,6 +89,19 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (b.lines === null) lines = null;
     else { const c = cleanLines(b.lines); if (!c.ok) return { ok: false, error: 'validation', message: c.message }; lines = c.lines; }
   }
+  // builder item 839: the tax is worked out here from the ticked lines, never taken from the page. The pages say of every
+  // line whether it is taxed; a tab open since before that update says nothing and sends the old tax back as a plain line,
+  // so $100 changed to $200 kept the $9.50 (Dec 21 review): nothing is saved
+  const hadTax = taxRateOf(inv.lines) !== null;
+  if (hadTax && lines !== undefined && !(Array.isArray(b.lines) && b.lines.some((l: any) => typeof l?.taxed === 'boolean'))) return { ok: false, error: 'reload', message: 'This invoice has tax, and this page is from before an update. Nothing was saved. Reload the page and change it again.' };
+  if (lines && lines.some((l) => l.taxed)) {
+    if (lines.some((l) => isTaxLine(l.label))) return { ok: false, error: 'validation', message: 'This invoice already has a tax line. Take that line off first, then tick the lines to tax.' };
+    const pct = taxRateOf(inv.lines) ?? rate;
+    if (!pct) return { ok: false, error: 'validation', message: NO_RATE };
+    if (b.tax_pct !== undefined && taxRate(b.tax_pct) !== pct) return { ok: false, error: 'rate_changed', message: RATE_MOVED };
+    if (!taxOn(lines, pct)) return { ok: false, error: 'validation', message: 'The lines you ticked come to nothing, so there is no tax to add. Untick them.' };
+    lines = withTax(lines, pct) as InvoiceLineIn[];
+  }
   let amount: number | undefined = undefined;
   if (b?.amount_cents !== undefined && b.amount_cents !== null && b.amount_cents !== '') {
     amount = Math.round(Number(b.amount_cents));
@@ -102,6 +116,7 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (amount < MIN_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'An invoice is at least $0.50.' };
     if (amount > MAX_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'That amount is over $1,000,000. Double-check it and try again.' };
   }
+  if (hadTax && lines && lines.length === 1) lines = null;   // unticked, one line is a plain amount again
   const was = Math.round(Number(inv.amount_cents) || 0);
   const wasLines = linesSay(Array.isArray(inv.lines) ? inv.lines : null);
   const amountChanges = amount !== undefined && amount !== was;
