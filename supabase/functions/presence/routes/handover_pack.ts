@@ -60,10 +60,16 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
 
   const S = site.id;
   const madeAt = new Date().toISOString();
-  const [{ dnsRecords }, { signOriginal, fetchVariants, BUCKET }, { getTemplate, renderSnapshot }, { serializeDraft }, { siteOrigin }] = await Promise.all([
+  const [{ dnsRecords }, { signOriginal, fetchVariants, BUCKET }, { getTemplate, renderSnapshot }, { serializeDraft }, { siteOrigin, waitsForDomain }] = await Promise.all([
     import('../lib/domain_health.ts'), import('../lib/media.ts'), import('../lib/render.ts'), import('../lib/serializer.ts'), import('../lib/site.ts')]);
   // the website as publish draws it, with its photos at the sizes its pages ask for, and no
   // form, booking or visit-counter address: a site that runs on any host (a form becomes email)
+  // Builder item 309: with no domain of its own yet, its pages name no host as their original. They named the built-in
+  // address, which asks to be left out of search, so on the client's new domain Google would have been sent back to it.
+  const draw = async (snapshot: Parameters<typeof renderSnapshot>[0]) => {
+    const address = siteOrigin(site), pages = await renderSnapshot(snapshot, { baseUrl: address });
+    return waitsForDomain(site) ? (await import('../lib/built_in_address.ts')).withoutHost(pages, address) : pages;
+  };
   const drawSite = async () => {
     // builder item 534: the site as it is live, when it has been published
     const live = await liveVersion(S);
@@ -72,7 +78,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
       if (lt) {
         const snapshot = { content: live.content, content_contract_version: live.content_contract_version, template_slug: live.template_slug, template_version: live.template_version,
           created_at: live.created_at || madeAt, ...(live.dev_customization ? { dev_customization: live.dev_customization } : {}) } as any;
-        const pages = await renderSnapshot(snapshot, { baseUrl: siteOrigin(site) });
+        const pages = await draw(snapshot);
         const photos = await fetchVariants(Array.isArray(live.media_manifest) ? live.media_manifest : []).catch(() => ({ files: {} as Record<string, Uint8Array>, failed: ['all'] }));
         return { pages, photos, business: String((live.content as any)?.identity?.business_name || ''), from: 'live' as const, live_at: live.live_at, unpublished: live.unpublished };
       }
@@ -80,7 +86,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     const t = getTemplate(String((site as any).template_slug || ''), String((site as any).template_version || ''));
     if (!t) return null;
     const { snapshot, mediaManifest } = await serializeDraft(S, t.manifest, { templateSlug: String((site as any).template_slug), templateVersion: String((site as any).template_version), now: madeAt });
-    const pages = await renderSnapshot(snapshot, { baseUrl: siteOrigin(site) });
+    const pages = await draw(snapshot);
     const photos = await fetchVariants(mediaManifest).catch(() => ({ files: {} as Record<string, Uint8Array>, failed: ['all'] }));
     return { pages, photos, business: String((snapshot.content as any)?.identity?.business_name || ''), from: 'draft' as const, live_at: null, unpublished: 0 };
   };

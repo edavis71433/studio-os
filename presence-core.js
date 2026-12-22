@@ -3396,6 +3396,9 @@ async function recordsScreen(card) {
   box.append(list, form, ask);
   card.appendChild(box);
 }
+// Builder item 309: a domain connected, changed or taken off on this sheet. The Google tab is read again, now if it is under
+// the sheet and else when it next opens, so it never goes on asking for a domain that was just connected.
+function domainMoved() { HB_ASKED.health = false; if ($("view-search").classList.contains("on")) { loadSearch(); hbLoadBoardExtras("search"); } }
 async function openFoundationsDesk(opts) {
   DESK_DOMAIN_INTENT = !!(opts && opts.domain);
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
@@ -3450,12 +3453,12 @@ function renderFoundations(f, plans, dom) {
     const r = window.ddsFresh ? await window.ddsFresh.run(send, { sb }) : await send({});
     if (r.cancelled) return;
     if (!r.ok) { toast((r.body && r.body.message) || "That didn’t go through. Nothing was removed.", true); return; }
-    toast("Domain removed."); openFoundationsDesk(); }); return rm; };
+    toast("Domain removed."); domainMoved(); openFoundationsDesk(); }); return rm; };
   // item 163 (finding 12): a new domain can keep the old one working, sending its visitors on
   const changeBtn = () => { const b = el("button", "textact", "Change to a different domain"); b.dataset.needs = "configure"; b.dataset.change = "domain"; b.addEventListener("click", async () => {
     const ans = await askDomainChange(dstat.custom_domain);
     if (!ans) return;
-    try { await api("POST", "/foundations/domain", { domain: ans.domain, keep_old: ans.keepOld }); toast(ans.keepOld ? "Changed. " + dstat.custom_domain + " sends visitors on to " + ans.domain + " from your next publish." : "Changed to " + ans.domain + "."); openFoundationsDesk(); }
+    try { await api("POST", "/foundations/domain", { domain: ans.domain, keep_old: ans.keepOld }); toast(ans.keepOld ? "Changed. " + dstat.custom_domain + " sends visitors on to " + ans.domain + " from your next publish." : "Changed to " + ans.domain + "."); domainMoved(); openFoundationsDesk(); }
     catch (err) { toast(nice(err), true); } }); return b; };
 
   if (dstat && dstat.health === "ok") {
@@ -3543,7 +3546,7 @@ function renderFoundations(f, plans, dom) {
       const domain = (inp.value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
       if (!domain) { toast("Type your domain first (e.g. yourbusiness.com).", true); return; }
       connectBtn.disabled = true;
-      try { await api("POST", "/foundations/domain", { domain }); toast("Connected. Here’s what to add."); openFoundationsDesk(); }
+      try { await api("POST", "/foundations/domain", { domain }); toast("Connected. Here’s what to add."); domainMoved(); openFoundationsDesk(); }
       catch (err) { toast(nice(err), true); connectBtn.disabled = false; }
     });
     row.appendChild(inp); row.appendChild(connectBtn); havePanel.appendChild(row);

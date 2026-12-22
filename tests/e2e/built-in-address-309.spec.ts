@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock } from './helpers/clock';
 import { waitForDomain } from '../../supabase/functions/presence/lib/built_in_address';
 import { capabilitiesOf } from '../../supabase/functions/presence/lib/site_roles';
 
@@ -98,6 +99,7 @@ function world(domain: string | null, over: Record<string, unknown> = {}) {
   };
 }
 async function openGoogle(page: Page, api: Record<string, unknown>) {
+  await pinClock(page);
   await installApp(page, { api: api as never });
   await page.goto('/presence.html#search');
   await expect(page.locator('#svTools')).toBeVisible();
@@ -150,6 +152,26 @@ test.describe('the Google view says when Google starts', () => {
     await openGoogle(page, { ...world(null), '/visibility': fresh['/visibility'], '/search/health': fresh['/search/health'] });
     await expect(page.locator('#svWaitCard')).toBeHidden();
     await expect(tile(page, 'hide')).toHaveText('Off: Google can list it');
+  });
+
+  test('connecting one from the card: the view under the sheet stops asking for it', async ({ page }) => {
+    const none = world(null), own = world(DOMAIN);
+    await openGoogle(page, { ...none, '/foundations': { data: { domain: { name: null, sentence: '' }, dns: { record_count: 0, records: [], sentence: '' }, ssl: { state: 'n/a', sentence: '' }, email: { has_mail: false, spf: false, dmarc: false, sentence: '' }, hosting: { managed: true, sentence: '' } } }, '/foundations/plans': { data: [] }, '/launch': { data: { launched: false, sentence: '', items: [] } } });
+    await expect(page.locator('#domainCard')).toContainText('Your site is on its built-in address');
+    // from here the server knows the domain, once it is sent
+    const sent: unknown[] = [];
+    const answer = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await page.route(/\/functions\/v1\/presence\/foundations\/domain$/, (r) => {
+      if (r.request().method() === 'POST') sent.push(r.request().postDataJSON());
+      return r.fulfill(answer(sent.length ? own['/foundations/domain'] : none['/foundations/domain']));
+    });
+    await page.route(/\/functions\/v1\/presence\/visibility$/, (r) => r.fulfill(answer((sent.length ? own : none)['/visibility'])));
+    await page.locator('#svWaitCard').getByRole('button', { name: 'Connect your domain' }).click();
+    await page.getByPlaceholder('yourbusiness.com').fill(DOMAIN);
+    await page.getByRole('button', { name: 'Connect it →' }).click();
+    await expect(page.locator('#svWaitCard')).toBeHidden();
+    await expect(page.locator('#domainCard')).toContainText(`${DOMAIN} is live and secure.`);
+    expect(sent).toEqual([{ domain: DOMAIN }]);
   });
 
   test('not known whether there is a domain: nothing is said about waiting', async ({ page }) => {

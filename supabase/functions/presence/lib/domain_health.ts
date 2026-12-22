@@ -209,6 +209,8 @@ export function padlockAfterCheck(h: { health: string; ssl: { state: string; exp
 // not "serves our deploy", and only comparing the page proves it. So once a day the
 // home page at the domain is compared with the home page at the site's own hosting
 // address, byte for byte, and both names (the bare name and "www.") are checked.
+// Builder item 309: so the hosting address keeps answering with the page itself. Forwarded to the
+// domain, it would be compared with itself, and a parking page would pass as our latest site.
 
 export type Serving = 'latest' | 'old_copy' | 'other' | 'unreachable';
 

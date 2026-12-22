@@ -25,19 +25,29 @@ const BUILT_IN = /^https:\/\/(presence-[0-9a-f]{12}\.netlify\.app)$/;
 export const waitScript = (host: string): string =>
   `(function(){if(location.hostname!==${JSON.stringify(host)})return;var D=document,m=D.querySelectorAll('meta[name="robots"]'),i;for(i=0;i<m.length;i++)if(/noindex/i.test(m[i].content))return;m=D.createElement("meta");m.name="robots";m.content="noindex";D.head.appendChild(m)})();\n`;
 
-/** The drawn site while it has no domain of its own: the caller says so (waitsForDomain), and `baseUrl` is its built-in
- *  address. Any other address is given back as it came, so a site on its own domain is never touched. Pure. */
+/** The drawn site naming no host as its original, and offering no sitemap: each page is its own original wherever it is
+ *  read. `baseUrl` is its built-in address; any other is given back as it came, so a site on its own domain is never
+ *  touched. The hand-over pack takes this alone: a leaving client puts those pages on a domain of their own. Pure. */
+export function withoutHost(files: FileMap, baseUrl: string): FileMap {
+  if (!BUILT_IN.test(baseUrl)) return files;
+  const out: FileMap = {};
+  for (const [name, body] of Object.entries(files)) {
+    if (typeof body !== 'string') out[name] = body;
+    else if (name.endsWith('.html')) out[name] = body.replace(`<link rel="canonical" href="${baseUrl}/`, '<link rel="canonical" href="/');
+    else if (name === 'robots.txt') out[name] = body.replace(/\n*^Sitemap:.*$/gim, '');
+    else out[name] = body;
+  }
+  return out;
+}
+
+/** The site as it goes up while it has no domain of its own (the caller says so, waitsForDomain): naming no host, and
+ *  each page asking to be left out of search at the built-in address. Pure. */
 export function waitForDomain(files: FileMap, baseUrl: string): FileMap {
   const host = BUILT_IN.exec(baseUrl)?.[1];
   if (!host) return files;
   const js = waitScript(host), path = `assets/no-domain-${fnv1a(js)}.js`, tag = `<script src="/${path}" defer></script>`;
-  const out: FileMap = {};
-  for (const [name, body] of Object.entries(files)) {
-    if (typeof body !== 'string') out[name] = body;
-    else if (name.endsWith('.html')) out[name] = body.replace(`<link rel="canonical" href="${baseUrl}/`, '<link rel="canonical" href="/').replace('</head>', () => `${tag}\n</head>`);
-    else if (name === 'robots.txt') out[name] = body.replace(/\n*^Sitemap:.*$/gim, '');
-    else out[name] = body;
-  }
+  const out = withoutHost(files, baseUrl);
+  for (const [name, body] of Object.entries(out)) if (typeof body === 'string' && name.endsWith('.html')) out[name] = body.replace('</head>', () => `${tag}\n</head>`);
   out[path] = js;
   return out;
 }

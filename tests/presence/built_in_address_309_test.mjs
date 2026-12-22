@@ -282,6 +282,20 @@ const WAITS = 'Google starts once your own domain is connected.';
   ok('9.14: a domain taken off that hasn’t gone up yet: Publish says what it brings, never that Google gets the built-in address', gone.sentence === 'Every page asks search engines to wait until a domain of your own is connected.' && has.sentence === `Every page gives Google ${DOMAIN} as its address.`, JSON.stringify([gone, has]));
 }
 
+// ═══ 10. the hand-over pack: a leaving client puts these pages on a domain of their own, on another host ═══
+{
+  const { handleHandoverPack } = await import(`${P}/routes/handover_pack.ts`);
+  const pack = async () => { const r = await quiet(() => handleHandoverPack(new Request('https://fn.test/handover/pack'), { ...siteRow() }, { kind: 'staff', userId: hex('7', 1), email: 'studio@studio.test', jwt: 'x', requestId: 't', scope: { site_id: SITE, name: 'Sample Cafe' } }, {})); return { status: r.status, zip: dec.decode(new Uint8Array(await r.arrayBuffer())) }; };
+  seed();
+  await publish();
+  const none = await pack();
+  ok('10.1: from a site with no domain, no page names the built-in address as its original, and nothing in it can say noindex for them', none.status === 200 && none.zip.includes('<link rel="canonical" href="/">') && !none.zip.includes(`rel="canonical" href="https://${BUILT_IN}`) && !none.zip.includes('no-domain-') && !/^Sitemap: /m.test(none.zip), `${none.status} ${(none.zip.match(/rel="canonical"[^>]*>/) || [''])[0]}`);
+  siteRow().custom_domain = DOMAIN;
+  await again();
+  const own = await pack();
+  ok('10.2: from a site on its own domain, as before', own.status === 200 && own.zip.includes(`<link rel="canonical" href="https://${DOMAIN}/">`) && own.zip.includes(`Sitemap: https://${DOMAIN}/sitemap.xml`), `${own.status}`);
+}
+
 restoreClock();
 console.log(`\n════ BUILT-IN ADDRESS (item 309): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) { console.log('failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }
