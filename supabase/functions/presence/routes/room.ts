@@ -25,7 +25,7 @@ import { draftAsFound } from '../lib/optimistic_lock.ts';
 import { getSite as netlifyGetSite, netlifyConfigured } from '../lib/netlify.ts';
 import { normalizeSnapshotContent, snapshotContentUsable } from '../lib/render_types.ts';
 import { buildContentTree } from '../lib/content_tree.ts';
-import type { SnapshotContent } from '../lib/render_types.ts';
+import type { Snapshot, SnapshotContent } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin, siteHosts, waitsForDomain } from '../lib/site.ts';   // builder items 523, 529 and 309
 import type { Principal } from '../../_shared/auth.ts';
@@ -42,6 +42,7 @@ interface RoomState {
   draftContent: SnapshotContent;
   liveContent: SnapshotContent | null;
   draftHash: string;               // M9: the M3 version token for optimistic locking
+  asLive: boolean;                 // builder item 979: the draft and the live version are the same, whole: words, pages and look
   blockers: number; warnings: number;
   blockerList: { field: string; message: string; at?: { page: string; index: number } }[];   // the same validation, by name, for the publish page
   warningList: { field: string; message: string; at?: { page: string; index: number } }[];   // item 275: what can publish but deserves a look, by name
@@ -67,10 +68,11 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
   const lastLive = lastLiveQ.json?.[0] ?? null;
   const lastAny = lastAnyQ.json?.[0] ?? null;
 
-  let liveContent: SnapshotContent | null = null;
+  let liveContent: SnapshotContent | null = null, live: Snapshot | null = null;
   if (lastLive?.snapshot_id) {
-    const s = await svc(`presence_snapshots?id=eq.${lastLive.snapshot_id}&select=content&limit=1`);
-    liveContent = s.json?.[0]?.content ? normalizeSnapshotContent(s.json[0].content) : null;
+    const s = await svc(`presence_snapshots?id=eq.${lastLive.snapshot_id}&select=content,dev_customization,content_contract_version,template_slug,template_version&limit=1`);
+    live = s.json?.[0]?.content ? s.json[0] : null;
+    liveContent = live ? normalizeSnapshotContent(live.content) : null;
   }
 
   const v = validateSnapshot(snapshot, t.manifest);
@@ -85,6 +87,9 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
   } catch { /* best-effort: the list stands without it */ }
   const changes = describeChanges(snapshot.content, liveContent, { template: site.template_slug });
   const draftHash = await computeDraftHash(snapshot); // M9: reuse THIS serialize (no extra work)
+  // `changes` leaves out the look (colours, fonts, custom code), so "nothing waits" is asked of the whole version, but for
+  // the day a post was last changed, which only a version that went out carries (lib/post_dates.ts, builder item 773)
+  const asLive = !!live && await computeDraftHash({ ...live, content: { ...live.content, posts: live.content.posts?.map(({ changed_at: _, ...p }) => p) } }) === draftHash;
 
   // oldest change event since the last live publish (staleness signal)
   let oldest: string | null = null;
@@ -103,7 +108,7 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
     if (!liveDomain && nf.ok && nf.site) liveDomain = nf.site.default_domain ?? null;
   }
 
-  return { draftContent: snapshot.content, liveContent, draftHash, blockers: v.blockers.length, warnings: v.warnings.length, blockerList: v.blockers, warningList: v.warnings, changes, lastLive, lastAny, oldestDraftChangeAt: oldest, hostingProblem, liveDomain };
+  return { draftContent: snapshot.content, liveContent, draftHash, asLive, blockers: v.blockers.length, warnings: v.warnings.length, blockerList: v.blockers, warningList: v.warnings, changes, lastLive, lastAny, oldestDraftChangeAt: oldest, hostingProblem, liveDomain };
 }
 
 /** Item 282: a date for the bar, on the site's own clock (the Versions list beside it says the same day). Pure. */
@@ -245,6 +250,7 @@ export async function handleChanges(site: SiteRow, cors: Record<string, string>,
       warning_list: st.warningList,   // item 275: what can publish but deserves a look (sample words), each in plain words
       left: leftFrom(site, st, extras),   // builder item 809: the one list of what's left, in its one order
       draft_hash: st.draftHash,   // M9: review these changes, then publish with If-Match this hash
+      ...(st.asLive && !addr ? { as_live: true } : {}),   // builder item 979: so a message can say the live site has it already
       ...(last ? { last_change: last } : {}),
       tabs: true,   // review Dec 13 (01 #7): this server reads x-dds-tab, so the editor may send it
     },

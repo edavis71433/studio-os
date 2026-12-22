@@ -4,14 +4,16 @@
 //   presence-edit.js: Edit mode, the canvas and its cards, the inspector, Blocks, the add-a-section
 //     tray. It loads the first time Edit mode is wanted, or once the page has settled, whichever
 //     comes first, so Edit site is ready when it's pressed.
-// The two share one global scope, as when they were one script. A function of Edit mode's that
+//   presence-pages.js: what the lower rows of the Pages card open (builder item 979), for presence-edit.js, which loads
+//     it as that card opens and reaches it only through window.ddsPageBoxes.
+// The first two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
 // in, since nothing of Edit mode's is on screen to bring up to date. Once the part is in, it
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";
@@ -314,7 +316,18 @@ function toast(msg, bad) {
   // P2-B: the ONE shared toast (success or failure) from the shell; since builder item 101 the
   // editor keeps no toast of its own (shell-kit.js ddsToast loads before this file).
   if (bad && STALE_TOAST && STALE_TOAST.isConnected && STALE_TOAST.textContent.includes(msg)) return;   // offered with its button already
-  window.ddsToast(msg, bad ? "err" : "ok");
+  const t = window.ddsToast(msg, bad ? "err" : "ok");
+  if (!bad && TO_PUBLISH.test(msg)) SAID_PUBLISH = { t, msg };
+}
+// Builder item 979: a setting put back as the live site has it leaves nothing to publish, and its message still said to.
+// The draft is compared a moment after every save: when it is the live version, a message still up is said again so.
+const TO_PUBLISH = /(?:\.| —) publish to [^.]+\.?$/i;
+let SAID_PUBLISH = null;
+function saidPublish() {
+  const { t, msg } = SAID_PUBLISH || {}, c = S.changes || {};
+  // only from an answer about the draft as this page last left it: one from before a newer save would speak for that one too
+  if (!t || !t.isConnected || !c.as_live || DRAFT_WRITES_OUT || !c.draft_hash || c.draft_hash !== S.draftHash) return;
+  t.remove(); SAID_PUBLISH = null; toast(msg.replace(TO_PUBLISH, ". Your live site already matches."));
 }
 // Wave-1 G7: a toast that carries ONE action (Undo a page delete, Load the latest
 // after an edit conflict): the shell's toast with its one button (builder item 101);
@@ -2215,15 +2228,17 @@ const svcHidden = (o) => !!o && o.is_visible === false;
 const bkAsListed = (t, o) => (svcHidden(o) ? t : { ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
 // One service's change, as a card would say it: every way the card could have been filled in, and what it says now.
 // `t` and `o`: the booking service and its line on the services list, as they were (either can be missing); `nt`, `no`: as they are.
-// `all`: every booking service, as one with the same name has a card of its own, known by its words.
+// `all`: every booking service, as one with the same name has a card of its own, known by its words. Of several that say the
+// very same, each has one in their order there: `nth` is this one's (builder item 979: renaming one renamed them all).
 function bkCardMove(t, o, nt, no, all) {
   const on = (x) => !!(x && x.id && x.active !== false), line = (x, l) => bkCardText(l ? bkAsListed(x, l) : x), price = (l) => String((l && l.price_text) || "").trim();
   const its = (x, l) => bkCardName(on(x) && svcHidden(l) ? x : l) || bkCardName(x);
   const texts = on(t) ? [line(t), line(t, o)] : on(nt) ? [""] : [];   // by its name alone, before it could be booked
   if (price(o)) texts.push(price(o));
   const names = [bkCardName(t), its(t, o)].filter(Boolean), listed = (x) => (S.offerings || []).find((l) => l.id === x.offering_id);
-  const theirs = (all || []).filter((x) => on(x) && x.id !== (t || nt || {}).id && [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n))).flatMap((x) => [line(x), line(x, listed(x))]);
-  return { names, texts, theirs: theirs.filter((w) => !texts.includes(w)), heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
+  const own = (x) => x.id === (t || nt || {}).id, says = (x) => [line(x), line(x, listed(x))];
+  const same = (all || []).filter((x) => on(x) && (own(x) || [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n)))), alike = same.filter((x) => own(x) || says(x).some((w) => texts.includes(w)));
+  return { names, texts, theirs: same.filter((x) => !own(x)).flatMap(says).filter((w) => !texts.includes(w)), nth: alike.length > 1 ? alike.findIndex(own) : -1, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
 }
 const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
 // On their way: a page change and the publish review wait for them (dcSavePendingEdits)
@@ -2240,9 +2255,10 @@ function bkCardsFollow(moves, many) {
   const move = (cards, m, slug) => {
     const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
     if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
+    const says = mine.filter((c) => m.texts.includes(text(c))), own = m.nth >= 0 && says[Math.min(m.nth, says.length - 1)];
     return cards.map((c) => {
       const filled = !!c && m.texts.includes(text(c));
-      if (!mine.includes(c) || (!filled && mine.length > 1)) return c;   // two services of one name: the one its words say
+      if (!mine.includes(c) || (filled ? own && c !== own : mine.length > 1)) return c;   // two services of one name: the one its words say
       if (c.heading === m.heading && (!filled || text(c) === m.text)) return c;
       const { text: old, ...rest } = c, now = filled ? m.text : old;
       return { ...rest, heading: m.heading, ...(now ? { text: now } : {}) };
@@ -7289,7 +7305,7 @@ async function readChanges() {
 }
 function scheduleChangesRefresh() {
   debounce("changes", async () => {
-    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
+    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
   }, 1200);

@@ -19,7 +19,7 @@
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 import { renderSubject, buildEmailHtml, cleanBody, cleanSubject } from './broadcast.ts';
 import { loadUpdateExtras } from './update_media.ts';
-import { loadEmailBrand } from './email_brand.ts';
+import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
 import { ownerReplyTo } from './service_bridge.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { svc } from './db.ts';
@@ -93,22 +93,29 @@ export async function readWelcome(siteId: string): Promise<WelcomeSetting> {
   return normalizeWelcome(await readReservedJson(siteId, RESERVED_NAMES.joinWelcome));
 }
 
-/** The business as its visitors know it: the business details, else its brand. */
-export async function welcomeBusiness(siteId: string, brandName: string): Promise<string> {
-  const ident = await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => null);
-  return String((ident && Array.isArray(ident.json) && ident.json[0]?.business_name) || brandName || '').trim();
+/** Builder item 979: the business's name on its live site, where they joined. One typed since and not published yet is a
+ *  name they have never seen. '' before a first publish, or when it can't be read: its business details' name, as before. */
+export async function liveName(siteId: string): Promise<string> {
+  const first = async (path: string): Promise<any> => { const r = await svc(path).catch(() => null); return r?.ok && Array.isArray(r.json) ? r.json[0] : null; };
+  const live = await first(`presence_publishes?site_id=eq.${siteId}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id&order=created_at.desc&limit=1`);
+  const kept = live && await first(`presence_snapshots?id=eq.${live.snapshot_id}&site_id=eq.${siteId}&select=name:content->identity->>business_name&limit=1`);
+  return String(kept?.name || '').trim();
+}
+/** What the list's emails wear ("Yes, add me", and the welcome): the business's brand, under that name. */
+export async function listBrand(siteId: string): Promise<EmailBrand> {
+  const [brand, name] = await Promise.all([loadEmailBrand(siteId), liveName(siteId)]);
+  return name ? { ...brand, name } : brand;
 }
 
 /** Compose and send the welcome email to `to`, with these words. `test` marks the subject
  *  [Test] and counts nothing. True when it went. */
 export async function sendWelcomeTo(siteId: string, to: string, words: { subject: string; body: string }, opts: { firstName?: string; test?: boolean } = {}): Promise<boolean> {
-  const brand = await loadEmailBrand(siteId);
-  const [business, extras, replyTo] = await Promise.all([
-    welcomeBusiness(siteId, brand.name),
+  const [brand, extras, replyTo] = await Promise.all([
+    listBrand(siteId),
     loadUpdateExtras(siteId, words.body).catch(() => ({ bookingUrl: '', images: {} })),
     ownerReplyTo(siteId),
   ]);
-  const mail = welcomeEmail(words, { firstName: opts.firstName, businessName: business, bookingUrl: extras.bookingUrl, images: extras.images, accent: brand.accent });
+  const mail = welcomeEmail(words, { firstName: opts.firstName, businessName: brand.name, bookingUrl: extras.bookingUrl, images: extras.images, accent: brand.accent });
   return await sendEmail(to, (opts.test ? '[Test] ' : '') + mail.subject, mail.html, brand, { asBusiness: true, siteId, replyTo });
 }
 
