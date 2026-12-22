@@ -10,7 +10,7 @@
 // What may come back: the same facts. A draft must never state something the record doesn't, and a
 // list of things not to say always has holes. So it runs the other way: a rewrite may use the
 // message's own words and the friendly ones below, and nothing else, and every figure in the
-// message must still be there. "Interruption", "our team", "Friday" and "Maria" are in neither, so
+// message must still be there, each in its own place. "Interruption", "our team", "Friday" and "Maria" are in neither, so
 // they can't be said. The AI gets one more try with the word named; after that the words in the
 // box stay as they were. The person still reads every message before they press Send.
 
@@ -51,7 +51,7 @@ export function warmerMessages(middle: string, writing: string, again = ''): { s
   return { system, user: `<words>\n${String(middle).replace(/<\/?words>/gi, '')}\n</words>\n\nWrite it warmer.${again ? ` ${again}` : ''}` };
 }
 /** What a second try is told about the first, or '' when a second try wouldn't help. */
-export const warmerAgain = (r: Warmer): string => 'text' in r ? '' : r.why === 'new' ? `Your last try said "${r.said}", which the message doesn't have. Leave it out, and add nothing like it.` : r.why === 'lost' ? `Your last try left out "${r.said}". Keep every figure.` : '';
+export const warmerAgain = (r: Warmer): string => 'text' in r ? '' : r.why === 'new' ? `Your last try said "${r.said}", which the message doesn't have. Leave it out, and add nothing like it.` : r.why === 'lost' ? `Your last try left out "${r.said}". Keep every figure.` : r.why === 'order' ? `Your last try put ${r.said.replace('your words have', 'the message has')}. Leave every figure with what it belongs to.` : '';
 
 const plain = (t: string) => t.replace(/[’‘]/g, "'").replace(/[“”]/g, '"');
 /** Every figure in it, as it is written, by what it means: "$650" is "$650.00", "#0042" is "0042",
@@ -64,6 +64,17 @@ function figures(t: string): Map<string, string> {
     if (!out.has(key)) out.set(key, m[0].replace(/,+$/, ''));
   }
   return out;
+}
+/** The first figure that stands where the words have another of its kind, or ''. Both hold the same figures by now, so two amounts
+ *  that changed places ("$25.00, with a late fee of $650.00"), or two dates, show only in their order. An amount is never taken for
+ *  a day, and the invoice's own number stands anywhere. */
+function moved(out: string, had: string): string {
+  const now = figures(out), was = [...figures(had)].filter(([, said]) => said[0] !== '#');
+  for (const amounts of [true, false]) {
+    const mine = was.filter(([k]) => /^[$£€]/.test(k) === amounts), order = [...now.keys()].filter((k) => mine.some(([m]) => m === k)), at = order.findIndex((k, i) => k !== mine[i][0]);
+    if (at >= 0) return `“${now.get(order[at])}” where your words have “${mine[at][1]}”`;
+  }
+  return '';
 }
 // What a rewrite may add of its own: small joining words, and friendly ones that say nothing about
 // the work, the money, the time or what anyone did. A word that could carry a promise or a claim
@@ -100,6 +111,12 @@ const CLAIMS: RegExp[] = [
   /\bwe(?:'ve| have|'d| had)?(?: (?:already|also|just|tried to))* reach(?:ed)?(?: out)?\b/gi,
   /\b(?:for|got|have|see|received)\s+(?:your|the|a)\s+payment\b/gi,
   /\byou(?:'ve|'d| have| had)? wanted\b/gi,
+  // giving it away: "if you can't pay it, that's fine", "pay part of it", "we can drop the late fee", "it's not due"
+  /\b(?:can't|cannot|can not|don't|won't|not|without)\s+(?:[\w']+\s+){0,2}pay(?:ing)?\b|\bpay(?:ing)?\s+(?:just |only |back )?(?:a |the )?(?:part|bit|little|some)\b/gi,
+  /\b(?:no|without|let|drop(?:ping)?|change[sd]?|adjust(?:ed)?|tweaks?|takes?(?: (?:off|away|down))?)\s+(?:(?:a|any|the|this|that|your|our)\s+)?(?:late\s+)?(?:fee|amount|total|price|invoice|bill|payment|date)\b/gi,
+  /\b(?:is|now|not|isn't|wasn't|never)\s+(?:yet\s+|even\s+|really\s+)?due\b|\bnot at all\b|\blet (?:it|this|that) go\b|\bon us\b/gi,
+  // a day or an invoice's number that belongs to something else
+  /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d+\b|#\d+/gi,
   /\bthank(?:s| you)(?: (?:so|very) much| again)* for (?!(?:your|the) (?:time|message|note|interest)\b|(?:getting in|reaching|writing|your)\b)[^.,;!?\n]{1,40}/gi,
 ];
 const words = (t: string) => t.match(/\p{L}+(?:'\p{L}+)*/gu) || [];
@@ -116,7 +133,7 @@ function madeUp(out: string, had: string): string {
   return '';
 }
 
-export type Warmer = { text: string } | { why: 'empty' | 'new' | 'lost' | 'long'; said: string };
+export type Warmer = { text: string } | { why: 'empty' | 'new' | 'lost' | 'order' | 'long'; said: string };
 /** What came back, checked against the words that went, and put back between their greeting and
  *  sign-off. A greeting, a sign-off or a subject line the AI added all the same is dropped. */
 export function warmerText(answer: string, original: string): Warmer {
@@ -128,6 +145,8 @@ export function warmerText(answer: string, original: string): Warmer {
   if (said) return { why: 'new', said };
   const kept = figures(plain(middle));
   for (const [k, was] of figures(plain(mine.middle))) if (!kept.has(k)) return { why: 'lost', said: was };
+  const other = moved(plain(middle), plain(mine.middle));
+  if (other) return { why: 'order', said: other };
   const text = [mine.greeting, middle, mine.signoff].filter(Boolean).join('\n\n');
   return text.length > WARMER_MAX ? { why: 'long', said: '' } : { text };
 }
