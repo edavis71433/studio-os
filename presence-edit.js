@@ -282,10 +282,21 @@ let CM_ON = false, CM_THREADS = null, CM_BUSY = false, CM_PENDING = null;
 // G13: the stable section ids come from the SERVER (the /settings section_meta
 // sidecar via ddsSidFor / ddsMetaFor, and the canvas' data-dds-sid stamps) —
 // the old client mirror of lib/section_comments.ts is retired.
-function cmThreadFor(slug, bid) { const s = slug || "", b = bid || ""; return (CM_THREADS || []).find((t) => t.page_slug === s && t.block_id === b) || null; }
+// Builder item 918: the name a page's notes are kept under, the one in its address. The canvas calls a page every site
+// has "~about", and the page its sections are kept on has a name of its own, so a client's note there was only counted.
+function cmPage(slug) { const b = dcBuiltinPage(slug || ""); return dcCompanionKey(slug) || (b ? b.path.replace(/\//g, "") : slug || ""); }
+function cmThreadFor(slug, bid) { const s = cmPage(slug), b = bid || ""; return (CM_THREADS || []).find((t) => t.page_slug === s && t.block_id === b) || null; }
 function cmOpenFor(slug, bid) { const t = cmThreadFor(slug, bid); return t ? t.open_count : 0; }
 function cmTotalOpen() { return (CM_THREADS || []).reduce((n, t) => n + t.open_count, 0); }
-async function cmLoad() { CM_THREADS = (((await api("GET", "/comments")).data || {}).threads) || []; }
+async function cmLoad() {
+  const got = (((await api("GET", "/comments")).data || {}).threads) || [];
+  CM_THREADS = [];
+  got.forEach((t) => {
+    const had = cmThreadFor(t.page_slug, t.block_id);   // the studio's own notes there, kept under the other name before
+    if (!had) CM_THREADS.push({ ...t, page_slug: cmPage(t.page_slug) });
+    else { had.open_count += t.open_count; had.comments = had.comments.concat(t.comments).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))); }
+  });
+}
 function cmSyncButton() {
   const b = $("btnComments"); if (!b) return;
   const n = CM_ON ? cmTotalOpen() : 0;
@@ -351,6 +362,12 @@ function cmRenderList() {
   const rows = [[DC_PAGE, "", "Whole page — " + dcPageTitle(DC_PAGE)]];
   const doc = dcFrameDoc(), main = doc && doc.getElementById("main");
   if (main) dcBlockSections(main).forEach(({ el: sec, bi }) => { const sid = (sec.getAttribute && sec.getAttribute("data-dds-sid")) || ddsSidFor(bi); if (sid) rows.push([DC_PAGE, sid, dcBlockName(bi)]); });
+  // Builder item 918: an open note on another page is listed too, by its page, so none is only counted
+  (CM_THREADS || []).filter((t) => t.open_count && t.page_slug !== cmPage(DC_PAGE)).forEach((t) => {
+    const at = dcBuiltinForPath("/" + t.page_slug + "/") || t.page_slug, name = !at || dcBuiltinPage(at) || dcPageObj(at) ? dcPageTitle(at) : "A page that’s gone";
+    const def = BLOCK_DEFS.find((x) => x.type === t.block_id.split(/[:#]/)[0]);
+    rows.push([t.page_slug, t.block_id, t.block_id ? name + ": " + (def ? def.name : "a section") : "Whole page — " + name]);
+  });
   const open = cmTotalOpen();
   wrap.appendChild(el("div", "cm-empty", open ? (open === 1 ? "1 open note on this draft." : open + " open notes on this draft.") + " Click a section to read or add to its notes." : "No notes yet. Click a section to leave one."));
   const list = el("div", "cm-list"); list.setAttribute("role", "list");
@@ -396,7 +413,7 @@ function cmRenderThread(slug, bid, name) {
   host.textContent = "";
   const t = cmThreadFor(slug, bid);
   const wrap = el("div"); wrap.style.cssText = "padding:12px 14px 22px";
-  wrap.appendChild(el("div", "hint", (bid ? "Notes on this section" : "Notes on the whole page") + " · " + (slug ? "/" + slug + "/" : "home page")));
+  wrap.appendChild(el("div", "hint", (bid ? "Notes on this section" : "Notes on the whole page") + " · " + (cmPage(slug) ? "/" + cmPage(slug) + "/" : "home page")));
   if (!t || !t.comments.length) {
     wrap.appendChild(el("div", "cm-empty", "No notes here yet. Write the first one below — and when you share the draft link, your client's feedback lands right here, section by section."));
   } else {
@@ -444,7 +461,7 @@ function cmRenderThread(slug, bid, name) {
   send.addEventListener("click", async () => {
     const body = ta.value.trim(); if (!body) { toast("Write a note first.", true); return; }
     send.disabled = true; send.textContent = "Sending…";
-    const msg = { page_slug: slug || "", block_id: bid || "", body };
+    const msg = { page_slug: cmPage(slug), block_id: bid || "", body };
     if (pic) Object.assign(msg, { image: pic.data, w: pic.w, h: pic.h });
     try { await api("POST", "/comments", msg); CM_FILTER = null; await cmLoad(); cmSyncButton(); dcRefreshTree(); cmRenderThread(slug, bid, name); }
     catch (err) { send.disabled = false; send.textContent = sendLabel; toast(nice(err), true); }
@@ -511,7 +528,7 @@ function cmOrphanRows(host, main) {
   const meta = ddsMetaFor(DC_PAGE || "");
   if (meta) meta.forEach((e) => { if (e && e.sid) ids.push(e.sid); });
   if (!ids.length && !meta) return;
-  (CM_THREADS || []).filter((t) => t.page_slug === (DC_PAGE || "") && t.block_id && ids.indexOf(t.block_id) === -1).forEach((t) => {
+  (CM_THREADS || []).filter((t) => t.page_slug === cmPage(DC_PAGE) && t.block_id && ids.indexOf(t.block_id) === -1).forEach((t) => {
     const row = el("div", "dc-tree-row core under-page");
     const mn = el("button", "dc-tree-main"); mn.type = "button"; mn.title = "Read this feedback";
     mn.appendChild(Object.assign(el("span", "dc-tree-ico"), { innerHTML: uiIcon("message") }));
