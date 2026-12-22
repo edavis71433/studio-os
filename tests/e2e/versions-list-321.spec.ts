@@ -253,6 +253,18 @@ test.describe('the picture beside the list', () => {
       await expect(row(page)).toHaveText(['Home', 'Services', 'About', 'Contact', 'Prices']);   // no questions and no updates: those two pages aren't drawn
       expect(lists).toEqual(['launch_id=cp1']);
     });
+    test('it covers the version under it down to the foot: no Publish again to press by mistake', async ({ page }) => {
+      const foot = () => page.evaluate(() => [0.5, 0.8].map((x) => { const e = document.elementFromPoint(innerWidth * x, innerHeight - 40); return e && e.closest('#stage') ? 'Look' : e && e.closest('#dock') ? 'the bar' : (e && (e.textContent || '').trim()) || 'nothing'; }));
+      await mount(page, DRAFT);
+      await look(page, 'Before the new photos');
+      expect(await foot()).toEqual(['Look', 'Look']);
+      // the draft's preview, with no version open under it, still leaves a phone its bar
+      await pressButton(page.locator('#btnStageClose'));
+      if (listFirst()) await pressButton(page.locator('#verPicBack'));
+      await page.evaluate(() => (window as any).openPreview('draft'));
+      await expect(page.locator('#stage')).toHaveClass(/\bon\b/);
+      expect(await foot()).toEqual(phone() ? ['the bar', 'the bar'] : ['Look', 'Look']);
+    });
     test('On my phone is offered for the draft alone: its link opens the draft', async ({ page }) => {
       await mount(page, DRAFT);
       const b = page.locator('#btnOnPhone');
