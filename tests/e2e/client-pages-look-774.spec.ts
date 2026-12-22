@@ -63,7 +63,7 @@ for (const p of PAGES) test.describe(`${p.name}: whose page it is (builder item 
     await page.goto(`${p.url}&studio=${OTHER}`);
     await expect(page.getByRole('heading', { name: /didn’t work|isn’t live/ })).toBeVisible();
     await expect(page.locator('#pf-studio')).toBeEmpty();
-    await expect(page.getByText(/Marlow/)).toHaveCount(0);
+    await expect(page.getByText(/Marlow|Studio OS|Davis Digital/)).toHaveCount(0);
   });
 
   test('a long name fits, and every press is a finger’s size', async ({ page }) => {
@@ -105,7 +105,7 @@ test.describe('review: whose page it is (builder item 774)', () => {
     await expect(page.locator('#pf-studio')).toHaveText('JJuniper Floral');
     await expect(page).toHaveTitle('Leave a review | Juniper Floral');
     expect(await band(page)).toContain('rgb(180, 83, 42)');
-    await expect(page.getByText(/Marlow/)).toHaveCount(0);
+    await expect(page.getByText(/Marlow|Studio OS|Davis Digital/)).toHaveCount(0);
   });
   test('a link that’s no good names nobody', async ({ page }) => {
     await installApp(page, { session: null });
@@ -114,5 +114,6 @@ test.describe('review: whose page it is (builder item 774)', () => {
     await page.goto(`/review.html?site=${SHOP}&studio=${OTHER}`);
     await expect(page.getByRole('heading', { name: 'This review link doesn’t work' })).toBeVisible();
     await expect(page.locator('#pf-studio')).toBeEmpty();
+    await expect(page.getByText(/Marlow|Studio OS|Davis Digital/)).toHaveCount(0);
   });
 });
