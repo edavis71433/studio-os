@@ -30,6 +30,7 @@ import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import { clearNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { deactivatePaymentLink } from '../commerce/stripe.ts';
 import { mintPayLink } from '../lib/pay_link.ts';
+import { invoiceWentOut } from '../lib/money_state.ts';
 import { validatePayment, paidAtOf } from '../lib/invoice_billing.ts';
 import { callerToday, stageAfterDepositPaid } from '../lib/sales_lifecycle.ts';
 import { invoiceNo, dayLabel, payMethodWords } from '../lib/documents.ts';
@@ -45,7 +46,7 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as
 const nowIso = () => new Date().toISOString();
 const usd = (c: unknown) => '$' + ((Number(c) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const escH = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-const INV_COLS = 'id,site_id,deal_id,customer_client_id,customer_site_id,title,description,amount_cents,currency,purpose,status,stripe_url,stripe_payment_link_id,due_date,paid_at,processing_since,created_at,updated_at,number,paid_method,paid_note,payment_for,link_gen,paid_private_note,refunded_cents';   // refunded_cents (APPLY-0233): sales item 225
+const INV_COLS = 'id,site_id,deal_id,customer_client_id,customer_site_id,title,description,amount_cents,currency,purpose,status,stripe_url,stripe_payment_link_id,due_date,paid_at,processing_since,created_at,updated_at,number,paid_method,paid_note,payment_for,link_gen,first_sent_at,paid_private_note,refunded_cents';   // refunded_cents (APPLY-0233): sales item 225
 const unavailable = (cors: Record<string, string>) => json({ error: 'unavailable', message: 'Recording a payment needs a quick database update first. Nothing changed.' }, 503, cors);
 
 async function loadInvoice(siteId: string, id: string): Promise<{ ok: boolean; row: any | null }> {
@@ -60,6 +61,9 @@ async function clearReminders(site: SiteRow, id: string): Promise<void> {
 }
 /** The next pay link's number: whoever clears the stored link adds one (see lib/pay_link.ts). */
 const nextGen = (row: any) => (Math.max(0, Math.trunc(Number(row?.link_gen) || 0))) + 1;
+/** The stored link comes off when the amount changes or the invoice opens again. Sales item 376: only on one that went
+ *  out. One nobody has sent has no link to clear, and stays "Not sent yet" until Send makes its first. */
+const linkCleared = (row: any) => (invoiceWentOut(row) ? { stripe_url: null, stripe_payment_link_id: null, link_gen: nextGen(row) } : {});
 /** The card link stops taking money: true done, false it may still be live, null there was none. */
 async function linkOff(row: any): Promise<boolean | null> {
   return row?.stripe_payment_link_id ? await deactivatePaymentLink(String(row.stripe_payment_link_id)).catch(() => false) : null;
@@ -126,7 +130,7 @@ export async function handleInvoicePayment(req: Request, site: SiteRow, principa
     payment = rows(ins)[0] || null;
     if (!ins.ok || !payment) return missingInsertColumns(ins.json, ins.text, ['paid_method', 'paid_note', 'payment_for', 'paid_private_note']).length ? unavailable(cors) : json({ error: 'write_failed', message: 'That payment didn’t save. Nothing changed. Try again.' }, 502, cors);
     const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&amount_cents=eq.${Number(inv.amount_cents)}&deleted_at=is.null&select=${INV_COLS}`,
-      { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: p.left_cents, stripe_url: null, stripe_payment_link_id: null, link_gen: nextGen(inv), updated_at: nowIso() }) });
+      { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: p.left_cents, ...linkCleared(inv), updated_at: nowIso() }) });
     updated = up.ok ? (rows(up)[0] || null) : null;
     if (!updated) {
       // the invoice moved (paid, voided, another payment): take the payment back off
@@ -139,7 +143,8 @@ export async function handleInvoicePayment(req: Request, site: SiteRow, principa
   // …and what is left gets a link of its own now, not at the next Send: reminders and
   // the client's Pay button both need one (sales item 116)
   let payUrl: string | null = null;
-  if (p.part) { payUrl = await mintPayLink(updated); if (payUrl) updated = { ...updated, stripe_url: payUrl }; }
+  const wentOut = invoiceWentOut(inv);   // sales item 376: never for one that wasn't sent; its first link comes with Send
+  if (p.part && wentOut) { payUrl = await mintPayLink(updated); if (payUrl) updated = { ...updated, stripe_url: payUrl }; }
   if (!p.part) await clearReminders(site, id);
   // sales item 172: the client said they paid; this confirms it, so the claim and its Needs-you line go
   await (await import('./invoice_changes.ts')).clearSaidPaid(site, id).catch(() => {});
@@ -162,7 +167,7 @@ export async function handleInvoicePayment(req: Request, site: SiteRow, principa
     } catch { /* the payment stands; the checklist and the stage are best-effort */ }
   }
   const receipt = b.email_receipt === false ? false : await emailReceipt(site.id, payment || updated, inv, p.part ? p.left_cents : 0, payUrl).catch(() => false);
-  return json({ data: { invoice: updated, payment, part: p.part, left_cents: p.left_cents, link_deactivated: linkDeactivated, fresh_link: p.part ? !!payUrl : null, receipt_emailed: receipt, moved } }, 200, cors);
+  return json({ data: { invoice: updated, payment, part: p.part, left_cents: p.left_cents, link_deactivated: linkDeactivated, fresh_link: p.part && wentOut ? !!payUrl : null, ...(wentOut ? {} : { not_sent: true }), receipt_emailed: receipt, moved } }, 200, cors);
 }
 
 /** Undo a payment recorded by mistake. On the invoice: it is open again. On a part
@@ -189,7 +194,7 @@ export async function handleInvoicePaymentUndo(req: Request, site: SiteRow, prin
     const gone = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: nowIso() }) });
     if (!gone.ok || !rows(gone)[0]) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
     const back = await svc(`presence_invoices?id=eq.${parent.id}&site_id=eq.${site.id}&status=eq.${off ? parent.status : 'open'}&amount_cents=eq.${Number(parent.amount_cents)}&select=${INV_COLS}`,
-      { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: Number(parent.amount_cents) + Number(row.amount_cents), stripe_url: null, stripe_payment_link_id: null, link_gen: nextGen(parent), updated_at: nowIso() }) });
+      { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: Number(parent.amount_cents) + Number(row.amount_cents), ...linkCleared(parent), updated_at: nowIso() }) });
     if (!back.ok || !rows(back)[0]) {
       await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null }) }).catch(() => {});
       return json({ error: 'conflict', message: 'That invoice changed just now. Nothing was undone. Reload and take another look.' }, 409, cors);
@@ -199,20 +204,22 @@ export async function handleInvoicePaymentUndo(req: Request, site: SiteRow, prin
       return json({ data: { invoice: rows(back)[0], undone: true, part: true, invoice_void: true, payment_id: id } }, 200, cors);
     }
     const linkDeactivated = await linkOff(parent);   // its link was for the lower amount
-    const fresh = await mintPayLink(rows(back)[0]);    // …and the whole amount gets its own (sales item 116)
+    const out = invoiceWentOut(parent);
+    const fresh = out ? await mintPayLink(rows(back)[0]) : null;    // …and the whole amount gets its own (sales item 116), on one that was sent (376)
     if (parent.deal_id) await dealEvent(site.id, parent.deal_id, 'payment_undone', principal, { detail: { invoice_id: parent.id, payment_id: id, amount_cents: Number(row.amount_cents) || 0, method: row.paid_method, part: true } });
-    return json({ data: { invoice: { ...rows(back)[0], ...(fresh ? { stripe_url: fresh } : {}) }, undone: true, part: true, link_deactivated: linkDeactivated, fresh_link: !!fresh } }, 200, cors);
+    return json({ data: { invoice: { ...rows(back)[0], ...(fresh ? { stripe_url: fresh } : {}) }, undone: true, part: true, link_deactivated: linkDeactivated, ...(out ? { fresh_link: !!fresh } : { not_sent: true }) } }, 200, cors);
   }
   // the whole invoice: open again. Its card link was switched off when it was marked
   // paid, so it gets a fresh one here: the question said "its reminders can start
   // again", and without a link they never did (sales item 116).
   const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&paid_method=neq.&or=(refunded_cents.is.null,refunded_cents.eq.0)&deleted_at=is.null&select=${INV_COLS}`,
-    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'open', paid_at: null, paid_method: '', paid_note: '', paid_private_note: '', stripe_url: null, stripe_payment_link_id: null, link_gen: nextGen(row), updated_at: nowIso() }) });
+    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'open', paid_at: null, paid_method: '', paid_note: '', paid_private_note: '', ...linkCleared(row), updated_at: nowIso() }) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
-  const fresh = await mintPayLink(rows(up)[0]);
+  const out = invoiceWentOut(row);
+  const fresh = out ? await mintPayLink(rows(up)[0]) : null;   // sales item 376: one nobody sent goes back to Not sent yet
   if (row.deal_id) await dealEvent(site.id, row.deal_id, 'payment_undone', principal, { detail: { invoice_id: id, amount_cents: Number(row.amount_cents) || 0, method: row.paid_method, title: String(row.title || '') } });
   const back = row.purpose === 'deposit' && row.deal_id ? await undoDepositEffects(site, principal, row).catch(() => ({ unticked: false, moved_back: null })) : { unticked: false, moved_back: null };
-  return json({ data: { invoice: { ...rows(up)[0], ...(fresh ? { stripe_url: fresh } : {}) }, undone: true, part: false, fresh_link: !!fresh, ...back } }, 200, cors);
+  return json({ data: { invoice: { ...rows(up)[0], ...(fresh ? { stripe_url: fresh } : {}) }, undone: true, part: false, ...(out ? { fresh_link: !!fresh } : { not_sent: true }), ...back } }, 200, cors);
 }
 
 /** Recording a deposit ticks "Deposit paid" and wins a signed deal; Undo used to put

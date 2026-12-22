@@ -43,7 +43,8 @@ export function statementRows(x: StatementIn, p: { from: string; to: string }, t
   const byId = new Map(x.invoices.map((i) => [String(i.id), i]));
   const paidToward = (id: unknown) => x.invoices.filter((q) => String(q.payment_for) === String(id) && q.status === 'paid').reduce((n, q) => n + Math.round(Number(q.amount_cents) || 0), 0);
   for (const i of x.invoices) {
-    if (i.status === 'void' || i.status === 'canceled') {
+    const unsent = i.not_sent === true;
+    if (i.status === 'void' || i.status === 'canceled' || unsent) {   // unsent (sales items 219, 376): never sent, so only what was already paid toward it counts
       // Dec 13 2026 review, 04 #5: the app's advice for an invoice where only the late fee is left is to
       // void it, "what was paid toward it stays paid". The statement skipped the voided invoice but kept
       // its part payments, so $400 paid toward it read as a $400 credit off everything else they owed.
@@ -51,11 +52,10 @@ export function statementRows(x: StatementIn, p: { from: string; to: string }, t
       const kept = i.payment_for ? 0 : paidToward(i.id);
       if (kept > 0) {
         const on = String(i.first_sent_at || i.created_at || '');
-        ev.push({ at: on, day: localYmd(on, tz), what: `${i.purpose === 'deposit' ? 'Deposit request' : 'Invoice'}${i.title ? ': ' + String(i.title).slice(0, 60) : ''}, the part paid (the rest was withdrawn)`, ref: invoiceNo(i.number), owed: kept, paid: 0 });
+        ev.push({ at: on, day: localYmd(on, tz), what: `${i.purpose === 'deposit' ? 'Deposit request' : 'Invoice'}${i.title ? ': ' + String(i.title).slice(0, 60) : ''}, the part paid (${unsent ? 'the rest isn’t sent yet' : 'the rest was withdrawn'})`, ref: invoiceNo(i.number), owed: kept, paid: 0 });
       }
       continue;
     }
-    if (i.not_sent === true) continue;   // sales item 219: never sent, so nothing is owed on it yet
     const parent = i.payment_for ? byId.get(String(i.payment_for)) : null;
     const no = invoiceNo(parent ? parent.number : i.number);
     if (!i.payment_for) {

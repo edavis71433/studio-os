@@ -2055,7 +2055,7 @@ function renderBillingTab(host){
     else if(st==='processing'){state=`<span class="schip info">Processing</span>`;sub=(sub?sub+' · ':'')+'Payment on its way';due=v.due_date?esc(dueLabel(v.due_date)):'';}
     else{state=`<span class="schip ${MONEY_TONE[st]}">${MONEY_WORD[st]}</span>`;
       if(parts.length)sub=(sub?sub+' · ':'')+esc(fmtC(parts.reduce((a,b)=>a+(b.amount_cents||0),0)))+' paid so far';
-      if(!v.stripe_url)sub=(sub?sub+' · ':'')+(parts.length?'Send it for a link for what’s left':'Not sent yet');
+      if(!v.stripe_url)sub=(sub?sub+' · ':'')+(parts.length&&v.not_sent!==true?'Send it for a link for what’s left':'Not sent yet');
       if(v.late_fee_cents>0){sub=(sub?sub+' · ':'')+'incl. '+esc(fmtC(v.late_fee_cents))+' late fee';acts+=act(`data-waive-inv="${esc(v.id)}"`,'Waive the late fee','Take the '+fmtC(v.late_fee_cents)+' late fee off. They get the invoice again at the new amount.');}   // sales items 167, 224
       due=v.due_date?esc(dueLabel(v.due_date)):'On receipt'; dueCls=st==='overdue'?'due':'';
       // sales item 172: the client says they paid another way; Confirm records it, Not received puts the reminders back
@@ -2210,7 +2210,7 @@ function wireBilling(host,d){
     const off=!!v.payment_for&&/^(void|canceled)$/.test((((DEAL&&DEAL.invoices)||[]).find(x=>x.id===v.payment_for)||{}).status||'');   // sales item 372: the rest of its invoice was voided
     if(!(await ddsConfirm(off?`Take out this ${fmtC(v.amount_cents)} part payment? The rest of its invoice was voided, so nothing is due again. It comes off your paid totals. Use this only for a payment recorded by mistake.`:v.payment_for?`Undo this ${fmtC(v.amount_cents)} part payment? Its amount goes back on the invoice as due.`:`Undo this payment? ${no} goes back to unpaid (${fmtC(v.amount_cents)} due) and its reminders can start again. Use this only for a payment recorded by mistake.`,null,off?'Take it out':v.payment_for?'Undo part payment':'Undo payment',{danger:true})))return;
     b.disabled=true; const r=await apiAg('/sales/invoices/'+encodeURIComponent(id)+'/payment/undo','POST',{});
-    if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link, so its reminders carry on.';
+    if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link, so its reminders carry on.';
       toast(x.invoice_void?'Part payment taken out. Its invoice stays void, so nothing is due.':(v.payment_for?'Part payment undone. Its amount is due again.':`Payment undone. ${no} is open again.`)+link+(x.moved_back?' The deal is back where it was.':''));reloadDeal();}
     else{toast((r.body&&r.body.message)||'Couldn’t undo it.','err');b.disabled=false;}}));
   const ea=host.querySelector('[data-edit-address]'); if(ea)ea.addEventListener('click',()=>{WANT_EDIT='ec-address';showTab('details');});   // item 81
