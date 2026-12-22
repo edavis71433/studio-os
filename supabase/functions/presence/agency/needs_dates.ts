@@ -32,6 +32,12 @@ export function endOn(at: unknown, nowIso: string, zone?: string | null): { on: 
   const on = todayIn(String(at ?? ''), zone), days = daysBetween(todayIn(nowIso, zone), on);
   return days === null ? null : { on, days };
 }
+/** The same count for a reminder, a card or a line on Health: below zero once its moment has passed, that same day too, for
+ *  it no longer works. Null when there's no date. Pure. */
+export function daysLeft(at: unknown, nowIso: string, zone?: string | null): number | null {
+  const e = endOn(at, nowIso, zone);
+  return !e ? null : Date.parse(String(at)) < Date.parse(nowIso) ? Math.min(e.days, -1) : e.days;
+}
 /** "Nov 3". Builder item 650: a moment, not a plain calendar date, is dated on the studio's clock,
  *  Pacific unless a zone is given, as Domains dates it: example.com's renewal at 4 AM UTC on Aug 13
  *  read "Aug 13" here and "Aug 12" there. A date with no time, like an invoice's due date, stays. */

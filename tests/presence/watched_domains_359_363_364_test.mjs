@@ -204,11 +204,18 @@ const site = (id) => db.tables.presence_sites.find((s) => s.id === id);
   const area = HC.summarizeHealthCenter({ nowIso: NOW, cronLastRunAt: NOW, secretsMissingRequired: [], domainsWatched: 0, domainsExpiringSoon: 0, ownDomain: line, billing: { active: 0, paused: 0, lapsed: 0 }, aiConfigured: true, aiOpsThisMonth: 0, emailConfigured: true, sitesLive: 0, notices: 0, failedPublishes: 0 }).areas.find((a) => a.key === 'domains');
   ok('363: Health’s Domains area says it, never "No custom domains to watch"', area && area.state === 'attention' && area.detail.startsWith('samplestudio.test, the studio’s own') && area.detail.includes('No client domain to watch yet.'), JSON.stringify(area));
   const far = OD.ownDomainLine({ ...saved, expires_at: '2027-03-03T00:00:00Z' }, NOW);
-  ok('363: further off: when it renews, all well', !far.soon && far.words === 'samplestudio.test, the studio’s own, renews Mar 3, 2027 at Sample Registrar.');
+  ok('363: further off: when it renews, all well', !far.soon && far.words === 'samplestudio.test, the studio’s own, renews Mar 2, 2027 at Sample Registrar.');
   // builder item 657 (Dec 12 live check): Health's line read "NameCheap, Inc..", with two stops
   const inc = OD.ownDomainLine({ ...saved, expires_at: '2027-03-03T00:00:00Z', registrar: 'NameCheap, Inc.' }, NOW);
   const incSoon = OD.ownDomainLine({ ...saved, registrar: 'NameCheap, Inc.' }, NOW);
-  ok('657: a registrar whose name ends in a stop gets no second one', inc.words === 'samplestudio.test, the studio’s own, renews Mar 3, 2027 at NameCheap, Inc.' && incSoon.words.endsWith('at NameCheap, Inc.') && !incSoon.words.includes('..'), inc.words + ' | ' + incSoon.words);
+  ok('657: a registrar whose name ends in a stop gets no second one', inc.words === 'samplestudio.test, the studio’s own, renews Mar 2, 2027 at NameCheap, Inc.' && incSoon.words.endsWith('at NameCheap, Inc.') && !incSoon.words.includes('..'), inc.words + ' | ' + incSoon.words);
+  // builder item 860: the reminder counts as Domains does: at 4:30 PM on Dec 18 one that ends at 4 PM on the 20th has two days
+  db.reset({ presence_ops_state: [{ id: 1 }] }); sent.length = 0;
+  rdap.events[0].eventDate = '2026-12-21T00:00:00Z';
+  moveClock('2026-12-19T00:30:00.000Z');
+  await quiet(() => OD.runOwnDomainWatch('2026-12-19T00:30:00.000Z'));
+  ok('860: the studio’s own domain: two days before, the reminder says 2 days, not tomorrow', sent.length === 1 && sent[0].subject === 'samplestudio.test expires in 2 days', JSON.stringify(sent.map((s) => s.subject)));
+  moveClock(NOW);
   rdap = null;
 }
 

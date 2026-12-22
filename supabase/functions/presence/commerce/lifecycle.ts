@@ -46,7 +46,7 @@ import { sendEmail } from './account.ts';
 import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
 import { studioZone, studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
-import { endOn } from '../agency/needs_dates.ts';   // builder item 860: the one count of days left
+import { daysLeft } from '../agency/needs_dates.ts';   // builder item 860: the one count of days left
 import { dayIn } from '../lib/day_in.ts';   // builder item 735
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
@@ -622,7 +622,7 @@ async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: strin
   // builder item 860: days left as Domains counts them, on the studio's own calendar. Whole 24 hours were counted, so at 4:30 PM
   // on Dec 19 a domain that ends on Dec 21 "expires tomorrow". Once its moment has passed it has expired, that same day too
   const studioSite = await studioSiteFor(site.id);
-  const days = near < 0 ? near : endOn(info.expires_at, nowIso, studioSite ? await studioZone(studioSite).catch(() => '') : '')?.days ?? near;
+  const days = daysLeft(info.expires_at, nowIso, studioSite ? await studioZone(studioSite).catch(() => '') : '') ?? near;
   const rung = expiryRung(days);
   if (!rung) return false;
   const words = forwardsTo ? forwardExpiryWords(site.custom_domain, forwardsTo, days, info.registrar) : expiryWords(site.custom_domain, days, info.registrar);

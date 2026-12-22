@@ -95,5 +95,26 @@ const LA = 'America/Los_Angeles', NY = 'America/New_York';
   const cut = await quietly(LATE, async () => { db.reset(world('Europe/London')); const f = globalThis.fetch; globalThis.fetch = (u, i) => (/presence_locations|presence_agencies/.test(String(u)) ? Promise.resolve(new Response('{}', { status: 500 })) : f(u, i)); try { return (await (await H.handleHealthSites({}, LATE)).json()).data; } finally { globalThis.fetch = f; } });
   eq('…and when the clocks can’t be read, every row is still there, in Pacific time', [cut.rows.length, words(cut, 1)], [london.rows.length, 'noon.example: Expires in 14 days']);
 }
+// ═══ the two counts that were left: the studio's own domain on Health, and the card on a website owner's Home ═══
+{
+  const HALF_FOUR = '2026-12-20T00:30:00.000Z', IN_TWO = '2026-12-21T18:00:00+00:00', HOUR_AGO = '2026-12-21T16:00:00+00:00';   // 4:30 PM on Dec 19 · 10 AM on Dec 21 · 8 AM on Dec 21
+  const OD = await import('../../supabase/functions/presence/ops/own_domain.ts'), C = await import('../../supabase/functions/presence/routes/coach.ts');
+  const own = (at, now) => OD.ownDomainLine({ domain: 'bright.example', checked_at: now, lookup: 'ok', expires_at: at, registrar: '', mail: null, told: {} }, now);
+  eq('the studio’s own domain: at 4:30 PM on Dec 19 one that ends on Dec 21 has 2 days, not one', own(IN_TWO, HALF_FOUR).words, 'bright.example, the studio’s own, expires in 2 days.');
+  eq('…on its last day it expires today, and once its moment has passed it has expired, that same day', [own(TONIGHT, NINE).words, own(HOUR_AGO, NINE).words], ['bright.example, the studio’s own, expires today.', 'bright.example, the studio’s own, has expired.']);
+  eq('…and further off it renews on the day Domains would say, not on London’s', own('2027-02-05T04:00:00+00:00', NINE), { words: 'bright.example, the studio’s own, renews Feb 4, 2027.', soon: false });
+  const card = (at, now, zone = LA) => quietly(now, async () => {
+    db.reset(world(LA)); db.tables.presence_sites.find((s) => s.id === id(1)).domain_expires_at = at;
+    db.tables.presence_locations.push({ id: id(81), site_id: id(1), timezone: zone, created_at: OLD });
+    const site = { ...db.tables.presence_sites.find((s) => s.id === id(1)) };
+    return ((await (await C.handleCoachHealth(site, {})).json()).data.suggestions.find((s) => /web address/.test(s.text)) || {}).text || null;
+  });
+  eq('the card on a website owner’s Home counts the same: 2 days at 4:30 PM, and 1 the day before', [await card(IN_TWO, HALF_FOUR), await card(IN_TWO, '2026-12-20T17:00:00.000Z')], ['Your web address renews in 2 days — auto-renew is the calm option.', 'Your web address renews in 1 day — auto-renew is the calm option.']);
+  eq('…on the last day it hasn’t lapsed yet, and says so', await card(TONIGHT, NINE), 'Your web address runs out today. If it doesn’t renew by itself, renew it at your registrar.');
+  eq('…once its moment has passed, it has', await card(HOUR_AGO, NINE), 'Your web address has lapsed — renew it at your registrar.');
+  const SIX = '2026-12-20T14:00:00.000Z';   // 6 AM on Dec 20 in Burbank, 11 PM in Tokyo, where HOUR_AGO is 1 AM on the 22nd
+  eq('…on the website’s own clock: 2 days in Tokyo, 1 in Burbank, for the same moment', [await card(HOUR_AGO, SIX, 'Asia/Tokyo'), await card(HOUR_AGO, SIX)], ['Your web address renews in 2 days — auto-renew is the calm option.', 'Your web address renews in 1 day — auto-renew is the calm option.']);
+  eq('…and one that ends in 31 days, or has no date on file, isn’t mentioned', [await card('2027-01-21T20:00:00+00:00', LATE), await card(null, LATE)], [null, null]);
+}
 console.log(`\n════ THE DAY A DOMAIN ENDS (builder item 860): ${pass}/${pass + fail} PASSED ════`);
 if (fail) Deno.exit(1);
