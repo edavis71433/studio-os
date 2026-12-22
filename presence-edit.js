@@ -120,6 +120,7 @@ function dcHostView(view) {
   openSettingsPanel("core", eeTabWord(view));
   node.classList.add("dc-hosted"); scroll.prepend(node); scroll.scrollTop = 0;
   if (view === "updates" && typeof renderPosts === "function") renderPosts();
+  if (view === "offerings") readSvcBook();   // builder item 908: this card never asked which services can be booked
   return true;
 }
 function dcUnhostView() {

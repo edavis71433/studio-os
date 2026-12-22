@@ -838,7 +838,7 @@ function go(view, early) {
   if (view === "history") { loadHistory(); hbLoadBoardExtras("history"); }
   if (view === "media") { loadMedia(); if (!TAB_ASKED.knowledge) { TAB_ASKED.knowledge = true; renderKnowledgeDocs(); } }
   if (view === "bookings") loadBookings();
-  if (view === "offerings") readSvcBook();   // builder item 740: which services can be booked online
+  if (view === "offerings") { if (S.site && !svcOpen()) renderOfferings(); readSvcBook(); }   // builder item 740: which services can be booked online
   if (view === "reviews") loadReviews();
   if (view === "search") { loadSearch(); hbLoadBoardExtras("search"); mountSearchCard(); }
   if (view === "styles") paintStylesView();
@@ -2105,7 +2105,7 @@ function listIsFull(key, n, many) {
 function renderOfferings() {
   const wrap = $("offeringsWrap"); wrap.innerHTML = "";
   // builder item 740 (review of PR 720, M1): what a draft change does to the live booking form, said once
-  if (SVC_BOOK instanceof Map && [...SVC_BOOK.values()].some((t) => t && t.active !== false)) wrap.appendChild(el("p", "hint svc-book-note", "Names, prices and order reach the booking form when you publish."));
+  svcBookNote(wrap);
   const cats = categoriesInOrder();
   const wash = changedIds();
   const room = limitLine("offerings", shownCount(S.offerings), VOCAB.many);   // builder item 527
@@ -2156,13 +2156,38 @@ let SVC_BOOK;
 const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim());
 const svcBookTag = () => Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" });
+let SVC_TICKS = 0;
 async function readSvcBook() {
+  const ticks = SVC_TICKS;
+  let book = null;
   try {
     const r = await api("GET", "/bookings/types");
     const types = (r && r.data && Array.isArray(r.data.types)) ? r.data.types : null;
-    SVC_BOOK = types && types.some((t) => "offering_id" in t) ? new Map(types.filter((t) => t.offering_id).map((t) => [t.offering_id, t])) : (types && !types.length ? new Map() : null);
-  } catch (_) { SVC_BOOK = null; }
-  if ($("view-offerings") && $("view-offerings").classList.contains("on")) renderOfferings();
+    book = types && types.some((t) => "offering_id" in t) ? new Map(types.filter((t) => t.offering_id).map((t) => [t.offering_id, t])) : (types && !types.length ? new Map() : null);
+  } catch (_) { /* bookings can't say */ }
+  if (ticks !== SVC_TICKS) return;   // asked before a tick made meanwhile, so it is the older of the two
+  SVC_BOOK = book; svcBookShow();
+}
+const svcBooked = (id) => { const t = SVC_BOOK instanceof Map ? SVC_BOOK.get(id) : null; return !!t && t.active !== false; };
+function svcBookNote(wrap) {
+  const any = SVC_BOOK instanceof Map && [...SVC_BOOK.keys()].some(svcBooked), was = wrap.querySelector(".svc-book-note");
+  if (any && !was) wrap.prepend(el("p", "hint svc-book-note", "Names, prices and order reach the booking form when you publish."));
+  else if (!any && was) was.remove();
+}
+function svcBookMark(id) {
+  const nm = document.querySelector(`[data-offering="${CSS.escape(id)}"] .dish .dn`), tag = nm && nm.querySelector(".svc-booktag"), want = svcBooked(id);
+  if (want && nm && !tag) nm.appendChild(svcBookTag()); else if (!want && tag) tag.remove();
+}
+// Builder item 908: what bookings say goes into the list as it stands. The whole list used to be drawn again when the
+// answer came, which closed a service opened before it and lost what was typed there. With one open the line over the
+// list waits for the next drawing, so nothing is pushed down while someone types.
+const svcOpen = () => document.querySelector("#offeringsWrap .editor,#newSectionWrap .editor");
+function svcBookShow() {
+  if (!svcOpen()) svcBookNote($("offeringsWrap"));
+  S.offerings.forEach((o) => {
+    svcBookMark(o.id);
+    const ed = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .editor`); if (ed) svcBookInto(ed, o);
+  });
 }
 async function svcBook(o, want, ed) {
   const min = +((ed && ed.querySelector("[data-book-min]")) || {}).value || 60;
@@ -2170,13 +2195,13 @@ async function svcBook(o, want, ed) {
   const p = parseFloat(String(pv).replace(/^\$/, ""));
   const body = { bookable: want, duration_min: min, ...(want && !svcPlainPrice(o.price_text) && isFinite(p) && p >= 0 ? { price_cents: Math.round(p * 100) } : {}) };
   try {
+    SVC_TICKS++;
     const r = await api("PUT", "/offerings/" + o.id + "/booking", body);
     const t = r && r.data && r.data.type;
     if (SVC_BOOK instanceof Map) { if (t) SVC_BOOK.set(o.id, t); else SVC_BOOK.delete(o.id); }
     if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
     else toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.`);
-    const nmEl = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish .dn`), tag = nmEl && nmEl.querySelector(".svc-booktag");
-    if (want && nmEl && !tag) nmEl.appendChild(svcBookTag()); else if (!want && tag) tag.remove();
+    svcBookMark(o.id);
     return true;
   } catch (err) { toast(nice(err), true); return false; }
 }
@@ -2232,8 +2257,7 @@ function dishLine(o, wash) {
   const nm = el("span", "dn", o.name);
   if (o.is_visible === false) nm.appendChild(Object.assign(el("span", "smalltag", VOCAB.offTag), { style: "margin-left:10px;text-decoration:none;display:inline-block" }));
   // builder item 740: a service that can be booked online says so. Only then: a hidden mark would sit in the name's own text
-  const bt = SVC_BOOK instanceof Map ? SVC_BOOK.get(o.id) : null;
-  if (bt && bt.active !== false) nm.appendChild(svcBookTag());
+  if (svcBooked(o.id)) nm.appendChild(svcBookTag());
   left.appendChild(nm);
   if (o.description) left.appendChild(el("div", "dd", o.description));
   row.append(left, el("span", "lead"), el("span", "dp", o.price_text || "—"));
@@ -2268,19 +2292,14 @@ function dishEditor(o) {
       <div class="field"><label>Section</label><input type="text" data-k="category" aria-label="Section" value="${esc(o.category)}" maxlength="60"></div>
       <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none">${o.media_id ? "Change photograph" : "Choose one"}</button></div>
     </div>${!o.media_id && (S.offerings || []).some((x) => x.id !== o.id && x.media_id && x.is_visible !== false) ? `
-    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}${SVC_BOOK instanceof Map ? svcBookHtml(o) : ""}
+    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}
     <div class="eacts">
       <button class="pillbtn" data-act="save">Done</button>
       <button class="textact" data-act="vis" style="background:none">${o.is_visible === false ? VOCAB.putBack : VOCAB.takeOff}</button>
       <span class="spacer"></span>
       <button class="danger" data-act="del" data-needs="delete">Remove for good</button>
     </div>`;
-  const bk = ed.querySelector("[data-book]");
-  if (bk) {
-    const more = ed.querySelector(".svc-book-more");
-    bk.addEventListener("change", async () => { bk.disabled = true; const done = await svcBook(o, bk.checked, ed); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked; bk.disabled = false; });
-    ed.querySelectorAll("[data-book-min],[data-book-price]").forEach((n) => n.addEventListener("change", () => { if (bk.checked) svcBook(o, true, ed); }));
-  }
+  svcBookInto(ed, o);
   ed.querySelector('[data-act="photo"]').addEventListener("click", () => openPicker(async (mediaId) => {
     try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -2298,11 +2317,24 @@ function dishEditor(o) {
   });
   return ed;
 }
+// Its booking part: greyed until bookings answer, so nothing moves under a finger when they do, and put right by a later
+// answer unless it is in use.
+function svcBookInto(ed, o) {
+  const was = ed.querySelector(".svc-book");
+  if (was && !was.matches(".wait") && (was.contains(document.activeElement) || was.querySelector("[data-book]").disabled)) return;
+  if (was) was.remove();
+  if (SVC_BOOK === null) return;
+  ed.querySelector(".eacts").insertAdjacentHTML("beforebegin", svcBookHtml(o));
+  const bk = ed.querySelector("[data-book]"), more = ed.querySelector(".svc-book-more");
+  bk.indeterminate = SVC_BOOK === undefined;
+  bk.addEventListener("change", async () => { bk.disabled = true; const done = await svcBook(o, bk.checked, ed); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked; bk.disabled = false; });
+  ed.querySelectorAll("[data-book-min],[data-book-price]").forEach((n) => n.addEventListener("change", () => { if (bk.checked) svcBook(o, true, ed); }));
+}
 function svcBookHtml(o) {
-  const t = SVC_BOOK.get(o.id), on = !!(t && t.active !== false), min = (t && t.duration_min) || 60;
+  const t = SVC_BOOK && SVC_BOOK.get(o.id), on = svcBooked(o.id), min = (t && t.duration_min) || 60;
   const opts = (SVC_MINUTES.includes(min) ? SVC_MINUTES : [...SVC_MINUTES, min].sort((a, b) => a - b)).map((m) => `<option value="${m}"${m === min ? " selected" : ""}>${m} minutes</option>`).join("");
   return `
-    <div class="field svc-book"><label class="chk"><input type="checkbox" data-book${on ? " checked" : ""}> Can be booked online</label>
+    <div class="field svc-book${SVC_BOOK ? "" : " wait"}"><label class="chk"><input type="checkbox" data-book${on ? " checked" : ""}${SVC_BOOK ? "" : " disabled"}> Can be booked online</label>
       <div class="svc-book-more erow"${on ? "" : " hidden"}>
         <div class="field" style="max-width:170px"><label>How long it takes</label><select data-book-min aria-label="How long ${esc(o.name)} takes">${opts}</select></div>
         ${svcPlainPrice(o.price_text) ? "" : `<div class="field" style="max-width:170px"><label>Price to book online</label><input type="text" inputmode="decimal" data-book-price aria-label="Price to book ${esc(o.name)} online" value="${t && t.price_cents != null ? esc(String(t.price_cents / 100)) : ""}" placeholder="95"></div>`}
