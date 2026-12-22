@@ -80,7 +80,8 @@ test.describe('sales 324: a customer whose website can’t be opened opens on th
     await page.goto('/customers.html');
     const open = page.locator(`[data-rec="${CUSTOMER}"]`).locator('visible=true').first();
     await expect(open).toBeVisible();
-    if ((page.viewportSize()?.width || 0) >= 761) await expect(page.getByText('Website: In the Trash').locator('visible=true')).toHaveCount(1);   // a phone's row leaves the website's word out
+    // the page leaves the website's word out up to 900 px (customers.html), an iPad included: at 761 this turned the nightly run red
+    if ((page.viewportSize()?.width || 0) > 900) await expect(page.getByText('Website: In the Trash').locator('visible=true')).toHaveCount(1);
     await expect(page.locator(`[data-web="${CUSTOMER}"]`)).toHaveCount(0);   // no "Their website" on theirs
     await expect(page.locator('[data-web="c-quill"]').first()).toBeAttached();
     await open.click();
