@@ -55,13 +55,8 @@ import { normalizePortal, pickStudioChange, applyStudioChange, pickClientChange,
 import { sendInviteLink } from '../lib/workspace.ts';
 import { emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
-import { runEvidence } from '../evidence/engine.ts';
-import { runJudgment } from '../judgment/engine.ts';
-import { runRecommendation } from '../recommendation/engine.ts';
-import { runMoments } from '../moments/engine.ts';
-import { runGrowthCoach } from '../coach/engine.ts';
-import { runReview } from '../reviewer/engine.ts';
-import { runBrandReview } from '../guardian/engine.ts';
+import { partLost } from '../lib/part_lost.ts';
+import '../industry/compose.ts';   // fills industry/registry.ts's list as it loads: the engines brought it in until they loaded late (builder item 761)
 import { computeReadiness } from '../routes/monitor.ts';
 import { handlePublish } from '../routes/publish.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -1734,6 +1729,12 @@ const WEBSITE_ROW_KINDS: ReadonlySet<string> = new Set(['publish', 'broken']);  
  *  publish runs the frozen pipeline whose history restores in one step. */
 async function runBulk(action: string, ids: string[], principal: Principal): Promise<Array<{ site_id: string; ok: boolean; note: string }>> {
   const sites = await loadSites(ids);
+  // Builder item 761: an engine loads when its action is asked for, since no page of the studio's needs one. One that can't
+  // load costs this action alone: each site says so in plain words, and it is written once, where a crash is.
+  let lost: Promise<null> | null = null;
+  const engine = async <M>(load: Promise<M>): Promise<M> => {
+    try { return await load; } catch (e) { await (lost ??= partLost(`Bulk action ${action}`)(e)); throw new Error('This didn’t load just now, so nothing was done for this website. Please try again in a few minutes.'); }
+  };
   // the client names the scope carries (one batched read; the publish path
   // only needs site_id to attribute, the name is for the record)
   const names = new Map<string, string>();
@@ -1746,13 +1747,13 @@ async function runBulk(action: string, ids: string[], principal: Principal): Pro
   const results: Array<{ site_id: string; ok: boolean; note: string }> = [];
   for (const site of sites) {
     try {
-      if (action === 'observe') { const r = await runEvidence(site, 'operator'); results.push({ site_id: site.id, ok: r.ok, note: `${r.item_count} observations` }); }
-      else if (action === 'judge') { const r = await runJudgment(site); results.push({ site_id: site.id, ok: r.ok, note: 'judged' }); }
-      else if (action === 'recommend') { const r = await runRecommendation(site); results.push({ site_id: site.id, ok: r.ok, note: 'recommendations refreshed' }); }
-      else if (action === 'moments') { const r = await runMoments(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.active ?? 0} active moments` }); }
-      else if (action === 'coach') { const r = await runGrowthCoach(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.opportunities} opportunities` }); }
-      else if (action === 'review') { const r = await runReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings ?? 0} findings` }); }
-      else if (action === 'brand_review') { const r = await runBrandReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings} findings` }); }
+      if (action === 'observe') { const r = await (await engine(import('../evidence/engine.ts'))).runEvidence(site, 'operator'); results.push({ site_id: site.id, ok: r.ok, note: `${r.item_count} observations` }); }
+      else if (action === 'judge') { const r = await (await engine(import('../judgment/engine.ts'))).runJudgment(site); results.push({ site_id: site.id, ok: r.ok, note: 'judged' }); }
+      else if (action === 'recommend') { const r = await (await engine(import('../recommendation/engine.ts'))).runRecommendation(site); results.push({ site_id: site.id, ok: r.ok, note: 'recommendations refreshed' }); }
+      else if (action === 'moments') { const r = await (await engine(import('../moments/engine.ts'))).runMoments(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.active ?? 0} active moments` }); }
+      else if (action === 'coach') { const r = await (await engine(import('../coach/engine.ts'))).runGrowthCoach(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.opportunities} opportunities` }); }
+      else if (action === 'review') { const r = await (await engine(import('../reviewer/engine.ts'))).runReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings ?? 0} findings` }); }
+      else if (action === 'brand_review') { const r = await (await engine(import('../guardian/engine.ts'))).runBrandReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings} findings` }); }
       else if (action === 'readiness') { const r = await computeReadiness(site); results.push({ site_id: site.id, ok: !!r, note: r ? 'readiness refreshed' : 'no verified connection' }); }
       else if (action === 'publish') {
         if (site.edition === 'monitor') { results.push({ site_id: site.id, ok: false, note: 'monitor sites never publish' }); continue; }

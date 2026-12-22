@@ -16,7 +16,7 @@ import { svc, svcPaged } from '../lib/db.ts';
 import { insert } from '../../_shared/tools/db.ts';
 import { logUsage, spendCapReached } from '../../_shared/tools/guard.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
-import { runAiVisibility, type AiScanDeps } from '../../_shared/tools/ai_visibility/scan.ts';
+import type { AiScanDeps } from '../../_shared/tools/ai_visibility/scan.ts';
 import { ENGINES, enabledEngines } from '../../_shared/tools/ai_visibility/engines.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeReportSetting, type ReportSetting } from './monthly_report.ts';
@@ -85,6 +85,7 @@ export async function runAiChecks(limit = 1, nowIso = new Date().toISOString()):
     const site = rows(await svc(`presence_sites?id=eq.${r.site_id}&select=*&limit=1`).catch(() => null))[0] as SiteRow | undefined;
     if (!site) { skipped++; continue; }
     const inputs = await aiInputsFor(site);
+    const { runAiVisibility } = await import('../../_shared/tools/ai_visibility/scan.ts');   // builder item 761: before the month is claimed, so a scan that can't load leaves it to a later run
     let before: string | null = null;
     const claimed = await SAVE(site.id, (s) => {
       if (!aiDueNow(s, nowIso)) throw new NotDue();

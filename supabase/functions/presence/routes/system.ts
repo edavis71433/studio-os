@@ -10,6 +10,7 @@ import { json } from '../../_shared/http.ts';
 import { svc, svcAll, svcCount, tickMemoBegin, tickMemoEnd } from '../lib/db.ts';
 import { BUILD } from '../lib/build_stamp.ts';   // builder item 564: the version running now
 import { lazyRoutes } from '../lib/lazy.ts';
+import { partLost as noteLost } from '../lib/part_lost.ts';
 // Builder item 761: a chore's file loads when the chore's turn comes, so the 5-minute alarm check and /status, in this
 // same file, never load one, and a chore whose file can't load is that chore's own failure (runChore, item 727). Bring
 // a new chore in with lazyRoutes or import() inside its step. The alarm check has to be the last thing to break, so the
@@ -472,14 +473,8 @@ export async function handleStatus(_req: Request, cors: Record<string, string>, 
   return json({ data: body }, alarm && body.ok !== true ? 503 : 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
-/** Builder item 761: a file Health asks for that can't load, or throws, costs only what its own cards say. It is written
- *  where a crash is, so the alarm rings for it as it did when such a file stopped the whole server. */
-const partLost = (file: string) => async (e: unknown): Promise<null> => {
-  const detail = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
-  console.error(`[system] Health part ${file}: ${detail}`);
-  await svc('ops_errors', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ kind: `presence:Health part ${file}`, detail, version: BUILD }) }).catch(() => null);
-  return null;
-};
+/** Builder item 761: a file Health asks for that can't load, or throws, costs only what its own cards say, and is written where a crash is. */
+const partLost = (file: string) => noteLost(`Health part ${file}`);
 
 // ── PT-8: the Admin Health Center — ONE unified operational read (no new monitoring).
 // Aggregates signals the platform already produces into one status per area.
