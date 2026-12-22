@@ -1012,6 +1012,7 @@ html.dc-edit:not(.plan-watch) .dc-close{height:36px;padding:0 14px;font-size:13p
 .ins-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--ink-3)}
 #settingsPanel[data-mode="section"] #blocksCard input:not([type=checkbox]):not([type=color]):not([type=date]):not([type=number]):not([type=range]),#settingsPanel[data-mode="section"] #blocksCard textarea,#settingsPanel[data-mode="section"] #blocksCard select{background:var(--dc-raised,var(--paper)) !important;border:1px solid var(--hair) !important;border-radius:12px !important;padding:11px 12px !important;font-size:14px !important;line-height:1.5 !important;color:var(--ink) !important;margin-bottom:10px !important}
 #settingsPanel[data-mode="section"] #blocksCard .ins-field input{margin-bottom:0 !important}
+#settingsPanel[data-mode="section"] #blocksCard select{padding-block:0 !important}   /* builder item 290: a chooser is as tall as the boxes beside it, and its words were cut off at the bottom */
 #settingsPanel[data-mode="section"] #blocksCard input:focus-visible,#settingsPanel[data-mode="section"] #blocksCard textarea:focus-visible,#settingsPanel[data-mode="section"] #blocksCard select:focus-visible{outline:2px solid var(--plum);outline-offset:0}
 #settingsPanel[data-mode="section"] #blocksCard .hint{font-size:12px;color:var(--ink-3)}
 /* builder item 315: the list sections' item cards */
@@ -2960,6 +2961,11 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 /* Builder item 554: the editor's new section options and the own fonts box, styled here, never inline
    (tests/presence/colour_literals_test.mjs counts the inline ones) */
 .f554-in{display:block;width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin:6px 0;box-sizing:border-box;background:var(--card,#fff);color:inherit}
+/* builder item 290: the line under a link box: what the link does, or why it can't go there */
+.paste-say{margin:0}.paste-say:empty{display:none}
+#settingsPanel #blocksCard .paste-say.no{color:var(--dds-bad,#b3261e)}
+.ins-field>.f554-in{margin:0}
+.stk-photo>span:empty{display:none}.vid-cover>.ins-lbl{color:var(--ink-3)}
 .f554-in.f554-sm{padding:5px 6px;font-size:12px;margin:4px 0 0}
 .f554-btn{font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;color:inherit;cursor:pointer}
 .f554-row{display:flex;align-items:center;gap:8px;margin-top:6px}

@@ -11641,13 +11641,13 @@ const BLOCK_DEFS = [
   // FD-T17 media blocks — pick from your photo library (one media pipeline).
   { type: "gallery", name: "Photo gallery", mediaKind: "gallery", hint: "A grid of photos from your library." },
   { type: "before_after", name: "Before & after", mediaKind: "ba", hint: "Pairs of photos that show your work." },
-  { type: "video", name: "Video", mediaKind: "video", hint: "A poster image that links out to your video — nothing external loads on your site." },
+  { type: "video", name: "Video", mediaKind: "video", hint: "A YouTube or Vimeo video plays right on your page when a visitor presses it. Nothing from either loads before that. With no cover of your own, the video’s own picture is used." },
   { type: "partners", name: "Trusted by (logo strip)", mediaKind: "gallery", hint: "Logos of brands you work with — instant credibility. Pick them from your files." },
   { type: "reviews", name: "Review rating badge", reviewsSimple: true, hint: "" },
   { type: "reviews_wall", name: "Reviews wall", reviewsWallSimple: true, hint: "Show the real reviews customers leave on your site, with their stars. Collect and approve them in the Reviews tab." },
   { type: "appointment", name: "Booking button", apptSimple: true, hint: "" },
-  // builder item 554: an outside tool the studio names for this site, loaded on the page only once a visitor presses
-  { type: "tool", name: "Outside tool", toolSimple: true, hint: "A booking, table, class or donation tool from another company, shown on your page once a visitor presses its button. Your studio names the tools this site may show." },
+  // builder items 554, 290: an outside tool, loaded on the page only once a visitor presses
+  { type: "tool", name: "Outside tool", toolSimple: true, hint: "A booking, table, class or donation tool from another company, shown on your page once a visitor presses its button. Paste your Calendly, OpenTable or Google Maps link; your studio can add any other." },
   { type: "booking", name: "Online booking", bookingSimple: true, hint: "Take real appointments right on your site. Set up your services + hours in the Bookings tab; this section shows the booking widget." },
   // Growth blocks (r2) — every one links OUT; nothing external ever loads on the site.
   { type: "newsletter", name: "Newsletter sign-up", newsletterSimple: true, hint: "" },

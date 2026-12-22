@@ -1382,11 +1382,11 @@ const SECTION_GROUPS = [
 // display-only; the stored block.type never changes.
 const SECTION_ALIAS = {
   stack: "build your own: heading, text, photo, button",
-  gallery: "carousel / grid", before_after: "before/after slider", video: "embed",
+  gallery: "carousel / grid", before_after: "before/after slider", video: "YouTube / Vimeo",
   team: "staff / about us", partners: "logo cloud / clients",
   features: "highlights / icon grid", stats: "counters / metrics", reviews: "star rating",
   certifications: "badges / accreditations", pricing: "plans / tiers", process: "steps / timeline",
-  cta: "banner", appointment: "book / schedule (link out)", tool: "booking widget / donate box / embed", booking: "appointments / scheduler", newsletter: "email sign-up", map: "location map",
+  cta: "banner", appointment: "book / schedule (link out)", tool: "Calendly / OpenTable / donate box", booking: "appointments / scheduler", newsletter: "email sign-up", map: "location map",
   service_areas: "service area", events: "calendar", social: "social icons",
   richtext: "text / paragraph", image: "photo", image_text: "image + words",
   accordion: "expandable / toggle", tabs: "tabbed sections", carousel: "slideshow", progress: "skill bars / meters", buttons: "button / link", divider: "spacer / line",
@@ -1398,7 +1398,7 @@ const SECTION_ALIAS = {
 const SECTION_FINDS = {
   accordion: "faq faqs questions answers", tabs: "faq questions", toc: "jump links",
   reviews_wall: "testimonial testimonials reviews what customers say", reviews: "testimonial testimonials stars",
-  partners: "clients brands", cta: "contact call hero", tool: "embed widget iframe vagaro square booksy glossgenius resy tock mindbody timetable donate donation listings", spotlight: "hero welcome", title: "headline",
+  partners: "clients brands", video: "embed film", cta: "contact call hero", tool: "embed widget iframe calendly opentable google maps vagaro square booksy glossgenius resy tock mindbody timetable donate donation listings", spotlight: "hero welcome", title: "headline",
   image_text: "about story", image: "picture", gallery: "pictures portfolio",
   newsletter: "form subscribe mailing list", booking: "form reservations reserve contact", appointment: "contact reservations reserve",
   map: "contact address directions location find us", social: "contact instagram facebook follow",
@@ -3443,17 +3443,14 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       sub.appendChild(el("div", "hint", "Your profile’s link adds a Follow button under the photos, such as “Follow us on Instagram”. The photos are the ones you pick here: never a live feed."));
     }
   } else if (def.mediaKind === "video") {
-    const url = el("input"); url.type = "text"; url.placeholder = "Video link (YouTube, Vimeo…)"; url.value = blk.url || ""; url.style.cssText = inputCss;
-    const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = blk.caption || ""; cap.style.cssText = inputCss;
-    capOn("video", { caption: cap });
-    const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "video", title: ti.value.trim(), url: url.value.trim(), caption: cap.value.trim(), poster_id: BLOCKS_WORK[idx].poster_id || undefined }); };
-    url.addEventListener("change", commit); cap.addEventListener("change", commit);
-    sub.append(url, cap, aiField(cap, { field: "caption" }));
-    const posterRow = el("div"); posterRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px";
-    if (blk.poster_id) posterRow.appendChild(mediaThumb(blk.poster_id));
-    const pick = el("button", null, blk.poster_id ? "Change poster" : "Add poster image"); pick.type = "button"; pick.style.cssText = miniBtn;
-    pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].poster_id = id || undefined; renderBlocksCard(); }); });
-    posterRow.appendChild(pick); sub.appendChild(posterRow);
+    // builder item 290: what it says of the link, and the cover, are the same here, in a column and in Blocks
+    const url = stkField(sub, "Video link", stkInput(blk.url, 2000, "https://www.youtube.com/watch?v=…"));
+    const commit = (over) => { const b = BLOCKS_WORK[idx]; BLOCKS_WORK[idx] = wLook(idx, { type: "video", title: ti.value.trim(), url: link(), caption: cap.value.trim(), poster_id: b.poster_id || undefined, thumb: b.thumb || undefined, ...over }); };
+    const link = videoLinkBox(url, () => commit());
+    videoCoverRow(sub, () => BLOCKS_WORK[idx], (id) => commit({ poster_id: id }));
+    const cap = stkField(sub, "Caption", stkInput(blk.caption, 0, "A few words under the video (optional)")); capOn("video", { caption: cap });
+    cap.addEventListener("change", () => commit());
+    sub.appendChild(aiField(cap, { field: "caption" }));
   } else if (def.mediaKind === "ba") {
     const items = Array.isArray(blk.items) ? blk.items : [];
     items.forEach((pair, k) => {
@@ -3480,32 +3477,167 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
     sub.appendChild(add);
   }
 }
+// ── Builder item 290: a link, or the code a company gives out for a page, pasted into a box ──
+// The code itself is never kept: the one address in it is, or it is refused in plain words. PURE, down to pasteWhole.
+// The server reads a link the same way when it draws the section, and has the last word (lib/outside_tools.ts):
+// tests/presence/pasted_link_290_test.mjs gives both the same ones.
+const PASTED_CODE = /<[a-z!]/i;
+function pastedLink(raw) {
+  const t = String(raw || "").slice(0, 4000).trim(), tidy = (x) => x.replace(/\s+/g, " ").trim();
+  if (!PASTED_CODE.test(t)) return tidy(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(t) ? "https://" + t : t);
+  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(t) || /\burl\s*:\s*["'](https:\/\/calendly\.com\/[^"']+)["']/i.exec(t) || /<(?:iframe|script)\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(t);
+  return m ? tidy(m[1].replace(/&amp;/g, "&").replace(/^\/\//, "https://")) : "";
+}
+function webLink(t) { try { const u = new URL(t); return t.length < 2000 && /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.port ? u : null; } catch (_) { return null; } }
+// what a link box keeps: its link, nothing once it's emptied, and what was there before when this isn't a link
+function linkKept(typed, was) { const at = pastedLink(typed); return !typed.trim() || webLink(at) ? at : was || ""; }
+// Which YouTube or Vimeo video a link goes to, as the server names it: that plays on the page. "" for any other link,
+// which opens in a new tab: a playlist, a channel, a file, another site.
+function videoKey(raw) {
+  const u = webLink(pastedLink(raw)); if (!u) return "";
+  const host = u.hostname.toLowerCase().replace(/^(?:www|m|music)\./, ""), p = u.pathname.split("/").filter(Boolean), q = u.searchParams;
+  if (/^(?:youtu\.be|youtube\.com|youtube-nocookie\.com)$/.test(host)) {
+    const id = (host === "youtu.be" ? p[0] : p[0] === "watch" ? q.get("v") : /^(?:embed|shorts|live|v)$/.test(p[0] || "") ? p[1] : "") || "";
+    return /^[\w-]{11}$/.test(id) && id !== "videoseries" && id !== "live_stream" ? "youtube:" + id : "";
+  }
+  const m = /^(?:player\.)?vimeo\.com$/.test(host) && /^\/(?:video\/|videos\/|channels\/[\w-]+\/|groups\/[\w-]+\/videos\/|(?:album|showcase)\/\d+\/video\/|manage\/videos\/)?(\d{1,12})(?:\/([0-9a-f]{6,20}))?\/?$/.exec(u.pathname);
+  const code = m && (m[2] || (/^[0-9a-f]{6,20}$/.exec(q.get("h") || "") || [])[0]);
+  return m ? "vimeo:" + m[1] + (code ? "/" + code : "") : "";
+}
+const NO_LINK_IN_CODE = "There’s no link in that code. Copy all of it again, or paste just the link.";
+function videoNo(raw) {   // the line under a video's link box, when there is something to say
+  const t = String(raw || "").trim(), u = webLink(pastedLink(t));
+  if (!t || videoKey(t)) return "";
+  if (!u) return PASTED_CODE.test(t) ? NO_LINK_IN_CODE : "That isn’t a link. Paste a YouTube or Vimeo link.";
+  return "This one opens in a new tab: " + (/(?:^|\.)(?:youtube\.com|youtu\.be|vimeo\.com)$/i.test(u.hostname) ? "it isn’t a link to one video." : "only a YouTube or Vimeo video plays on your page.");
+}
+// The three tools an owner adds by pasting a link, and the heading and button words each has when the owner wrote none
+const TOOL_WORDS = { Calendly: ["Book a time", "See open times"], OpenTable: ["Reserve a table", "Find a table"], "Google Maps": ["Find us", "Show the map"] };
+// The one a link belongs to: its name, the one address that is kept, and whether a press opens it on the page (here). null for any other.
+function toolLink(raw) {
+  const u = webLink(pastedLink(raw)); if (!u) return null;
+  const host = u.hostname.toLowerCase(), path = u.pathname.split("/").filter(Boolean), q = u.searchParams;
+  if (/^(?:www\.)?calendly\.com$/.test(host)) return path[0] && !/^(?:app|login|signup|event_types|users|organization|integrations|scheduled_events|admin|oauth|help|pricing|blog|legal)$/i.test(path[0]) ? { name: "Calendly", url: "https://calendly.com" + u.pathname + u.search, here: true } : null;
+  const land = (/^(?:www\.)?opentable\.(com|co\.uk|ca|com\.au|com\.mx|de|es|ie|it|nl|jp|hk|sg|ae)$/.exec(host) || [])[1];
+  if (land) {
+    const at = "https://www.opentable." + land, rid = (/^\d{1,9}$/.exec(q.get("rid") || q.get("restref") || "") || [])[0], lang = (/^[a-z]{2}-[a-z]{2}$/i.exec(q.get("lang") || "") || [])[0] || "en-US";
+    // no restaurant number in the link: OpenTable shows that page only on its own site
+    return rid ? { name: "OpenTable", url: at + "/restref/client/?rid=" + rid + "&restref=" + rid + "&lang=" + lang, here: true } : path.length ? { name: "OpenTable", url: at + u.pathname, here: false } : null;
+  }
+  if (!/^(?:www\.|maps\.)?google\.com$/.test(host) || !/^\/maps\/embed\/?$/.test(u.pathname)) return null;
+  const pb = q.get("pb") || "", url = "https://www.google.com/maps/embed?pb=" + encodeURIComponent(pb);
+  return /^!1m\d+!/.test(pb) && /!2d-?\d{1,3}(?:\.\d+)?!/.test(pb) && /!3d-?\d{1,2}(?:\.\d+)?!/.test(pb) && url.length < 2000 ? { name: "Google Maps", url, here: true } : null;
+}
+const linkSite = (u) => { try { return new URL(u).origin; } catch (_) { return ""; } };
+// The one a section shows, or null when it shows one the studio named (this very link, or one with a name of its own) or none
+function toolPasted(b, tools) {
+  const t = toolLink(b.url);
+  return t && tools.some((x) => x.url === b.url || (b.name && b.name !== t.name && linkSite(x.url) === linkSite(b.url))) ? null : t;
+}
+function toolYes(t) {
+  return "That’s your " + (t.name === "Google Maps" ? "Google map" : t.name + " link") + ". " + (t.here ? "It opens right on your page when a visitor presses the button." : "The button opens it on " + t.name + "’s own website. To show it on your page, paste the code " + t.name + " gives you instead.");
+}
+function toolNo(raw, tools, studio) {   // why what was pasted can't go here, and what to do about it
+  const t = String(raw || "").trim(), at = pastedLink(t), u = webLink(at), host = u ? u.hostname.toLowerCase().replace(/^www\./, "") : "";
+  const own = tools.find((x) => linkSite(x.url) === linkSite(at)), embed = "choose Share, then Embed a map, and paste the code here.";
+  if (own) return own.name + " is already here to choose, below.";
+  if (/^(?:[\w-]+\.)*google\.[a-z.]{2,6}$/.test(host) && /^\/maps\/embed/.test(u.pathname)) return "That map can’t go on a page. In Google Maps, find just your address, " + embed;
+  if (/^(?:maps\.app\.goo\.gl|goo\.gl|g\.page|(?:maps\.)?google\.[a-z.]{2,6})$/.test(host)) return "That link opens Google Maps, but a page can’t show it. On a computer, find your address in Google Maps, " + embed;
+  if (/(?:^|\.)calendly\.com$/.test(host)) return "That’s one of Calendly’s own pages. In Calendly, copy the link people book you with, and paste it here.";
+  if (/^opentable\.com$/.test(host)) return "That’s OpenTable’s front page. Find your restaurant there, copy its link, and paste it here.";
+  if (videoKey(at)) return "That’s a video. Add a Video section, and paste it there.";
+  if (host) return "That’s from " + host + ". Only Calendly, OpenTable and Google Maps go here. " + (studio ? "Name any other tool for this site below." : "For any other tool, ask your studio.");
+  return PASTED_CODE.test(t) ? NO_LINK_IN_CODE : "That isn’t a link. Paste your Calendly, OpenTable or Google Maps link, or the code they give you.";
+}
+// A whole link or a company's code, pasted: it takes the place of what was in the box, read down to its address (the
+// text as it was copied, before the box runs its lines together). A piece of a link goes in at the caret, as anywhere.
+function pasteWhole(box) {
+  box.addEventListener("paste", (e) => {
+    const t = (e.clipboardData && e.clipboardData.getData("text")) || "", at = pastedLink(t), put = webLink(at) ? at : t.trim();
+    if (box.readOnly || (!PASTED_CODE.test(t) && !webLink(at))) return;   // read-only: a section the studio locked
+    e.preventDefault(); box.select();
+    if (!document.execCommand("insertText", false, put)) box.value = put;   // typed in, so Undo in the box brings back what was there
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+// The line under a link box: read out when it changes, and brought into view, since on a phone it can sit below the panel's edge
+function saysUnder(box) {
+  const p = el("p", "hint paste-say"); p.id = box.id + "-say"; p.setAttribute("role", "status"); box.setAttribute("aria-describedby", p.id); box.after(p);
+  return (text, no, changed) => {
+    if (p.textContent !== text) p.textContent = text;
+    p.classList.toggle("no", !!no); if (no) box.setAttribute("aria-invalid", "true"); else box.removeAttribute("aria-invalid");
+    if (text && changed) p.scrollIntoView({ block: "nearest" });
+  };
+}
+const videoHint = () => BLOCK_DEFS.find((d) => d.type === "video").hint;
+// A video's link box. It gives back the link to keep, as the box stands: a half-typed one counts only while it's typed
+function videoLinkBox(box, commit) {
+  let good = box.value;
+  const link = () => linkKept(box.value, good), says = saysUnder(box), tell = (changed) => { const no = !!box.value.trim() && !webLink(pastedLink(box.value)); says(videoNo(box.value) + (no && good ? " Nothing was changed." : ""), no, changed); };
+  pasteWhole(box); tell();
+  box.addEventListener("change", () => { commit(); if (LIVE_PROBE) return; good = link(); if (webLink(pastedLink(box.value))) box.value = good; tell(true); });
+  return link;
+}
+// The picture over a video: one the owner chose, or with none the video's own, which the save copies into Files (the
+// server's `thumb`). get(): the video as it stands; set(id): the cover chosen, or undefined for the video's own.
+let VID_ASKED = "";
+function videoCoverRow(host, get, set) {
+  const f = el("div", "ins-field vid-cover"), row = el("div", "stk-photo live-row"), pic = el("span"), pick = el("button", "dc-actbtn"), back = el("button", "dc-actbtn dc-ghost");
+  pick.type = back.type = "button"; row.append(pic, pick, back); f.append(el("div", "ins-lbl", "Cover"), row); host.appendChild(f);
+  const paint = () => {
+    const v = get() || {}, key = videoKey(v.url), id = v.poster_id || (key && v.thumb && v.thumb.of === key ? v.thumb.id : ""), here = !!id && (S.media || []).some((m) => m.id === id);
+    if (pic.dataset.of !== (here ? id : "")) { pic.dataset.of = here ? id : ""; pic.textContent = ""; if (here) pic.appendChild(mediaThumb(id)).style.width = "92px"; }
+    pick.textContent = v.poster_id ? "Change your cover" : "Choose your own cover";
+    back.textContent = key ? "Use the video’s own picture" : "Remove your cover"; back.hidden = !v.poster_id;
+    if (id && !here && VID_ASKED !== id) { VID_ASKED = id; api("GET", "/media").then((r) => { if (r && Array.isArray(r.data)) { S.media = r.data; paint(); } }).catch(() => {}); }   // it came into Files on the save
+  };
+  const put = (id) => { set(id); paint(); blocksSaveSoon(); dcLiveFromPanel(); };
+  pick.addEventListener("click", () => openPicker((id) => put(id || undefined)));
+  back.addEventListener("click", () => { put(undefined); pick.focus(); });
+  row.__paint = paint; paint();
+}
+// A line or a row in the open panel that says something of the page as it was last drawn: painted again after each redraw,
+// when a save has brought a video's picture in or a map has been drawn
+function panelRowsPaint() { document.querySelectorAll("#blocksCard .live-row").forEach((n) => n.__paint()); }
 // ── Builder item 554: an Outside tool section's options ──
-// The owner picks one of the tools the studio names for this site (Settings saves the list as outside_tools;
+// The owner pastes a Calendly, OpenTable or Google Maps link (builder item 290), or picks one of the tools the studio
+// names for this site (Settings saves the list as outside_tools;
 // only the studio may change it, and each named tool's address joins the site's safety rule at publish). The
 // section copies the tool's name and address, so it draws as it was picked; the server draws it only while
 // the studio still names that tool. The studio sees the list here too, to add or remove a tool.
 function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
   const tools = Array.isArray(S.settings && S.settings.outside_tools) ? S.settings.outside_tools : [];
   const commit = (over) => { const b = BLOCKS_WORK[idx] || {}; BLOCKS_WORK[idx] = wLook(idx, { type: "tool", title: ti.value.trim(), name: b.name || "", url: b.url || "", ...(b.intro ? { intro: b.intro } : {}), ...(b.button ? { button: b.button } : {}), ...(b.height ? { height: b.height } : {}), ...over }); };
+  const said = () => toolPasted(BLOCKS_WORK[idx] || {}, tools), was = said();
+  const link = stkField(sub, "Your Calendly, OpenTable or Google Maps link", stkInput(was ? was.url : "", 0, "Paste the link, or the code they give you")), says = saysUnder(link);
+  link.readOnly = lockedForMe(blk);   // as the list under it: which tool shows is the studio's, in a section it locked
+  let pick = null;
   if (tools.length) {
-    const lbl = el("label", "ins-lbl", "The tool"); lbl.htmlFor = "toolPick" + idx; sub.appendChild(lbl);
-    const pick = el("select"); pick.id = "toolPick" + idx; pick.className = "f554-in";
+    pick = el("select", "f554-in"); stkField(sub, S.isStudio ? "Or a tool you named for this site" : "Or a tool your studio added", pick);
     const none = el("option", null, "Choose one"); none.value = ""; pick.appendChild(none);
     tools.forEach((t) => { const o = el("option", null, t.name); o.value = t.id; if (blk.url === t.url) o.selected = true; pick.appendChild(o); });
-    pick.addEventListener("change", () => { const t = tools.find((x) => x.id === pick.value); commit(t ? { name: t.name, url: t.url } : { name: "", url: "" }); });
-    sub.appendChild(pick);
+    pick.addEventListener("change", () => { const t = tools.find((x) => x.id === pick.value); commit(t ? { name: t.name, url: t.url } : { name: "", url: "" }); link.value = ""; says(""); words(null); });
   } else {
-    sub.appendChild(el("div", "hint", S.isStudio ? "Name a tool for this site below, then choose it here." : "Your studio names the outside tools this site may show. Ask them to add yours, then choose it here."));
+    sub.appendChild(el("div", "hint", S.isStudio ? "For any other tool, name it for this site below, then choose it here." : "For any other tool, ask your studio. Once they add it, you choose it here."));
   }
-  if (blk.url && !tools.some((t) => t.url === blk.url)) sub.appendChild(el("div", "hint", "The studio no longer names " + (blk.name || "this tool") + " for this site, so this section doesn’t show. Choose another."));
-  const intro = el("input"); intro.type = "text"; intro.maxLength = 300; intro.placeholder = "A short line (optional), e.g. Pick a table for tonight."; intro.value = blk.intro || ""; intro.className = "f554-in";
+  if (blk.url && !was && !tools.some((t) => linkSite(t.url) === linkSite(blk.url))) sub.appendChild(el("div", "hint", "The studio no longer names " + (blk.name || "this tool") + " for this site, so this section doesn’t show. Choose another."));
+  const intro = stkField(sub, "A short line (optional)", stkInput(blk.intro, 300, "Pick a table for tonight."));
   intro.addEventListener("change", () => commit({ intro: intro.value.trim() || undefined }));
-  const btn = el("input"); btn.type = "text"; btn.maxLength = 40; btn.placeholder = "Button words (optional; “Open” and the tool’s name)"; btn.value = blk.button || ""; btn.className = "f554-in";
+  const btn = stkField(sub, "Words on the button (optional)", stkInput(blk.button, 40));
   btn.addEventListener("change", () => commit({ button: btn.value.trim() || undefined }));
-  sub.append(intro, btn); capOn("tool", { intro, button: btn });
+  capOn("tool", { intro, button: btn });
+  // left empty, the heading and the button say what the page says: shown in the boxes in gray
+  const words = (t) => { const w = t ? TOOL_WORDS[t.name] : null; ti.placeholder = w ? w[0] : "Section heading (optional)"; btn.placeholder = w ? w[1] : "“Open” and the tool’s name"; };
+  words(was); says(was ? toolYes(was) : "");
+  pasteWhole(link);
+  link.addEventListener("change", () => {
+    const v = link.value.trim(), t = toolLink(v);
+    if (t) { link.value = t.url; commit({ name: (tools.find((x) => x.url === t.url) || {}).name || "", url: t.url }); if (pick) pick.value = ""; words(said()); }   // the very link the studio named keeps the studio's name for it
+    else if (!v && said()) { commit({ name: "", url: "" }); words(null); }
+    says(t ? toolYes(t) : v ? toolNo(v, tools, S.isStudio) + ((BLOCKS_WORK[idx] || {}).url ? " Nothing was changed." : "") : "", !t && !!v, true);
+  });
   pillRow(sub, "Height once open", [["Short", "s"], ["Medium", ""], ["Tall", "l"]], (o) => String((BLOCKS_WORK[idx] || {}).height || "") === o[1], (o) => { commit({ height: o[1] || undefined }); renderBlocksCard(); });
-  sub.appendChild(el("div", "hint", "Visitors see a button first. The tool loads, inside your page, only once they press it, and your privacy page names it. Nothing from it loads before."));
+  sub.appendChild(el("div", "hint", "Visitors see a button first. Nothing from the tool loads until they press it, and your privacy page names it."));
   if (!S.isStudio) return;
   // the studio's list: name a tool for this site, or take one away
   const box = el("div", "tool-studio f554-box");
@@ -3958,7 +4090,7 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     [["", "— none (use the text above) —"], ["video", "Video"], ["features", "Feature list"], ["stats", "Stats / numbers"], ["pricing", "Pricing"], ["table", "Table"], ["title", "Heading"], ["richtext", "Rich text"], ["link_list", "Link list"], ["accordion", "Accordion"]].forEach(([v, lab]) => { const o = el("option", null, lab); o.value = v; if (((c.block && c.block.type) || "") === v) o.selected = true; cSel.appendChild(o); });
     cSel.addEventListener("change", () => { commit(); const t = cSel.value; if (!t) { delete cur().columns[k].block; } else { const d = BLOCK_DEFS.find((x) => x.type === t); cur().columns[k].block = d ? emptyBlock(d) : { type: t }; } renderBlocksCard(); });
     cLab.appendChild(cSel); compRow.appendChild(cLab);
-    if (c.block && c.block.type) { const host = el("div"); host.style.cssText = "margin-top:8px"; renderCellBlockEditor(c.block, (nb) => { cur().columns[k].block = { ...c.block, ...nb }; }, host); compRow.appendChild(host); }
+    if (c.block && c.block.type) { const host = el("div"); host.style.cssText = "margin-top:8px"; const now = () => cur().columns[k].block || c.block; renderCellBlockEditor(c.block, (nb) => { cur().columns[k].block = { ...now(), ...nb }; }, host, now); compRow.appendChild(host); }
     row.appendChild(compRow);
     if (cols.length > 1) {
       const rm = el("button", null, "Remove column"); rm.type = "button"; rm.style.cssText = miniBtn;
@@ -3977,17 +4109,18 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
 // #184: the mini-editor for a component dropped INTO a column cell. Bounded to a
 // curated, simple set (video + the line-based grids + heading/rich-text/table); each
 // writes a valid nested block via save(). The server re-validates it like any block.
-function renderCellBlockEditor(cb, save, host) {
+function renderCellBlockEditor(cb, save, host, now) {   // now(): the component as it stands, with what a save brought back (a video's own picture)
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
   const taCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box;margin-bottom:6px";
   const t = cb.type;
   if (t === "video") {
-    const u = el("input"); u.type = "text"; u.placeholder = "Video link (YouTube, Vimeo, or an .mp4)"; u.value = cb.url || ""; u.style.cssText = inputCss;
-    const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = cb.caption || ""; cap.style.cssText = inputCss;
-    capOn("video", { caption: cap });
-    const commit = () => save({ type: "video", url: u.value.trim(), caption: cap.value.trim() || undefined });
-    [u, cap].forEach((i) => i.addEventListener("change", commit));
-    host.append(u, cap, el("div", "hint", "A poster + link — nothing external loads on your live page."));
+    const u = stkField(host, "Video link", stkInput(cb.url, 2000, "https://www.youtube.com/watch?v=…"));
+    const commit = (over) => save({ type: "video", url: link(), caption: cap.value.trim() || undefined, ...over });
+    const link = videoLinkBox(u, () => commit());
+    videoCoverRow(host, now, (id) => commit({ poster_id: id }));
+    const cap = stkField(host, "Caption", stkInput(cb.caption, 0, "A few words under the video (optional)")); capOn("video", { caption: cap });
+    cap.addEventListener("change", () => commit());
+    host.appendChild(el("div", "hint", videoHint()));
     return;
   }
   if (t === "title") {
@@ -9214,6 +9347,7 @@ function dcChromeTokens() {
     + ";--ddsdc-sans:" + v("--dds-sans", "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif") + ";--ddsdc-foot:" + foot + "px}";
 }
 function dcInjectCanvas(doc, main, live) {
+  try { panelRowsPaint(); } catch (_) { /* a line less, never the editor's marks */ }
   const win = doc.defaultView;
   if (!doc.getElementById("dds-dc-style")) {
     const st = doc.createElement("style"); st.id = "dds-dc-style";
@@ -9915,7 +10049,7 @@ const STK_KINDS = [
   { kind: "heading", name: "Heading", hint: "A big line of words", icon: "heading", group: "Words", words: "title" },
   { kind: "text", name: "Text", hint: "Paragraphs, lists and links", icon: "text", group: "Words", words: "paragraph writing words" },
   { kind: "image", name: "Image", hint: "One photo, with a caption", icon: "image", group: "Photos and video", words: "photo picture" },
-  { kind: "video", name: "Video", hint: "YouTube or Vimeo, with your own picture", icon: "video", group: "Photos and video", words: "youtube vimeo film" },
+  { kind: "video", name: "Video", hint: "YouTube or Vimeo, played on your page", icon: "video", group: "Photos and video", words: "youtube vimeo film" },
   { kind: "button", name: "Button", hint: "One button, or up to three in a row", icon: "button", group: "Get in touch", words: "link call book" },
   { kind: "form", name: "Form", hint: "Name, email and a message, sent to you", icon: "form", group: "Get in touch", words: "contact enquiry quote" },
   { kind: "spacer", name: "Spacer", hint: "Empty room between blocks", icon: "spacer", group: "Space", words: "space gap" },
@@ -9923,7 +10057,7 @@ const STK_KINDS = [
   { kind: "map", name: "Map", hint: "Your address and a Get directions link", icon: "pin", group: "Find us", words: "address directions location" },
 ];
 const STK_GROUPS = ["Words", "Photos and video", "Get in touch", "Space", "Find us"];
-// "embed" and its cousins: nothing from another company goes on a client's page
+// "embed" and its cousins: another company's code never goes on a client's page (builder item 290: what a link can do instead)
 const STK_AWAY = /\b(embed|iframe|html|code|script|widget|instagram|facebook|tiktok|calendly|opentable|spotify)\b/i;
 const stkKind = (k) => STK_KINDS.find((x) => x.kind === k) || { kind: k, name: "Block", icon: "section", hint: "", words: "" };
 const STK_MAX = 20;   // the server keeps up to 20 blocks in one section
@@ -10100,7 +10234,7 @@ function stkRenderAdd() {
   if (away) {   // the drawing's answer to "embed": what does the usual job instead
     const n = el("div", "stk-away"); n.setAttribute("role", "status");
     n.appendChild(el("b", null, "Code from other websites can’t go on your page"));
-    n.appendChild(el("span", null, "Your site loads nothing from other companies. That keeps it fast and private, with no cookie banner. These do the usual jobs instead:"));
+    n.appendChild(el("span", null, "For Calendly, OpenTable or a Google map, add an Outside tool section to your page and paste your link there. These do the other usual jobs:"));
     host.appendChild(n);
   }
   let shown = 0;
@@ -10324,9 +10458,10 @@ function stkItemCard(bi, j, panes) {
     }
     case "button": stkButtons(c, bi, j, it); break;
     case "video": {
-      const u = stkField(c, "Video link", stkInput(it.url, 2000, "https://www.youtube.com/watch?v=…"), "A YouTube or Vimeo address. Your page shows your picture, and a tap opens the video: nothing from YouTube loads on your page.");
-      u.addEventListener("change", () => set({ url: u.value.trim() }));
-      stkPhotoField(c, bi, j, it, "poster_id", "Picture over the video");
+      const now = () => (stkItems(bi) || [])[j] || it;
+      const u = stkField(c, "Video link", stkInput(it.url, 2000, "https://www.youtube.com/watch?v=…"), videoHint());
+      const link = videoLinkBox(u, () => set({ url: link() }));
+      videoCoverRow(c, now, (id) => { set({ poster_id: id }); STK_FOCUS = { bi, j }; });
       const cap = stkField(c, "Caption", stkInput(it.caption, 200, "A few words under the video (optional)")); capOn("stack", { "items.0.caption": cap });
       cap.addEventListener("change", () => set({ caption: cap.value.trim() || undefined }));
       break;
