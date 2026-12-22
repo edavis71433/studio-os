@@ -6,7 +6,7 @@
 // membership narrows the view. Never touches tenant isolation (still site-scoped).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: every call out has a time limit
-import { svc } from './db.ts';
+import { svc, mustRows } from './db.ts';
 import { authUser, orValue, provenEmail } from '../../_shared/auth.ts';
 import type { SiteRole } from './site_roles.ts';
 import { isSiteRole, seesSite, SEAT_WORDS, publishWords, websiteOnly } from './site_roles.ts';
@@ -44,15 +44,16 @@ export async function resolveSiteRole(jwt: string, siteId: string, principalKind
 
 /** The site an invited member reaches: their oldest active seat. They own no site,
  *  so RLS can't find it. `member` is that seat as the row states it, and is null for
- *  a role this code doesn't know, which leaves the caller under RLS. */
+ *  a role this code doesn't know, which leaves the caller under RLS. Null is "no seat": a read that
+ *  failed stops here (ReadFailed), or they were told no site is set up for them (builder item 677, F301). */
 export async function resolveMemberSite(principal: { userId: string | null; email: string | null }): Promise<{ site: SiteRow; member: { site_id: string; role: SiteRole; can_publish: boolean } | null } | null> {
   const or = seatFilter(principal);
   if (!or) return null;
   const m = await svc(`presence_site_members?status=eq.active&${or}&select=site_id,role,can_publish&order=created_at.asc&limit=1`);
-  const seat = Array.isArray(m.json) ? (m.json as any[])[0] : null;
+  const seat = mustRows<any>(m, 'your place on this site')[0] ?? null;
   if (!seat?.site_id) return null;
   const s = await svc(`presence_sites?id=eq.${seat.site_id}&select=${SITE_COLS}&limit=1`);
-  const site = Array.isArray(s.json) ? (s.json as any[])[0] : null;
+  const site = mustRows<any>(s, 'your site')[0] ?? null;
   if (!site) return null;
   return { site: site as SiteRow, member: isSiteRole(seat.role) ? { site_id: site.id, role: seat.role, can_publish: seat.can_publish === true } : null };
 }

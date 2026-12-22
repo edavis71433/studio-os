@@ -570,7 +570,9 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
     truth = await domainTruth({ id: site.id, custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, look.status === 'ok' ? look.name : null, pre).catch(() => null);
     // …and its padlock is watched as any domain's whose records are right (item 465)
     const h = h0 && truth ? healthReached(h0, truth.names) : h0;
-    if (h && h.ssl && h.ssl.state !== 'unknown') {
+    // builder item 677 (F260): a look-up that failed can't say the records went wrong either, so the padlock keeps its first day
+    const unsure = !!h && h.health === 'dns_pending' && !!truth && truth.names.some((n) => n.unsure && !n.points);
+    if (h && h.ssl && h.ssl.state !== 'unknown' && !unsure) {
       padlock = padlockAfterCheck(h, site.cert_pending_since ?? null, nowIso);
       if (padlock.reask) { await provisionSsl(site.netlify_site_id).catch(() => null); out.reasked = true; }
     }
