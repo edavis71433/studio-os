@@ -448,7 +448,10 @@
     },
     /** Services saved or added: over an Edit's form or the old row, a new one where the server lists it. */
     types(all, form) {
-      if (all.some((t) => !t || !t.id) || (form && !form.isConnected)) return loadBookings(true);
+      // an answer that leaves out something this page knew of a service doesn't say how it stands: the next Edit compared an
+      // emptied pay link with nothing, and never sent it
+      const whole = (t) => t && t.id && Object.keys(BK.types.find((x) => x.id === t.id) || {}).every((k) => k in t);
+      if (!all.every(whole) || (form && !form.isConnected)) return loadBookings(true);
       const list = byId('bkTypes'), none = list.querySelector('.bk-none');
       if (none) none.remove();   // standing first, it put every row one place off; follow() brings it back when there is still none
       const rows = all.map((t) => {

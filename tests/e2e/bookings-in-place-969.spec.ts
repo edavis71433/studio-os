@@ -23,7 +23,7 @@ const LAWN = { id: 'o1', name: 'Lawn feed', price_text: '$40', description: 'Spr
 const HEDGE = { id: 'o2', name: 'Hedge trim', price_text: '$55', description: '', is_visible: true };
 
 /** Bookings with these services and appointments, answered as the server does; `calls` is what was sent, `reads` what was read. */
-async function open(page: Page, o: { types?: Row[]; appts?: Row[]; offerings?: unknown[]; before?: (route: Route, path: string, body: Record<string, unknown>) => boolean | Promise<boolean> } = {}) {
+async function open(page: Page, o: { types?: Row[]; appts?: Row[]; offerings?: unknown[]; settings?: Record<string, unknown>; before?: (route: Route, path: string, body: Record<string, unknown>) => boolean | Promise<boolean> } = {}) {
   const types = o.types || [service('t1', 'Yard check-up visit')], appts = o.appts || [], calls: Array<{ how: string; body: Record<string, unknown> }> = [], reads: string[] = [];
   await installApp(page, { api: {
     '/portal/context': CTX,
@@ -33,7 +33,7 @@ async function open(page: Page, o: { types?: Row[]; appts?: Row[]; offerings?: u
     '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'h' } },
     '/dev/customization': { data: { theme_tokens: { accent: '#111111' }, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
     '/schedule': { data: { scheduled: [] } }, '/content-library': { data: [] },
-    '/bookings/settings': { data: SETTINGS },
+    '/bookings/settings': { data: { ...SETTINGS, ...o.settings } },
   } as never });
   await page.route(/\/functions\/v1\/presence\/(bookings\/(types|appointments)|offerings\/[^/]+\/booking)/, async (route: Route) => {
     const url = new URL(route.request().url()), path = url.pathname.split('/presence')[1], how = route.request().method();
@@ -67,7 +67,7 @@ async function open(page: Page, o: { types?: Row[]; appts?: Row[]; offerings?: u
     if (path === '/bookings/types') { const t = made(body); types.push(t); return route.fulfill(json(t, 201)); }
     const t = types.find((x) => path.endsWith('/' + x.id))!;
     if (how === 'DELETE') { types.splice(types.indexOf(t), 1); return route.fulfill(json({ ok: true })); }
-    Object.assign(t, body, { price_text: body.price_cents ? `$${Number(body.price_cents) / 100}` : '' });
+    Object.assign(t, { price_cents: null }, body, { price_text: body.price_cents ? `$${Number(body.price_cents) / 100}` : '' });
     return route.fulfill(json(t));
   });
   await page.goto('/presence.html#bookings');
@@ -213,6 +213,57 @@ test.describe('A press on Bookings changes its own row (builder item 969, F837)'
     await expect(upcoming(page).getByRole('button', { name: '＋ Add a booking' })).toHaveCount(0);
     await expect(upcoming(page)).toContainText('Once a service is set up, bookings appear here.');
     await samePage(page, reads);
+  });
+
+  // The form sends a pay link and a deposit only when they changed, so it has to compare with what was saved last. The list
+  // isn't read again after a save: with an older record in hand an emptied one would never be sent, under "Saved".
+  const PAID = service('t1', 'Yard check-up visit', { description: 'A look around', pay_url: 'https://pay.example/a', pay_host: 'pay.example', deposit_cents: 2000, deposit_refund_hours: 24, deposit_text: '$20 deposit' }), DEPOSITS_ON = { deposits: { on: true, why: '', say: '' } };
+  test('the next Edit opens with what was saved last: only what changes is sent, and what is emptied is sent empty', async ({ page }) => {
+    const { calls, reads } = await open(page, { types: [{ ...PAID }], settings: DEPOSITS_ON });
+    const form = services(page).locator('.bk-sform'), box = (name: string) => form.getByLabel(name);
+    const holds = async (o: Record<string, string>) => { for (const [name, v] of Object.entries(o)) await expect(box(name), name).toHaveValue(v); };
+    const edit = () => typeRow(page, 'Yard check-up visit').getByRole('button', { name: 'Edit' }).click();
+    const save = async () => { calls.length = 0; await press(page, form.getByRole('button', { name: 'Save' })); await expect(form).toHaveCount(0); return calls[0]; };
+    const [PRICE, WORDS, LINK, DEP, RULE] = ['Price (optional)', 'Description (optional)', 'Pay link (optional)', 'Deposit to book (optional)', 'If they cancel'];
+    await edit();
+    await holds({ [PRICE]: '65', [WORDS]: 'A look around', [LINK]: 'https://pay.example/a', [DEP]: '20', [RULE]: 'hours:24' });
+    await box(PRICE).fill('$1,200'); await box(WORDS).fill('A long look'); await box(LINK).fill('https://pay.example/b'); await box(DEP).fill('25'); await box(RULE).selectOption('hours:48');
+    expect(await save()).toEqual({ how: 'PATCH /bookings/types/t1', body: { name: 'Yard check-up visit', duration_min: 60, description: 'A long look', price_cents: 120000, pay_url: 'https://pay.example/b', deposit_cents: 2500, deposit_refund: 'hours', deposit_refund_hours: 48 } });
+    // nothing changed: the link and the deposit are left as they are
+    await edit();
+    await holds({ [PRICE]: '1200', [WORDS]: 'A long look', [LINK]: 'https://pay.example/b', [DEP]: '25', [RULE]: 'hours:48' });
+    expect((await save()).body).toEqual({ name: 'Yard check-up visit', duration_min: 60, description: 'A long look', price_cents: 120000 });
+    // put back to what they were at first, they are a change like any other
+    await edit();
+    await box(LINK).fill('https://pay.example/a'); await box(DEP).fill('20'); await box(RULE).selectOption('hours:24');
+    expect((await save()).body).toMatchObject({ pay_url: 'https://pay.example/a', deposit_cents: 2000, deposit_refund: 'hours', deposit_refund_hours: 24 });
+    // emptied: sent empty (no price at all is no price), and empty the next time too
+    await edit();
+    for (const name of [PRICE, WORDS, LINK, DEP]) await box(name).fill('');
+    expect((await save()).body).toEqual({ name: 'Yard check-up visit', duration_min: 60, description: '', pay_url: '', deposit_cents: null });
+    await edit();
+    await holds({ [PRICE]: '', [WORDS]: '', [LINK]: '', [DEP]: '' });
+    await samePage(page, reads);
+  });
+
+  test('an answer that leaves out something the page knew: the lists are read again, never compared with nothing', async ({ page }) => {
+    const one = { ...PAID };
+    const { calls, reads } = await open(page, { types: [one], settings: DEPOSITS_ON, before: async (route, _path, body) => {
+      Object.assign(one, body);
+      await route.fulfill(json({ id: 't1', ...body }));
+      return true;
+    } });
+    const form = services(page).locator('.bk-sform'), row = typeRow(page, 'Yard check-up visit');
+    await row.getByRole('button', { name: 'Edit' }).click();
+    await form.getByLabel('Duration (minutes)').fill('45');
+    await press(page, form.getByRole('button', { name: 'Save' }));
+    await expect(row).toContainText('45 min · $65 · $20 deposit · pay link to pay.example');
+    expect([...reads].sort()).toEqual(['/bookings/appointments', '/bookings/types']);
+    await row.getByRole('button', { name: 'Edit' }).click();
+    await form.getByLabel('Pay link (optional)').fill('');
+    await press(page, form.getByRole('button', { name: 'Save' }));
+    await expect.poll(() => calls.length).toBe(2);
+    expect(calls[1].body).toMatchObject({ pay_url: '' });
   });
 
   test('from the site’s own list: Use this and Add them all move over, and a removed one is offered again', async ({ page }) => {
