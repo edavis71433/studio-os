@@ -490,7 +490,7 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
     menu.addEventListener("click", async (e) => {
       const b = e.target.closest("button[data-m]"); if (!b || b.disabled) return;
       const k = b.dataset.m; closeMenu();
-      if (/^(now|update|sched|resched)$/.test(k)) { refused = false; await settle(); if (refused) return; }   // builder item 921: it just said the address is taken; nothing goes out under another
+      if (/^(now|update|sched|resched)$/.test(k)) { refused = false; await settle(); if (refused || failed) return; }   // builder item 921: it just said what wasn't saved, and why; nothing goes out without it
       if (k === "pick") { pickTime = true; toggleCard(true); paintCard(); setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "resched") { pickTime = true; toggleCard(true); const when = chosenTime(); if (when && when !== p.published_at) await schedule(when); else setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "sched") { const when = chosenTime(); if (when) await schedule(when); return; }

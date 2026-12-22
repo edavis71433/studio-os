@@ -283,6 +283,18 @@ test.describe('builder 921: removed posts in Versions', () => {
     await expect(box.locator('strong')).toHaveText(['Gallery']);
   });
 
+  test('the list’s own file didn’t come: it says so, the rest of Versions works, and the next visit brings it', async ({ page }) => {
+    let lost = true;
+    await page.route(/\/presence-deleted\.js/, (route) => (lost ? route.abort('failed') : route.fallback()));
+    await open(page, '#history', bothGone);
+    await expect(toast(page, 'Part of the editor didn’t load. Check your connection and try again.')).toBeVisible();
+    await expect(page.locator('#pubList')).not.toBeEmpty();
+    await expect(page.locator('#deletedPagesBox')).toHaveCount(0);
+    lost = false;
+    for (const view of ['updates', 'history']) await page.evaluate((v) => (window as unknown as { go: (v: string) => void }).go(v), view);
+    await expect(page.locator('#deletedPagesBox strong')).toHaveText(['Summer patio is open', 'Gallery', 'Our autumn squash soup']);
+  });
+
   test('a plan without a blog, or nothing removed: no box, and no word about it', async ({ page }) => {
     await open(page, '#history', (w) => { w.refuse['GET /posts/deleted'] = 403; });
     await expect(page.locator('#pubList')).not.toBeEmpty();
@@ -349,6 +361,26 @@ test('builder 921: an address typed by hand that a removed post had goes back, a
   await page.locator('#bsSlug').blur();
   await expect.poll(() => soup().slug).toBe('patio-soup');
   await expect(page.locator('#bsSlug')).toHaveValue('patio-soup');
+});
+
+test('builder 921: words that couldn’t be saved don’t go out without them', async ({ page }) => {
+  const w = await open(page, '#updates', (x) => { x.refuse[`PATCH /posts/${SOUP}`] = 502; });
+  await card(page, 'Our autumn squash soup').locator('.bl-title button').click();
+  await page.locator('.bs-body').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Then the cream.');
+  const publish = async () => { await page.locator('.bs-pub').click(); await page.locator('.bs-menu').getByRole('menuitem', { name: /Publish now/ }).click(); };
+  await publish();
+  await expect(toast(page, 'The database blinked.').last()).toBeVisible();
+  await expect(page.locator('.bs-state')).toHaveText('Draft · Not saved, try again');
+  await expect(page.locator('.bs-pub')).toBeEnabled();
+  expect(wrote(w).filter((c) => c.endsWith('/publish'))).toEqual([]);
+  w.refuse = {};
+  await publish();
+  await expect(page.locator('.bs-done')).toContainText('Your post is live');
+  expect(w.rows.posts.find((p) => p.id === SOUP)?.body_md).toBe('A few words. Then the cream.');
+  expect(wrote(w).slice(-2)).toEqual([`PATCH /posts/${SOUP}`, `POST /posts/${SOUP}/publish`]);
+  expect(wrote(w).filter((c) => c.endsWith('/publish'))).toHaveLength(1);
 });
 
 test('builder 921: a new post with a removed one’s title takes the next free address, and publishes', async ({ page }) => {
