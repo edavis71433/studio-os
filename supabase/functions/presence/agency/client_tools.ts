@@ -22,6 +22,7 @@ import { can, agencySiteIds, homeReach } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { studioZone } from '../lib/studio_clock.ts';
 import { siteOrigin, SITE_COLS } from '../lib/site.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { INTAKE_KINDS, questionBank, buildQuestions, normalizeForm, normalizeAnswers, progressOf, newSecret, linkToken, formSummary } from '../lib/intake_form.ts';
@@ -292,11 +293,11 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
   const { readNotify, quietSites } = await import('../lib/site_notify.ts');
   const quiet = new Set([...quietSites(await readNotify(own?.id))].map((x) => String(x).toLowerCase()));
   const sales = own ? await import('../routes/sales.ts') : null;   // builder item 505: the sales code loads on first use, not at every wake
-  const [recv, tasks, estQ, recQ, sitesQ, resQ, apptQ] = await Promise.all([
+  const [recv, tasks, estQ, recQ, sitesQ, resQ, apptQ, tz] = await Promise.all([
     own && sales ? soft(sales.loadReceivables(own, today), null) : Promise.resolve(null),
     // review of PR 719, S7: the reader's own to-dos, read as Home and To-dos read them (with a team, yours only)
     own && sales ? soft(import('../lib/team_owner.ts').then(async (t) => sales.loadMyTasks(own.id, principal.userId || null, await t.teamOf(principal).catch(() => null))), { all: [], partial: true, cut: false }) : Promise.resolve({ all: [], partial: false }),
-    own ? read(`presence_estimates?site_id=eq.${own.id}&status=eq.sent&deleted_at=is.null&expires_at=gte.${today}&expires_at=lt.${addDays(end, 1)}&select=id,deal_id,title,subtotal_cents,expires_at,status&limit=200`) : Promise.resolve(null),
+    own ? read(`presence_estimates?site_id=eq.${own.id}&status=eq.sent&deleted_at=is.null&expires_at=gte.${encodeURIComponent(now)}&expires_at=lt.${addDays(end, 2)}&select=id,deal_id,title,subtotal_cents,expires_at,status&limit=200`) : Promise.resolve(null),
     own ? read(`presence_recurring_invoices?site_id=eq.${own.id}&status=eq.active&deleted_at=is.null&next_on=gte.${today}&next_on=lte.${end}&select=id,deal_id,title,amount_cents,next_on,status,taxed&limit=200`) : Promise.resolve(null),
     ids.length ? read(`presence_sites?id=${IN}&select=id,client_id&limit=1000`) : Promise.resolve(null),
     // privacy-r10 (F): the clients' forms, monthly-report settings and bookings (their customers' names and times) are
@@ -304,6 +305,7 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
     ids.length && bookReach ? read(`presence_sales_templates?site_id=${IN}&kind=eq.proposal&name=in.(${reserved})&deleted_at=is.null&select=site_id,name,body,updated_at&order=updated_at.desc&limit=2000`) : Promise.resolve(null),
     // builder item 569: this week's bookings on the client sites, waiting and confirmed, by their own day
     ids.length && bookReach ? read(`presence_appointments?site_id=${IN}&status=in.(pending,confirmed)&slot_start_local=gte.${today}&slot_start_local=lt.${addDays(end, 1)}&select=id,site_id,type_name,slot_start_local,customer_name,status&order=slot_start_local.asc&limit=500`) : Promise.resolve(null),
+    own ? soft(studioZone(own.id), '') : Promise.resolve(''),   // builder item 735: an estimate's last day is the studio's own
   ]);
   if (tasks.partial) partial = true;
   const estimates = rowsOf<any>(estQ), recurring = rowsOf<any>(recQ);
@@ -341,7 +343,7 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
   const things: WeekThing[] = [
     ...thingsFromNeeds(needRows, { invoiceDue, stepDue, taskDue }, today),
     ...thingsFromTasks(taskList, { deal: deals, project: projects }, today),
-    ...thingsFromEstimates(estimates, deals),
+    ...thingsFromEstimates(estimates, deals, tz),
     ...thingsFromRecurring(recurring, deals),
     ...thingsFromReports(reports, today),
     ...thingsFromIntake(forms, today),

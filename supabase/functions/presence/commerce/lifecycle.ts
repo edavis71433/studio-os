@@ -2473,9 +2473,9 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
 // A confirmed appointment whose slot has fully ELAPSED but is still 'confirmed'
 // means the owner never told us what happened. Left alone it sits 'confirmed'
 // forever and skews the upcoming list. We raise ONE calm OWNER notice per
-// appointment (period = its id → once ever) asking them to mark it done or a
-// no-show — an OWNER action. We NEVER auto-mark and NEVER message the customer
-// again here. Same 15-min sweep, same ONE notice model, send-once semantics.
+// appointment (period = its id → once ever) asking how it went: They came or
+// No-show, on Home's card and under Past appointments (builder item 893) — an
+// OWNER action. We NEVER auto-mark and NEVER message the customer again here. Same 15-min sweep, same ONE notice model, send-once semantics.
 // Best-effort + graceful: pre-0100 the 'booking_followup' kind fails the CHECK and
 // raiseNotice returns false (no push, no throw) — exactly like support_aging pre-0095.
 export async function runBookingFollowups(limit = 50): Promise<{ nudged: number; waiting: number }> {
@@ -2502,7 +2502,7 @@ export async function runBookingFollowups(limit = 50): Promise<{ nudged: number;
     const fresh = await raiseNotice({
       siteId: a.site_id, clientId, kind: 'booking_followup', period: `noshow:${a.id}`,
       headline: `Did ${who}'s appointment happen?`,
-      body: `${a.type_name || 'The appointment'}${when ? ` on ${when}` : ''} has passed. Mark it done or a no-show so your bookings stay accurate.`,
+      body: `${a.type_name || 'The appointment'}${when ? ` on ${when}` : ''}. Press They came or No-show. Nothing is sent to them.`,
     });
     if (fresh) nudged++;
   }

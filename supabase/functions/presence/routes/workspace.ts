@@ -64,6 +64,11 @@ async function verifiedNotices(site: SiteRow, rows: any[]): Promise<any[]> {
       stale.push(...kept.filter((n) => n && n.kind === 'site_published' && gone.has(String(n.id || n.period || ''))));
     }
   }
+  // builder item 893: "Did …'s appointment happen?" goes once it is answered, canceled or moved (loaded late, only when one is here)
+  if (keep.some((n) => n && n.kind === 'booking_followup')) {
+    const over = await import('../lib/booking_past.ts').then((m) => m.overAsks(site.id, keep)).catch(() => [] as any[]);
+    if (over.length) { keep = keep.filter((n) => !over.includes(n)); stale.push(...over); }
+  }
   // stale = a paid invoice's reminder, an older week's copy of a still-open
   // nudge, or "Proposal accepted" once the deal is signed — each cleared by its
   // own kind + exact period, so nothing else can be touched.
@@ -425,7 +430,7 @@ const NOTICE_HREF: Record<string, string> = {
   winddown_reminder: '/presence.html#settings', win_back: '/presence.html#settings', deletion_requested: '/presence.html#settings',
   approval_decided: '/presence.html#activity',   // a reviewer/client decided something — the overview's Recent activity (timeline.html retired)
   new_booking: '/presence.html#bookings',   // a customer booked online → the Bookings desk (confirm/cancel)
-  booking_followup: '/presence.html#bookings', // #164: a past appointment needs marking done / no-show
+  booking_followup: '/presence.html#bookings-past', // #164: how a past booking went; builder item 893: its two answers are there, and on Home's card
   booking_reminder: '/presence.html#bookings', // #164: silent send-once ledger (dismissed; never shown) — mapped for completeness
   new_review: '/presence.html#reviews',   // a customer left a review → the Reviews desk (approve/hide/reply)
   no_alert_email: '/presence.html#business',   // builder item 515: no email anywhere for enquiries and bookings → Business details, where it is added

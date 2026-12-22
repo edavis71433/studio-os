@@ -9,6 +9,7 @@ import { toCsv, zipStore } from './zip_csv.ts';
 import { filesOf } from './form_files.ts';
 import { healthWord } from './first_email.ts';
 import { surveyCells, type SurveyAnswer } from './survey_answers.ts';
+import { bookingStands } from './booking_past.ts';   // builder item 893: "No-show", not no_show
 import { linkKey, linkRoots, deriveLinkKey, hmacSha256 } from '../../_shared/link_keys.ts';
 
 /** An email address as the forms keep it: trimmed, lower case; '' when it isn't one. */
@@ -122,7 +123,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
       filesOf(f).map((x) => `${x.name} (${Math.max(1, Math.round(x.size / 1024))} KB)`).join('; '),
       repliesOf(f).map((r) => `${when(r.at)}: ${r.body}`).join('\n\n'), gone ? 'Deleted lately' : s(e.status), noteOf(f)];
   });
-  const bookings = c.bookings.map((b) => [s(b.slot_start_local).replace('T', ' ') || when(b.slot_start), s(b.type_name), s(b.status), s(b.customer_name), s(b.customer_email), s(b.customer_phone), s(b.note), money(b.price_cents), when(b.created_at)]);
+  const bookings = c.bookings.map((b) => [s(b.slot_start_local).replace('T', ' ') || when(b.slot_start), s(b.type_name), bookingStands(b.status), s(b.customer_name), s(b.customer_email), s(b.customer_phone), s(b.note), money(b.price_cents), when(b.created_at)]);
   const reviews = c.reviews.map((r) => [when(r.created_at), s(r.rating), s(r.body), r.status === 'approved' ? 'Yes' : 'No', s(r.owner_reply)]);
   const emails: unknown[][] = [
     ...c.sentEmails.map((m) => [when(m.sent_at || m.created_at), 'To them', s(m.subject), '', m.opened_at ? `Opened ${when(m.opened_at)}` : '']),

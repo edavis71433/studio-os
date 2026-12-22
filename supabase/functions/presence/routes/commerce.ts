@@ -46,6 +46,8 @@ import { isServiceRetainerMeta, applyRetainerSync } from '../commerce/retainers.
 import { checkAiCeiling } from '../commerce/metering.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
+import { studioZone, localClock } from '../lib/studio_clock.ts';
+import { dayLabel } from '../lib/recurring_invoices.ts';
 
 const TRIAL_DAYS = 14;
 
@@ -741,12 +743,15 @@ export async function handleCommerce(req: Request, route: string, method: string
     // request, not on an idempotent re-click of an already-pending one.
     let emailed = false;
     if (reqd.created) {
+      // builder item 735 (review F478): the day it closes where the business is, as Settings says it; London's is a day
+      // late for whoever asks after 4 PM in Burbank. No day when its clock can't be read
+      const day = await studioZone(site.id).then((tz) => ` (on or after ${dayLabel(localClock(tz, Date.parse(reqd.scheduled_for)).ymd)})`, () => '');
       const cl = await svc(`clients?id=eq.${encodeURIComponent(site.client_id)}&select=email&limit=1`);
       if (cl.json?.[0]?.email) emailed = await sendEmail(cl.json[0].email, 'Your deletion request is recorded',
-        `<p>We’ve recorded your request to delete the account for <strong>${name}</strong>.</p><p>Deletion completes after ${days} days (on or after ${new Date(reqd.scheduled_for).toDateString()}). Until then, everything you own is still downloadable from your workspace — and if you change your mind, you can cancel the request from your account.</p>`,
+        `<p>We’ve recorded your request to delete the account for <strong>${name}</strong>.</p><p>Deletion completes after ${days} days${day}. Until then, everything you own is still downloadable from your workspace — and if you change your mind, you can cancel the request from your account.</p>`,
         undefined, { critical: true }).catch(() => false);   // deletion confirmation = transactional; survives an opt-out
       const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
-      if (ops) sendEmail(ops, `[Studio OS ops] Deletion requested: ${name}`, `<p>Client ${site.client_id} (${name}) requested account deletion; scheduled ${reqd.scheduled_for}. The executor completes it after the cooling-off.</p>`, undefined, { critical: true }).catch(() => {});   // operator-directed: the executor purges data after the cooling-off
+      if (ops) sendEmail(ops, `[Studio OS ops] Deletion requested: ${name}`, `<p>Client ${site.client_id} (${name}) requested account deletion${day}. The executor completes it after the cooling-off.</p>`, undefined, { critical: true }).catch(() => {});   // operator-directed: the executor purges data after the cooling-off
     }
     return json({ data: { ok: true, completes_within_days: days, scheduled_for: reqd.scheduled_for, already_pending: !reqd.created, emailed } }, 200, cors);
   }

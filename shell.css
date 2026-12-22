@@ -310,14 +310,26 @@ html.dds-embed .dds-waffle{display:none!important}
   .dds-brand .ctx{display:none}
 }
 /* Very narrow phones: the 44px icon floor makes waffle+brand+search+3 icons
-   overflow a 360px bar. Help moves to the profile menu (its first row, builder item 201);
-   the brand may truncate rather than push the controls off-screen. */
+   overflow a 360px bar. Help moves to the profile menu (its first row, builder item 201). */
 /* item 128: What's new's dot is a dot, not a count */
 .dds-ic .dot.wn-dot{min-width:0;width:8px;height:8px;padding:0;top:8px;right:8px}
 @media (max-width:420px){
-  a.dds-ic[href="/help.html"],#dds-settings,#dds-new{display:none}
-  .dds-brand{min-width:0;overflow:hidden;white-space:nowrap}
+  a.dds-ic[href="/help.html"],#dds-settings{display:none}
 }
+/* Builder item 980 (Dec 22 2026): a to-do due puts a chip in the phone's bar, and nothing gave way: the search
+   kept its 150px and the name its full width, so on a 390px phone Account ended at 452, off the screen, and with
+   it Sign out and Switch studio. The search now takes the room that is left, down to one finger's, and its word
+   goes when it can't be whole. The name is whole, or its mark alone. What's new is a row in Account on every phone. */
+@media (max-width:760.98px){
+  .dds-brand{position:relative;flex:0 1 auto;min-width:44px;height:44px;flex-wrap:wrap;align-content:flex-start;overflow:hidden;white-space:nowrap}
+  .dds-brand .mark{margin-block:11px}   /* as tall as the line, so a name with no room beside it wraps out of sight */
+  #dds-scope-exit::before{content:"";position:absolute;inset:0}   /* inside a client the name alone was the way out: 23px tall, its mark dead */
+  .dds-search{flex:1 1 44px;min-width:44px;padding:0 10px;container:dds-search/inline-size}
+}
+@container dds-search (max-width:5em){.dds-search span:first-child{margin:auto}.dds-search span:not(:first-child),.dds-search kbd{display:none}}
+@media (max-width:480px){#dds-new{display:none}}
+@media (max-width:359.98px){#dds-shell{padding:0 8px;gap:4px}}
+.dds-due .dn{margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none}   /* a client's Home has a card named .dn, which drew the count as a box hanging out of the bar */
 @media (prefers-reduced-motion:reduce){#dds-shell,.dds-pop,.dds-palette,.dds-drawer,.dds-nav .sec .menu{transition:none;animation:none}}
 
 /* ── PT-5: contextual onboarding hint (teach in context, dismiss forever) ──── */

@@ -10,6 +10,8 @@ import { PROVIDERS, runProviders } from './providers.ts';
 import type { EvidenceItem } from './contract.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { healthOf } from '../lib/health_score.ts';
+import { siteZone } from '../lib/content_window.ts';
+import { localClock } from '../lib/recurring_invoices.ts';
 
 export interface RunSummary {
   ok: boolean;
@@ -61,7 +63,7 @@ export async function runEvidence(site: SiteRow, trigger: 'operator' | 'schedule
         },
       }),
     });
-    await recordHealthDay(site, runId, items, new Date().toISOString()).catch(() => {});
+    await recordHealthDay(site, runId, items, new Date().toISOString(), siteZone(input.draft.locations)).catch(() => {});
     return { ok: true, run_id: runId, item_count: items.length, providers: record, ms: Date.now() - t0 };
   } catch (e) {
     const msg = (e as Error)?.message?.slice(0, 300) || 'run_failed';
@@ -75,13 +77,15 @@ export async function runEvidence(site: SiteRow, trigger: 'operator' | 'schedule
 /** Builder list items 129, 180 and 183: the day's health, from this run (the last run
  *  of a day wins), kept in presence_health_days so the Sites page can show the change
  *  from last month and Website health can draw its line and say what was fixed.
+ *  Builder item 735 (review F494): the day on the site's own clock, `tz`. On London's, a check
+ *  after 4 PM in Burbank was the next day's, and one of its days was two rows.
  *  Best-effort: before migration 0170 the table isn't there and nothing is kept. */
-export async function recordHealthDay(site: SiteRow, runId: string, items: EvidenceItem[], nowIso: string): Promise<boolean> {
+export async function recordHealthDay(site: SiteRow, runId: string, items: EvidenceItem[], nowIso: string, tz: string): Promise<boolean> {
   const live = site.edition === 'monitor' || publishedOnce(site);   // item 261: the one rule
   const h = healthOf(items, { live });
   const r = await svc('presence_health_days?on_conflict=site_id,day', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ site_id: site.id, day: nowIso.slice(0, 10), score: h.score, critical: h.critical, warning: h.warning, issues: h.issues, fingerprints: h.fingerprints, run_id: runId, checked_at: nowIso }),
+    body: JSON.stringify({ site_id: site.id, day: localClock(tz, Date.parse(nowIso)).ymd, score: h.score, critical: h.critical, warning: h.warning, issues: h.issues, fingerprints: h.fingerprints, run_id: runId, checked_at: nowIso }),
   });
   return r.ok;
 }
