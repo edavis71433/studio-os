@@ -5,6 +5,9 @@
 // another shop. Drives the editor's own Copy and Paste in one pretend tab, then the real server: the pasted form takes a
 // message, and the email is read. Made-up names and addresses only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+
+pinClock();   // a section with a last day is still showing on every day this runs
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS ', name); } else { fail++; console.log('FAIL ', name, detail ? ` (${detail})` : ''); } };
@@ -109,7 +112,7 @@ const ALERTS = '“Send its alerts to” address', THANKS = 'thank-you link';
   const fd = new FormData();
   for (const [k, v] of Object.entries({ form_id: 'quote', form_kind: 'quote', source_page: '/', _hp: '', name: 'Sam', email: 'sam@customer.example', details: 'A fence, please.' })) fd.append(k, v);
   const r = await handleFormSubmit(new Request(`https://db.test/functions/v1/presence/forms/${B}/submit`, { method: 'POST', body: fd, headers: { accept: 'application/json' } }), B, visitorCors());
-  const end = Date.now() + 3000; while (!emails.some((m) => /^New /.test(String(m.subject || ''))) && Date.now() < end) await new Promise((done) => setTimeout(done, 10));
+  const end = performance.now() + 3000; while (!emails.some((m) => /^New /.test(String(m.subject || ''))) && performance.now() < end) await new Promise((done) => setTimeout(done, 10));
   await new Promise((done) => setTimeout(done, 60));
   const to = emails.filter((m) => /^New /.test(String(m.subject || ''))).map((m) => m.to);
   ok('983: a message on the second shop’s site is emailed to the second shop', r.status === 200 && JSON.stringify(to) === JSON.stringify(['front@second-shop.example']), `${r.status} ${JSON.stringify(to)}`);
