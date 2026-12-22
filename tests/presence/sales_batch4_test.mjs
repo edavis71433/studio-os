@@ -58,7 +58,7 @@ ok('the record\'s tab title is Customer details (round ten, builder item 800: th
 // ── 26 ──
 const crm = read('supabase/functions/presence/routes/crm.ts');
 ok('the record returns every project bridged to the customer', /presence_service_links\?customer_client_id=eq\.\$\{clientId\}&agency_site_id=eq\.\$\{AS\}&status=eq\.active&select=project_id/.test(crm) && /related_projects, related_deals,/.test(crm));
-ok('…and every deal that became them, on the studio\'s own site', /presence_deals\?converted_client_id=eq\.\$\{clientId\}&site_id=eq\.\$\{AS\}&deleted_at=is\.null&select=id,title,stage,expected_value_cents,updated_at/.test(crm));
+ok('…and every deal that became them, on the studio\'s own site', /dealsOfCustomer\(clientId, \{ siteId: AS, select: 'title,stage,expected_value_cents,updated_at/.test(crm));
 const crmPage = read('crm.html');
 ok('the lists draw only when there is more than one', /if\(rel\.length>1\)\{/.test(crmPage) && /if\(relD\.length>1\)\{/.test(crmPage));
 

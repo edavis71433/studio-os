@@ -33,6 +33,8 @@ const CONTROLS = [
   ['DELETE /publishes/checkpoints/:id', 'presence.html', 'api("DELETE", `/publishes/checkpoints/${c.id}`)', ['el("button", "ver-star", "Remove"); b.type = "button"; b.dataset.needs = "delete"']],   // builder item 321: with the checkpoint, beside the list
   ['DELETE /redirects/:id', 'presence.html', `api("DELETE", "/redirects/" + row.id)`, ['x.dataset.needs = "delete"']],
   ['POST /comments/:id/delete', 'presence.html', `"/comments/" + c.id + "/delete"`, ['d.dataset.needs = "delete"']],
+  // sales item 382: an import's Undo takes back the people it made too; it's offered only to those who may delete
+  ['DELETE /sales/contacts/:id', 'pipeline.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, [`if(ds.length&&!/\\bdelete\\b/.test(document.documentElement.getAttribute('data-dds-lacks')||''))bulkDone(`]],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id),'DELETE')`, ['class="rowact danger" data-needs="delete" data-del=', 'class="danger" data-needs="delete" data-del=']],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, []],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, ['id="bulkDel" data-needs="delete"']],   // sales item 90: Delete for the people picked
@@ -50,6 +52,7 @@ const CONTROLS = [
   ['POST /sales/contracts/:id/withdraw', 'pipeline.html', `api('/sales/contracts/'+b.dataset.withdrawCon+'/withdraw','POST',{})`, ['data-needs="delete" data-withdraw-con=']],
   ['POST /sales/proposals/:id/withdraw', 'pipeline.html', `api('/sales/proposals/'+b.dataset.withdrawProp+'/withdraw','POST',{})`, ['data-needs="delete" data-withdraw-prop=']],   // sales item 321: Withdraw   // sales item 181: Take it back
   ['POST /sales/invoices/:id/void', 'crm.html', `const at='/sales/invoices/'+b.getAttribute('data-void-inv')+'/void'`, ['data-void-inv="${esc(v.id)}" data-needs="delete"']],
+  ['DELETE /sales/deals/:id', 'pipeline.html', `api('/sales/deals/'+encodeURIComponent(id),'DELETE')`, ['id="bulkDel" data-needs="delete"']],   // sales item 382: Delete for the deals picked, and an import's Undo
   ['POST /sales/deals/:id/retainer/cancel', 'pipeline.html', `api('/sales/deals/'+id+'/retainer/cancel','POST',{})`, ['id="cancelRetainer" data-needs="delete"']],
   ['POST /sales/deals/:id/retainer/cancel', 'crm.html', `apiAg('/sales/deals/'+d.id+'/retainer/cancel','POST',{})`, [`data-ret-cancel="1" data-needs="delete"`]],
   ['DELETE /sales/estimates/:id', 'pipeline.html', `api('/sales/estimates/'+b.dataset.delEst,'DELETE')`, ['data-needs="delete" data-del-est=']],   // sales review item 47
@@ -220,8 +223,9 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   // crm.html: 4 — the record's two note removals are one removeNote since item 98 (it asks first now); item 108 added the draft estimate's
   // crm.html: 7 since round ten (builder item 807): Check and send's Write it again removes a never-sent draft agreement
   // contacts.html: 3 since item 90 (Delete for the people picked sends the confirmed call too); 4 since sales item 357 (Also writes from, Remove)
+  // pipeline.html: 11 since sales item 382 (Delete for the deals picked, and an import's Undo: its deals, then its people)
   // pipeline.html: 8 since sales item 260 added Keep the old amount (7 since sales item 269 added Make it again)
-  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 8 && sent('presence.html').length === 15 && sent('contacts.html').length === 4 && sent('crm.html').length === 7 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
+  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 11 && sent('presence.html').length === 15 && sent('contacts.html').length === 4 && sent('crm.html').length === 7 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
 
   const CONFIG = /\/(?:foundations\/(?:domain|prepare)|preview\/settings|site\/(?:offline|online)|bookings\/settings|sales\/contacts\/fields)\b/;
   const writes = new RegExp(`(?:api\\(\\s*["'](?:POST|PUT|DELETE)["']\\s*,\\s*["'\`]|act\\(["']|siteSetState\\(["'])${CONFIG.source}|api\\(["'\`]${CONFIG.source}["'\`]\\s*,\\s*["'](?:POST|PUT|DELETE)["']`, 'g');

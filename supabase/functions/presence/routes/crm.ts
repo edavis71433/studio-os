@@ -23,7 +23,7 @@ import { studioMember } from '../agency/auth.ts';
 import { loadProfile, loadTimeline, listNotes, addNote, setNotePinned, deleteNote } from '../crm/store.ts';
 import { filterTimeline, relationshipSummary, isAudience, cleanNoteBody } from '../crm/contract.ts';
 import { mapConversationItem, mapSiteEvent, mapDealEvent, mapDoneTask, mergeActivity, buildUpcoming, type ActivityItem } from '../crm/activity.ts';
-import { svc } from '../lib/db.ts';
+import { svc, mustRows } from '../lib/db.ts';
 import { SENT_INVOICE_FILTER, invoiceNotSent } from '../lib/money_state.ts';
 import { linksForCustomer, healUnstampedSupport } from '../lib/service_bridge.ts';
 import { resolveSite } from '../lib/site.ts';
@@ -47,7 +47,7 @@ async function crmContext(site: SiteRow, studioSiteId: string): Promise<{ deal_i
     // this studio's deal and project for the customer — never another studio's (S3)
     const [dealR, links] = await Promise.all([
       svc(`presence_deals?converted_client_id=eq.${site.client_id}&site_id=eq.${studioSiteId}&deleted_at=is.null&select=id,updated_at&order=updated_at.desc&limit=1`),
-      linksForCustomer(site.client_id),
+      linksForCustomer(site.client_id).catch(() => []),   // builder 888: a failed read leaves out the project's door, never the deal's
     ]);
     const dealId = (Array.isArray(dealR.json) ? dealR.json[0]?.id : null) || null;
     if (dealId) ctx.deal_id = dealId;
@@ -394,12 +394,13 @@ async function relationshipScope(jwt: string, site: SiteRow, principal: Principa
   return { scoped: true, studioSiteId: own, customerClientId, customerSiteId: String(site.id), links };
 }
 /** Unscoped: a customer id only counts when it is this studio's — an active
- *  link from this site, or a deal on this site that became them. */
+ *  link from this site, or a deal on this site that became them. Builder 888: a failed read
+ *  stops (502, try again), never "not yours". */
 export async function customerOfThisStudio(studioSiteId: string, clientId: string): Promise<{ ok: boolean; customerSiteId: string }> {
   if (!studioSiteId || !UUID_RE.test(clientId)) return { ok: false, customerSiteId: '' };
-  const lk = one(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=customer_site_id&order=created_at.desc&limit=1`));
+  const lk = mustRows(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=customer_site_id&order=created_at.desc&limit=1`), 'their link')[0];
   if (lk) return { ok: true, customerSiteId: String(lk.customer_site_id || '') };
-  const d = one(await svc(`presence_deals?site_id=eq.${studioSiteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=converted_site_id&limit=1`));
+  const d = mustRows(await svc(`presence_deals?site_id=eq.${studioSiteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=converted_site_id&limit=1`), 'their deals')[0];
   return d ? { ok: true, customerSiteId: String(d.converted_site_id || '') } : { ok: false, customerSiteId: '' };
 }
 
@@ -470,7 +471,7 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       return null;
     };
     const [links, dealRow, ident] = await Promise.all([
-      clientId ? linksForCustomer(clientId).catch(() => [] as any[]) : Promise.resolve([] as any[]),   // additive
+      clientId ? linksForCustomer(clientId) : Promise.resolve([] as any[]),   // builder 888: a failed read is "couldn't load", not an empty conversation
       readDeal(),
       clientId ? customerRequesterKeys(AS, clientId) : Promise.resolve({ keys: [] as string[], emails: [] as string[] }),
       clientId ? healUnstampedSupport(AS) : Promise.resolve(),

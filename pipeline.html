@@ -2056,7 +2056,8 @@ function importDeals(){
     summary:(c)=>`${c.added} deal${c.added===1?'':'s'} added${c.skipped?` · ${c.skipped} won or lost skipped`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}.`,
     done:()=>{
       const ds=made,ps=people;made=[];people=[];firms={};load();
-      if(ds.length)bulkDone(`Wrong file? Undo takes ${ds.length===1?'this deal':'these '+ds.length+' deals'} back out.`,async()=>{
+      // deleting a deal is the owner's, so Staff aren't offered an Undo that would be refused
+      if(ds.length&&!/\bdelete\b/.test(document.documentElement.getAttribute('data-dds-lacks')||''))bulkDone(`Wrong file? Undo takes ${ds.length===1?'this deal':'these '+ds.length+' deals'} back out.`,async()=>{
         let bad=0;
         for(const id of ds){try{await api('/sales/deals/'+encodeURIComponent(id),'DELETE');}catch(_){bad++;}}
         for(const id of ps){try{await api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE');}catch(_){bad++;}}

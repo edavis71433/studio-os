@@ -74,7 +74,7 @@ import { isKnownIndustry } from '../lib/industry_vocab.ts';
 import { roomOf, roomFullMessage, studioList, isSiteRow } from '../lib/site_room.ts';
 import { attachOwnerLogin, validEmail, sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { ownerReplyTo } from '../lib/service_bridge.ts';
+import { ownerReplyTo, linksForCustomer } from '../lib/service_bridge.ts';
 import { ownerWho, openTransfersFor, transferSummary, ownerFacts, hasOwnerFacts, ownerEmailsOf } from '../lib/site_transfer.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { openingStartFor, openingSummary, kindOpeningStart } from '../lib/template_openings.ts';
@@ -1197,12 +1197,14 @@ export async function handleAgencySites(req: Request, route: string, method: str
     if (hasOwner(client)) return json({ error: 'has_owner', message: 'This site already has an owner.' }, 409, cors);
     const own = await deps.ownSite();
     if (!own) return json({ error: 'no_studio_site', message: 'Invitations go out from your studio’s own site, and this sign-in doesn’t have one.' }, 409, cors);
+    // builder 888: read before the login is made. A failed read stops here, and Invite can be pressed again
+    const links = await linksForCustomer(client.id);
     const login = await attachOwnerLogin(client.id, email, person || String(client.name || ''));
     if (!login.ok) return inviteRefused(login.error, cors);
     const label = String(client.name || '').trim() || 'New customer';
     // best-effort from here, as in Add a customer: the login is the truth
     const { bridgeCustomerToStudio, ensureConnectContact, linkContactToCustomer, sendCustomerInvite } = await import('../routes/sales.ts');   // builder item 505: the sales code loads on first use, not at every wake
-    await bridgeCustomerToStudio({ agencySiteId: own.id, clientId: client.id, customerSiteId: siteId, label }).catch(() => null);
+    await bridgeCustomerToStudio({ agencySiteId: own.id, clientId: client.id, customerSiteId: siteId, label, links }).catch(() => null);
     const ct = await ensureConnectContact(own.id, email, person).catch(() => null);
     await linkContactToCustomer(own.id, ct?.id, client.id).catch(() => {});
     await svc(`presence_agency_clients?site_id=eq.${siteId}&agency_id=eq.${member.agency_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ owner_email: email }) }).catch(() => null);

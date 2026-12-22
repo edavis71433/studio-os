@@ -17,7 +17,7 @@ import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { studioMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
 import { isCustomerOfStudio, claimPortfolioSite, requestConnection } from '../lib/connect_requests.ts';
-import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal, ownerReplyTo } from '../lib/service_bridge.ts';
+import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal, ownerReplyTo, type Link } from '../lib/service_bridge.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../lib/email_brand.ts';
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
 import { raiseNotice, raiseNoticeAgain, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
@@ -4258,7 +4258,8 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
   // and a full plan stops nothing, since nothing joins the studio's list of sites here.
 
   // 1) the customer: found, or saved with no owner. Someone else's account is asked, never taken.
-  const saved = await customerForDeal(site, contact?.client_id ? String(contact.client_id) : null, email, businessName);
+  // builder 888: when "are they yours" can't be read, the claim is let go before it stops, so Start building can be pressed again
+  const saved = await customerForDeal(site, contact?.client_id ? String(contact.client_id) : null, email, businessName).catch(async (e) => { await unclaim(); throw e; });
   if (saved.error === 'needs_acceptance') {
     // S1: the deal's email already has an account that isn't yours — ask first;
     // once they accept, Convert again and it goes through as for any customer.
@@ -4656,9 +4657,10 @@ export async function inviteParts(studioSiteId: string, studioName: string): Pro
  *  empty project. Returns which happened (bridged / already owned elsewhere). */
 export async function bridgeCustomerToStudio(opts: {
   agencySiteId: string; clientId: string; customerSiteId: string | null; label: string;
+  links?: Link[];   // builder 888: their links, when the caller read them before it changed anything ([] for a customer just made)
 }): Promise<{ bridged: boolean; projectId: string | null; ownedElsewhere: boolean }> {
   const { agencySiteId, clientId, customerSiteId, label } = opts;
-  const links = await linksForCustomer(clientId);
+  const links = opts.links || await linksForCustomer(clientId);   // stops when it can't be read (builder 888)
   const mine = links.find((l) => l.agency_site_id === agencySiteId);
   if (mine) return { bridged: true, projectId: mine.project_id, ownedElsewhere: false };   // reuse — no duplicate project
   if (links.length) return { bridged: false, projectId: null, ownedElsewhere: true };       // linked to a DIFFERENT agency already
@@ -4833,7 +4835,7 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
   // another agency). Self-guard: never bridge the studio to itself.
   let projectId: string | null = null, bridged = false, ownedElsewhere = false;
   if (clientId !== site.client_id) {
-    const r = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: acct.siteId || null, label: businessName });
+    const r = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: acct.siteId || null, label: businessName, ...(acct.createdClient ? { links: [] } : {}) });
     projectId = r.projectId; bridged = r.bridged; ownedElsewhere = r.ownedElsewhere;
   }
 

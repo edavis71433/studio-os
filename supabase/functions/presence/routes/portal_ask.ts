@@ -42,13 +42,12 @@ const dayAgo = (nowMs: number) => new Date(nowMs - 86_400_000).toISOString();
 const LATER = 'You can still write to your studio in Messages.';
 
 /** The studio that looks after this client: the one their portal's reads find (the newest link,
- *  as the portal's parts read it). Null when there is none or it can't be read. */
+ *  as the portal's parts read it). Null when there is none. Builder 888: a failed read stops with
+ *  "try again"; it said "isn't on for you". */
 async function studioOf(site: SiteRow): Promise<string | null> {
   if (!site.client_id) return null;
-  try {
-    const s = (await linksForCustomer(String(site.client_id)))[0]?.agency_site_id;
-    return UUID_RE.test(String(s || '')) ? String(s).toLowerCase() : null;
-  } catch { return null; }
+  const s = (await linksForCustomer(String(site.client_id)))[0]?.agency_site_id;
+  return UUID_RE.test(String(s || '')) ? String(s).toLowerCase() : null;
 }
 /** The studio's setting. Throws when it can't be read, and every caller then treats it as off. */
 const readSettings = async (studio: string): Promise<A.AskSettings> => A.normalizeAsk(await readReservedJsonOrThrow(studio, RESERVED_NAMES.portalAsk));
