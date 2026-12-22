@@ -81,6 +81,9 @@ const count = (text, part) => text.split(part).length - 1;
   ok('Google’s “Embed a map” code shows its map; the way out is the same spot on Google Maps', map?.name === 'Google Maps' && map.open === `https://www.google.com/maps/embed?pb=${encodeURIComponent(PB)}` && map.link === 'https://www.google.com/maps/search/?api=1&query=34.1808,-118.3089');
   const stops = `${PB}${'!4m2!2sStop on the way!3m1!1i5'.repeat(48)}`, far = `https://www.google.com/maps/embed?pb=${stops.replace(/ /g, '%20')}`;
   ok('…a long one, a route with many stops, is read whole', far.length > 1500 && far.length < 2000 && T.pastedAddress(far) === far && S(far)?.open === `https://www.google.com/maps/embed?pb=${encodeURIComponent(stops)}`, String(far.length));
+  // the first is too long as pasted; the second only once its colons are written out, three letters each
+  const tooLong = [`${MAP}${'!4m2!2sStop!3m1!1i5'.repeat(120)}`, `${MAP}${':'.repeat(700)}`];
+  ok('…one too long to keep whole is refused, never cut and shown broken', tooLong.every((u) => S(T.pastedAddress(u)) === null && !validateBlocks([{ type: 'tool', url: u }]).length), tooLong.map((u) => u.length).join());
   ok('…any other Google page is not a map', ['https://www.google.com/maps/place/Burbank', 'https://www.google.com/maps/embed?pb=hello', 'https://www.google.com/search?q=x', 'https://forms.google.com/x', 'https://www.google.com.example.org/maps/embed?pb=!1m18!2d1.0!3d1.0!'].every((u) => S(u) === null));
   // stored, drawn and put back
   const raw = [{ type: 'tool', url: 'https://calendly.com/example-studio/30min' }, { type: 'tool', url: 'https://www.opentable.com/r/example-bistro-burbank', title: 'Dinner' }, { type: 'tool', url: `<iframe src="${MAP}"></iframe>` }, { type: 'tool', name: 'Not On The List', url: 'https://tool.example.org/x' }];

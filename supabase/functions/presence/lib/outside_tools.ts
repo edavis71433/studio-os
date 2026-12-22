@@ -79,11 +79,12 @@ export interface PlayableVideo {
   tall?: true;
 }
 
-/** The longest link read here: as long as browsers and other sites take (a map with several stops is a long one). */
+/** As long as a link may be here: as long as browsers and other sites take (a map with several stops is a long
+ *  one). One that reaches it may have been cut, and a link cut short leads nowhere, so it isn't opened in the page. */
 const LONGEST = 2000;
 const webUrl = (raw: unknown): URL | null => {
-  const v = s(raw, LONGEST + 1);
-  if (v.length > LONGEST) return null;
+  const v = s(raw, LONGEST);
+  if (v.length >= LONGEST) return null;
   try { const u = new URL(v); return /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.port ? u : null; } catch { return null; }
 };
 /** "90", "90s" or "1m30s" in seconds; 0 for anything else, or past a day. */
@@ -176,8 +177,9 @@ export function shortListTool(raw: unknown): ShortListTool | null {
   if (/^(?:www\.|maps\.)?google\.com$/.test(host) && /^\/maps\/embed\/?$/.test(u.pathname)) {
     // Google's own "Embed a map" code. It only shows inside a page, so the link opens the same spot on Google Maps
     const pb = q.get('pb') || '', lon = (/!2d(-?\d{1,3}(?:\.\d+)?)!/.exec(pb) || [])[1], lat = (/!3d(-?\d{1,2}(?:\.\d+)?)!/.exec(pb) || [])[1];
-    if (!/^!1m\d+!/.test(pb) || !lat || !lon) return null;
-    return { name: 'Google Maps', link: `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`, open: `https://www.google.com/maps/embed?pb=${encodeURIComponent(pb)}` };
+    const open = `https://www.google.com/maps/embed?pb=${encodeURIComponent(pb)}`;
+    if (!/^!1m\d+!/.test(pb) || !lat || !lon || open.length >= LONGEST) return null;
+    return { name: 'Google Maps', link: `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`, open };
   }
   return null;
 }
