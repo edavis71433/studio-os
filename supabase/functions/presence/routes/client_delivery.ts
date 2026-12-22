@@ -23,6 +23,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
+import { studioDay } from '../lib/studio_clock.ts';   // builder item 735: the studio's day, never London's
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
@@ -127,10 +128,10 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   const viewUrl = async (i: any) => (secret && i.site_id) ? docViewerUrl(await signDocToken({ t: 'doc', k: 'invoice', id: String(i.id), site_id: String(i.site_id), exp }, secret)) : null;
   // Oct 2026 benchmark (item 2): the four money states — paid · processing ·
   // upcoming · overdue — come from ONE formula (lib/money_state.ts), computed
-  // here against the server's UTC day. The portal re-runs the same mirrored
+  // here on the studio's own day (builder item 735). The portal re-runs the same mirrored
   // formula against the client's LOCAL day (PS2's rule) and adds the
   // just-came-back-from-Stripe case; `state` on the wire is the server's word.
-  const today = nowIso().slice(0, 10);
+  const [today, retainers] = await Promise.all([studioDay(String(rows(r)[0]?.site_id || '')), (await import('./client_retainers.ts')).clientRetainers(me)]);
   // a part payment sits under the invoice it paid toward, never beside it as a second paid invoice
   // sales item 141: an invoice nobody sent is the studio's draft, not something the client owes
   const list = await Promise.all(nestPartPayments(rows(r).filter((i: any) => !invoiceNotSent(i))).map(async (i) => {
@@ -161,9 +162,8 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
     };
   }));
   const b = moneyBuckets(list, today);
-  // Sales item 117: the retainers their studio set up for them, with every charge and a
+  // Sales item 117: `retainers` are the ones their studio set up for them, with every charge and a
   // way to cancel. The email said "you can cancel any time" and the portal showed nothing.
-  const retainers = await (await import('./client_retainers.ts')).clientRetainers(me);
   return json({ data: {
     billing_type: 'service',   // agency project work — SEPARATE from the software subscription
     note: 'These are invoices from your studio for project and service work. Your website subscription is billed separately.',
@@ -395,8 +395,8 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
   if (!me) return json({ error: 'not_found' }, 404, cors);
   const ctx = await clientBundleFor(me, id);
   if (!ctx) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
-  const s = ctx.siteId; const now = nowIso();
-  const [ms, ts, ev, dl, ap, sv, mine] = await Promise.all([
+  const s = ctx.siteId;
+  const [ms, ts, ev, dl, ap, sv, mine, today] = await Promise.all([
     svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,status,due_date,sort_order,completed_at&order=sort_order.asc`),
     // `source` rides along so the portal knows which to-dos are ITS OWN to tick
     // and which the studio settles (clientMayTick) — the button is drawn from
@@ -411,8 +411,9 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
     svc(`presence_surveys?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.active&select=id,title,created_at,questions&order=created_at.desc&limit=50`),   // builder item 810: questions, so a one-question ask reads as a Question
     // item 179: which of those this person already answered, so an answered one stops asking
     svc(`presence_survey_responses?project_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(readerKey(principal))}&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=100`).catch(() => ({ ok: false, json: [] })),
+    studioDay(s),   // builder item 735: a to-do is late once its day is over where the studio is, not at 4 PM there
   ]);
-  const tasks = rows(ts).sort(compareOrder).map((t) => ({ ...t, derived: deriveTaskState(t, now) }));
+  const tasks = rows(ts).sort(compareOrder).map((t) => ({ ...t, derived: deriveTaskState(t, today + 'T00:00:00.000Z') }));
   const answered = new Set(rows(mine as any).map((r) => String(r.survey_id)));
   const surveys = rows(sv).map((r) => (answered.has(String(r.id)) ? { ...r, answered: true } : r));
   // sales item 179: which round of changes they're on, when their deal counts rounds
@@ -427,15 +428,16 @@ export async function handleClientReport(_req: Request, site: SiteRow, _principa
   const ctx = await clientBundleFor(me, id);
   if (!ctx) return json({ error: 'not_found' }, 404, cors);
   const s = ctx.siteId;
-  const [ts, ms, dl, ap, ev] = await Promise.all([
+  const [ts, ms, dl, ap, ev, today] = await Promise.all([
     svc(`presence_tasks?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=status,client_action_required,due_date&limit=1000`),
     svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=status`),
     svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.shared&select=status`),
     svc(`presence_approvals?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=status`),
     svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${s}&client_visible=is.true&select=created_at&order=created_at.desc&limit=1`),
+    studioDay(s),
   ]);
   const csatRatings = await csatRatingsForProject(s, id);   // service edge #1: computed CSAT average
-  const summary = reportSummary({ tasks: rows(ts), milestones: rows(ms), deliverables: rows(dl), approvals: rows(ap), lastActivityAt: rows(ev)[0]?.created_at || null, csatRatings }, nowIso());
+  const summary = reportSummary({ tasks: rows(ts), milestones: rows(ms), deliverables: rows(dl), approvals: rows(ap), lastActivityAt: rows(ev)[0]?.created_at || null, csatRatings }, today + 'T00:00:00.000Z');
   return json({ data: { project: ctx.project, summary, generated_at: nowIso() } }, 200, cors);
 }
 
@@ -1124,7 +1126,7 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   // sales item 262: a customer whose work with the studio is ending reads Leaving, then Past client
   // (routes/customer_ending.ts; before 0395, nobody is ending)
   const { endingStatuses } = await import('./customer_ending.ts');
-  const endings = await endingStatuses(site.id, [...byCustomer.keys()], new Date().toISOString().slice(0, 10)).catch(() => ({} as Record<string, { key: string; words: string; last_day: string }>));
+  const endings = await endingStatuses(site.id, [...byCustomer.keys()], studioDay(site.id)).catch(() => ({} as Record<string, { key: string; words: string; last_day: string }>));
   for (const [cid, e] of Object.entries(endings)) { const row = byCustomer.get(cid); if (row) row.ending = e; }
   // sales item 299: each website's own word, by Home's one rule (lib/site_live.ts): a client hosted elsewhere
   // read "Complete" here, their project's status, and "Hosted elsewhere" on Home. Best-effort: no word, no line.

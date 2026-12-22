@@ -178,16 +178,20 @@ export async function oldHostTodo(siteId: string, domain: string, nowIso: string
   const host = String(rows(old)[0]?.host || rows(conn)[0]?.domain || '');
   const l = rows(link)[0];
   if (!host || !l?.project_id || !l?.agency_site_id) return false;
-  const had = rows(await svc(`presence_tasks?project_id=eq.${l.project_id}&source=eq.move_old_host&select=id&limit=1`).catch(() => null));
-  if (had.length) return false;
+  const [{ studioDay }, { dayWords, LONG_DAY }, { plusDays }] = await Promise.all([import('./studio_clock.ts'), import('./day_in.ts'), import('./special_dates.ts')]);
+  const [had, day] = await Promise.all([
+    svc(`presence_tasks?project_id=eq.${l.project_id}&source=eq.move_old_host&select=id&limit=1`).catch(() => null),
+    studioDay(String(l.agency_site_id), nowIso),   // builder item 735: the day it went live, and the to-do's, are the studio's
+  ]);
+  if (rows(had).length) return false;
   const { platformName, OLD_HOST_KEEP_DAYS } = await import('./old_addresses.ts');
   const company = platformName(rows(old)[0]?.facts?.platform);
   const name = String(rows(ident)[0]?.business_name || '').trim();
-  const due = new Date(Date.parse(nowIso) + OLD_HOST_KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const due = plusDays(day, OLD_HOST_KEEP_DAYS);
   const w = await svc('presence_tasks', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
     site_id: l.agency_site_id, project_id: l.project_id, status: 'todo', priority: 'normal', client_visible: false, client_action_required: false, sort_order: 900, due_date: due, source: 'move_old_host',
     title: `Cancel ${name ? name + '’s' : 'the'} old website plan${company ? ' at ' + company : ''}`.slice(0, 200),
-    detail: `${domain} went live here on ${nowIso.slice(0, 10)}, and the old site at ${host} stayed paid for ${OLD_HOST_KEEP_DAYS} days as the way back. Keep the domain itself, and check first that their email and the domain's records don't live with the old plan.`.slice(0, 1000),
+    detail: `${domain} went live here on ${dayWords(day, null, LONG_DAY)}, and the old site at ${host} stayed paid for ${OLD_HOST_KEEP_DAYS} days as the way back. Keep the domain itself, and check first that their email and the domain's records don't live with the old plan.`.slice(0, 1000),
   }) }).catch(() => null);
   return !!w?.ok;
 }

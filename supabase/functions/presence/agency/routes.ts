@@ -661,7 +661,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const { handleDoNext } = await import('./do_next.ts');
     const jwt = req.headers.get('x-dds-user-jwt') || '';
     const here = readerOf(req);   // builder item 853: a client's Home says the same day as the studio's
-    const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now, here), today: here.today });
+    const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now, here), today: here.today, tzo: here.tzo });
     if (r) return r;
   }
 
@@ -1540,7 +1540,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const IN = `site_id=in.(${ids.join(',')})`;
     const none = Promise.resolve({ ok: true, json: [] as unknown[] });
     const swallow = () => ({ ok: false, json: null as unknown });
-    const todayStart = now.slice(0, 10) + 'T00:00:00Z';
+    const dayBack = new Date(Date.parse(now) - 86_400_000).toISOString();   // builder item 735: a day back; needs_you.ts keeps the ones from the reader's own today
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
     // privacy-r10 (F): a waiting booking names the client's customer, so it is for the roles that reach the whole book
     const bookingSites = homeReach(member.role) === 'full' ? ids : [];
@@ -1561,7 +1561,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       own ? svc(`presence_deals?site_id=eq.${own.id}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&next_step=not.is.null&select=id,title,stage,next_step,next_step_at,contact_id,converted_client_id,converted_site_id&limit=500`).then((r) => (r.ok ? r : { ok: true, json: [] })).catch(swallow) : none,
       ids.length ? svc(`presence_publishes?${IN}&select=site_id,status,created_at,error_text&order=created_at.desc&limit=1000`).catch(swallow) : none,
       ids.length ? svc(`presence_connections?${IN}&status=in.(expired,error,revoked)&select=site_id,provider_key,status&limit=500`).catch(swallow) : none,
-      own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${todayStart}&select=period,created_at&limit=500`).catch(swallow) : none,
+      own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${dayBack}&select=period,created_at&limit=500`).catch(swallow) : none,
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
       readWaitingBookings(bookingSites, now),   // the one rule (lib/client_site_needs.ts)

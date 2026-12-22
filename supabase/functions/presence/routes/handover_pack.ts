@@ -17,6 +17,7 @@ import { toCsv, zipStore } from '../lib/zip_csv.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { customerCsvs, invoicesCsv, domainText, ownsText, startHereHtml, planFiles, safeName, uniqueNames, PACK_LINK_DAYS, type DomainFacts } from '../lib/handover_pack.ts';
+import { dayIn } from '../lib/day_in.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -90,7 +91,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     const photos = await fetchVariants(mediaManifest).catch(() => ({ files: {} as Record<string, Uint8Array>, failed: ['all'] }));
     return { pages, photos, business: String((snapshot.content as any)?.identity?.business_name || ''), from: 'draft' as const, live_at: null, unpublished: 0 };
   };
-  const [ex, mediaQ, subsQ, apptQ, revQ, invQ, siteQ, notes, connQ, who] = await Promise.all([
+  const [ex, mediaQ, subsQ, apptQ, revQ, invQ, siteQ, notes, connQ, who, tz] = await Promise.all([
     drawSite().catch(() => null),
     svcPages(`presence_media?site_id=eq.${S}&deleted_at=is.null&select=id,storage_path,alt_text,mime,bytes`, 'created_at').catch(() => null),
     svcPages(`presence_form_submissions?site_id=eq.${S}&spam=is.false&select=created_at,form_kind,name,email,phone,message,source_page,status`, 'created_at').catch(() => null),
@@ -101,6 +102,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     readReservedJson(S, RESERVED_NAMES.domainNotes),
     svc(`presence_connections?site_id=eq.${S}&select=provider_key,status&limit=50`).catch(() => null),
     studioOf(site),
+    import('../lib/studio_clock.ts').then((m) => m.studioZone(S)).catch(() => ''),   // builder item 735: the days in the pack are the business's own
   ]);
   // sales item 346: the domain row and the connections too, or the pack says "no domain" and
   // "no Google listing" to a client who has both
@@ -145,7 +147,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
   }
 
   // their customers, and their invoices from the studio
-  const csvs = customerCsvs({ submissions: subsQ.rows, appointments: apptQ.rows, reviews: revQ.rows });
+  const csvs = customerCsvs({ submissions: subsQ.rows, appointments: apptQ.rows, reviews: revQ.rows }, tz);
   for (const c of csvs) text(c.name, c.text);
   // sales item 363: the studio's own day for each date on the sheet (the invoices are the studio's, on its site)
   const invTz = invQ.rows.length ? await (await import('../lib/studio_clock.ts')).studioZone(String(invQ.rows[0].site_id || '')).catch(() => '') : '';
@@ -170,10 +172,10 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
   text('who-owns-what.txt', ownsText({ studio: who.name, business, domain, registrar: facts.registrar, whose: facts.whose, google_listing: conns.includes('google_business_profile'), search_console: conns.includes('google_search_console'), mail_host: mailHostOf(mx) }));
   text('START-HERE.html', startHereHtml({ business, studio: who.name, made_at: madeAt, pages: pages.filter(([p]) => p.endsWith('.html')).length, files_inside: plan.inside.length - (linked.length - plan.linked.length), files_linked: linked.length,
     counts: { enquiries: csvs[0].count, bookings: csvs[1].count, reviews: csvs[2].count }, invoices: inv.count, domain,
-    from: ex.from, live_at: ex.live_at, unpublished: ex.unpublished }));   // builder item 534
+    from: ex.from, live_at: ex.live_at, unpublished: ex.unpublished, tz }));   // builder item 534
   const zip = zipStore(files);
   const slug = safeName(business.toLowerCase(), 'business').replace(/[^a-z0-9-]+/g, '').slice(0, 40) || 'business';
-  return new Response(zip.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="hand-over-pack-${slug}-${madeAt.slice(0, 10)}.zip"`, 'Cache-Control': 'no-store' } });
+  return new Response(zip.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="hand-over-pack-${slug}-${dayIn(madeAt, tz)}.zip"`, 'Cache-Control': 'no-store' } });
 }
 
 /** Builder item 534: the newest live version of the site, as it is published, and how many

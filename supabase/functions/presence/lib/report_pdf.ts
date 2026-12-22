@@ -10,6 +10,7 @@ import type { ReportPart } from './report_choices.ts';
 import { speedWords } from './visits.ts';
 import { speedReportLine } from './speed_score.ts';   // builder item 380
 import { ordinalEnd } from './report_words.ts';
+import { dayWords } from './day_in.ts';
 
 const INK: Rgb = [0.09, 0.082, 0.133], SOFT: Rgb = [0.333, 0.322, 0.416], LINE: Rgb = [0.906, 0.902, 0.937];
 const GOOD: Rgb = [0.067, 0.455, 0.29], BAD: Rgb = [0.749, 0.208, 0.208], PANEL: Rgb = [0.965, 0.961, 0.98];
@@ -34,7 +35,7 @@ export function mapsSentence(m: ReportMaps): string {
   const change = m.priorTop3 === null ? '' : m.top3 === m.priorTop3 ? ', the same as the month before' : `, ${Math.abs(m.top3 - m.priorTop3)} ${m.top3 > m.priorTop3 ? 'more' : 'fewer'} than the month before`;
   return `For “${m.phrase}”, you came up in Google Maps’ top 3 at ${m.top3} of ${m.total} spots around your business${change}.`;
 }
-export const mapsFootnote = (m: ReportMaps) => `Each square is a spot around your business, ${m.spacing === 0.5 ? 'half a mile' : `${m.spacing} mile${m.spacing === 1 ? '' : 's'}`} apart. Checked by your studio on ${new Date(m.checkedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}.`;
+export const mapsFootnote = (m: ReportMaps, tz?: string | null) => `Each square is a spot around your business, ${m.spacing === 0.5 ? 'half a mile' : `${m.spacing} mile${m.spacing === 1 ? '' : 's'}`} apart. Checked by your studio on ${dayWords(m.checkedAt, tz)}.`;   // builder item 735: on the site's own clock, as the rest of the report
 
 /** The file name a client keeps: "Maple-and-Main-Realty-October-2026.pdf". Pure. */
 export const reportFileName = (name: string, monthLabel: string) => `${String(name || 'Website').replace(/&/g, 'and').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Website'}-${monthLabel.replace(/\s+/g, '-')}.pdf`;
@@ -98,7 +99,7 @@ export function reportPdf(d: ReportData, o: { studioName: string; accent?: strin
     y -= side + 10;
     para(mapsSentence(m));
     for (const o of m.others) para(`“${o.phrase}”: top 3 at ${o.top3} of ${o.total} spots`, 10, 'R', INK, 8);
-    para(`${mapsFootnote(m)} Green is the top 3, yellow 4 to 10, orange 11 to 20, red not in the top 20.`, 8.5, 'R', SOFT);
+    para(`${mapsFootnote(m, d.timeZone)} Green is the top 3, yellow 4 to 10, orange 11 to 20, red not in the top 20.`, 8.5, 'R', SOFT);
   }
   if (d.ai && on('ai')) {
     head('In AI answers');

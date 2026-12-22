@@ -373,8 +373,9 @@ export async function handleJoinPost(req: Request, cors: Record<string, string>)
   const now = new Date().toISOString();
   const joined = () => json({ data: { ok: true, joined: true } }, 200, cors);
   const welcomed = async () => { await afterResponseOrNow(import('../lib/join_welcome.ts').then((m) => m.sendJoinWelcome(hit.siteId, normEmail(hit.email), now))); return joined(); };
-  const patch = { subscribed_at: now, subscribed_note: `Joined on ${hit.page}: “${SIGNUP_CONSENT}” Said yes by email on ${now.slice(0, 10)}.` };
-  let row = await onList(hit.siteId, hit.email);
+  const [today, found] = await Promise.all([import('../lib/studio_clock.ts').then((m) => m.studioDay(hit.siteId, now)), onList(hit.siteId, hit.email)]);   // builder item 735: the day they said yes is the business's own
+  const patch = { subscribed_at: now, subscribed_note: `Joined on ${hit.page}: “${SIGNUP_CONSENT}” Said yes by email on ${today}.` };
+  let row = found;
   if (row === false) return failed();
   if (row && row.subscribed_at) return joined();   // pressed twice
   if (!row) {

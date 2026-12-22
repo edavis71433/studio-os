@@ -165,7 +165,8 @@ let r0;
   ok('retainer: Stripe is asked to stop it at the period’s end, once, with a key that makes a second press the same', b.status === 200 && calls.length === 1 && calls[0].method === 'POST' && calls[0].path === '/v1/subscriptions/sub_oak' && calls[0].params.cancel_at_period_end === 'true' && calls[0].idem === `end-sub_oak-${TODAY}`, JSON.stringify(calls));
   ok('retainer: never cancelled at once (no DELETE), so the period already paid for runs out', !calls.some((c) => c.method === 'DELETE'));
   ok('retainer: the deal keeps when it ends; it is still active until then, and its planned price rise is dropped', deal.retainer.status === 'active' && deal.retainer.ends_at === '2027-01-05T00:00:00.000Z' && deal.retainer.change === null && deal.retainer.ending_by === 'owner@studio.test', JSON.stringify(deal.retainer));
-  ok('retainer: the step is done and says when it ends', stepOf(b, 'retainer').done && /ends Jan 5, then nothing more is charged/.test(stepOf(b, 'retainer').words), JSON.stringify(stepOf(b, 'retainer')));
+  // midnight in London on the 5th is 4 PM on the 4th for a studio in Burbank (builder item 735)
+  ok('retainer: the step is done and says when it ends', stepOf(b, 'retainer').done && /ends Jan 4, then nothing more is charged/.test(stepOf(b, 'retainer').words), JSON.stringify(stepOf(b, 'retainer')));
   ok('retainer: the deal’s history says so', T().presence_deal_events.some((e) => e.deal_id === D1 && /Retainer set to end/.test(JSON.stringify(e.detail || {}))), JSON.stringify(T().presence_deal_events.slice(-2)));
 
   const c = await route('POST', `/sales/customers/${C1}/ending/recurring`, {});

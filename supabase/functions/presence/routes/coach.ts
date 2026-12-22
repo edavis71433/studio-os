@@ -16,6 +16,7 @@ import { anthropicModel } from '../writer/model.ts';
 import { waitsForDomain, type SiteRow } from '../lib/site.ts';
 import { loadPlan } from '../commerce/enforce.ts';
 import { raiseCapacityNoticeIfNeeded, checkAiCeiling, ceilingDenial } from '../commerce/metering.ts';
+import { studioDay } from '../lib/studio_clock.ts';
 
 const OPP_SELECT = 'id,area,opportunity,why_it_matters,supporting_evidence,expected_benefit,estimated_effort,timing_starts,timing_ends,timing_phrase,suggested_next_step,manual_possible,approval_required,ai_can_draft,handoff,status,deferred_until,created_at';
 
@@ -35,7 +36,7 @@ export async function handleCoachRun(site: SiteRow, cors: Record<string, string>
 }
 
 export async function handleCoachList(db: SiteDb, site: SiteRow, cors: Record<string, string>) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await studioDay(site.id);   // builder item 735: an idea put off until the 21st is back on the site's 21st, not at 4 PM the day before
   const r = await db(`presence_growth_opportunities?site_id=eq.${site.id}&or=(status.eq.open,and(status.eq.deferred,deferred_until.lte.${today}))&select=${OPP_SELECT}&order=timing_ends.asc.nullslast,created_at.desc&limit=12`);
   if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t open the opportunity list just now.' }, 502, cors);
   return json({ data: r.json ?? [] }, 200, cors);

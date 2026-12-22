@@ -11,6 +11,7 @@ import { serializeDraft } from '../lib/serializer.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
 import { exportCoverHtml } from '../lib/export_cover.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { studioDay } from '../lib/studio_clock.ts';
 
 export interface SiteExport {
   format: 'studio-os-export/1';
@@ -37,11 +38,12 @@ export interface SiteExport {
 export async function buildExport(site: SiteRow): Promise<SiteExport> {
   const now = new Date().toISOString();
   const t = getTemplate(site.template_slug, site.template_version);
-  const [{ snapshot }, mediaQ, brandQ, docsQ] = await Promise.all([
+  const [{ snapshot }, mediaQ, brandQ, docsQ, today] = await Promise.all([
     serializeDraft(site.id, t!.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now }),
     svc(`presence_media?site_id=eq.${site.id}&deleted_at=is.null&select=id,storage_path,alt_text,mime,width,height&limit=500`),
     svc(`presence_brand_profile?site_id=eq.${site.id}&select=mission,vision,core_values,personality,voice_characteristics,preferred_vocabulary,words_prefer,words_avoid,never_claims,reading_level,industry_terminology,taglines,elevator_pitch,target_audience,brand_promise,selling_points&limit=1`),
     svc(`presence_knowledge_docs?site_id=eq.${site.id}&deleted_at=is.null&select=filename,content_text&limit=20`),
+    studioDay(site.id, now),   // builder item 735: the day on the cover is the business's own
   ]);
   // M4: include the customer's own consent evidence (no IP/UA — that's internal
   // audit data, not part of what they "own and take with them").
@@ -81,7 +83,7 @@ export async function buildExport(site: SiteRow): Promise<SiteExport> {
   // build a branded cover for this ownership document — reuses the export pipeline.
   const brand = brandFromKit(content?.settings?.brand_kit, content?.identity?.business_name);
   const pages = website ? Object.keys(website).filter((k) => k.endsWith('.html')).length : 0;
-  const cover_html = exportCoverHtml(brand, { exportedAt: now, pages, photos: (mediaQ.json ?? []).length, hasBrand: !!brandQ.json?.[0], domain: site.custom_domain });
+  const cover_html = exportCoverHtml(brand, { exportedAt: today, pages, photos: (mediaQ.json ?? []).length, hasBrand: !!brandQ.json?.[0], domain: site.custom_domain });
   return {
     format: 'studio-os-export/1',
     exported_at: now,

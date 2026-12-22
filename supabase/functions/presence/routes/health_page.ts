@@ -25,6 +25,7 @@ import { buildHealthMemory, healthPdf, type HealthMemory } from '../lib/health_m
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { publishedOnce } from '../lib/site_live.ts';
 import { newestScore } from '../lib/speed_score.ts';   // builder item 380
+import { studioDay } from '../lib/studio_clock.ts';
 
 const PROVIDER_LABEL: Record<string, string> = Object.fromEntries(CONNECTED_PROVIDERS.map((p: any) => [p.key, p.name]));
 const arr = (r: { json: unknown }): any[] => (Array.isArray(r.json) ? r.json : []);
@@ -76,14 +77,15 @@ export async function handleWebsiteHealthPdf(site: SiteRow, cors: Record<string,
   if (!data) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
   const link = await svc(`presence_service_links?customer_site_id=eq.${site.id}&status=eq.active&select=agency_site_id&order=created_at.desc&limit=1`).catch(() => ({ ok: false, json: null as unknown }));
   const studioSite = ok(link) && arr(link)[0]?.agency_site_id ? String(arr(link)[0].agency_site_id) : site.id;
-  const [brand, ident] = await Promise.all([
+  const [brand, ident, today] = await Promise.all([
     loadEmailBrand(studioSite, { logoTtl: 600 }).catch(() => ({ name: 'Studio OS', accent: '#6d3fd4' })),
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).catch(() => ({ ok: false, json: null as unknown })),
+    studioDay(studioSite, nowIso),   // builder item 735: the day on the page and in its name is the studio's
   ]);
   const name = (ok(ident) && String(arr(ident)[0]?.business_name || '').trim()) || 'Your website';
   const memory = data.memory || buildHealthMemory({ days: [], items: [], live: true, todayIso: nowIso });
-  const bytes = healthPdf(memory, { studio: { name: brand.name, accent: (brand as { accent?: string }).accent }, site: name, address: siteOrigin(site), facts: healthFacts(data), todayIso: nowIso });
-  const file = `${name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Website'}-health-${nowIso.slice(0, 10)}.pdf`;
+  const bytes = healthPdf(memory, { studio: { name: brand.name, accent: (brand as { accent?: string }).accent }, site: name, address: siteOrigin(site), facts: healthFacts(data), todayIso: today });
+  const file = `${name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Website'}-health-${today}.pdf`;
   // Expose-Headers: the page is on another host, and can't read the file's name otherwise
   return new Response(bytes, { status: 200, headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${file}"`, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Cache-Control': 'no-store' } });
 }

@@ -16,12 +16,13 @@ import { toCsv } from './zip_csv.ts';
 import { todayIn } from './special_dates.ts';   // sales item 363: the studio's day
 import { invoiceNotSent } from './money_state.ts';
 import { STUDIO_DEFAULT_TZ } from './studio_clock.ts';
+import { dayIn } from './day_in.ts';
 
 export const PACK_MAX_FILE = 12 * 1024 * 1024;     // one file larger than this comes as a link
 export const PACK_MAX_FILES_TOTAL = 30 * 1024 * 1024;   // and so does everything past this, so the pack stays a download (the website's own photo sizes come on top)
 export const PACK_LINK_DAYS = 30;
 
-const day = (iso: unknown) => String(iso || '').slice(0, 10);
+const dayOn = (tz?: string | null) => (iso: unknown) => dayIn(iso, tz) || String(iso || '').slice(0, 10);   // builder item 735: on the business's own clock
 const dollars = (c: unknown) => (Math.round(Number(c) || 0) / 100).toFixed(2);
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
 
@@ -53,8 +54,9 @@ export function uniqueNames(names: string[]): string[] {
   });
 }
 
-/** customers/*.csv: what the business's own customers sent through the website. */
-export function customerCsvs(x: { submissions: any[]; appointments: any[]; reviews: any[] }): Array<{ name: string; text: string; count: number }> {
+/** customers/*.csv: what the business's own customers sent through the website, each on its day in `tz`. */
+export function customerCsvs(x: { submissions: any[]; appointments: any[]; reviews: any[] }, tz?: string | null): Array<{ name: string; text: string; count: number }> {
+  const day = dayOn(tz);
   return [
     { name: 'customers/enquiries-and-sign-ups.csv', count: x.submissions.length, text: toCsv(['Date', 'Kind', 'Name', 'Email', 'Phone', 'Message', 'Page', 'Status'],
       x.submissions.map((s) => [day(s.created_at), s.form_kind === 'newsletter' ? 'Sign-up' : 'Enquiry', s.name, s.email, s.phone, s.message, s.source_page, s.status])) },
@@ -96,7 +98,7 @@ export function domainText(d: DomainFacts, studio: string): string {
     `Your domain: ${d.domain}`,
     '',
     `Registered at: ${d.registrar || 'not known from here'}${d.whose ? ` (in ${d.whose} account)` : ''}`,
-    d.expires_at ? `Renews by: ${day(d.expires_at)}${d.auto_renew === true ? ', and it renews by itself' : d.auto_renew === false ? ', and it does not renew by itself' : ''}` : 'Renewal date: not known from here',
+    d.expires_at ? `Renews by: ${String(d.expires_at).slice(0, 10)}${d.auto_renew === true ? ', and it renews by itself' : d.auto_renew === false ? ', and it does not renew by itself' : ''}` : 'Renewal date: not known from here',
     d.dns_host ? `Its records are kept at: ${d.dns_host}` : '',
     d.note ? `${studio}'s note: ${d.note}` : '',
     '',
@@ -131,10 +133,10 @@ export function ownsText(o: OwnsFacts): string {
 /** START-HERE.html: one page that says what is in the pack, opened in any browser. */
 /** Builder item 534: which website the pack holds, in a sentence: the live one and its day, and
  *  what wasn't published after it; or the draft, for a site never published. Pure. */
-export function websiteFrom(p: { from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number }): string {
+export function websiteFrom(p: { from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number; tz?: string | null }): string {
   if (p.from === 'live') {
     const n = Math.max(0, Number(p.unpublished) || 0);
-    const when = p.live_at ? ` on ${day(p.live_at)}` : '';
+    const when = p.live_at ? ` on ${dayOn(p.tz)(p.live_at)}` : '';
     return `This is your website as it was live${when}.${n ? ` ${n >= 100 ? 'Over 100' : n} change${n === 1 ? '' : 's'} made after that ${n === 1 ? 'wasn’t' : 'weren’t'} published, so ${n === 1 ? 'it isn’t' : 'they aren’t'} in this pack.` : ''}`;
   }
   if (p.from === 'draft') return 'It was never published, so this is the website as it was being written.';
@@ -142,7 +144,9 @@ export function websiteFrom(p: { from?: 'live' | 'draft'; live_at?: string | nul
 }
 export function startHereHtml(p: { business: string; studio: string; made_at: string; pages: number; files_inside: number; files_linked: number; counts: Record<string, number>; invoices: number; domain: string | null;
   /** builder item 534: drawn from the live site (the day it went live) or, never published, the draft; changes after the live day that weren't published */
-  from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number }): string {
+  from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number;
+  /** the business's own zone: the day the pack was made, and the day the site went live, are its days */
+  tz?: string | null }): string {
   const li = (href: string, title: string, sub: string) => `<li><a href="${esc(href)}">${esc(title)}</a><span>${esc(sub)}</span></li>`;
   const files = p.files_inside + p.files_linked;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hand-over pack: ${esc(p.business)}</title>
@@ -150,7 +154,7 @@ export function startHereHtml(p: { business: string; studio: string; made_at: st
 main{max-width:640px;margin:0 auto;background:#fff;border-radius:18px;padding:28px 28px 20px;box-shadow:0 12px 40px rgba(26,13,64,.08)}
 h1{font-size:26px;margin:0 0 4px}p{color:#55526a;margin:0 0 18px}ul{list-style:none;margin:0;padding:0}li{padding:12px 0;border-top:1px solid #e7e6ef}
 li a{display:block;font-weight:600;color:#5b3fa0;text-decoration:none}li span{display:block;color:#55526a;font-size:14px}footer{color:#69667d;font-size:13px;margin-top:16px}</style></head>
-<body><main><h1>${esc(p.business)}: everything to take with you</h1><p>From ${esc(p.studio)}, made ${esc(day(p.made_at))}. Nothing here needs ${esc(p.studio)} to work.</p><ul>
+<body><main><h1>${esc(p.business)}: everything to take with you</h1><p>From ${esc(p.studio)}, made ${esc(dayOn(p.tz)(p.made_at))}. Nothing here needs ${esc(p.studio)} to work.</p><ul>
 ${li('website/index.html', 'Your website', `${p.pages} page${p.pages === 1 ? '' : 's'} as plain files. Any web host can put them online. ${websiteFrom(p)}`)}
 ${li('photos-and-files/', 'Your photos and files', `${files} in all${p.files_linked ? `; ${p.files_linked} very large ${p.files_linked === 1 ? 'one comes' : 'ones come'} as a link in photos-and-files/LINKS.txt, working for ${PACK_LINK_DAYS} days` : ''}.`)}
 ${li('their-domain.txt', 'Your domain', p.domain ? `${p.domain}: where it is registered, when it renews, and the records that keep the website and email working.` : 'This website has no domain of its own yet.')}

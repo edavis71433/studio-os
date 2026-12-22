@@ -387,7 +387,7 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   let links = await studioLinks(site.id, clientId);
   if (!links.length) return notYours(cors);
   // sales item 262: a customer whose portal is promised open for their hand-over pack waits until then
-  const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, nowIso().slice(0, 10)).catch(() => null);
+  const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, await (await import('../lib/studio_clock.ts')).studioDay(site.id)).catch(() => null);
   if (waits) return json({ error: 'portal_open', message: waits }, 409, cors);
   // builder item 868: on Customers and in Recently deleted at once (tied to the studio again before that brought them back
   // whole). What was deleted before comes back first, so this one press deletes all of them and one Restore brings all back

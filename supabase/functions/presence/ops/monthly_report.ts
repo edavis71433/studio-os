@@ -428,12 +428,12 @@ export function foldMaps(i: { phrases: string[]; now: [number, number]; prior: [
 
 const MAP_COLOURS: Record<string, string> = { top3: '#11744a', top10: '#f2b544', top20: '#ec7a3f', out: '#bf3535', gap: '#4a4763' };
 /** The email's part: a small grid as a table of coloured cells, and the sentence. Pure. */
-export function mapsHtml(m: ReportMaps): string {
+export function mapsHtml(m: ReportMaps, tz?: string | null): string {
   const rowsHtml = Array.from({ length: m.size }, (_, r) => `<tr>${m.ranks.slice(r * m.size, (r + 1) * m.size).map((v) => `<td style="width:12px;height:12px;padding:0;background:${MAP_COLOURS[mapBand(v)]};border-radius:3px;font-size:0;line-height:0">&nbsp;</td>`).join('')}</tr>`).join('');
   const grid = `<table role="presentation" cellpadding="0" cellspacing="2" style="background:#171522;border-radius:10px;padding:6px;border-collapse:separate">${rowsHtml}</table>`;
   const others = m.others.map((o) => `<br><span style="color:#6b6478">${esc(o.phrase)}: top 3 at ${o.top3} of ${o.total} spots</span>`).join('');
   const key = [['top3', 'Top 3'], ['top10', '4 to 10'], ['top20', '11 to 20'], ['out', 'Not in the top 20']].map(([k, w]) => `<span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${MAP_COLOURS[k]};vertical-align:middle"></span>&nbsp;${w}`).join(' &nbsp; ');
-  return `<p style="margin:14px 0 6px"><strong>On Google Maps</strong></p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px"><tr><td width="${m.size * 14 + 16}" style="vertical-align:top;padding:0 16px 0 0">${grid}</td><td style="vertical-align:middle">${esc(mapsSentence(m))}${others}</td></tr></table><p style="margin:0 0 6px;font-size:12px;color:#6b6478">${key}</p><p style="margin:0 0 8px;font-size:12px;color:#6b6478">${esc(mapsFootnote(m))}</p>`;
+  return `<p style="margin:14px 0 6px"><strong>On Google Maps</strong></p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px"><tr><td width="${m.size * 14 + 16}" style="vertical-align:top;padding:0 16px 0 0">${grid}</td><td style="vertical-align:middle">${esc(mapsSentence(m))}${others}</td></tr></table><p style="margin:0 0 6px;font-size:12px;color:#6b6478">${key}</p><p style="margin:0 0 8px;font-size:12px;color:#6b6478">${esc(mapsFootnote(m, tz))}</p>`;
 }
 
 /** Builder list item 184: the fuller report's parts from their reads (null = not read). Pure. */
@@ -532,7 +532,7 @@ export function reportHtml(d: ReportData, o: { studioName: string; note: string;
       }).join('')}</table>`);
     }
   }
-  if (d.maps && on('maps')) parts.push(mapsHtml(d.maps));   // builder list item 185
+  if (d.maps && on('maps')) parts.push(mapsHtml(d.maps, d.timeZone));   // builder list item 185
   if (d.ai && on('ai')) {
     const was = d.ai.priorNamed;
     parts.push(`<p style="margin:14px 0 6px"><strong>In AI answers</strong></p><p style="margin:0 0 8px">${esc(d.ai.engines)} named ${esc(d.siteName || 'you')} for ${d.ai.named} of the ${d.ai.asked} questions we ask it each month${was === null ? '' : was === d.ai.named ? ', the same as the month before' : `, ${d.ai.named > was ? 'up' : 'down'} from ${was}`}.${d.ai.newlyNamed ? ` New this month: “${esc(d.ai.newlyNamed)}”.` : ''}</p>`);

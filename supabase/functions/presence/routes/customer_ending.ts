@@ -38,6 +38,8 @@ import { stripeConfigured, cancelSubscriptionAtPeriodEnd, deactivatePaymentLink 
 import { mergeRetainerState, retainerSubscriptionIds, cancelRetainerSubscriptions, updateRetainer, type RetainerState } from '../commerce/retainers.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
+import { studioZone } from '../lib/studio_clock.ts';
+import { dayWords } from '../lib/day_in.ts';   // builder item 735
 
 export const ENDING_STEPS = ['invoice', 'retainer', 'recurring', 'report', 'pack', 'site', 'portal'] as const;
 export type EndingStepKey = typeof ENDING_STEPS[number];
@@ -63,6 +65,8 @@ export interface EndingRow {
   started_at: string; started_by?: string | null; done_at?: string | null;
 }
 export interface EndingFacts {
+  /** the studio's zone (builder item 735): a moment on the list is said as its day there */
+  tz?: string;
   /** their invoices: on their deals, or naming them */
   invoices: Array<{ id: string; number?: number | null; title?: string | null; amount_cents?: number | null; status?: string | null; first_sent_at?: string | null; stripe_url?: string | null; link_gen?: number | null; processing_since?: string | null; deal_id?: string | null }>;
   /** the deal a final invoice goes on (their newest), null: they have none */
@@ -114,7 +118,7 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
     const open = f.invoices.filter((i) => String(i.status || 'open') === 'open' && sentInvoice(i));
     const draft = f.invoices.find((i) => String(i.status || 'open') === 'open' && !sentInvoice(i));
     const owed = open.length ? ` ${plural(open.length, 'invoice is', 'invoices are')} still waiting to be paid, ${money(open.reduce((n, i) => n + (Number(i.amount_cents) || 0), 0))}; its reminders keep going until it’s paid.`.replace(/its reminders keep going until it’s paid/, open.length === 1 ? 'its reminders keep going until it’s paid' : 'their reminders keep going until they’re paid') : '';
-    if (since) out.push(view('invoice', true, false, `${invName(since)} went ${shortDay(String(since.first_sent_at).slice(0, 10))}.${owed}`));
+    if (since) out.push(view('invoice', true, false, `${invName(since)} went ${dayWords(since.first_sent_at, f.tz)}.${owed}`));
     else if (marks.invoice?.how === 'nothing') out.push(view('invoice', true, false, `You said there’s nothing more to bill.${owed}`));
     else {
       const buttons: StepButton[] = [];
@@ -135,7 +139,7 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
     const per = (r: { interval: string }) => (r.interval === 'year' ? 'a year' : 'a month');
     if (!live.length) out.push(view('retainer', true, true, f.retainers.length ? 'Every retainer is cancelled.' : 'No retainer.'));
     else {
-      const endWords = ending.map((r) => `${r.title || 'Their retainer'} ends ${shortDay(String(r.ends_at).slice(0, 10))}, then nothing more is charged.`).join(' ');
+      const endWords = ending.map((r) => `${r.title || 'Their retainer'} ends ${dayWords(r.ends_at, f.tz)}, then nothing more is charged.`).join(' ');
       if (!running.length) out.push(view('retainer', true, false, endWords));
       else {
         const runWords = running.map((r) => `${r.title || 'Their retainer'}, ${money(r.amount_cents)} ${per(r)}${r.status === 'pending' ? ', waiting for their approval' : r.status === 'past_due' ? ', its last charge failed' : ''}${r.extras > 0 ? (r.status === 'canceled' || r.ends_at ? ', a second approval of it still charging' : ', and a second approval of it') : ''}`).join('; ');
@@ -169,7 +173,7 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   if (!f.workspace || !f.pack) out.push(view('pack', true, true, 'No website or portal here, so there’s no pack.'));
   else {
     const sent = f.pack.sent_at && String(f.pack.sent_at) >= String(e.started_at) ? String(f.pack.sent_at) : '';
-    if (sent) out.push(view('pack', true, false, `Emailed ${shortDay(sent.slice(0, 10))}. They download it from Account in their portal.`));   // builder 803: the pack moved to the portal's Account page
+    if (sent) out.push(view('pack', true, false, `Emailed ${dayWords(sent, f.tz)}. They download it from Account in their portal.`));   // builder 803: the pack moved to the portal's Account page
     else if (marks.pack?.how === 'by_hand') out.push(view('pack', true, false, 'You handed it over yourself.'));
     else {
       const buttons: StepButton[] = [];
@@ -234,6 +238,7 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
     principal.jwt ? studioMember(principal).catch(() => null) : Promise.resolve(null),
   ]);
   const dealIds = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
+  const zone = studioZone(studioSiteId).catch(() => '');   // read beside the rest
   const invPath = dealIds.length ? `or=(deal_id.in.(${dealIds.join(',')}),customer_client_id.eq.${clientId})` : `customer_client_id=eq.${clientId}`;
   const [invoices, recurring, onList, report, portal, pack] = await Promise.all([
     svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id&order=created_at.desc&limit=200`).then(rows).catch(() => [] as any[]),
@@ -257,6 +262,7 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
     on_list: onList ? { status: String(onList.status || ''), leaving_until: onList.leaving_until ? String(onList.leaving_until).slice(0, 10) : null } : null,
     report_on: report, reminders_on: portal,
     pack: ws ? { sent_at: pack, can_email: !!String(client?.contact_email || client?.email || '').trim() } : null,
+    tz: await zone,
   };
 }
 
@@ -419,7 +425,7 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
       if (!failed.length) done.push(r.title || 'their retainer');
       if (prior.status !== 'canceled' && !prior.ends_at) {
         const { dealEvent } = await import('./sales.ts');
-        await dealEvent(site.id, r.deal_id, 'note', principal, { detail: { kind: 'note', text: next.status === 'canceled' ? 'Retainer link switched off: we’re ending our work together' : `Retainer set to end ${next.ends_at ? shortDay(String(next.ends_at).slice(0, 10)) : 'at the period’s end'}: we’re ending our work together`, via: 'app' } }).catch(() => {});
+        await dealEvent(site.id, r.deal_id, 'note', principal, { detail: { kind: 'note', text: next.status === 'canceled' ? 'Retainer link switched off: we’re ending our work together' : `Retainer set to end ${next.ends_at ? dayWords(next.ends_at, facts.tz) : 'at the period’s end'}: we’re ending our work together`, via: 'app' } }).catch(() => {});
       }
     }
     // the step is done only when nothing is left charging: a press again stops what Stripe refused
@@ -489,11 +495,11 @@ export async function deleteWaitsFor(studioSiteId: string, clientId: string, tod
 }
 
 /** Customers and the record read each customer's status from their row alone. */
-export async function endingStatuses(studioSiteId: string, clientIds: string[], today: string): Promise<Record<string, { key: string; words: string; last_day: string }>> {
+export async function endingStatuses(studioSiteId: string, clientIds: string[], today: string | Promise<string>): Promise<Record<string, { key: string; words: string; last_day: string }>> {
   const ids = clientIds.filter((x) => UUID_RE.test(String(x)));
   if (!ids.length || !UUID_RE.test(String(studioSiteId))) return {};
-  const q = await svc(`presence_customer_endings?studio_site_id=eq.${studioSiteId}&client_id=in.(${ids.join(',')})&stopped_at=is.null&select=client_id,last_day,done_at,started_at,id&limit=1000`).catch(() => null);
+  const [q, day] = await Promise.all([svc(`presence_customer_endings?studio_site_id=eq.${studioSiteId}&client_id=in.(${ids.join(',')})&stopped_at=is.null&select=client_id,last_day,done_at,started_at,id&limit=1000`).catch(() => null), today]);
   const out: Record<string, { key: string; words: string; last_day: string }> = {};
-  for (const r of rows(q)) out[String(r.client_id)] = { ...endingStatus(r as EndingRow, null, today), last_day: String(r.last_day) };
+  for (const r of rows(q)) out[String(r.client_id)] = { ...endingStatus(r as EndingRow, null, day), last_day: String(r.last_day) };
   return out;
 }

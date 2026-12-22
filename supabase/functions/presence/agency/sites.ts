@@ -1387,8 +1387,8 @@ async function tellOwnerTrashed(siteId: string, studio: string, wasLive: boolean
   await writeChangeEvent({ siteId, entityType: 'site', entityId: siteId, action: 'update', summary: `${studio} moved this site to their trash${wasLive ? ' and took it offline' : ''}`, principal, provenance: 'human' }).catch(() => {});
   const to = ownerEmailsOf(facts)[0];
   if (!to) return false;
-  const [brand, studioEmail] = await Promise.all([loadEmailBrand(siteId), studioSiteId ? ownerReplyTo(studioSiteId).catch(() => '') : Promise.resolve('')]);
-  const mail = trashedEmail({ studio, site: String(facts?.client?.name || '').trim() || 'your website', wasLive, goesAt: goesAt(at, TRASH_DAYS), studioEmail });
+  const [brand, studioEmail, tz] = await Promise.all([loadEmailBrand(siteId), studioSiteId ? ownerReplyTo(studioSiteId).catch(() => '') : Promise.resolve(''), studioZone(siteId).catch(() => '')]);
+  const mail = trashedEmail({ studio, site: String(facts?.client?.name || '').trim() || 'your website', wasLive, goesAt: goesAt(at, TRASH_DAYS), studioEmail, tz });
   // to the owner, about their own website: it always arrives (critical), and a reply reaches the studio
   return await sendEmail(to, mail.subject, mail.html, brand, { critical: true, replyTo: studioEmail || undefined });
 }

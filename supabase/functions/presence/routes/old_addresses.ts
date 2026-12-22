@@ -22,6 +22,7 @@ import { guardedFetch, assertPublicHttpUrl } from '../../_shared/tools/url_guard
 import { fetchPublic } from '../../_shared/site_discovery.ts';
 import { detectPlatform } from '../monitor/adapters.ts';
 import { suggestTargets, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
+import { studioZone } from '../lib/studio_clock.ts';   // builder item 735
 import { tableMissing as missingTable } from '../lib/table_missing.ts';
 import { keptAddress, paperState, checkVerdict, missedAddresses, oldHomeFacts, moveSteps, outsideSteps, sameSiteName, foldFolders, OLD_PAGES_MAX, CHECK_BATCH, MISSED_DAYS } from '../lib/old_addresses.ts';
 import { readZone, bareDomain } from '../platform/dns.ts';   // builder item 525: where the mailboxes live
@@ -221,11 +222,12 @@ export async function handleMove(site: SiteRow, cors: Record<string, string>) {
   const old = await oldSiteOf(site);
   if (!old.host) return json({ data: { moving: false } }, 200, cors);
   const since = new Date(Date.now() - MISSED_DAYS * DAY_MS).toISOString();
-  const [keptQ, own, fw, domEv, missQ] = await Promise.all([
+  const [keptQ, own, fw, domEv, missQ, tz] = await Promise.all([
     keptPages(site.id, 'path,checked_at,check_state,kept_at'),
     sitePagesNow(site), forwardsOf(site.id),
     site.custom_domain ? svc(`presence_change_events?site_id=eq.${site.id}&entity_type=eq.domain&action=in.(create,update)&select=created_at&order=created_at.desc&limit=1`).catch(() => null) : Promise.resolve(null),
     site.custom_domain ? svc(`presence_visits?site_id=eq.${site.id}&kind=eq.missing&ts=gte.${encodeURIComponent(since)}&select=path,visitor_hash,ts&limit=5000`).catch(() => null) : Promise.resolve(null),
+    studioZone(site.id).catch(() => ''),
   ]);
   const kept = rows(keptQ);
   const switched = sameSiteName(site.custom_domain, old.host);
@@ -237,6 +239,7 @@ export async function handleMove(site: SiteRow, cors: Record<string, string>) {
   }
   const switchedAt = String(one(domEv)?.created_at || '');
   const plan = moveSteps({
+    tz,
     host: old.host, kept: kept.length, keptAt: old.read_at || keptAt || null,
     paperNone: fw ? kept.filter((r) => paperState(String(r.path), own, fw).state === 'none').length : 0,
     published: !!site.last_published_at, domain: site.custom_domain || null, switched,
@@ -244,7 +247,7 @@ export async function handleMove(site: SiteRow, cors: Record<string, string>) {
     missedWeek: switched && fw ? missedAddresses(rows(missQ) as Array<{ path: string; visitor_hash?: string | null; ts: string }>, own, fw).length : 0,
   });
   // builder item 525: the five lines outside the site, after the move's own steps
-  const outside = outsideSteps(await outsideFacts(site, old, switched, switchedAt || null));
+  const outside = outsideSteps({ ...(await outsideFacts(site, old, switched, switchedAt || null)), tz });
   const steps = [...plan.steps, ...outside];
   const done = steps.filter((s) => s.state === 'done').length;
   return json({ data: { moving: true, ready: old.ready && !missingTable(keptQ), host: old.host, address: old.address, switched, domain: site.custom_domain || null, facts: old.facts, steps, done, total: steps.length } }, 200, { ...cors, 'Cache-Control': 'no-store' });

@@ -285,7 +285,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   {
     const remindedToday = new Set<string>();
     for (const r of i.reminders || []) {
-      const d = daysBetween(r.at, today);
+      const d = daysBetween(dayFor(r.at, i.tzo), today);
       if (d !== null && d <= 0 && String(r.period || '').startsWith('invremind:')) remindedToday.add(String(r.period).slice('invremind:'.length).split(':')[0]);
     }
     type Inv = NonNullable<NeedsInput['invoices']>[number] & { _days: number | null };

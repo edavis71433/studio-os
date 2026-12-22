@@ -286,7 +286,9 @@ export function mapDealTimelineItem(row: any, idx = 0): DealTimelineItem {
       id: row?.id ? `act:${row.id}` : `act:${idx}`,
       at, logged_at: createdAt, source: 'activity', kind: ak, icon: ACTIVITY_ICON[ak],
       who, text: body || ACTIVITY_VERB[ak],
-      backdated: !!(at && createdAt && at.slice(0, 10) !== createdAt.slice(0, 10)),
+      // builder item 735: the pages send noon of the day picked, on the reader's own clock, so the same day is always under
+      // twelve hours off and the day before never is. Two London days said "logged later" of any call logged after 4 PM.
+      backdated: Date.parse(createdAt) - Date.parse(at) >= 12 * 3_600_000,
       ...(row?.id ? { log_id: String(row.id) } : {}), body, via: typeof d.via === 'string' ? d.via : '',
       edited_at: typeof d.edited_at === 'string' ? d.edited_at : null,
     };
