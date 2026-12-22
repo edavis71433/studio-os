@@ -276,6 +276,20 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(page.getByText(note), 'a post that kept the old words is named').toBeVisible();
   });
 
+  test('Replace keeps the words a person stood by, though they are the photo’s name too', async ({ page }) => {
+    await files(page);
+    const sent: Array<Record<string, unknown>> = [], answer = (route: Route, data: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
+    const asset = { id: DONE.id, name: 'Front counter', kind: 'image', mime: 'image/jpeg', alt_text: 'Front counter', tags: [], collection: '', metadata: { title: 'Front counter', alt_ok: 'Front counter' }, asset_status: 'approved', state: 'approved', favorite: false, bytes: 1000 };
+    await page.route(new RegExp(`/functions/v1/presence/assets/${DONE.id}(/replace)?$`), (route) => answer(route, { asset, usage: [], usage_complete: true, versions: { has_history: false, prior: null }, summary: { headline: '' } }));
+    await page.route('**/functions/v1/presence/media/upload-url', (route) => { sent.push(route.request().postDataJSON()); return answer(route, { media_id: DONE.id, upload_url: 'https://files.example/put' }); });
+    await page.route('https://files.example/**', (route) => route.fulfill({ status: 200, body: '' }));
+    await page.locator(`[data-open="${DONE.id}"]`).first().click();
+    await expect(page.locator('#panel #f-alt')).toHaveValue('Front counter');
+    await page.locator('#replacer').setInputFiles({ name: 'counter-in-june.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+    await page.locator('dialog[open]').getByRole('button', { name: 'Replace' }).click();
+    await expect.poll(() => sent.map((x) => x.alt_text)).toEqual(['Front counter']);
+  });
+
   test('Stop asks for no more, and keeps what was written', async ({ page }) => {
     const many = Array.from({ length: 20 }, (_, i) => photo(i + 11, `IMG_20${i + 11}`, 'file_name', 'That is the file’s name.'));
     const s = await files(page, many);
