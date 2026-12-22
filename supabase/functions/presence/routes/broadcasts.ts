@@ -56,7 +56,7 @@ const INLINE_CAP = 50;
 // tables returns not-ok; we answer "unavailable" cleanly rather than erroring —
 // the same graceful-degrade posture as the 0094–0097 surfaces.
 function unavailable(cors: Record<string, string>): Response {
-  return json({ error: 'unavailable', message: 'Broadcasts aren’t switched on yet.', broadcasts: [] }, 200, cors);
+  return json({ error: 'unavailable', message: 'Updates aren’t switched on yet.', broadcasts: [] }, 200, cors);
 }
 
 /** Load one broadcast, site-scoped. null when missing (or pre-0098). */
@@ -163,7 +163,7 @@ export async function handleBroadcastCreate(req: Request, site: SiteRow, princip
 export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
   const b = await loadBroadcast(site.id, id);
-  if (!b) return json({ error: 'not_found', message: 'That broadcast isn’t here.' }, 404, cors);
+  if (!b) return json({ error: 'not_found', message: 'That update isn’t here.' }, 404, cors);
   // The HONEST recipient count (suppression-filtered) + a full branded preview the
   // owner sees before they approve. Rendered with a representative first name.
   const brand = await loadEmailBrand(site.id);
@@ -195,7 +195,7 @@ export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record
 export async function handleBroadcastUpdate(req: Request, site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
   const b = await loadBroadcast(site.id, id);
-  if (!b) return json({ error: 'not_found', message: 'That broadcast isn’t here.' }, 404, cors);
+  if (!b) return json({ error: 'not_found', message: 'That update isn’t here.' }, 404, cors);
   if (b.status !== 'draft') return json({ error: 'not_editable', message: 'Only a draft can be edited. Cancel a scheduled send first.' }, 409, cors);
   let body: any = {};
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -244,7 +244,7 @@ export async function handleBroadcastCancel(site: SiteRow, id: string, cors: Rec
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'canceled', updated_at: nowIso() }),
   });
   if (!up.ok) return unavailable(cors);
-  if (!rows(up)[0]) return json({ error: 'not_cancelable', message: 'That broadcast has already been sent or is sending.' }, 409, cors);
+  if (!rows(up)[0]) return json({ error: 'not_cancelable', message: 'That update has already been sent or is sending.' }, 409, cors);
   return json({ data: { ok: true, status: 'canceled' } }, 200, cors);
 }
 
@@ -252,9 +252,9 @@ export async function handleBroadcastCancel(site: SiteRow, id: string, cors: Rec
 export async function handleBroadcastSend(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
   const b = await loadBroadcast(site.id, id);
-  if (!b) return json({ error: 'not_found', message: 'That broadcast isn’t here.' }, 404, cors);
+  if (!b) return json({ error: 'not_found', message: 'That update isn’t here.' }, 404, cors);
   if (b.status !== 'draft' && b.status !== 'scheduled') {
-    return json({ error: 'not_sendable', message: b.status === 'sent' ? 'This broadcast has already been sent.' : 'This broadcast is already going out.' }, 409, cors);
+    return json({ error: 'not_sendable', message: b.status === 'sent' ? 'This update has already been sent.' : 'This update is already going out.' }, 409, cors);
   }
   if (!validSubject(b.subject)) return json({ error: 'no_subject', message: 'Add a subject line before sending.' }, 400, cors);
   if (!String(b.body || '').trim()) return json({ error: 'no_body', message: 'Write a message before sending.' }, 400, cors);
@@ -305,7 +305,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   const claim = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=in.(draft,scheduled)`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sending', scheduled_at: nowIso(), updated_at: nowIso() }),   // builder 925: its own time, or the rest of a long list waits for the day it was set for
   });
-  if (!claim.ok || !rows(claim)[0]) return json({ error: 'already_sending', message: 'This broadcast is already going out.' }, 409, cors);
+  if (!claim.ok || !rows(claim)[0]) return json({ error: 'already_sending', message: 'This update is already going out.' }, 409, cors);
   const row = rows(claim)[0] as BroadcastRow;
   // A large list goes out after the answer, a time-boxed run at a time (builder item 738): the
   // rest goes back in the queue for the next run, and one cut off is picked up again.
@@ -347,7 +347,7 @@ export async function handleBroadcastTest(site: SiteRow, principal: Principal, i
   const to = String(principal.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ error: 'no_email', message: 'Your sign-in has no email address to send a test to.' }, 400, cors);
   const b = await loadBroadcast(site.id, id);
-  if (!b) return json({ error: 'not_found', message: 'That broadcast isn’t here.' }, 404, cors);
+  if (!b) return json({ error: 'not_found', message: 'That update isn’t here.' }, 404, cors);
   if (b.status !== 'draft' && b.status !== 'scheduled') return json({ error: 'not_testable', message: 'This update has already gone out.' }, 409, cors);
   if (!validSubject(b.subject)) return json({ error: 'no_subject', message: 'Add a subject line first.' }, 400, cors);
   if (!String(b.body || '').trim()) return json({ error: 'no_body', message: 'Write a message first.' }, 400, cors);

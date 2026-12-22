@@ -216,5 +216,15 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   ok('6: on Home and the bell: what it is, and a press that opens the updates', w.title === 'Corner Cafe: “Spring hours” is back in the drafts' && w.link === 'Read it over' && two.sub === 'The latest: “Spring hours”' && noticeHrefFor(n) === '/broadcasts.html', [w, two]);
 }
 
+// ═══ sales item 353: the page calls it an update, so its answers do too ═══
+{
+  const say = async (h, ...a) => { const r = await quiet(() => h(...a)); return [r.status, (await r.json()).message]; }, put = () => new Request('https://fn.test/x', { method: 'PATCH', body: '{}' });
+  reset(); const gone = [await say(R.handleBroadcastGet, site(), UP, {}), await say(R.handleBroadcastUpdate, put(), site(), UP, {}), await say(R.handleBroadcastTest, site(), me, UP, {}), await say(R.handleBroadcastSend, put(), site(), me, UP, {})];
+  ok('353: one that isn’t there: “That update isn’t here.”, from every door', gone.every((g) => String(g) === '404,That update isn’t here.'), gone);
+  const said = {};
+  for (const status of ['sent', 'sending']) { reset({ presence_broadcasts: [update(5, { status })] }); said[status] = [await say(R.handleBroadcastSend, put(), site(), me, UP, {}), await say(R.handleBroadcastCancel, site(), UP, {})]; }
+  ok('353: …one already sent, or on its way, says so in the same word', String(said.sent) === '409,This update has already been sent.,409,That update has already been sent or is sending.' && String(said.sending[0]) === '409,This update is already going out.', said);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
