@@ -6,11 +6,14 @@
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { HoursDay, LocationContent, SnapshotContent } from './render_types.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
+import { sectionChanges, sectionSentences, type OffSection } from './section_changes.ts';   // builder item 857
 
 export interface Change {
   section: 'business' | 'offerings' | 'faqs' | 'testimonials' | 'updates' | 'media' | 'site';
   sentence: string;
   entity_id?: string;
+  /** The page it is on, when it is about one: '' for the home page, else one of the owner's own. */
+  page?: string;
 }
 
 export interface ChangeSet { count: number; changes: Change[]; first_publish: boolean }
@@ -305,36 +308,18 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
       : 'Your site stops loading ad tags and stops asking visitors about cookies.' });
   }
 
-  // ── custom section blocks (home + pages) — without this, two versions that
-  //    differ ONLY in blocks reported "identical" (G9 finding). Coarse but
-  //    honest: count add/remove/change per page by stable id (type+index else).
-  //    They live in the settings: read at the top of the content, as this did until
-  //    Nov 2026, they were never found, so a draft that only changed sections said
-  //    "nothing to publish" (builder items 48 and 120 found it).
-  const blockDelta = (a: unknown[], b: unknown[], where: string) => {
-    const key = (x: any, i: number) => (x && typeof x.id === 'string' && x.id ? `id:${x.id}` : `ix:${x?.type}#${i}`);
-    const am = new Map((a || []).map((x: any, i: number) => [key(x, i), x]));
-    const bm = new Map((b || []).map((x: any, i: number) => [key(x, i), x]));
-    let added = 0, removed = 0, changed = 0;
-    const stacks: string[] = [];
-    for (const [k, v] of bm) {
-      if (!am.has(k)) added++;
-      else if (!jeq(am.get(k), v)) { if ((v as any)?.type === 'stack' && (am.get(k) as any)?.type === 'stack') stacks.push(stackChange(am.get(k), v, where)); else changed++; }
-    }
-    for (const k of am.keys()) if (!bm.has(k)) removed++;
-    // builder item 587: the first count names what it counts, so a change alone reads
-    // "1 section changed on your home page", never "1 changed on your home page"
-    const bits: string[] = [];
-    const sections = (n: number) => `${n} section${n > 1 ? 's' : ''}`;
-    if (added) bits.push(`${sections(added)} added`);
-    if (removed) bits.push(`${bits.length ? removed : sections(removed)} removed`);
-    if (changed) bits.push(`${bits.length ? changed : sections(changed)} changed`);
-    if (bits.length) out.push({ section: 'site', sentence: `${bits.join(', ')}${where}.` });
-    for (const sentence of stacks) out.push({ section: 'site', sentence });
+  // ── the page's own sections (home + pages) ── they live in the settings: read at the top of the
+  //    content, as this did until Nov 2026, they were never found, so a draft that only changed
+  //    sections said "nothing to publish" (builder items 48 and 120 found it). Each change is said
+  //    by name, and with its page (builder item 857, lib/section_changes.ts).
+  type Listed = { blocks?: unknown[]; blocks_off?: OffSection[] };
+  const blockDelta = (was: Listed, now: Listed, where: string, page: string) => {
+    const c = sectionChanges((was.blocks || []) as any[], (now.blocks || []) as any[], { live: was.blocks_off, draft: now.blocks_off }, canon);
+    for (const sentence of sectionSentences(c, where, { quote: q, key: canon, stack: (x, y) => stackChange(x, y, ` on ${where}`) })) out.push({ section: 'site', sentence, page });
   };
   type Settings = NonNullable<SnapshotContent['settings']>;
   const ds: Settings = d.settings || {}, ls: Settings = l.settings || {};
-  blockDelta(ls.blocks || [], ds.blocks || [], ' on your home page');
+  blockDelta(ls, ds, 'your home page', '');
 
   // ── the owner's own pages: added, removed, renamed, their sections, and who can see
   //    them (items 48 and 120) ──
@@ -358,25 +343,26 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     if (twin) { moved.set(p.slug, twin); movedFrom.add(twin.slug); }
   }
   for (const p of ds.pages || []) {
+    const say = (sentence: string) => out.push({ section: 'site', sentence, page: p.slug });
     const prev = lPages.get(p.slug) || moved.get(p.slug);
     if (!prev) {
-      out.push({ section: 'site', sentence: p.access === 'private' ? `New page ${q(p.title)}, kept private.` : `New page: ${q(p.title)}.` });
+      say(p.access === 'private' ? `New page ${q(p.title)}, kept private.` : `New page: ${q(p.title)}.`);
       continue;
     }
-    if (moved.has(p.slug)) out.push({ section: 'site', sentence: prev.title !== p.title ? `Renamed ${q(prev.title)} to ${q(p.title)}; its old address forwards to the new one.` : `${q(p.title)} moves to a new address; the old one forwards to it.` });
-    else if (prev.title !== p.title) out.push({ section: 'site', sentence: `The page ${q(prev.title)} is renamed ${q(p.title)}.` });
-    blockDelta(prev.blocks || [], p.blocks || [], ` on ${q(p.title)}`);
+    if (moved.has(p.slug)) say(prev.title !== p.title ? `Renamed ${q(prev.title)} to ${q(p.title)}; its old address forwards to the new one.` : `${q(p.title)} moves to a new address; the old one forwards to it.`);
+    else if (prev.title !== p.title) say(`The page ${q(prev.title)} is renamed ${q(p.title)}.`);
+    blockDelta(prev, p, q(p.title), p.slug);
     const was = prev.access || 'everyone', now = p.access || 'everyone';
     if (was !== now) {
-      out.push({ section: 'site', sentence: now === 'password' ? `${q(p.title)} will need a password to open.`
+      say(now === 'password' ? `${q(p.title)} will need a password to open.`
         : now === 'private' ? `${q(p.title)} comes off your live site and stays private.`
-        : `${q(p.title)} is open to everyone.` });
-    } else if (now === 'password' && prev.lock !== p.lock) out.push({ section: 'site', sentence: `${q(p.title)} gets a new password.` });
+        : `${q(p.title)} is open to everyone.`);
+    } else if (now === 'password' && prev.lock !== p.lock) say(`${q(p.title)} gets a new password.`);
     const hdr = !!prev.noHeader !== !!p.noHeader, ftr = !!prev.noFooter !== !!p.noFooter;
-    if (hdr && ftr && !!p.noHeader === !!p.noFooter) out.push({ section: 'site', sentence: p.noHeader ? `${q(p.title)} leaves out the header and footer.` : `${q(p.title)} shows the header and footer again.` });
+    if (hdr && ftr && !!p.noHeader === !!p.noFooter) say(p.noHeader ? `${q(p.title)} leaves out the header and footer.` : `${q(p.title)} shows the header and footer again.`);
     else {
-      if (hdr) out.push({ section: 'site', sentence: p.noHeader ? `${q(p.title)} leaves out the header.` : `${q(p.title)} shows the header again.` });
-      if (ftr) out.push({ section: 'site', sentence: p.noFooter ? `${q(p.title)} leaves out the footer.` : `${q(p.title)} shows the footer again.` });
+      if (hdr) say(p.noHeader ? `${q(p.title)} leaves out the header.` : `${q(p.title)} shows the header again.`);
+      if (ftr) say(p.noFooter ? `${q(p.title)} leaves out the footer.` : `${q(p.title)} shows the footer again.`);
     }
   }
   for (const p of ls.pages || []) if (!dPages.has(p.slug) && !movedFrom.has(p.slug)) out.push({ section: 'site', sentence: `The page ${q(p.title)} is removed.` });

@@ -1,0 +1,103 @@
+// Small slips in the site editor, found in the live checks of Dec 21 2026 (builder items 857, 856, 854, 858).
+//   deno run --allow-read --allow-env --allow-net tests/presence/editor_slips_test.mjs
+// Drives the real draft (buildSnapshot) and the real change list (describeChanges). Made-up names only.
+const P = '../../supabase/functions/presence';
+let pass = 0, fail = 0;
+const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS ', name); } else { fail++; console.log('FAIL ', name, detail ? ` (${detail})` : ''); } };
+const { buildSnapshot } = await import(`${P}/lib/serializer.ts`);
+const { describeChanges } = await import(`${P}/lib/diff.ts`);
+const { getTemplate } = await import(`${P}/lib/render.ts`);
+const manifest = getTemplate('business-classic', '1.0.0').manifest;
+
+const photo = (n) => ({ id: `99999999-0000-4000-8000-00000000000${n}`, storage_path: `x/p${n}.jpg`, kind: 'image', status: 'ready', alt_text: `Photo ${n}`, variants: { w400: `x/p${n}-400.webp`, w800: `x/p${n}-800.webp` } });
+const PICS = [1, 2, 3].map(photo);
+/** A draft as the site keeps it: the stored rows in, the real snapshot out. */
+const draft = (settings = {}, loc = {}, more = {}) => buildSnapshot({
+  presence_identity: [{ business_name: 'Fern Hill Gardens' }],
+  presence_locations: [{ address_line1: '1 Sample Way', city: 'Sampletown', region: 'CA', postal_code: '90000', hours: [], ...loc }],
+  presence_offerings: [], presence_testimonials: [], presence_faqs: [], presence_posts: [], presence_media: PICS, presence_redirects: [],
+  presence_settings: [settings], presence_dev_customizations: [], presence_reviews: [], presence_content_library: [], ...more,
+}, manifest, { templateSlug: 'business-classic', templateVersion: '1.0.0', now: '2026-12-21T20:00:00Z' }).snapshot.content;
+const said = (now, live) => describeChanges(now, live).changes.map((c) => c.sentence);
+const only = (now, live, want) => { const got = said(now, live); return [JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got)]; };
+
+// ── 857: the publish check says what changed in a page's sections ──
+{
+  const TEXT = { type: 'richtext', title: 'Our story', body: 'We plant gardens.' }, HELLO = { type: 'richtext', title: 'Say hello', body: 'Come and see us.' };
+  const MAP = { type: 'map' }, CTA = { type: 'richtext', title: 'Book a visit', body: 'Call us today.' };
+  const WORK = { type: 'gallery', title: 'Our work', image_ids: [PICS[0].id, PICS[1].id] };
+  const home = (...blocks) => draft({ blocks });
+  const contact = (blocks, loc) => draft({ pages: [{ slug: 'contact-sections', title: 'Contact', serves: 'contact', hideNav: true, blocks }] }, loc);
+  const GOES = 'Your site says where you work in place of your address.';
+
+  // seen live: "We go to our customers" takes the map off Contact, and nobody removed it
+  const was = contact([HELLO, MAP]), goes = contact([HELLO, MAP], { goes_to_customers: true });
+  ok('857: the map is on Contact while the business has an address', was.settings.pages[0].blocks.length === 2 && goes.settings.pages[0].blocks.length === 1);
+  ok('857: a map that only stops showing isn’t “removed”', ...only(goes, was, [GOES, 'The map no longer shows on “Contact”.']));
+  ok('857: one with a heading goes by its heading', ...only(contact([HELLO, { ...MAP, title: 'Find us' }], { goes_to_customers: true }), contact([HELLO, { ...MAP, title: 'Find us' }]), [GOES, '“Find us” no longer shows on “Contact”.']));
+  ok('857: switched back, it says the map shows now, not “added”', ...only(was, goes, ['Your address shows on your site again.', 'The map now shows on “Contact”.']));
+  ok('857: a map the owner did remove is removed', ...only(contact([HELLO]), was, ['The map is removed from “Contact”.']));
+  ok('857: and removed is still the word when another map was never showing', ...only(draft({ blocks: [{ type: 'gallery', image_ids: [] }] }), draft({ blocks: [{ type: 'gallery', image_ids: [] }, { type: 'gallery', image_ids: [PICS[0].id] }] }), ['The photo gallery is removed from your home page.']));
+  // the other ways a section stops showing
+  ok('857: a gallery whose photos are gone from Files', ...only(draft({ blocks: [TEXT, WORK] }, {}, { presence_media: [] }), home(TEXT, WORK), ['“Our work” no longer shows on your home page.']));
+  const saved = { type: 'linked', ref: '77777777-0000-4000-8000-000000000001' }, library = { presence_content_library: [{ id: saved.ref, payload: { type: 'cta', text: 'Call us today.' } }] };
+  ok('857: a saved section deleted from the library', ...only(draft({ blocks: [TEXT, saved] }), draft({ blocks: [TEXT, saved] }, {}, library), ['The call-to-action banner no longer shows on your home page.']));
+
+  // each change by name
+  ok('857: the words (was: “1 section changed on your home page.”)', ...only(home({ ...TEXT, body: 'We plant and look after gardens.' }, CTA), home(TEXT, CTA), ['The words in “Our story” change on your home page.']));
+  ok('857: the look', ...only(home({ ...TEXT, look: { background: 'tinted' } }), home(TEXT), ['The look of “Our story” changes on your home page.']));
+  ok('857: the photos', ...only(home({ ...WORK, image_ids: [PICS[0].id, PICS[2].id] }), home(WORK), ['The photos in “Our work” change on your home page.']));
+  ok('857: one photo is one', ...only(home({ type: 'image_text', body: 'Hi', image_id: PICS[1].id }), home({ type: 'image_text', body: 'Hi', image_id: PICS[0].id }), ['The photo in the image + text section changes on your home page.']));
+  ok('857: a heading', ...only(home({ ...TEXT, title: 'About us' }), home(TEXT), ['“Our story” is renamed “About us” on your home page.']));
+  ok('857: the days it shows', ...only(home({ ...TEXT, show_until: '2027-01-05' }), home(TEXT), ['When “Our story” shows on your home page changes.']));
+  ok('857: sections with the same kind of change share a line', ...only(home({ ...TEXT, body: 'New.' }, { ...CTA, body: 'Ring us.' }), home(TEXT, CTA), ['The words in “Our story” and “Book a visit” change on your home page.']));
+  ok('857: words and look together', ...only(home({ ...TEXT, body: 'New.', look: { width: 'full' } }), home(TEXT), ['The words and look of “Our story” change on your home page.']));
+
+  // matched before they are named: a section's place is not its name
+  ok('857: one added at the top isn’t every section added and removed', ...only(home(HELLO, TEXT, CTA, WORK), home(TEXT, CTA, WORK), ['“Say hello” is added to your home page.']));
+  ok('857: one taken from the middle is that one', ...only(home(TEXT, WORK), home(TEXT, CTA, WORK), ['“Book a visit” is removed from your home page.']));
+  ok('857: one moved is moved', ...only(home(CTA, TEXT, WORK), home(TEXT, WORK, CTA), ['“Book a visit” moves to another place on your home page.']));
+  ok('857: one put in another’s place is one removed and one added', ...only(home(TEXT, WORK), home(TEXT, CTA), ['“Our work” is added to your home page.', '“Book a visit” is removed from your home page.']));
+  ok('857: two with no heading are counted by kind', ...only(home(TEXT, { type: 'richtext', body: 'A' }, { type: 'richtext', body: 'B' }), home(TEXT), ['2 text sections are added to your home page.']));
+  const many = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ type: 'richtext', title: `Part ${n}`, body: `Words ${n}` }));
+  ok('857: a long list stops at five', ...only(home(...many), home(), ['“Part 1”, “Part 2”, “Part 3”, “Part 4”, “Part 5” and 2 more are added to your home page.']));
+  ok('857: the same sections say nothing', ...only(home(TEXT, CTA, WORK), home(TEXT, CTA, WORK), []));
+  const banner = (text) => ({ type: 'cta', text });
+  ok('857: a banner, which has no heading, goes by its kind', ...only(home(TEXT, banner('Ring us today.')), home(TEXT, banner('Call us today.')), ['The words in the call-to-action banner change on your home page.']));
+  ok('857: moved and changed at once says both, by its heading', ...only(home({ ...CTA, body: 'Ring us.' }, TEXT, WORK), home(TEXT, WORK, CTA), ['The words in “Book a visit” change on your home page.', '“Book a visit” moves to another place on your home page.']));
+  ok('857: one gone from the top and another put at the end are two sections, not one changed', ...only(home(CTA, WORK, HELLO), home(TEXT, CTA, WORK), ['“Say hello” is added to your home page.', '“Our story” is removed from your home page.']));
+  const STACK = { type: 'stack', items: [{ kind: 'heading', text: 'Visit us' }, { kind: 'text', body: 'Open daily.' }] };
+  ok('857: a Blocks section still says which blocks', ...only(home({ ...STACK, items: [...STACK.items, { kind: 'spacer' }, { kind: 'text', body: 'Free parking.' }] }), home(STACK), ['“Visit us” on your home page: a text block added, a space added.']));
+
+  // the page each is about, for the editor's own dots and pills
+  const all = describeChanges(draft({ blocks: [{ ...TEXT, body: 'New.' }], pages: [{ slug: 'team', title: 'Our team', blocks: [CTA] }, { slug: 'new-one', title: 'New one', blocks: [] }] }), draft({ blocks: [TEXT], pages: [{ slug: 'team', title: 'Our team', blocks: [] }] })).changes;
+  ok('857: each change on a page carries that page', JSON.stringify(all.map((c) => [c.page, c.sentence])) === JSON.stringify([['', 'The words in “Our story” change on your home page.'], ['team', '“Book a visit” is added to “Our team”.'], ['new-one', 'New page: “New one”.']]), JSON.stringify(all));
+}
+
+// ── the editor's own functions, lifted from the page's file ──
+const read = (f) => Deno.readTextFileSync(new URL(`../../${f}`, import.meta.url));
+const FILES = { core: read('presence-core.js'), edit: read('presence-edit.js') };
+/** One function of the editor's, with the names it reads given to it. */
+const lift = (file, name, ctx = {}) => {
+  const src = FILES[file], at = src.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm'));
+  if (at < 0) throw new Error(`no ${name} in ${file}`);
+  const end = src.indexOf('\n}', at) + 2, one = src.slice(at, src.indexOf('\n', at));
+  const body = /\}\s*(\/\/.*)?$/.test(one) && (one.match(/\{/g) || []).length === (one.match(/\}/g) || []).length ? one : src.slice(at, end);
+  return new Function(...Object.keys(ctx), `${body}\nreturn ${name};`)(...Object.values(ctx));
+};
+
+// ── 857: the editor counts a page's own changes by the page they carry ──
+{
+  const companion = { slug: 'contact-sections', serves: 'contact' };
+  const on = lift('core', 'pcChangeOn', { dcCompanionFor: (k) => (k === 'contact' ? companion : null) });
+  const HOME = { key: 'home', slug: '', sections: ['business'] }, TEAM = { key: 'page:team', slug: 'team', title: 'Our team', sections: [] }, CONTACT = { key: 'contact', title: 'Contact', sections: ['business'] };
+  const ch = (page, sentence) => ({ section: 'site', page, sentence });
+  ok('857: a change on Home is Home’s, whatever its words', on(ch('', '“Say hello” is added to your home page.'), HOME) && !on(ch('', '“Say hello” is added to your home page.'), TEAM));
+  ok('857: one on a page of the owner’s is that page’s alone', on(ch('team', '“Visit us” on “Our team”: a button added.'), TEAM) && !on(ch('team', '“Visit us” on “Our team”: a button added.'), HOME));
+  ok('857: one in the sections under Contact is Contact’s', on(ch('contact-sections', 'The map no longer shows on “Contact”.'), CONTACT) && !on(ch('contact-sections', 'The map no longer shows on “Contact”.'), HOME));
+  ok('857: a change about no page is nobody’s, and a detail is still every page’s that shows it', !on({ section: 'site', sentence: 'Your menu changes.' }, HOME) && !on({ section: 'site', sentence: 'Your menu changes.' }, TEAM) && on({ section: 'business', sentence: 'Your tagline changes.' }, HOME));
+  ok('857: an answer from before the page was carried is still read by its words', on({ section: 'site', sentence: '1 section added on “Our team”.' }, TEAM) && on({ section: 'site', sentence: '1 section changed on your home page.' }, HOME));
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) Deno.exit(1);

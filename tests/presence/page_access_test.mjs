@@ -155,8 +155,8 @@ ok('a site with nothing hidden is passed through as it is', liveContent({ ...dra
   const base = (pages, blocks = [], extra = {}) => ({ identity: { business_name: 'X' }, locations: [], offerings: [], testimonials: [], faqs: [], posts: [], redirects: [], settings: { blocks, pages, ...extra } });
   const said = (d, l) => describeChanges(d, l).changes.map((c) => c.sentence);
   const was = base([{ slug: 'g', title: 'Gallery', blocks: [] }, { slug: 'old', title: 'Old', blocks: [] }], [{ type: 'title', title: 'A' }]);
-  ok('a section added on the home page counts (it never did)', said(base(was.settings.pages, [{ type: 'title', title: 'A' }, { type: 'title', title: 'B' }]), was).includes('1 section added on your home page.'));
-  ok('a section added on an own page counts', said(base([{ slug: 'g', title: 'Gallery', blocks: [{ type: 'title', title: 'C' }] }, { slug: 'old', title: 'Old', blocks: [] }], was.settings.blocks), was).includes('1 section added on “Gallery”.'));
+  ok('a section added on the home page counts (it never did)', said(base(was.settings.pages, [{ type: 'title', title: 'A' }, { type: 'title', title: 'B' }]), was).includes('“B” is added to your home page.'));
+  ok('a section added on an own page counts', said(base([{ slug: 'g', title: 'Gallery', blocks: [{ type: 'title', title: 'C' }] }, { slug: 'old', title: 'Old', blocks: [] }], was.settings.blocks), was).includes('“C” is added to “Gallery”.'));
   const pw = base([{ slug: 'g', title: 'Gallery', access: 'password', lock: LOCK, blocks: [] }, { slug: 'old', title: 'Old', access: 'private', noHeader: true, noFooter: true, blocks: [] }, { slug: 'new', title: 'New', blocks: [] }], was.settings.blocks);
   const s = said(pw, was);
   ok('a page that will need a password says so', s.includes('“Gallery” will need a password to open.'));

@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=7"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=8"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -5617,7 +5617,7 @@ function hbPageChip(pg, changes, live, firstPublish) {
     chip.classList.add(HB_TREE_FLAG[tp.status]); chip.appendChild(document.createTextNode(tp.status_label)); chip.title = treeHint(tp);   // item 327
     return chip;
   }
-  const n = firstPublish ? 0 : changes.filter((ch) => pg.sections.indexOf(ch.section) >= 0).length;
+  const n = firstPublish ? 0 : changes.filter((ch) => pcChangeOn(ch, pg)).length;   // builder item 857: its sections' changes too
   if (n) { chip.classList.add("warn"); chip.appendChild(document.createTextNode(`${n} change${n === 1 ? "" : "s"} waiting`)); }
   else if (live) { chip.classList.add("good"); chip.appendChild(document.createTextNode("Published")); }
   else chip.appendChild(document.createTextNode("Not live yet"));
@@ -5835,7 +5835,9 @@ function renderPagesListNow() {
 // on other tabs.
 function pcChangeOn(ch, pg) {
   if (pg.sections.indexOf(ch.section) >= 0) return true;
-  // what changed in a page's sections is told per page (lib/diff.ts blockDelta): "… on your home page." or "… on “Title”."
+  // builder item 857: a change on a page carries it ("" is Home). About and Contact keep their sections on a page of their own (item 618)
+  if (typeof ch.page === "string") { const comp = dcCompanionFor(pg.key); return ch.page === (pg.key === "home" ? "" : pg.slug || (comp ? comp.slug : null)); }
+  // an answer from before that is read by its words: "… on your home page." or "… on “Title”."
   const s = String(ch.sentence || "");
   if (pg.key === "home") return / on your home page\.$/.test(s);
   if (!pg.slug) return false;

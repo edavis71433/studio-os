@@ -5692,7 +5692,8 @@ function dcSyncPageSwitch() {
 function dcPageStatus(chip) {
   const ctx = pgStatusCtx(), m = typeof pgModel === "function" ? pgModel() : { menu: [], unlinked: [] };
   const bk = dcBuiltinKey(DC_PAGE);
-  const pg = [...m.menu.map((e) => e.pg), ...m.unlinked].find((p) => p && (bk ? p.key === bk : p.view === "design" && (p.slug || "") === DC_PAGE));
+  const ck = typeof dcCompanionKey === "function" ? dcCompanionKey(DC_PAGE) : null;   // builder item 857: About's or Contact's own sections are that page's
+  const pg = [...m.menu.map((e) => e.pg), ...m.unlinked].find((p) => p && (bk || ck ? p.key === (bk || ck) : p.view === "design" && (p.slug || "") === DC_PAGE));
   let word = "Live", tone = "good", says = "Nothing on this page is waiting: your live site shows it as it is here";
   const acc = (pg && pg.slug && (dcPageObj(pg.slug) || {}).access) || "";   // item 196: a private or password page isn't plainly "Live"
   // builder item 479: opening Pages read the page's check and turned this chip from "Live" to "Worth a
