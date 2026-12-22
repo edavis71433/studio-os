@@ -13,9 +13,9 @@
        "name": "Ben Cole",
        "email": "ben@cole.example"
       },
-      "why": "Runs out November 25, in 5 days. They’ve opened it.",
+      "why": "Runs out November 25, in 5 days. It’s been opened.",
       "subject": "Your proposal runs out on November 25: Website refresh",
-      "body": "Hi Ben,\n\nWe sent you our proposal, “Website refresh”, on October 26. It’s good until November 25, so we wanted to check in before it runs out.\n\nThe button below opens it. If you have a question, would like something changed or need more time, just reply to this email.\n\nThank you,\nPine Studio",
+      "body": "Hi Ben,\n\nWe sent our proposal, “Website refresh”, on October 26. It’s good until November 25, so we wanted to check in before it runs out.\n\nThe button below opens it. If you have a question, would like something changed or need more time, just reply to this email.\n\nThank you,\nPine Studio",
       "button": "Review the proposal",
       "link": null,
       "quote": null,
@@ -71,7 +71,7 @@
       "id": "11111111-2222-4333-8444-555555555510",
       "who": "Dee Fox",
       "what": "invoice #0051 for $1,200.00",
-      "why": "You skipped this one. It comes back December 3, or sooner if something changes.",
+      "why": "This one was skipped. It comes back December 3, or sooner if something changes.",
       "href": "/crm.html?deal=11111111-2222-4333-8444-555555555508&tab=billing",
       "key": "draft:invoice:11111111-2222-4333-8444-555555555510:2026-11-08:120000"
      }
@@ -207,9 +207,9 @@
        "name": "Ben Cole",
        "email": "ben@cole.example"
       },
-      "why": "Runs out November 25, in 5 days. They’ve opened it.",
+      "why": "Runs out November 25, in 5 days. It’s been opened.",
       "subject": "Your proposal runs out on November 25: Website refresh",
-      "body": "Hi Ben,\n\nWe sent you our proposal, “Website refresh”, on October 26. It’s good until November 25, so we wanted to check in before it runs out.\n\nThe button below opens it. If you have a question, would like something changed or need more time, just reply to this email.\n\nThank you,\nPine Studio",
+      "body": "Hi Ben,\n\nWe sent our proposal, “Website refresh”, on October 26. It’s good until November 25, so we wanted to check in before it runs out.\n\nThe button below opens it. If you have a question, would like something changed or need more time, just reply to this email.\n\nThank you,\nPine Studio",
       "button": "Review the proposal",
       "link": null,
       "quote": null,
@@ -265,7 +265,7 @@
       "id": "11111111-2222-4333-8444-555555555510",
       "who": "Dee Fox",
       "what": "invoice #0051 for $1,200.00",
-      "why": "You skipped this one. It comes back December 3, or sooner if something changes.",
+      "why": "This one was skipped. It comes back December 3, or sooner if something changes.",
       "href": "/crm.html?deal=11111111-2222-4333-8444-555555555508&tab=billing",
       "key": "draft:invoice:11111111-2222-4333-8444-555555555510:2026-11-08:120000"
      }
@@ -281,7 +281,7 @@
   "status": 502,
   "body": {
    "error": "may_have_gone",
-   "message": "The email service didn’t answer, so this may have gone. To be safe, it’s off this list now. Look for a reply before you write to them."
+   "message": "We didn’t get a clear answer from the email service, so this may have gone. To be safe, it’s off this list now. Look for a reply before you write to them."
   }
  },
  "not_sent": {
@@ -354,7 +354,7 @@
       "id": "11111111-2222-4333-8444-555555555510",
       "who": "Dee Fox",
       "what": "invoice #0051 for $1,200.00",
-      "why": "You skipped this one. It comes back December 3, or sooner if something changes.",
+      "why": "This one was skipped. It comes back December 3, or sooner if something changes.",
       "href": "/crm.html?deal=11111111-2222-4333-8444-555555555508&tab=billing",
       "key": "draft:invoice:11111111-2222-4333-8444-555555555510:2026-11-08:120000"
      }
@@ -388,9 +388,9 @@
        "name": "Ben Cole",
        "email": "ben@cole.example"
       },
-      "why": "Runs out November 25, in 5 days. They’ve opened it.",
+      "why": "Runs out November 25, in 5 days. It’s been opened.",
       "subject": "Your proposal runs out on November 25: Website refresh",
-      "body": "Hi Ben,\n\nWe sent you our proposal, “Website refresh”, on October 26. It’s good until November 25, so we wanted to check in before it runs out.\n\nThe button below opens it. If you have a question, would like something changed or need more time, just reply to this email.\n\nThank you,",
+      "body": "Hi Ben,\n\nWe sent our proposal, “Website refresh”, on October 26. It’s good until November 25, so we wanted to check in before it runs out.\n\nThe button below opens it. If you have a question, would like something changed or need more time, just reply to this email.\n\nThank you,",
       "button": "Review the proposal",
       "link": null,
       "quote": null,

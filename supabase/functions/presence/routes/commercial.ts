@@ -614,7 +614,9 @@ export function leadReplyHtml(body: string, original: string): string {
   const quoted = original ? `<p style="margin-top:18px;color:#6b6478;font-size:13px">You wrote:</p><blockquote style="margin:0;padding-left:12px;border-left:3px solid #e2dff0;color:#6b6478;font-size:13px">${esc(original).replace(/\n/g, '<br>')}</blockquote>` : '';
   return paras + quoted;
 }
-export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, result?: SendResult) {
+/** `followup` (sales item 210): the studio's own nudge on an enquiry that went quiet. Nobody asked for it, so it goes as the automatic
+ *  one does: it can be unsubscribed from, and never goes to someone who has. An answer typed in the Inbox is an answer, as before. */
+export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, result?: SendResult, followup = false) {
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   const body = typeof b?.body === 'string' ? b.body.trim() : '';
@@ -630,7 +632,7 @@ export async function handleFormReply(req: Request, jwt: string, site: SiteRow, 
   await ensureLeadContact(site.id, email, String(sub.name || ''), String(sub.phone || '')).catch(() => {});
   const kind = sub.form_kind === 'quote' ? 'quote request' : sub.form_kind === 'booking' ? 'booking request' : 'message';
   const brand = await loadEmailBrand(site.id);
-  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: true, asBusiness: true, siteId: site.id, result });
+  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: !followup, asBusiness: true, siteId: site.id, result });
   if (!sent) return json({ error: 'not_sent', message: 'We couldn’t send that just now — nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
   const at = new Date().toISOString();
   const fields = sub.fields && typeof sub.fields === 'object' ? sub.fields : {};
