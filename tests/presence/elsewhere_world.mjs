@@ -29,7 +29,19 @@ export const out = {
   mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [],
   /** database requests that don't land: { method, has, body?, times? } (no `times`: every one) */
   refuse: [],
+  /** the email service remembers an email's key: the same key and message again sends nothing more, and the same key with other words is refused (as Resend does). `repeats`: the keys that came again */
+  keys: new Map(), repeats: [], mailLost: 0,   // mailLost: this many emails are taken, and the answer never arrives
+  stopAt: null,
 };
+const isAt = (f, method, full, sent) => (f.method || 'GET') === method && full.includes(f.has) && (!f.body || sent.includes(f.body));
+/** Runs `job` until the request `at` ({ method, has, body?, answered? }), where the run is cut off as when the server is stopped: nothing after it happens. `answered`: that request itself still lands. */
+export const cutOff = async (job, at) => {
+  const e = console.error, w = console.warn; console.error = () => {}; console.warn = () => {};
+  try { await Promise.race([job(), new Promise((hit) => { out.stopAt = { ...at, hit }; })]); } finally { console.error = e; console.warn = w; }
+  const reached = out.stopAt === null; out.stopAt = null; open = 0;
+  return reached;
+};
+const stopHere = () => { const { hit } = out.stopAt; out.stopAt = null; hit(); return new Promise(() => {}); };
 let links = 0;
 const reply = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 let open = 0;   // what is being asked or sent right now
@@ -38,12 +50,18 @@ globalThis.fetch = async (url, init) => { open++; try { return await answer(url,
 export const settled = async (seen = () => true) => { for (let i = 0, calm = 0; i < 400 && (calm < 6 || !seen()); i++) { await new Promise((r) => setTimeout(r, 5)); calm = open ? 0 : calm + 1; } };
 const answer = async (url, init = {}) => {
   const u = new URL(String(url)), method = (init.method || 'GET').toUpperCase();
-  const sent = typeof init.body === 'string' ? init.body : '';
+  const sent = typeof init.body === 'string' ? init.body : '', stop = out.stopAt && isAt(out.stopAt, method, u.hostname + decodeURIComponent(u.pathname + u.search), sent);
+  if (stop && !out.stopAt.answered) return stopHere();
   if (u.hostname === 'api.resend.com') {
-    if (out.mailDown) return reply({ message: 'down' }, 500);
+    const key = new Headers(init.headers).get('Idempotency-Key'), had = key && out.keys.get(key);
+    if (had) { out.repeats.push(key); return had === sent ? reply({ id: 'mail-again' }) : reply({ statusCode: 409, name: 'invalid_idempotent_request', message: 'This idempotency key has already been used on a request that had a different payload.' }, 409); }
+    if (out.mailDown) return reply({ message: 'down' }, out.mailDown === true ? 500 : out.mailDown);
     const b = JSON.parse(sent), m = { to: [].concat(b.to).join(','), subject: b.subject, html: b.html, text: b.text || '', files: (b.attachments || []).map((a) => ({ name: a.filename, words: pdfWords(Uint8Array.from(atob(a.content), (c) => c.charCodeAt(0))) })) };
     out.mails.push(m);
+    if (key) out.keys.set(key, sent);
     if (out.onMail) await out.onMail(m);
+    if (stop) return stopHere();
+    if (out.mailLost > 0) { out.mailLost--; throw new TypeError('connection reset'); }
     return reply({ id: 'mail-' + out.mails.length });
   }
   if (u.hostname === 'rdap.org') {
@@ -65,7 +83,7 @@ const answer = async (url, init = {}) => {
     return new Response('<h1>Their own website</h1>', { status: 200, headers: { 'Content-Type': 'text/html' } });
   }
   const full = decodeURIComponent(u.pathname + u.search);
-  const i = out.refuse.findIndex((f) => (f.method || 'GET') === method && full.includes(f.has) && (!f.body || sent.includes(f.body)));
+  const i = out.refuse.findIndex((f) => isAt(f, method, full, sent));
   if (i >= 0) { const f = out.refuse[i]; if (f.times && --f.times <= 0) out.refuse.splice(i, 1); return reply({ message: 'busy' }, 503); }
   return pg(url, init);
 };
@@ -89,10 +107,12 @@ const id = (n, k) => `${String(n).padStart(8, '0')}-${k}000-4000-8000-0000000000
 let made = 0;
 /** The studio alone. `now` moves the clock. */
 let restore = null;
+/** Moves the clock, and nothing else. */
+export const clock = (now) => { if (restore) restore(); restore = pinClock(now); };
 export function world(now) {
-  if (now) { if (restore) restore(); restore = pinClock(now); }
-  made = 0;
-  Object.assign(out, { mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [], refuse: [] });
+  if (now) clock(now);
+  made = 0; open = 0;
+  Object.assign(out, { mails: [], mailDown: false, onMail: null, registry: new Map(), asked: [], down: new Set(), visited: [], refuse: [], keys: new Map(), repeats: [], mailLost: 0, stopAt: null });
   db.reset({
     presence_sites: [{ id: STUDIO, client_id: STUDIO_CLIENT, edition: 'presence', status: 'live', custom_domain: null, netlify_site_id: null, last_published_at: '2026-01-05T00:00:00+00:00' }],
     clients: [{ id: STUDIO_CLIENT, name: 'Bright Studio', email: OWNER, status: 'active' }],

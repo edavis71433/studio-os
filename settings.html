@@ -2082,12 +2082,14 @@ function reportStatusLine(d) {
     const m = monthWords(r.month);
     if (r.status === 'sent') return 'Last sent: the ' + m + ' report' + (r.cc ? ', to ' + (r.cc + 1) + ' people' : '') + '.';
     if (r.status === 'skipped') return 'The ' + m + ' report wasn’t sent: ' + (REPORT_BLOCK_WORDS[r.reason] || 'they couldn’t be emailed') + '.';
+    if (r.reason === 'not_known') return 'We can’t tell whether the ' + m + ' report reached them.' + (r.month === d.next_month ? ' Ask them, or download last month’s PDF below and send it yourself.' : '') + ' The next one goes out as usual.';   // builder item 701
     if (r.status === 'failed') return 'The ' + m + ' report didn’t go out after three tries. The next one goes out as usual.';
   }
   return d.enabled ? 'Nothing sent yet; the first report goes out on the 4th to 6th of next month.' : '';
 }
 function aiStatusLine(d) {
   const r = d.ai_result;
+  if (r && r.reason === 'cut_off') return 'The ' + monthWords(r.month) + ' check didn’t finish. The next one runs as usual.';   // builder item 701
   if (r && r.month) return r.status === 'checked' ? 'Last checked: ' + monthWords(r.month) + '.' : 'The ' + monthWords(r.month) + ' check didn’t finish after three tries. The next one runs as usual.';
   return d.ai_checks ? 'The first check runs soon, then on the 1st of each month.' : '';
 }
@@ -2266,7 +2268,7 @@ function lastWords(row) {
   const m = new Date(Date.UTC(+l.month.slice(0, 4), +l.month.slice(5, 7) - 1, 1)).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
   if (l.status === 'sent') return [m + ' · sent', 'sent'];
   if (l.status === 'skipped') return [l.reason === 'quiet' ? 'Skipped: a quiet month' : l.reason === 'not_live' ? m + ' · site wasn’t live' : m + ' · not sent', l.reason === 'quiet' || l.reason === 'not_live' ? '' : 'warn'];
-  return [m + ' · didn’t go out', 'warn'];
+  return [m + (l.reason === 'not_known' ? ' · may not have arrived' : ' · didn’t go out'), 'warn'];   // builder item 701
 }
 function paintReports() {
   const d = REPORTS || { rows: [] }, rows = d.rows || [];

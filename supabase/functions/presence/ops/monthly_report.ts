@@ -24,10 +24,10 @@ import { reportScore, speedReportLine, type SpeedScore } from '../lib/speed_scor
 import type { VisitRow, SpeedRow, ReportSpeed } from '../lib/visits.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import type { EmailBrand } from '../lib/email_brand.ts';
-import { sendEmail } from '../commerce/account.ts';
+import { sendEmail, type SendResult } from '../commerce/account.ts';
 import { readReservedJson, readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { siteOrigin } from '../lib/site.ts';
-import { normalizeQuestions, costWords } from '../lib/ai_watch.ts';
+import { normalizeQuestions, costWords, aiResultNow } from '../lib/ai_watch.ts';
 import { normalizeFollowed } from '../lib/search_tools.ts';
 import { reportPdf, reportFileName, changeOn, mapBand, mapsSentence, mapsFootnote } from '../lib/report_pdf.ts';
 import { readGridSetting } from './rank_grid_scans.ts';
@@ -46,6 +46,7 @@ import { publishedOnce } from '../lib/site_live.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
 import { watchedMonth, whereWatched } from './report_watched.ts';   // builder item 943
 import { theTrash } from '../lib/trash_quiet.ts';   // builder item 750
+import { addressTag, claimFrom, keyForgotten, leftOver, mayHaveGone, wentBefore, type MonthClaim } from '../lib/month_claim.ts';   // builder item 701
 import { watchedHtml, type WatchedMonth } from '../lib/report_watched.ts';
 
 export const REPORT_NOTE_MAX = 600;
@@ -133,6 +134,8 @@ export interface ReportResult { month: string; status: 'sent' | 'skipped' | 'fai
 export interface ReportSetting {
   enabled: boolean; note: string; last_month: string | null;
   last_result: ReportResult | null; tries: { month: string; count: number } | null;
+  /** Builder item 701: the month a run took and hasn't finished (lib/month_claim.ts), for the report and for the AI check; not there when none is. */
+  claim?: MonthClaim; ai_claim?: MonthClaim;
   updated_by: string | null; updated_at: string | null;
   /** Builder list item 179: the months whose report really went out (YYYY-MM, newest
    *  first, the last 24), so the client's Documents shelf lists exactly those. Written
@@ -212,6 +215,7 @@ export function normalizeReportSetting(raw: unknown): ReportSetting {
     updated_by: typeof r.updated_by === 'string' ? r.updated_by : null,
     updated_at: typeof r.updated_at === 'string' ? r.updated_at : null,
     sent_months: sentMonthsOf(r.sent_months),
+    ...(claimFrom(r.claim) ? { claim: claimFrom(r.claim) } : {}), ...(claimFrom(r.ai_claim) ? { ai_claim: claimFrom(r.ai_claim) } : {}),   // builder item 701
     pdf: r.pdf !== false,
     ai_checks: r.ai_checks === true,
     ai_month: typeof r.ai_month === 'string' && /^\d{4}-\d{2}$/.test(r.ai_month) ? r.ai_month : null,
@@ -274,6 +278,7 @@ export function applyReportChange(cur: ReportSetting, b: ReportChange, who: stri
     if (b.enabled && !cur.enabled) {
       const prev = lastMonth(nowIso, tz).month;   // D7: last month on the site's clock, the one the job will look for
       if (!cur.last_month || cur.last_month < prev) next.last_month = prev;
+      delete next.claim;   // builder item 701: a month cut off before the switch isn't taken up again either
     }
     next.enabled = b.enabled;
   }
@@ -379,9 +384,11 @@ export interface GoogleGate { connected: boolean; stored_at: string | null }
 export function reportDueNow(setting: ReportSetting, nowIso: string, tz = 'UTC', google?: GoogleGate | null): boolean {
   if (!setting.enabled) return false;
   const day = zoneClock(Date.parse(nowIso), reportZone(tz, 'UTC')).d;
-  if (day < REPORT_SEND_FROM || day > REPORT_SEND_TO) return false;
   const month = lastMonth(nowIso, tz).month;
-  if (setting.last_month === month) return false;
+  // builder item 701: a month whose run was cut off is due again; one tried and not finished has a day more
+  const left = leftOver(setting.claim, month, nowIso), tried = left || (setting.last_month !== month && setting.tries?.month === month);
+  if (day < REPORT_SEND_FROM || day > REPORT_SEND_TO + (tried ? 1 : 0)) return false;
+  if (setting.last_month === month && !left) return false;
   if (google && google.connected && day < REPORT_SEND_TO && !googleMonthIn(google.stored_at, month)) return false;
   return true;
 }
@@ -697,7 +704,7 @@ export async function readReportSetting(siteId: string): Promise<ReportSetting> 
  *  176: the parts the studio switched off stay out, the month's suggestion goes in
  *  (`proposal`), and the studio's copy says whose report it is. `data` may come
  *  read already (the job reads it once for the quiet-month check). */
-export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth>, setting: ReportSetting, to: string, opts: { preview?: boolean; copy?: boolean; clientName?: string | null; timeZone?: string; data?: ReportData | null; proposal?: string | null } = {}): Promise<boolean> {
+export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth>, setting: ReportSetting, to: string, opts: { preview?: boolean; copy?: boolean; clientName?: string | null; timeZone?: string; data?: ReportData | null; proposal?: string | null; key?: string; result?: SendResult } = {}): Promise<boolean> {
   const studio = await studioSiteOf(site.id);
   const [data, brand] = await Promise.all([opts.data ? Promise.resolve(opts.data) : loadReportData(site, win, opts.timeZone), studio ? loadEmailBrand(studio) : Promise.resolve(EMAIL_BRAND_DEFAULT)]);
   // item 184: a PDF copy to keep, attached unless the studio switched it off
@@ -708,7 +715,7 @@ export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth
   const attachments = file ? [{ filename: file, content: reportPdf(data, { studioName: brand.name, accent: brand.accent, clientName: opts.clientName ?? null, siteName: data.siteName || 'Your website', off: setting.parts_off, proposal: opts.proposal ?? null }) }] : undefined;
   const mark = opts.preview ? '[Preview] ' : opts.copy ? '[Your copy] ' : '';
   const body = opts.copy ? `<p style="margin:0 0 14px;padding:8px 12px;border-radius:8px;background:#f7f6fb;font-size:13px;color:#6b6478">Your copy of the report ${esc(data.siteName || 'your client')} got.</p>${html}` : html;
-  return await sendEmail(to, mark + subject, body, brand, { siteId: studio || site.id, asBusiness: true, ...(attachments ? { attachments } : {}) });   // sales item 92: from the studio, in its name
+  return await sendEmail(to, mark + subject, body, brand, { siteId: studio || site.id, asBusiness: true, ...(attachments ? { attachments } : {}), ...(opts.key ? { key: opts.key } : {}), ...(opts.result ? { result: opts.result } : {}) });   // sales item 92: from the studio, in its name; 701: the key a second try carries
 }
 
 /** Item 176: this month's suggestion, and the ones it could have been (best first), from
@@ -732,11 +739,31 @@ const SAVE = (siteId: string, change: (s: ReportSetting) => ReportSetting) =>
   updateReservedJson(siteId, RESERVED_NAMES.monthlyReport, (cur) => change(normalizeReportSetting(cur)), 'monthly-report');
 
 /** Pure: what to record after a send that failed. Under the cap the month is let
- *  go again (tried on the next tick); at the cap it is handled, as failed. */
-export function afterFailure(s: ReportSetting, month: string, before: string | null, nowIso: string): ReportSetting {
+ *  go again (tried on the next tick); at the cap it is handled, as failed. Builder item
+ *  701: one that may have gone all the same (`unsure`, or an earlier try that was) keeps
+ *  its key for the next try, and at the cap is said as not known. */
+export function afterFailure(s: ReportSetting, month: string, before: string | null, nowIso: string, unsure = false): ReportSetting {
   const count = (s.tries && s.tries.month === month ? s.tries.count : 0) + 1;
-  if (count >= REPORT_MAX_TRIES) return { ...s, last_month: month, tries: { month, count }, last_result: { month, status: 'failed', reason: 'send_failed', at: nowIso } };
-  return { ...s, last_month: s.last_month === month ? before : s.last_month, tries: { month, count } };
+  const { claim, ...rest } = s;
+  const maybe = claim && claim.month === month && (unsure || claim.key !== claim.at) ? claim : null;
+  if (count >= REPORT_MAX_TRIES) return { ...rest, last_month: month, tries: { month, count }, last_result: { month, status: 'failed', reason: maybe ? 'not_known' : 'send_failed', at: nowIso } };
+  return { ...rest, last_month: s.last_month === month ? before : s.last_month, tries: { month, count }, ...(maybe ? { claim: { ...maybe, open: false } } : {}) };
+}
+/** Pure: the setting once this run has the month (builder item 701). A run that was cut off
+ *  counts as a try. After the last one, or once the email service has forgotten the first
+ *  try's key, the month is given up on (no `claim` comes back), and said as not known. */
+export function takeReport(s: ReportSetting, month: string, nowIso: string): ReportSetting {
+  const { claim, ...rest } = s;
+  const c = claim && claim.month === month ? claim : null, left = leftOver(c, month, nowIso);
+  const tries = left ? { month, count: (s.tries && s.tries.month === month ? s.tries.count : 0) + 1 } : s.tries;
+  if (c && ((left && tries!.count >= REPORT_MAX_TRIES) || keyForgotten(c, nowIso))) return { ...rest, last_month: month, tries, last_result: { month, status: 'failed', reason: 'not_known', at: nowIso } };
+  return { ...rest, last_month: month, tries, claim: { month, at: nowIso, key: c ? c.key : nowIso, was: left ? c!.was : s.last_month, open: true } };
+}
+/** Pure: what the cards say became of the last month. One that was taken and never finished,
+ *  with no try left to come, is said as not known (builder item 701). */
+export function reportResult(s: ReportSetting, nowIso: string): ReportResult | null {
+  const c = s.claim;
+  return c && c.month > (s.last_result?.month || '') && keyForgotten(c, nowIso) ? { month: c.month, status: 'failed', reason: 'not_known', at: c.at } : s.last_result;
 }
 
 /** Item 699: a month that went out before copies were kept gets one, drawn from its own window
@@ -808,7 +835,7 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
     if (!reportSiteLive(site) || !at) {
       const held = await SAVE(site.id, (s) => {
         if (!reportDueNow(s, nowIso, tz, google)) throw new NotDue();
-        return { ...s, last_month: win.month, tries: null, last_result: { month: win.month, status: 'skipped', reason: at ? 'not_live' : 'no_website', at: nowIso } };
+        return { ...s, claim: undefined, last_month: win.month, tries: null, last_result: { month: win.month, status: 'skipped', reason: at ? 'not_live' : 'no_website', at: nowIso } };
       }).catch(() => null);
       if (held) waiting++; else skipped++;
       continue;
@@ -818,38 +845,42 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
     let before: string | null = null, claimedSetting: ReportSetting | null = null;
     const claimed = await SAVE(site.id, (s) => {
       if (!reportDueNow(s, nowIso, tz, google)) throw new NotDue();
-      before = s.last_month;
-      const next: ReportSetting = { ...s, last_month: win.month };
-      if (reach.blocked) next.last_result = { month: win.month, status: 'skipped', reason: reach.blocked, at: nowIso };
+      const next: ReportSetting = reach.blocked ? { ...s, claim: undefined, last_month: win.month, last_result: { month: win.month, status: 'skipped', reason: reach.blocked, at: nowIso } } : takeReport(s, win.month, nowIso);
+      before = next.claim ? next.claim.was : s.last_month;
       claimedSetting = next;
       return next;
     }).catch(() => null);
     if (!claimed || !claimedSetting) { skipped++; continue; }   // another tick has it, it was switched off, or the save failed: nothing sent
     if (reach.blocked) { unreachable++; continue; }
-    const setting = claimedSetting as ReportSetting;
+    const setting = claimedSetting as ReportSetting, mine = setting.claim;
+    if (!mine) { failures++; continue; }   // builder item 701: cut off every time, or too long ago to be sure: given up on, and said
+    /** One person's copy, under the key the first try had: true when they have it, from this try or an earlier one. */
+    const give = async (to: string, who: string, opts: Parameters<typeof sendReport>[4], came: SendResult = {}) =>
+      (await sendReport(site, win, setting, to, { ...opts, key: `report-${site.id}-${win.month}-${Date.parse(mine.key)}-${who}`, result: came }).catch(() => false)) || wentBefore(came);
     const data = await loadReportData(site, win, tz).catch(() => null);
     // item 160: a quiet month under the studio's number is skipped once, and the card says so
     if (data && quietMonth(setting.quiet_min, data.visitors)) {
       quiet++;
-      await SAVE(site.id, (s) => ({ ...s, tries: null, last_result: { month: win.month, status: 'skipped', reason: 'quiet', at: nowIso } })).catch(() => null);
+      await SAVE(site.id, (s) => ({ ...s, claim: undefined, tries: null, last_result: { month: win.month, status: 'skipped', reason: 'quiet', at: nowIso } })).catch(() => null);
       continue;
     }
     const proposal = (await proposalFor(site, setting, win.month, nowIso).catch(() => ({ next: null, options: [] }))).next;
-    const ok = await sendReport(site, win, setting, reach.email as string, { clientName: reach.name, timeZone: tz, data, proposal: proposal?.text ?? null }).catch(() => false);
+    const came: SendResult = {};
+    const ok = await give(reach.email as string, 'client', { clientName: reach.name, timeZone: tz, data, proposal: proposal?.text ?? null }, came);
     if (ok) {
       sent++;
       // the extra people and the studio's copy, each on its own; the do-not-send list is checked at the send
       let cc = 0;
-      for (const to of setting.cc) if (await sendReport(site, win, setting, to, { timeZone: tz, data, proposal: proposal?.text ?? null }).catch(() => false)) cc++;
-      if (setting.copy_to) await sendReport(site, win, setting, setting.copy_to, { copy: true, clientName: reach.name, timeZone: tz, data, proposal: proposal?.text ?? null }).catch(() => false);
+      for (const to of setting.cc) if (await give(to, `cc-${addressTag(to)}`, { timeZone: tz, data, proposal: proposal?.text ?? null })) cc++;
+      if (setting.copy_to) await give(setting.copy_to, `copy-${addressTag(setting.copy_to)}`, { copy: true, clientName: reach.name, timeZone: tz, data, proposal: proposal?.text ?? null });
       // item 179: the month joins the client's shelf only now, when it really went out
-      await SAVE(site.id, (s) => ({ ...s, tries: null, last_result: { month: win.month, status: 'sent', reason: null, at: nowIso, ...(cc ? { cc } : {}) }, propose: afterProposal(s.propose, win.month, proposal), sent_months: withSentMonth(s.sent_months, win.month) })).catch(() => null);
+      await SAVE(site.id, (s) => ({ ...s, claim: undefined, tries: null, last_result: { month: win.month, status: 'sent', reason: null, at: nowIso, ...(cc ? { cc } : {}) }, propose: afterProposal(s.propose, win.month, proposal), sent_months: withSentMonth(s.sent_months, win.month) })).catch(() => null);
       // item 699: the month's numbers as they went out, for the shelf (a failed keep leaves the shelf to draw it honestly from the reads)
       if (data) await updateReservedJson(site.id, REPORT_COPIES_NAME, (cur) => withReportCopy(cur, data), 'monthly-report').catch(() => null);
       await backfillCopies(site, setting.sent_months, tz).catch(() => null);   // item 699: months sent before copies were kept
     } else {
       failures++;
-      await SAVE(site.id, (s) => afterFailure(s, win.month, before, nowIso)).catch(() => null);
+      await SAVE(site.id, (s) => afterFailure(s, win.month, before, nowIso, mayHaveGone(came))).catch(() => null);
     }
   }
   return { sent, skipped, unreachable, failures, ...(quiet ? { quiet } : {}), ...(waiting ? { waiting } : {}) };
@@ -872,7 +903,7 @@ async function reportCard(site: SiteRow, s: ReportSetting, principal: { email?: 
   await Promise.all(s.cc.map(async (e) => { const r = await suppressionOf(e, scope).catch(() => null); if (r) ccBlocked[e] = r === 'opt_out' ? 'unsubscribed' : 'bounced'; }));
   const pr = await proposalFor(site, s, month, nowIso, true).catch(() => ({ next: null, options: [] as Proposal[] }));
   return {
-    ...s, note_max: REPORT_NOTE_MAX, next_month: month, blocked: at?.host === '' ? 'no_website' : reach ? reach.blocked : null, ai_questions: n, ai_cost: costWords(n),
+    ...s, claim: undefined, ai_claim: undefined, last_result: reportResult(s, nowIso), ai_result: aiResultNow(s, nowIso), note_max: REPORT_NOTE_MAX, next_month: month, blocked: at?.host === '' ? 'no_website' : reach ? reach.blocked : null, ai_questions: n, ai_cost: costWords(n),
     to: reach?.email || null, client_name: reach?.name || null, me: principal.email || null,
     cc_max: REPORT_CC_MAX, cc_blocked: ccBlocked, quiet_default: QUIET_DEFAULT, propose_max: PROPOSE_TEXT_MAX,
     parts: partsFor(theirs).map((k) => ({ key: k, words: REPORT_PART_WORDS[k] })), ...(theirs ? { watched: true } : {}),   // builder item 943

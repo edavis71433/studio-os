@@ -13,7 +13,7 @@ import { can, agencySiteIds } from './auth.ts';
 import type { AgencyMember } from './auth.ts';
 import { RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { elsewhereHost, recordedHostsFor } from '../lib/portal_address.ts';
-import { normalizeReportSetting, blockedReason, reportSiteLive } from '../ops/monthly_report.ts';
+import { normalizeReportSetting, blockedReason, reportResult, reportSiteLive } from '../ops/monthly_report.ts';
 
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
@@ -43,13 +43,14 @@ export function reportRows(i: {
     const client = i.clients.find((c) => c.id === site.client_id) || null;
     let body: unknown = null; try { body = JSON.parse(i.settings.find((s) => s.site_id === id)?.body || 'null'); } catch { /* an unreadable row reads as off */ }
     const s = normalizeReportSetting(body);
+    const last = reportResult(s, new Date().toISOString());   // builder item 701: a month that was cut off is said
     const email = client?.email ? String(client.email).trim() : null;
     const name = String(i.display?.[id] || i.names.find((n) => n.site_id === id)?.business_name || client?.name || '').trim() || 'Unnamed client';
     out.push({
       site_id: id, name, who: firstWord(client?.name), email, enabled: s.enabled,
       blocked: site.no_website ? 'no_website' : blockedReason(email, email ? i.suppressed[email.toLowerCase()] || null : null),
       more: s.cc.length, copy: !!s.copy_to, propose: s.propose.mode,
-      last: s.last_result ? { month: s.last_result.month, status: s.last_result.status, reason: s.last_result.reason } : null,
+      last: last ? { month: last.month, status: last.status, reason: last.reason } : null,
       live: reportSiteLive(site),
     });
   }

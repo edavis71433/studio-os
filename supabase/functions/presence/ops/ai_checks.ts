@@ -24,6 +24,7 @@ import { aiDueNow, aiResults, asPrompts, defaultQuestions, normalizeQuestions } 
 import { liveAddress, reviewBusinessType } from '../lib/search_visibility.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { theTrash } from '../lib/trash_quiet.ts';
+import { leftOver } from '../lib/month_claim.ts';   // builder item 701
 
 export const AI_MAX_TRIES = 3;
 /** Item 209: the clients a run reads at once, and at most how many pages. */
@@ -40,8 +41,16 @@ const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)
  *  later tick); at the cap it is handled, as failed. */
 export function afterAiFailure(s: ReportSetting, month: string, before: string | null, reason: string, nowIso: string): ReportSetting {
   const count = (s.ai_tries && s.ai_tries.month === month ? s.ai_tries.count : 0) + 1;
-  if (count >= AI_MAX_TRIES) return { ...s, ai_month: month, ai_tries: { month, count }, ai_result: { month, status: 'failed', reason, at: nowIso } };
-  return { ...s, ai_month: s.ai_month === month ? before : s.ai_month, ai_tries: { month, count } };
+  if (count >= AI_MAX_TRIES) return { ...s, ai_claim: undefined, ai_month: month, ai_tries: { month, count }, ai_result: { month, status: 'failed', reason, at: nowIso } };
+  return { ...s, ai_claim: undefined, ai_month: s.ai_month === month ? before : s.ai_month, ai_tries: { month, count } };
+}
+/** Pure: the setting once this run has the month (builder item 701). A run that was cut off counts as a
+ *  try, and after the last one the month is handled, as failed (no `ai_claim` comes back). */
+export function takeAiMonth(s: ReportSetting, month: string, nowIso: string): ReportSetting {
+  const c = s.ai_claim;
+  if (!leftOver(c, month, nowIso)) return { ...s, ai_month: month, ai_claim: { month, at: nowIso, key: nowIso, was: s.ai_month, open: true } };
+  const next = afterAiFailure(s, month, month, 'cut_off', nowIso);
+  return next.ai_tries!.count >= AI_MAX_TRIES ? next : { ...next, ai_claim: { ...c, at: nowIso } };
 }
 
 /** What one client's check needs: the name, the town, the kind of business, the
@@ -91,12 +100,20 @@ export async function runAiChecks(limit = 1, nowIso = new Date().toISOString()):
     let before: string | null = null;
     const claimed = await SAVE(site.id, (s) => {
       if (!aiDueNow(s, nowIso)) throw new NotDue();
-      before = s.ai_month;
+      before = leftOver(s.ai_claim, month, nowIso) ? s.ai_claim.was : s.ai_month;   // builder item 701
       // a client without a name or a town can't be asked about: handled for the month, said why
-      return inputs ? { ...s, ai_month: month } : { ...s, ai_month: month, ai_result: { month, status: 'failed', reason: 'no_name_or_town', at: nowIso } };
+      return inputs ? takeAiMonth(s, month, nowIso) : { ...s, ai_claim: undefined, ai_month: month, ai_result: { month, status: 'failed', reason: 'no_name_or_town', at: nowIso } };
     }).catch(() => null);
     if (!claimed) { skipped++; continue; }
     if (!inputs) { failed++; continue; }
+    // builder item 701: a run that was cut off may have kept its answers: then the month is done, and nothing is paid twice
+    const mine = normalizeReportSetting(claimed).ai_claim;
+    if (!mine) { failed++; continue; }   // cut off every time: given up on, and said
+    if (mine.key !== mine.at) {
+      const had = await svc(`presence_ai_checks?site_id=eq.${site.id}&month=eq.${month}&select=month&limit=1`).catch(() => null);
+      if (!had || !had.ok) { skipped++; continue; }
+      if (rows(had).length) { checked++; await SAVE(site.id, (s) => ({ ...s, ai_claim: undefined, ai_tries: null, ai_result: { month, status: 'checked', reason: null, at: nowIso } })).catch(() => null); continue; }
+    }
     const prompts = asPrompts(inputs.questions, inputs.businessName);
     const result = await runAiVisibility(
       { businessName: inputs.businessName, city: inputs.city, businessType: inputs.businessType, searchPhrases: '', url: inputs.url, detail: '', questions: prompts },
@@ -118,7 +135,7 @@ export async function runAiChecks(limit = 1, nowIso = new Date().toISOString()):
     }).catch(() => null);
     if (kept && kept.ok) {
       checked++;
-      await SAVE(site.id, (s) => ({ ...s, ai_tries: null, ai_result: { month, status: 'checked', reason: null, at: nowIso } })).catch(() => null);
+      await SAVE(site.id, (s) => ({ ...s, ai_claim: undefined, ai_tries: null, ai_result: { month, status: 'checked', reason: null, at: nowIso } })).catch(() => null);
     } else {
       failed++;
       await SAVE(site.id, (s) => afterAiFailure(s, month, before, 'not_kept', nowIso)).catch(() => null);
