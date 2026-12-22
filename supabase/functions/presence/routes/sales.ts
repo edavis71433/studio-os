@@ -2496,7 +2496,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     if (agreed.length) {
       // sales item 343: what came back (refunded_cents, dispute_status, the deal's refunds and disputes)
       // is read with it, so only money kept counts; every pack these columns need is long applied
-      const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid,void)&select=id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status,lines&order=created_at.asc&limit=500`);
+      const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid,void)&select=id,amount_cents,status,paid_at,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status,lines&order=created_at.asc&limit=500`);
       const back = ir.ok ? await svc(`presence_money_returns?site_id=eq.${site.id}&deal_id=eq.${dealId}&select=invoice_id,kind,status,amount_cents,counted_cents,happened_at,closed_at&order=happened_at.asc&limit=500`) : null;
       if (!ir.ok || !back || !back.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       // sales item 220: what each invoice carried in costs paid for the customer is no piece of the

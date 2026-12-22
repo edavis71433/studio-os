@@ -43,11 +43,20 @@ export function taxOnTop(taxed: boolean[], invoices: any[]): string {
   const one = names.length === 1;
   return `One accepted proposal has tax and another doesn’t, and ${one ? 'invoice' : 'invoices'} ${one ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names.at(-1)} had tax added by hand. We can’t tell which proposal ${one ? 'it was' : 'they were'} for, so type the amount to bill.`;
 }
+/** The studio's day a late fee was added, from its own line ("Late fee (added 2026-12-13)"), or null. Pure. */
+export function feeAddedOn(lines: unknown): string | null {
+  for (const l of (Array.isArray(lines) ? lines : []) as Array<{ label?: unknown }>) {
+    const m = /^Late fee \(added (\d{4}-\d{2}-\d{2})\)$/.exec(String(l?.label ?? '').trim());
+    if (m) return m[1];
+  }
+  return null;
+}
 /** The invoices on a deal that bill a piece of the job: each invoice with its part payments
  *  folded in, and what of it was the job's price (`job_cents`: the whole, less its late fee
  *  and its costs). Voided, removed and recurring rows are left out. A part payment whose
  *  invoice is not in the list stands alone. One whose invoice was voided keeps its own share of that
- *  invoice's tax and late fee: of $500 plus $50 tax, $275 paid is $250 of the price and $25 of the tax.
+ *  invoice's tax and late fee: of $500 plus $50 tax, $275 paid is $250 of the price and $25 of the tax. The late fee is
+ *  shared only over what was paid after the day on its own line: $250 paid before a $25 fee came is all the price's.
  *  Sales item 343 (Dec 13 2026, decided for Eric): only money the studio KEPT counts. A refund
  *  that went through (in Stripe or given back by hand: both raise the row's refunded_cents) and
  *  a dispute that was lost come off, so "+ Invoice" left blank bills that money again; it was
@@ -69,25 +78,30 @@ export function billedGroups(invoices: unknown, returns: unknown = []): Array<{ 
     return i.dispute_status === status ? left : 0;
   };
   const ids = new Set(list.map((i) => String(i.id ?? '')).filter(Boolean));
-  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number; tax: number; refunded: number; lost: number; open: number; gone: number }>();
+  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number; fee: number; paid: Array<[string, number]>; tax: number; refunded: number; lost: number; open: number; gone: number }>();
   const order: string[] = [];
   list.forEach((i, n) => {
     const own = String(i.id ?? '') || `row${n}`;
     const key = i.payment_for && ids.has(String(i.payment_for)) && String(i.payment_for) !== own ? String(i.payment_for) : own;
     let g = groups.get(key);
-    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0, tax: 0, refunded: 0, lost: 0, open: 0, gone: 0 }; groups.set(key, g); order.push(key); }
+    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0, fee: 0, paid: [], tax: 0, refunded: 0, lost: 0, open: 0, gone: 0 }; groups.set(key, g); order.push(key); }
     if (i.status === 'void') g.gone = cents(i.amount_cents);   // what was withdrawn: never billed
     else {
-      g.whole_cents += cents(i.amount_cents);
+      g.whole_cents += cents(i.amount_cents); g.paid.push([String(i.paid_at || '').slice(0, 10), cents(i.amount_cents)]);
       g.refunded += cents(i.refunded_cents);
       g.lost += disputed(i, 'lost', 'counted_cents');
       g.open += disputed(i, 'open', 'amount_cents');
     }
-    if (key === own) { g.row = i; g.extra_cents += cents(i.late_fee_cents) + cents(i.cost_cents); g.tax += cents(i.tax_extra_cents); }
+    if (key === own) { g.row = i; g.fee = cents(i.late_fee_cents); g.extra_cents += g.fee + cents(i.cost_cents); g.tax += cents(i.tax_extra_cents); }
   });
   return order.map((k) => {
     const g = groups.get(k)!;
-    if (g.gone) { const part = (c: number) => Math.round((c * g.whole_cents) / (g.whole_cents + g.gone)); g.extra_cents = part(g.extra_cents); g.tax = part(g.tax); }
+    if (g.gone) {
+      const on = feeAddedOn(g.row?.lines), after = g.paid.reduce((n, [day, c]) => n + (on && day && day <= on ? 0 : c), 0);
+      const fee = g.fee ? (g.fee * after) / (after + g.gone) : 0, rest = g.whole_cents + g.gone - g.fee;
+      const part = (c: number) => rest > 0 ? (c * (g.whole_cents - fee)) / rest : 0;   // the costs and the tax: over all but the fee
+      g.extra_cents = Math.round(fee + part(g.extra_cents - g.fee)); g.tax = Math.round(part(g.tax));
+    }
     const billed = Math.max(0, g.whole_cents - g.extra_cents), jobAll = Math.max(0, billed - g.tax);   // the price and its tax; the price
     const share = (c: number) => billed > 0 ? Math.round((Math.min(billed, c) * jobAll) / billed) : 0;   // what of it is the price's
     const job = jobAll - share(Math.max(0, g.refunded + g.lost - g.extra_cents));

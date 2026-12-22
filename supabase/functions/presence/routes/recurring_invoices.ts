@@ -191,14 +191,16 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
   const nowMs = Date.now();
   // the heads-ups already up, read once (a raised one is never raised again)
   const ahead = due.filter((s) => headsUpDue(s, localClock(zone.get(String(s.site_id)), nowMs).ymd));
-  const upQ = ahead.length ? await svc(`presence_plan_notices?kind=eq.invoice_upcoming&period=in.(${ahead.map((s) => `"${headsUpPeriod(s.deal_id, s.id, s.next_on)}"`).join(',')})&select=period&limit=${ahead.length}`) : null;
-  const up = new Set(rows(upQ || {}).map((n) => String(n.period)));
+  const upQ = ahead.length ? await svc(`presence_plan_notices?kind=eq.invoice_upcoming&period=in.(${ahead.map((s) => `"${headsUpPeriod(s.deal_id, s.id, s.next_on)}"`).join(',')})&select=period,headline,status&limit=${ahead.length}`) : null;
+  const up = new Map(rows(upQ || {}).map((n) => [String(n.period), n]));
   let sends = 0;
   for (const s of due) {
     const local = localClock(zone.get(String(s.site_id)), nowMs);
     const clientId = clientOf.get(String(s.site_id)) || null;
     if (headsUpDue(s, local.ymd) && clientId) {
-      if (!upQ?.ok || up.has(headsUpPeriod(s.deal_id, s.id, s.next_on))) continue;
+      const period = headsUpPeriod(s.deal_id, s.id, s.next_on), raised = up.get(period);
+      // one that's up stays as it is, unless it has tax: the rate in Settings can go, or come back, before the day
+      if (!upQ?.ok || (raised && (s.taxed !== true || raised.status !== 'active'))) continue;
       try {
         const deal = await loadDeal(s.site_id, s.deal_id);
         if (!deal) continue;   // a removed deal: its schedule ends on the day instead
@@ -206,8 +208,13 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
         const rate = s.taxed === true ? await studioTaxRate(String(s.site_id)) : null;
         if (rate && !rate.ok) continue;   // the next tick says it, with the right total
         const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents) + (rate?.ok ? taxOn([{ amount_cents: s.amount_cents, taxed: true }], rate.rate) : 0), who, no_rate: !!rate?.ok && !rate.rate });
+        if (raised) {
+          const say = { headline: copy.headline.slice(0, 200), body: copy.body.slice(0, 1000) };
+          if (raised.headline !== say.headline) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.invoice_upcoming&period=eq.${encodeURIComponent(period)}&status=eq.active`, { method: 'PATCH', body: JSON.stringify(say) });
+          continue;
+        }
         // news, not an ask (UPDATE_NOTICE_KINDS); one per date, cleared once it goes, is skipped or changes
-        const fresh = await raiseNotice({ siteId: s.site_id, clientId, kind: 'invoice_upcoming', period: headsUpPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body, push: false });
+        const fresh = await raiseNotice({ siteId: s.site_id, clientId, kind: 'invoice_upcoming', period, headline: copy.headline, body: copy.body, push: false });
         if (fresh) out.heads_up++;
       } catch { /* the send itself never depends on the heads-up */ }
       continue;
