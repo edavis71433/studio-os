@@ -1623,7 +1623,7 @@ async function setShareImage(id,isOg){
 async function saveDetail(){
   const a=S.current.asset;
   const body={name:$('f-name').value,collection:$('f-col').value,caption:$('f-cap').value,tags:$('f-tags').value.split(',').map(s=>s.trim()).filter(Boolean)};
-  const alt=$('f-alt');if(alt)body.alt_text=alt.value;
+  const alt=$('f-alt');if(alt&&alt.value!==alt.defaultValue)body.alt_text=alt.value;   // builder item 776: only words changed here, or a folder change puts back the ones it opened with
   const r=await api('/assets/'+a.id,'PATCH',body);
   if(r.ok){toast('Saved');closeDetail();load();}else toast((r.body&&r.body.message)||'Could not save','err');
 }

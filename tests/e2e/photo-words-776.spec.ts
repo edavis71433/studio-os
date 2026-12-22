@@ -252,6 +252,27 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(page.locator('#describe')).toBeFocused();
   });
 
+  test('changing a photo’s folder in its details never sends its description back', async ({ page }) => {
+    await files(page);
+    const sent: Array<Record<string, unknown>> = [];
+    await page.route(new RegExp(`/functions/v1/presence/assets/${DONE.id}$`), async (route) => {
+      if (route.request().method() === 'PATCH') sent.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { asset: { id: DONE.id, name: 'chairs', kind: 'image', mime: 'image/jpeg', alt_text: DONE.words, tags: [], collection: '', metadata: {}, asset_status: 'approved', state: 'approved', bytes: 200000, width: 1200, height: 900, created_at: '2026-12-01T10:00:00Z', thumb: DONE.thumb }, usage: [], versions: { has_history: false }, usage_complete: true, summary: { headline: '' } } }) });
+    });
+    // somebody described it while these details were open: a folder change must not put the old words back
+    const change = async (box: string, words: string) => {
+      await page.locator(`[data-open="${DONE.id}"]`).first().click();
+      await page.locator(box).fill(words);
+      await page.locator('#panel').getByRole('button', { name: 'Save details' }).click();
+      await expect(page.locator('#panel #f-name')).toHaveCount(0);
+    };
+    await change('#f-col', 'Shop');
+    expect(sent[0]).toMatchObject({ collection: 'Shop' });
+    expect(sent[0]).not.toHaveProperty('alt_text');
+    await change('#f-alt', 'A barber trims a short grey beard');
+    expect(sent[1]).toMatchObject({ alt_text: 'A barber trims a short grey beard' });
+  });
+
   test('Stop asks for no more, and keeps what was written', async ({ page }) => {
     const many = Array.from({ length: 20 }, (_, i) => photo(i + 11, `IMG_20${i + 11}`, 'file_name', 'That is the file’s name.'));
     const s = await files(page, many);
