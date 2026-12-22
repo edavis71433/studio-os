@@ -2557,7 +2557,10 @@ ol.process li::before{content:counter(step);position:absolute;left:0;top:12px;wi
 ul.tier-feats,ul.certs,ul.areas{margin:10px 0 0 0;padding-left:18px}
 ul.tier-feats li,ul.certs li{margin:4px 0}
 ul.areas{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radius:999px;font-size:.92rem}
+/* builder item 967: a town's pill has a thin line of its own, as the shaded colour it is filled with is a tinted band's in most
+   designs and is missing from one; on a tinted band it takes the card's colour */
+ul.areas li{background:var(--wash,var(--card,#fff));color:var(--ink);padding:5px 12px;border-radius:999px;font-size:.92rem;box-shadow:inset 0 0 0 1px var(--line,#ddd);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink,#222) 16%,transparent)}
+.block.block--bg-tint ul.areas li{background:var(--card,#fff)}
 .block-cta .cta-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .block-cta .cta-text{font-size:1.2rem;font-weight:700;margin:0}
 .team-card .team-photo{margin:-2px 0 10px}
@@ -2619,7 +2622,8 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .nl-label{flex:1 0 100%;font-weight:600;font-size:.95rem}
 .nl-form .nl-row input{flex:1 1 220px;width:auto;min-width:0;margin-top:0}
 .nl-consent{margin:12px 0 0;font-size:.9rem}
-.nl-form .nl-consent label{display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:0}
+/* builder item 967: a sentence to agree to reads as one, where a design writes its fields' names in small capitals */
+.nl-form .nl-consent label{display:flex;align-items:flex-start;gap:8px;font-weight:400;font-size:.94rem;letter-spacing:normal;text-transform:none;margin:0}
 .nl-form .nl-consent input{width:auto;margin:3px 0 0;flex:none}
 ul.social{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:12px}
 ul.social a{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;border:2px solid var(--accent);color:var(--accent-dark,var(--accent))}

@@ -15,9 +15,10 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 const ref = (id) => (id === FILE_ID ? { alt: 'Price list', variants: {}, original: '/files/price-list.pdf' } : { alt: 'A photo', variants: { w400: '/img/a-400.webp', w800: '/img/a-800.webp' }, width: 1600, height: 1200 });
 
 /** A design's home page with these sections on it: { all (its elements), css (what CSS gives them) }. */
-async function draw(slug, blocks, view = { width: 1280, height: 900 }) {
-  const page = fixture(slug), composed = composeBlocks(blocks, () => null, ref, { reviewsWall: REVIEWS });
-  page.content.settings = { ...(page.content.settings || {}), blocks: composed.blocks, blocks_src: composed.src };
+const draw = (slug, blocks) => { const c = composeBlocks(blocks, () => null, ref, { reviewsWall: REVIEWS }); return drawn(slug, c.blocks, c.src); };
+async function drawn(slug, blocks, blocks_src, view = { width: 1280, height: 900 }, identity = {}) {
+  const page = fixture(slug); Object.assign(page.content.identity, identity);
+  page.content.settings = { ...(page.content.settings || {}), blocks, blocks_src };
   const files = await renderSnapshot(page, { baseUrl: 'https://shop.example', formEndpoint: 'https://db.example/f' });
   const doc = parseHtml(String(files['index.html'])), all = [...elementsIn(doc)];
   return { all, css: cascade(doc, [...sheetsOf(all.find((e) => e.tag === 'head'), files), ...sheetsOf(all.find((e) => e.tag === 'body'), files)], view) };
@@ -70,6 +71,23 @@ for (const slug of TEMPLATES) for (const background of ['accent', 'dark']) {
 for (const [figures, says] of [[['1,200+', '15 yrs', '4.9★'], '--fig:3.9'], [['98%', '4.9★'], '--fig:2.8'], [['Over 10 years of care'], '--fig:3.1'], [['1,200+', 'hello@averylongname.com'], null]]) {
   const page = await draw('atelier', [{ type: 'stats', title: 'In numbers', items: figures.map((value) => ({ value, label: 'So far' })) }]), set = page.all.find((e) => e.classes.has('stats'));
   ok(`${figures.join(', ')}: ${says ? `the set is measured (${says})` : 'a word no card could hold keeps the rule that it may break'}`, set.classes.has('stats-fit') === !!says && (set.attrs.style ?? null) === says, set.attrs.style ?? 'no measure');
+}
+
+// ═══ 967: what people agree to, and the choices they tick, read as typed ═══
+// Three designs write a field's name in wide capitals, and a sentence beside a tick box is a label too.
+const FORM = { type: 'form', title: 'Apply', fields: [
+  { key: 'name', label: 'Your name', type: 'text' }, { key: 'when', label: 'Best time', type: 'checkbox', choices: ['Any time'] },
+  { key: 'how', label: 'How to reach you', type: 'radio', choices: ['By phone'] }, { key: 'ok', label: 'I agree to be contacted about my application.', type: 'consent', required: true }] };
+for (const slug of TEMPLATES) {
+  const page = await draw(slug, [{ type: 'newsletter', title: 'Stay in the loop', collect: true, text: 'Once a month.', button: 'Sign up' }]);
+  // a form section arrives ready made (its fields live in Forms), so it is put in as the publish leaves it
+  const forms = await drawn(slug, [FORM]);
+  const labels = [...page.all, ...forms.all].filter((e) => e.tag === 'label' && [...elementsIn(e)].some((x) => /^(checkbox|radio)$/.test(x.attrs.type || '')));
+  const said = labels.map((e) => ({ words: textOf(e).trim(), css: page.all.includes(e) ? page.css : forms.css, e }));
+  const loud = said.filter(({ css, e }) => /uppercase/.test(css.computedRaw(e, 'text-transform') ?? '') || !/^(normal|0(em|px)?)?$/.test((css.computedRaw(e, 'letter-spacing') ?? '').trim()));
+  ok(`[${slug}] an agreement and a choice read as sentences, never in capitals`, said.length === 4 && !loud.length, `${said.length} found; ${loud.map((l) => l.words).join(' / ')}`);
+  const small = said.filter(({ css, e }) => !(parseFloat(css.computedRaw(e, 'font-size') ?? '1') >= .9));
+  ok(`[${slug}] and are a size to read`, !small.length, small.map((l) => `${l.words}: ${l.css.computedRaw(l.e, 'font-size')}`).join(' / '));
 }
 
 const bad = results.filter((r) => !r).length;

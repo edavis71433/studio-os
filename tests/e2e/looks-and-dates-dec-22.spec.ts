@@ -114,7 +114,8 @@ const photo = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
 async function designPage(page: Page, design: string, blocks: unknown[], ctx: Record<string, unknown> = {}) {
   const dir = join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`), file = (path: string) => readFileSync(join(dir, path));
   const ref = (id: string) => ({ alt: `Photo ${id.slice(-1)}`, variants: { w400: '/img/a.png', w800: '/img/b.png' }, width: 1600, height: 1000 });
-  const drawn = renderSiteBlocks(resolveBlockMedia(validateBlocks(blocks as never), ref as never), { esc, attr, safeHref, ...ctx } as never).map((b) => b.html).join('\n');
+  const reviews = { items: Array.from({ length: 8 }, (_, i) => ({ author: `Guest ${i + 1}`, rating: 5, body: 'Tidy, on time and fairly priced.' })), aggregate: { count: 8, average: 5 } };
+  const drawn = renderSiteBlocks(resolveBlockMedia(validateBlocks(blocks as never), ref as never, { reviewsWall: reviews } as never), { esc, attr, safeHref, ...ctx } as never).map((b) => b.html).join('\n');
   const html = file('index.html').toString().replace(/(<main[^>]*>)[\s\S]*(<\/main>)/, (_m, open, close) => open + drawn + close).replace('</head>', `<style>${BLOCK_CSS}</style></head>`);
   await page.route(`${SHOP}/**`, (route) => route.fulfill({ status: 404, body: '' }));
   await page.route(`${SHOP}/img/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
@@ -153,5 +154,29 @@ test.describe('builder 966: a big figure keeps to one line', { tag: '@layout' },
     });
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.join(' ').split(' ')).toEqual(['Over', '10', 'years', 'of', 'care']);
+  });
+});
+
+// The pill took a colour one design never sets, and that is a tinted band's own colour on five others.
+test.describe('builder 967: every town’s pill can be seen', { tag: '@layout' }, () => {
+  for (const design of DESIGNS) test(`on a client’s page [${design}]`, async ({ page }) => {
+    const areas = ['Burbank', 'Glendale', 'North Hollywood'], grounds = [undefined, 'tinted', 'dark', 'accent'];
+    await designPage(page, design, grounds.map((background) => ({ type: 'service_areas', title: `Areas ${background || 'plain'}`, areas, ...(background ? { look: { background } } : {}) })));
+    const seen = await page.locator('section.block-areas').evaluateAll((sections) => {
+      const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const paint = (...colours: string[]) => { pen.clearRect(0, 0, 1, 1); for (const c of colours) { pen.fillStyle = c; pen.fillRect(0, 0, 1, 1); } return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const light = (c: number[]) => { const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const apart = (a: number[], b: number[]) => { const x = light(a), y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      return sections.map((s) => {
+        const under: string[] = []; for (let e: Element | null = s; e; e = e.parentElement) under.unshift(getComputedStyle(e).backgroundColor);
+        const li = s.querySelector('li')!, css = getComputedStyle(li), ground = paint('#fff', ...under), fill = paint('#fff', ...under, css.backgroundColor);
+        const line = /^((?:rgba?|color)\([^)]*\))[^,]*inset/.exec(css.boxShadow)?.[1];
+        const drawn = line ? paint('#fff', ...under, css.backgroundColor, line) : fill;   // the line is seen against the page on one side and the pill on the other
+        return { where: s.querySelector('h2')!.textContent, edge: Math.round(Math.max(apart(fill, ground), apart(drawn, ground), apart(drawn, fill)) * 100) / 100, words: Math.round(apart(paint('#fff', ...under, css.backgroundColor, css.color), fill) * 10) / 10 };
+      });
+    });
+    expect(seen.map((s) => s.where)).toEqual(['Areas plain', 'Areas tinted', 'Areas dark', 'Areas accent']);
+    expect(seen.filter((s) => s.edge < 1.25), 'a pill whose edge can’t be told from the page').toEqual([]);
+    expect(seen.filter((s) => s.words < 4.5), 'a pill whose words don’t read').toEqual([]);
   });
 });
