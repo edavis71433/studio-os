@@ -2666,9 +2666,12 @@ export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number }
 // and raiseNotice returns false (no throw).
 export async function runApexDriftWatch(limit = 10): Promise<{ checked: number; drifted: number; recovered: number }> {
   const nowIso = new Date().toISOString();
-  const q = await svc(`presence_sites?custom_domain=not.is.null&netlify_site_id=not.is.null&status=in.(live,ready,paused)&select=id,client_id,custom_domain,netlify_site_id&order=domain_checked_at.asc.nullsfirst&limit=${limit}`);
+  const q = await svc(`presence_sites?custom_domain=not.is.null&netlify_site_id=not.is.null&status=in.(live,ready,paused)&select=id,client_id,custom_domain,netlify_site_id,edition&order=domain_checked_at.asc.nullsfirst&limit=${limit}`);
   let checked = 0, drifted = 0, recovered = 0;
-  for (const site of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; client_id: string; custom_domain: string; netlify_site_id: string }>) {
+  for (const site of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; client_id: string; custom_domain: string; netlify_site_id: string; edition: string }>) {
+    // builder item 887: a website on its own host points there, as it should, even with an old hosting id left on
+    // its row. Its client was emailed "Action needed" about it once a month; a notice raised then comes down now
+    if (site.edition === 'monitor') { await clearNotice(site.client_id, 'apex_drift'); continue; }
     const nf = await getSite(site.netlify_site_id).catch(() => ({ ok: false as const, site: undefined }));
     const target = nf.ok && nf.site ? nf.site.default_domain : null;
     const res = await verifyApex(site.custom_domain, { target, ip: NETLIFY_APEX_IP }, nowIso).catch(() => null);

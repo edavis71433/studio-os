@@ -39,6 +39,8 @@ import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_roo
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
 import { portalPeople } from '../lib/portal_people.ts';
 import { siteOrigin } from '../lib/site.ts';
+import { OLD_ADDRESS_FACTS, readRecordedAddress, recordedHost } from '../lib/portal_address.ts';   // builder item 887
+import type { RecordedAddress } from '../lib/portal_address.ts';
 import { emailMatch, normEmail, isUniqueViolation } from '../lib/contact_email.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -67,10 +69,18 @@ async function studioLinks(studioSiteId: string, clientId: string): Promise<Link
 async function siteOfClient(clientId: string): Promise<{ id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null; offline_at?: string | null; uptime_fail_streak?: number | null } | null> {
   return one(await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,offline_at,uptime_fail_streak&limit=1`));   // offline_at, uptime_fail_streak: item 458's one live rule
 }
-/** A workspace we don't host keeps the address of their own website here (0031). */
-async function elsewhereAddress(siteId: string): Promise<string> {
-  const c = one(await svc(`presence_monitor_connections?site_id=eq.${siteId}&select=domain,url&limit=1`).catch(() => null));
-  return c ? String(c.domain || c.url || '') : '';
+type Watched = { id: string; edition: string; custom_domain?: string | null };
+/** Pure: where their website lives on its own host, from the two places an address is kept (lib/portal_address.ts):
+ *  the watched-site record first (0031), then, for a site we don't host, its own domain, which is where its card on
+ *  Sites puts it. Builder item 887: the record was read alone, so a site whose address was typed on its card said
+ *  "No website yet" here, with Create website beside it. A hosted site's own domain is its address here. */
+const addressElsewhere = (ws: Watched, kept: RecordedAddress | null): string => String(kept?.domain || kept?.url || '') || (ws.edition === 'monitor' ? recordedHost({ domain: ws.custom_domain }) : '');
+/** The same, read. A read that failed, with nothing else to go by, stops the step (502, try again): never "none". */
+async function elsewhereAddress(ws: Watched): Promise<string> {
+  const kept = await readRecordedAddress(ws.id);
+  const at = addressElsewhere(ws, kept === 'failed' ? null : kept);
+  if (kept === 'failed' && !at && ws.edition === 'monitor') throw new ReadFailed('their website’s address');
+  return at;
 }
 
 /** Builder item 615: mark a workspace on the studio's list as made only for the customer's portal
@@ -155,7 +165,7 @@ export async function websiteFactsFor(clientId: string, principal: Principal): P
   const q = await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,offline_at,uptime_fail_streak&limit=1`);
   if (!q.ok || !Array.isArray(q.json)) throw new Error('read failed');
   const ws = (q.json[0] || null) as { id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null } | null;
-  const elsewhere = ws && ws.edition === 'monitor' ? await elsewhereAddress(ws.id) : '';
+  const elsewhere = ws && ws.edition === 'monitor' ? await elsewhereAddress(ws) : '';
   const am = ws ? await studioMember(principal).catch(() => null) : null;   // builder 784a (PR 711): the studio the person chose, never the token alone
   const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
   return { state: websiteState(ws, elsewhere), live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' };
@@ -173,7 +183,7 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   ]);
   if (!client) return notYours(cors);
   // builder item 522: a site moving here keeps its old address on file; the profile says where it moves from
-  const elsewhere = ws ? await elsewhereAddress(ws.id) : '';
+  const elsewhere = ws ? await elsewhereAddress(ws) : '';
   const website = websiteState(ws, ws && ws.edition === 'monitor' ? elsewhere : '');
   const pp = ws ? (await portalPeople([{ site_id: ws.id, name: String(client.name || '') }]).catch(() => []))[0] : null;
   const portalState = pp ? pp.state : 'none';
@@ -232,20 +242,18 @@ export async function websiteForCustomer(clientId: string, businessName: string,
   // undo deleted it (its log, versions and files with it, now that 0546 lets a site's delete
   // through) and their plan.
   const notRead: CustomerSite = { ok: false, status: 502, error: 'read_failed', message: 'We couldn’t check their workspace just now, so nothing was made. Please try again.' };
-  const hadQ = await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id&limit=1`).catch(() => null);
+  const watched = Object.keys(OLD_ADDRESS_FACTS);   // builder item 887: what a move takes off the row, so the undo can put it back
+  const hadQ = await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,${watched.join(',')}&limit=1`).catch(() => null);
   if (!hadQ || !hadQ.ok || !Array.isArray(hadQ.json)) return notRead;
-  const had = (hadQ.json[0] || null) as { id: string; edition: string } | null;
+  const had = (hadQ.json[0] || null) as (Watched & Record<string, unknown>) | null;
   if (had && had.edition !== 'monitor') return { ok: false, status: 409, error: 'has_website', message: 'They already have a website. Open it from their profile.' };
   // builder item 522: a website on its own host is moved here only when asked to (Move this
   // website here). Its workspace becomes the hosted site, the same row, so the address on file,
   // its search numbers and everything else keyed to it stay; the old site stays up untouched.
   // Round eight: a read of that address that failed is not "none" either.
-  let elsewhere = '';
-  if (had) {
-    const c = await svc(`presence_monitor_connections?site_id=eq.${had.id}&select=domain,url&limit=1`).catch(() => null);
-    if (!c || !c.ok || !Array.isArray(c.json)) return notRead;
-    elsewhere = c.json[0] ? String(c.json[0].domain || c.json[0].url || '') : '';
-  }
+  const kept = had ? await readRecordedAddress(had.id) : null;
+  if (kept === 'failed') return notRead;
+  const elsewhere = had ? addressElsewhere(had, kept) : '';
   if (had && !opts.move && elsewhere) return { ok: false, status: 409, error: 'hosted_elsewhere', message: 'Their website lives on its own host. To build its new one here, use Move this website here on their profile.' };
   if (opts.move && !(had && elsewhere)) return { ok: false, status: 409, error: 'not_elsewhere', message: 'There’s no website on their own host on file to move. Use Create website instead.' };
   const list = await studioList(member.agency_id);
@@ -266,8 +274,11 @@ export async function websiteForCustomer(clientId: string, businessName: string,
     let cleared = true;
     if (!had) cleared = await undoDelete(`presence_sites?client_id=eq.${clientId}`, 'a new website made for a customer') && cleared;
     else if (had.edition && had.edition !== 'presence') {
-      const kind = await svc(`presence_sites?id=eq.${had.id}`, { method: 'PATCH', body: JSON.stringify({ edition: had.edition }) }).catch(() => null);
+      // builder item 887: with its address on its own host, which the move took off (commerce/provision.ts oldAddressOff)
+      const was = Object.fromEntries(Object.entries(OLD_ADDRESS_FACTS).map(([k, none]) => [k, had[k] ?? none]));
+      const kind = await svc(`presence_sites?id=eq.${had.id}`, { method: 'PATCH', body: JSON.stringify({ edition: had.edition, custom_domain: had.custom_domain ?? null, ...was }) }).catch(() => null);
       if (!kind?.ok) { cleared = false; await noteLeftBehind('a customer’s workspace, made a hosted site and not put back', String(kind?.status ?? 'no answer')); }
+      else if (!kept && had.custom_domain) cleared = await undoDelete(`presence_monitor_connections?site_id=eq.${had.id}`, 'the old address of a website that wasn’t moved') && cleared;
     }
     if (!hadPlan) cleared = await undoDelete(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, 'a customer’s new website plan') && cleared;
     else {
@@ -306,7 +317,7 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
   if (!client) return notYours(cors);
   let ws = await siteOfClient(clientId);
   if (ws && ws.edition !== 'monitor') return json({ error: 'has_website', message: 'They already have a website here. Open it from their profile.' }, 409, cors);
-  if (ws && await elsewhereAddress(ws.id)) return json({ error: 'has_address', message: 'Their website’s address is already on file. Change it on their website page.' }, 409, cors);
+  if (ws && await elsewhereAddress(ws)) return json({ error: 'has_address', message: 'Their website’s address is already on file. Change it on their website page.' }, 409, cors);
   const am = await studioMember(principal).catch(() => null);
   // builder item 615: their website, watched here, is a site on Sites, so it counts: a workspace made
   // only for their portal is checked against the plan the same as a new one

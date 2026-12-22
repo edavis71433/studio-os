@@ -47,7 +47,7 @@ import type { SiteExtra, StateKey } from '../lib/site_live.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeDomainNotes, saveDomainNotes, type DomainNotes } from '../lib/domain_notes.ts';
 import { siteOrigin, hostedName, SITE_COLS } from '../lib/site.ts';
-import { readRecordedAddress, forgetRecordedAddress, moveRecordedAddress, recordedHost, recordedHostsFor } from '../lib/portal_address.ts';   // builder item 790
+import { OLD_ADDRESS_FACTS, readRecordedAddress, forgetRecordedAddress, moveRecordedAddress, recordedHost, recordedHostsFor } from '../lib/portal_address.ts';   // builder item 790
 import type { SiteRow } from '../lib/site.ts';
 import { getTemplate, renderForBuilder, latestTemplateVersion, listTemplates } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -589,10 +589,6 @@ export const CHECK_NOW_GAP_MS = 60_000;   // "Check now" at most once a minute p
 // the notes themselves are lib/domain_notes.ts (builder item 822): a domain bought or moved here saves them too
 export { normalizeDomainNotes };
 export type { DomainNotes };
-/** Builder item 649: what the daily watch keeps about a watched site's address, taken off with it
- *  when the address changes or goes. domain_registrar is never null, migration 0060, so it goes back to empty. */
-const OLD_ADDRESS_FACTS = { domain_checked_at: null, domain_lookup_status: null, domain_registered_name: null, domain_registrar: '', domain_expires_at: null,
-  domain_lock: null, domain_dns_host: null, domain_statuses: null, domain_registered_at: null, domain_signed: null, domain_serving: null, domain_checks: null };
 const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT'] as const;   // the order the panel lists them in
 
 /** Pure: mail on the domain in one line (review domains finding 23), from its MX and TXT

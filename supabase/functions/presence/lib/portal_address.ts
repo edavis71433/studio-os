@@ -58,6 +58,22 @@ export async function moveRecordedAddress(siteId: string, host: string): Promise
   return !!r && !!r.ok;
 }
 
+/** Builder item 649: what the daily watch keeps about a watched site's address, taken off with it when the
+ *  address changes or goes. domain_registrar is never null, migration 0060, so it goes back to empty. */
+export const OLD_ADDRESS_FACTS = { domain_checked_at: null, domain_lookup_status: null, domain_registered_name: null, domain_registrar: '', domain_expires_at: null,
+  domain_lock: null, domain_dns_host: null, domain_statuses: null, domain_registered_at: null, domain_signed: null, domain_serving: null, domain_checks: null };
+
+/** Builder item 887: put an address on record that was only on the site itself, waiting to be checked, as Add a
+ *  customer's "watch it" does (routes/sales.ts recordExistingWebsite). True when it is there. Nothing is written
+ *  over: a record that turned up meanwhile, with its ownership proof, stays. */
+export async function keepRecordedAddress(siteId: string, host: string): Promise<boolean> {
+  const r: Reply = await svc('presence_monitor_connections?on_conflict=site_id', {
+    method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+    body: JSON.stringify({ site_id: siteId, url: `https://${host}/`, domain: host, platform: 'custom', method: 'meta', token: 'dds-' + crypto.randomUUID().replace(/-/g, '').slice(0, 24), status: 'pending', last_check_note: '' }),
+  }).catch(() => null);
+  return !!r && !!r.ok;
+}
+
 /** The recorded addresses of several sites, by site id, for the Sites list; null when the read
  *  failed (the list then says it is partial). */
 export async function recordedHostsFor(siteIds: string[]): Promise<Map<string, string> | null> {

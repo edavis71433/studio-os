@@ -14,7 +14,7 @@ import { svc } from '../lib/db.ts';
 import { lacksColumn } from '../agency/auth.ts';   // builder 783b
 import { estimateUsageCostUsd } from '../commerce/pricing.ts';
 import { findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, sendEmail } from '../commerce/account.ts';
-import { provisionForSignup } from '../commerce/provision.ts';
+import { oldAddressOff, provisionForSignup } from '../commerce/provision.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -920,8 +920,11 @@ export async function handleAdmin(req: Request, route: string, method: string, p
     const body = await readBody(req);
     const edition = ['monitor', 'presence'].includes(body?.edition) ? body.edition : null;
     if (!edition) return json({ error: 'bad_request', message: 'edition must be monitor or presence.' }, 400, cors);
+    // builder item 887: a website on its own host takes its old address off the site as it becomes one hosted here
+    const off = edition === 'presence' && site.edition === 'monitor' ? await oldAddressOff(site) : {};
+    if (!off) return json({ error: 'write_failed', message: 'Their address on their own host couldn’t be put on record, so nothing changed. Try again in a moment.' }, 502, cors);
     const w = await svc(`presence_sites?id=eq.${site.id}&select=id,edition`, {
-      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ edition }),
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ edition, ...off }),
     });
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'The edition change didn’t save.' }, 502, cors);
     await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Edition set to ${edition} (operator)`, principal, provenance: 'human', fields: ['edition'] });
