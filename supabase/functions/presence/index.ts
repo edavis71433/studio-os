@@ -1144,6 +1144,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && (method === 'GET' || method === 'POST')) return (await import('./routes/costs.ts')).handleDealCosts(req, site, principal, m[1], cors);
     m = route.match(/^\/sales\/costs\/([0-9a-f-]{36})$/);
     if (m && (method === 'PATCH' || method === 'DELETE')) return (await import('./routes/costs.ts')).handleCost(req, site, principal, m[1], cors);
+    if (/^\/sales\/time(\/|$)/.test(route)) return (await import('./routes/customer_time.ts')).handleCustomerTime(req, route, site, principal, cors);   // sales item 199
     // Sales item 127: the proof Studio OS holds for a disputed payment, in one zip (lazy: rarely needed)
     m = route.match(/^\/sales\/disputes\/([0-9a-f-]{36})\/proof$/);
     if (m && method === 'GET') return (await import('./routes/dispute_proof.ts')).handleDisputeProof(req, site, principal, m[1], cors);

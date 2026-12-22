@@ -146,6 +146,8 @@ export interface ReportSetting {
   /** Builder list items 160 and 176 (lib/report_choices.ts): the parts switched off, up to
    *  four more people, a copy to the studio person who asked, the fewest visits a month
    *  needs for its report to go (null: always), and what to suggest next. */
+  /** Sales item 199: the studio ticked "Show the month's time in their report" on the customer. Off until it does. */
+  show_time: boolean;
   parts_off: ReportPart[]; cc: string[]; copy_to: string | null; quiet_min: number | null; propose: ProposeSetting;
 }
 /** Why a client can't be emailed, in the words the card uses. */
@@ -208,6 +210,7 @@ export function normalizeReportSetting(raw: unknown): ReportSetting {
     sent_months: sentMonthsOf(r.sent_months),
     pdf: r.pdf !== false,
     ai_checks: r.ai_checks === true,
+    show_time: r.show_time === true,
     ai_month: typeof r.ai_month === 'string' && /^\d{4}-\d{2}$/.test(r.ai_month) ? r.ai_month : null,
     ai_result: normalizeAiResult(r.ai_result),
     ai_tries: r.ai_tries && typeof r.ai_tries === 'object' && typeof (r.ai_tries as any).month === 'string' && Number.isFinite((r.ai_tries as any).count) ? { month: String((r.ai_tries as any).month), count: Math.max(0, Math.floor(Number((r.ai_tries as any).count))) } : null,
@@ -495,7 +498,7 @@ const pageName = (p: string) => p === '/' || p === '' ? 'Home page' : p.replace(
 
 /** The email body (inside the branded shell). Pure. Every line is a sentence; a part
  *  that couldn't be read is said so, never shown as zero. */
-export function reportHtml(d: ReportData, o: { studioName: string; note: string; clientName?: string | null; pdf?: string | null; off?: ReportPart[]; proposal?: string | null; care?: string | null }): { subject: string; html: string } {
+export function reportHtml(d: ReportData, o: { studioName: string; note: string; clientName?: string | null; pdf?: string | null; off?: ReportPart[]; proposal?: string | null; care?: string | null; time?: string | null }): { subject: string; html: string } {
   const who = (o.clientName || '').trim();
   const parts: string[] = [];
   const on = (p: ReportPart) => !(o.off || []).includes(p);   // items 160: a part the studio switched off never shows
@@ -504,6 +507,7 @@ export function reportHtml(d: ReportData, o: { studioName: string; note: string;
   if (o.note.trim()) parts.push(`<blockquote style="margin:0 0 18px;padding:12px 16px;border-left:3px solid #d6d4e2;background:#f7f6fb;border-radius:0 10px 10px 0;color:#2b2540">${esc(o.note.trim()).replace(/\n/g, '<br>')}<br><span style="font-size:13px;color:#6b6478">${esc(o.studioName)}</span></blockquote>`);
   // sales item 261: what the studio did for them that month (the "This month" board's words)
   if (String(o.care || '').trim()) parts.push(`<p style="margin:0 0 6px"><strong>What we did this month</strong></p><p style="margin:0 0 18px;color:#2b2540">${esc(String(o.care).trim()).replace(/\n/g, '<br>')}</p>`);
+  if (String(o.time || '').trim()) parts.push(`<p style="margin:0 0 18px;color:#2b2540">${esc(String(o.time).trim())}</p>`);   // sales item 199: the total, never a note
   // builder list item 219: three tiles share the row (a third for the phone and email taps, item 381's words)
   const tileSpecs: Array<[string, string, string]> = [];
   const tile = (label: string, value: string, sub: string, width: number) => `<td width="${width}%" style="padding:0 6px 12px 0;vertical-align:top"><div style="background:#f7f6fb;border-radius:12px;padding:14px 16px"><div style="font-size:12px;color:#6b6478">${label}</div><div style="font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:4px 0 2px">${value}</div><div style="font-size:12px;color:#6b6478">${sub}</div></div></td>`;
@@ -694,7 +698,9 @@ export async function sendReport(site: SiteRow, win: ReturnType<typeof lastMonth
   const file = setting.pdf !== false ? reportFileName(data.siteName, data.monthLabel) : null;
   // sales item 261: what the studio did that month for this client (the "This month" board), when it wrote it
   const care = await import('../lib/care_month.ts').then((m) => m.careForReport(site.id, `${win.month}-01`)).catch(() => '');
-  const { subject, html } = reportHtml(data, { studioName: brand.name, note: setting.note, clientName: opts.clientName ?? null, pdf: file, off: setting.parts_off, proposal: opts.proposal ?? null, care });
+  // sales item 199: the month's time, only when the studio ticked it on this customer
+  const time = setting.show_time ? await import('../lib/customer_time.ts').then((m) => m.timeLineForReport(studio, site.client_id, win.month)).catch(() => '') : '';
+  const { subject, html } = reportHtml(data, { studioName: brand.name, note: setting.note, clientName: opts.clientName ?? null, pdf: file, off: setting.parts_off, proposal: opts.proposal ?? null, care, time });
   const attachments = file ? [{ filename: file, content: reportPdf(data, { studioName: brand.name, accent: brand.accent, clientName: opts.clientName ?? null, siteName: data.siteName || 'Your website', off: setting.parts_off, proposal: opts.proposal ?? null }) }] : undefined;
   const mark = opts.preview ? '[Preview] ' : opts.copy ? '[Your copy] ' : '';
   const body = opts.copy ? `<p style="margin:0 0 14px;padding:8px 12px;border-radius:8px;background:#f7f6fb;font-size:13px;color:#6b6478">Your copy of the report ${esc(data.siteName || 'your client')} got.</p>${html}` : html;

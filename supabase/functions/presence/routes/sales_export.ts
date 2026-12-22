@@ -233,9 +233,10 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     readAll(`presence_project_messages?site_id=eq.${id}&select=*`),
     readAll(`presence_support_messages?site_id=eq.${id}&select=*`),
     readNew(`presence_customer_costs?site_id=eq.${id}&select=*`),   // sales item 233 (APPLY-0250; before it, none yet)
+    readNew(`presence_customer_time?site_id=eq.${id}&select=*`),   // sales item 199 (APPLY-0675; before it, none yet)
   ]);
   const labels = await labelsP;
-  const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs, costs] = reads.map((r) => (r ? r.rows : null));
+  const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs, costs, times] = reads.map((r) => (r ? r.rows : null));
   // which reads reached the bound, by the file each one fills (said so in READ-ME.txt)
   const CUT_FILE = ['contacts.csv', 'deals.csv', 'proposals.csv', 'agreements.csv', 'invoices-and-payments.csv', 'enquiries.csv', 'support-requests.csv', 'tasks.csv', 'tasks.csv', 'tasks.csv', 'customers.csv', 'estimates.csv', 'recurring-invoices.csv', 'history.csv', 'history.csv', 'messages.csv', 'messages.csv', 'costs.csv'];
   // sales item 233: every moment is filed on the studio's own day

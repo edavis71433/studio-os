@@ -215,6 +215,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'POST /reviews/google-link',   // sales review item 115: where Google review requests send people is a setting
     'POST /sales/setup',   // sales item 105: hiding Home's setup strip is the studio's setting
     'PUT /sales/goal-ai',   // sales item 94: the month's goal is the studio's setting (the AI help switch in it is the owner's alone, said by the route)
+    'PUT /sales/time/report',   // sales item 199: whether a customer's monthly report shows the time, a report setting
     'PUT /report/monthly', 'POST /report/monthly/preview',   // builder list item 58: the client's monthly report is a setting; its preview emails the caller
     `POST /sales/customers/${ID}/ending/report`,   // sales item 262: a leaving client's report and reminders off, the same settings
     'PUT /broadcasts/welcome', 'POST /broadcasts/welcome/test',   // builder list item 221: the list's automatic welcome email is a setting, like the auto-reply; its test emails the caller
@@ -333,6 +334,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `PATCH /sales/invoices/${ID}`,   // sales item 162: changing an unpaid invoice is everyday bookkeeping, like sending it
     `POST /sales/invoices/${ID}/waive-late-fee`,   // sales item 224: taking a late fee off an unpaid invoice is a change to it, like Change
     `POST /sales/invoices/${ID}/not-paid`,   // sales item 172: "Not received" puts the reminders back
+    'POST /sales/time', `(PATCH|DELETE) /sales/time/${ID}`,   // sales item 199: time logged on a customer; the route lets only its maker or the owner change an entry
     `POST /sales/deals/${ID}/costs`, `PATCH /sales/costs/${ID}`,   // sales item 176: a cost paid for a customer
     'POST /sales/statement/email',   // sales item 171: emailing a customer their statement
     'POST /sales/documents/remind',   // sales item 180: re-sending a client's link, once, like an invoice reminder
