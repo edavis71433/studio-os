@@ -398,17 +398,20 @@ export async function revokeSiteMember(siteId: string, memberId: string): Promis
 
 /** All share overrides for a site, indexed by `${surface}:${item_id|'*'}`. Builder 691: oldest first, so
  *  the newest row of a switch is the one kept (before migration 0580 a whole-surface switch could hold
- *  several rows, item_id null and '*'). */
-export async function loadShares(siteId: string, surface?: string): Promise<Map<string, boolean>> {
+ *  several rows, item_id null and '*'). Builder 677: null when they couldn't be read, which isn't "none saved". */
+export async function loadShares(siteId: string, surface?: string): Promise<Map<string, boolean> | null> {
   const filter = surface ? `&surface=eq.${encodeURIComponent(surface)}` : '';
   const r = await svc(`presence_item_shares?site_id=eq.${siteId}${filter}&select=surface,item_id,shared,updated_at&order=updated_at.asc,created_at.asc`);
+  if (!r.ok || !Array.isArray(r.json)) return null;
   const m = new Map<string, boolean>();
-  if (r.ok && Array.isArray(r.json)) for (const s of r.json) m.set(`${s.surface}:${s.item_id ?? '*'}`, !!s.shared);
+  for (const s of r.json) m.set(`${s.surface}:${s.item_id ?? '*'}`, !!s.shared);
   return m;
 }
 
-/** Look up the effective override for one item (item-level wins over surface-level). */
-export function overrideFor(shares: Map<string, boolean>, surface: Surface, itemId?: string | null): ShareOverride {
+/** Look up the effective override for one item (item-level wins over surface-level). When the switches
+ *  couldn't be read, it isn't shared: the owner may have switched it off. */
+export function overrideFor(shares: Map<string, boolean> | null, surface: Surface, itemId?: string | null): ShareOverride {
+  if (!shares) return { shared: false };
   if (itemId != null && shares.has(`${surface}:${itemId}`)) return { shared: shares.get(`${surface}:${itemId}`) };
   if (shares.has(`${surface}:*`)) return { shared: shares.get(`${surface}:*`) };
   return {};

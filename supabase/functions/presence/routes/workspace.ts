@@ -1144,6 +1144,7 @@ export async function handleMemberRevoke(jwt: string, site: SiteRow, memberId: s
 export async function handleSharesList(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const g = await requireManager(jwt, site, principal, cors); if (g instanceof Response) return g;
   const m = await loadShares(site.id);
+  if (!m) return json({ error: 'read_failed', message: 'Your sharing choices couldn’t be read just now. Try again in a moment.' }, 502, cors);
   return json({ data: { shares: [...m.entries()].map(([k, shared]) => { const [surface, item] = k.split(':'); return { surface, item_id: item === '*' ? null : item, shared }; }) } }, 200, cors);
 }
 
