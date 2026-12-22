@@ -366,7 +366,7 @@ export interface DomainIn {
   /** item 134: the padlock's end date, and since when the records were right with no padlock on */
   cert_expires_at?: string | null; cert_pending_since?: string | null;
   /** item 134 (findings 3, 5): what the domain shows (latest · old_copy · other · unreachable), and the checklist */
-  domain_serving?: string | null; domain_checks?: Array<{ key: string; ok: boolean; words: string }> | null;
+  domain_serving?: string | null; domain_checks?: Array<{ key: string; ok: boolean; words: string; unsure?: boolean }> | null;
   /** item 162 (0162): the transfer lock, who runs the DNS, the registry's status words, since when */
   domain_lock?: boolean | null; domain_dns_host?: string | null; domain_statuses?: string[] | null; domain_registered_at?: string | null;
   /** item 174: from the studio's notes, whether it renews by itself (yes · no · unknown) and when that was confirmed */
@@ -404,7 +404,7 @@ export function domainStatus(d: DomainIn, nowIso: string): { key: string; words:
   // item 134 (review findings 3 and 5): "Connected" needs the domain to show OUR latest site
   if (d.edition !== 'monitor' && d.domain_serving === 'old_copy') return is('old_copy', 'Showing an old copy', 'bad');
   if (d.edition !== 'monitor' && d.domain_serving === 'other') return is('other_site', 'Showing something else', 'bad');
-  if (d.edition !== 'monitor' && Array.isArray(d.domain_checks) && d.domain_checks.some((c) => c && c.ok === false && c.key !== 'serving')) return is('partly', 'Not fully set up', 'warn');
+  if (d.edition !== 'monitor' && Array.isArray(d.domain_checks) && d.domain_checks.some((c) => c && c.ok === false && !c.unsure && c.key !== 'serving')) return is('partly', 'Not fully set up', 'warn');   // a name nobody could look up is no fault (item 677)
   if (d.domain_serving === 'latest') return is('connected', 'Connected', 'good');
   // Nov 12 review, finding 24: "something answered" isn't Connected. Until the page comparison
   // has run (once a day, or Check now), the row says it hasn't been checked. A watched site on
@@ -705,9 +705,11 @@ async function domainAccessRoute(req: Request, method: string, siteId: string, o
   // from the studio, on its brand; a reply lands in the studio's Inbox (a known client: the siteId rule)
   const sent = await sendEmail(to, mail.subject.slice(0, 180), mail.html, own ? await loadEmailBrand(own.id) : undefined, { critical: true, asBusiness: true, ...(own ? { siteId: own.id } : {}) });
   if (!sent) return json({ error: 'send_failed', message: 'That email didn’t go out just now, so nothing changed. Try again in a moment.' }, 502, cors);
-  const next = await updateReservedJson(siteId, RESERVED_NAMES.domainAccess, (cur) => askedAccess(normalizeAccess(cur, domain), { domain, company: guide.company, invite, to, by, now }), by);
+  // builder 677 (F254): the email is out and can't be taken back, so the note gets a second try, and when it still doesn't save the answer says so
+  const keep = () => updateReservedJson(siteId, RESERVED_NAMES.domainAccess, (cur) => askedAccess(normalizeAccess(cur, domain), { domain, company: guide.company, invite, to, by, now }), by);
+  const next = await keep() ?? await keep();
   await writeChangeEvent({ siteId, entityType: 'domain', action: 'update', summary: guide.company === 'Another company' ? 'Asked the client for access to the records' : `Asked the client for access to the records at ${guide.company}`, principal: asStudio, provenance: 'human' }).catch(() => false);
-  return json({ data: { ...view, access: normalizeAccess(next, domain) } }, 200, cors);
+  return json({ data: { ...view, noted: !!next, ...(next ? { access: normalizeAccess(next, domain) } : {}) } }, 200, cors);
 }
 
 /** The Sites and Domains routes, or null when the route is someone else's. */

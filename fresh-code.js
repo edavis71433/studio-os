@@ -26,6 +26,7 @@
 //   status(sb)              Settings: is it on, and since when
 //   turnOn(sb, o)           the set-up sheet: QR square, key, first code
 //   turnOff(sb, factor, o)  asks for a code from the app, then turns it off
+// What the sign-in service said to a door is read by sign-in-said.js (builder item 677).
 (function () {
   'use strict';
   if (window.ddsFresh) return;

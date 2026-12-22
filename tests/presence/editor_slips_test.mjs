@@ -304,6 +304,15 @@ const lift = (file, name, ctx = {}) => {
   ok('859: its own service’s change still reaches it, and a card neither of them says is still named', same(own2.blocks[0].cards, [{ heading: 'Haircut', text: '30 minutes · $25' }]) && stray.said === LOOK, stray.said);
   const twin = { ...short, id: 'twin' }, alike = await follow(cards(shorts), [[short, null, { ...short, price_cents: 2500 }, null, [short, twin]]]);
   ok('859: two that say the very same: the card follows the one that changed', same(alike.blocks[0].cards, [{ heading: 'Haircut', text: '30 minutes · $25' }]));
+  // builder item 979: each has a card of its own, in their order in Bookings, and only the changed one's follows (was: both)
+  const [ONE] = shorts, each = async (was, now, all = [short, twin]) => (await follow(cards([{ ...ONE }, { ...ONE }]), [[was, null, { ...was, ...now }, null, all]])).blocks[0].cards;
+  ok('979: of two that say the very same, each with a card, a new name reaches one: the first', same(await each(short, { name: 'Fringe trim' }), [{ ...ONE, heading: 'Fringe trim' }, ONE]), JSON.stringify(await each(short, { name: 'Fringe trim' })));
+  ok('979: or the second', same(await each(twin, { name: 'Fringe trim' }), [ONE, { ...ONE, heading: 'Fringe trim' }]), JSON.stringify(await each(twin, { name: 'Fringe trim' })));
+  ok('979: a new price too', same(await each(twin, { price_cents: 2500 }), [ONE, { heading: 'Haircut', text: '30 minutes · $25' }]));
+  ok('979: one of them no longer booked has no card of its own', same(await each(twin, { price_cents: 2500 }, [{ ...short, active: false }, twin]), [{ heading: 'Haircut', text: '30 minutes · $25' }, { heading: 'Haircut', text: '30 minutes · $25' }]));
+  ok('979: one service shown twice on a page is one service: both cards follow, as before', same(await each(short, { price_cents: 2500 }, [short]), [{ heading: 'Haircut', text: '30 minutes · $25' }, { heading: 'Haircut', text: '30 minutes · $25' }]));
+  const offered = [{ ...short, offering_id: 'o1' }, { ...twin, offering_id: 'o2' }], S2 = line('Haircut', '$20');
+  ok('979: and from the services list', same((await follow(cards([{ ...ONE }, { ...ONE }]), [[{ ...S2, name: 'Fringe trim' }, S2]], { list: true, types: offered })).blocks[0].cards, [{ ...ONE, heading: 'Fringe trim' }, ONE]));
   const byList = await follow(cards(shorts), [[line('Haircut', '$45'), line('Haircut', '$40')]], { list: true, types: [short, { ...long, offering_id: 'o1' }] });
   ok('859: the services list says nothing of it either', !byList.toasts.length && !byList.writes, JSON.stringify(byList.toasts));
 
@@ -343,9 +352,9 @@ const lift = (file, name, ctx = {}) => {
   const paste = (clip, o = {}) => {
     const work = structuredClone(o.work || []), DC_PAGE = o.page || '', none = () => {};
     const S = { site: { id: 's1' }, settings: { blocks: DC_PAGE ? o.home || [] : o.saved || [], pages: (o.pages || []).map((p) => (p.slug === DC_PAGE ? { ...p, blocks: o.saved || [] } : p)) } };
-    const ctx = { BLOCKS_WORK: work, S, DC_PAGE, dcPagesArr: () => S.settings.pages, dcSoloEnd: none, dcClipGet: () => ({ ...clip, _site: 's1' }), toast: none, dcCanvasSlot: none, dcCaptureScroll: none, dcComposeSrcMap: none, dcShiftIndex: none, renderBlocksCard: none, dcCanvasAdded: none, saveBlocks: none, BLOCK_FOCUS: 0, DC_FOCUS_BI: 0 };
+    const ctx = { BLOCKS_WORK: work, S, DC_PAGE, dcPagesArr: () => S.settings.pages, dcSoloEnd: none, dcClipGet: () => ({ ...clip, _site: 's1' }), toast: none, dcCanvasSlot: none, dcCaptureScroll: none, dcComposeSrcMap: none, dcShiftIndex: none, renderBlocksCard: none, dcCanvasAdded: none, dcStepCut: none, undoBlockName: none, saveBlocks: none, BLOCK_FOCUS: 0, DC_FOCUS_BI: 0 };
     ctx.uniqueBlockId = lift('edit', 'uniqueBlockId', ctx);
-    if (/^function blockIdsInUse\(/m.test(FILES.edit)) ctx.blockIdsInUse = lift('edit', 'blockIdsInUse', ctx);
+    for (const n of ['blockIdsInUse', 'ffSlug', 'ffUniqueId', 'ffOwnIds']) if (new RegExp(`^function ${n}\\(`, 'm').test(FILES.edit)) ctx[n] = lift('edit', n, ctx);
     lift('edit', 'dcPasteAt', ctx)(o.at ?? null);
     return work.map((b) => b.id || b.type);
   };
@@ -357,6 +366,25 @@ const lift = (file, name, ctx = {}) => {
   ok('857: a copy put on another page is one too: that id is in use on Home, or on a page of its own', ...same([paste(ASK, { page: 'team', home: [ASK], pages: [{ slug: 'team', blocks: [] }] }), paste(ASK, { pages: [{ slug: 'team', blocks: [ASK] }] })], [['form_contact'], ['form_contact']]));
   ok('857: an id a form inside Blocks has is in use as well', ...same(paste(ASK, { work: [stack('contact')] }), ['stack', 'form_contact']));
   ok('857: a section with no id pastes as it always did', ...same(paste(TEXT, { work: [ASK], at: 0 }), ['richtext', 'contact']));
+}
+
+// ── 858: a new Smart rule takes the cursor, on a slow phone too ──
+// Safari won't focus a field in a fold drawn open this instant. It was asked once more, straight away, and on a busy phone
+// that was still too early (one browser check in twenty, Dec 22): the rule was there, and the cursor was nowhere.
+{
+  const rule = (takesAt, o = {}) => {
+    const frames = [], timers = [], doc = { body: { name: 'body' }, tries: 0 };
+    doc.activeElement = doc.body;
+    const field = { name: 'field', isConnected: true, focus() { doc.tries++; if (now >= takesAt) doc.activeElement = field; } }; let now = 0;
+    doc.querySelectorAll = () => [{ querySelector: () => field, querySelectorAll: () => [{ querySelector: () => field }] }];
+    lift('edit', 'ffRuleFocus', { document: doc, setTimeout: (f) => timers.push(f), requestAnimationFrame: (f) => frames.push(f) })(0, 0, 'select');
+    for (now = 1; now <= 60; now++) { if (o.at === now) doc.activeElement = o.taken; timers.splice(0).forEach((f) => { if (now === 1) f(); }); frames.splice(0).forEach((f) => f()); }
+    return { at: doc.activeElement.name, tries: doc.tries, left: frames.length };
+  };
+  ok('858: a field that can take the cursor at once is asked once', JSON.stringify(rule(0)) === '{"at":"field","tries":1,"left":0}', JSON.stringify(rule(0)));
+  ok('858: one that can’t yet is asked again until it does', rule(2).at === 'field' && rule(12).at === 'field' && rule(12).left === 0, JSON.stringify([rule(2), rule(12)]));
+  ok('858: it isn’t asked for ever', (({ at, tries, left }) => at === 'body' && tries <= 30 && left === 0)(rule(1e9)), JSON.stringify(rule(1e9)));
+  ok('858: and never takes the cursor from something pressed meanwhile', rule(12, { at: 5, taken: { name: 'other' } }).at === 'other');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

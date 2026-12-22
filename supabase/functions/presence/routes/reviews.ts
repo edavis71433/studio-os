@@ -589,7 +589,9 @@ export async function sendReviewAsk(siteId: string, email: string, name: string,
 // booking, needs JS for the live thank-you). Honeypot field `_hp` mirrors the form.
 /** The page a customer reviews on. Builder item 774: it wears the one public frame (public-frame.css
  *  and .js on the app's own address, where review.html shows it), so the business's name, logo and
- *  colour are drawn as they are on the pay and unsubscribe pages, and the product is never named. */
+ *  colour are drawn as they are on the pay and unsubscribe pages, and the product is never named.
+ *  Builder item 933: a send hides the form, so what became of it is said beside the form, in a place that is there and
+ *  empty from the start: a screen reader hears words put into a place it knows. */
 function reviewPageHtml(studio: LinkStudio | null, endpoint: string, ticket = ''): string {
   const name = studio ? esc(studio.name) : '';
   return `<!doctype html><html lang="en" data-pf-link><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -611,6 +613,7 @@ input[type=text]:focus-visible,input[type=email]:focus-visible,textarea:focus-vi
 .stars input:focus-visible + label{outline:3px solid var(--a);outline-offset:-2px;border-radius:8px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
 .pf-card .msg{margin:14px 0 0;padding:12px 14px;border-radius:10px;font-size:15px}
+#rv-msg{scroll-margin:24px}#rv-msg:empty{margin:0}#rv-msg:focus{outline:0}
 .pf-card .msg.ok{background:var(--ok-bg);color:var(--ok)}.pf-card .msg.err{background:var(--bad-bg);color:var(--bad)}
 .pf-card .hint{font-size:15px;margin:6px 0 0}
 </style></head>
@@ -634,9 +637,9 @@ input[type=text]:focus-visible,input[type=email]:focus-visible,textarea:focus-vi
 <label for="rv-body">Your review</label><textarea id="rv-body" name="body" maxlength="2000" required placeholder="What was your experience like?"></textarea>
 <p class="hint">Please don’t include sensitive personal, financial, or medical information.</p>
 <button type="submit" class="pf-btn" id="rv-go">Send review</button>
-<p id="rv-msg" hidden></p>
 <noscript><p class="msg err">Please turn on JavaScript to leave a review, or contact ${name || 'the business'} directly.</p></noscript>
 </form>
+<p id="rv-msg" role="status" tabindex="-1"></p>
 </div></main>
 <footer class="pf-foot" data-pf-foot></footer>
 <script>
@@ -645,7 +648,7 @@ var S=${scriptJson(studio)};
 function wear(){if(S&&window.PublicFrame)window.PublicFrame.paint(S);}
 if(window.PublicFrame)wear();else document.addEventListener('DOMContentLoaded',wear);
 var F=document.getElementById('rv'),M=document.getElementById('rv-msg'),B=document.getElementById('rv-go');
-function show(cls,txt){M.hidden=false;M.className='msg '+cls;M.textContent=txt;M.setAttribute('role',cls==='err'?'alert':'status');}
+function show(cls,txt){M.className='msg '+cls;M.setAttribute('role',cls==='err'?'alert':'status');M.textContent=txt;M.scrollIntoView({block:'nearest'});}
 F.addEventListener('submit',function(e){e.preventDefault();
 var data={};new FormData(F).forEach(function(v,k){data[k]=v;});
 if(!data.rating){show('err','Please choose a rating from 1 to 5 stars.');return;}
@@ -653,7 +656,7 @@ B.disabled=true;show('ok','Sending…');
 fetch(${JSON.stringify(endpoint)},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
 .then(function(r){return r.json().catch(function(){return null;}).then(function(j){return {ok:r.ok,status:r.status,j:j};});})
 .then(function(res){var j=res.j&&res.j.data?res.j.data:res.j;
-if(res.ok&&j&&j.ok){F.style.display='none';show('ok',(j&&j.message)||'Thank you — your review was received.');return;}
+if(res.ok&&j&&j.ok){F.style.display='none';show('ok','Thank you. Your review was received. It’ll appear once the owner approves it.');M.focus();return;}
 B.disabled=false;
 if(res.status===400&&j&&j.message){show('err',j.message);return;}
 if(res.status===429){show('err','Too many tries in a row. Wait a minute, then send it again. Your review is still here.');return;}

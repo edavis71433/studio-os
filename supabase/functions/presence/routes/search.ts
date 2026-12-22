@@ -6,7 +6,7 @@
 // always shipped in the snapshot; now the owner can manage them).
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { vocabFor } from '../lib/industry_vocab.ts';
+import { siteVocab, vocabFor } from '../lib/industry_vocab.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin, hostedName, waitsForDomain } from '../lib/site.ts';
@@ -16,6 +16,7 @@ import { keptAddress, foldFolders, OLD_PAGES_MAX } from '../lib/old_addresses.ts
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
 import { SITE_OWN_PAGES } from '../lib/site_pages.ts';
+import { pageAddresses } from '../lib/forwards.ts';   // builder item 963
 
 const fence = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
 
@@ -38,6 +39,8 @@ export async function handleSearchHealth(site: SiteRow, cors: Record<string, str
     // those, not the first 50 of all of them
     svc(`presence_redirects?site_id=eq.${site.id}&to_path=like.http*&select=to_path&limit=50`),
   ]);
+  // builder item 677 (F392): nothing is "not set" when it couldn't be read
+  if (!identQ.ok || !setQ.ok || !redirQ.ok) return json({ error: 'read_failed', message: 'The search check couldn’t run just now. Try again in a moment.' }, 502, cors);
   const ident = identQ.json?.[0] ?? {}; const set = setQ.json?.[0] ?? {};
   const v = vocabFor(set.industry_key);
   // the rot-capable links: everything the customer typed
@@ -66,7 +69,8 @@ export const FIXED = new Set(SITE_OWN_PAGES);   // builder item 680: the one lis
 
 export async function handleRedirectsList(site: SiteRow, cors: Record<string, string>) {
   const r = await svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&order=from_path.asc&limit=${REDIRECT_CAP}`);
-  return json({ data: r.json ?? [], cap: REDIRECT_CAP }, 200, cors);
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'Your forwards couldn’t load just now. Try again in a moment.' }, 502, cors);   // builder item 677 (F392)
+  return json({ data: r.json, cap: REDIRECT_CAP }, 200, cors);
 }
 
 export async function handleRedirectCreate(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
@@ -79,13 +83,13 @@ export async function handleRedirectCreate(req: Request, site: SiteRow, principa
   const to = String(b?.to_path || '').trim();
   const [exQ, setQ] = await Promise.all([
     svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&limit=${REDIRECT_CAP + 1}`),
-    svc(`presence_settings?site_id=eq.${site.id}&select=pages,nav&limit=1`),
+    svc(`presence_settings?site_id=eq.${site.id}&select=pages,nav,industry_key&limit=1`),
   ]);
   if (!exQ.ok || !setQ.ok) return json({ error: 'read_failed', message: 'Your forwards couldn’t be read just now, so nothing was saved.' }, 502, cors);
   const existing = (exQ.json ?? []) as Array<{ id: string; from_path: string; to_path: string }>;
   if (existing.length >= REDIRECT_CAP) return json({ error: 'limit', message: `A site keeps at most ${REDIRECT_CAP} forwards. Remove one you no longer need.` }, 422, cors);
-  const settings = ((setQ.json ?? []) as Array<{ pages?: unknown; nav?: unknown }>)[0] || null;
-  const plan = planImport({ pairs: [{ line: 1, from: fromRaw, to }], existing, ownPages: new Set([...FIXED, ...ownPagePaths(settings)]), ownHosts: ownHostsOf(site) });
+  const settings = ((setQ.json ?? []) as SettingsForPages[])[0] || null;
+  const plan = planImport({ pairs: [{ line: 1, from: fromRaw, to }], existing, ownPages: new Set([...FIXED, ...ownPagePaths(settings)]), ownHosts: ownHostsOf(site), pagesNow: pagesNow(site, settings) });
   const row = plan.rows[0];
   if (!row || row.verdict === 'skip') {
     const reason = row?.reason || 'That didn’t read as an old address and where it goes now.';
@@ -116,19 +120,22 @@ export const ownPagePaths = (settings: { pages?: unknown; nav?: unknown } | null
   return out;
 };
 export const ownHostsOf = (site: SiteRow) => [site.custom_domain || '', site.netlify_site_id ? `${hostedName(site.id)}.netlify.app` : ''].filter(Boolean);
+/** Builder item 963: where the site's own pages are now, so a forward that waits at one of them sends nothing on. */
+type SettingsForPages = { pages?: unknown; nav?: unknown; industry_key?: string };
+const pagesNow = (site: SiteRow, settings: SettingsForPages | null) => pageAddresses(settings?.pages, siteVocab(settings?.industry_key, site.template_slug).offeringPath);
 
 async function importRedirects(b: { list: string; dry_run?: unknown }, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const [exQ, setQ] = await Promise.all([
     svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&limit=${REDIRECT_CAP + 1}`),
-    svc(`presence_settings?site_id=eq.${site.id}&select=pages,nav&limit=1`),
+    svc(`presence_settings?site_id=eq.${site.id}&select=pages,nav,industry_key&limit=1`),
   ]);
   if (!exQ.ok || !setQ.ok) return json({ error: 'read_failed', message: 'Your forwards couldn’t be read just now, so nothing was brought in.' }, 502, cors);
   const existing = (exQ.json ?? []) as Array<{ id: string; from_path: string; to_path: string }>;
-  const settings = ((setQ.json ?? []) as Array<{ pages?: unknown; nav?: unknown }>)[0] || null;
+  const settings = ((setQ.json ?? []) as SettingsForPages[])[0] || null;
   const own = new Set([...FIXED, ...ownPagePaths(settings)]);
   const { pairs, problems } = parseRedirectList(b.list);
   if (!pairs.length && !problems.length) return json({ error: 'empty', message: 'Paste at least one line: the old address, then where it goes now.' }, 422, cors);
-  const plan = planImport({ pairs, problems, existing, ownPages: own, ownHosts: ownHostsOf(site) });
+  const plan = planImport({ pairs, problems, existing, ownPages: own, ownHosts: ownHostsOf(site), pagesNow: pagesNow(site, settings) });
   if (b.dry_run === true) return json({ data: { ...plan, dry_run: true } }, 200, cors);
   const save = plan.rows.filter((r) => r.verdict === 'add' || r.verdict === 'replace').map((r) => ({ site_id: site.id, from_path: r.from, to_path: r.to, source: 'import' }));
   if (save.length) {

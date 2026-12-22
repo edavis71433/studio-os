@@ -1,4 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 // Pages that come from the server open on the app (Supabase serves HTML from its own
 // address as plain text): the shared draft viewer, the review page viewer, and the
@@ -81,6 +83,67 @@ test.describe('the review page opens on the app', () => {
     await expect(page.getByRole('heading', { name: 'This review page isn’t available right now' })).toBeVisible();
     await expect(page.getByText('fresh link')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
+});
+
+// Builder item 933 (live checks, Dec 22): the page never said thank you. Its words were written inside the form, and a send
+// hides the form, so the customer was left with "Leave a review" over an empty card and might send it all again.
+test.describe('the review page says thank you (builder item 933)', () => {
+  /** The page as the server draws it: reviewPageHtml itself, cut out of routes/reviews.ts with its types taken off. */
+  function drawn(): string {
+    const src = readFileSync(resolve(__dirname, '../../supabase/functions/presence/routes/reviews.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const cut = /\nfunction reviewPageHtml\([^\n]*\{\n([\s\S]*?)\n\}\n/.exec(src + '\n');
+    if (!cut) throw new Error('reviewPageHtml wasn’t found in routes/reviews.ts');
+    const words = (v: unknown) => String(v);
+    const inScript = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+    return new Function('studio', 'endpoint', 'ticket', 'esc', 'scriptJson', cut[1])({ name: 'Juniper Floral', logo_url: '', accent: '#b4532a' }, `${FN}/reviews/${SITE}`, '', words, inScript);
+  }
+  const THANKS = 'Thank you. Your review was received. It’ll appear once the owner approves it.';
+  async function write(page: Page, answers: Array<[number, unknown]>) {
+    const sent: any[] = [];
+    await page.route(`${FN}/reviews/${SITE}?embed=1`, (route) => route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'Access-Control-Allow-Origin': '*' }, body: drawn() }));
+    await page.route(`${FN}/reviews/${SITE}`, (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
+      sent.push(route.request().postDataJSON());
+      const [status, body] = answers[Math.min(sent.length, answers.length) - 1];
+      return json(route, status, body);
+    });
+    await page.goto(`/review.html?site=${SITE}`);
+    await page.locator('label[for="s4"]').click();
+    await page.getByLabel('Your name').fill('Pat Test');
+    await page.getByRole('textbox', { name: 'Your review' }).fill('Lovely flowers, on time.');
+    return sent;
+  }
+
+  test('the words stay when the form goes, in view and heard by a screen reader', async ({ page }) => {
+    const sent = await write(page, [[200, { data: { ok: true, message: 'Thank you — your review was received. It’ll appear once the owner approves it.' } }]]);
+    const place = await page.locator('#rv-msg').elementHandle();
+    const before = await place!.evaluate((el) => [el.getAttribute('role'), el.textContent, getComputedStyle(el).display !== 'none', el.getBoundingClientRect().height]);
+    await page.getByRole('button', { name: 'Send review' }).click();
+    const thanks = page.getByRole('status').filter({ hasText: THANKS });
+    await expect(thanks).toBeVisible();
+    await expect(thanks).toHaveText(THANKS);
+    await expect(thanks).toBeInViewport({ ratio: 1 });
+    await expect(thanks).toBeFocused();   // the button pressed went with the form: a screen reader and the keyboard carry on from here
+    // a screen reader hears words put into a place it already knows: there from the start, empty, taking no room, never hidden
+    expect(before).toEqual(['status', '', true, 0]);
+    expect(await place!.evaluate((el, w) => el.isConnected && el.textContent === w, THANKS)).toBe(true);
+    await expect(page.locator('#rv')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Send review' })).toHaveCount(0);
+    expect(sent).toEqual([expect.objectContaining({ rating: '4', name: 'Pat Test', body: 'Lovely flowers, on time.' })]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
+  test('a send that didn’t go through says so under the form, which keeps what was typed; the next one says thank you', async ({ page }) => {
+    const sent = await write(page, [[429, { error: 'rate_limited' }], [200, { data: { ok: true } }]]);
+    await page.getByRole('button', { name: 'Send review' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Too many tries in a row. Wait a minute, then send it again. Your review is still here.');
+    await expect(page.getByRole('alert')).toBeInViewport();
+    await expect(page.getByRole('textbox', { name: 'Your review' })).toHaveValue('Lovely flowers, on time.');
+    await page.getByRole('button', { name: 'Send review' }).click();
+    await expect(page.getByRole('status').filter({ hasText: THANKS })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(sent).toHaveLength(2);
   });
 });
 

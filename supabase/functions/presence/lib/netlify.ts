@@ -76,10 +76,12 @@ export async function deployFileMap(netlifySiteId: string, fileMap: Record<strin
   for (const [p, v] of Object.entries(fileMap)) files[p.startsWith('/') ? p : `/${p}`] = v;
 
   // 2. create deploy — Netlify replies with `required` = digests it lacks
+  // (builder item 701: a host that can't be reached is an answer too. It threw, past the caller's own "it failed", so the
+  // publish stood as on its way and the site couldn't publish for 15 minutes)
   const create = await nf(`/sites/${netlifySiteId}/deploys`, {
     method: 'POST',
     body: JSON.stringify({ files: digests, title: opts.title || 'presence publish' }),
-  });
+  }).catch((e) => ({ ok: false, status: 0, json: null, text: `the host can't be reached: ${String((e as Error)?.message || e)}` }));
   if (!create.ok || !create.json?.id) return { ok: false, error: `deploy create failed: ${create.status} ${create.text.slice(0, 200)}` };
   const deployId = String(create.json.id);
   const required: string[] = Array.isArray(create.json.required) ? create.json.required : [];
@@ -120,10 +122,10 @@ export async function deployFileMap(netlifySiteId: string, fileMap: Record<strin
   const deadline = Date.now() + (opts.pollMs ?? (Number(Deno.env.get('DEPLOY_POLL_MS')) || 30_000));
   let state = 'uploading';
   while (Date.now() < deadline) {
-    const d = await nf(`/deploys/${deployId}`);
-    state = String(d.json?.state || 'unknown');
+    const d = await nf(`/deploys/${deployId}`).catch(() => null);
+    state = String(d?.json?.state || 'unknown');
     if (state === 'ready') return { ok: true, deployId, state, uploaded, totalFiles: Object.keys(digests).length, files: digests };
-    if (state === 'error') return { ok: false, deployId, state, error: `deploy state=error: ${String(d.json?.error_message || '').slice(0, 200)}` };
+    if (state === 'error') return { ok: false, deployId, state, error: `deploy state=error: ${String(d?.json?.error_message || '').slice(0, 200)}` };
     await new Promise((r) => setTimeout(r, 1500));
   }
   // not an error: still deploying — status-driven record reconciles later
@@ -132,8 +134,8 @@ export async function deployFileMap(netlifySiteId: string, fileMap: Record<strin
 
 export async function deployState(deployId: string): Promise<string | null> {
   if (!NETLIFY_TOKEN) return null;
-  const d = await nf(`/deploys/${deployId}`);
-  return d.ok ? String(d.json?.state || 'unknown') : null;
+  const d = await nf(`/deploys/${deployId}`).catch(() => null);
+  return d?.ok ? String(d.json?.state || 'unknown') : null;
 }
 
 // ── M6: site provisioning + domain operations (admin-only callers) ──────────

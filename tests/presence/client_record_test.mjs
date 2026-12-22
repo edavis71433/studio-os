@@ -114,7 +114,7 @@ const world = () => ({
     { id: rid('9', 1), site_id: SITE_S, request_id: SR1, author_kind: 'studio', body: 'Here is a fresh link', deleted_at: null, created_at: '2026-07-05T12:00:00Z' },
     { id: rid('9', 2), site_id: SITE_S, request_id: SR1, author_kind: 'client', body: 'That worked, thanks', deleted_at: null, created_at: '2026-07-06T08:00:00Z' },
   ],
-  presence_appointments: [{ id: rid('2', 1), site_id: SITE_S, customer_email: 'avery@harbor.example', type_name: 'Intro call', slot_start_local: '2026-06-10T10:00', slot_start: '2026-06-10T17:00:00Z', note: 'Wants a quote', status: 'confirmed', created_at: '2026-06-05T09:00:00Z' }],
+  presence_appointments: [{ id: rid('2', 1), site_id: SITE_S, customer_email: 'avery@harbor.example', type_name: 'Intro call', slot_start_local: '2026-06-10T10:00', slot_start: '2026-06-10T17:00:00Z', note: 'Wants a quote', status: 'no_show', deposit_cents: 2000, deposit_state: 'kept', created_at: '2026-06-05T09:00:00Z' }],
   presence_broadcast_sends: [{ id: rid('2', 2), site_id: SITE_S, broadcast_id: B1, email: 'avery@harbor.example', status: 'sent', created_at: '2026-06-25T09:00:00Z', opened_at: '2026-06-25T10:00:00Z' }],
   presence_broadcasts: [{ id: B1, site_id: SITE_S, subject: 'Summer hours' }],
   presence_deal_events: [
@@ -232,6 +232,7 @@ const sameId = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const items = m.body?.data?.items || [];
   const seq = items.map((i) => `${i.kind}:${i.from}`);
   ok('one thread, oldest first: the enquiry, support requests with their replies inline, project messages, a booking, an update, a logged call', m.status === 200 && sameId(seq, ['enquiry:client', 'booking:client', 'support:client', 'broadcast:studio', 'message:client', 'activity:studio', 'message:studio', 'support:client', 'support_reply:studio', 'support_reply:client']), JSON.stringify(seq));
+  ok('…the booking says how it went and what became of the deposit (builder item 893)', / · No-show · \$20 deposit kept$/.test(items.find((i) => i.kind === 'booking')?.subject || ''), JSON.stringify(items.find((i) => i.kind === 'booking')));
   ok('…the studio\'s internal note on the project is left out of the client conversation', !items.some((i) => /Internal: check the budget/.test(i.body || '')));
   ok('…and nothing from another studio\'s site is in it, not even rows about this customer or this project', !items.some((i) => /Other studio/.test(String(i.body) + String(i.subject))), JSON.stringify(items.filter((i) => /Other/.test(String(i.body) + String(i.subject)))));
   ok('replies go to the project thread, and the newest open support request is the other way to answer', m.body?.data?.reply_to === `/projects/${P1}/messages` && m.body?.data?.project_id === P1 && m.body?.data?.reply_support_to === `/support/${SR1}/messages`, JSON.stringify([m.body?.data?.reply_to, m.body?.data?.reply_support_to]));

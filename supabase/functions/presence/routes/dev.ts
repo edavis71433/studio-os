@@ -119,7 +119,7 @@ export async function handleBrandKitGet(jwt: string, site: SiteRow, principal: P
   const role = await resolveSiteRoleCached(principal, jwt, site.id);
   if (!designAllowed(role, principal.kind)) return json({ error: 'forbidden', message: 'Design is available to the account owner or a developer.' }, 403, cors);
   const r = await svc(`presence_settings?site_id=eq.${site.id}&select=brand_kit&limit=1`);
-  return json({ data: { brand_kit: (r.ok && r.json?.[0]?.brand_kit) || null } }, 200, cors);
+  return json({ data: { brand_kit: mustRows(r, 'the brand kit')[0]?.brand_kit || null } }, 200, cors);   // builder item 979: a read that failed isn't "no kit yet"
 }
 
 export async function handleBrandKitPut(req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {

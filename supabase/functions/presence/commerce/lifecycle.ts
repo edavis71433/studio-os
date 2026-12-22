@@ -570,7 +570,9 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
     truth = await domainTruth({ id: site.id, custom_domain: site.custom_domain, netlify_site_id: site.netlify_site_id }, look.status === 'ok' ? look.name : null, pre).catch(() => null);
     // …and its padlock is watched as any domain's whose records are right (item 465)
     const h = h0 && truth ? healthReached(h0, truth.names) : h0;
-    if (h && h.ssl && h.ssl.state !== 'unknown') {
+    // builder item 677 (F260): a look-up that failed can't say the records went wrong either, so the padlock keeps its first day
+    const unsure = !!h && h.health === 'dns_pending' && !!truth && truth.names.some((n) => n.unsure && !n.points);
+    if (h && h.ssl && h.ssl.state !== 'unknown' && !unsure) {
       padlock = padlockAfterCheck(h, site.cert_pending_since ?? null, nowIso);
       if (padlock.reask) { await provisionSsl(site.netlify_site_id).catch(() => null); out.reasked = true; }
     }
@@ -592,6 +594,8 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
     domain_checked_at: nowIso,
     ...lookupPatch(look),   // the lookup's status, and on success the registrar, expiry, registered name, lock, DNS company, status words, registration date
     ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso, cert_blocked_by: blockedBy } : {}),
+    // the list is what this look found, also when a name couldn't be looked up (its line is `unsure`): one kept from the last
+    // look read "points here" on the day a domain broke, under "Checked just now." (builder item 677, F260)
     ...(truth ? { domain_serving: truth.serving, domain_checks: truth.checklist, domain_serving_checked_at: nowIso } : {}),
     ...(forwards ? { forward_checks: forwards.checks } : {}),   // builder item 553 (0355)
   }) });
@@ -673,8 +677,10 @@ async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl
     if (look.status === 'ok') registered.set(g.domain, look.name);
     const pointing = g.names.filter((n, i) => nameCheckFrom(n, target, seen[i].cnames, seen[i].aRecords, ours).points);
     const prev = before.get(g.domain) || null;
-    const pad = forwardPadlock({ pointing, certOn, certNames, prevSince: prev ? prev.pending_since : null, nowIso });
-    let blocked: string | null = null;
+    // builder item 677 (F260): a look-up that failed can't say it stopped pointing here, so yesterday's look stays, as its dates do
+    const kept = !pointing.length && (ours.short || seen.some((s) => s.failed)) ? prev : null;
+    const pad = kept || forwardPadlock({ pointing, certOn, certNames, prevSince: prev ? prev.pending_since : null, nowIso });
+    let blocked: string | null = kept ? kept.blocked_by : null;
     if (pad.padlock === 'waiting') for (const n of pointing) { const b = await caaBlock(n, caa); if (b) { blocked = caaWords(b, recordsCompany(look)); break; } }
     checks.push({
       domain: g.domain, names: g.names, lookup: look.status,
@@ -2184,7 +2190,7 @@ export async function runApprovalReminders(most = 50): Promise<{ reminded: numbe
     // (item 697: with a hold, not the stamp; one an earlier run never finished is tried again as it was)
     const path = `presence_approvals?id=eq.${a.id}&site_id=eq.${a.site_id}`;
     const again = a.from !== null, at = a.from ?? Date.parse(nowIso), hold = again ? String(a.was) : holdStamp(at);
-    if (!live?.has(String(a.project_id))) continue;
+    if (!live?.has(String(a.project_id))) continue;   // builder 954 too: nobody is chased about a project hidden from them or deleted
     const off = await remindersOff(a.site_id, a.project_id);
     if (off === null) failures++;
     if (off) { skipped_off++; if (kind === 'overdue') await tellStudio(a, 'off'); }
@@ -2793,7 +2799,7 @@ export async function runReviewRequests(limit = 20): Promise<{ asked: number }> 
   const rowsOf = (r: { json: unknown }) => (Array.isArray(r.json) ? r.json : []) as Array<Record<string, any>>;
   const siteIds = [...new Set(open.map(([, c]) => c.siteId))].join(',');
   const [projR, ownerR, identR] = await Promise.all([
-    svc(`presence_projects?id=in.(${open.map(([id]) => id).join(',')})&deleted_at=is.null&select=id,site_id,name,status,client_id`),
+    svc(`presence_projects?id=in.(${open.map(([id]) => id).join(',')})&deleted_at=is.null&client_visible=is.true&select=id,site_id,name,status,client_id`),   // builder 954: no email about a project hidden from them; shown again, it is asked about then
     svc(`presence_sites?id=in.(${siteIds})&select=id,client_id`),
     svc(`presence_identity?site_id=in.(${siteIds})&select=site_id,email`),
   ]);

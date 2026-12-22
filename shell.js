@@ -233,7 +233,11 @@
     var hash = '', h = href, hi = h.indexOf('#'); if (hi >= 0) { hash = h.slice(hi); h = h.slice(0, hi); }
     return h + (h.indexOf('?') >= 0 ? '&' : '?') + 'client=' + encodeURIComponent(s) + hash;
   }
-  function api(path) { return window.ddsApi(path); }   // shell-kit.js: the one API helper
+  // shell-kit.js: the one API helper. Who-is-this answered with a no is noted: a read that failed isn't one (minimalShell)
+  var saidNo = false;
+  function api(path) {
+    return window.ddsApi(path).then(function (r) { if (path.indexOf('/portal/context') === 0) { saidNo = r.status >= 400 && r.status < 500 && r.status !== 429; noteKeyboard(); } return r; });
+  }
 
   // ── THE shared API helper for app pages ──────────────────────────────────────
   // Every app page historically defines its own api() fetch wrapper (~28 copies);
@@ -710,7 +714,13 @@
         box.appendChild(go); box.appendChild(no); box.appendChild(why);
         go.setAttribute('aria-describedby', id); no.setAttribute('aria-describedby', id);
         anchor.hidden = true; anchor.parentNode.insertBefore(box, anchor.nextSibling);
-        var done = false;
+        var done = false, half = null;
+        // Builder item 992: the date rule in shell-kit.js empties a box left on half a date, or on a year of three digits.
+        // This hears of it first, so the answer isn't sent without its date. Two digits mean this century there.
+        box.addEventListener('focusout', function (e) {
+          var t = e.target;
+          if (t.type === 'date') half = t.validity.badInput || /^0(?!0[1-9])/.test(t.value) ? t : null;
+        });
         function finish(v) {
           if (done) return; done = true;
           if (box.isConnected) box.remove();
@@ -720,13 +730,14 @@
         }
         go.addEventListener('click', function () {
           var vals = inputs.map(function (el) { return String(el.value || '').trim(); });
+          if (half) { why.textContent = 'Type the whole date, with the year.'; half.focus(); return; }
           for (var i = 0; i < specs.length; i++) if (specs[i].required && !vals[i]) { why.textContent = specs[i].need || 'Fill this in first.'; inputs[i].focus(); return; }
           finish(o.fields ? vals : vals[0]);
         });
         no.addEventListener('click', function () { finish(null); });
         box.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') { e.preventDefault(); finish(null); }
-          else if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); go.click(); }
+          else if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); go.focus(); go.click(); }   // leaving the box finishes a typed date
         });
         inputs[0].focus();
       });
@@ -3259,8 +3270,51 @@
     // Builder item 192: nobody is signed in. Leave this page's address for the studio's
     // sign-in page, which takes the person back here once they're in (studio.html).
     if (!TOKEN) try { localStorage.setItem('dds-studio-return', JSON.stringify({ path: location.pathname + location.search + location.hash, at: Date.now() })); } catch (_) {}
+    if (!saidNo && signInKept()) { menuLater(); return; }
     root.innerHTML = '<a class="dds-brand" href="/"><span class="mark">S</span>Studio OS</a><div style="flex:1"></div><a class="dds-ic" href="/help.html" aria-label="Help">?</a><a class="dds-ic" href="/studio.html" aria-label="Sign in">◐</a>';
   }
+
+  // ── Builder item 677 (F301): signed in, and the menu couldn't be read just now ──
+  // No connection, the server out, or a sign-in that couldn't be renewed this minute. That read as signed out: no menu, a
+  // "Sign in" link, and nothing asked again. Now the frame asks again by itself, after a second, then less and less often,
+  // and at once when the connection comes back or the person comes back to the tab. From the second miss it says so, with
+  // a button. The page is left as it is, with whatever was typed.
+  var menuMisses = 0, menuTimer = 0, askSoon = false, inFrame = false;
+  // the sign-in library keeps a sign-in on this device until they sign out or the service refuses it
+  function signInKept() { if (TOKEN) return true; try { return !!localStorage.getItem('dds-portal-auth'); } catch (_) { return false; } }
+  function menuLater() {
+    var say = root.querySelector('.dds-nomenu');
+    if (!say) {
+      root.innerHTML = '<a class="dds-brand" href="/"><span class="mark">S</span>Studio OS</a><div style="flex:1"></div><span class="dds-nomenu" role="status"></span><a class="dds-ic" href="/help.html" aria-label="Help">?</a>';
+      say = root.querySelector('.dds-nomenu');
+    }
+    var again = say.querySelector('button');
+    if (again) again.textContent = 'Try again';
+    else if (menuMisses) {
+      say.innerHTML = 'Couldn’t load the menu. <button type="button">Try again</button>';
+      say.querySelector('button').addEventListener('click', function () { this.textContent = 'Trying…'; askMenu(); });
+    }
+    clearTimeout(menuTimer);
+    var wait = [1000, 3000, 10000, 30000][menuMisses++] || 60000;
+    menuTimer = setTimeout(askMenu, askSoon ? 1000 : wait); askSoon = false;
+  }
+  function askMenu() {
+    if (!menuTimer) { askSoon = true; return; }   // one is on its way, and never two at once: if it fails, the next goes in a second
+    clearTimeout(menuTimer); menuTimer = 0;
+    noteKeyboard();
+    openMenu();
+  }
+  // is the keyboard in the frame, while the menu isn't there yet? Looked at when a try goes out and again when it is answered
+  function noteKeyboard() { inFrame = !!root.querySelector('.dds-nomenu') && root.contains(document.activeElement); }
+  window.addEventListener('online', askMenu);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') askMenu(); });
+  // the menu is drawn over the button: a keyboard that was on it goes to the menu's start, not to the top of the page
+  document.addEventListener('dds:context', function () {
+    if (inFrame && (!document.activeElement || document.activeElement === document.body)) {   // one that is hidden at this width takes no focus: on to the next
+      Array.prototype.some.call(root.querySelectorAll('a,button'), function (el) { el.focus({ preventScroll: true }); return document.activeElement === el; });
+    }
+    inFrame = false;
+  });
 
   // Builder item 191: two-step sign-in is on and this device hasn't had the code from the
   // phone yet, so the server treats it as signed out. The studio's sign-in page asks for
@@ -3276,7 +3330,7 @@
   }
   function toSecondStep() {
     // never twice in a row: if the sign-in page sent them straight back, the page shows signed out
-    try { if (Date.now() - Number(sessionStorage.getItem('dds-step-sent') || 0) < 30000) { minimalShell(); return; } sessionStorage.setItem('dds-step-sent', String(Date.now())); } catch (_) { /* */ }
+    try { if (Date.now() - Number(sessionStorage.getItem('dds-step-sent') || 0) < 30000) { saidNo = true; minimalShell(); return; } sessionStorage.setItem('dds-step-sent', String(Date.now())); } catch (_) { /* */ }
     try { localStorage.setItem('dds-studio-return', JSON.stringify({ path: location.pathname + location.search + location.hash, at: Date.now() })); } catch (_) { /* */ }
     location.replace('/studio.html');
   }
@@ -3814,11 +3868,14 @@
   function boot() {
     mountFrame();
     scanHints();
+    openMenu();
+  }
+  function openMenu() {   // builder item 677: asked again from here, the sign-in first
     ensureSupabase().then(function () {
       if (!window.supabase) { minimalShell(); return; }
       // Reuse the page's client when it made one for the same project: two clients on
       // one storage key both auto-refresh, and a refresh token only works once.
-      sb = window.__ddsSb || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'dds-portal-auth', persistSession: true, autoRefreshToken: true } });
+      sb = window.__ddsSb || sb || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'dds-portal-auth', persistSession: true, autoRefreshToken: true } });
       // Keep TOKEN fresh: the SDK auto-refreshes the session (~hourly) and fires
       // this — without it the captured token goes stale and every call 401s.
       sb.auth.onAuthStateChange(function (_evt, session) { if (session && session.access_token) TOKEN = session.access_token; });

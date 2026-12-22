@@ -69,7 +69,7 @@ export function dueDay(at: string | null, nowIso = new Date().toISOString(), tz?
   if (tz) {
     const fmt = (zone: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).formatToParts(new Date(t));
     let parts: Intl.DateTimeFormatPart[];
-    try { parts = fmt(tz); } catch { parts = fmt(STUDIO_DEFAULT_TZ); }
+    try { parts = fmt(tz); } catch { tz = STUDIO_DEFAULT_TZ; parts = fmt(tz); }   // the year below reads it too (builder item 994)
     const get = (k: string) => parts.find((x) => x.type === k)?.value || '';
     const nowYear = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric' }).formatToParts(new Date(Date.parse(nowIso) || Date.now())).find((x) => x.type === 'year')?.value;
     return `${get('month')} ${get('day')}${get('year') !== nowYear ? ', ' + get('year') : ''}, ${get('hour')}:${get('minute')} ${get('dayPeriod')}`;

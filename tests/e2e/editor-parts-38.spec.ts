@@ -7,14 +7,16 @@ import { API, PAGE_HTML, SECTIONS, SETTINGS } from './helpers/editor';
 // mode is wanted, or once the page has settled. These hold the part back, or refuse it, to show
 // the page doesn't depend on it before then, and that Edit mode waits for it.
 const PART = /\/presence-edit\.js(\?|$)/;
+// builder item 979: what the Pages card's lower rows open is a part of its own, which that card brings
+const PAGES_PART = /\/presence-pages\.js(\?|$)/;
 
-/** Hold Edit mode's part until release(); `refuse` answers it with a failure instead. */
-async function holdPart(page: Page, how: { refuse?: boolean } = {}) {
+/** Hold Edit mode's part (or another) until release(); `refuse` answers it with a failure instead. */
+async function holdPart(page: Page, how: { refuse?: boolean; part?: RegExp } = {}) {
   let release = () => {};
   const held = new Promise<void>((r) => { release = r; });
   let asked = 0;
   const state = { refuse: !!how.refuse, hold: !how.refuse };
-  await page.route(PART, async (route: Route) => {
+  await page.route(how.part || PART, async (route: Route) => {
     asked++;
     if (state.refuse) return route.abort('failed');
     if (state.hold) await held;
@@ -109,5 +111,54 @@ test.describe('the editor in parts (item 38)', () => {
       expect(saves[1].business_name).toBe('Marlow’s Kitchen');
       expect(await partIn(page)).toBe(false);
     } finally { part.release(); }
+  });
+
+  // builder item 979: Edit mode carried what the Pages card's lower rows open, and few visits open one
+  const card = (page: Page) => page.locator('#pagesCard');
+  async function openPages(page: Page) {
+    await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1 })); } catch { /* storage may be denied */ } });   // the one-time tip can sit over the card's last rows
+    await openEditor(page, '#design');
+    await expect(page.frameLocator('#designPreview').locator('#dds-dc-bar')).toBeAttached();
+  }
+  test('the Pages card brings its boxes with it, and a row pressed before they are in opens once', async ({ page }) => {
+    const part = await holdPart(page, { part: PAGES_PART });
+    try {
+      await openPages(page);
+      await settled(page, { requests: false });
+      expect(part.asked(), 'Edit mode doesn’t ask for them').toBe(0);
+      await page.locator('#dcPageSwitch').click();
+      await expect(card(page)).toHaveClass(/\bon\b/);
+      await expect.poll(() => part.asked()).toBe(1);
+      await card(page).locator('#pcEvery').click(); await card(page).locator('#pcEvery').click();
+      await expect(card(page).locator('#pcList')).toBeVisible();   // the card stays as it is meanwhile
+    } finally { part.release(); }
+    const box = card(page).locator('#pcEveryPane');
+    await expect(box.getByRole('heading', { name: 'On every page' })).toBeVisible();
+    await expect(box.locator('#pcEveryAnn')).toHaveCount(1);
+    await box.locator('#pcEveryHF').getByRole('button', { name: 'Open' }).click();
+    await expect(card(page).locator('#pcHeadFootPane')).toBeVisible();
+    await page.locator('#pcBack').click();
+    await expect(card(page).locator('#pcList')).toBeVisible();
+    await card(page).locator('#btnPageInfo').click();   // the Page menu is one of them, and the same button puts it away
+    await expect(page.locator('#pageInfoMenu')).toBeVisible();
+    const slidesUp = await page.locator('#pageInfoMenu').evaluate((m) => m.classList.contains('sheet'));   // on a phone, over that button: there a tap above it does
+    if (slidesUp) await page.mouse.click(await page.evaluate(() => innerWidth / 2), await page.locator('#pageInfoMenu').evaluate((m) => m.getBoundingClientRect().top / 2));
+    else await card(page).locator('#btnPageInfo').click();
+    await expect(page.locator('#pageInfoMenu')).toHaveCount(0);
+    expect(part.asked()).toBe(1);
+  });
+
+  test('boxes that don’t load say so, and the next press opens one', async ({ page }) => {
+    const part = await holdPart(page, { part: PAGES_PART, refuse: true });
+    await openPages(page);
+    await page.locator('#dcPageSwitch').click();
+    await expect.poll(() => part.asked()).toBe(1);
+    await expect(card(page)).toHaveClass(/\bon\b/);
+    await card(page).locator('#pcNotFound').click();
+    await expect(page.locator('.dds-toast, [role="status"], [role="alert"]').filter({ hasText: 'didn’t load' }).first()).toBeVisible();
+    await expect(card(page).locator('#pcList')).toBeVisible();
+    part.allow();
+    await card(page).locator('#pcNotFound').click();
+    await expect(card(page).locator('#pcNotFoundPane')).toBeVisible();
   });
 });

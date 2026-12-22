@@ -17,7 +17,8 @@ type Row = { id: string; project_id: string; name?: string | null; client_id?: s
 export async function readWaitingProjects(siteId: string): Promise<{ projects: WaitingProject[]; cut: boolean }> {
   const mine = `site_id=eq.${siteId}&deleted_at=is.null`;
   const [projects, tasks, approvals] = await Promise.all([
-    readAll<Row>(`presence_projects?${mine}&status=eq.active&select=id,name,client_id,status`, { order: 'created_at.asc', what: 'projects' }),
+    // builder 954: one hidden from its client waits on nobody, here and on the board (handleProjectsProgress)
+    readAll<Row>(`presence_projects?${mine}&status=eq.active&client_visible=is.true&select=id,name,client_id,status`, { order: 'created_at.asc', what: 'projects' }),
     readAll<Row & BoardTask>(`presence_tasks?${mine}&status=neq.done&project_id=not.is.null&select=id,project_id,status,title,client_action_required,sort_order,created_at`, { order: 'created_at.asc', what: 'project steps' }),
     readAll<Row & BoardApproval>(`presence_approvals?${mine}&status=eq.pending&project_id=not.is.null&select=id,project_id,status,title,created_at`, { order: 'created_at.asc', what: 'approvals' }),
   ]);

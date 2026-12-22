@@ -33,7 +33,7 @@ test('Sharing: pressing a switch twice before the first save answers sends one s
   await sw.click();
   await page.waitForTimeout(300);
   h.release();
-  await expect(page.getByText('Shared with clients.')).toBeVisible();
+  await expect(page.getByText('Shared with reviewers.')).toBeVisible();
   expect(h.count()).toBe(1);
   await expect(sw).toHaveAttribute('aria-checked', 'true');
 });

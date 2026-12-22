@@ -155,20 +155,9 @@ function eeHideKey(key) {                        // reuse the sections-visibilit
    G10 offline routes, the G7 page operations via dcPageMenuItems, the Business
    search-field builders, openPreview). Hard move (Eric, 2026-07-16): Share draft
    left the dc-bar, the offline ACTION left History (History keeps a read-only
-   status line), and per-page search fields for pages you build left Business. ── */
+   status line), and per-page search fields for pages you build left Business.
+   What it holds is presence-pages.js's (pageInfoMenu); its closing is here. ── */
 let PI_OPEN = null;
-function dcRelTime(iso) {
-  const t = Date.parse(iso || ""); if (!Number.isFinite(t)) return "";
-  // floor, not round: "1 hour ago" must not become "2 hours ago" at 90 minutes,
-  // and an edit made this morning must not read "yesterday" at 23.5 hours.
-  const mins = Math.max(0, Math.floor((Date.now() - t) / 60000));
-  if (mins < 1) return "just now";
-  if (mins < 60) return mins + " min ago";
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return hrs + (hrs === 1 ? " hour ago" : " hours ago");
-  const days = Math.floor(hrs / 24);
-  return days === 1 ? "yesterday" : new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
 function closePageInfoMenu(refocus) {
   if (!PI_OPEN) return;
   document.removeEventListener("mousedown", PI_OPEN.onDown, true);
@@ -176,100 +165,6 @@ function closePageInfoMenu(refocus) {
   PI_OPEN.menu.remove(); PI_OPEN = null;
   const b = $("btnPageInfo");
   if (b) { b.setAttribute("aria-expanded", "false"); if (refocus !== false) { try { b.focus(); } catch (_) {} } }
-}
-function togglePageInfoMenu() {
-  if (PI_OPEN) { closePageInfoMenu(); return; }
-  const btn = $("btnPageInfo"); if (!btn) return;
-  const m = el("div", "pp-pop pi-pop"); m.id = "pageInfoMenu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "Page information");
-  // 1. passive provenance — only when the data exists (it rides 409s; the guard
-  //    itself stays optimistic_lock — this SHOWS who moved the draft, no lock UI)
-  const lc = S.lastChange || null;
-  if (lc && (lc.actor_kind || lc.at)) {
-    const when = lc.at ? dcRelTime(lc.at) : "";
-    const provText = "Last edit: " + lcWho(lc) + (when ? " · " + when : "");
-    // a role=menu may only contain menuitems — the passive line rides the menu's
-    // accessible NAME instead, and the visual div is hidden from the tree.
-    m.setAttribute("aria-label", "Page information — " + provText);
-    const prov = el("div", "pi-prov", provText); prov.setAttribute("aria-hidden", "true");
-    m.appendChild(prov);
-  }
-  const mi = (label, fn, opts) => {
-    const b = el("button", "pp-pop-item" + (opts && opts.danger ? " danger" : ""), label);
-    b.type = "button"; b.setAttribute("role", "menuitem");
-    if (opts && opts.id) b.id = opts.id;
-    if (opts && opts.title) b.title = opts.title;
-    b.addEventListener("click", () => { closePageInfoMenu(); fn(); });
-    m.appendChild(b); return b;
-  };
-  mi("Publish now…", () => openRitual(), { id: "piPublishNow", title: "Review every change, then put it live — the same door as the Publish button" });
-  mi("Publish later / scheduled changes…", () => openRitual({ schedule: true }), { id: "piPublishLater", title: "Pick a time — your changes go live on their own; see or cancel anything already scheduled" });
-  mi("Share a draft link…", () => shareDraftLink(), { id: "piShareDraft", title: "Copy a private, expiring link to this draft — no sign-in needed to view" });
-  mi(onAPhone() ? "Open in my browser…" : "Open on my phone…", () => openOnPhone(), { id: "piOnPhone", title: "See this draft on your phone, the way a visitor would: a code its camera opens, for the same private link" });
-  // Take offline / bring back (G10) — state from the SAME /preview/status
-  // History uses, cached in S.previewStatus so reopens paint instantly, then
-  // revalidated in the background. A fetch failure must NOT hide the item —
-  // after the hard move this menu is the action's ONLY home; it degrades to a
-  // disabled, honest label instead. Never-published sites hide it (nothing to
-  // take offline), and revalidation can bring it back.
-  let offAction = null;
-  const offBtn = mi("Take offline / bring back…", () => { if (offAction) offAction(); }, { id: "piOffline" });
-  offBtn.dataset.needs = "configure";
-  offBtn.disabled = true;
-  const setOffState = (live) => {
-    if (!PI_OPEN || PI_OPEN.menu !== m) return;
-    if (!live || !live.published) { offBtn.hidden = true; return; }
-    offBtn.hidden = false; offBtn.disabled = false;
-    if (live.offline_since) { offBtn.textContent = "Bring back online"; offBtn.classList.remove("danger"); offAction = siteBringOnline; }
-    else { offBtn.textContent = "Take site offline…"; offBtn.classList.add("danger"); offAction = siteTakeOffline; }
-  };
-  if (S.previewStatus) setOffState(S.previewStatus.live);
-  api("GET", "/preview/status")
-    .then((r) => { S.previewStatus = r.data || null; setOffState(r.data && r.data.live); })
-    .catch(() => { if (PI_OPEN && PI_OPEN.menu === m && offBtn.disabled && !offBtn.hidden) offBtn.textContent = "Offline controls — couldn’t check just now"; });
-  // Page properties — the SAME items (and functions) the ⋯ menus offer, for the
-  // page open on the canvas. The ⋯ on pills/tree rows stays (it acts on ANY page).
-  const propLabel = () => "Page properties: " + dcPageTitle(DC_PAGE) + " ";
-  const propBtn = el("button", "pp-pop-item", propLabel() + "▸");
-  propBtn.type = "button"; propBtn.id = "piPageProps"; propBtn.setAttribute("role", "menuitem"); propBtn.setAttribute("aria-expanded", "false");
-  const grp = el("div", "pi-grp"); grp.hidden = true;
-  dcPageMenuItems(DC_PAGE, () => closePageInfoMenu()).forEach((b2) => { b2.setAttribute("role", "menuitem"); grp.appendChild(b2); });
-  propBtn.addEventListener("click", () => {
-    grp.hidden = !grp.hidden;
-    propBtn.setAttribute("aria-expanded", String(!grp.hidden));
-    propBtn.textContent = propLabel() + (grp.hidden ? "▸" : "▾");
-  });
-  m.appendChild(propBtn); m.appendChild(grp);
-  mi("Page settings…", () => pgOpenSettings({ href: dcPagePath() }), { id: "piSearchShare", title: "This page’s name, address, place in the menu and how it shows on Google" });
-  mi("Usable by everyone…", () => openUsable(), { id: "piUsable", title: "Check the draft for photos without a description, faint words and buttons that only say “Click here”" });
-  document.body.appendChild(m);
-  // ≤760px: the bottom-sheet presentation the slide-over panels already use
-  if (window.matchMedia && window.matchMedia("(max-width:760px)").matches) {
-    m.classList.add("sheet");
-  } else {
-    const r = btn.getBoundingClientRect(), mh = m.offsetHeight || 0;
-    m.style.top = (r.bottom + 6 + mh > window.innerHeight - 8 ? Math.max(8, r.top - 6 - mh) : r.bottom + 6) + "px";   // the button sits low in the Pages card: open upward
-    m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 12)) + "px";
-  }
-  btn.setAttribute("aria-expanded", "true");
-  const onDown = (e) => { if (!m.contains(e.target) && !btn.contains(e.target)) closePageInfoMenu(false); };
-  const onKey = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closePageInfoMenu(); return; }
-    if (e.key === "Tab") { closePageInfoMenu(false); return; }   // menu convention: Tab leaves — close, let focus move on
-    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
-      const items = Array.from(m.querySelectorAll('[role="menuitem"]')).filter((it) => !it.disabled && !it.hidden && it.offsetParent !== null);
-      if (!items.length) return;
-      e.preventDefault();
-      const i = items.indexOf(document.activeElement);
-      const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
-        : e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % items.length)
-        : (i <= 0 ? items.length - 1 : i - 1);
-      items[next].focus();
-    }
-  };
-  document.addEventListener("mousedown", onDown, true);
-  document.addEventListener("keydown", onKey, true);
-  PI_OPEN = { menu: m, onDown, onKey };
-  setTimeout(() => { try { const f = m.querySelector(".pp-pop-item:not(:disabled)"); if (f) f.focus(); } catch (_) {} }, 20);
 }
 /* ── G11: per-section review comments — the operator side of the feedback loop.
    Toggle Comments → per-section count badges appear in the Content tree
@@ -606,15 +501,15 @@ async function saveTokens(change, msg) {
 }
 // Item 333: the card is drawn again where it stands, so a pick never moves the panel. The panel
 // keeps its scroll, and the choice that had the keyboard keeps it: a look's tile by its look, any
-// other control by its place among the card's controls.
-function designCardRedraw() {
+// other control by its place among the card's controls. `fresh`: read the look again first.
+function designCardRedraw(fresh = false) {
   if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // item 457: the brand colour above the card too
   const old = $("designCard"); if (!old) return mountDesignCard(false);
   const sc = old.closest(".dc-panel-scroll"), top = sc ? sc.scrollTop : 0;
   const controls = (root) => [...root.querySelectorAll("button, input, select, textarea, summary, a[href]")];
   const ae = document.activeElement, had = ae && ae !== old && old.contains(ae);
   const look = had && ae.classList.contains("st-look") ? ae.dataset.look : null, at = had ? controls(old).indexOf(ae) : -1;
-  return remountInPlace("designCard", () => mountDesignCard(false), true).then(() => {
+  return remountInPlace("designCard", () => mountDesignCard(fresh), true).then(() => {
     if (sc) sc.scrollTop = top;
     const nu = $("designCard"); if (!nu || !had) return;
     const t = look !== null ? [...nu.querySelectorAll(".st-look")].find((x) => x.dataset.look === look) : controls(nu)[at];
@@ -663,7 +558,7 @@ const MOTION_KIND = " Anyone whose device asks for less motion sees the site sti
 // `after` lets the second redraw its own row once the pick has landed.
 function navStyleRow(host, after, label) {
   return pillRow(host, label || "Header", [["Standard", ""], ["Centered", "centered"], ["With your main button", "button"], ["Over the welcome photo", "over"]], (o) => String((S.settings && S.settings.nav_style) || "") === o[1],
-    async (o) => { try { await settingsPut({ nav_style: o[1] }); const c2 = $("designCard"); if (c2) c2.remove(); mountDesignCard(); toast("Header: " + o[0] + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); if (after) after(); } catch (err) { toast(nice(err), true); } });
+    async (o) => { try { await settingsPut({ nav_style: o[1] }); designCardRedraw(true); toast("Header: " + o[0] + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); if (after) after(); } catch (err) { toast(nice(err), true); } });
 }
 // Item 330: what the picked front-page layout does, in a line, for the three new ones. 'panel' and
 // 'editorial' need a photo (the cover, a service's or a published update's); without one the site
@@ -818,8 +713,8 @@ async function logoPalette(mediaId) {
 let BRAND_KIT_FOLLOW = null;   // the brand kit card's colour, kept to the site's (item 457)
 async function mountBrandKitCard() {
   const host = $("designHost"); if (!host || $("brandKitCard")) return;
-  let kit = null;
-  try { kit = (await api("GET", "/dev/brand-kit")).data.brand_kit; } catch (_) { return; } // not owner/dev → no card
+  let kit = null, unread = false;   // builder item 979: a kit that couldn't be read is said, not taken for "none yet"
+  try { kit = (await api("GET", "/dev/brand-kit")).data.brand_kit; } catch (e) { if (e && e.status === 403) return; unread = true; } // not owner/dev → no card
   const T = DESIGN_TOKENS || {};
   const st = {
     // item 197: the site's logo is the one its settings hold (a saved kit can hold an older one)
@@ -941,7 +836,7 @@ async function mountBrandKitCard() {
       DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS;
       colourSaved = st.primary;   // item 560: the box's colour is the saved one now
       if (st.logo_media_id) S.settings = { ...(S.settings || {}), logo_media_id: st.logo_media_id };
-      const c = $("designCard"); if (c) c.remove(); mountDesignCard();
+      designCardRedraw(true);
       toast("Applied. Publish to take it live"); scheduleChangesRefresh(); refreshDesignPreview();
     } catch (err) { toast(nice(err), true); }
   });
@@ -961,16 +856,15 @@ async function mountBrandKitCard() {
     applySaved.addEventListener("click", async () => {
       applySaved.disabled = true; const was = applySaved.textContent; applySaved.textContent = "Applying…";
       try {
-        // the saved kit takes today's type and corners first, so re-applying it can't bring back older ones
-        const now = typeAndCorners();
-        if ((kit.heading_font || undefined) !== now.heading_font || (kit.body_font || undefined) !== now.body_font || String(kit.corner || "") !== now.corner) {
-          await api("PUT", "/dev/brand-kit", { brand_kit: { logo_media_id: kit.logo_media_id || null, primary: kit.primary, ...now } });
-          Object.assign(kit, now);
-        }
+        // the saved kit takes today's type and corners first, so re-applying it can't bring back older ones. It is read again
+        // (builder item 979): "Build & apply" here, or a save in another window, may have changed it since this card was drawn
+        const saved = (await api("GET", "/dev/brand-kit")).data.brand_kit, now = typeAndCorners();
+        if (saved && ((saved.heading_font || undefined) !== now.heading_font || (saved.body_font || undefined) !== now.body_font || String(saved.corner || "") !== now.corner))
+          await api("PUT", "/dev/brand-kit", { brand_kit: { logo_media_id: saved.logo_media_id || null, primary: saved.primary, ...now } });
         const r = await api("POST", "/dev/brand-kit/apply", {});
         const d = (r && r.data) || {};
         DESIGN_TOKENS = d.applied_tokens || DESIGN_TOKENS;
-        const c = $("designCard"); if (c) c.remove(); mountDesignCard();
+        designCardRedraw(true);
         toast("Brand applied — publish to take it live"); scheduleChangesRefresh(); refreshDesignPreview();
         renderBrandImageryReport(report, d);
       } catch (err) { toast(nice(err), true); }
@@ -978,7 +872,14 @@ async function mountBrandKitCard() {
     });
     card.append(row2, report);
   }
-  host.appendChild(card);
+  if (unread) {
+    const again = el("button", "dc-actbtn", "Try again"); again.type = "button";
+    again.addEventListener("click", () => remountInPlace("brandKitCard", mountBrandKitCard, true).then(() => { const c = $("brandKitCard"), b = c && [...c.querySelectorAll("button")].pop(); if (b) b.focus({ preventScroll: true }); }));
+    card.append(el("p", "hint", "We couldn’t check for a saved brand kit just now, so “Apply my brand” isn’t shown. Nothing has changed."), again);
+  }
+  // above "Colours and fonts", also while that one is being drawn again (remountInPlace keeps its place with a comment): builder item 979
+  const was = $("brandKitCard");   // one drawn while this one's read was out
+  if (was) was.replaceWith(card); else host.insertBefore(card, [...host.childNodes].find((n) => [n.id, n.data].includes("designCard")) || null);
 }
 // G30 imagery half, honestly scoped: AI-made images re-GENERATE in the brand
 // palette through the existing approval-gated /visual routes (options land in
@@ -1222,7 +1123,7 @@ async function mountDesignCard(fresh = true) {
       DESIGN_DEV = null;
       const no = el("div", "field"), again = el("button", "dc-actbtn", "Try again");
       no.id = "designCard"; no.style.marginTop = "18px"; again.type = "button";
-      again.addEventListener("click", designCardRedraw);
+      again.addEventListener("click", () => designCardRedraw());
       no.append(el("p", "hint", "Your site’s look couldn’t load just now. Nothing has changed."), again);
       return designCardIn(host, no);
     }
@@ -1270,7 +1171,7 @@ async function mountDesignCard(fresh = true) {
     ["Split: words on a colour panel", "panel"], ["Centred editorial", "editorial"], ["Type only", "type"]];
   const heroNow = String((S.settings && S.settings.hero_layout) || "");
   const heroPills = stab(pillRow(card, "Front-page layout", heroRow, (o) => heroNow === o[1],
-    async (o) => { try { await settingsPut({ hero_layout: o[1] }); const c2 = $("designCard"); if (c2) c2.remove(); mountDesignCard(); toast("Layout: " + o[0] + ". Publish to apply."); scheduleChangesRefresh(); refreshDesignPreview(); } catch (err) { toast(nice(err), true); } }), "looks");
+    async (o) => { try { await settingsPut({ hero_layout: o[1] }); designCardRedraw(true); toast("Layout: " + o[0] + ". Publish to apply."); scheduleChangesRefresh(); refreshDesignPreview(); } catch (err) { toast(nice(err), true); } }), "looks");
   heroPills.classList.add("ins-heros");   // a full 44px tap on a touch screen (presence.css)
   const heroSays = heroLayoutSays(heroNow);
   if (heroSays) heroPills.parentNode.appendChild(Object.assign(el("p", "hint", heroSays), { id: "heroSays" }));
@@ -1318,7 +1219,7 @@ async function mountDesignCard(fresh = true) {
   designCardIn(host, card);
 }
 function designCardIn(host, card) {   // the colours and fonts card, then the cards after it
-  host.appendChild(card);
+  const was = $("designCard"); if (was) was.replaceWith(card); else host.appendChild(card);   // one drawn while this one's read was out
   mountSectionsCard();
   mountBlocksCard();
   mountFormsCard();    // Phase FB — the custom form builder (typed, structured, safe)
@@ -1339,9 +1240,9 @@ function designCardIn(host, card) {   // the colours and fonts card, then the ca
 let DEV_CSS_ALLOWED = null;
 let DESIGN_DEV = null;   // item 84: the colors card's read of /dev/customization, which this card reuses
 async function mountDevCssCard() {
-  const host = $("designHost") || $("view-business"); if (!host || $("devCssCard") || DEV_CSS_ALLOWED === false) return;
+  const host = $("designHost") || $("view-business"), there = $("devCssCard"); if (!host || (there && there.follow()) || DEV_CSS_ALLOWED === false) return;
   let data = DESIGN_DEV;
-  if (!data) { try { data = (await api("GET", "/dev/customization")).data; } catch (_) { return; } }
+  if (!data) { try { data = (await api("GET", "/dev/customization")).data; } catch (_) { return; } if ($("devCssCard")) return; }
   DEV_CSS_ALLOWED = !!(data && data.can_edit_css);
   if (!DEV_CSS_ALLOWED) return;   // owners see the palette, not the advanced editor
 
@@ -1358,14 +1259,26 @@ async function mountDevCssCard() {
   wrap.appendChild(ta);
 
   const note = el("div", "hint", ""); note.style.marginTop = "8px";
+  // Builder item 979: this card is drawn once, so after Load the latest, or a version brought back, its Save put the
+  // older CSS over the site's. It takes what was read last; words typed and not saved stay, and it says so. When
+  // that read failed there's no box to save from.
+  const asBox = (v) => String(v || "").replace(/\r\n?/g, "\n");   // as a text box holds it, so the two compare
+  let stored = asBox(data.custom_css);
+  wrap.follow = () => {
+    const typed = ta.value !== stored, now = DESIGN_DEV && asBox(DESIGN_DEV.custom_css);
+    if (now === null && !typed) { wrap.remove(); return false; }
+    if (now !== null && now !== stored) { stored = now; if (!typed) ta.value = now; note.textContent = typed && ta.value !== now ? "Your site’s CSS changed since you opened this. Save puts what’s in this box in its place." : ""; }
+    return true;
+  };
   const save = el("button", null, "Save custom CSS"); save.type = "button";
   save.style.cssText = "font:inherit;font-size:13px;font-weight:600;margin-top:12px;padding:8px 16px;border-radius:999px;border:2px solid var(--plum,#5b3fa0);background:var(--plum-tint,#faf7ff);color:var(--plum-deep,#3a2470);cursor:pointer";
   save.addEventListener("click", async () => {
-    save.disabled = true;
+    save.disabled = true; const sent = ta.value;
     try {
-      const r = await api("PUT", "/dev/customization", { custom_css: ta.value });   // builder item 937: the CSS alone. This card never reads the HTML, and the colours are no part of it
+      const r = await api("PUT", "/dev/customization", { custom_css: sent });   // builder item 937: the CSS alone. This card never reads the HTML, and the colours are no part of it
       const saved = (r.data && r.data.saved && r.data.saved.custom_css) || "";
-      ta.value = saved;   // reflect exactly what was stored (post-sanitize)
+      stored = asBox(saved); if (DESIGN_DEV) DESIGN_DEV.custom_css = saved;
+      if (ta.value === sent) ta.value = saved;   // reflect exactly what was stored (post-sanitize); words typed meanwhile stay
       const adjusted = r.data && r.data.sanitized && r.data.sanitized.css;
       note.textContent = adjusted ? "Saved. Some CSS wasn’t allowed and was adjusted for safety." : "";
       toast("Custom CSS saved — publish to take it live"); scheduleChangesRefresh(); refreshDesignPreview();
@@ -1498,7 +1411,7 @@ async function clSave(idx) {   // CL-1: save a crafted section to the reusable l
 async function clInsert(block) {   // CL-1: insert a saved block into the SAME editor (no second editor)
   if (!block || !block.type) return;
   const def = BLOCK_DEFS.find((d) => d.type === block.type);
-  const copy = JSON.parse(JSON.stringify(block));
+  const [copy] = ffOwnIds([JSON.parse(JSON.stringify(block))]);
   // MULTI-INSTANCE (columns/cards): always add a fresh copy with a new id — never
   // offer to replace, since a site can hold several.
   if (def && def.multi) { copy.id = uniqueBlockId(block.type); BLOCKS_WORK.push(copy); }
@@ -1524,6 +1437,12 @@ function clInsertLink(item) {
   CL_SHOW = false; renderBlocksCard(); toast("Linked — edits to the saved section update everywhere");
 }
 function clItemById(ref) { return (CL_ITEMS || []).find((x) => x.id === ref) || null; }
+// Builder item 677 (F389): a read that failed leaves them unread (null), never "none", and is asked again ten seconds on
+let CL_FAILED = 0;
+const clDue = () => CL_ITEMS === null && !CL_LOADING && Date.now() - CL_FAILED > 10000;
+function clRead(say) {
+  return api("GET", "/content-library").then((r) => { CL_ITEMS = Array.isArray(r && r.data) ? r.data : []; CL_FAILED = 0; }, (err) => { CL_FAILED = Date.now(); if (say) toast(nice(err), true); });
+}
 // CL-LINK: push the edited saved-section content back to the ONE library item — this
 // updates every linked placement (at next publish). Then revert this slot to a link.
 async function clUpdateSource(idx) {
@@ -1554,6 +1473,12 @@ function renderLinkedChip(blk, idx, card) {
   dn.addEventListener("click", () => { if (idx === BLOCKS_WORK.length - 1 || lockStop(idx)) return; panelSwap(idx, idx + 1); renderBlocksCard(); });
   rm.addEventListener("click", () => { if (lockStop(idx)) return; panelRemove(idx); renderBlocksCard(); });
   head.append(nm, up, dn, rm); sub.appendChild(head);
+  if (!item && CL_ITEMS === null && CL_FAILED) {
+    const again = el("button", null, "Try again"); again.type = "button"; again.style.cssText = miniBtn + ";margin-top:8px";
+    again.addEventListener("click", () => clRead(true).then(() => renderBlocksCard()));
+    sub.append(el("div", "hint", "The saved section this links to couldn’t load just now."), again);
+    card.appendChild(sub); return;
+  }
   if (!item && CL_ITEMS !== null) {
     sub.appendChild(el("div", "hint", "The saved section this links to was removed, so this spot simply won’t appear on your site. Remove it here to tidy up."));
     card.appendChild(sub); return;
@@ -1571,7 +1496,7 @@ function renderLinkedChip(blk, idx, card) {
     if (uses.length > 1) toast("This section appears on: " + uses.map((u) => u.title).join(", ") + " — changes will show everywhere");
   });
   const indep = el("button", null, "Make independent"); indep.type = "button"; indep.style.cssText = miniBtn;
-  indep.addEventListener("click", () => { const it = clItemById(blk.ref); if (!it || !it.block) { toast("Loading the saved section…"); return; } const copy = JSON.parse(JSON.stringify(it.block)); const d = BLOCK_DEFS.find((x) => x.type === copy.type); if (d && d.multi) copy.id = uniqueBlockId(copy.type); BLOCKS_WORK[idx] = copy; renderBlocksCard(); toast("Now independent — edits here won’t affect other places"); });
+  indep.addEventListener("click", () => { const it = clItemById(blk.ref); if (!it || !it.block) { toast("Loading the saved section…"); return; } const [copy] = ffOwnIds([JSON.parse(JSON.stringify(it.block))], blk); const d = BLOCK_DEFS.find((x) => x.type === copy.type); if (d && d.multi) copy.id = uniqueBlockId(copy.type); BLOCKS_WORK[idx] = copy; renderBlocksCard(); toast("Now independent — edits here won’t affect other places"); });
   row.append(edit, indep); sub.appendChild(row);
   card.appendChild(sub);
 }
@@ -1920,7 +1845,7 @@ async function dcAddPage() {
   if (!(await dcSavePendingEdits())) return;
   const raw = JSON.parse(JSON.stringify(pick.blocks || []));
   await dcFillBookable(raw);   // builder item 482: what can be booked is the site's own, not "A service, Another service, One more"
-  const blocks = raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  const blocks = ffOwnIds(raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; }));
   try {
     await settingsPut(() => {
       const body = { pages: [...dcPagesArr(), { slug, title, blocks }] };
@@ -1976,7 +1901,7 @@ async function dcPickAndApplyLayout() {
   const raw = JSON.parse(JSON.stringify(pick.blocks)), at = DC_PAGE;
   await dcFillBookable(raw);   // builder item 482: as Add a page fills it
   if (DC_PAGE !== at) return;   // another page was opened meanwhile
-  BLOCKS_WORK = raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  BLOCKS_WORK = ffOwnIds(raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; }));
   BLOCK_FOCUS = 0; dcCaptureScroll(); renderBlocksCard(); saveBlocks();
 }
 // ★ Save to your studio (item 216, the studio only): this page, with its sections and copies of
@@ -2274,11 +2199,24 @@ function uniqueBlockId(prefix, taken = new Set((BLOCKS_WORK || []).map((b) => b 
   while (taken.has(id)) id = prefix + "_" + (++n);
   return id;
 }
-// Every id in use on the site: the open page's working list and the other pages' saved ones, forms inside Blocks too.
-function blockIdsInUse() {
+// Every id in use on the site: the open page's working list and the other pages' saved ones, forms inside Blocks too, and
+// those of a saved section placed with Link (`but`: the one that is made independent).
+function blockIdsInUse(but) {
   const lists = [BLOCKS_WORK, DC_PAGE ? S.settings && S.settings.blocks : null, ...dcPagesArr().filter((p) => p && p.slug !== DC_PAGE).map((p) => p.blocks)];
   const arr = (x) => (Array.isArray(x) ? x : []);
-  return new Set(lists.flatMap((l) => arr(l).flatMap((b) => [b && b.id, ...arr(b && b.items).map((it) => it && it.form && it.form.id)])).filter(Boolean));
+  const own = (b) => (b && b.type === "linked" && b !== but ? (clItemById(b.ref) || {}).block : b);
+  return new Set(lists.flatMap((l) => arr(l).map(own).flatMap((b) => [b && b.id, ...arr(b && b.items).map((it) => it && it.form && it.form.id)])).filter(Boolean));
+}
+// Builder item 979: a form that comes along in a copy, by itself or inside Blocks, takes an id no other form on the site
+// has, and a button that opens it opens the copy's. A live form posts only its id, so with two of one number the answers
+// of both pages were listed as one form's. (lib/page_ops.ts does the same for a page copied whole.)
+function ffOwnIds(list, but) {
+  const used = blockIdsInUse(but), to = {};
+  list.forEach((b) => [b && b.type === "form" ? b : null, ...((b && b.items) || []).map((it) => it && it.form)].forEach((f) => {
+    if (!f || !f.id) return;
+    const id = ffUniqueId(f.id, used); if (id !== f.id) to[f.id] = id; f.id = id;
+  }));
+  return JSON.parse(JSON.stringify(list).replace(/(["'(])#form-([a-z0-9_]+)(?=["')\\])/g, (was, a, id) => (to[id] ? a + "#form-" + to[id] : was)));
 }
 // A freshly-added block is PRE-FILLED with short, editable placeholder content, so it
 // renders on the canvas immediately (never a blank/dropped section) and the owner just
@@ -2382,10 +2320,10 @@ async function applyStarterLayout(starter) {
   if (hasContent && !(await askYes("Start from the “" + starter.name + "” layout? This replaces your current sections with a ready-made set you can then edit. Your existing sections will be removed.", { ok: "Use this layout", danger: true }))) return;
   // Deep copy so the shared suggestion payload is never mutated, and MULTI-INSTANCE
   // ids (columns/cards) stay unique against anything already in the working set.
-  BLOCKS_WORK = JSON.parse(JSON.stringify(starter.blocks)).map((b) => {
+  BLOCKS_WORK = ffOwnIds(JSON.parse(JSON.stringify(starter.blocks)).map((b) => {
     if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id);
     return b;
-  });
+  }));
   BLOCK_FOCUS = 0;
   saveBlocks();   // reuse the existing save → server validateBlocks() proves every block
 }
@@ -2756,9 +2694,9 @@ function renderBlocksCard() {
   { const sp = $("settingsPanel"); if (sp) { if (STK_ITEM != null) sp.dataset.blk = "1"; else delete sp.dataset.blk; } }
   // CL-LINK: a linked section needs the saved-items list to show its name + let it be
   // edited. Lazy-load it once when any placement is a link (or being edited from one).
-  if (CL_ITEMS === null && !CL_LOADING && BLOCKS_WORK.some((b) => b && (b.type === "linked" || b._clEdit))) {
+  if (clDue() && BLOCKS_WORK.some((b) => b && (b.type === "linked" || b._clEdit))) {
     CL_LOADING = true;
-    api("GET", "/content-library").then((r) => { CL_ITEMS = (r && r.data) || []; }).catch(() => { CL_ITEMS = []; }).then(() => { CL_LOADING = false; renderBlocksCard(); });
+    clRead().then(() => { CL_LOADING = false; renderBlocksCard(); });
   }
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
   const miniBtn = "font:inherit;font-size:12px;padding:2px 9px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
@@ -3200,7 +3138,7 @@ function renderBlocksCard() {
       const link = el("button", null, "Saved sections — reuse later"); link.type = "button";
       link.style.cssText = "font:inherit;font-size:12.5px;font-weight:600;padding:0;border:none;background:none;color:inherit;cursor:pointer";
       const hint = el("span", "hint", "  — show"); hint.style.fontWeight = "400"; link.appendChild(hint);
-      link.addEventListener("click", async () => { CL_SHOW = true; try { CL_ITEMS = (await api("GET", "/content-library")).data || []; } catch (_) { CL_ITEMS = []; } renderBlocksCard(); });
+      link.addEventListener("click", async () => { CL_SHOW = true; await clRead(true); renderBlocksCard(); });
       libRow.appendChild(link);
     } else if (!CL_ITEMS.length) {
       libRow.appendChild(Object.assign(el("div", null, "Saved sections — reuse later"), { style: "font-weight:600;font-size:12.5px" }));
@@ -4122,7 +4060,7 @@ function formsFollowPage() {
   formsLoad();
 }
 function ffSlug(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40); }
-function ffUniqueId(base, taken) { let id = ffSlug(base) || "form"; let n = 1; while (taken.has(id)) id = ffSlug(base) + "_" + (++n); taken.add(id); return id; }
+function ffUniqueId(base, taken) { let id = ffSlug(base) || "form"; let n = 1; while (taken.has(id)) id = ffSlug(base).slice(0, 36).replace(/_+$/, "") + "_" + (++n); taken.add(id); return id; }
 // Builder item 833: what a Smart rule still lacks, in the page's words. The live form leaves out a rule with no question,
 // comparison, action or target of this form's own (lib/forms.ts), and one that waits for a blank answer is unfinished:
 // "is empty" is the way to ask for that.
@@ -4232,7 +4170,14 @@ let FF_HELP_OPEN = false;   // item 571
 // folds stay as they were left, and the focus stays with the rule being worked on.
 const FF_OPEN = new Set();
 function ffFold(d, key) { d.open = FF_OPEN.has(key); d.addEventListener("toggle", () => { if (d.isConnected) FF_OPEN[d.open ? "add" : "delete"](key); }); }
-function ffRuleFocus(fi, ri, sel) { const box = document.querySelectorAll("#formsCard .ff-rules")[fi], at = box && (ri == null ? box : box.querySelectorAll(".ff-rule")[ri]), n = at && at.querySelector(sel); if (!n) return; n.focus(); if (document.activeElement !== n) setTimeout(() => n.focus(), 0); }   // Safari won't focus inside a fold drawn open this instant
+// Safari won't focus inside a fold drawn open this instant, and on a busy phone not a moment later either: it's asked again at
+// each drawing until it does, a third of a second at most, and never over something pressed meanwhile.
+function ffRuleFocus(fi, ri, sel, left = 20) {
+  const box = document.querySelectorAll("#formsCard .ff-rules")[fi], at = box && (ri == null ? box : box.querySelectorAll(".ff-rule")[ri]), n = at && at.querySelector(sel), ae = document.activeElement;
+  if (!n || (left < 20 && ae && ae !== document.body)) return;
+  n.focus();
+  if (left && document.activeElement !== n) requestAnimationFrame(() => ffRuleFocus(fi, ri, sel, left - 1));
+}
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
@@ -5767,6 +5712,7 @@ function openPagesCard(fromId) {
   ["dcPageSwitch", "dkPages"].forEach((id) => { const b = $(id); if (b) b.setAttribute("aria-expanded", "true"); });
   dcLeftSync();
   hbLoadBoardExtras("pages");   // the website map's markers, read once
+  PC_ASKED = ""; ddsPart("pages").catch(() => {});
   const sc = $("pcBody"); if (sc) sc.scrollTop = 0;
   pagesBarReveal();
   try { (c.querySelector(".pc-row.on .pc-open") || c.querySelector(".pc-open") || $("btnPagesClose")).focus({ preventScroll: true }); } catch (_) {}
@@ -5790,14 +5736,20 @@ function closePagesCard(refocus) {
   if (refocus) { const b = $(PAGES_FROM || "dcPageSwitch"); if (b) { try { b.focus(); } catch (_) {} } }
 }
 function togglePagesCard(fromId) { if (PAGES_OPEN) closePagesCard(true); else openPagesCard(fromId); }
-const pcDone = (close) => { const f = el("div", "pg-foot"); const d = el("button", "dc-modal-cancel pg-done", "Done"); d.type = "button"; d.addEventListener("click", () => close()); f.appendChild(d); return f; };
+// Builder item 979: what the card's lower rows open, and its Page menu, are presence-pages.js's, which comes in as the
+// card opens. A row pressed before that opens its box as soon as it's in: the last one pressed, once, if the card is still up.
+let PC_ASKED = "";
+function pcBox(name) {
+  PC_ASKED = name;
+  ddsWith("pages", () => { if (PC_ASKED !== name) return; PC_ASKED = ""; if (PAGES_OPEN) ddsPageBoxes[name](); });
+}
 // Item 158 (review file 03, finding 14): everything that sits on every page, in one place.
 // Each line says whether it's on, and leads to where it's changed; the phone bar's three
 // choices are right here. What each one is stays where it was built.
 function pcEveryState() {
   const st = S.settings || {}, pop = st.popup && typeof st.popup === "object" ? st.popup : null;
-  const until = st.announcement_expires_at ? new Date(st.announcement_expires_at) : null;
-  const annOn = !!String(st.announcement_text || "").trim() && !(until && until < new Date());
+  const until = String(st.announcement_expires_at || "").slice(0, 10);   // builder item 994: its last day is a whole day where the business is, as on the website
+  const annOn = !!String(st.announcement_text || "").trim() && !(until && until < siteToday());
   const pb = pbNow();
   const tags = !!(st.google_tag_id || st.meta_pixel_id);
   return { annOn, ann: String(st.announcement_text || "").trim(), popOn: !!(pop && pop.on === true && String(pop.heading || "").trim()), pb, tags };   // the pop-up shows only switched on and with a heading (lib/popup.ts)
@@ -5806,230 +5758,6 @@ function pcEverySub() {
   const x = pcEveryState(), on = [];
   if (x.annOn) on.push("announcement bar"); if (x.popOn) on.push("pop-up"); if (x.pb) on.push("phone bar"); if (x.tags) on.push("cookie notice");
   const t = $("pcEverySub"); if (t) t.textContent = on.length ? "On now: " + on.join(", ") : "Announcement bar, pop-up, phone bar: all off";
-}
-function pcEvery() {
-  const { box, close } = pcPane("pcEveryPane", "On every page");
-  const paint = () => {
-    box.textContent = "";
-    const x = pcEveryState();
-    box.appendChild(el("h3", "dc-modal-h", "On every page"));
-    box.appendChild(el("p", "dc-modal-sub", "What sits on top of every page of your website, in one place. Changes go live when you publish."));
-    const line = (id, title, state, says, go, goLabel) => {
-      const r = el("div", "pc-every"); r.id = id;
-      const h = el("div", "pc-every-h"); h.append(el("b", null, title), el("span", "pc-every-st" + (state === "On" ? " on" : ""), state)); r.appendChild(h);
-      if (says) r.appendChild(el("p", "pc-note", says));
-      if (go) { const b = el("button", "dc-modal-cancel", goLabel || "Change it"); b.type = "button"; b.addEventListener("click", go); const a = el("div", "pc-acts"); a.appendChild(b); r.appendChild(a); }
-      box.appendChild(r);
-      return r;
-    };
-    const toUpdates = (cardId) => () => { pcLeaveTo("updates"); setTimeout(() => { const c = $(cardId); if (c) { c.scrollIntoView({ block: "start", behavior: "smooth" }); const f = c.querySelector("input,button,textarea,select"); if (f) try { f.focus({ preventScroll: true }); } catch (_) {} } }, 350); };
-    line("pcEveryAnn", "Announcement bar", x.annOn ? "On" : "Off", x.annOn ? "“" + x.ann + "”" : "One short notice across the top of every page, like a holiday closure.", toUpdates("annCard"), x.annOn ? "Change it" : "Add one");
-    line("pcEveryPop", "Pop-up", x.popOn ? "On" : "Off", x.popOn ? "Shows to visitors by the rules you set." : "One calm pop-up with timing rules: a welcome offer or a sign-up box.", toUpdates("popCard"), x.popOn ? "Change it" : "Set one up");
-    const pbBox = line("pcEveryPb", "Phone bar", x.pb ? "On" : "Off", "", null);
-    pbPart(pbBox);
-    pbBox.addEventListener("click", (e) => { if (e.target.closest("#pbSeg button")) setTimeout(() => { pcEverySub(); if (PC_PANE && PC_PANE.box === box) paint(); }, 50); });
-    if (x.tags) line("pcEveryCookie", "Cookie notice", "On", "Your ad tags ask visitors first; the notice shows until they answer.", () => { closePagesCard(false); location.assign("/connections.html" + (location.search || "")); }, "Open ad tags");
-    line("pcEveryHF", "Header and footer", "On", "Your name or logo and the menu on top; your details at the foot.", () => pcHeadFoot(), "Open");
-    line("pcEveryNF", "Not found page", "On", "What someone sees after a broken or old link.", () => pcNotFound(), "Open");
-    box.appendChild(pcDone(close));
-  };
-  paint();
-}
-// Header and footer: the same on every page. The header's arrangement is chosen here; the
-// logo is in Styles and the footer's words are the business details.
-function pcHeadFoot() {
-  const { box, close } = pcPane("pcHeadFootPane", "Header and footer");
-  const paint = () => {
-    box.textContent = "";
-    box.appendChild(el("h3", "dc-modal-h", "Header and footer"));
-    box.appendChild(el("p", "dc-modal-sub", "The same on every page. Changes go live when you publish."));
-    box.appendChild(el("h4", "pg-h", "Header"));
-    box.appendChild(el("p", "pc-note", "Your name or logo, then the menu from this card."));
-    const look = el("div"); look.dataset.needs = "configure"; navStyleRow(look, () => { if (PC_PANE && PC_PANE.box === box) paint(); }, "How it’s arranged"); box.appendChild(look);
-    const logo = el("button", "dc-modal-cancel", "Change the logo"); logo.type = "button"; logo.dataset.needs = "configure";
-    logo.addEventListener("click", () => { closePagesCard(false); openSettingsPanel("styles"); stylesTab("colours"); });
-    const a1 = el("div", "pc-acts"); a1.style.marginTop = "12px"; a1.appendChild(logo); box.appendChild(a1);
-    box.appendChild(el("h4", "pg-h", "Footer"));
-    box.appendChild(el("p", "pc-note", "Your address, phone, email, opening hours and social links, from your business details, with links to your privacy and accessibility pages."));
-    const biz = el("button", "dc-modal-cancel", "Change the business details"); biz.type = "button"; biz.addEventListener("click", () => pcLeaveTo("business"));
-    const a2 = el("div", "pc-acts"); a2.appendChild(biz); box.appendChild(a2);
-    // builder item 529: a line of the owner's own and up to three links beside Privacy and Accessibility, in Business details
-    if (S.settings && "footer_line" in S.settings) box.appendChild(el("p", "pc-note", "A line of your own, like a licence number, and up to three links beside Privacy and Accessibility are in Business details, under Footer and privacy."));
-    // builder item 622: the footer's own columns of links, once the database keeps them (0401)
-    if (S.settings && "footer_columns" in S.settings) {
-      box.appendChild(el("h4", "pg-h", "Columns of links"));
-      box.appendChild(el("p", "pc-note", "Up to three, each with a title and its links, under your details in every page’s footer."));
-      box.appendChild(footColsEditor());
-    }
-    box.appendChild(pcDone(close));
-  };
-  paint();
-  pgFocusFirst(box);
-}
-// Builder item 622: up to three titled columns of links, each link one of the site's pages or another
-// website, an email or a phone number. Nothing is saved until Save the columns; the server keeps what
-// it can draw (lib/footer_columns.ts) and the footer shows them once published.
-const FC_COLS = 3, FC_LINKS = 8;
-function footColsTargets() {
-  const out = [["/", "Home"]];
-  (typeof hbStandardPages === "function" ? hbStandardPages() : []).forEach((p) => { if (p.key !== "home") out.push([p.path, p.title]); });
-  dcPagesArr().forEach((p) => { if (p && p.slug && !p.access && !dcCompanionKey(p.slug)) out.push(["/" + p.slug + "/", p.title || p.slug]); });
-  return out;
-}
-function footColsEditor() {
-  const wrap = el("div", "fc-editor"); wrap.id = "fcEditor";
-  const saved = Array.isArray(S.settings && S.settings.footer_columns) ? S.settings.footer_columns : [];
-  let cols = saved.map((c) => ({ title: String(c.title || ""), links: (Array.isArray(c.links) ? c.links : []).map((l) => ({ label: String(l.label || ""), href: String(l.href || "") })) }));
-  const targets = footColsTargets(), own = new Set(targets.map((t) => t[0]));
-  const paint = () => {
-    wrap.textContent = "";
-    cols.forEach((c, ci) => {
-      const col = el("div", "fc-col"); col.dataset.col = String(ci);
-      const tl = el("label", "pg-fld"); tl.appendChild(el("span", null, "Column " + (ci + 1) + " title"));
-      const ti = el("input", "fc-title"); ti.type = "text"; ti.maxLength = 40; ti.value = c.title; ti.placeholder = "e.g. Services";
-      ti.addEventListener("input", () => { c.title = ti.value; });
-      tl.appendChild(ti); col.appendChild(tl);
-      c.links.forEach((l, li) => {
-        const row = el("div", "fc-link");
-        const lab = el("input", "fc-label"); lab.type = "text"; lab.maxLength = 40; lab.value = l.label; lab.placeholder = "Words on the link"; lab.setAttribute("aria-label", "Link " + (li + 1) + " words, column " + (ci + 1));
-        lab.addEventListener("input", () => { l.label = lab.value; });
-        const sel = el("select", "fc-page"); sel.setAttribute("aria-label", "Link " + (li + 1) + " goes to, column " + (ci + 1));
-        targets.forEach(([href, name]) => { const o = el("option", null, name); o.value = href; sel.appendChild(o); });
-        const other = el("option", null, "Another website, email or phone…"); other.value = ""; sel.appendChild(other);
-        const url = el("input", "fc-url"); url.type = "text"; url.maxLength = 500; url.placeholder = "https://…, mailto:… or tel:…"; url.setAttribute("aria-label", "Link " + (li + 1) + " address, column " + (ci + 1));
-        const isOwn = own.has(l.href) || !l.href;
-        sel.value = isOwn ? (l.href || "/") : ""; if (isOwn && !l.href) l.href = "/";
-        url.value = isOwn ? "" : l.href; url.hidden = isOwn;
-        sel.addEventListener("change", () => { if (sel.value) { l.href = sel.value; url.hidden = true; } else { url.hidden = false; l.href = url.value.trim(); url.focus(); } });
-        url.addEventListener("input", () => { l.href = url.value.trim(); });
-        const rm = el("button", "dc-modal-cancel fc-rmlink", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove link " + (li + 1) + " from column " + (ci + 1));
-        rm.addEventListener("click", () => { c.links.splice(li, 1); paint(); });
-        row.append(lab, sel, url, rm); col.appendChild(row);
-      });
-      const acts = el("div", "pc-acts");
-      if (c.links.length < FC_LINKS) { const add = el("button", "dc-modal-cancel fc-addlink", "Add a link"); add.type = "button"; add.addEventListener("click", () => { c.links.push({ label: "", href: "/" }); paint(); const n = wrap.querySelectorAll(".fc-col")[ci].querySelectorAll(".fc-label"); if (n.length) n[n.length - 1].focus(); }); acts.appendChild(add); }
-      const rmc = el("button", "dc-modal-cancel fc-rmcol", "Remove this column"); rmc.type = "button"; rmc.addEventListener("click", () => { cols.splice(ci, 1); paint(); });
-      acts.appendChild(rmc); col.appendChild(acts);
-      wrap.appendChild(col);
-    });
-    const foot = el("div", "pc-acts");
-    if (cols.length < FC_COLS) { const addc = el("button", "dc-modal-cancel", "Add a column"); addc.type = "button"; addc.id = "fcAddCol"; addc.addEventListener("click", () => { cols.push({ title: "", links: [{ label: "", href: "/" }] }); paint(); const t = wrap.querySelectorAll(".fc-title"); if (t.length) t[t.length - 1].focus(); }); foot.appendChild(addc); }
-    const save = el("button", "pillbtn sm inked", "Save the columns"); save.type = "button"; save.id = "fcSave";
-    save.addEventListener("click", async () => {
-      const clean = cols.map((c) => ({ title: c.title.trim(), links: c.links.map((l) => ({ label: l.label.trim(), href: l.href.trim() })).filter((l) => l.label && l.href) })).filter((c) => c.links.length);
-      save.disabled = true;
-      try { await settingsPut({ footer_columns: clean.length ? clean : null }); cols = clean; paint(); toast(clean.length ? "Your footer’s links are saved. Publish to apply." : "Your footer has no columns of links now. Publish to apply."); scheduleChangesRefresh(); refreshDesignPreview(); }
-      catch (err) { toast(nice(err), true); save.disabled = false; }
-    });
-    foot.appendChild(save); wrap.appendChild(foot);
-  };
-  paint();
-  return wrap;
-}
-// The not-found page: what a visitor sees after an old or broken link, and the forwards that
-// send old addresses to the right page (the Search card's own tool).
-function pcNotFound() {
-  const { box, close } = pcPane("pcNotFoundPane", "Not found page");
-  box.appendChild(el("h3", "dc-modal-h", "Not found page"));
-  box.appendChild(el("p", "dc-modal-sub", "What someone sees after following a broken or old link."));
-  // item 121: the ready-made page, or one of the owner's own (open to everyone: a password or
-  // private page never answers a broken link)
-  const pick = el("div", "pc-nf"); box.appendChild(pick);
-  const paint = () => {
-    pick.textContent = "";
-    const own = dcPagesArr().filter((p) => p && p.slug && !p.access), cur = (own.find((p) => p.notFound) || {}).slug || "";
-    const seg = el("div", "dc-seg pc-nf-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Not found page");
-    [["", "Ready-made"], ["own", "One of my pages"]].forEach(([v, name]) => {
-      const b = el("button", null, name); b.type = "button"; b.dataset.v = v || "ready"; b.setAttribute("aria-pressed", String((cur ? "own" : "") === v));
-      if (v && !own.length) { b.disabled = true; b.title = "Add a page of your own first"; }
-      b.addEventListener("click", async () => { if ((cur ? "own" : "") === v) return; if (await pgSetNotFound(v ? own[0].slug : "")) paint(); });
-      seg.appendChild(b);
-    });
-    pick.appendChild(seg);
-    if (!cur) { pick.appendChild(el("p", "pc-note", own.length ? "Your site shows a short “That page isn’t here” page with a way back to Home." : "Your site shows a short “That page isn’t here” page with a way back to Home. Add a page of your own to use it instead.")); return; }
-    const sel = el("select"); sel.id = "pcNotFoundPick";
-    own.forEach((p) => { const o = el("option", null, p.title || p.slug); o.value = p.slug; o.selected = p.slug === cur; sel.appendChild(o); });
-    sel.addEventListener("change", async () => { if (await pgSetNotFound(sel.value)) paint(); });
-    pick.appendChild(pgField("Show this page", sel, "Its own address still works. The copy that answers broken links is kept out of Google."));
-  };
-  paint();
-  box.appendChild(el("h4", "pg-h", "Forward old addresses"));
-  box.appendChild(el("p", "pc-note", "Moved from an old website, or changed a page’s address? Send the old address to the page it lives on now."));
-  box.appendChild(redirectsManager());
-  box.appendChild(pcDone(close));
-  pgFocusFirst(box);
-}
-// Builder item 623: the privacy and accessibility pages. Studio OS writes both from what the site
-// really does; a studio can put its own words on either, from one of its own pages (open to
-// everyone: a password or private page never stands in). The page shows at /privacy/ or
-// /accessibility/, where the footer's links go; its own address still works.
-function pcLegal() {
-  const { box, close } = pcPane("pcLegalPane", "Privacy and accessibility");
-  box.appendChild(el("h3", "dc-modal-h", "Privacy and accessibility"));
-  box.appendChild(el("p", "dc-modal-sub", "Every page’s footer links to these two. We write both for you from what your site really does, or one of your own pages can take a page’s place."));
-  const pick = el("div", "pc-nf pc-legal"); box.appendChild(pick);
-  const paint = () => {
-    pick.textContent = "";
-    const own = dcPagesArr().filter((p) => p && p.slug && !p.access);
-    [["privacy", "Privacy page", "/privacy/"], ["accessibility", "Accessibility page", "/accessibility/"]].forEach(([kind, title, at]) => {
-      // builder item 529: an own privacy page on another website, set in Business details, wins over both
-      const away = kind === "privacy" ? String((S.settings && S.settings.privacy_url) || "") : "";
-      const cur = away ? "" : (own.find((p) => p.serves === kind) || {}).slug || "";
-      const free = own.filter((p) => !p.serves || p.serves === kind);   // a page stands in for one of the two, never both
-      pick.appendChild(el("h4", "pg-h", title));
-      const seg = el("div", "dc-seg pc-nf-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", title); seg.id = "pcLegalSeg-" + kind;
-      [["", "Written for you"], ["own", "One of my pages"]].forEach(([v, name]) => {
-        const b = el("button", null, name); b.type = "button"; b.dataset.v = v || "written"; b.setAttribute("aria-pressed", String(!away && (cur ? "own" : "") === v));
-        if (v && !free.length) { b.disabled = true; b.title = "Add a page of your own first"; }
-        b.addEventListener("click", async () => { if (!away && (cur ? "own" : "") === v) return; if (await pgSetLegal(kind, v ? free[0].slug : "")) paint(); });
-        seg.appendChild(b);
-      });
-      pick.appendChild(seg);
-      if (away) {
-        pick.appendChild(el("p", "pc-note", "Your footer’s Privacy link opens your own page on another website, " + away + ", and we don’t publish ours. Change it in Business details, under Footer and privacy."));
-        return;
-      }
-      if (!cur) {
-        pick.appendChild(el("p", "pc-note", kind === "privacy"
-          ? "Ours says what your site collects and why: the messages people send, the visit counter, and anything you add, like booking, a mailing list or ad tags. It changes by itself when your site does." + (S.settings && "privacy_words" in S.settings ? " You can add your own words under it in Business details, under Footer and privacy." : "")
-          : "Ours says how your site is built to work for everyone, and how someone can tell you about a problem."));
-        return;
-      }
-      const sel = el("select"); sel.id = "pcLegalPick-" + kind;
-      free.forEach((p) => { const o = el("option", null, p.title || p.slug); o.value = p.slug; o.selected = p.slug === cur; sel.appendChild(o); });
-      sel.addEventListener("change", async () => { if (await pgSetLegal(kind, sel.value)) paint(); });
-      pick.appendChild(pgField("Show this page at " + at, sel, "Its own address still works."));
-      if (kind === "privacy") pick.appendChild(Object.assign(el("p", "pc-note pc-legal-warn", "Have a lawyer read your privacy page before you publish. It has to say what your site collects and why, and it doesn’t change by itself when you add a form, booking or ad tags."), { id: "pcLegalLawyer" }));
-    });
-  };
-  paint();
-  box.appendChild(pcDone(close));
-  pgFocusFirst(box);
-}
-// Search appearance: how every page reads on Google, one row each; a row opens that page's
-// settings, where its headline and description are changed.
-function pcSearchLook() {
-  const { box, close } = pcPane("pcSearchPane", "Search appearance");
-  box.appendChild(el("h3", "dc-modal-h", "Search appearance"));
-  box.appendChild(el("p", "dc-modal-sub", "How each page shows on Google. Pick one to change its headline and description."));
-  const list = el("div", "pc-seo");
-  const hidden = new Set((S.settings && S.settings.pages_noindex) || []), seo = (S.settings && S.settings.page_seo) || {}, w = seoHomeWords();
-  hbPageRows().forEach((pg) => {
-    const key = pg.key === "home" ? null : pg.slug ? "page:" + pg.slug : PG_SEO_KEY[pg.key];
-    let line;
-    if (!key) line = w.title;
-    else if (hidden.has(key)) line = "Hidden from Google";
-    else line = (seo[key] && seo[key].title) || seoPageDefault(key, { name: w.name, siteDescription: w.description, offeringLabel: VOCAB.label, pageTitle: pg.title }).title;
-    const b = el("button", "pc-mrow"); b.type = "button";
-    const ic = el("span", "ic"); ic.innerHTML = HB_ICON[pg.icon] || HB_ICON.page; b.appendChild(ic);
-    const t = el("span", "t"); t.appendChild(el("b", null, pg.title)); t.appendChild(el("span", null, line || "")); b.appendChild(t);
-    b.insertAdjacentHTML("beforeend", '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>');
-    b.addEventListener("click", () => pgOpenSettings({ href: pg.path }));
-    list.appendChild(b);
-  });
-  box.appendChild(list);
-  box.appendChild(pcDone(close));
-  pgFocusFirst(box);
 }
 // a phone's dock keeps Notes, Versions, Find and Preview behind More
 function dcDockMore(open) {
@@ -6076,8 +5804,7 @@ function closeDesignPanels() {
   on("btnPageAdd", () => { closePagesCard(false); dcAddPage(); });   // the name and layout dialogs take over; the new page opens on the canvas
   on("btnPcLink", () => pgOpenLink(null)); on("btnPcFolder", () => pgOpenFolder(null)); on("btnPcAuto", pgResetNav);
   on("pcBack", () => { if (PC_PANE) PC_PANE.close(); });
-  on("pcHeadFoot", pcHeadFoot); on("pcNotFound", pcNotFound); on("pcSearchLook", pcSearchLook); on("pcLegal", pcLegal);   // builder item 623
-  on("pcEvery", pcEvery);   // item 158
+  ["pcEvery", "pcHeadFoot", "pcNotFound", "pcLegal", "pcSearchLook"].forEach((id) => on(id, () => pcBox(id)));   // items 158 and 623
   const find = $("pcFind"); if (find) find.addEventListener("input", pcFilter);
   on("dkPhotos", () => toggleTray("files"));
   on("dkLayers", () => { dcDockMore(false); toggleTray("contents"); });   // item 57
@@ -6088,7 +5815,7 @@ function closeDesignPanels() {
   document.addEventListener("pointerdown", (e) => { const d = $("dcDock"); if (d && d.classList.contains("more-open") && !d.contains(e.target)) dcDockMore(false); }, true);
   const dk = $("dcDock"); if (dk) dk.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("button"); if (b && b.id !== "dkMore") dcDockMore(false); });
   on("dcBtnPreview", dcOpenPreview);
-  on("btnPageInfo", togglePageInfoMenu);   // slice B: the Page Information menu (Share draft lives inside it now)
+  on("btnPageInfo", () => { if (PI_OPEN) closePageInfoMenu(); else pcBox("pageInfoMenu"); });   // slice B: the Page Information menu (Share draft lives inside it now)
   // Slice D: the modes bar. #btnComments now lives INSIDE the segment (G11
   // re-homed — same id, same cmToggle machinery, driven through dcSetMode).
   const modeSeg = $("dcModeSeg");
@@ -6235,7 +5962,7 @@ async function seedStarterIfEmpty() {
   if (!sug || !Array.isArray(sug.starters) || !sug.starters.length) return false;
   const starter = sug.starters.find((s) => s.key === sug.recommendedStarter) || sug.starters[0];
   if (!starter || !Array.isArray(starter.blocks) || !starter.blocks.length) return false;
-  BLOCKS_WORK = JSON.parse(JSON.stringify(starter.blocks)).map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  BLOCKS_WORK = ffOwnIds(JSON.parse(JSON.stringify(starter.blocks)).map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; }));
   BLOCK_FOCUS = 0;
   await saveBlocks();
   return true;
@@ -6258,7 +5985,7 @@ async function applyTemplateFromGallery(t) {
     LOOKS = (await api("GET", "/site/templates")).data;
     renderTemplateGallery();
     // re-dress the styles card + refresh the canvas
-    const dc = $("designCard"); if (dc) { dc.remove(); mountDesignCard(); }
+    if ($("designCard")) designCardRedraw(true);
     if (typeof applyVocab === "function") applyVocab();
     await pgFollowOffering(wasWords);
     scheduleChangesRefresh(); refreshDesignPreview();
@@ -6337,9 +6064,9 @@ function renderBlockTray() {
   });
   if (!shown) host.appendChild(el("div", "tray-empty", TRAY_QUERY ? "No sections match “" + TRAY_QUERY + "”." : "Every section type is already on your page. Reorder or edit them in the middle."));
   // the sections saved for reuse live in All sections; the row says how many, once known
-  if (CL_ITEMS === null && !CL_LOADING) {
+  if (clDue()) {
     CL_LOADING = true;
-    api("GET", "/content-library").then((r) => { CL_ITEMS = Array.isArray(r && r.data) ? r.data : []; }).catch(() => { CL_ITEMS = []; }).then(() => { CL_LOADING = false; if ($("designTray") && $("designTray").querySelector(".tray-saved")) renderBlockTray(); });
+    clRead().then(() => { CL_LOADING = false; if ($("designTray") && $("designTray").querySelector(".tray-saved")) renderBlockTray(); });
   }
   const saved = el("button", "tray-saved"); saved.type = "button"; saved.title = "Ready-made layouts and the sections you saved for reuse";
   saved.insertAdjacentHTML("afterbegin", uiIcon("clock", 16));
@@ -7318,7 +7045,7 @@ function dcDuplicate(bi) {
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
   dcStepCut("the copy of " + undoBlockName(b));   // builder item 443
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
-  const copy = JSON.parse(JSON.stringify(b)); delete copy._clEdit; delete copy.lock;
+  const [copy] = ffOwnIds([JSON.parse(JSON.stringify(b))]); delete copy._clEdit; delete copy.lock;
   if (def && def.multi) copy.id = uniqueBlockId(b.type);   // multi-instance blocks get a fresh render key
   // G13 fix (review finding 1): compose the insertion shift BEFORE the splice.
   const src = dcCanvasEl(bi);   // item 318: the copy is drawn from the original at once
@@ -7419,7 +7146,7 @@ function dcCopyBlock(bi) {
 function dcCutBlock(bi) {
   dcSoloEnd();
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
-  dcCopyBlock(bi);
+  dcCopyBlock(bi); dcStepCut("cutting " + undoBlockName(b));
   const el2 = dcCanvasEl(bi);
   // G13 fix (review finding 1): same removal shift as dcDelete, pre-splice.
   dcCaptureScroll(); dcComposeSrcMap(BLOCKS_WORK.length, (v) => dcShiftIndex(v, bi, -1)); BLOCKS_WORK.splice(bi, 1); renderBlocksCard();
@@ -7430,12 +7157,14 @@ function dcCutBlock(bi) {
 function dcPasteAt(gap) {
   dcSoloEnd();
   const clip = dcClipGet(); if (!clip) { toast("Nothing copied yet"); return; }
-  const blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock; delete blk._site;
+  let blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock; delete blk._site;
   const from = clip._site === S.site.id ? {} : dcFromOtherSite(blk, clip._site); if (!from) return;   // builder item 983
+  dcStepCut("pasting " + undoBlockName(blk));   // builder item 993: words typed just before are a step of their own
   // A copy gets a fresh id. What was cut keeps its own (the second read of PR 739): a form's messages come in under it, and
   // "What you can book" is known by it, so a new one stopped the live form's messages and the cards' new prices.
   const used = blockIdsInUse();
   if (used.has(blk.id)) blk.id = uniqueBlockId(blk.type + "_" + blk.id, used);
+  blk = ffOwnIds([blk])[0];   // builder item 979: and the forms inside it
   const at = Math.max(0, Math.min(gap == null ? BLOCKS_WORK.length : gap, BLOCKS_WORK.length));
   const slot = dcCanvasSlot(at);
   // G13 fix (review finding 1): compose the insertion shift BEFORE the splice.

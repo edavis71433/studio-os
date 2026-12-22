@@ -177,6 +177,7 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
     presence_deal_tasks: [{ id: U(5, 'a'), site_id: STUDIO, deal_id: DEAL, title: 'Call Wren', due_date: '2026-12-22', status: 'open', created_at: NOTE, deleted_at: null }],
     presence_support_requests: [{ id: U(6, 'a'), site_id: STUDIO, subject: 'Wren asked', body: 'x', created_at: NOTE, deleted_at: null }],
     presence_support_messages: [{ id: U(7, 'a'), site_id: STUDIO, request_id: U(6, 'a'), body: 'To Wren, it is done', created_at: NOTE, deleted_at: null }],
+    presence_projects: [{ id: PROJECT, site_id: STUDIO, name: 'Website', client_visible: true, deleted_at: null }],   // builder item 954: a message on a deleted project isn't found
     presence_project_messages: [{ id: U(8, 'a'), site_id: STUDIO, project_id: PROJECT, body: 'Wren sent photos', created_at: NOTE, deleted_at: null }],
     presence_deal_events: [{ id: U(9, 'a'), site_id: STUDIO, deal_id: DEAL, kind: 'note', detail: { activity_kind: 'call', body: 'Rang Wren', occurred_at: NOTE }, created_at: NOTE }],
     presence_person_events: [{ id: U(10, 'a'), site_id: STUDIO, contact_id: U(11, 'a'), client_id: null, kind: 'note', body: 'Wren likes texts', subject: null, via: null, occurred_at: NOTE, created_at: NOTE, deleted_at: null }],
@@ -330,6 +331,10 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   d = await proof('2027-01-01T07:59:59Z', LA);
   ok('H · …a deadline that is January in London is Dec 31 there', d.line === 'Answer in Stripe by Dec 31, 11:59 PM.', d);
   ok('H · …and it says the hour in New York', (await proof('2026-12-30T23:59:59Z', NY)).line === 'Answer in Stripe by Dec 30, 6:59 PM.');
+  d = await proof('2026-12-30T23:59:59Z', 'US/Pacific-Gone').catch((e) => String(e));   // builder item 994
+  ok('H · a saved time zone that no longer exists doesn’t keep the proof from being downloaded: it says Pacific time’s hour', d.status === 200 && d.line === 'Answer in Stripe by Dec 30, 3:59 PM.', d);
+  const told = (await import(`${P}/lib/sales_ai.ts`)).factsText({ business: 'Marlow Kitchen', zone: 'America/Nowhere', services: [], person: null, deal: null, upcoming: [], thread: [{ at: '2026-12-22T00:30:00Z', who: 'Them', text: 'Hello' }], timeline: [] });
+  ok('H · …and what the AI is told about a customer then says Pacific’s day, not London’s', /Dec 21\b/.test(told) && !/Dec 22\b/.test(told), told);
   d = await proof('2026-12-30T23:59:59Z', LA, true);
   ok('H · its clock can’t be read: nothing is downloaded, and it says to try again, never a guessed hour', d.status === 502 && d.line === '', d);
 }
@@ -528,6 +533,22 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   const down = await at('2027-01-02T20:00:00Z', () => handleGoogleReviewsPublic(new Request('https://x/'), SITE)), downSays = await down.json();
   db.fail.clear();
   ok('N · its clock can’t be read: visitors still see the reviews', down.status === 200 && downSays.data?.reviews?.length === 1, downSays);
+}
+
+// ═══ O · a day kept on the business's clock isn't read by a window counted on London's (the shape of review F494) ═══
+{
+  const { loadReportData, monthWindow } = await import(`${P}/ops/monthly_report.ts`);
+  const kept = (day, critical) => ({ site_id: SITE, day, critical, warning: 0, fingerprints: [], score: 90, checked_at: `${day}T09:00:00Z` });
+  const report = async (zone, month, rows) => {
+    db.reset({ presence_health_days: rows });
+    return (await at('2027-01-05T18:00:00Z', () => loadReportData({ id: SITE, client_id: CLIENT }, monthWindow(month, zone), zone))).health?.n;
+  };
+  const december = [kept('2026-12-01', 7), kept('2026-12-30', 3), kept('2026-12-31', 1), kept('2027-01-01', 9)];
+  ok('O · December’s report takes Dec 31’s check, not the next day’s, in Burbank', await report(LA, '2026-12', december) === 1, await report(LA, '2026-12', december));
+  // December ends at 1 PM in London on the 31st for a client in Sydney: the window stopped at the 30th
+  ok('O · …and in Sydney, where the month is over while it is still Dec 31 in London', await report('Australia/Sydney', '2026-12', december) === 1, await report('Australia/Sydney', '2026-12', december));
+  const october = [kept('2026-10-30', 4), kept('2026-10-31', 2), kept('2026-11-01', 8)];
+  ok('O · …and for a month whose last night the clocks go back after, in Berlin and in Burbank', await report('Europe/Berlin', '2026-10', october) === 2 && await report(LA, '2026-10', october) === 2, [await report('Europe/Berlin', '2026-10', october), await report(LA, '2026-10', october)]);
 }
 
 console.log(`\n════ DAYS AND MONTHS WHERE THE BUSINESS IS (builder item 735): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

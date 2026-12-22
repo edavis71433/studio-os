@@ -7,7 +7,7 @@
 // (optimization/knowledge.ts). The knowledge provider reads the stored facts
 // on the next evidence run.
 import { json } from '../../_shared/http.ts';
-import { svc, type SiteDb } from '../lib/db.ts';
+import { svc, svcCount, type SiteDb } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { extractKnowledge } from '../optimization/knowledge.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -24,8 +24,10 @@ export async function handleKnowledgeImport(req: Request, site: SiteRow, princip
   if (!filename || content.trim().length < 20) {
     return json({ error: 'bad_request', message: 'A name and the document’s text are needed.' }, 400, cors);
   }
-  const countQ = await svc(`presence_knowledge_docs?site_id=eq.${site.id}&deleted_at=is.null&select=id`);
-  if ((countQ.json ?? []).length >= MAX_DOCS) {
+  // builder item 957: when they can't be counted nothing is added, rather than one too many
+  const have = await svcCount(`presence_knowledge_docs?site_id=eq.${site.id}&deleted_at=is.null`);
+  if (have === null) return json({ error: 'read_failed', message: 'We couldn’t count your documents just now, so nothing was added. Try again in a moment.' }, 502, cors);
+  if (have >= MAX_DOCS) {
     return json({ error: 'limit', message: `Up to ${MAX_DOCS} documents can be kept — remove one first.` }, 400, cors);
   }
   const extracted = extractKnowledge(content);
@@ -51,7 +53,8 @@ export async function handleKnowledgeDelete(site: SiteRow, docId: string, princi
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ deleted_at: new Date().toISOString() }),
   });
-  if (!w.ok || !w.json?.[0]) return json({ error: 'not_found', message: 'That document isn’t here.' }, 404, cors);
+  if (!w.ok) return json({ error: 'write_failed', message: 'That didn’t go through, so the document is still here. Try again in a moment.' }, 502, cors);
+  if (!w.json?.[0]) return json({ error: 'not_found', message: 'That document isn’t here.' }, 404, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'delete', summary: `Removed a document: ${w.json[0].filename}`, principal, provenance: 'human' });
   return json({ data: { ok: true } }, 200, cors);
 }

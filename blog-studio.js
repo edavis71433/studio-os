@@ -478,7 +478,7 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
       if (k === "resched") { pickTime = true; toggleCard(true); const when = chosenTime(); if (when && when !== p.published_at) await schedule(when); else setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "sched") { const when = chosenTime(); if (when) await schedule(when); return; }
       if (k === "cancel") { await settle(); try { const r = await host.api("PATCH", `/posts/${p.id}`, { status: "draft" }); Object.assign(p, r.data); pickTime = false; host.onSaved(p); paintCard(); paintByline(); label(); host.toast("Not scheduled any more. It’s a draft again."); } catch (err) { host.toast(host.nice(err), true); } return; }
-      if (k === "unpublish") { await settle(); try { const r = await host.api("POST", `/posts/${p.id}/unpublish`); p.status = "draft"; liveDirty = false; host.onSaved(p); paintCard(); paintByline(); label(); host.toast((r.data && r.data.message) || "It’s a draft again."); } catch (err) { host.toast(host.nice(err), true); } return; }
+      if (k === "unpublish") { await takeOff(); return; }
       if (k === "now" || k === "update") await publishNow(k === "update");
     });
     async function schedule(when) {
@@ -488,6 +488,21 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
         Object.assign(p, r.data); host.onSaved(p); paintCard(); paintByline(); label();
         done("Scheduled", `“${p.title}” goes on your site ${whenWords(p.published_at, tz)}. Once it’s live, Email it to your list appears on its card.`, null);
       } catch (err) { host.toast(host.nice(err), true); }
+    }
+    // Builder item 701: it's a draft again once it is off. While the site is still changing, or after a try that failed, it
+    // is as it was, with the same button to press again.
+    async function takeOff() {
+      await settle();
+      pub.disabled = true; const was = pub.innerHTML; pub.innerHTML = "<span>Taking it off…</span>";
+      let off = false;
+      try {
+        const r = await host.api("POST", `/posts/${p.id}/unpublish`), d = (r && r.data) || {};
+        off = d.status !== "publishing";
+        if (off) { p.status = "draft"; liveDirty = false; host.onSaved(p); }
+        host.toast(d.message || "It’s a draft again.");
+      } catch (err) { host.toast(host.nice(err), true); }
+      pub.disabled = false; pub.innerHTML = was;
+      if (off) { paintCard(); paintByline(); label(); }
     }
     async function publishNow(update) {
       await settle();
@@ -499,7 +514,8 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
         const d = r.data || {};
         p.status = "published"; if (!p.published_at) p.published_at = new Date().toISOString();
         liveDirty = false; host.onSaved(p); paintCard(); paintByline(); label();
-        if (d.live) done(update ? "Your edits are live" : "Your post is live", `“${p.title}” is on your Updates page.${update ? "" : " Want your customers to hear about it?"}`, d.url || null);
+        if (d.live && d.status === "publishing") done(update ? "Your edits are going live" : "Your post is going live", "This usually takes under a minute.", null);   // item 701: not live yet, so no link to it yet
+        else if (d.live) done(update ? "Your edits are live" : "Your post is live", `“${p.title}” is on your Updates page.${update ? "" : " Want your customers to hear about it?"}`, d.url || null);
         else host.toast(d.message || "Saved. It goes out with your next publish.");
       } catch (err) { host.toast(host.nice(err), true); }
       pub.disabled = false; pub.innerHTML = was;

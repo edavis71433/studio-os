@@ -125,23 +125,38 @@ test.describe('Settings page', () => {
     await expect(page).toHaveURL(/\/help\.html\?from=billing-portal/);
   });
 
-  test('the Agency plan: the limits line from /agency/usage, no button, and the sentence that changes go through our team', async ({ page }) => {
+  test('the Agency plan: the limits line from /agency/limits, no button, and the sentence that changes go through our team', async ({ page }) => {
     await pinClock(page, '2026-11-16T12:00:00Z');   // "renews Nov 3" is this year's (builder item 101: a day in another year says its year)
     const seen: string[] = [];
     page.on('request', (r) => { if (/\/functions\/v1\/presence\//.test(r.url())) seen.push(new URL(r.url()).pathname.replace(/^.*\/functions\/v1\/presence/, '')); });
     await installApp(page, { api: { ...API, '/portal/context': AGENCY_CTX,
       '/commerce/subscription': { data: { plan: 'agency', plan_name: 'Agency', status: 'active', can_manage_billing: false, current_period_end: '2026-11-03T00:00:00Z', in_grace: false, has_service_billing: true } },
-      '/agency/usage': { data: { plan: 'agency', seats: { used: 1, limit: 3 }, clients: { used: 4, active: 3, archived: 1, limit: 10 }, editions: {}, publishes_30d: 2 } },
+      '/agency/limits': { data: { seats: { used: 1, limit: 3 }, sites: { used: 4, limit: 10 } } },
     } });
     await page.goto('/settings.html');
     await expect(page.locator('#planLine')).toHaveText('Agency · Active · renews Nov 3');
-    await expect(page.locator('#planLimits')).toHaveText('3 of 10 clients · 1 of 3 seats');   // active clients, not archived ones
+    await expect(page.locator('#planLimits')).toHaveText('4 of 10 sites · 1 of 3 seats');   // builder item 764: counted as Sites and + New site count them
     await expect(page.locator('#plan button')).toHaveCount(0);
     await expect(page.locator('#planTeam')).toContainText('Changes to your Agency plan go through our team.');
     await expect(page.locator('#planTeam a')).toHaveAttribute('href', /^mailto:support@davisdigitalstudio\.com\?subject=/);
     await expect(page.locator('#billing .aside')).toContainText('billed separately');
     await expect(page.locator('[data-card="billing"] .st')).toHaveText('Agency · Active');
-    expect(seen).toContain('/agency/usage');
+    expect(seen).toContain('/agency/limits');
+    expect(seen).not.toContain('/agency/usage');   // the Usage page's own read, which waits on the host
+  });
+
+  // builder item 764 (F507): the limits are the owner's; a count that failed is said, never left out or shown as a number
+  test('the Agency plan: limits that couldn’t be read are said, and the team still counts its own seats', async ({ page }) => {
+    await installApp(page, { api: { ...API, '/portal/context': AGENCY_CTX,
+      '/commerce/subscription': { data: { plan: 'agency', plan_name: 'Agency', status: 'active', can_manage_billing: false } },
+      '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'eric@brightstudio.example', member_id: 'm-1' } },
+      '/agency/members': { data: [{ id: 'm-1', email: 'eric@brightstudio.example', role: 'owner', status: 'active', created_at: '2026-01-10T00:00:00Z' }] },
+    } });
+    await page.route((u) => u.pathname.endsWith('/presence/agency/limits'), (route) => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'read_failed', message: 'We couldn’t count your seats and sites just now. Try again in a moment.' }) }));
+    await page.goto('/settings.html#billing');
+    await expect(page.locator('#planLine')).toHaveText('Agency · Active');
+    await expect(page.locator('#planLimits')).toHaveText('We couldn’t count your sites and seats just now.');
+    await expect(page.locator('#seats')).toHaveText('1 seat');
   });
 
   test('a paused plan keeps the page’s own words and offers Update payment', async ({ page }) => {
@@ -208,7 +223,7 @@ test.describe('Settings page', () => {
     await expect(page.locator('#billing')).toBeHidden();
     await expect(page.locator('[data-card="connections"] .st')).toContainText('1 needs attention · 2 connected — Google Analytics, Search Console');
     expect(seen.map(([p]) => p)).not.toContain('/commerce/subscription');
-    expect(seen.map(([p]) => p)).not.toContain('/agency/usage');
+    expect(seen.map(([p]) => p)).not.toContain('/agency/limits');
     expect(seen.filter(([p, scope]) => p === '/identity' && scope !== CLIENT)).toEqual([]);   // the profile read IS the client's
   });
 
@@ -385,7 +400,7 @@ test.describe('Settings page', () => {
     // hold the slowest read of the wave: the page must NOT sit on Today's loadline meanwhile
     let release: () => void = () => {};
     const held = new Promise<void>((r) => { release = r; });
-    await page.route('**/functions/v1/presence/media', async (route) => { await held; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) }); });
+    await page.route('**/functions/v1/presence/media*', async (route) => { await held; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) }); });
     await page.goto('/presence.html#settings');
     await expect(page.locator('#view-business')).toBeVisible();
     await expect(page.locator('#view-today')).toBeHidden();
@@ -612,8 +627,8 @@ test.describe('Settings — the agency team', () => {
     { id: 'm-1', email: 'eric@brightstudio.example', role: 'owner', status: 'active', created_at: '2026-01-10T00:00:00Z' },
     { id: 'm-2', email: 'sam@brightstudio.example', role: 'designer', status: 'active', created_at: '2026-06-01T00:00:00Z' },
   ] };
-  const USAGE = { data: { plan: 'agency', seats: { used: 2, limit: 3 }, clients: { used: 3, active: 3, archived: 0, limit: 10 }, editions: {}, publishes_30d: 1 } };
-  const teamApi = { ...API, '/portal/context': AGENCY_CTX, '/agency/me': ME, '/agency/members': MEMBERS, '/agency/usage': USAGE,
+  const LIMITS = { data: { seats: { used: 2, limit: 3 }, sites: { used: 3, limit: 10 } } };
+  const teamApi = { ...API, '/portal/context': AGENCY_CTX, '/agency/me': ME, '/agency/members': MEMBERS, '/agency/limits': LIMITS,
     '/commerce/subscription': { data: { plan: 'agency', plan_name: 'Agency', status: 'active', can_manage_billing: false } } };
 
   test('an owner sees the Team card, the seats, every member with a role select, and the invite form', async ({ page }) => {
@@ -645,6 +660,7 @@ test.describe('Settings — the agency team', () => {
       ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 'm-3', email: 'jo@brightstudio.example', role: 'support', status: 'active', emailed: true } }) })
       : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MEMBERS) }));
     await page.goto('/settings.html#team');
+    await expect(page.locator('#planLimits')).toHaveText('3 of 10 sites · 2 of 3 seats');   // drawn before the invite, so it has to follow it
     await page.locator('#inv-email').fill('jo@brightstudio.example');
     await page.locator('#inv-role').selectOption('support');
     const posted = page.waitForRequest((r) => r.method() === 'POST' && /\/agency\/members$/.test(new URL(r.url()).pathname));
@@ -654,6 +670,8 @@ test.describe('Settings — the agency team', () => {
     await expect(page.locator('#people .member')).toHaveCount(3);
     await expect(page.locator('#people .member').nth(2)).toContainText('jo@brightstudio.example');
     await expect(page.locator('[data-card="agency_team"] .st')).toHaveText('3 on the team');
+    await expect(page.locator('#seats')).toHaveText('3 of 3 seats');   // builder item 764: here and on the plan's line
+    await expect(page.locator('#planLimits')).toHaveText('3 of 10 sites · 3 of 3 seats');
     await expect(page.locator('#inv-email')).toHaveValue('');
   });
 
@@ -674,6 +692,7 @@ test.describe('Settings — the agency team', () => {
     await remove.click();                                               // fires
     await expect(page.locator('#people .member').nth(1)).toHaveClass(/revoked/);
     await expect(page.locator('#people .member').nth(1)).toContainText('removed');
+    await expect(page.locator('#seats')).toHaveText('1 of 3 seats');
     await expect(page.locator('#people .member').nth(1).getByRole('button', { name: 'Restore' })).toBeVisible();
     expect(patches).toEqual([
       { path: '/agency/members/m-2', body: { role: 'account_manager' } },

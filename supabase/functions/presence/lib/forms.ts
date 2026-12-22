@@ -365,6 +365,7 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
       }
       case 'date':
         if (!realDate(val)) return { ok: false, error: `Please pick a valid date for ${field.label}.`, field: field.key };
+        if (/^0/.test(val)) return { ok: false, error: `Please type all four digits of the year for ${field.label}.`, field: field.key };   // builder item 992: "26" arrives as 0026, and a birthday's century isn't ours to guess
         if (typeof field.min === 'string' && val < field.min) return { ok: false, error: `${field.label} is too early.`, field: field.key };
         if (typeof field.max === 'string' && val > field.max) return { ok: false, error: `${field.label} is too late.`, field: field.key };
         out[field.key] = val; break;
