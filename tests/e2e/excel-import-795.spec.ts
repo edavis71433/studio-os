@@ -333,14 +333,18 @@ test.describe('item 860: an amount reads the same from a CSV as from an Excel fi
     await expect(zone(page).getByRole('button', { name: 'Import 500', exact: true })).toBeVisible();
   });
 
-  test('two amounts in one cell, “$5,000 - $8,000”: the first is used, and the sheet says so', async ({ page }) => {
-    const rows: Array<[string, string]> = [['Website rebuild', '$5,000 - $8,000'], ['Photo day', '5-10k'], ['Sign', '$900 to $1k'], ['Mural', '$1,200 + $50 a month'], ['Fair', '2,500'], ['Refund', '-12.5']];
+  test('two amounts in one cell, “$5,000 - $8,000”: the value is left blank, and the sheet says so', async ({ page }) => {
+    const rows: Array<[string, string]> = [['Website rebuild', '$5,000 - $8,000'], ['Photo day', '5-10k'], ['Sign', '$900 to $1k'], ['Mural', '$1,200 + $50 a month'], ['Menu', '1.200 - 1.500'], ['Card', '1 200 – 1 500'], ['Poster', '5,000 (3 pages)'], ['Fair', '2,500'], ['Refund', '-12.5'], ['Banner', '1 200,50 €'], ['Sticker', '']];
     const [excel, saved] = await bothWays(page, rows, rows);
-    expect(saved.sent).toEqual({ 'Website rebuild': 500000, 'Photo day': 500000, Sign: 90000, Mural: 120000, Fair: 250000, Refund: 1250 });
-    expect(excel.sent).toEqual(saved.sent);
-    for (const s of [excel.says, saved.says]) expect(s).toContain('A cell with two amounts, like $5,000 - $8,000, is read as the first one.');
-    const [, europe] = await bothWays(page, [['Website rebuild', '1.200 - 1.500'], ['Photo day', '1 200 – 1 500']], [['Website rebuild', '1.200 - 1.500'], ['Photo day', '1 200 – 1 500']]);
-    expect(europe.sent).toEqual({ 'Website rebuild': 120000, 'Photo day': 120000 });
+    // they come in as a row with an empty cell does, never as the digits of both numbers run together
+    const blank = saved.sent.Sticker;
+    expect(blank).toBe(0);
+    expect(saved.sent).toStrictEqual({ 'Website rebuild': blank, 'Photo day': blank, Sign: blank, Mural: blank, Menu: blank, Card: blank, Poster: blank, Fair: 250000, Refund: 1250, Banner: 120050, Sticker: blank });
+    expect(excel.sent).toStrictEqual(saved.sent);
+    for (const s of [excel.says, saved.says]) {
+      expect(s).toContain('11 deals found, $3,713 in all. First few: Website rebuild · Photo day · Sign…');
+      expect(s).toContain('A cell with more than one number, like $5,000 - $8,000, is left blank. Write one amount there and choose the file again, or add it on the deal later.');
+    }
   });
 
   test('a “2.5k” in the column settles nothing for the rest, so 1.125 beside it is asked about', async ({ page }) => {
