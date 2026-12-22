@@ -11654,23 +11654,16 @@ const OFFER_WORDS = {
   retail:    { label: "Products", path: "/products/", sub: "Click any product to change it. Anything you hide stays saved here.", addLine: "＋ Start a new product group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this product", one: "product", many: "products", firstCat: "Products", example: "Linen apron …… $38", empty: "Your products are waiting for the first one. Add one and it reads just like this.", pricePh: "$38", catHint: "New arrivals, Gifts, Sale…", added: "Added to your draft", firstPost: "New arrivals are in.", firstQuestion: "“Do you wrap gifts?”", firstReview: "“The best little shop in town.”" },
   fitness:   { label: "Classes",  path: "/classes/",  sub: "Click any class to change it. Anything you hide stays saved here.", addLine: "＋ Start a new class group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this class", one: "class", many: "classes", firstCat: "Classes", example: "Morning flow …… $20", empty: "Your classes are waiting for the first one. Add one and it reads just like this.", pricePh: "$20 a class", catHint: "Yoga, Strength, Kids…", added: "Added to your draft", firstPost: "New morning classes start Monday.", firstQuestion: "“Can beginners join a class?”", firstReview: "“I finally look forward to working out.”" },
   community: { label: "Programs", path: "/programs/", sub: "Click any program to change it. Anything you hide stays saved here.", addLine: "＋ Start a new program group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this program", one: "program", many: "programs", firstCat: "Programs", example: "After-school tutoring …… Free", empty: "Your programs are waiting for the first one. Add one and it reads just like this.", pricePh: "Free", catHint: "Youth, Families, Seniors…", added: "Added to your draft", firstPost: "Volunteers needed this Saturday.", firstQuestion: "“How can I volunteer?”", firstReview: "“They made us feel welcome from day one.”" },
-  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "First visit …… from $45", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Popular, Packages, Extras…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
+  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Your first service …… from $45", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Popular, Packages, Extras…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
 };
-// Builder item 873: the empty page's example is the trade's own. It was a plumber's for every business that sells
+// Builder item 873: the empty page's example suits the trade. It was a plumber's for every business that sells
 // services, a barber's too. A trade not named here has the plain one above.
 const OFFER_EXAMPLES = {
-  home_services: "Leak repair …… from $95", plumber: "Leak repair …… from $95", hvac: "AC tune-up …… from $89", electrician: "Outlet repair …… from $120",
-  contractor: "Deck repair …… from $450", roofing: "Roof repair …… from $400", landscaping: "Lawn care …… from $60", cleaning: "Deep clean …… from $180",
-  salon: "Cut and style …… from $65", barber: "Haircut …… from $35", spa: "Facial …… from $95", nail_salon: "Gel manicure …… from $45", massage: "One-hour massage …… from $90",
-  medical: "New patient visit …… from $150", dental: "Checkup and cleaning …… from $120", veterinary: "Wellness exam …… from $75",
-  law: "First consultation …… from $150", accounting: "Tax return …… from $250", insurance: "Policy review …… Free",
-  consulting: "Strategy session …… from $250", marketing: "Website review …… from $250", real_estate: "Home valuation …… Free",
-  photography: "Portrait session …… from $250", videography: "Event film …… from $900",
-  auto_repair: "Oil change …… from $60", auto_detailing: "Full detail …… from $180", moving: "Two movers and a truck …… from $140",
-  pest_control: "Ant treatment …… from $120", pet_grooming: "Bath and trim …… from $60", childcare: "Full day …… from $80",
-  tutoring: "Math tutoring …… from $50", event_planning: "Day-of planning …… from $900", interior_design: "Room design …… from $500",
+  "Leak repair …… from $95": "home_services plumber", "AC tune-up …… from $89": "hvac", "Outlet repair …… from $120": "electrician", "Roof repair …… from $400": "contractor roofing",
+  "Lawn care …… from $60": "landscaping", "Deep clean …… from $180": "cleaning", "Haircut …… from $35": "salon barber", "One-hour massage …… from $90": "spa massage",
+  "Checkup …… from $75": "medical dental veterinary", "First consultation …… from $150": "law accounting insurance consulting marketing real_estate event_planning interior_design",
+  "Portrait session …… from $250": "photography", "Oil change …… from $60": "auto_repair",
 };
-const OFFER_FIXERS = ["home_services", "plumber", "hvac", "electrician", "contractor", "roofing"];
 let VOCAB = OFFER_WORDS.food;   // matches the pre-load default markup
 function vocabWords() {
   // template_slug is the template itself; `template` is "<slug> <version>", sent since item 63.
@@ -11685,9 +11678,10 @@ function vocabWords() {
   if (["retail", "florist", "jewelry", "boutique", "bookstore", "furniture"].includes(k)) return OFFER_WORDS.retail;
   if (["fitness", "gym", "yoga"].includes(k)) return OFFER_WORDS.fitness;
   if (["nonprofit", "church"].includes(k)) return OFFER_WORDS.community;
-  const own = OFFER_EXAMPLES[k] ? { example: OFFER_EXAMPLES[k] } : {};
-  if (OFFER_FIXERS.includes(k)) own.catHint = "Repairs, Installations, Maintenance…";
-  return { ...OFFER_WORDS.generic, ...own };
+  const own = { ...OFFER_WORDS.generic };
+  for (const [example, trades] of Object.entries(OFFER_EXAMPLES)) if (trades.split(" ").includes(k)) own.example = example;
+  if (/repair|tune-up/i.test(own.example)) own.catHint = "Repairs, Installations, Maintenance…";
+  return own;
 }
 const vocabCap = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);
 // Builder item 464: the online ordering link drives the home page's Order online button, a food

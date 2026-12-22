@@ -248,7 +248,7 @@ test.describe('builder 873: small slips in the workspace', () => {
     await page.goto('/presence.html#' + tab);
   };
 
-  test('an empty Services panel shows this trade’s example, never a plumber’s', async ({ page }) => {
+  test('an empty Services panel shows an example that suits the trade, never a plumber’s', async ({ page }) => {
     await open(page, 'offerings', { '/settings': { data: { industry_key: 'barber' } } });
     const view = page.locator('#view-offerings');
     await expect(view.locator('.eq')).toHaveText('Haircut …… from $35');
@@ -259,6 +259,9 @@ test.describe('builder 873: small slips in the workspace', () => {
     // the hint for a new group: only trades that repair or install are offered "Repairs, Installations…"
     expect(said.filter(([, , hint]) => /Installations/.test(hint)).map(([k]) => k)).toEqual(['home_services', 'plumber', 'hvac', 'electrician', 'contractor', 'roofing']);
     expect(said.filter(([, example, hint]) => !/ …… /.test(example) || !/…$/.test(hint)).map(([k]) => k)).toEqual([]);
+    // each trade the examples name is one of ours, and is named once
+    const named: string[] = await page.evaluate(() => (0, eval)('Object.values(OFFER_EXAMPLES).join(" ").split(" ")'));
+    expect(named.filter((k, i) => !allIndustryKeys().includes(k) || named.indexOf(k) !== i)).toEqual([]);
   });
 
   test('the date boxes on the Blog page, and the pop-up’s numbers, look like the boxes beside them', async ({ page }) => {
