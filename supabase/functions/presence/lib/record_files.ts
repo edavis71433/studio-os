@@ -9,6 +9,7 @@ import { displayName } from './dam.ts';
 import { signOriginal } from './media.ts';
 import { fileToken, fileTokenOk } from '../../_shared/email_infra.ts';
 import { UUID_RE } from './uuid.ts';
+import type { FileRow } from './file_owners.ts';
 import { publicBase } from '../../_shared/public_base.ts';
 
 /** The most files one email may carry. */
@@ -26,18 +27,19 @@ export function sizeWords(bytes: number | null | undefined): string {
 }
 
 /** The files a send names, checked: each this site's own, in Files (not deleted, not a client's private
- *  file). In the order asked, each once. An error message when one isn't. */
-export async function pickRecordFiles(siteId: string, raw: unknown): Promise<{ files: RecordFile[] } | { error: string }> {
-  if (raw === undefined || raw === null) return { files: [] };
+ *  file). In the order asked, each once, with its row (`rows`: whose it is, lib/file_owners.ts). An error
+ *  message when one isn't. */
+export async function pickRecordFiles(siteId: string, raw: unknown): Promise<{ files: RecordFile[]; rows: FileRow[] } | { error: string }> {
+  if (raw === undefined || raw === null) return { files: [], rows: [] };
   if (!Array.isArray(raw)) return { error: 'Pick the files again.' };
   const ids = [...new Set(raw.map((x) => String(x || '').toLowerCase()))];
-  if (!ids.length) return { files: [] };
+  if (!ids.length) return { files: [], rows: [] };
   if (ids.length > RECORD_FILES_MAX) return { error: `An email can carry ${RECORD_FILES_MAX} files at most.` };
   if (!ids.every((x) => UUID_RE.test(x))) return { error: 'Pick the files again.' };
   const found = rows(await svc(`presence_media?id=in.(${ids.join(',')})&site_id=eq.${siteId}&deleted_at=is.null&select=id,storage_path,alt_text,mime,bytes,metadata,client_private`));
   const byId = new Map(found.filter((m) => m.client_private !== true).map((m) => [String(m.id).toLowerCase(), m]));
   if (ids.some((x) => !byId.has(x))) return { error: 'One of those files isn’t in your Files any more. Pick it again.' };
-  return { files: ids.map((x) => { const m = byId.get(x); return { media_id: x, name: displayName(m), mime: String(m.mime || ''), bytes: typeof m.bytes === 'number' ? m.bytes : null }; }) };
+  return { files: ids.map((x) => { const m = byId.get(x); return { media_id: x, name: displayName(m), mime: String(m.mime || ''), bytes: typeof m.bytes === 'number' ? m.bytes : null }; }), rows: ids.map((x) => byId.get(x) as FileRow) };
 }
 
 /** The link file `n` of a sent email carries, on the server's public address (builder item 549), so a

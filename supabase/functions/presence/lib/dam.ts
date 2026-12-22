@@ -134,8 +134,9 @@ export function fileKind(mime: string | null | undefined): FileKind {
  *  invited to that site could enumerate the studio's other customers from
  *  filenames alone. Recovering the real name is an OPERATOR affordance; the
  *  privacy-preserving name is therefore the DEFAULT, and a surface that wants the
- *  real one has to ask. Opted in by routes/assets.ts only (GET /assets is not in
- *  reviewerAllowed). No /portal/* or /client/* caller may pass it — pinned by
+ *  real one has to ask. Opted in by routes/assets.ts and by the Email box's
+ *  file list (lib/file_owners.ts, sales item 391) only: neither GET /assets nor
+ *  /sales/email is in reviewerAllowed. No /portal/* or /client/* caller may pass it — pinned by
  *  tests/presence/client_delivery_routes_test.mjs. */
 export interface NameOptions {
   /** the deliverable's title — the LAST name rung before a kind label */
