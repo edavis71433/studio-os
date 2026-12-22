@@ -130,6 +130,41 @@ test('a reply: the box says it is public on Google, nothing goes until Send, the
   expect(posts).toEqual([{ path: '/reviews/google/AbCdEfGh123/reply', body: { comment: 'Thank you, Pat!\nSee you soon.' } }]);
 });
 
+// builder item 916: coming back to the page drew everything again, and a reply half typed was gone
+test('a reply half typed is still there after a look at another page', async ({ page }) => {
+  await installApp(page, { api: PAGE_API as never });
+  await withGoogle(page);
+  await openReviews(page);
+  const pat = page.locator('.grv-row[data-review="AbCdEfGh123"]');
+  await pat.getByRole('button', { name: 'Reply' }).click();
+  await pat.getByRole('textbox').fill('Thank you, Pat. We');
+  await page.evaluate(() => { location.hash = '#search'; });
+  await expect(page.locator('#view-reviews')).toBeHidden();
+  const read = page.waitForResponse((r) => /\/presence\/reviews(\?|$)/.test(r.url()));
+  await page.evaluate(() => { location.hash = '#reviews'; });
+  await read;
+  await expect(page.locator('#view-reviews')).toBeVisible();
+  await expect(pat.getByRole('textbox')).toHaveValue('Thank you, Pat. We');
+});
+
+test('the publish card closed over the page reads what is on the site again, not Google’s list', async ({ page }) => {
+  await installApp(page, { api: PAGE_API as never });
+  const wall = { on: ['Home'], live_on: [] as string[], max: 12, published: true };
+  await withGoogle(page, { wall });
+  let google = 0; page.on('request', (r) => { if (/\/presence\/reviews\/google(\?|$)/.test(r.url())) google++; });
+  await openReviews(page);
+  const pat = page.locator('.grv-row[data-review="AbCdEfGh123"]');
+  await expect(pat).toBeVisible();
+  wall.live_on = ['Home'];
+  await page.locator('#btnPublish:visible, #dock button:visible').filter({ hasText: 'Publish' }).first().click();
+  const read = page.waitForResponse((r) => /\/presence\/reviews(\?|$)/.test(r.url()));
+  await page.locator('#btnRitualBack').click();
+  await (await read).finished();
+  await pat.getByRole('checkbox', { name: 'Show on my website' }).check();
+  await expect(page.locator('.dds-toast, #toast').getByText('Shown on your reviews wall, marked From Google')).toBeVisible();
+  expect(google).toBe(1);
+});
+
 test('changing a reply says it replaces the one on Google; Cancel sends nothing', async ({ page }) => {
   await installApp(page, { api: PAGE_API as never });
   const posts = await withGoogle(page);
