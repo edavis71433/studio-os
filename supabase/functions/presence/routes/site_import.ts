@@ -28,7 +28,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
 import { sitemapLocs, parseRedirectList, planImport, REDIRECT_CAP } from '../lib/redirect_import.ts';
-import { classifyOldAddress, readOldPage, pageSections, oldPostText, importedPageSlug, importedPostSlug, linkHere, knownKey, onlyTheHeadline, relinkPages, photoKey, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
+import { classifyOldAddress, readOldPage, pageSections, oldPostText, importedPageSlug, importedPostSlug, linkHere, knownKey, relinkPages, photoKey, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
 import { sameSiteName } from '../lib/old_addresses.ts';
 import { PAGES_MAX } from '../lib/site_limits.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
@@ -38,6 +38,7 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { SITE_OWN_PAGES } from '../lib/site_pages.ts';
+import { onlyTheHeadline } from '../lib/site_import.ts';   // builder item 776
 
 const UA = 'Mozilla/5.0 (compatible; StudioOS-Import/1.0; +https://davisdigitalstudio.com)';
 const PLAN_MAX = 300, PHOTO_BYTES = 10 * 1024 * 1024;
