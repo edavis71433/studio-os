@@ -170,6 +170,8 @@ export interface NeedsInput {
   /** Builder item 460: server crashes since yesterday (ops_errors, the last 24 hours), read for
    *  platform staff only: the server is the platform's. Above 0 it is one of the account rows. */
   crashes?: number | null;
+  /** builder item 754: the daily outside copy of the database is late, for platform staff; null for everyone else */
+  lateCopy?: { gap: string; what: string } | null;
   // accepted and deliberately IGNORED — the point of this list
   moments?: unknown[]; opportunities?: unknown[]; reviewReports?: unknown[]; brandReports?: unknown[];
 }
@@ -652,6 +654,10 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       when: '', verb: 'Open', href: String(n.href || '/inbox.html') });
   }
   if (hostRow) push(hostRow);   // the amber row (a paused or red one is already first; push keeps one)
+  // builder item 754: for the platform's own staff, the daily outside copy of the database has stopped. Keyed on the last
+  // good copy, so each time it stops is one row; the next good copy takes it away (ops/outside_copies.ts)
+  if (i.lateCopy) push({ key: `account:copy:${i.lateCopy.gap}`, kind: 'account', site_id: null, client_id: null, name: 'Studio OS',
+    what: i.lateCopy.what, when: 'Backups · Health says more', verb: 'Open', href: '/admin-health.html' });
   // builder item 460: for the studio's own staff, what crashed since yesterday, with Health's list behind it
   const crashed = Math.max(0, Math.floor(Number(i.crashes) || 0));
   if (crashed > 0) push({ key: `account:crashes:${today}`, kind: 'account', site_id: null, client_id: null, name: 'Studio OS',
