@@ -69,10 +69,11 @@ export type StopWhy =
   | 'person_waiting' | 'person_lately' | 'skipped';
 export const LISTED: ReadonlySet<StopWhy> = new Set<StopWhy>(['unsigned', 'agreement_off', 'won', 'removed', 'archived', 'trashed', 'left', 'says_paid', 'paid_part', 'disputed', 'returned', 'returned_deal', 'no_email', 'opt_out', 'bounce', 'complaint', 'off',
   'customer', 'unchecked', 'auto_next', 'auto_went', 'auto_ran', 'fee_next', 'had_one', 'lately', 'sent_again', 'twice', 'person_waiting', 'person_lately', 'skipped']);
-export interface Stop { why: StopWhy; at?: string | null; until?: string | null; unsure?: boolean; auto?: boolean }
+export interface Stop { why: StopWhy; at?: string | null; until?: string | null; unsure?: boolean; auto?: boolean; says?: Nudge['says'] }
 /** An email about it, and when. `unsure`: the record doesn't say that the email service took it, so it may not have gone.
- *  `auto`: one of the app's own notes, whose line on the ledger is the same either way. */
-export interface Nudge { at: string; unsure?: boolean; auto?: boolean }
+ *  `auto`: one of the app's own notes, and `says` what its line on the ledger says became of it (goes_by_itself.ts claimSays):
+ *  one that never reached them is no email they had. */
+export interface Nudge { at: string; unsure?: boolean; auto?: boolean; says?: 'ran' | 'maybe' | 'missed' }
 
 export interface Draft {
   key: string; kind: DraftKind; id: string;
@@ -126,6 +127,8 @@ const agoWords = (n: number) => (n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n
 const inWords = (n: number) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
 const iso = (ms: number) => new Date(ms).toISOString();
 const latest = (list: Array<Nudge | null>): Nudge | null => list.filter((n): n is Nudge => !!n?.at).sort((a, b) => a.at.localeCompare(b.at)).pop() || null;
+/** The newest that reached them, or may have. */
+const latestHad = (list: Array<Nudge | null>): Nudge | null => latest(list.filter((n) => n?.says !== 'missed'));
 /** The moment the studio's day begins. */
 const startOf = (ymd: string, day: Day) => iso(wallToUtc(dayNo(ymd) * DAY_MS, day.tz || RECURRING_DEFAULT_TZ));
 /** " You emailed them December 19.", when that is lately and isn't the reminder already named. */
@@ -275,13 +278,13 @@ export function proposalCase(d: ProposalFacts, x: ProposalContext, p: Person, bu
   const base = { kind: 'proposal' as const, id: String(d.id), who: p.name || p.email || 'A customer', email: p.email, what: title ? `proposal “${title}”` : 'proposal',
     href: d.deal_id ? `/crm.html?deal=${encodeURIComponent(String(d.deal_id))}` : '/documents.html',
     // a draft sent here moves the hand count on too, a moment after its own mark, so that moment is no surer than the mark
-    nudged: latest([x.expiry, x.auto_note.at ? { at: x.auto_note.at, unsure: true } : null, x.reminded.at ? { at: x.reminded.at, unsure: !x.expiry?.auto && x.expiry?.unsure } : null]) };
+    nudged: latestHad([x.expiry, x.auto_note.at ? { at: x.auto_note.at, unsure: true } : null, x.reminded.at ? { at: x.reminded.at, unsure: !x.expiry?.auto && x.expiry?.unsure } : null]) };
   const stop = (s: Stop): Found => ({ ...base, stop: s });
   const own = proposalState(d, x, day);
   if (own) return stop(own);
   const who = personStop(p), last = x.last_day;
   if (who) return stop(who);
-  if (x.expiry) return stop({ why: x.expiry.auto ? 'auto_ran' : 'had_one', at: dayOf(x.expiry.at, day.tz), unsure: x.expiry.unsure });
+  if (x.expiry) return stop({ why: x.expiry.auto ? 'auto_ran' : 'had_one', at: dayOf(x.expiry.at, day.tz), unsure: x.expiry.unsure, says: x.expiry.says });
   if (autoOn) return stop({ why: 'auto_next' });
   const sentMs = msOf(d.sent_at);
   // the always-on "Still there for you" note: while it can still go, it goes first
@@ -317,16 +320,17 @@ export interface EnquiryContext {
   made_deal: boolean;           // a deal was made from it
   customer: boolean;            // they have a deal that isn't lost, or a customer record
   closed: boolean;              // a deal of theirs was closed as Not a fit since they wrote: that is the studio's answer
-  auto: Array<{ n: number; at: string }>;   // the automatic follow-ups that ran for it, from the ledger
+  auto: Array<{ n: number; at: string; says?: Nudge['says'] }>;   // the automatic follow-ups that ran for it, from the ledger
   hand: Nudge | null;           // the one drafted here and approved, from the ledger
   touched_at: string | null;    // the newest call, email or meeting the studio logged with them, or its newest answer to them anywhere else
 }
-/** The last word on an enquiry, as the record holds it: the studio's newest reply, else when they wrote.
+/** The last word on an enquiry, as the record holds it: the studio's newest reply, else when they wrote. `unsure`: that reply may
+ *  not have arrived (sales item 422).
  *  Null when it was marked Replied with no reply kept: nobody can say when, so nothing is drafted. Pure. */
-export function lastWord(e: EnquiryFacts): { at: number; ours: boolean } | null {
+export function lastWord(e: EnquiryFacts): { at: number; ours: boolean; unsure?: boolean } | null {
   const f = e.fields && typeof e.fields === 'object' ? e.fields as Record<string, unknown> : {};
-  const replies = (Array.isArray(f.__studio_replies) ? f.__studio_replies : []).map((r: any) => msOf(r?.at)).filter((t: number | null): t is number => t !== null);
-  if (replies.length) return { at: Math.max(...replies), ours: true };
+  const replies = (Array.isArray(f.__studio_replies) ? f.__studio_replies : []).map((r: any) => ({ at: msOf(r?.at), unsure: r?.unsure === true })).filter((r): r is { at: number; unsure: boolean } => r.at !== null);
+  if (replies.length) { const { at, unsure } = replies.sort((a, b) => a.at - b.at).pop()!; return { at, ours: true, ...(unsure ? { unsure } : {}) }; }
   const wrote = msOf(e.created_at);
   return wrote === null || String(e.status || '') === 'replied' ? null : { at: wrote, ours: false };
 }
@@ -355,19 +359,21 @@ export function enquiryState(e: EnquiryFacts, day: Day, first: number = FOLLOWUP
 export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, business: string, auto: FollowupSettings, day: Day): Found {
   const today = todayOf(day), wroteOn = dayWords(dayOf(e.created_at, day.tz), today);
   const plan = followupPlan(e as Parameters<typeof followupPlan>[0], e.fields, auto, day.nowMs);
-  // an automatic follow-up that went is noted on the enquiry too. One that only the ledger has ran, and may have been refused
-  const ran = latest([...plan.sent.map((s) => ({ at: s.at })), ...x.auto.filter((a) => !plan.sent.some((s) => s.n === a.n)).map((a) => ({ at: a.at, unsure: true, auto: true }))]);
+  // an automatic follow-up that went is noted on the enquiry too. Of one that only the ledger has, its own line says what it can
+  const all: Nudge[] = [...plan.sent.map((s) => ({ at: s.at })), ...x.auto.filter((a) => !plan.sent.some((s) => s.n === a.n)).map((a) => ({ at: a.at, unsure: true, auto: true, says: a.says }))], ran = latest(all);
   const base = { kind: 'enquiry' as const, id: String(e.id), who: p.name || p.email || 'Someone', email: p.email, what: `their ${e.form_kind === 'quote' ? 'quote request' : e.form_kind === 'booking' ? 'booking request' : 'message'} of ${wroteOn}`,
-    href: `/inbox.html#enquiries?sel=lead:${encodeURIComponent(String(e.id))}`, nudged: latest([x.hand, ran]) };
+    href: `/inbox.html#enquiries?sel=lead:${encodeURIComponent(String(e.id))}`, nudged: latestHad([x.hand, ...all]) };
   const stop = (s: Stop): Found => ({ ...base, stop: s });
-  const own = enquiryState(e, day, auto.days[0]);
+  const w = lastWord(e), state = enquiryState(e, day, auto.days[0]);
+  // the one drafted here that may have gone is kept on the enquiry as well, and is no answer to them: it's said below
+  const own = state?.why === 'answered' && w?.unsure && x.hand?.unsure ? null : state;
   if (own && own.why !== 'no_email') return stop(own);
   if (x.made_deal) return stop({ why: 'made_deal' });
-  if (own) return stop(own);   // with no address, nothing below can say whose it is
+  if (own || !w) return stop(own || { why: 'answered' });   // with no address, nothing below can say whose it is
   if (x.yourself) return stop({ why: 'yourself' });
   if (x.wrote_back) return stop({ why: 'wrote_back' });
   if (x.booked) return stop({ why: 'booked' });
-  const w = lastWord(e)!, touch = x.touched_at ? msOf(x.touched_at) : null;
+  const touch = x.touched_at ? msOf(x.touched_at) : null;
   if (touch !== null && touch > w.at) return stop({ why: 'in_touch', at: dayOf(x.touched_at, day.tz) });
   if (x.customer) return stop({ why: 'customer' });
   if (x.closed) return stop({ why: 'closed' });
@@ -375,7 +381,7 @@ export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, busin
   if (who) return stop(who);
   if (plan.off) return stop({ why: 'off' });
   if (x.hand) return stop({ why: 'had_one', at: dayOf(x.hand.at, day.tz), unsure: x.hand.unsure });
-  if (ran) return stop({ why: ran.auto ? 'auto_ran' : 'auto_went', at: dayOf(ran.at, day.tz) });
+  if (ran) return stop({ why: ran.auto ? 'auto_ran' : 'auto_went', at: dayOf(ran.at, day.tz), says: ran.says });
   if (plan.next) return stop({ why: 'auto_next', until: dayOf(plan.next.at, day.tz) });
   if (x.unchecked) return stop({ why: 'unchecked' });
 
@@ -388,7 +394,7 @@ export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, busin
   const key = `draft:enquiry:${e.id}:${Math.floor(w.at / 1000)}`;
   return { ...base, key, draft: {
     key, kind: 'enquiry', id: String(e.id), to: { name: p.name, email: p.email },
-    why: (w.ours ? `You replied ${lastDay}. Nothing back in your Inbox since.` : `They wrote ${lastDay}. There’s no reply on record.`) + notedSince(e, w.at, today, day),
+    why: (w.ours ? `You replied ${lastDay}${w.unsure ? ', if it arrived' : ''}. Nothing back in your Inbox since.` : `They wrote ${lastDay}. There’s no reply on record.`) + notedSince(e, w.at, today, day),
     subject: `Re: ${about}`,
     body: signed([hello(p.name), `${opening} If you’d still like a hand, just reply to this email and we’ll pick it up from there.`,
       'If now isn’t the right time, that’s fine too.'], business),
@@ -469,7 +475,8 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'off': return 'You turned follow-ups off for this enquiry.';
     case 'auto_next': return kind === 'invoice' ? 'Your automatic reminders cover this one.' : kind === 'proposal' ? 'Your automatic reminder covers this one.' : `Your automatic follow-up goes by itself${from ? ` from ${from}` : ''}.`;
     case 'auto_went': return `Your automatic follow-up went${on}.`;
-    case 'auto_ran': return kind === 'enquiry' ? `Your automatic follow-up ran${on}, but the enquiry doesn’t say that it went.` : `Your automatic reminder about it ran${on}.`;
+    case 'auto_ran': if (s.says === 'missed' || s.says === 'maybe') return `Your automatic ${kind === 'enquiry' ? 'follow-up' : 'reminder about it'} ${s.says === 'maybe' ? `may have gone${on}.${silent}` : `didn’t reach them${on}, so write to them yourself.`}`;
+      return kind === 'enquiry' ? `Your automatic follow-up ran${on}, but the enquiry doesn’t say that it went.` : `Your automatic reminder about it ran${on}.`;
     case 'fee_next': return `Your late fee is added ${from ? `on ${from}` : 'soon'}, and they get an email about it then.`;
     case 'had_one': return s.unsure ? `This may have gone to them${on}.${silent}` : `They’ve had this follow-up already${s.at ? `,${on}` : ''}.`;
     case 'lately': return `${s.auto ? `Your automatic reminder about it ran${on}.` : `A reminder about it ${s.unsure ? `may have gone${on}.${silent}` : `went${on}.`}`}${from ? ` The next can go from ${from}.` : ''}`;

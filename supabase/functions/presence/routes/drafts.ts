@@ -34,6 +34,7 @@ import type { SiteRow } from '../lib/site.ts';
 import { normEmail, emailsMatch } from '../lib/contact_email.ts';
 import { studioZone, localClock } from '../lib/studio_clock.ts';
 import { raiseNoticeDetailed, type RaiseOutcome } from '../lib/notice.ts';
+import { claimSays } from '../lib/goes_by_itself.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { loggedEmailBody } from '../lib/email_log.ts';
 import { wordsHtml, QUOTE_EXPIRY_LEAD_DAYS } from '../lib/follow_ups.ts';
@@ -253,7 +254,7 @@ async function proposalCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): 
     const f = proposalCase(d as never, {
       replaced: !!replaced, deal: !deal || deal.deleted_at ? 'gone' : deal.stage === 'lost' ? 'lost' : deal.stage === 'won' && !yes ? 'won' : 'open',
       reminded: { count: remindCount(d), at: d.reminded_at || null, next_at: nextRemindAt(d), may: canRemind('proposal', d, nowIso, deal?.stage, replaced) },
-      touch: who.touch(d.deal_id), auto_note: { spent: !!note, at: note && /^Reminder sent/.test(String(note.headline || '')) ? String(note.created_at) : null }, expiry: expiry ? { at: String(expiry.created_at), ...(ours(expiry) ? { unsure: unsure(expiry) } : { unsure: true, auto: true }) } : null,
+      touch: who.touch(d.deal_id), auto_note: { spent: !!note, at: note && /^Reminder sent/.test(String(note.headline || '')) ? String(note.created_at) : null }, expiry: expiry ? { at: String(expiry.created_at), ...(ours(expiry) ? { unsure: unsure(expiry) } : { unsure: true, auto: true, says: claimSays(expiry.headline) }) } : null,
       last_day: lastDays.get(who.customer(deal)) || null,
     }, who.person(deal), c.business, c.auto.quote_expiry_reminders, day);
     return { ...f, row: d, deal };
@@ -375,7 +376,7 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     byEmails(`presence_person_emails?${site}&select=id,email,contact_id,client_id`, 'email', emails),
     from(emails),
     byIds(`presence_deals?${site}&deleted_at=is.null&select=id,source_submission_id`, 'source_submission_id', mine),
-    Promise.all(chunks(mine, 20).map((part) => readAll<Row>(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.lead_followup&period=in.(${part.flatMap((id) => ['1', '2', 'hand'].map((n) => quoted(`enqfollow:${id}:${n}`))).join(',')})&select=id,period,body,created_at`, { order: 'created_at.asc', what: 'the follow-ups that went' }))).then((x) => x.flatMap((r) => r.rows)),
+    Promise.all(chunks(mine, 20).map((part) => readAll<Row>(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.lead_followup&period=in.(${part.flatMap((id) => ['1', '2', 'hand'].map((n) => quoted(`enqfollow:${id}:${n}`))).join(',')})&select=id,period,headline,body,created_at`, { order: 'created_at.asc', what: 'the follow-ups that went' }))).then((x) => x.flatMap((r) => r.rows)),
     c.gone(), c.disputes(), stoppedOf(c, emails),
     // whoever signs in with one of these addresses, as the Inbox knows a customer (inbound_email.ts matchSiteIdentity): their card may hold only a phone number
     Promise.all(['email', 'contact_email'].map((col) => byEmails('clients?deleted_at=is.null&select=id,email,contact_email', col, emails, 'id.asc'))).then((x) => x.flat()),
@@ -429,7 +430,7 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
       made_deal: bySource.some((d) => String(d.source_submission_id) === id), yourself: here.has(email),
       customer: customers.some(there) || (!cut && deals.some(counts)),
       closed: deals.some((d) => lost(d) && ms(closedOn(d)) > at),
-      auto: marks.filter((m) => !ours(m)).map((m) => ({ n: [1, 2].find((n) => m.period === `enqfollow:${id}:${n}`) || 0, at: String(m.created_at) })).filter((m) => m.n),
+      auto: marks.filter((m) => !ours(m)).map((m) => ({ n: [1, 2].find((n) => m.period === `enqfollow:${id}:${n}`) || 0, at: String(m.created_at), says: claimSays(m.headline) })).filter((m) => m.n),
       hand: hand ? { at: String(hand.created_at), unsure: unsure(hand) } : null,
       touched_at: touched ? new Date(touched).toISOString() : null,
     }, { name: [e, ...live].map((p) => String(p.name || '').trim()).find(Boolean) || '', email: String(e.email || '').trim(), gone: let_go ? 'deleted' : null, stopped: stopped.get(email) || null, disputed: theirs.some((p) => disputes.contacts.has(String(p.id))) }, c.business, plan, day);

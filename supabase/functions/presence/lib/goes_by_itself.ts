@@ -141,6 +141,12 @@ export function becameOf(ok: boolean, r: SendResult): 'sent' | 'again' | 'bad' |
   }
   return r.state ? 'stopped' : 'again';   // unsubscribed, or no email is set up here; with no answer at all, it never got as far as the service
 }
+/** What an automatic email's own line says became of it, read back from its headline (settleClaim's words, and those of a document's
+ *  reminder): 'missed' never reached them. 'ran' is all a line from before sales item 417 can say: it says it went either way. Pure. */
+export function claimSays(headline: unknown): 'ran' | 'maybe' | 'missed' {
+  const said = /^(?:Follow-up \d|Reminder) (didn’t send|wasn’t emailed|may have gone)\b/.exec(String(headline ?? ''))?.[1];
+  return !said ? 'ran' : said === 'may have gone' ? 'maybe' : 'missed';
+}
 /** What the claim is about: its own key and the key of the studio's line, "Follow-up 1", "Lena Ortiz", "Our follow-up email to them",
  *  and where their address is kept. */
 export interface Claim { siteId: string; clientId: string; kind: 'lead_followup' | 'deal_followup'; period: string; failed: string; name: string; about: string; it: string; where: string }

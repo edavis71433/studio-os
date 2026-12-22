@@ -294,14 +294,25 @@ for (const [kind, row, words] of [
   const r = await list();
   ok(`B6a ${kind}: one the recipe sent before it was switched off isn’t sent again as a draft`, r.status === 200 && !of(r, kind) && words.test(left(r, kind)?.why || ''), JSON.stringify(left(r, kind)));
 }
-// …and one the email service refused: the automatic emails keep the same line for it as for one that went, so the list says only that it ran
-for (const [kind, words, anas] of [
-  ['proposal', /^Your automatic reminder about it ran on November 20\.$/, { presence_deals: [deal(DA, CA), deal(DB, CA, { stage: 'proposal' })] }],
-  ['enquiry', /^Your automatic follow-up ran on November 20, but the enquiry doesn’t say that it went\.$/, { presence_form_submissions: [enquiry(EL, 'Ana Ruiz', 'ana@juniper.example')] }],
+// …and one that didn’t go. Its own line says what became of it (sales items 416 and 417): one the email service may take later has no line
+// left, so with its switch off it is drafted; one it never takes didn’t reach them; and one it gave no answer about may have gone
+for (const [kind, name, period, anas] of [
+  ['proposal', 'Your automatic reminder about it', `expiry:${PB}`, { presence_deals: [deal(DA, CA), deal(DB, CA, { stage: 'proposal' })] }],
+  ['enquiry', 'Your automatic follow-up', `enqfollow:${EL}:1`, { presence_form_submissions: [enquiry(EL, 'Ana Ruiz', 'ana@juniper.example')] }],
 ]) {
-  const after = async (more) => { start(more); mail.mode = 'refused'; await sweeps(); mail.mode = 'ok'; settings({ invoice_reminders: false, invoice_overdue_repeat: false, quote_expiry_reminders: false, enquiry_followups: false }); return await list(); };
-  const own = await after({}), taken = mail.out.length, beside = left(await after(anas), 'invoice')?.why || '';
-  ok(`B37 ${kind}: an automatic one that was refused is never said to have gone, there or beside the same person’s invoice`, taken === 0 && !of(own, kind) && words.test(left(own, kind)?.why || '') && /^They may have had an email from you about something else on November 20\./.test(beside), JSON.stringify([taken, left(own, kind)?.why, beside]));
+  const why = (r, k = kind) => left(r, k)?.why || '';
+  /** The app's own run, its switches turned off after it, and the list: then the same line beside an invoice of the same person's. */
+  const after = async (mode, status) => {
+    start(); mail.mode = mode; mail.status = status; await sweeps(); const out = mail.out.length; mail.mode = 'ok';
+    settings({ invoice_reminders: false, invoice_overdue_repeat: false, quote_expiry_reminders: false, enquiry_followups: false });
+    const r = await list(), line = db.tables.presence_plan_notices.find((n) => n.period === period);
+    start({ ...anas, presence_plan_notices: [notice(`remind:${PB}`, day(-22)), ...(line ? [line] : [])] });
+    return { out, line: line?.headline || '', drafted: !!of(r, kind), why: why(r), beside: why(await list(), 'invoice') };
+  };
+  const later = await after('refused', 429), never = await after('refused', 422), maybe = await after('no_answer', 429), ELSE = /an email from you about something else/;
+  ok(`B37 ${kind}: an automatic one the email service didn’t take just now isn’t said to have gone, there or beside the same person’s invoice, and is drafted`, later.out === 0 && !later.line && later.drafted && !ELSE.test(later.beside), JSON.stringify(later));
+  ok(`B37 ${kind}: …one refused for good didn’t reach them, and keeps nothing else from them`, never.out === 0 && !never.drafted && never.why === `${name} didn’t reach them on November 20, so write to them yourself.` && !ELSE.test(never.beside), JSON.stringify(never));
+  ok(`B37 ${kind}: …and one it gave no clear answer about may have gone, there and beside the invoice`, !maybe.drafted && maybe.why === `${name} may have gone on November 20. We don’t have a clear answer from the email service.` && /^They may have had an email from you about something else on November 20\./.test(maybe.beside), JSON.stringify(maybe));
 }
 {
   // the app's always-on note, the same: its line says "Reminder sent" whether or not the email went
@@ -506,6 +517,15 @@ for (const kind of ['invoice', 'proposal', 'enquiry']) {
   const meanwhile = left(await list(), kind)?.why || '', second = await send(e?.key, e?.body);
   mail.mode = 'refused'; land(); const f = await first; mail.hold = null; mail.mode = 'ok';
   ok(`B32 ${kind}: while one is in the air, the list and a second window say it may have gone, never that it went`, /may have gone/.test(meanwhile) && second.status === 409 && /may have gone/.test(second.message || '') && f.error === 'not_sent' && !!of(await list(), kind), JSON.stringify([meanwhile, second.message, f.error]));
+}
+// A reply from the Inbox that may have gone is kept on the enquiry as that (sales item 422). It isn’t chased the next day as if nobody had
+// answered, and once it is quiet the card says that it may not have arrived
+{
+  const at = (d, more) => ({ presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { status: 'new', fields: { __studio_replies: [{ body: 'Yes, we can.', at: day(d), ...more }] } })] });
+  start(at(-1, { unsure: true })); const soon = await list();
+  start(at(-6, { unsure: true })); const quietNow = of(await list(), 'enquiry');
+  start(at(-6, {})); const sure = of(await list(), 'enquiry');
+  ok('B33a a reply that may have gone holds the follow-up back like one that went, and the card says it may not have arrived', soon.status === 200 && !of(soon, 'enquiry') && quietNow?.why === 'You replied November 14, if it arrived. Nothing back in your Inbox since.' && /we wanted to make sure it reached you/.test(quietNow.body) && sure?.why === 'You replied November 14. Nothing back in your Inbox since.', JSON.stringify([soon.status, of(soon, 'enquiry')?.why, quietNow?.why, sure?.why]));
 }
 // one that got no answer is said as that, wherever the list speaks of it; one that went is said as gone
 for (const [kind, went, may] of [['invoice', /A reminder about it went on November 20\./, /A reminder about it may have gone on November 20\./], ['proposal', /had this follow-up already, on November 20/, /This may have gone to them on November 20/], ['enquiry', null, /This may have gone to them on November 20/]]) {
