@@ -3,11 +3,25 @@
 // The editor says the bar "comes off after the date you choose". The page is drawn right on either side of that midnight,
 // but the job that sends a site again on a section's last day didn't look at the bar, so "Holiday hours until Dec 24"
 // stayed on the live site until somebody published. The real job is run over a pretend database, with the clock on
-// either side of midnight in Burbank and in New York, and the page is drawn as the job would draw it. Names are made up.
+// either side of midnight in Burbank and in New York, and the page is drawn as the job would draw it. At the end the whole
+// way: a real publish to a pretend host with the bar up, the night passing, and what the host is sent. Names are made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 Deno.env.set('SUPABASE_URL', 'https://example.supabase.co'); Deno.env.set('SERVICE_ROLE_KEY', 'svc-key'); Deno.env.set('SUPABASE_ANON_KEY', 'anon-key');
+Deno.env.set('NETLIFY_AUTH_TOKEN', 'nf-test'); Deno.env.delete('RESEND_API_KEY'); Deno.env.delete('OPS_ALERT_EMAIL');
 const db = installFakePostgrest({});
+// the host, pretend: it keeps each file it is sent, by its fingerprint
+const host = { has: new Map(), deploys: [], live: null }, pg = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  const u = new URL(String(url instanceof Request ? url.url : url)), m = (init.method || 'GET').toUpperCase(), p = u.pathname.replace('/api/v1', '');
+  const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
+  if (u.hostname !== 'api.netlify.com') return u.pathname.startsWith('/storage/v1/') ? new Response('photo') : pg(url, init);
+  if (m === 'GET' && /^\/sites\/[^/]+$/.test(p)) return json({ id: 'nf1', name: 'marlows', default_domain: 'marlows.netlify.app', custom_domain: null, state: 'current', published_deploy: host.live ? { id: host.live } : null });
+  if (m === 'POST' && p.endsWith('/deploys')) { const files = JSON.parse(init.body).files, id = `dep${host.deploys.length + 1}`; host.deploys.push({ id, files }); return json({ id, required: [...new Set(Object.values(files))].filter((d) => !host.has.has(d)) }); }
+  if (m === 'PUT') { const b = new Uint8Array(await new Response(init.body).arrayBuffer()); host.has.set([...new Uint8Array(await crypto.subtle.digest('SHA-1', b))].map((x) => x.toString(16).padStart(2, '0')).join(''), new TextDecoder().decode(b)); return json({}); }
+  if (m === 'GET' && p.startsWith('/deploys/')) { host.live = p.split('/').pop(); return json({ id: host.live, state: 'ready' }); }
+  return json({}, 404);
+};
 const W = await import('../../supabase/functions/presence/lib/content_window.ts');
 const SCH = await import('../../supabase/functions/presence/ops/scheduler.ts');
 const { renderSnapshot } = await import('../../supabase/functions/presence/lib/render.ts');
@@ -77,6 +91,31 @@ const drawn = async (when, tz, expires) => { const s = structuredClone(FX); s.cr
   ok('the job sends a site exactly when the bar on its page would change: 180 pairs of times, five time zones, the days the clocks change among them', wrong.length === 0, `${wrong.length} wrong: ${wrong.slice(0, 3).join(' | ')}`); }
 async function drawnFast(when, tz, expires) { const s = structuredClone(FX); s.created_at = when; s.content = { ...s.content, posts: [], offerings: [], faqs: [], testimonials: [], settings: { announcement: bar(expires) }, locations: [{ ...((FX.content.locations || [])[0] || {}), timezone: tz }] };
   return String((await renderSnapshot(s, { baseUrl: 'https://marlows.example' }))['index.html']).includes('class="annbar"'); }
+
+// ═══ the whole way: published with the bar up, the night passes, and the host gets the site without it ═══
+{ const { handlePublish } = await import('../../supabase/functions/presence/routes/publish.ts');
+  const quiet = async (when, fn) => { const back = pinClock(when, { ticking: true }), e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; back(); } };
+  const hours = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: day === 'sun', intervals: day === 'sun' ? [] : [{ open: '09:00', close: '17:00' }] }));
+  const site = { id: SITE, client_id: 'c', status: 'ready', last_published_at: null, template_slug: 'restaurant-classic', template_version: '1.0.0', custom_domain: null, netlify_site_id: 'nf1', edition: 'presence', offline_at: null, next_window_at: null };
+  db.reset({ presence_sites: [site], presence_identity: [{ site_id: SITE, business_name: 'Marlow’s Kitchen', tagline: 'Supper, slowly', description: 'A neighbourhood kitchen.', phone: '555-0100', email: '', story: '', service_area: '', booking_url: '', ordering_url: '', social: {}, seo_title: '', seo_description: '' }],
+    presence_locations: [{ id: 'f0000001-0000-4000-8000-000000000001', site_id: SITE, address_line1: '1 Main St', city: 'Burbank', region: 'CA', postal_code: '91501', country: 'US', timezone: LA, hours, holiday_exceptions: [], temporarily_closed: false, created_at: '2026-01-01T00:00:00Z' }],
+    presence_settings: [{ site_id: SITE, category_order: [], nav: null, blocks: [], pages: [], announcement_text: bar().text, announcement_url: bar().url, announcement_expires_at: bar().expires_at }],
+    ...Object.fromEntries(['offerings', 'testimonials', 'faqs', 'redirects', 'dev_customizations', 'reviews', 'posts', 'media', 'content_library', 'publishes', 'snapshots', 'change_events', 'page_locks', 'plan_notices', 'scheduled_publishes'].map((t) => [`presence_${t}`, []])) });
+  const now = () => db.tables.presence_sites[0], sent = (d) => Object.fromEntries(Object.entries(d?.files || {}).map(([f, k]) => [f, host.has.get(k) || ''])), up = (files) => Object.entries(files).filter(([f, t]) => f.endsWith('.html') && t.includes('class="annbar"')).length;
+  const out = await quiet(LIVE, async () => (await handlePublish(null, { ...now() }, { kind: 'client', userId: 'u1', email: 'owner@example.com' }, {})).status);
+  const first = sent(host.deploys[0]);
+  ok('the whole way: published on the 22nd, the bar is on every page', out === 200 && up(first) > 3, `${out}, on ${up(first)} pages`);
+  db.tables.presence_identity[0].tagline = 'A new line nobody has published';   // the draft goes on
+  const tick = (when) => quiet(when, async () => [await SCH.runWindowExpiries(), await SCH.runDuePublishes()]);
+  await tick(EVE);
+  ok('…on its last evening nothing goes out', host.deploys.length === 1, String(host.deploys.length));
+  const [, went] = await tick(NEXT), second = sent(host.deploys[1]);
+  ok('…after midnight the site goes out by itself, with the bar on no page', host.deploys.length === 2 && went.failures === 0 && Object.keys(second).length === Object.keys(first).length && up(second) === 0, JSON.stringify([host.deploys.length, went, up(second)]));
+  ok('…and the draft’s new words stay in the draft', !Object.values(second).some((t) => t.includes('nobody has published')) && String(second['/index.html']).includes('Supper, slowly'));
+  const noBar = (t) => t.replace(/<div class="annbar"[^>]*>.*?<\/div>/, ''), others = Object.keys(first).filter((f) => noBar(first[f]) !== second[f]);
+  ok('…nothing else on it is changed but the day the privacy page and the sitemap give', others.every((f) => /privacy|sitemap|accessibility/.test(f)), others.join(', '));
+  await tick('2026-12-25T08:16:00.000Z');
+  ok('…and a quarter of an hour later it isn’t sent again', host.deploys.length === 2 && now().next_window_at === 'infinity', JSON.stringify([host.deploys.length, now().next_window_at])); }
 
 // ═══ sections alone, as before ═══
 ok('a site with no bar counts its sections alone', W.windowedBlocks({ blocks: [{ type: 'richtext' }] }).length === 1 && W.windowedBlocks({}).length === 0 && W.windowedBlocks('junk').length === 0 && W.windowedBlocks({ announcement: 'junk' }).length === 0);
