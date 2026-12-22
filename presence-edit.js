@@ -3485,10 +3485,11 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
 // tests/presence/pasted_link_290_test.mjs gives both the same ones.
 const PASTED_CODE = /<[a-z!]/i;
 function pastedLink(raw) {
-  const t = String(raw || "").slice(0, 4000).trim(), tidy = (x) => x.replace(/\s+/g, " ").trim();
-  if (!PASTED_CODE.test(t)) return tidy(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(t) ? "https://" + t : t);
-  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(t) || /\burl\s*:\s*["'](https:\/\/calendly\.com\/[^"']+)["']/i.exec(t) || /<(?:iframe|script)\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(t);
-  return m ? tidy(m[1].replace(/&amp;/g, "&").replace(/^\/\//, "https://")) : "";
+  const t = String(raw || "").slice(0, 4000).trim(), tidy = (x) => x.replace(/\s+/g, " ").trim(), sure = (x) => x.replace(/^(?:http:)?\/\//i, "https://");
+  if (!PASTED_CODE.test(t)) return tidy(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(t) ? "https://" + t : sure(t));
+  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(t) || /\burl\s*:\s*["'](https:\/\/calendly\.com\/[^"']+)["']/i.exec(t) || /<iframe\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(t)
+    || /<script\b[^>]*?\ssrc\s*=\s*["']((?:https?:)?\/\/(?:www\.)?opentable\.[a-z.]{2,6}\/[^"']+)["']/i.exec(t);   // nobody else's script: it holds no page to open
+  return m ? tidy(sure(m[1].replace(/&amp;/g, "&"))) : "";
 }
 function webLink(t) { try { const u = new URL(t); return t.length < 2000 && /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.port ? u : null; } catch (_) { return null; } }
 // what a link box keeps: its link, nothing once it's emptied, and what was there before when this isn't a link

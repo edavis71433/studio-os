@@ -28,7 +28,15 @@ const CODE = {
   opentable: '<script type="text/javascript" src="//www.opentable.com/widget/reservation/loader?rid=100000&type=standard&theme=standard&iframe=true&domain=com&lang=en-US&newtab=false"></script>',
   google: `<iframe src="${MAP}" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy"></iframe>`,
 };
+// codes that hold a script of their own and no page to open: the script is never the link (the reader's finding 8, Dec 21)
+const SCRIPTS = {
+  tiktok: '<blockquote class="tiktok-embed" cite="https://www.tiktok.com/@example/video/6718335390845095173" data-video-id="6718335390845095173"><section> <a target="_blank" href="https://www.tiktok.com/@example">@example</a> </section> </blockquote> <script async src="https://www.tiktok.com/embed.js"></script>',
+  instagram: '<blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/reel/Cexample/" data-instgrm-version="14"></blockquote> <script async src="//www.instagram.com/embed.js"></script>',
+  wistia: '<script src="https://fast.wistia.com/player.js" async></script><script src="https://fast.wistia.com/embed/abc123.js" async type="module"></script><wistia-player media-id="abc123"></wistia-player>',
+  lookalike: '<script src="//www.opentable.com.example.org/widget/reservation/loader?rid=100000"></script>',
+};
 const LINKS = [
+  ...Object.values(SCRIPTS), `<iframe width="420" height="315" src="http://www.youtube.com/embed/${BUNNY}" frameborder="0"></iframe>`, `//www.youtube.com/watch?v=${BUNNY}`, 'HTTP://vimeo.com/76979871', 'http://videos.example.org/watch/9',
   ...Object.values(CODE), ...Object.values(CODE).map((c) => `Here is the code for our page:\n${c}`),
   YT, `${YT}&t=90`, `http://www.youtube.com/watch?v=${BUNNY}`, `https://youtube.com/watch?feature=shared&v=${BUNNY}`, `https://m.youtube.com/watch?v=${BUNNY}&pp=x`, `https://music.youtube.com/watch?v=${BUNNY}`, `https://youtu.be/${BUNNY}`, `https://youtu.be/${BUNNY}?si=Ab_c-1`, `youtu.be/${BUNNY}`, `www.youtube.com/watch?v=${BUNNY}`,
   `https://www.youtube.com/live/${BUNNY}`, `https://www.youtube.com/v/${BUNNY}`, `https://www.youtube.com/shorts/${BUNNY}`, `https://www.youtube.com/embed/${BUNNY}`, `https://www.youtube-nocookie.com/embed/${BUNNY}?si=x`, `${YT}&list=PL1234567890`,
@@ -97,7 +105,9 @@ const say = (x) => JSON.stringify(String(x).slice(0, 110));
   // a video's box: silent when the video plays on the page, or the box is empty
   ok('a video that plays on the page needs no words', [YT, VIMEO, CODE.youtube, '', '  '].every((l) => E.videoNo(l) === ''));
   ok('…one that doesn’t says so, and why', E.videoNo('https://www.youtube.com/playlist?list=PL1') === 'This one opens in a new tab: it isn’t a link to one video.' && E.videoNo('https://videos.example.org/watch/9') === 'This one opens in a new tab: only a YouTube or Vimeo video plays on your page.' && E.videoNo('our film') === 'That isn’t a link. Paste a YouTube or Vimeo link.' && E.videoNo('<b>x</b>') === E.NO_LINK_IN_CODE);
+  ok('…and a code with a script and no page in it asks for the link itself', Object.values(SCRIPTS).every((c) => E.pastedLink(c) === '' && E.videoNo(c) === E.NO_LINK_IN_CODE && no(c) === E.NO_LINK_IN_CODE), Object.values(SCRIPTS).map((c) => E.videoNo(c)).join(' / '));
   // what a box keeps
+  ok('an older http:// link is kept at its https:// address, the only kind a page here opens', E.linkKept(`http://www.youtube.com/watch?v=${BUNNY}`, '') === YT && E.linkKept('http://videos.example.org/watch/9', '') === 'https://videos.example.org/watch/9');
   ok('a box keeps its link, nothing once it is emptied, and the last good one when this isn’t a link', E.linkKept(CODE.youtube, 'https://a.example') === `https://www.youtube.com/embed/${BUNNY}?si=Ab1&start=90` && E.linkKept('  ', VIMEO) === '' && E.linkKept('our film', VIMEO) === VIMEO && E.linkKept('<b>x</b>', '') === '' && E.linkKept(`youtu.be/${BUNNY}`, '') === `https://youtu.be/${BUNNY}`);
   ok('…so no code is ever saved from it', LINKS.every((l) => !/[<>]/.test(E.linkKept(String(l ?? ''), ''))));
 }

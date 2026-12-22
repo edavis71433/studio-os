@@ -9,7 +9,7 @@
 // studio locked least of all (lib/section_lock.ts leaves `thumb` out of what it compares).
 //
 // Three addresses are asked and no others, each through the address guard, with no redirect followed and
-// every ask of one save inside one time limit: i.ytimg.com (YouTube's pictures), vimeo.com/api/oembed.json
+// every ask of one save, and the storing of what comes back, inside one time limit: i.ytimg.com (YouTube's pictures), vimeo.com/api/oembed.json
 // (which says where a Vimeo video's picture is) and i.vimeocdn.com (Vimeo's pictures). When a picture can't
 // be had the save goes ahead without it, the page shows its "Watch" button as it always did, and that video
 // isn't asked for again for ten minutes.
@@ -94,10 +94,35 @@ async function bring(siteId: string, spot: Spot, until: AbortSignal): Promise<st
     const bytes = await upTo(r, PICTURE_BYTES), size = bytes && imageSizeOf(bytes);
     if (!bytes || !size || size.width < 320) continue;   // a stand-in for a picture it doesn't have is 120 wide
     const alt = spot.name ? `Cover of the video “${spot.name}”` : `Cover of a ${from} video`;
-    const saved = await importImage(siteId, bytes, mime, alt, { ...size, collection: PICTURE_FOLDER, metadata: { source: from.toLowerCase(), video: spot.key } });
+    const saved = await importImage(siteId, bytes, mime, alt, { ...size, collection: PICTURE_FOLDER, metadata: { source: from.toLowerCase(), video: spot.key }, until });
     return 'error' in saved ? null : String(saved.media_id || '') || null;
   }
   return null;
+}
+
+/** The pictures these videos already show here, for ones no picture in Files says it is of: a site or a page copied from another
+ *  brings its pictures without that note, and a note can fail to save. The site's own draft and saved sections still say which
+ *  picture each video shows, and only the server writes that there, so it is kept, and noted again. What a save coming in says
+ *  is no proof, and isn't looked at. */
+async function shownHere(siteId: string, keys: string[]): Promise<Map<string, string>> {
+  const [draft, saved] = await Promise.all([
+    svc(`presence_settings?site_id=eq.${siteId}&select=blocks,pages&limit=1`),
+    svc(`presence_content_library?site_id=eq.${siteId}&select=payload&limit=100`),
+  ]);
+  const shows = new Map<string, string>(), out = new Map<string, string>();   // the picture → the video it is of, and back
+  for (const x of coverless([draft.json, saved.json])) {
+    const t = x.block.thumb as { of?: unknown; id?: unknown } | undefined, id = String(t?.id ?? '').toLowerCase();
+    if (t?.of === x.key && keys.includes(x.key) && UUID_LOWER_RE.test(id)) shows.set(id, x.key);
+  }
+  if (!shows.size) return out;
+  const r = await svc(`presence_media?site_id=eq.${siteId}&deleted_at=is.null&id=in.(${[...shows.keys()].slice(0, 120).join(',')})&select=id,collection,metadata`);
+  await Promise.all((r.ok && Array.isArray(r.json) ? r.json as Array<{ id: string; collection?: string | null; metadata?: Obj | null }> : []).map(async (m) => {
+    const key = shows.get(String(m.id));
+    if (!key || m.metadata?.video || out.has(key)) return;
+    out.set(key, String(m.id));
+    await svc(`presence_media?id=eq.${m.id}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify({ ...(m.collection ? {} : { collection: PICTURE_FOLDER }), metadata: { ...m.metadata, source: key.split(':')[0], video: key } }) });
+  }));
+  return out;
 }
 
 const NOT_NOW = new Map<string, number>();   // a site and a video whose picture couldn't be had → when to ask again
@@ -116,7 +141,9 @@ export async function ownPictures(siteId: string, saving: unknown, before: () =>
     const have = new Map<string, string>();
     for (const m of r.json as Array<{ id: string; metadata?: { video?: string } }>) { const k = String(m.metadata?.video); if (!have.has(k)) have.set(k, String(m.id)); }
     const now = Date.now(), note = (k: string) => `${siteId} ${k}`;
-    const missing = keys.filter((k) => !have.has(k) && !((NOT_NOW.get(note(k)) || 0) > now)).slice(0, AT_ONCE);
+    const lacking = keys.filter((k) => !have.has(k) && !((NOT_NOW.get(note(k)) || 0) > now));
+    if (lacking.length) for (const [k, id] of await shownHere(siteId, lacking)) have.set(k, id);
+    const missing = lacking.filter((k) => !have.has(k)).slice(0, AT_ONCE);
     if (missing.length) {
       const refused = await before();
       if (refused) return refused;

@@ -161,6 +161,10 @@ export function draftVersionBefore(req: Request, site: SiteRow, read: DraftReade
   return foundBy(req, site, read).read.then((d) => d?.hash ?? null);
 }
 
+/** Forget how this request found the draft, after slow work of its own (a video's picture copied in: lib/video_picture.ts):
+ *  the next look is a fresh one, so a save that landed meanwhile still refuses this one. */
+export function lookAgain(req: Request): void { BEFORE.delete(req); SAME_BUT_SCHEDULED.delete(req); }
+
 /** The draft as this request found it, while nothing has written it since: a restore's
  *  safety copy and a proposal's starting point need no read of their own. Null when the
  *  request didn't read it, or it has moved. */
