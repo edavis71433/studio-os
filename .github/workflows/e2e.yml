@@ -10,8 +10,9 @@ name: E2E (Playwright)
 # the `browser` job always reports. When the suite doesn't need to run, `browser`
 # still reports green in under a minute.
 #
-# The three devices run at the same time, split across machines (`devices`): the phone in
+# The devices run at the same time, split across machines (`devices`): the phone in
 # five parts and the desktop in three (Playwright's own --shard), two workers on each machine.
+# Chrome at an Android phone's size runs the visitor's tests alone, in one part (builder item 843).
 # On a pull request and on main the tablet runs its touch and layout tests alone, in one part;
 # in the nightly run and a run by hand it runs in full, in three. They run inside Playwright's
 # own image, which has the browsers and their system libraries in it. Until Nov 8 2026 one machine
@@ -107,6 +108,8 @@ jobs:
               supabase/functions/presence/lib/site_roles.ts) run=true ;;
               # site-send.spec.ts drives the script this one puts on client sites.
               supabase/functions/presence/lib/site_send.ts) run=true ;;
+              # ...which takes the visitor's addresses from this one (builder item 761).
+              supabase/functions/presence/lib/visitor_route.ts) run=true ;;
               # ad-tags.spec.ts runs the cookie notice and its loader (list item 152).
               supabase/functions/presence/lib/ad_tags.ts) run=true ;;
               # button-presses.spec.ts runs the visit counter's own script (list item 157).
@@ -185,7 +188,7 @@ jobs:
           # nothing for 40 seconds and stop.
           case "$EVENT" in pull_request|push) tablet=1 ;; *) tablet=3 ;; esac
           parts=
-          for device in mobile:5 desktop-chromium:3 "tablet:$tablet"; do
+          for device in mobile:5 desktop-chromium:3 android:1 "tablet:$tablet"; do
             for i in $(seq 1 "${device#*:}"); do
               parts="$parts,{\"project\":\"${device%:*}\",\"shard\":$i,\"shards\":${device#*:}}"
             done
