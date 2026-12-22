@@ -33,8 +33,9 @@
 // a website and no sales tools answers its visitors too (middleware/feature.ts has no area for it).
 // The erase line keeps keyed fingerprints of their addresses (lib/person_copy.ts eraseMarks), so
 // Erase again finds them after a restore (docs/RUN-SHEET.md, Restore), while naming nobody.
-// Builder item 871: and the Prospects list (lib/person_prospects.ts): a business that is surely theirs, with its notes,
-// pitch pack and call-backs; one that only may be is named, and ticked or left.
+// Builder item 871: and the Prospects list (lib/person_prospects.ts): a business whose deal is with them or that carries
+// their own name, with its notes, pitch pack and call-backs; any other that points to them is named, and ticked or left,
+// in the download too. A pitch pack for another business that names theirs is offered to tick.
 // Review of 794a (Dec 20): an erase takes every record of theirs under their addresses, live or deleted (H1);
 // Erase again reads only rows dated before the erase it repeats, offers a phone match only to tick, and shows
 // each person it found (H2, M3); a failed read never turns into "erased" (M1); whoever may download may look
@@ -49,7 +50,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { filePathsOf, removeFormFiles } from '../lib/form_files.ts';
 import { restoreEnquiry } from '../lib/deleted_rows.ts';
 import { removeSurveyAnswers, surveyAnswersFor, type SurveyAnswer } from '../lib/survey_answers.ts';
-import { prospectsAbout, removeProspects, type ProspectsOf } from '../lib/person_prospects.ts';   // builder item 871
+import { ownNames, prospectsAbout, removeNamedPacks, removeProspects, stripDealFacts, withoutFacts, type NamedPack, type ProspectsOf } from '../lib/person_prospects.ts';   // builder item 871
 import { cleanEmail, copyZip, eraseMarks, erasureWords, markKeys, marked, emailValue as markEmail, phoneValue, type PersonCopy } from '../lib/person_copy.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
@@ -85,8 +86,9 @@ export interface ErasePlan {
   sent_emails: string[]; held_emails: string[]; other_addresses: string[];
   /** builder item 794: the places the first erase missed */
   has_record?: boolean; newsletters?: string[]; threads?: string[]; outbox?: string[]; deal_notes?: string[]; summaries?: string[]; time_notes?: string[];
-  /** builder item 871: the businesses on the Prospects list that are surely theirs, and the packs for others that name one */
-  prospects?: Array<{ id: string; name: string; phone: string; with: string }>; named_in?: number;
+  /** builder item 871: the businesses on the Prospects list that are surely theirs; the deals that stay, and which of
+   *  them have a phone, website and address in their notes that "→ Deal" wrote */
+  prospects?: Array<{ id: string; name: string; phone: string; with: string }>; deal_ids?: string[]; deal_facts?: number;
   deleted_customers?: string[]; survey_answers?: string[]; agreements?: number; shown_reviews?: number;
   /** review of 794a: the record's own id, carried with the plan (M1), and every other record of theirs, live or deleted (H1) */
   contact_id?: string; other_records?: string[];
@@ -98,7 +100,7 @@ export interface ErasePlan {
   /** the records one of their addresses comes off (it was let in there as an other address) */
   taken_from?: string[];
   /** testimonials and Google review copies under their name: a person ticks the ones that are theirs */
-  maybe?: { testimonials: Array<{ id: string; author: string; quote: string; shown: boolean }>; google: Array<{ id: string; reviewer: string; comment: string }>; time?: Array<{ id: string; day: string; customer: string; note: string }>; prospects?: Array<{ id: string; name: string; phone: string; why: string }> };
+  maybe?: { testimonials: Array<{ id: string; author: string; quote: string; shown: boolean }>; google: Array<{ id: string; reviewer: string; comment: string }>; time?: Array<{ id: string; day: string; customer: string; note: string }>; prospects?: Array<{ id: string; name: string; phone: string; why: string }>; packs?: NamedPack[] };
   /** the business writes notes on the time it logs (sales item 199), so one may name them in a way no search finds */
   time_kept?: boolean;
   /** a list that came back full: the run goes round again before the person is erased */
@@ -157,8 +159,9 @@ export interface Gathered {
   maybe: NonNullable<ErasePlan['maybe']>; more: boolean;
 }
 /** `before`: Erase again's date bound (H2). `noPhone`: the copy leaves out a message or booking that only shares their
- *  phone, which may be someone else's (review of 794a, M4); the erase still takes them, as round eight decided. */
-export async function gatherPerson(siteId: string, who: Who, opts: { before?: string; noPhone?: boolean } = {}): Promise<Gathered | null> {
+ *  phone, which may be someone else's (review of 794a, M4); the erase still takes them, as round eight decided.
+ *  `prospects`: the businesses on the Prospects list a person ticked as theirs, for the copy (builder item 871). */
+export async function gatherPerson(siteId: string, who: Who, opts: { before?: string; noPhone?: boolean; prospects?: string[] } = {}): Promise<Gathered | null> {
   const b = upTo(opts.before), bDel = upTo(opts.before, 'deleted_at');
   const none = Promise.resolve({ ok: true, json: [] as unknown[] });
   const lower = (xs: unknown[]) => [...new Set(xs.map((e) => String(e ?? '').trim().toLowerCase()).filter((e) => e.includes('@')))];
@@ -261,10 +264,10 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     { ids: [...going], names: theirCards.map((x) => String(x.name || '')), emails }, b);
   if (!time) return null;
   // builder item 871: the businesses on the Prospects list that are theirs, and the ones that may be
-  const prospects = await prospectsAbout(siteId, { prospectId: who.prospectId, names: theirCards.map((x) => String(x.name || '')), companies: theirCards.map((x) => String(x.company || '')),
-    phones: [who.phone, ...theirCards.map((x) => String(x.phone || ''))], emails, dealIds }, b);
+  const prospects = await prospectsAbout(siteId, { prospectId: who.prospectId, names: theirCards.map((x) => String(x.name || '')), own: ownNames(theirCards, deals.map((d) => d.title)), companies: theirCards.map((x) => String(x.company || '')),
+    phones: [who.phone, ...theirCards.map((x) => String(x.phone || ''))], emails, dealIds }, b, opts.prospects || []);
   if (!prospects) return null;
-  if (opts.before) prospects.maybe = [];
+  if (opts.before) { prospects.maybe = []; prospects.namedIn = []; }
   const mayBe = opts.before ? [] : time.maybe;   // Erase again offers no ticks
   const onIds = [...new Set(mayBe.map((x) => String(x.customer_client_id)).filter((x) => UUID_RE.test(x)))];
   const onNames = new Map<string, string>();
@@ -299,6 +302,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
       google: (gr && gr.ok ? rows(gr) : []).filter((g) => sameName(g.reviewer) && /^\d{1,18}$/.test(String(g.id))).map((g) => ({ id: String(g.id), reviewer: String(g.reviewer || ''), comment: String(g.comment || '').slice(0, 160) })),
       time: mayBe.map((x) => ({ id: String(x.id), day: String(x.day || '').slice(0, 10), customer: onNames.get(String(x.customer_client_id)) || '', note: String(x.note || '') })),
       prospects: prospects.maybe.map(({ row, why }) => ({ id: String(row.id), name: String(row.business_name || 'A business'), phone: String(row.phone || ''), why })),
+      packs: prospects.namedIn,
     },
     more: full,
   };
@@ -324,7 +328,7 @@ const planOf = (g: Gathered): ErasePlan => ({
   survey_answers: g.surveys.map((x) => x.id),
   prospects: g.prospects.sure.map((x) => ({ id: String(x.id), name: String(x.business_name || 'A business'), phone: String(x.phone || ''),
     with: [String(x.notes || '').trim() ? 'your notes on it' : '', g.prospects.packs.some((k) => String(k.prospect_id) === String(x.id)) ? 'its pitch pack' : '', g.prospects.todos.some((t) => String(t.prospect_id) === String(x.id)) ? 'its call-backs' : ''].filter(Boolean).join(', ') })),
-  named_in: g.prospects.namedIn,
+  deal_ids: g.deals.map((x) => String(x.id)), deal_facts: g.deals.filter((x) => withoutFacts(x.notes) !== String(x.notes ?? '')).length,
   maybe: g.maybe, time_kept: g.timeKept, more: g.more,
 });
 const nothingKept = (p: ErasePlan) => !p.has_record && ![p.other_addresses, p.enquiries, p.deleted_enquiries, p.bookings, p.reviews, p.sent_emails, p.held_emails, p.newsletters || [], p.threads || [], p.outbox || [], p.deleted_customers || [], p.survey_answers || [], p.prospects || [], p.other_records || [], p.time_notes || []].some((l) => l.length);
@@ -354,6 +358,7 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
     ...(p.reviews.length ? [n(p.reviews.length, 'review', 'reviews')] : []),
     ...(len(p.survey_answers) ? [n(len(p.survey_answers), 'answer to your project survey', 'answers to your project survey')] : []),   // builder item 863
     ...(p.prospects || []).map((x) => `${x.name}, on your Prospects list${x.with ? `, with ${x.with.replace(/, ([^,]*)$/, ' and $1')}` : ''}`),   // builder item 871
+    ...(p.deal_facts ? [`The phone number, website and address your Prospects list put in the notes of ${n(p.deal_facts, 'deal', 'deals')}`] : []),
     ...(p.sent_emails?.length ? [n(p.sent_emails.length, 'email sent to them from here, with what it linked', 'emails sent to them from here, with what they linked')] : []),
     ...(p.held_emails?.length ? [n(p.held_emails.length, 'email from them waiting in Didn’t land', 'emails from them waiting in Didn’t land')] : []),
     // builder item 794: the places the first erase missed
@@ -372,8 +377,9 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
     ...(p.other_names || []).slice(0, 10).map((x) => `Also ${x}`),
     ...(len(p.other_records) > 10 ? [`${len(p.other_records) - 10} more records under their addresses`] : []),
   ];
+  const packs = len(p.maybe?.packs), shops = [...(p.prospects || []), ...(p.maybe?.prospects || [])];
   const kept = [
-    ...(p.deals ? [`${n(p.deals, 'deal stays', 'deals stay')}, without them on ${p.deals === 1 ? 'it' : 'them'}: ${p.deals === 1 ? 'it is' : 'they are'} the business’s own record`] : []),
+    ...(p.deals ? [`${n(p.deals, 'deal stays', 'deals stay')}, without them on ${p.deals === 1 ? 'it' : 'them'}: ${p.deals === 1 ? 'it is' : 'they are'} the business’s own record. ${p.deals === 1 ? 'It keeps its title and what you typed in its notes' : 'They keep their titles and what you typed in their notes'}`] : []),
     // round eight, review 07 #4: said plainly, not "without them on it"
     ...(p.deals ? ['An agreement they signed, or a proposal or estimate they accepted, keeps the name and email they signed with and where they signed from: it is the record of who agreed'] : []),
     ...(p.invoices ? [`${n(p.invoices, 'invoice stays', 'invoices stay')}, as tax rules ask`] : []),
@@ -385,7 +391,10 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
     ...(p.time_kept ? ['A note on time logged that calls them something else, or uses only their first name on another customer’s time'] : []),
     // builder item 871: a business that may be theirs is named and left, unless it is ticked
     ...(len(p.maybe?.prospects) ? [`${n(len(p.maybe?.prospects), 'business on your Prospects list may be theirs. Tick it below if it is, or it stays', 'businesses on your Prospects list may be theirs. Tick the ones that are, or they stay')}`] : []),
-    ...(p.named_in ? [`${n(p.named_in, 'pitch pack made for another business names theirs as one nearby. Rebuild that pack', 'pitch packs made for other businesses name theirs as one nearby. Rebuild those packs')} afterwards to take the name out`] : []),
+    ...(packs ? [`${n(packs, 'pitch pack made for another business names theirs as one nearby. Tick it below to delete that pack. If you rebuild it instead, the name may come', 'pitch packs made for other businesses name theirs as one nearby. Tick them below to delete those packs. If you rebuild them instead, the name may come')} back: Google picks who is nearby`] : []),
+    // review 2 of Prospects, 9: what no search can tie to the business
+    ...(shops.length ? ['The website and AI checks run for a pitch pack, with the business’s name and website in them', 'An older call-back that was never tied to the business on your Prospects list: look in To-dos for its name'] : []),
+    ...shops.filter((x) => !String(x.phone || '').trim()).slice(0, 5).map((x) => `If a backup is ever restored, Erase again can’t find ${x.name}, which has no phone number on your list: take it off by hand then`),
     // the coordinator's rule of Dec 20: a record joined to them only by an other address stays, named
     ...(p.stay_lines || []).slice(0, 10),
     'Copies in the daily backups go by themselves within 35 days',
@@ -393,8 +402,13 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
   return { goes, kept };
 }
 
-type Ticks = { testimonials: string[]; google: string[]; time?: string[]; prospects?: string[] };
-const NO_TICKS: Ticks = { testimonials: [], google: [], time: [], prospects: [] };
+type Ticks = { testimonials: string[]; google: string[]; time?: string[]; prospects?: string[]; packs?: string[] };
+const NO_TICKS: Ticks = { testimonials: [], google: [], time: [], prospects: [], packs: [] };
+/** What was ticked, by the letter in front of each id. */
+function ticksOf(also: unknown): Required<Ticks> {
+  const t = (Array.isArray(also) ? also : []).map(String), of = (k: string) => t.filter((x) => x.startsWith(k)).map((x) => x.slice(2));
+  return { testimonials: of('t:'), google: of('g:'), time: of('n:'), prospects: of('p:'), packs: of('k:') };
+}
 /** Builder item 871: the businesses on the Prospects list this erase takes: the sure ones, and the offered ones that were ticked. */
 const prospectsOf = (p: ErasePlan, also: Ticks) => [...(p.prospects || []), ...(p.maybe?.prospects || []).filter((x) => (also.prospects || []).includes(x.id))];
 /** Carry out a plan. The first step that fails stops the run, named, with what it erased so far (review of 794a,
@@ -459,10 +473,16 @@ export async function carryOut(siteId: string, contactId: string, p: ErasePlan, 
     const d = await svc(`presence_plan_notices?site_id=eq.${siteId}&or=(${told.slice(i, i + 20).map((x) => `period.like.*${x}*`).join(',')})`, { method: 'DELETE' }).catch(() => null);
     if (!d || !d.ok) return stop('notices');
   }
-  const shops = prospectsOf(p, also).map((x) => x.id);
+  // builder item 871: the deal stays without what "→ Deal" copied into its notes; the businesses go, then the packs that name one
+  if (p.deal_facts && !(await stripDealFacts(siteId, p.deal_ids || []))) return stop('deals');
+  const shops = prospectsOf(p, also).map((x) => x.id), named = (p.maybe?.packs || []).filter((k) => (also.packs || []).includes(k.id));
   if (shops.length) {
     if (!(await removeProspects(siteId, shops))) return stop('Prospects list');
     c.prospects = shops.length;
+  }
+  if (named.length) {
+    if (!(await removeNamedPacks(siteId, named))) return stop('pitch packs');
+    c.pitch_packs = named.length;
   }
   // ticked as theirs: a testimonial, a Google review copy (the review itself stays on Google)
   const tIds = also.testimonials.filter((x) => (p.maybe?.testimonials || []).some((t) => t.id === x));
@@ -574,15 +594,14 @@ async function eraseFor(req: Request, method: string, site: SiteRow, principal: 
   const words = planWords(plan);
   if (method === 'GET') {
     return json({ data: { name: plan.name, email: plan.email, has_record: plan.has_record !== false, nothing, goes: nothing || perhaps ? [] : words.goes, kept: words.kept, stays: plan.stay_lines || [],
-      confirm_with: plan.email ? 'email' : 'word', maybe: plan.maybe || { testimonials: [], google: [], time: [], prospects: [] } } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+      confirm_with: plan.email ? 'email' : 'word', maybe: plan.maybe || { testimonials: [], google: [], time: [], prospects: [], packs: [] } } }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
   if (nothing) return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
   const typed = String(body.confirm ?? '').trim().toLowerCase();
   // review of 794a (L2): any address they are known by here confirms it, the one they were found by included
   const fits = plan.email ? typed === plan.email.toLowerCase() || plan.emails.includes(typed) : typed === 'erase';
   if (!fits) return json({ error: 'confirm', message: plan.email ? 'Type their email address exactly, to show it’s the right person.' : 'Type the word erase to confirm.' }, 400, cors);
-  const ticked = (Array.isArray(body.also) ? body.also : []).map(String);
-  const also = { testimonials: ticked.filter((x) => x.startsWith('t:')).map((x) => x.slice(2)), google: ticked.filter((x) => x.startsWith('g:')).map((x) => x.slice(2)), time: ticked.filter((x) => x.startsWith('n:')).map((x) => x.slice(2)), prospects: ticked.filter((x) => x.startsWith('p:')).map((x) => x.slice(2)) };
+  const also = ticksOf(body.also);
   const shops = prospectsOf(plan, also);
   if (perhaps && !shops.length) return json({ error: 'pick', message: 'Nothing was erased. Tick the business that is theirs, or press Cancel.' }, 400, cors);
   const person = { emails: plan.mark_emails || plan.emails, phone: plan.phone, phones: shops.map((x) => x.phone) };
@@ -634,7 +653,7 @@ export async function handlePeopleFind(req: Request, site: SiteRow, principal: P
   return eraseFor(req, 'GET', site, principal, k.key, cors);
 }
 
-/** GET /people/data?contact=, POST /people/data {email | contact}: Download what we keep, one zip (lib/person_copy.ts). */
+/** GET /people/data?contact=, POST /people/data {email | contact, also: ['p:<prospect ticked as theirs>']}: Download what we keep, one zip (lib/person_copy.ts). */
 export async function handlePeopleCopy(req: Request, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (!mayCopy(principal as never)) return json({ error: 'forbidden', message: 'Only the business’s owner, its team or its studio can download what is kept about someone.' }, 403, cors);
   // review of 794a (L3), decision 4 of the people-access plan: on a studio's own site every client's records are kept,
@@ -651,10 +670,10 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   if (!key) return askedFor(cors);
   const who = await whoIs(site.id, key);
   if (who === 'not_found') return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
-  const g = who ? await gatherPerson(site.id, who, { noPhone: true }) : null;
+  const g = who ? await gatherPerson(site.id, who, { noPhone: true, prospects: ticksOf(k.body.also).prospects }) : null;
   if (!who || !g) return json({ error: 'read_failed', message: 'We couldn’t gather what is kept about them just now. Try again in a moment.' }, 502, cors);
   const shown = planOf(g);
-  if (onlyMaybe(shown)) return json({ error: 'not_found', message: 'Nothing here is surely theirs, so there is no copy to download. A business on your Prospects list may be theirs: Erase this person names it.' }, 404, cors);
+  if (onlyMaybe(shown)) return json({ error: 'not_found', message: 'Nothing here is surely theirs yet. Tick the business on your Prospects list that is theirs, then download.' }, 404, cors);
   if (nothingKept(shown)) return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
   // what only the copy needs: each conversation's messages, each newsletter's subject, the signing records, the do-not-email mark, the business's name
   const threadIds = g.threads.map((t) => String(t.id)).filter((x) => UUID_RE.test(x));

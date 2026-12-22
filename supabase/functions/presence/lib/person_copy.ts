@@ -59,6 +59,7 @@ const ERASED_WORDS: Array<[string, string, string]> = [
   ['ai_summaries', 'AI summary', 'AI summaries'], ['deleted_customers', 'line on the list of deleted customers', 'lines on the list of deleted customers'],
   ['survey_answers', 'project survey answer', 'project survey answers'],   // builder item 863
   ['prospects', 'business on your Prospects list', 'businesses on your Prospects list'],   // builder item 871
+  ['pitch_packs', 'pitch pack for another business', 'pitch packs for other businesses'],
   ['other_records', 'other record of theirs', 'other records of theirs'],
 ];
 /** Pure: one erase in a line of counts, never who it was. "Their record, 2 messages and 1 booking." */

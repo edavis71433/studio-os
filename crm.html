@@ -1884,7 +1884,7 @@ async function openErase(cid,who,btn){
 // builder item 794: "Download what we keep", one zip of everything kept about this person here
 async function copyPerson(cid,btn){
   if(!(await personKit())){toast('The download didn’t start. Check your connection and try again.','err');return;}
-  ddsPersonData.download({path:'/people/data?contact='+encodeURIComponent(cid),scope:personScope(),button:btn});
+  ddsPersonData.download({path:'/people/data?contact='+encodeURIComponent(cid),scope:personScope(),button:btn,who:{contact:cid}});
 }
 
 // ── Deal tab: a related-list card — read-only rows + links into pipeline.html
