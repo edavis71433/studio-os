@@ -398,7 +398,7 @@ html.dds-embed #detailWrap{padding-top:0}
   .bempty{font-size:12px;text-align:center;padding:10px var(--dds-s1,4px);opacity:.7}
   /* sales review item 31: the Views menu and the Columns picker beside the toolbar's buttons */
   .pvwrap,.colsdd{position:relative}
-  /* builder item 165: Manage services, Import CSV, Charts and Print moved into the page header, behind its ⋯ on a
+  /* builder item 165: Manage services, Import, Charts and Print moved into the page header, behind its ⋯ on a
      phone; the toolbar keeps Columns and List · Board · Table, one row on a phone */
   .pvmenu{position:absolute;z-index:40;top:calc(100% + 4px);left:0;min-width:240px;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.14));padding:6px}
   .pvmenu button{display:block;width:100%;text-align:left;font:inherit;font-size:14px;border:none;background:none;color:var(--ink);padding:8px 10px;border-radius:var(--dds-r,8px);cursor:pointer}
@@ -585,7 +585,7 @@ html.dds-embed #detailWrap{padding-top:0}
     <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Pipeline</h1><span class="pvwrap"><button class="dds-ph-pick" id="pvBtn" type="button" aria-haspopup="true" aria-expanded="false">Views ▾</button><div id="pvMenu" class="pvmenu" role="menu" aria-label="Saved views" hidden></div></span></div>
       <p class="dds-ph-line" id="phLine"></p></div>
     <div class="dds-ph-acts"><button type="button" class="dds-ph-dots" popovertarget="phMore" aria-label="More actions" title="More actions">⋯</button>
-      <div class="dds-ph-more" id="phMore" popover><button class="btn ghost" id="mngServicesTop" title="Your services and prices — used to fill proposals fast">Manage services</button><button class="btn ghost" id="importDeals" type="button">Import CSV</button><button class="btn ghost" id="chartsBtn" type="button" aria-pressed="false" aria-controls="charts">Charts</button><button class="btn ghost" id="printBtn" type="button">Print</button><button class="btn ghost" id="dlBtn" type="button" title="A spreadsheet (CSV) of the deals in view">Download</button><button class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻<span class="dds-ph-say" aria-hidden="true">Refresh</span></button></div>
+      <div class="dds-ph-more" id="phMore" popover><button class="btn ghost" id="mngServicesTop" title="Your services and prices — used to fill proposals fast">Manage services</button><button class="btn ghost" id="importDeals" type="button">Import</button><button class="btn ghost" id="chartsBtn" type="button" aria-pressed="false" aria-controls="charts">Charts</button><button class="btn ghost" id="printBtn" type="button">Print</button><button class="btn ghost" id="dlBtn" type="button" title="A spreadsheet (CSV) of the deals in view">Download</button><button class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻<span class="dds-ph-say" aria-hidden="true">Refresh</span></button></div>
       <button class="btn primary dds-ph-fill" id="newDeal">+ New deal</button></div></div>
     <!-- builder item 799 (round ten, frame-r10): Prospects is a tab on Pipeline, not a place in the menu -->
     <nav class="dds-ph-tabs" aria-label="Pipeline or prospects"><a href="/pipeline.html" aria-current="page">Pipeline</a><a href="/prospects.html" data-studio-only>Prospects</a></nav></header>
@@ -1981,7 +1981,7 @@ function editCell(btn){
     }catch(err){sv.disabled=false;toast(nice(err),true);}
   });
 }
-// item 32: deals from a CSV — the contacts importer's flow (shell.js). Each row
+// item 32: deals from a CSV or an Excel file — the contacts importer's flow (shell.js). Each row
 // makes (or reuses, by email) its contact, then the deal at its open stage.
 const STAGE_WORDS=[[/won|closed ?won/,'won'],[/lost|not a fit|closed ?lost|dead/,'lost'],[/contract|agreement|negotiat|sign/,'contract'],[/proposal|quote|estimate/,'proposal'],[/qualif/,'qualified'],[/lead|new|open|prospect/,'lead']];
 // final pass (Nov 8, batch D): an amount as a spreadsheet writes it — "$2,400", "2400.50",
@@ -2001,7 +2001,7 @@ function amountCents(raw){
 function importDeals(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
   k.importPanel(z,{back:'#importDeals',
-    title:'Import deals from a CSV',
+    title:'Import deals from a spreadsheet',
     help:'One row per deal: a deal name (or the company), and if you have them the value, stage, contact name and email, and close date. Won and not-a-fit deals are skipped; a contact already in your list (by email) is reused. Nobody is emailed.',
     noun:'deal',
     // item 97: "first"/"last" are names only beside "name" — any heading with "last" in it was read
@@ -2013,11 +2013,13 @@ function importDeals(){
       if(/^(deal|deal name|opportunity|opportunity name|title|project)$/.test(h))return'title';
       if(/\b(first|given)[ _-]?name\b|^first$/.test(h))return'first';if(/\b(last|family)[ _-]?name\b|\bsurname\b|^last$/.test(h))return'last';if(/^(name|full[ _-]?name|contact|contact name)$/.test(h))return'name';return null;},
     ready:(keys)=>(keys.includes('title')||keys.includes('company')||keys.includes('name'))?'':'We couldn’t find a deal name. Check the first row has a header like “Deal”, “Company” or “Name”.',
-    toItem:(o)=>{
+    toItem:(o,exact)=>{
       const who=o.name||[o.first,o.last].filter(Boolean).join(' ');
       const title=o.title||o.company||who;if(!title)return null;
       const sw=String(o.stage||'').toLowerCase();let stage='lead';for(const [re,k2] of STAGE_WORDS){if(re.test(sw)){stage=k2;break;}}
-      const v=amountCents(o.value);
+      // builder item 795: an Excel cell's own number (exact) can carry any decimals: 298.375 is $298.38 there. It never
+      // ends in a 0 after its point, so 1.200 is somebody's own words, and those three digits are thousands
+      const v=exact&&/^-?\d+\.\d{2,}[1-9]$/.test(o.value||'')?Math.round(Math.abs(o.value)*100):amountCents(o.value);
       const d=/^\d{4}-\d{2}-\d{2}$/.test(o.close||'')?o.close:(Number.isFinite(Date.parse(o.close||''))?localYmd(Date.parse(o.close)):'');   // item 65: "3/1/2026" parses as local midnight; its UTC slice was Feb 28 east of UTC
       return{title,stage,value_cents:Number.isFinite(v)?v:0,email:String(o.email||'').toLowerCase(),name:who,company:o.company||'',close:d};
     },

@@ -782,7 +782,7 @@ document.addEventListener('click',(e)=>{const x=e.target&&e.target.closest?e.tar
 // So the add, import and fields buttons only show at the studio level (+ Add a contact is the
 // header's filled action; these are its others).
 function moreButtons(){
-  return `<button class="btn ghost" id="addCust" title="Save a customer. Their website and their portal invite come later, from their profile.">+ Add a customer</button><button class="btn ghost" id="importCsv" title="Bring your existing contact list — a CSV export from anywhere">Import CSV</button><button class="btn ghost" id="manageFields" data-needs="configure" title="Define up to 5 of your own fields — they show on every contact’s record">Manage fields</button>`;
+  return `<button class="btn ghost" id="addCust" title="Save a customer. Their website and their portal invite come later, from their profile.">+ Add a customer</button><button class="btn ghost" id="importCsv" title="Bring your existing contact list, from an Excel file or a CSV">Import</button><button class="btn ghost" id="manageFields" data-needs="configure" title="Define up to 5 of your own fields — they show on every contact’s record">Manage fields</button>`;
 }
 function render(){
   PAINTED_IN=inClient();
@@ -1032,12 +1032,12 @@ async function sendOne(it,ctx){const body=Object.assign({},it,ctx&&ctx.importId?
 async function openImport(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
   await loadFieldDefs().catch(()=>{});   // your own fields are columns an import can fill
-  // builder item 165: on a phone Import CSV sits in the header's ⋯ sheet, which closes once it is picked,
+  // builder item 165: on a phone Import sits in the header's ⋯ sheet, which closes once it is picked,
   // so closing the panel gives focus back to the ⋯ that opened it
   const inSheet=(()=>{try{return matchMedia('(max-width:760.98px)').matches&&CSS.supports('selector(:popover-open)');}catch(_){return false;}})();
   k.importPanel(z,{back:inSheet?'header.dds-ph .dds-ph-dots':'#importCsv',
-    title:'Import contacts from a CSV',
-    help:'Export from anywhere (Google Contacts, Outlook, a spreadsheet, another tool). You pick where each column goes, and whether people already here (matched by email) are updated. An import can be undone for a day.',
+    title:'Import contacts from a spreadsheet',
+    help:'Bring a list from anywhere (Google Contacts, Outlook, Excel, another tool). You pick where each column goes, and whether people already here (matched by email) are updated. An import can be undone for a day.',
     noun:'contact',
     mapHeader,
     targets:importTargets(),
