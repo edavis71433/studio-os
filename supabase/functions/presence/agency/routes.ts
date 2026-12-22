@@ -145,6 +145,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   for (const r of (runQ.json ?? []) as Array<{ id: string; site_id: string }>) {
     if (!latestRun[r.site_id]) latestRun[r.site_id] = r.id;
   }
+  if ((runQ.json ?? []).length >= 500) await (await import('./latest_checks.ts')).reachQuietSites(ids, latestRun);   // builder item 957: a quiet site's lies behind the busy ones'
   const runIds = Object.values(latestRun);
   const runToSite = Object.fromEntries(Object.entries(latestRun).map(([s, r]) => [r, s]));
   const sites = (sitesQ.json ?? []) as Array<PortfolioInput['sites'][0] & { client_id: string }>;
