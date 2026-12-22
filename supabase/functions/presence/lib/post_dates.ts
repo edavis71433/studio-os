@@ -17,7 +17,7 @@ const words = (s: unknown): string => String(s ?? '').replace(/\s+/g, ' ').trim(
 const asItReads = (p: Post): string => JSON.stringify([words(p.title), words(p.body_md), words(p.excerpt), photo(p.hero)]);
 
 /** The posts that are live now, by id; empty when nothing has been published yet. */
-async function livePosts(siteId: string): Promise<Map<string, Post>> {
+export async function livePosts(siteId: string): Promise<Map<string, Post>> {
   const pub = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id&order=created_at.desc&limit=1`);
   if (!pub.ok || !Array.isArray(pub.json)) throw new Error(`the live version: ${pub.status}`);
   const id = pub.json[0]?.snapshot_id;

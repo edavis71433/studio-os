@@ -117,6 +117,15 @@ await save({ pages: [SAME, { ...SECOND, slug: 'shots', prev_slug: 'gallery' }] }
 r = await publish();
 ok('a page made there and renamed before it was ever live: the address still leads to the page that was live', r.status === 200 && visit('/gallery/') === 'on to /pics/', `${short('/gallery/')} ; ${forwards()}`);
 
+start({ pages: [FIRST] });
+await publish();
+await save({ pages: [{ ...SAME, prev_slug: 'gallery' }] });
+await publish();
+await save({ pages: [SAME, SECOND] });
+await save({ pages: [SAME, { ...SECOND, slug: 'shots', prev_slug: 'gallery' }] });
+r = await publish();
+ok('…also when that forward is live already: the page made there was never seen there', r.status === 200 && visit('/gallery/') === 'on to /pics/' && shows('/shots/', 'the second year'), `${short('/gallery/')} ; ${forwards()}`);
+
 // ═══ a page renamed to an address that forwards ═══
 start({ pages: [page('team', 'Team', 'The people here'), page('work', 'Work', 'What we have made')], forwards: [['/projects/', '/team/']] });
 await publish();
@@ -203,6 +212,21 @@ await publish();
 r = await put(SPRING, { slug: 'spring-2025' });
 await publish();
 ok('an update moved to an address that forwards is there too', r.status === 200 && shows('/updates/spring-2025/', 'the first year') && visit('/updates/spring/') === 'on to /updates/spring-2025/', `${JSON.stringify(r).slice(0, 200)} ; ${short('/updates/spring-2025/')} ; ${forwards()}`);
+
+// an update that isn't on the live site at an address gives nothing up by leaving it: one that waits for its day, and one never sent
+start({ posts: [post(SPRING, 'spring-2025', 'Spring hours, the first year'), post(LATER, 'spring', 'Spring hours, the second year', { status: 'scheduled', published_at: '2027-03-01T17:00:00+00:00', created_at: '2026-10-28T17:00:00+00:00' })], forwards: [['/updates/spring/', '/updates/spring-2025/', '2026-10-20T00:00:00Z']] });
+await publish();
+r = await put(LATER, { slug: 'spring-2026' });
+await publish();
+ok('an update that waits for its day gets another address first: the forward from the old one leads on as before', r.status === 200 && visit('/updates/spring/') === 'on to /updates/spring-2025/', `${JSON.stringify(r).slice(0, 200)} ; ${short('/updates/spring/')}`);
+
+start({ posts: [post(SPRING, 'spring', 'Spring hours, the first year')] });
+await publish();
+await put(SPRING, { slug: 'spring-2025' });
+{ const at = nextDay(); db.tables.presence_posts.push(post(LATER, 'spring', 'Spring hours, the second year', { published_at: at, created_at: at })); }
+r = await put(LATER, { slug: 'spring-2026' });
+await publish();
+ok('…so does the one from the address of an update that was live there, when another was written there and moved on before it was sent', r.status === 200 && visit('/updates/spring/') === 'on to /updates/spring-2025/' && shows('/updates/spring-2026/', 'the second year'), `${short('/updates/spring/')} ; ${forwards()}`);
 
 // ═══ a site with many forwards ═══
 start({ pages: [FIRST], forwards: Array.from({ length: 60 }, (_, i) => [`/old-${i}/`, '/contact/']) });
