@@ -21,6 +21,7 @@ import { esc } from './markdown.ts';
 import { adTagsOf, adTagNames, adCompanies } from './ad_tags.ts';
 import { normalizePopup } from './popup.ts';
 import { formsIn } from './forms.ts';   // builder 687: a form's file question
+import { playableVideo } from './outside_tools.ts';   // builder item 290
 import type { SiteConfig, SnapshotContent } from './render_types.ts';
 
 function contactLine(c: SnapshotContent): string {
@@ -51,13 +52,19 @@ function formsOn(c: SnapshotContent): Array<{ fields?: unknown[] }> {
   return formsIn(flat) as Array<{ fields?: unknown[] }>;
 }
 
-/** Builder item 554: the outside tools the site's pages can show, by name, each once, in page order. */
-function toolNamesOn(c: SnapshotContent): string[] {
+/** Builder items 554 and 290: whose tools and whose videos the site's pages can show once pressed, each named
+ *  once, in page order. One that only links out loads nothing here, so it isn't named. */
+function outsideOn(c: SnapshotContent): { tools: string[]; videos: string[] } {
   const lists = [c.settings?.blocks || [], ...(c.settings?.pages || []).map((p) => p.blocks || [])];
-  const names: string[] = [];
-  const add = (b: any) => { if (b?.type === 'tool' && typeof b.name === 'string' && !names.includes(b.name)) names.push(b.name); };
+  const tools: string[] = [], videos: string[] = [];
+  const once = (to: string[], name: unknown) => { if (typeof name === 'string' && name && !to.includes(name)) to.push(name); };
+  const add = (b: any) => {
+    if (b?.type === 'tool' && b.open !== null) once(tools, b.name);
+    if (b?.type === 'video') once(videos, playableVideo(b.url)?.name);
+    if (b?.type === 'stack') for (const it of b.items || []) if (it?.kind === 'video') once(videos, playableVideo(it.url)?.name);
+  };
   for (const list of lists) for (const b of list as any[]) { add(b); if (b?.type === 'columns') for (const col of b.columns || []) add(col?.block); }
-  return names;
+  return { tools, videos };
 }
 const inWords = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
@@ -82,7 +89,7 @@ export function privacyBody(c: SnapshotContent, effectiveDate: string, site: Pic
   const kept = popup ? 'If this website shows you a pop-up, your browser keeps a small note that you’ve seen it, so it doesn’t come back too soon. The note stays on your device: it isn’t a cookie, and it’s never sent to us.' : '';
   // item 146: a Newsletter box set to collect, or the pop-up's, sends through the site's form address
   const joins = hasForm && (siteHas(c, 'newsletter', (b) => b.collect === true) || popup?.action === 'signup');
-  const tools = toolNamesOn(c);   // builder item 554
+  const { tools, videos } = outsideOn(c);   // builder items 554, 290
   // builder 687 (review L06 #8): a form with a "Photo or file" question (item 147) or a résumé form (item 554)
   // also takes files; the page said only "what you type"
   const files = hasForm && formsOn(c).some((f) => (f.fields || []).some((x: any) => x && x.type === 'file'));
@@ -105,6 +112,10 @@ ${joins
     ? `<h2>Booking an appointment</h2>
 <p>If you book an appointment on this website, we receive what you enter: your name, an email address or phone number, the service and time you picked, and any note you add. We use it to keep your appointment: we email you a confirmation and a reminder before it, and contact you if something changes. We don’t sell it, share it for marketing, or add you to lists you didn’t ask for.</p>
 <p>Some services may also ask for the address where the appointment takes place, or for a deposit when you book. A deposit is paid by card through Stripe, on Stripe’s own secure form: your card details go to Stripe and are never seen or kept by this website.</p>
+`
+    : ''}${videos.length
+    ? `<h2>Videos</h2>
+<p>Some pages here can play a video from ${esc(inWords(videos))}. Nothing from ${videos.length > 1 ? 'either' : esc(videos[0])} loads until you press the video. Then ${videos.length > 1 ? 'that company’s' : `${esc(videos[0])}’s`} player loads from its own website, inside this page, and its own privacy policy applies to what it collects.</p>
 `
     : ''}${tools.length
     ? `<h2>Tools from other companies</h2>

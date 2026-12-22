@@ -137,7 +137,7 @@ async function stagedPreviewHtml(siteId: string, snapshotId: string, page: strin
     const baseUrl = siteOrigin(s) || 'https://preview.invalid';
     const snap = shared ? { ...loaded.snapshot, content: liveContent(loaded.snapshot.content, new Set()).content } : loaded.snapshot;
     let fileMap: Record<string, string | Uint8Array>;
-    try { fileMap = await renderSnapshot(snap, { baseUrl }); } catch { return { status: 500, html: shell('We couldn’t draw this preview.') }; }
+    try { fileMap = await renderSnapshot(snap, { baseUrl }, { inApp: true }); } catch { return { status: 500, html: shell('We couldn’t draw this preview.') }; }
     hit = { fileMap, mediaManifest: loaded.mediaManifest, blockers: 0, warnings: 0, businessName: (loaded.snapshot.content as any)?.identity?.business_name || '' };
     previewCache.set(key, hit);
   }

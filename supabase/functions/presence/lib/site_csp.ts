@@ -3,6 +3,7 @@
 import { PUBLISHED_CSP_RESPONSE } from './security_headers.ts';
 import { hostedName } from './site.ts';
 import { sanitizeDevCss } from './devmode.ts';
+import { frameSource } from './outside_tools.ts';
 
 // PUBLISHED_CSP lets any script from any secure address run, and any script written
 // into the page. Our pages need none of that: every script on a published site is one
@@ -59,14 +60,16 @@ async function sha256(text: string): Promise<string> {
 }
 
 /** The rule for a site, from every page it ships. `frames` (builder item 554): the origins of the outside
- *  tools the studio names for the site (lib/outside_tools.ts toolOrigins), the only places a frame may load from. `maps` holds the drawn pages and, when
+ *  tools the studio names for the site (lib/outside_tools.ts toolOrigins). Builder item 290: a frame may load
+ *  only from an address a press on one of these pages opens (its data-open), and only when that's one of those
+ *  or on the built-in list (frameSource); a site whose pages open nothing gets no such place. `maps` holds the drawn pages and, when
  *  some are sealed behind a password, the sealed ones too: a sealed page's scripts run
  *  once it is opened, so they are named from its drawn copy. `server` is our functions'
  *  origin; `homes` the addresses the site answers on (a form's answer sends the visitor
  *  back to one of them). Returns PUBLISHED_CSP_RESPONSE when the pages need more. */
 export async function publishedCspFor(maps: FileMap[], server: string, homes: string[] = [], frames: string[] = [], devCss: string | null = null): Promise<string> {
   const serverHost = server ? new URL(server).hostname : '';
-  const hashes = new Set<string>();
+  const hashes = new Set<string>(), places = new Set<string>();
   const css = devCss ? sanitizeDevCss(devCss) : '';   // the same cleaning the renderer gives it
   for (const map of maps) {
     for (const [path, drawn] of Object.entries(map)) {
@@ -77,6 +80,7 @@ export async function publishedCspFor(maps: FileMap[], server: string, homes: st
       // review L09 #15: looked for in each tag with its quoted values taken out, so words in a value
       // (alt="Buy one = get one") don't read as a handler and loosen the whole site's rule
       if (hasInlineHandler(contents) || /\b(href|src|action)\s*=\s*["']?\s*javascript:/i.test(contents)) return PUBLISHED_CSP_RESPONSE;
+      for (const m of contents.matchAll(/\sdata-open="([^"]+)"/g)) { const at = frameSource(m[1].replace(/&amp;/g, '&'), frames); if (at) places.add(at); }
       for (const m of contents.matchAll(SCRIPT_RE)) {
         if (!isJs(m[1])) continue;   // JSON-LD and data blocks never run
         if (/\bsrc\s*=/i.test(m[1])) {
@@ -99,8 +103,8 @@ export async function publishedCspFor(maps: FileMap[], server: string, homes: st
     "font-src 'self' data:",
     `connect-src 'self'${server ? ' ' + server : ''}`,
     `form-action 'self'${talk ? ' ' + talk : ''}`,
-    // builder item 554: the outside tools the studio names for this site may show in a frame, once pressed
-    ...(frames.length ? [`frame-src ${[...new Set(frames)].sort().join(' ')}`] : []),
+    // builder items 554, 290: the videos and outside tools its pages can show, once pressed
+    ...(places.size ? [`frame-src ${[...places].sort().join(' ')}`] : []),
     "object-src 'none'",
     "base-uri 'self'",
     "frame-ancestors 'none'",
