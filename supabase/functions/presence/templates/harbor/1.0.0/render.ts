@@ -22,7 +22,7 @@ picture{display:contents}
 body{font-family:var(--font-body,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif);background:var(--paper);color:var(--ink);line-height:1.65;font-size:1.02rem;-webkit-font-smoothing:antialiased}
 h1,h2,h3{font-family:var(--font-display,inherit);line-height:1.14;letter-spacing:-.015em;font-weight:700;color:var(--accent)}
 h1{font-size:clamp(2.1rem,5vw,3.15rem);font-weight:800}h2{font-size:clamp(1.45rem,3vw,1.9rem);margin-bottom:16px}h3{font-size:1.08rem}
-.block>.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h1::before,.block.wrap>h2::before{content:"";display:block;width:40px;border-top:3px solid var(--accent);margin:0 0 14px}
+.block>.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h1::before,.block.wrap>h2::before{content:"";display:block;width:40px;border-top:3px solid var(--accent);margin:0 var(--mark-r,0) 14px var(--mark-l,0)}
 .skip{position:absolute;left:-9999px}.skip:focus{left:0;background:var(--accent);color:#fff;padding:10px 18px;z-index:99}
 .wrap{max-width:1080px;margin:0 auto;padding:0 24px}
 .nav.centered{flex-direction:column;gap:8px;justify-content:center;text-align:center}

@@ -118,6 +118,21 @@ const lds = (html) => [...String(html).matchAll(/<script type="application\/ld\+
   eq('D1: the ready-made page’s line, its booking section’s heading, and the usual heading with none typed', [blocks.find((b) => b.type === 'title').subtitle, blocks.find((b) => b.type === 'booking').title, usual], [W.under, ...W.heads]);
 }
 
+// ═══ E. the mark a look draws by a heading goes where its words go ═══
+// Four looks draw one, and each must take its sides from the section's alignment (lib/site_blocks.ts --mark-l and
+// --mark-r). tests/e2e/section-designs-329.spec.ts measures Editorial's in a browser.
+{
+  const marked = [];
+  for (const slug of TEMPLATES) {
+    const files = await draw(slug, {}), css = Object.entries(files).filter(([k]) => /^assets\/.*\.css$/.test(k)).map(([, v]) => String(v)).join('');
+    const marks = [...css.matchAll(/([^{}]*\.block[^{}]*h2::(?:before|after)[^{}]*)\{([^}]*)\}/g)].filter((m) => /display:block/.test(m[2]));
+    if (!marks.length) continue;
+    marked.push(slug);
+    ok(`E1 [${slug}]: its mark takes both sides from the section`, marks.every((m) => /margin:\S+ var\(--mark-r,0\) \S+ var\(--mark-l,0\)/.test(m[2])), marks.map((m) => m[2]).join(' | ').slice(0, 160));
+  }
+  eq('E2: the looks that draw one', marked.sort(), ['atelier', 'editorial', 'harbor', 'meadow']);
+}
+
 restoreClock();
 console.log(results.every(Boolean) ? `\nSMALL-SLIPS-867: ALL PASS (${results.length})` : `\n${results.filter((r) => !r).length} FAILED`);
 Deno.exit(results.every(Boolean) ? 0 : 1);

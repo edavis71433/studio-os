@@ -1,14 +1,14 @@
 {
  "openings/beauty-editorial.jpg": {
-  "page": "2fe7035be2fee1cb0ad90fc4c7bf678e0e16e09d214500a38d852380a799fd4f",
+  "page": "c43a2e8238fb1530bcd591e2a34408545fe637ef11684e9494d6367984667e65",
   "picture": "3e501a058cc4bfcc31d69cae43668af93565e49a67aec257d55647ee3d6080fb"
  },
  "openings/beauty-panel.jpg": {
-  "page": "c87b63390ccc5d32de8afcc64ea08fac3483160463901a20ba80f622f8d3c81f",
+  "page": "a8d757c7b48de02fc287755db1d88656b4e140cff322d54804a19472a14f5471",
   "picture": "959c59496def4630fe0e1b1e05d98d483e750dd109a58910ac7d4655d47d04e1"
  },
  "openings/beauty-photo.jpg": {
-  "page": "14fdf05d1cda339dac0d820a9b482b84a1dd3f70ef946f31952e58922000f642",
+  "page": "561dc0bdeba59b7da9aa3f9a2a69c91904e9416cbd3b8dda807ea521fad2fdc4",
   "picture": "93df04900b33d601c067fb56d1c2926f201533ec4d07670f907d40e20ee613f8"
  },
  "openings/food-editorial.jpg": {
@@ -24,15 +24,15 @@
   "picture": "07e39d8ea881e3a18288fc9d8d02e8e985b63255544f4271654194d8dce31c45"
  },
  "openings/home-panel.jpg": {
-  "page": "114812d00830fc96dc20d55def21d453a50f22044f7c7bfb1455c94d551f00b5",
+  "page": "7e52468d17423a94225185636b7f75adb94ed8fb1fa0248f3d6b35685e2e9ab8",
   "picture": "a4be08a6f45e8dfe47a7dc2fa5e4d81ebeed47d20792ba6ba57171164b5c05e4"
  },
  "openings/home-photo.jpg": {
-  "page": "b7fe779d6471f105ece1fffcf280d8e3924efcf8a3fbe674ad839a165b92dba1",
+  "page": "3bc64582994032d0b73d6747ec8eba2173d2c667094783f07916f3fb6cb0ac43",
   "picture": "f09ab92c9b5bedf4c01f0ae7b1397cd14b5af7d34dfbd802f1260ed2e33bcae7"
  },
  "openings/home-type.jpg": {
-  "page": "8b1c0eeb183f9d53e5e4c242edff5ed44e7b5dbd9152551a69a3d73e28935507",
+  "page": "18b4d78e78a887eaac504a64079559f0d938275b0626aa6020f9fce5dab39515",
   "picture": "88c32457b4ed778abe117b418e262af517f07eeb30cc36ee7d22f74f6e26c936"
  },
  "pages/about_us.jpg": {
@@ -140,7 +140,7 @@
   "picture": "4f884865b52f5b4d91359a009c175aa169aae86a46df47f7a8bd9a6a10b78507"
  },
  "sections/appointment.jpg": {
-  "page": "ff542504e4342f3c1981f8d222f9b510775becd4dde04d0f2a3929420ddddc6b",
+  "page": "75d1fb079ebbe246834905f8ef239dcfca54d5ba7fa5394d948609fcee66030f",
   "picture": "683616b814b11b9266ac26fb901d8f183d7ed9067d3fc77d81c893f0c4adcfac"
  },
  "sections/before_after.jpg": {
@@ -212,7 +212,7 @@
   "picture": "3b2c7d33a770a17b2222778653a631516940d7ad038b6aa678e4b38627d70c5f"
  },
  "sections/newsletter.jpg": {
-  "page": "b27ad049449ba3c6a7b7ba18dc9b027f4f82a1f28b930ff4d99f2277e72cb24c",
+  "page": "ab13e2d745e63dfc7b1a08046b6646aa2a28d70d5052aee72c1e6b58972e5706",
   "picture": "669f65a6912ad8509cf2bcf8683792713f0149b92278d466d22b0417cda4289d"
  },
  "sections/partners.jpg": {
@@ -232,7 +232,7 @@
   "picture": "48d18a28647bf42f2ad7456024add230d4bb5b10f6cdbf633ad1b481bb375ea4"
  },
  "sections/reviews.jpg": {
-  "page": "36470af43a13b76bbf3bcc038413d87ba6beea5d84fc51af43eee64d1e9f17fa",
+  "page": "cca7d6924839a11411875a95cfe042550db8ca639c2a336d1b60a089e2a5a085",
   "picture": "1e84e63171a3d2b55ae53ff50c94f5feb872766cc9d54a496206578592ac8613"
  },
  "sections/reviews_wall.jpg": {
@@ -292,47 +292,47 @@
   "picture": "87ac6434c6577ca7f96fdbce1b58ffd9f2665fcebbaf3b7160cf034ddad86fbf"
  },
  "templates/atelier.jpg": {
-  "page": "6d9540fd19f13ed99b0360d8a410ab05cee24a2fe008bb9303f7edae17f59e74",
+  "page": "623c11ac66f429107b11ae45c703ce73579c7510139ee103f2811037eb97f9ac",
   "picture": "52b1f25820df03bcee586bbd2e5f02a7993b8d687c4bfeb27eceab1c49fc45c1"
  },
  "templates/atelier/beauty.jpg": {
-  "page": "6f6c48ab21cf8fbf72807f266c375bc0e5039738025e84ee9c0ece136d6df219",
+  "page": "5e31a7791845ac226c3e087b3c3c32714c37fdadb31815424920494b65de41f9",
   "picture": "52b1f25820df03bcee586bbd2e5f02a7993b8d687c4bfeb27eceab1c49fc45c1"
  },
  "templates/atelier/community.jpg": {
-  "page": "2ed89571527254ae7e3334f009e1ffd1ce926c1a5ede217aacd56088dbf81cf5",
+  "page": "01be1151a6a2c6f98f9c4a55d79e84e50d8eee230abcfe56452ca00b32ffffa6",
   "picture": "86d05c8bb574cf17b2d0f6c3e688b0a866b9495384585696b7cc0c20e3cc6c2f"
  },
  "templates/atelier/creative.jpg": {
-  "page": "dde1a00ad5ee617bc6ed30d7dea83057f8f40065c0702469f3d15b2a4ee2ffe0",
+  "page": "e5bec02613e33343a7295b24e7867f73a6e2c03d5e27968f3d081a6243fc6a9c",
   "picture": "3d288470685d0ce16f88594912d8013a11930e7eec5ebfd925b164fa876143e7"
  },
  "templates/atelier/fitness.jpg": {
-  "page": "648d195280c2b5cea9f9ec51780230e012fdbf12ad576855427e29a0329a99a8",
+  "page": "beca2924fd396aa539f76fb14e9369df78945b308b95132577459240dd5d893b",
   "picture": "76654efac9d5a7aa10206464600ae122f715ead936035a81fdcb44b4aeb77e39"
  },
  "templates/atelier/food.jpg": {
-  "page": "d7033c2befe6f46e41f25bfaae5cebf23638195e59e8bd3b1eb5100abfd9251f",
+  "page": "b5d9baae1e08bd508f659d4a50bab1d37e937451589242fc2eaac28512174220",
   "picture": "bc636c0c43d414ba5ea450029963403584c8231c234e639b3316bd8d9f2d8cff"
  },
  "templates/atelier/health.jpg": {
-  "page": "caa98ae39f9088d483ce0dc1acb03a770ca2587a22555f79e96ff147795fdecb",
+  "page": "cf87885f03dd782ec870910f1acd9b4b6413e9358c884d091dab6e176935c68d",
   "picture": "270bcb2f9e6cfd31cdf0b8aafa6bd6418d141e305ae9957278a4878b7eaaeb81"
  },
  "templates/atelier/home.jpg": {
-  "page": "69b02d2a313593be63cacb89219eacfed4cae44dbb8730a62ff5e9d590d12fc4",
+  "page": "9d5b349f579b7824abc7ba1c3cf49468f1ee073b946cd2674554d5ee1a2bdc11",
   "picture": "dbd569f06e30b0183e6d053012fc0b94140d4378635520e08eed9d0d3dbcecf1"
  },
  "templates/atelier/other.jpg": {
-  "page": "c9568e26d2918dfe2360c3327f1cc42aaf6807700878c63a330f2aa5f93be0e7",
+  "page": "a315b352bd76dacd6486a78abed35f67e09b3e3a378d38e0572a936746c60c88",
   "picture": "bea785a512948e667abf1fe171cae40e9760f98cb413014bcb03e184f785677d"
  },
  "templates/atelier/professional.jpg": {
-  "page": "e1c0775dd34da36abbf545a871f9b8bdd3fd244a2c1b0d8c75a1ee8c218576a7",
+  "page": "774eeb7418abe4ecc22ae36db30b08ced6d8cded11310cc5dcf2b3465648dd0b",
   "picture": "d2f1ea7eada0fc9da84ad8eb6046c18cef9f3041b97b38901653358001d5d367"
  },
  "templates/atelier/retail.jpg": {
-  "page": "dfbd5a67291fca2e9d0b93a87e78133f90725008ed6ca4259040783dd068d299",
+  "page": "b345d635e50a6153b173011c225907d4305e4d48121e34e2e2eb4dcec3f58ac5",
   "picture": "63b84a9e6aa86da8a4b37f580ad5122cd4b7cd14f0b89074a799da996216d54b"
  },
  "templates/aurora.jpg": {
@@ -424,135 +424,135 @@
   "picture": "ff8ec65a8b63d3efb986fed1bdd44892ff3d150050399fafe6595127b457bd19"
  },
  "templates/editorial.jpg": {
-  "page": "8258b46c68e336b1951ddabb6c17d951bb49cdd17b77dacc81e76dcbc4308e44",
+  "page": "8dbeba5cd6d9612ba7660af8284ade2a7e83e2b8b51e97e80c0a21c96895fb94",
   "picture": "9acf22f7f4246986d332a7e4043114df4be58162d66f84a6e28ba61287d7587e"
  },
  "templates/editorial/beauty.jpg": {
-  "page": "80922d2acd1ba3e7ddd42f0cca20752fc8778974435c92955b3054a71cf91ae4",
+  "page": "b48bb4cfcb03dc896a1fb557baa2788fdbe737aab525e1f104d3a954ceceb75e",
   "picture": "9341ee1d9dc2cb236dcab83bb04267df01f4b32d72e21cbf9d8548f09f16c719"
  },
  "templates/editorial/community.jpg": {
-  "page": "496dad2c1dbc2648a7d89d757b3e4f4f1c54e43841311e764d6236120d6eca73",
+  "page": "b7968c583dff46bc869fb5a1a55580526e91f8b991f89ef1989510f80a0c4ef3",
   "picture": "cde196490d1ff79d30d3181fa1ec5baabf9f5908df191eb86b099205c75a5e83"
  },
  "templates/editorial/creative.jpg": {
-  "page": "4cc0b2ff7ddfa60c0c581036f71dfc716984c97a3a1ef773d752fc5ae5fe9553",
+  "page": "ceeddbb31ba15217084662f1378d8c3345b82dac38fafb023be26b320a31b3a8",
   "picture": "75928ba858e20e2aa44288b04b535a811179943c179641442bc52e3a231b4cb9"
  },
  "templates/editorial/fitness.jpg": {
-  "page": "3d762b7f17c3333a00f956d62887e20bbb9085d365ca1abb2e6cc9a59df0780a",
+  "page": "70a49ec3b73c5f0b24452594ac7ba3b852aa13365a40d23255377aaf1ebebe93",
   "picture": "2e751ad43e2c4b26d729b35d82982567d0cfeeca1cc3a7d93a52a6bb432e213e"
  },
  "templates/editorial/food.jpg": {
-  "page": "df008de704bf9d77093b04de5c08e85a5a64ff72995ac7915563d2467a202330",
+  "page": "21e301f83124cd24a4c14e9c73aaf2d2c61aa1c5324da07da91b065b6f4dc978",
   "picture": "8f4ad24581df6fa11f90192332ac6bd68fcb0bafab9a40c1f625cedf0fe971cc"
  },
  "templates/editorial/health.jpg": {
-  "page": "bea23852d5739670b96ad8bee408baea1adee8216a51c98309365834adeab3bf",
+  "page": "99add725bb35e2e9f8378b4f76861d671a8a7aeecbb83896e1f63e7ca43747d9",
   "picture": "3fd3a4ee41da4d502ae8a278b35e0a5fd92535cf101a1206872fb509b7b8bdde"
  },
  "templates/editorial/home.jpg": {
-  "page": "5253731abf49569053fd3a3e13a7be032d53d4f9aa66046506ec7f99980bf955",
+  "page": "60cdacc2c83a61f3de0436a7c0233222f37122de015aaadb9c8ea9832385e8c5",
   "picture": "3669bd045867a80ce876be397a223ebd91c939832ac657411c0b8f71565ba5e7"
  },
  "templates/editorial/other.jpg": {
-  "page": "5a461b16d478a637ce039f9ee02b6ff8e0df897b17b274b27512a8e30c818211",
+  "page": "fb98fa116193e84301cbb2a5809f4ae45beb9923af24ca0802ff728ac3f5fe84",
   "picture": "c7bc0351a9ad6c17f44fbd9d0438934ec416f60cb9a5d6b4d7493f9ef0e1d95b"
  },
  "templates/editorial/professional.jpg": {
-  "page": "aa8682f93974dc3c7de5bc5a3e6a779fe6e02a0af1ae2cebaaa1f74abb6f947a",
+  "page": "dc31efe4bb98a48465124868f9ad7e266d2844176da43de7efb4090d8d29d10e",
   "picture": "7c52c39b9b5a526ac1736d834d04583148362f8836672a1dd0c0282bcadf0912"
  },
  "templates/editorial/retail.jpg": {
-  "page": "bc7981f62a71af3adce245982487963dfed928f36c42367f1d7e5d4b78047a42",
+  "page": "d944f47b873c4a78be700146c60f383ce47893a17ab0a9e40251afe7cf779544",
   "picture": "962fcac2b58361f75d4260f1ac883827f240a56db0bb04227e44344728a662fe"
  },
  "templates/harbor.jpg": {
-  "page": "ed75c583a7d4946be815a7752527ae78ae87bffe631004d8fb12bd0c3696379e",
+  "page": "57a210a3bb7260152cab2965144be29e4d9cd1859b0c66f09adcb7405eea1c27",
   "picture": "4bcf7200d1c6883d8c03fa74f3e41d0b59e4aa920be94ec0d2b27be88bb96171"
  },
  "templates/harbor/beauty.jpg": {
-  "page": "0b79b746e63b28687368bb429abe7bd1591aebb5c1b277fae905a3496f8d3627",
+  "page": "89669842efeb07151aed6fed05ecde110cc228534c33cb190f0d6b37d75a125c",
   "picture": "50da8ce1000d6308a6ec4fa4691d4ec9d28d5d0d137886e7c1859e8024ad9077"
  },
  "templates/harbor/community.jpg": {
-  "page": "83c26e0e687c227862c6bbca7b4a78b3c965cca98c313afae786e338261a6369",
+  "page": "1d92d5ee975a9e55390b4bb77f3eb8ec9559c3845f3988a4fbd30cbd40596fe4",
   "picture": "c28a5546bc630ad57dea4a7d71eabc7538f3401c7eb61a01817a155767ba6638"
  },
  "templates/harbor/creative.jpg": {
-  "page": "0d1f39a5e47ddc0a5691ad5ad7c4fbef151ba6e8170045bd82ffcc860379878f",
+  "page": "a2d39afcd03d33f8c2ee7586ba097d6bf38a28cd7f3a8f3e4896f9c374b0574f",
   "picture": "5b3a29279b107dc4105c5d838da03ef8dc7a19e8c298fc60864a7d33f2d56def"
  },
  "templates/harbor/fitness.jpg": {
-  "page": "2b16f4f3dcb3c57d77739bf7a6c3c3e6faebb56df4dbeb4067f7699b4efacbe4",
+  "page": "b1fd61053634d1cc0c1e9add47e1706362f98e565ddb4d8dafb0629bee46dc6e",
   "picture": "15a80b04dfdeac921b2ad3bfa3009cf2729e822ed8cd9407a72457820af8f5bb"
  },
  "templates/harbor/food.jpg": {
-  "page": "75d1dd28b95a3c7f50549f2a5861c2c48a6b6bfa0615062419d13e01404b9314",
+  "page": "a2fa118acc8277e7a5cfe7e2b755bc7d0fb690c166c523dad42fdf82fdca6bba",
   "picture": "83e4c4a87d3da77bf765f0444cf6c0c1f8e4a33b4ebe548c57d095a62fa0784c"
  },
  "templates/harbor/health.jpg": {
-  "page": "280dba78d34c03ed653eeb2e24350f499cd2ba167c3722a9703f874336a45a6f",
+  "page": "9704c6b4777fcdf5c72f7f95bae20ae2c44070faa62f5c124f22e7d7336c38a3",
   "picture": "e7bbb9ae02b1ff0a66f8320d1d4c122781feda3c0916874bde3a6885d4272027"
  },
  "templates/harbor/home.jpg": {
-  "page": "b7d1db0c9fd1ff409ff775f6e80f413ec648e01fd17d7b68178dab13c1a66569",
+  "page": "8a6c41a7f37843c28432ed86602c807dd919ab962bd7f5d18d3c61826601e6ec",
   "picture": "4bcf7200d1c6883d8c03fa74f3e41d0b59e4aa920be94ec0d2b27be88bb96171"
  },
  "templates/harbor/other.jpg": {
-  "page": "3d5579b39b12c95ec1aa863c00106f5891ec2774ec946aa5943f70bf06d6ad16",
+  "page": "ad94b041dbc17c7620cc539a378d0abe877fc7d0a293e41b0bd7b5f454792923",
   "picture": "6524c60e17291bcc7d55c0e037bc646cbac96e2a6ddc01ac28fda0a36d737150"
  },
  "templates/harbor/professional.jpg": {
-  "page": "e805c0e05f0d1828f741ff7df3afdfb025a0628fea959bb1c434a8bd252d0611",
+  "page": "35974a94d56249cb0b18cbd2ee07dad8e2b2b21f2ce4fff791944557f72101f4",
   "picture": "15a761af6ded91462dbed4e6f76375ecc008bfb320690d20945a262389957f99"
  },
  "templates/harbor/retail.jpg": {
-  "page": "73cfb7ce8c6684dad7352092c3c132f37e984f2d237cc62d434ecb8cc726051e",
+  "page": "d43aaf4d70251eeddb962135db735c3f1196f86a9fabcaaa7218c791269b823c",
   "picture": "23ee3f3c7b459e6e9ccf160804e5d39dba33806d10f7107e45f1f9794012268e"
  },
  "templates/meadow.jpg": {
-  "page": "83b31580ac2c23f317bb74159a9656d50702edecadd16173efa4b614a5245fc3",
+  "page": "25beca236d0cdca247c50844d864eac5fb697a5d6d444de9ac9199a2566db8bd",
   "picture": "f35326d02734d5613d65a3eb3dc5fd4ebd8a38b8f7ff5ca6475e93c169c1c8bd"
  },
  "templates/meadow/beauty.jpg": {
-  "page": "18ba8dc12e4bf737c59db77234ce2c34eabc774946d3dc7bdabee203fb95d7d3",
+  "page": "f85e0e9a71e9592a641f500d1a0eeee7d932cb8d19f41d1690a1168ff5213a51",
   "picture": "66297b872f3225b94ff6e96fb609bf64f2309fc78e795b063427ca937dd38e3b"
  },
  "templates/meadow/community.jpg": {
-  "page": "61a444605c52c2b5828fdfc56caeed887847441e3c22d897703105e7c62af5f0",
+  "page": "e74db68cf1966cf64cd98441d0eefe9c137b53e9829b7b6e90dc47264442e536",
   "picture": "3c21e8754fa2e6cbfbf72dbfb8b4778e7e5613f81ddd2d294180cc6ba1aad954"
  },
  "templates/meadow/creative.jpg": {
-  "page": "6bde78df341f0df1bf6e46d76646cf09ed38025bc57b46c2bde19ed04392ecf0",
+  "page": "3bd9d8f76c50bf9b398b6377f5fcc9747f4d9d57e46d3431feff7c74f9129f12",
   "picture": "e4426e15ba793ce9e59ff6aa8532b8620bba49c52a6b86107bbb46ab9a376254"
  },
  "templates/meadow/fitness.jpg": {
-  "page": "de62b70c0f3443b580ee99a1705f19bc2e82805e18bf8b17907922b366f3923a",
+  "page": "3a4ce4584e4ba1cb3599e334ed1ffa2431a0b1d6e12bbf9b219a8dbb9eb0155b",
   "picture": "b79572b21d99b904ca563197f845cc0ddf3f73b0691ec55e45bcd3b5ecd5fe5e"
  },
  "templates/meadow/food.jpg": {
-  "page": "d97bdd0c6cd02850829095e968b9270f8e90e3e51f7650aa3691e0bf02a95cec",
+  "page": "4902e6375ae839546bb477872c84c3ccf32453c4799a2fb8127238b8f65932c9",
   "picture": "01321845b80c83de3d40dd5fc99fbade8ba6197ece4e977241a31c4585a70a96"
  },
  "templates/meadow/health.jpg": {
-  "page": "bd2d70dda84574d0642de4225459c07ffa3d55abc63e37618cbd0823d1035c2a",
+  "page": "ee00ecabc1fc519314bc0adced833d34032067dfaaae2d81b01ae959133fc39d",
   "picture": "2d24834708945252dacdb0d01a9c3b7cee0d45a802685aeca25dec27c24601a8"
  },
  "templates/meadow/home.jpg": {
-  "page": "bbb6757d8773ec8bafec667acf9539f2bb9b8cf2d9400cc17238891755132e3c",
+  "page": "401ee3354906a5b6cdf997afb51ef1862f4f51954004ebe3de3a07326606fdb7",
   "picture": "c5424c9c5eafc0ee687b4de25f5d3b29fca235e266173ac498b55168d254d459"
  },
  "templates/meadow/other.jpg": {
-  "page": "ddd6e8d4d38e87fbf8fb329d52de409dcdd349004f50eeff10d8c4eaa72f60c7",
+  "page": "ad14ea35ffe87f734446f46c9d15f15176bc24998aa6dd00ef82242c9edfb7e0",
   "picture": "b6645014e01a89584c94e90f1359494e615990b69cd9d77a97a4adb5fd589f6f"
  },
  "templates/meadow/professional.jpg": {
-  "page": "9de7a557a0f5807335a6f47a213707aeb9accfdb54836f8a9ad2cc1bfcc31028",
+  "page": "073a0abf37292e404569290dceb0e9f8ada467071030fe5664fe2d54c46c5be5",
   "picture": "0d13fc1122a2a26a130a8131b1ec13f83e5f62a9a3103820a9b5a8a807893cad"
  },
  "templates/meadow/retail.jpg": {
-  "page": "17ade797b65501a345d2b0ab2630831e4eb8586fb4f2dd16924e0e64ccf95f7b",
+  "page": "db68f94dcf044a3bc8070deb31da11931f4a84491d37b49438ae6f061fd5f80d",
   "picture": "f35326d02734d5613d65a3eb3dc5fd4ebd8a38b8f7ff5ca6475e93c169c1c8bd"
  },
  "templates/restaurant-classic.jpg": {

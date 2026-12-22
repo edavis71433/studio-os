@@ -153,6 +153,20 @@ for (const slug of TEMPLATES) {
   });
 }
 
+// Builder item 867: Atelier, Editorial, Harbor and Meadow draw a short line or three dots by each heading. It stayed at the
+// left edge when the words were centred or on the right, on three sections with nothing picked (reviews, Book a time, the newsletter).
+test.describe('the mark a look draws by a heading [editorial]', { tag: '@layout' }, () => {
+  test('it sits with its words: centred, on the right, on the left', async ({ page }) => {
+    await openPage(page, 'editorial');
+    const spare = (name: string) => page.getByRole('heading', { name, exact: true }).evaluate((h) => {
+      const m = getComputedStyle(h, '::before'), left = parseFloat(m.marginLeft), right = h.getBoundingClientRect().width - parseFloat(m.width) - left;
+      return { drawn: m.display === 'block' && parseFloat(m.width) > 0, side: Math.abs(left - right) < 2 ? 'middle' : left < 1 ? 'left' : right < 1 ? 'right' : `${Math.round(left)} from the left` };
+    });
+    for (const [name, side] of [['Centred by the section', 'middle'], ['Centred by its setting', 'middle'], ['A short list', 'middle'], ['Set to the right', 'right'], ['Turned back to the left', 'left'], ['As the look has it', 'left']])
+      expect(await spare(name), name).toEqual({ drawn: true, side });
+  });
+});
+
 // ── part two: the editor ──
 const BLOCKS = [
   { type: 'features', title: 'Why clients stay', items: [{ title: 'A fixed fee', text: 'Agreed first.' }, { title: 'A partner on every case', text: 'From the first call.' }, { title: 'Answers within a day', text: 'Always.' }] },
