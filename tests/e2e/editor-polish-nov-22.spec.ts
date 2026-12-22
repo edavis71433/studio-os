@@ -25,7 +25,7 @@ test.describe('284: the Notes button', () => {
     await expect(card).toBeVisible();
     await expect(card.locator('#cmPanelTitle')).toHaveText('Notes');
     await expect(card).toContainText('No notes yet. Click a section to leave one.');
-    await expect(card.locator('.cm-row-n')).toHaveText(['Whole page — Home', 'Title / heading', 'Text box', 'Call-to-action banner', 'Features / highlights']);
+    await expect(card.locator('.cm-row-n')).toHaveText(['Whole page — Home', 'Your heading', 'Our story', 'Call-to-action banner', 'Features / highlights']);   // builder item 854: by its heading, or its kind when it has none
     await expect(page.locator('#trayPanel')).toBeHidden();            // the other card closed
     await expect(page.locator('#btnComments')).toHaveAttribute('aria-pressed', 'true');
     // a section on the page opens its notes; the thread's Close comes back to the list
@@ -45,8 +45,8 @@ test.describe('284: the Notes button', () => {
     await mountCanvas(page);
     await page.locator('#btnComments').click();
     const card = page.locator('#commentsPanel');
-    await card.locator('.cm-row-n', { hasText: 'Text box' }).click();
-    await expect(card.locator('#cmPanelTitle')).toHaveText('Text box');
+    await card.locator('.cm-row-n', { hasText: 'Our story' }).click();
+    await expect(card.locator('#cmPanelTitle')).toHaveText('Our story');
     await page.locator('#btnComments').click();
     await expect(card).toBeHidden();
     await expect(page.locator('#btnComments')).toHaveAttribute('aria-pressed', 'false');

@@ -192,7 +192,7 @@ eq('oldest: none → null (never a fake 0)', oldestAgeDays([], NOW), null);
   const idx = await Deno.readTextFile(new URL('../../supabase/functions/presence/index.ts', import.meta.url));
   const route = await Deno.readTextFile(new URL('../../supabase/functions/presence/routes/analytics.ts', import.meta.url));
   ok('index.ts registers GET /analytics/dashboard', /route === '\/analytics\/dashboard' && method === 'GET'.*handleAnalyticsDashboard/.test(idx));
-  ok('index.ts imports handleAnalyticsDashboard from routes/analytics.ts', /handleAnalyticsDashboard[^]*from '\.\/routes\/analytics\.ts'/.test(idx));
+  ok('index.ts takes handleAnalyticsDashboard from routes/analytics.ts, when it is asked for (builder item 761)', /handleAnalyticsDashboard[^\n]*lazyRoutes\(\(\) => import\('\.\/routes\/analytics\.ts'\)\)/.test(idx));
   ok('index.ts still serves the portfolio', idx.includes(`route === '/analytics/portfolio'`) && route.includes('export async function handleAnalyticsPortfolio'));
   ok('H10: the old home (GET /analytics, no caller) is gone, route and handler', !idx.includes(`route === '/analytics' &&`) && !/handleAnalyticsHome/.test(idx) && !route.includes('function handleAnalyticsHome'));
   ok('routes/analytics.ts exports handleAnalyticsDashboard', route.includes('export async function handleAnalyticsDashboard'));

@@ -10,7 +10,8 @@
 // before. `If-Match: *` is the HTTP "any current version" wildcard → proceed.
 
 import { json } from '../../_shared/http.ts';
-import { readDraft, draftTablesMoved, hashWithoutPosts } from './draft_hash.ts';
+import { lazyRoutes } from './lazy.ts';
+const { readDraft, hashWithoutPosts } = lazyRoutes(() => import('./draft_hash.ts'));   // builder item 761: this file is asked about every answer, the draft's hash about a few
 import type { DraftRead } from './draft_hash.ts';
 import { svc, writeMark, writtenSince } from './db.ts';
 import type { WriteMark } from './db.ts';
@@ -169,6 +170,7 @@ export async function draftAsFound(req: Request): Promise<DraftRead | null> {
   if (!b) return null;
   try {
     const found = await b.read;
+    const { draftTablesMoved } = await import('./draft_hash.ts');
     return found && draftTablesMoved(writtenSince(b.mark))?.size === 0 ? found : null;
   } catch { return null; }
 }

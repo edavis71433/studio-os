@@ -2553,12 +2553,14 @@ async function openNewSite(preset,forCustomer){
   const want=typeof preset==='string'?preset:'';   // the Templates tab's "New site with this" (#new=<design>)
   NEW_MADE=null;$('new-biz').value='';
   NEW_FOR=forCustomer&&forCustomer.client_id?forCustomer:null;
-  const fb=$('new-for'),who=NEW_FOR?[NEW_FOR.person,NEW_FOR.business].filter(Boolean).join(' · '):'';
+  // builder item 854: a customer with no business name has their own in both places, and it was said twice
+  const alike=!!NEW_FOR&&String(NEW_FOR.person||'').trim().toLowerCase()===String(NEW_FOR.business||'').trim().toLowerCase(),person=NEW_FOR&&!alike?NEW_FOR.person:'';
+  const fb=$('new-for'),who=NEW_FOR?[person,NEW_FOR.business].filter(Boolean).join(' · '):'';
   fb.hidden=!NEW_FOR;$('new-for-who').textContent=who;$('new-for-av').textContent=NEW_FOR?String(NEW_FOR.person||NEW_FOR.business||'?').split(/\s+/).map(w=>w.charAt(0)).join('').slice(0,2).toUpperCase():'';
   // builder item 522: Move this website here builds the new site for a customer whose website lives on its own host
   const moving=!!(NEW_FOR&&NEW_FOR.move);
   $('newHead').textContent=moving?'Move '+(NEW_FOR.business||NEW_FOR.person||'their')+(NEW_FOR.business||NEW_FOR.person?'’s':'')+' website here':NEW_FOR?'New website for '+(NEW_FOR.business||NEW_FOR.person||'your customer'):'New site';
-  $('newHead').nextElementSibling.textContent=moving?'Build the new site in private. '+(NEW_FOR.from?String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,''):'Their old site')+' stays up, untouched, until you switch the domain. Nobody is emailed.':NEW_FOR?'For your customer'+(NEW_FOR.person?' '+NEW_FOR.person:'')+'. Nothing is published, and nobody is emailed.':'Build it in private. Nobody is emailed until you invite the owner.';
+  $('newHead').nextElementSibling.textContent=moving?'Build the new site in private. '+(NEW_FOR.from?String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,''):'Their old site')+' stays up, untouched, until you switch the domain. Nobody is emailed.':NEW_FOR?'For your customer'+(person?' '+person:'')+'. Nothing is published, and nobody is emailed.':'Build it in private. Nobody is emailed until you invite the owner.';
   if(NEW_FOR&&NEW_FOR.business)$('new-biz').value=NEW_FOR.business;
   NEWS={kind:'',industry:'',look:'',chosen:false,byHand:false,kit:'',tpl:false,opening:'',photos:[]};
   NEW_ASK=null;DRAFT_TYPED=false;$('new-draft').checked=false;$('new-town').value='';$('new-tones').innerHTML='';

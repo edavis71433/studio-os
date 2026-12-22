@@ -117,9 +117,9 @@ const pieces = ['ddsPartIn', 'ddsPart', 'ddsWith', 'ddsStub', ...STANDINS].map((
 const srcDecl = nodeText(topConst(C, 'DDS_PART_SRC'));
 const names = [...STANDINS];
 const make = new Function('window', 'document', 'toast', 'debounceFlush', [
-  srcDecl, 'const DDS_PART_AT = {};', `const DDS_STANDINS = new Set([${names.join(', ')}]);`, ...pieces,
+  srcDecl, 'const DDS_PART_AT = {};', 'let CARDS_FOLLOWING = Promise.resolve();', `const DDS_STANDINS = new Set([${names.join(', ')}]);`, ...pieces,
   `for (const n of ${JSON.stringify(names)}) window[n] = eval(n);`,
-  'return { ddsPart, ddsWith, standins: new Map([...DDS_STANDINS].map((f) => [f.name, f])) };',
+  'return { ddsPart, ddsWith, standins: new Map([...DDS_STANDINS].map((f) => [f.name, f])), cardsOut: (p) => { CARDS_FOLLOWING = p; } };',
 ].join('\n'));
 function pretendPage() {
   const added = [], toasts = [], flushed = [];
@@ -175,6 +175,9 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const saved = await pg.window.dcSavePendingEdits();
   ok('before the part is in, saving what waits flushes the Business tab’s typing and answers “saved”', saved === true && pg.flushed.join() === 'identity:,location:' && pg.added.length === 0, `${saved} ${pg.flushed}`);
   pg.window.__ddsParts = { edit: true };
+  // builder item 859: a service changed in Bookings takes its card with it, and Publish waits for that too
+  let landed = false; pg.cardsOut(new Promise((r) => setTimeout(() => { landed = true; r(); }, 5)));
+  ok('…and waits for a card still following its service', (await pg.window.dcSavePendingEdits()) === true && landed);
   pg.window.dcSavePendingEdits = (k) => `own ${k}`;
   ok('…once it’s in, the part’s own runs', (await pg.standins.get('dcSavePendingEdits')('keep')) === 'own keep');
 }

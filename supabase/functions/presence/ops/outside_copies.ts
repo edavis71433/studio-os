@@ -16,14 +16,14 @@
 // database's counts), starts a copy or a run, or touches a customer's data.
 import { fetchT } from '../../_shared/fetch_t.ts';
 import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
-import { tellPlatform } from './hosting_watch.ts';
+import { lazyRoutes } from '../lib/lazy.ts';
+import { COPY_PAGE } from '../lib/github_pages.ts';
 import { runOutsideReads } from './outside_reads.ts';
+const { tellPlatform } = lazyRoutes(() => import('./hosting_watch.ts'));   // builder item 761: loaded when there is something to tell
 
 const RUNS = 'https://api.github.com/repos/edavis71433/studio-os/actions/workflows/';
 export const COPY_RUNS_URL = `${RUNS}database-copy.yml/runs?per_page=5`;
 export const NIGHTLY_RUNS_URL = `${RUNS}e2e.yml/runs?event=schedule&per_page=5`;
-export const COPY_PAGE = 'https://github.com/edavis71433/studio-os/actions/workflows/database-copy.yml';
-export const NIGHTLY_PAGE = 'https://github.com/edavis71433/studio-os/actions/workflows/e2e.yml?query=event%3Aschedule';
 const HOUR = 3_600_000;
 /** A copy older than this is late. One is made daily, but GitHub starts it when it can: among the first 22, all good,
  *  the longest gap was 35.4 hours. A limit of 36 would soon go off with nothing wrong. */
