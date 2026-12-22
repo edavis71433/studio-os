@@ -30,9 +30,9 @@ const mine = {
   presence_appointments: [{ id: id(42), site_id: SITE, customer_email: EMAIL, customer_name: 'Pat Lee', customer_phone: '', status: 'confirmed', starts_at: at, ends_at: at, created_at: at }],
   presence_customer_time: [time(43, DINER, 'Pat menus call')],
   survey_responses: [answer(1, DINER, 'Pat liked the menus')],
-  presence_prospects: [prospect(44, { business_name: 'Old Diner', phone: '(818) 555-0101', notes: `Wrote to ${EMAIL}` })],
+  presence_prospects: [prospect(44, { business_name: 'Pat Lee Catering', phone: '(818) 555-0101', notes: `Wrote to ${EMAIL}` })],
   presence_pitch_packs: [{ id: id(45), site_id: SITE, prospect_id: id(44), token: 'secret-token-aaaaaaaaaaaaaaaaaaaa', status: 'ready', views: 1, pieces: {}, built_at: at, created_at: at }],
-  presence_deal_tasks: [{ id: id(46), site_id: SITE, prospect_id: id(44), contact_id: null, title: 'Call Old Diner back', due_date: '2026-12-23', status: 'open', deleted_at: null, created_at: at }],
+  presence_deal_tasks: [{ id: id(46), site_id: SITE, prospect_id: id(44), contact_id: null, title: 'Call Pat Lee Catering back', due_date: '2026-12-23', status: 'open', deleted_at: null, created_at: at }],
 };
 const theirs = {
   presence_contacts: [contact(SAM, 'Sam Roe', NOT, CAFE, '(213) 555-0177')],
@@ -75,10 +75,10 @@ const others = (t) => theirs[t].map((r) => r.id).join();
 db.reset(world());
 const f = await find({ contact: PAT });
 const goes = (f.d?.goes || []).join('\n');
-for (const [what, re] of [['their record', /their record here/], ['the message', /1 message/], ['the booking', /1 booking/], ['the note on time', /1 note on time logged/], ['the survey answer', /1 answer to your project survey/], ['the prospect with its pack and call-back', /Old Diner, on your Prospects list, with your notes on it, its pitch pack and its call-backs/]]) ok(`the look names ${what}`, re.test(goes), goes);
+for (const [what, re] of [['their record', /their record here/], ['the message', /1 message/], ['the booking', /1 booking/], ['the note on time', /1 note on time logged/], ['the survey answer', /1 answer to your project survey/], ['the prospect with its pack and call-back', /Pat Lee Catering, on your Prospects list, with your notes on it, its pitch pack and its call-backs/]]) ok(`the look names ${what}`, re.test(goes), goes);
 ok('…offers the note and the business that may be theirs, each in its own list', f.d?.maybe?.time?.length === 1 && f.d.maybe.prospects?.length === 1 && f.d.maybe.prospects[0].name === 'Shared Phone Bar', JSON.stringify(f.d?.maybe));
 const c = await copy({ contact: PAT });
-for (const w of ['Pat asked about menus', 'Pat menus call', 'Pat liked the menus', 'Call Old Diner back', 'prospects.csv', 'survey-answers.csv', 'bookings.csv']) ok(`the copy holds “${w}”`, c.text.includes(w));
+for (const w of ['Pat asked about menus', 'Pat menus call', 'Pat liked the menus', 'Call Pat Lee Catering back', 'prospects.csv', 'survey-answers.csv', 'bookings.csv']) ok(`the copy holds “${w}”`, c.text.includes(w));
 ok('…nothing of anybody else’s, no pack’s key, and it says one of each was left out', !/Sam |sam@pine|Pine Cafe back|secret-token|Shared Phone Bar|Mrs\. Lee/.test(c.text) && c.notes === '1' && c.shops === '1', JSON.stringify([c.notes, c.shops]));
 const e = await erase({ contact: PAT, confirm: EMAIL });
 for (const t of KINDS) ok(`erased: ${t} keeps everybody else’s and only that`, e.status === 200 && has(t).map((r) => r.id).join() === others(t), JSON.stringify([e.body, left()]));
@@ -99,9 +99,11 @@ for (const t of ['presence_form_submissions', 'presence_appointments', 'presence
   const w = world([t], false);
   if (t === 'presence_customer_time') w[t][0].note = `Wrote to ${EMAIL}`;
   db.reset(w);
-  const only = await find({ email: EMAIL }), zip = await copy({ email: EMAIL });
-  ok(`only ${t}: found, and there is a copy`, only.d?.nothing === false && only.d.goes.length > 1 && zip.status === 200, JSON.stringify([only.body, zip.status]));
-  const gone = await erase({ email: EMAIL, confirm: EMAIL });
+  // an address alone never makes a business on the Prospects list theirs: it is named, and there once it is ticked
+  const tick = t === 'presence_prospects' ? { also: [`p:${id(44)}`] } : {};
+  const only = await find({ email: EMAIL }), zip = await copy({ email: EMAIL, ...tick });
+  ok(`only ${t}: found, and there is a copy`, only.d?.nothing === false && (tick.also ? only.d.goes.length === 0 && only.d.maybe.prospects.length === 1 : only.d.goes.length > 1) && zip.status === 200, JSON.stringify([only.body, zip.status]));
+  const gone = await erase({ email: EMAIL, confirm: EMAIL, ...tick });
   ok(`…and it can be erased`, gone.status === 200 && has(t).length === 0, JSON.stringify(gone.body));
 }
 
