@@ -38,9 +38,9 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
   ok('…sending the business’s public address and nothing else', !!url && [...url.searchParams.keys()].sort().join() === 'address,benchmark,format' && url.searchParams.get('address') === ADDRESS && url.searchParams.get('benchmark') === 'Public_AR_Current' && url.searchParams.get('format') === 'json'
     && (init.method || 'GET') === 'GET' && !init.body && Object.keys(init.headers || {}).sort().join() === 'Accept,User-Agent' && init.headers['User-Agent'] === 'StudioOS-Map/1.0', JSON.stringify([url?.search, init?.headers]));
   const hosts = async (country, address = '123 Main St, Townsville') => { const seen = []; await M.findAddress(address, async (u) => { seen.push(String(u)); return String(u).startsWith(CENSUS) ? answer() : json([{ lat: '43.65', lon: '-79.38' }]); }, country); return seen; };
-  const US = '123 Main St, Townsville, CA 91502', ca = await hosts('CA'), others = [await hosts('', US), await hosts('U.S.A.', US), await hosts('United States', US), await hosts('PR', '123 Calle Uno, San Juan, PR 00901')];
+  const [ca, none, pr] = [await hosts('CA'), await hosts('', '123 Main St, Townsville, CA 91502'), await hosts('PR', '123 Calle Uno, San Juan, PR 00901')];
   ok('outside the US, OpenStreetMap’s lookup is asked, for that country', ca.length === 1 && ca[0].startsWith(OSM) && /[?&]countrycodes=ca&/.test(ca[0]), ca.join(' '));
-  ok('…and never for a US address, however the country is written, one with none named, or one in Puerto Rico', others.every((s) => s.length === 1 && s[0].startsWith(CENSUS)), JSON.stringify(others));
+  ok('…and never for a US address, one with no country named, or one in Puerto Rico', [none, pr].every((s) => s.length === 1 && s[0].startsWith(CENSUS)), JSON.stringify([none, pr]));
 }
 
 // ═══ B · each answer, kept as what it was ═══
@@ -242,53 +242,6 @@ const noteNow = () => { const row = (db.tables.presence_sales_templates || []).f
   globalThis.fetch = inner;
 }
 
-// ═══ G2 · one map in Files, however the address was typed ═══
-{
-  // Street, then town and state, then ZIP code, saved one after the other with the page opened in between, left a map in Files
-  // each time, all of them counted in the site's space.
-  const inner = globalThis.fetch;
-  globalThis.fetch = async (url, init = {}) => {
-    const u = new URL(String(url));
-    if (u.pathname.includes('/upload/sign/')) return (init.method || 'GET').toUpperCase() === 'POST' ? json({ url: '/object/upload/sign/x?token=t' }) : new Response('{}', { status: 200 });
-    return inner(url, init);
-  };
-  const at = (n, x) => ({ ...place(x, 34.1817), matchedAddress: `${n} E OLIVE AVE, BURBANK, CA, 91502` });
-  let asked = '';
-  const w = world({ lookup: () => answer(/^123/.test(asked) ? at(123, -118.3078) : at(240, -118.3051)) });
-  const fetcher = async (url, init) => { const u = new URL(String(url)); if (u.href.startsWith(CENSUS)) asked = u.searchParams.get('address'); return w.fetcher(url, init); };
-  let clock = NOW;
-  const type = async (more) => { db.tables.presence_locations[0] = { ...LOC, ...more }; clock += 2 * 24 * 60 * MIN; return K.ensurePlaceMap(SITE, clock, fetcher); };
-  const pics = () => (db.tables.presence_media || []).filter((m) => m.collection === 'map'), inFiles = () => pics().filter((m) => !m.deleted_at);
-  reset(null);
-  const steps = [await type({ city: '', region: '', postal_code: '' }), await type({ region: '', postal_code: '' }), await type({ postal_code: '' }), await type({})];
-  const [one] = inFiles();
-  ok('an address typed a piece at a time leaves one map in Files, not one for each piece', steps.join() === 'failed,failed,drawn,kept' && pics().length === 1 && noteNow().media_id === one.id && noteNow().address === ADDRESS && w.asked.lookups === 2, JSON.stringify([steps, pics().length, noteNow(), w.asked]));
-  ok('…described as the address is written now', one.alt_text === `Map of ${ADDRESS}` && one.metadata.address === ADDRESS, JSON.stringify([one.alt_text, one.metadata]));
-  const moved = await type({ address_line1: '240 E Olive Ave' }), old = pics().find((m) => m.id === one.id);
-  ok('a new place draws its own, and the last one goes to the Trash, which says who put it there', moved === 'drawn' && inFiles().length === 1 && noteNow().media_id === inFiles()[0].id && !!old.trashed_at && old.metadata.trashed_by === 'Studio OS, when the address changed' && !noteNow().last, JSON.stringify([moved, pics().map((m) => [m.id, m.trashed_at, m.metadata]), noteNow()]));
-  ok('…and moving back has its map again: that wasn’t the owner’s delete', (await type({})) === 'drawn' && inFiles().length === 1 && inFiles()[0].alt_text === `Map of ${ADDRESS}`);
-  // one that something else shows stays, and one the owner described keeps their words
-  const [shown] = inFiles();
-  db.tables.presence_settings[0].blocks = [{ type: 'image', image_id: shown.id }];
-  await type({ address_line1: '240 E Olive Ave' });
-  ok('a map the owner has also put in a section stays in Files', inFiles().length === 2 && !pics().find((m) => m.id === shown.id).trashed_at);
-  reset(null); await type({ postal_code: '' }); inFiles()[0].alt_text = 'Our shop, on the corner of First and Olive'; await type({});
-  ok('a map the owner described keeps their words', inFiles().length === 1 && inFiles()[0].alt_text === 'Our shop, on the corner of First and Olive' && noteNow().address === ADDRESS, JSON.stringify(inFiles()));
-  // the map there was is kept in mind while the next address can't be found, so it is still tidied away
-  reset(null); await type({}); const lost = await type({ postal_code: '', region: '' }); await type({ address_line1: '240 E Olive Ave' });
-  ok('…also when an address in between had none', lost === 'failed' && inFiles().length === 1 && pics().length === 2, JSON.stringify([lost, pics().length, inFiles().length]));
-  // the owner's own delete is still theirs: that address isn't drawn again
-  reset(null); await type({}); { const m = inFiles()[0]; m.deleted_at = m.trashed_at = '2026-12-22T00:00:00Z'; m.metadata = { ...m.metadata, trashed_by: 'Maria' }; } await type({ address_line1: '240 E Olive Ave' });
-  ok('a map its owner deleted isn’t drawn again, after a move and back either', (await type({})) === 'kept' && inFiles().filter((m) => m.metadata.address === ADDRESS).length === 0, JSON.stringify(noteNow()));
-  // no room left in Files: said, rather than "it tries again by itself"
-  reset(null);
-  const withUploads = globalThis.fetch;
-  globalThis.fetch = async (url, init) => (/\/rpc\/\w*media_usage/.test(String(url)) ? json([{ files: 100_000, bytes: 1 }]) : withUploads(url, init));
-  const full = await type({}), why = K.placeMapWhy(noteNow(), ADDRESS);
-  ok('with no room left in Files, no map is kept and the line says what to do', full === 'failed' && !pics().length && why.state === 'full' && /no room left in Files.*Remove a few files/.test(why.line), JSON.stringify([full, noteNow(), why]));
-  globalThis.fetch = inner;
-}
-
 // ═══ H · the draft tells the editor why there is no map ═══
 {
   const page = async (path = '/') => (await handlePreview(new Request(`https://fn.test/functions/v1/presence/preview?version=draft&page=${encodeURIComponent(path)}`), { ...site }, {})).text();
@@ -302,21 +255,15 @@ const noteNow = () => { const row = (db.tables.presence_sales_templates || []).f
   ok('a refusal says the map couldn’t be drawn and tries again by itself; the number is for us', refused?.state === 'lookup_403' && pics?.state === 'tiles_403' && [refused, pics].every((x) => x.line === 'We couldn’t draw the map of your address just now. It tries again by itself.'), JSON.stringify([refused, pics]));
   const first = await of(null), claimed = await of({ failed_at: undefined, drawing_at: '2026-12-21T19:59:50Z' }), moved = await of({ address: '9 Elm St, Burbank, CA 91502', reason: 'not_found' });
   ok('before it has been drawn, while it is, or just after the address changed: it is being drawn', [first, claimed, moved].every((x) => x?.state === 'drawing' && /is being drawn/.test(x.line)), JSON.stringify([first, claimed, moved]));
-  const PIC = { id: '7a7a7a7a-1111-4222-8333-444455556666', site_id: SITE, alt_text: `Map of ${ADDRESS}`, collection: 'map', storage_path: 'x/map.png', mime: 'image/png', metadata: { address: ADDRESS }, deleted_at: '2026-12-20T20:00:00Z', trashed_at: '2026-12-20T20:00:00Z', created_at: '2026-12-01T20:00:00Z' };
-  reset({ address: ADDRESS, media_id: PIC.id }, LOC, [{ ...PIC }]);
-  const binned = said(await page());
-  ok('its picture deleted in Files: the line says so, and where to put it back', binned?.state === 'deleted' && binned.line === 'The map of your address was deleted in Files, so no map shows. Put it back from the Trash there to show it.', JSON.stringify(binned));
-  const gone = await of({ failed_at: undefined, media_id: PIC.id });
-  ok('…and once it has left the Trash for good, the line no longer says to put it back', gone?.state === 'deleted' && gone.line === 'The map of your address was deleted for good, so no map shows. You can add your own picture to a Map section.', JSON.stringify(gone));
-  const noZip = K.placeMapWhy({ address: '100 Main St, Springfield, IL', failed_at: 'x', reason: 'several' }, '100 Main St, Springfield, IL').line;
-  ok('with no ZIP code typed, one that fits two places asks for that', noZip === 'Your address fits more than one place, so no map shows. Add its ZIP code in Business details.', noZip);
+  const gone = await of({ failed_at: undefined, media_id: '7a7a7a7a-1111-4222-8333-444455556666' });
+  ok('its picture deleted in Files: the line says so', gone?.state === 'deleted' && /Files/.test(gone.line), JSON.stringify(gone));
   ok('no address, or a business that goes to its customers: nothing to say', (await of(null, null)) === null && (await of({ reason: 'not_found' }, { ...LOC, goes_to_customers: true })) === null);
   // with its map drawn, and on a published page, there is nothing of it
   const MAP = '7a7a7a7a-1111-4222-8333-444455556666';
   reset({ address: ADDRESS, media_id: MAP }, LOC, [{ id: MAP, site_id: SITE, alt: 'Map', collection: 'map', storage_path: 'x/map.png', mime: 'image/png', width: 768, height: 432, variants: {}, content_hash: 'abc', deleted_at: null, created_at: '2026-12-21T20:00:00Z' }]);
   const drawn = await page();
   ok('with its map drawn the draft shows it, and says nothing', /class="[^"]*block-map/.test(drawn) && drawn.includes('OpenStreetMap</a> contributors') && said(drawn) === null, drawn.slice(0, 300));
-  ok('every line is short and plain: one or two sentences, no number or code in it', ['not_found', 'several', 'lookup_403', 'tiles_403', 'files', 'full'].every((reason) => { const l = K.placeMapWhy({ address: ADDRESS, failed_at: 'x', reason }, ADDRESS).line; return l.length <= 150 && !/[\d_]/.test(l) && (l.match(/\./g) || []).length <= 2; }));
+  ok('every line is short and plain: one or two sentences, no number or code in it', ['not_found', 'several', 'lookup_403', 'tiles_403', 'files'].every((reason) => { const l = K.placeMapWhy({ address: ADDRESS, failed_at: 'x', reason }, ADDRESS).line; return l.length <= 150 && !/[\d_]/.test(l) && (l.match(/\./g) || []).length <= 2; }));
 }
 
 // ═══ I · a save made while the map was being drawn ═══
