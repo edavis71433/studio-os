@@ -2823,6 +2823,7 @@ function renderBlocksCard() {
     if (def.stackSimple || def.dividerSimple) { /* item 57: a Blocks section's heading is one of its blocks; a Divider shows none */ }
     else if (panes) { const f = el("div", "ins-field"); ti.id = "insTitle-" + idx; const l = el("label", "ins-lbl", "Heading"); l.htmlFor = ti.id; f.append(l, ti); sub.appendChild(f); }
     else sub.appendChild(ti);
+    if (ti.isConnected || ti.parentNode) capOn(blk.type, { title: ti });   // builder item 667
     // "Write with AI" on the section heading itself — covers headings everywhere
     // (a divider/auto table-of-contents has no heading to write).
     if (!def.dividerSimple && !def.tocSimple && !def.stackSimple) sub.appendChild(aiField(ti, { field: "heading" }));
@@ -2831,6 +2832,7 @@ function renderBlocksCard() {
       const t = el("input"), bt = el("input"), u = el("input");
       t.placeholder = "Banner text"; t.value = blk.text || ""; bt.placeholder = "Button label (optional)"; bt.value = blk.button || ""; u.placeholder = "Where the button goes (optional link)"; u.value = blk.url || "";
       [t, bt, u].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+      capOn("cta", { text: t, button: bt });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "cta", title: ti.value.trim(), text: t.value.trim(), button: bt.value.trim(), url: u.value.trim() }); };
       [t, bt, u].forEach((inp) => inp.addEventListener("change", commit));
       sub.append(t, aiField(t, { field: "banner text" }), bt, u);
@@ -2841,6 +2843,7 @@ function renderBlocksCard() {
       ct.type = "number"; ct.min = "1"; ct.step = "1"; ct.placeholder = "How many reviews (e.g. 120)"; ct.value = blk.count || "";
       sc.type = "text"; sc.placeholder = "Where from (e.g. Google) — optional"; sc.value = blk.source || "";
       [rt, ct, sc].forEach((inp) => { inp.style.cssText = inputCss; });
+      capOn("reviews", { source: sc });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "reviews", title: ti.value.trim(), rating: parseFloat(rt.value) || 0, count: parseInt(ct.value, 10) || 0, source: sc.value.trim() }); };
       [rt, ct, sc].forEach((inp) => inp.addEventListener("change", commit));
       sub.append(rt, ct, sc);
@@ -2860,6 +2863,7 @@ function renderBlocksCard() {
       bt.placeholder = "Button label (e.g. Book now)"; bt.value = blk.button || "";
       u.placeholder = "Your booking link (e.g. your Calendly or booking page)"; u.value = blk.url || "";
       [t, bt, u].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+      capOn("appointment", { text: t, button: bt });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "appointment", title: ti.value.trim(), text: t.value.trim(), button: bt.value.trim(), url: u.value.trim() }); };
       [t, bt, u].forEach((inp) => inp.addEventListener("change", commit));
       sub.append(t, aiField(t, { field: "banner text" }), bt, u);
@@ -2870,6 +2874,7 @@ function renderBlocksCard() {
     } else if (def.bookingSimple) {
       const t = el("input"); t.type = "text"; t.style.cssText = inputCss;
       t.placeholder = "A short intro (optional) — e.g. Pick a service and a time that suits you."; t.value = blk.intro || "";
+      capOn("booking", { intro: t });
       t.addEventListener("change", () => { BLOCKS_WORK[idx] = wLook(idx, { type: "booking", title: ti.value.trim(), intro: t.value.trim() }); });
       sub.appendChild(t); sub.appendChild(aiField(t, { field: "banner text" }));
       const go = el("button", null, "Set up services & hours →"); go.type = "button"; go.style.cssText = miniBtn;
@@ -2886,6 +2891,7 @@ function renderBlocksCard() {
       t.placeholder = "A short line (optional) — e.g. Get updates from us."; t.value = blk.text || "";
       bt.placeholder = "Button label (e.g. Sign up)"; bt.value = blk.button || "";
       u.placeholder = "Your sign-up link (e.g. your Mailchimp or newsletter page)"; u.value = blk.url || "";
+      capOn("newsletter", { text: t, button: bt });
       [t, bt, u].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
       const show = () => { const link = mode.value === "link"; u.hidden = !link; why.textContent = link ? "Visitors tap the button and land on your sign-up page — nothing external loads on your site." : "Visitors type their email and tick yes. They join your list, and you write to them from Send an update; every email has an unsubscribe link."; };
       const commit = () => { const link = mode.value === "link"; BLOCKS_WORK[idx] = wLook(idx, { type: "newsletter", title: ti.value.trim(), text: t.value.trim(), button: bt.value.trim(), url: link ? u.value.trim() : "", collect: !link }); };
@@ -2895,6 +2901,7 @@ function renderBlocksCard() {
     } else if (def.mapSimple) {
       const ad = el("input"), du = el("input");
       ad.placeholder = "Your address (shown as text)"; ad.value = blk.address || "";
+      capOn("map", { address: ad });
       du.placeholder = "Directions link (optional — if empty, we link to a map search of your address)"; du.value = blk.directions_url || "";
       [ad, du].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "map", title: ti.value.trim(), address: ad.value.trim(), directions_url: du.value.trim(), image_media_id: BLOCKS_WORK[idx].image_media_id || undefined }); };
@@ -2909,6 +2916,7 @@ function renderBlocksCard() {
     } else if (def.proseSimple) {
       const ta = el("textarea"); ta.value = blk.body || ""; ta.setAttribute("data-k", "body_md");   // hook: rich-text toolbar auto-attaches (MutationObserver)
       ta.placeholder = "Write your text here…"; ta.rows = Math.max(4, (blk.body || "").split("\n").length + 1);
+      capOn("richtext", { body: ta });
       ta.style.cssText = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box";
       ta.addEventListener("change", () => { BLOCKS_WORK[idx] = wLook(idx, { type: "richtext", title: ti.value.trim(), body: ta.value.trim() }); });
       sub.appendChild(ta);
@@ -2921,6 +2929,7 @@ function renderBlocksCard() {
       const cap = el("input"), alt = el("input"), lk = el("input");
       cap.placeholder = "Caption (optional)"; cap.value = blk.caption || "";
       alt.placeholder = "Describe the image for screen readers (alt text)"; alt.value = blk.alt || "";
+      capOn("image", { caption: cap, alt });
       lk.placeholder = "Link when the image is clicked (optional)"; lk.value = blk.link || "";
       [cap, alt, lk].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
       // A11y: mark a purely decorative image so it's hidden from screen readers
@@ -2958,8 +2967,9 @@ function renderBlocksCard() {
       const numField = (label, key, max, ph) => {
         const f = el("div", "ins-field"), id = "itNum-" + key + "-" + idx, l = el("label", "ins-lbl", label); l.htmlFor = id;
         const i = el("input"); i.type = "text"; i.id = id; i.maxLength = max; i.placeholder = ph; i.value = blk[key] || ""; i.style.cssText = inputCss;
-        f.append(l, i); f.input = i; return f;
+        f.append(l, i); f.input = i; capOn("image_text", { [key]: i }); return f;
       };
+      capOn("image_text", { body: ta, "button.label": bl });
       const nums = blk.variant === "frame" ? [numField("Big number (optional)", "number", 12, "15"), numField("What the number counts (optional)", "number_label", 60, "years planting gardens")] : [];
       const commit = () => {
         // item 643: left is the default, kept only once chosen
@@ -2993,7 +3003,7 @@ function renderBlocksCard() {
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-bottom:8px";
       if (blk.file_id) picRow.appendChild(mediaThumb(blk.file_id));
       const pick = el("button", null, blk.file_id ? "Change file" : "Choose a file"); pick.type = "button"; pick.style.cssText = miniBtn;
-      const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss;
+      const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss; capOn("download", { label: lb });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "download", title: ti.value.trim(), file_id: BLOCKS_WORK[idx].file_id || undefined, label: lb.value.trim() || undefined }); };
       lb.addEventListener("change", commit);
       pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }, { files: true }); });   // list line 304: a file, a PDF too
@@ -3002,7 +3012,7 @@ function renderBlocksCard() {
     } else if (def.tocSimple) {
       sub.appendChild(el("div", "hint", "Nothing to fill in — this builds an “On this page” jump list automatically from your section headings. Give the sections above headings and place this near the top."));
     } else if (def.titleSimple) {
-      const st = el("input"); st.type = "text"; st.placeholder = "Subtitle (optional)"; st.value = blk.subtitle || ""; st.style.cssText = inputCss;
+      const st = el("input"); st.type = "text"; st.placeholder = "Subtitle (optional)"; st.value = blk.subtitle || ""; st.style.cssText = inputCss; capOn("title", { subtitle: st });
       st.addEventListener("change", () => { BLOCKS_WORK[idx] = wLook(idx, { type: "title", title: ti.value.trim(), subtitle: st.value.trim() || undefined }); });
       sub.appendChild(st);
       sub.appendChild(el("div", "hint", "Type the heading in the title field above; the subtitle is an optional line beneath it."));
@@ -3014,6 +3024,7 @@ function renderBlocksCard() {
       bl.placeholder = "Button label (optional)"; bl.value = (blk.button && blk.button.label) || "";
       bu.placeholder = "Button link (optional)"; bu.value = (blk.button && blk.button.url) || "";
       [bl, bu].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+      capOn("spotlight", { eyebrow: ey, body: ta, "button.label": bl });
       const commit = () => { const o = { type: "spotlight", title: ti.value.trim() }; const E = ey.value.trim(); if (E) o.eyebrow = E; const B = ta.value.trim(); if (B) o.body = B; const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U }; BLOCKS_WORK[idx] = wLook(idx, o); };
       [ey, ta, bl, bu].forEach((inp) => inp.addEventListener("change", commit));
       sub.append(ey, ta, aiField(ta, {}), bl, bu);
@@ -3386,6 +3397,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       if (isGallery) {
         const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.maxLength = 160;
         cap.value = (Array.isArray(blk.captions) && blk.captions[k]) || "";
+        capOn("gallery", { "captions.0": cap });
         cap.style.cssText = "width:100%;padding:5px 6px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:12px;box-sizing:border-box";
         cap.addEventListener("change", () => {
           // write through BLOCKS_WORK[idx] (not the render-time blk) — a heading
@@ -3397,13 +3409,13 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         cell.appendChild(cap);
       } else if (def.type === "partners") {
         // builder item 554: a logo may open a page (a BBB or Angi badge its profile); links stay index-aligned like captions
-        const ln = el("input"); ln.type = "url"; ln.placeholder = "Link (optional)"; ln.maxLength = 300;
+        const ln = el("input"); ln.type = "url"; ln.placeholder = "Link (optional)"; ln.maxLength = 2000;
         ln.setAttribute("aria-label", "Link for logo " + (k + 1) + " (optional)");
         ln.value = (Array.isArray(blk.links) && blk.links[k]) || "";
         ln.className = "f554-in f554-sm";
         ln.addEventListener("change", () => {
           const cur = BLOCKS_WORK[idx];
-          const links = ids.map((_, i) => (i === k ? ln.value.trim().slice(0, 300) : ((Array.isArray(cur.links) && cur.links[i]) || "")));
+          const links = ids.map((_, i) => (i === k ? ln.value.trim() : ((Array.isArray(cur.links) && cur.links[i]) || "")));
           if (links.some(Boolean)) cur.links = links; else delete cur.links;   // all-empty stores NO key (the card's own change listener saves)
         });
         cell.appendChild(ln);
@@ -3423,7 +3435,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         (o) => { commitTitle(); const b = { ...BLOCKS_WORK[idx] }; if (o[1]) b.zoom = true; else delete b.zoom; BLOCKS_WORK[idx] = b; renderBlocksCard(); });
       sub.appendChild(el("div", "hint", "On: visitors can tap any photo to see it larger — works on every phone, no app, even with scripts off."));
       // builder item 554: a Follow button under the photos, to the business's own Instagram (or another profile)
-      const fl = el("input"); fl.type = "url"; fl.placeholder = "https://instagram.com/yourbusiness"; fl.maxLength = 300; fl.value = blk.follow || "";
+      const fl = el("input"); fl.type = "url"; fl.placeholder = "https://instagram.com/yourbusiness"; fl.maxLength = 2000; fl.value = blk.follow || "";
       fl.setAttribute("aria-label", "Follow button: the link to your profile (optional)"); fl.className = "f554-in";
       fl.addEventListener("change", () => { const v = fl.value.trim(); if (/^https:\/\//i.test(v)) BLOCKS_WORK[idx].follow = v; else delete BLOCKS_WORK[idx].follow; });
       sub.appendChild(el("div", "ins-lbl", "Follow button (optional)")).style.marginTop = "12px";
@@ -3433,6 +3445,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
   } else if (def.mediaKind === "video") {
     const url = el("input"); url.type = "text"; url.placeholder = "Video link (YouTube, Vimeo…)"; url.value = blk.url || ""; url.style.cssText = inputCss;
     const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = blk.caption || ""; cap.style.cssText = inputCss;
+    capOn("video", { caption: cap });
     const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "video", title: ti.value.trim(), url: url.value.trim(), caption: cap.value.trim(), poster_id: BLOCKS_WORK[idx].poster_id || undefined }); };
     url.addEventListener("change", commit); cap.addEventListener("change", commit);
     sub.append(url, cap, aiField(cap, { field: "caption" }));
@@ -3455,7 +3468,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         cell.appendChild(pb); pics.appendChild(cell);
       });
       row.appendChild(pics);
-      const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = pair.caption || ""; cap.style.cssText = inputCss + ";margin-top:8px";
+      const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = pair.caption || ""; cap.style.cssText = inputCss + ";margin-top:8px"; capOn("before_after", { "items.0.caption": cap });
       cap.addEventListener("change", () => { cur().items[k].caption = cap.value.trim(); });
       row.appendChild(cap);
       const rm = el("button", null, "Remove pair"); rm.type = "button"; rm.style.cssText = miniBtn;
@@ -3490,7 +3503,7 @@ function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
   intro.addEventListener("change", () => commit({ intro: intro.value.trim() || undefined }));
   const btn = el("input"); btn.type = "text"; btn.maxLength = 40; btn.placeholder = "Button words (optional; “Open” and the tool’s name)"; btn.value = blk.button || ""; btn.className = "f554-in";
   btn.addEventListener("change", () => commit({ button: btn.value.trim() || undefined }));
-  sub.append(intro, btn);
+  sub.append(intro, btn); capOn("tool", { intro, button: btn });
   pillRow(sub, "Height once open", [["Short", "s"], ["Medium", ""], ["Tall", "l"]], (o) => String((BLOCKS_WORK[idx] || {}).height || "") === o[1], (o) => { commit({ height: o[1] || undefined }); renderBlocksCard(); });
   sub.appendChild(el("div", "hint", "Visitors see a button first. The tool loads, inside your page, only once they press it, and your privacy page names it. Nothing from it loads before."));
   if (!S.isStudio) return;
@@ -3530,9 +3543,9 @@ const ROW_FIELDS = {
   pricing: { one: "tier", fields: [["name", "Name", 60], ["price_text", "Price", 40], ["features", "What’s included, one per line", 600, "lines"]], blank: { name: "A new tier", price_text: "$—", features: ["What’s included"] } },
   certifications: { one: "certification", fields: [["name", "Name", 100], ["issuer", "Issued by", 120]], blank: { name: "A new certification" } },
   service_areas: { one: "area", fields: [["name", "Area", 60]], blank: { name: "A new area" } },
-  social: { one: "link", fields: [["network", "Network: instagram, facebook, tiktok, youtube…", 40], ["url", "Link", 400, "url"]], blank: { network: "instagram", url: "https://instagram.com/yourbusiness" } },
-  events: { one: "event", fields: [["name", "Event", 100], ["date", "Date", 10, "date"], ["repeat", "Repeats every week, on this day", 0, "weekly"], ["time", "Time (optional)", 40], ["detail", "Detail (optional)", 240], ["url", "Link (optional)", 400, "url"], ["place", "Place (optional: left empty, it is at your own address)", 160]], blank: { name: "A new event", detail: "Add the details." } },
-  link_list: { one: "link", fields: [["label", "Label", 80], ["url", "Link", 400, "url"]], blank: { label: "A new link", url: "https://example.com" } },
+  social: { one: "link", fields: [["network", "Network: instagram, facebook, tiktok, youtube…", 40], ["url", "Link", 2000, "url"]], blank: { network: "instagram", url: "https://instagram.com/yourbusiness" } },
+  events: { one: "event", fields: [["name", "Event", 100], ["date", "Date", 10, "date"], ["repeat", "Repeats every week, on this day", 0, "weekly"], ["time", "Time (optional)", 40], ["detail", "Detail (optional)", 240], ["url", "Link (optional)", 2000, "url"], ["place", "Place (optional: left empty, it is at your own address)", 160]], blank: { name: "A new event", detail: "Add the details." } },
+  link_list: { one: "link", fields: [["label", "Label", 80], ["url", "Link", 2000, "url"]], blank: { label: "A new link", url: "https://example.com" } },
 };
 const rwPath = (def, k, key) => (def.areasSimple ? "areas." + k : def.field + "." + k + "." + key);
 function rowsOf(def, blk) { if (def.areasSimple) return (Array.isArray(blk.areas) ? blk.areas : []).map((a) => ({ name: a })); return Array.isArray(blk[def.field]) ? blk[def.field] : []; }
@@ -3574,8 +3587,9 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
       const val = r[key];
       if (kind === "lines") { inp = el("textarea"); inp.value = Array.isArray(val) ? val.join("\n") : String(val || ""); inp.rows = Math.max(2, inp.value.split("\n").length + 1); }
       else if (kind === "date" && (!val || /^\d{4}-\d{2}-\d{2}$/.test(String(val)))) { inp = el("input"); inp.type = "date"; inp.value = val || ""; }
-      else { inp = el("input"); inp.type = kind === "url" ? "url" : "text"; inp.value = String(val == null ? "" : val); inp.maxLength = max; inp.placeholder = label; }
+      else { inp = el("input"); inp.type = kind === "url" ? "url" : "text"; inp.value = String(val == null ? "" : val); inp.maxLength = ipeCapFor(def.type, rwPath(def, k, key)) || max; inp.placeholder = label; }
       inp.style.cssText = RW_IN; inp.setAttribute("aria-label", label + ", " + spec.one + " " + (k + 1));
+      capOn(def.type, { [rwPath(def, k, key) + (kind === "lines" ? ".0" : "")]: inp }, { lines: kind === "lines" });
       inp.addEventListener("change", () => {
         if (kind === "lines") r[key] = inp.value.split("\n").map((s) => s.trim()).filter(Boolean);
         else { const v = inp.value.trim(); if (v) r[key] = v; else delete r[key]; }
@@ -3654,7 +3668,7 @@ function renderTableBlockBody(blk, idx, sub, ti) {
   const again = () => { put(); renderBlocksCard(); dcLiveFromPanel(); };
   const grid = el("div", "rw-table"); grid.style.setProperty("grid-template-columns", "repeat(" + cols + ",minmax(96px,1fr)) 36px");
   const cell = (val, label, onChange, head) => {
-    const inp = el("input"); inp.type = "text"; inp.value = val; inp.maxLength = head ? 80 : 200; inp.setAttribute("aria-label", label); inp.style.cssText = RW_IN + (head ? ";font-weight:600" : "");
+    const inp = el("input"); inp.type = "text"; inp.value = val; inp.maxLength = head ? 80 : 200; capOn("table", { [head ? "headers.0" : "rows.0.0"]: inp }, { after: grid }); inp.setAttribute("aria-label", label); inp.style.cssText = RW_IN + (head ? ";font-weight:600" : "");
     inp.addEventListener("change", () => { onChange(inp.value); put(); });
     return inp;
   };
@@ -3724,6 +3738,7 @@ function renderTeamBlockBody(blk, idx, sub, ti) {
     const nm = el("input"); nm.type = "text"; nm.placeholder = "Name"; nm.value = m.name || ""; nm.style.cssText = inputCss;
     const role = el("input"); role.type = "text"; role.placeholder = "Role (optional)"; role.value = m.role || ""; role.style.cssText = inputCss;
     const bio = el("input"); bio.type = "text"; bio.placeholder = "Short bio (optional)"; bio.value = m.bio || ""; bio.style.cssText = inputCss;
+    capOn("team", { "members.0.name": nm, "members.0.role": role, "members.0.bio": bio });
     const commit = () => { cur().members[k] = { name: nm.value.trim(), role: role.value.trim() || undefined, bio: bio.value.trim() || undefined, media_id: cur().members[k]?.media_id }; };
     [nm, role, bio].forEach((inp) => inp.addEventListener("change", commit));
     fields.append(nm, role, bio, aiField(bio, { field: "", write: false }));
@@ -3743,7 +3758,7 @@ function renderAccordionBlockBody(blk, idx, sub, ti) {
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   if (blk.variant === "side") {   // item 329: Questions beside the heading has a short line under its heading
     const f = el("div", "ins-field"), id = "accIntro-" + idx, l = el("label", "ins-lbl", "A short line under the heading (optional)"); l.htmlFor = id;
-    const i = el("input"); i.type = "text"; i.id = id; i.maxLength = 200; i.placeholder = "Still not sure? Ask us anything."; i.value = blk.intro || ""; i.style.cssText = inputCss;
+    const i = el("input"); i.type = "text"; i.id = id; i.maxLength = 200; i.placeholder = "Still not sure? Ask us anything."; i.value = blk.intro || ""; i.style.cssText = inputCss; capOn("accordion", { intro: i });
     i.addEventListener("change", () => { const v = i.value.trim(); if (v) cur().intro = v; else delete cur().intro; });
     f.append(l, i); sub.appendChild(f);
   }
@@ -3754,6 +3769,7 @@ function renderAccordionBlockBody(blk, idx, sub, ti) {
     const bd = el("textarea"); bd.value = it.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "The details inside…";
     bd.rows = Math.max(3, (it.body || "").split("\n").length + 1);
     bd.style.cssText = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box";
+    capOn("accordion", { "items.0.summary": sm, "items.0.body": bd });
     const commit = () => { cur().items[k] = { summary: sm.value.trim(), body: bd.value.trim() }; };
     sm.addEventListener("change", commit); bd.addEventListener("change", commit);
     row.append(sm, aiField(sm, { field: "question", write: false }), bd, aiField(bd, { field: "answer" }));
@@ -3786,6 +3802,7 @@ function renderTabsBlockBody(blk, idx, sub, ti) {
     const bd = el("textarea"); bd.value = t.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "What’s inside this tab…";
     bd.rows = Math.max(3, (t.body || "").split("\n").length + 1);
     bd.style.cssText = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box";
+    capOn("tabs", { "tabs.0.label": lb, "tabs.0.body": bd });
     const commit = () => { cur().tabs[k] = { label: lb.value.trim(), body: bd.value.trim(), image_id: cur().tabs[k]?.image_id || undefined }; };
     [lb, bd].forEach((inp) => inp.addEventListener("change", commit));
     row.append(lb, photo, bd, aiField(bd, {}));
@@ -3814,7 +3831,7 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
     const row = el("div"); row.style.cssText = "border:1px dashed var(--line,#ddd);border-radius:10px;padding:8px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-start";
     if (sl.image_id) row.appendChild(mediaThumb(sl.image_id));
     const col = el("div"); col.style.cssText = "flex:1;min-width:0";
-    const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = sl.caption || ""; cap.style.cssText = inputCss;
+    const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = sl.caption || ""; cap.style.cssText = inputCss; capOn("carousel", { "slides.0.caption": cap });
     cap.addEventListener("change", () => { cur().slides[k].caption = cap.value.trim() || undefined; });
     const acts = el("div"); acts.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
     const ch = el("button", null, sl.image_id ? "Change image" : "Choose image"); ch.type = "button"; ch.style.cssText = miniBtn;
@@ -3848,6 +3865,7 @@ function renderProgressBlockBody(blk, idx, sub, ti) {
     const pct = el("input"); pct.type = "number"; pct.min = "0"; pct.max = "100"; pct.value = String(typeof it.percent === "number" ? it.percent : 60);
     pct.style.cssText = "width:74px;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px";
     pctWrap.append(pct, el("span", "hint", "%"));
+    capOn("progress", { "items.0.label": lb }, { under: row });
     const commit = () => { cur().items[k] = { label: lb.value.trim(), percent: Math.max(0, Math.min(100, parseInt(pct.value, 10) || 0)) }; };
     lb.addEventListener("change", commit); pct.addEventListener("change", commit);
     row.append(lb, pctWrap);
@@ -3879,6 +3897,7 @@ function renderButtonsBlockBody(blk, idx, sub, ti) {
     const stWrap = el("label", "hint", "Style "); const st = el("select");
     [["primary", "Filled"], ["outline", "Outline"]].forEach(([v, l]) => { const o = el("option", null, l); o.value = v; if ((bt.style || "primary") === v) o.selected = true; st.appendChild(o); });
     st.style.cssText = "font:inherit;font-size:13px;margin-left:6px;padding:4px 6px;border:1px solid var(--line,#ddd);border-radius:8px"; stWrap.appendChild(st);
+    capOn("buttons", { "buttons.0.label": lb });
     const commit = () => { cur().buttons[k] = { label: lb.value.trim(), url: ur.value.trim(), style: st.value === "outline" ? "outline" : "primary" }; };
     [lb, ur, st].forEach((inp) => inp.addEventListener("change", commit));
     row.append(lb, aiField(lb, { field: "button label" }), ur, stWrap);
@@ -3915,6 +3934,7 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     bl.placeholder = "Button label (optional)"; bl.value = (c.button && c.button.label) || "";
     bu.placeholder = "Button link (optional)"; bu.value = (c.button && c.button.url) || "";
     [bl, bu].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+    capOn("columns", { "columns.0.body": bd, "columns.0.button.label": bl });
     // per-column WIDTH on the 12-unit grid (Adobe Layout Mode). "Auto" = equal share.
     const wrap = el("div"); wrap.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     wrap.appendChild(Object.assign(el("span", "hint", "Width"), { style: "font-weight:600" }));
@@ -3964,6 +3984,7 @@ function renderCellBlockEditor(cb, save, host) {
   if (t === "video") {
     const u = el("input"); u.type = "text"; u.placeholder = "Video link (YouTube, Vimeo, or an .mp4)"; u.value = cb.url || ""; u.style.cssText = inputCss;
     const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = cb.caption || ""; cap.style.cssText = inputCss;
+    capOn("video", { caption: cap });
     const commit = () => save({ type: "video", url: u.value.trim(), caption: cap.value.trim() || undefined });
     [u, cap].forEach((i) => i.addEventListener("change", commit));
     host.append(u, cap, el("div", "hint", "A poster + link — nothing external loads on your live page."));
@@ -3972,6 +3993,7 @@ function renderCellBlockEditor(cb, save, host) {
   if (t === "title") {
     const h = el("input"); h.type = "text"; h.placeholder = "Heading"; h.value = cb.title || ""; h.style.cssText = inputCss;
     const st = el("input"); st.type = "text"; st.placeholder = "Subtitle (optional)"; st.value = cb.subtitle || ""; st.style.cssText = inputCss;
+    capOn("title", { title: h, subtitle: st });
     const commit = () => save({ type: "title", title: h.value.trim(), subtitle: st.value.trim() || undefined });
     [h, st].forEach((i) => i.addEventListener("change", commit));
     host.append(h, st);
@@ -3979,6 +4001,7 @@ function renderCellBlockEditor(cb, save, host) {
   }
   if (t === "richtext") {
     const ta = el("textarea"); ta.value = cb.body || ""; ta.setAttribute("data-k", "body_md"); ta.rows = 4; ta.placeholder = "Write your text…"; ta.style.cssText = taCss;
+    capOn("richtext", { body: ta });
     ta.addEventListener("change", () => save({ type: "richtext", body: ta.value.trim() }));
     host.append(ta, aiField(ta, {}));
     return;
@@ -4030,6 +4053,7 @@ function renderCardsBlockBody(blk, idx, sub, ti) {
     tx.placeholder = "A line of text (optional)"; tx.value = c.text || "";
     lk.placeholder = "Link (optional)"; lk.value = c.link || "";
     [hd, tx, lk].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+    capOn("cards", { "cards.0.heading": hd, "cards.0.text": tx });
     const commit = () => { cur().cards[k] = { heading: hd.value.trim(), text: tx.value.trim() || undefined, image_id: cur().cards[k]?.image_id || undefined, link: lk.value.trim() || undefined }; };
     [hd, tx, lk].forEach((inp) => inp.addEventListener("change", commit));
     row.append(hd, tx, aiField(tx, { field: "caption" }), lk);
@@ -4237,7 +4261,7 @@ function renderFormsCard() {
     panel.appendChild(el("div", "hint", "To open this form from any button or banner, give it the link #form-" + form.id + " (it opens over the page)."));
 
     // form settings
-    const ti = el("input"); ti.type = "text"; ti.placeholder = "Form title"; ti.value = form.title || ""; ti.style.cssText = FF_IN;
+    const ti = el("input"); ti.type = "text"; ti.placeholder = "Form title"; ti.value = form.title || ""; ti.style.cssText = FF_IN; capOn("form", { title: ti });
     ti.addEventListener("change", () => commitForm(fi, { title: ti.value.trim() }));
     panel.appendChild(el("div", "hint", "Form title (shown above the form)")); panel.appendChild(ti);
     const kindRow = el("div"); kindRow.style.cssText = "display:flex;gap:10px;align-items:center;margin:2px 0 8px;flex-wrap:wrap";
@@ -4248,7 +4272,7 @@ function renderFormsCard() {
     form.fields.forEach((fld, xi) => {
       const row = el("div"); row.style.cssText = "border:1px solid var(--hair,#eee);border-radius:9px;padding:9px 10px;margin-top:8px;background:var(--sheet,#fbfaf8)";
       const top = el("div"); top.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
-      const lab = el("input"); lab.type = "text"; lab.placeholder = "Question / label"; lab.value = fld.label || ""; lab.style.cssText = FF_IN + ";flex:1;min-width:150px;margin:0";
+      const lab = el("input"); lab.type = "text"; lab.placeholder = "Question / label"; lab.value = fld.label || ""; lab.style.cssText = FF_IN + ";flex:1;min-width:150px;margin:0"; capOn("form", { "fields.0.label": lab }, { under: top });
       lab.addEventListener("change", () => commitField(fi, xi, { label: lab.value.trim() }));
       const typeSel = ffSel(FF_TYPES, fld.type || "text", (v) => { commitField(fi, xi, { type: v }); renderFormsCard(); });
       top.append(lab, typeSel);
@@ -4267,7 +4291,7 @@ function renderFormsCard() {
       req.addEventListener("change", () => commitField(fi, xi, { required: req.checked }));
       reqL.append(req, document.createTextNode("Required")); opts.appendChild(reqL);
       if (FF_CHOICE.includes(fld.type)) {
-        const ch = el("textarea"); ch.placeholder = "One choice per line"; ch.value = (fld.choices || []).join("\n"); ch.rows = Math.max(2, (fld.choices || []).length); ch.style.cssText = FF_IN + ";margin:0";
+        const ch = el("textarea"); ch.placeholder = "One choice per line"; ch.value = (fld.choices || []).join("\n"); ch.rows = Math.max(2, (fld.choices || []).length); ch.style.cssText = FF_IN + ";margin:0"; capOn("form", { "fields.0.choices.0": ch }, { lines: true });
         ch.addEventListener("change", () => commitField(fi, xi, { choices: ch.value.split("\n").map((s) => s.trim()).filter(Boolean) }));
         opts.appendChild(ch);
         if (fld.type === "checkbox") {
@@ -4283,7 +4307,7 @@ function renderFormsCard() {
         mn.addEventListener("change", cm); mx.addEventListener("change", cm); mm.append(mn, mx); opts.appendChild(mm);
       }
       if (fld.type !== "consent") {
-        const help = el("input"); help.type = "text"; help.placeholder = "Helper text (optional)"; help.value = fld.help || ""; help.style.cssText = FF_IN + ";margin:0";
+        const help = el("input"); help.type = "text"; help.placeholder = "Helper text (optional)"; help.value = fld.help || ""; help.style.cssText = FF_IN + ";margin:0"; capOn("form", { "fields.0.help": help });
         help.addEventListener("change", () => commitField(fi, xi, { help: help.value.trim() })); opts.appendChild(help);
       }
       // FB-2: multi-step grouping (a "page" number) + prefill-from-link opt-in.
@@ -4359,6 +4383,7 @@ function renderFormsCard() {
     sub.addEventListener("change", () => commitForm(fi, { submit_label: sub.value.trim() })); after.appendChild(sub);
     const conf = el("input"); conf.type = "text"; conf.placeholder = "Thank-you message"; conf.value = form.confirmation_text || ""; conf.style.cssText = FF_IN;
     conf.addEventListener("change", () => commitForm(fi, { confirmation_text: conf.value.trim() })); after.appendChild(conf);
+    capOn("form", { submit_label: sub, confirmation_text: conf });
     const redir = el("input"); redir.type = "text"; redir.placeholder = "Or redirect to a link (optional, https://…)"; redir.value = form.redirect_url || ""; redir.style.cssText = FF_IN;
     redir.addEventListener("change", () => commitForm(fi, { redirect_url: redir.value.trim() })); after.appendChild(redir);
     // builder item 543: who this form's alerts go to, up to three addresses (empty: the site's usual one)
@@ -7614,7 +7639,8 @@ function dcInjectColControls(doc, main) {
 // an unstamped render (old deployed function) simply never offers the editor.
 // ─────────────────────────────────────────────────────────────────────────────
 // Client cap table — MUST MATCH validateBlocks' s()/ml() caps in
-// supabase/functions/presence/lib/site_blocks.ts. A soft mirror by design: a
+// supabase/functions/presence/lib/site_blocks.ts (tests/presence/section_limits_667_test.mjs
+// asks it, field by field). A soft mirror by design: a
 // drift only mis-warns locally; the server validator stays the moat and the
 // client never widens it. '*' carries the shared block-title cap (s(title, 80));
 // types with their OWN title bound (title/spotlight) override it.
@@ -7625,7 +7651,7 @@ const IPE_CAPS = {
   team: { 'members.N.name': 80, 'members.N.role': 80, 'members.N.bio': 300 },
   process: { 'steps.N.step': 80, 'steps.N.detail': 300 },
   pricing: { 'tiers.N.name': 60, 'tiers.N.price_text': 40, 'tiers.N.features.N': 100 },
-  certifications: { 'items.N.name': 100 },
+  certifications: { 'items.N.name': 100, 'items.N.issuer': 100 },
   service_areas: { 'areas.N': 60 },
   cta: { text: 160, button: 40 },
   gallery: { 'captions.N': 160 },
@@ -7633,10 +7659,13 @@ const IPE_CAPS = {
   video: { caption: 160 },
   appointment: { text: 200, button: 40 },
   newsletter: { text: 200, button: 40 },
-  events: { 'items.N.name': 100, 'items.N.time': 40, 'items.N.detail': 240 },
+  events: { 'items.N.name': 100, 'items.N.time': 40, 'items.N.detail': 240, 'items.N.place': 160 },
+  reviews: { source: 40 },
   map: { address: 200 },
   richtext: { body: 20000 },   // review Dec 13, 25 #3: the Text section holds 20,000 (lib/site_blocks.ts TEXT_MAX)
-  image: { caption: 200 },
+  image: { caption: 200, alt: 200 },
+  download: { label: 80 },
+  tool: { intro: 300, button: 40 },
   image_text: { body: 2000, 'button.label': 40, number: 12, number_label: 60 },   // item 329: the frame design's big number
   accordion: { 'items.N.summary': 120, 'items.N.body': 1500, intro: 200 },        // item 329: the side design's short line
   tabs: { 'tabs.N.label': 40, 'tabs.N.body': 1500 },
@@ -7651,7 +7680,8 @@ const IPE_CAPS = {
   table: { 'headers.N': 80, 'rows.N.N': 200 },
   spotlight: { title: 120, eyebrow: 60, body: 800, 'button.label': 40 },
   toc: { title: 80 },
-  stack: { 'items.N.text': 160, 'items.N.body': 4000, 'items.N.caption': 200, 'items.N.buttons.N.label': 40, 'items.N.address': 200 },   // item 57
+  stack: { 'items.N.text': 160, 'items.N.body': 4000, 'items.N.caption': 200, 'items.N.alt': 200, 'items.N.buttons.N.label': 40, 'items.N.address': 200 },   // item 57
+  form: { title: 120, submit_label: 40, confirmation_text: 500, 'fields.N.label': 200, 'fields.N.help': 300, 'fields.N.choices.N': 120 },   // lib/forms.ts CAP
 };
 // The cap for one stored field — numeric path segments normalize to N. null =
 // no client cap (unknown type/field): the server still enforces its own bounds.
@@ -7660,6 +7690,40 @@ function ipeCapFor(type, path) {
   const t = IPE_CAPS[type] || null;
   const v = (t && t[norm]) || IPE_CAPS['*'][norm] || null;
   return typeof v === 'number' ? v : null;
+}
+// ── Builder item 667: the panel showed all of a section's words while the live page stops at its limit. A box of words
+// says how much of its limit is used once it's nearly full, from the table above. ──
+// PURE: how long the page finds these words. Spaces count as its own check counts them (lib/site_blocks.ts s() and ml())
+function capLen(v, paragraphs) {
+  const x = paragraphs ? v.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n") : v.replace(/\s+/g, " ");
+  return x.trim().length;
+}
+// PURE: what a box says about them: how much is used, then what that means
+function capSays(n, cap) {
+  if (n < cap * 0.9) return ["", ""];
+  return [n.toLocaleString("en-US") + " of " + cap.toLocaleString("en-US") + " characters used.", n > cap ? "The last words are left off your page." : n === cap ? "Full." : "Almost full."];
+}
+// Each box by the name of its field: { body: ta, "button.label": bl }. opts.lines: a box of lines goes by its longest one.
+// opts.under: a wrapping row its box stands in, which the count ends. opts.after: a row or a grid the count goes below, naming its box.
+let CAP_N = 0;
+function capOn(type, boxes, opts = {}) {
+  Object.entries(boxes).forEach(([path, box]) => {
+    const cap = ipeCapFor(type, path); if (!cap) return;
+    const note = el("p", "cnt cap-note"), used = el("span"), says = el("span");
+    note.id = "cap-" + (++CAP_N); says.setAttribute("role", "status"); note.append(used, " ", says);
+    const show = (e) => {
+      const [a, b] = capSays(opts.lines ? Math.max(...box.value.split("\n").map((l) => capLen(l))) : capLen(box.value, box.tagName === "TEXTAREA"), cap);
+      // on the page, empty, once its box is entered: a screen reader says the words that arrive in it, and only when they change
+      if (!note.isConnected) { if (!box.isConnected || !(a || e)) return; if (opts.under) opts.under.appendChild(note); else (opts.after || box).insertAdjacentElement("afterend", note); }
+      const name = opts.after && box.getAttribute("aria-label");
+      used.textContent = a && (opts.lines ? "The longest line: " : name ? name + ": " : "") + a;
+      if (says.textContent !== b) says.textContent = b;
+      note.classList.toggle("on", !!a); note.classList.toggle("warn", /^The/.test(b));
+      if (a) box.setAttribute("aria-describedby", note.id); else if (box.getAttribute("aria-describedby") === note.id) box.removeAttribute("aria-describedby");
+    };
+    box.dataset.cap = String(cap);
+    box.addEventListener("input", show); box.addEventListener("focus", show); setTimeout(show, 0);
+  });
 }
 // PURE, guarded dot-path writer into a stored block: array indices must be in
 // bounds (never extends), numeric segments only index arrays, and the target
@@ -10148,7 +10212,7 @@ function stkButtons(host, bi, j, it) {
   list.forEach((b, k) => {
     const box = el("div", "stk-btnbox");
     if (list.length > 1) box.appendChild(el("div", "stk-btnbox-h", nth[k]));
-    const w = stkField(box, "Words on the button", stkInput(b.label, 40, "Get in touch"));
+    const w = stkField(box, "Words on the button", stkInput(b.label, 40, "Get in touch")); capOn("stack", { "items.0.buttons.0.label": w });
     w.addEventListener("change", () => { b.label = w.value.trim(); put(); });
     const u = stkField(box, "Goes to", stkLinkInput(b.url), "A page of your site, a phone number (tel:), an email (mailto:) or a web address.");
     u.addEventListener("change", () => { b.url = u.value.trim(); put(); });
@@ -10177,12 +10241,12 @@ function stkFormEditor(host, bi, j, it) {
     const nf = stkNewForm(key); nf.id = f.id;   // the same id, so answers already sent stay with it
     stkSet(bi, j, { form: nf });
   });
-  const nm = stkField(host, "Its name in your Inbox", stkInput(f.title, 80, "Contact us"));
+  const nm = stkField(host, "Its name in your Inbox", stkInput(f.title, 120, "Contact us"));
   nm.addEventListener("change", () => { f.title = nm.value.trim() || "Form"; put(); });
   const qf = el("div", "ins-field"); qf.appendChild(el("div", "ins-lbl", "Questions"));
   (f.fields || []).forEach((q, k) => {
     const row = el("div", "stk-q");
-    const lab = stkInput(q.label, 120, "Question"); lab.setAttribute("aria-label", "Question " + (k + 1));
+    const lab = stkInput(q.label, 200, "Question"); lab.setAttribute("aria-label", "Question " + (k + 1)); capOn("form", { "fields.0.label": lab }, { after: row });
     lab.addEventListener("change", () => { q.label = lab.value.trim() || q.label; put(); });
     const req = el("label", "stk-q-req"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!q.required; req.append(cb, document.createTextNode("Needed"));
     cb.addEventListener("change", () => { if (cb.checked) q.required = true; else delete q.required; put(); });
@@ -10210,7 +10274,8 @@ function stkFormEditor(host, bi, j, it) {
   host.appendChild(qf);
   const sb = stkField(host, "Words on its button", stkInput(f.submit_label, 40, "Send message"));
   sb.addEventListener("change", () => { f.submit_label = sb.value.trim() || undefined; put(); });
-  const ok = stkField(host, "Thank-you message", stkInput(f.confirmation_text, 300, "Thanks, we’ll be in touch soon."));
+  const ok = stkField(host, "Thank-you message", stkInput(f.confirmation_text, 500, "Thanks, we’ll be in touch soon."));
+  capOn("form", { title: nm, submit_label: sb, confirmation_text: ok });
   ok.addEventListener("change", () => { f.confirmation_text = ok.value.trim() || undefined; put(); });
   // builder item 543: who this form's alerts go to, up to three addresses (empty: the site's usual one)
   const nt = stkField(host, "Send its alerts to", stkInput((f.notify || []).join(", "), 800, "Your usual address"), "Up to 3 emails, with commas: the careers form to the manager, say. Left empty, the alert goes where your others go.");
@@ -10231,7 +10296,7 @@ function stkItemCard(bi, j, panes) {
   if (lockedForMe(BLOCKS_WORK[bi]) && !(BLOCKS_WORK[bi].lock && BLOCKS_WORK[bi].lock.words)) { c.appendChild(el("div", "ins-note", LOCK_SAY)); return; }
   switch (it.kind) {
     case "heading": {
-      const w = stkField(c, "Words", stkInput(it.text, 160));
+      const w = stkField(c, "Words", stkInput(it.text, 160)); capOn("stack", { "items.0.text": w });
       w.addEventListener("change", () => set({ text: w.value.trim() }));
       c.appendChild(aiField(w, { field: "heading" }));
       break;
@@ -10239,7 +10304,7 @@ function stkItemCard(bi, j, panes) {
     case "text": {
       const ta = el("textarea", "stk-in"); ta.value = it.body || ""; ta.rows = Math.max(5, String(it.body || "").split("\n").length + 1);
       ta.setAttribute("data-k", "body_md");   // the rich-text toolbar attaches itself
-      stkField(c, "Words", ta, "You can also type straight onto the page: double-click the words.");
+      stkField(c, "Words", ta, "You can also type straight onto the page: double-click the words."); capOn("stack", { "items.0.body": ta });
       ta.addEventListener("change", () => set({ body: ta.value }));
       c.appendChild(aiField(ta, {}));
       break;
@@ -10252,16 +10317,17 @@ function stkItemCard(bi, j, panes) {
       stkCheck(c, "Only decoration: screen readers skip it", it.decorative, (on) => { set({ decorative: on || undefined }); renderBlocksCard(); });
       const cap = stkField(c, "Caption", stkInput(it.caption, 200, "Add a caption (optional)"));
       cap.addEventListener("change", () => set({ caption: cap.value.trim() || undefined }));
+      capOn("stack", { "items.0.alt": alt, "items.0.caption": cap });
       const lk = stkField(c, "When someone taps it", stkLinkInput(it.link), "Leave it empty and a tap does nothing.");
       lk.addEventListener("change", () => set({ link: lk.value.trim() || undefined }));
       break;
     }
     case "button": stkButtons(c, bi, j, it); break;
     case "video": {
-      const u = stkField(c, "Video link", stkInput(it.url, 400, "https://www.youtube.com/watch?v=…"), "A YouTube or Vimeo address. Your page shows your picture, and a tap opens the video: nothing from YouTube loads on your page.");
+      const u = stkField(c, "Video link", stkInput(it.url, 2000, "https://www.youtube.com/watch?v=…"), "A YouTube or Vimeo address. Your page shows your picture, and a tap opens the video: nothing from YouTube loads on your page.");
       u.addEventListener("change", () => set({ url: u.value.trim() }));
       stkPhotoField(c, bi, j, it, "poster_id", "Picture over the video");
-      const cap = stkField(c, "Caption", stkInput(it.caption, 200, "A few words under the video (optional)"));
+      const cap = stkField(c, "Caption", stkInput(it.caption, 200, "A few words under the video (optional)")); capOn("stack", { "items.0.caption": cap });
       cap.addEventListener("change", () => set({ caption: cap.value.trim() || undefined }));
       break;
     }
@@ -10269,9 +10335,9 @@ function stkItemCard(bi, j, panes) {
     case "spacer": stkPills(c, "Size", [["Small", "s"], ["Medium", ""], ["Large", "l"]], it.size || "", (v) => set({ size: v || undefined })); break;
     case "divider": stkPills(c, "Width", [["Short", "s"], ["Full width", ""]], it.width || "", (v) => set({ width: v || undefined })); break;
     case "map": {
-      const ad = stkField(c, "Address", stkInput(it.address, 200, "12 Olive Ave, Burbank"), "Your page shows it with a Get directions link. No map from Google loads on your page.");
+      const ad = stkField(c, "Address", stkInput(it.address, 200, "12 Olive Ave, Burbank"), "Your page shows it with a Get directions link. No map from Google loads on your page."); capOn("stack", { "items.0.address": ad });
       ad.addEventListener("change", () => set({ address: ad.value.trim() || undefined }));
-      const dir = stkField(c, "Directions link (optional)", stkInput(it.directions_url, 400, "Made from the address when it’s empty"));
+      const dir = stkField(c, "Directions link (optional)", stkInput(it.directions_url, 2000, "Made from the address when it’s empty"));
       dir.addEventListener("change", () => set({ directions_url: dir.value.trim() || undefined }));
       stkPhotoField(c, bi, j, it, "image_id", "A photo of the place (optional)");
       break;

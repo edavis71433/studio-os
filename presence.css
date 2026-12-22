@@ -1534,6 +1534,9 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 .cnt{font-size:12px;color:var(--ink-2);margin-top:6px}
 .cnt.good{color:var(--sage)}
 .cnt.warn{color:var(--amber)}
+.cap-note{width:100%;margin:0;line-height:1.45}.cap-note.on{margin-bottom:8px}   /* builder item 667: how much of its limit a box of words uses, under it. Empty, it takes no room */
+.ins-field>.cap-note,.rw-card>.cap-note{margin-top:-6px}.gal-cell>.cap-note{margin-top:-4px}.ins-pane>.cap-note{margin-top:-14px}
+.ins-field>.cap-note.on,.rw-card>.cap-note.on,.gal-cell>.cap-note.on{margin:0}.ins-pane>.cap-note.on{margin:-8px 0 0}
 .seo-setup{max-width:560px;border:1px solid var(--hair);border-radius:var(--dds-r-xl,14px);padding:var(--dds-s4,16px) var(--dds-s5,20px);margin:0 0 var(--dds-s6,24px);background:var(--sheet)}
 .seo-setup h3{font-size:15px;font-weight:600;margin:0 0 var(--dds-s1,4px)}
 .seo-setup .field{margin-bottom:var(--dds-s4,16px)}

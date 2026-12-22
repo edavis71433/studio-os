@@ -71,6 +71,9 @@ export const MAX_BLOCKS = 64;
 /** Review Dec 13, 25 #3: the Text section's words, in characters. At 4,000 (about 650 words) a pasted
  *  privacy policy or terms page was cut; 20,000 holds about 3,300 words. */
 export const TEXT_MAX = 20000;
+/** Builder item 667: a link is an address, so cut short it leads nowhere. At 300 a long one (a map's directions, a
+ *  booking page with its own settings) reached the page broken; 2,000 is as long as browsers and other sites take. */
+export const LINK_MAX = 2000;
 // Item 329: a printed price list (pricing 'menu') holds more rows than the four tier cards do.
 const CAP = { features: 8, stats: 6, team: 12, process: 10, pricing: 4, menuRows: 16, certifications: 12, service_areas: 40, tierFeatures: 8, gallery: 16, beforeAfter: 8, partners: 12, social: 8, events: 12, accordion: 10, tabs: 6, carousel: 12, progress: 8, buttons: 3, columns: 6, cards: 8, linkList: 16, tableCols: 6, tableRows: 24, freeformElements: 12, freeformSections: 4, stackItems: 20, stackForms: 2 };
 // Layout Container: a column's optional width on a 12-unit responsive grid (AEM's
@@ -390,16 +393,16 @@ function stackItem(it: Record<string, any>): StoredStackItem | null {
     case 'text':
       return { kind: 'text', body: ml(it.body, 4000), ...(it.size === 'l' ? { size: 'l' as const } : {}), ...base };
     case 'image': {
-      const image_id = uid(it.image_id), caption = s(it.caption, 200), alt = s(it.alt, 200), link = s(it.link, 300);
+      const image_id = uid(it.image_id), caption = s(it.caption, 200), alt = s(it.alt, 200), link = s(it.link, LINK_MAX);
       return { kind: 'image', ...(image_id ? { image_id } : {}), ...(alt ? { alt } : {}), ...(caption ? { caption } : {}), ...(link ? { link } : {}),
         ...(it.decorative === true ? { decorative: true as const } : {}), ...(it.width === 's' || it.width === 'm' ? { width: it.width as 's' | 'm' } : {}), ...base };
     }
     case 'button':   // one to three in a row; a half-made one keeps its place (it draws nothing)
       return { kind: 'button', buttons: arr(it.buttons).filter((bt) => bt && typeof bt === 'object').slice(0, CAP.buttons)
-        .map((bt) => ({ label: s(bt.label, 40), url: s(bt.url, 300), style: bt.style === 'outline' ? 'outline' as const : 'primary' as const })), ...base };
+        .map((bt) => ({ label: s(bt.label, 40), url: s(bt.url, LINK_MAX), style: bt.style === 'outline' ? 'outline' as const : 'primary' as const })), ...base };
     case 'video': {   // a link out to the video, never a player from another company (constitution Part 4)
       const caption = s(it.caption, 200), poster_id = uid(it.poster_id);
-      return { kind: 'video', url: http(it.url, 400), ...(caption ? { caption } : {}), ...(poster_id ? { poster_id } : {}), ...base };
+      return { kind: 'video', url: http(it.url, LINK_MAX), ...(caption ? { caption } : {}), ...(poster_id ? { poster_id } : {}), ...base };
     }
     case 'form': {   // the whole definition, through the same gate as a Form section
       const r = it.form && typeof it.form === 'object' ? normalizeFormDefinition(it.form) : null;
@@ -410,7 +413,7 @@ function stackItem(it: Record<string, any>): StoredStackItem | null {
     case 'divider':
       return { kind: 'divider', ...(it.width === 's' ? { width: 's' as const } : {}), ...base };
     case 'map': {   // the owner's own picture, the address, a directions link out: no map from another company
-      const address = s(it.address, 200), directions_url = http(it.directions_url, 400), image_id = uid(it.image_id);
+      const address = s(it.address, 200), directions_url = http(it.directions_url, LINK_MAX), image_id = uid(it.image_id);
       return { kind: 'map', ...(address ? { address } : {}), ...(directions_url ? { directions_url } : {}), ...(image_id ? { image_id } : {}), ...base };
     }
   }
@@ -517,7 +520,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'cta': {
         const text = sw((b as any).text, 160);
-        if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: typedLink(s((b as any).url, 300)) || undefined } as SiteBlockCtaBanner;
+        if (text) block = { type: 'cta', text, button: s((b as any).button, 40) || undefined, url: typedLink(s((b as any).url, LINK_MAX)) || undefined } as SiteBlockCtaBanner;
         break;
       }
       case 'gallery': {
@@ -535,7 +538,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           block = { type: 'gallery', title, image_ids };
           if (captions.some(Boolean)) (block as StoredGallery).captions = captions;
           // item 554: the Follow button's link, a secure address only
-          const follow = s((b as any).follow, 300); if (/^https:\/\//i.test(follow)) (block as StoredGallery).follow = follow;
+          const follow = s((b as any).follow, LINK_MAX); if (/^https:\/\//i.test(follow)) (block as StoredGallery).follow = follow;
           // zoom: strict boolean true only (same allowlist posture as `variant` —
           // anything else is dropped, so existing sites store/render byte-identically).
           if ((b as any).zoom === true) (block as StoredGallery).zoom = true;
@@ -549,7 +552,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'video': {
-        const url = s((b as any).url, 400);
+        const url = s((b as any).url, LINK_MAX);
         // Only http(s) links — the block renders a poster + link-out (never an
         // external iframe: constitution Part 4 requires zero external origins).
         if (/^https?:\/\//i.test(url)) {
@@ -565,7 +568,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         arr((b as any).image_ids).forEach((v, i) => {
           const id = uid(v);
           if (!id || image_ids.length >= CAP.partners) return;
-          image_ids.push(id); links.push(s(rawLinks[i], 300));   // safeHref decides at render
+          image_ids.push(id); links.push(s(rawLinks[i], LINK_MAX));   // safeHref decides at render
         });
         if (image_ids.length) {
           block = { type: 'partners', title, image_ids };
@@ -587,7 +590,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'appointment': {   // booking button — link-out only (zero external origins)
-        const url = s((b as any).url, 300);
+        const url = s((b as any).url, LINK_MAX);
         if (/^https?:\/\//i.test(url)) block = { type: 'appointment', title, url, text: s((b as any).text, 200) || undefined, button: s((b as any).button, 40) || undefined } as SiteBlockAppointment;
         break;
       }
@@ -598,7 +601,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'newsletter': {   // item 146: the email collected here, into the site's own list (the
         // default), or an ESP sign-up button — the same link-out posture as appointment
-        const url = s((b as any).url, 300), collect = (b as any).collect === true;
+        const url = s((b as any).url, LINK_MAX), collect = (b as any).collect === true;
         const text = s((b as any).text, 200) || undefined, button = s((b as any).button, 40) || undefined;
         if (/^https?:\/\//i.test(url) && !collect) block = { type: 'newsletter', title, url, text, button } as SiteBlockNewsletter;
         else if (!url || collect) block = { type: 'newsletter', title, collect: true, text, button } as SiteBlockNewsletter;
@@ -606,7 +609,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'social': {   // profile icon strip — links out only, never an embedded feed
         const links = arr((b as any).links)
-          .map((l) => ({ network: s(l?.network, 24).toLowerCase(), url: s(l?.url, 300) }))
+          .map((l) => ({ network: s(l?.network, 24).toLowerCase(), url: s(l?.url, LINK_MAX) }))
           .filter((l) => /^https?:\/\//i.test(l.url)).slice(0, CAP.social);
         if (links.length) block = { type: 'social', title, links } as SiteBlockSocial;
         break;
@@ -617,7 +620,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const time = s(it?.time, 40); if (time) ev.time = time;
           const detail = sw(it?.detail, 240); if (detail) ev.detail = detail;
           const place = s(it?.place, 160); if (place) ev.place = place;   // item 299: where it happens
-          const url = s(it?.url, 300); if (/^https?:\/\//i.test(url)) ev.url = url;
+          const url = s(it?.url, LINK_MAX); if (/^https?:\/\//i.test(url)) ev.url = url;
           // item 554: a weekly night repeats on its date's weekday; it needs a real date to name the day
           if (it?.repeat === 'weekly' && ISO_DATE_RE.test(ev.date) && humanDate(ev.date)) ev.repeat = 'weekly';
           return ev;
@@ -630,7 +633,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         // Part 4: zero external origins; embeds would put trackers on customer sites).
         const address = s((b as any).address, 200) || undefined;
         const image_media_id = uid((b as any).image_media_id) || undefined;
-        const du = s((b as any).directions_url, 400);
+        const du = s((b as any).directions_url, LINK_MAX);
         const directions_url = /^https?:\/\//i.test(du) ? du : undefined;
         // builder item 749: a Map section with no address and no picture of its own is kept: it shows the
         // map drawn of the business's address (lib/place_map.ts), with its Directions
@@ -648,7 +651,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           type: 'image', title, image_id,
           caption: s((b as any).caption, 200) || undefined,
           alt: s((b as any).alt, 200) || undefined,
-          link: s((b as any).link, 300) || undefined,   // validated by safeHref at render
+          link: s((b as any).link, LINK_MAX) || undefined,   // validated by safeHref at render
           ...((b as any).decorative ? { decorative: true } : {}),   // a11y: alt="" + role="presentation"
           ...((b as any).size === 's' || (b as any).size === 'm' ? { size: (b as any).size } : {}),   // builder item 587: small or medium; full width when unset
         } as StoredImage;
@@ -661,7 +664,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const side = (b as any).side === 'right' ? 'right' : 'left';
           const st: StoredImageText = { type: 'image_text', title, image_id, body, side };
           const bl = s((b as any).button?.label, 40);
-          const bu = s((b as any).button?.url, 300);
+          const bu = s((b as any).button?.url, LINK_MAX);
           if (bl && bu) st.button = { label: bl, url: bu };   // url validated by safeHref at render
           // item 329: the big number and its line, each kept on its own (the 'frame' design shows both)
           const num = s((b as any).number, 12), numLabel = s((b as any).number_label, 60);
@@ -708,7 +711,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       }
       case 'buttons': {   // a small row of real links; each label required, url via safeHref at render
         const buttons = arr((b as any).buttons).map((bt) => ({
-          label: s(bt?.label, 40), url: s(bt?.url, 300),
+          label: s(bt?.label, 40), url: s(bt?.url, LINK_MAX),
           style: bt?.style === 'outline' ? 'outline' as const : 'primary' as const,
         })).filter((bt) => bt.label && bt.url).slice(0, CAP.buttons);
         if (buttons.length) block = { type: 'buttons', title, buttons } as SiteBlockButtons;
@@ -730,7 +733,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         const cols = arr((b as any).columns).map((c) => {
           const col: StoredColumns['columns'][number] = { body: ml(c?.body, 1200) };
           const image_id = uid(c?.image_id); if (image_id) col.image_id = image_id;
-          const bl = s(c?.button?.label, 40), bu = s(c?.button?.url, 300);
+          const bl = s(c?.button?.label, 40), bu = s(c?.button?.url, LINK_MAX);
           if (bl && bu) col.button = { label: bl, url: bu };   // url validated by safeHref at render
           const span = clampSpan(c?.span); if (span !== undefined) col.span = span;   // 12-grid width (optional)
           // #184: a cell may instead hold a nested COMPONENT (any block except the
@@ -753,7 +756,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const card: StoredCards['cards'][number] = { heading: s(c?.heading ?? c?.title, 80) };
           const text = s(c?.text, 240); if (text) card.text = text;
           const image_id = uid(c?.image_id); if (image_id) card.image_id = image_id;
-          const link = s(c?.link, 300); if (link) card.link = link;   // validated by safeHref at render
+          const link = s(c?.link, LINK_MAX); if (link) card.link = link;   // validated by safeHref at render
           return card;
         }).filter((c) => c.heading || c.text || c.image_id).slice(0, CAP.cards);
         if (cards.length) block = { type: 'cards', id: uniqueId('cards', (b as any).id, 'cards'), title, cards };
@@ -780,7 +783,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
         break;
       }
       case 'link_list': {   // a titled list of links — each label required, url via safeHref at render
-        const links = arr((b as any).links).map((lk) => ({ label: s(lk?.label, 80), url: s(lk?.url, 300) }))
+        const links = arr((b as any).links).map((lk) => ({ label: s(lk?.label, 80), url: s(lk?.url, LINK_MAX) }))
           .filter((lk) => lk.label && lk.url).slice(0, CAP.linkList);
         if (links.length) block = { type: 'link_list', title, links } as SiteBlockLinkList;
         break;
@@ -799,7 +802,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
           const sp: SiteBlockSpotlight = { type: 'spotlight', title: heading };
           const eyebrow = s((b as any).eyebrow, 60); if (eyebrow) sp.eyebrow = eyebrow;
           const body = ml((b as any).body, 800); if (body) sp.body = body;
-          const bl = s((b as any).button?.label, 40), bu = s((b as any).button?.url, 300);
+          const bl = s((b as any).button?.label, 40), bu = s((b as any).button?.url, LINK_MAX);
           if (bl && bu) sp.button = { label: bl, url: bu };
           block = sp;
         }
@@ -847,7 +850,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
               el = { id: '', kind: 'image', x, y, w, h, z: 0, image };
             }
           } else if (kind === 'button') {
-            const label = s(e.button?.label, 40), url = s(e.button?.url, 300);   // url validated by safeHref at render
+            const label = s(e.button?.label, 40), url = s(e.button?.url, LINK_MAX);   // url validated by safeHref at render
             if (label && url) el = { id: '', kind: 'button', x, y, w, h, z: 0, button: { label, url, style: e.button?.style === 'outline' ? 'outline' : 'primary' } };
           }
           if (!el) continue;
