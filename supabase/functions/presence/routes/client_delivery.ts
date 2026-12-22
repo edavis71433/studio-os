@@ -399,7 +399,7 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
   if (!me) return json({ error: 'not_found' }, 404, cors);
   const ctx = await clientBundleFor(me, id);
   if (!ctx) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
-  const s = ctx.siteId; const now = nowIso();
+  const s = ctx.siteId;
   const [ms, ts, ev, dl, ap, sv, mine, today] = await Promise.all([
     svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,status,due_date,sort_order,completed_at,created_at&order=sort_order.asc`),
     // `source` rides along so the portal knows which to-dos are ITS OWN to tick

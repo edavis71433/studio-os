@@ -43,6 +43,7 @@ const says = (m) => ({ from: (/^"([^"]*)"/.exec(String(m?.from || '')) || [])[1]
 const platform = () => mail.filter((m) => /Studio OS/.test(JSON.stringify(m))).map((m) => m.subject);
 
 /** Join the list, open the page, press the button; then someone else writes in. */
+const wordsOf = (m) => String(m?.html || '').replace(/<[^>]+>/g, '');   // a long word sits in a tag of its own, so a phone can break it (builder item 972)
 async function walk() {
   const r = await send({ form_kind: 'signup', email: 'sam@customer.example', consent: 'yes' });
   const first = await mailTo('sam@customer.example', /^Confirm/), t = decodeURIComponent((/join\.html\?t=([^"&]+)/.exec(String(first?.html || '')) || [])[1] || '');
@@ -59,7 +60,7 @@ for (const [why, over] of [['nothing saved in Business details', {}], ['a name o
   seed(over);
   const w = await walk();
   eq(`${why}: the “Join our list” email is from the name on the account`, says(w.first), { from: 'Corner Bakery', subject: 'Confirm: join Corner Bakery’s list', band: 'Corner Bakery' });
-  ok('…and says whose updates they are', String(w.first.html).includes('asked to get updates from Corner Bakery by email at sam@customer.example'), String(w.first.html).slice(-1400));
+  ok('…and says whose updates they are', wordsOf(w.first).includes('asked to get updates from Corner Bakery by email at sam@customer.example'), String(w.first.html).slice(-1400));
   eq('…its page has the same name', w.page?.business, 'Corner Bakery');
   eq('…the welcome after it too', says(w.welcome), { from: 'Corner Bakery', subject: 'Welcome to Corner Bakery', band: 'Corner Bakery' });
   eq('…and the automatic reply to a message', says(w.reply), { from: 'Corner Bakery', subject: 'We got your message — Corner Bakery', band: 'Corner Bakery' });
@@ -73,7 +74,7 @@ for (const [why, over] of [['nothing saved in Business details', {}], ['a name o
   eq('…the welcome and the automatic reply too', [says(w.welcome).subject, says(w.reply).subject], ['Welcome to cornerbakery.example', 'We got your message — cornerbakery.example']);
   seed({ account: 'Studio OS', domain: null });
   const x = await walk();
-  ok('…and with no domain yet, by its built-in address', /^Confirm: join presence-[0-9a-f]+\.netlify\.app’s list$/.test(x.first?.subject || '') && x.first.html.includes('.netlify.app by email'), x.first?.subject);
+  ok('…and with no domain yet, by its built-in address', /^Confirm: join presence-[0-9a-f]+\.netlify\.app’s list$/.test(x.first?.subject || '') && wordsOf(x.first).includes('.netlify.app by email'), x.first?.subject);
 }
 // ═══ a name in Business details stays the one that counts ═══
 {
