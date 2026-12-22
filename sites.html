@@ -301,8 +301,8 @@
   .nbody{flex:1 1 auto;min-height:0;overflow:auto;display:grid;grid-template-columns:432px minmax(0,1fr);gap:36px;padding:24px 32px 28px;align-items:start}
   .sleft,.sright{display:flex;flex-direction:column;gap:16px;min-width:0}
   .sform label.fl,.sform .fl{display:block;font-size:13px;font-weight:600;color:var(--soft);margin:0 0 6px}
-  .sform input[type="text"],.sform input[type="tel"],.sform input[type="email"],.sform select{width:100%;font-family:inherit;font-size:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:11px 14px;outline:none}
-  .sform input[type="text"]:focus,.sform input[type="tel"]:focus,.sform input[type="email"]:focus,.sform select:focus{border-color:var(--p)}
+  .sform input[type="text"],.sform input[type="tel"],.sform input[type="email"],.sform select,.sform textarea{width:100%;font-family:inherit;font-size:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:11px 14px;outline:none}
+  .sform input[type="text"]:focus,.sform input[type="tel"]:focus,.sform input[type="email"]:focus,.sform select:focus,.sform textarea:focus{border-color:var(--p)}
   .sform fieldset{border:none;padding:0;margin:0;min-width:0}
   .sform legend{padding:0;font-size:13px;font-weight:600;color:var(--soft)}
   .shint{font-size:12.5px;color:var(--faint);line-height:1.4;margin:4px 0 10px}
@@ -2183,6 +2183,11 @@ let NEW_FOR=null;
 // item 512: a template's set-up, in words ("2 forms", "follow-ups"), from its numbers (GET /agency/kits)
 const tplPlural=(c,w)=>c+' '+w+(c===1?'':'s');
 const tplList=(xs)=>xs.length<=1?(xs[0]||''):xs.slice(0,-1).join(', ')+' and '+xs[xs.length-1];
+// builder item 873: what the new site's own pages call what the business offers (products, menu items), and
+// "Where they work is …", "Their 3 services are …": each part is its words, and whether it names several
+const newWords=(d)=>(d&&d.words)||{one:'service',many:'services',category:'Services'};
+const newCount=(c,w)=>c+' '+(c===1?w.one:w.many);
+const newSaid=(parts,end)=>{const w=tplList(parts.map(p=>p[0]));return w.charAt(0).toUpperCase()+w.slice(1)+(parts.length>1||parts[0][1]?' are ':' is ')+end;};
 function tplSetupWords(s){
   if(!s||typeof s!=='object')return[];
   return[s.forms?tplPlural(s.forms,'form'):'',s.booking_types?tplPlural(s.booking_types,'booking type'):'',s.followups?'follow-ups':'',s.review_ask?'the review ask':'',s.todo_lists?tplPlural(s.todo_lists,'to-do list'):'',s.project_templates?tplPlural(s.project_templates,'project checklist'):'',s.proposals?tplPlural(s.proposals,'proposal template'):''].filter(Boolean);
@@ -2456,22 +2461,22 @@ function useAnswers(){
 $('new-use-go').onclick=useAnswers;
 
 function draftDoneWords(d){
-  const n=(c,w)=>c+' '+w+(c===1?'':'s');
-  const parts=[d.services?n(d.services,'service'):'',d.questions?n(d.questions,'question')+' answered':''].filter(Boolean);
+  const n=(c,w)=>c+' '+w+(c===1?'':'s'),w=newWords(NEW_MADE);
+  const parts=[d.services?newCount(d.services,w):'',d.questions?n(d.questions,'question')+' answered':''].filter(Boolean);
   // the photo it opens with is said on the line above (item 454); stock photos on the services are the draft's own
-  const photo=d.photos==='stock'&&d.services?' Each service has a stock photo too.':'';
+  const photo=d.photos==='stock'&&d.services?' Each '+w.one+' has a stock photo too.':'';
   // item 439: what came from their record, and the voice now kept as How you sound
   const rec=Array.isArray(d.from_record)&&d.from_record.length?' Their '+d.from_record.join(' and ')+' from their record '+(d.from_record.length>1?'are':'is')+' in Business details.':'';
   const voice=d.voice?' It sounds '+String(d.voice).toLowerCase()+', kept as How you sound for later drafts.':'';
   // builder item 453: a try after it landed is told so; nothing was written twice
-  if(d.already)return 'The first draft was already written: the words for Home, About, Services and Contact'+(parts.length?', with '+parts.join(' and '):'')+'. Nothing was written twice. Every word is yours to change in the editor. Nothing is published.';
-  return 'The first draft is written: the words for Home, About, Services and Contact'+(parts.length?', with '+parts.join(' and '):'')+'.'+photo+rec+voice+' Every word is yours to change in the editor. Nothing is published.';
+  if(d.already)return 'The first draft was already written: the words for Home, About, '+w.category+' and Contact'+(parts.length?', with '+parts.join(' and '):'')+'. Nothing was written twice. Every word is yours to change in the editor. Nothing is published.';
+  return 'The first draft is written: the words for Home, About, '+w.category+' and Contact'+(parts.length?', with '+parts.join(' and '):'')+'.'+photo+rec+voice+' Every word is yours to change in the editor. Nothing is published.';
 }
 // the site is made; now the words (about half a minute). The sheet can close meanwhile.
 async function firstDraft(siteId,ask){
   const line=$('new-draft-line');if(!line)return;
   line.classList.remove('ok');
-  line.innerHTML='<span class="nspin" aria-hidden="true"></span><span>Writing the first draft: Home, About, Services and Contact. It takes about half a minute, and you can close this meanwhile.</span>';
+  line.innerHTML='<span class="nspin" aria-hidden="true"></span><span>Writing the first draft: Home, About, '+esc(newWords(NEW_MADE).category)+' and Contact. It takes about half a minute, and you can close this meanwhile.</span>';
   let r=null;try{r=await apiSend('POST','/agency/sites/'+encodeURIComponent(siteId)+'/first-draft',ask);}catch(_){r=null;}
   const now=$('new-draft-line');if(!now)return;   // the sheet has moved on to another site
   paintGoLive(siteId);   // item 566: what still holds up its first publish, once the draft has landed or not
@@ -2656,14 +2661,14 @@ $('new-kit').addEventListener('change',()=>{if(!NEWS.tpl)NEWS.kit=$('new-kit').v
 ['new-kinds','new-exact','new-designs','new-openings','new-tpls','new-booking','new-blog'].forEach((id)=>$(id).addEventListener('change',()=>{paintUse();npvSoon(0);}));
 $('bigUse').addEventListener('click',()=>npvSoon(0));
 $('new-draft').addEventListener('change',npvNote);
-function newKitLine(k){
+function newKitLine(k,w){
   if(!k)return'';
   const tpl=(KITS.find(x=>x.id===k.id)||{}).kind==='template';
   if(k.failed)return'“'+esc(k.name)+'” didn’t apply. The site is ready without it.';
   const a=k.applied||{},pg=k.layout&&k.layout.applied?k.layout:null,n=(c,w)=>c+' '+w+(c===1?'':'s');
   // item 512: and the set-up that landed (lib/kit_setup.ts), switched off
   const su=(k.setup&&k.setup.applied)||{};
-  const got=[pg?(pg.pages?n(pg.pages,'page')+' and ':'')+n(pg.sections,'section'):'',pg&&pg.photos?n(pg.photos,'photo'):'',a.offerings?n(a.offerings,'service'):'',a.faqs?n(a.faqs,'question'):'',a.voice?'the voice':'',a.colors?'the colors':'',
+  const got=[pg?(pg.pages?n(pg.pages,'page')+' and ':'')+n(pg.sections,'section'):'',pg&&pg.photos?n(pg.photos,'photo'):'',a.offerings?newCount(a.offerings,w):'',a.faqs?n(a.faqs,'question'):'',a.voice?'the voice':'',a.colors?'the colors':'',
     su.types?n(su.types,'booking type'):'',su.words||su.days?'the follow-up words':'',su.todo_lists?n(su.todo_lists,'to-do list'):'',su.project_templates?n(su.project_templates,'project checklist'):'',su.proposals?n(su.proposals,'proposal template'):''].filter(Boolean);
   return (tpl?'It starts from “':'It brings “')+esc(k.name)+'”'+(got.length?': '+esc(got.join(', ')):'')+'.';
 }
@@ -2689,7 +2694,7 @@ function newLookLine(d){
 // offers to choose one when none did (or only the stand-in), straight into the editor's chooser
 function newPhotoLine(d){
   const p=d.photo;if(!p)return'';   // a saved template brings its own photos
-  if(p==='theirs'){const n=d.start&&d.start.photos||1;return'It opens with one of their own photos'+(n>1?', and '+(n-1)+' more '+(n===2?'is':'are')+' on its services':'')+'.';}   // builder item 483
+  if(p==='theirs'){const n=d.start&&d.start.photos||1;return'It opens with one of their own photos'+(n>1?', and '+(n-1)+' more '+(n===2?'is':'are')+' on its '+esc(newWords(d).many):'')+'.';}   // builder item 483
   const choose=` <a class="btn ghost" id="new-photo-choose" href="${esc(scoped('/presence.html',d.site_id))}#cover" style="text-decoration:none;display:inline-flex;align-items:center">Choose a photo</a>`;
   if(p==='stock')return'It opens with a stock photo of this kind of business, ready to swap for one of their own.';
   if(p==='stand_in')return'It opens with a stand-in picture to swap for a photo of the business before it goes live.'+choose;
@@ -2701,12 +2706,12 @@ function newPhotoLine(d){
 function newStartLine(d,draftFailed,drafted){
   const st=d.start;if(!st)return'';
   const n=(c,w)=>c+' '+w+(c===1?'':'s');
-  const said=[st.services?n(st.services,'service'):'',st.area?'where they work':'',st.line?'their own words under the name':''].filter(Boolean);
+  const said=[st.services&&['their '+newCount(st.services,newWords(d)),st.services>1],st.area&&['where they work'],st.line&&['their own words under the name',true]].filter(Boolean);
   const out=[];
-  if(said.length)out.push((said.length>1?'Their '+tplList(said):'Their '+said[0])+(said.length>1?' are':' is')+' on the site.');
+  if(said.length)out.push(newSaid(said,'on the site.'));
   // builder item 809: what Publish needs, as it landed
-  const fx=st.facts||{},got=[...(fx.contact||[]).map((k)=>'their '+k),fx.where==='shop'?'their address':fx.where==='goes'?'the towns they serve':'',fx.hours?'their hours':''].filter(Boolean);
-  if(got.length){const w=tplList(got);out.push(w.charAt(0).toUpperCase()+w.slice(1)+(got.length>1?' are':' is')+' in Business details.');}
+  const fx=st.facts||{},got=[...(fx.contact||[]).map((k)=>['their '+k]),fx.where==='shop'?['their address']:fx.where==='goes'&&['the towns they serve',true],fx.hours&&['their hours',true]].filter(Boolean);
+  if(got.length)out.push(newSaid(got,'in Business details.'));
   if(st.from_record&&st.from_record.length)out.push('Their '+st.from_record.join(' and ')+' from their record '+(st.from_record.length>1?'are':'is')+' in Business details.');
   if(st.booking&&st.booking.page)out.push('Book a visit is made'+(st.booking.types?', and in Bookings its '+n(st.booking.types,'service')+' wait switched off at an hour each: check each length, switch it on, then turn online booking on':'')+'.');
   if(st.blog==='post')out.push('The blog has a first post, a short welcome from their answers.');
@@ -2723,7 +2728,7 @@ function paintNewDone(d,name){
   const open=META.can_open?`<a class="btn" id="new-open" href="${esc(scoped('/presence.html',d.site_id))}${moving?'#search':''}" style="text-decoration:none;display:inline-flex;align-items:center">Open the editor</a>`:'';
   // builder item 241: made for a customer, the way back is their profile, where Invite to their portal is
   const prof=d.for_customer?`<a class="btn" id="new-profile" href="/crm.html?client=${encodeURIComponent(d.site_id)}" style="text-decoration:none;display:inline-flex;align-items:center">Back to their profile</a>`:'';
-  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${start?`<p id="new-start-line">${start}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit)}</p>`:''}${kit&&newWaitLine(kit)?`<p id="new-kit-wait">${newWaitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}${moving?`<p id="new-move-line">Their old address stays on file${NEW_FOR.from?': '+esc(String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,'')):''}. Next, in the editor’s Google tab, keep the old site’s page list while it still shows the old site.</p>`:''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
+  done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${esc(name)}’s ${d.for_customer?'website':'site'} is ready</h3>${look?`<p id="new-look-line">${look}</p>`:''}${photo?`<p id="new-photo-line">${photo}</p>`:''}${start?`<p id="new-start-line">${start}</p>`:''}${kit?`<p id="new-kit-line">${newKitLine(kit,newWords(d))}</p>`:''}${kit&&newWaitLine(kit)?`<p id="new-kit-wait">${newWaitLine(kit)}</p>`:''}${NEW_ASK?'<p id="new-draft-line" class="ndraft-line" role="status" aria-live="polite"></p>':''}${moving?`<p id="new-move-line">Their old address stays on file${NEW_FOR.from?': '+esc(String(NEW_FOR.from).replace(/^https?:\/\//,'').replace(/\/$/,'')):''}. Next, in the editor’s Google tab, keep the old site’s page list while it still shows the old site.</p>`:''}<p>${d.for_customer?'Nobody has been emailed. Invite them to their portal from their profile when you’re ready.':'Nobody has been emailed. Invite the owner from its card when you’re ready to show them.'}</p></div>`
     +`<div class="row2">${kit&&kit.failed?'<button type="button" class="btn ghost" id="new-kit-again">Try “'+esc(kit.name)+'” again</button>':''}${prof?(open?open.replace('class="btn"','class="btn ghost"'):'')+prof:`<button type="button" class="btn${open?' ghost':''}" id="new-close">Done</button>${open}`}</div>`;
   done.style.display='';
   const cl=$('new-close');if(cl)cl.onclick=()=>$('newDlg').close();
@@ -2735,7 +2740,7 @@ function paintNewDone(d,name){
     if(NEW_BUSY)return;NEW_BUSY=true;ka.disabled=true;ka.textContent='Applying…';
     let r=null;try{r=await apiSend('POST','/agency/kits/'+encodeURIComponent(kit.id)+'/apply',{site_id:d.site_id});}catch(_){r=null;}
     NEW_BUSY=false;
-    if(r&&r.ok){const a=(r.body&&r.body.data)||{};$('new-kit-line').innerHTML=newKitLine({name:kit.name,applied:a.applied});ka.remove();toast(kit.name+' applied.');}
+    if(r&&r.ok){const a=(r.body&&r.body.data)||{};$('new-kit-line').innerHTML=newKitLine({name:kit.name,applied:a.applied},newWords(d));ka.remove();toast(kit.name+' applied.');}
     else{ka.disabled=false;ka.textContent='Try “'+kit.name+'” again';toast('“'+kit.name+'” didn’t apply this time either.',true);}
   };
 }

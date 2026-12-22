@@ -70,7 +70,7 @@ import { normalizeCopied } from '../lib/site_layout.ts';
 import { keepCopied } from '../lib/copied_record.ts';
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
 import { galleryPayload } from '../lib/design_gallery.ts';
-import { isKnownIndustry } from '../lib/industry_vocab.ts';
+import { isKnownIndustry, siteVocab, tradeWords } from '../lib/industry_vocab.ts';
 import { roomOf, roomFullMessage, studioList, isSiteRow } from '../lib/site_room.ts';
 import { attachOwnerLogin, validEmail, sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -958,7 +958,9 @@ export async function handleAgencySites(req: Request, route: string, method: str
     // builder item 809: a saved template never brings business details, so its site still takes the facts Publish needs
     const start = await startSite({ siteId: acct.siteId, name, industry: industry || 'generic', ask: cleanStart(own ? { facts: (b as { facts?: unknown }).facts } : b), principal, clientId: forClient || null, ownSiteId: studioOwn?.id || null, record }).catch(() => null);
     const cover = own ? null : await (await import('../lib/cover_photo.ts')).ensureCoverPhoto(acct.siteId, industry || 'generic', principal).catch(() => null);
-    return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, opening, photo: start?.cover_theirs ? 'theirs' : cover ? cover.photo : null, for_customer: !!forClient, start } }, 201, cors);
+    // builder item 873: the card calls what the business offers what the site's own pages call it ("3 products")
+    const words = tradeWords(siteVocab(industryOut?.applied ? industry : '', own ? own.template_slug : lookOut?.applied ? look : ''));
+    return json({ data: { site_id: acct.siteId, client_id: acct.clientId, name, kit: kitOut, look: lookOut, industry: industryOut, words, opening, photo: start?.cover_theirs ? 'theirs' : cover ? cover.photo : null, for_customer: !!forClient, start } }, 201, cors);
   }
 
   // ── every domain: the clients' and the studio's own ──

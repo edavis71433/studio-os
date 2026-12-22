@@ -5112,7 +5112,7 @@ async function loadAssetHealth() {
   if (count("missing_alt")) bits.push(count("missing_alt") + " could use a description");
   if (count("unused")) bits.push(count("unused") + " not used yet");
   if (count("oversized")) bits.push(count("oversized") + " large enough to slow a page");
-  if (count("duplicate")) bits.push(count("duplicate") + " look like duplicates");
+  if (count("duplicate")) bits.push(count("duplicate") + (count("duplicate") === 1 ? " looks like a duplicate" : " look like duplicates"));
   const attn = bits.length > 0;
   host.hidden = false;
   host.style.cssText = "margin:2px 0 8px;padding:10px 16px;border-radius:11px;font-size:13.5px;border:1px solid " + (attn ? "color-mix(in srgb,var(--amber,#775d31) 35%,transparent)" : "color-mix(in srgb,var(--sage,#33664b) 30%,transparent)") + ";background:" + (attn ? "var(--dds-warn-soft,#fdf8f1)" : "var(--sage-soft,#f4faf6)") + ";color:var(--ink,#3d4a42)";
@@ -7375,7 +7375,7 @@ function renderPublishButton() {
   const waiting = n > 0;
   if ($("btnWaitPub")) $("btnWaitPub").textContent = first ? "Not published yet" : waiting ? "Waiting to be published" : "All saved in the draft";
   if ($("dockWait")) $("dockWait").textContent = first ? "Not live yet" : waiting ? `Waiting·${n}` : "Saved";
-  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? "" : "s"} wait to be published` : "All saved in the draft";
+  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? " waits" : "s wait"} to be published` : "All saved in the draft";
   const barPub = $("dcBtnPublish");   // Edit mode's own copy of the same button
   if (barPub) {
     const tight = window.matchMedia && matchMedia("(max-width:760px)").matches && n > 0;   // a phone's bar is short of room
@@ -10472,6 +10472,17 @@ function openOldAddresses(opts) {
   const ago = (iso) => { const t = Date.parse(iso || ""); return isFinite(t) ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : ""; };
   const nowWords = { page: "A page here", forward: "Forwards", none: "Nowhere to go yet" };
   const checkWords = { page: "Lands on a page", forwards: "Forwards", missing: "Not found", error: "Didn’t answer" };
+  // builder item 873: an address the live check missed may have a page or a forward waiting in the draft, so its line says
+  // that, not "Not found". One whose forward was tried, and leads to a page that isn’t there, still needs something done.
+  const bare = (u) => String(u || "").split(/[?#]/)[0].replace(/\/$/, "");
+  function rowSays(p) {
+    const goes = nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
+    if (!p.check) return goes;
+    if (p.check !== "missing" || p.now === "none") return checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "");
+    if (deadEnd(p)) return goes + ", which isn’t there";
+    return goes + (S.site && Date.parse(S.site.last_published_at) > Date.parse(p.checked_at) ? ", not checked since you published" : " when you publish");
+  }
+  const deadEnd = (p) => p.check === "missing" && p.now === "forward" && !!p.lands_at && (/\/\*$/.test(p.to) ? p.lands_at.startsWith(p.to.slice(0, -1)) : bare(p.lands_at) === bare(p.to));
   async function loadOld() {
     let r = null; try { r = await api("GET", "/redirects/old"); } catch (err) { kept.innerHTML = ""; kept.appendChild(el("p", "hint", nice(err))); return; }
     OLD = (r && r.data) || null; paintOld();
@@ -10498,11 +10509,10 @@ function openOldAddresses(opts) {
     const rows = (OLD.pages || []).filter((p) => filter === "all" || (filter === "none" ? p.now === "none" : p.check === "missing"));
     const list = el("ul", "oa-list");
     rows.slice(0, 300).forEach((p) => {
-      const li = el("li", "oa-row " + (p.check === "missing" || p.now === "none" ? "bad" : "ok"));
+      const li = el("li", "oa-row " + (p.now === "none" || deadEnd(p) ? "bad" : "ok"));
       li.appendChild(el("code", "oa-path", p.path));
-      const what = p.check ? checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "") : nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
-      li.appendChild(el("span", "oa-what", what));
-      if (p.now === "none" || p.check === "missing") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
+      li.appendChild(el("span", "oa-what", rowSays(p)));
+      if (p.now === "none") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
       list.appendChild(li);
     });
     if (rows.length > 300) list.appendChild(el("li", "oa-more", `And ${rows.length - 300} more.`));
@@ -11587,7 +11597,24 @@ const OFFER_WORDS = {
   retail:    { label: "Products", path: "/products/", sub: "Click any product to change it. Anything you hide stays saved here.", addLine: "＋ Start a new product group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this product", one: "product", many: "products", firstCat: "Products", example: "Linen apron …… $38", empty: "Your products are waiting for the first one. Add one and it reads just like this.", pricePh: "$38", catHint: "New arrivals, Gifts, Sale…", added: "Added to your draft", firstPost: "New arrivals are in.", firstQuestion: "“Do you wrap gifts?”", firstReview: "“The best little shop in town.”" },
   fitness:   { label: "Classes",  path: "/classes/",  sub: "Click any class to change it. Anything you hide stays saved here.", addLine: "＋ Start a new class group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this class", one: "class", many: "classes", firstCat: "Classes", example: "Morning flow …… $20", empty: "Your classes are waiting for the first one. Add one and it reads just like this.", pricePh: "$20 a class", catHint: "Yoga, Strength, Kids…", added: "Added to your draft", firstPost: "New morning classes start Monday.", firstQuestion: "“Can beginners join a class?”", firstReview: "“I finally look forward to working out.”" },
   community: { label: "Programs", path: "/programs/", sub: "Click any program to change it. Anything you hide stays saved here.", addLine: "＋ Start a new program group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this program", one: "program", many: "programs", firstCat: "Programs", example: "After-school tutoring …… Free", empty: "Your programs are waiting for the first one. Add one and it reads just like this.", pricePh: "Free", catHint: "Youth, Families, Seniors…", added: "Added to your draft", firstPost: "Volunteers needed this Saturday.", firstQuestion: "“How can I volunteer?”", firstReview: "“They made us feel welcome from day one.”" },
-  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Leak repair …… from $95", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Repairs, Installations, Maintenance…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
+  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "First visit …… from $45", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Popular, Packages, Extras…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
+};
+// Builder item 873: the empty page's example, and the hint for a new group, are the trade's own: they were a
+// plumber's for every business that sells services, a barber's too. A trade not named here has the plain ones above.
+const OFFER_FIXES = "Repairs, Installations, Maintenance…", OFFER_LEAK = ["Leak repair …… from $95", OFFER_FIXES];
+const OFFER_EXAMPLES = {
+  home_services: OFFER_LEAK, plumber: OFFER_LEAK, hvac: ["AC tune-up …… from $89", OFFER_FIXES], electrician: ["Outlet repair …… from $120", OFFER_FIXES],
+  contractor: ["Deck repair …… from $450", OFFER_FIXES], roofing: ["Roof repair …… from $400", OFFER_FIXES],
+  landscaping: ["Lawn care …… from $60", "Lawn care, Planting, Cleanups…"], cleaning: ["Deep clean …… from $180", "Homes, Offices, Move-outs…"],
+  salon: ["Cut and style …… from $65", "Cuts, Color, Treatments…"], barber: ["Haircut …… from $35", "Cuts, Beards, Shaves…"],
+  spa: ["Facial …… from $95", "Facials, Body, Packages…"], nail_salon: ["Gel manicure …… from $45", "Manicures, Pedicures, Extras…"], massage: ["One-hour massage …… from $90", "Massages, Packages, Extras…"],
+  medical: ["New patient visit …… from $150", "Checkups, Tests, Treatments…"], dental: ["Checkup and cleaning …… from $120", "Checkups, Cosmetic, Emergencies…"], veterinary: ["Wellness exam …… from $75", "Checkups, Vaccines, Surgery…"],
+  law: ["First consultation …… from $150", "Family, Estates, Business…"], accounting: ["Tax return …… from $250", "Taxes, Bookkeeping, Payroll…"], insurance: ["Policy review …… Free", "Home, Auto, Life…"],
+  consulting: ["Strategy session …… from $250", "Sessions, Projects, Retainers…"], marketing: ["Website review …… from $250", "Websites, Ads, Social media…"], real_estate: ["Home valuation …… Free", "Buying, Selling, Renting…"],
+  photography: ["Portrait session …… from $250", "Portraits, Weddings, Events…"], videography: ["Event film …… from $900", "Weddings, Events, Business…"],
+  auto_repair: ["Oil change …… from $60", "Repairs, Tires, Maintenance…"], auto_detailing: ["Full detail …… from $180", "Inside, Outside, Packages…"], moving: ["Two movers and a truck …… from $140", "Local, Long distance, Packing…"],
+  pest_control: ["Ant treatment …… from $120", "Homes, Businesses, Inspections…"], pet_grooming: ["Bath and trim …… from $60", "Dogs, Cats, Extras…"], childcare: ["Full day …… from $80", "Infants, Toddlers, After school…"],
+  tutoring: ["Math tutoring …… from $50", "Math, Reading, Test prep…"], event_planning: ["Day-of planning …… from $900", "Weddings, Parties, Business…"], interior_design: ["Room design …… from $500", "Rooms, Whole homes, Consultations…"],
 };
 let VOCAB = OFFER_WORDS.food;   // matches the pre-load default markup
 function vocabWords() {
@@ -11603,7 +11630,8 @@ function vocabWords() {
   if (["retail", "florist", "jewelry", "boutique", "bookstore", "furniture"].includes(k)) return OFFER_WORDS.retail;
   if (["fitness", "gym", "yoga"].includes(k)) return OFFER_WORDS.fitness;
   if (["nonprofit", "church"].includes(k)) return OFFER_WORDS.community;
-  return OFFER_WORDS.generic;
+  const [example, catHint] = OFFER_EXAMPLES[k] || [];
+  return example ? { ...OFFER_WORDS.generic, example, catHint } : OFFER_WORDS.generic;
 }
 const vocabCap = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);
 // Builder item 464: the online ordering link drives the home page's Order online button, a food

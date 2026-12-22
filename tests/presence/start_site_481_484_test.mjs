@@ -187,6 +187,7 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const id = r.body.data?.site_id;
   const st = r.body.data?.start || {};
   ok('D1: the site is made, and says what its answers put on it', r.status === 201 && st.services === 3 && st.area && st.line && st.description && st.booking?.page === true && st.booking?.types === 3 && st.blog === 'post' && st.photos === 0, JSON.stringify(r.body).slice(0, 400));
+  eq('D1b: builder item 873: and what this kind of business’s pages call what it offers', [r.body.data?.words?.one, r.body.data?.words?.many, r.body.data?.words?.category], ['service', 'services', 'Services']);
   const ident = live('presence_identity', id)[0] || {};
   ok('D2: their words open the home page, the town is where it works, the description is their own words joined', ident.tagline === ABOUT.different && ident.service_area === 'Burbank, CA' && ident.description === 'Drain cleaning, Water heaters and Leaks in Burbank, CA.', JSON.stringify(ident));
   const loc = live('presence_locations', id)[0] || {};
@@ -209,6 +210,12 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const accepted = db.tables.presence_change_events.filter((e) => e.site_id === id && /^Accepted a drafted proposal/.test(String(e.summary)));
   ok('D8b: the change log names what landed, and no update when the post was taken out', accepted.length === 1 && !/an update/.test(accepted[0].summary) && /business copy/.test(accepted[0].summary), JSON.stringify(accepted.map((e) => e.summary)));
   ok('D8: item 481: the first draft merges its services into theirs, keeps their words under the name, and adds no post unticked', d.status === 200 && offs2.length === 3 && ident2.tagline === ABOUT.different && live('presence_posts', id).length === 1 && stockSearches === before, `${d.status} ${offs2.length} ${ident2.tagline} posts ${live('presence_posts', id).length}`);
+}
+{
+  // builder item 873: a shop's pages say Products, a café's Menu, and Restaurant Classic says Menu whatever the business
+  const said = async (body) => { seed(); const w = (await newSite({ business_name: 'Fern Hill', about: ABOUT_D, ...body })).body.data?.words; return [w?.one, w?.many, w?.category]; };
+  eq('D8c: the words of a shop, a café, and any business on the restaurant design', [await said({ template_slug: 'meadow', industry_key: 'florist' }), await said({ template_slug: 'meadow', industry_key: 'coffee_shop' }), await said({ template_slug: 'restaurant-classic', industry_key: 'plumber' })],
+    [['product', 'products', 'Products'], ['menu item', 'menu items', 'Menu'], ['menu item', 'menu items', 'Menu']]);
 }
 {
   seed();

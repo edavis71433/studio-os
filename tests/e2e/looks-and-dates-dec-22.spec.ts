@@ -1,6 +1,8 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp } from './helpers/app';
 import { pinClock } from './helpers/clock';
+import { API } from './helpers/editor';
+import { allIndustryKeys } from '../../supabase/functions/presence/lib/industry_vocab';
 import { bookingScript, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
 import { validateBlocks, resolveBlockMedia, renderSiteBlocks, BLOCK_CSS } from '../../supabase/functions/presence/lib/site_blocks';
 import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown';
@@ -234,5 +236,52 @@ test.describe('builder 959: a strip that scrolls sideways can be moved with the 
       await expect.poll(() => strip.evaluate((e) => e.scrollLeft), `${name} moves`).toBeGreaterThan(20);
       await expect(page.getByRole('group', { name, exact: true })).toHaveCount(1);
     }
+  });
+});
+
+// The New site sheet's slips are in start-sheet-481-483, the When tab's in business-day-851, a Designer's pill in
+// designer-role, Old addresses in move-over-522-524 and the portal's band in portal-look-486.
+test.describe('builder 873: small slips in the workspace', () => {
+  const open = async (page: Page, tab: string, over: Record<string, unknown> = {}) => {
+    await pinClock(page, '2026-12-22T18:00:00Z');
+    await installApp(page, { api: { ...API, ...over } as never });
+    await page.goto('/presence.html#' + tab);
+  };
+
+  test('an empty Services panel shows this trade’s example, never a plumber’s', async ({ page }) => {
+    await open(page, 'offerings', { '/settings': { data: { industry_key: 'barber' } } });
+    const view = page.locator('#view-offerings');
+    await expect(view.locator('.eq')).toHaveText('Haircut …… from $35');
+    await expect(view.locator('.estate')).toContainText('Your services are waiting for the first one.');
+    const said: Array<[string, string, string]> = await page.evaluate((kinds) => kinds.map((k) => { const w = (0, eval)(`S.settings.industry_key = ${JSON.stringify(k)}; vocabWords()`); return [k, w.example, w.catHint]; }), allIndustryKeys());
+    expect(said.length).toBeGreaterThan(40);
+    expect(said.filter(([, example]) => /leak/i.test(example)).map(([k]) => k)).toEqual(['home_services', 'plumber']);
+    // a group's hint is the trade's too: only trades that repair or install say so
+    expect(said.filter(([, , hint]) => /Installations/.test(hint)).map(([k]) => k)).toEqual(['home_services', 'plumber', 'hvac', 'electrician', 'contractor', 'roofing']);
+    expect(said.filter(([, example, hint]) => !/ …… /.test(example) || !/…$/.test(hint)).map(([k]) => k)).toEqual([]);
+  });
+
+  test('the date boxes on the Blog page, and the pop-up’s numbers, look like the boxes beside them', async ({ page }) => {
+    await open(page, 'updates', { '/settings': { data: { popup: { on: true } } } });   // on, so the pop-up's own dates are there too
+    const look = (id: string) => page.locator(id).evaluate(async (e) => { void getComputedStyle(e).borderTopColor; await Promise.all(e.getAnimations().map((a) => a.finished)); const s = getComputedStyle(e); return {   // once its edge has faded in
+      corner: s.borderTopLeftRadius, line: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, back: s.backgroundColor, words: `${s.color} ${s.fontFamily} ${s.fontSize}`, tall: Math.round(e.getBoundingClientRect().height) }; });
+    await expect(page.locator('#ann-until')).toBeVisible();
+    expect(await look('#ann-until')).toEqual(await look('#ann-url'));
+    await page.locator('#ann-until').focus();
+    const lit = await look('#ann-until');
+    await page.locator('#ann-url').focus();
+    expect(lit).toEqual(await look('#ann-url'));
+    await expect(page.locator('#pop-from')).toBeVisible();
+    for (const id of ['#pop-from', '#pop-until', '#pop-seconds', '#pop-scroll']) expect(await look(id), id).toEqual(await look('#pop-heading'));
+    // the row still fits: the date takes its own width, the link the rest, nothing past the column
+    const [col, date, link] = await Promise.all(['#annCard .field', '#ann-until', '#ann-url'].map((s) => page.locator(s).evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, wide: r.width }; })));
+    expect(date.right).toBeLessThanOrEqual(col.right + 1);
+    expect(date.wide).toBeLessThan(200);
+    expect(link.wide).toBeGreaterThan(150);
+  });
+
+  for (const [n, says] of [[1, '1 looks like a duplicate'], [2, '2 look like duplicates']] as const) test(`Files: ${says}`, async ({ page }) => {
+    await open(page, 'media', { '/assets/health': { data: { findings: Array.from({ length: n }, (_, i) => ({ kind: 'duplicate', asset_id: 'a' + i, detail: '' })) } } });
+    await expect(page.locator('#assetHealth')).toHaveText(`Your library: ${says}.`);
   });
 });

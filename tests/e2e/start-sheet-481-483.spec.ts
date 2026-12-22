@@ -3,6 +3,7 @@ import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { galleryPayload } from '../../supabase/functions/presence/lib/design_gallery.ts';
 import { openingsPayload } from '../../supabase/functions/presence/lib/kind_openings.ts';
+import { siteVocab, tradeWords } from '../../supabase/functions/presence/lib/industry_vocab.ts';
 
 // Builder items 481, 482 and 483 in + New site.
 // 481: a believable first draft took 22 presses and 5 to 12 minutes. The questions (three services, the town, what
@@ -74,6 +75,49 @@ async function openSheet(page: Page, opts: { customer?: boolean; answers?: Recor
   const frame = page.frameLocator('#new-pv-frame');
   return { dlg, frame, made, asks, drafts };
 }
+
+// Builder item 873: "Their 3 services is on the site", "Their where they work is on the site", and a shop's said services
+test.describe('the ready card says it right (builder item 873)', () => {
+  const words = (kind: string, design = '') => tradeWords(siteVocab(kind, design));
+  test('one answer or several, on its own line', async ({ page }) => {
+    await openSheet(page);
+    const line = (start: Record<string, unknown>, w?: unknown) => page.evaluate(([s, x]) => (window as unknown as { newStartLine: (d: unknown, failed: boolean) => string }).newStartLine({ start: s, words: x }, false), [start, w] as const);
+    expect(await line({ services: 3 })).toBe('Their 3 services are on the site.');
+    expect(await line({ services: 1 })).toBe('Their 1 service is on the site.');
+    expect(await line({ area: true })).toBe('Where they work is on the site.');
+    expect(await line({ line: true })).toBe('Their own words under the name are on the site.');
+    // what landed in Business details, the same way: hours and towns are several even when they stand alone
+    expect(await line({ facts: { hours: 'typical' } })).toBe('Their hours are in Business details.');
+    expect(await line({ facts: { where: 'goes' } })).toBe('The towns they serve are in Business details.');
+    expect(await line({ facts: { contact: ['phone'], where: 'shop' } })).toBe('Their phone and their address are in Business details.');
+    expect(await line({ facts: { contact: ['phone'] } })).toBe('Their phone is in Business details.');
+    expect(await line({ area: true, line: true })).toBe('Where they work and their own words under the name are on the site.');
+    expect(await line({ services: 1, area: true })).toBe('Their 1 service and where they work are on the site.');
+    expect(await line({ services: 2 }, words('bakery'))).toBe('Their 2 menu items are on the site.');
+    expect(await line({ services: 1 }, words('yoga'))).toBe('Their 1 class is on the site.');
+    expect(await line({ services: 3 }, words('plumber', 'restaurant-classic'))).toBe('Their 3 menu items are on the site.');
+  });
+  test('a shop’s card says products, as its pages do', async ({ page }) => {
+    const { dlg, drafts } = await openSheet(page, { made: { words: words('retail'), start: { services: 3, area: false, line: false, description: true, from_record: [], booking: null, blog: null, photos: 0, cover_theirs: false } } });
+    await dlg.locator('#new-biz').fill('Fern Hill Gifts');
+    await dlg.locator('#new-kinds .kind', { hasText: 'Shop' }).click();
+    for (const [i, what] of ['Candles', 'Cards', 'Gift boxes'].entries()) await dlg.locator(`#new-svc-${i}`).fill(what);
+    await dlg.locator('label.ndraft-on').click();
+    await dlg.locator('#new-submit').click();
+    await expect(dlg.locator('#new-start-line')).toHaveText('Their 3 products are on the site.');
+    await expect(dlg.locator('#new-draft-line')).toHaveText('The first draft is written: the words for Home, About, Products and Contact, with 3 products and 3 questions answered. Each product has a stock photo too. Every word is yours to change in the editor. Nothing is published.');
+    expect(drafts).toHaveLength(1);
+  });
+  test('What makes them different sits in the same box as the others', async ({ page }) => {
+    const { dlg } = await openSheet(page);
+    const look = (id: string) => dlg.locator(id).evaluate((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return { corner: s.borderTopLeftRadius, line: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, back: s.backgroundColor, words: `${s.color} ${s.fontFamily} ${s.fontSize}`, room: s.paddingLeft, wide: Math.round(r.width) }; });
+    expect(await look('#new-diff')).toEqual(await look('#new-town'));
+    await dlg.locator('#new-town').focus();
+    const lit = await look('#new-town');
+    await dlg.locator('#new-diff').focus();
+    expect(await look('#new-diff')).toEqual(lit);
+  });
+});
 
 test.describe('the draft beside the questions (builder item 481)', () => {
   test('the questions are outside the AI tick, and the frame beside them draws what is typed, before Create', async ({ page }) => {

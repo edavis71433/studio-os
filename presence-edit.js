@@ -2711,12 +2711,13 @@ function blockWindowRow(idx, blk, sub, flat) {
   if (!flat) { det.style.cssText = "margin-top:8px;border-top:1px dashed var(--line,#e5e5e5);padding-top:8px"; if (set) det.open = true; }
   // A small state chip so the owner sees at a glance what's scheduled or expired.
   const chip = el("span");
+  const day = (d) => (window.ddsDate ? ddsDate.short(d) : d);   // builder item 873: "Dec 21", as Layers says it, not "2026-12-21"
   const paintChip = (from, until) => {
     let say = "", css = "";
-    if (from && from > today) { say = "Scheduled — starts " + from; css = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
-    else if (until && until < today) { say = "Expired — ended " + until; css = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
-    else if (until) { say = "Showing until " + until; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
-    else if (from) { say = "Showing since " + from; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    if (from && from > today) { say = "Scheduled — starts " + day(from); css = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
+    else if (until && until < today) { say = "Expired — ended " + day(until); css = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
+    else if (until) { say = "Showing until " + day(until); css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    else if (from) { say = "Showing since " + day(from); css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
     chip.textContent = say; chip.hidden = !say; chip.style.cssText = say ? "font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;" + css : "";
   };
   const sum = el(flat ? "div" : "summary", flat ? "ins-lbl" : null);

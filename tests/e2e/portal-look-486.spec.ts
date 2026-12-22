@@ -94,6 +94,26 @@ test.describe('item 486 — Home in two real columns', () => {
   });
 });
 
+// Builder item 873: on a computer a light strip, 40px high, showed between the dark menu and the dark band under it
+test.describe('item 873 — the band starts where the menu ends', () => {
+  const context = (over: Record<string, unknown>) => ({ '/portal/context': { data: { ...CTX.data, ...over } } });
+  const menuEnds = async (page: Page) => ((page.viewportSize()?.width || 0) >= 720 ? (await box(page, '#tabnav')).bottom : 0);   // a phone's menu is at the foot
+  test('nothing light between them', async ({ page }) => {
+    await home(page, LIVE({ url: 'https://greenway.example', temporary: false }));
+    expect((await box(page, '#home-hero')).top).toBe(await menuEnds(page));
+  });
+  for (const [name, bar, over] of [
+    ['a notice from the platform', '#pnotice', { platform_notice: { text: 'Email is running slow today. Your website is fine.', tone: 'warn' } }],
+    ['the words that the work has ended', '#endedBar', { portal_phase: { state: 'read_only', studio_name: 'Marlow & Co', until: '2027-01-05' } }],
+  ] as const) test(`${name} keeps its own room above the band`, async ({ page }) => {
+    await home(page, LIVE({ url: 'https://greenway.example', temporary: false }), context(over));
+    await expect(page.locator(bar)).toBeVisible();
+    const [words, band] = [await box(page, bar), await box(page, '#home-hero')];
+    expect(words.top, 'clear of the menu').toBeGreaterThanOrEqual(await menuEnds(page));
+    expect(band.top - words.bottom, 'and never under the band').toBeGreaterThanOrEqual(12);
+  });
+});
+
 test.describe('item 486 — the words about the website', () => {
   test('the host’s own address says “temporary address”, and the open project says the site is live', async ({ page }) => {
     await home(page, LIVE({ url: 'https://presence-ab12.netlify.app', temporary: true }));

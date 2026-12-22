@@ -617,7 +617,7 @@
   /* items 247 and 335, direction A (Eric's pick, Nov 22): the band stays the studio's colour at
      EVERY width and runs edge to edge; on a computer it carries the website hero beside the words */
   @media (min-width:720px){
-    .phero{margin:0 calc(50% - 50vw) 0;padding:34px calc(50vw - 50% + 24px) 38px;border-radius:0}
+    .phero{margin:-40px calc(50% - 50vw) 0;padding:34px calc(50vw - 50% + 24px) 38px;border-radius:0}
     .phero .ph-brand{display:none}
     .phero h1{margin-top:4px}
   }
@@ -908,11 +908,12 @@
   .pnotice{display:flex;gap:10px;align-items:flex-start;background:var(--p-soft);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--p);border-radius:12px;padding:12px 14px;margin:0 0 16px;font-size:14.5px;line-height:1.45;overflow-wrap:anywhere}
   .pnotice.warn{background:var(--warn-soft);border-left-color:var(--warn)}
   .pnotice[hidden]{display:none}
-  /* on a phone the bell is fixed top right and Home's band pulls itself up to the top edge:
-     with a notice up, the notice starts below the bell and the band stays below the notice */
+  /* Home's band pulls itself up over the page's own room, to the menu or the top edge: under a notice, or the words
+     that the work has ended (#endedBar), it stays below them. On a phone the bell is fixed top right: they start below it */
+  .pnotice:not([hidden])~#main .phero{margin-top:0}
   @media (max-width:719px){
     .pnotice{margin-top:calc(26px + env(safe-area-inset-top))}
-    body.has-pnotice .phero{margin-top:0;border-radius:22px}
+    .pnotice:not([hidden])~#main .phero{border-radius:22px}
   }
   .pnotice b{font-weight:600}
   /* ── builder item 486: the type floor. Direction A lifted the cards' words and the headings, but
@@ -4941,7 +4942,6 @@ function ownerNote(){dropHomeCacheView();clearHomeCaches();$('main').innerHTML=`
 function paintPlatformNotice(n){
   const el=$('pnotice');if(!el)return;
   const text=n&&typeof n.text==='string'?n.text.trim():'';
-  document.body.classList.toggle('has-pnotice',!!text);
   if(!text){el.hidden=true;el.textContent='';return;}
   el.className='pnotice'+(n.tone==='warn'?' warn':'');
   el.textContent='';
