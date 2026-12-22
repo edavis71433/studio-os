@@ -138,7 +138,8 @@ export function deriveClientHealth(p: Omit<ClientProfileSummary, 'health'>, nowI
 export function relationshipSummary(p: ClientProfileSummary, lastActivityAt: string | null, nowIso: string): string {
   const name = p.business_name || 'This business';
   const parts: string[] = [];
-  if (p.edition === 'monitor' && !p.live) parts.push(`${name}’s website is hosted elsewhere.`);
+  if (p.state === 'none') parts.push(`${name} has no website yet.`);   // builder item 868
+  else if (p.edition === 'monitor' && !p.live) parts.push(`${name}’s website is hosted elsewhere.`);
   else if (p.health === 'new') parts.push(`${name} is getting set up: nothing has been published yet.`);
   else if (p.live) parts.push(`${name}’s website is live.`);
   else parts.push(`${name}’s website isn’t live right now.`);

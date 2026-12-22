@@ -113,6 +113,32 @@ const id = (n) => `${String(n).repeat(8)}-${String(n).repeat(4)}-4${String(n).re
   db.tables.presence_sites[0].uptime_fail_streak = 0;
   eq('record: a site answering reads Live', (await loadProfile(siteRow, NOW)).state_words, 'Live');
 }
+// ── 5b. builder item 868: the record's two words about a website that isn't there agree ──
+// Live, Dec 21: a customer whose workspace has no website and no address of one on file read "Website: Hosted
+// elsewhere" beside a card that said "No website yet".
+{
+  const SITE = id(1), CLIENT = id(2), STUDIO = id(7);
+  const watched = { id: SITE, client_id: CLIENT, edition: 'monitor', status: 'live', last_published_at: null, custom_domain: null, netlify_site_id: null, template_slug: 't', template_version: '1' };
+  db.tables.presence_sites = [{ ...watched, offline_at: null, uptime_fail_streak: 0 }];
+  db.tables.presence_monitor_connections = [];
+  db.tables.presence_service_links = [{ id: id(4), agency_site_id: STUDIO, customer_client_id: CLIENT, customer_site_id: SITE, project_id: id(5), status: 'active', created_at: NOW }];
+  db.tables.clients = [{ id: CLIENT, name: 'Test Plumbing', email: null, contact_email: null, contact_id: null }];
+  db.tables.presence_contacts = [];
+  const studio = { ...watched, id: STUDIO, client_id: id(6), edition: 'presence' };
+  const card = async () => (await (await handleCustomerRead(studio, { kind: 'user', userId: 'u1', email: 'owner@studio.example' }, CLIENT, {})).json()).data;
+  const p = await loadProfile(watched, NOW), c = await card();
+  eq('record: no website here and no address of one elsewhere reads "No website yet", as the card beside it does', [p.state_words, p.live, c.website.state, c.offers.create_website], ['No website yet', false, 'workspace', true]);
+  ok('record: …and so does its summary', /^Test Plumbing has no website yet\./.test(relationshipSummary(p, null, NOW)), relationshipSummary(p, null, NOW));
+  db.tables.presence_monitor_connections = [{ site_id: SITE, domain: 'testplumbing.example', url: 'https://testplumbing.example/' }];
+  const q = await loadProfile(watched, NOW), d = await card();
+  eq('record: with its address on file, both say it is hosted elsewhere', [q.state_words, d.website.state, d.offers.create_website], ['Hosted elsewhere', 'elsewhere', false]);
+  ok('record: …and so does its summary', /website is hosted elsewhere\./.test(relationshipSummary(q, null, NOW)));
+  db.tables.presence_monitor_connections = [];
+  eq('record: an address saved on its Sites card counts too', (await loadProfile({ ...watched, custom_domain: 'testplumbing.example' }, NOW)).state_words, 'Hosted elsewhere');
+  db.fail.add('presence_monitor_connections');
+  eq('record: an address that can’t be read is never "No website yet"', (await loadProfile(watched, NOW)).state_words, 'Hosted elsewhere');
+  db.fail.delete('presence_monitor_connections');
+}
 
 // ── 6. the customer's record card says the same (item 458) ──
 {
