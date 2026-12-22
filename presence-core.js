@@ -891,7 +891,7 @@ function contextHint(view) {
   }, 400);
 }
 // ── CP-2.6: hash deep-links — the shell palette + nav route straight to tabs ──
-const HASH_VIEWS = { today: "today", pages: "pages", business: "business", settings: "business", hours: "business", styles: "styles", look: "styles", search: "search", google: "search",   /* builder items 800 and 809: the Google tab, as the menu names it */ offerings: "offerings", content: "offerings", services: "offerings", menu: "offerings", faqs: "faqs", testimonials: "testimonials", updates: "updates", media: "media", photos: "media", bookings: "bookings", appointments: "bookings", reviews: "reviews", reputation: "reviews", design: "design", history: "history", versions: "history" };
+const HASH_VIEWS = { today: "today", pages: "pages", business: "business", settings: "business", hours: "business", styles: "styles", look: "styles", search: "search", google: "search",   /* builder items 800 and 809: the Google tab, as the menu names it */ offerings: "offerings", content: "offerings", services: "offerings", menu: "offerings", faqs: "faqs", testimonials: "testimonials", updates: "updates", media: "media", photos: "media", bookings: "bookings", "bookings-past": "bookings", appointments: "bookings", reviews: "reviews", reputation: "reviews", design: "design", history: "history", versions: "history" };
 // Oct 2026 review: the FIRST paint honours the hash. boot() used to await the
 // whole refreshAll() read wave before routeHash(), so a #settings / #business /
 // #design link sat on the Today view's "Setting the table…" loadline for as
@@ -940,6 +940,7 @@ function routeHash() {
   // builder item 454: "Choose a photo" on a new site's ready card opens the photo chooser for the
   // photo at the top of the home page (stock, the library, or an upload), and sets it
   if (h === "cover") { go("design"); setTimeout(() => chooseCoverPhoto(), 300); return; }
+  if (h === "bookings-past") { go("bookings"); hbScrollTo("bkPast", 40); return; }   // builder item 893: where Home's "Did …'s appointment happen?" goes
   if (h === "plan") { if (hasFeature("business_moments")) openCoachDesk(); return; }   // builder list item 184: a coach idea on the client's Do next list
   if (h === "foundations" || h === "export") { openFoundationsDesk(); return; }
   // builder item 385: the Do next list's "Thanksgiving is Thursday: are you open?" opens the Hours card;
@@ -4587,6 +4588,11 @@ function renderBookings(wrap, appts, more = 0) {
   if (BK.types.length) c4.appendChild(bkAddBooking());   // builder item 544: a booking taken by phone
   c4.appendChild(alist);
   wrap.appendChild(c4);
+  // builder item 893: the ones that have been, and how each went (booking-extras.js past)
+  const c5 = bkCard("Past appointments", "Say how each one went. Nothing is sent to the customer, and you can change it."); c5.id = "bkPast"; c5.tabIndex = -1;
+  c5.hidden = true; wrap.appendChild(c5);   // shown once its list is in
+  loadBookingExtras().then((m) => m.past(c5, { call: api, info: (a) => bkApptInfo(a, true), when: bkWhenLabel, toast, nice, asks: s.review_asks === true }))
+    .catch(() => { c5.appendChild(el("p", "hint", "Your past appointments didn’t load. Reload the page to try again.")); c5.hidden = false; });
 }
 // ── Builder item 544: the owner adds a booking (one taken by phone) and moves one ──
 // The diary offered times already taken by phone, and moving a booking meant cancelling it and
@@ -4674,7 +4680,7 @@ let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=4";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=5";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4859,18 +4865,23 @@ function bkWhenLabel(s) {
   const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
   return m[4] ? day + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : day;
 }
-function bkApptRow(a) {
-  const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px";
+// Who booked and what, for the list of upcoming ones and (item 893) of the ones that have been, which says the year
+// when it was another year's and promises no email
+function bkApptInfo(a, past) {
   const info = el("div"); info.style.cssText = "flex:1;min-width:200px";
-  info.appendChild(el("div", null, bkWhenLabel(a.when || a.slot_start_local) + " · " + a.type_name)).style.cssText = "font-weight:600";
+  info.appendChild(el("div", null, bkWhenLabel((!past && a.when) || a.slot_start_local) + " · " + a.type_name)).style.cssText = "font-weight:600";
   const who = [a.customer_name, a.customer_email, a.customer_phone].filter(Boolean).join(" · ");
   info.appendChild(el("div", "hint", who)).style.margin = "2px 0 0";
   // builder item 581: no email, so nothing is emailed: said on the row, not promised
-  const noMail = !String(a.customer_email || "").trim();
-  if (noMail) info.appendChild(el("div", "hint bk-no-email", "They left no email, so they aren’t emailed when you confirm or cancel. " + (a.customer_phone ? "Call or text them on " + a.customer_phone + "." : "Let them know yourself."))).style.margin = "2px 0 0";
+  if (!past && !String(a.customer_email || "").trim()) info.appendChild(el("div", "hint bk-no-email", "They left no email, so they aren’t emailed when you confirm or cancel. " + (a.customer_phone ? "Call or text them on " + a.customer_phone + "." : "Let them know yourself."))).style.margin = "2px 0 0";
   if (a.customer_address) info.appendChild(el("div", "hint bk-where", "Where: " + a.customer_address)).style.margin = "2px 0 0";   // builder item 471: where to come
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
   if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
+  return info;
+}
+function bkApptRow(a) {
+  const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px";
+  const info = bkApptInfo(a), noMail = !String(a.customer_email || "").trim();
   const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status === "held" ? "Paying the deposit" : a.status);
   badge.style.cssText = "font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;" + (a.status === "pending" ? "background:var(--dds-warn-soft,#fef3c7);color:var(--dds-warn,#92400e)" : a.status === "confirmed" ? "background:var(--sage-soft,#dcfce7);color:var(--sage,#166534)" : "background:color-mix(in srgb,var(--ink,#1b1525) 8%,transparent);color:var(--soft,#555)");
   const acts = el("div"); acts.style.cssText = "display:flex;gap:8px";

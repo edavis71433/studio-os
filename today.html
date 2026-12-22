@@ -114,13 +114,19 @@
   .fmeta{display:block;font-size:12.5px;color:var(--soft);margin-top:1px}
   .fcta{flex:0 0 auto;font-size:12.5px;font-weight:500;color:var(--accent);border:1px solid var(--accent);border-radius:var(--dds-r,8px);padding:6px var(--dds-s3,12px);white-space:nowrap}
   /* Oct 2026 experience review: the FIRST thing that needs you wears the page's one filled button */
-  .feedcard > .moment:first-child .fcta{background:var(--accent);color:#fff}
+  .feedcard > .moment:first-child .fcta{background:var(--accent);color:var(--dds-on-p,#fff)}   /* builder item 893: white on the pale accent couldn't be read in dark mode */
   /* the manual "Done" — quiet by design: the row usually clears itself, this is
      only for the residue. Never shown on money or legal obligations. */
   .fdone{flex:0 0 auto;font-family:inherit;font-size:12.5px;font-weight:500;color:var(--soft);background:transparent;border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:6px var(--dds-s3,12px);white-space:nowrap;cursor:pointer}
   .fdone:hover{color:var(--ink);border-color:var(--soft)}
   .fdone:disabled{opacity:.5;cursor:default}
   @media (max-width:600px){.feedcard .moment.todo{flex-wrap:wrap}.feedcard .frow{flex-wrap:wrap}.fcta{margin-left:50px}}
+  /* builder item 893: "Did Dana's appointment happen?" is answered on its own row: They came, No-show */
+  .fwent{flex:0 0 auto;display:flex;gap:var(--dds-s2,8px)}
+  .fwent button{min-height:44px;min-width:96px;font-family:inherit;cursor:pointer}
+  .fwent .fcta{background:transparent}
+  .fwent button[aria-disabled=true]{opacity:.6;cursor:progress}
+  @media (max-width:600px){.fwent{margin-left:52px}.fwent .fcta{margin-left:0}}
   /* builder item 459: Updates, the reports ("Published 3 changes"): quiet rows with one Got it */
   .feedcard .moment.upd{display:flex;align-items:center;gap:var(--dds-s4,16px);background:transparent;border:0;border-radius:0;box-shadow:none;padding:var(--dds-s3,12px) var(--dds-s5,20px);border-top:1px solid var(--line)}
   .feedcard .moment.upd:first-child{border-top:0}
@@ -880,8 +886,8 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
   const needs = Math.max(shown, bellCount);
   // header sub: the date, then what — if anything — needs you (Lightning Home greeting). Inside a client the
   // studio's Do next, drawn just after this, brings the count (builder item 818)
-  SUB = { needs, items: items.length };
-  paintSub(studioLooks && ctx && (ctx.is_agency || ctx.is_operator) ? null : needs);
+  SUB = { needs, items: items.length, studio: !!(studioLooks && ctx && (ctx.is_agency || ctx.is_operator)) };
+  paintSub(SUB.studio ? null : needs);
 
   // ── the Needs-you action feed: one card, one row per item (icon · headline +
   //    meta · one CTA). Rows keep the .moment.todo identity — the attention
@@ -916,12 +922,14 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
     // "Take care of it →".
     const fyi = NOTICE_FYI_KINDS.indexOf(n.kind) >= 0;
     const label = fyi ? 'Got it' : 'Done';
+    // builder item 893: a booking whose time has passed asks how it went, and the two answers are on the row
+    const went = n.kind === 'booking_followup' ? (/^noshow:([0-9a-f-]{36})$/.exec(String(n.period||''))||[])[1] : '';
     feedRows += `<div class="moment attn todo">
       <a class="frow" href="${esc(scopeHref(n.href||'/today.html'))}">
       <span class="fico" aria-hidden="true">${NICON[n.kind]||si('bell')}</span>
       <div class="fmain"><h3 class="fhead">${esc(n.headline||'Something needs a look')}</h3>${n.body?`<span class="fmeta">${esc(n.body)}</span>`:''}</div>
-      ${canDone && fyi ? '' : `<span class="fcta">${fyi?'Got it':'Take care of it →'}</span>`}</a>${
-      canDone ? `<button type="button" class="fdone" data-dismiss-notice="${esc(n.id)}" aria-label="${esc(label+' — '+(n.headline||'this item'))}">${label}</button>` : ''}</div>`;
+      ${went || (canDone && fyi) ? '' : `<span class="fcta">${fyi?'Got it':'Take care of it →'}</span>`}</a>${
+      went ? wentHtml(went, n.headline) : canDone ? `<button type="button" class="fdone" data-dismiss-notice="${esc(n.id)}" aria-label="${esc(label+' — '+(n.headline||'this item'))}">${label}</button>` : ''}</div>`;
   }
   for(const p of approvals){
     const _base = p.href ? p.href : p.kind==='connected' ? '/connections.html' : '/presence.html#foundations';
@@ -933,12 +941,7 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
   // FIX 3: the bell counts things with no inline row here (client messages, support
   // requests). If there's nothing to render but the bell still rings, don't fall
   // through to "all clear" — point to the Inbox where those items actually live.
-  if(shown === 0 && bellCount > 0){
-    feedRows += `<a class="moment attn todo" href="${esc(scopeHref('/inbox.html'))}">
-      <span class="fico" aria-hidden="true">${si('inbox')}</span>
-      <div class="fmain"><h3 class="fhead">${bellCount === 1 ? 'One thing needs you' : `${bellCount} things need you`}</h3><span class="fmeta">Messages, approvals and updates that are waiting on you — all in one place.</span></div>
-      <span class="fcta">Open your Inbox →</span></a>`;
-  }
+  if(shown === 0 && bellCount > 0) feedRows += inboxRow(bellCount);
 
   let main = '';
   main += exampleCardHtml(example);   // benchmark 12: the trial's example rows, with the one way to remove them
@@ -961,7 +964,7 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
       <div class="row">${clearLinks}</div></div>`;
   } else if(!items.length){
     // needs exist but nothing more is worth a look — one calm green line, not silence
-    main += `<div class="moment calm slim"><h2>Everything else looks good.</h2><p>${voice('Beyond the list above, nothing is waiting on you — anything new lands here first.')}</p></div>`;
+    main += `<div class="moment calm slim" id="calm-rest"><h2>Everything else looks good.</h2><p>${voice('Beyond the list above, nothing is waiting on you — anything new lands here first.')}</p></div>`;
   } else {
     let momentsHtml = '';
     for(const m of items){
@@ -1083,6 +1086,7 @@ function wire(){
   document.querySelectorAll('[data-dismiss]').forEach(b => b.addEventListener('click', () => dismiss(b.getAttribute('data-dismiss'), b)));
   document.querySelectorAll('[data-dismiss-notice]').forEach(b => b.addEventListener('click', () => dismissNotice(b.getAttribute('data-dismiss-notice'), b)));
   document.querySelectorAll('[data-todo-done]').forEach(b => b.addEventListener('click', () => todoDone(b.getAttribute('data-todo-done'), b)));
+  document.querySelectorAll('[data-went]').forEach(b => b.addEventListener('click', () => sayWent(b)));   // builder item 893
   const askBtn = $('askBtn'), q = $('q');
   if(askBtn){ askBtn.addEventListener('click', ask); q.addEventListener('keydown', e => { if(e.key==='Enter') ask(); }); }
 }
@@ -1127,13 +1131,55 @@ async function dismissNotice(id, btn){
   const row = btn.closest('.moment'); btn.disabled = true;
   try{
     if(!SEEN_SENT.has(String(id)))await apiPost('/commerce/notices/dismiss', { id });   // item 459: one already marked seen goes without a second call
-    if(row){
-      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
-      if(reduce){ row.remove(); }
-      else { row.style.transition='opacity var(--dds-t-base,200ms) var(--dds-ease,ease-out)'; row.style.opacity='0'; setTimeout(()=>row.remove(), 250); }
-    }
+    if(row) rowOff(row);
   }
   catch(_){ btn.disabled = false; if(window.ddsToast) ddsToast('Couldn’t save that just now — try again in a moment.', 'err'); }   // bug hunt A14: a failed Dismiss or Done says so, like todoDone
+}
+// A row that is dealt with fades and goes. The keyboard goes on to the row after it: to its words, so the same key
+// pressed twice answers nothing. The last row takes its card with it, as This week's does, and the line under Home,
+// where the keyboard goes then, says what is left (builder item 893; Done used to leave the keyboard nowhere).
+function rowOff(row){
+  const go=()=>{
+    const card=row.closest('.feedcard'),todo=row.classList.contains('todo'),at=document.activeElement;
+    const mine=!at||at.contains(row)||row.contains(at),next=row.nextElementSibling||row.previousElementSibling;   // a tap in Safari leaves the focus on what is around the row
+    row.remove();
+    if(todo&&SUB){ SUB.needs=Math.max(0,SUB.needs-1); if(!SUB.studio)paintSub(SUB.needs); }
+    let to=next&&(next.matches('a')?next:next.querySelector('a,button'));
+    if(!next&&card){
+      if(todo&&SUB&&SUB.needs){ card.innerHTML=inboxRow(SUB.needs); to=card.querySelector('a'); }   // the bell still counts something with no row here
+      else {
+        const calm=todo&&$('calm-rest'); if(calm)calm.innerHTML='<h2>Everything looks good.</h2><p>Nothing else is waiting. Anything new lands here first.</p>';
+        (card.closest('section')||card).remove(); to=$('sub'); if(to)to.tabIndex=-1;
+      }
+    }
+    if(mine&&to)to.focus({preventScroll:true});
+  };
+  if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion:reduce)').matches){ go(); return; }
+  row.style.transition='opacity var(--dds-t-base,200ms) var(--dds-ease,ease-out)'; row.style.opacity='0'; setTimeout(go, 250);
+}
+// what the bell counts and no row here shows (messages, support requests) is in the Inbox
+const inboxRow=(k)=>`<a class="moment attn todo" href="${esc(scopeHref('/inbox.html'))}">
+      <span class="fico" aria-hidden="true">${si('inbox')}</span>
+      <div class="fmain"><h3 class="fhead">${k === 1 ? 'One thing needs you' : `${k} things need you`}</h3><span class="fmeta">Messages, approvals and updates that are waiting on you — all in one place.</span></div>
+      <span class="fcta">Open your Inbox →</span></a>`;
+// ── Builder item 893: how a booking went ─────────────────────────────────────
+// "Did Dana's appointment happen?" had a Done, which put the question away and left the booking Confirmed for good.
+// Its two answers are the ones under Past appointments on Bookings, where either can be changed later. The customer
+// hears nothing. The row leaves only once the answer has saved, and an answer someone else gave first is said.
+const wentHtml=(id,head)=>`<span class="fwent" data-booking="${esc(id)}" data-was="confirmed">${[['complete','They came','fcta'],['no_show','No-show','fdone']].map(([how,words,cls])=>`<button type="button" class="${cls}" data-went="${how}" aria-label="${esc(words+': '+(head||'this appointment'))}">${words}</button>`).join('')}</span>`;
+async function sayWent(btn){
+  const box=btn.closest('.fwent'),row=btn.closest('.moment'),both=[...box.querySelectorAll('button')];
+  if(box.dataset.busy)return;   // a second press while the first one is saving
+  box.dataset.busy='1'; both.forEach((b)=>b.setAttribute('aria-disabled','true'));
+  const send=()=>ddsApi('/bookings/appointments/'+encodeURIComponent(box.dataset.booking)+'/'+btn.dataset.went,{method:'POST',body:{was:box.dataset.was},scope:qClient()});
+  let r=await send();
+  if(r.offline)r=await send();   // no answer: it may have saved, and the same answer again changes nothing
+  const d=r.body||{},now=d.data&&d.data.appointment;
+  const over=r.status===404||(r.status===409&&d.error!=='changed');   // canceled, moved or gone: there is nothing left to ask
+  if(window.ddsToast)ddsToast((r.ok?d.data&&d.data.message:d.message)||(r.ok?'Saved.':'That didn’t save. Try again in a moment.'),r.ok||over?'ok':'err');
+  if(r.ok||over){ rowOff(row); try{ if(window.ddsBellRefresh)window.ddsBellRefresh(); }catch(_){} return; }
+  if(now)box.dataset.was=now.status;   // someone else said it first: pressed again, this one changes it
+  delete box.dataset.busy; both.forEach((b)=>b.removeAttribute('aria-disabled'));
 }
 // ── "Done" on a This-week row ────────────────────────────────────────────────
 // Clears the deal's next step through the EXISTING per-deal PATCH (the same

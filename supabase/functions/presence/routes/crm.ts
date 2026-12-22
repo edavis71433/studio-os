@@ -499,7 +499,7 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       // the original website enquiry that started the relationship
       srcSub ? svc(`presence_form_submissions?id=eq.${srcSub}&site_id=eq.${AS}&select=id,form_kind,message,created_at&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
       // bookings with the studio (matched on the client's email identity)
-      ident.emails.length ? svc(`presence_appointments?site_id=eq.${AS}&customer_email=in.(${em})&select=id,type_name,slot_start_local,slot_start,note,status,created_at&order=created_at.desc&limit=50`).then(arr).catch(() => null) : Promise.resolve([] as any[]),
+      ident.emails.length ? svc(`presence_appointments?site_id=eq.${AS}&customer_email=in.(${em})&select=id,type_name,slot_start_local,slot_start,note,status,created_at,deposit_cents,deposit_state&order=created_at.desc&limit=50`).then(arr).catch(() => null) : Promise.resolve([] as any[]),
       // logged calls/emails/meetings + sent-document stamps (the deal quick-log).
       // ONE 200-row window feeds BOTH this conversation channel and
       // /crm/activity's system events — two windows would dedupe apart.
@@ -550,10 +550,11 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       items.push({ id: f.id, kind: 'client_file', from: 'client', project_id: f.project_id, subject: String(d.title || ''), media_id: d.media_id || null, body: '', created_at: f.created_at });
     }
     if (enquiry) items.push({ id: enquiry.id, kind: 'enquiry', from: 'client', subject: 'Website enquiry', body: String(enquiry.message || ''), created_at: enquiry.created_at });
+    // builder item 893: with how it went and what became of the deposit (loaded only for someone who booked)
+    const lineOf = bookings?.length ? (await import('../lib/booking_past.ts')).bookingLine : null;
     for (const a of [...(bookings || [])].reverse()) {
-      if (a.status === 'canceled') continue;
-      const when = String(a.slot_start_local || '').replace('T', ' ') || String(a.slot_start || '').slice(0, 16).replace('T', ' ');
-      items.push({ id: a.id, kind: 'booking', from: 'client', subject: `Booked: ${String(a.type_name || 'a call')}${when ? ` · ${when}` : ''}`, body: String(a.note || ''), created_at: a.created_at });
+      const subject = lineOf ? lineOf(a) : '';
+      if (subject) items.push({ id: a.id, kind: 'booking', from: 'client', subject, body: String(a.note || ''), created_at: a.created_at });
     }
     const dealEvents: any[] = [...(dealEventRows || [])].reverse();
     const SYS = ['proposal_sent', 'contract_sent', 'invoice_sent'];

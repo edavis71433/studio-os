@@ -9,6 +9,7 @@
 // books, paid straight into the business's own Stripe account. The card says why deposits
 // aren't available yet (Stripe Connect not switched on, or the business's Stripe not connected
 // or not finished), or connects it (Stripe's own pages, then back here), or shows the account.
+// Builder item 893: "Past appointments", each with They came and No-show (past(), at the end).
 // Loaded on first use by presence.html (loadBookingExtras); bump its ?v= there when this
 // file changes.
 (function () {
@@ -212,6 +213,7 @@
       const want = rbox.checked;
       try {
         await o.save({ review_asks: want });
+        const line = document.getElementById('bkPastAsks'); if (line) line.hidden = !want;   // builder item 893: Past appointments says so too
         o.toast(want ? 'Customers will be asked for a review the day after their booking.' : 'No more review emails after bookings.');
       } catch (err) { rbox.checked = !want; o.toast(o.nice(err), true); }
     });
@@ -222,5 +224,97 @@
     return [c1, c2, c4, c3].filter(Boolean);
   }
 
-  window.DDSBookingExtras = { mount, calendarLine, noticeWords, depositsLine };
+  // ── Builder item 893: Past appointments, and how each one went ──
+  // The server has kept "they came" and "no-show" since bookings began, and no page had a button for either, so a
+  // booking that had been stayed Confirmed for good. Here is the list, newest first, a page at a time. Both answers
+  // stay on the row, the one that was said pressed in, so a press moves nothing: not the list, not the keyboard. The
+  // other one can be pressed at any time. The customer hears nothing; the toast is what a screen reader reads out.
+  const PAST_CSS = '#bkPast:focus{outline:none}#bkPast ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}'
+    + '#bkPast li{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px}'
+    + '#bkPast li:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}'
+    + '#bkPast .bk-went{display:flex;gap:8px;flex-wrap:wrap}'
+    + '#bkPast .bk-went button{min-height:44px;min-width:128px;padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);color:inherit;font:inherit;font-size:13px;cursor:pointer}'
+    + '#bkPast .bk-went button[aria-pressed=true]{font-weight:600;border-color:currentColor;background:var(--sage-soft,#dcfce7);color:var(--sage,#166534)}'
+    + '#bkPast .bk-went button[data-how=no_show][aria-pressed=true]{background:var(--dds-warn-soft,#fef3c7);color:var(--dds-warn,#92400e)}'
+    + "#bkPast .bk-went button[aria-pressed=true]::before{content:'✓ '}"
+    + '#bkPast .bk-went button[aria-disabled=true]{opacity:.6;cursor:progress}'
+    + '#bkPast .bk-pill:empty{display:none}#bkPast .bk-pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--ink,#1b1525) 8%,transparent);color:var(--soft,#555)}'
+    + '#bkPast .bk-more{min-height:44px;margin-top:10px;padding:7px 16px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);color:inherit;font:inherit;font-size:13px;cursor:pointer}';
+  const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const HOW = [['complete', 'completed', 'They came'], ['no_show', 'no_show', 'No-show']];
+
+  /** One past booking. o.info(a) draws who and what, as the list above does; o.when(slot) says the day. */
+  function pastRow(first, o) {
+    let a = first, busy = false, info = mk('div');
+    const li = mk('li'), went = mk('div', 'bk-went'), pill = mk('span', 'bk-pill');
+    li.tabIndex = -1;
+    li.append(info, pill, went);
+    const buttons = HOW.map(([how, status, words]) => {
+      const b = mk('button', '', words); b.type = 'button'; b.dataset.how = how;
+      b.setAttribute('aria-label', `${words}: ${a.customer_name || 'this customer'}, ${a.type_name}, ${o.when(a.slot_start_local)}`);
+      b.addEventListener('click', () => press(how, status));
+      return b;
+    });
+    went.append(...buttons);
+    const paint = () => {   // the two buttons are never drawn again, so the one that was pressed keeps the keyboard
+      const fresh = o.info(a); info.replaceWith(fresh); info = fresh;
+      pill.textContent = a.status === 'pending' ? 'Never confirmed' : a.status === 'canceled' ? 'Canceled' : '';
+      pill.hidden = !pill.textContent;
+      buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(a.status === HOW[i][1])));
+      if (a.status !== 'canceled') return;
+      const at = document.activeElement, mine = !!at && (at.contains(went) || went.contains(at));   // a tap in Safari leaves the focus on what is around the row
+      went.remove(); if (mine) li.focus({ preventScroll: true });   // nothing to say of a canceled one
+    };
+    const send = (how) => o.call('POST', `/bookings/appointments/${a.id}/${how}`, { was: a.status });
+    async function press(how, status) {
+      if (busy || a.status === status) return;   // a second press, or what it says already
+      busy = true; buttons.forEach((b) => b.setAttribute('aria-disabled', 'true'));
+      try {
+        // no answer at all: the press may have landed, and sent again it does the same, so the row ends up saying what is true
+        const r = await send(how).catch((err) => { if (err && err.dropped) return send(how); throw err; });
+        const d = (r && r.data) || {};
+        a = d.appointment || { ...a, status };
+        o.toast(d.message || 'Saved.');
+      } catch (err) {
+        const now = err && err.body && err.body.data && err.body.data.appointment;   // someone else said it meanwhile: the row shows it
+        if (now) a = now;
+        o.toast(err && err.dropped ? 'We couldn’t tell whether that saved. Check your connection and press it again.' : o.nice(err), true);
+      }
+      busy = false; buttons.forEach((b) => b.removeAttribute('aria-disabled'));
+      paint();
+    }
+    paint();
+    return li;
+  }
+
+  /** Fill the "Past appointments" card, hidden until its list is in. o: { call(method, path, body), info(a) → element,
+   *  when(slot) → words, toast(msg, bad), nice(err), asks: whether customers are asked for a review the day after }. */
+  function past(card, o) {
+    if (!document.getElementById('bkPastCss')) { const st = document.createElement('style'); st.id = 'bkPastCss'; st.textContent = PAST_CSS; document.head.appendChild(st); }
+    const asks = mk('p', 'hint', 'Reviews after a booking is on: each customer is asked for a review the day after, unless you press No-show first.');
+    asks.id = 'bkPastAsks'; asks.style.margin = '0 0 12px'; asks.hidden = !o.asks;
+    const list = mk('ul'), say = mk('p', 'hint', ''), more = mk('button', 'bk-more', 'Show older');
+    list.setAttribute('role', 'list'); say.style.margin = '0'; say.setAttribute('role', 'status'); more.type = 'button'; more.hidden = true;
+    card.append(asks, list, say, more);
+    let next = '', reading = false;
+    const read = async (pressed) => {
+      if (reading) return;
+      reading = true; if (pressed) say.textContent = 'Loading…';
+      try {
+        const r = await o.call('GET', '/bookings/appointments?scope=past' + (next ? '&from=' + encodeURIComponent(next) : ''));
+        const d = (r && r.data) || {};
+        if (d.scope !== 'past' || !Array.isArray(d.appointments)) throw new Error('We couldn’t read your past appointments just now. Try again in a moment.');
+        const rows = d.appointments.map((a) => pastRow(a, o));
+        list.append(...rows);
+        next = d.next || ''; more.textContent = 'Show older'; more.hidden = !next;
+        say.textContent = list.firstChild ? '' : 'None yet. Once a booking’s time has come, say here how it went.';
+        if (pressed) (rows[0] || card).focus({ preventScroll: true });   // the keyboard goes on from the first one just added
+      } catch (err) { say.textContent = o.nice(err); more.textContent = 'Try again'; more.hidden = false; }
+      reading = false; card.hidden = false;
+    };
+    more.addEventListener('click', () => read(true));
+    return read(false);
+  }
+
+  window.DDSBookingExtras = { mount, past, calendarLine, noticeWords, depositsLine };
 })();

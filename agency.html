@@ -492,6 +492,8 @@
   .need button.rowact{font-size:13.5px;padding:8px 18px;min-height:38px}
   .need button.rowact.primary{background:var(--dds-grad-btn,var(--p));color:var(--dds-on-p,#fff);border-color:transparent}
   .need .t a.tlink{color:inherit;text-decoration:none}
+  .need .went .rowact{min-height:44px}   /* builder 893: They came, No-show */
+  .need .went .rowact[aria-disabled]{opacity:.6}
   .need .t a.tlink:hover b{color:var(--p)}
   @media (max-width:1099px){.hgrid{grid-template-columns:1fr}}
   @media (max-width:760px){
@@ -508,6 +510,7 @@
     .scard{padding:16px 18px;border-radius:var(--dds-r-lg,16px)}
     .owed .ov{font-size:30px}
     .qgo-foot .qgo{width:100%;min-height:44px}   /* a phone: full width (Snooze and Done live there) */
+    .need .went{flex-wrap:wrap} .need .went .ra{flex-basis:calc(100% - 44px);margin-left:44px}
   }
   @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .need button.rowact.primary{color:var(--dds-on-p,#171320)}}
   :root[data-theme="dark"] .need button.rowact.primary{color:var(--dds-on-p,#171320)}
@@ -1574,6 +1577,7 @@ const snoozeOk=()=>!!(NEEDS&&NEEDS.snooze_ready);
 // when only doing the thing itself clears it (money, a broken site, a plan).
 function doneOf(r){
   if(!r)return null;
+  if(r.booking)return{run:(b)=>sayWent(r,b)};
   const c=r.clear,ids=c&&Array.isArray(c.ids)?c.ids.filter(Boolean):[];
   if(c&&c.kind==='enquiry'&&ids.length)return{title:c.site_id?'Marks it read. It stays in your Inbox, waiting for a reply, until someone replies.':'Marks it read. It stays in the Inbox.',run:()=>Promise.all(ids.map(id=>apiSend('POST','/forms/inbox/'+encodeURIComponent(id),{status:'read'},c.site_id||'')))};
   if(c&&c.kind==='support'&&ids.length)return{title:'Closes the request. It stays in the Inbox.',run:()=>Promise.all(ids.map(id=>apiSend('PATCH','/support/'+encodeURIComponent(id),{status:'closed'})))};
@@ -1587,16 +1591,30 @@ function doneOf(r){
   if(r.seen&&r.seen.thread_key)return{title:'Marks it seen. It stays in their conversation.',run:()=>apiSend('POST','/threads/read',{thread_key:r.seen.thread_key})};
   return null;
 }
+// builder 893: "Did …'s appointment happen?" is answered here, as under Past appointments on Bookings, which its words
+// open. No answer at all may be a lost one, so it goes once more (the same answer twice is one); a booking that was
+// canceled, moved or is gone leaves with the reason; one someone answered first says so, and the next press changes it.
+const WENT=[['complete','They came'],['no_show','No-show']];
+async function sayWent(r,btn){
+  const send=()=>apiSend('POST','/bookings/appointments/'+r.booking+'/'+btn.dataset.went,{was:r.was||'confirmed'});
+  btn.setAttribute('aria-disabled','true');   // not disabled: the button keeps the keyboard
+  let x=await send();if(x.offline)x=await send();
+  btn.removeAttribute('aria-disabled');
+  const b=x.body,a=(b.data||b).appointment;
+  if(a&&b.error==='changed')r.was=a.status;
+  else if(x.status===404||x.status===409)return{ok:true,body:{data:b}};
+  return x;
+}
 function needLine(r){return cap1(r.what)+(r.when?' · '+r.when:'');}
 function needRowHtml(r,i){
-  const chip=KIND_CHIP[r.kind]||['',''],done=doneOf(r);
+  const chip=KIND_CHIP[r.kind]||['',''],done=r.booking?null:doneOf(r);
   // round ten (builder 806): a to-do's one button is its Done, as in the drawing ("Call … · Due today · Done");
   // its words open it. Every other row's one button is its link.
   const doneMain=!!(done&&r.task&&r.verb==='Done');
   const who=`<b>${esc(r.name)}</b>`;
-  return `<div class="row" data-need="${esc(r.key)}"><span class="av" aria-hidden="true">${esc(initials(r.name))}</span>
-    <div class="t"><span class="nm">${doneMain?`<a class="tlink" href="${esc(r.href)}" data-noscope="1">${who}</a>`:who}${chip[0]?` <span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</span><span class="what">${esc(needLine(r))}</span></div>
-    <div class="ra">${snoozeOk()?`<button type="button" class="qlink" data-snooze="${esc(r.key)}" aria-label="${esc('Snooze for '+SNOOZE_DAYS+' days: '+r.name)}">Snooze</button>`:''}${done&&!doneMain?`<button type="button" class="qlink" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.name)}">Done</button>`:''}${doneMain?`<button type="button" class="rowact${i===0?' primary':''}" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.what)}">Done</button>`:`<a class="rowact${i===0?' primary':''}" href="${esc(r.href)}" data-noscope="1">${esc(r.verb)}</a>`}</div></div>`;
+  return `<div class="row${r.booking?' went':''}" data-need="${esc(r.key)}"><span class="av" aria-hidden="true">${esc(initials(r.name))}</span>
+    <div class="t"><span class="nm">${doneMain||r.booking?`<a class="tlink" href="${esc(r.href)}" data-noscope="1">${who}</a>`:who}${chip[0]?` <span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</span><span class="what">${esc(needLine(r))}</span></div>
+    <div class="ra">${snoozeOk()?`<button type="button" class="qlink" data-snooze="${esc(r.key)}" aria-label="${esc('Snooze for '+SNOOZE_DAYS+' days: '+r.name)}">Snooze</button>`:''}${done&&!doneMain?`<button type="button" class="qlink" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.name)}">Done</button>`:''}${r.booking?WENT.map(([how,w],k)=>`<button type="button" class="rowact${i+k===0?' primary':''}" data-ndone="${esc(r.key)}" data-went="${how}" aria-label="${esc(w+': '+r.name)}">${w}</button>`).join(''):doneMain?`<button type="button" class="rowact${i===0?' primary':''}" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.what)}">Done</button>`:`<a class="rowact${i===0?' primary':''}" href="${esc(r.href)}" data-noscope="1">${esc(r.verb)}</a>`}</div></div>`;
 }
 // Waiting on them: proposals and agreements out, invoices sent but not yet late (a late one is under
 // Needs you), and since builder item 594 the projects that wait on their client, by the rule Projects
@@ -1741,7 +1759,7 @@ function dropRow(key){
 }
 function focusAfter(key){   // keyboard users land on the next row's verb, not on <body>
   const rows=[...document.querySelectorAll('#needsList .row')];const at=rows.findIndex(x=>x.getAttribute('data-need')===key);
-  return()=>{const now=[...document.querySelectorAll('#needsList .row')];const row=now[Math.min(Math.max(at,0),now.length-1)];const f=(row&&row.querySelector('a.rowact'))||$('qt-needs');if(f)f.focus();};
+  return()=>{const now=[...document.querySelectorAll('#needsList .row')];const row=now[Math.min(Math.max(at,0),now.length-1)];const f=(row&&row.querySelector('a.rowact,a.tlink'))||$('qt-needs');if(f)f.focus();};
 }
 async function snoozeRow(key,btn){
   const r=needAll().find(x=>x.key===key);if(!r)return false;
@@ -1767,15 +1785,16 @@ async function wakeRow(key,btn){
   return true;
 }
 async function doneRow(key,btn){
-  const r=needAll().find(x=>x.key===key),d=doneOf(r);if(!d)return false;
-  if(btn)btn.disabled=true;
-  let res;try{res=await d.run();}catch(_){res={ok:false,body:{}};}
+  const r=needAll().find(x=>x.key===key),d=doneOf(r);if(!d||r.busy)return false;
+  r.busy=true;if(btn&&!r.booking)btn.disabled=true;
+  let res;try{res=await d.run(btn);}catch(_){res={ok:false,body:{}};}
+  r.busy=false;
   const list=Array.isArray(res)?res:[res],bad=list.find(x=>!x||!x.ok);
   if(bad){if(btn)btn.disabled=false;toast((bad&&bad.body&&bad.body.message)||'That didn’t save — try again in a moment.',true);return false;}
   const refocus=btn?focusAfter(key):null;
   const tk=/^(deal|task|ptask):([0-9a-f-]{36})$/i.exec(key),t=tk&&MYTASKS&&MYTASKS.items.find(x=>x.id===tk[2]&&x.kind==={deal:'next_step',task:'deal_task',ptask:'project_task'}[tk[1].toLowerCase()]);
   dropRow(key);if(t)taskGone(t);if(tk)dueAgain();paintNeeds();nextAfter(r);if(refocus)refocus();
-  toast('Done: '+r.name);
+  toast(r.booking&&(res.body.data||{}).message||'Done: '+r.name);
   try{if(window.ddsBellRefresh)window.ddsBellRefresh();}catch(_){}
   return true;
 }
@@ -1815,13 +1834,13 @@ function paintFocus(){
     focusInFocus();
     return;
   }
-  const r=F.list[F.i],chip=KIND_CHIP[r.kind]||['',''],done=doneOf(r),next=F.list[F.i+1];
+  const r=F.list[F.i],chip=KIND_CHIP[r.kind]||['',''],done=r.booking?null:doneOf(r),next=F.list[F.i+1];
   const dots=Array.from({length:Math.min(n,12)},(_,k)=>`<i${k===Math.min(F.i,11)?' class="on"':''}></i>`).join('');
   d.innerHTML=`<div class="fwrap" tabindex="-1"><div class="fhead"><span class="fcount" id="fcount">${QKIND?'':'Needs you · '}${F.i+1} of ${n}</span><span class="fdots" aria-hidden="true">${dots}</span><span class="fkeys">Esc to leave · → to skip</span><button type="button" class="fx" aria-label="Close">${XSVG}</button></div>
     <div class="fmid"><article class="fcard" aria-live="polite">
       <div class="fwho"><span class="av" aria-hidden="true">${esc(initials(r.name))}</span><div><b>${esc(r.name)}</b>${r.when?`<small>${esc(r.when)}</small>`:''}</div>${chip[0]?`<span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</div>
       <h2 class="fwhat">${esc(cap1(r.what))}.</h2>
-      <div class="facts"><a class="fgo" href="${esc(r.href)}" data-noscope="1">${esc(r.task?'Open':r.verb)}</a>${done?`<button type="button" class="fdone" title="${esc(done.title)}">Mark done</button>`:''}</div>
+      <div class="facts">${r.booking?WENT.map(([how,w],k)=>`<button type="button" class="${k?'fdone':'fgo'}" data-went="${how}">${w}</button>`).join(''):`<a class="fgo" href="${esc(r.href)}" data-noscope="1">${esc(r.task?'Open':r.verb)}</a>`}${done?`<button type="button" class="fdone" title="${esc(done.title)}">Mark done</button>`:''}</div>
       <div class="ffoot">${snoozeOk()?`<button type="button" class="fsnooze">Snooze ${SNOOZE_DAYS} days</button>`:''}<button type="button" class="fskip">Skip for now</button>${next?`<button type="button" class="fnext">Next: ${esc(next.name)} — ${esc(next.what)} →</button>`:''}</div>
     </article>${next?`<div class="fpeek" aria-hidden="true">${esc(next.name)} — ${esc(next.what)}</div>`:''}</div>
     <p class="fswipe">Swipe left to skip${done?', right when it’s done':''}</p></div>`;
@@ -1834,7 +1853,8 @@ function paintFocus(){
   d.querySelector('.fskip').addEventListener('click',skip);
   const nx=d.querySelector('.fnext');if(nx)nx.addEventListener('click',skip);
   const sz=d.querySelector('.fsnooze');if(sz)sz.addEventListener('click',()=>take(snoozeRow,sz));
-  const dn=d.querySelector('.fdone');if(dn)dn.addEventListener('click',()=>take(doneRow,dn));
+  const dn=done&&d.querySelector('.fdone');if(dn)dn.addEventListener('click',()=>take(doneRow,dn));
+  d.querySelectorAll('[data-went]').forEach(b=>b.addEventListener('click',()=>take(doneRow,b)));
   // a swipe on the card: left skips, right marks it done (when it can be)
   const card=d.querySelector('.fcard');let x0=null,y0=null;
   card.addEventListener('pointerdown',(e)=>{if(e.pointerType==='mouse')return;x0=e.clientX;y0=e.clientY;});
