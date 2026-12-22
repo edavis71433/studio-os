@@ -99,7 +99,7 @@ export async function handleFoundationsGet(site: SiteRow, cors: Record<string, s
     dns: zone ? {
       record_count: zone.records.length,
       records: zone.records.map((r) => ({ ...r, plain: explainRecord(r) })),
-      sentence: `${zone.records.length} records answer for ${bare} right now, each said below in plain words. Changes always arrive as steps you approve first.`,
+      sentence: `${zone.records.length === 1 ? '1 record answers' : `${zone.records.length} records answer`} for ${bare} right now, each said below in plain words. Changes always arrive as steps you approve first.`,
     } : { record_count: 0, records: [], sentence: away ? 'There’s no website address to read records for.' : 'Nothing to read yet. The domain’s records show here once a domain is connected.' },
     ssl: ssl ? {
       state: ssl.state,

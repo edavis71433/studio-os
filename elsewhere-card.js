@@ -24,7 +24,7 @@ async function elsewhereCard() {
       // which run from the address alone (monitor/watched_uptime.ts), as the search numbers do. It starts the daily look
       // at the pages and Google's speed test; for a website being replaced here, only the look at how ready it is to move.
       // That it is checked every 15 minutes, tag or no tag, stands in the line above (presence.html).
-      const why = el("p", "aihint", "Its Google search numbers come once Search Console is connected, and don’t wait for this. A tag on the website shows it is yours, or your client’s with their say-so. With one in place "
+      const why = el("p", "aihint", "Its Google search numbers come once Search Console is connected, and don’t wait for this. A tag on the website shows that it is yours, or that your client agreed. With one in place "
         + (monitorEdition ? "we also look at its pages once a day, and Google’s speed test runs each week." : "your studio can also see how ready the website is to move."));
       why.style.marginTop = "6px";
       card.appendChild(why);

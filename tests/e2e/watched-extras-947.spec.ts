@@ -27,6 +27,12 @@ test.describe('947: the padlock of a website on its own host is about to end', (
     await expect(panel.locator('#dpPadlock')).toHaveText('Its padlock ends in 10 days. Without one, visitors see a warning in place of the website. The company that hosts the website renews it, usually weeks before, so ask them about it.');
     await expect(panel).toContainText('Padlock ends in 10 days');
     await expect(row).toContainText('Ends in 10 days');
+    // it needs attention; the domain itself isn't running out, so it isn't counted among those that are
+    await expect(page.locator('[data-filter="attention"]')).toHaveText(/^Needs attention\s*1$/);
+    await expect(page.locator('[data-filter="expiring"]')).toHaveText(/^Expiring\s*0$/);
+    await expect(page.locator('[data-filter="waiting"]')).toHaveText(/^Waiting on records\s*0$/);
+    const top = async (name: string) => Math.round((await panel.getByRole('button', { name, exact: true }).boundingBox())!.y);
+    expect(await top('Close'), 'Close stands beside Check now, however long the words before them').toBe(await top('Check now'));
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page must not scroll sideways').toBeLessThanOrEqual(1);
   });
 
@@ -67,6 +73,7 @@ test.describe('947: the portal of a client whose website is on its own host', ()
     await expect(hero.locator('.hsub')).toHaveText('It’s hosted elsewhere; Marlow & Co keeps an eye on it.');
     await expect(hero.getByRole('link', { name: 'See your site' })).toBeVisible();
     await expect(hero.locator('.hart')).toHaveCount(0);
+    await expect(page.locator('.wselse .wsfoot').getByRole('link', { name: 'Visit your site' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page must not scroll sideways').toBeLessThanOrEqual(1);
     hero = await portal(page, here);
     await expect(hero.locator('.hart')).toHaveCount(1);

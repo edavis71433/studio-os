@@ -71,6 +71,7 @@ const POINTS_HERE = /75\.2\.60\.5|netlify|built-in address|included address|almo
   watch.site().netlify_site_id = 'nf-old';
   facts(usual, { domain_registrar: 'GoDaddy.com, LLC', domain_expires_at: '2027-01-03T20:00:00+00:00' });
   facts(watch, { domain_registrar: 'NAMECHEAP INC', domain_expires_at: '2027-09-01T20:00:00+00:00' });
+  out.dns.set('A www.hillflorist.example', []);
   const u = await sheet(usual), t = await sheet(typed), w = await sheet(watch), n = await sheet(nobody);
   const lines = (f) => (f?.elsewhere?.lines || []).join(' ');
   ok('the sheet says where the website is, and that nothing here changes it', lines(u).startsWith('The website is at harborbakery.example, on its own host. Nothing here changes where it points.'), lines(u));
@@ -81,7 +82,8 @@ const POINTS_HERE = /75\.2\.60\.5|netlify|built-in address|included address|almo
   ok('…and one nobody has looked up yet says so', lines(t).includes('Who the domain is with, and when it runs out, is looked up once a day. It shows here after the first look.'), lines(t));
   ok('no website at all: nothing is made up', n?.elsewhere?.host === '' && lines(n) === 'There’s no website address on record, so there’s no domain to look after here.' && !n.elsewhere.sign_in, JSON.stringify(n?.elsewhere));
   for (const [name, f] of [['the usual plan', u], ['typed on the customer’s page', t], ['the older Watch plan', w], ['no website', n]]) ok(`nothing on the sheet speaks of connecting a domain here: ${name}`, !!f && !POINTS_HERE.test(JSON.stringify(f)) && !/hosted here|point here|once a domain is connected/i.test(JSON.stringify(f)), JSON.stringify(f));
-  ok('their records are still read, in plain words', /records answer for harborbakery\.example right now/.test(u?.dns?.sentence || '') && u.dns.records.length > 0, u?.dns?.sentence);
+  ok('their records are still read, in plain words', (u?.dns?.sentence || '').startsWith(`${u.dns.records.length === 1 ? '1 record answers' : u.dns.records.length + ' records answer'} for harborbakery.example right now`) && u.dns.records.length > 0, u?.dns?.sentence);
+  ok('…and a single one is one record, not “1 records”', t?.dns?.records.length === 1 && t.dns.sentence.startsWith('1 record answers for hillflorist.example right now, '), t?.dns?.sentence);
   ok('no website: no claim that one is watched', n?.hosting?.sentence === 'There’s no website on record to look after.' && /no website address/.test(n?.dns?.sentence || ''), JSON.stringify([n?.hosting, n?.dns]));
   // a registry that didn't answer, and an address that couldn't be read
   facts(usual, { domain_registrar: '', domain_expires_at: null, domain_lookup_status: 'failed' });

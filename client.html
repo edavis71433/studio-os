@@ -2034,7 +2034,7 @@ function wsCardHtml(d){
       +'<h3>'+(off?'Your website, at a glance.':'Your website is live'+(site.host?' at '+esc(site.host):'')+'.')+'</h3>'
       +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':'It’s hosted elsewhere; '+esc(studioBrand())+' keeps an eye on it. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"; builder item 657: the studio watches it, it doesn't host it
       +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
-      +'<div class="wsfoot">'+visit+'</div></div></div>';
+      +(visit?'<div class="wsfoot">'+visit+'</div>':'')+'</div></div>';
   }
   // 'bare' = the stats read inside the route failed (month:null) — the picture
   // and the live link still work, and the card says the numbers couldn't be

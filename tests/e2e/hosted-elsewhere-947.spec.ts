@@ -1,11 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 947 (the Dec 22 grades), on the website page of a website on somebody else's host. The card asked for a
 // tag to "unlock the up/down checks", which run without one, and asked for an address the app already had. The health
 // card beside it was put together as for a website published here. What the server says of its health:
 // tests/presence/watched_small_947_test.mjs. This is what the page does with it. Fake names only.
-const ID = '00000000-0000-4000-8000-000000000001', HOST = 'harborbakery.example';
+const ID = '00000000-0000-4000-8000-000000000001', HOST = 'harborbakery.example', NOW = '2026-12-22T20:00:00Z';
 const TAG = 'Add this tag inside your homepage\'s <head>: <meta name="dds-site-verification" content="dds-e2e">';
 const siteOf = (over: Record<string, unknown>) => ({ data: { site: { id: ID, edition: 'monitor', status: 'ready', custom_domain: null, last_published_at: null, netlify_site_id: null, template_slug: 'business-classic', template_version: 1, ...over }, identity: { business_name: 'Harbor Bakery' }, location: {} } });
 const API = {
@@ -18,6 +19,7 @@ const noSideScroll = async (page: Page) => expect(await page.evaluate(() => docu
 /** The website page at its "Your website" card, with a server that keeps the connection as the real one does. */
 async function card(page: Page, site: Record<string, unknown>, first: Conn) {
   const server = { conn: first, sent: [] as string[], slow: null as Promise<void> | null };
+  await pinClock(page, NOW);
   await installApp(page, { api: { ...API, '/site': siteOf(site) } as never });
   await page.route(/\/functions\/v1\/presence\/monitor\//, async (route) => {
     const req = route.request(), path = new URL(req.url()).pathname, answer = (data: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
@@ -42,7 +44,7 @@ test.describe('947: the tag, on the website page', () => {
     await expect(page.locator('#monitorCard .docsub')).toContainText('we check every 15 minutes that it answers, and we watch its domain’s renewal date.');   // said once, above
     await expect(status).not.toContainText('every 15 minutes');
     await expect(status).toContainText('Its Google search numbers come once Search Console is connected, and don’t wait for this.');
-    await expect(status).toContainText('With one in place we also look at its pages once a day, and Google’s speed test runs each week.');
+    await expect(status).toContainText('A tag on the website shows that it is yours, or that your client agreed. With one in place we also look at its pages once a day, and Google’s speed test runs each week.');
     await expect(page.locator('#monitorCard')).not.toContainText(/up\/down|unlock|verified/i);
     await noSideScroll(page);
     // one press, however often it is pressed while it saves: the address the app has, and the tag to put on the website
@@ -84,6 +86,7 @@ test.describe('947: the tag, on the website page', () => {
     const asked: string[] = []; let refuse = true;
     page.on('request', (r) => { if (/\/elsewhere-card\.js/.test(r.url())) asked.push(r.url()); });
     await page.route(/\/elsewhere-card\.js/, (route) => (refuse ? route.abort() : route.continue()));
+    await pinClock(page, NOW);
     await installApp(page, { api: { ...API, '/site': siteOf({ custom_domain: HOST }), '/monitor/connection': { data: null } } as never });
     await page.goto('/presence.html');
     await expect(page.locator('#view-today')).toBeVisible();
@@ -105,6 +108,7 @@ test.describe('947: the tag, on the website page', () => {
   test('a website published here has no such card, and never fetches it', async ({ page }) => {
     const asked: string[] = [];
     page.on('request', (r) => { if (/\/elsewhere-card\.js|\/monitor\/connection/.test(r.url())) asked.push(r.url()); });
+    await pinClock(page, NOW);
     await installApp(page, { api: { ...API, '/site': siteOf({ edition: 'presence', last_published_at: '2026-06-01T00:00:00Z' }) } as never });
     await page.goto('/presence.html#business');
     await expect(page.locator('#view-business')).toBeVisible();
@@ -134,6 +138,7 @@ const WATCHED = (over: Record<string, unknown> = {}) => ({ data: {
   ],
   content_performance: null, memory: null, memory_ready: true, address: `https://${HOST}`, pages: 'never', ...over } });
 async function health(page: Page, data: unknown) {
+  await pinClock(page, NOW);
   await installApp(page, { api: { ...API, '/site': siteOf({ custom_domain: HOST }), '/website-health': data, '/site/usable': { data: { ticks: {}, last: null } }, '/foundations/domain': { data: { custom_domain: HOST, hosted_elsewhere: true } } } as never });
   await page.goto('/presence.html#search');
   const box = page.locator('#healthCard');

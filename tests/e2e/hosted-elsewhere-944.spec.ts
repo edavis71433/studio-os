@@ -27,7 +27,7 @@ test.describe('944: from Home’s Fix to the company the domain is with', () => 
       '/agency/domains': { data: { domains: [PANEL], builtin: [] }, partial: false }, [`/agency/domains/${CLIENT}`]: { data: PANEL } } } as never);
     await page.goto('/agency.html');
     const row = page.locator(`#needs .row[data-need="${ROW.key}"]`);
-    await expect(row.locator('.what')).toHaveText('Harborbakery.example expires in 12 days · It’s with GoDaddy');
+    await expect(row.locator('.what')).toHaveText('harborbakery.example expires in 12 days · It’s with GoDaddy');   // an address keeps its small letters
     const link = row.getByRole('link', { name: 'Sign in to GoDaddy ↗' });
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute('href', OUT.href);
@@ -35,6 +35,7 @@ test.describe('944: from Home’s Fix to the company the domain is with', () => 
     await noSideScroll(page);
     // one at a time: the same way in, beside Fix
     await page.locator('#goThrough').click();
+    await expect(page.locator('#focusDlg .fwhat')).toHaveText('harborbakery.example expires in 12 days.');
     await expect(page.locator('#focusDlg').getByRole('link', { name: 'Sign in to GoDaddy ↗' })).toHaveAttribute('href', OUT.href);
     await page.keyboard.press('Escape');
     await expect(page.locator('#focusDlg')).toBeHidden();
@@ -74,7 +75,7 @@ test.describe('944: from Home’s Fix to the company the domain is with', () => 
 
 // ── the Domain & email sheet ──
 const SHEET = (elsewhere: Record<string, unknown> | null, over: Record<string, unknown> = {}) => ({ data: {
-  domain: { name: DOMAIN, sentence: '' }, dns: { record_count: 1, records: [{ type: 'A', name: DOMAIN, value: '198.51.100.7', plain: 'where the website answers' }], sentence: `1 records answer for ${DOMAIN} right now, each said below in plain words.` },
+  domain: { name: DOMAIN, sentence: '' }, dns: { record_count: 1, records: [{ type: 'A', name: DOMAIN, value: '198.51.100.7', plain: 'where the website answers' }], sentence: `1 record answers for ${DOMAIN} right now, each said below in plain words.` },
   ssl: { state: 'n/a', sentence: 'The company that hosts your site looks after the padlock. We check it stays on.' }, email: { has_mail: false, spf: false, dmarc: false, missing: [], provider: null, sentence: 'No email runs on this domain, so there is nothing to protect.' },
   hosting: { managed: false, sentence: 'Your website stays where it is hosted now. We watch it and tell you what we find.' }, cleared_plans: [], ...(elsewhere ? { elsewhere } : {}), ...over } });
 async function openSheet(page: Page, elsewhere: Record<string, unknown>) {

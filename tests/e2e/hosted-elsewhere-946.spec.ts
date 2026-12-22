@@ -76,6 +76,7 @@ test.describe('946: a website that isn’t answering is never called live', () =
     await expect(page.locator('#main')).not.toContainText('has been told');
     await expect(card(page).locator('.pill-down')).toHaveText('Not answering');
     await expect(card(page).locator('.wslead')).toHaveText('41 clicks from Google search · in November.');
+    await expect(card(page).locator('.wsfoot')).toHaveCount(0);                 // nowhere to go while it's down, so no line with nothing under it
     await neverLive(page);
     await expect(page.locator(`[data-pstatus="${PID}"]`)).toHaveText('Hosted elsewhere');
   });

@@ -82,7 +82,8 @@
   dialog.dpanel::backdrop{background:rgba(27,21,37,.32)}
   @media (max-width:767px){dialog.dpanel{inset:auto 0 0 0;width:100vw;max-width:100vw;height:auto;max-height:88vh;border-left:none;border-top:1px solid var(--line);border-radius:14px 14px 0 0}}
   .dp-h{position:sticky;top:0;z-index:1;background:var(--card);display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line)}
-  .dp-h h2{font-size:17px;margin:0;flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+  .dp-h h2{font-size:17px;margin:0;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+  .dp-h .two{display:flex;gap:10px}   /* Check now and Close go to a second line together */
   .dp-sec{padding:14px 16px;border-bottom:1px solid var(--line)}
   .dp-sec h3{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:0 0 8px;font-weight:600}
   .dp-list{list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:14px}
@@ -211,8 +212,8 @@ let FILTER='all';
 const FILTERS={
   all:{label:'All',test:()=>true},
   attention:{label:'Needs attention',test:(d)=>d.tone==='bad'||d.tone==='warn'||(d.warnings||[]).length>0},
-  expiring:{label:'Expiring',test:(d)=>d.status==='expiring'||d.status==='expired'||d.status==='registry'||(d.status==='padlock'&&!d.hosted)},   // builder item 947: its padlock, which no record here brings back
-  waiting:{label:'Waiting on records',test:(d)=>d.status==='partly'||(d.status==='padlock'&&d.hosted)||d.status==='checking'},
+  expiring:{label:'Expiring',test:(d)=>d.status==='expiring'||d.status==='expired'||d.status==='registry'},
+  waiting:{label:'Waiting on records',test:(d)=>d.status==='partly'||(d.status==='padlock'&&d.hosted)||d.status==='checking'},   // builder item 947: no record brings back the padlock of a website on its own host
   access:{label:'Waiting on access',test:(d)=>!!(d.access&&d.access.status==='asked')},   // item 222: shown only while one waits
   nodomain:{label:'No domain yet',test:()=>false},
 };
@@ -414,7 +415,7 @@ function paintPanel(){
   const recs=(d.records||[]).length?`<table class="dp-rec" aria-label="Records"><tbody>${d.records.map(x=>`<tr><td>${esc(x.name)}</td><td class="t">${esc(x.type)}</td><td>${esc(x.value)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No records answered just now.</p>';
   const nt=d.notes||{};
   const sel=(v)=>['yes','no','unknown'].map(o=>`<option value="${o}"${(nt.renews||'unknown')===o?' selected':''}>${o==='yes'?'Yes':o==='no'?'No':'Don’t know'}</option>`).join('');
-  $('dpBody').innerHTML=`<div class="dp-h"><h2 id="dpTitle">${esc(d.domain)}</h2><span class="pill ${esc(d.tone)}">${esc(d.status_words)}</span><button type="button" class="rowact" id="dpCheck"${d.can_manage===false?' disabled aria-describedby="dpMsg"':''}>Check now</button><button type="button" class="rowact" id="dpClose">Close</button></div>
+  $('dpBody').innerHTML=`<div class="dp-h"><h2 id="dpTitle">${esc(d.domain)}</h2><span class="pill ${esc(d.tone)}">${esc(d.status_words)}</span><span class="two"><button type="button" class="rowact" id="dpCheck"${d.can_manage===false?' disabled aria-describedby="dpMsg"':''}>Check now</button><button type="button" class="rowact" id="dpClose">Close</button></span></div>
     <p class="muted" id="dpMsg" role="status" style="margin:6px 0 0;font-size:13px">${d.can_manage===false?'Checking a domain can email the client, so it’s for a manager. Your role reads the last check.':''}</p>
     ${ending}${pad}${only}${accessHtml(d)}
     <section class="dp-sec" aria-labelledby="dpChecksH"><h3 id="dpChecksH">What we checked</h3>${checks.length?`<ul class="dp-list">${checks.join('')}</ul>`:'<p class="muted">Checked once a day. Press Check now to look again.</p>'}
