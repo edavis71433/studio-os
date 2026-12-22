@@ -1484,7 +1484,7 @@ function renderLinkedChip(blk, idx, card) {
     if (uses.length > 1) toast("This section appears on: " + uses.map((u) => u.title).join(", ") + " — changes will show everywhere");
   });
   const indep = el("button", null, "Make independent"); indep.type = "button"; indep.style.cssText = miniBtn;
-  indep.addEventListener("click", () => { const it = clItemById(blk.ref); if (!it || !it.block) { toast("Loading the saved section…"); return; } const [copy] = ffOwnIds([JSON.parse(JSON.stringify(it.block))]); const d = BLOCK_DEFS.find((x) => x.type === copy.type); if (d && d.multi) copy.id = uniqueBlockId(copy.type); BLOCKS_WORK[idx] = copy; renderBlocksCard(); toast("Now independent — edits here won’t affect other places"); });
+  indep.addEventListener("click", () => { const it = clItemById(blk.ref); if (!it || !it.block) { toast("Loading the saved section…"); return; } const [copy] = ffOwnIds([JSON.parse(JSON.stringify(it.block))], blk); const d = BLOCK_DEFS.find((x) => x.type === copy.type); if (d && d.multi) copy.id = uniqueBlockId(copy.type); BLOCKS_WORK[idx] = copy; renderBlocksCard(); toast("Now independent — edits here won’t affect other places"); });
   row.append(edit, indep); sub.appendChild(row);
   card.appendChild(sub);
 }
@@ -2187,22 +2187,24 @@ function uniqueBlockId(prefix, taken = new Set((BLOCKS_WORK || []).map((b) => b 
   while (taken.has(id)) id = prefix + "_" + (++n);
   return id;
 }
-// Every id in use on the site: the open page's working list and the other pages' saved ones, forms inside Blocks too.
-function blockIdsInUse() {
+// Every id in use on the site: the open page's working list and the other pages' saved ones, forms inside Blocks too, and
+// those of a saved section placed with Link (`but`: the one that is made independent).
+function blockIdsInUse(but) {
   const lists = [BLOCKS_WORK, DC_PAGE ? S.settings && S.settings.blocks : null, ...dcPagesArr().filter((p) => p && p.slug !== DC_PAGE).map((p) => p.blocks)];
   const arr = (x) => (Array.isArray(x) ? x : []);
-  return new Set(lists.flatMap((l) => arr(l).flatMap((b) => [b && b.id, ...arr(b && b.items).map((it) => it && it.form && it.form.id)])).filter(Boolean));
+  const own = (b) => (b && b.type === "linked" && b !== but ? (clItemById(b.ref) || {}).block : b);
+  return new Set(lists.flatMap((l) => arr(l).map(own).flatMap((b) => [b && b.id, ...arr(b && b.items).map((it) => it && it.form && it.form.id)])).filter(Boolean));
 }
 // Builder item 979: a form that comes along in a copy, by itself or inside Blocks, takes an id no other form on the site
 // has, and a button that opens it opens the copy's. A live form posts only its id, so with two of one number the answers
 // of both pages were listed as one form's. (lib/page_ops.ts does the same for a page copied whole.)
-function ffOwnIds(list) {
-  const used = blockIdsInUse(), to = {};
+function ffOwnIds(list, but) {
+  const used = blockIdsInUse(but), to = {};
   list.forEach((b) => [b && b.type === "form" ? b : null, ...((b && b.items) || []).map((it) => it && it.form)].forEach((f) => {
     if (!f || !f.id) return;
     const id = ffUniqueId(f.id, used); if (id !== f.id) to[f.id] = id; f.id = id;
   }));
-  return JSON.parse(JSON.stringify(list).replace(/#form-([a-z0-9_]+)/g, (was, id) => (to[id] ? "#form-" + to[id] : was)));
+  return JSON.parse(JSON.stringify(list).replace(/(["(])#form-([a-z0-9_]+)(?=[")\\])/g, (was, a, id) => (to[id] ? a + "#form-" + to[id] : was)));
 }
 // A freshly-added block is PRE-FILLED with short, editable placeholder content, so it
 // renders on the canvas immediately (never a blank/dropped section) and the owner just
@@ -4046,7 +4048,7 @@ function formsFollowPage() {
   formsLoad();
 }
 function ffSlug(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40); }
-function ffUniqueId(base, taken) { let id = ffSlug(base) || "form"; let n = 1; while (taken.has(id)) id = ffSlug(base) + "_" + (++n); taken.add(id); return id; }
+function ffUniqueId(base, taken) { let id = ffSlug(base) || "form"; let n = 1; while (taken.has(id)) id = ffSlug(base).slice(0, 36).replace(/_+$/, "") + "_" + (++n); taken.add(id); return id; }
 // Builder item 833: what a Smart rule still lacks, in the page's words. The live form leaves out a rule with no question,
 // comparison, action or target of this form's own (lib/forms.ts), and one that waits for a blank answer is unfinished:
 // "is empty" is the way to ask for that.

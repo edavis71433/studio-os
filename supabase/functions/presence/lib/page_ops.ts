@@ -51,16 +51,17 @@ export function regenerateBlockIds(blocks: unknown, taken: Set<string>): unknown
     const copy = JSON.parse(JSON.stringify(b ?? null));
     if (isObj(copy)) for (const own of [copy, ...formsInside(copy)]) {
       if (typeof own.id !== 'string' || !own.id) continue;
-      const base = own.id;
-      let n = 2, id = `${base}_${n}`;
-      while (taken.has(id)) id = `${base}_${++n}`;
+      const base = own.id, stem = base.slice(0, 36).replace(/_+$/, '');   // a save keeps forty letters of it
+      let n = 2, id = `${stem}_${n}`;
+      while (taken.has(id)) id = `${stem}_${++n}`;
       taken.add(id);
       if (own !== copy || copy.type === 'form') forms.set(base, id);
       own.id = id;
     }
     return copy;
   });
-  return JSON.parse(JSON.stringify(out).replace(/#form-([a-z0-9_]+)/g, (was, id) => (forms.has(id) ? `#form-${forms.get(id)}` : was)));
+  // a link is one by itself or in brackets in the text: one at the end of another website's address isn't ours
+  return JSON.parse(JSON.stringify(out).replace(/(["(])#form-([a-z0-9_]+)(?=[")\\])/g, (was, a, id) => (forms.has(id) ? `${a}#form-${forms.get(id)}` : was)));
 }
 
 /** "<slug>-copy", bumped ("-copy-2", …) past collisions/reserved words, capped. */
