@@ -98,6 +98,11 @@
      Kept in sync with contacts.html by hand (as .tscroll already is). */
   td.c-email{overflow-wrap:anywhere;min-width:12rem}   /* bold redesign, part 2: on a phone the address broke after every few letters */
   th.acts,td.acts{width:1%;white-space:nowrap}
+  /* sales item 360: with what each one owes on it, the table fits a 1280 screen only with its columns closer and less kept for the address */
+  @media (max-width:1400px){
+    .tscroll:not(.people) td:not(.pick),.tscroll:not(.people) .thb{padding-left:var(--dds-s3,12px);padding-right:var(--dds-s3,12px)}
+    .tscroll:not(.people) td.c-email{min-width:10.5rem}
+  }
   /* Tablet-and-up only — see contacts.html: pinned on a phone the action cell
      covers the columns it sits beside. Phones default to Cards. */
   @media (min-width:768px){

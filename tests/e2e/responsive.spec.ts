@@ -99,4 +99,23 @@ test.describe('Roster action column', () => {
       expect(fits, `"${action}" is clipped by its scroll container`).toBe(true);
     });
   }
+
+  // sales item 360: the column for what each customer owes took 89px and more, and the table scrolled sideways again. It is
+  // at its widest with an amount in cents over a part that is overdue; "couldn’t load" is the test above, which reads none
+  test('/customers.html fits with real amounts owed too', async ({ page }) => {
+    await pinTables(page);
+    const cust = (n: number, name: string) => ({ client_id: `c-${n}`, name, person_name: 'Jordan Ellis', email: 'accounts@acmebakery.example.com', project_id: `p${n}`, status: 'active', customer_site_id: `site-${n}`, open_support: 2, project_count: 1 });
+    const owes = (client_id: string, amount_cents: number, state: string) => ({ id: `${client_id}-${amount_cents}`, client_id, amount_cents, state, status: 'open' });
+    await installApp(page, { api: {
+      '/studio/customers': { data: [cust(1, 'Larkspur Kitchen + Wine Bar'), cust(2, 'Acme Bakery')] },
+      '/sales/receivables': { data: { items: [owes('c-1', 1240000, 'overdue'), owes('c-1', 1240050, 'upcoming'), owes('c-2', 1240000, 'upcoming')] } },
+    } });
+    await page.goto('/customers.html');
+    const owed = page.locator('td[data-col="owed"]');
+    await expect(owed).toHaveText(['$12,400', '$24,800.50$12,400 overdue']);
+    const scroller = page.locator('.tscroll');
+    expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth), 'the table scrolls sideways inside .tscroll').toBeLessThanOrEqual(1);
+    const [box, last] = [await scroller.boundingBox(), await page.locator('tbody tr').first().getByRole('button', { name: 'Their website' }).boundingBox()];
+    expect(last!.x + last!.width, 'the last action is clipped').toBeLessThanOrEqual(box!.x + box!.width + 1);
+  });
 });
