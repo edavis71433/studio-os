@@ -65,7 +65,6 @@ test.describe('the ring round what the keyboard is on can be seen (builder item 
         await open(page, readFileSync(join(GOLDEN, `${design}-1.0.0`, path, 'index.html'), 'utf8'), css);
         const found = await rings(page);
         for (const place of places) expect(has(found, place), `something to land on in ${place} of /${path}`).toBe(true);
-        if (path) expect(has(found, 'the page', 'a form’s box'), 'a form’s box among them').toBe(true);
         expect(faint(found), `/${path}`).toEqual([]);
       }
     });

@@ -112,7 +112,7 @@ test.describe('Styles › Buttons (builder item 217)', () => {
 // ── a page drawn with each set, in a real browser ──
 // The colours and rules a template draws with (Business Classic's), the sections' dark and accent
 // bands as BLOCK_CSS draws them, then the set's own style as lib/site_buttons.ts writes it.
-const SITE_CSS = ':root{--paper:#f7f7f5;--ink:#1c2430;--accent:#23635a;--accent-dark:#17453f;--wash:#eef1ee;--card:#ffffff;--line:#e2e4e1;--soft:#5b6572}'
+const SITE_CSS = ':root{--paper:#f7f7f5;--ink:#1c2430;--accent:#23635a;--accent-dark:#17453f;--wash:#eef1ee;--card:#ffffff;--line:#e2e4e1;--soft:#5b6572;--dds-ring:var(--accent)}'
   + 'body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}'
   + '.block{padding:40px 22px}.btn{display:inline-block;background:var(--accent);color:#fff;padding:13px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:1rem}'
   + '.btn:hover{background:var(--accent-dark)}.btn.ghost{background:transparent;color:var(--accent-dark);border:2px solid var(--accent)}.btn-outline{background:transparent;color:var(--accent-dark);border:2px solid var(--accent)}'
