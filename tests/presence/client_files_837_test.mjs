@@ -77,6 +77,22 @@ const homeRow = async () => {
   db.reset(world([message('client', 200), file('menu.pdf', 120, M1)]));
   row = await homeRow();
   ok('with a message waiting too, the row opens the conversation, which has both', row?.what === 'sent you a message and “menu.pdf”' && row?.verb === 'Reply' && /tab=messages/.test(String(row?.href)), JSON.stringify(row));
+  // Home keeps one row a client: a file on one project never hides the message waiting on another behind the file
+  const P2 = uuid('c');
+  const two = world([file('menu.pdf', 60, M1), { ...message('client', 200), project_id: P2 }]);
+  two.presence_projects.push({ ...two.presence_projects[0], id: P2, name: 'Menu refresh' });
+  two.presence_service_links.push({ ...two.presence_service_links[0], project_id: P2 });
+  two.presence_project_messages = [{ id: uuid('d'), project_id: P2, site_id: STUDIO, audience: 'client', body: 'Can we add a lunch menu?', author_kind: 'client', deleted_at: null, created_at: ago(200) }];
+  db.reset(two);
+  row = await homeRow();
+  const both = (await conversation()).map((i) => i.kind);
+  ok('a file on one project and a message on another: the row opens the conversation, which has both', row?.verb === 'Reply' && /tab=messages/.test(String(row?.href)) && both.includes('message') && both.includes('client_file'), JSON.stringify([row?.verb, row?.href, both]));
+  // the live check's own shape: six files on a project already archived, and no word from the studio since
+  const six = world(['a.jpg', 'b.jpg', 'c.jpg', 'd.docx', 'e.heic', 'f.txt'].map((t, i) => file(t, 60 - i * 5, i === 5 ? M2 : null)));
+  six.presence_projects[0].status = 'archived';
+  db.reset(six);
+  row = await homeRow();
+  ok('six files on an archived project still show, the newest two by name', row?.name === 'Jordan Ellis' && row?.what === 'sent you “f.txt”, “e.heic” and 4 more files' && row?.waiting === 6 && row?.verb === 'Reply', JSON.stringify(row));
 }
 
 // ═══ 4. it clears as a client's message does ═══

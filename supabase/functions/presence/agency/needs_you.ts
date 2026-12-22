@@ -403,6 +403,10 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   //       own Messages show; it said "N messages are waiting" with N every line of the conversation, the studio's
   //       own included. Builder 812: a file reads as a file, a change request as one, and a clean approval (which
   //       waits for no reply) is a row too until the studio has seen it, for two weeks at most. ──
+  // builder 837: a client's projects share one row (the key below), so a file opens from it only when nothing waits on another project
+  const threadOf = (m: { thread_key?: string | null; client_id?: string | null; project?: string | null }) => String(m.thread_key || m.client_id || m.project || '');
+  const waitingOn = new Map<string, number>();
+  for (const m of (i.own?.messages || [])) if (String(m.type || '') === 'message' && m.tier === 'needs_you') waitingOn.set(threadOf(m), (waitingOn.get(threadOf(m)) || 0) + 1);
   for (const m of (i.own?.messages || [])) {
     if (String(m.type || '') !== 'message') continue;
     const asks = m.asks && typeof m.asks === 'object' ? m.asks : null;
@@ -411,12 +415,12 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const approvedNew = (asks?.decisions || []).filter((d) => { const t = Date.parse(String(d?.at || '')); return !!d && d.decision === 'approved' && Number.isFinite(t) && (!Number.isFinite(seenMs) || t > seenMs) && t >= nowMs - APPROVAL_NEW_DAYS * 86_400_000; });
     const replyWaits = m.tier === 'needs_you';
     if (!replyWaits && !approvedNew.length) continue;
-    const tk = String(m.thread_key || m.client_id || m.project || '');
+    const tk = threadOf(m);
     const siteId = siteFor(m.customer_site_id, m.client_id);
     const words = asks ? askWords(asks, approvedNew, i.approvalTitles || {}) : '';
     const pid = String(m.project_id || '');
     // builder 837: one file and nothing else waiting, and the row opens the file; more, and it opens the conversation, where each has its line
-    const oneFile = replyWaits && Number(asks?.files) === 1 && !Number(asks?.messages) && !approvedNew.length && !(asks?.decisions || []).some((d) => d && d.decision && d.decision !== 'approved');
+    const oneFile = replyWaits && waitingOn.get(tk) === 1 && Number(asks?.files) === 1 && !Number(asks?.messages) && !approvedNew.length && !(asks?.decisions || []).some((d) => d && d.decision && d.decision !== 'approved');
     const fileHref = oneFile ? clientFileHref(asks?.sent_files?.[0]?.media_id, pid) : null;
     push({ key: `message:${tk}`, kind: 'message', site_id: siteId, client_id: m.client_id || null,
       // sales item 285: the name every page gives them, the business first; the conversation's own is the stored one, often the person
