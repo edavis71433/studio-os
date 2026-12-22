@@ -65,7 +65,8 @@ async function saidBeside(page: Page, box: Locator, words = SAY) {
   const note = page.locator(`#${(await box.getAttribute('aria-describedby'))!.split(' ').pop()}`);
   await expect(note).toHaveText(words);
   await expect(note).toBeVisible();
-  const [b, n] = [(await box.boundingBox())!, (await note.boundingBox())!];
+  // both read in one go: the page may still be gliding to the box
+  const [b, n] = await box.evaluate((e) => [e, document.getElementById(e.getAttribute('aria-describedby')!.split(' ').pop()!)!].map((x) => { const r = x.getBoundingClientRect(); return { y: r.y, height: r.height }; }));
   expect(n.y).toBeGreaterThanOrEqual(b.y + b.height - 1);
   expect(n.y - (b.y + b.height)).toBeLessThan(24);
   return note;

@@ -63,7 +63,8 @@ async function saidBeside(page: Page, box: Locator, words: string) {
   await expect(note).toHaveText(words);
   await expect(note).toBeVisible();
   expect(await box.getAttribute('aria-describedby')).toContain((await note.getAttribute('id'))!);
-  const [b, n] = [(await box.boundingBox())!, (await note.boundingBox())!];
+  // both read in one go: the page may still be gliding to the box, and between two reads it moved on by up to 28 pixels
+  const [b, n] = await box.evaluate((e) => [e, document.getElementById(e.getAttribute('data-why')!)!].map((x) => { const r = x.getBoundingClientRect(); return { y: r.y, height: r.height }; }));
   expect(n.y, 'under the box').toBeGreaterThanOrEqual(b.y + b.height - 1);
   expect(n.y - (b.y + b.height), 'close to it').toBeLessThan(24);
   if (await box.evaluate((e) => e === document.activeElement)) expect(await note.evaluate((e) => { const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + 4, r.bottom - 4); return !!at && e.contains(at); }), 'all of it on the screen').toBe(true);
