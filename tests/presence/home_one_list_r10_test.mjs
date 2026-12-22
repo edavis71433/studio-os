@@ -74,7 +74,7 @@ function world(over = {}) {
       inv({ id: INV.draft, number: 12, title: 'Website, second half', amount_cents: 120000 }),
       inv({ id: INV.part, number: 13, title: 'Part 2 of 3', amount_cents: 50000, send_on_due: true, due_date: '2027-01-15' }),
       inv({ id: INV.recurring, number: 14, title: 'Monthly care, January', amount_cents: 15000, recurring_id: id('4e000000', 1) }),
-      inv({ id: INV.sent, number: 11, title: 'Deposit', amount_cents: 60000, stripe_url: 'https://pay.example.test/x', first_sent_at: ago(60 * 24 * 2), link_gen: 1, due_date: '2027-01-08' }),
+      inv({ id: INV.sent, number: 11, title: 'Deposit', amount_cents: 60000, stripe_url: 'https://pay.example.test/x', first_sent_at: ago(60 * 24 * 2), link_gen: 1, due_date: '2027-01-08', created_at: ago(60 * 24 * 2) }),
     ],
     presence_deal_tasks: [{ id: T1, site_id: SITE, deal_id: D3, contact_id: null, client_id: null, title: 'Call about the holiday hours', due_date: TODAY, status: 'open', assigned_to: null, deleted_at: null, created_at: ago(60 * 24 * 2) }],
     presence_tasks: [],

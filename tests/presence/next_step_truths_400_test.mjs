@@ -1,0 +1,222 @@
+// ── What the next step may ask for, and what the path may tick (sales items 399, 400 and 401) ──────
+//   deno run --allow-read --allow-env --allow-net tests/presence/next_step_truths_400_test.mjs
+// The live checks of Dec 22: one press would have asked a new client for the last payment before they signed; a
+// customer's page ticked Agreement and Deposit when nobody had signed or paid; and Home kept asking for an agreement
+// that had gone out. The rule itself first (lib/next_step.ts), then the deal's own read, Home, the morning note and
+// the notices through the real server code. The database, the mail and the phone are stand-ins, and every name and
+// number is made up.
+import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+const TODAY = '2026-12-19';
+pinClock('2026-12-19T18:00:00Z', { ticking: true });
+Deno.env.set('APPROVAL_SECRET', 'sign-secret-for-tests-0123456789abcdef');
+Deno.env.set('RESEND_KEY', 'test-resend-key');
+Deno.env.set('STRIPE_SECRET', 'sk_test_fake_400');
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
+db.honourSelect = true;   // a read gets only the columns it names, as the real one answers
+const js = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
+const world = { mails: [], down: null }, pg = globalThis.fetch;   // `down`: the reads of one table the database can't answer
+globalThis.fetch = async (u, i = {}) => { const url = String(typeof u === 'string' ? u : u.url), method = String(i.method || 'GET').toUpperCase();
+  if (url.includes('api.resend.com')) { world.mails.push(JSON.parse(String(i.body || '{}'))); return js({ id: 'em' }); }
+  if (url.includes('api.stripe.com')) return js({ id: `plink_${Math.random().toString(36).slice(2)}`, url: 'https://pay.example/link', data: [] });
+  if (url.includes('/rest/v1/rpc/rate_hit')) return js(true);
+  if (!url.includes('/rest/v1/') && !url.includes('/auth/v1/')) return js({});
+  if (world.down && method === 'GET' && world.down(url)) return js({ message: 'no' }, 503);
+  return pg(u, i); };
+const N = await import('../../supabase/functions/presence/lib/next_step.ts');
+const S = await import('../../supabase/functions/presence/routes/sales.ts');
+const A = await import('../../supabase/functions/presence/agency/routes.ts');
+const LC = await import('../../supabase/functions/presence/commerce/lifecycle.ts');
+
+let pass = 0, fail = 0; const failed = [];
+const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, String(note).slice(0, 600)); } };
+const same = (n, got, want) => ok(n, JSON.stringify(got) === JSON.stringify(want), `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+const id = (p, n) => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const DEAL = id('b', 1), PROP = id('c', 1), CON = id('e', 1), DEP = id('d', 1), BAL = id('d', 2), P3 = id('d', 3), HAND = id('d', 9), CUSTOMER = id('a', 9), HERS = id('a', 8), PROJECT = id('f', 1);
+
+// ═══ 400, the rule: a plan's later payment is nobody's job before its time ═══
+const PLANNED = '2026-12-18T17:30:00+00:00';   // a plan set up on the deal is written in one go, so its parts carry one moment
+const dep = (x = {}) => ({ id: DEP, title: 'Deposit', status: 'open', purpose: 'deposit', amount_cents: 5000, not_sent: false, created_at: PLANNED, created_by: 'eric@studio.test', due_date: null, ...x });
+const bal = (x = {}) => ({ id: BAL, title: 'Balance', status: 'open', purpose: 'service', amount_cents: 5000, not_sent: true, created_at: PLANNED, created_by: 'eric@studio.test', due_date: null, ...x });
+const minted = (n, x = {}) => ({ id: n === 2 ? BAL : P3, title: n === 3 ? 'Part 3 of 3 · when the work is done' : `Part ${n} of 3`, status: 'open', purpose: 'service', amount_cents: 5000, not_sent: true, created_at: '2026-12-18T19:00:00+00:00', created_by: 'payment-plan', due_date: n === 2 ? '2027-01-15' : null, ...x });
+const deal = (stage, invoices, more = {}) => N.nextStep({ deal: { id: DEAL, stage, expected_value_cents: 10000, ...(more.deal || {}) }, proposals: [], contracts: [], recurring: [], today: TODAY, ...more, invoices, ...(more.deal ? { deal: { id: DEAL, stage, expected_value_cents: 10000, ...more.deal } } : {}) });
+const accepted = { id: PROP, status: 'accepted', total_cents: 10000, line_items: [{ label: 'Website', qty: 1, unit_cents: 10000 }] };
+const agreement = (status) => ({ contracts: [{ id: CON, status, body: 'A deposit of 50% is due when you sign.' }], proposals: [accepted] });
+const says = (s) => JSON.stringify(s && [s.key, s.title, s.words, s.button]);
+{
+  const out = deal('contract', [dep(), bal()], agreement('sent'));
+  ok('400 A1 the agreement is out and the deposit unpaid: the deal waits for the signature, it never says to send the Balance', out.state === 'waiting' && out.key === 'agreement:out' && out.button.id === DEP && /When they sign, they pay the \$50 deposit/.test(out.words), says(out));
+  const signed = deal('contract', [dep(), minted(2), minted(3)], agreement('signed'));
+  ok('400 A2 they signed and the deposit is unpaid: it waits for the deposit, never “Part 2 of 3”', signed.state === 'waiting' && signed.key === 'deposit:deposit', says(signed));
+  const paying = deal('contract', [dep({ processing_since: '2026-12-19T01:00:00Z' }), minted(2), minted(3)], agreement('signed'));
+  ok('400 A3 …nor while the deposit is on its way', paying.state === 'waiting' && paying.key === 'deposit:paying', says(paying));
+  const prop = deal('proposal', [dep(), bal()], { proposals: [{ id: PROP, status: 'sent', expires_at: '2027-01-12', line_items: [] }] });
+  ok('400 A4 …nor while the proposal is with them', prop.state === 'waiting' && prop.key === 'proposal:out', says(prop));
+  const near = deal('contract', [dep(), minted(2, { due_date: '2026-12-20' })], agreement('signed'));
+  ok('400 A5 …not even a part due tomorrow, while the deposit before it is unpaid', near.key === 'deposit:deposit', says(near));
+  const gone = deal('contract', [dep({ status: 'void' }), bal()], agreement('sent'));
+  ok('400 A6 the deposit was voided: what is left of the plan is still for later', gone.key === 'agreement:out', says(gone));
+
+  // what the studio wrote on purpose for now still shows
+  const cost = { id: HAND, title: 'Stock photos', status: 'open', purpose: 'service', amount_cents: 4200, not_sent: true, created_at: '2026-12-19T09:00:00+00:00', created_by: 'eric@studio.test', due_date: null };
+  const costNow = deal('contract', [dep(), bal(), cost], agreement('sent'));
+  ok('400 B1 a cost written by hand still shows while the agreement is out, and it is the one the button sends', costNow.state === 'todo' && costNow.button.act === 'send_invoice' && costNow.button.id === HAND, says(costNow));
+  const byHand = deal('contract', [dep({ created_at: '2026-12-10T09:00:00+00:00' }), { ...cost, title: 'Balance' }], agreement('sent'));
+  ok('400 B2 …also one by hand that is called Balance: its name says nothing', byHand.button.act === 'send_invoice' && byHand.button.id === HAND, says(byHand));
+  const first = deal('contract', [bal(), dep({ not_sent: true })], agreement('sent'));
+  ok('400 B3 a plan whose deposit was saved and not sent: the deposit is the one to send, whichever comes first', first.button.act === 'send_invoice' && first.button.id === DEP, says(first));
+  const pay = (n, x = {}) => ({ ...bal(), id: [0, DEP, BAL, P3][n], title: `Payment ${n} of 3`, due_date: ['', '2026-12-28', '2027-01-28', '2027-02-28'][n], ...x });
+  const three = deal('contract', [pay(3), pay(2), pay(1)], agreement('sent'));
+  ok('400 B4 …and “Payment 1 of 3” of a plan in equal payments', three.button.act === 'send_invoice' && three.button.id === DEP, says(three));
+}
+{
+  // once they are a customer: near its date, or once the work is done
+  const customer = (invoices, website = {}, more = {}) => deal('won', invoices, { ...agreement('signed'), deal: { converted_client_id: CUSTOMER, retainer: { status: 'active', amount_cents: 15000, interval: 'month' } }, customer: { client_id: CUSTOMER, website: { state: 'ours', live: true, site_id: HERS, live_since: '2026-03-02T10:00:00Z', ...website } }, project: { id: PROJECT, status: 'active', updated_at: '2026-12-19T10:00:00Z' }, ...more });
+  const paid = dep({ status: 'paid' });
+  const quiet = (s) => s.state === 'done' && s.key === 'lookafter:care', sends = (s, which = BAL) => s.state === 'todo' && s.button.act === 'send_invoice' && s.button.id === which;
+  const far = customer([paid, minted(2, { due_date: '2026-12-23' })]);
+  ok('400 C1 a part four days off is not asked about', quiet(far), says(far));
+  const three = customer([paid, minted(2, { due_date: '2026-12-22' })]);
+  ok('400 C2 three days off it is, with its day', sends(three) && /\$50, due Dec 22\. Check it, then send it\./.test(three.words), says(three));
+  ok('400 C3 …and still once its day has passed', sends(customer([paid, minted(2, { due_date: '2026-12-01' })])));
+  const auto = customer([paid, minted(2, { due_date: '2026-12-20', send_on_due: true })]);
+  ok('400 C4 one set to go by itself is never asked about, as on Home', quiet(auto), says(auto));
+  const done = (x = {}, project = {}, website = {}) => customer([paid, minted(3, { id: BAL, ...x })], website, { project: { id: PROJECT, status: 'active', updated_at: '2026-12-19T10:00:00Z', ...project } });
+  ok('400 C5 the part for when the work is done waits while the project is going, on a site that was live long before', quiet(done()), says(done()));
+  const complete = done({}, { status: 'complete' });
+  ok('400 C6 …the project is marked done: it is time, and it says what the payment is for', sends(complete) && /\$50, for when the work is done\. Check it, then send it\./.test(complete.words), says(complete));
+  ok('400 C7 …a project finished before the plan was written says nothing about this work', quiet(done({}, { status: 'complete', updated_at: '2026-11-02T10:00:00Z' })), says(done({}, { status: 'complete', updated_at: '2026-11-02T10:00:00Z' })));
+  ok('400 C8 …their website went live since it was written: it is time', sends(done({}, {}, { live_since: '2026-12-19T12:00:00Z' })));
+  ok('400 C9 …a Balance set up on the deal by hand is the same kind', quiet(customer([paid, bal()])) && sends(customer([paid, bal()], { live_since: '2026-12-19T12:00:00Z' })), says(customer([paid, bal()])));
+  const old = done({ created_at: '2026-11-19T19:00:00+00:00' }), young = done({ created_at: '2026-11-20T19:00:00+00:00' });
+  ok('400 C10 …nobody marked it done: 30 days after it was written it comes up, so it is never forgotten', sends(old) && /for when the work is done/.test(old.words) && quiet(young), says([old, young]));
+}
+{
+  // more work asked for while a plan is running: its payments keep their own days
+  const out = { id: id('c', 2), status: 'sent', expires_at: '2027-01-12', line_items: [] }, soon = { due_date: '2026-12-21' };
+  const more = deal('proposal', [dep({ status: 'paid' }), bal(soon)], { proposals: [out] });
+  ok('400 E1 another proposal is with them, the plan’s deposit paid: a payment due in two days still comes up', more.state === 'todo' && more.button.act === 'send_invoice' && more.button.id === BAL, says(more));
+  const not = deal('proposal', [dep(), bal(soon)], { proposals: [out] });
+  ok('400 E2 …but not while that plan’s own first payment is unpaid', not.state === 'waiting' && not.key === 'proposal:out', says(not));
+  const cost = deal('proposal', [dep(), bal(soon), { id: HAND, title: 'Stock photos', status: 'paid', purpose: 'service', amount_cents: 4200, not_sent: false, created_at: '2026-12-01T09:00:00+00:00' }], { proposals: [out] });
+  ok('400 E3 …a paid cost beside it is not that plan’s first payment', cost.key === 'proposal:out', says(cost));
+  const signing = deal('contract', [dep({ status: 'paid' }), bal(soon)], agreement('sent'));
+  ok('400 E4 the deposit paid and the agreement still unsigned: it waits for the signature', signing.key === 'agreement:out', says(signing));
+}
+{
+  // a deal with money on it and no paperwork (builder item 812)
+  const bare = (invoices) => deal('lead', invoices);
+  const wait = bare([dep(), bal()]);
+  ok('400 D1 no agreement, the deposit sent and unpaid: the deposit is with them, never “not sent yet”', wait.state === 'waiting' && wait.key === 'deposit:invoice' && wait.button.id === DEP, says(wait));
+  const paid = bare([bal(), dep({ status: 'paid' })]);
+  ok('400 D2 …the deposit paid: Start building, with the Balance still ahead', paid.key === 'build:start' && /They paid/.test(paid.title), says(paid));
+  const second = bare([dep({ status: 'paid' }), minted(2, { not_sent: false }), minted(3)]);
+  ok('400 D3 …the second payment sent and unpaid: that one is with them', second.key === 'deposit:invoice' && second.button.id === BAL, says(second));
+  const only = bare([dep({ status: 'void' }), bal()]);
+  ok('400 D4 …only the later part left, and nothing ever paid: it is the money on this deal, so it still shows', only.key === 'deposit:unsent' && only.button.id === BAL, says(only));
+  const hand = bare([dep({ created_at: '2026-12-10T09:00:00+00:00' }), bal()]);
+  ok('400 D5 …an invoice by hand beside one that is with them still shows', hand.key === 'deposit:unsent' && hand.button.id === BAL, says(hand));
+  const pays = [{ ...dep({ purpose: 'service', title: 'Payment 1 of 3', due_date: '2026-12-20' }) }, bal({ title: 'Payment 2 of 3', due_date: '2026-12-21' })];
+  const next = bare(pays);
+  ok('400 D11 equal payments with no deposit, the first with them: the second comes up two days before its day', next.state === 'todo' && next.button.act === 'send_invoice' && next.button.id === BAL && /\$50, due Dec 21\./.test(next.words), says(next));
+  const dated = bare([dep(), bal({ due_date: '2026-12-21' })]);
+  ok('400 D12 …but an unpaid deposit holds a dated Balance back', dated.key === 'deposit:invoice' && dated.button.id === DEP, says(dated));
+  // Home and the morning note ask which of these to leave out: never the one the deal itself says to send
+  const notYet = (stage, invoices, more = {}) => N.partsNotYet({ deal: { id: DEAL, stage, expected_value_cents: 10000 }, proposals: [], contracts: [], recurring: [], today: TODAY, ...more, invoices }).map((i) => i.id);
+  same('400 D7 Home leaves out the Balance beside a deposit that is with them', notYet('lead', [dep(), bal()]), [BAL]);
+  same('400 D8 …and never the one the deal says to send', notYet('lead', [dep({ status: 'void' }), bal()]), []);
+  same('400 D9 …nor a cost, the plan’s own first payment, or anything on a deal with no plan', notYet('contract', [dep({ not_sent: true }), { ...bal(), id: HAND, title: 'Stock photos', created_at: '2026-12-19T09:00:00+00:00' }], agreement('sent')), []);
+  same('400 D10 …on a deal marked not a fit, every later payment', notYet('lost', [dep({ status: 'paid' }), minted(2, { due_date: '2026-12-19' })]), [BAL]);
+  const lost = deal('lost', [dep(), bal()]);
+  ok('400 D6 a deal marked not a fit stays closed', lost.state === 'closed', says(lost));
+}
+
+// ═══ 400, through the server: the deal, Home and the morning note give one answer ═══
+const SITE = id('a', 1), CLIENT = id('a', 2), OWNER = id('9', 1), AGENCY = id('8', 1), PERSON = id('7', 1);
+const LOUD = { error: console.error, warn: console.warn, log: console.log };
+const quiet = async (fn) => { for (const k in LOUD) console[k] = () => {}; try { return await fn(); } finally { Object.assign(console, LOUD); } };
+const site = { id: SITE, client_id: CLIENT, status: 'live', edition: 'presence' }, principal = { kind: 'client', userId: OWNER, email: 'owner@studio.test', tenantId: null, role: 'owner', jwt: 'jwt', requestId: 't' };
+const member = { id: id('8', 2), agency_id: AGENCY, email: 'owner@studio.test', user_id: OWNER, role: 'owner', status: 'active', home_site_id: SITE };
+const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString(), inDays = (n) => new Date(Date.parse(TODAY + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+const seed = ({ deal = {}, contract = 'sent', invoices = [], more = {} } = {}) => { world.mails.length = 0; world.down = null; db.reset({
+  presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', edition: 'presence', last_published_at: ago(300) }],
+  clients: [{ id: CLIENT, name: 'Bright Studio', email: 'owner@studio.test', contact_email: null }],
+  presence_identity: [{ site_id: SITE, business_name: 'Bright Studio', email: 'hello@studio.test' }],
+  presence_locations: [{ id: id('6', 1), site_id: SITE, timezone: 'America/Los_Angeles', is_primary: true, sort: 0 }],
+  presence_agencies: [{ id: AGENCY, name: 'Bright Studio', status: 'active', plan: 'agency', branding: {} }],
+  presence_agency_members: [{ ...member, display_name: null, created_at: '2026-01-01T00:00:00Z' }],
+  presence_contacts: [{ id: PERSON, site_id: SITE, name: 'Sam Lee', company: 'Bakery', email: 'sam@example.org', status: 'active', created_at: ago(40), deleted_at: null }],
+  presence_deals: [{ id: DEAL, site_id: SITE, title: 'Bakery site', stage: 'contract', expected_value_cents: 10000, contact_id: PERSON, assigned_to: null, converted_client_id: null, converted_at: null, created_project_id: null, retainer: null, deleted_at: null, created_at: ago(20), updated_at: ago(1), ...deal }],
+  presence_proposals: [{ id: PROP, site_id: SITE, deal_id: DEAL, title: 'Proposal', status: 'accepted', version: 1, line_items: [{ label: 'Website', qty: 1, unit_cents: 10000 }], subtotal_cents: 10000, currency: 'usd', sent_at: ago(5), decided_at: ago(4), created_at: ago(6), deleted_at: null }],
+  presence_contracts: contract ? [{ id: CON, site_id: SITE, deal_id: DEAL, proposal_id: PROP, title: 'Service agreement', body: 'A deposit of 50% is due when you sign.', content_hash: 'h1', terms_snapshot: {}, status: contract, signed_at: contract === 'signed' ? ago(1) : null, signer_name: '', signer_email: '', sent_at: ago(2), created_at: ago(3), deleted_at: null }] : [],
+  presence_plan_notices: [], presence_invoices: invoices, presence_deal_events: [], presence_projects: [], presence_publishes: [], presence_settings: [], suppressed_emails: [], presence_email_months: [], presence_push_subscriptions: [], ...more }); };
+const theDeal = async () => { const r = await quiet(async () => (await S.handleSalesDeal(new Request(`https://fn.test/sales/deals/${DEAL}`), site, principal, DEAL, {})).json()); return r.data.next_job; };
+const home = async () => { const b = await quiet(async () => (await A.handleAgency(new Request('https://fn.test/functions/v1/presence/agency/needs-you?fresh=1', { headers: { 'x-dds-user-jwt': 'jwt-owner' } }), '/agency/needs-you', 'GET', member, principal, {})).json()); return b.data || b; };
+const toSend = (h) => (h.rows || []).filter((r) => /^unsent:/.test(r.key)).map((r) => r.key.slice(7)), invoice = (t) => db.tables.presence_invoices.find((v) => v.title === t);
+// the app's own plan: one insert, which the database stamps with one moment (created_at defaults to now(), migration 0086)
+const setUpPlan = async (stages, more = {}) => { const before = new Set(db.tables.presence_invoices.map((v) => v.id));
+  const r = await quiet(async () => (await S.handleSalesSchedule(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ total_cents: 10000, stages, ...more }) }), site, principal, DEAL, {})).status);
+  const made = db.tables.presence_invoices.filter((v) => !before.has(v.id)); for (const v of made) v.created_at = made[0].created_at; return r; };
+const HALVES = [{ label: 'Deposit', amount_cents: 5000, due_date: null, purpose: 'deposit' }, { label: 'Balance', amount_cents: 5000, due_date: null, purpose: 'service' }];
+{
+  seed();
+  const made = await setUpPlan(HALVES), balance = invoice('Balance'), deposit = invoice('Deposit');
+  ok('400 F1 the live check’s own deal: the agreement out, a plan set up, the $50 deposit emailed and the $50 Balance written', made === 201 && !!deposit?.first_sent_at && !!balance && !balance.first_sent_at && !balance.stripe_url, JSON.stringify([made, db.tables.presence_invoices]));
+  const job = await theDeal(), h = await home();
+  ok('400 F2 the deal waits for the signature, with no Send button for the Balance', job?.state === 'waiting' && job.key === 'agreement:out' && job.button.act === 'see_invoice' && job.button.id === deposit.id, says(job));
+  ok('400 F3 …and Home doesn’t ask for it either, on a list that read everything', h.partial === false && !toSend(h).length && !JSON.stringify(h.rows).includes('Balance'), JSON.stringify([h.partial, h.rows]));
+  // a cost the studio writes on the same deal
+  db.tables.presence_invoices.push({ id: HAND, site_id: SITE, deal_id: DEAL, title: 'Stock photos', purpose: 'service', status: 'open', amount_cents: 4200, currency: 'usd', due_date: null, created_by: 'owner@studio.test', send_on_due: false, created_at: ago(0), link_gen: 0, deleted_at: null });
+  const j2 = await theDeal(), h2 = await home();
+  ok('400 F4 a cost written by hand beside it is the next step on the deal, and a row on Home', j2.button.act === 'send_invoice' && j2.button.id === HAND && toSend(h2).join() === HAND, JSON.stringify([j2, toSend(h2)]));
+  // the first payment kept back: that one is for now
+  seed(); await setUpPlan(HALVES, { send_first: false });
+  const j3 = await theDeal(), h3 = await home(), first = invoice('Deposit').id;
+  ok('400 F5 a plan whose first payment was kept back: that one on both, the Balance on neither', j3.button.act === 'send_invoice' && j3.button.id === first && toSend(h3).join() === first, JSON.stringify([j3, toSend(h3)]));
+}
+{
+  // signed, the deposit paid, a customer: the Balance is for when the work is done
+  const theirs = { presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', edition: 'presence', last_published_at: ago(300) }, { id: HERS, client_id: CUSTOMER, status: 'draft', edition: 'presence', last_published_at: null }],
+    clients: [{ id: CLIENT, name: 'Bright Studio', email: 'owner@studio.test', contact_email: null }, { id: CUSTOMER, name: 'Bakery', email: 'sam@example.org', contact_email: null }],
+    presence_projects: [{ id: PROJECT, site_id: SITE, name: 'Bakery site', status: 'active', created_at: ago(10), updated_at: ago(1), deleted_at: null }] };
+  const paid = { id: DEP, site_id: SITE, deal_id: DEAL, title: 'Deposit', purpose: 'deposit', status: 'paid', paid_at: ago(9), amount_cents: 5000, currency: 'usd', due_date: null, created_by: 'owner@studio.test', send_on_due: false, first_sent_at: ago(11), stripe_url: null, link_gen: 1, created_at: ago(12), deleted_at: null };
+  const rest = (x = {}) => ({ ...paid, id: BAL, title: 'Balance', purpose: 'service', status: 'open', paid_at: null, first_sent_at: null, link_gen: 0, ...x });
+  const started = (x = {}, more = {}, careOn = true) => seed({ contract: 'signed', invoices: [paid, rest(x)], deal: { stage: 'won', converted_client_id: CUSTOMER, converted_at: ago(10), created_project_id: PROJECT, retainer: careOn ? { status: 'active', amount_cents: 15000, interval: 'month' } : null }, more: { ...theirs, ...more } });
+  const both = async () => { const j = await theDeal(), h = await home(); return { deal: j?.button?.act === 'send_invoice' && j.button.id === BAL, home: toSend(h).includes(BAL), words: j?.words, h, j }; };
+  const live = [theirs.presence_sites[0], { ...theirs.presence_sites[1], status: 'live', last_published_at: ago(1) }], wentLive = (days) => [{ id: id('5', 1), site_id: HERS, status: 'live', created_at: ago(days) }, { id: id('5', 2), site_id: HERS, status: 'live', created_at: ago(1) }];
+  started(); let r = await both();
+  ok('400 G1 while it is being built, neither asks for the Balance', !r.deal && !r.home && r.h.partial === false, JSON.stringify([r.j, toSend(r.h), r.h.partial]));
+  started({}, { presence_sites: live, presence_publishes: wentLive(2) }); r = await both();
+  ok('400 G2 their website went live since: both ask for it, and the deal says what it is for', r.deal && r.home && r.words === '$50, for when the work is done. Check it, then send it.', JSON.stringify([r.j, toSend(r.h)]));
+  started({}, { presence_sites: live, presence_publishes: wentLive(200) }); r = await both();
+  ok('400 G3 …a site that was live long before the plan says nothing about this work', !r.deal && !r.home, JSON.stringify([r.j, toSend(r.h)]));
+  started({}, { presence_sites: live, presence_publishes: wentLive(200), presence_projects: [{ ...theirs.presence_projects[0], status: 'complete' }] }); r = await both();
+  ok('400 G4 …until its project is marked done', r.deal && r.home, JSON.stringify([r.j, toSend(r.h)]));
+  started({ due_date: inDays(3) }, { presence_sites: live, presence_publishes: wentLive(200) }); r = await both();
+  ok('400 G5 one with a date comes up three days before it, on both', r.deal && r.home && r.words === '$50, due Dec 22. Check it, then send it.', JSON.stringify([r.j, toSend(r.h)]));
+  started({ due_date: inDays(4) }, { presence_sites: live, presence_publishes: wentLive(200) }); r = await both();
+  ok('400 G6 …and not four days before', !r.deal && !r.home, JSON.stringify([r.j, toSend(r.h)]));
+  // a read that fails never hides an invoice
+  started({}, { presence_sites: live, presence_publishes: wentLive(200) }); world.down = (u) => u.includes('/presence_publishes?') && u.includes(HERS); r = { h: await home() };
+  ok('400 G7 when Home can’t tell, it lists the invoice and says the list may be missing something', toSend(r.h).includes(BAL) && r.h.partial === true, JSON.stringify([toSend(r.h), r.h.partial]));
+  world.down = null;
+}
+{
+  // the morning note, "written but not sent yet, due Dec 21" (sales item 141)
+  const NOW = Date.now(), note = () => db.tables.presence_plan_notices.filter((n) => /^invremind:/.test(n.period)), sweep = () => quiet(() => LC.runDraftInvoiceNudges(NOW, 20));
+  const part = (n, x = {}) => ({ id: n === 1 ? DEP : BAL, site_id: SITE, deal_id: DEAL, title: `Part ${n} of 2`, purpose: n === 1 ? 'deposit' : 'service', status: 'open', amount_cents: 5000, currency: 'usd', due_date: n === 1 ? null : inDays(2), created_by: 'payment-plan', send_on_due: false, first_sent_at: n === 1 ? ago(1) : null, stripe_url: n === 1 ? 'https://pay.example/1' : null, link_gen: 0, processing_since: null, payment_for: null, recurring_id: null, created_at: ago(1), deleted_at: null, ...x });
+  seed({ contract: 'signed', invoices: [part(1), part(2)] }); await sweep();
+  ok('400 H1 the deposit is unpaid: the morning note doesn’t ask for part 2', !note().length, JSON.stringify(note()));
+  db.tables.presence_invoices[0].status = 'paid'; db.tables.presence_invoices[0].paid_at = ago(0); await sweep();
+  ok('400 H2 …the deposit paid: it does, once', note().length === 1 && /^Send your invoice: \$50, Part 2 of 2, written but not sent yet, due Dec 21/.test(note()[0].headline), JSON.stringify(note()));
+  seed({ contract: 'signed', invoices: [part(1, { status: 'paid', paid_at: ago(0) }), part(2)] }); world.down = (u) => u.includes('/presence_contracts?'); await sweep();
+  ok('400 H3 a read that fails asks nothing that run', !note().length, JSON.stringify(note()));
+  world.down = null; await sweep();
+  ok('400 H4 …and the next run asks', note().length === 1, JSON.stringify(note()));
+  seed({ contract: 'sent', invoices: [{ ...part(2), title: 'Stock photos', created_by: 'owner@studio.test' }] }); await sweep();
+  ok('400 H5 an invoice written by hand is asked about as before', note().length === 1, JSON.stringify(note()));
+  ok('400 H6 the days are the ones the two plan chores keep', LC.PLAN_PART_LEAD_DAYS === N.PART_DAYS && LC.DRAFT_NUDGE_DAYS === N.PART_DAYS, JSON.stringify([LC.PLAN_PART_LEAD_DAYS, LC.DRAFT_NUDGE_DAYS, N.PART_DAYS]));
+}
+
+console.log(`\nWhat the next step may ask for (sales items 399 to 401): ${pass} passed, ${fail} failed`);
+if (fail) { console.log('FAILED:'); for (const n of failed) console.log('  ' + n); Deno.exit(1); }

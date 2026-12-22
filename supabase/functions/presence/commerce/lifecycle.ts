@@ -1919,11 +1919,18 @@ export async function runDraftInvoiceNudges(nowMs = Date.now(), limit = 20): Pro
   if (!drafts.length) return { raised: 0 };
   const zones = await studioZones(drafts.map((d) => String(d.site_id)));
   const siteClient = new Map<string, string>();
+  // sales item 400: a plan's later payment isn't asked about while the deal waits for their signature or their first
+  // payment, by the rule Home and the deal's own next step go by. When it can't be told, that studio is asked next run
+  const notYet = new Map<string, Set<string> | null>();
+  const held = async (inv: Draft, ymd: string): Promise<boolean> => {
+    if (!notYet.has(inv.site_id)) notYet.set(inv.site_id, await import('../lib/parts_later.ts').then((m) => m.partsNotYetAmong(inv.site_id, drafts.filter((d) => d.site_id === inv.site_id), ymd)).catch(() => null));
+    return notYet.get(inv.site_id)?.has(inv.id) ?? true;
+  };
   let raised = 0;
   for (const inv of drafts) {
     if (raised >= limit) break;
     const local = localClock(zones.get(String(inv.site_id)), nowMs);
-    if (!draftNudgeDue(inv, local.ymd)) continue;
+    if (!draftNudgeDue(inv, local.ymd) || await held(inv, local.ymd)) continue;
     if (!siteClient.has(inv.site_id)) siteClient.set(inv.site_id, String((await svc(`presence_sites?id=eq.${inv.site_id}&select=client_id&limit=1`)).json?.[0]?.client_id || ''));
     const clientId = siteClient.get(inv.site_id) || '';
     if (!clientId) continue;

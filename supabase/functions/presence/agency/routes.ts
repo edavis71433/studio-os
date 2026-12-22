@@ -1410,7 +1410,7 @@ export async function readUnsentInvoices(siteId: string): Promise<{ rows: Array<
   // review of PR 719, S8: every one, a page at a time (readAll), and `cut` when there were more than it reads
   const path = (sel: string) => `presence_invoices?site_id=eq.${siteId}&deleted_at=is.null&status=eq.open&stripe_url=is.null&processing_since=is.null&payment_for=is.null&first_sent_at=is.null&select=${sel}`;
   for (const sel of [`${base},first_sent_at,link_gen,send_on_due`, `${base},first_sent_at,link_gen`]) {
-    try { return await readAll<any>(path(sel), { order: 'created_at.asc', what: 'invoices not sent yet', max: 2000 }); } catch { /* the older shape, then none */ }
+    try { const got = await readAll<any>(path(sel), { order: 'created_at.asc', what: 'invoices not sent yet', max: 2000 }); return got.rows.length ? await (await import('../lib/parts_later.ts')).withoutPartsNotYet(siteId, got) : got; } catch { /* the older shape, then none */ }   // sales item 400: a plan's later payment isn't listed before its time
   }
   return null;   // before APPLY-0188 an invoice can't say it went out, so none is called unsent
 }
@@ -1437,7 +1437,7 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
     const [props, cons, invs] = await Promise.all([
       byDeal('presence_proposals', 'id,deal_id,status,line_items,expires_at,first_viewed_at,decided_at,page,created_at,deleted_at'),
       byDeal('presence_contracts', 'id,deal_id,status,created_at,deleted_at'),
-      byDeal('presence_invoices', 'id,deal_id,number,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at'),
+      byDeal('presence_invoices', 'id,deal_id,number,status,purpose,amount_cents,processing_since,due_date,payment_for,recurring_id,stripe_url,first_sent_at,link_gen,created_at,deleted_at,title,created_by'),   // sales item 400: the last two tell a plan's later payment
     ]);
     // a signed agreement's words say whether it asks for a deposit (the rule's deposit:missing): read for the signed ones only
     const signedIds = [...cons.values()].flat().filter((k) => k.status === 'signed').map((k) => String(k.id)).filter((x) => UUID_RE.test(x));

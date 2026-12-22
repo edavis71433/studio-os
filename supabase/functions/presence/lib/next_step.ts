@@ -79,7 +79,7 @@ export interface NextStep {
 // ── the facts ───────────────────────────────────────────────────────────────
 export interface NextProposal { id?: unknown; status?: unknown; line_items?: unknown; expires_at?: unknown; first_viewed_at?: unknown; total_cents?: unknown; deleted_at?: unknown; plan?: unknown; created_at?: unknown; decided_at?: unknown }
 export interface NextContract { id?: unknown; status?: unknown; deleted_at?: unknown; waits?: { error?: unknown } | null; body?: unknown; created_at?: unknown; terms_snapshot?: unknown }
-export interface NextInvoice { id?: unknown; number?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown; created_at?: unknown }
+export interface NextInvoice { id?: unknown; number?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown; created_at?: unknown; title?: unknown; created_by?: unknown; send_on_due?: unknown }
 export interface NextFacts {
   /** the deal, when there is one (a customer added on their own has none) */
   deal?: {
@@ -100,7 +100,7 @@ export interface NextFacts {
   /** for a customer: their website and project (GET /sales/customers/:id, the project read) */
   customer?: {
     client_id?: unknown;
-    website?: { state?: unknown; live?: unknown; site_id?: unknown; in_trash?: unknown; left?: unknown } | null;
+    website?: { state?: unknown; live?: unknown; site_id?: unknown; in_trash?: unknown; left?: unknown; live_since?: unknown } | null;   // live_since: when it first went live (sales item 400)
   } | null;
   project?: { id?: unknown; status?: unknown } | null;
   /** a monthly plan already running for them (a retainer, a recurring invoice, a care plan); null when the
@@ -191,6 +191,49 @@ function liveInvoices(list: NextInvoice[] | null | undefined): NextInvoice[] {
 }
 const waitsOnThem = (i: NextInvoice): boolean => str(i.status || 'open') === 'open' && !i.processing_since && i.not_sent !== true;
 
+// ── a payment plan's later payments (sales item 400) ────────────────────────
+/** Days before its date that one comes up: the day one set to go by itself goes, and the day the studio is asked
+ *  about one that isn't (commerce/lifecycle.ts PLAN_PART_LEAD_DAYS and DRAFT_NUDGE_DAYS). */
+export const PART_DAYS = 3;
+/** One for when the work is done, whose work nobody marked done here, comes up this long after it was written, so it
+ *  is never forgotten. */
+export const PART_ASK_DAYS = 30;
+const plusDays = (ymd: string, n: number): string => (ymd ? new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10) : '');
+/** Did a payment plan write this invoice ahead, for later? "Part 2 of 3" made as they signed (its writer is
+ *  'payment-plan'), or the Balance beside a deposit: a plan set up on the deal is written in one go, so its payments
+ *  carry the same moment, and nothing else writes two at once. The plan's own first payment isn't one, nor is a cost
+ *  or an invoice written by hand, whatever it is called. `all` is the deal's invoices, voided ones too. Pure. */
+export function laterPart(i: NextInvoice, all: NextInvoice[] | null | undefined): boolean {
+  if (i.payment_for || i.recurring_id || str(i.purpose) === 'deposit') return false;
+  if (str(i.created_by) === 'payment-plan') return true;
+  const first = (x: NextInvoice): boolean => str(x.purpose) === 'deposit' || /^(Part|Payment) 1 of \d/.test(str(x.title));
+  const made = str(i.created_at);
+  return !!made && !first(i) && live(all).some((x) => x !== i && !x.payment_for && str(x.created_at) === made && (first(x) || x.not_sent !== true));
+}
+/** The later payments not sent yet whose time hasn't come: nobody's job, so the next step, Home and the morning note
+ *  leave them out. None comes up while the deal waits for their signature, or on one marked not a fit; nor, while it
+ *  waits for their answer or their deposit, before a payment of that plan is in: one press would have asked a new
+ *  client for the last payment on day one. After that, one with a date comes up PART_DAYS before it, and one for when
+ *  the work is done once their project is marked done, or their website first goes live, since it was written. One set
+ *  to go by itself is never asked about, and the one the path itself says to send always is. `at` is the path's own
+ *  step. Pure. */
+export function partsNotYet(f: NextFacts, at: NextStep | null = pathStep(f)): NextInvoice[] {
+  const today = dayOf(f.today), all = live(f.invoices), waits = at?.state === 'waiting' ? at.step : '';
+  const proj = f.project as { status?: unknown; updated_at?: unknown } | null | undefined, w = f.customer?.website || null;
+  const depositOwed = all.some((x) => str(x.purpose) === 'deposit' && str(x.status || 'open') === 'open');
+  const begun = (i: NextInvoice): boolean => all.some((x) => !x.payment_for && str(x.status) === 'paid' && (str(x.purpose) === 'deposit' || str(x.created_at) === str(i.created_at)));
+  const held = (i: NextInvoice): boolean => at?.state === 'closed' || waits === 'agreement' || ((waits === 'proposal' || (waits === 'deposit' && depositOwed)) && !begun(i));
+  const since = (i: NextInvoice, t: unknown): boolean => !(Date.parse(str(t)) < Date.parse(str(i.created_at)));
+  const workDone = (i: NextInvoice): boolean => (['complete', 'archived'].includes(str(proj?.status)) && since(i, proj?.updated_at)) || (str(w?.state) === 'ours' && !!w?.live_since && since(i, w.live_since));
+  const due = (i: NextInvoice): boolean => {
+    const day = dayOf(i.due_date);
+    if (at?.button?.act === 'send_invoice' && at.button.id === str(i.id)) return true;
+    if (held(i) || (i.send_on_due === true && day)) return false;
+    return !today || (day ? day <= plusDays(today, PART_DAYS) : workDone(i) || plusDays(dayOf(i.created_at), PART_ASK_DAYS) <= today);
+  };
+  return liveInvoices(f.invoices).filter((i) => str(i.status || 'open') === 'open' && i.not_sent === true && !i.processing_since && laterPart(i, all) && !due(i));
+}
+
 /** What the deal is worth, for the header (builder item 812). */
 export function dealWorth(f: NextFacts): number {
   const v = cents(f.deal?.expected_value_cents);
@@ -239,11 +282,13 @@ function moneyFirst(f: NextFacts, s: NextStep): NextStep | null {
       words: [`${amt ? money(amt) + ' was' : 'It was'} due ${shortDay(dayOf(late.due_date))}.`, remindWords(f.invoice_reminders)].filter(Boolean).join(' '),
       button: { label: 'Remind them', act: 'remind_invoice', id: str(late.id) || null }, after: ['They pay: you get told.'] };
   }
-  const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true && !i.processing_since);
+  const notYet = partsNotYet(f, s);   // sales item 400
+  const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true && !i.processing_since && !notYet.includes(i));
   if (unsent) {
-    const amt = cents(unsent.amount_cents);
+    const amt = cents(unsent.amount_cents), day = shortDay(dayOf(unsent.due_date));
+    const what = laterPart(unsent, f.invoices) ? (day ? `, due ${day}` : ', for when the work is done') : '';
     return { ...s, state: 'todo', key: `${s.step}:unsent:${str(unsent.id)}`, title: `${invoiceName(unsent)} is written and not sent yet.`,
-      words: `${amt ? money(amt) + '. ' : ''}Check it, then send it.`, button: { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, after: ['They pay: you get told.'] };
+      words: `${amt ? money(amt) + what + '. ' : ''}Check it, then send it.`, button: { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, after: ['They pay: you get told.'] };
   }
   // sales item 374: a plan they agreed to that the retainer doesn't bill
   const short = planShort(f.proposals, f.deal?.retainer, f.recurring);
@@ -370,9 +415,11 @@ function pathStep(f: NextFacts): NextStep | null {
 
   // money on a deal with no paperwork (builder item 812: not New lead, not $0)
   if (inv.length) {
-    const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true) || null;
+    // sales item 400: a plan's later payment waits its turn here too, unless it is all the money there is on the deal
+    const now = inv.filter((i) => i.not_sent !== true || !laterPart(i, f.invoices)), counts = now.length ? now : inv;
+    const unsent = counts.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true) || null;
     if (unsent) return make('deposit', 'todo', 'unsent', 'An invoice is written and not sent yet.', `${cents(unsent.amount_cents) ? money(cents(unsent.amount_cents)) + ', n' : 'N'}ot sent yet. Check it, then send it.`, { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, ['They pay: you get told.'], null, f);
-    const open = inv.find((i) => str(i.status || 'open') === 'open') || null;
+    const open = counts.find((i) => str(i.status || 'open') === 'open') || null;
     if (open) return make('deposit', 'waiting', 'invoice', 'An invoice is with them.', [`${cents(open.amount_cents) ? money(cents(open.amount_cents)) + ' is' : 'It is'} waiting to be paid.`, open.processing_since ? '' : reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(open.id) || null }, [AFTER_PAY], null, f);
     return make('build', 'todo', 'start', 'They paid. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], null, f);
   }
