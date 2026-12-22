@@ -206,6 +206,10 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   };
   ok('6: handed to a new owner: the old owner’s updates wait in the drafts, and the new one is told', (await hand()) && away() && /new owner/.test(held()[0].body) && held()[0].body.length <= 140, [row(), held()]);
   ok('6: …the line can’t be saved: they stay in the drafts all the same, since nothing would stop them later', (await hand((u, m) => m === 'POST' && u.includes('/presence_plan_notices'))) && row().status === 'draft', row());
+  // half way through a long list when the site changes hands: the run that has it can't put the rest back in the queue
+  await hand(); reset({ ...waiting(), presence_broadcasts: [cafe(5)], presence_contacts: people(4, CAFE) }); const { holdWaitingUpdates } = await import(`${P}/lib/update_wait.ts`);
+  onMail = async (n) => { if (n === 2) { await holdWaitingUpdates(CAFE, 'owner'); refuse = (u, m) => m === 'POST' && u.includes('/presence_broadcast_sends'); } }; await run(); refuse = null; await run();
+  ok('6: …handed over half way through a long list: the rest waits in the drafts too', mail.length === 2 && row().status === 'draft' && held().length === 1, [mail.length, row(), held().length]);
   // the words, where they are read
   const { newsWords } = await import(`${P}/lib/site_notify.ts`), { noticeHrefFor } = await import(`${P}/routes/workspace.ts`);
   await hand(); const n = held()[0], w = newsWords('update_held', 'Corner Cafe', 1, n), two = newsWords('update_held', 'Corner Cafe', 2, n);

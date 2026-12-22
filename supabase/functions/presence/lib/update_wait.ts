@@ -33,15 +33,16 @@ export async function siteOff(siteId: string): Promise<'' | OffWhy | null> {
 }
 
 /** Put every update this site has waiting back in the drafts, its owner told. Best-effort and never throws: one it misses is
- *  asked about again when its time comes (siteOff). */
+ *  asked about again when its time comes (siteOff). At a hand-over one going out right now counts as waiting too: nothing
+ *  asks again after it, and what is left of a long list would go on in the new owner's name. */
 export async function holdWaitingUpdates(siteId: string, why: OffWhy): Promise<number> {
   try {
-    const list = () => read(`presence_broadcasts?site_id=eq.${siteId}&status=eq.scheduled&select=id,site_id,subject,body,audience,status,scheduled_at&order=scheduled_at.asc&limit=100`);
+    const list = () => read(`presence_broadcasts?site_id=eq.${siteId}&status=in.(${why === 'owner' ? 'scheduled,sending' : 'scheduled'})&select=id,site_id,subject,body,audience,status,scheduled_at&order=scheduled_at.asc&limit=100`);
     const waiting = await list() ?? await list();
     if (!waiting) { console.error(`[broadcast] the waiting updates of site ${siteId} couldn't be read`); return 0; }
     if (!waiting.length) return 0;
     const { holdBroadcast } = await import('./broadcast.ts');
-    for (const b of waiting) await holdBroadcast(b as BroadcastRow, why, 'scheduled');
+    for (const b of waiting) await holdBroadcast(b as BroadcastRow, why, b.status === 'sending' ? 'sending' : 'scheduled');
     return waiting.length;
   } catch (e) { console.error(`[broadcast] the waiting updates of site ${siteId} weren't held: ${String((e as Error)?.message || e)}`); return 0; }
 }
