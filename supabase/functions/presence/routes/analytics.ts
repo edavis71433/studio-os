@@ -157,7 +157,9 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
   const nowMs = Date.parse(nowIso);
   // batch B (final pass, Nov 8): the site list and the gather side by side, and
   // the gather shared with any portfolio read arriving at the same moment
-  const [siteIds, input] = await Promise.all([agencySiteIds(member.agency_id), sharedGather(member.agency_id, nowIso)]);
+  const [allIds, input] = await Promise.all([agencySiteIds(member.agency_id), sharedGather(member.agency_id, nowIso)]);
+  const ownSites = new Set(input.links.filter((l) => l.studio_own === true).map((l) => String(l.site_id)));   // builder item 629: the studio's own site is no customer
+  const siteIds = allIds.filter((x) => !ownSites.has(String(x)));
   if (!siteIds.length) return json({ data: { headline: 'No customers yet.', insights: [] } }, 200, cors);
   // SS7 fix (review-confirmed): gather() is deliberately UNFILTERED (archived
   // links included, for /agency/portfolio?archived=true) — but THIS band must

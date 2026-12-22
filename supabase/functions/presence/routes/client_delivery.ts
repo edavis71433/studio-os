@@ -1146,6 +1146,9 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     const am = await studioMember(principal).catch(() => null);
     const tq = am ? await svc(`presence_agency_clients?site_id=in.(${ids})&agency_id=eq.${am.agency_id}&status=eq.trashed&select=site_id&limit=1000`).catch(() => null) : null;
     const trashed = new Set(tq && tq.ok ? rows(tq).map((l: any) => String(l.site_id || '')) : []);
+    // builder item 629: the studio's own site is no customer
+    const own = am ? await import('../agency/auth.ts').then((m) => m.studioOwnSiteIds(am.agency_id)) : new Set<string>();
+    for (const [cid, row] of [...byCustomer]) if (row.customer_site_id && own.has(String(row.customer_site_id))) byCustomer.delete(cid);
     for (const row of byCustomer.values()) {
       if (trashed.has(String(row.customer_site_id || ''))) { row.trashed_site_id = row.customer_site_id; row.customer_site_id = null; row.site_words = 'In the Trash'; continue; }   // Home leaves such a customer off its list, by this id
       const s: any = siteById.get(String(row.customer_site_id || ''));

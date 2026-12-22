@@ -11,7 +11,7 @@ export interface SiteLite { id: string; edition: string; status: string; last_pu
 export interface LeadLite { site_id: string }
 export interface EnquiryLite { id: string; site_id: string; name: string | null; email: string | null; form_kind: string | null; created_at: string | null }
 export interface NoticeLite { site_id: string; kind: string }
-export interface LinkRow { site_id: string; status: string; tags: string[]; owner_email: string; assigned: string[]; notes: string; onboarded_at: string; portal_only?: boolean | null }
+export interface LinkRow { site_id: string; status: string; tags: string[]; owner_email: string; assigned: string[]; notes: string; onboarded_at: string; portal_only?: boolean | null; studio_own?: boolean | null }
 export interface MomentLite { site_id: string; moment_key: string; type: string; headline: string }
 export interface EvLite { site_id: string; type: string; severity: string; human: string }
 export interface OppLite { site_id: string; area: string; opportunity: string; timing_ends: string | null; created_at: string }
@@ -82,6 +82,7 @@ export function buildPortfolio(i: PortfolioInput) {
       edition: s.edition, status: s.status,
       state: state.key, state_words: state.words, ...(state.down ? { down: true } : {}),   // builder item 652
       portal_only: portalOnly,   // builder item 615: not a website, so not on Sites
+      studio_own: l?.studio_own === true,   // builder item 629: the studio's own site, not a client's
       archived: l?.status === 'archived',
       trashed: l?.status === 'trashed',   // item 154: in the Trash at the foot of Sites, and in no list
       tags: l?.tags || [], owner: l?.owner_email || '', assigned: l?.assigned || [],
@@ -114,10 +115,13 @@ export function buildPortfolio(i: PortfolioInput) {
 }
 
 /* ── directory filtering (search / tags / status) — pure ── */
-export function filterPortfolio(rows: ReturnType<typeof buildPortfolio>, q: { search?: string; tag?: string; archived?: boolean }) {
+export function filterPortfolio(rows: ReturnType<typeof buildPortfolio>, q: { search?: string; tag?: string; archived?: boolean; own?: boolean }) {
   return rows.filter((r) => {
     if (r.trashed) return false;                              // item 154: the Trash is its own list (Sites), never Home's
     if (r.archived !== (q.archived === true)) return false;   // archived hidden unless asked for
+    // builder item 629: the studio's own site is no client, so only Sites (own: true) lists it; an archived one stays on
+    // the Archived list, where it is restored
+    if (r.studio_own && !r.archived && q.own !== true) return false;
     if (q.tag && !r.tags.includes(q.tag)) return false;
     if (q.search) {
       const s = q.search.toLowerCase();

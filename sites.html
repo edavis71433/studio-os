@@ -1020,6 +1020,7 @@ function whoHtml(s){
 }
 // item 135: made with + New site and nobody invited yet — the next step, on the card
 function ownerRowHtml(s){
+  if(s.studio_own)return`<div class="owner wl"><span class="tx">Your own site, not a client’s.</span></div>`;   // builder item 629
   if(!s.no_owner)return'';
   return `<div class="owner wl"><span class="q" aria-hidden="true">?</span><span class="ow tx"><b>No owner yet.</b> Nobody has been emailed.</span>${META.can_create?`<button type="button" class="plink" data-invite="${esc(s.site_id)}">Invite the owner</button>`:''}</div>`;
 }
@@ -1157,7 +1158,7 @@ function tableHtml(list){
   const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?` class="wide${k==='tags'?' tagcol':''}"`:''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
   const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website"`:''}${on?' class="picked"':''}>
     ${pick?`<td class="pick"><label class="pk"><input type="checkbox" data-pick="${esc(s.site_id)}" aria-label="${esc('Pick '+(s.name||'this site'))}"${on?' checked':''}></label></td>`:''}
-    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
+    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.studio_own?' · Your own site':s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
     <td class="wide">${ownerCell(s)}</td>
     <td class="num" data-label="Health"><div class="nv">${healthCell(s)}</div></td>
     <td class="num" data-label="Visits"><div class="nv">${visitorsCell(s)}</div></td>
@@ -1859,9 +1860,10 @@ function menuHtml(s){
     ${META.can_people&&s.owner&&!s.transfer?`<button type="button" role="menuitem" data-handover="${esc(s.site_id)}">Transfer ownership</button>`:''}
     ${live?`<a role="menuitem" href="${esc(s.address)}" target="_blank" rel="noopener">View live site</a>`:''}
     ${live&&s.edition!=='monitor'?`<a role="menuitem" data-nocount href="${esc(String(s.address).replace(/\/+$/,''))}/?dds-nocount=1" target="_blank" rel="noopener" title="Opens the site once. Visits from this browser stop counting in its numbers.">Don’t count my visits on this device</a>`:''}
-    ${window.ClientTools?ClientTools.menuHtml(s):''}
-    ${META.can_open?`<a role="menuitem" href="${esc(scoped('/crm.html',s.site_id))}">Customer details</a>`:''}
-    ${META.can_trash&&s.state!=='elsewhere'?`<button type="button" role="menuitem" data-leaving="${esc(s.site_id)}">${s.leaving?'Change their last day':'Client is leaving'}</button>`:''}
+    ${window.ClientTools&&!s.studio_own?ClientTools.menuHtml(s):''}
+    ${META.can_open&&!s.studio_own?`<a role="menuitem" href="${esc(scoped('/crm.html',s.site_id))}">Customer details</a>`:''}
+    ${META.can_people?`<button type="button" role="menuitem" data-own="${esc(s.site_id)}">${s.studio_own?'This is a client’s site':'This is my own site'}</button>`:''}
+    ${META.can_trash&&s.state!=='elsewhere'&&!s.studio_own?`<button type="button" role="menuitem" data-leaving="${esc(s.site_id)}">${s.leaving?'Change their last day':'Client is leaving'}</button>`:''}
     ${META.can_trash?`<button type="button" role="menuitem" class="danger" data-trash="${esc(s.site_id)}">Move to trash</button>`:''}
   </div>`;
 }
@@ -1888,6 +1890,7 @@ function paintMenu(){
   m.addEventListener('keydown',(e)=>{if(e.key==='Escape'){e.stopPropagation();const id=MENU_OPEN;MENU_OPEN=null;paintMenu();const b=visibleMenuBtn(id);if(b)b.focus();}});
   if(window.ClientTools)ClientTools.wireMenu(m,s,()=>{MENU_OPEN=null;paintMenu();});   // item 176: Ask for their content · Hand-over kit (sites-tools.js)
   const pb=m.querySelector('[data-pin]');if(pb)pb.addEventListener('click',()=>togglePin(s.site_id));
+  const ow=m.querySelector('[data-own]');if(ow)ow.addEventListener('click',()=>toggleOwn(s.site_id));   // builder item 629
   const mvf=m.querySelector('[data-mvfolder]');if(mvf)mvf.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openFolderDlg([s.site_id],visibleMenuBtn(s.site_id));});   // item 176
   const tgf=m.querySelector('[data-tagsfor]');if(tgf)tgf.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openTagDlg(s.site_id,visibleMenuBtn(s.site_id));});
   const db=m.querySelector('[data-dup]');if(db)db.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openDuplicate(s.site_id);});
@@ -1905,6 +1908,18 @@ window.addEventListener('scroll',()=>{if(MENU_OPEN)paintMenu();},{passive:true})
 window.addEventListener('resize',()=>{if(MENU_OPEN)paintMenu();});
 
 // Pin (item 45): yours alone, kept on the studio's own site; the cards move with CSS order
+// builder item 629: the studio's own site stays here and leaves the client lists, the counts and the invites (0650)
+let OWN_BUSY=false;
+async function toggleOwn(id){
+  if(OWN_BUSY)return;const s=SITES.find(x=>x.site_id===id);if(!s)return;
+  OWN_BUSY=true;const want=!s.studio_own;
+  const r=await apiSend('PATCH','/agency/clients/'+encodeURIComponent(id),{studio_own:want}).catch(()=>null);
+  OWN_BUSY=false;
+  if(!r||!r.ok){toast((r&&r.body&&r.body.message)||'That didn’t save. Nothing changed; try again.',true);return;}
+  await load(true);   // drawn from the server's own answer: whether it has an owner to invite is its to say
+  toast(want?(s.name||'This site')+' is marked as your own. It stays here, and is left out of your client lists, counts and invites.':(s.name||'This site')+' is back with your clients’ sites.');
+  const b=visibleMenuBtn(id);if(b)b.focus();
+}
 async function togglePin(id){
   if(PIN_BUSY)return;const s=SITES.find(x=>x.site_id===id);if(!s)return;
   PIN_BUSY=true;const want=!s.pinned;
