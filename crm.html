@@ -2467,7 +2467,7 @@ function editForm(row,v){
   if(open){const same=open.getAttribute('data-for')===v.id;clear();if(same)return;}
   const inv=(DEAL&&DEAL.invoices)||[]; const parts=inv.filter(x=>x.payment_for===v.id&&x.status==='paid').reduce((a,b)=>a+(b.amount_cents||0),0);
   const no=invNo(v.number)||'this invoice'; const sent=!!(v.stripe_url||v.first_sent_at||Number(v.link_gen)>0);
-  const lines0=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
+  const kept1=Array.isArray(v.lines)&&v.lines.length===1, lines0=Array.isArray(v.lines)&&v.lines.length?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
   // sales item 341 (review 04 opt5): the late fee's line stays out of Change and rides along as it is; Waive takes it off
   const fee=Number(v.late_fee_cents)||0, feeLine=fee>0&&lines0.length>1?lines0.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
   const lines=ddsTax.bare(feeLine?lines0.filter(l=>l!==feeLine):lines0);
@@ -2498,8 +2498,8 @@ function editForm(row,v){
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked)};
-    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||ddsTax.rateOf(v.lines)?l:null;
-      if(lines0.length<2&&l.length<2){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=w;}}   /* builder item 839: every line says if it is taxed */
+    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||ddsTax.rateOf(v.lines)||kept1||l[0].qty!==1?l:null;   // sales item 392: one line is kept as it is typed
+      if(lines0.length<2&&l.length<2&&(!kept1||lines0[0].label===v.title)){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=l[0].label=w;}}   /* builder item 839: every line says if it is taxed */
     go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'?today='+recTodayYmd(),'PATCH',body);
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');go.disabled=false;return;}
@@ -2636,7 +2636,7 @@ function billingForm(kind){
     const ls=docLines($('bf-lines'));
     // one line may go without words (the invoice's title, or the server's own, names it); every extra line needs them
     if(ls.slice(1).some(l=>!l.label)){toast('Every line needs a few words saying what it is for.','err');go.disabled=false;return;}
-    const title=($('bf-title').value||'').trim()||(ls.length>1?ls[0].label:'');
+    const title=($('bf-title').value||'').trim()||(ls.length>1||!(prop||est)?ls[0].label:'');
     if(prop||est){
       if(ls.some(l=>l.unit_cents<0)){toast('A price can’t be less than nothing.','err');go.disabled=false;return;}
       const body={title,line_items:ls.map(l=>({label:l.label,qty:l.qty,unit_cents:l.unit_cents})),terms:($('bf-terms').value||'').trim()};
@@ -2655,7 +2655,7 @@ function billingForm(kind){
     if(shown>0)body.expect_cents=shown;   // sales item 386: the total on the screen is what is billed, or nothing; never one worked out at the press
     if(amount>0)body.amount_cents=amount;
     if(title)body.title=title;else if(dep)body.title='Deposit';
-    if(ls.length>1||taxed)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
+    if(ls.length>1||taxed||(amount>0&&(ls[0].label||ls[0].qty!==1)))body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
     const due=$('bf-due').value; if(due)body.due_date=due;
     const note=($('bf-note').value||'').trim(); if(note)body.description=note;
     {const lf=$('bf-late');if(lf)body.late_fee=lf.checked;}

@@ -108,6 +108,15 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     amount = Math.round(Number(b.amount_cents));
     if (!Number.isFinite(amount)) return { ok: false, error: 'validation', message: 'Enter the amount to invoice.' };
   }
+  // Sales item 392: a page that changes only the title or the amount says nothing about the lines. The one line an invoice
+  // has follows them: its words when they are the title, its amount when it is one of something. Not with a part paid,
+  // when the amount is only what's left.
+  let follows: InvoiceLineIn[] | null = null;
+  const kept = lines === undefined && partsPaidCents === 0 && Array.isArray(inv.lines) && inv.lines.length === 1 ? cleanLines(inv.lines) : null;
+  if (kept?.ok) {
+    const l = kept.lines[0], cents = amount ?? l.amount_cents, label = patch.title !== undefined && l.label === String(inv.title || '') ? String(patch.title) : l.label;
+    if (l.qty === 1 || cents === l.amount_cents) follows = [{ ...l, label, amount_cents: cents, ...(l.unit_cents !== undefined && l.qty === 1 ? { unit_cents: cents } : {}) }];
+  }
   if (lines && lines.length) {
     const sum = lines.reduce((n, l) => n + l.amount_cents, 0);
     if (amount === undefined) amount = sum;
@@ -117,19 +126,21 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (amount < MIN_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'An invoice is at least $0.50.' };
     if (amount > MAX_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'That amount is over $1,000,000. Double-check it and try again.' };
   }
-  if (hadTax && lines && lines.length === 1) lines = null;   // unticked, one line is a plain amount again
+  // unticked, one line that says no more than the title and the amount is a plain amount again
+  if (hadTax && lines && lines.length === 1 && lines[0].qty === 1 && lines[0].label === String(patch.title ?? inv.title ?? '')) lines = null;
   const was = Math.round(Number(inv.amount_cents) || 0);
   const wasLines = linesSay(Array.isArray(inv.lines) ? inv.lines : null);
   const amountChanges = amount !== undefined && amount !== was;
   // Dec 13 2026 review, L06 #9 (sales item 341): a new amount with no lines, on an invoice whose lines add up to
   // the old one, left lines for $1,500 under a total of $900 on the invoice, its PDF and the bookkeeper file
-  if (amountChanges && lines === undefined && Array.isArray(inv.lines) && inv.lines.length > 1) {
+  if (amountChanges && lines === undefined && !follows && Array.isArray(inv.lines) && inv.lines.length > 0) {
     const stored = (inv.lines as Array<{ amount_cents?: unknown }>).reduce((n, l) => n + Math.round(Number(l?.amount_cents) || 0), 0);
     if (stored !== amount) return { ok: false, error: 'validation', message: 'This invoice has lines, and they don’t add up to that amount. Change the lines, and the amount follows them.' };
   }
   const linesChange = lines !== undefined && linesSay(lines) !== wasLines;
   if ((amountChanges || linesChange) && partsPaidCents > 0) return { ok: false, error: 'part_paid', message: 'Something has already been paid toward this invoice, so its amount and lines can’t change. The title, the note and the due date still can.' };
   if (amountChanges) { patch.amount_cents = amount; changes.push({ field: 'amount_cents', from: was, to: amount }); }
+  if (follows && linesSay(follows) !== wasLines) patch.lines = follows;   // said by the title or the amount it follows
   if (linesChange) { patch.lines = lines; changes.push({ field: 'lines', from: Array.isArray(inv.lines) ? inv.lines : null, to: lines }); }
   // Dec 13 2026 review, 04 #4: the stored late fee follows its line. Taking the "Late fee" line off
   // (or changing it) with Change left late_fee_cents as it was: the balance invoice billed the fee

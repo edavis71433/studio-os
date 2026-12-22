@@ -2567,7 +2567,8 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     }
   }
   // sales item 170: lines typed on the form ("+ another line") go with the invoice when they add up to its amount
-  if (!lines && Array.isArray(b.lines) && (b.lines.length > 1 || b.lines[0]?.taxed === true)) {
+  // sales item 392: one line is kept too: its words and its quantity were lost, and only its total was saved
+  if (!lines && Array.isArray(b.lines) && b.lines.length) {
     const c = cleanLines(b.lines);
     if (!c.ok) return json({ error: 'validation', message: c.message }, 422, cors);
     const sum = c.lines.reduce((n, l) => n + l.amount_cents, 0);
@@ -2667,7 +2668,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   let replaced: { id: string; amount_cents: number; link_live: boolean } | null = null;
   if (!inv) {
     const newRow: Record<string, unknown> = { site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title, description, amount_cents: amountCents, currency: 'usd', purpose, status: 'open', due_date: dueDate, created_by: principal.email || principal.userId || 'system' };
-    if (lines && lines.length > 1) newRow.lines = lines;
+    if (lines && lines.length) newRow.lines = lines;
     // Builder item 811: the form's late fee tick, its default from Settings. Unticked, this invoice is made with its
     // fee waived ahead (late_fee_waived_at, APPLY-0297), so the late fee run never adds one; ticked, as before.
     if (b.late_fee === false) newRow.late_fee_waived_at = nowIso();

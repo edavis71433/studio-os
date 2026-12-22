@@ -375,7 +375,8 @@ export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label
     if (!gone && /^late fee\b/i.test(String(l.label || '').trim()) && Math.round(Number(l.amount_cents) || 0) === feeCents) { gone = true; return false; }
     return true;
   });
-  return left.length > 1 ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}), ...(l.taxed === true ? { taxed: true } : {}), ...(l.tax_pct !== undefined ? { tax_pct: Number(l.tax_pct) } : {}) })) : null;   // sales item 236: a price each stays
+  // sales item 392: one line typed as a quantity and a price each stays; a plain amount goes back to being one
+  return left.length > 1 || (left.length === 1 && Number.isInteger(left[0].unit_cents)) ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}), ...(l.taxed === true ? { taxed: true } : {}), ...(l.tax_pct !== undefined ? { tax_pct: Number(l.tax_pct) } : {}) })) : null;   // sales item 236: a price each stays
 }
 export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
