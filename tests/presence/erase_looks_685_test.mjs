@@ -169,6 +169,35 @@ for (const [what, fits, named] of [['the messages in their conversations', /\/pr
   ok('a name that ends in a backslash: what is kept about them is still found', look.status === 200 && !!look.body?.data, `${look.status} ${look.text.slice(0, 200)}`);
 }
 
+// ═══ 8. more than the copy holds of one kind: it says so ═══
+{
+  const saysCut = (copy) => /so this copy leaves some of it out/.test(copy.text);
+  fresh(); let copy = await ask('POST', '/people/data', { email: PAT });
+  ok('a copy with everything in it says nothing of the kind', copy.zip && !saysCut(copy), `${copy.status}`);
+  const ten = Array.from({ length: 10 }, (_, i) => uuid('6', 100 + i));
+  fresh({
+    presence_support_requests: ten.map((id, i) => ({ id, site_id: SITE_ID, subject: `Question ${i}`, body: 'Hello', requester: PAT, status: 'open', created_at: ON })),
+    presence_support_messages: Array.from({ length: 1200 }, (_, i) => ({ id: uuid('1', i + 1), site_id: SITE_ID, request_id: ten[i % 10], body: `Line ${i}.`, author_kind: 'client', created_at: new Date(Date.parse(ON) + i * 1000).toISOString(), deleted_at: null })),
+  });
+  copy = await ask('POST', '/people/data', { email: PAT });
+  ok('1,200 messages in their conversations: the newest aren\'t in the copy, and it says some is left out', copy.zip && copy.text.includes('Line 0.') && !copy.text.includes('Line 1199.') && saysCut(copy), `${copy.status} ${copy.text.includes('Line 1199.')} ${saysCut(copy)}`);
+  fresh({ presence_sign_evidence: Array.from({ length: 250 }, (_, i) => ({ id: uuid('1', i + 1), site_id: SITE_ID, deal_id: DEAL, doc_kind: 'contract', doc_id: uuid('8', 1), signer_name: 'Pat Lee', ip: `192.0.2.${i % 250}`, created_at: ON })) });
+  copy = await ask('POST', '/people/data', { email: PAT });
+  ok('250 signing records on one deal: it says so too', copy.zip && saysCut(copy), `${copy.status} ${saysCut(copy)}`);
+}
+
+// ═══ 9. a name with _ or %, which stand for any letters in a search, beside many names it would also fit ═══
+for (const name of ['Pat_Lee', 'Pat%Lee']) {
+  const others = Array.from({ length: 25 }, (_, i) => i + 1);
+  fresh({
+    presence_contacts: world().presence_contacts.map((c) => (c.id === PAT_ID ? { ...c, name } : c)),
+    presence_testimonials: [...others.map((i) => ({ id: uuid('7', 100 + i), site_id: SITE_ID, author: 'PatXLee', quote: 'Somebody else said this', is_visible: true, deleted_at: null, created_at: ON })), { id: uuid('7', 1), site_id: SITE_ID, author: name, quote: 'Best party ever', is_visible: true, deleted_at: null, created_at: ON }],
+    presence_google_reviews: [...others.map((i) => ({ id: 100 + i, site_id: SITE_ID, reviewer: 'PatXLee', comment: 'Somebody else wrote this', rating: 5 })), { id: 42, site_id: SITE_ID, reviewer: name, comment: 'Five stars from them', rating: 5 }],
+  });
+  const look = await ask('POST', '/people/find', { email: PAT });
+  ok(`${name}, beside 25 of PatXLee: their own words are found, nobody else's`, look.status === 200 && look.text.includes('Best party ever') && look.text.includes('Five stars from them') && !/Somebody else/.test(look.text), `${look.status} ${look.text.slice(0, 500)}`);
+}
+
 const pass = results.filter(Boolean).length;
 console.log(`════ ERASE LOOKS 685: ${pass}/${results.length} ${pass === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (pass !== results.length) Deno.exit(1);
