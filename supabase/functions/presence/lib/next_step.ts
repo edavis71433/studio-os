@@ -46,9 +46,10 @@ export type NextAct =
   | 'start_building'    // the one box: project, website, portal invite, each a tick
   | 'finish_site'       // their website, where what is left before publishing is listed
   | 'monthly_care'      // set up their monthly plan
+  | 'change_retainer'   // sales item 374: the retainer's amount, changed on the deal's Billing tab
   | 'open_project'      // their project, where the work is
   | 'open_trash';       // their website is in the Sites Trash, where it can be restored
-export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'remind_invoice', 'request_deposit', 'start_building', 'finish_site', 'monthly_care', 'open_project', 'open_trash'];
+export const PAGE_ACTS: readonly NextAct[] = ['reply', 'write_proposal', 'send_proposal', 'see_proposal', 'revise_proposal', 'write_agreement', 'send_agreement', 'see_agreement', 'see_invoice', 'send_invoice', 'remind_invoice', 'request_deposit', 'start_building', 'finish_site', 'monthly_care', 'change_retainer', 'open_project', 'open_trash'];
 
 export type NextState = 'todo' | 'waiting' | 'done' | 'closed';
 export interface NextButton { label: string; act: NextAct; id?: string | null }
