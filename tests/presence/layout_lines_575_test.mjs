@@ -37,10 +37,10 @@ const check = (content) => validateSnapshot(snap(content), manifest);
 {
   const content = site([page('prices', 'prices', 'Prices and plans'), page('book_a_visit', 'book-a-visit', 'Book a visit')]);
   const v = check(content);
-  const starters = v.blockers.filter((b) => / still has a line from its layout: /.test(b.message));
+  const starters = v.blockers.filter((b) => / still has (?:a line|\d+ lines) from its layout: /.test(b.message));
   ok('B1: a site holding the Prices and Book a visit pages as they arrived can’t publish', !v.ok && starters.length > 0, JSON.stringify(v.blockers.map((b) => b.field)));
   const by = (f) => starters.find((b) => b.field === f);
-  ok('B2: "Everything else" on Prices is named, quoting its line, with its place', by('page:prices.blocks.2') && by('page:prices.blocks.2').message === '“Everything else” on the Prices and plans page still has a line from its layout: “One thing you charge for”. Write your own words there, or delete the line.' && JSON.stringify(by('page:prices.blocks.2').at) === '{"page":"prices","index":2}', JSON.stringify(starters));
+  ok('B2: "Everything else" on Prices is named, quoting its line, with its place', by('page:prices.blocks.2') && by('page:prices.blocks.2').message === '“Everything else” on the Prices and plans page still has 4 lines from its layout: “One thing you charge for”, “Another”, “One more” and 1 more. Write your own words there, or delete the lines.' && JSON.stringify(by('page:prices.blocks.2').at) === '{"page":"prices","index":2}', JSON.stringify(starters));
   ok('B3: "About paying" and "What you can book" are named too', /^“About paying” on the Prices and plans page .*“List the ways you take payment\.”/.test(by('page:prices.blocks.3')?.message || '') && /^“What you can book” on the Book a visit page .*“A service”/.test(by('page:book-a-visit.blocks.2')?.message || ''), JSON.stringify(starters));
   ok('B4: no section is named twice: not again as worth a look', !v.warnings.some((w) => starters.some((s) => s.field === w.field)), JSON.stringify(v.warnings.map((w) => w.field)));
   ok('B5: no message has a long dash or a parenthesis outside its quote', starters.every((b) => !/—|\(|\)/.test(b.message.replace(/“[^”]*”/g, ''))));
@@ -51,7 +51,7 @@ const check = (content) => validateSnapshot(snap(content), manifest);
     p.blocks = p.blocks.map((b, i) => real(b, i));
   }
   const after = check(fixed);
-  ok('B6: with the owner’s own words in their place, nothing about a layout is refused', !after.blockers.some((b) => / still has a line from its layout: /.test(b.message)), JSON.stringify(after.blockers));
+  ok('B6: with the owner’s own words in their place, nothing about a layout is refused', !after.blockers.some((b) => / still has (?:a line|\d+ lines) from its layout: /.test(b.message)), JSON.stringify(after.blockers));
 }
 
 // ═══ C. what stays a warning ═══
