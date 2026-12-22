@@ -9,6 +9,7 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 import { askServer } from './fresh_server.mjs';
+import { liftFrom } from './page_fns.mjs';
 
 pinClock('2026-12-21T18:00:00Z');   // the photos below were added this month
 const db = installFakePostgrest({ columns: true });
@@ -836,6 +837,31 @@ const meanwhile = async (id, change, items) => {
   fresh((w) => { w.presence_settings[0].industry_key = 'dental'; }); ai.words = { [NAMED]: 'A patient in a chair' };
   const h = await call(() => A.handleAssetSuggest(site, owner, NAMED, {}));
   ok('…a health practice’s too', h.status === 502 && !h.json?.data && /yourself/.test(h.json?.message || ''), JSON.stringify(h.json));
+}
+
+{
+  // Replace in Files, twice, by the page's own function and the real routes: words a person stood by stay the photo's, though
+  // they are its name too. Was: kept once and lost the second time, for the mark that says so stayed on the old version
+  fresh(); let n = 90;
+  const answer = (r) => ({ ok: r.status < 300, status: r.status, body: r.json });
+  const { stillFileName, replaceWith } = liftFrom('files.html', ['cameraName', 'titleOf', 'stillFileName', 'replaceWith'], { scope: {
+    S: {}, toast: () => {}, followFile: async () => {}, dimsOf: async () => ({}), fileHash: async () => '', fetch: async () => ({ ok: true }),
+    api: async (path, _method, body) => {
+      if (path === '/media/upload-url') { db.tables.presence_media.push(photo(ph(++n), body.alt_text)); return { ok: true, body: { data: { media_id: ph(n), upload_url: 'https://store.example/put' } } }; }
+      const [, , id, swap] = path.split('/');
+      return answer(await call(() => (swap ? A.handleAssetReplace(req(body), site, owner, id, {}) : A.handleAssetUpdate(req(body), site, owner, id, {}))));
+    },
+  } });
+  const inFiles = (id) => ({ ...row(id), kind: 'image', name: row(id).metadata.title || row(id).alt_text });
+  const replace = async (id, name) => { await replaceWith(inFiles(id), { name, type: 'image/jpeg', size: 1000 }); return ph(n); };
+  const first = await replace(KEPT, 'IMG_5521.jpg'), second = await replace(first, 'porch-in-july.jpg'), WORDS = 'Team photo on the porch';
+  ok('replaced in Files twice, a photo keeps the words a person stood by, and its name', !!row(KEPT).deleted_at && !!row(first).deleted_at && row(first).alt_text === WORDS && row(second).alt_text === WORDS && row(second).metadata.title === WORDS, JSON.stringify([row(first).alt_text, row(second).alt_text, row(second).metadata]));
+  ok('…its details never say “This is still the file name”, and the list knows whose words they are', ![first, second].some((id) => stillFileName(inFiles(id))) && of(await list(), second)?.kind === 'described', JSON.stringify([row(first).metadata, row(second).metadata]));
+  const other = await replace(SAVEDSEC, 'counter-in-july.jpg');
+  ok('…while words nobody stood by go with the old file, and the new one is not marked', row(other).alt_text === 'counter-in-july' && !('alt_ok' in row(other).metadata) && of(await list(), other)?.kind === 'file_name', JSON.stringify([row(other).alt_text, row(other).metadata, of(await list(), other)?.kind]));
+  fresh(); n = 95; db.tables.presence_media.push(photo(ph(96), 'Three neighbors on the porch'));
+  await call(() => A.handleAssetReplace(req({ with: ph(96) }), site, owner, KEPT, {}));
+  ok('…and a new file that came with words of its own is not marked with the old ones', row(ph(96)).alt_text === 'Three neighbors on the porch' && !('alt_ok' in row(ph(96)).metadata), JSON.stringify(row(ph(96)).metadata));
 }
 
 // ═══ 9. the editor's Search tab counts what the screen counts ═══

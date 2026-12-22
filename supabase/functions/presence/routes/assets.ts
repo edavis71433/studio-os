@@ -980,6 +980,10 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   // carry the old file's organization forward onto the new version
   const cf = carryForwardMetadata(oldA, newA);
   const newMeta: Record<string, unknown> = { ...(newA.metadata || {}), ...(cf.metadata || {}), replaces: id };
+  // builder item 776: a person stood by these words, and says so on the new version too while they are still its words. Left
+  // behind, the mark was missed at the next Replace, which took them for the old file's name
+  const stood = String(((oldA.metadata || {}) as Record<string, unknown>).alt_ok || '').trim();
+  if (stood && [oldA, newA].every((a) => String(a.alt_text || '').trim() === stood)) newMeta.alt_ok = stood;
   const newPatch: Record<string, unknown> = {};
   if (cf.collection) newPatch.collection = cf.collection;
   if (cf.tags) newPatch.tags = cf.tags;
