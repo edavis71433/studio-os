@@ -22,7 +22,7 @@
 // Pure decision logic + copy up top (tested); the impure runner below.
 import { feeAddedOn } from '../lib/late_fee_day.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
-import { svc, svcCount } from '../lib/db.ts';
+import { svc, svcCount, mustRows } from '../lib/db.ts';
 import { isOpenDealStage, OPEN_DEAL_STAGES_FILTER } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages (the first is `lead`, never `new`)
 import { rateAllow } from '../lib/ratelimit.ts';
 import { waitsForDomain } from '../lib/site.ts';   // builder item 309
@@ -46,7 +46,8 @@ import { planWords } from './catalog.ts';   // builder item 426: plans in the wo
 import { sendEmail } from './account.ts';
 import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
-import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
+import { studioZone, studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
+import { dayIn } from '../lib/day_in.ts';   // builder item 735
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -1052,9 +1053,9 @@ export const UNDATED_INVOICE_DUE_DAYS = 7;
 export const INVOICE_AGAIN_DAYS = 7;
 const ymdOf = (x: unknown): string | null => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(x || '')); return m ? m[1] : null; };
 const daysFromTo = (a: string, b: string): number => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400_000);
-export function invoiceReminderSlot(inv: { due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; status?: unknown; processing_since?: unknown; stripe_url?: unknown }, todayYmd: string, afterDays: number, again = false): InvoiceReminderSlot | null {
+export function invoiceReminderSlot(inv: { due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; status?: unknown; processing_since?: unknown; stripe_url?: unknown }, todayYmd: string, afterDays: number, again = false, tz?: string | null): InvoiceReminderSlot | null {
   if (String(inv.status || 'open') !== 'open' || inv.processing_since || !inv.stripe_url) return null;   // nothing to pay, or already settling
-  const sent = ymdOf(inv.first_sent_at) || ymdOf(inv.created_at);
+  const sent = dayIn(inv.first_sent_at, tz) || dayIn(inv.created_at, tz);   // the day it went out where the studio is (builder item 735)
   if (!sent || sent >= todayYmd) return null;                       // never on the day it went out
   const n = Math.max(1, Math.trunc(Number(afterDays)) || AUTOMATION_DEFAULTS.invoice_remind_after_days);
   const explicitDue = ymdOf(inv.due_date);
@@ -1081,6 +1082,31 @@ export function legToSend(slot: InvoiceReminderSlot, afterAt: string | null, now
   if (afterAt === null) return 'after';
   const at = Date.parse(afterAt);
   return Number.isFinite(at) && nowMs - at >= INVOICE_AGAIN_DAYS * 86400_000 - 12 * 3600_000 ? 'again' : null;
+}
+/** The line of a reminder by hand on a day with no automatic one. */
+export const handReminderPeriod = (invoiceId: string, ymd: string): string => `invremind:${invoiceId}:now:${ymd}`;
+/** Which of today's automatic reminders hasn't gone yet, by the invoice's lines in the ledger (`doneAt`: each one's key, and when
+ *  it was written). The legacy once-ever key `invremind:<id>` counts as the after-leg done. Pure. */
+export function legLeft(id: string, slot: InvoiceReminderSlot | null, doneAt: Map<string, string>, nowMs: number): InvoiceReminderSlot | null {
+  const once = `invremind:${id}`, leg = slot && legToSend(slot, doneAt.get(invoiceReminderPeriod(id, 'after')) ?? doneAt.get(once) ?? null, nowMs);
+  return !leg || doneAt.has(invoiceReminderPeriod(id, leg)) || (leg === 'after' && doneAt.has(once)) ? null : leg;
+}
+/** Sales item 425: Remind now at 8:50 and the hourly job at 9:20 both wrote to the client, in the same words. A reminder by hand
+ *  stands for the automatic one of that day: it takes that one's own line in the ledger (`leg`), so only one of the two can go, also
+ *  in the same second. On a day without one, or with the reminders off, it takes the day's line, which the job looks for too.
+ *  `went`: one reached them today, on the studio's own day. `nobody`: the overdue one found no email to go to. A read that fails
+ *  throws, so nothing is sent on a guess. */
+export async function reminderByHand(inv: { id: string; site_id: string; deal_id: string | null; purpose?: unknown; due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; stripe_url?: unknown }, clientId: string, nowMs = Date.now()): Promise<{ today: string; leg: InvoiceReminderSlot | null; period: string; went: boolean; nobody: boolean; auto: AutomationSettings }> {
+  const [tz, auto, told] = await Promise.all([studioZone(inv.site_id), automationSettingsFor(inv.site_id),
+    svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=like.${encodeURIComponent(`invremind:${inv.id}*`)}&select=period,body,created_at&order=created_at.desc&limit=1000`)]);
+  if (auto === AUTOMATION_DEFAULTS) throw new Error('reminder by hand: the settings read failed');
+  const lines = mustRows<{ period: string; body?: string; created_at: string }>(told, 'their reminders'), doneAt = new Map(lines.map((r) => [r.period, r.created_at]));
+  const today = localClock(tz, nowMs).ymd, row = { ...inv }, one = new RegExp(`^invremind:${inv.id}(?::(?:before|due|after|again|now:.*))?$`), nobody = (r: { body?: string }) => String(r.body || '').startsWith(NOBODY_TO_EMAIL);
+  // a deposit waits for its agreement, and its days count from the signing (sales item 417), as in the job
+  const counts = auto.invoice_reminders && (row.purpose !== 'deposit' || await (await import('../lib/deposit_agreement.ts')).signedFirst([row])(row, auto, today, tz));
+  const leg = counts ? legLeft(inv.id, invoiceReminderSlot(row, today, auto.invoice_remind_after_days, auto.invoice_overdue_repeat, tz), doneAt, nowMs) : null;
+  return { today, leg, auto, period: leg ? invoiceReminderPeriod(inv.id, leg) : handReminderPeriod(inv.id, today),
+    went: lines.some((r) => one.test(r.period) && !nobody(r) && dayIn(r.created_at, tz) === today), nobody: lines.some(nobody) };
 }
 /** Sales item 92: under a reminder's button, the way to answer it. Reminders used to offer
  *  only "Pay"; someone who paid another way, or has a question, can reply (it lands in the
@@ -1120,10 +1146,13 @@ function invoiceReminderBase(slot: InvoiceReminderSlot, what: 'deposit' | 'invoi
   if (slot === 'again') return { subject: `Still open — ${name} (${amount})`, line: `A second reminder, a week after the last: the ${what} for <strong>${amount}</strong> is still open. If something is holding it up, just reply and we’ll sort it out together.` };
   return { subject: `A gentle reminder — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> is still open. The same secure link works whenever you're ready — nothing expires.` };
 }
+const NOBODY_TO_EMAIL = 'There’s no client email on this deal';
+/** What it reads there when that reminder went by hand, in place of the automatic one (sales item 425). Pure. */
+export const byHandOperatorBody = (again: boolean): string => `You sent this reminder by hand, in place of the automatic one. ${again ? 'One more goes in a week if it stays unpaid' : 'No more go by themselves'}. If it stays quiet, a personal note usually lands best.`;
 /** What the studio reads on the after-leg. An invoice with a due date gets three
  *  reminders and one without gets two, so "the third and last" was wrong for those. Pure. */
 export function invoiceReminderOperatorBody(slot: InvoiceReminderSlot, hasEmail: boolean, undated: Undated, again = false, late = false): string {
-  if (!hasEmail) return 'There’s no client email on this deal, so no automatic nudge went out — a personal note (or adding their email to the contact) is the way forward.';
+  if (!hasEmail) return NOBODY_TO_EMAIL + ', so no automatic nudge went out — a personal note (or adding their email to the contact) is the way forward.';
   if (slot === 'after') return `We nudged the client with the same secure link — the ${undated ? 'second' : 'third'} automatic reminder${again ? '. One more goes in a week if it stays unpaid' : ' and the last'}. If it stays quiet, a personal note usually lands best.`;
   if (slot === 'again') return 'A second reminder went a week after the overdue one. It was the last automatic one.';
   return `Automatic reminder sent (${slot === 'before' ? 'a week before the due date' : undated === 'signed' ? 'a week after they signed the agreement' : undated ? 'a week after it was sent' : late ? 'after the due date' : 'on the due date'}).`;
@@ -1333,8 +1362,9 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
 // ── Deal nudge: "no next step for N days" (benchmark item 6, third switch) ───
 /** An OPEN deal is due a nudge when it has been quiet (no edit, no logged
  *  contact) for N days AND nothing is scheduled ahead — a next step dated in the
- *  future is a plan, not silence. Pure. */
-export function dealNudgeDue(d: { stage?: unknown; converted_client_id?: unknown; updated_at?: unknown; last_contacted_at?: unknown; next_step_at?: unknown }, nowMs: number, days: number): boolean {
+ *  future is a plan, not silence. `today` is the studio's own day (builder item 735; Pacific when not given): a step
+ *  planned for today is still a plan until that day is over there. Pure. */
+export function dealNudgeDue(d: { stage?: unknown; converted_client_id?: unknown; updated_at?: unknown; last_contacted_at?: unknown; next_step_at?: unknown }, nowMs: number, days: number, today: string = localClock(undefined, nowMs).ymd): boolean {
   if (d.converted_client_id) return false;
   if (!['qualified', 'proposal', 'contract'].includes(String(d.stage || ''))) return false;
   const n = Math.max(1, Math.trunc(Number(days)) || AUTOMATION_DEFAULTS.deal_nudge_days);
@@ -1342,7 +1372,7 @@ export function dealNudgeDue(d: { stage?: unknown; converted_client_id?: unknown
   if (!ts.length) return false;
   if ((nowMs - Math.max(...ts)) / 86400_000 < n) return false;
   const next = ymdOf(d.next_step_at);
-  if (next && next >= new Date(nowMs).toISOString().slice(0, 10)) return false;   // a next step is scheduled — not silence
+  if (next && next >= today) return false;   // a next step is scheduled — not silence
   return true;
 }
 
@@ -1404,12 +1434,13 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
     for (const r of seen.json as Array<{ period?: string }>) nudgedThisWeek.add(String(r.period || ''));
   }
   const settingsCache = new Map<string, AutomationSettings>();
+  const zones = await studioZones(quiet.map((d) => d.site_id)).catch(() => new Map<string, string>());   // builder item 735
   for (const deal of quiet) {
     if (nudgedThisWeek.has(dealFollowupPeriod(deal.id, now))) continue;
     if (nudged >= limit) break;
     const auto = await automationSettingsFor(deal.site_id, settingsCache);
     if (!auto.deal_nudges) continue;
-    if (!dealNudgeDue(deal, Date.now(), auto.deal_nudge_days)) continue;
+    if (!dealNudgeDue(deal, now, auto.deal_nudge_days, localClock(zones.get(deal.site_id), now).ymd)) continue;
     const siteQ = await svc(`presence_sites?id=eq.${deal.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -1740,8 +1771,8 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
   // notice ledger is the send-once gate per leg.
   // Sales item 152 (Nov 22 2026 review): each leg is judged on the STUDIO's own day and goes
   // out in its morning (lib/studio_clock.ts), the way recurring invoices do. The UTC day took
-  // "Due today" out at about 4 pm the day before in Burbank. `today` (UTC) only bounds the read.
-  const today = new Date(nowMs).toISOString().slice(0, 10);
+  // "Due today" out at about 4 pm the day before in Burbank. The read takes all made before now; the
+  // sweep keeps those made before the studio's own today (builder item 735: London's left out one from 6 pm).
   // A payment that is PROCESSING (ACH settling — processing_since, migration
   // 0132) is not unpaid: nudging that client would be wrong. Tolerant: before
   // the migration the filter 400s, so fall back to the pre-0132 query.
@@ -1750,7 +1781,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
   // first, until `limit` reminders were tried or every one was looked at. One read of
   // 200 used to be all of it, so an old invoice that had had all its reminders kept its
   // place at the front for good, and a newer one past the 200th was never reminded.
-  const TAIL = (page: number) => `&created_at=lt.${encodeURIComponent(today)}&order=created_at.asc,id.asc&limit=${INVOICE_PAGE}&offset=${page * INVOICE_PAGE}`;
+  const TAIL = (page: number) => `&created_at=lt.${encodeURIComponent(new Date(nowMs).toISOString())}&order=created_at.asc,id.asc&limit=${INVOICE_PAGE}&offset=${page * INVOICE_PAGE}`;
   // Sales items 116 and 118 (migration 0188): first_sent_at is the day reminders count
   // from, and an invoice whose link was cleared (link_gen > 0: a bounced bank payment,
   // a part payment, an Undo) is still owed, so it stays in the sweep and gets its fresh
@@ -1769,7 +1800,9 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
   const feeToldToday = new Set<string>();   // sales item 224: the client just had the late fee's email; that day's reminder waits a day
   const settingsCache = new Map<string, AutomationSettings>();
   // one page: a link made where one is missing, then the legs due today, sent
-  const sweep = async (candidates: Candidate[]) => {
+  const sweep = async (page: Candidate[]) => {
+    const zones = await studioZones(page.map((c) => String(c.site_id)));
+    const candidates = page.filter((c) => { const z = zones.get(String(c.site_id)); return dayIn(c.created_at, z) < localClock(z, nowMs).ymd; });
     // An owed invoice with no link gets one first, whatever the reminder switch says:
     // the client's Pay button needs it too. (Normally the route that cleared the link
     // made the new one there and then; this is the net under it.)
@@ -1783,7 +1816,6 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
     const agreed = (await import('../lib/deposit_agreement.ts')).signedFirst(candidates);   // sales item 417: a deposit waits for its agreement
     // Which leg (if any) each invoice is on today — only for sites with the switch on.
     const due: Array<{ inv: typeof candidates[number]; slot: InvoiceReminderSlot }> = [];
-    const zones = await studioZones(candidates.map((c) => String(c.site_id)));
     for (const inv of candidates) {
       if (!inv.stripe_url) continue;
       if (saidPaidPauses(inv.client_says_paid)) continue;   // sales items 172, 226: the client says they paid; reminders pause until the studio confirms or says not received (not after two Not received)
@@ -1799,7 +1831,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       if (inv.purpose === 'deposit' && !(await agreed(inv, await automationSettingsFor(inv.site_id, settingsCache), local.ymd, zones.get(String(inv.site_id))))) continue;
       const auto = await automationSettingsFor(inv.site_id, settingsCache);
       if (!auto.invoice_reminders) continue;
-      const slot = invoiceReminderSlot(inv, local.ymd, auto.invoice_remind_after_days, auto.invoice_overdue_repeat);
+      const slot = invoiceReminderSlot(inv, local.ymd, auto.invoice_remind_after_days, auto.invoice_overdue_repeat, zones.get(String(inv.site_id)));
       if (slot) due.push({ inv, slot });
     }
     // Drop already-sent legs up front (the wide window + filter avoids the
@@ -1813,16 +1845,17 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       // 30,000 characters at 200), and a read that fails stops this page: it threw on `.map` of the error, and
       // every reminder after it in the run was lost
       const doneAt = new Map<string, string>();
-      for (let i = 0; i < due.length; i += 50) {
-        const periods = due.slice(i, i + 50).map(({ inv, slot }) => `"${invoiceReminderPeriod(inv.id, slot)}"${slot === 'after' || slot === 'again' ? `,"invremind:${inv.id}","${invoiceReminderPeriod(inv.id, 'after')}"` : ''}`).join(',');
+      // Sales item 425: and a reminder by hand that same day; 35 at a time now, with that key more
+      const byHand = (inv: Candidate) => handReminderPeriod(inv.id, localClock(zones.get(String(inv.site_id)), nowMs).ymd);
+      for (let i = 0; i < due.length; i += 35) {
+        const periods = due.slice(i, i + 35).map(({ inv, slot }) => `"${invoiceReminderPeriod(inv.id, slot)}","${byHand(inv)}"${slot === 'after' || slot === 'again' ? `,"invremind:${inv.id}","${invoiceReminderPeriod(inv.id, 'after')}"` : ''}`).join(',');
         const seen = await svc(`presence_plan_notices?kind=eq.deal_followup&period=in.(${periods})&select=period,created_at&limit=200`).catch(() => null);
         if (!seen || !seen.ok || !Array.isArray(seen.json)) return;
         for (const r of seen.json as Array<{ period: string; created_at?: string }>) doneAt.set(r.period, String(r.created_at || ''));
       }
-      fresh = due.map(({ inv, slot }) => ({ inv, slot: legToSend(slot, doneAt.get(invoiceReminderPeriod(inv.id, 'after')) ?? doneAt.get(`invremind:${inv.id}`) ?? null, nowMs) }))
+      fresh = due.map(({ inv, slot }) => ({ inv, slot: legLeft(inv.id, slot, doneAt, nowMs) }))
         .filter((x): x is { inv: typeof candidates[number]; slot: InvoiceReminderSlot } => x.slot !== null)
-        .filter(({ inv, slot }) => !doneAt.has(invoiceReminderPeriod(inv.id, slot)) && !(slot === 'after' && doneAt.has(`invremind:${inv.id}`)))
-        .filter(({ inv }) => !feeToldToday.has(String(inv.id)));   // sales item 224: one email a day
+        .filter(({ inv }) => !feeToldToday.has(String(inv.id)) && !doneAt.has(byHand(inv)));   // sales items 224, 425: one email a day
       // sales item 417: who each goes to. None to somebody taken off the contact list, and none on a read that failed
       fresh = await (await import('../lib/goes_by_itself.ts')).mayRemind(fresh, limit - tried);
     }
