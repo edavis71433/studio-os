@@ -892,6 +892,13 @@ function payLinkFrom(b: any): { ok: true; url: string | undefined } | { ok: fals
   const c = payLinkCheck(b.pay_url);
   return c.ok ? { ok: true, url: c.url } : c;
 }
+/** Builder item 987: a price a save names is whole cents up to $100,000, or nothing. Anything else ("1,200" or "$60" as
+ *  they were typed, half a cent, too much) used to be saved as no price without a word; now it is said, nothing written. */
+function priceNo(b: any, cors: Record<string, string>): Response | null {
+  const v = b?.price_cents, n = typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v;
+  if (v == null || v === '' || (Number.isInteger(n) && n >= 0 && n <= 10_000_000)) return null;
+  return json({ error: 'validation', field: 'price_cents', message: 'Write one amount up to $100,000, like 60 or 1,200.' }, 422, cors);
+}
 
 export async function handleBookingTypesList(site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const r = await svc(`presence_appointment_types?site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}&order=sort_order.asc,name.asc&limit=60`);
@@ -903,6 +910,7 @@ export async function handleBookingTypeCreate(req: Request, site: SiteRow, _prin
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const n = normalizeAppointmentType(b);
   if (!n.ok) return json({ error: 'validation', message: n.error }, 422, cors);
+  const no = priceNo(b, cors); if (no) return no;
   const pay = payLinkFrom(b);
   if (!pay.ok) return json({ error: 'validation', field: 'pay_url', message: pay.error }, 422, cors);
   const dep = await depositFrom(b, site.id);
@@ -918,6 +926,7 @@ export async function handleBookingTypeUpdate(req: Request, site: SiteRow, id: s
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const n = normalizeAppointmentType({ ...b, id });
   if (!n.ok) return json({ error: 'validation', message: n.error }, 422, cors);
+  const no = priceNo(b, cors); if (no) return no;
   const pay = payLinkFrom(b);
   if (!pay.ok) return json({ error: 'validation', field: 'pay_url', message: pay.error }, 422, cors);
   const dep = await depositFrom(b, site.id);
@@ -966,7 +975,8 @@ export async function handleOfferingBooking(req: Request, site: SiteRow, offerin
     return json({ data: { offering_id: offeringId, type: ownerType(rows(up)[0]), future: typeof future === 'number' ? future : null } }, 200, cors);
   }
   const dur = Number.isInteger(b.duration_min) ? Math.min(BOOKING_MIN.max, Math.max(BOOKING_MIN.min, b.duration_min)) : (cur?.duration_min ?? BOOKING_MIN.start);
-  const asked = b.price_cents === null ? null : Number.isInteger(b.price_cents) && b.price_cents >= 0 && b.price_cents <= 10_000_000 ? b.price_cents : undefined;
+  const no = priceNo(b, cors); if (no) return no;
+  const asked = b.price_cents === undefined || b.price_cents === '' ? undefined : b.price_cents === null ? null : Number(b.price_cents);
   const plain = plainCents(off.price_text);
   const price = plain !== null ? plain : asked !== undefined ? asked : (cur?.price_cents ?? null);
   const body = { name: String(off.name || '').slice(0, 120), duration_min: dur, price_cents: price, active: true, sort_order: off.sort_order ?? 0, updated_at: now };
