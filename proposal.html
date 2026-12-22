@@ -236,9 +236,10 @@ async function save(loud){
   if(SAVING){await SAVING;if(!DIRTY)return true;}
   DIRTY=false;setState('Saving…','busy');
   const body={page:PAGE,terms:TERMS,schedule:PRICING.schedule||null,discount:PRICING.discount||null,tax_pct:PRICING.tax_pct};
+  const kept={};for(const k in WAS){const x=boxAt(k);if(x)kept[k]=boxOf(x).get();}   // builder item 996: once saved, this is what a wrong text falls back to
   SAVING=api('/sales/proposals/'+ID+'/page','PUT',body);
   const r=await SAVING;SAVING=null;
-  if(r.ok){setState(waiting()?'One amount isn’t saved':'Saved just now',waiting()?'bad':'');if(r.body&&r.body.data&&r.body.data.title)$('ttl').textContent=r.body.data.title;if(loud){WAS={};toast('Draft saved. Send it when you’re ready.');}return true;}
+  if(r.ok){setState(waiting()?'One amount isn’t saved':'Saved just now',waiting()?'bad':'');if(r.body&&r.body.data&&r.body.data.title)$('ttl').textContent=r.body.data.title;for(const k in kept)if(k in WAS)WAS[k]=kept[k];if(loud)toast('Draft saved. Send it when you’re ready.');return true;}
   DIRTY=true;
   if(r.body&&r.body.error==='needs_update'){NEEDS_UPDATE=true;notes();setState('Not saved','bad');return false;}
   if(r.status===409&&r.body&&r.body.error==='already_sent'){READONLY=true;notes();draw();setState('Sent','');toast(r.body.message,true);return false;}
@@ -366,7 +367,7 @@ function wirePricing(box){
 }
 // ── the boxes for money and percents (builder item 996) ──
 // Each is read the one way (shell-kit.js ddsAmount): Discount took $1 off for "1,200" and nothing for "$60", and a price typed
-// "free" was $0. While a text isn't one amount, the page and every save keep the amount from before it; leaving the box says
+// "free" was $0. While a text isn't one amount, the page and every save keep the one saved last, or from before the visit to the box; leaving the box says
 // so under it, and Save draft and Send wait. WRONG holds such a text by its box, so drawing the page again keeps it.
 const MOST=100000000;   // $1,000,000, the server's own limit (lib/proposal_page.ts)
 let WRONG={},WAS={};

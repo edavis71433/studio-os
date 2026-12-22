@@ -1376,7 +1376,7 @@
     (items || []).forEach(function (t) { if (!t || !t.due) return; if (t.due < today) late.push(t); else if (t.due === today) now.push(t); });
     return { late: late.length, today: now.length, items: late.concat(now) };
   }
-  window.ddsDueOf = dueOf;   // read by tests
+  window.ddsDueOf = dueOf;
   // the studio's own book: inside a client the read goes without the client, as Create's do
   function bookApi(path, opts) { return window.ddsApi(path, Object.assign({}, opts || {}, CTX && CTX.scope && CTX.scope.site_id ? { scope: '' } : {})); }
   function dueKey() { return 'dds-due:' + (ctxUid || '-') + ':' + (CTX && CTX.scope ? '-' : (scopeId() || '-')); }
@@ -2760,7 +2760,6 @@
       return false;
     });
   }
-  window.ddsOpenAsk = openAsk;   // a page's own "Ask for help" link opens the same helper
   // today's "How do I…?" panel, opened (never toggled shut), asked the question when there is one
   function showHelp(q, opener) {
     if (!(help && help.classList.contains('open'))) togglePanel();
@@ -3341,7 +3340,6 @@
     document.body.appendChild(bar); attachDismiss(bar, key);
     return true;
   };
-  window.ddsScanHints = scanHints;
 
   // ── Builder item 612: "seen" kept on the account ──────────────────────────────
   // A tip that was shown, and the welcome tour once finished or skipped, stay seen on every

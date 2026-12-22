@@ -314,7 +314,7 @@ html.dds-embed .dds-waffle{display:none!important}
 /* item 128: What's new's dot is a dot, not a count */
 .dds-ic .dot.wn-dot{min-width:0;width:8px;height:8px;padding:0;top:8px;right:8px}
 @media (max-width:420px){
-  a.dds-ic[href="/help.html"],#dds-settings{display:none}
+  a.dds-ic[href="/help.html"]{display:none}
 }
 /* Builder item 980 (Dec 22 2026): a to-do due puts a chip in the phone's bar, and nothing gave way: the search
    kept its 150px and the name its full width, so on a 390px phone Account ended at 452, off the screen, and with
@@ -479,19 +479,17 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
       NOTE: `button.approve` only — a BARE `.approve` also matches non-button cards
       (.card.approve, .item.approve) and would blacken their titles in dark mode. */
 @media (prefers-color-scheme:dark){
-  .btn.primary,button.primary,button.approve,.form-submit-btn,.btn-review{ color:#171320 !important; }
+  .btn.primary,button.primary,button.approve,.btn-review{ color:#171320 !important; }
 }
 :root[data-theme="dark"] .btn.primary,
 :root[data-theme="dark"] button.primary,
 :root[data-theme="dark"] button.approve,
-:root[data-theme="dark"] .form-submit-btn,
 :root[data-theme="dark"] .btn-review{ color:#171320 !important; }
 /* a forced LIGHT theme under an OS-dark preference must keep white text on the
    deep-plum light-mode button */
 :root[data-theme="light"] .btn.primary,
 :root[data-theme="light"] button.primary,
 :root[data-theme="light"] button.approve,
-:root[data-theme="light"] .form-submit-btn,
 :root[data-theme="light"] .btn-review{ color:#fff !important; }
 
 /* 2) iOS focus-zoom: any sub-16px form control zooms the page on focus. Floor
@@ -533,7 +531,7 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
   html.dds-app .thb,html.dds-app #viewBtn,html.dds-app input.search,html.dds-app .ti-head,html.dds-app .composer-row button,
   html.dds-app .dds-hint button,html.dds-app .trow a,html.dds-app .rrows a,html.dds-app .crow button,html.dds-app [role="tab"]{ min-height:44px; }
   /* links that sit in a header or a sentence: tall enough to hit, same look */
-  html.dds-app .hchip,html.dds-app .hgo,html.dds-app .nall,html.dds-app a.back,html.dds-app .link-btn,
+  html.dds-app .hgo,html.dds-app .nall,html.dds-app a.back,html.dds-app .link-btn,
   html.dds-app .ti-link,html.dds-app .rec-sub a,html.dds-app .dkv a{ display:inline-flex; align-items:center; min-height:44px; }
   /* Safari draws a native drop-down at its own height whatever min-height says
      (batch C found it on phones), so on touch screens the app draws its own */
@@ -558,7 +556,6 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
   /* a page's filled button, its link-buttons, Home's Snooze and This week rows, the header's overflow items */
   html.dds-app button.primary,html.dds-app .qlink,html.dds-app .dds-ph-more > *{ min-height:44px; }
   html.dds-app .linkbtn{ display:inline-flex; align-items:center; min-height:44px; }
-  html.dds-app .todaycard a{ min-height:44px; align-items:center; }
 }
 
 /* 4e) Builder item 611 (the phone pass of Nov 30): what block 4c's walk never opened
@@ -766,7 +763,6 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 :root[data-theme="dark"] .dds-toast.ok .act{color:#171320;background:rgba(23,19,32,.12);border-color:rgba(23,19,32,.45)}
 :root[data-theme="dark"] .dds-toast.ok .act:hover{background:rgba(23,19,32,.2)}
 :root[data-theme="dark"] .dds-toast.ok .act:focus-visible{outline-color:#171320}
-@media (max-width:760.98px){.dds-toast.has-act{pointer-events:auto}}
 
 /* ── What an invited member's role can't use ─────────────────────────────────
    shell.js names what the caller lacks on <html> (owners, a studio scoped in and
@@ -1411,7 +1407,6 @@ html.dds-side .dds-nav .sec.active.has-site-menu > .it{background:color-mix(in s
 html.site-home.dds-side .dds-nav .sec.active.has-site-menu > .it{background:color-mix(in srgb,var(--dds-p) 12%,transparent);color:var(--dds-p)}
 
 /* Builder item 996: what is wrong with an amount, under its box (shell-kit.js ddsAmount). In a row of boxes it takes a line of its own;
-   the website page keeps its own amber */
-.dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad));scroll-margin:12px 0}
-@media (max-width:760.98px){.dds-why{scroll-margin:64px 0 88px}}
+   the website page keeps its own amber. The margins are a phone's bars, at the top and at the foot */
+.dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad));scroll-margin:64px 0 88px}
 input[data-why][data-why][aria-invalid="true"]{border-color:var(--amber,var(--dds-bad));box-shadow:0 0 0 1px var(--amber,var(--dds-bad))}
