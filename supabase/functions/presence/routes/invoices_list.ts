@@ -30,9 +30,9 @@ export async function handleSalesInvoicesList(req: Request, site: SiteRow, cors:
   const [book, repeating] = await Promise.all([readInvoiceBook(site, today), readRepeating(site).catch(() => null)]);
   if (!book) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now.' }, 502, cors);
   // builder item 811: the bills that repeat (null when they couldn't be read: the page says so)
-  // builder item 839: the Change dialog's tick (none when no rate is set, or it couldn't be read)
+  // builder item 839: the Change dialog's tick (none when no rate is set; `tax_unread` when it couldn't be read, so the dialog says so)
   const tax = await studioTaxRate(site.id);
-  return json({ data: { items: book.items, today, partial: book.partial, repeating, ...(tax.ok && tax.rate ? { tax_rate: tax.rate } : {}) } }, 200, cors);
+  return json({ data: { items: book.items, today, partial: book.partial, repeating, ...(tax.ok ? tax.rate ? { tax_rate: tax.rate } : {} : { tax_unread: true }) } }, 200, cors);
 }
 
 /** Builder item 811 (the Dec 15 whole-app review): the money that repeats on the studio's deals, each recurring

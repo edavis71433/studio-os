@@ -712,7 +712,7 @@ function openEdit(i,back){
   $('editAmt').value=((Number(i.amount_cents)||0)/100).toFixed(2);
   $('editAmt').disabled=parts>0||(!!lines&&parts===0);$('editAddLine').disabled=parts>0;
   const feeSay=EDITING.feeLine&&!(parts>0)?` Its late fee of ${money(fee)} stays on it: Waive the late fee takes it off.`:'';
-  $('editAmtH').textContent=(parts>0?`${money(parts)} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.`:lines?'Each line is its quantity times its price each. The amount is the lines added up.':'A new amount gets a fresh pay link; the old link stops working.')+feeSay;
+  $('editAmtH').textContent=(parts>0?`${money(parts)} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.`:lines?'Each line is its quantity times its price each. The amount is the lines added up.':'A new amount gets a fresh pay link; the old link stops working.')+feeSay+(!rate&&DATA&&DATA.tax_unread&&!ddsTax.own(i.lines)&&!(parts>0)?' '+ddsTax.UNREAD:'');
   const sent=!!(i.has_link||i.pay_url||(i.not_sent===false&&i.state!=='draft'));
   // sales item 322: the corrected copy starts ticked only for an invoice that went out; a link alone never
   // emails anyone unless the studio ticks it (a draft the sweep once made a link for read as sent)
@@ -731,7 +731,7 @@ $('editForm').addEventListener('submit',async(e)=>{
   const body={title:$('editTitle').value.trim(),due_date:$('editDue').value||null,description:$('editNote').value.trim(),resend:!$('editResendWrap').hidden&&$('editResend').checked};
   if(!body.title)return err('Give the invoice a title.');
   if(!$('editAmt').disabled||!$('editLinesWrap').hidden){
-    if(!$('editLinesWrap').hidden){body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');const t=body.lines.some(l=>l.taxed),x=ddsTax.on(body.lines,EDITING.tax);if(t)body.tax_pct=EDITING.tax;if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,x);if(EDITING.one&&body.lines.length===1&&!t)body.lines=null;}
+    if(!$('editLinesWrap').hidden){body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');const t=body.lines.some(l=>l.taxed),x=ddsTax.on(body.lines,EDITING.tax);if(t)body.tax_pct=EDITING.tax;if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,x);if(EDITING.one&&body.lines.length===1){const w=ddsTax.one(body.title,i.title,body.lines[0].label);if(w===null)return err(ddsTax.ONE_LINE);body.title=w;if(!t)body.lines=null;}}
     else{const cents=Math.round(parseFloat(String($('editAmt').value).replace(/[^0-9.]/g,'')||'0')*100);if(!(cents>0))return err('Enter the amount.');body.amount_cents=cents;}
   }
   const go=$('editGo');go.disabled=true;

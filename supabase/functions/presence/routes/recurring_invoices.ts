@@ -205,7 +205,7 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
         const { who } = await contactOf(s.site_id, deal);
         const rate = s.taxed === true ? await studioTaxRate(String(s.site_id)) : null;
         if (rate && !rate.ok) continue;   // the next tick says it, with the right total
-        const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents) + (rate?.ok ? taxOn([{ amount_cents: s.amount_cents, taxed: true }], rate.rate) : 0), who });
+        const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents) + (rate?.ok ? taxOn([{ amount_cents: s.amount_cents, taxed: true }], rate.rate) : 0), who, no_rate: !!rate?.ok && !rate.rate });
         // news, not an ask (UPDATE_NOTICE_KINDS); one per date, cleared once it goes, is skipped or changes
         const fresh = await raiseNotice({ siteId: s.site_id, clientId, kind: 'invoice_upcoming', period: headsUpPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body, push: false });
         if (fresh) out.heads_up++;

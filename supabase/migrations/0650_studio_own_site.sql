@@ -21,6 +21,7 @@ comment on column public.presence_agency_clients.studio_own is
 
 -- rollback (the server from before builder item 629 goes back FIRST: without this column the
 --   new one can't load Home, Sites or Client portal): alter table public.presence_agency_clients drop column if exists studio_own;
+--   delete from public.presence_change_ledger where number = 650;   (or a later release goes out thinking it is there)
 --   A marked site then shows as a client again.
 
 select public.presence_ledger_note(650, 'studio_own_site');

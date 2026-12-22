@@ -12,12 +12,21 @@
 --
 --  Who can read it: the same as the rest of both tables.
 --
---  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run deploy.yml from
+--  Rollback (only if ever needed). BEFORE THE OLD SERVER GOES BACK, on the new one:
+--    write down every recurring invoice that adds tax, and pause each on its deal. The old
+--    server knows nothing of the mark and would send them without their tax:
+--      select id, deal_id, title, amount_cents, next_on from public.presence_recurring_invoices
+--       where taxed and deleted_at is null and status in ('active','paused');
+--    And after it is back, type the amount of the next invoice on any deal that had tax added by
+--    hand: left blank, the old server counts that tax as part of the price and bills too little.
+--  Then PUT THE OLD SERVER BACK, before the lines below: run deploy.yml from
 --  the release before builder item 839, check it is live, and only then run this. The
 --  new server asks for these columns by name, so with them gone and the new server still
 --  up, recurring invoices stop going out, with no alert.
 --    alter table public.presence_recurring_invoices drop column if exists taxed;
 --    alter table public.presence_settings drop column if exists invoice_tax_rate;
+--  Take its number out of the ledger too, or a later release goes out thinking they are there:
+--    delete from public.presence_change_ledger where number = 670;
 --
 --  Covers: supabase/migrations/0670_invoice_tax.sql
 -- ===========================================================================

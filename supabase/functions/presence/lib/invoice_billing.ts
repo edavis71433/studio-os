@@ -22,13 +22,21 @@ export function leftToBill(proposalTotalCents: unknown, invoices: unknown, retur
   for (const g of billedGroups(invoices, returns)) { billed += g.job_cents; back += g.back_cents; stake += g.at_stake_cents; }
   return { total_cents: total, billed_cents: billed, left_cents: Math.max(0, total - billed), back_cents: back, at_stake_cents: stake };
 }
+/** The rows that say what a deal has billed: open and paid ones, and a voided invoice that part was paid toward (its parts
+ *  still count, and only it knows how much of them was tax or a late fee: second read of the money branches, Dec 21). */
+export function billingRows(invoices: unknown): any[] {
+  const list = ((Array.isArray(invoices) ? invoices : []) as any[]).filter((i) => i && !i.deleted_at && !i.recurring_id);
+  const live = (i: any) => ['open', 'paid'].includes(String(i.status || 'open'));
+  const paidToward = new Set(list.filter((i) => live(i) && i.payment_for).map((i) => String(i.payment_for)));
+  return list.filter((i) => live(i) || (i.status === 'void' && paidToward.has(String(i.id ?? ''))));
+}
 /** Builder item 839: marks the tax added by hand to each invoice (`tax_extra_cents`) as on top of a price that had none.
  *  `taxed`: whether each agreed proposal carries tax of its own. When they all do, an invoice's tax is part of the price
  *  billed, and nothing is marked. When some do and some don't, nothing says which proposal an invoice was for, so its tax
  *  could be either: nothing is worked out, and the words say so (Dec 21 review: it was taken as part of the price, and
  *  $95.00 was never billed). Empty words when there is nothing to ask. */
 export function taxOnTop(taxed: boolean[], invoices: any[]): string {
-  const withTax = (invoices || []).filter((i) => i && !i.deleted_at && !i.recurring_id && (i.status === 'open' || i.status === 'paid') && taxAdded(i.lines) > 0);
+  const withTax = billingRows(invoices).filter((i) => taxAdded(i.lines) > 0);
   if (!withTax.length || (taxed.length && taxed.every(Boolean))) return '';
   if (!taxed.some(Boolean)) { for (const i of withTax) i.tax_extra_cents = taxAdded(i.lines); return ''; }
   const names = withTax.map((i) => Number(i.number) > 0 ? `#${String(Math.trunc(Number(i.number))).padStart(4, '0')}` : `“${String(i.title || 'Invoice').slice(0, 60)}”`);
@@ -38,7 +46,8 @@ export function taxOnTop(taxed: boolean[], invoices: any[]): string {
 /** The invoices on a deal that bill a piece of the job: each invoice with its part payments
  *  folded in, and what of it was the job's price (`job_cents`: the whole, less its late fee
  *  and its costs). Voided, removed and recurring rows are left out. A part payment whose
- *  invoice is not in the list stands alone.
+ *  invoice is not in the list stands alone. One whose invoice was voided keeps its own share of that
+ *  invoice's tax and late fee: of $500 plus $50 tax, $275 paid is $250 of the price and $25 of the tax.
  *  Sales item 343 (Dec 13 2026, decided for Eric): only money the studio KEPT counts. A refund
  *  that went through (in Stripe or given back by hand: both raise the row's refunded_cents) and
  *  a dispute that was lost come off, so "+ Invoice" left blank bills that money again; it was
@@ -50,11 +59,7 @@ export function taxOnTop(taxed: boolean[], invoices: any[]): string {
  *  counted_cents, else (none listed) all that was left on the row. crm.html billedOnDeal holds
  *  the same sums (tests/presence/money_r9_test.mjs). Pure. */
 export function billedGroups(invoices: unknown, returns: unknown = []): Array<{ id: string; row: any; whole_cents: number; extra_cents: number; tax_cents: number; job_cents: number; back_cents: number; at_stake_cents: number; refunded_cents: number; lost_cents: number }> {
-  const list = ((Array.isArray(invoices) ? invoices : []) as any[]).filter((i) => {
-    if (!i || i.deleted_at || i.recurring_id) return false;
-    const s = String(i.status || 'open');
-    return s === 'open' || s === 'paid';
-  });
+  const list = billingRows(invoices);
   const cents = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
   const rets = ((Array.isArray(returns) ? returns : []) as any[]).filter((r) => r && r.kind === 'dispute' && r.invoice_id);
   const disputed = (i: any, status: string, field: string) => {
@@ -64,21 +69,25 @@ export function billedGroups(invoices: unknown, returns: unknown = []): Array<{ 
     return i.dispute_status === status ? left : 0;
   };
   const ids = new Set(list.map((i) => String(i.id ?? '')).filter(Boolean));
-  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number; tax: number; refunded: number; lost: number; open: number }>();
+  const groups = new Map<string, { id: string; row: any; whole_cents: number; extra_cents: number; tax: number; refunded: number; lost: number; open: number; gone: number }>();
   const order: string[] = [];
   list.forEach((i, n) => {
     const own = String(i.id ?? '') || `row${n}`;
     const key = i.payment_for && ids.has(String(i.payment_for)) && String(i.payment_for) !== own ? String(i.payment_for) : own;
     let g = groups.get(key);
-    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0, tax: 0, refunded: 0, lost: 0, open: 0 }; groups.set(key, g); order.push(key); }
-    g.whole_cents += cents(i.amount_cents);
-    g.refunded += cents(i.refunded_cents);
-    g.lost += disputed(i, 'lost', 'counted_cents');
-    g.open += disputed(i, 'open', 'amount_cents');
+    if (!g) { g = { id: key, row: null, whole_cents: 0, extra_cents: 0, tax: 0, refunded: 0, lost: 0, open: 0, gone: 0 }; groups.set(key, g); order.push(key); }
+    if (i.status === 'void') g.gone = cents(i.amount_cents);   // what was withdrawn: never billed
+    else {
+      g.whole_cents += cents(i.amount_cents);
+      g.refunded += cents(i.refunded_cents);
+      g.lost += disputed(i, 'lost', 'counted_cents');
+      g.open += disputed(i, 'open', 'amount_cents');
+    }
     if (key === own) { g.row = i; g.extra_cents += cents(i.late_fee_cents) + cents(i.cost_cents); g.tax += cents(i.tax_extra_cents); }
   });
   return order.map((k) => {
     const g = groups.get(k)!;
+    if (g.gone) { const part = (c: number) => Math.round((c * g.whole_cents) / (g.whole_cents + g.gone)); g.extra_cents = part(g.extra_cents); g.tax = part(g.tax); }
     const billed = Math.max(0, g.whole_cents - g.extra_cents), jobAll = Math.max(0, billed - g.tax);   // the price and its tax; the price
     const share = (c: number) => billed > 0 ? Math.round((Math.min(billed, c) * jobAll) / billed) : 0;   // what of it is the price's
     const job = jobAll - share(Math.max(0, g.refunded + g.lost - g.extra_cents));

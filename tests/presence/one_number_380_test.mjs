@@ -32,7 +32,7 @@ reset();
 let r = await bill({});
 ok('the blank form offers $518.00: the $500.00 left and the $18.00 cost', r.status === 409 && r.body?.amount_cents === 51800 && /\$518\.00/.test(r.body?.message || ''), JSON.stringify(r.body));
 ok('…and the words say which part is which', /What’s left of the accepted proposal is \$500\.00/.test(r.body?.message || '') && /\$18\.00 in costs/.test(r.body?.message || ''), r.body?.message);
-r = await bill({ send: false, force: true, expect_cents: 51800 });
+r = await bill({ send: false, force: true, newest_id: OPEN, expect_cents: 51800 });
 ok('Send another bills that number, never $536.00', r.status === 201 && made().length === 1 && made()[0].amount_cents === 51800, JSON.stringify([r.status, made().map((x) => x.amount_cents), r.body?.message]));
 ok('…with the proposal’s lines, what was billed before, and the cost once', JSON.stringify((made()[0]?.lines || []).map((l) => l.amount_cents)) === '[60000,-10000,1800]', JSON.stringify(made()[0]?.lines));
 ok('…and the cost is on that invoice', db.tables.presence_customer_costs[0].invoice_id === made()[0]?.id);
@@ -40,13 +40,13 @@ ok('…and the cost is on that invoice', db.tables.presence_customer_costs[0].in
 reset();
 r = await bill({ amount_cents: 51800, send: false, force: true });
 ok('a tab open since before the update sends the total back as an amount: nothing is saved, and it says to reload', r.status === 409 && r.body?.error === 'reload' && /[Rr]eload/.test(r.body?.message || '') && made().length === 0, JSON.stringify([r.status, r.body, made().map((x) => x.amount_cents)]));
-r = await bill({ send: false, force: true, expect_cents: 50000 });
+r = await bill({ send: false, force: true, newest_id: OPEN, expect_cents: 50000 });
 ok('a number that has changed since it was offered: nothing is saved, and it says both', r.status === 409 && r.body?.error === 'amount_changed' && /\$518\.00/.test(r.body?.message || '') && /\$500\.00/.test(r.body?.message || '') && made().length === 0, JSON.stringify(r));
 
 reset();
 r = await bill({ amount_cents: 30000 });
 ok('an amount typed: the offer has the cost in it', r.status === 409 && r.body?.amount_cents === 31800 && /\$318\.00/.test(r.body?.message || ''), JSON.stringify(r.body));
-r = await bill({ amount_cents: 30000, send: false, force: true, expect_cents: 31800 });
+r = await bill({ amount_cents: 30000, send: false, force: true, newest_id: OPEN, expect_cents: 31800 });
 ok('…and is what is billed', r.status === 201 && made()[0]?.amount_cents === 31800, JSON.stringify([r.status, r.body?.message]));
 
 reset({ first: { status: 'paid', paid_at: '2026-12-02T12:00:00Z', refunded_cents: 4000 }, returns: [{ id: id('8', 1), site_id: SITE, deal_id: DEAL, invoice_id: OPEN, kind: 'refund', status: 'succeeded', amount_cents: 4000, counted_cents: 4000, happened_at: '2026-12-05T12:00:00Z', closed_at: null }] });
@@ -59,7 +59,9 @@ reset({ cost: 0 });
 r = await bill({});
 ok('with no cost waiting it reads as before', r.status === 409 && r.body?.amount_cents === 50000 && /or send another for \$500\.00\./.test(r.body?.message || '') && !/costs/.test(r.body?.message || ''), r.body?.message);
 r = await bill({ amount_cents: 50000, send: false, force: true });
-ok('…and an older page’s press still works', r.status === 201 && made()[0]?.amount_cents === 50000, JSON.stringify(r.status));
+ok('…and an older page’s press says to reload: it can’t say which invoices it knew of (sales item 387)', r.status === 409 && r.body?.error === 'reload' && !made().length, JSON.stringify(r));
+r = await bill({ amount_cents: 50000, send: false, force: true, newest_id: OPEN });
+ok('…today’s makes it', r.status === 201 && made()[0]?.amount_cents === 50000, JSON.stringify(r.status));
 ok('nothing went to Stripe, the mail service or anyone', outside.length === 0, outside.join(' | '));
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
