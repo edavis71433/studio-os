@@ -31,7 +31,9 @@ Deno.env.set('STRIPE_SECRET', 'sk_test_made_up');   // Resend asks whether Strip
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
 const eq = (n, a, b) => ok(n, JSON.stringify(a) === JSON.stringify(b), `got ${JSON.stringify(a)}`);
-const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
+// the code's own log lines, held back while a call runs (counted, so calls side by side can't leave it muted)
+const say = { error: console.error, warn: console.warn, log: console.log }; let muted = 0;
+const quiet = async (fn) => { if (!muted++) console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { if (!--muted) Object.assign(console, say); } };
 const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 // the email service: takes it, refuses it, or never answers. `before` runs as a send arrives.
@@ -114,11 +116,12 @@ const world = (more = {}) => ({
   presence_money_returns: [], presence_deleted_customers: [], presence_needs_snoozes: [], suppressed_emails: [], presence_appointments: [], presence_support_requests: [], presence_deal_events: [], presence_person_events: [], presence_contracts: [], presence_estimates: [],
   ...more,
 });
-const start = (more = {}, at = NOW) => { moveTo(at); mail.mode = 'ok'; mail.out = []; gate.slow = null; db.reset(world(more)); db.honourSelect = true; };
+const start = (more = {}, at = NOW) => { moveTo(at); AGENCY.forgetKeptNeeds(); mail.mode = 'ok'; mail.out = []; gate.slow = null; db.reset(world(more)); db.honourSelect = true; };
 const call = async (method, route, body, as = owner, site = studio) => {
   if (!D.handleDrafts) return { status: 0, data: null, error: 'the route is not built' };
   const req = new Request('https://x.test' + route, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const r = await quiet(() => D.handleDrafts(req, route, as.jwt, site, as, {}));
+  if (method !== 'GET') AGENCY.forgetKeptNeeds();   // as the router does after any write it answers (index.ts)
   return { status: r.status, ...(await r.json().catch(() => ({}))) };
 };
 const list = (as, site) => call('GET', '/sales/drafts', undefined, as, site);
@@ -485,6 +488,15 @@ start({}, '2026-11-21T06:30:00Z');   // 10:30 pm on Friday in Burbank: already S
 }
 start({ presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { status: 'replied', created_at: day(-12), fields: { __studio_replies: [{ body: 'Yes we do.', at: day(-7) }] } })] });
 ok('E13 an enquiry the studio answered a week ago: it says you wrote back, on that day', /On November 13 we wrote back to you about your message/.test(of(await list(), 'enquiry')?.body || ''));
+// someone here wrote to them by hand, or called: the card says so, so a follow-up doesn't land on top of it unnoticed
+const logged = (dealId, kind, at, more = {}) => ({ id: crypto.randomUUID(), deal_id: dealId, site_id: STUDIO, kind: 'note', actor: 'x', actor_kind: 'client', created_at: at, detail: { activity_kind: kind, body: 'x', occurred_at: at, ...more } });
+start({ presence_deal_events: [logged(DA, 'email', day(-1)), logged(DA, 'call', day(-9)), logged(DB, 'meeting', day(-3)), logged(DB, 'note', day(-1))] });
+{
+  const r = await list();
+  ok('E16 an email, a call or a meeting logged lately is said beside the draft, the newest one', / You emailed them yesterday\.$/.test(of(r, 'invoice')?.why || '') && / You met with them November 17\.$/.test(of(r, 'proposal')?.why || ''), JSON.stringify([of(r, 'invoice')?.why, of(r, 'proposal')?.why]));
+}
+start({ presence_deal_events: [logged(DA, 'email', day(-15)), logged(DB, 'removed', day(-1)), logged(DB, 'email', day(-1), { occurred_at: day(-40) })] });
+ok('E17 …not one from long ago, however lately it was typed in, nor one taken off', (await list()).data?.drafts.every((d) => !/ You (emailed|called|met)/.test(d.why)) === true);
 // a failed read, one at a time: said, and never an empty list that looks like "nothing to send"
 {
   start();
@@ -530,7 +542,7 @@ start();
 }
 // Skip is Home's own Snooze: the draft's key, two weeks
 const member = { agency_id: AG, member_id: uid(1), email: 'owner@studio.test', role: 'owner', agency_name: 'Pine Studio', seat_limit: 10, client_limit: 25, plan: 'studio', branding: {}, home_site_id: STUDIO };
-const agency = async (method, route, body, m = member, p = owner) => { const r = await quiet(() => AGENCY.handleAgency(new Request('https://x.test' + route, { method, ...(body ? { body: JSON.stringify(body) } : {}) }), route.split('?')[0], method, m, p, {})); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+const agency = async (method, route, body, m = member, p = owner) => { const r = await quiet(() => AGENCY.handleAgency(new Request('https://x.test' + route, { method, headers: { 'x-dds-user-jwt': p.jwt }, ...(body ? { body: JSON.stringify(body) } : {}) }), route.split('?')[0], method, m, p, {})); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
 start();
 {
   const d = of(await list(), 'invoice');
@@ -562,6 +574,19 @@ start({ presence_invoices: [], presence_proposals: [], presence_form_submissions
 { const h = await home(); ok('F17 nothing to OK: no row', h.status === 200 && h.row.length === 0); }
 start(); db.fail.add('presence_proposals');
 { const h = await home(); ok('F18 a read that failed: Home says part of its list couldn’t be read', h.status === 200 && h.data?.partial === true && !/3 messages/.test(h.row[0]?.what || ''), JSON.stringify([h.data?.partial, h.row])); }
+start();
+{
+  await agency('POST', '/agency/needs-you/snooze', { key: 'drafts:own', days: 7 });
+  const asleep = await home();
+  // an invoice that is late enough only tomorrow
+  db.tables.presence_deals.push(deal(uuid('8'), uuid('9'))); db.tables.presence_contacts.push(contact(uuid('9'), 'Cy Park', 'cy@park.example'));
+  db.tables.presence_invoices.push(invoice(uuid('8'), uuid('8'), { due_date: ymd(-1), number: 50 }));
+  AGENCY.forgetKeptNeeds();
+  const still = await home();
+  moveTo(day(1, 16)); AGENCY.forgetKeptNeeds();
+  const next = await agency('GET', `/agency/needs-you?today=${ymd(1)}&tzo=480`, null);
+  ok('F20 Home’s row can be snoozed, and a newer draft wakes it the morning it is ready', asleep.row.length === 0 && asleep.data?.snoozed?.some((x) => x.key === 'drafts:own') && still.row.length === 0 && (next.data?.rows || []).some((x) => x.kind === 'drafts' && /4 messages/.test(x.what)), JSON.stringify([asleep.row, still.row, (next.data?.rows || []).map((x) => x.key)]));
+}
 start();
 { const h = await home('designer', 'designer'); ok('F19 a designer’s Home has no such row', h.status === 200 && h.row.length === 0); }
 void AUTH; void COM;

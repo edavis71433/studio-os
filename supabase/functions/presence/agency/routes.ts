@@ -1549,6 +1549,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // builder 806: each deal's next job, by the client page's own rule (lib/next_step.ts)
     const nextP = own ? readNextJobs(own.id, today || now.slice(0, 10), now) : Promise.resolve(null);
     const shortP = own ? import('./plans_short.ts').then((m) => m.readPlansShort(own.id)).catch(() => null) : Promise.resolve(null);   // sales item 374
+    const draftsP = own ? import('../routes/drafts.ts').then((m) => m.draftsForHome(own, member.agency_id)).catch(() => null) : Promise.resolve(null);   // sales item 210
     const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, notify] = await Promise.all([
       own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
@@ -1586,7 +1587,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const deals = rowsOf<{ id: string; title: string; stage: string; next_step: string | null; next_step_at: string | null; contact_id: string | null; converted_client_id: string | null; converted_site_id: string | null }>(dealsQ);
     // builder 812 + 806: whose each unsent invoice and each to-do is. An invoice names its customer when it was
     // written after the deal became one; otherwise, and for a deal's to-do, the deal says (one batched read)
-    const [unsentRead, myTasks, nextJobs, plansShort] = await Promise.all([unsentP, tasksP, nextP, shortP]);
+    const [unsentRead, myTasks, nextJobs, plansShort, drafts] = await Promise.all([unsentP, tasksP, nextP, shortP, draftsP]);
     const unsent = unsentRead ? unsentRead.rows : null, unsentCut = !!unsentRead?.cut;
     const unsentRows = unsent ?? [];
     const taskRows = (myTasks?.all ?? []).filter((t) => t.kind === 'deal_task' || t.kind === 'project_task');
@@ -1668,7 +1669,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const payload = needsYouPayload({
       book: bookReach,
       nowIso: now, today, tzo, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
-      unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
+      drafts: drafts?.row, unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
       nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id) })) : undefined,
       plansShort: (plansShort || []).map((p) => ({ ...p, contact_name: dealWho(p.contact_id, p.client_id) })),
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
@@ -1689,7 +1690,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was
     // read and the owners' deals read: each says the list may be missing something ("couldn't be checked").
     // S7: a Designer's Home never reads the studio's own rows, so their not being read is no gap in it.
-    const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || !plansShort || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
+    const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || !plansShort || !drafts || drafts.failed || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
     needsTotals.set(needsKey(member.agency_id, member.role, principal.userId || principal.email || ''), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach; 806: and per reader
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
     // have sent, so opening the bell is one call, not two feeds

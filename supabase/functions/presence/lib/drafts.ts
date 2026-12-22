@@ -20,7 +20,8 @@
 // What it never does: state something the record doesn't hold. It doesn't tell a customer they
 // were reminded before, that nobody answered them (the studio may have phoned), or that a late
 // fee was agreed. Pure: no database, no network, no clock.
-import { localClock } from './recurring_invoices.ts';
+import { localClock, RECURRING_DEFAULT_TZ } from './recurring_invoices.ts';
+import { wallToUtc } from './zoned_time.ts';
 import { invoiceNo } from './invoice_no.ts';
 import { greetingName } from './customer_names.ts';
 import { followupPlan, FOLLOWUP_STOP_STATUSES, QUOTE_EXPIRY_LEAD_DAYS, type FollowupSettings } from './follow_ups.ts';
@@ -37,6 +38,7 @@ export const QUIET_UNTIL_DAYS = 30;
 export const QUIET_WROTE_DAYS = 60;
 export const PERSON_GAP_DAYS = 2;
 export const SKIP_DAYS = 14;
+export const TOUCH_DAYS = 14;              // an email, call or meeting logged this lately is said beside the draft
 const DAY_MS = 86_400_000;
 
 export type DraftKind = 'proposal' | 'invoice' | 'enquiry';
@@ -66,8 +68,10 @@ export interface Draft {
   link: string | null;       // the line under the button
   quote: string | null;      // what they wrote, under the words
   href: string;              // their record
-  ready_at: string;          // when it was first ready, so Home's snoozed row wakes on a newer one
+  ready_at: string;          // when it became ready, so Home's snoozed row wakes on a newer one
 }
+/** The newest email, call or meeting the studio logged on the deal. */
+export interface Touch { kind: 'email' | 'call' | 'meeting'; at: string }
 /** One case, looked at: its draft, or what stops it. `nudged_at` is the day of the last nudge about it,
  *  so two about different things keep their distance for one person. */
 export interface Found { kind: DraftKind; id: string; who: string; what: string; email: string; href: string; nudged_at?: string | null; draft?: Draft; stop?: Stop; key?: string }
@@ -103,6 +107,14 @@ export function dayWords(ymd: string, todayYmd: string): string {
 const agoWords = (n: number) => (n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`);
 const inWords = (n: number) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
 const iso = (ms: number) => new Date(ms).toISOString();
+/** The moment the studio's day begins. */
+const startOf = (ymd: string, day: Day) => iso(wallToUtc(dayNo(ymd) * DAY_MS, day.tz || RECURRING_DEFAULT_TZ));
+/** " You emailed them December 19.", when that is lately and isn't the reminder already named. */
+function touchWords(t: Touch | null, today: string, day: Day, not: string): string {
+  const on = t ? dayOf(t.at, day.tz) : '', n = on ? daysFrom(on, today) : -1;
+  if (!t || n < 0 || n > TOUCH_DAYS || on === not) return '';
+  return ` You ${t.kind === 'call' ? 'called' : t.kind === 'meeting' ? 'met with' : 'emailed'} them ${n === 0 ? 'today' : n === 1 ? 'yesterday' : dayWords(on, today)}.`;
+}
 /** "Hi Ana," by the name on file, or "Hi," when there is none to greet them by. */
 const hello = (name: string) => { const first = greetingName({ person_name: name }); return first ? `Hi ${first},` : 'Hi,'; };
 const signed = (paras: string[], business: string) => [...paras, business ? `Thank you,\n${business}` : 'Thank you,'].join('\n\n');
@@ -131,6 +143,7 @@ export interface InvoiceContext {
   returned: boolean;             // money went back on it, or on a part of it
   says_paid: boolean;            // the client told us they paid another way, and it still pauses the reminders
   fee_on: string | null;         // the day the app adds its late fee and emails them, when that is today or in the next days
+  touch: Touch | null;
 }
 export interface InvoiceAuto { on: boolean; after_days: number; again: boolean }
 
@@ -192,12 +205,12 @@ export function invoiceCase(inv: InvoiceFacts, x: InvoiceContext, p: Person, bus
   const ready = [plusDays(l.due, Math.max(1, auto.after_days)), ...[lastDay, partDay, again].filter(Boolean).map((d) => plusDays(d, REMIND_GAP_DAYS))].sort().pop()!;
   return { ...base, key, draft: {
     key, kind: 'invoice', id: String(inv.id), to: { name: p.name, email: p.email },
-    why: `${l.dated ? `Due ${due}, ${agoWords(l.days)}` : `Sent ${sent}, with no due date`}. ${lastDay ? `Last reminder ${dayWords(lastDay, today)}` : 'No reminder on record'}.`,
+    why: `${l.dated ? `Due ${due}, ${agoWords(l.days)}` : `Sent ${sent}, with no due date`}. ${lastDay ? `Last reminder ${dayWords(lastDay, today)}` : 'No reminder on record'}.${touchWords(x.touch, today, day, lastDay)}`,
     subject: `A gentle reminder: ${plain ? `your ${what}` : title} (${amount})`,
     body: signed([hello(p.name), line,
       'The button below opens a secure page where you can pay it. If you’ve already paid another way, or something is holding it up, just reply to this email and we’ll sort it out.'], business),
     button: `Pay ${amount} securely`, link: 'View the invoice', quote: null, href: base.href,
-    ready_at: `${ready}T00:00:00.000Z`,
+    ready_at: startOf(ready, day),
   } };
 }
 
@@ -207,6 +220,7 @@ export interface ProposalContext {
   replaced: boolean;             // a newer version, a newer one or an accepted one took its place (documents_list.ts replacedBy)
   deal: 'open' | 'lost' | 'gone';
   reminded: { count: number; at: string | null; next_at: string | null; may: boolean };   // Remind by hand: twice at most, a week apart
+  touch: Touch | null;
   auto_note: { spent: boolean; at: string | null };   // the automatic "Still there for you": its one go is used, and when it reached them
   expiry_note_at: string | null; // the note that it runs out soon, automatic or drafted here, when it went
 }
@@ -246,13 +260,14 @@ export function proposalCase(d: ProposalFacts, x: ProposalContext, p: Person, bu
   const key = `draft:proposal:${d.id}:${until}`;
   return { ...base, key, draft: {
     key, kind: 'proposal', id: String(d.id), to: { name: p.name, email: p.email },
-    why: `${left <= 0 ? 'Runs out today' : `Runs out ${untilWords}, ${inWords(left)}`}. ${d.first_viewed_at ? 'They’ve opened it' : 'They haven’t opened it yet'}.`,
+    why: `${left <= 0 ? 'Runs out today' : `Runs out ${untilWords}, ${inWords(left)}`}. ${d.first_viewed_at ? 'They’ve opened it' : 'They haven’t opened it yet'}.${touchWords(x.touch, today, day, '')}`,
     subject: `Your proposal runs out ${left <= 0 ? 'today' : `on ${untilWords}`}${title ? `: ${title}` : ''}`,
     body: signed([hello(p.name),
       `${sent ? `We sent you ${called} on ${dayWords(sent, today)}. It’s` : `${called.replace(/^o/, 'O')} is`} good until ${untilWords}, so we wanted to check in before it runs out.`,
       'The button below opens it. If you have a question, would like something changed or need more time, just reply to this email.'], business),
     button: 'Review the proposal', link: null, quote: null, href: base.href,
-    ready_at: iso(msOf(d.expires_at)! - QUOTE_EXPIRY_LEAD_DAYS * DAY_MS),
+    // its last week, or when the note or the reminder before it was far enough behind
+    ready_at: [iso(msOf(d.expires_at)! - QUOTE_EXPIRY_LEAD_DAYS * DAY_MS), ...(autoDay ? [startOf(plusDays(autoDay, PROPOSAL_GAP_DAYS), day)] : []), ...(x.reminded.next_at && x.reminded.count ? [iso(msOf(x.reminded.next_at) ?? 0)] : [])].sort().pop()!,
   } };
 }
 
@@ -320,7 +335,7 @@ export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, busin
     body: signed([hello(p.name), `${opening} If you’d still like a hand, just reply to this email and we’ll pick it up from there.`,
       'If now isn’t the right time, that’s fine too.'], business),
     button: null, link: null, quote: String(e.message || '').trim() || null, href: base.href,
-    ready_at: iso(w.at + (w.ours ? QUIET_AFTER_REPLY_DAYS : QUIET_DAYS) * DAY_MS),
+    ready_at: startOf(plusDays(dayOf(iso(w.at), day.tz), w.ours ? QUIET_AFTER_REPLY_DAYS : QUIET_DAYS), day),
   } };
 }
 

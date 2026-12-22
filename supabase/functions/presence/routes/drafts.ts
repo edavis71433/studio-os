@@ -38,8 +38,8 @@ import { studioMember, homeReach, type AgencyMember } from '../agency/auth.ts';
 import { replacedBy, canRemind, remindCount, nextRemindAt } from './documents_list.ts';
 import { flowLink, docLinkFor } from './sales.ts';
 import {
-  DRAFT_KINDS, LISTED, SKIP_DAYS, FEE_SOON_DAYS, QUIET_WROTE_DAYS, invoiceState, invoiceCase, proposalState, proposalCase, enquiryState, enquiryCase, settle, stopWords, homeLine, readKey, dayOf,
-  type Day, type DraftKind, type Found, type Person, type Stop,
+  DRAFT_KINDS, LISTED, TOUCH_DAYS, SKIP_DAYS, FEE_SOON_DAYS, QUIET_WROTE_DAYS, invoiceState, invoiceCase, proposalState, proposalCase, enquiryState, enquiryCase, settle, stopWords, homeLine, readKey, dayOf,
+  type Day, type DraftKind, type Found, type Person, type Stop, type Touch,
 } from '../lib/drafts.ts';
 
 export const DRAFT_BODY_MAX = 4000;   // as an Inbox reply
@@ -58,7 +58,7 @@ interface Disputes { deals: Set<string>; contacts: Set<string>; clients: Set<str
 const ids = (list: unknown[]): string[] => [...new Set(list.map((x) => String(x || '')).filter((x) => UUID_RE.test(x)))];
 const chunks = <T>(list: T[], n = CHUNK): T[][] => { const out: T[][] = []; for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n)); return out; };
 const once = <T>(fn: () => Promise<T>) => { let p: Promise<T> | null = null; return () => (p ??= fn()); };
-const isoAgo = (day: Day, days: number) => new Date(day.nowMs - days * DAY_MS).toISOString();
+const isoAgo = (nowMs: number, days: number) => new Date(nowMs - days * DAY_MS).toISOString();
 const quoted = (v: string) => encodeURIComponent('"' + v.replace(/[\\"]/g, (c) => '\\' + c) + '"');
 /** Every row whose `col` is one of these ids, or ReadFailed. */
 async function byIds(path: string, col: string, vals: string[], order = 'created_at.asc'): Promise<Row[]> {
@@ -71,8 +71,8 @@ async function byEmails(path: string, col: string, emails: string[], order = 'cr
 const newest = (list: Array<string | null | undefined>): string | null => list.filter((t): t is string => !!t).sort().pop() || null;
 
 // ── what every case is judged on ──────────────────────────────────────────────────────
-async function context(site: SiteRow, agencyId: string): Promise<Ctx> {
-  const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+async function context(site: SiteRow, agencyId: string, nowMs: number): Promise<Ctx> {
+  const nowIso = new Date(nowMs).toISOString();
   const [tz, sets, who, skips] = await Promise.all([
     studioZone(site.id),
     svc(`presence_settings?site_id=eq.${site.id}&select=${AUTOMATION_COLS_0451},late_fee_mode,late_fee_value,late_fee_days&limit=1`).then((r) => mustRows<Row>(r, 'the studio’s settings')),
@@ -109,15 +109,19 @@ async function stoppedOf(c: Ctx, emails: string[]): Promise<Map<string, Person['
   for (const r of await Promise.all(chunks(want).map((part) => svc(`suppressed_emails?email=in.(${part.map(quoted).join(',')})&select=*&limit=1000`)))) rows.push(...mustRows<Row>(r, 'the do-not-send list'));
   return new Map(want.map((e) => { const why = suppressionFor(rows.filter((r) => normEmail(r.email) === e), c.site.id)?.reason; return [e, !why ? null : why === 'opt_out' || why === 'complaint' ? why : 'bounce'] as const; }));
 }
-/** Who each deal's messages go to: its own contact, as the invoice and the proposal themselves went. */
-async function peopleOf(c: Ctx, dealIds: string[]): Promise<{ deals: Map<string, Row>; person: (deal: Row | null | undefined) => Person }> {
+/** Who each deal's messages go to: its own contact, as the invoice and the proposal themselves went. And the newest
+ *  email, call or meeting logged on the deal. */
+async function peopleOf(c: Ctx, dealIds: string[]): Promise<{ deals: Map<string, Row>; person: (deal: Row | null | undefined) => Person; touch: (dealId: unknown) => Touch | null }> {
+  const touchesP = byIds(`presence_deal_events?site_id=eq.${c.site.id}&kind=eq.note&created_at=gt.${encodeURIComponent(isoAgo(c.day.nowMs, TOUCH_DAYS + 1))}&select=id,deal_id,detail,created_at`, 'deal_id', dealIds);
+  touchesP.catch(() => null);   // awaited below
   const deals = new Map((dealIds.length ? await byIds(`presence_deals?site_id=eq.${c.site.id}&select=id,stage,source,contact_id,converted_client_id,converted_site_id,deleted_at`, 'id', dealIds) : []).map((d) => [String(d.id), d]));
-  const [people, gone, disputes] = await Promise.all([
-    byIds(`presence_contacts?site_id=eq.${c.site.id}&select=id,name,email,deleted_at`, 'id', ids([...deals.values()].map((d) => d.contact_id))), c.gone(), c.disputes(),
+  const [people, gone, disputes, logged] = await Promise.all([
+    byIds(`presence_contacts?site_id=eq.${c.site.id}&select=id,name,email,deleted_at`, 'id', ids([...deals.values()].map((d) => d.contact_id))), c.gone(), c.disputes(), touchesP,
   ]);
+  const touches = logged.filter((e) => ['call', 'email', 'meeting'].includes(String(e.detail?.activity_kind))).map((e) => ({ deal: String(e.deal_id), kind: e.detail.activity_kind as Touch['kind'], at: String(e.detail.occurred_at || e.created_at) })).sort((a, b) => a.at.localeCompare(b.at));
   const byId = new Map(people.map((p) => [String(p.id), p]));
   const stopped = await stoppedOf(c, people.map((p) => String(p.email || '')));
-  return { deals, person: (d) => {
+  return { deals, touch: (id) => touches.filter((t) => t.deal === String(id || '')).pop() || null, person: (d) => {
     const p = d?.contact_id ? byId.get(String(d.contact_id)) : null, email = String(p?.email || '').trim();
     return { name: String(p?.name || '').trim(), email, stopped: stopped.get(normEmail(email)) || null,
       gone: !d ? null : d.source === 'example' ? 'example' : d.deleted_at || p?.deleted_at ? 'deleted' : gone.clients.get(String(d.converted_client_id || '')) || gone.sites.get(String(d.converted_site_id || '')) || null,
@@ -129,10 +133,10 @@ async function peopleOf(c: Ctx, dealIds: string[]): Promise<{ deals: Map<string,
 const INVOICE_COLS = 'id,deal_id,number,title,purpose,amount_cents,status,deleted_at,due_date,created_at,updated_at,first_sent_at,stripe_url,processing_since,payment_for,late_fee_cents,late_fee_waived_at,client_says_paid';
 /** A ledger row that found nobody to email, or whose email didn't go: it holds its leg, but nobody was reminded. */
 const NOT_REACHED = /no client email|wasn’t told|didn’t go out/;
-async function invoiceCases(c: Ctx): Promise<Case[]> {
-  const S = `presence_invoices?site_id=eq.${c.site.id}`, { day, auto } = c;
-  const late = (await readAll<Row>(`${S}&status=eq.open&deleted_at=is.null&payment_for=is.null&processing_since=is.null&stripe_url=not.is.null&or=(due_date.is.null,due_date.lte.${new Date(day.nowMs).toISOString().slice(0, 10)})&select=${INVOICE_COLS}`, { order: 'created_at.asc', what: 'overdue invoices' })).rows
-    .filter((v) => !invoiceState(v as never, day, auto.invoice_remind_after_days));
+async function invoiceCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): Promise<Case[]> {
+  const S = `presence_invoices?site_id=eq.${siteId}`;
+  const [c, open] = await Promise.all([ctx, readAll<Row>(`${S}&status=eq.open&deleted_at=is.null&payment_for=is.null&processing_since=is.null&stripe_url=not.is.null&or=(due_date.is.null,due_date.lte.${new Date(nowMs).toISOString().slice(0, 10)})&select=${INVOICE_COLS}`, { order: 'created_at.asc', what: 'overdue invoices' })]);
+  const { day, auto } = c, late = open.rows.filter((v) => !invoiceState(v as never, day, auto.invoice_remind_after_days));
   if (!late.length) return [];
   const mine = ids(late.map((v) => v.id));
   const [who, marks, parts, returns] = await Promise.all([
@@ -152,17 +156,17 @@ async function invoiceCases(c: Ctx): Promise<Case[]> {
     const f = invoiceCase(v as never, {
       reminders: reminders.filter((l) => !NOT_REACHED.test(l.body)), claimed: reminders.map((l) => l.leg),
       parts_cents: mineParts.reduce((n, x) => n + Math.max(0, Math.round(Number(x.amount_cents) || 0)), 0), part_paid_at: newest(mineParts.map((x) => x.paid_at)),
-      returned: returns.some((r) => r.kind === 'refund' && (own.has(String(r.invoice_id || '')) || (!!v.deal_id && r.deal_id === v.deal_id && String(r.happened_at || '') > isoAgo(day, DEAL_REFUND_DAYS)))),
-      says_paid: saidPaidPauses(v.client_says_paid), fee_on: feeOn && feeOn < today ? today : feeOn,
+      returned: returns.some((r) => r.kind === 'refund' && (own.has(String(r.invoice_id || '')) || (!!v.deal_id && r.deal_id === v.deal_id && String(r.happened_at || '') > isoAgo(nowMs, DEAL_REFUND_DAYS)))),
+      says_paid: saidPaidPauses(v.client_says_paid), fee_on: feeOn && feeOn < today ? today : feeOn, touch: who.touch(v.deal_id),
     }, { ...p, disputed: p.disputed || returns.some((r) => r.kind === 'dispute' && own.has(String(r.invoice_id || ''))) }, c.business, { on: auto.invoice_reminders, after_days: auto.invoice_remind_after_days, again: auto.invoice_overdue_repeat }, day);
     return { ...f, row: v, deal, claimed: reminders.map((l) => l.leg) };
   });
 }
 
 const PROPOSAL_COLS = 'id,deal_id,title,line_items,status,version,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at,remind_count,deleted_at';
-async function proposalCases(c: Ctx): Promise<Case[]> {
-  const S = `presence_proposals?site_id=eq.${c.site.id}&deleted_at=is.null`, { day } = c, nowIso = new Date(day.nowMs).toISOString();
-  const soon = (await readAll<Row>(`${S}&status=eq.sent&expires_at=gt.${encodeURIComponent(nowIso)}&expires_at=lte.${encodeURIComponent(isoAgo(day, -QUOTE_EXPIRY_LEAD_DAYS))}&select=${PROPOSAL_COLS}`, { order: 'expires_at.asc', what: 'proposals about to run out' })).rows;
+async function proposalCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): Promise<Case[]> {
+  const S = `presence_proposals?site_id=eq.${siteId}&deleted_at=is.null`, nowIso = new Date(nowMs).toISOString();
+  const [c, { rows: soon }] = await Promise.all([ctx, readAll<Row>(`${S}&status=eq.sent&expires_at=gt.${encodeURIComponent(nowIso)}&expires_at=lte.${encodeURIComponent(isoAgo(nowMs, -QUOTE_EXPIRY_LEAD_DAYS))}&select=${PROPOSAL_COLS}`, { order: 'expires_at.asc', what: 'proposals about to run out' })]), { day } = c;
   if (!soon.length) return [];
   const mine = ids(soon.map((d) => d.id)), dealIds = ids(soon.map((d) => d.deal_id));
   const [who, marks, sameDeal] = await Promise.all([
@@ -177,18 +181,18 @@ async function proposalCases(c: Ctx): Promise<Case[]> {
     const f = proposalCase(d as never, {
       replaced: !!replaced, deal: !deal || deal.deleted_at ? 'gone' : deal.stage === 'lost' ? 'lost' : 'open',
       reminded: { count: remindCount(d), at: d.reminded_at || null, next_at: nextRemindAt(d), may: canRemind('proposal', d, nowIso, deal?.stage, replaced) },
-      auto_note: { spent: !!note, at: note && /^Reminder sent/.test(String(note.headline || '')) ? String(note.created_at) : null }, expiry_note_at: expiry ? String(expiry.created_at) : null,
+      touch: who.touch(d.deal_id), auto_note: { spent: !!note, at: note && /^Reminder sent/.test(String(note.headline || '')) ? String(note.created_at) : null }, expiry_note_at: expiry ? String(expiry.created_at) : null,
     }, who.person(deal), c.business, c.auto.quote_expiry_reminders, day);
     return { ...f, row: d, deal };
   });
 }
 
 const ENQUIRY_COLS = 'id,form_kind,name,email,message,status,spam,created_at,fields';
-async function enquiryCases(c: Ctx): Promise<Case[]> {
-  const site = `site_id=eq.${c.site.id}`, S = `presence_form_submissions?${site}`, { day } = c;
+async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): Promise<Case[]> {
+  const site = `site_id=eq.${siteId}`, S = `presence_form_submissions?${site}`;
   // one day either side: the rule counts the studio's own days, the read counts hours
-  const quiet = (await readAll<Row>(`${S}&spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(isoAgo(day, QUIET_WROTE_DAYS + 1))}&created_at=lte.${encodeURIComponent(isoAgo(day, 1))}&select=${ENQUIRY_COLS}`, { order: 'created_at.asc', what: 'enquiries' })).rows
-    .filter((e) => !enquiryState(e as never, day));
+  const [c, lately] = await Promise.all([ctx, readAll<Row>(`${S}&spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(isoAgo(nowMs, QUIET_WROTE_DAYS + 1))}&created_at=lte.${encodeURIComponent(isoAgo(nowMs, 1))}&select=${ENQUIRY_COLS}`, { order: 'created_at.asc', what: 'enquiries' })]);
+  const { day } = c, quiet = lately.rows.filter((e) => !enquiryState(e as never, day));
   if (!quiet.length) return [];
   const mine = ids(quiet.map((e) => e.id)), emails = [...new Set(quiet.map((e) => normEmail(e.email)))], since = encodeURIComponent(String(quiet[0].created_at));
   const [people, later, booked, wrote, bySource, marks, gone, disputes, stopped] = await Promise.all([
@@ -223,18 +227,20 @@ async function enquiryCases(c: Ctx): Promise<Case[]> {
 
 /** Every case, settled: what is ready, and what isn't and why. A case whose reads failed is named in `failed`; a read
  *  they all need that fails throws. */
-async function loadDrafts(c: Ctx): Promise<{ cases: Case[]; failed: DraftKind[] }> {
-  const read: Record<DraftKind, (c: Ctx) => Promise<Case[]>> = { proposal: proposalCases, invoice: invoiceCases, enquiry: enquiryCases };
-  const got = await Promise.allSettled(DRAFT_KINDS.map((k) => read[k](c)));
+async function loadDrafts(site: SiteRow, agencyId: string): Promise<{ c: Ctx; cases: Case[]; failed: DraftKind[] }> {
+  const nowMs = Date.now(), ctx = context(site, agencyId, nowMs);
+  const read = { proposal: proposalCases, invoice: invoiceCases, enquiry: enquiryCases };
+  const got = await Promise.allSettled(DRAFT_KINDS.map((k) => read[k](ctx, String(site.id), nowMs)));
+  const c = await ctx;   // the studio's day, settings and skips: without them nothing can be judged
   const failed = DRAFT_KINDS.filter((_, i) => got[i].status === 'rejected');
   got.forEach((g, i) => { if (g.status === 'rejected') console.error(`[drafts] the ${DRAFT_KINDS[i]} drafts couldn't be read: ${String((g.reason as Error)?.message || g.reason)}`); });
   const cases = got.flatMap((g) => (g.status === 'fulfilled' ? g.value : []));
-  return { cases: settle(cases, c.skips, c.day) as Case[], failed };
+  return { c, cases: settle(cases, c.skips, c.day) as Case[], failed };
 }
 
 /** Home's one row: how many are waiting, or null for none. `failed` when some couldn't be read, so Home says its list is partial. */
 export async function draftsForHome(site: SiteRow, agencyId: string): Promise<{ row: ReturnType<typeof homeLine>; failed: boolean }> {
-  const { cases, failed } = await loadDrafts(await context(site, agencyId));
+  const { cases, failed } = await loadDrafts(site, agencyId);
   return { row: homeLine(cases.flatMap((f) => (f.draft ? [f.draft] : []))), failed: failed.length > 0 };
 }
 
@@ -255,7 +261,7 @@ export async function handleDrafts(req: Request, route: string, jwt: string, sit
 }
 
 async function listDrafts(site: SiteRow, member: AgencyMember, cors: Record<string, string>): Promise<Response> {
-  const c = await context(site, member.agency_id), { cases, failed } = await loadDrafts(c), today = localClock(c.day.tz, c.day.nowMs).ymd;
+  const { c, cases, failed } = await loadDrafts(site, member.agency_id), today = localClock(c.day.tz, c.day.nowMs).ymd;
   return json({ data: {
     drafts: cases.flatMap((f) => (f.draft ? [f.draft] : [])),
     left_out: cases.filter((f) => f.stop && LISTED.has(f.stop.why)).map((f) => ({ kind: f.kind, id: f.id, who: f.who, what: f.what, why: stopWords(f.kind, f.stop!, today), href: f.href, ...(f.stop!.why === 'skipped' ? { key: f.key } : {}) })),
@@ -282,7 +288,7 @@ async function sendDraft(req: Request, jwt: string, site: SiteRow, member: Agenc
   if (!(await rateAllow(`draft-send:${site.id}`, 60, 3600))) return json({ error: 'rate_limited', message: 'That’s a lot of messages in an hour. Try again in a little while.' }, 429, cors);
 
   // the whole list again, now: the record, who they are, and what has gone to them since
-  const c = await context(site, member.agency_id), { cases, failed } = await loadDrafts(c), today = localClock(c.day.tz, c.day.nowMs).ymd;
+  const { c, cases, failed } = await loadDrafts(site, member.agency_id), today = localClock(c.day.tz, c.day.nowMs).ymd;
   if (failed.length) return json({ error: 'read_failed', message: 'We couldn’t check the record just now, so nothing was sent. Try again in a moment.' }, 502, cors);
   const now = cases.find((f) => f.kind === asked.kind && f.id.toLowerCase() === asked.id);
   if (now?.draft && now.draft.key !== b.key) return json({ error: 'changed', message: 'This changed since you opened it, so nothing was sent. Here it is as it stands now.', draft: now.draft }, 409, cors);

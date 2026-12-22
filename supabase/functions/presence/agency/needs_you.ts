@@ -49,7 +49,7 @@ export function publishFailWords(error: string | null | undefined): string {
   return hit ? hit[1] : '';
 }
 
-export type NeedsKind = 'money' | 'unsent' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'task' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
+export type NeedsKind = 'drafts' | 'money' | 'unsent' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'task' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
 
 export interface NeedsRow {
   key: string;                 // stable: '<kind>:<row id>'
@@ -104,6 +104,8 @@ export interface NeedsInput {
   unsent?: Array<{ id: string; title?: string | null; amount_cents?: number | null; due_date?: string | null; deal_id?: string | null; created_at?: string | null; status?: string | null;
     stripe_url?: string | null; first_sent_at?: string | null; link_gen?: number | null; processing_since?: string | null; payment_for?: string | null;
     recurring_id?: string | null; send_on_due?: boolean | null; customer_client_id?: string | null; customer_site_id?: string | null; deal?: string | null; contact_name?: string | null }>;
+  /** sales item 210: the follow-ups written and waiting for an OK (lib/drafts.ts homeLine), as one row; null when there are none */
+  drafts?: { what: string; when: string; verb: string; since: string } | null;
   /** builder 806: My to-dos (lib/my_tasks.ts, the same rows To-dos lists), each with its customer when known */
   tasks?: Array<{ kind: string; id: string; parent_id: string; title: string; due: string | null; context?: string; href: string; blocked?: boolean; site_id?: string | null; client_id?: string | null }>;
   /** builder 812: the approvals the conversations name, id → title */
@@ -280,6 +282,9 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   const host = hostingNeed(i.hosting);
   const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html#behind' } : null;
   if (hostRow && (host!.key.endsWith(':paused') || host!.key.endsWith(':act'))) push(hostRow);
+
+  // ── sales item 210: messages already written, one row for all of them, each sent on its own press from the list it opens ──
+  if (i.drafts) push({ key: 'drafts:own', kind: 'drafts', site_id: null, client_id: null, name: 'Drafts for your OK', what: i.drafts.what, when: i.drafts.when, verb: i.drafts.verb, href: '/agency.html#drafts', since: i.drafts.since });
 
   // ── a. money: overdue first (most overdue at the top), then due within 7 days ──
   {
