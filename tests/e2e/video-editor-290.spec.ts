@@ -245,6 +245,30 @@ test.describe('a video’s link and its cover', () => {
     });
   }
 
+  test('a video that came without a picture says so, once it is saved', async ({ page }) => {
+    const kept = await open(page, [{ type: 'video', title: 'See us at work', url: '' }]);
+    await edit(page, 0);
+    const box = card(page).getByLabel('Video link'), cover = card(page).locator('.vid-cover'), why = cover.getByText('There’s no picture for this video yet, so your page shows a “Watch the video” button instead.');
+    await expect(cover).toBeVisible();
+    await expect(why).toBeHidden();   // no video, so nothing to say
+    await paste(box, 'http://www.youtube.com/watch?v=NoPicture01');   // an older link: kept at its https:// address
+    await expect(box).toHaveValue('https://www.youtube.com/watch?v=NoPicture01');
+    await expect.poll(() => kept.blocks[0].url).toBe('https://www.youtube.com/watch?v=NoPicture01');
+    await expect(why).toBeVisible();
+    await noFaults(page, '.vid-cover');
+    await cover.getByRole('button', { name: 'Choose your own cover' }).click();
+    await page.locator('#pickerScrim').getByRole('button', { name: /The workshop/ }).or(page.locator('#pickerScrim img').first()).first().click();
+    await expect.poll(() => kept.blocks[0].poster_id).toBe('ours');
+    await expect(cover.locator('img')).toHaveCount(1);
+    await expect(why).toBeHidden();
+    await cover.getByRole('button', { name: 'Use the video’s own picture' }).click();
+    await expect.poll(() => kept.blocks[0].poster_id).toBeUndefined();
+    await expect(why).toBeVisible();
+    await paste(box, YT);   // and another video, whose picture does come
+    await expect(cover.locator('img')).toHaveCount(1);
+    await expect(why).toBeHidden();
+  });
+
   test('a half-deleted link is never saved over the good one', async ({ page }) => {
     const kept = await open(page, [{ type: 'video', title: 'See us at work', url: YT, caption: '' }]);
     await edit(page, 0);

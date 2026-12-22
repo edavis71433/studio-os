@@ -3589,13 +3589,14 @@ function videoLinkBox(box, commit) {
 // server's `thumb`). get(): the video as it stands; set(id): the cover chosen, or undefined for the video's own.
 let VID_ASKED = "";
 function videoCoverRow(host, get, set) {
-  const f = el("div", "ins-field vid-cover"), row = el("div", "stk-photo live-row"), pic = el("span"), pick = el("button", "dc-actbtn"), back = el("button", "dc-actbtn dc-ghost");
-  pick.type = back.type = "button"; row.append(pic, pick, back); f.append(el("div", "ins-lbl", "Cover"), row); host.appendChild(f);
+  const f = el("div", "ins-field vid-cover"), row = el("div", "stk-photo live-row"), pic = el("span"), pick = el("button", "dc-actbtn"), back = el("button", "dc-actbtn dc-ghost"), why = el("div", "hint", "There’s no picture for this video yet, so your page shows a “Watch the video” button instead.");
+  pick.type = back.type = "button"; row.append(pic, pick, back); f.append(el("div", "ins-lbl", "Cover"), row, why); host.appendChild(f);
   const paint = () => {
     const v = get() || {}, key = videoKey(v.url), id = v.poster_id || (key && v.thumb && v.thumb.of === key ? v.thumb.id : ""), here = !!id && (S.media || []).some((m) => m.id === id);
     if (pic.dataset.of !== (here ? id : "")) { pic.dataset.of = here ? id : ""; pic.textContent = ""; if (here) pic.appendChild(mediaThumb(id)).style.width = "92px"; }
     pick.textContent = v.poster_id ? "Change your cover" : "Choose your own cover";
     back.textContent = key ? "Use the video’s own picture" : "Remove your cover"; back.hidden = !v.poster_id;
+    why.hidden = !key || !!id || blocksDirty();   // said once a save has gone by without one: its company gave none, or Files is full
     if (id && !here && VID_ASKED !== id) { VID_ASKED = id; api("GET", "/media").then((r) => { if (r && Array.isArray(r.data)) { S.media = r.data; paint(); } }).catch(() => { VID_ASKED = ""; }); }   // it came into Files on the save
   };
   const put = (id) => { set(id); paint(); blocksSaveSoon(); dcLiveFromPanel(); };
