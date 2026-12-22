@@ -16,7 +16,7 @@ let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
 
 const D = 'bistro.example', ZID = 'Z1ZONE';
-const world = { zones: new Map(), writes: [], aws: 0, failWrite: 0 };
+const world = { zones: new Map(), writes: [], aws: 0, failWrite: 0, wanted: [], wantedRead: 'ok', wantedSave: 'ok' };
 function reset() {
   world.zones = new Map([[ZID, { id: ZID, name: D, rrsets: [
     { name: D + '.', type: 'NS', ttl: 172800, values: ['ns-1.awsdns-01.com.', 'ns-2.awsdns-02.net.'] },
@@ -26,6 +26,7 @@ function reset() {
     { name: D + '.', type: 'MX', ttl: 3600, values: ['10 mx1.mail.example.'] },
   ] }]]);
   world.writes = []; world.aws = 0; world.failWrite = 0;
+  world.wanted = []; world.wantedRead = 'ok'; world.wantedSave = 'ok';
 }
 const xml = (status, body) => new Response(body, { status, headers: { 'Content-Type': 'text/xml' } });
 const jres = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -62,6 +63,16 @@ globalThis.fetch = async (input, init = {}) => {
   if (u.hostname === 'stub.local') {
     const table = u.pathname.replace('/rest/v1/', '');
     if (method !== 'GET') world.writes.push({ table, method, body: body ? JSON.parse(body) : null });
+    if (table === 'presence_dns_zones') {
+      if (method === 'GET') {
+        if (world.wantedRead === 'no answer') throw new DOMException('The operation timed out.', 'TimeoutError');
+        if (world.wantedRead === 'refused') return jres(500, { message: 'the database is restarting' });
+        if (world.wantedRead === 'not a list') return jres(200, { message: 'an answer that is no list' });
+        return jres(200, world.wanted.length ? [{ records: world.wanted }] : []);
+      }
+      if (world.wantedSave === 'refused') return jres(500, { message: 'the database is restarting' });
+      world.wanted = JSON.parse(body).records;
+    }
     return jres(method === 'POST' ? 201 : 200, []);
   }
   return jres(500, { error: 'escaped the stand-in' });
@@ -142,6 +153,43 @@ reset();
   ok('the domain’s own nameservers can’t be changed here', ns.status === 422 && zone().filter((s) => s.type === 'NS').length === 1 && zone().find((s) => s.type === 'NS').values.length === 2);
   const what = await post(site(D), { action: 'rename', record: { type: 'TXT', name: '@', value: 'x' } });
   ok('an action that isn’t add, change or remove is refused', what.status === 422);
+}
+
+// ═══ the list of records the domain should have can't be read, or can't be saved (builder item 677, finding F22) ═══
+// The list is saved whole. A read that failed was taken for an empty list, so one change replaced
+// every record on it with the one just made, and nobody was told.
+{
+  const KEPT = () => [
+    { type: 'A', name: D, value: '75.2.60.5', ttl: 3600, source: 'import' },
+    { type: 'CNAME', name: `www.${D}`, value: 'presence-site1.sites.studio.example', ttl: 3600, source: 'import' },
+    { type: 'MX', name: D, value: 'mx1.mail.example', priority: 10, ttl: 3600, source: 'import' },
+  ];
+  const listWrites = () => world.writes.filter((w) => w.table.startsWith('presence_dns_zone'));
+  const said = () => world.writes.filter((w) => w.table === 'presence_change_events').length;
+  const TXT = { type: 'TXT', name: '@', value: 'google-site-verification=abc123' };
+
+  reset(); world.wanted = KEPT();
+  const good = await post(site(D), { action: 'add', record: TXT });
+  ok('read and saved: the new record joins the ones already on the list, and nothing more is said', good.status === 200 && world.wanted.length === 4 && KEPT().every((k) => world.wanted.some((w) => w.type === k.type && w.name === k.name)) && good.body.data.noted !== false && !good.body.data.message, JSON.stringify([world.wanted.length, good.body]));
+
+  for (const how of ['refused', 'no answer', 'not a list']) {
+    reset(); world.wanted = KEPT(); world.wantedRead = how;
+    const add = await post(site(D), { action: 'add', record: TXT });
+    ok(`the read ${how === 'no answer' ? 'never answers' : how === 'refused' ? 'is refused' : 'answers with no list'}: the record goes in, and the list and its history stay as they were`, add.status === 200 && has(D + '.', 'TXT', '"google-site-verification=abc123"') && listWrites().length === 0 && JSON.stringify(world.wanted) === JSON.stringify(KEPT()), JSON.stringify(listWrites()));
+    ok('…and the answer says it is live but isn’t on the list; the site’s own history still has it', add.body.data?.ok === true && add.body.data.noted === false && /live/.test(add.body.data.message || '') && /list/.test(add.body.data.message || '') && said() === 1, JSON.stringify(add.body));
+  }
+  for (const [action, b] of [['remove', { record: { type: 'MX', name: '@', value: 'mx1.mail.example', priority: 10 } }], ['change', { was: { type: 'CNAME', name: 'www', value: 'presence-site1.sites.studio.example' }, record: { type: 'CNAME', name: 'www', value: 'other.host.example' } }]]) {
+    reset(); world.wanted = KEPT(); world.wantedRead = 'refused';
+    const r = await post(site(D), { action, ...b, confirm: true });
+    ok(`${action}: the same, nothing on the list is replaced and it says so`, r.status === 200 && r.body.data.noted === false && listWrites().length === 0 && world.wanted.length === 3, JSON.stringify([r.body, listWrites()]));
+  }
+  reset(); world.wanted = KEPT(); world.wantedSave = 'refused';
+  const unsaved = await post(site(D), { action: 'add', record: TXT });
+  ok('the save is refused: it says so too, and no version of a list that was never saved goes in its history', unsaved.status === 200 && unsaved.body.data.noted === false && !world.writes.some((w) => w.table === 'presence_dns_zone_history'), JSON.stringify([unsaved.body, listWrites().map((w) => w.table)]));
+
+  world.wantedSave = 'ok';
+  const again = await post(site(D), { action: 'add', record: TXT });
+  ok('added once more, it goes on the list beside the others', again.status === 200 && again.body.data.noted !== false && world.wanted.length === 4 && zone().filter((s) => s.type === 'TXT').length === 1, JSON.stringify([again.body, world.wanted.length]));
 }
 
 console.log(`\n════ RECORDS SCREEN (builder item 550): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

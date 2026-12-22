@@ -165,6 +165,7 @@ const DECIDED = {
     'POST /sales/invoices/:id/money-back/undo',   // sales item 225: taking money given back off changes the books the same way
     'DELETE /sales/costs/:id',   // sales item 176: removing a cost changes the books
     'DELETE /projects/templates/:id',   // sales item 106: removing a saved project template
+    'DELETE /projects/:id',   // builder item 954: a project off Projects and its client's portal, kept in Recently deleted
     'DELETE /sales/todo-templates/:id',   // sales item 106: removing a saved to-do list
     'DELETE /assets/:id/forever',   // builder list item 218: a file in the Trash deleted for good, like the Delete that put it there
     'POST /sales/customers/:id/delete',   // builder list item 241: a customer added by mistake leaves Customers (their website to the Trash or kept)
@@ -279,6 +280,7 @@ const DECIDED = {
     'POST /sales/invoices/:id/payment',   // sales review item 77: recording a check, cash, transfer or Zelle payment
     'POST /sales/deals/:id/retainer/card-link', 'POST /client/retainers/:id/card',   // sales item 129: Stripe's page for a new card keeps a retainer paid and stops nothing
     'POST /projects/templates',   // sales item 106: saving a project as a template
+    'POST /projects/:id/restore',   // builder item 954: a deleted project back, like a contact
     'POST /sales/todo-templates', 'POST /sales/deals/:id/tasks/from-template',   // sales item 106: saving a deal's to-dos as a list, and adding one to a deal
     'POST /sales/deals/:id/proposals/page', 'PUT /sales/proposals/:id/page',   // sales item 178: starting a proposal page and changing its draft, like the price list
   ],
@@ -342,7 +344,7 @@ const ALL = Object.entries(DECIDED).flatMap(([need, names]) => names.map((name) 
   ok('gate: an owner seat loses nothing', ['delete', 'configure', 'edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_owner', c) === 0));
   ok('gate: staff keep everything else; a developer keeps editing and notes', ['edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_staff', c) === 0) && ['edit', 'comment'].every((c) => refused('developer', c) === 0));
 
-  const UNLISTED = [['POST', '/brand-new-route'], ['DELETE', `/projects/${ROW}`], ['DELETE', `/media/${ROW}/extra`], ['DELETE', '/media/not-a-uuid'], ['PUT', `/redirects/${ROW}`], ['PATCH', '/publish']];
+  const UNLISTED = [['POST', '/brand-new-route'], ['DELETE', `/support/${ROW}`], ['DELETE', `/media/${ROW}/extra`], ['DELETE', '/media/not-a-uuid'], ['PUT', `/redirects/${ROW}`], ['PATCH', '/publish']];
   for (const [m, r] of UNLISTED) {
     for (const role of SITE_ROLES) {
       const res = await memberWriteGate(req(m, r, {}), r, m, { site_id: SITE_A, role }, cors);
@@ -382,6 +384,7 @@ const CHANGED = [
   { name: 'DELETE /sales/proposals/:id', run: (r, p) => handleSalesProposalDelete(A, p, ROW, cors) },
   { name: 'DELETE /sales/contracts/:id', run: (r, p) => handleSalesContractDelete(A, p, ROW, cors) },
   { name: 'DELETE /sales/templates/:id', run: (r, p) => handleSalesTemplateDelete(A, ROW, cors) },
+  { name: 'DELETE /projects/:id', run: async (r, p) => (await import('../../supabase/functions/presence/routes/project_delete.ts')).handleProjectDelete(p.jwt, A, p, ROW, cors) },   // builder item 954
   { name: 'DELETE /projects/templates/:id', fx: { only: ['presence_sales_templates'], rows: { presence_sales_templates: { body: JSON.stringify([{ id: ROW, name: 'Website build', milestones: [{ title: 'Kickoff', tasks: [{ title: 'Brief' }] }], created_at: '2026-11-11T00:00:00Z' }]), updated_at: '2026-11-11T00:00:00Z' } } }, run: (r, p) => handleProjectTemplates(r, p.jwt, A, p, ROW, cors) },   // sales item 106
   { name: 'DELETE /sales/todo-templates/:id', fx: { only: ['presence_sales_templates'], rows: { presence_sales_templates: { body: JSON.stringify([{ id: ROW, name: 'Website kickoff', items: [{ title: 'Send the contract', days: 2 }], created_at: '2026-11-11T00:00:00Z' }]), updated_at: '2026-11-11T00:00:00Z' } } }, run: (r, p) => handleTodoTemplates(r, A, p, ROW, cors) },   // sales item 106
   { name: 'DELETE /projects/:id/deliverables/:id2', run: (r, p) => handleDeliverable(r, p.jwt, A, p, ROW, ROW2, cors) },
@@ -568,6 +571,7 @@ const WRITE_HANDLERS = [
   'handleMonitorDisconnect', 'handleMonitorVerify', 'handleNotificationsRead',
   'handlePageDuplicate', 'handlePageFromSaved', 'handleDeletedPageRestore', 'handlePageLockCreate', 'handlePreviewPromote', 'handlePreviewPublish', 'handlePreviewSection', 'handlePreviewSettings',   // item 154: putting a deleted page back is an edit (contentWriteNeeds); item 216: adding a page saved to the studio is open on the member list, the route admits the studio alone
   'handlePreviewShareLink', 'handleProject', 'handleProjectChecklist', 'handleProjectStatus', 'handleProjectSurveys',
+  'handleProjectDelete', 'handleProjectRestore',   // builder item 954: DELETE /projects/:id (delete) and POST /projects/:id/restore (edit)
   'handleProjects', 'handleProjectTemplates', 'handleTodoTemplates', 'handleDealTasksFromTemplate', 'handlePublish', 'handlePutIdentity', 'handlePutTemplate', 'handleRedirectCreate',
   'handleRedirectDelete', 'handleRestore', 'handleRestoreToDraft', 'handleReviewApprove', 'handleReviewDismiss',
   'handleReviewHide', 'handleReviewReply', 'handleReviewRequest', 'handleReviewRun', 'handleSalesAddCustomer', 'handleCustomerRoute',

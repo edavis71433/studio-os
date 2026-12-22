@@ -9,8 +9,8 @@
 // The clock stands still at PINNED_NOW (clock.mjs), so every check means the same on every day.
 // On the real clock the Scan now checks in part 6, which date two of the day's scans one and
 // two minutes back, put them on the day before for the first two minutes after midnight UTC
-// ("today" is the UTC day), and CI failed at 00:00:59 on Dec 7 2026.
-import { pinClock } from './clock.mjs';
+// ("today" was the UTC day then), and CI failed at 00:00:59 on Dec 7 2026.
+import { pinClock, withClock } from './clock.mjs';
 const restoreClock = pinClock();
 for (const [k, v] of Object.entries({ SUPABASE_URL: 'http://stub.local', SERVICE_ROLE_KEY: 'SERVICE-KEY', SUPABASE_ANON_KEY: 'ANON-KEY', PLACES_KEY: 'places-test-key' })) Deno.env.set(k, v);
 
@@ -78,7 +78,7 @@ const ME = 'ChIJ_copperline_plumbing_01';
 // ── the scripted world: Google and the database ──
 const SITE = '11111111-1111-4111-8111-111111111111';
 const CENTER = { lat: 34.18, lng: -118.33 };
-let google = [], googleDown = false, googleRefuses = false, rateOk = true, quotaLeft = Infinity;
+let google = [], googleDown = false, googleRefuses = false, rateOk = true, quotaLeft = Infinity, hits = null;
 let grid = null, scans = [], patches = [], listingUri = null, pasted = null, failSpots = 0, meHidden = false, noAddress = false;
 const reply = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 // at each spot the business comes up lower the farther the spot is from it: 1 at home, 6 a mile out, gone past four miles
@@ -111,7 +111,12 @@ globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   if (u.hostname !== 'stub.local') return reply({ error: 'outside' }, 599);
   const table = u.pathname.replace('/rest/v1/', ''); const q = decodeURIComponent(u.search); const m = (init.method || 'GET').toUpperCase();
-  if (table === 'rpc/rate_hit') return reply(rateOk);
+  if (table === 'rpc/rate_hit') {
+    if (!hits) return reply(rateOk);
+    const { p_bucket, p_window, p_max } = JSON.parse(init.body), k = `${p_bucket} ${p_window}`;   // as the database counts them
+    hits.set(k, (hits.get(k) || 0) + 1);
+    return reply(hits.get(k) <= p_max);
+  }
   if (table === 'presence_sales_templates') {
     const named = m === 'POST' ? JSON.parse(init.body).name === '__rank_grid__' : (q.includes('__rank_grid__') || q.includes('id=eq.g'));
     if (!named) return reply([]);
@@ -121,6 +126,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (table === 'presence_rank_grid_scans') {
     if (scansMissing) return reply({ code: 'PGRST205', message: 'Could not find the table' }, 404);
+    if (scansDown && m === 'GET') return reply({}, 500);
     if (m === 'POST') { const row = { id: `00000000-0000-4000-8000-${String(scans.length + 1).padStart(12, '0')}`, ...JSON.parse(init.body) }; scans.push(row); return reply([row], 201); }
     if (m === 'PATCH') { patches.push({ q, body: JSON.parse(init.body) }); return reply(null, 204); }
     let list = scans.filter((s) => !q.includes('site_id=eq.') || q.includes(`site_id=eq.${s.site_id}`));
@@ -134,7 +140,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (table === 'presence_locations') { if (/timezone/.test(q)) { zoneReads++; if (zoneDown) return reply({}, 500); } return reply(noAddress ? [] : [{ site_id: SITE, address_line1: '4410 W Olive Ave', city: 'Burbank', region: 'CA', postal_code: '91505', timezone: zone }]); }
   return reply([]);
 };
-let scansMissing = false, zone = 'America/Los_Angeles', zoneDown = false, zoneReads = 0;
+let scansMissing = false, scansDown = false, zone = 'America/Los_Angeles', zoneDown = false, zoneReads = 0;
 const reset = (s) => { grid = s ? { body: JSON.stringify(s), updated_at: 't0' } : null; scans = []; patches = []; google = []; googleDown = false; googleRefuses = false; rateOk = true; listingUri = null; pasted = null; failSpots = 0; scansMissing = false; meHidden = false; noAddress = false; quotaLeft = Infinity; Deno.env.set('PLACES_KEY', 'places-test-key'); };
 const stored = () => G.normalizeGridSetting(JSON.parse(grid.body));
 const ON = { enabled: true, phrases: ['plumber', 'emergency plumber'], size: 7, spacing: 1, place: { id: ME, source: 'listing', confirmed_by: 'e', confirmed_at: NOV }, month: '2026-10' };
@@ -365,6 +371,33 @@ const post = (body) => new Request('http://x/visibility/maps/scan', { method: 'P
   const blind = await evening(() => call(R.handleMapsPut, put({ enabled: false }), site, studio, {}));
   zoneDown = false;
   eq('switch: a clock that can’t be read saves nothing, and says so', [blind.status, stored().enabled], [502, true]);
+  scansDown = true;
+  const uncounted = await call(R.handleMapsScan, post({ phrase: 'plumber' }), site, studio, {});
+  scansDown = false;
+  eq('scan now: when today’s scans can’t be counted nothing is scanned, and it says so (builder item 994)', [uncounted.status, uncounted.body.error, google.length], [502, 'read_failed', 0]);
+}
+
+// ── 6b. three a day, on the client's own day, and only the scans that ran (builder item 735, review F316) ──
+{
+  const scan = () => call(R.handleMapsScan, post({ phrase: 'plumber' }), site, studio, {});
+  const today = async () => (await call(R.handleMapsGet, site, studio, {})).body.data.today;
+  googleRefuses = false; quotaLeft = Infinity; hits = new Map(); patches = []; scans = [];
+  grid = { body: JSON.stringify({ ...ON, phrases: ['plumber'] }), updated_at: 'tday' };
+  for (const t of ['18:00', '19:00', '20:00']) await withClock(`2026-12-21T${t}:00Z`, scan);   // 10, 11 and noon in Burbank
+  const evening = await withClock('2026-12-22T01:00:00Z', async () => [await today(), (await scan()).status, scans.length]);   // 5 PM that day in Burbank; London is on the 22nd
+  eq('scan now: at 5 PM the day’s three are still used up, on the card and on the button', evening, [{ used: 3, cap: 3 }, 429, 3]);
+  const midnight = await withClock('2026-12-22T08:30:00Z', async () => [await today(), (await scan()).status]);   // half past midnight in Burbank
+  eq('scan now: they come back at midnight there', midnight, [{ used: 0, cap: 3 }, 201]);
+
+  scans = []; hits = new Map(); googleRefuses = true;
+  await withClock('2026-12-22T18:01:00Z', async () => {
+    const down = [await scan(), await scan(), await scan()], again = await scan();
+    eq('scan now: three that didn’t run aren’t three scans; the fourth try is asked to wait a few minutes, not until tomorrow',
+      [down.map((r) => r.status), again.status, /3 scans today|tomorrow/.test(again.body.message), /ten minutes/.test(again.body.message), (await today()).used], [[502, 502, 502], 429, false, true, 0]);
+  });
+  googleRefuses = false;
+  eq('scan now: Google is back, and so is the scan', [(await withClock('2026-12-22T18:12:00Z', scan)).status, scans.length], [201, 1]);
+  hits = null;
 }
 
 // ── 7. wiring ──

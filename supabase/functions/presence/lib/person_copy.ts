@@ -181,7 +181,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     'Before you send this to them, read it through: it includes notes your team wrote about them.',
     'Invoices and signed agreements are kept even when someone asks to be erased, because they are the business’s own records.',
     'Copies in the daily backups go by themselves within 35 days.',
-    ...(c.more ? ['', 'They have a great deal kept here, so this copy holds the first 500 of each kind. Download again after erasing to see what is left, or ask for help.'] : []),
+    ...(c.more ? ['', 'They have a great deal kept here, so this copy leaves some of it out. Download again after erasing to see what is left, or ask for help.'] : []),
   ].join('\r\n') + '\r\n';
   // the site's own keys, hashes, a stored file's path and a waiting email's inner payload stay out, at any depth
   const strip = (row: any): any => {

@@ -154,7 +154,7 @@ async function crashAnswer(req: Request, e: unknown, cors: Record<string, string
   // 502, not 503: the pages read a 503 as "not switched on yet" (Bookings, Reviews, stock photos).
   if (isReadFailed(e)) {
     console.error(`[presence] stopped on a failed read: ${routeOf(req.url)}: ${(e as Error).message}`);
-    return json({ error: 'read_failed', message: 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 502, { ...cors, 'Retry-After': '5' });
+    return json({ error: 'read_failed', message: e.say || 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 502, { ...cors, 'Retry-After': '5' });
   }
   const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
   try {
@@ -1245,7 +1245,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/projects/progress' && method === 'GET') return handleProjectsProgress(req, jwt, site, principal, cors);   // item 86: one read for many
   {
     let m = route.match(/^\/projects\/([0-9a-f-]{36})$/);
+    if (m && method === 'DELETE') return (await import('./routes/project_delete.ts')).handleProjectDelete(jwt, site, principal, m[1], cors);   // builder item 954
     if (m) return handleProject(req, jwt, site, principal, m[1], cors);
+    // builder item 954: what is on it, asked before Delete, and Undo (the same as Recently deleted's Restore)
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/contents$/);
+    if (m && method === 'GET') return (await import('./routes/project_delete.ts')).handleProjectContents(jwt, site, principal, m[1], cors);
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/restore$/);
+    if (m && method === 'POST') return (await import('./routes/project_delete.ts')).handleProjectRestore(jwt, site, principal, m[1], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/report$/);
     if (m && method === 'GET') return handleProjectReport(req, jwt, site, principal, m[1], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/status$/);
@@ -1711,7 +1717,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && m[2] === '/accept' && method === 'POST') return handleWriterAccept(req, site, m[1], principal, cors);
     if (m && m[2] === '/discard' && method === 'POST') return handleWriterDiscard(site, m[1], cors);
   }
-  if (route === '/media' && method === 'GET') return handleMediaList(site, cors);
+  if (route === '/media' && method === 'GET') return handleMediaList(site, cors, req.url);
   if (route === '/location' && (method === 'GET' || method === 'PUT')) { const r = await handleLocation(req, db, site, principal, cors); if (r) return r; }
   if (route === '/settings' && (method === 'GET' || method === 'PUT')) { const r = await handleSettings(req, db, site, principal, cors); if (r) return r; }
   // ── Wave-1 G7: page operations on the settings.pages model (duplicate = a

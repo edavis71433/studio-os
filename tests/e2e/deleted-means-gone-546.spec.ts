@@ -41,7 +41,7 @@ test.describe('Recently deleted: enquiries come back (builder item 546)', () => 
   test('the note says what happens after 30 days, and what is kept', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/deleted': DELETED } as never });
     await page.goto('/recently-deleted.html');
-    await expect(page.locator('.note')).toContainText('After 30 days things here are deleted for good, apart from a deal with an invoice or a signed agreement, which is kept for the records.');
+    await expect(page.locator('.note')).toContainText('After 30 days things here are deleted for good, apart from a project, and a deal with an invoice or a signed agreement, which are kept for the records.');
   });
 });
 

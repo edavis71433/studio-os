@@ -71,6 +71,7 @@
   .pill{font-size:11px;font-weight:500;color:var(--warn);background:var(--warn-soft);border-radius:999px;padding:2px var(--dds-s2,8px)}
   .center{text-align:center;padding:50px var(--dds-s5,20px)}.center h2{font-family:var(--serif);font-weight:500;font-size:22px;text-transform:none;letter-spacing:0;color:var(--ink);margin:0 0 var(--dds-s2,8px)}
   .muted{color:var(--soft);font-size:14px}a.link{color:var(--p);text-decoration:none;font-weight:500}
+  button.link{font:inherit;font-weight:500;color:var(--p);background:none;border:0;min-height:44px;padding:0 14px;cursor:pointer}
   .spin{width:22px;height:22px;border:2.5px solid var(--line);border-top-color:var(--p);border-radius:50%;animation:sp .8s linear infinite;margin:var(--dds-s8,40px) auto}
   @keyframes sp{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.spin{animation:none}.sw,.sw::after{transition:none}}
   /* builder item 98: a switch is a 44px tap on a touch screen; the track keeps its size (the rest is clear border) */
@@ -84,7 +85,7 @@
 <div class="wrap">
   <header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a class="back" href="/settings.html">Settings</a><span aria-hidden="true">›</span></nav>
     <div class="dds-ph-row"><span class="dds-ph-ic" data-ic="sharing" aria-hidden="true"></span>
-      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Sharing &amp; access</h1></div><p class="dds-ph-line" id="phLine">Who can sign in, each with a role, and what your clients see</p></div></div>
+      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Sharing &amp; access</h1></div><p class="dds-ph-line" id="phLine">Who can sign in, each with a role, and what a reviewer sees</p></div></div>
   </header>
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
 </div>
@@ -117,14 +118,15 @@ const scopeId=()=>{try{const v=new URLSearchParams(location.search).get('client'
 const api=(p,m,b)=>ddsApi(p,{method:m,body:b,scope:scopeId()});
 const toast=(m,kind,action)=>ddsToast(m,kind,action);   // the shell's one toast: 'err' shows a failure as one
 
-// surfaces the owner can share with a client reviewer + their default posture
+// surfaces the owner can share with a client reviewer + their default posture. Read by a studio inside a client and
+// by an owner on their own site, so each line says "the site" (builder 969, F822)
 const SURFACES=[
-  {k:'business_moments',t:'Overview',d:'Their calm daily updates',def:true,ic:'home',tone:'p'},
+  {k:'business_moments',t:'Overview',d:'Calm daily updates about the site',def:true,ic:'home',tone:'p'},
   {k:'reports',t:'Analytics',d:'Reviews & findings',def:true,ic:'chart',tone:'info'},
-  {k:'media',t:'Photos',d:'Your photos & media',def:true,ic:'image',tone:'good'},
-  {k:'connected',t:'Visitor and review numbers',d:'From the accounts their site is connected to',def:true,ic:'link',tone:'info'},
+  {k:'media',t:'Photos',d:'The site’s photos & media',def:true,ic:'image',tone:'good'},
+  {k:'connected',t:'Visitor and review numbers',d:'From the accounts the site is connected to',def:true,ic:'link',tone:'info'},
   {k:'drafts',t:'Drafts',d:'Work in progress',def:false,ic:'edit',tone:'warn'},
-  {k:'visual_assets',t:'Images made for you',d:'Pictures made for their site',def:false,ic:'spark',tone:'p'},
+  {k:'visual_assets',t:'Images made for you',d:'Pictures made for the site',def:false,ic:'spark',tone:'p'},
   {k:'files',t:'Documents',d:'Documents & deliverables',def:false,ic:'doc',tone:''},
   {k:'internal_notes',t:'Internal notes',d:'Private to your studio',def:false,internal:true,ic:'lock',tone:'warn'},
 ];
@@ -164,7 +166,7 @@ function render(){
   html+=`<h2 class="seclab" id="seesH">What a reviewer sees</h2><div class="card" role="group" aria-labelledby="seesH">`;
   for(const s of SURFACES){const on=(SHARES[s.k+':*']!=null)?SHARES[s.k+':*']:s.def;/* switch gets an accessible name below */
     html+=`<div class="rowitem${s.internal?' locked':''}"><span class="tile ${s.tone}" aria-hidden="true">${svg(s.ic)}</span><span class="grow"><span class="t">${esc(s.t)}${s.internal?' <span class="pill">Private by default</span>':''}</span><span class="d">${esc(s.d)}</span></span>
-      <button class="sw" role="switch" aria-label="Share ${esc(s.t)} with clients" aria-checked="${on}" data-surface="${esc(s.k)}"></button><span class="state${on?' on':''}" data-state="${esc(s.k)}">${on?'Visible':'Hidden'}</span></div>`;}
+      <button class="sw" role="switch" aria-label="Share ${esc(s.t)} with reviewers" aria-checked="${on}" data-surface="${esc(s.k)}"></button><span class="state${on?' on':''}" data-state="${esc(s.k)}">${on?'Visible':'Hidden'}</span></div>`;}
   html+=`</div>`;
   // (Developer Mode is fully built and appears under Settings when the account has
   //  that capability — no "coming soon" placeholder belongs here.)
@@ -184,12 +186,14 @@ async function toggle(btn){if(btn.getAttribute('aria-busy')==='true')return;
   btn.setAttribute('aria-checked',String(next));paintState(surface,next);
   let r;try{r=await api('/portal/shares','POST',{surface,shared:next});}catch(_){r={ok:false};}
   btn.removeAttribute('aria-busy');
-  if(r&&r.ok){SHARES[surface+':*']=next;toast(next?'Shared with clients.':'Kept internal.');}
+  if(r&&r.ok){SHARES[surface+':*']=next;toast(next?'Shared with reviewers.':'Hidden from reviewers.');}
   else{btn.setAttribute('aria-checked',String(!next));paintState(surface,!next);toast('That didn’t save.','err');}
 }
 function notOwner(){$('main').innerHTML=`<div class="center"><h2>Only the account owner can manage sharing.</h2><p class="muted">Ask your studio if you need access changed.</p></div>`;}
 function signedOut(){$('main').innerHTML=`<div class="center"><h2>Sign in to manage sharing.</h2><p style="margin-top:18px"><a class="link" href="/studio.html">Sign in →</a></p></div>`;}
-function trouble(){$('main').innerHTML=`<div class="center"><h2>Couldn’t load this just now.</h2><p class="muted">Please refresh.</p></div>`;}
+// builder item 677 (F466): any read that failed comes here, never the switches at their defaults as if that were saved
+function trouble(){$('main').innerHTML=`<div class="center"><h2>Couldn’t load this just now.</h2><p class="muted">Nothing has changed. Try again in a moment.</p><p style="margin-top:18px"><button class="link" type="button" id="retry">Try again</button></p></div>`;
+  $('retry').addEventListener('click',(e)=>{e.target.textContent='Trying…';load().catch(trouble).then(()=>($('retry')||$('pagehead')).focus());},{once:true});}
 // Builder list item 136 (Nov 2026 review, structure finding 6): opened from studio
 // Settings with no client chosen, this page used to say "Invite a client" and work on
 // the STUDIO's own site. A studio at studio level now picks the client first; each
@@ -239,8 +243,9 @@ async function load(){
   if(!((CTX&&CTX.capabilities)||[]).includes('invite')){notOwner();return;}   // managing people is the invite capability (staff and developers don't have it)
   const sh=await api('/portal/shares');
   if(sh.status===403){notOwner();return;}
-  if(sh.status===0){trouble();return;}   // no answer at all: the trouble screen, as when the old wrapper threw (never the default switches)
-  SHARES={};if(sh.ok&&sh.body.data&&sh.body.data.shares)for(const s of sh.body.data.shares)SHARES[s.surface+':'+(s.item_id||'*')]=s.shared;
+  const saved=sh.ok&&sh.body&&sh.body.data&&sh.body.data.shares;
+  if(!Array.isArray(saved)){trouble();return;}
+  SHARES={};for(const s of saved)SHARES[s.surface+':'+(s.item_id||'*')]=s.shared;
   render();
 }
 (async function(){try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";if(!TOKEN){signedOut();return;}await load();}catch(_){trouble();}})();

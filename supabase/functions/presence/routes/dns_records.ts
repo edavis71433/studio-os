@@ -17,7 +17,8 @@ import { writeChangeEvent } from '../lib/provenance.ts';
 import { findHostedZone, listRrsets } from '../lib/route53.ts';
 import { bareDomain, explainRecord, validateRecord } from '../platform/dns.ts';
 import type { DnsRecord, RecordType } from '../platform/dns.ts';
-import { applyRecords, removeRecord, dnsWriteActive, rrsetsToRecords, protectedClass, mergeDesired, sameRecord } from '../platform/managed_dns.ts';
+import { applyRecords, removeRecord, dnsWriteActive, rrsetsToRecords, protectedClass } from '../platform/managed_dns.ts';
+import { noteWanted } from '../platform/wanted_records.ts';
 import type { ProtectedClass } from '../platform/managed_dns.ts';
 import { nc, namecomConfigured } from '../lib/registrar_namecom.ts';   // builder item 519
 import type { NcRecord } from '../lib/registrar_namecom.ts';
@@ -188,13 +189,10 @@ export async function handleRecordsWrite(req: Request, site: SiteRow, principal:
     }
     applied = [rec];
   }
-  // write-through: the desired records (the drift watch reads them), their history, and the site's own
-  const zQ = await svc(`presence_dns_zones?site_id=eq.${site.id}&select=records&limit=1`).catch(() => null);
-  const before = (zQ && Array.isArray(zQ.json) && zQ.json[0]?.records) || [];
-  const kept = (before as Array<DnsRecord & { source?: string }>).filter((x) => !removed.some((r) => sameRecord(x, r)));
-  const desired = applied.length ? mergeDesired(kept, applied, 'studio') : kept;
-  await svc('presence_dns_zones?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: site.id, domain, records: desired }) }).catch(() => null);
-  await svc('presence_dns_zone_history', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, records: desired, note: comment }) }).catch(() => null);
+  // write-through: the desired records and their history (platform/wanted_records.ts), and the site's own
+  const noted = await noteWanted(site.id, domain, { applied, removed, source: 'studio', note: comment });
   await writeChangeEvent({ siteId: site.id, entityType: 'domain', entityId: null, action: 'update', summary: `${said} the ${rec.type} record for ${rec.name}`, principal, provenance: 'human', fields: ['dns_records'] }).catch(() => {});
-  return json({ data: { ok: true, action, record: rec } }, 200, cors);
+  if (noted) return json({ data: { ok: true, action, record: rec } }, 200, cors);
+  // builder item 677 (finding F22): the change itself worked, so it is never said to have failed
+  return json({ data: { ok: true, action, record: rec, noted, message: `${said}, and it’s live. But we couldn’t save it to our list of this domain’s records.${action === 'add' ? ' Add it again in a few minutes to put it there.' : ''}` } }, 200, cors);
 }

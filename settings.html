@@ -956,8 +956,8 @@
   </div>
   </div>
 </div>
-<script src="/fresh-code.js?v=191"></script>
-<script src="/backup-codes.js?v=694"></script>
+<script src="/fresh-code.js?v=792"></script>
+<script src="/backup-codes.js?v=694b"></script>
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
@@ -1178,7 +1178,7 @@ const CARDS = [
   // builder item 202: named for what it opens, Manage services on Pipeline (it read "Invoices & agreements")
   { key: 'money', href: '/pipeline.html?services=1', title: 'Services and prices', desc: 'What you sell and for how much; they fill your proposals. The agreement every deal starts from and deposits are there too.', words: 'services prices proposals deposits contracts agreements invoices tax', feature: 'relationship' },
   // sales item 83 (Nov 2026): one place for what was deleted lately, with Restore
-  { key: 'deleted', href: '/recently-deleted.html', title: 'Recently deleted', desc: 'Customers, deals, contacts and to-dos you deleted in the last 30 days. Bring any of them back.', words: 'trash bin undo restore deleted removed recover', feature: 'relationship', studioOnly: true },
+  { key: 'deleted', href: '/recently-deleted.html', title: 'Recently deleted', desc: 'Customers, deals, projects, contacts and to-dos you deleted in the last 30 days. Bring any of them back.', words: 'trash bin undo restore deleted removed recover', feature: 'relationship', studioOnly: true },
   // Bold redesign (Nov 2026): the private calendar link (sales review item 46) has its own row — it lives on Connections
   { key: 'calendar', href: '/connections.html#calSec', title: 'Calendar', desc: 'Your bookings and dated tasks in Google Calendar, Apple Calendar or Outlook, through a private link.', words: 'ical google outlook apple bookings', feature: 'connected', studioOnly: true },
   { key: 'connections', href: '/connections.html', title: 'Connections', desc: 'Google Analytics, Search Console, Business Profile, email sending.', words: 'google analytics search console business profile email sending integrations', feature: 'connected', scoped: true },
@@ -1361,10 +1361,10 @@ function memberHtml(m) {
   const myName = (mine || canManageTeam()) && !revoked ? `<label class="myname" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px">${mine ? 'Your name' : 'Their name'} <input type="text" data-myname="${esc(m.id)}" maxlength="60" value="${esc(nm)}" placeholder="How your team sees ${mine ? 'you' : 'them'}" autocomplete="${mine ? 'name' : 'off'}"${mine ? '' : ` aria-label="Their name, for ${esc(m.email)}"`} style="font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:12rem"></label><span class="fs" id="fs-n-${esc(m.id)}" role="status"></span>` : '';
   return `<div class="member${revoked ? ' revoked' : ''}" data-member="${esc(m.id)}"><div class="who"><b>${esc(nm || m.email)}</b>${nm ? `<span>${esc(m.email)}</span>` : ''}<span>${m.created_at ? 'since ' + esc(shortDate(m.created_at)) : ''}</span>${sent}${notYet}${noTwo}${myName}</div>${roleCtl}${said}${act}</div>`;
 }
-// Speed (Nov 10 2026, finding I8): Team and Plan & billing both show the seat and client counts;
+// Speed (Nov 10 2026, finding I8): Team and Plan & billing both show the seat and site counts;
 // the page asks for them once per open and both read the one answer.
 let USAGE_ASK = null;
-function usageOnce() { return USAGE_ASK || (USAGE_ASK = api('/agency/usage').then((r) => { if (!r || !r.ok) USAGE_ASK = null; return r; }, () => { USAGE_ASK = null; return null; })); }   // a failed answer isn't kept: Try again asks anew
+function usageOnce() { return USAGE_ASK || (USAGE_ASK = api('/agency/limits').then((r) => { if (!r || !r.ok) USAGE_ASK = null; return r; }, () => { USAGE_ASK = null; return null; })); }   // a failed answer isn't kept: Try again asks anew
 async function loadTeam() {
   if (SCOPE || !(CTX && CTX.is_agency)) return;
   const sec = $('team'); if (!sec) return;
@@ -1374,13 +1374,19 @@ async function loadTeam() {
   TEAM_ME = { ...(me.body.data || {}) };   // /agency/me: agency, role, plan, branding, email, member_id
   TEAM = Array.isArray(list.body.data) ? list.body.data : [];
   const u = usage && usage.ok && usage.body && usage.body.data && usage.body.data.seats;
+  SEAT_LIMIT = (u && u.limit) || 0; SEATS_READ = (u && u.used) || 0;
   const active = TEAM.filter((m) => m.status !== 'revoked').length;
-  $('seats').textContent = u && u.limit ? `${typeof u.used === 'number' ? u.used : active} of ${u.limit} seats` : `${active} seat${active === 1 ? '' : 's'}`;
   setStatus('agency_team', { text: `${active} on the team` });
   sec.hidden = false;
   renderTeam();
 }
+// builder item 764: "1 of 3 seats" for the studio's owner, "3 seats" for everyone else (the plan is the owner's to see). It
+// follows each invite, removal and return, here and on the plan's own line
+let SEAT_LIMIT = 0, SEATS_READ = 0;
+const seatWords = () => { const n = TEAM.filter((m) => m.status !== 'revoked').length || SEATS_READ; return SEAT_LIMIT ? `${n} of ${SEAT_LIMIT} seats` : `${n} seat${n === 1 ? '' : 's'}`; };
 function renderTeam() {
+  $('seats').textContent = seatWords();
+  const pl = $('planLimits'); if (pl && pl.dataset.sites) pl.textContent = `${pl.dataset.sites} · ${seatWords()}`;
   $('people').innerHTML = TEAM.length ? TEAM.map(memberHtml).join('') : '<p class="seats">Just you so far.</p>';
   const f = $('inviteForm'); f.hidden = !canManageTeam();
   $('roleHelp').innerHTML = whoSeesHtml();
@@ -1531,8 +1537,8 @@ $('setFind').addEventListener('keydown', (e) => {
 });
 
 // ── the plan, inline. /commerce/subscription is the caller's OWN account and refuses
-//    a client scope, so this only ever runs unscoped. Agencies also see their limits (/agency/usage:
-//    seats + clients, used and limit). ONE action: Stripe's portal when the plan is
+//    a client scope, so this only ever runs unscoped. Agencies also see their limits (/agency/limits:
+//    seats + sites, used and limit; the limits only for the studio's owner). ONE action: Stripe's portal when the plan is
 //    self-serve, else the honest sentence — Agency/Enterprise changes go through us. ──
 const STATUS_WORD = { active: 'Active', paused: 'Paused — payment needs attention', lapsed: 'Ended — update payment to reactivate', deleted: 'Closed' };
 const SUPPORT = 'mailto:support@davisdigitalstudio.com';
@@ -1676,11 +1682,11 @@ async function loadPlan() {
   if (s.in_grace) line += ' · a payment didn’t go through — your site stays up while you fix it';
   let html = `<p class="line${bad ? ' warn' : ''}" id="planLine">${line}</p>`;
   const usage = u && u.ok && u.body && u.body.data;
-  if (usage && (usage.clients || usage.seats)) {
-    const part = (o, noun) => { if (!o || typeof o.used !== 'number' && typeof o.active !== 'number') return ''; const used = typeof o.active === 'number' ? o.active : o.used; return (o.limit ? `${used} of ${o.limit} ${noun}` : `${used} ${noun}`); };
-    const bits = [part(usage.clients, 'clients'), part(usage.seats, 'seats')].filter(Boolean);
-    if (bits.length) html += `<p class="limits" id="planLimits">${esc(bits.join(' · '))}</p>`;
-  }
+  if (usage) {
+    const part = (o, noun) => (!o || typeof o.used !== 'number' ? '' : o.limit ? `${o.used} of ${o.limit} ${noun}` : `${o.used} ${noun}`);
+    const sites = part(usage.sites, 'sites'), seats = TEAM ? seatWords() : part(usage.seats, 'seats');
+    if (sites) html += `<p class="limits" id="planLimits" data-sites="${esc(sites)}">${esc([sites, seats].filter(Boolean).join(' · '))}</p>`;
+  } else if (CTX && CTX.is_agency) html += '<p class="limits" id="planLimits">We couldn’t count your sites and seats just now.</p>';
   if (s.can_manage_billing) {
     html += `<button class="btn primary" type="button" id="manageBilling">${(s.status === 'paused' || s.status === 'lapsed') ? 'Update payment' : 'Manage billing'}</button>`;
   } else {
@@ -2838,17 +2844,19 @@ async function saveLook(change) {
   if (!r.ok || !r.body || !r.body.data) { toast(nice(r.body, 'That didn’t save. It’s as it was.'), true); paintLook(); return; }
   PORTALSET.look = r.body.data.look || cur; LOOK_BRAND = null; paintLook();
   $('portalLookSaved').innerHTML = '<span class="nsaved" role="status">Saved</span>';
+  return true;   // builder item 677 (F250): it saved, for a caller that says so
 }
 async function openCoverPicker() {
   const dlg = $('portalCoverDlg'), grid = $('portalCoverGrid');
   grid.innerHTML = '<p class="how">Looking in your Files…</p>';
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
   const r = await api('/media', 'GET').catch(() => null);
-  const list = (r && r.ok && r.body && (r.body.data && r.body.data.media || r.body.data)) || [];
+  if (!r || !r.ok) { grid.innerHTML = '<p class="how">Your Files wouldn’t load just now. Close this and try again.</p>'; return; }
+  const list = (r.body && (r.body.data && r.body.data.media || r.body.data)) || [];
   const pics = (Array.isArray(list) ? list : []).filter((m) => m && m.id && m.thumb);
   if (!pics.length) { grid.innerHTML = '<p class="how">No photos in your Files yet. Upload one in <a href="/files.html">Files</a>, then come back.</p>'; return; }
   grid.innerHTML = pics.map((m) => `<button type="button" class="cover-opt" data-cover="${esc(m.id)}" aria-label="Use ${esc(m.alt_text || 'this picture')}" style="padding:0;border:2px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px;overflow:hidden;cursor:pointer"><img src="${esc(m.thumb)}" alt="" style="width:100%;height:90px;object-fit:cover;display:block"></button>`).join('');
-  grid.querySelectorAll('[data-cover]').forEach((b) => b.addEventListener('click', async () => { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); await saveLook({ cover_media_id: b.getAttribute('data-cover') }); toast('Your sign-in page has its picture.'); }));
+  grid.querySelectorAll('[data-cover]').forEach((b) => b.addEventListener('click', async () => { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); if (await saveLook({ cover_media_id: b.getAttribute('data-cover') })) toast('Your sign-in page has its picture.'); }));
 }
 function paintReply() {   // item 353
   const r = (PORTALSET && PORTALSET.reply) || { within: '', hours: '' }, locked = portalLocked();

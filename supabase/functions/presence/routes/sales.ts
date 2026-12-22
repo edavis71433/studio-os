@@ -36,6 +36,7 @@ import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts'
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
 import { revenueByMonth, moneyInMonths, dealsByStage, wonAndLost, enquiriesBySource, overdueInvoices, OPEN_STAGES as REPORT_OPEN_STAGES } from '../lib/sales_reports.ts';
 import { RETURNED_SELECT, returnedPayments } from '../lib/money_returns.ts';   // sales items 126, 127
+import { isDay } from '../lib/special_dates.ts';   // builder item 954: the date asked for at Start building
 import { normalizeViews, normalizeViewList, isViewList } from '../lib/saved_views.ts';
 import { readReservedJsonOrThrow, readReservedJson, writeReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { normalizeGoalAi, goalProgress } from '../lib/sales_ai.ts';
@@ -380,6 +381,7 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
   const deletedCustomersP = import('./customers.ts').then((m) => m.deletedCustomers(site.id)).catch(() => null);
   // builder item 546: the enquiries deleted in the last 30 days, which can come back too
   const deletedEnquiriesP = import('../lib/deleted_rows.ts').then((m) => m.deletedEnquiries(site.id, decodeURIComponent(since))).catch(() => null);
+  const deletedProjectsP = import('./project_delete.ts').then((m) => m.deletedProjects(site.id, decodeURIComponent(since))).catch(() => ({ projects: [], partial: ['projects'] }));   // builder item 954
   const [deals, contacts, todos, mergedAway] = await Promise.all([
     read('deals', `presence_deals?site_id=eq.${site.id}&deleted_at=gte.${since}&select=id,title,stage,expected_value_cents,contact_id,deleted_at&order=deleted_at.desc&limit=200`),
     // merged_into lands with APPLY-0168; before it, every removed contact is a plain delete
@@ -409,6 +411,8 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
   if (goneLogs === null) failed.push('logs');
   const goneEnquiries = await deletedEnquiriesP;
   if (goneEnquiries === null) failed.push('enquiries');
+  const goneProjects = await deletedProjectsP;
+  failed.push(...goneProjects.partial);
   const logDeals = new Map<string, string>();
   {
     const dids = [...new Set((goneLogs || []).map((l: any) => String(l.deal_id || '')).filter((x) => UUID_RE.test(x)))].slice(0, 200);
@@ -431,6 +435,7 @@ export async function handleSalesDeleted(site: SiteRow, cors: Record<string, str
     days: DELETED_DAYS,
     customers: (goneCustomers || []).map((k: any) => ({ ...k, people: Array.isArray(k.person_ids) ? k.person_ids.length : 0 })),
     enquiries: goneEnquiries || [],   // builder item 546: Restore is POST /sales/enquiries/:id/restore
+    projects: goneProjects.projects,   // builder item 954: Restore is POST /projects/:id/restore
     deals: deals.map((d: any) => ({ id: d.id, title: String(d.title || 'Untitled deal'), stage: d.stage, stage_label: (labels && labels[d.stage]) || DEFAULT_STAGE_LABEL[d.stage as Stage] || d.stage, value_cents: Number(d.expected_value_cents) || 0, person: who.get(String(d.contact_id || '')) || '', deleted_at: d.deleted_at })),
     contacts: keptContacts.map((c: any) => ({ id: c.id, name: String(c.name || c.email || 'Contact'), email: String(c.email || ''), company: String(c.company || ''), deleted_at: c.deleted_at })),
     // sales item 271: set aside by a merge; Restore is POST /sales/contacts/:id/unmerge
@@ -4321,12 +4326,15 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
   let cb: any = {}; try { cb = await req.json(); } catch { /* body optional */ }
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return json({ error: 'not_found' }, 404, cors);
+  // builder item 954: when they hope to launch, asked for and never required; a day that doesn't exist stops it here
+  const targetDate = cb?.target_date ? String(cb.target_date) : null;
+  if (targetDate && !isDay(targetDate)) return json({ error: 'validation', message: 'That date isn’t on the calendar. Pick another.' }, 422, cors);
   const outcome = convertOutcome({ stage: deal.stage, converted_client_id: deal.converted_client_id });
   if (outcome === 'already_converted') { // idempotent: return the existing customer/workspace (+ ensure the project handoff)
     const { actor, actor_kind } = actorOf(principal);
-    const ph = await ensureProjectForDeal({ agencySiteId: site.id, deal, clientId: deal.converted_client_id, customerSiteId: deal.converted_site_id, actor, actorKind: actor_kind });
+    const ph = await ensureProjectForDeal({ agencySiteId: site.id, deal, clientId: deal.converted_client_id, customerSiteId: deal.converted_site_id, actor, actorKind: actor_kind, targetDate });
     if (site.client_id) { await clearNotice(site.client_id, 'deal_signed', `signed:${dealId}`); await clearNotice(site.client_id, 'deal_signed', `accepted:${dealId}`); await clearNoticePrefix(site.client_id, 'deal_followup', dealFollowupPeriodPrefix(dealId)); await clearNotice(site.client_id, 'deal_followup', dealFollowupLegacyPeriod(dealId)); } // already a customer → drop any lingering "ready to convert" + "follow up on this deal" notice (the stall nudge is weekly-bucketed now → prefix clear + legacy key)
-    return json({ data: { converted: true, client_id: deal.converted_client_id, site_id: deal.converted_site_id, project_id: ph.project?.id || deal.created_project_id || null, onboarding: '/get-started.html', idempotent: true } }, 200, cors);
+    return json({ data: { converted: true, client_id: deal.converted_client_id, site_id: deal.converted_site_id, project_id: ph.project?.id || deal.created_project_id || null, target_date: ph.project?.target_date || null, onboarding: '/get-started.html', idempotent: true } }, 200, cors);
   }
   if (outcome === 'blocked_lost') return json({ error: 'lost', message: 'A lost deal can’t be converted.' }, 409, cors);
   if (outcome === 'blocked_stage') return json({ error: 'not_ready', message: 'Sign the agreement before converting this deal to a customer.' }, 409, cors);
@@ -4416,7 +4424,7 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
   const selfConvert = clientId === site.client_id;
   const handoff = selfConvert
     ? { project: null }
-    : await ensureProjectForDeal({ agencySiteId: site.id, deal, clientId, customerSiteId, actor: actorOf(principal).actor, actorKind: actorOf(principal).actor_kind });
+    : await ensureProjectForDeal({ agencySiteId: site.id, deal, clientId, customerSiteId, actor: actorOf(principal).actor, actorKind: actorOf(principal).actor_kind, targetDate });
 
   // 3b) BILLING BACKFILL: deposits/invoices sent BEFORE convert were written with
   //     customer_client_id NULL (the customer didn't exist yet). Stamp them now so the
@@ -4426,7 +4434,7 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
       method: 'PATCH', body: JSON.stringify({ customer_client_id: clientId, customer_site_id: customerSiteId }),
     });
   } catch { /* best-effort — the studio-side record is already correct */ }
-  return json({ data: { converted: true, client_id: clientId, site_id: customerSiteId, project_id: handoff.project?.id || null, invited: false, managed, profile_url: `/crm.html?client_id=${clientId}`, portal_url: `${siteUrl()}/portal.html?studio=${site.id}` } }, 200, cors);
+  return json({ data: { converted: true, client_id: clientId, site_id: customerSiteId, project_id: handoff.project?.id || null, target_date: handoff.project?.target_date || null, invited: false, managed, profile_url: `/crm.html?client_id=${clientId}`, portal_url: `${siteUrl()}/portal.html?studio=${site.id}` } }, 200, cors);
 }
 
 /** Builder item 615: the customer a won deal becomes, found or saved the way Add a customer saves
@@ -4772,7 +4780,7 @@ export async function bridgeCustomerToStudio(opts: {
   const project = rows(ins)[0];
   if (!project) return { bridged: false, projectId: null, ownedElsewhere: false };
   const bridged = await ensureBridge(agencySiteId, project.id, clientId, customerSiteId, null);
-  if (!bridged) { await svc(`presence_projects?id=eq.${project.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: nowIso() }) }).catch(() => {}); return { bridged: false, projectId: null, ownedElsewhere: true }; } // customer belongs to another agency — drop our orphan
+  if (!bridged) { await svc(`presence_projects?id=eq.${project.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: nowIso(), name: '' }) }).catch(() => {}); return { bridged: false, projectId: null, ownedElsewhere: true }; } // customer belongs to another agency — drop our orphan
   return { bridged: true, projectId: project.id, ownedElsewhere: false };
 }
 

@@ -25,6 +25,7 @@ const settle = () => new Promise((r) => setTimeout(r, 60));
 const pushedTo = (site) => reads.some((u) => u.includes('presence_push_subscriptions') && u.includes(`site_id=eq.${site}`));
 
 db.tables.presence_service_links = [{ id: 'l1', agency_site_id: STUDIO, project_id: PROJECT, customer_client_id: CLIENT, customer_site_id: CLIENT_SITE, status: 'active', created_at: '2026-11-01T00:00:00Z' }];
+db.tables.presence_projects = [{ id: PROJECT, site_id: STUDIO, name: 'Bakery website', client_visible: true, deleted_at: null }];   // builder 954: a link is always to a real project, shown to its client
 db.tables.clients = [{ id: CLIENT, email: 'pat@bakery.example', name: 'Bakery' }];
 db.tables.presence_identity = [{ site_id: STUDIO, business_name: 'Marlow & Co' }];
 

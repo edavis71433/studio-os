@@ -151,6 +151,6 @@ export async function handleVisualDecide(req: Request, site: SiteRow, id: string
 
   // approved → promote the chosen variation into the library (atomic)
   const stored = await promoteToLibrary(site.id, id, principal);
-  if (!stored.ok) return json({ error: stored.error, message: 'We saved your choice but couldn’t add it to your library just now — please try again in a moment.' }, 502, cors);
-  return json({ data: { status: 'stored', media_id: stored.media_id, message: 'Saved to your library. It’s yours to use anywhere — nothing goes live until you publish.' } }, 200, cors);
+  if (!stored.ok) return json({ error: stored.error, message: 'We saved your choice, but it didn’t reach your Files just now. Please try again in a moment.' }, 502, cors);
+  return json({ data: { status: 'stored', media_id: stored.media_id, message: 'Saved to your Files. It’s yours to use anywhere, and nothing goes live until you publish.' } }, 200, cors);
 }

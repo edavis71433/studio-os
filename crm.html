@@ -600,8 +600,8 @@ const scopeParam=()=>QP().get('client')||'';
 // (shell.js HELD_KEY), else the address, as before.
 const studioScoped=()=>{const id=scopeParam();if(!id)return false;if(window.ddsScopeInfo&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return !!window.ddsScopeInfo();try{const held=JSON.parse(localStorage.getItem('dds-held-businesses')||'[]');if(Array.isArray(held)&&held.indexOf(id)>=0)return false;}catch(_){/* storage may be denied */}return true;};
 const ownBusiness=()=>studioScoped()?'':scopeParam();   // the business ?client= picked, when it is no client of a studio
-// api() = scoped to the record's customer site (/crm/*, the reply routes).
-// apiAg() = UNSCOPED on purpose: deal/contact/project rows live on the operator's
+// api() = scoped to the record's customer site (/crm/*).
+// apiAg() = UNSCOPED on purpose: deal/contact/project rows (and what is said on them, so a reply) live on the operator's
 // own agency site, so /sales/* + /projects/* must resolve against that site (the
 // same reason the old Deal/Delivery iframes ran unscoped — no ?client=, which
 // would mis-scope them to the customer's own site where the deal doesn't exist).
@@ -3294,7 +3294,7 @@ async function sendMessage(e){
   const replyPath=ACT.reply_to||ACT.reply_support_to;
   const btn=e.target.querySelector('button[type=submit]'); btn.disabled=true;
   try{
-    const rr=await api(replyPath,'POST',ACT.reply_to?{body,audience:'client'}:{body});
+    const rr=await apiAg(replyPath,'POST',ACT.reply_to?{body,audience:'client'}:{body});
     if(rr.ok){clearDraft('msgBody');toast('Sent.');await loadActivity();}
     else{toast((rr.body&&rr.body.message)||'Couldn’t send.','err');btn.disabled=false;}
   }catch(_){toast('Couldn’t send.','err');btn.disabled=false;}

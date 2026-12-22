@@ -168,7 +168,7 @@ function installFake(rows) {
       return jr([{ id }], 200);
     }
     if (url.includes('presence_service_links')) return jr([{ customer_client_id: CUST }]);
-    if (url.includes('presence_projects')) return jr([{ id: PROJ }]);   // active and shown to them (builder item 1003; dated_approval_1003_test.mjs drives the others)
+    if (url.includes('presence_projects?')) return jr([{ id: PROJ }]);   // active and shown to them (builder items 954 and 1003; dated_approval_1003_test.mjs drives the others)
     if (url.includes('clients?id=eq.')) return jr([{ email: 'client@biz.test', name: 'Biz' }]);
     if (url.includes('presence_plan_notices') && method === 'POST') {
       const key = `${body?.kind}|${body?.period}`;

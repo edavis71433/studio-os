@@ -38,6 +38,7 @@ function installFetch(db = {}) {
     if (url.includes('/storage/v1/object/upload/sign/')) return jr({ url: '/object/upload/sign/presence-media/x?token=t' });
     if (url.includes('/storage/v1/')) return new Response(null, { status: 200, headers: { 'content-type': 'image/png', 'content-length': '10' } });
     if (url.includes('presence_service_links')) return jr([{ project_id: PROJECT, agency_site_id: AGENCY, customer_client_id: CUSTOMER, status: 'active' }]);
+    if (url.includes('presence_projects?')) return jr([{ id: PROJECT }]);   // builder 954: a link is always to a real project, shown to its client
     if (url.includes('presence_media') && method === 'GET') return jr(url.includes('select=bytes') ? [] : (db.media ? [db.media] : []));
     if (url.includes('presence_media') && method === 'POST') return jr([{ id: MEDIA }], 201);
     if (url.includes('presence_media') && method === 'PATCH') {

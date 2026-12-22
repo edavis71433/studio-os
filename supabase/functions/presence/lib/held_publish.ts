@@ -8,8 +8,17 @@
 // (ops/scheduler.ts), the picture (routes/preview.ts) and Compare (routes/publish.ts) now all read
 // the held copy through here, so the three can't disagree.
 import { svc } from './db.ts';
+import { forwardsInForce } from './forwards.ts';
 
 type Manifest = Array<{ media_id?: string }>;
+
+/** Builder item 963: a version with these updates in place of its own. One that wasn't at its address there takes it, so a
+ *  forward left there gives way, as it does when an update goes out by itself (lib/post_publish.ts). Pure. */
+export function withPosts(content: any, posts: any[]): any {
+  const had = new Set((content?.posts || []).map((p: any) => `${p.id} ${p.slug}`));
+  const came = posts.filter((p) => !had.has(`${p.id} ${p.slug}`)).map((p) => `/updates/${p.slug}/`);
+  return { ...content, posts, ...(content?.redirects?.length ? { redirects: forwardsInForce(content.redirects, came) } : {}) };
+}
 
 /** The blog posts live now, and the photos they show, for a held publish to go out with. Null when
  *  nothing is live (the held copy's own posts go). */
@@ -30,7 +39,7 @@ export async function asItGoesOut(siteId: string, content: any, manifest: Manife
   if (!today || JSON.stringify(today.posts) === JSON.stringify(content?.posts || [])) return { content, manifest, changed: false };
   const ids = new Set(manifest.map((m) => String(m?.media_id || '').toLowerCase()));
   return {
-    content: { ...content, posts: today.posts },
+    content: withPosts(content, today.posts),
     manifest: [...manifest, ...today.manifest.filter((m) => m && m.media_id && !ids.has(String(m.media_id).toLowerCase()))],
     changed: true,
   };
@@ -64,7 +73,8 @@ async function onlyPostsOrClock(siteId: string, p: { snapshot_id: string | null;
   if (strict && (!q.ok || !Array.isArray(q.json))) throw new Error('onlyPostsOrClock: the two versions could not be read');
   const by = new Map((q.ok && Array.isArray(q.json) ? q.json : []).map((x: { id: string; content: unknown }) => [x.id, x.content]));
   if (!by.has(p.snapshot_id) || !by.has(before)) return false;   // can't tell: it counts, as before
-  return sameSiteBesidesPosts(by.get(p.snapshot_id), by.get(before));
+  const now = by.get(p.snapshot_id) as any;
+  return sameSiteBesidesPosts(now, withPosts(by.get(before), now?.posts || []));
 }
 /** Two versions' content with the blog posts left out, compared key by key. Pure. */
 export function sameSiteBesidesPosts(a: unknown, b: unknown): boolean {

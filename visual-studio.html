@@ -352,7 +352,7 @@ async function use(varId){
   if(alt === null) return;
   if((alt||'').trim().length < 3){ toast('A few words, please — it makes the image accessible.','err'); return; }
   const r = await apiPost('/visual/plans/'+CURRENT.id+'/decide', { decision:'approve', variation_id:varId, alt_text:alt.trim() });
-  if(r.ok && r.body.data && r.body.data.status==='stored'){ toast('Saved to your library.'); showPlan({ ...CURRENT, status:'stored' }); loadHistory(); return; }
+  if(r.ok && r.body.data && r.body.data.status==='stored'){ toast('Saved to your Files.'); showPlan({ ...CURRENT, status:'stored' }); loadHistory(); return; }
   toast((r.body&&r.body.message) || 'That didn’t save — nothing changed. Try again.','err');
 }
 async function doVary(){
@@ -369,7 +369,8 @@ async function doEdit(){
 }
 async function discard(){
   if(!(await ddsConfirm('Discard these options?', 'Nothing was saved, so there’s nothing to lose.', 'Discard', { danger:true }))) return;
-  await apiPost('/visual/plans/'+CURRENT.id+'/decide', { decision:'abandon' });
+  const r = await apiPost('/visual/plans/'+CURRENT.id+'/decide', { decision:'abandon' });
+  if(!r.ok){ toast((r.body&&r.body.message) || 'That didn’t go through, so your options are still here. Try again.','err'); return; }   // builder item 677 (F221)
   $('planhost').innerHTML=''; CURRENT=null; toast('Discarded.'); loadHistory();
 }
 

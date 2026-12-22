@@ -111,7 +111,7 @@ async function lookupSeat(jwt: string, principal: Principal, scopeAsked: string 
     // (fail-closed). Only a client caller carries the seat onto the data path:
     // platform staff operate as the owner already.
     if (!site && (principal.userId || principal.email)) {
-      try { seated = await resolveMemberSite(principal); } catch { /* fail closed to no_site */ }
+      try { seated = await resolveMemberSite(principal); } catch (e) { if (e instanceof ReadFailed) throw e; /* anything else fails closed to no_site */ }
     }
   }
   // Review of PR 711 (S1): a site found as the caller's own (the row rules) that is a studio's home opens as its owner

@@ -45,7 +45,7 @@ const SITE = { id: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', status: 'ready', edit
   const src = editorSource();
   ok('the code is the same private link Share a draft link makes: read-only, 7 days', /async function mintDraftLink\(\)[\s\S]{0,200}api\("POST", "\/preview\/share-link", \{ capture: true, ttl_seconds: 7 \* 86400 \}\)/.test(src) && /const \{ url, until \} = await mintDraftLink\(\);/.test(src));
   ok('Preview’s bar has the button beside the device buttons', /<button data-dev="mobile">Phone<\/button>\s*<\/div>\s*<button type="button" class="stage-phone" id="btnOnPhone"><\/button>/.test(src));
-  ok('the Page menu has Open on my phone… right after Share a draft link…', /mi\("Share a draft link…"[^\n]*\n  mi\(onAPhone\(\) \? "Open in my browser…" : "Open on my phone…"/.test(src));
+  ok('the Page menu has Open on my phone… right after Share a draft link…', /mi\("Share a draft link…"[^\n]*\n +mi\(onAPhone\(\) \? "Open in my browser…" : "Open on my phone…"/.test(src));
   ok('qr.js loads only when a code is needed', /s\.src = "\/qr\.js\?v=1"/.test(src) && !/<script src="\/qr\.js/.test(src));
   ok('on a phone the link opens in a tab opened while the press still counts', /const tab = window\.open\("", "_blank"\);/.test(src) && /tab\.opener = null/.test(src));
   ok('the card never promises what the link can’t do: after more changes, press it again', src.includes('After more changes, press On my phone here again and reload the page there.'));

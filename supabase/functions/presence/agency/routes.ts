@@ -145,6 +145,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   for (const r of (runQ.json ?? []) as Array<{ id: string; site_id: string }>) {
     if (!latestRun[r.site_id]) latestRun[r.site_id] = r.id;
   }
+  if ((runQ.json ?? []).length >= 500) await (await import('./latest_checks.ts')).reachQuietSites(ids, latestRun);   // builder item 957: a quiet site's lies behind the busy ones'
   const runIds = Object.values(latestRun);
   const runToSite = Object.fromEntries(Object.entries(latestRun).map(([s, r]) => [r, s]));
   const sites = (sitesQ.json ?? []) as Array<PortfolioInput['sites'][0] & { client_id: string }>;
@@ -1199,25 +1200,18 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     return json({ data: w.json[0].branding }, 200, cors);
   }
 
-  // ── usage: seats, clients, activity — billing preparation ──
-  if (route === '/agency/usage' && method === 'GET') {
-    const [seats, sitesOnly] = await Promise.all([
-      svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`),
-      studioList(member.agency_id),   // builder item 615: the sites, never a workspace made only for a customer's portal
+  // ── builder item 764 (F507): the seats and sites in use, for Settings ("1 of 3 seats"), counted as the doors count them. What
+  //    the plan allows is its owner's to see, so everyone else gets the seats in use. A count that failed is never a number ──
+  if (route === '/agency/limits' && method === 'GET') {
+    if (!can(member.role, 'read')) return forbid(cors);
+    const owner = member.role === 'owner';
+    const [seats, list] = await Promise.all([
+      svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`).catch(() => null),
+      owner ? studioList(member.agency_id) : [],   // builder item 615: the sites, never a workspace made only for a customer's portal
     ]);
-    const links = sitesOnly ?? [];
-    const ids = links.filter((l) => l.status === 'active').map((l) => l.site_id);
-    const room = roomOf(links.map((l) => l.status), member.client_limit);   // item 198: the Trash doesn't count
-    const sites = await loadSites(ids);
-    const since = new Date(Date.now() - 30 * 86400000).toISOString();
-    const pubs = ids.length ? await svc(`presence_publishes?site_id=in.(${ids.join(',')})&status=eq.live&created_at=gt.${since}&select=id&limit=1000`) : { json: [] };
-    return json({ data: {
-      plan: member.plan,
-      seats: { used: (seats.json ?? []).length, limit: member.seat_limit },
-      clients: { used: room.used, active: ids.length, archived: links.filter((l) => l.status === 'archived').length, trashed: links.length - room.used, limit: member.client_limit },
-      editions: sites.reduce((acc: Record<string, number>, s) => { acc[s.edition] = (acc[s.edition] || 0) + 1; return acc; }, {}),
-      publishes_30d: (pubs.json ?? []).length,
-    } }, 200, cors);
+    if (!seats?.ok || !Array.isArray(seats.json) || !list) return json({ error: 'read_failed', message: 'We couldn’t count your seats and sites just now. Try again in a moment.' }, 502, cors);
+    const used = seats.json.length, room = roomOf(list.map((l) => l.status), member.client_limit);   // item 198: the Trash doesn't count
+    return json({ data: owner ? { seats: { used, limit: member.seat_limit }, sites: { used: room.used, limit: room.limit } } : { seats: { used } } }, 200, cors);
   }
 
   // ── bulk operations: dispatch the EXISTING engines, per site, explained ──

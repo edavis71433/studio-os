@@ -43,6 +43,7 @@ const ok = (n, p, note = '') => { results.push(p); console.log(`${p ? 'PASS' : '
   const qs = b.questions;
   const c = I.cleanTextAnswers(qs, { about: '  We fix roofs. \r\n Since 2001  ', area: 'x'.repeat(5000) });
   ok('words: trimmed, line ends kept as \\n, cut at the limit', c.ok && c.changes.about === 'We fix roofs. \n Since 2001' && c.changes.area.length === I.TEXT_MAX);
+  ok('words: an answer to a question taken off the form is told so, never to reload the page they typed it on (item 774, F402)', !/reload/i.test(I.cleanTextAnswers(qs, { hours: 'hi' }).message) && /isn’t on the form any more/.test(I.cleanTextAnswers(qs, { hours: 'hi' }).message));
   ok('words: a photo question, or one not on the form, is refused', !I.cleanTextAnswers(qs, { logo: 'hi' }).ok && !I.cleanTextAnswers(qs, { hours: 'hi' }).ok && !I.cleanTextAnswers(qs, { about: 4 }).ok);
   const ans = I.withText({ logo: { files: [{ id: SITE, name: 'a', mime: 'image/png', at: '' }], at: '' } }, { about: 'Roofs', area: '' }, '2026-11-11T10:00:00Z');
   const p = I.progressOf(qs, ans);

@@ -83,12 +83,18 @@ test.describe('Transfer ownership page', () => {
 
   test('signed out: a sign-in form that keeps the request in its link, and asks nothing of the server', async ({ page }) => {
     await installApp(page, { session: null });
+    // builder item 677: the sign-in library itself, and a service that takes the request. The stand-in had no way to
+    // send anything, and the page still said a link was on its way.
+    await page.route(/\/vendor\/supabase-js/, (r) => r.continue());
+    await page.route(/\/auth\/v1\/otp(\?|$)/, (r) => r.fulfill(json({})));
     let asked = 0;
     page.on('request', (r) => { if (r.url().includes('/presence/transfers')) asked++; });
     await page.goto('/transfer.html?id=' + ASKED_OWNER.id);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to answer');
     await page.getByLabel('Your email').fill('owner@example.com');
+    const link = page.waitForRequest(/\/auth\/v1\/otp/);
     await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+    expect(new URL((await link).url()).searchParams.get('redirect_to')).toMatch(new RegExp(`/transfer\\.html\\?id=${ASKED_OWNER.id}$`));
     await expect(page.locator('#sent')).toContainText('a sign-in link is on its way');
     expect(asked).toBe(0);
   });

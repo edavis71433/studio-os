@@ -4,14 +4,16 @@
 //   presence-edit.js: Edit mode, the canvas and its cards, the inspector, Blocks, the add-a-section
 //     tray. It loads the first time Edit mode is wanted, or once the page has settled, whichever
 //     comes first, so Edit site is ready when it's pressed.
-// The two share one global scope, as when they were one script. A function of Edit mode's that
+//   presence-pages.js: what the lower rows of the Pages card open (builder item 979), for presence-edit.js, which loads
+//     it as that card opens and reaches it only through window.ddsPageBoxes.
+// The first two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
 // in, since nothing of Edit mode's is on screen to bring up to date. Once the part is in, it
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=9"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";
@@ -314,7 +316,18 @@ function toast(msg, bad) {
   // P2-B: the ONE shared toast (success or failure) from the shell; since builder item 101 the
   // editor keeps no toast of its own (shell-kit.js ddsToast loads before this file).
   if (bad && STALE_TOAST && STALE_TOAST.isConnected && STALE_TOAST.textContent.includes(msg)) return;   // offered with its button already
-  window.ddsToast(msg, bad ? "err" : "ok");
+  const t = window.ddsToast(msg, bad ? "err" : "ok");
+  if (!bad && TO_PUBLISH.test(msg)) SAID_PUBLISH = { t, msg };
+}
+// Builder item 979: a setting put back as the live site has it leaves nothing to publish, and its message still said to.
+// The draft is compared a moment after every save: when it is the live version, a message still up is said again so.
+const TO_PUBLISH = /(?:\.| —) publish to [^.]+\.?$/i;
+let SAID_PUBLISH = null;
+function saidPublish() {
+  const { t, msg } = SAID_PUBLISH || {}, c = S.changes || {};
+  // only from an answer about the draft as this page last left it: one from before a newer save would speak for that one too
+  if (!t || !t.isConnected || !c.as_live || DRAFT_WRITES_OUT || !c.draft_hash || c.draft_hash !== S.draftHash) return;
+  t.remove(); SAID_PUBLISH = null; toast(msg.replace(TO_PUBLISH, ". Your live site already matches."));
 }
 // Wave-1 G7: a toast that carries ONE action (Undo a page delete, Load the latest
 // after an edit conflict): the shell's toast with its one button (builder item 101);
@@ -814,8 +827,7 @@ function go(view, early) {
   // builder item 220: a Designer never opens a business tab, even from its address or a link
   if (isBusinessTab(view) && window.ddsLacks && window.ddsLacks("business")) view = "today";
   const stays = $("view-" + view) && $("view-" + view).classList.contains("on");
-  // builder item 319: the publish card never stays over the next page opened from the sidebar
-  if (!stays && $("ritualWrap") && $("ritualWrap").classList.contains("on") && typeof closeRitual === "function") closeRitual();
+  ritualAway(!stays);   // builder item 319: the publish card never stays over the next page opened from the sidebar
   if (!stays && view !== "history") verCloseSheet(true);   // builder item 321: a phone's open moment goes with its page
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("on"));
   const target = $("view-" + view); if (!target) return;
@@ -1115,6 +1127,7 @@ function mountSiteNav() {
 /* ── sheets (focus returns to where you were — keyboard users never get lost) ── */
 let lastFocus = null;
 function openSheet(id) {
+  if (id === "deskScrim") ritualAway();   // it would open under the publish card, out of sight
   lastFocus = document.activeElement;
   const s = $(id); s.classList.add("on");
   const first = s.querySelector("button, input, textarea, [href]");
@@ -2215,15 +2228,17 @@ const svcHidden = (o) => !!o && o.is_visible === false;
 const bkAsListed = (t, o) => (svcHidden(o) ? t : { ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
 // One service's change, as a card would say it: every way the card could have been filled in, and what it says now.
 // `t` and `o`: the booking service and its line on the services list, as they were (either can be missing); `nt`, `no`: as they are.
-// `all`: every booking service, as one with the same name has a card of its own, known by its words.
+// `all`: every booking service, as one with the same name has a card of its own, known by its words. Of several that say the
+// very same, each has one in their order there: `nth` is this one's (builder item 979: renaming one renamed them all).
 function bkCardMove(t, o, nt, no, all) {
   const on = (x) => !!(x && x.id && x.active !== false), line = (x, l) => bkCardText(l ? bkAsListed(x, l) : x), price = (l) => String((l && l.price_text) || "").trim();
   const its = (x, l) => bkCardName(on(x) && svcHidden(l) ? x : l) || bkCardName(x);
   const texts = on(t) ? [line(t), line(t, o)] : on(nt) ? [""] : [];   // by its name alone, before it could be booked
   if (price(o)) texts.push(price(o));
   const names = [bkCardName(t), its(t, o)].filter(Boolean), listed = (x) => (S.offerings || []).find((l) => l.id === x.offering_id);
-  const theirs = (all || []).filter((x) => on(x) && x.id !== (t || nt || {}).id && [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n))).flatMap((x) => [line(x), line(x, listed(x))]);
-  return { names, texts, theirs: theirs.filter((w) => !texts.includes(w)), heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
+  const own = (x) => x.id === (t || nt || {}).id, says = (x) => [line(x), line(x, listed(x))];
+  const same = (all || []).filter((x) => on(x) && (own(x) || [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n)))), alike = same.filter((x) => own(x) || says(x).some((w) => texts.includes(w)));
+  return { names, texts, theirs: same.filter((x) => !own(x)).flatMap(says).filter((w) => !texts.includes(w)), nth: alike.length > 1 ? alike.findIndex(own) : -1, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
 }
 const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
 // On their way: a page change and the publish review wait for them (dcSavePendingEdits)
@@ -2240,9 +2255,10 @@ function bkCardsFollow(moves, many) {
   const move = (cards, m, slug) => {
     const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
     if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
+    const says = mine.filter((c) => m.texts.includes(text(c))), own = m.nth >= 0 && says[Math.min(m.nth, says.length - 1)];
     return cards.map((c) => {
       const filled = !!c && m.texts.includes(text(c));
-      if (!mine.includes(c) || (!filled && mine.length > 1)) return c;   // two services of one name: the one its words say
+      if (!mine.includes(c) || (filled ? own && c !== own : mine.length > 1)) return c;   // two services of one name: the one its words say
       if (c.heading === m.heading && (!filled || text(c) === m.text)) return c;
       const { text: old, ...rest } = c, now = filled ? m.text : old;
       return { ...rest, heading: m.heading, ...(now ? { text: now } : {}) };
@@ -2914,7 +2930,7 @@ function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=4";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -3519,8 +3535,8 @@ async function recordsScreen(card) {
   async function send(body, btn) {
     btn.disabled = true; ask.hidden = true;
     try {
-      await api("POST", "/foundations/records", body);
-      toast(body.action === "remove" ? "Removed." : body.action === "change" ? "Changed." : "Added.");
+      const did = (await api("POST", "/foundations/records", body)).data || {};   // builder item 677: noted false is live, but not saved to our own list
+      toast(did.message || (body.action === "remove" ? "Removed." : body.action === "change" ? "Changed." : "Added."), did.noted === false);
       openFoundationsDesk();
     } catch (err) {
       btn.disabled = false;
@@ -3945,7 +3961,7 @@ function renderFoundations(f, plans, dom) {
         const dn = el("button", "textact", "Mark as done"); dn.dataset.plan = "done";
         dn.addEventListener("click", async () => {
           dn.disabled = true;
-          try { await api("POST", `/foundations/plans/${p.id}/done`); toast("Marked done."); openFoundationsDesk(); }
+          try { const did = (await api("POST", `/foundations/plans/${p.id}/done`)).data || {}; toast(did.message || "Marked done.", did.noted === false); openFoundationsDesk(); }
           catch (err) { toast(nice(err), true); dn.disabled = false; }
         });
         acts.appendChild(dn); card.appendChild(acts);
@@ -4159,11 +4175,27 @@ document.addEventListener("keydown", (e) => {
 
 /* ── photographs → the Files library (#180). GET /media still feeds S.media (block
  *    pickers + thumbnails, unchanged); the VIEW's grid renders via FL_load below. ── */
+// builder item 679: the list has pictures for the photos at work on the site and the newest sixty; later-photos.js
+// (loaded with the first older one) asks for the others as their tiles are seen.
+const PHOTO_LIST = "/media?thumbs=first";
+let LATER_PHOTOS = null;
+function laterPhotos(use) {
+  if (!LATER_PHOTOS) LATER_PHOTOS = new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = "/later-photos.js?v=1";
+    s.onload = () => res(window.DDSLaterPhotos); s.onerror = () => { LATER_PHOTOS = null; s.remove(); rej(new Error("load")); };
+    document.head.appendChild(s);
+  });
+  LATER_PHOTOS.then(use).catch(() => {});   // not here: the tiles keep their words
+}
+function takePhotos(list) {
+  S.media = Array.isArray(list) ? list : [];
+  if (S.media.some((m) => m.thumb_later)) laterPhotos((l) => l.list(S.media, [S.posts, S.settings, S.offerings], api));
+}
 async function loadMedia() {
   // FL_load is NOT awaited: callers like importStockToBlock await loadMedia only
   // for S.media (the block thumbnail); the library grid refresh rides behind it
   // and never rejects (FL_load handles its own failures).
-  try { const r = await api("GET", "/media"); S.media = r.data || []; PF_S.key = null; PF_S.allow = null; FL_load(); }   // PF cache invalidated — uploads/deletes repaint the panel Files tab
+  try { const r = await api("GET", PHOTO_LIST); takePhotos(r.data); PF_S.key = null; PF_S.allow = null; FL_load(); }   // PF cache invalidated — uploads/deletes repaint the panel Files tab
   catch (err) { toast(nice(err), true); }
 }
 
@@ -4342,7 +4374,7 @@ async function FL_addStock(im, cell) {
     await api("POST", "/stock/import", { stock_id: im.id, alt_text: im.alt, credit: im.credit || "" });
     cell.style.opacity = ""; badge.textContent = "Added ✓";
     toast("Added to your Files");
-    api("GET", "/media").then((r) => { S.media = r.data || []; }).catch(() => {});   // keep the pickers fresh
+    api("GET", PHOTO_LIST).then((r) => takePhotos(r.data)).catch(() => {});   // keep the pickers fresh
   } catch (err) {
     cell.style.opacity = ""; badge.remove(); delete cell.dataset.busy;
     if (err && err.status === 503) { FL_S.stock.state = "off"; FL_render(); }
@@ -4941,6 +4973,7 @@ function mediaCell(grid, m, manage, onPick) {
   twoLines(alt, m.used_by && m.used_by.length ? el("i", "usedline", usedWords(m.used_by)) : null);
   cell.appendChild(alt);
   if (onPick) cell.addEventListener("click", () => onPick(m.id));
+  if (m.thumb_later) laterPhotos((l) => l.tile(cell, m, api));
   if (manage) {
     const open = el("button", "mopen"); open.type = "button"; open.setAttribute("aria-label", "Open photograph" + (m.alt_text ? ": " + m.alt_text : ""));
     open.title = (m.used_by || []).map(hbCap).join("\n");
@@ -4974,6 +5007,7 @@ function openPhoto(m) {
   const d = svDialog("This photo", m.alt_text || "No description yet."), cell = d.body, used = m.used_by || [];
   cell.className = "ph-open";
   if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = ""; cell.appendChild(img); }
+  else if (m.thumb_later) laterPhotos((l) => l.tile(cell, m, api));   // item 679: an older photo pressed before its picture came
   cell.appendChild(el("p", "hint", used.length ? "Where it’s used:" : m.used_by ? "Not used on your site yet." : "We couldn’t check where it’s used just now."));
   if (used.length) { const list = el("ul"); used.forEach((u) => list.appendChild(el("li", null, hbCap(u)))); cell.appendChild(list); }
   const done = () => { d.close(); loadMedia(); scheduleChangesRefresh(); };   // saved: back to the squares, read again, so each says where it is used now
@@ -6534,7 +6568,7 @@ function hbLoadBoardExtras(view) {
   }
   if (view === "history" && !HB_ASKED.timeline) {
     HB_ASKED.timeline = true;
-    api("GET", "/website-timeline").then((r) => { HB_TIMELINE = r.data || null; renderActivity(); }).catch(() => {});
+    api("GET", "/website-timeline").then((r) => { HB_TIMELINE = r.data || null; renderActivity(); }).catch(() => { HB_TIMELINE = false; renderActivity(); });
   }
 }
 // Item 84: the Files list's pasted menus and the Business tab's "already live elsewhere" card
@@ -6911,6 +6945,13 @@ function ueHealthBlock() {
 function renderActivity() {
   const sec = $("activitySec"), list = $("activityList"), more = $("activityMore"); if (!sec || !list) return;
   const t = HB_TIMELINE;
+  if (t === false) {   // builder item 677 (F487): its read failed. Hidden, the card read as "nothing happened"
+    const row = el("div", "hb-row act"), acts = el("div", "acts"), again = el("button", "pillbtn sm", "Try again"); again.type = "button";
+    again.onclick = () => { again.disabled = true; sec.focus({ preventScroll: true }); HB_ASKED.timeline = false; hbLoadBoardExtras("history"); };
+    acts.appendChild(again); row.append(el("div", "t", "This couldn’t load just now."), acts);
+    list.textContent = ""; list.appendChild(row); sec.hidden = false; if (more) more.hidden = true;
+    return;
+  }
   const evs = t && Array.isArray(t.groups) ? t.groups.filter((g) => g.key !== "upcoming").reduce((a, g) => a.concat(g.events || []), []) : [];
   if (!evs.length) { sec.hidden = true; return; }
   sec.hidden = false; list.innerHTML = "";
@@ -7217,7 +7258,7 @@ async function readChanges() {
 }
 function scheduleChangesRefresh() {
   debounce("changes", async () => {
-    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
+    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
   }, 1200);
@@ -7761,6 +7802,9 @@ function renderRitualLive() {
 }
 function closeRitual() { $("ritualWrap").classList.remove("on"); $("ritualWrap").classList.remove("as-card"); document.body.style.overflow = ""; if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; } loadToday(); if ($("view-reviews").classList.contains("on")) loadReviews(true); }
 $("btnRitualBack").addEventListener("click", closeRitual);
+// builder item 771 (F428): what's asked for is what shows. A link to the page already behind the publish card, or its name in
+// the sidebar, puts the card away too. Edit mode's card sits beside its page, and stays until another page opens.
+function ritualAway(another) { const r = $("ritualWrap"); if (r && r.classList.contains("on") && (another || !r.classList.contains("as-card"))) closeRitual(); }
 $("btnPublish").addEventListener("click", openRitual);
 async function loadRitual(toSchedule) {
   $("ritTitle").textContent = "One moment.";
@@ -9087,7 +9131,8 @@ $("btnGoToDate").addEventListener("click", () => {
   if (open) { const dt = $("verGotoDate"), t = new Date(), pad = (n) => String(n).padStart(2, "0"); dt.max = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; dt.focus(); }
 });
 $("btnGoToDateGo").addEventListener("click", () => verGoToDate($("verGotoDate").value));
-$("verGotoDate").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); verGoToDate($("verGotoDate").value); } if (e.key === "Escape") { $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false"); $("btnGoToDate").focus(); } });
+$("verGotoDate").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); e.target.focus(); verGoToDate(e.target.value); }   // leaving the box finishes a typed date (builder item 992)
+  if (e.key === "Escape") { $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false"); $("btnGoToDate").focus(); } });
 // A restore brings back the sections, pages and menu too (item 187), so the editor works from
 // what just loaded: the page it was on if that version has it, Home if not, and no Undo steps,
 // which were all of the draft the restore set aside. A save from the copy it held, or an Undo,
@@ -9348,7 +9393,7 @@ const OPEN_PARTS = ["offerings", "faqs", "testimonials", "posts", "media", "sett
 let OPENED_LOCK;
 async function openReads(soft, tagged) {
   OPENED_LOCK = undefined;
-  const one = await api("GET", "/site?with=" + OPEN_PARTS.join(",")).catch(() => null);
+  const one = await api("GET", "/site?with=" + OPEN_PARTS.join(",") + "&thumbs=first").catch(() => null);
   const parts = one && one.parts;
   const part = (name, path) => {
     const p = parts && parts[name];
@@ -9361,7 +9406,7 @@ async function openReads(soft, tagged) {
   return Promise.all([
     parts ? Promise.resolve(one) : tagged("site", api("GET", "/site")),
     part("offerings", "/offerings"), part("faqs", "/faqs"), part("testimonials", "/testimonials"), part("posts", "/posts"),
-    part("media", "/media"), part("settings", "/settings"),
+    part("media", PHOTO_LIST), part("settings", "/settings"),
   ]);
 }
 const SHELL_LOADED = document.readyState === "loading" ? new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
@@ -9391,7 +9436,7 @@ async function refreshAll() {
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
   S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
   S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
-  S.media = med.data || []; S.settings = set.data || {};
+  S.settings = set.data || {}; takePhotos(med.data);
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
   // null = no entitlement recorded → all features (studio_os default, unchanged).
@@ -9459,7 +9504,7 @@ function seoFieldsBox(key, label, showLabel) {
   const sim = el("select");
   sim.setAttribute("aria-label", "Share picture for " + label);
   const noneOpt = el("option", null, "Your site’s usual picture"); noneOpt.value = ""; sim.appendChild(noneOpt);
-  (S.media || []).filter((m) => m.thumb).forEach((m) => { const o = el("option", null, (m.alt_text || "photo").slice(0, 60)); o.value = m.id; sim.appendChild(o); });
+  (S.media || []).filter((m) => m.thumb || m.thumb_later).forEach((m) => { const o = el("option", null, (m.alt_text || "photo").slice(0, 60)); o.value = m.id; sim.appendChild(o); });
   sim.value = cur.share_image || "";
   if (sim.value !== (cur.share_image || "")) sim.value = "";   // the stored photo is gone → fall back
   ti.setAttribute("aria-label", "Search headline for " + label); di.setAttribute("aria-label", "Search description for " + label);
@@ -12782,10 +12827,7 @@ function renderLeft(wrap, rows, scoped) {
   wrap.appendChild(tasks);
   if (!scoped && full) {
     const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
-    hide.addEventListener("click", async () => {
-      SETUP_DISMISSED = true; renderTodoLine();
-      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
-    });
+    hide.addEventListener("click", hideSetup);
     wrap.appendChild(hide);
   }
 }
@@ -12834,12 +12876,15 @@ function renderSetup() {
   wrap.appendChild(tasks);
   if (!scoped) {
     const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
-    hide.addEventListener("click", async () => {
-      SETUP_DISMISSED = true; renderTodoLine();
-      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
-    });
+    hide.addEventListener("click", hideSetup);
     wrap.appendChild(hide);
   }
+}
+// Builder item 677 (F388): hidden at once, and back with a word when it couldn't be saved
+async function hideSetup() {
+  SETUP_DISMISSED = true; renderTodoLine();
+  try { await api("POST", "/commerce/first-run/dismiss"); }
+  catch (err) { SETUP_DISMISSED = false; renderTodoLine(); toast(nice(err), true); }
 }
 // The owner's own list: read whether they hid it. A client view never asks (the
 // server refuses the route under a scope) and shows the client's list as it stands.

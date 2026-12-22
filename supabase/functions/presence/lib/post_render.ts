@@ -98,6 +98,8 @@ export function postLd(site: SiteConfig, businessName: string, p: Post, shareIma
   return {
     '@context': 'https://schema.org', '@type': 'BlogPosting', headline: String(p.title || '').slice(0, 110), url, mainEntityOfPage: url,
     datePublished: p.published_at,
+    // builder item 773: and when it was last changed, only once it was, and never a day before the one above
+    ...(p.changed_at && Date.parse(p.changed_at) > Date.parse(p.published_at) ? { dateModified: p.changed_at } : {}),
     author: p.author?.name ? { '@type': 'Person', name: p.author.name } : { '@type': 'Organization', name: businessName },
     publisher: { '@type': 'Organization', name: businessName },
     ...(image ? { image: site.baseUrl + image } : {}),

@@ -6,7 +6,7 @@
 // membership narrows the view. Never touches tenant isolation (still site-scoped).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: every call out has a time limit
-import { svc } from './db.ts';
+import { svc, mustRows } from './db.ts';
 import { authUser, orValue, provenEmail } from '../../_shared/auth.ts';
 import type { SiteRole } from './site_roles.ts';
 import { isSiteRole, seesSite, SEAT_WORDS, publishWords, websiteOnly } from './site_roles.ts';
@@ -44,15 +44,16 @@ export async function resolveSiteRole(jwt: string, siteId: string, principalKind
 
 /** The site an invited member reaches: their oldest active seat. They own no site,
  *  so RLS can't find it. `member` is that seat as the row states it, and is null for
- *  a role this code doesn't know, which leaves the caller under RLS. */
+ *  a role this code doesn't know, which leaves the caller under RLS. Null is "no seat": a read that
+ *  failed stops here (ReadFailed), or they were told no site is set up for them (builder item 677, F301). */
 export async function resolveMemberSite(principal: { userId: string | null; email: string | null }): Promise<{ site: SiteRow; member: { site_id: string; role: SiteRole; can_publish: boolean } | null } | null> {
   const or = seatFilter(principal);
   if (!or) return null;
   const m = await svc(`presence_site_members?status=eq.active&${or}&select=site_id,role,can_publish&order=created_at.asc&limit=1`);
-  const seat = Array.isArray(m.json) ? (m.json as any[])[0] : null;
+  const seat = mustRows<any>(m, 'your place on this site')[0] ?? null;
   if (!seat?.site_id) return null;
   const s = await svc(`presence_sites?id=eq.${seat.site_id}&select=${SITE_COLS}&limit=1`);
-  const site = Array.isArray(s.json) ? (s.json as any[])[0] : null;
+  const site = mustRows<any>(s, 'your site')[0] ?? null;
   if (!site) return null;
   return { site: site as SiteRow, member: isSiteRole(seat.role) ? { site_id: site.id, role: seat.role, can_publish: seat.can_publish === true } : null };
 }
@@ -399,17 +400,20 @@ export async function revokeSiteMember(siteId: string, memberId: string): Promis
 
 /** All share overrides for a site, indexed by `${surface}:${item_id|'*'}`. Builder 691: oldest first, so
  *  the newest row of a switch is the one kept (before migration 0580 a whole-surface switch could hold
- *  several rows, item_id null and '*'). */
-export async function loadShares(siteId: string, surface?: string): Promise<Map<string, boolean>> {
+ *  several rows, item_id null and '*'). Builder 677: null when they couldn't be read, which isn't "none saved". */
+export async function loadShares(siteId: string, surface?: string): Promise<Map<string, boolean> | null> {
   const filter = surface ? `&surface=eq.${encodeURIComponent(surface)}` : '';
   const r = await svc(`presence_item_shares?site_id=eq.${siteId}${filter}&select=surface,item_id,shared,updated_at&order=updated_at.asc,created_at.asc`);
+  if (!r.ok || !Array.isArray(r.json)) return null;
   const m = new Map<string, boolean>();
-  if (r.ok && Array.isArray(r.json)) for (const s of r.json) m.set(`${s.surface}:${s.item_id ?? '*'}`, !!s.shared);
+  for (const s of r.json) m.set(`${s.surface}:${s.item_id ?? '*'}`, !!s.shared);
   return m;
 }
 
-/** Look up the effective override for one item (item-level wins over surface-level). */
-export function overrideFor(shares: Map<string, boolean>, surface: Surface, itemId?: string | null): ShareOverride {
+/** Look up the effective override for one item (item-level wins over surface-level). When the switches
+ *  couldn't be read, it isn't shared: the owner may have switched it off. */
+export function overrideFor(shares: Map<string, boolean> | null, surface: Surface, itemId?: string | null): ShareOverride {
+  if (!shares) return { shared: false };
   if (itemId != null && shares.has(`${surface}:${itemId}`)) return { shared: shares.get(`${surface}:${itemId}`) };
   if (shares.has(`${surface}:*`)) return { shared: shares.get(`${surface}:*`) };
   return {};

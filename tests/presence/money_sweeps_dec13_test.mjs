@@ -56,6 +56,7 @@ function seed(o = {}) {
     presence_locations: [{ site_id: STUDIO.id, timezone: 'America/Los_Angeles' }],
     presence_contracts: o.contracts || [], presence_deals: o.deals || [], presence_form_submissions: o.enquiries || [], presence_settings: o.settings || [],
     presence_plan_notices: o.notices || [], presence_deal_events: [], presence_contacts: [], presence_approvals: o.approvals || [],
+    presence_projects: [{ id: '77777777-7777-4777-8777-777777777777', site_id: STUDIO.id, name: 'Website', client_visible: true, deleted_at: null }],   // builder item 954: nobody is chased about a project that isn't theirs to see
     presence_service_links: [{ id: crypto.randomUUID(), agency_site_id: STUDIO.id, project_id: '77777777-7777-4777-8777-777777777777', customer_client_id: '88888888-2222-4222-8222-888888888888', status: 'active', created_at: '2026-06-01T00:00:00Z' }],
   });
   Object.assign(world, { mail: [], mailDelay: 0, sub: null, longestNoticeRead: 0 });
