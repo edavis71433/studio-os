@@ -79,6 +79,7 @@ ok('B: an empty box: none, unless the box needs one', M.read(box(''), { quiet: t
 { const rest = { none: 'to bill what’s left', least: 50, quiet: true };
   ok('B: where an empty box means something else ("leave blank to bill what’s left"), a 0 is not an empty box', M.read(box(''), rest) === null && M.read(box('0'), rest) === undefined && M.read(box('0.50'), rest) === 50); }
 { const b = box('1'); const seen = ['1', '1,', '1,2', '1,20', '1,200', '1,200 or', ''].map((v) => { b.value = v; return M.soFar(b); }); ok('B: a total that follows the typing keeps the last amount while "1,200" is half typed', same(seen, [100, 100, 100, 100, 120000, 120000, null]), JSON.stringify(seen)); }
+{ const b = box('60 to 80'); b.defaultValue = '1500.00'; const seen = [M.soFar(b), (b.value = '', M.soFar(b)), (b.value = 'free', M.soFar(b))]; ok('B: a first text that isn’t one amount leaves the one the box was drawn with in the total; an emptied box takes it out', same(seen, [150000, null, null]), JSON.stringify(seen)); }
 
 // ═══ C. the server ═══
 const uuid = (n) => `99600000-0000-4000-8000-${String(n).padStart(12, '0')}`;

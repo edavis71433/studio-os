@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp, animationsDone } from './helpers/app';
+import { installApp, animationsDone, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
 
@@ -33,10 +33,17 @@ const READS = (over: Body = {}) => ({
   '/identity': { data: { business_name: 'Example Studio' } }, '/crm/activity': { data: { items: [], upcoming: [], reply_to: null, reply_support_to: null } },
   '/crm/record': { data: { identity: { contact_id: CT, deal_id: DEAL, client_id: 'cl-1', customer_site_id: CLIENT, project_id: null }, header: { name: 'Corner Café', person: 'Sam Lee', company: 'Corner Café', email: 'sam@example.com', phone: '', status: 'customer' }, highlights: {}, sections: { overview: true, messages: true, deal: true, delivery: false, details: true }, default_tab: 'deal', canonical: { key: 'client', value: CLIENT } } },
 });
+/** + Create shows for a studio with Pipeline in its menu. */
+const STUDIO = {
+  '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null } },
+  '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: 'All quiet.', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+  '/agency/me': { data: { agency: 'Example Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
+  '/agency/portfolio': { data: [] }, '/agency/kits': { data: [] }, '/studio/customers': { data: [] }, '/sales/my-tasks': { data: { partial: false, total: 0, items: [] } },
+};
 /** A page of the studio's sales, with every save it sends under /sales kept in `sent` and answered as done. */
-async function sales(page: Page, where: string, over: Body = {}) {
+async function sales(page: Page, where: string, over: Body = {}, more: Body = {}) {
   const sent: Array<{ how: string; body: Body }> = [];
-  await installApp(page, { api: READS(over) as never });
+  await installApp(page, { api: { ...READS(over), ...more } as never });
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'crm-notes': 1 })); } catch { /* storage may be denied */ } });
   await page.route(/\/functions\/v1\/presence\/sales\//, (route) => {
     const r = route.request();
@@ -425,7 +432,7 @@ test.describe('the Invoices page', () => {
 test.describe('+ Create', () => {
   const dlg = (page: Page) => page.locator('dialog#dds-cr');
   async function open(page: Page, label: string) {
-    const sent = await sales(page, '/pipeline.html');
+    const sent = await sales(page, '/pipeline.html', {}, STUDIO);
     await page.locator((page.viewportSize()?.width || 0) < 761 ? '#dds-mbar-create' : '#dds-create').click();
     await dlg(page).locator('.cr-item', { hasText: label }).click();
     await expect(dlg(page).locator('#dds-cr-title')).toHaveText(label);
