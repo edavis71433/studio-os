@@ -152,10 +152,11 @@ async function pickRivals(site: SiteRow, p: any, town: string): Promise<Array<{ 
   return out;
 }
 
-/** What the PROSPECT may read about each piece: scores and names, never a reason. */
-function publicPieces(pieces: any) {
+/** What the PROSPECT may read about each piece: scores and names, never a reason. `website`: theirs as the list has it
+ *  now; one found since the pack was made is never told “No website found”. */
+function publicPieces(pieces: any, website: unknown) {
   const p = pieces && typeof pieces === 'object' ? pieces : {};
-  const you = p.you ? { name: clean(p.you.name, 200), domain: p.you.domain || null, summary: p.you.summary || null, no_site: p.you.why === 'no_site' && !ownAddress(p.you) } : null;
+  const you = p.you ? { name: clean(p.you.name, 200), domain: p.you.domain || null, summary: p.you.summary || null, no_site: p.you.why === 'no_site' && !ownAddress(p.you) && !(clean(website, 300) && !onSharedHost(website as string)) } : null;
   const rivals = (Array.isArray(p.rivals) ? p.rivals : []).map((r: any) => ({ name: clean(r?.name, 120), summary: r?.summary || null })).filter((r: any) => r.name);
   const ai = p.ai && p.ai.summary ? { summary: p.ai.summary } : null;
   return { you, rivals, ai };
@@ -287,10 +288,10 @@ export async function handlePackPublic(tokenRaw: string, cors: Record<string, st
   if (!r || !(r as any).ok) return json({ error: 'unavailable', message: 'The report couldn’t load just now. Try again in a moment.' }, 503, cors);
   const pack = rows(r)[0];
   if (!pack) return json({ error: 'not_found' }, 404, cors);
-  const p = rows(await svc(`presence_prospects?id=eq.${pack.prospect_id}&select=business_name,address,industry,site_health&limit=1`).catch(() => null) || { json: [] })[0];
+  const p = rows(await svc(`presence_prospects?id=eq.${pack.prospect_id}&select=business_name,address,industry,site_health,website&limit=1`).catch(() => null) || { json: [] })[0];
   const brand = await studioBrandOf(pack.site_id).catch(() => null);
   // item 119: only what the prospect should read — no reasons, no notes, no rivals' addresses
-  const pub = publicPieces(pack.pieces);
+  const pub = publicPieces(pack.pieces, p?.website);
   return json({ data: {
     business_name: clean(p?.business_name, 200) || String(pub.you?.name || ''),
     town: p ? townOf(p) : '',

@@ -27,8 +27,9 @@ revoke all on table public.presence_customer_time from public, anon, authenticat
 comment on table public.presence_customer_time is
   'Sales item 199: time logged on a customer (minutes, the business''s own day, a note, who logged it). site_id is the business that logged it. Server only: a customer never reads an entry.';
 
--- ROLLBACK (only if ever needed; it deletes the logged time). Put the old server back first: run deploy.yml
--- from the release before sales item 199, check it is live, and only then:
+-- ROLLBACK (only if ever needed; it deletes the logged time). Put the old server back first: run "Rollback
+-- Functions" (rollback.yml) with the commit of the release before sales item 199, typing rollback-production; check it is
+-- live, and only then:
 --   drop table if exists public.presence_customer_time;
 -- Take its number out of the ledger too, or a later release goes out thinking it is there:
 --   delete from public.presence_change_ledger where number = 675;

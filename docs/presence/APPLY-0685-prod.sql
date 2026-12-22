@@ -9,8 +9,10 @@
 --  Why: builder item 883. "Ask for a review" sends its email and then writes down
 --  when it asked and whom. The database refused that line, so it was never kept.
 --
---  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run deploy.yml from
---  the release before builder item 883, check it is live, and only then run this. The
+--  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run "Rollback Functions"
+--  (.github/workflows/rollback.yml) with the commit of the release before builder item 883,
+--  and type rollback-production (docs/RUN-SHEET.md, "Undo a release"; deploy.yml ships main only).
+--  Check the old server is live, and only then run this. The
 --  new server would send the email and then say it couldn't save that it asked.
 --  This deletes the notes of who was asked and when:
 --    delete from public.presence_project_events where kind = 'review_asked';

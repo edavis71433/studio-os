@@ -1,8 +1,9 @@
 // ── Builder item 871: the Prospects list, for "Erase this person" and "Download what we keep" ──
 // A business owner the studio wrote to first is on that list and maybe nowhere else, so an address or a phone
 // number couldn't find them there. A prospect is a business, not a person, and holds no email of its own, so:
-//   sure    its deal is with them, or it carries the person's own name ("Pat Lee Plumbing" for Pat Lee);
-//   maybe   anything else that points to them: its phone number, its name (their company's), its website (the address
+//   sure    its deal is with them, or it carries the person's own name ("Pat Lee's Plumbing" for Pat Lee) AND one more
+//           sign: their phone, email, website or address. Names are shared: Kim Lee of Burbank isn't Kim Lee Nails of Oakland;
+//   maybe   anything else that points to them: their name in its name, its phone number, its name (their company's), its website (the address
 //           they write from), or their address or surname in its notes. Offered as a tick, never taken: a note may say
 //           who sent them, and a waiter writes from the restaurant's address (review 2 of Prospects, Dec 21: 2).
 // A prospect taken off the list is still kept, so those are read too. Null when a read failed: nothing is guessed.
@@ -19,9 +20,9 @@ const norm = (v: unknown) => String(v ?? '').toLowerCase().normalize('NFKD').rep
 export interface NamedPack { id: string; prospect_id: string; for: string; names: string }
 export interface ProspectsOf { sure: any[]; maybe: Array<{ row: any; why: string }>; packs: any[]; todos: any[]; namedIn: NamedPack[] }
 /** `names`: what their records are called; `own`: the ones that are a person's name (ownNames); `companies`: who they work for. */
-export interface ProspectWho { names: string[]; own: string[]; companies: string[]; phones: string[]; emails: string[]; dealIds: string[]; prospectId?: string }
+export interface ProspectWho { names: string[]; own: string[]; companies: string[]; phones: string[]; emails: string[]; addresses?: any[]; dealIds: string[]; prospectId?: string }
 
-const words = (v: unknown) => ` ${String(v ?? '').normalize('NFKD').replace(/\p{M}|['\u2018\u2019]/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const words = (v: unknown) => ` ${String(v ?? '').normalize('NFKD').replace(/['\u2018\u2019]s(?![\p{L}\p{N}])/giu, '').replace(/\p{M}|['\u2018\u2019]/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 /** Pure: which of their records are called by a person's own name. Not a first name alone, and not a record named after
  *  its business: one "→ Deal" made, one called what its company is, or one whose deal has the same title. */
 export function ownNames(cards: any[], dealTitles: unknown[]): string[] {
@@ -30,20 +31,31 @@ export function ownNames(cards: any[], dealTitles: unknown[]): string[] {
     .map((c) => String(c?.name || '')).filter((n) => !n.includes('@') && words(n).trim().split(' ').filter((w) => w.length > 1).length > 1);
 }
 
+/** Pure: is this address the one on their record? The street, and the town or postcode with it. */
+function atTheirs(address: unknown, theirs: any[]): boolean {
+  const at = norm(address);
+  return theirs.some((a) => { const street = norm(a?.street); return /\d/.test(street) && street.length > 4 && at.startsWith(street) && [a?.city, a?.zip].some((x) => norm(x).length > 2 && at.includes(norm(x))); });
+}
+
 /** Pure: is this prospect theirs? '' when nothing says so. `shops`: the names on the list, as norm() keeps them. */
 export function prospectIs(p: any, who: ProspectWho, shops: Set<string> = new Set()): { how: 'sure' | 'maybe' | ''; why: string } {
   if (who.prospectId) return { how: String(p.id) === who.prospectId ? 'sure' : '', why: '' };
   if (p.deal_id && who.dealIds.includes(String(p.deal_id))) return { how: 'sure', why: 'it became their deal' };
-  if (who.own.some((n) => words(p.business_name).includes(words(n)))) return { how: 'sure', why: 'it carries their own name' };
   // a record named after its business (one made by "→ Deal") has no surname to look for: "diner" is in every diner's notes
   const people = who.names.filter((x) => !shops.has(norm(x)) && !who.companies.some((c) => norm(c) === norm(x)));
   const inNotes = p.notes ? namesThem(String(p.notes), { names: people, emails: who.emails }, false) : '';
   const tel = digits(p.phone), name = norm(p.business_name), site = p.website && !onSharedHost(p.website) ? businessKey(p.website) : '';
-  const signs = [
+  const carries = who.own.some((n) => words(p.business_name).includes(words(n)));
+  const hard = [
     tel && who.phones.some((x) => digits(x) === tel) ? 'it has their phone number' : '',
-    name.length > 2 && [...who.names, ...who.companies].some((x) => norm(x) === name) ? 'it has their name, or their company’s' : '',
     site && who.emails.some((e) => e.split('@')[1] === site) ? 'its website matches their email address' : '',
-    inNotes === 'sure' ? 'its notes have their address' : inNotes ? 'its notes have their name' : '',
+    atTheirs(p.address, who.addresses || []) ? 'it is at their address' : '',
+    inNotes === 'sure' ? 'its notes have their email address' : '',
+  ].filter(Boolean);
+  if (carries && hard.length) return { how: 'sure', why: 'it carries their own name' };
+  const signs = [
+    carries ? 'it carries their own name' : name.length > 2 && [...who.names, ...who.companies].some((x) => norm(x) === name) ? 'it has their name, or their company’s' : '',
+    ...hard, inNotes === 'maybe' ? 'its notes have their name' : '',
   ].filter(Boolean);
   return { how: signs.length ? 'maybe' : '', why: signs.join(', and ') };
 }

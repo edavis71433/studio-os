@@ -44,12 +44,12 @@ async function copy(who) {
 const names = (d) => (d?.maybe?.prospects || []).map((x) => x.name).sort().join('|');
 const listed = () => T('presence_prospects').map((p) => p.business_name).sort().join('|');
 
-// ── what is surely theirs: its deal is with them, or it carries their own name (review 2 of Prospects, 2) ──
+// ── what is surely theirs: its deal is with them, or it carries their own name and one more sign (review 2 of Prospects, 2 and C) ──
 const NOTES = 'Prospecting find.\nPhone: (818) 555-0123\nWebsite: https://deal-diner.example\nAddress: 1 Main St, Burbank, CA 91501\nTrade: Diner\nFound by searching: diners in Burbank\nAsked for a menu page';
 const surely = [
-  prospect(21, { business_name: 'Pat Lee Plumbing', phone: '(818) 555-0121', website: 'https://plumb.example', notes: 'Spoke to the owner' }),   // their own name
+  prospect(21, { business_name: 'Pat Lee Plumbing', phone: '(818) 555-0101', website: 'https://plumb.example', notes: 'Spoke to the owner' }),   // their own name and their phone
   prospect(23, { business_name: 'Deal Diner', phone: '(818) 555-0123', deal_id: DEAL }),   // became their deal
-  prospect(24, { business_name: 'PAT LEE, Handyman', deleted_at: at }),   // taken off the list, still kept
+  prospect(24, { business_name: 'PAT LEE, Handyman', website: 'https://www.old-diner.example', deleted_at: at }),   // their name and their website; taken off the list, still kept
   prospect(25, { business_name: 'Nobody Of Theirs', phone: '(213) 555-0177', website: 'https://nobody.example' }),
   prospect(26, { business_name: 'Pat Lee Plumbing', phone: '(818) 555-0101', site_id: OTHER }),
 ];
@@ -103,6 +103,33 @@ for (const [what, card] of [['made from Prospects', { name: 'Old Diner', company
   db.reset(world([prospect(38, { business_name: 'Old Diner Two' }), prospect(39, { business_name: 'Deal Diner Uptown' }), prospect(40, { business_name: 'Pat Diner' })], { ...deals, presence_contacts: [contact(card)] }));
   f = await find({ contact: PAT });
   ok(`review 2, 2: a record ${what} takes no business by its name`, !f.d.goes.some((g) => /Prospects list, with|, on your Prospects list/.test(g)), JSON.stringify(f.d.goes));
+}
+
+// ── the name alone is a tick (review 2, C): Kim Lee of Burbank isn't the Kim Lee Nails of Oakland ──
+{
+  const shops = [
+    prospect(61, { business_name: 'Pat Lee Nails', phone: '(510) 555-0161', website: 'https://nails.example', notes: 'Owner’s cell (510) 555-0162', address: '9 Oak St, Oakland, CA 94601' }),
+    prospect(62, { business_name: 'Pat Lee’s Diner', phone: '(510) 555-0163' }), prospect(63, { business_name: 'PAT LEE\'S GRILL' }),
+    prospect(64, { business_name: 'Pat Lee’s Bakery', website: 'https://old-diner.example/bakery' }),
+    prospect(65, { business_name: 'Pat Lee Tiles', notes: 'Write to pat@old-diner.example' }),
+    prospect(66, { business_name: 'Pat Lee Paints', address: '12 Elm St, Burbank, CA 91502, USA' }),
+    prospect(67, { business_name: 'Pat Lee Roofs', address: '12 Elm St, Fresno, CA 93650, USA' }),
+    prospect(68, { business_name: 'Pat Leeson Cars' }),
+  ];
+  const w = () => world(structuredClone(shops), { presence_contacts: [contact({ address: { street: '12 Elm St', city: 'Burbank', state: 'CA', zip: '91502' } })] });
+  db.reset(w());
+  f = await find({ contact: PAT });
+  ok('review 2, C: the name alone is offered to tick, with its ’s or without', names(f.d) === 'PAT LEE\'S GRILL|Pat Lee Nails|Pat Lee Roofs|Pat Lee’s Diner', JSON.stringify(f.d));
+  ok('…and says so', f.d.maybe.prospects.every((x) => x.why === 'it carries their own name'), JSON.stringify(f.d.maybe));
+  ok('…with their website, email or address too, it goes by itself', ['Pat Lee’s Bakery', 'Pat Lee Tiles', 'Pat Lee Paints'].every((n) => f.d.goes.some((g) => g.startsWith(n))) && f.d.goes.filter((g) => /Prospects list/.test(g) && !/notes of/.test(g)).length === 3, JSON.stringify(f.d.goes));
+  c = await copy({ contact: PAT });
+  ok('…the download leaves the ticks out until they are ticked', c.status === 200 && c.left === '4' && /Pat Lee Tiles/.test(c.text) && !/Nails|555-0162|Grill|GRILL|Roofs/.test(c.text), String(c.left));
+  e = await erase({ contact: PAT, confirm: 'pat@old-diner.example', also: [`p:${id(62)}`, `p:${id(68)}`] });
+  ok('…and an erase leaves them unless ticked', e.status === 200 && listed() === 'PAT LEE\'S GRILL|Pat Lee Nails|Pat Lee Roofs|Pat Leeson Cars', listed());
+  // a record typed as a business, no company filled in
+  db.reset(world([prospect(69, { business_name: 'Jolly Lube Glendale', phone: '(818) 555-0169', notes: 'Owner’s cell (818) 555-0170' })], { presence_contacts: [contact({ name: 'Jolly Lube', company: '' })] }));
+  f = await find({ contact: PAT }); c = await copy({ contact: PAT });
+  ok('…a record typed as a business doesn’t take the ones that start like it, nor download their notes', names(f.d) === 'Jolly Lube Glendale' && c.left === '1' && !/555-0170/.test(c.text), JSON.stringify(f.d));
 }
 
 // ── an address with no record: the business owner who was only ever written to ──

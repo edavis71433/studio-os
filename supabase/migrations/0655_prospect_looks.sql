@@ -1,5 +1,5 @@
--- ROLLBACK (only if ever needed). Put the old server back first: run deploy.yml from the release before sales
--- items 253, 255 and 354, check it is live, and only then:
+-- ROLLBACK (only if ever needed). Put the old server back first: run "Rollback Functions" (rollback.yml) with
+-- the commit of the release before sales items 253, 255 and 354, typing rollback-production; check it is live, and only then:
 --   alter table public.presence_pitch_packs drop column if exists last_viewed_at, drop column if exists views;
 --   alter table public.presence_deal_tasks drop column if exists prospect_id;
 --   alter table public.presence_prospects drop column if exists site_checked_at, drop column if exists site_reason;

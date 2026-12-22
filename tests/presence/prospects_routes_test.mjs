@@ -309,6 +309,14 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   seed({ website: null, site_health: 'no_website', site_reason: '' }, { pieces: { you: { why: 'no_site', summary: null }, rivals: [], ai: null } });
   r = await draft();
   ok('255: no website: said as it is, with the pack’s link', /couldn’t find a website for Old Diner/.test(r.d.body) && r.d.body.includes(TOKEN) && !/stood out/.test(r.d.body), r.d.body);
+  // the second read, E: a website found after the pack was made
+  seed({ website: 'https://shiny.example', site_health: 'decent', site_reason: '' }, { pieces: { you: { why: 'no_site', domain: null, summary: null }, rivals: [{ name: 'A', summary: { overall: 80 } }], ai: null } });
+  r = await draft();
+  ok('E: a pack made before their website was found is never linked: its page says they have none', /I had a look at your website\./.test(r.d.body) && !/http|pitch\.html|beside/.test(r.d.body), r.d.body);
+  ok('…and the studio is told to rebuild it, with no button to make a second', /made before we found their website/.test(r.notes) && /Press Rebuild/.test(r.notes) && r.d.needs_pack === false, r.notes);
+  seed({ website: 'https://www.facebook.com/olddiner', site_health: 'no_website', site_reason: '' }, { pieces: { you: { why: 'no_site', domain: null, summary: null }, rivals: [], ai: null } });
+  r = await draft();
+  ok('…a page on Facebook is no website found since: the pack still says it right, and is linked', r.d.body.includes(TOKEN) && /couldn’t find a website/.test(r.d.body), r.d.body);
   // a robot check today says nothing about the site: the row keeps what was known, the email claims none of it
   const kept = () => { const x = db.tables.presence_prospects[0]; return [x.site_health, x.site_reason, x.score].join('|'); };
   seed({ website: 'https://robotpage.example' });

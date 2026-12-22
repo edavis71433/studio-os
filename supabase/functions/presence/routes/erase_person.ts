@@ -270,7 +270,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     { ids: [...going], names: theirCards.map((x) => String(x.name || '')), emails, phones: theirCards.map((x) => String(x.phone || '')) }, b);
   if (!time) return null;
   // builder item 871: the businesses on the Prospects list that are theirs, and the ones that may be
-  const prospects = await prospectsAbout(siteId, { prospectId: who.prospectId, names: theirCards.map((x) => String(x.name || '')), own: ownNames(theirCards, deals.map((d) => d.title)), companies: theirCards.map((x) => String(x.company || '')),
+  const prospects = await prospectsAbout(siteId, { prospectId: who.prospectId, names: theirCards.map((x) => String(x.name || '')), own: ownNames(theirCards, deals.map((d) => d.title)), companies: theirCards.map((x) => String(x.company || '')), addresses: theirCards.map((x) => x.address),
     phones: [who.phone, ...theirCards.map((x) => String(x.phone || ''))], emails, dealIds }, b, opts.prospects || []);
   if (!prospects) return null;
   if (opts.before) { prospects.maybe = []; prospects.namedIn = []; }

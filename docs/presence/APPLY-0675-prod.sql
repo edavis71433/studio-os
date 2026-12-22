@@ -15,8 +15,10 @@
 --  all of it goes when the studio's account closes.
 --
 --  Rollback (only if ever needed; it deletes the logged time).
---  PUT THE OLD SERVER BACK FIRST: run deploy.yml from the release before sales item 199, check it is live, and
---  only then run this. With the table gone and the new server still up, closing an account
+--  PUT THE OLD SERVER BACK FIRST: run "Rollback Functions"
+--  (.github/workflows/rollback.yml) with the commit of the release before sales item 199,
+--  and type rollback-production (docs/RUN-SHEET.md, "Undo a release"; deploy.yml ships main only).
+--  Check the old server is live, and only then run this. With the table gone and the new server still up, closing an account
 --  stops partway, and a client's report says the time couldn't be read.
 --    drop table if exists public.presence_customer_time;
 --  Take its number out of the ledger too, or a later release goes out thinking it is there:

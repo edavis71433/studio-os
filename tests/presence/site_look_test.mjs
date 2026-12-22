@@ -75,6 +75,12 @@ await is('3: the phone setting could be past what was read', 'unknown|', { [S]: 
 await is('3: a long page whose head was read whole is judged', 'dated|phone', { [S]: page('<title>Joe’s Diner</title>', `<p>${'word '.repeat(80_000)}</p>`) });
 await is('255 still: no title', 'dated|no_title', { [S]: page(PHONE) });
 
+// ── answers that aren't a web page (the second read, A), and more notices that answer “ok” (D) ──
+const NOT_A_PAGE = [['a menu PDF', '%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\nBT (Joe’s Diner menu) Tj ET'], ['a plain line to a robot', 'Request blocked.'], ['JSON', '{"error":"not allowed","business":"Joe’s Diner"}'], ['a photo', '\u00ff\u00d8\u00ff\u00e0JFIF 1 < 2 pancakes']];
+for (const [what, body] of NOT_A_PAGE) await is(`A: ${what} is no website to judge`, 'unknown|', { [S]: body, [H]: body });
+for (const t of ['This domain has expired', 'This domain name expired on December 1, 2026', 'Domain Name Expired', 'Request Rejected', 'Request Blocked']) await is(`D: “${t}” is a notice`, 'unknown|', { [S]: page(`<title>${t}</title>`) });
+await is('D: …and so is one said only on the page', 'unknown|', { [S]: page('<title>joe.example</title>', '<p>This domain has expired. If you own it, renew it.</p>') });
+
 // ── a good saved label stays (1), through the draft and the list ──
 {
   const SITE = '00000000-0000-4000-8000-000000000001', P = '00000000-0000-4000-8000-000000000002';
@@ -82,7 +88,7 @@ await is('255 still: no title', 'dated|no_title', { [S]: page(PHONE) });
   const seed = (o = {}) => db.reset({ presence_identity: [{ site_id: SITE, business_name: 'Harbor Studio' }], presence_pitch_packs: [], presence_sales_ai: [], presence_prospects: [{ id: P, site_id: SITE, business_name: NAME, website: S, address: '1 Main St, Burbank, CA 91501', site_health: 'decent', site_reason: '', score: 30, status: 'New', deleted_at: null, ...o }] });
   const draft = async (n) => { net = n; const r = await PX.handleProspectDraft(new Request('https://x.test', { method: 'POST' }), site, who, P, {}); return (await r.json()).data?.body || ''; };
   const row = () => { const p = db.tables.presence_prospects[0]; return `${p.site_health}|${p.site_reason}|${p.score}`; };
-  for (const [what, n] of [['a dropped line at https', { [S]: RESET, [H]: FINE }], ['…with a page not made for phones at http', { [S]: MIDDLE, [H]: OLD }], ['their page moved to a “for sale” one', { [S]: to('https://sales.example/'), 'https://sales.example/': page('<title>Joe’s</title>', '<p>This name could be yours today.</p><a href="/b">Buy</a>') }]]) {
+  for (const [what, n] of [...NOT_A_PAGE.map(([w, b]) => [w, { [S]: b, [H]: b }]), ['a dropped line at https', { [S]: RESET, [H]: FINE }], ['…with a page not made for phones at http', { [S]: MIDDLE, [H]: OLD }], ['their page moved to a “for sale” one', { [S]: to('https://sales.example/'), 'https://sales.example/': page('<title>Joe’s</title>', '<p>This name could be yours today.</p><a href="/b">Buy</a>') }]]) {
     seed(); const body = await draft(n);
     ok(`saved “Website looks fine” stays: ${what}`, row() === 'decent||30' && !/secure|phones|load/.test(body), `${row()} ${body}`);
   }

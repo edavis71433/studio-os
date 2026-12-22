@@ -19,8 +19,10 @@
 --       where taxed and deleted_at is null and status in ('active','paused');
 --    And after it is back, type the amount of the next invoice on any deal that had tax added by
 --    hand: left blank, the old server counts that tax as part of the price and bills too little.
---  Then PUT THE OLD SERVER BACK, before the lines below: run deploy.yml from
---  the release before builder item 839, check it is live, and only then run this. The
+--  Then PUT THE OLD SERVER BACK, before the lines below: run "Rollback Functions"
+--  (.github/workflows/rollback.yml) with the commit of the release before builder item 839,
+--  and type rollback-production (docs/RUN-SHEET.md, "Undo a release"; deploy.yml ships main only).
+--  Check the old server is live, and only then run this. The
 --  new server asks for these columns by name, so with them gone and the new server still
 --  up, recurring invoices stop going out, with no alert.
 --    alter table public.presence_recurring_invoices drop column if exists taxed;

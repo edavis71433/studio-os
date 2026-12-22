@@ -35,7 +35,8 @@ begin
     (select string_agg(quote_literal(k), ', ' order by k) from unnest(want) as k));
 end $$;
 
--- rollback (the server from before builder item 883 goes back FIRST: the new one would send the email and then say it
+-- rollback (the server from before builder item 883 goes back FIRST, with "Rollback Functions",
+-- rollback.yml, that release's commit and rollback-production typed: the new one would send the email and then say it
 --   couldn't save that it asked): delete from public.presence_project_events where kind = 'review_asked'; then put the
 --   list back without 'review_asked', the way above builds it. Then take the number out, or a later release goes out
 --   thinking the kind is allowed: delete from public.presence_change_ledger where number = 685;

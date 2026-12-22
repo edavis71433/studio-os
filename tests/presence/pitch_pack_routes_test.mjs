@@ -143,6 +143,12 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   world({ presence_prospects: [{ ...prospect(P_DINER), site_health: 'no_website' }] });
   await PP.handleProspectPack(req({}), site, owner, P_DINER, cors);
   ok('…a new pack looks at the address there is, whatever the row’s old label', packs()[0].pieces.you.summary?.overall === 41, JSON.stringify(packs()[0].pieces.you));
+  // the second read, E: the pack holds no address, and the list has one now
+  { world(); const p = db.tables.presence_prospects.find((x) => x.id === P_FADES), was = p.website;
+    p.website = 'https://fresh-fades.example'; [pub] = await say(null);
+    ok('E: a website found after the pack was made: its page no longer says “No website found”', pub === false, String(pub));
+    p.website = 'https://www.facebook.com/freshfades'; [pub] = await say(null);
+    ok('…a Facebook page is still no website of theirs', pub === true, String(pub)); p.website = was; }
 }
 
 // ═══ review of this branch, 4: a website our look couldn't open is still a website: the pack tries it, and never tells them there is none ═══

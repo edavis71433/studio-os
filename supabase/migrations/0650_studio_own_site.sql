@@ -19,7 +19,8 @@ alter table public.presence_agency_clients
 comment on column public.presence_agency_clients.studio_own is
   'Builder item 629: a site that is the studio''s own, not a client''s. On Sites; not on client lists, in customer counts, or offered an invite.';
 
--- rollback (the server from before builder item 629 goes back FIRST: without this column the
+-- rollback (the server from before builder item 629 goes back FIRST, with "Rollback Functions",
+-- rollback.yml, that release's commit and rollback-production typed: without this column the
 --   new one can't load Home, Sites or Client portal): alter table public.presence_agency_clients drop column if exists studio_own;
 --   delete from public.presence_change_ledger where number = 650;   (or a later release goes out thinking it is there)
 --   A marked site then shows as a client again.

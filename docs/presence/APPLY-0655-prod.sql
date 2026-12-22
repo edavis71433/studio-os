@@ -14,8 +14,10 @@
 --  If the deploy went first: nothing breaks. The list and the draft work, a call-back is added as
 --  it was before, and looks are not counted until this runs.
 --
---  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run deploy.yml from the
---  release before sales items 253, 255 and 354, check it is live, and only then run this.
+--  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run "Rollback Functions"
+--  (.github/workflows/rollback.yml) with the commit of the release before sales items 253, 255 and 354,
+--  and type rollback-production (docs/RUN-SHEET.md, "Undo a release"; deploy.yml ships main only).
+--  Check the old server is live, and only then run this.
 --    alter table public.presence_pitch_packs drop column if exists last_viewed_at, drop column if exists views;
 --    alter table public.presence_deal_tasks drop column if exists prospect_id;
 --    alter table public.presence_prospects drop column if exists site_checked_at, drop column if exists site_reason;

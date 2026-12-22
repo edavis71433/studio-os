@@ -31,7 +31,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import { townOf, addressParts } from '../lib/town.ts';
 import { businessKey, onSharedHost, pageKey, savedAlready } from '../lib/prospect_keys.ts';   // sales item 354
-import { packNotes } from '../lib/pitch_notes.ts';
+import { packNotes, ownAddress } from '../lib/pitch_notes.ts';
 import { firstEmail, fillEmail, healthWord, reasonsOf } from '../lib/first_email.ts';   // sales item 255
 import { appBase } from '../../_shared/app_url.ts';
 import { afterResponseOrNow } from '../lib/after_response.ts';
@@ -120,9 +120,9 @@ export async function quickSiteLook(website: string, name = ''): Promise<{ healt
     page = await fetchPage(to);
   }
   if (!sameSite(url.hostname, hostname(at)) && !namesBusiness(read, name)) return { ...UNKNOWN };
-  // sales item 255: an empty page, or one cut off before its head ended, says nothing about the site; nor does one
-  // whose words only a script or a frame would bring
-  if (!read.headRead && read.title === null && !read.words) return { ...UNKNOWN };
+  // sales item 255: an answer that is no web page (empty, a PDF, a photo, JSON, a line of plain words), or a page cut off
+  // before its head ended, says nothing about the site; nor does one whose words only a script or a frame would bring
+  if (!read.headRead && read.title === null) return { ...UNKNOWN };
   if (read.words.length < 100 && !read.links && (read.framed || /<(?:script|noscript)[\s>]/i.test(page.html))) return { ...UNKNOWN };
   const wholeHead = read.headRead || !page.cut;
   // it was seen at http:// only: a fault when https:// at that same name is sure not to work, else not known
@@ -402,7 +402,9 @@ export async function handleProspectDraft(_req: Request, site: SiteRow, principa
   if (!packR || (!(packR as any).ok && !tableMissing(packR as any))) return json({ error: 'read_failed', message: 'We couldn’t read their pitch pack just now. Try again in a moment.' }, 502, cors);
   const studio = clean(identR && (identR as any).ok ? rows(identR)[0]?.business_name : '', 120) || 'our studio';
   const pack = (packR as any).ok ? rows(packR)[0] || null : null;
-  const ready = pack?.status === 'ready';
+  // a pack made before a website of theirs was found opens on “No website found”: no link to it, until it is built again
+  const early = pack?.status === 'ready' && !!clean(p.website, 300) && !onSharedHost(p.website) && pack.pieces?.you?.why === 'no_site' && !ownAddress(pack.pieces.you);
+  const ready = pack?.status === 'ready' && !early;
   const you = ready ? pack.pieces?.you : null, issues = Array.isArray(you?.summary?.top_issues) ? you.summary.top_issues : [];
   let updated: any[] = [];
   if (!issues.length) { const l = await lookAgain(site.id, p); p = l.row; if (l.kept) updated = [forList(l.kept)]; }   // what the email says about their website is true today
@@ -414,6 +416,7 @@ export async function handleProspectDraft(_req: Request, site: SiteRow, principa
   const mine = await (await import('./sales_ai.ts')).firstEmailInMyWords(e, jwt || String((principal as any).jwt || ''), site, principal, String(p.id)).catch(() => ({ frame: '', why: 'failed' }));
   const notes: string[] = [];
   if (!pack) notes.push('There’s no pitch pack for them yet, so this has no preview link and only says what a quick look found.');
+  else if (early) notes.push('Their pitch pack was made before we found their website, and it says they have none. This has no link to it. Press Rebuild beside the pack on the list, then write the email again.');
   else if (!ready) notes.push('Their pitch pack isn’t finished, so this has no preview link and only says what a quick look found.');
   else if (!issues.length && p.site_health !== 'no_website' && p.site_health !== 'unreachable') notes.push('Their pitch pack has no findings about their website, so the email names only what a quick look found.');
   // from the day their website was checked, which a pack finished today may have reused from weeks ago
@@ -421,7 +424,7 @@ export async function handleProspectDraft(_req: Request, site: SiteRow, principa
   if (!mine.why) notes.push('Written the way “How I write” says. About 1¢ of AI help.');
   else if (mine.why === 'off') notes.push('AI help is off, so this doesn’t follow “How I write”. Switch it on in Settings, under Goal and AI help.');
   else if (mine.why === 'failed') notes.push('This is the plain version: “How I write” couldn’t be followed just now.');
-  return json({ data: { subject: e.subject, body: fillEmail(mine.frame || e.frame, e), sent: false, notes, needs_pack: !ready, updated, note: 'This is only a draft to copy. Studio OS doesn’t send it.' } }, 200, cors);
+  return json({ data: { subject: e.subject, body: fillEmail(mine.frame || e.frame, e), sent: false, notes, needs_pack: !ready && !early, updated, note: 'This is only a draft to copy. Studio OS doesn’t send it.' } }, 200, cors);
 }
 
 // ── Free-tool leads (sales review item 114) ──────────────────────────────────
