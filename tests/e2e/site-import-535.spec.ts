@@ -245,6 +245,32 @@ test.describe('item 878: an old website with no page list', () => {
     await expect.poll(() => sent.at(-1)!.body.urls).toEqual([`https://${OLD}/slow`]);
   });
 
+  test('a page that leads somewhere else is left out, and the line says where to', async ({ page }) => {
+    await open(page, (path, body) => (path.endsWith('/plan') ? { status: 200, body: LINKED } : { status: 200, body: { data: { forwards: 0, room: NONE.room, results: body.urls.map((url: string) => ({ url, path: new URL(url).pathname,
+      ...(/about/.test(url) ? { state: 'unread', gone: true, why: 'sends visitors to booking-company.example', message: 'That address sends visitors to booking-company.example.' } : { state: 'unread', gone: true, why: 'leads to the home page', message: 'That address leads to the home page.' }) })) } } }));
+    const { dlg, prog, row } = await readOld(page);
+    await row('/about.html').getByRole('checkbox').check();
+    await dlg.getByRole('button', { name: 'Bring in 1' }).click();
+    await expect(prog).toHaveText('/about.html sends visitors to booking-company.example, so it was left out.');
+    await expect(row('/about.html')).toContainText('Left out');
+    await expect(row('/about.html').getByRole('checkbox')).not.toBeChecked();
+    await row('/about.html').getByRole('checkbox').check(); await row('/blog/pie-week').getByRole('checkbox').check();
+    await dlg.getByRole('button', { name: 'Bring in 2' }).click();
+    await expect(prog).toHaveText('/about.html sends visitors to booking-company.example and /blog/pie-week leads to the home page, so they were left out.');
+  });
+
+  test('an address with a folder in it says that only what is under it is listed', async ({ page }) => {
+    const sent = await open(page, (path) => (path.endsWith('/plan') ? { status: 200, body: { data: { host: 'homepages.example', origin: 'https://homepages.example', from_home: true, under: 'homepages.example/~smith', left_out: 0, batch: 3, room: NONE.room, items: [
+      { url: 'https://homepages.example/~smith/', path: '/~smith/', kind: 'page', done: false }, { url: 'https://homepages.example/~smith/about.html', path: '/~smith/about.html', kind: 'page', done: false }] } } } : null));
+    await page.getByRole('button', { name: 'Bring in pages from an old website…' }).click();
+    const dlg = page.locator('dialog.sv-dlg');
+    await dlg.getByRole('textbox', { name: 'The old website’s address' }).fill('homepages.example/~smith');
+    await dlg.getByRole('button', { name: 'Read its pages' }).click();
+    await expect(dlg.locator('.si-sum')).toHaveText('Only what is under homepages.example/~smith is listed: 2 pages and 0 posts. For the rest of homepages.example, type homepages.example alone. Room here for 40 more pages, 200 more posts and 500 more photos.');
+    expect(sent[0].body).toEqual({ from: 'homepages.example/~smith' });
+    await expect(dlg.locator('.si-item')).toHaveCount(2);
+  });
+
   test('another website’s address says where that one went, with no box to add its pages', async ({ page }) => {
     await open(page, () => ({ status: 422, body: { error: 'moved', message: 'That address sends visitors to new-diner.example. Type that one instead.' } }));
     const { dlg, box } = await readOld(page);
