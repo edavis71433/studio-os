@@ -25,10 +25,9 @@ async function listing(page: Page, connection: Record<string, unknown>, as_of: s
 test.describe('699: the last copy of a Google listing says its own day', () => {
   test('its connection ran out ten days ago: the numbers carry that day, and nothing calls them today’s @layout @touch', async ({ page }) => {
     const card = await listing(page, { status: 'expired', health: 'down', reason: 'Google asked for a new sign-in.' }, '2026-12-12T18:00:00Z');
-    await expect(card).toContainText('These are from Dec 12, 2026, the last time we could read your listing.');
+    await expect(card).toContainText('These are from Dec 12, 2026.');
     await expect(card).toContainText('direction requests and website clicks from your listing, over the 30 days before that.');
-    await expect(card).toContainText('3 of your latest reviews had no reply then.');
-    await expect(card).not.toContainText(/last 30 days|no reply yet/);
+    await expect(card).not.toContainText(/last 30 days|latest reviews/);   // what waits for a reply now, an old copy can't say
     await expect(card.getByRole('button', { name: 'Reconnect your listing' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page must not scroll sideways').toBeLessThanOrEqual(1);
   });

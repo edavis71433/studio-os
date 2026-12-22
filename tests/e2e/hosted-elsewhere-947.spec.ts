@@ -37,10 +37,11 @@ const BUTTON = '#btnMonitorConnect';
 test.describe('947: the tag, on the website page', () => {
   test('one whose address is on Sites is watched already: it says so, and asks for no address again @layout @touch', async ({ page }) => {
     const server = await card(page, { custom_domain: HOST }, null), status = page.locator('#monitorStatus');
-    await expect(status.locator('.dol')).toHaveText('watched from outside');
-    await expect(status.locator('.dop')).toHaveText(`https://${HOST}/`);
-    await expect(status).toContainText('We check every 15 minutes that it answers, and we watch its domain’s renewal date.');
-    await expect(status).toContainText('None of that waits for a tag.');
+    await expect(status.locator('.dol')).toHaveText('watching over it');
+    await expect(status.locator('.dop')).toHaveText(HOST);
+    await expect(page.locator('#monitorCard .docsub')).toContainText('we check every 15 minutes that it answers, and we watch its domain’s renewal date.');   // said once, above
+    await expect(status).not.toContainText('every 15 minutes');
+    await expect(status).toContainText('Its Google search numbers come once Search Console is connected, and don’t wait for this.');
     await expect(status).toContainText('With one in place we also look at its pages once a day, and Google’s speed test runs each week.');
     await expect(page.locator('#monitorCard')).not.toContainText(/up\/down|unlock|verified/i);
     await noSideScroll(page);
@@ -55,11 +56,11 @@ test.describe('947: the tag, on the website page', () => {
     expect(server.sent).toEqual([`POST /monitor/connect {"url":"https://${HOST}","method":"meta"}`]);
     await expect(page.locator('#monitorAddWrap input')).toHaveCount(0);
     await expect(button).toBeHidden();
-    await expect(status.locator('.dol')).toHaveText('watched from outside');     // still watched, tag or no tag
+    await expect(status.locator('.dol')).toHaveText('watching over it');     // watched as before, tag or no tag
     // the tag is there
     await status.getByRole('button', { name: 'I’ve placed it, check now' }).click();
-    await expect(status.locator('.dol')).toHaveText('watching over it');
-    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Found it. We look at its pages once a day from now on.' })).toHaveCount(1);
+    await expect(status).toContainText('Verified ');
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Found it.' })).toHaveCount(1);
   });
 
   test('Disconnect takes the address off everywhere, so the card asks for one again', async ({ page }) => {

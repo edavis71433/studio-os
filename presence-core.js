@@ -173,7 +173,6 @@ const DOMAIN_WAIT = "Usually within an hour of adding the records, sometimes a d
 // its visitors here, page for page, from the next publish. Its records point here too (the same two).
 function forwardsBlock(dstat) {
   // its own line maker: renderFoundations' stepLine is local to it
-  const stepLine = (t) => { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; };
   const box = el("div"); box.dataset.forwards = "domain"; box.style.marginTop = "12px";
   const h = stepLine("Other domains that send visitors here"); h.style.fontWeight = "600"; box.appendChild(h);
   const list = Array.isArray(dstat.forwards) ? dstat.forwards : [];
@@ -217,7 +216,6 @@ function forwardsBlock(dstat) {
 // honest one, said one way everywhere (builder item 194, finding 21).
 function waitSteps(dstat, dom) {
   // its own line maker: renderFoundations' stepLine is local to it
-  const stepLine = (t) => { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; };
   const box = el("div"); box.dataset.wait = "steps"; box.style.marginTop = "10px";
   // date and time built apart: Safari's engine joins them with " at ", Chrome's with ", "
   const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ", " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
@@ -3363,7 +3361,7 @@ async function domainShop(panel) {
   if (!p || !p.set_up || !panel.isConnected) return;   // not set up: the panel stays as it was
   panel.replaceChildren();
   panel.dataset.shop = "on";
-  panel.appendChild(shopLine("Find a name, see its price a year, and buy it here. It is registered to the business, kept on your studio’s Name.com account" + (S.site && S.site.edition === "monitor" ? " and renewed each year." : ", renewed each year, and connected to this site in the same step.")));
+  panel.appendChild(shopLine("Find a name, see its price a year, and buy it here. It is registered to the business, kept on your studio’s Name.com account, renewed each year" + (S.site?.edition === "monitor" ? "." : ", and connected to this site in the same step.")));
   if (p.sandbox) panel.appendChild(shopLine("This is Name.com’s sandbox: nothing is really bought or charged."));
   const row = el("form", "recs-add"); row.setAttribute("aria-label", "Find a domain");
   const q = el("input"); q.type = "text"; q.placeholder = "yourbusiness"; q.setAttribute("aria-label", "A name you’d like"); q.autocomplete = "off";
@@ -3597,6 +3595,9 @@ async function openFoundationsDesk(opts) {
     toast(nice(err), true);
   }
 }
+function stepLine(t) { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; }
+/** A way to another company's own page, on the domain card. */
+function goThere(words, href) { const a = el("a", null, words + " ↗"); a.href = href; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;white-space:nowrap;text-decoration:underline"; return a; }
 function renderFoundations(f, plans, dom) {
   const wrap = $("deskResults"); wrap.innerHTML = "";
   // Nov 12 review, finding 13: plans the server finished on this very open (their records were found)
@@ -3618,7 +3619,6 @@ function renderFoundations(f, plans, dom) {
   const domCard = el("div", "deskopt");
   domCard.appendChild(el("div", "dol", "your domain"));
   const dstat = (dom && dom.custom_domain) ? dom : null, named = dstat ? dstat.custom_domain : (away && away.host) || "";
-  const stepLine = (t) => { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; };
   // item 163 (review domains finding 11): taking the site off its address asks for the name typed
   // back, not one yes (the server checks it too); the owner and the studio are emailed
   const removeBtn = (label) => { const rm = el("button", "textact", label); rm.dataset.needs = "configure"; rm.style.opacity = "0.7"; rm.addEventListener("click", async () => {
@@ -3642,7 +3642,7 @@ function renderFoundations(f, plans, dom) {
   if (away) {
     DESK_DOMAIN_INTENT = false; DESK_DOMAIN_NAME = "";
     away.lines.forEach((t, i) => { const l = stepLine(t); l.dataset.away = i; if (!i) l.style.fontWeight = "600"; domCard.appendChild(l); });
-    if (away.sign_in) { const a = el("a", null, away.sign_in.words + " ↗"), l = stepLine(""); a.href = away.sign_in.href; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;text-decoration:underline"; l.appendChild(a); domCard.appendChild(l); }
+    if (away.sign_in) domCard.appendChild(stepLine("")).appendChild(goThere(away.sign_in.words, away.sign_in.href));
     if (away.host === "") { const shop = el("div"); shop.dataset.needs = "configure"; domCard.appendChild(shop); domainShop(shop); }   // a name can still be bought for them
     domainKept(domCard);
   } else if (dstat && dstat.health === "ok") {
@@ -3687,7 +3687,7 @@ function renderFoundations(f, plans, dom) {
       const cname = (dstat.dns && dstat.dns.expected_cname) || "your site’s built-in address";
       if (recAt) {
         const s1 = stepLine("1. Sign in to " + recAt.company + (recAt.path ? ", then open " + recAt.path : "") + ". "); s1.dataset.step = "provider";
-        if (recAt.sign_in) { const a = el("a", null, "Sign in to " + recAt.company + " ↗"); a.href = recAt.sign_in; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;white-space:nowrap;text-decoration:underline"; s1.appendChild(a); }
+        if (recAt.sign_in) s1.appendChild(goThere("Sign in to " + recAt.company, recAt.sign_in));
         domCard.appendChild(s1);
       } else domCard.appendChild(stepLine("1. Sign in where your domain’s settings are kept: usually the company you bought it from."));   // item 164 (finding 18): no "DNS", no guessed company
       // builder item 194 (finding 19): the records come from the server. A sub-name (shop.x.com)
@@ -3753,7 +3753,7 @@ function renderFoundations(f, plans, dom) {
         const where = rec && ren && rec.company !== ren.company ? "It’s registered at " + ren.company + ", and its records are kept at " + rec.company + ". That’s where you’ll add two records."
           : rec ? "It’s at " + rec.company + ". That’s where you’ll add two records." : "";
         look.appendChild(document.createTextNode("Found it. " + where + " "));
-        if (rec && rec.sign_in) { const a = el("a", null, "Sign in to " + rec.company + " ↗"); a.href = rec.sign_in; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;white-space:nowrap;text-decoration:underline"; look.appendChild(a); }
+        if (rec && rec.sign_in) look.appendChild(goThere("Sign in to " + rec.company, rec.sign_in));
         look.hidden = false;
       }, 600);
     });
@@ -3790,7 +3790,7 @@ function renderFoundations(f, plans, dom) {
       nbtn.disabled = false; nout.textContent = "";
       res.forEach(([n, found]) => {
         const line = stepLine(n + (found === false ? ": free. " : found === true ? ": taken." : ": couldn’t check just now.")); line.dataset.name = n; line.dataset.free = found === false ? "yes" : found === true ? "no" : "unknown";
-        if (found === false) BUY.forEach(([co, url], i) => { if (i) line.appendChild(document.createTextNode(" · ")); const a = el("a", null, "Buy at " + co + " ↗"); a.href = url(n); a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;white-space:nowrap;text-decoration:underline"; line.appendChild(a); });
+        if (found === false) BUY.forEach(([co, url], i) => { if (i) line.appendChild(document.createTextNode(" · ")); line.appendChild(goThere("Buy at " + co, url(n))); });
         nout.appendChild(line);
       });
     };
@@ -3999,10 +3999,10 @@ async function renderMonitorCard() {
   const unpublishedHosted = !monitorEdition && !(S.site && S.site.last_published_at);
   if (!monitorEdition && !unpublishedHosted) { $("monitorCard").hidden = true; return; }
   $("monitorCard").hidden = false;
+  const btn = $("btnMonitorConnect"); btn.textContent = "Add the website’s address";
   if (unpublishedHosted) {
     const sub = document.querySelector("#monitorCard .docsub");
     if (sub) sub.textContent = "Already live somewhere else? Add that website’s address and its Google search numbers can start arriving while the new site is built here. Nothing on it is ever changed.";
-    $("btnMonitorConnect").textContent = "Add the website’s address";
   }
   const wrap = $("monitorStatus"); wrap.innerHTML = "";
   try {
@@ -4010,19 +4010,19 @@ async function renderMonitorCard() {
     const c = r.data;
     // builder item 947: one whose address is on its card on Sites is watched already, so the address isn't asked for again
     const known = !c && monitorEdition && S.site.custom_domain;
-    $("btnMonitorConnect").hidden = !!c;
-    if (monitorEdition) $("btnMonitorConnect").textContent = known ? "Show that it’s yours" : "Add the website’s address";
+    btn.hidden = !!c;
+    if (known) btn.textContent = "Show that it’s yours";
     if (!c && !known) return;
     const card = el("div", "deskopt");
-    card.appendChild(el("div", "dol", c && c.status === "verified" ? "watching over it" : monitorEdition ? "watched from outside" : "waiting on verification"));
-    card.appendChild(el("div", "dop", c ? c.url : "https://" + known + "/"));
+    card.appendChild(el("div", "dol", monitorEdition || c.status === "verified" ? "watching over it" : "waiting on verification"));   // one on its own host is watched, tag or no tag
+    card.appendChild(el("div", "dop", c ? c.url : known));
     if (!c || c.status !== "verified") {
       // What the tag does and doesn't start, in plain words. Builder item 947: it said it unlocks the up/down checks,
       // which run from the address alone (monitor/watched_uptime.ts), as the search numbers do. It starts the daily look
       // at the pages and Google's speed test; for a website being replaced here, only the look at how ready it is to move.
-      const why = el("p", "aihint", monitorEdition
-        ? "We check every 15 minutes that it answers, and we watch its domain’s renewal date. Its Google search numbers come once Search Console is connected. None of that waits for a tag. A tag on the website shows it is yours, or your client’s with their say-so. With one in place we also look at its pages once a day, and Google’s speed test runs each week."
-        : "Its Google search numbers come once Search Console is connected, and don’t wait for this. A tag on the website shows it is yours, or your client’s with their say-so. With one in place your studio can also see how ready the website is to move. If the new one replaces it soon, you can leave the tag out.");
+      // That it is checked every 15 minutes, tag or no tag, stands in the line above (presence.html).
+      const why = el("p", "aihint", "Its Google search numbers come once Search Console is connected, and don’t wait for this. A tag on the website shows it is yours, or your client’s with their say-so. With one in place "
+        + (monitorEdition ? "we also look at its pages once a day, and Google’s speed test runs each week." : "your studio can also see how ready the website is to move."));
       why.style.marginTop = "6px";
       card.appendChild(why);
       if (!c) { wrap.appendChild(card); return; }   // its tag comes with the button below
@@ -4039,7 +4039,7 @@ async function renderMonitorCard() {
       v.addEventListener("click", async () => {
         try {
           const res = await api("POST", "/monitor/verify");
-          toast(!res.data.verified ? res.data.note : monitorEdition ? "Found it. We look at its pages once a day from now on." : "Found it.", !res.data.verified);
+          toast(res.data.verified ? "Found it." : res.data.note, !res.data.verified);
           renderMonitorCard();
         } catch (err) { toast(nice(err), true); }
       });
@@ -4047,7 +4047,7 @@ async function renderMonitorCard() {
     }
     const d = el("button", "quietact", "Disconnect");
     d.addEventListener("click", async () => {
-      try { await api("DELETE", "/monitor/connection"); if (monitorEdition) S.site.custom_domain = null; toast(monitorEdition ? "Disconnected. Nothing here checks it any more." : "Disconnected."); renderMonitorCard(); }   // one address: it goes from its card on Sites too
+      try { await api("DELETE", "/monitor/connection"); if (monitorEdition) S.site.custom_domain = null; toast("Disconnected."); renderMonitorCard(); }   // one address: it goes from its card on Sites too
       catch (err) { toast(nice(err), true); }
     });
     acts.appendChild(d);
@@ -4055,20 +4055,18 @@ async function renderMonitorCard() {
     wrap.appendChild(card);
   } catch { /* quiet */ }
 }
-async function monitorConnect(url, done) {
-  try {
-    await api("POST", "/monitor/connect", { url, method: "meta" });
-    done(); await renderMonitorCard();
-    toast("Saved. The tag to put on it is here.");
-  } catch (err) { toast(nice(err), true); }
-}
 $("btnMonitorConnect").addEventListener("click", async (e) => {
   const btn = e.currentTarget, known = S.site?.edition === "monitor" && S.site.custom_domain;
-  if (known) { btn.disabled = true; await monitorConnect("https://" + known, () => {}); btn.disabled = false; return; }
-  inlineAdd("monitorAddWrap", [["url", "Your website’s address", "text", 200, "https://yourbusiness.com"]], async (b, done) => {
+  const save = async (b, done) => {
     if (!b.url) { toast("The website address is needed.", true); return; }
-    await monitorConnect(b.url, done);
-  }, "Connect it");
+    try {
+      await api("POST", "/monitor/connect", { url: b.url, method: "meta" });
+      done(); await renderMonitorCard();
+      toast("Saved.");
+    } catch (err) { toast(nice(err), true); }
+  };
+  if (!known) return inlineAdd("monitorAddWrap", [["url", "Your website’s address", "text", 200, "https://yourbusiness.com"]], save, "Connect it");
+  btn.disabled = true; await save({ url: "https://" + known }, () => {}); btn.disabled = false;
 });
 
 // ── M10: Business Knowledge Import — papers in, quiet awareness out ──
@@ -6823,7 +6821,7 @@ const TAB_ASKED = {};
 let EDIT_CARDS = false;
 function renderDomainCard() {
   const card = $("domainCard"); if (!card) return;
-  if (HB_DOMAIN === undefined || (HB_DOMAIN && HB_DOMAIN.hosted_elsewhere)) { card.hidden = true; return; }   // builder item 944: on its own host there is no domain to connect here
+  if (HB_DOMAIN === undefined || S.site?.edition === "monitor") { card.hidden = true; return; }   // builder item 944: on its own host there is no domain to connect here
   const d = HB_DOMAIN && HB_DOMAIN.custom_domain ? HB_DOMAIN : null;
   card.innerHTML = ""; card.hidden = false;
   const head = el("div", "hb-card-h"); head.appendChild(el("h2", null, "Your domain")); card.appendChild(head);
@@ -7004,7 +7002,7 @@ function renderHealthCard() {
   } else if (h.ok_count) {
     card.appendChild(el("div", "note", `✓ ${h.ok_count} check${h.ok_count === 1 ? "" : "s"} pass.`));
   }
-  const usable = S.site?.edition === "monitor" ? null : ueHealthBlock(); if (usable) card.appendChild(usable);   // item 150: the same list, from the last check of the draft, so (item 947) not for a website on its own host
+  const usable = ueHealthBlock(); if (usable) card.appendChild(usable);   // item 150: the same list, from the last check
 }
 // ── Builder list item 150: "Usable by everyone" ─────────────────────────────
 // (Figma "A · Accessibility check, with a fix list".) The editor reads each page of the draft
@@ -7173,9 +7171,9 @@ function ueRitualRow() {
     mark.className = "rit-ck ue-rit-ic " + (r.fix ? "bad" : "ok");
   }).catch(() => { if (li.isConnected) sub.textContent = "The check didn’t finish. Review runs it again."; });
 }
-// Site health shows the same list, from the last check
+// Site health shows the same list, from the last check. It reads the draft kept here, so (builder item 947) there is none for a website on its own host
 function ueHealthBlock() {
-  const st = UE.stored; if (!st) return null;
+  const st = UE.stored; if (!st || S.site?.edition === "monitor") return null;
   const box = el("div", "ue-health"); box.id = "ueHealth";
   const h = el("div", "ue-health-h"); h.appendChild(el("h3", null, "Usable by everyone"));
   const last = st.last;
@@ -10233,10 +10231,10 @@ function renderSvListing() {
     tile(d.website_clicks != null ? svNum(d.website_clicks) : null, "website clicks");
     host.appendChild(nums);
     // builder item 699: once the connection stops, the last copy stays up to three weeks. It says its own day, not today's (three days: LISTING_FRESH_DAYS)
-    const old = Date.now() - Date.parse(d.as_of || "") > 3 * 86400000 ? svWhen(d.as_of) : "";
-    if (old) host.appendChild(el("p", "sv-why", `These are from ${old}, the last time we could read your listing.`));
+    const old = Date.now() - Date.parse(d.as_of || "") > 3 * 86400000;
+    if (old) host.appendChild(el("p", "sv-why", `These are from ${svWhen(d.as_of)}.`));
     if (d.calls != null || d.direction_requests != null) host.appendChild(el("p", "hint", `Google counts these calls, direction requests and website clicks from your listing, over the ${old ? "30 days before that" : "last 30 days"}.`));
-    if (d.unreplied_reviews) host.appendChild(el("p", "sv-why", `${svNum(d.unreplied_reviews)} of your latest reviews ${old ? "had no reply then" : d.unreplied_reviews === 1 ? "has no reply yet" : "have no reply yet"}.`));
+    if (d.unreplied_reviews && !old) host.appendChild(el("p", "sv-why", `${svNum(d.unreplied_reviews)} of your latest reviews ${d.unreplied_reviews === 1 ? "has" : "have"} no reply yet.`));
     if (d.hours_set === false) host.appendChild(el("p", "sv-why", "Your listing has no opening hours. People often check those first."));
     if (d.listing_maps_uri) { const a = el("a", null, "Open on Google Maps"); a.href = d.listing_maps_uri; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "font-size:13px;color:var(--plum)"; host.appendChild(a); }
   }
