@@ -162,7 +162,7 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storageKey:'dds-
 ddsApi.use(sb);   // the shell's one API helper (shell-kit.js) sends this page's sign-in
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let TOKEN="",SAVED=[],FINDS=null,QUERYRAN="",BUSY=false,LEADS=[],LEADS_OK=false,LOADED=false;
+let TOKEN="",SAVED=[],FINDS=null,QUERYRAN="",BUSY=false,LEADS=[],LEADS_OK=false,LOADED=false,PACKS_UNREAD=false;
 // sales item 189: the list's filters, and the call just made (asked about when the page shows again)
 let PF={status:'',town:''},BACK=null;
 // the town in a Google address: "12 Main St, Burbank, CA 91502, USA" → "Burbank"
@@ -204,7 +204,7 @@ const telOf=(ph)=>{const d=String(ph||'').trim().replace(/[^\d+]/g,'').replace(/
 const looksHtml=(p)=>{
   const n=Number(p.pack_views)||0;if(!n)return '';
   const at=new Date(p.pack_last_viewed_at||NaN),day=isNaN(at)?'':at.toLocaleDateString('en-US',{month:'short',day:'numeric'});
-  return `<div class="plook">Looked at their preview, ${n===1?'once':n===2?'twice':n+' times'}${day?`<span> · ${n===1?'on':'last on'} ${esc(day)}</span>`:''}</div>`;
+  return `<div class="plook">Preview opened ${n===1?'once':n===2?'twice':n+' times'}${day?`<span> · ${n===1?'on':'last on'} ${esc(day)}</span>`:''}</div>`;
 };
 const factsHtml=(p)=>{
   const bits=[];
@@ -312,6 +312,7 @@ function render(){
     <section class="card" aria-label="Your prospects">
       <h2>Your list</h2>
       <p class="hint">${pShown().length===SAVED.length?SAVED.length+' prospect'+(SAVED.length===1?'':'s'):pShown().length+' of '+SAVED.length+' prospects'}, warmest first. “→ Deal” puts one in your pipeline, with the business as its contact; the email draft is only ever words to copy.</p>
+      ${PACKS_UNREAD?'<p class="hint" id="pkUnread" role="status">We couldn’t read your pitch packs just now. <button type="button" class="btn" id="pkReread">Read them again</button></p>':''}
       ${pFiltersHtml()}
       <div class="rows">
         ${pShown().length?'':'<p class="muted">None of your prospects match. Change the status or the town.</p>'}
@@ -323,7 +324,7 @@ function render(){
                 ${['New','Contacted','In pipeline','Not a fit'].map(s=>`<option ${s===p.status?'selected':''} ${s==='In pipeline'&&!p.deal_id?'disabled':''}>${s}</option>`).join('')}
               </select>
               <button data-draft="${esc(p.id)}">Draft a first email</button>
-              ${p.pack_url?`<a class="abtn" href="${esc(p.pack_url)}" target="_blank" rel="noopener">Open pack</a><button data-rebuild="${esc(p.id)}" aria-label="Rebuild the pitch pack for ${esc(p.business_name)}">Rebuild</button>`:`<button data-pack="${esc(p.id)}">${p.pack_status==='building'?'Finish the pack':'Pitch pack'}</button>`}
+              ${p.pack_url?`<a class="abtn" href="${esc(p.pack_url)}" target="_blank" rel="noopener">Open pack</a><button data-rebuild="${esc(p.id)}" aria-label="Rebuild the pitch pack for ${esc(p.business_name)}">Rebuild</button>`:p.pack_status==='unread'?'':`<button data-pack="${esc(p.id)}">${p.pack_status==='building'?'Finish the pack':'Pitch pack'}</button>`}
               ${p.deal_id?`<a class="abtn" href="/pipeline.html?deal=${esc(p.deal_id)}">Open the deal</a>`:`<button class="main" data-deal="${esc(p.id)}">→ Deal</button>`}
               <button data-needs="delete" data-remove="${esc(p.id)}" aria-label="Remove ${esc(p.business_name)}">Remove</button>
             </div>
@@ -378,6 +379,7 @@ function wire(){
     $('f-trade').value=trade;$('f-town').value=town;
     const fc=$('findsCard');if(fc)fc.scrollIntoView({behavior:'smooth',block:'start'});
   });
+  const pr=$('pkReread');if(pr)pr.onclick=()=>{pr.disabled=true;load().catch(()=>{pr.disabled=false;});};
   const st=$('saveTicked');
   if(st)st.addEventListener('click',async()=>{
     const picked=[...document.querySelectorAll('input[data-find]:checked')].map(x=>FINDS[Number(x.dataset.find)]);
@@ -557,7 +559,7 @@ async function load(){
     if(r.status===503&&r.body&&r.body.message){$('main').innerHTML=`<div class="center"><h2>One quick setup step</h2><p class="muted">${esc(r.body.message)}</p></div>`;return;}
     trouble();return;
   }
-  SAVED=r.body.data||[];LOADED=true;
+  SAVED=r.body.data||[];LOADED=true;PACKS_UNREAD=r.body.packs_unread===true;   // review of 255: unread packs are not "no packs"
   if(!GONE_TO){GONE_TO=true;setTimeout(goTo,0);}
   setTimeout(offerBack,0);   // sales item 189: a page the phone reloaded during the call still asks
   render();

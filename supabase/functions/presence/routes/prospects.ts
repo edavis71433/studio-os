@@ -39,6 +39,7 @@ import { normalizeAddress } from '../lib/contact_fields.ts';
 import { digitsOf, phonePattern } from '../lib/record_search.ts';
 import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { guardedFetch } from '../../_shared/tools/url_guard.ts';   // builder item 204
+import { looksBlocked } from '../../_shared/tools/site_review/crawl.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const clean = (s: unknown, max = 200) => String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
@@ -53,43 +54,85 @@ const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g,
 // sales item 354: on a shared host (Facebook, Instagram, Yelp, Linktree…) the page is the business
 const host = (u: unknown) => businessKey(u);
 
-// ── the quick site look: one bounded GET, no redirects off-page, 6 s ─────────
+// ── the quick site look: a few bounded GETs, 6 s each ────────────────────────
 // Scores OPPORTUNITY, not quality: the worse their web presence, the warmer the
-// prospect. Overridable for tests.
-export const quickDeps: { fetchPage?: (url: string) => Promise<{ ok: boolean; status: number; html: string; url?: string } | null> } = {};
-async function fetchPage(url: string): Promise<{ ok: boolean; status: number; html: string; url?: string } | null> {
+// prospect. Overridable for tests: null is a connection that failed, status 0 no answer in time.
+type Page = { ok: boolean; status: number; html: string; url?: string };
+export const quickDeps: { fetchPage?: (url: string) => Promise<Page | null> } = {};
+async function fetchPage(url: string): Promise<Page | null> {
   if (quickDeps.fetchPage) return quickDeps.fetchPage(url);
+  let at = url;
   try {
     // builder item 204: through the guarded fetcher, so no private or internal address, on any hop
-    let at = url;
     const r = await guardedFetch(url, { signal: AbortSignal.timeout(6000), headers: { 'User-Agent': 'StudioOS-prospect-check/1.0' } }, { onHop: (_r, u) => { at = u; } });
     const html = (await r.text()).slice(0, 500_000);
     return { ok: r.ok, status: r.status, html, url: at };
-  } catch { return null; }
+  } catch (e) {
+    // only a connection that failed at the address asked for is "wouldn't open": no answer in time, an address we
+    // won't visit, or a trip that broke on a later hop says nothing about what a person sees
+    const said = `${(e as Error)?.name || ''} ${(e as Error)?.message || ''}`;
+    return at !== url || /Timeout|Abort|blocked_|too_many_redirects/i.test(said) ? { ok: false, status: 0, html: '', url: at } : null;
+  }
 }
+const ROBOT_TITLE = /<title[^>]*>\s*(?:just a moment|one moment,? please|attention required|access denied|please wait|checking your browser|robot challenge|are you a robot|security check|verify(?:ing)? (?:you|that you)|human verification|ddos protection)/i;
+/** The words and links a page shows with no script run. Pure. */
+function shownOn(html: string): { words: string; links: number } {
+  const body = html.replace(/<head[\s>][\s\S]*?<\/head>/i, ' ').replace(/<(script|style|noscript|template)[\s>][\s\S]*?<\/\1\s*>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
+  return { words: body.replace(/<[^>]*>/g, ' ').replace(/&\w+;/g, ' ').replace(/\s+/g, ' ').trim(), links: (body.match(/<a\s[^>]*href=/gi) || []).length };
+}
+/** Where a front page that only forwards goes: a refresh, or a script on a page with nothing else on it. Pure. */
+export function forwardsTo(html: string, at: string): string {
+  const tag = (html.match(/<meta\s[^>]*>/gi) || []).find((m) => /http-equiv\s*=\s*["']?refresh/i.test(m)) || '';
+  const refresh = /content\s*=\s*(?:"\s*\d*\s*[;,]\s*url\s*=\s*'?([^"']+)|'\s*\d*\s*[;,]\s*url\s*=\s*"?([^"']+))/i.exec(tag);
+  const shown = shownOn(html);
+  const byScript = shown.words.length < 100 && shown.links < 2 ? /(?:window|document|self|top)?\.?location(?:\.href)?\s*(?:=|\.(?:replace|assign)\()\s*["']([^"']+)["']/i.exec(html) : null;
+  const to = String(refresh?.[1] || refresh?.[2] || byScript?.[1] || '').trim();
+  if (!to) return '';
+  try { const u = new URL(to.replace(/&amp;/g, '&'), at); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : ''; } catch { return ''; }
+}
+const UNKNOWN = { health: 'unknown', score: 50 };
+/** What a stranger's website looks like, said only as far as it was seen. "Unreachable" is a connection that failed at
+ *  https:// and at http:// both; any answer that isn't their page (an error, a robot check) means it couldn't be checked. */
 export async function quickSiteLook(website: string): Promise<{ health: string; score: number; reason?: string }> {
   const site = clean(website, 300);
   if (!site) return { health: 'no_website', score: 95 };
-  let url: URL; try { url = new URL(site); } catch { return { health: 'unreachable', score: 85 }; }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return { health: 'unreachable', score: 85 };
+  let url: URL; try { url = new URL(site); } catch { return { ...UNKNOWN }; }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return { ...UNKNOWN };
   // sales item 354: a Facebook, Instagram or Yelp page is no website of their own (it scored "Decent site", 30)
   if (onSharedHost(url.href)) return { health: 'no_website', score: 95 };
-  const page = await fetchPage(url.href);
-  // sales item 354: only a failed connection, a time-out or a server error is "not working". A site
-  // behind a robot check answers a server 401, 403 or 429 and works for people: "Not checked". It was
-  // "Site not working", and the draft email told a stranger it wouldn't load.
-  if (page && !page.ok && [401, 403, 429].includes(page.status)) return { health: 'unknown', score: 50 };
-  if (!page || !page.ok) return { health: 'unreachable', score: 85 };
-  const html = page.html.toLowerCase();
-  // sales item 255: a robot check that answers "ok" with an empty page, or a page cut off before its
-  // head ended, says nothing about the site
-  if (page.status === 202 || !/<\/head>|<body|<title[\s>]/.test(html)) return { health: 'unknown', score: 50 };
-  // the cheap tells, each kept so the list can say which: not phone-ready, not secure, no title. Secure is
-  // read where the visitor ends up: Google lists many sites at http:// that move on to https://
+  // https first, whatever Google listed: a site listed at http:// often works at both, and "Not secure" is only true
+  // when nothing answers at https://
+  const own = url.port && url.protocol === 'http:' ? [url.href] : [url.href.replace(/^http:/, 'https:'), url.href.replace(/^https:/, 'http:')];
+  const first = await fetchPage(own[0]);
+  let page = first && first.ok ? first : own[1] && (!first || url.protocol === 'http:') ? await fetchPage(own[1]) : first;
+  let secure = first ? null as boolean | null : false;   // null: something answers at https://, or it couldn't be told
+  if (first?.ok || (page?.ok && String(page.url || '').startsWith('https:'))) secure = !String(page?.url || own[0]).startsWith('http:');
+  // sales item 354 and the review of 255: a site behind a robot check answers a server 401, 403, 404, 406, 429 or 503
+  // and works for people. The draft email told a stranger it wouldn't load.
+  if (!page) return first ? { ...UNKNOWN } : { health: 'unreachable', score: 85 };
+  const been = new Set<string>();
+  for (let hop = 0; ; hop++) {
+    if (!page || !page.ok || page.status === 202) return { ...UNKNOWN };
+    const at: string = String(page.url || own[0]);
+    been.add(at);
+    if (looksBlocked(page.status, page.html) || ROBOT_TITLE.test(page.html)) return { ...UNKNOWN };
+    const to = forwardsTo(page.html, at);
+    if (!to) break;
+    if (hop >= 2 || been.has(to) || onSharedHost(to)) return { ...UNKNOWN };
+    page = await fetchPage(to);
+    if (page && String(page.url || to).startsWith('https:')) secure = true;
+  }
+  const html = page.html;
+  // sales item 255: an empty page, or one cut off before its head ended, says nothing about the site; nor does one
+  // whose words only a script or a frame would bring
+  if (!/<\/head>|<body|<title[\s>]/i.test(html)) return { ...UNKNOWN };
+  const shown = shownOn(html);
+  if (shown.words.length < 100 && !shown.links && /<(script|i?frame|frameset|noscript)[\s>]/i.test(html)) return { ...UNKNOWN };
+  // the cheap tells, each kept so the list can say which: not phone-ready, not secure, no title
   const reason = [
-    !/<meta[^>]+name=["']?viewport/.test(html) ? 'phone' : '',
-    String(page.url || url.href).startsWith('http:') ? 'insecure' : '',
-    !/<title[\s>]/.test(html) ? 'no_title' : '',
+    !/<meta[^>]+name\s*=\s*["']?viewport/i.test(html) ? 'phone' : '',
+    secure === false ? 'insecure' : '',
+    !/<title[\s>]/i.test(html) ? 'no_title' : '',
   ].filter(Boolean).join(',');
   return reason ? { health: 'dated', score: 65, reason } : { health: 'decent', score: 30 };
 }
@@ -162,8 +205,10 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
       svc(`presence_deal_tasks?site_id=eq.${site.id}&prospect_id=not.is.null&status=eq.open&deleted_at=is.null&select=id,prospect_id,due_date&order=created_at.asc&limit=1000`).catch(() => null),
     ]);
     if (cb && (cb as any).ok) for (const t of rows(cb)) backs.set(String(t.prospect_id), { id: t.id, due: t.due_date || null });
+    // review of 255: packs that couldn't be read are not "no packs"
+    const unread = !pk || (!(pk as any).ok && !tableMissing(pk as any));
     if (pk && (pk as any).ok) for (const row of rows(pk)) packs.set(String(row.prospect_id), row);
-    return json({ data: rows(r).map((p: any) => { const k = packs.get(String(p.id)); const ready = k?.status === 'ready'; return { ...withWord(p), call_back: backs.get(String(p.id)) || null, pack_status: k?.status || null, pack_url: ready ? `/pitch.html?t=${k.token}` : null, pack_views: Number(k?.views) || 0, pack_last_viewed_at: k?.last_viewed_at || null, pack_notes: ready ? packNotes(k.pieces) : [] }; }) }, 200, cors);
+    return json({ packs_unread: unread, data: rows(r).map((p: any) => { const k = packs.get(String(p.id)); const ready = k?.status === 'ready'; return { ...withWord(p), call_back: backs.get(String(p.id)) || null, pack_status: unread ? 'unread' : k?.status || null, pack_url: ready ? `/pitch.html?t=${k.token}` : null, pack_views: Number(k?.views) || 0, pack_last_viewed_at: k?.last_viewed_at || null, pack_notes: ready ? packNotes(k.pieces) : [] }; }) }, 200, cors);
   }
   if (req.method === 'POST') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -204,10 +249,12 @@ function withWord(p: any) { return { ...p, health_word: healthWord(p.site_health
 /** Sales item 255: a fresh quick look at one prospect's website, kept on its row. Answers the row as today's
  *  look saw it. A look that couldn't tell (a robot check) keeps what was known on the row, but answers "unknown",
  *  so an email claims nothing we couldn't see today; a row kept as not loading did answer, so it is "unknown" now.
+ *  One that wouldn't open today, over an earlier look that saw it working, is the same: it couldn't be checked.
  *  Its reason is written as '' when there was none, so the list's ten a visit move on to the next ones.
  *  Before APPLY-0655 (no site_reason) the answer is used and not kept. */
 async function lookAgain(siteId: string, p: any): Promise<any> {
-  const look = await quickSiteLook(p.website || '').catch(() => ({ health: 'unknown', score: 50 } as { health: string; score: number; reason?: string }));
+  let look: { health: string; score: number; reason?: string } = await quickSiteLook(p.website || '').catch(() => ({ ...UNKNOWN }));
+  if (look.health === 'unreachable' && (p.site_health === 'dated' || p.site_health === 'decent')) look = { ...UNKNOWN };
   const seen = { site_health: look.health, site_reason: look.reason || '', score: look.score };
   const keep: Record<string, unknown> = look.health !== 'unknown' ? seen
     : { ...(p.site_health === 'unreachable' ? { site_health: 'unknown', score: look.score } : {}), ...(p.site_reason === null ? { site_reason: '' } : {}) };
@@ -347,7 +394,8 @@ export async function handleProspectDraft(_req: Request, site: SiteRow, principa
   if (!pack) notes.push('There’s no pitch pack for them yet, so this has no preview link and only says what a quick look found.');
   else if (!ready) notes.push('Their pitch pack isn’t finished, so this has no preview link and only says what a quick look found.');
   else if (!issues.length && p.site_health !== 'no_website' && p.site_health !== 'unreachable') notes.push('Their pitch pack has no findings about their website, so the email names only what a quick look found.');
-  if (issues.length && Date.now() - Date.parse(String(pack.built_at || '')) > 30 * 86_400_000) notes.push('Their pitch pack is more than 30 days old. Rebuild it before you send this, in case they’ve fixed something.');
+  // from the day their website was checked, which a pack finished today may have reused from weeks ago
+  if (issues.length && Date.now() - Date.parse(String(you?.summary?.checked_at || pack.built_at || '')) > 30 * 86_400_000) notes.push('The website check in their pitch pack is more than 30 days old. Rebuild it before you send this, in case they’ve fixed something.');
   if (!mine.why) notes.push('Written the way “How I write” says. About 1¢ of AI help.');
   else if (mine.why === 'off') notes.push('AI help is off, so this doesn’t follow “How I write”. Switch it on in Settings, under Goal and AI help.');
   else if (mine.why === 'failed') notes.push('This is the plain version: “How I write” couldn’t be followed just now.');

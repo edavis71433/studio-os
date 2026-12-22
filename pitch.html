@@ -110,18 +110,22 @@ function cantLoad(){
 function deadLink(){
   $('#main').innerHTML='<div class="center" role="alert"><h1>This link doesn’t work any more</h1><p class="sub">The report may have been rebuilt or taken down. Reply to the email it came with and ask for a fresh link.</p></div>';
 }
-// sales item 253: tell the studio someone looked, once the page has been in front of them for two seconds. A count and
-// the time are all that's kept. Not a robot's, and not the studio's own look (a browser signed in to Studio OS, or one
-// the Prospects page has been open in).
+// sales item 253: tell the studio someone looked, once the page has been in front of them for three seconds and they have
+// scrolled or touched it (a mail scanner opens links in an ordinary browser, and never does). A count and the time are
+// all that's kept. Not a robot's, and not the studio's own look (a browser signed in to Studio OS, or one the Prospects
+// page has been open in).
 let COUNTED=false;
 function countLook(t){
   try{if(navigator.webdriver||localStorage.getItem('dds-portal-auth')||localStorage.getItem('dds-studio-here'))return;}catch(_){}
-  let timer=0;
-  const watch=()=>{
-    clearTimeout(timer);
-    if(COUNTED||document.visibilityState!=='visible')return;
-    timer=setTimeout(()=>{COUNTED=true;fetch(FN+'/sales/pack/'+encodeURIComponent(t)+'/seen',{method:'POST',keepalive:true}).catch(()=>{});},2000);
-  };
+  let timer=0,seen=false,person=false,pointer=false;
+  const tell=()=>{if(COUNTED||!seen||!person)return;COUNTED=true;fetch(FN+'/sales/pack/'+encodeURIComponent(t)+'/seen',{method:'POST',keepalive:true}).catch(()=>{});};
+  const watch=()=>{clearTimeout(timer);if(!seen&&document.visibilityState==='visible')timer=setTimeout(()=>{seen=true;tell();},3000);};
+  // a script can scroll a page, or make up an event; only a real one counts, and a scroll only where a pointer has moved
+  const on=(ev,ok)=>addEventListener(ev,(e)=>{if(e.isTrusted&&ok(e)){person=true;tell();}},{passive:true,capture:true});
+  ['wheel','touchstart','pointerdown'].forEach((ev)=>on(ev,()=>true));
+  on('keydown',(e)=>/^(Arrow|Page|Home$|End$| $|Tab$|Enter$)/.test(e.key));
+  addEventListener('pointermove',(e)=>{if(e.isTrusted)pointer=true;},{passive:true});
+  on('scroll',()=>pointer);
   document.addEventListener('visibilitychange',watch);watch();
 }
 async function load(){
@@ -148,7 +152,7 @@ async function load(){
     </div>
     ${issues.length?`<section class="card"><h2>What we’d fix first on your site</h2><ul class="iss">${issues.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></section>`:''}
     ${speedCard(d,you)}
-    ${you.no_site?`<section class="card"><h2>About your website</h2><p class="sub">We couldn’t find a working website for ${esc(d.business_name)}. Most people look a business up online before they call, so that’s where we’d start.</p></section>`:''}
+    ${you.no_site?`<section class="card"><h2>About your website</h2><p class="sub">We couldn’t find a website for ${esc(d.business_name)}. Most people look a business up online before they call, so that’s where we’d start.</p></section>`:''}
     ${aiS?`<section class="card"><h2>When people ask AI for a recommendation</h2>
       <div class="aiwrap"><span class="aiscore">${esc(aiS.overall)}<span style="font-size:15px;color:var(--faint)"> / 100</span></span><span class="sub">${esc(aiS.label||'')} — how often AI assistants mention ${esc(d.business_name)} when asked for ${d.industry?esc(plural(d.industry.toLowerCase())):'businesses like yours'}${d.town?` in ${esc(d.town)}`:''}.</span></div>
     </section>`:''}

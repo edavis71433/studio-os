@@ -128,6 +128,19 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   ok('item 119: the prospect’s page is told only that no website was found', r.body.data.you.no_site === true && !/"why"|"note"|whole story/.test(JSON.stringify(r.body.data)), JSON.stringify(r.body.data.you));
 }
 
+// ═══ review of this branch, 4: a website our look couldn't open is still a website: the pack tries it, and never tells them there is none ═══
+{
+  world({ presence_prospects: [{ ...prospect(P_DINER), site_health: 'unreachable' }] });
+  db.tables.tool_reports = [];
+  const wasScan = PP.packDeps.scan; PP.packDeps.scan = { fetchImpl: async () => { throw new Error('refused'); } };
+  await res(await PP.handleProspectPack(req({}), site, owner, P_DINER, cors));
+  PP.packDeps.scan = wasScan;
+  const you = packs()[0].pieces.you;
+  packs()[0].status = 'ready'; packs()[0].pieces = { you, rivals: [], ai: null };
+  const r = await res(await PP.handlePackPublic(packs()[0].token, cors));
+  ok('review 4: a site that couldn’t be opened is “not checked” to them, never “no website”', you.why !== 'no_site' && r.body.data.you.no_site === false && r.body.data.you.summary === null, JSON.stringify(you));
+}
+
 // ═══ item 119: no rivals saved yet — the studio is told, the prospect never sees a note ═══
 {
   world({ presence_prospects: [prospect(P_DINER)] });
@@ -219,7 +232,7 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   world({ presence_pitch_packs: [pack()], presence_plan_notices: [], presence_deal_tasks: [] });
   await look();
   ok('253: the first look is counted, with the time', packs()[0].views === 1 && Date.parse(packs()[0].last_viewed_at) === NOW, JSON.stringify(packs()[0]));
-  ok('253: and adds one Needs you row, naming the business', notices().length === 1 && /Old Diner/.test(notices()[0].headline) && notices()[0].client_id === OWNER && noticeTier('pack_looked') === 'needs_you', JSON.stringify(notices()));
+  ok('253: and adds one Needs you row, naming the business', notices().length === 1 && notices()[0].headline === 'Someone opened Old Diner’s preview' && !/they|prospect/i.test(notices()[0].headline) && notices()[0].client_id === OWNER && noticeTier('pack_looked') === 'needs_you', JSON.stringify(notices()));
   ok('253: that row opens the prospect', noticeHrefFor(notices()[0]) === `/prospects.html?prospect=${P_DINER}`, noticeHrefFor(notices()[0] || { kind: 'pack_looked' }));
   await look();
   ok('253: a reload a moment later is the same look', packs()[0].views === 1);

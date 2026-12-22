@@ -226,7 +226,7 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
 
   // ONE expensive thing per request, in a fixed order
   if (!pieces.you) {
-    if (!p.website || p.site_health === 'no_website' || p.site_health === 'unreachable') {
+    if (!p.website || p.site_health === 'no_website') {   // one our look couldn't open is tried here, and is "not checked" if it won't open
       pieces.you = { name: p.business_name, domain: host(p.website) || null, summary: null, why: 'no_site' };
     } else {
       const got = await reviewFor(String(p.website), String(p.industry || ''), town, 'pitch pack: the prospect');
@@ -306,9 +306,9 @@ export async function handlePackPublic(tokenRaw: string, cors: Record<string, st
 }
 
 // ── sales item 253: someone looked at it ─────────────────────────────────────
-// pitch.html calls this once the page has been in front of someone for a couple of seconds, and never from a
-// browser the studio uses. Kept: how many times, and when last. Nothing about the visitor is read into a row, and
-// the answer is the same whether or not it counted. The first look tells the studio, as one Needs you row.
+// pitch.html calls this once the page has been in front of someone for a few seconds and they have scrolled or touched
+// it, and never from a browser the studio uses: a mail scanner opens a link in an ordinary browser too. Kept: how many times, and when last. Nothing about the visitor is read into a row, and
+// the answer is the same whether or not it counted. The first look tells the studio, as one Needs you row, which says someone opened it: who can't be known.
 const SAME_LOOK_MS = 30 * 60_000;   // a reload, or the same person coming straight back
 export async function handlePackSeen(req: Request, tokenRaw: string, cors: Record<string, string>): Promise<Response> {
   const done = () => json({ data: {} }, 200, cors);
@@ -327,8 +327,9 @@ export async function handlePackSeen(req: Request, tokenRaw: string, cors: Recor
   if (!up || !(up as any).ok || !rows(up)[0]) return done();
   // one row per prospect for good: raising it again when it is there, or was set aside, does nothing
   if (s?.client_id) await raiseNotice({ siteId: String(pack.site_id), clientId: String(s.client_id), kind: 'pack_looked', period: packLookedPeriod(String(p.id)), push: false,
-    headline: `${clean(p.business_name, 120) || 'A prospect'} looked at their preview`, body: 'Someone opened the pitch pack you made for them. It’s a good time to call.' });
+    headline: `Someone opened ${possessive(clean(p.business_name, 120) || 'a prospect')} preview`, body: 'The pitch pack you made for them was open for a few seconds, and someone scrolled or touched it. If it wasn’t you, it’s a good time to call.' });
   return done();
 }
+const possessive = (n: string) => `${n}${/s$/i.test(n) ? '’' : '’s'}`;
 /** The notice's own key: one per prospect (routes/workspace.ts reads the prospect back out of it). */
 export const packLookedPeriod = (prospectId: string) => `pack:${prospectId}`;

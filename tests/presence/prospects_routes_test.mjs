@@ -227,6 +227,12 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   ok('255: with a pack, nothing says one is missing', r.d.needs_pack === false && !/no pitch pack/.test(r.notes) && r.d.sent === false);
   seed({}, { ...pieces(FINDS), built_at: new Date(Date.now() - 40 * 86400000).toISOString() });
   ok('255: an old pack says to rebuild before sending', /more than 30 days old/.test((await draft()).notes));
+  // review of this branch, 6: a pack built today can carry a website check from a month ago
+  const aged = (days, built) => { const x = pieces(FINDS); x.pieces.you.summary.checked_at = new Date(Date.now() - days * 86400000).toISOString(); return { ...x, built_at: new Date(Date.now() - built * 86400000).toISOString() }; };
+  seed({}, aged(31, 2));
+  ok('review 6: the 30 days count from when their website was checked, not when the pack was finished', /more than 30 days old/.test((await draft()).notes));
+  seed({}, aged(29, 1));
+  ok('…and a check inside them says nothing', !/30 days old/.test((await draft()).notes));
   seed({ business_name: 'Cea-Lo Grill', address: '1 Main St, Winston-Salem, NC 27101, USA' }, pieces(FINDS.slice(0, 1), 0));
   r = await draft();
   ok('255: a name with a dash in it is left out, never misspelled', !DASH.test(r.d.body + r.d.subject) && !/Cea|Winston/.test(r.d.body) && /came across your business\./.test(r.d.body) && !/beside/.test(r.d.body), r.d.body);
@@ -251,6 +257,13 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   seed({ website: 'https://robotpage.example', site_health: 'unreachable', site_reason: null, score: 85 });
   r = await draft();
   ok('255: a site kept as not loading that answers a robot check did answer: “Not checked” from now on', kept() === 'unknown||50' && !/load/.test(r.d.body), kept() + r.d.body);
+  // review of this branch, 4: today's failed look never goes over an earlier good one, and the email says nothing of it
+  seed({ website: 'https://down.example' });
+  r = await draft();
+  ok('review 4: a site seen before that won’t open today keeps what was seen, and the email doesn’t say it wouldn’t load', kept() === 'dated|phone|65' && !/load|stood out|phones/.test(r.d.body + r.d.subject), kept() + r.d.body);
+  seed({ website: 'https://down.example', site_health: 'unknown', site_reason: '', score: 50 });
+  r = await draft();
+  ok('…one never seen working, that can’t be opened twice over, is said to not load', kept() === 'unreachable||85' && /wouldn’t load for me/.test(r.d.body), kept() + r.d.body);
   // the pack can't be read: not "no pack"
   seed({}, pieces(FINDS)); db.fail.add('presence_pitch_packs');
   ok('255: a pack that couldn’t be read is never “no pack yet”', (await draft()).status === 502);
@@ -259,14 +272,21 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   // "How I write"
   Deno.env.set('ANTHROPIC_KEY', 'test-key'); Deno.env.set('DAILY_SPEND_CAP_USD', '10');
   seed({}, pieces(FINDS), { ai_on: true, writing: 'Short and warm. Sign off as Sam.' });
-  reply = 'Hi there,\n\nHope the week is treating you well — I run a small web studio.\n\n[[FOUND]]\n\nIt is all on one page, free to keep:\n[[LINK]]\n\nHappy to help if you want it.\n\nSam';
+  reply = 'Hi there,\n\nHope the week is treating you well — a quick hello from me.\n\n[[WHO]]\n\n[[FOUND]]\n\n[[OFFER]]\n\nTake care,\nSam';
   asks = []; r = await draft();
-  ok('255: with “How I write” saved, the words around the facts follow it', asks.length === 1 && asks[0].system.includes('Short and warm. Sign off as Sam.') && /treating you well, I run/.test(r.d.body) && /\nSam$/.test(r.d.body) && /How I write/.test(r.notes), r.d.body);
+  ok('255: with “How I write” saved, the words around the facts follow it', asks.length === 1 && asks[0].system.includes('Short and warm. Sign off as Sam.') && /treating you well, a quick hello/.test(r.d.body) && /\nSam$/.test(r.d.body) && /How I write/.test(r.notes), r.d.body);
   ok('255: …and the findings and the link go in word for word, with no dashes', /1\. Your phone number can’t be tapped to call/.test(r.d.body) && r.d.body.includes(TOKEN) && !DASH.test(r.d.body) && !/\[\[/.test(r.d.body));
+  ok('review 7: so do who is writing and what is offered: every fact sentence is our own', /I’m writing from Harbor Web Studio\. We build and look after websites for small businesses, and I came across Old Diner while looking at businesses in Burbank\./.test(r.d.body) && /It’s free and yours to keep\. If you’d like a hand with any of it, just reply to this email\./.test(r.d.body), r.d.body);
   ok('255: the press is written down like every other', (db.tables.presence_sales_ai || []).length === 1 && db.tables.presence_sales_ai[0].subject === `prospect:${P}`);
-  for (const [what, bad] of [['drops the findings', reply.replace('[[FOUND]]', '')], ['drops the link', reply.replace('[[LINK]]', '')], ['makes up a number', reply.replace('Happy to help', 'You lose 40 customers')], ['adds an address', reply.replace('Happy to help', 'See www.other.example')]]) {
+  const say = (x) => reply.replace('Take care,', `${x}\n\nTake care,`);
+  const good = reply;
+  for (const [what, bad] of [['drops the findings', good.replace('[[FOUND]]', '')], ['drops the offer and its link', good.replace('[[OFFER]]', '')], ['drops who is writing', good.replace('[[WHO]]', '')], ['puts words on a marker’s line', good.replace('[[FOUND]]', 'Sadly: [[FOUND]]')],
+    ['makes up a number', say('You lose 40 customers')], ['adds an address', say('See www.other.example')],
+    // review of this branch, 7: claims with no digit in them, the reviewer's own words first
+    ['says something of their website', say('Your website is slow and most people leave before it opens.')], ['says something of our record', say('We have helped over fifty restaurants.')],
+    ['says it another way', say('Folks give up waiting for it to open.')], ['counts in words', say('It takes a dozen seconds.')], ['praises us', say('Our team is award winning and trusted all over town.')], ['promises', say('You will get more calls, guaranteed.')], ['speaks of their customers', say('Your customers deserve better.')], ['praises them', say('Your diner is a gem, loved the photos.')], ['says who we are', say('I run a small studio near you.')]]) {
     seed({}, pieces(FINDS), { ai_on: true, writing: 'Short.' }); reply = bad; r = await draft();
-    ok(`255: AI help that ${what} is not used: the plain email stands`, /I’m writing from Harbor Web Studio/.test(r.d.body) && /plain version/.test(r.notes), r.d.body);
+    ok(`255: AI help that ${what} is not used: the plain email stands`, /^Hi there,\n\nI’m writing from Harbor Web Studio/.test(r.d.body) && /All the best,\nHarbor Web Studio$/.test(r.d.body) && /plain version/.test(r.notes), r.d.body);
   }
   asks = []; seed({}, pieces(FINDS), { ai_on: false, writing: 'Short.' }); r = await draft();
   ok('255: AI help off: nothing is asked, and it says why', asks.length === 0 && /AI help is off/.test(r.notes));
@@ -304,6 +324,19 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   ok('255: the download has the words and no score', !/Score|\b65\b|\b95\b/.test(csv) && /Not made for phones/.test(csv), csv);
 }
 
+// ═══ review of this branch, 9: packs that couldn't be read are not "no packs" ═══
+{
+  world();
+  const id = uuid('9');
+  db.tables.presence_prospects = [{ id, site_id: SITE, business_name: 'Old Diner', website: null, site_health: 'no_website', site_reason: '', score: 95, status: 'New', deleted_at: null, created_at: '2026-12-01T00:00:00Z' }];
+  db.tables.presence_pitch_packs = [{ id: uuid('8'), site_id: SITE, prospect_id: id, token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90', status: 'ready', pieces: {}, views: 1, last_viewed_at: null }];
+  const list = async () => (await res(await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors))).body;
+  let l = await list();
+  ok('9: read as ever, nothing is said to be unread', l.packs_unread === false && l.data[0].pack_status === 'ready');
+  db.fail.add('presence_pitch_packs'); l = await list(); db.fail.delete('presence_pitch_packs');
+  ok('9: a failed read says the packs couldn’t be read, on the list and on the row', l.packs_unread === true && l.data[0].pack_status === 'unread' && l.data[0].pack_url === null, JSON.stringify(l));
+}
+
 // ═══ sales item 354: true words about a stranger's website ═══
 {
   const was = PX.quickDeps.fetchPage;
@@ -311,7 +344,35 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   const robot = await PX.quickSiteLook('https://robot.example');
   ok('354: a site behind a robot check (403) is "Not checked", never "Site not working"', robot.health === 'unknown', JSON.stringify(robot));
   ok('354: 429 too', (await PX.quickSiteLook('https://busy.example')).health === 'unknown');
-  ok('354: a server error and a failed connection are still "not working"', (await PX.quickSiteLook('https://broken.example')).health === 'unreachable' && (await PX.quickSiteLook('https://down.example')).health === 'unreachable');
+  ok('354: a failed connection, twice, is "not working"', (await PX.quickSiteLook('https://down.example')).health === 'unreachable' && (await PX.quickSiteLook('http://down.example')).health === 'unreachable');
+  // review of this branch, 4: one 404, 406 or 503 to a robot says nothing about what a person sees
+  for (const status of [404, 406, 410, 500, 503, 0]) {
+    PX.quickDeps.fetchPage = async (url) => ({ ok: false, status, html: '<html><head><title>Error</title></head><body>No</body></html>', url });
+    const l = await PX.quickSiteLook('https://answered.example');
+    ok(`review 4: an answer of ${status || 'nothing in time'} means it couldn’t be checked`, l.health === 'unknown', JSON.stringify(l));
+  }
+  // review of this branch, 5: a robot check that answers 200 with a title, a front page that only forwards, http and https
+  const PAGE = '<html><head><title>Joe the plumber</title><meta name="viewport" content="width=device-width"></head><body><p>Plumbing in town since we were kids.</p><a href="/about">About</a></body></html>';
+  const OLD_PAGE = '<html><head><title>Joe the plumber</title></head><body><p>Plumbing in town since we were kids.</p><a href="/about">About</a></body></html>';
+  const asked = [];
+  const pages = (map) => { asked.length = 0; PX.quickDeps.fetchPage = async (url) => { asked.push(url); const x = map[url]; return x === undefined ? null : typeof x === 'string' ? { ok: true, status: 200, html: x, url } : { ok: true, status: 200, url, ...x }; }; };
+  const lk = async (u) => { const l = await PX.quickSiteLook(u); return `${l.health}|${l.reason || ''}`; };
+  for (const [what, html] of [['Cloudflare’s', '<html><head><title>Just a moment...</title></head><body><script src="/x.js"></script></body></html>'], ['a host’s', '<html><head><title>One moment, please...</title></head><body><script>setTimeout(function(){location.reload()},5000)</script></body></html>'], ['a “not a robot”', '<html><head><title>Robot Challenge Screen</title></head><body><form><p>Checking your browser before you go on</p></form></body></html>'], ['a nameless one, all script', '<html><head><title>joe.example</title></head><body><script src="/check.js"></script><noscript>Turn on JavaScript</noscript></body></html>']]) {
+    pages({ 'https://joe.example/': html });
+    ok(`review 5: ${what} robot check that answers 200 with a title couldn’t be checked`, (await lk('https://joe.example/')) === 'unknown|', await lk('https://joe.example/'));
+  }
+  pages({ 'https://joe.example/': '<html><head><title>Joe</title><meta http-equiv="Refresh" content="0; url=/home/"></head><body></body></html>', 'https://joe.example/home/': PAGE });
+  ok('review 5: a front page that only forwards is followed', (await lk('https://joe.example/')) === 'decent|' && asked.includes('https://joe.example/home/'), asked.join());
+  pages({ 'https://joe.example/': '<html><head><title>Joe</title></head><body><script>window.location.href = "https://www.joe.example/start";</script></body></html>', 'https://www.joe.example/start': OLD_PAGE });
+  ok('review 5: …by script too, and what is said is about the page they land on', (await lk('https://joe.example/')) === 'dated|phone', asked.join());
+  pages({ 'https://joe.example/': '<html><head><title>Joe</title><meta http-equiv="refresh" content="0;url=https://joe.example/"></head></html>' });
+  ok('review 5: one that forwards to itself couldn’t be checked, and doesn’t go round for ever', (await lk('https://joe.example/')) === 'unknown|' && asked.length <= 6, String(asked.length));
+  pages({ 'http://joe.example/': PAGE, 'https://joe.example/': PAGE });
+  ok('review 5: listed at http:// and working at https:// is not “Not secure”: https is asked first', (await lk('http://joe.example/')) === 'decent|' && asked[0] === 'https://joe.example/', asked.join());
+  pages({ 'http://joe.example/': PAGE });
+  ok('review 5: with nothing at https:// it is', (await lk('http://joe.example/')) === 'dated|insecure');
+  pages({ 'http://joe.example/': PAGE, 'https://joe.example/': { ok: false, status: 403, html: '' } });
+  ok('review 5: an https:// that answers a robot check is there, so it isn’t called “Not secure”', (await lk('http://joe.example/')) === 'decent|', await lk('http://joe.example/'));
   ok('354: a Facebook page is no website of their own (it scored "Decent site", 30)', (await PX.quickSiteLook('https://www.facebook.com/burbankplumbing')).health === 'no_website');
   PX.quickDeps.fetchPage = was;
   world();
