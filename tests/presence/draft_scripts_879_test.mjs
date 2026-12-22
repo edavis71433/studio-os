@@ -1,12 +1,12 @@
 // ── Menu, the gallery and the slideshow work in every look at a draft (builder item 879) ──
-//   deno run --allow-read --allow-env --allow-net tests/presence/draft_scripts_879_test.mjs
+//   deno run --allow-read --allow-write --allow-env --allow-net tests/presence/draft_scripts_879_test.mjs [--update-fixtures]
 // A published page links two files of its own: its stylesheet and the site's script (the phone menu, the
 // gallery's zoom view, the slideshow's arrows, the footer's year). A look at a draft hands over one page
 // and nothing beside it, so both have to be written into it. The styles were, in five places; the script
 // never was. The page asked the app's address for /assets/site-….js, got a 404, and Menu did nothing in
 // the app's Preview, on a shared link or on a phone, which is where a first client opens their site.
 // Here a draft is opened through every door there is, on the in-memory database, by the real routes.
-// The presses themselves are tests/e2e/draft-looks-879.spec.ts.
+// The presses themselves are tests/e2e/draft-looks-879.spec.ts, on the draft this test keeps for it (G, --update-fixtures).
 Deno.env.set('APP_URL', 'https://app.example.test');
 Deno.env.set('PREVIEW_LINK_SECRET', 'secret-879');
 import { installFakePostgrest } from './fake_pgrst.mjs';
@@ -175,6 +175,44 @@ const fingerprint = async (text) => btoa(String.fromCharCode(...new Uint8Array(a
   const walk = (dir) => { for (const e of Deno.readDirSync(dir)) { const u = new URL(e.name + (e.isDirectory ? '/' : ''), dir); if (e.isDirectory) walk(u); else if (e.name.endsWith('.ts') && /replace\(\s*\/<link rel="stylesheet"/.test(Deno.readTextFileSync(u))) at.push(u.pathname.split('/presence/').at(-1)); } };
   walk(root);
   ok('F: only lib/page_in_one.ts swaps a page’s stylesheet link for the styles', JSON.stringify(at) === JSON.stringify(['lib/page_in_one.ts']), JSON.stringify(at));
+}
+
+// ═══ G. the draft the browser tests open and press (tests/e2e/draft-looks-879.spec.ts) ═══
+// A real site, drawn by its own renderer: a menu with a list in it, a jump down the page, a gallery whose photos open,
+// and a slideshow. It is kept in the browser tests' own folder, two pages and the two files they name, so those tests
+// read a page and not the whole renderer. --update-fixtures writes it again after a change to what the renderer draws.
+{
+  const ROOT = new URL('../../', import.meta.url), TPL = new URL('supabase/functions/presence/templates/business-classic/1.0.0/', ROOT);
+  const { render } = await import(new URL('render.ts', TPL).href);
+  const { validateBlocks, resolveBlockMedia } = await import(lib + 'site_blocks.ts');
+  const { injectCsp } = await import(lib + 'render.ts');
+  const read = (name) => JSON.parse(Deno.readTextFileSync(new URL(name, TPL)));
+  const P = (n) => `1111111${n}-1111-4111-8111-111111111111`;
+  const PIX = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#8c3b2e"/></svg>');
+  const blocks = (list) => resolveBlockMedia(validateBlocks(list), () => ({ alt: 'A photo', variants: { w800: PIX }, width: 800, height: 600 }));
+  const fx = read('fixture.json');
+  fx.content.settings = { ...(fx.content.settings || {}),
+    blocks: blocks([
+      { type: 'toc', title: 'On this page' },
+      { type: 'gallery', title: 'Recent work', image_ids: [P(1), P(2), P(3)], zoom: true },
+      { type: 'carousel', title: 'Slides', slides: [{ image_id: P(4), caption: 'One' }, { image_id: P(5) }, { image_id: P(6) }] },
+    ]),
+    pages: [{ slug: 'our-work', title: 'Our work', blocks: blocks([{ type: 'richtext', title: 'Our work', body: 'Gardens we planted.' }]) }],
+    nav: [{ label: 'Home', href: '/' }, { label: 'Services', href: '/services/', children: [{ label: 'Our work', href: '/our-work/' }] }, { label: 'Contact', href: '/contact/' }],
+  };
+  const files = injectCsp(render(fx, read('manifest.json'), { baseUrl: 'https://preview.invalid' }));
+  const own = (kind) => Object.keys(files).find((k) => k.startsWith('assets/site-') && k.endsWith('.' + kind)) || '';
+  // the two files keep one name each here, so a change to the styles changes the styles' file and nothing else
+  const plain = (text) => String(text).replaceAll(own('css'), 'assets/site-879.css').replaceAll(own('js'), 'assets/site-879.js');
+  const keep = { 'index.html': plain(files['index.html']), 'our-work/index.html': plain(files['our-work/index.html']), 'assets/site-879.css': String(files[own('css')]), 'assets/site-879.js': String(files[own('js')]) };
+  ok('G: the draft holds all four parts, and both pages name the same two files', ['has-sub', 'ga-zoom', 'cr-slide', 'href="#slides"'].every((x) => keep['index.html'].includes(x))
+    && [keep['index.html'], keep['our-work/index.html']].every((h) => h.includes('href="/assets/site-879.css"') && h.includes('src="/assets/site-879.js"')), Object.keys(files).join(' '));
+  for (const [name, now] of Object.entries(keep)) {
+    const at = new URL(`tests/e2e/fixtures/draft-looks-879/${name}`, ROOT);
+    if (Deno.args.includes('--update-fixtures')) { Deno.mkdirSync(new URL('.', at), { recursive: true }); Deno.writeTextFileSync(at, now); }
+    let kept = null; try { kept = Deno.readTextFileSync(at); } catch { /* not written yet */ }
+    ok(`G: the browser tests' ${name} is what the renderer draws today (regenerate: --update-fixtures)`, kept === now);
+  }
 }
 
 restoreClock();

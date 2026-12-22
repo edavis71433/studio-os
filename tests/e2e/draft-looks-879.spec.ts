@@ -3,9 +3,6 @@ import { readFileSync } from 'node:fs';
 import { installApp, ALL_FEATURES } from './helpers/app';
 import { mountCanvas, API as EDITOR } from './helpers/editor';
 import { pinClock } from './helpers/clock';
-import { render } from '../../supabase/functions/presence/templates/business-classic/1.0.0/render';
-import { validateBlocks, resolveBlockMedia } from '../../supabase/functions/presence/lib/site_blocks';
-import { injectCsp } from '../../supabase/functions/presence/lib/render';
 import { injectPreviewBadge } from '../../supabase/functions/presence/lib/preview_env';
 import { pageInOne, onlyItsOwnScripts, type PageUse } from '../../supabase/functions/presence/lib/page_in_one';
 
@@ -32,26 +29,11 @@ async function withTheAppsHeader(page: Page, baseURL: string | undefined) {
 }
 
 // ── the draft: a menu with a list in it, a jump down the page, a gallery whose photos open, and a slideshow ──
-const TPL = 'supabase/functions/presence/templates/business-classic/1.0.0/';
-const P = (n: number) => `1111111${n}-1111-4111-8111-111111111111`;
-const PIX = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#8c3b2e"/></svg>').toString('base64');
+// Two pages and the two files they name, drawn by the site's own renderer and kept by tests/presence/draft_scripts_879_test.mjs
+// (G), which fails when they are no longer what it draws, and says how to write them again.
+const KEPT = ['index.html', 'our-work/index.html', 'assets/site-879.css', 'assets/site-879.js'];
 let FILES: Record<string, string> | null = null;
-function files() {
-  if (FILES) return FILES;
-  const fx = JSON.parse(readFileSync(TPL + 'fixture.json', 'utf8')), man = JSON.parse(readFileSync(TPL + 'manifest.json', 'utf8'));
-  const blocks = (list: unknown[]) => resolveBlockMedia(validateBlocks(list) as never, (() => ({ alt: 'A photo', variants: { w800: PIX }, width: 800, height: 600 })) as never);
-  fx.content.settings = { ...(fx.content.settings || {}),
-    blocks: blocks([
-      { type: 'toc', title: 'On this page' },
-      { type: 'gallery', title: 'Recent work', image_ids: [P(1), P(2), P(3)], zoom: true },
-      { type: 'carousel', title: 'Slides', slides: [{ image_id: P(4), caption: 'One' }, { image_id: P(5) }, { image_id: P(6) }] },
-    ]),
-    pages: [{ slug: 'our-work', title: 'Our work', blocks: blocks([{ type: 'richtext', title: 'Our work', body: 'Gardens we planted.' }]) }],
-    nav: [{ label: 'Home', href: '/' }, { label: 'Services', href: '/services/', children: [{ label: 'Our work', href: '/our-work/' }] }, { label: 'Contact', href: '/contact/' }],
-  };
-  FILES = injectCsp(render(fx, man, { baseUrl: 'https://preview.invalid' } as never) as never) as Record<string, string>;
-  return FILES;
-}
+const files = () => (FILES ||= Object.fromEntries(KEPT.map((name) => [name, readFileSync('tests/e2e/fixtures/draft-looks-879/' + name, 'utf8')])));
 /** One page of the draft, as the server hands it over for that use (routes/preview.ts, routes/preview_env.ts). */
 function drawn(use: PageUse, page = '/', links = (path: string) => path) {
   const html = pageInOne(files()[page === '/' ? 'index.html' : `${page.replace(/^\/|\/$/g, '')}/index.html`].replaceAll('https://preview.invalid', ''), files(), use)
