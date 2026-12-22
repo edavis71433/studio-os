@@ -55,6 +55,20 @@ export function classifyOldAddress(path: string, listName = ''): ImportKind {
 }
 /** Is this old address the home page? Pure. */
 export function isOldHome(path: string): boolean { return HOME.test(oldAddress(path)); }
+/** One old page under any of its names, the same word for each: with a slash at its end or not, in capitals or not, and
+ *  "index.html" as the folder it opens; every name of the home page is "/". Typed one way and linked another, a page came
+ *  in two and three times (review of item 878). Pure. */
+export function samePage(path: string): string {
+  const at = oldAddress(path);
+  return HOME.test(at) ? '/' : knownKey(at.includes('?') ? at : at.replace(/\/(?:index|default)\.(?:html?|php|aspx?)$/i, '/'));
+}
+/** The folder an address opens, whose pages lie under it: "/~smith/" for /~smith, /~smith/ and /~smith/index.html. '' for
+ *  the whole website: its home page, or a page that is a file at the top (/about.html). Pure. */
+export function oldFolder(path: string): string {
+  const p = String(path || '').split(/[?#]/)[0] || '/';
+  const dir = p.endsWith('/') ? p : /\.(?:[xs]?html?|php\d?|aspx?|cfm|cgi|jsp|pl)$/i.test(p) ? p.slice(0, p.lastIndexOf('/') + 1) : p + '/';
+  return HOME.test(p) || dir === '/' ? '' : dir;
+}
 
 // ── reading an old page ───────────────────────────────────────────────────────────────────
 /** One piece of an old page, in reading order. `a` is a line that is all one link (a button);
@@ -129,10 +143,22 @@ export function linkAddress(raw: string, base: string): string {
   try { const u = new URL(v, base); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; }
 }
 
+/** A broken page read once, not over and over: an opening with no end after it, a comment's or a tag's, is not one. Each was
+ *  looked for to the end of the page, so fifty thousand of them held the server for half a minute. Pure. */
+const mended = (h: string): string => {
+  const c = h.lastIndexOf('-->') + 1, whole = h.slice(0, c) + h.slice(c).replace(/<!--/g, ' '), t = whole.lastIndexOf('>') + 1;
+  return whole.slice(0, t) + whole.slice(t).replace(/</g, '&lt;');
+};
+/** What the first of these tags holds, up to its end; '' when it has none. Pure. */
+const inside = (h: string, tag: string): string => {
+  const open = new RegExp(`<${tag}\\b[^>]*>`, 'i').exec(h); if (!open) return '';
+  const rest = h.slice(open.index + open[0].length), end = rest.search(new RegExp(`</${tag}>`, 'i'));
+  return end < 0 ? '' : rest.slice(0, end);
+};
 /** A page's tags in order, less those written inside a comment, a script or a style. Pure. */
 function* pageTags(html: string): Generator<{ tag: string; close: boolean; raw: string }> {
   let unread = '';
-  for (const m of String(html || '').slice(0, 2_000_000).matchAll(/<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g)) {
+  for (const m of mended(String(html || '').slice(0, 2_000_000)).matchAll(/<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g)) {
     if (!m[2]) continue;
     const close = m[1] === '/', tag = m[2].toLowerCase();
     if (unread) { if (close && tag === unread) unread = ''; continue; }   // a link written inside a script is not on the page
@@ -169,8 +195,7 @@ export function homePageLinks(html: string, url: string): string[] {
 
 /** The main part of a page: <main>, else <article>, else the page's body. Pure. */
 function mainPart(html: string): string {
-  const pick = (re: RegExp) => { const m = re.exec(html); return m ? m[1] : ''; };
-  return pick(/<main\b[^>]*>([\s\S]*?)<\/main>/i) || pick(/<article\b[^>]*>([\s\S]*?)<\/article>/i) || pick(/<body\b[^>]*>([\s\S]*?)<\/body>/i) || html;
+  return inside(html, 'main') || inside(html, 'article') || inside(html, 'body') || html;
 }
 
 interface Cur { kind: 'h' | 'p' | 'li'; level?: number; text: string; md: string; links: Array<{ href: string; at: number; end: number }>; out: boolean }
@@ -181,13 +206,13 @@ interface Cur { kind: 'h' | 'p' | 'li'; level?: number; text: string; md: string
  *  all one link is a button (kind 'a'); links to other websites inside words are kept in `md`.
  *  Pure. */
 export function readOldPage(html: string, url: string): OldPage {
-  const s = String(html || '').slice(0, 2_000_000);
-  const seoTitle = clean((/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(s) || [])[1] || '');
+  const s = mended(String(html || '').slice(0, 2_000_000));
+  const seoTitle = clean(inside(s, 'title'));
   const seoDescription = metaOf(s, /^(description|og:description)$/i);
   const ogType = metaOf(s, /^og:type$/i).toLowerCase();
   const pubMeta = metaOf(s, /^article:published_time$/i);
   const ldDate = (/"datePublished"\s*:\s*"([^"]{8,40})"/.exec(s) || [])[1] || '';
-  const timeTag = (/<time\b[^>]*datetime\s*=\s*["']([^"']{8,40})["']/i.exec(s) || [])[1] || '';
+  const timeTag = [...s.matchAll(/<time\b[^>]*>/gi)].map((m) => attrOf(m[0], 'datetime')).find((d) => d.length >= 8 && d.length <= 40) || '';
   const dateRaw = (pubMeta || ldDate || timeTag).trim();
   // builder item 731 (review Dec 13, L09 #8): a day with no time ("2024-03-05") was read as midnight
   // in London and drawn on the business's clock as March 4. It is kept as 8 PM in London, which is
@@ -201,9 +226,9 @@ export function readOldPage(html: string, url: string): OldPage {
   // address may not be this site's once it moves (the button links are moved over instead).
   const wordsLink = (href: string) => /^(?:mailto|tel):/i.test(href) || (/^https:\/\//i.test(href) && hostOf(href) !== ownHost);
   // walk the main part's tags, keeping only the text that is content
-  const body = mainPart(s);
+  const body = mended(mainPart(s));   // cut out before its end, so an opening may have lost its own
   const nodes: OldNode[] = [];
-  const stack: string[] = [];
+  const stack: string[] = [], open = new Map<string, number>(), isOpen = (t: string) => (open.get(t) || 0) > 0;   // counted, not looked for: a page may leave thousands open
   let skipping = 0, cur: Cur | null = null;
   let link: { href: string; at: number } | null = null;
   // a bold lead-in and the words after it, written with no space between (<strong>Title</strong><span>Words</span>,
@@ -246,7 +271,7 @@ export function readOldPage(html: string, url: string): OldPage {
       if (cur && gap && /^[A-Z“"(]/.test(m[4]) && /[A-Za-z0-9.!?,;:)”"]$/.test((cur as Cur).text)) add(' ');
       gap = false;
       if (cur) add(m[4]);
-      else if (m[4].trim() && (link || stack.some((t) => t === 'div' || t === 'section' || t === 'span' || t === 'td'))) { start('p'); add(m[4]); }
+      else if (m[4].trim() && (link || ['div', 'section', 'span', 'td'].some(isOpen))) { start('p'); add(m[4]); }
       continue;
     }
     const close = m[1] === '/', tag = m[2].toLowerCase();
@@ -260,7 +285,7 @@ export function readOldPage(html: string, url: string): OldPage {
     }
     if (close) {
       if (/^(h[1-6]|p|li|blockquote|figcaption|dt|dd)$/.test(tag)) flush();
-      const at = stack.lastIndexOf(tag); if (at >= 0) stack.length = at;
+      if (isOpen(tag)) for (let t = stack.pop(); t !== undefined; t = t === tag ? undefined : stack.pop()) open.set(t, open.get(t)! - 1);
       continue;
     }
     if (tag === 'img') { flush(); const src = photoAddress(m[0], from); if (src) nodes.push({ kind: 'img', src, alt: clean(attrOf(m[0], 'alt')).slice(0, 200) }); continue; }
@@ -269,7 +294,7 @@ export function readOldPage(html: string, url: string): OldPage {
     else if (tag === 'p' || tag === 'blockquote' || tag === 'figcaption' || tag === 'dd' || tag === 'dt') { flush(); start('p'); }
     else if (tag === 'li') { flush(); start('li'); }
     else if (/^(div|section|td|tr|table|ul|ol)$/.test(tag)) flush();
-    if (!VOID.has(tag)) stack.push(tag);
+    if (!VOID.has(tag)) { stack.push(tag); open.set(tag, (open.get(tag) || 0) + 1); }
   }
   flush();
   // the same words twice in a row (a Wix title repeated for phones) are once

@@ -4,7 +4,7 @@
 // (routes/erase_person.ts). A phone number names, on one business:
 //   one person   the record that has it (a merged one's main record; a deleted and a live record under one address are
 //                one person, as the erase takes them), the record a booking with it is on, or the address a message or
-//                booking with it gave
+//                booking with it gave (a message in Recently deleted too: it is kept whole for 30 days)
 //   several      a household or an office: listed for the owner to pick from, never guessed
 //   nobody       what was left with the number and no address, which the erase and the copy find by the number
 // A number is read by its digits however it was typed, and kept only when its last ten are the same, as the erase
@@ -13,6 +13,7 @@ import { svc } from './db.ts';
 import { UUID_RE } from './uuid.ts';
 import { cleanEmail, phoneValue } from './person_copy.ts';
 import { phonePattern } from './record_search.ts';
+import { tableMissing } from './table_missing.ts';
 
 /** One of several: their record, or an address with none. `added` tells two of the same name apart. */
 export type SharesNumber = { label: string; added?: string } & ({ contact: string } | { email: string });
@@ -27,19 +28,20 @@ export async function byPhone(siteId: string, digits: string): Promise<ByPhone |
   // deno-lint-ignore no-explicit-any
   const read = async (path: string): Promise<any[]> => {
     const r = await svc(path).catch(() => null);
-    if (!r || !r.ok || !Array.isArray(r.json)) { failed = true; return []; }
+    if (!r || !r.ok || !Array.isArray(r.json)) { failed = failed || !(r && !r.ok && tableMissing(r)); return []; }   // before 0358 no message is kept once deleted
     return r.json;
   };
   const people = (filter: string): Promise<Rec[]> => read(`presence_contacts?site_id=eq.${siteId}&${filter}&select=${COLS}&limit=500`);
   const idList = (xs: unknown[]) => [...new Set(xs.map((x) => String(x || '')).filter((x) => UUID_RE.test(x)))];
 
-  const [found, messages, bookings] = await Promise.all([
+  const [found, messages, deleted, bookings] = await Promise.all([
     people(`or=(phone.${like},phone2.${like})`),
     read(`presence_form_submissions?site_id=eq.${siteId}&phone=${like}&select=email,phone&limit=500`),
+    read(`presence_deleted_rows?site_id=eq.${siteId}&kind=eq.enquiry&row->>phone=${like}&select=phone:row->>phone,email:row->>email&limit=500`),
     read(`presence_appointments?site_id=eq.${siteId}&customer_phone=${like}&select=contact_id,customer_email,customer_phone&limit=500`),
   ]);
   const hits = found.filter((x) => has(x.phone) || has(x.phone2)), booked = bookings.filter((x) => has(x.customer_phone));
-  const mails = [...new Set([...messages.filter((x) => has(x.phone)).map((x) => x.email), ...booked.map((x) => x.customer_email)].map(cleanEmail).filter(Boolean))];
+  const mails = [...new Set([...messages.concat(deleted.map((x) => x.row || x)).filter((x) => has(x.phone)).map((x) => x.email), ...booked.map((x) => x.customer_email)].map(cleanEmail).filter(Boolean))];
   // who has an address left with the number, then the main record of any that was merged and the record a booking is on
   const byMail = (await Promise.all(mails.map((e) => people(`email=ilike.${encodeURIComponent(e)}`)))).flat().filter((x) => mails.includes(cleanEmail(x.email)));
   const known = new Map([...hits, ...byMail].map((x) => [String(x.id), x]));

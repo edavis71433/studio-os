@@ -6883,11 +6883,14 @@ function ueRender(r) {
   const at = (UE.at || new Date()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase();
   body.appendChild(el("p", "ue-when", "Checked on your draft at " + at + ": " + (r.missed.length ? r.read + " of " + r.pages : "all " + r.pages) + " pages. Your live site changes when you publish."));
   const chips = el("div", "ue-chips"); chips.id = "ueChips";
+  // review of item 864: green, and "Nothing to fix", once every page was read. Until then it says how many were
   const paintChips = () => {
     chips.textContent = "";
-    chips.appendChild(el("span", "hb-chip " + (r.fix ? "warn" : "good"), r.fix ? r.fix + " to fix" : "Nothing to fix"));
-    const n = ueToCheck(); if (n) chips.appendChild(el("span", "hb-chip", n + " for you to check"));
-    chips.appendChild(el("span", "hb-chip good", r.passed + " passed"));
+    const all = !r.missed.length, chip = (look, words) => chips.appendChild(el("span", "hb-chip" + look, words));
+    if (r.fix || all) chip(r.fix ? " warn" : " good", r.fix ? r.fix + " to fix" : "Nothing to fix");
+    if (!all) chip("", r.read + " of " + r.pages + " pages read");
+    const n = ueToCheck(); if (n) chip("", n + " for you to check");
+    if (r.passed) chip(all ? " good" : "", r.passed + " passed");
   };
   paintChips(); body.appendChild(chips);
   if (r.rows.length) {
@@ -6953,7 +6956,7 @@ async function ueFix(row) {
 function ueRitualRow() {
   const ul = $("ritBlockers") && $("ritBlockers").querySelector("ul.blocklist"); if (!ul) return;
   const li = el("li", "ok ue-rit"); li.id = "ueRit";
-  const mark = el("i", "rit-ck ok ue-rit-ic"); mark.setAttribute("aria-hidden", "true"); mark.innerHTML = uiIcon("usable", 16); li.appendChild(mark);
+  const mark = el("i", "rit-ck ue-rit-ic"); mark.setAttribute("aria-hidden", "true"); mark.innerHTML = uiIcon("usable", 16); li.appendChild(mark);
   const msg = el("span", "rit-msg"); msg.appendChild(document.createTextNode("Usable by everyone"));
   const sub = el("small", null, "Checking your draft…"); msg.appendChild(sub); li.appendChild(msg);
   const rev = el("button", "textact", "Review"); rev.type = "button"; rev.setAttribute("aria-label", "Review what would make the site usable by everyone");
@@ -6962,7 +6965,7 @@ function ueRitualRow() {
   Promise.all([ueRun(), ueStored()]).then(([r]) => {
     if (!li.isConnected) return;
     sub.textContent = window.DDSA11Y.publishLine(r.fix, ueToCheck(), r.read, r.pages);
-    mark.className = "rit-ck ue-rit-ic " + (r.fix ? "bad" : "ok");
+    mark.className = "rit-ck ue-rit-ic" + (r.fix ? " bad" : r.missed.length ? "" : " ok");   // no green while it reads, when it doesn't finish, or with pages unread
   }).catch(() => { if (li.isConnected) sub.textContent = "The check didn’t finish. Review runs it again."; });
 }
 // Site health shows the same list, from the last check

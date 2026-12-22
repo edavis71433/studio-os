@@ -15,7 +15,8 @@
 // said its pages can be added by address. Its home page's links are the list then (from_home), and a
 // page's address can be typed: under the list, or by itself when there is none. What came in says
 // Already in, what didn't can be pressed again, and one press after another is fine. One thing at a time:
-// no other website is read while pages come in, and a list goes as the next website is read.
+// no other website is read while pages come in, and a list goes as the next website is read. An address with a folder in it
+// (homepages.example/~smith) lists only what is under it, and a page that leads somewhere else is left out and says where to.
 (function () {
   function openSiteImport() {
     const d = svDialog("Bring in an old website", "Its pages come in as draft pages, hidden from the menu, with their Google headline and description. Posts keep their dates, and their old addresses forward by themselves. Photos go into Files. Nothing goes live until you publish.");
@@ -43,9 +44,10 @@
     function paint() {
       out.innerHTML = "";
       const items = PLAN.items || [], home = items.filter((i) => i.kind === "home"), pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
-      const has = !PLAN.from_home ? `has ${home.length ? `its home page, ${n(pages.length, "other page", "other pages")}` : n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}`
+      const has = PLAN.under ? "" : !PLAN.from_home ? `has ${home.length ? `its home page, ${n(pages.length, "other page", "other pages")}` : n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}`
         : pages.length || posts.length ? `has no list of its pages. Its home page links to ${n(pages.length, "other page", "other pages")} and ${n(posts.length, "post", "posts")}` : "has no list of its pages, and its home page links to no others";
-      out.appendChild(el("p", "si-sum", PLAN.message || `${PLAN.host} ${has}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
+      const listed = PLAN.under ? `Only what is under ${PLAN.under} is listed: ${n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}. For the rest of ${PLAN.host}, type ${PLAN.host} alone` : `${PLAN.host} ${has}`;
+      out.appendChild(el("p", "si-sum", PLAN.message || `${listed}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
       const list = el("ul", "si-list"), rows = new Map();   // each row by its address: its tick, and the words beside it
       const addRow = (it, word, ticked) => {
         const li = el("li", "si-item"), lab = el("label"), cb = el("input"), k = el("span", "si-k", it.done ? "Already in" : word);
@@ -98,14 +100,14 @@
       go.addEventListener("click", async () => {
         const urls = picked(), step = PLAN.batch || 3;
         const busy = [go, all, addr, addGo, inp, read, ...open()]; busy.forEach((x) => { x.disabled = true; }); said.textContent = "";
-        const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0, already: 0 }, gone = [];
+        const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0, already: 0 }, gone = [], away = [];
         for (let i = 0; i < urls.length; i += step) {
           prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
           try {
             const res = (await api("POST", "/import/old-site/bring", { from: PLAN.host, urls: urls.slice(i, i + step) })).data || {};
-            (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; if (x.cut) t.cut++; } else if (x.state === "full") t.full++; else if (x.state === "already") t.already++; else if (x.gone) gone.push(x.path); else t.failed++;
+            (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; if (x.cut) t.cut++; } else if (x.state === "full") t.full++; else if (x.state === "already") t.already++; else if (x.why) away.push(`${x.path} ${x.why}`); else if (x.gone) gone.push(x.path); else t.failed++;
               const r = rows.get(x.url); if (!r) return;
-              if (x.state === "in" || x.state === "already") { r.done = true; r.k.textContent = "Already in"; } else if (x.gone) r.k.textContent = "No page there";
+              if (x.state === "in" || x.state === "already") { r.done = true; r.k.textContent = "Already in"; } else if (x.gone) r.k.textContent = x.why ? "Left out" : "No page there";
               if (r.done || x.gone || x.state === "full") r.cb.checked = false; });
             t.forwards += res.forwards || 0;
           } catch (err) { toast(nice(err), true); break; }
@@ -113,8 +115,8 @@
         // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
         const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
         const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-        const some = t.page || t.home || t.post, spots = gone.length > 3 ? `${gone.slice(0, 3).join(", ")} and ${gone.length - 3} more` : gone.join(" or ");
-        prog.textContent = (`${some ? `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.` : ""}${t.already ? ` ${n(t.already, "page was", "pages were")} in already.` : ""}${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${gone.length ? ` There is no page at ${spots}.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut at 19,000 characters; add the rest by hand.` : ""} ${wentWhere(t)}`).trim() || "Nothing came in.";
+        const some = t.page || t.home || t.post, few = (a, word) => (a.length > 3 ? `${a.slice(0, 3).join(", ")} and ${a.length - 3} more` : a.join(word)), spots = few(gone, " or ");
+        prog.textContent = (`${some ? `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.` : ""}${t.already ? ` ${n(t.already, "page was", "pages were")} in already.` : ""}${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${gone.length ? ` There is no page at ${spots}.` : ""}${away.length ? ` ${few(away, " and ")}, so ${away.length === 1 ? "it was" : "they were"} left out.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut at 19,000 characters; add the rest by hand.` : ""} ${wentWhere(t)}`).trim() || "Nothing came in.";
         busy.forEach((x) => { x.disabled = false; }); rows.forEach((r) => { if (r.done) r.cb.disabled = true; }); label(); prog.scrollIntoView({ block: "nearest" });
         if (some) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
       });

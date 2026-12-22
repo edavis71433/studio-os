@@ -16,8 +16,9 @@ export function goesLiveAt(iso: string, tz: string): string {
   try { return say(tz); } catch { return say('America/Los_Angeles'); }   // a zone typed wrong
 }
 
-/** A fixed, self-contained preview banner (no external assets, respects reduced
- *  motion by having none). Announced to assistive tech via role="status".
+/** A self-contained preview banner along the foot of the window (no external assets, respects reduced
+ *  motion by having none). Announced to assistive tech via role="status". Sticky, not fixed: at the end of
+ *  the page it comes to rest under the last line, which it lay over (review of builder item 880).
  *  `more`: when a waiting publish goes live, or a launch's name. `live`: the site has been published. */
 export function previewBadgeHtml(businessName: string, what: BadgeKind = 'draft', more = '', live = true): string {
   const safe = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c] || c));
@@ -31,7 +32,7 @@ export function previewBadgeHtml(businessName: string, what: BadgeKind = 'draft'
     : what === 'waiting' && more ? `🔒 This is what goes live on ${safe(more)}.${untilThen}`
     : what === 'waiting' || what === 'launch' ? `🔒 ${more ? `“${safe(more)}”` : 'This version'} is waiting to go live.${untilThen}`
     : `🔒 Preview of ${name} — this is not the live site. Changes appear here before you publish them.`;
-  return `<div id="presence-preview-badge" role="status" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#3a2470;color:#fff;font:600 13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 16px;text-align:center;box-shadow:0 -2px 12px rgba(0,0,0,.18)">${words}</div>`;
+  return `<div id="presence-preview-badge" role="status" style="position:sticky;left:0;right:0;bottom:0;z-index:2147483647;background:#3a2470;color:#fff;font:600 13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 16px;text-align:center;box-shadow:0 -2px 12px rgba(0,0,0,.18)">${words}</div>`;
 }
 
 /** Inject the preview badge before </body> in every HTML file. Pure. Idempotent

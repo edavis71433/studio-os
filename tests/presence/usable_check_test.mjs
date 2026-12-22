@@ -58,7 +58,9 @@ const sum = A.summarize([
 ]);
 eq('list: worst first (photos, faint words, the name, the button)', sum.rows.map((r) => r.kind), ['photo', 'faint', 'name', 'link']);
 eq('list: how many to fix', sum.fix, 4);
-eq('list: what passed (six checks a page, less what was found, less a page that couldn’t be read)', sum.passed, 4 + 5 + 5 + 1);
+eq('list: what passed (six checks a page, less what was found; none on a page that couldn’t be read)', sum.passed, 4 + 5 + 5);
+const dark = A.summarize([{ slug: '', title: 'Home', findings: null }, { slug: 'new-page', title: 'New page', findings: null }]);
+eq('list: no page read: nothing passed, and a name the list of pages gives is still said', [dark.passed, dark.read, dark.pages, dark.rows.map((r) => r.kind)], [0, 0, 2, ['name']]);
 eq('list: Site health’s line', sum.worst, '2 photos on Home have no description.');
 eq('list: Home is never "still called New page"', A.summarize([{ slug: '', title: 'New page', findings: [] }]).fix, 0);
 eq('list: nothing found', [A.summarize([{ slug: '', title: 'Home', findings: [] }]).fix, A.summarize([{ slug: '', title: 'Home', findings: [] }]).passed, A.summarize([]).worst], [0, 6, '']);
@@ -74,6 +76,7 @@ eq('list: how many pages were read, and which weren’t', [sum.read, sum.pages, 
 const post = A.rowFor({ slug: '', path: '/updates/summer/', of: 'post', title: 'Summer hours' }, { kind: 'photo', src: null, label: '', n: 1 });
 eq('row: an update’s button opens the update', [post.fix, post.path, post.of], ['Open the update', '/updates/summer/', 'post']);
 eq('publish card: not every page read', A.publishLine(0, 3, 6, 8), 'Nothing to fix on 6 of 8 pages · 3 to check yourself');
+eq('publish card: no page read isn’t nothing to fix', A.publishLine(0, 3, 0, 6), 'No pages could be read just now · 3 to check yourself');
 eq('publish card: some to fix, not every page read', A.publishLine(2, 0, 6, 8), '2 things to fix on 6 of 8 pages');
 eq('publish card: every page read says no number', A.publishLine(0, 0, 8, 8), 'Nothing to fix');
 eq('publish card: things left and ticks left', A.publishLine(4, 3), '4 things to fix · 3 to check yourself');

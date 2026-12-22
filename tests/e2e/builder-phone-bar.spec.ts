@@ -1,6 +1,7 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { applyPhoneBar } from '../../supabase/functions/presence/lib/phone_bar';
+import { injectPreviewBadge } from '../../supabase/functions/presence/lib/preview_env.ts';
 
 // The phone bar (builder list item 122, Nov 2026; Figma "A · Phone bar"): Call, Directions, Hours
 // and Email along the bottom of every page on a phone, from the business details, with one choice,
@@ -205,4 +206,29 @@ test.describe('the phone bar on a visitor’s screen (builder item 122)', () => 
       await page.unroute('**/zz-phonebar/');
     }
   });
+});
+
+// Review of builder item 880 (Dec 22 2026): Look says at the foot which version it is. The line lay over the page, so on a
+// phone the site's own last lines, Privacy and Accessibility among them, could be neither read nor pressed.
+test.describe('the line at the foot of a look at the site (builder item 880)', () => {
+  for (const bar of [false, true]) for (const [where, width, height] of [['a phone', 390, 760], ['a phone on its side', 667, 375], ['a computer', 1280, 800]] as const) {
+    test(`${where}, ${bar ? 'with' : 'without'} the call bar: it stays in view, and the page’s last line is clear of it`, async ({ page }) => {
+      const site = LIVE.replace('<p id="last">The last line</p>', '<p>Marlow’s Kitchen</p><a id="last" href="/privacy/">Privacy</a>');
+      const html = injectPreviewBadge(bar ? applyPhoneBar({ 'index.html': site }, 'light', DETAILS)['index.html'] as string : site, 'Marlow’s Kitchen', 'waiting', 'Dec 22 at 9 AM');
+      await page.route('**/zz-look/', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
+      await page.setViewportSize({ width, height });
+      await page.goto('/zz-look/');
+      const line = page.getByRole('status'), last = page.getByRole('link', { name: 'Privacy' }), call = page.locator('nav.dds-phonebar');
+      const foot = async () => { const b = (await line.boundingBox())!; return Math.round(b.y + b.height); };
+      await expect(line).toContainText('This is what goes live on Dec 22 at 9 AM.');
+      const under = (await call.isVisible()) ? Math.round((await call.boundingBox())!.y) : height;
+      expect(under < height).toBe(bar && width <= 720);
+      expect(await foot()).toBe(under);   // at the top of the page: along the foot of the window, or on the call bar
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+      expect(await foot()).toBe(under);   // and at the end of it
+      const at = (await last.boundingBox())!, top = (await line.boundingBox())!.y;
+      expect(at.y + at.height).toBeLessThanOrEqual(top);
+      expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [at.x + at.width / 2, at.y + at.height / 2])).toBe('last');
+    });
+  }
 });
