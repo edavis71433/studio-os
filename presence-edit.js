@@ -1339,9 +1339,9 @@ function designCardIn(host, card) {   // the colours and fonts card, then the ca
 let DEV_CSS_ALLOWED = null;
 let DESIGN_DEV = null;   // item 84: the colors card's read of /dev/customization, which this card reuses
 async function mountDevCssCard() {
-  const host = $("designHost") || $("view-business"); if (!host || $("devCssCard") || DEV_CSS_ALLOWED === false) return;
+  const host = $("designHost") || $("view-business"), there = $("devCssCard"); if (!host || (there && there.follow()) || DEV_CSS_ALLOWED === false) return;
   let data = DESIGN_DEV;
-  if (!data) { try { data = (await api("GET", "/dev/customization")).data; } catch (_) { return; } }
+  if (!data) { try { data = (await api("GET", "/dev/customization")).data; } catch (_) { return; } if ($("devCssCard")) return; }
   DEV_CSS_ALLOWED = !!(data && data.can_edit_css);
   if (!DEV_CSS_ALLOWED) return;   // owners see the palette, not the advanced editor
 
@@ -1358,14 +1358,26 @@ async function mountDevCssCard() {
   wrap.appendChild(ta);
 
   const note = el("div", "hint", ""); note.style.marginTop = "8px";
+  // Builder item 979: this card is drawn once, so after Load the latest, or a version brought back, its Save put the
+  // older CSS over the site's. It takes what was read last; words typed and not saved stay, and it says so. When
+  // that read failed there's no box to save from.
+  const asBox = (v) => String(v || "").replace(/\r\n?/g, "\n");   // as a text box holds it, so the two compare
+  let stored = asBox(data.custom_css);
+  wrap.follow = () => {
+    const typed = ta.value !== stored, now = DESIGN_DEV && asBox(DESIGN_DEV.custom_css);
+    if (now === null && !typed) { wrap.remove(); return false; }
+    if (now !== null && now !== stored) { stored = now; if (!typed) ta.value = now; note.textContent = typed && ta.value !== now ? "Your site’s CSS changed since you opened this. Save puts what’s in this box in its place." : ""; }
+    return true;
+  };
   const save = el("button", null, "Save custom CSS"); save.type = "button";
   save.style.cssText = "font:inherit;font-size:13px;font-weight:600;margin-top:12px;padding:8px 16px;border-radius:999px;border:2px solid var(--plum,#5b3fa0);background:var(--plum-tint,#faf7ff);color:var(--plum-deep,#3a2470);cursor:pointer";
   save.addEventListener("click", async () => {
-    save.disabled = true;
+    save.disabled = true; const sent = ta.value;
     try {
-      const r = await api("PUT", "/dev/customization", { custom_css: ta.value });   // builder item 937: the CSS alone. This card never reads the HTML, and the colours are no part of it
+      const r = await api("PUT", "/dev/customization", { custom_css: sent });   // builder item 937: the CSS alone. This card never reads the HTML, and the colours are no part of it
       const saved = (r.data && r.data.saved && r.data.saved.custom_css) || "";
-      ta.value = saved;   // reflect exactly what was stored (post-sanitize)
+      stored = asBox(saved); if (DESIGN_DEV) DESIGN_DEV.custom_css = saved;
+      if (ta.value === sent) ta.value = saved;   // reflect exactly what was stored (post-sanitize); words typed meanwhile stay
       const adjusted = r.data && r.data.sanitized && r.data.sanitized.css;
       note.textContent = adjusted ? "Saved. Some CSS wasn’t allowed and was adjusted for safety." : "";
       toast("Custom CSS saved — publish to take it live"); scheduleChangesRefresh(); refreshDesignPreview();

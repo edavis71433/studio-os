@@ -93,6 +93,89 @@ test.describe('the editor: a pick keeps the site’s own code (builder item 937)
   });
 });
 
+// Builder item 979: the Custom CSS box is drawn once, and kept the CSS it opened with. After "Load the latest", or
+// a version brought back to the draft, Save then put the older CSS over what the site had by then.
+test.describe('the Custom CSS box follows the site (builder item 979)', () => {
+  const NEWER = '.hero h1 { letter-spacing: .04em; }', TYPED = '.hero h1 { color: red; }';
+  const open = async (page: Page) => {
+    let site!: Site;
+    await mountCanvas(page, { beforeGoto: async (p) => { site = await lookServer(p); } });
+    await page.locator('#btnSettingsOpen').click();
+    await page.locator('#stylesSeg [data-stab="looks"]').click();
+    const code = page.locator('#devCssCard'), box = code.getByRole('textbox', { name: 'Custom CSS' });
+    await code.locator('summary').click();
+    await expect(box).toHaveValue(CSS);
+    return { site, code, box, save: code.getByRole('button', { name: 'Save custom CSS' }) };
+  };
+  // what the toast's button, and a version brought back to the draft, both do: the editor reads everything again
+  const loadTheLatest = (page: Page) => page.evaluate(() => (window as unknown as { loadLatest: () => Promise<void> }).loadLatest());
+
+  test('it shows the CSS the site has now, so Save never puts the older one back', async ({ page }) => {
+    const { site, box, save } = await open(page);
+    site.stored.custom_css = NEWER;   // saved in another window, or brought back with an earlier version
+    await loadTheLatest(page);
+    await expect(box).toHaveValue(NEWER);
+    await save.click();
+    await expect.poll(() => site.puts).toEqual([{ custom_css: NEWER }]);
+    // and what was saved here is what it goes on from: a color picked after it draws nothing older
+    await box.fill(TYPED);
+    await save.click();
+    await expect.poll(() => site.puts.at(-1)).toEqual({ custom_css: TYPED });
+    await settled(page);
+    await page.locator('#stylesSeg [data-stab="colours"]').click();
+    await page.locator('#designCard').getByRole('button', { name: 'Evergreen', exact: true }).click();
+    await expect.poll(() => site.puts.at(-1)).toEqual({ theme_tokens: { ...TOKENS, ...EVERGREEN } });
+    await settled(page);
+    await page.locator('#stylesSeg [data-stab="looks"]').click();
+    await expect(box).toHaveValue(TYPED);
+  });
+
+  test('words typed there and not saved stay, and it says the site’s CSS changed', async ({ page }) => {
+    const { site, code, box, save } = await open(page);
+    await box.fill(TYPED);
+    await loadTheLatest(page);   // nothing changed: nothing to say
+    await expect(box).toHaveValue(TYPED);
+    await expect(code).not.toContainText('changed');
+    site.stored.custom_css = NEWER;
+    await loadTheLatest(page);
+    await expect(box).toHaveValue(TYPED);
+    await expect(code).toContainText('Your site’s CSS changed since you opened this. Save puts what’s in this box in its place.');
+    await save.click();
+    await expect.poll(() => site.puts).toEqual([{ custom_css: TYPED }]);
+    await expect(code).not.toContainText('changed since');
+  });
+
+  test('words typed while a save is on its way stay when its answer comes', async ({ page }) => {
+    const { site, box, save } = await open(page);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route('**/functions/v1/presence/dev/customization', async (route: Route) => { if (route.request().method() === 'PUT') await held; return route.fallback(); });
+    await box.fill(NEWER);
+    await save.click();
+    await box.fill(TYPED);
+    release();
+    await expect(save).toBeEnabled();
+    await expect(box).toHaveValue(TYPED);
+    await save.click();
+    await expect.poll(() => site.puts).toEqual([{ custom_css: NEWER }, { custom_css: TYPED }]);
+  });
+
+  test('when the look can’t be read again there is no older box to save from, until Try again reads it', async ({ page }) => {
+    const { site, code, box } = await open(page);
+    site.stored.custom_css = NEWER;
+    site.refuse = true;
+    await loadTheLatest(page);
+    await expect(page.locator('#designCard')).toContainText('Your site’s look couldn’t load just now.');
+    await expect(code).toHaveCount(0);
+    site.refuse = false;
+    await page.locator('#designCard').getByRole('button', { name: 'Try again' }).click();
+    await expect(code).toHaveCount(1);
+    await code.locator('summary').click();
+    await expect(box).toHaveValue(NEWER);
+    expect(site.puts).toEqual([]);
+  });
+});
+
 test.describe('Developer tools: only what you change is saved (builder item 937)', () => {
   const FILES = { data: { files: [
     { path: 'theme/tokens.json', kind: 'theme', editable: true },
