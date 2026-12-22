@@ -6,7 +6,8 @@
 // couldn't be read is left out, never shown as zero. Pure: same data, same bytes.
 import { PdfDoc, rgb, wrapText, type PdfFont, type Rgb } from './pdf.ts';
 import type { ReportData, ReportMaps } from '../ops/monthly_report.ts';
-import type { ReportPart } from './report_choices.ts';
+import { partsFor, type ReportPart } from './report_choices.ts';
+import { watchedLines } from './report_watched.ts';   // builder item 943
 import { speedWords } from './visits.ts';
 import { speedReportLine } from './speed_score.ts';   // builder item 380
 import { ordinalEnd } from './report_words.ts';
@@ -42,7 +43,7 @@ export const reportFileName = (name: string, monthLabel: string) => `${String(na
 
 export function reportPdf(d: ReportData, o: { studioName: string; accent?: string | null; clientName?: string | null; siteName: string; off?: ReportPart[]; proposal?: string | null }): Uint8Array<ArrayBuffer> {
   const pdf = new PdfDoc(`${o.siteName} · ${d.monthLabel}`);
-  const on = (p: ReportPart) => !(o.off || []).includes(p);   // builder list item 160: the parts the studio left out stay out
+  const on = (p: ReportPart) => !(o.off || []).includes(p) && partsFor(!!d.watched).includes(p);   // builder list item 160: the parts the studio left out stay out
   let y = TOP;
   const need = (h: number) => { if (y - h < BOTTOM) { pdf.addPage(); y = TOP; } };
   const para = (s: string, size = 10, font: PdfFont = 'R', color: Rgb = INK, indent = 0) => {
@@ -60,6 +61,7 @@ export function reportPdf(d: ReportData, o: { studioName: string; accent?: strin
   // the numbers, in boxes
   const prior = d.priorLabel || 'the month before';
   const boxes: Array<[string, string, string]> = [];
+  const watched = d.watched && on('watched') ? watchedLines(d.watched, d.monthLabel) : [];   // builder item 943: a row of its own, above the rest
   if (d.visitors !== null && on('visits')) boxes.push(['Visits', n1(d.visitors), changeOn(d.visitors, d.priorVisitors, prior)]);
   // builder list item 219: the phone and email taps ride the Enquiries switch, as in the email (item 381: taps, never "calls")
   const c = d.contacts;
@@ -67,10 +69,11 @@ export function reportPdf(d: ReportData, o: { studioName: string; accent?: strin
   if (d.enquiries !== null && on('enquiries')) boxes.push(['Enquiries', n1(d.enquiries), '']);
   if (d.search && on('google')) boxes.push(['Google clicks', n1(d.search.clicks), changeOn(d.search.clicks, d.search.priorClicks, prior)]);
   if (d.ai && on('ai')) boxes.push(['AI answers', `${d.ai.named} of ${d.ai.asked}`, d.ai.priorNamed === null ? '' : d.ai.named === d.ai.priorNamed ? 'the same as before' : `${d.ai.named > d.ai.priorNamed ? 'up' : 'down'} ${Math.abs(d.ai.named - d.ai.priorNamed)}`]);
-  if (boxes.length) {
+  for (const row of [watched.map((l): [string, string, string] => [l.label, l.value, '']), boxes]) {
+    if (!row.length) continue;
     need(62);
-    const gap = 10, bw = (W - gap * (boxes.length - 1)) / boxes.length;
-    boxes.forEach(([k, v, c], i) => {
+    const gap = 10, bw = (W - gap * (row.length - 1)) / row.length;
+    row.forEach(([k, v, c], i) => {
       const x = L + i * (bw + gap);
       pdf.rect(x, y - 56, bw, 56, PANEL);
       pdf.text(x + 10, y - 15, k, { size: 8.5, color: SOFT });
@@ -79,6 +82,7 @@ export function reportPdf(d: ReportData, o: { studioName: string; accent?: strin
     });
     y -= 66;
   }
+  if (watched.length) { head('What we watched'); for (const l of watched) para(`${l.label}: ${l.say}`); }
   // builder list item 219: why visits fell, under the numbers, when they did
   if (d.drop && d.drop.short && on('visits')) { para(`Why visits fell: ${d.drop.sentence}`, 9.5, 'R', SOFT); y -= 4; }
   if (d.search && on('google')) {

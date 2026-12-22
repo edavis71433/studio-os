@@ -2913,7 +2913,7 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     const y=+m[1],mo=+m[2];
     const name=new Date(y,mo-1,1).toLocaleDateString('en-US',y===now.getFullYear()?{month:'long'}:{month:'long',year:'numeric'});
     const out=(mo===12?(y+1)+'-01':y+'-'+String(mo+1).padStart(2,'0'))+'-01';
-    rows.push({cat:'reports',kind:'Monthly report',title:name+' report',info:'PDF · visitors, searches and what changed',when:out,chip:newest&&!rp.opened?'New':'',tone:'',act:{verb:'Open',rep:m[0]}});
+    rows.push({cat:'reports',kind:'Monthly report',title:name+' report',info:rp.watched?'PDF · the days it answered, its padlock and its domain':'PDF · visitors, searches and what changed',when:out,chip:newest&&!rp.opened?'New':'',tone:'',act:{verb:'Open',rep:m[0]}});
     newest=false;
   }
   for(const i of (invoices||[])){
@@ -3091,7 +3091,7 @@ function paintShelf(){
   const billFailed=!!(d.b&&d.b.failed);
   // a 404 is a server without the reports read yet (a deploy in flight): no reports, said nowhere
   const repFailed=!(d.repRes&&(d.repRes.ok||d.repRes.status===404));
-  const reports=((d.repRes&&d.repRes.ok&&d.repRes.body&&d.repRes.body.data&&d.repRes.body.data.reports)||[]).map(r=>({...r,opened:reportOpened(r&&r.month)}));
+  const reports=((d.repRes&&d.repRes.ok&&d.repRes.body&&d.repRes.body.data&&d.repRes.body.data.reports)||[]).map(r=>({...r,opened:reportOpened(r&&r.month),watched:!!d.repRes.body.data.watched}));
   const rows=shelfRows((d.b&&d.b.invoices)||[],docs,d.snaps,reports,today,PAID_PENDING,now).filter(r=>partOn(r.cat));   // item 229
   const counts=shelfCounts(rows);
   const cat=SHELF_CAT==='all'||SHELF_CATS.some(c=>c[0]===SHELF_CAT&&partOn(c[0]))?SHELF_CAT:'all';

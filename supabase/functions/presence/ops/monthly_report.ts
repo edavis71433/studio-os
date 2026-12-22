@@ -33,7 +33,7 @@ import { reportPdf, reportFileName, changeOn, mapBand, mapsSentence, mapsFootnot
 import { readGridSetting } from './rank_grid_scans.ts';
 import { ordinalEnd } from '../lib/report_words.ts';
 import {
-  REPORT_PARTS, REPORT_PART_WORDS, REPORT_CC_MAX, QUIET_DEFAULT, PROPOSE_TEXT_MAX,
+  partsFor, REPORT_PART_WORDS, REPORT_CC_MAX, QUIET_DEFAULT, PROPOSE_TEXT_MAX,
   normalizePartsOff, normalizeCc, normalizeQuiet, normalizeCopyTo, normalizePropose,
   proposalCandidates, pickProposal, afterProposal, quietMonth,
   type ReportPart, type ProposeSetting, type Proposal,
@@ -44,6 +44,8 @@ import type { SiteRow } from '../lib/site.ts';
 import { json } from '../../_shared/http.ts';
 import { publishedOnce } from '../lib/site_live.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
+import { watchedMonth, whereWatched } from './report_watched.ts';   // builder item 943
+import { watchedHtml, type WatchedMonth } from '../lib/report_watched.ts';
 
 export const REPORT_NOTE_MAX = 600;
 // Builder list item 266 (full review of Nov 22, 2026): the report used to go on the 1st to
@@ -153,6 +155,7 @@ export const BLOCK_WORDS: Record<string, string> = {
   no_email: 'there’s no email on their record',
   unsubscribed: 'they unsubscribed from emails',
   bounced: 'emails to them bounce',
+  no_website: 'there’s no website address on their record',   // builder item 943
 };
 export interface ReportData {
   month: string;                 // YYYY-MM the report covers
@@ -184,6 +187,8 @@ export interface ReportData {
   drop?: VisitDrop | null;
   /** item 699: a kept copy that was too long to keep whole (trimReportCopy); the PDF says so */
   trimmed?: boolean;
+  /** Builder item 943: the month of a website on its own host, in place of what isn't counted there. */
+  watched?: WatchedMonth;
 }
 /** Builder list item 185: the month's map rank grid. The first search with a scan that
  *  month is drawn; the others are a line each. */
@@ -498,7 +503,7 @@ const pageName = (p: string) => p === '/' || p === '' ? 'Home page' : p.replace(
 export function reportHtml(d: ReportData, o: { studioName: string; note: string; clientName?: string | null; pdf?: string | null; off?: ReportPart[]; proposal?: string | null; care?: string | null }): { subject: string; html: string } {
   const who = (o.clientName || '').trim();
   const parts: string[] = [];
-  const on = (p: ReportPart) => !(o.off || []).includes(p);   // items 160: a part the studio switched off never shows
+  const on = (p: ReportPart) => !(o.off || []).includes(p) && partsFor(!!d.watched).includes(p);   // items 160: a part the studio switched off never shows (943: nor one that isn't counted there)
   parts.push(`<p style="margin:0 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#6b6478">Your website in ${esc(d.monthLabel)}</p>`);
   parts.push(`<h1 style="margin:0 0 14px;font-family:'Iowan Old Style',Palatino,Georgia,serif;font-size:24px;line-height:1.2">${who ? `${esc(who)}, here’s` : 'Here’s'} how your website did${d.address ? ` at <a href="${esc(d.address)}" style="text-decoration:none">${esc(d.address.replace(/^https?:\/\//, ''))}</a>` : ''}.</h1>`);
   if (o.note.trim()) parts.push(`<blockquote style="margin:0 0 18px;padding:12px 16px;border-left:3px solid #d6d4e2;background:#f7f6fb;border-radius:0 10px 10px 0;color:#2b2540">${esc(o.note.trim()).replace(/\n/g, '<br>')}<br><span style="font-size:13px;color:#6b6478">${esc(o.studioName)}</span></blockquote>`);
@@ -519,6 +524,7 @@ export function reportHtml(d: ReportData, o: { studioName: string; note: string;
   else tileSpecs.push(['Enquiries', n1(d.enquiries), d.enquiries === 0 ? 'No one wrote in through the site' : `${d.enquiries === 1 ? 'Someone' : 'People'} wrote in through your site`]);
   const tiles = tileSpecs.map(([l, v, sub]) => tile(l, v, sub, Math.floor(100 / tileSpecs.length)));
   if (tiles.length) parts.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${tiles.join('')}</tr></table>`);
+  if (d.watched && on('watched')) parts.push(watchedHtml(d.watched, d.monthLabel));
   // ── builder list item 184: Google, AI answers, reviews and health ──
   const up = (c: string) => `<span style="color:${/^down/.test(c) ? '#bf3535' : '#11744a'}">${esc(c)}</span>`;
   if (d.search && on('google')) {
@@ -575,16 +581,18 @@ const VISITS_PAGE = 1000, VISITS_PAGES = 50;   // every page or none (lib/db.ts 
  *  from the month's window (item 699), never from now. `historic` draws an older month for the
  *  shelf, where the kept listing copy says nothing about that month. */
 export async function loadReportData(site: SiteRow, win: { month: string; startIso: string; endIso: string; label: string }, timeZone?: string, opts: { historic?: boolean } = {}): Promise<ReportData> {
+  // builder item 943: nothing counts a website on its own host, so what would only ever read 0 there isn't read at all
+  const theirs = site.edition === 'monitor' ? await whereWatched(site) : null;
   const [vq, enq, pq, sq] = await Promise.all([
-    safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=not.in.(button,leave)&select=ts,kind,path,ref_host,utm_source,device,country,visitor_hash`, 'ts', VISITS_PAGE, VISITS_PAGES)),
-    safe(svcCount(`presence_form_submissions?site_id=eq.${site.id}&spam=is.false&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
-    safe(svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}&select=created_at&limit=500`)),
+    theirs ? null : safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=not.in.(button,leave)&select=ts,kind,path,ref_host,utm_source,device,country,visitor_hash`, 'ts', VISITS_PAGE, VISITS_PAGES)),
+    theirs ? null : safe(svcCount(`presence_form_submissions?site_id=eq.${site.id}&spam=is.false&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
+    theirs ? null : safe(svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}&select=created_at&limit=500`)),
     // builder list item 211: how fast pages showed, from the speed each visitor's browser reported as they left (0160)
-    safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms`, 'ts', VISITS_PAGE, 5)),
+    theirs ? null : safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms`, 'ts', VISITS_PAGE, 5)),
   ]);
   const rows = <T,>(q: unknown): T[] | null => (q && (q as { ok?: boolean }).ok && Array.isArray((q as { json?: unknown }).json)) ? (q as { json: T[] }).json : null;
   const visits = vq ? (vq.rows as VisitRow[]) : null;
-  const base = foldReport({ month: win.month, label: win.label, startMs: Date.parse(win.startIso), endMs: Date.parse(win.endIso), visits, enquiries: typeof enq === 'number' ? enq : null, publishes: rows<{ created_at: string }>(pq), address: siteOrigin(site), visitsCap: vq?.truncated ? (visits || []).length : Number.MAX_SAFE_INTEGER, timeZone });
+  const base = foldReport({ month: win.month, label: win.label, startMs: Date.parse(win.startIso), endMs: Date.parse(win.endIso), visits, enquiries: typeof enq === 'number' ? enq : null, publishes: rows<{ created_at: string }>(pq), address: !theirs ? siteOrigin(site) : theirs.host ? `https://${theirs.host}` : '', visitsCap: vq?.truncated ? (visits || []).length : Number.MAX_SAFE_INTEGER, timeZone });
   // builder list item 184: Google, the searches followed, AI answers, reviews and health, each best-effort
   // the month before, on the same clock as the report's (bug hunt D7), so the change compares like with like
   const zone = reportZone(timeZone, 'UTC');
@@ -592,13 +600,14 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
   const cid = encodeURIComponent(String(site.client_id || ''));
   const [identQ, pvQ, sigQ, folRaw, aiQ, gbpQ, ownQ, hQ, psiQ] = await Promise.all([
     safe(svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`)),
-    safe(svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: [site.id], p_since: priorWin.startIso, p_tz: zone }) })),
+    theirs ? null : safe(svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: [site.id], p_since: priorWin.startIso, p_tz: zone }) })),
     site.client_id ? safe(svc(`signals?client_id=eq.${cid}&source=eq.gsc&metric=in.(search_clicks,search_impressions)&period=in.(${win.month},${prior})&select=metric,period,value&limit=20`)) : Promise.resolve(null),
     safe(readReservedJson(site.id, RESERVED_NAMES.followedSearches)),
     // item 699: the report's own month's check and the one before, never a newer month's
     safe(svc(`presence_ai_checks?site_id=eq.${site.id}&month=lte.${win.month}&select=month,asked,named,engines,results&order=month.desc&limit=2`)),
     opts.historic ? Promise.resolve(null) : safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data,fetched_at&limit=1`)),
-    safe(svcCount(`presence_reviews?site_id=eq.${site.id}&status=eq.approved&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
+    theirs ? null : safe(svcCount(`presence_reviews?site_id=eq.${site.id}&status=eq.approved&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
+    theirs && !theirs.proven ? null :   // 943: until they prove it is theirs, the checks read the empty draft kept here, not their website
     safe(svc(`presence_health_days?site_id=eq.${site.id}&day=gte.${new Date(Date.parse(win.endIso) - 40 * 86_400_000).toISOString().slice(0, 10)}&day=lt.${win.endIso.slice(0, 10)}&select=day,critical,warning,fingerprints&order=day.desc&limit=45`)),
     // builder item 380: Google's speed test runs in and just before the month (before 0530 the read fails: none)
     safe(svc(`presence_speed_scores?site_id=eq.${site.id}&measured_at=gte.${encodeURIComponent(new Date(Date.parse(win.startIso) - 31 * 86_400_000).toISOString())}&measured_at=lt.${encodeURIComponent(win.endIso)}&or=(phones.not.is.null,computers.not.is.null)&select=phones,computers,measured_at&order=measured_at.desc&limit=60`)),
@@ -628,7 +637,7 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
   const grid = await safe(readGridSetting(site.id));
   const mq = grid && grid.enabled && grid.phrases.length ? await safe(svc(`presence_rank_grid_scans?site_id=eq.${site.id}&scanned_at=gte.${encodeURIComponent(priorWin.startIso)}&scanned_at=lt.${encodeURIComponent(win.endIso)}&select=phrase,kind,scanned_at,size,spacing_mi,ranks,top3,total&order=scanned_at.desc&limit=60`)) : null;
   const maps = grid && mq ? foldMaps({ phrases: grid.phrases, now: [Date.parse(win.startIso), Date.parse(win.endIso)], prior: [Date.parse(priorWin.startIso), Date.parse(win.startIso)], scans: rows<any>(mq) }) : null;
-  return { ...base, ...extras, maps, siteName, priorLabel: priorWin.label.replace(/ \d{4}$/, ''), speed: reportSpeed(sq ? sq.rows as SpeedRow[] : null), googleSpeed: reportScore(rows<{ phones: number | null; computers: number | null; measured_at: string }>(psiQ), win.startIso, win.endIso), contacts, drop };
+  return { ...base, ...extras, maps, siteName, priorLabel: priorWin.label.replace(/ \d{4}$/, ''), speed: reportSpeed(sq ? sq.rows as SpeedRow[] : null), googleSpeed: reportScore(rows<{ phones: number | null; computers: number | null; measured_at: string }>(psiQ), win.startIso, win.endIso), contacts, drop, ...(theirs ? { watched: await watchedMonth(site, theirs, win.month, opts.historic) } : {}) };
 }
 
 /** Item 266: is Google connected for this site, and when was its `month` last read (the
@@ -711,6 +720,7 @@ export async function proposalFor(site: SiteRow, s: ReportSetting, month: string
   // client suggests only what comes after going live and the nice-to-haves, never "Publish the website" or "Add a phone number"
   const { forClientReport } = await import('../lib/site_left.ts');
   const facts = { ...facts0, search: forClientReport(facts0.search as Array<{ stage?: unknown }> | null) as typeof facts0.search };
+  if (site.edition === 'monitor' && !(await whereWatched(site)).proven) { facts.health = null; facts.ideas = []; }   // builder item 943: those come from checks of the draft kept here, not of their website
   const cands = proposalCandidates(facts, normalizeDecisions(decisions).decided, nowIso);
   return { next: pickProposal(s.propose, cands, month), options: cands.slice(0, 3) };
 }
@@ -787,10 +797,13 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
     // item 266: a site with Google connected waits for its month to be read whole (the 6th sends anyway)
     const google = await googleGateFor(site, win.month).catch(() => null);
     if (!reportDueNow(seen, nowIso, tz, google)) { waiting++; continue; }
-    if (!reportSiteLive(site)) {
+    // builder item 943: no website address anywhere, so nothing to report on; one that couldn't be read is not "none", and the next round asks again
+    const at = site.edition === 'monitor' ? (await whereWatched(site)).host : 'here';
+    if (at === null) { skipped++; continue; }
+    if (!reportSiteLive(site) || !at) {
       const held = await SAVE(site.id, (s) => {
         if (!reportDueNow(s, nowIso, tz, google)) throw new NotDue();
-        return { ...s, last_month: win.month, tries: null, last_result: { month: win.month, status: 'skipped', reason: 'not_live', at: nowIso } };
+        return { ...s, last_month: win.month, tries: null, last_result: { month: win.month, status: 'skipped', reason: at ? 'not_live' : 'no_website', at: nowIso } };
       }).catch(() => null);
       if (held) waiting++; else skipped++;
       continue;
@@ -842,7 +855,8 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
  *  (item 176) what the next report would suggest and what else it could. */
 async function reportCard(site: SiteRow, s: ReportSetting, principal: { email?: string | null }) {
   const nowIso = new Date().toISOString();
-  const [reach, tz, qs] = await Promise.all([reachOf(site).catch(() => null), zoneOfSite(site.id), readReservedJson(site.id, RESERVED_NAMES.aiQuestions)]);
+  const theirs = site.edition === 'monitor';
+  const [reach, tz, qs, at] = await Promise.all([reachOf(site).catch(() => null), zoneOfSite(site.id), readReservedJson(site.id, RESERVED_NAMES.aiQuestions), theirs ? whereWatched(site) : null]);
   // item 182: what the monthly AI check would cost, for this client's questions (the AI check's seven until they change them)
   const n = normalizeQuestions(qs).questions.length || 7;
   const month = monthNow(nowIso, tz);   // this month's report goes out on the 4th to 6th of next month
@@ -853,10 +867,10 @@ async function reportCard(site: SiteRow, s: ReportSetting, principal: { email?: 
   await Promise.all(s.cc.map(async (e) => { const r = await suppressionOf(e, scope).catch(() => null); if (r) ccBlocked[e] = r === 'opt_out' ? 'unsubscribed' : 'bounced'; }));
   const pr = await proposalFor(site, s, month, nowIso, true).catch(() => ({ next: null, options: [] as Proposal[] }));
   return {
-    ...s, note_max: REPORT_NOTE_MAX, next_month: month, blocked: reach ? reach.blocked : null, ai_questions: n, ai_cost: costWords(n),
+    ...s, note_max: REPORT_NOTE_MAX, next_month: month, blocked: at?.host === '' ? 'no_website' : reach ? reach.blocked : null, ai_questions: n, ai_cost: costWords(n),
     to: reach?.email || null, client_name: reach?.name || null, me: principal.email || null,
     cc_max: REPORT_CC_MAX, cc_blocked: ccBlocked, quiet_default: QUIET_DEFAULT, propose_max: PROPOSE_TEXT_MAX,
-    parts: REPORT_PARTS.map((k) => ({ key: k, words: REPORT_PART_WORDS[k] })),
+    parts: partsFor(theirs).map((k) => ({ key: k, words: REPORT_PART_WORDS[k] })), ...(theirs ? { watched: true } : {}),   // builder item 943
     maps_on: (await readGridSetting(site.id).catch(() => null))?.enabled === true,   // item 185: the map part waits for the grid
     propose_next: pr.next, propose_options: pr.options,
     live: reportSiteLive(site),   // item 200: false while the report waits for the website to go live
@@ -874,8 +888,8 @@ export async function handleReportPut(req: Request, site: SiteRow, principal: { 
   if (Array.isArray(b.parts_off)) {   // at least one part that can show: AI answers and the map part wait for their switches
     const [cur, grid] = await Promise.all([readReportSetting(site.id).catch(() => null), readGridSetting(site.id).catch(() => null)]);
     const off = new Set(normalizePartsOff(b.parts_off));
-    const can = REPORT_PARTS.filter((p) => !(p === 'ai' && !(typeof b.ai_checks === 'boolean' ? b.ai_checks : cur?.ai_checks)) && !(p === 'maps' && grid?.enabled !== true));
-    if (can.every((p) => off.has(p))) return json({ error: 'bad_request', message: 'Leave at least one part in the report.' }, 400, cors);
+    const can = (site.edition === 'monitor' ? ['watched', 'ai', 'maps'] as ReportPart[] : partsFor(false)).filter((p) => !(p === 'ai' && !(typeof b.ai_checks === 'boolean' ? b.ai_checks : cur?.ai_checks)) && !(p === 'maps' && grid?.enabled !== true));
+    if (can.every((p) => off.has(p))) return json({ error: 'bad_request', message: site.edition === 'monitor' ? 'Leave “What we watched” in: some months the other parts have nothing to say.' : 'Leave at least one part in the report.' }, 400, cors);
   }
   if (Array.isArray(b.cc)) {
     const typed = b.cc.map((x) => String(x ?? '').trim()).filter(Boolean);
@@ -888,6 +902,7 @@ export async function handleReportPut(req: Request, site: SiteRow, principal: { 
   if (b.propose && typeof b.propose === 'object' && (b.propose as { mode?: unknown }).mode === 'own' && typeof (b.propose as { text?: unknown }).text === 'string' && !(b.propose as { text: string }).text.trim()) return json({ error: 'bad_request', message: 'Write the suggestion, or pick one of ours.' }, 400, cors);
   // switching on for a client who can't be emailed would promise a report that never goes (review finding 2)
   if (b.enabled === true) {
+    const none = await noWebsite(site, cors); if (none) return none;   // builder item 943
     const reach = await reachOf(site).catch(() => null);
     if (reach?.blocked) return json({ error: 'cannot_send', blocked: reach.blocked, message: `It can’t go out: ${BLOCK_WORDS[reach.blocked] || 'they can’t be emailed'}.${reach.blocked === 'no_email' ? ' Add their email on their record, then switch it on.' : ''}` }, 409, cors);
   }
@@ -901,9 +916,18 @@ export async function handleReportPut(req: Request, site: SiteRow, principal: { 
   if (b.propose && typeof b.propose === 'object') return json({ data: await reportCard(site, normalizeReportSetting(next), principal) }, 200, cors);
   return json({ data: next }, 200, cors);
 }
+/** Builder item 943: the answer when there is no website to report on, or when that couldn't be read just now; null when there is one. */
+async function noWebsite(site: SiteRow, cors: Record<string, string>): Promise<Response | null> {
+  if (site.edition !== 'monitor') return null;
+  const { host } = await whereWatched(site);
+  if (host) return null;
+  return host === null ? json({ error: 'read_failed', message: 'Their website address couldn’t be read just now. Nothing changed; try again in a moment.' }, 502, cors)
+    : json({ error: 'cannot_send', blocked: 'no_website', message: 'There’s no report to send: there’s no website address on their record. If they have one, add it there, then try again.' }, 409, cors);
+}
 /** GET /report/monthly/pdf (item 184): last month's report as a PDF, to download. Items 160 and
  *  176: the parts switched off stay out, and the suggestion the next report would carry is in. */
 export async function handleReportPdf(site: SiteRow, cors: Record<string, string>) {
+  const none = await noWebsite(site, cors); if (none) return none;
   const [studio, tz, setting] = await Promise.all([studioSiteOf(site.id), zoneOfSite(site.id), readReportSetting(site.id)]);
   const win = lastMonth(new Date().toISOString(), tz);   // D7: last month on the site's clock, as the email has it
   const [data, brand, client, pr] = await Promise.all([loadReportData(site, win, tz), studio ? loadEmailBrand(studio, { logoTtl: 600 }) : Promise.resolve(EMAIL_BRAND_DEFAULT), clientOf(site).catch(() => ({ email: null, name: null })), proposalFor(site, setting, win.month).catch(() => ({ next: null, options: [] as Proposal[] }))]);
@@ -928,7 +952,7 @@ export async function handleClientReports(site: SiteRow, cors: Record<string, st
     const w = monthWindow(month, 'UTC');
     return { month, label: w ? w.label : month };
   });
-  return json({ data: { reports } }, 200, cors);
+  return json({ data: { reports, ...(site.edition === 'monitor' ? { watched: true } : {}) } }, 200, cors);   // builder item 943: the shelf words what is in it
 }
 export async function handleClientReportPdf(site: SiteRow, month: string, cors: Record<string, string>) {
   if (!monthWindow(month)) return json({ error: 'bad_request', message: 'That isn’t a month.' }, 400, cors);
@@ -936,7 +960,9 @@ export async function handleClientReportPdf(site: SiteRow, month: string, cors: 
   if (!s.sent_months.includes(month)) return json({ error: 'not_found', message: 'There’s no report for that month.' }, 404, cors);
   const [studio, tz] = await Promise.all([studioSiteOf(site.id), zoneOfSite(site.id)]);
   const win = monthWindow(month, tz) as NonNullable<ReturnType<typeof monthWindow>>;   // the month on the site's clock, as the email had it
-  const kept = normalizeReportCopies(await readReservedJson(site.id, REPORT_COPIES_NAME)).months[month] || null;   // item 699
+  const copy = normalizeReportCopies(await readReservedJson(site.id, REPORT_COPIES_NAME)).months[month] || null;   // item 699
+  // builder item 943: a month kept before then for a website nothing counts ("0 visits") is drawn afresh, from what was watched
+  const kept = copy && site.edition === 'monitor' && !copy.watched && !copy.visitors ? null : copy;
   const [data, brand, client] = await Promise.all([kept ? Promise.resolve(kept) : loadReportData(site, win, tz, { historic: true }), studio ? loadEmailBrand(studio, { logoTtl: 600 }) : Promise.resolve(EMAIL_BRAND_DEFAULT), clientOf(site).catch(() => ({ email: null, name: null }))]);
   const file = reportFileName(data.siteName, data.monthLabel);
   // items 160 and 176: the parts the studio left out stay out; a month's suggestion went in the email only
@@ -949,6 +975,7 @@ export async function handleClientReportPdf(site: SiteRow, month: string, cors: 
  *  get, with the parts and the suggestion as they stand (items 160 and 176). */
 export async function handleReportPreview(site: SiteRow, principal: { email?: string | null }, cors: Record<string, string>) {
   if (!principal.email) return json({ error: 'bad_request', message: 'Your sign-in has no email to send the preview to.' }, 400, cors);
+  const none = await noWebsite(site, cors); if (none) return none;
   const [setting, client, tz] = await Promise.all([readReportSetting(site.id), clientOf(site), zoneOfSite(site.id)]);
   const win = lastMonth(new Date().toISOString(), tz);
   const pr = await proposalFor(site, setting, win.month).catch(() => ({ next: null, options: [] as Proposal[] }));

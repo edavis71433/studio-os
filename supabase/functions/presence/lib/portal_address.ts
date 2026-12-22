@@ -32,6 +32,11 @@ export function recordedHost(r: RecordedAddress | null | undefined): string {
   return url ? url.slice('https://'.length) : '';
 }
 
+/** Builder items 943 and 945: where a website on its own host is, the one rule: the address on record for it (typed on the
+ *  customer's page), else the one on its Sites card. '' when nobody gave one, or when we host it. Pure. */
+export const elsewhereHost = (site: { edition?: string | null; custom_domain?: string | null }, kept: RecordedAddress | null | undefined): string =>
+  site.edition === 'monitor' ? recordedHost(kept) || recordedHost({ domain: site.custom_domain }) : '';
+
 /** The watched-site record of one site: the row, null when there is none, or 'failed' when it
  *  couldn't be read (never taken as "none"). */
 export async function readRecordedAddress(siteId: string): Promise<RecordedAddress | null | 'failed'> {

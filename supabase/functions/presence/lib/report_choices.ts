@@ -19,8 +19,13 @@ import { TYPE_TITLES, STATE_TYPES } from './health_score.ts';
 const NOT_WORK = new Set([...STATE_TYPES, 'website.live_fetch_failed', 'seo.noindex']);
 
 export const REPORT_PARTS = ['visits', 'enquiries', 'google', 'maps', 'ai', 'reviews', 'health', 'pages', 'changes'] as const;   // item 185 added maps
-export type ReportPart = typeof REPORT_PARTS[number];
+/** Builder item 943: a website on its own host has what is watched in place of what isn't counted there: its visits, its
+ *  enquiries, the pages read and what was published. */
+export const WATCHED_PARTS = ['watched', 'google', 'maps', 'ai', 'reviews', 'health'] as const;
+export type ReportPart = typeof REPORT_PARTS[number] | 'watched';
+export const partsFor = (watched: boolean): readonly ReportPart[] => (watched ? WATCHED_PARTS : REPORT_PARTS);
 export const REPORT_PART_WORDS: Record<ReportPart, string> = {
+  watched: 'What we watched',
   visits: 'Visits', enquiries: 'Enquiries', google: 'On Google', maps: 'On Google Maps', ai: 'AI answers',
   reviews: 'Reviews', health: 'Website health', pages: 'Most read pages', changes: 'What changed',
 };
@@ -43,7 +48,7 @@ const KEY_RE = /^[a-z_]+:[\w:./@-]{1,200}$/i;
 /** The parts switched off: known ones, each once. Pure. */
 export function normalizePartsOff(raw: unknown): ReportPart[] {
   const want = new Set(Array.isArray(raw) ? raw.map((x) => String(x)) : []);
-  return REPORT_PARTS.filter((p) => want.has(p));
+  return [...REPORT_PARTS, 'watched' as const].filter((p) => want.has(p));
 }
 /** The extra people: real addresses, lower case, each once, never the client's own, four at most. Pure. */
 export function normalizeCc(raw: unknown, clientEmail: string | null = null): string[] {
