@@ -3733,7 +3733,9 @@ function renderFoundations(f, plans, dom) {
         a.download = "my-website-export.json";
         a.click();
         URL.revokeObjectURL(a.href);
-        toast("Exported. It's all in there — and it's all yours.");
+        // review of 863 (5): answers that couldn't be read aren't "all in there"
+        if (r.data && r.data.project_survey_answers === null) toast("Exported, but the answers to “How did it go?” couldn’t be read just now. Download it again in a few minutes to have those too.", true);
+        else toast("Exported. It's all in there — and it's all yours.");
       } catch (err) { toast(nice(err), true); }
     });
     acts.appendChild(b);

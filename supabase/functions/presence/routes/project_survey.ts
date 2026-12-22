@@ -95,8 +95,11 @@ export async function handleSurveyResponse(req: Request, cors: Record<string, st
     to = Deno.env.get('OPS_ALERT_EMAIL') || 'eric@davisdigitalstudio.com';   // only the platform's old job sent unsigned links
   }
 
-  // keep it first: email is a way to hear about it, not where it lives
-  const ins = await svc('survey_responses', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ client_id: clientId, client_name: name || null, client_email: a.email || null, message: a.message }) }).catch(() => null);
+  // keep it first: email is a way to hear about it, not where it lives. Builder item 883: with the address it came from,
+  // since the client may have another owner by the time somebody asks for what is kept about them
+  let email = a.email.toLowerCase();
+  if (!email && clientId) { const { answersFrom } = await import('../lib/survey_answers.ts'); email = await answersFrom(clientId, new Date().toISOString()).catch(() => ''); }
+  const ins = await svc('survey_responses', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ client_id: clientId, client_name: name || null, client_email: email || null, message: a.message }) }).catch(() => null);
   const saved = !!ins?.ok;
 
   let emailed = false;

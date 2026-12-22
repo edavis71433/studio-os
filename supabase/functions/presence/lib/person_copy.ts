@@ -60,6 +60,7 @@ const ERASED_WORDS: Array<[string, string, string]> = [
   ['survey_answers', 'project survey answer', 'project survey answers'],   // builder item 863
   ['prospects', 'business on your Prospects list', 'businesses on your Prospects list'],   // builder item 871
   ['pitch_packs', 'pitch pack for another business', 'pitch packs for other businesses'],
+  ['review_asks', 'address on your note of asking them for a review', 'addresses on your notes of asking them for a review'],   // builder item 883
   ['other_records', 'other record of theirs', 'other records of theirs'],
 ];
 /** Pure: one erase in a line of counts, never who it was. "Their record, 2 messages and 1 booking." */
@@ -90,6 +91,8 @@ export interface PersonCopy {
   surveys: Array<SurveyAnswer & { project: string }>;
   /** builder item 871: the businesses on the Prospects list that are theirs, each with its pitch pack, and the call-backs about them */
   prospects?: any[];
+  /** builder item 883: each time a review was asked for at their address */
+  reviewAsks: Array<{ at: string; project: string }>;
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
 }
@@ -135,6 +138,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...c.dealNotes.map((x) => [when(x.created_at), `${ACTIVITY(x.detail)} on a deal`, s(x.detail?.subject), s(x.detail?.body ?? x.detail?.note ?? x.detail?.text)]),
     ...(c.timeNotes || []).map((x) => [day(x.day), 'time logged', `${s(x.minutes)} minutes`, s(x.note)]),   // sales item 199
     ...c.todos.map((x) => [day(x.due_date) || when(x.created_at), 'to-do', s(x.title), s(x.status)]),
+    ...c.reviewAsks.map((a) => [when(a.at), 'Asked for a review', a.project, '']),
   ];
   const records: unknown[][] = [
     ...c.deals.map((d) => ['Deal', s(d.title), money(d.expected_value_cents), s(d.stage), when(d.created_at), '']),
@@ -192,7 +196,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     conversations: c.threads.map(strip), emails_waiting: c.outbox.map(strip),
     timeline: c.timeline.map(strip), to_dos: c.todos.map(strip), deals: c.deals.map(strip), notes_on_deals: c.dealNotes.map(strip), notes_on_time_logged: (c.timeNotes || []).map(strip),
     invoices: c.invoices.map(strip), agreements: c.agreements.map(strip), signing_records: c.signing.map(strip),
-    project_survey_answers: c.surveys.map(strip),
+    project_survey_answers: c.surveys.map(strip), asked_for_a_review: c.reviewAsks.map(strip),
     prospects: (c.prospects || []).map(strip),
     do_not_email: c.doNotEmail,
   };

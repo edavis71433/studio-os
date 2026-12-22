@@ -180,13 +180,16 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
         ['signups', `presence_signups?email=eq.${enc(em)}`, { method: 'PATCH', body: JSON.stringify({ email: `deleted-${clientId}@deleted.invalid`, business_name: 'Deleted account' }) }],
         ['devices', `presence_push_subscriptions?email=eq.${enc(em)}`, { method: 'DELETE' }],
         ['help questions', `presence_help_asks?asked_by=eq.${enc(em)}`, { method: 'DELETE' }],   // builder item 797: kept by email when there was no id
-        ['survey answers', `survey_responses?client_email=eq.${enc(em)}`, { method: 'DELETE' }],   // builder item 863: one sent from a link that named no client
         ['free-tool leads', `audit_leads?client_email=eq.${enc(em)}`, { method: 'PATCH', body: JSON.stringify({ client_email: `deleted-${clientId}@deleted.invalid`, business_name: 'Deleted account' }) }],
       ];
       for (const [name, path, init] of steps) {
         const r = await svc(path, init);
         if (!r.ok) return { ok: false, error: `${name}: not anonymised` };
       }
+      // builder items 863 and 883: what a studio keeps under this address alone
+      const { forgetAddress } = await import('../lib/survey_answers.ts');
+      const left = await forgetAddress(em);
+      if (left) return { ok: false, error: `${left}: not erased` };
     }
     // 6) anonymize the customer PII (retain the row so entitlement/payment FKs survive for tax/audit), last
     const anon = await svc(`clients?id=eq.${enc(clientId)}`, { method: 'PATCH', body: JSON.stringify({ name: 'Deleted account', email: `deleted-${clientId}@deleted.invalid`, contact_email: null, status: 'deleted' }) });

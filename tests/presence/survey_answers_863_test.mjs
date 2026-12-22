@@ -9,6 +9,9 @@
 //   4  Download my data has survey-answers.csv, and the account's own export has them
 //   5  Download what we keep has theirs, Erase this person takes them, and Erase again finds them
 //   6  closing an account: a client's own answers go, and a studio's; another studio keeps its own
+//   7  the second read (Dec 21): the line that says who was asked is one the real list of kinds takes (0685, builder
+//      883), an answer keeps the address it came from, a site handed on keeps each person's own, and the account's
+//      export gives the clients' answers only to those Download my data lets in
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 pinClock('2026-12-21T20:00:00Z');
@@ -18,14 +21,19 @@ const STUDIO_A = uuid('a'), STUDIO_B = uuid('b'), HARBOR_SITE = uuid('c');
 const OWNER_A = uuid('1', 1), OWNER_B = uuid('1', 2), HARBOR = uuid('2', 1), WILLOW = uuid('2', 2);
 const P1 = uuid('d', 1), P2 = uuid('d', 2), PW = uuid('d', 3), PB = uuid('d', 4), CONTACT = uuid('e', 1);
 const users = { 'jwt-a': { id: uuid('7', 1), email: 'owner@studio-a.example' }, 'jwt-b': { id: uuid('7', 2), email: 'owner@studio-b.example' } };
-Deno.env.delete('LINK_SECRET'); Deno.env.delete('APPROVAL_SECRET');
-const db = installFakePostgrest({ users, ownSite: { 'jwt-a': STUDIO_A, 'jwt-b': STUDIO_B } });
+Deno.env.delete('LINK_SECRET'); Deno.env.delete('APPROVAL_SECRET'); Deno.env.set('RESEND_KEY', 'not-a-key');
+// the kinds the real table takes, as the migrations leave it: 0307's whole list, then what each later change adds
+const kindsIn = (f) => { const m = Deno.readTextFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url)).match(/want text\[\] := array\[([^\]]+)\]/); return [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]); };
+const later = [...Deno.readDirSync(new URL('../../supabase/migrations/', import.meta.url))].map((e) => e.name).filter((f) => /^\d{4}_/.test(f) && f > '0308' && /presence_project_events_kind_check/.test(Deno.readTextFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url))));
+const KINDS = [...new Set([...kindsIn('0307_client_event_kinds.sql'), ...later.flatMap(kindsIn)])];
+const db = installFakePostgrest({ users, ownSite: { 'jwt-a': STUDIO_A, 'jwt-b': STUDIO_B }, columns: true, strict: { presence_project_events: { check: { kind: KINDS } } } });
 Deno.env.set('AGENCY_SITE_ID', STUDIO_A);
 const inner = globalThis.fetch;
 let failRead = '';
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url)), method = String(init.method || 'GET').toUpperCase();
   if (failRead && u.pathname === `/rest/v1/${failRead}` && method === 'GET') return new Response(JSON.stringify({ message: 'boom' }), { status: 503 });
+  if (u.hostname === 'api.resend.com') return new Response('{"id":"m"}', { status: 200, headers: { 'Content-Type': 'application/json' } });
   if (u.pathname.startsWith('/storage/v1/')) return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
   if (u.pathname.startsWith('/auth/v1/admin/users/') && method === 'DELETE') return new Response(null, { status: 200 });
   return inner(url, init);
@@ -70,7 +78,7 @@ const world = (over = {}) => ({
     answer(5, null, 'An old link, just words', '2026-05-01T00:00:00Z', { client_email: 'Pat@Example.com' }),
   ],
   presence_contacts: [{ id: CONTACT, site_id: STUDIO_A, name: 'Ivy Moss', email: 'ivy@harbor.example', phone: '', merged_into: null, deleted_at: null, created_at: '2026-02-01T00:00:00Z' }],
-  presence_erasures: [], presence_person_emails: [], presence_approvals: [], presence_surveys: [], presence_survey_responses: [],
+  presence_site_transfers: [], presence_erasures: [], presence_person_emails: [], presence_approvals: [], presence_surveys: [], presence_survey_responses: [],
   ...over,
 });
 const ids = (xs) => (xs || []).map((x) => Number(x.id)).join(',');
@@ -89,7 +97,7 @@ const ids = (xs) => (xs || []).map((x) => Number(x.id)).join(',');
   ok('a client this studio never worked for: none', ids(await S.surveyAnswersFor(STUDIO_B, WILLOW)) === '');
   const before = S.belongsTo({ client_id: HARBOR, created_at: '2026-01-01T00:00:00Z' }, T('presence_service_links'), T('presence_project_events'));
   ok('one that came before any project still lands on their first', before.link.project_id === P1 && before.ask === null);
-  for (const t of ['presence_service_links', 'survey_responses', 'clients', 'presence_project_events']) {
+  for (const t of ['presence_service_links', 'survey_responses', 'clients', 'presence_project_events', 'presence_site_transfers']) {
     failRead = t;
     ok(`a read of ${t} that fails is null, never "no answers"`, (await S.surveyAnswersFor(STUDIO_A)) === null);
   }
@@ -211,6 +219,101 @@ const unzip = (bytes) => {   // stored entries only, as zipStore writes them
   ok('one that doesn’t save leaves the closing open', T('presence_account_deletions')[0].status === 'pending' && T('clients').find((c) => c.id === HARBOR).name === 'Harbor Bakery');
   await runDeletionSweep(5);
   ok('…and the next run finishes it', T('presence_account_deletions')[0].status === 'completed' && ids(T('survey_responses')) === '4,5');
+}
+
+// ═══ 7. the second read ═══
+const { readSurveyLink, surveyLinkUrl } = await import(`${P}/lib/survey_link.ts`);
+{
+  Deno.env.set('LINK_SECRET', 'a'.repeat(64));
+  const W = await import(`${P}/routes/project_wrap.ts`), Q = await import(`${P}/routes/project_survey.ts`);
+  const E = await import(`${P}/routes/erase_person.ts`);
+  const post = (b) => new Request('https://fn.test/x', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.9' }, body: JSON.stringify(b) });
+  const ask = async (id) => { const r = await W.handleProjectWrapReview(post({}), 'jwt-a', site(STUDIO_A), A, id, {}); return { status: r.status, body: await r.json() }; };
+  // an older website and newer menus, both open, and nothing asked yet
+  const two = () => { db.reset(world({ presence_project_events: [], survey_responses: [], presence_service_links: [link(1, STUDIO_A, P1, HARBOR, '2026-06-01T00:00:00Z'), link(2, STUDIO_A, P2, HARBOR, '2026-08-01T00:00:00Z')], presence_settings: [{ site_id: STUDIO_A, review_link: 'https://g.page/r/x/review' }], email_suppressions: [], presence_identity: [{ site_id: STUDIO_A, business_name: 'Studio A', email: 'hello@studio-a.example' }] })); };
+  two();
+  const sent = await ask(P1);
+  const ev = T('presence_project_events').find((e) => e.kind === 'review_asked');
+  ok('883: pressing Ask for a review leaves its line, which the real list of kinds takes', sent.body?.data?.sent === true && !!ev && ev.project_id === P1 && ev.detail.to === 'ivy@harbor.example', JSON.stringify([sent, T('presence_project_events')]));
+  ok('…and nothing is said about a line that saved', !('noted' in (sent.body?.data || {})) || sent.body.data.noted === true);
+  const signed = new URL(await surveyLinkUrl(HARBOR)).searchParams.get('c');
+  ok('(the link is signed)', (await readSurveyLink(signed)).kind === 'signed');
+  const say = async (message) => (await Q.handleSurveyResponse(post({ message, meta: { client_id: signed } }), {})).json();
+  ev && (ev.created_at = '2026-12-21T19:00:00Z');   // the database dates and numbers its own rows; the stand-in's dates are its own
+  await say(TEXT(5, 'The website'));
+  Object.assign(T('survey_responses')[0], { id: 77, created_at: '2026-12-21T20:00:00Z' });
+  const [a1] = await S.surveyAnswersFor(STUDIO_A) || [];
+  ok('883, A: the answer is on the website that was asked about, not the newer menus, with the day it was asked', a1?.project_id === P1 && !!a1?.asked_at, JSON.stringify(a1));
+  ok('…and it keeps the address the ask went to', T('survey_responses')[0]?.client_email === 'ivy@harbor.example', JSON.stringify(T('survey_responses')));
+  // B: the site is handed to Tom
+  const handOver = () => { T('clients').find((c) => c.id === HARBOR).email = 'tom@harbor.example'; T('presence_site_transfers').push({ id: uuid('9', 1), site_id: HARBOR_SITE, client_id: HARBOR, from_email: 'ivy@harbor.example', to_email: 'tom@harbor.example', status: 'done', decided_at: '2027-01-10T00:00:00Z', created_at: '2027-01-09T00:00:00Z' }); };
+  handOver();
+  ok('883, B: after the site is handed on, the answer is still the person’s who gave it', (await S.surveyAnswersFor(STUDIO_A))[0].email === 'ivy@harbor.example');
+  const tom = await E.handlePeopleFind(post({ email: 'tom@harbor.example' }), site(STUDIO_A), A, {});
+  ok('…the new owner is told nothing of theirs is kept', !(await tom.json()).data?.goes?.some((x) => /survey/.test(x)));
+  const done = await (await E.handlePeopleErase(post({ email: 'ivy@harbor.example', confirm: 'ivy@harbor.example' }), 'POST', site(STUDIO_A), A, {})).json();
+  ok('…and erasing the one who gave it takes it', done.data?.erased === true && T('survey_responses').length === 0, JSON.stringify(done));
+  ok('…with their address in the line that says who was asked; the line itself stays', T('presence_project_events').some((e) => e.kind === 'review_asked' && e.project_id === P1) && !/harbor\.example/.test(JSON.stringify(T('presence_project_events'))), JSON.stringify(T('presence_project_events')));
+  ok('…counted, in words', done.data?.counts?.review_asks === 1 && /your note of asking them for a review/.test((await import(`${P}/lib/person_copy.ts`)).erasureWords({ review_asks: 1, record: 0 })), JSON.stringify(done.data?.counts));
+  // an answer kept before this, with no address and no ask on record: whose the client was that day
+  two();
+  T('survey_responses').push(answer(20, HARBOR, TEXT(4, 'Kept long ago'), '2026-09-01T00:00:00Z'), answer(21, HARBOR, TEXT(4, 'After the hand-over'), '2027-02-01T00:00:00Z'));
+  handOver();
+  const old = await S.surveyAnswersFor(STUDIO_A);
+  ok('883: an answer already kept is the owner’s of that day; one from after the hand-over is the new owner’s', old.map((x) => x.email).join() === 'ivy@harbor.example,tom@harbor.example', JSON.stringify(old.map((x) => x.email)));
+  T('presence_site_transfers').push({ id: uuid('9', 2), site_id: HARBOR_SITE, client_id: HARBOR, from_email: 'nobody@else.example', to_email: 'x@else.example', status: 'declined', decided_at: '2026-10-01T00:00:00Z', created_at: '2026-10-01T00:00:00Z' });
+  ok('…a hand-over nobody finished says nothing', (await S.surveyAnswersFor(STUDIO_A))[0].email === 'ivy@harbor.example');
+  // someone only ever asked, who never answered
+  two();
+  T('presence_project_events').push(asked(30, STUDIO_A, P1, '2026-12-01T00:00:00Z', 'ana@elsewhere.example'));
+  const only = await (await E.handlePeopleFind(post({ email: 'ana@elsewhere.example' }), site(STUDIO_A), A, {})).json();
+  ok('someone only ever asked for a review is found by it, not told "nothing is kept"', only.data?.nothing === false && only.data.goes.some((x) => /note of asking them for a review/.test(x)), JSON.stringify(only));
+  const cp = await E.handlePeopleCopy(post({ email: 'ana@elsewhere.example' }), 'POST', site(STUDIO_A), A, {});
+  const cz = unzip(new Uint8Array(await cp.arrayBuffer()));
+  ok('…and their copy says when they were asked', /2026-12-01 00:00,"?asked for a review/i.test(cz['history.csv'] || ''), cz['history.csv']);
+  const line = T('presence_project_events').find((e) => e.id === uuid('6', 30));
+  const back = structuredClone(line);
+  await E.handlePeopleErase(post({ email: 'ana@elsewhere.example', confirm: 'ana@elsewhere.example' }), 'POST', site(STUDIO_A), A, {});
+  Object.assign(line, back);   // a restore brings the address back
+  T('presence_erasures')[0].erased_at = '2026-12-21T20:00:00Z';
+  const again = await (await E.handleEraseAgain(new Request('https://fn.test/x'), 'GET', site(STUDIO_A), A, T('presence_erasures')[0].id, {})).json();
+  ok('…Erase again finds them by it', again.data?.people?.length === 1 && /note of asking them for a review/i.test(again.data.people[0].what), JSON.stringify(again));
+  // the write that fails
+  two();
+  db.failMethod.set('presence_project_events', 'POST');
+  const lost = await ask(P1);
+  db.failMethod.delete('presence_project_events');
+  ok('a line that didn’t save is said: the email went, and this page won’t remember', lost.status === 200 && lost.body?.data?.sent === true && lost.body.data.noted === false, JSON.stringify(lost));
+}
+// the clients' answers in the account's own export
+{
+  const V = await import(`${P}/routes/services.ts`);
+  const mine = async (who, id = STUDIO_A) => (await (await V.handleExport({ ...site(id), template_slug: 'business-classic', template_version: '1.0.0', custom_domain: null }, who, {})).json()).data;
+  db.reset(world({ presence_agencies: [], presence_studios: [] }));
+  const seat = (role) => ({ kind: 'client', userId: uuid('7', 8), email: 'sam@studio-a.example', member: { role } });
+  const X = await import(`${P}/routes/sales_export.ts`);
+  for (const role of ['business_staff', 'designer', 'client_reviewer', 'business_owner']) {
+    const may = (await X.handleSalesExport(site(STUDIO_A), seat(role), {})).status === 200;
+    const got = await mine(seat(role));
+    ok(`review 2, 5: a ${role} seat has the clients’ answers in the export only if Download my data lets it in (${may ? 'it does' : 'it doesn’t'})`, may === (Array.isArray(got.project_survey_answers) && got.project_survey_answers.length > 0), JSON.stringify([may, got.project_survey_answers]));
+    if (!may) ok(`…and the file says they were left out, never "none" (${role})`, /left out/i.test(got.project_survey_note || '') && !/bread photos/.test(JSON.stringify(got)), got.project_survey_note);
+  }
+  failRead = 'survey_responses';
+  const bad = await mine(A);
+  failRead = '';
+  ok('…and one that couldn’t be read says so in the file', bad.project_survey_answers === null && /couldn’t be read/i.test(bad.project_survey_note || ''), bad.project_survey_note);
+}
+// closing an account: whose answers go by address
+{
+  const { runDeletionSweep } = await import(`${P}/commerce/deletion.ts`);
+  const past = '2026-12-20T00:00:00Z';
+  db.reset(world({ presence_account_deletions: [{ id: uuid('8', 1), client_id: WILLOW, site_id: STUDIO_B, status: 'pending', scheduled_for: past, attempts: 0, updated_at: past }], presence_entitlements: [], contacts: [], presence_signups: [], presence_push_subscriptions: [], audit_leads: [], presence_stripe_accounts: [], presence_help_asks: [] }));
+  T('presence_sites').find((x) => x.id === STUDIO_B).client_id = OWNER_B;
+  T('survey_responses').push(answer(40, null, 'Loose, typed in capitals', '2026-05-02T00:00:00Z', { client_email: 'ANA@Willow.example' }), answer(41, HARBOR, 'Written for the other business', '2026-07-03T00:00:00Z', { client_email: 'ana@willow.example' }), answer(42, null, 'Another person', '2026-05-02T00:00:00Z', { client_email: 'xana@willow.example' }));
+  T('presence_project_events').push(asked(50, STUDIO_A, PW, '2026-07-04T00:00:00Z', 'ana@willow.example'));
+  await runDeletionSweep(5);
+  ok('closing an account takes the unfiled answers typed with its address, in any capitals, and nobody else’s; one filed under another client stays', T('presence_account_deletions')[0].status === 'completed' && ids(T('survey_responses')) === '1,2,3,5,41,42', JSON.stringify([T('presence_account_deletions')[0], ids(T('survey_responses'))]));
+  ok('…and its address comes off the studio’s note of asking for a review', !/ana@willow\.example/.test(JSON.stringify(T('presence_project_events'))) && T('presence_project_events').some((e) => e.id === uuid('6', 50)));
 }
 
 const failed = results.filter((x) => !x).length;

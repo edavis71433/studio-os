@@ -326,6 +326,13 @@ test.describe('B810: Wrap up when the last step is done', () => {
     await expect(page.locator('#wrapCard')).toContainText('Asked for a review');
   });
 
+  test('one that went out but couldn’t be noted says so (builder item 883)', async ({ page }) => {
+    await open(page, { '/projects/p1': allDone(), 'POST /projects/p1/wrap/review': () => ({ data: { sent: true, noted: false, email: 'ivy@harbor.example', destination: 'google' } }) });
+    await page.locator('#wrapReview').click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'We couldn’t save that you asked, so this page may offer it again.' }).first()).toBeVisible();
+    await expect(page.locator('#wrapCard')).toContainText('Asked for a review');
+  });
+
   test('a review asked before reads "Asked Nov 20" and offers no second press', async ({ page }) => {
     // the server reads it by its kind (review of PR 716), so later events never hide it
     await open(page, { '/projects/p1': { data: { ...allDone().data, review_asked_at: '2026-11-20T17:00:00Z', events: [] } } });

@@ -8,10 +8,14 @@
 //   goes out from, leaves a review_asked event on its project with the address it went to
 //   (routes/project_wrap.ts).
 // An answer belongs to the project asked about last before it came. With no ask on record (a link
-// made by hand), it belongs to the client's newest project by then. One answer, one project, one
+// made by hand, or an ask from before 0685, when the database refused that line: builder item 883), it belongs to the
+// client's newest project by then. One answer, one project, one
 // studio: a client two studios have worked for never shows one studio's answer to the other.
 // An answer from a link that couldn't be checked names no client. Those were only ever the
 // platform's own (project_survey.ts), so only the platform's own studio (AGENCY_SITE_ID) has them.
+// Whose words they are is another question, since a client can be handed to a new owner (lib/site_transfer.ts): an
+// answer keeps the address it came from (answersFrom); one kept before that is the address the ask went to, else the
+// client's owner on that day.
 // Read by the project's page, both downloads, Erase this person and closing an account.
 import { svc, readAll } from './db.ts';
 import { UUID_RE } from './uuid.ts';
@@ -22,12 +26,13 @@ export interface SurveyAnswer {
   client_id: string | null; project_id: string | null;
   /** the name on the record when it came, or what they typed */
   name: string;
-  /** whose it is: the address they typed, else the one the ask went to, else the client's own */
+  /** whose it is: the address kept with it, else the one the ask went to, else the client's own on that day */
   email: string;
   message: string;
   asked_at: string | null; at: string | null;
 }
 type Link = { agency_site_id?: unknown; project_id?: unknown; customer_client_id?: unknown; created_at?: unknown };
+type Handed = { client_id?: unknown; from_email?: unknown; decided_at?: unknown };
 type Asked = { project_id?: unknown; created_at?: unknown; detail?: { to?: unknown } | null };
 type Row = { id?: unknown; client_id?: unknown; client_name?: unknown; client_email?: unknown; message?: unknown; created_at?: unknown };
 type Client = { id?: unknown; name?: unknown; email?: unknown; contact_email?: unknown };
@@ -49,10 +54,59 @@ export function belongsTo(row: Row, links: Link[], asks: Asked[]): { link: Link;
   return { link: then || mine.reduce((a, l) => (ms(l.created_at) < ms(a.created_at) ? l : a)), ask: null };
 }
 
+/** The client's own address at that moment: whoever handed it on first after then, else its address now. Pure. */
+export function ownerThen(c: Client | undefined, at: number, handed: Handed[]): string {
+  const next = handed.filter((h) => s(h.client_id) === s(c?.id) && ms(h.decided_at) > at && lower(h.from_email)).sort((a, b) => ms(a.decided_at) - ms(b.decided_at))[0];
+  return lower(next?.from_email) || lower(c?.email) || lower(c?.contact_email);
+}
+
 const chunks = (xs: string[], n = 80) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 async function readIn<T>(ids: string[], path: (list: string) => string): Promise<T[]> {
   const got = await Promise.all(chunks(ids).map((c) => readAll<T>(path(c.join(',')), { order: 'created_at.asc', max: 50_000 })));
   return got.flatMap((g) => g.rows);
+}
+
+/** What says whose an answer is: every studio's links to these clients, the clients, each time their projects' review
+ *  was asked for, and the hand-overs that went through. Throws when a read fails. */
+async function around(who: string[]) {
+  const [links, people, handed] = await Promise.all([
+    readIn<Link>(who, (l) => `presence_service_links?customer_client_id=in.(${l})&select=agency_site_id,project_id,customer_client_id,created_at`),
+    readIn<Client>(who, (l) => `clients?id=in.(${l})&select=id,name,email,contact_email`),
+    readIn<Handed>(who, (l) => `presence_site_transfers?client_id=in.(${l})&status=eq.done&select=client_id,from_email,decided_at,created_at`),
+  ]);
+  const asks = await readIn<Asked>([...new Set(links.map((l) => s(l.project_id)).filter((x) => UUID_RE.test(x)))], (l) => `presence_project_events?project_id=in.(${l})&kind=eq.review_asked&select=project_id,created_at,detail`);
+  return { links, people, handed, asks };
+}
+/** The address an answer from this client's signed link comes from, as it arrives (`at`): where the last ask went, else
+ *  the client's own. '' when it can't be read: the answer is kept all the same. */
+export async function answersFrom(clientId: string, at: string): Promise<string> {
+  if (!UUID_RE.test(clientId)) return '';
+  try {
+    const { links, people, handed, asks } = await around([clientId]);
+    const b = belongsTo({ client_id: clientId, created_at: at }, links, asks);
+    return lower(b?.ask?.detail?.to) || ownerThen(people[0], ms(at), handed);
+  } catch { return ''; }
+}
+
+/** Each time this studio asked for a review from Wrap up, and the address it went to (builder item 883). Oldest first;
+ *  null when they can't be read. */
+export interface ReviewAsk { id: string; project_id: string; to: string; at: string; detail: Record<string, unknown> }
+export async function reviewAsksOf(siteId: string): Promise<ReviewAsk[] | null> {
+  try {
+    const r = await readAll<Record<string, unknown>>(`presence_project_events?site_id=eq.${siteId}&kind=eq.review_asked&select=id,project_id,detail,created_at`, { order: 'created_at.asc', max: 50_000 });
+    return r.rows.map((e) => { const d = (e.detail && typeof e.detail === 'object' ? e.detail : {}) as Record<string, unknown>; return { id: s(e.id), project_id: s(e.project_id), to: lower(d.to), at: s(e.created_at), detail: d }; }).filter((e) => e.to);
+  } catch { return null; }
+}
+/** The address off each of these lines. The line stays: the project's page says from it that the review was asked for.
+ *  False when one didn't save. */
+export async function forgetWhoWasAsked(asks: Array<Pick<ReviewAsk, 'id' | 'detail'>>): Promise<boolean> {
+  for (const a of asks) {
+    if (!UUID_RE.test(a.id)) return false;
+    const { to: _to, ...rest } = a.detail || {};
+    const w = await svc(`presence_project_events?id=eq.${a.id}&kind=eq.review_asked`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ detail: rest }) }).catch(() => null);
+    if (!w || !w.ok) return false;
+  }
+  return true;
 }
 
 /** Every survey answer that is this studio's, oldest first; one client's with `clientId`. null when
@@ -67,11 +121,7 @@ export async function surveyAnswersFor(studioSiteId: string, clientId = ''): Pro
     if (kept.length) {
       // every studio's link to these clients, so an answer about another studio's project is seen as theirs
       const who = [...new Set(kept.map((r) => s(r.client_id)))];
-      const [links, people] = await Promise.all([
-        readIn<Link>(who, (l) => `presence_service_links?customer_client_id=in.(${l})&select=agency_site_id,project_id,customer_client_id,created_at`),
-        readIn<Client>(who, (l) => `clients?id=in.(${l})&select=id,name,email,contact_email`),
-      ]);
-      const asks = await readIn<Asked>([...new Set(links.map((l) => s(l.project_id)).filter((x) => UUID_RE.test(x)))], (l) => `presence_project_events?project_id=in.(${l})&kind=eq.review_asked&select=project_id,created_at,detail`);
+      const { links, people, asks, handed } = await around(who);
       const client = new Map(people.map((c) => [s(c.id), c]));
       for (const r of kept) {
         const b = belongsTo(r, links, asks);
@@ -79,7 +129,7 @@ export async function surveyAnswersFor(studioSiteId: string, clientId = ''): Pro
         const c = client.get(s(r.client_id));
         out.push({
           id: s(r.id), client_id: s(r.client_id), project_id: s(b.link.project_id), name: s(r.client_name) || s(c?.name),
-          email: lower(r.client_email) || lower(b.ask?.detail?.to) || lower(c?.email) || lower(c?.contact_email),
+          email: lower(r.client_email) || lower(b.ask?.detail?.to) || ownerThen(c, ms(r.created_at), handed),
           message: s(r.message), asked_at: b.ask ? s(b.ask.created_at) : null, at: s(r.created_at) || null,
         });
       }
@@ -99,6 +149,20 @@ export async function removeSurveyAnswers(ids: string[]): Promise<boolean> {
     if (!d || !d.ok) return false;
   }
   return true;
+}
+
+/** An account closes: the answers typed with its address on a link that named no client (one filed under a client is that
+ *  client's, whoever closes), and its address on every note of asking for a review. The step that didn't go, or ''. */
+export async function forgetAddress(email: string): Promise<string> {
+  const e = lower(email);
+  if (!e) return '';
+  try {
+    // ilike for any capitals; "_" is a wildcard there, so each is looked at again
+    const said = await readAll<Row>(`survey_responses?client_id=is.null&client_email=ilike.${encodeURIComponent(e)}&select=id,client_email,created_at`, { order: 'created_at.asc', max: 50_000 });
+    if (!(await removeSurveyAnswers(said.rows.filter((r) => lower(r.client_email) === e).map((r) => s(r.id))))) return 'survey answers';
+    const lines = await readAll<{ id?: unknown; detail?: Record<string, unknown> }>(`presence_project_events?kind=eq.review_asked&detail->>to=eq.${encodeURIComponent(e)}&select=id,detail,created_at`, { order: 'created_at.asc', max: 50_000 });
+    return (await forgetWhoWasAsked(lines.rows.map((l) => ({ id: s(l.id), detail: l.detail || {} })))) ? '' : 'review asks';
+  } catch { return 'survey answers'; }
 }
 
 // ── the words ────────────────────────────────────────────────────────────────
