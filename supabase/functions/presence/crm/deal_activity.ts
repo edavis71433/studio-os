@@ -20,11 +20,9 @@ import { humanWhen } from './contract.ts';
 import { estimateEventLine } from '../lib/estimates.ts';            // item 47
 import { recurringEventLine } from '../lib/recurring_invoices.ts';
 
-export type DealActivityKind = 'call' | 'email' | 'meeting' | 'note';
-export const DEAL_ACTIVITY_KINDS: readonly DealActivityKind[] = ['call', 'email', 'meeting', 'note'];
-export function isDealActivityKind(k: unknown): k is DealActivityKind {
-  return typeof k === 'string' && DEAL_ACTIVITY_KINDS.includes(k as DealActivityKind);
-}
+import { DEAL_ACTIVITY_KINDS, isDealActivityKind, type DealActivityKind } from './deal_kinds.ts';   // builder item 761
+export { DEAL_ACTIVITY_KINDS, isDealActivityKind };
+export type { DealActivityKind };
 
 // A note may need text; a logged call/email/meeting is meaningful on its own.
 export function activityNeedsBody(kind: DealActivityKind): boolean { return kind === 'note'; }
