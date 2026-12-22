@@ -89,6 +89,16 @@ const typeRows = (page: Page) => services(page).locator('div:has(> div + button)
 const typeRow = (page: Page, name: string) => typeRows(page).filter({ hasText: name });
 const toast = (page: Page) => page.locator('.dds-toast').last();
 const y = async (page: Page, of: ReturnType<Page['locator']>) => Math.round((await of.boundingBox())!.y);
+/** Where a row stands on the page and on the screen, and whether the page is at its end. */
+const stands = (row: ReturnType<Page['locator']>) => row.evaluate((e) => { const top = e.getBoundingClientRect().top; return { page: top + scrollY, screen: top, end: scrollY + innerHeight >= document.documentElement.scrollHeight - 1 }; });
+/** A press left the row where it stood. At the page's end a row that gets shorter takes the foot of the page up with it: on an iPad the
+ *  buttons have a line of their own, and a canceled row loses it. There it is the same place on the page, and still on the screen. */
+async function stayed(row: ReturnType<Page['locator']>, was: Awaited<ReturnType<typeof stands>>) {
+  const now = await stands(row);
+  expect(Math.abs(now.page - was.page), 'its place on the page').toBeLessThan(1.5);
+  if (was.end) await expect(row).toBeInViewport({ ratio: 1 });
+  else expect(Math.abs(now.screen - was.screen), 'its place on the screen').toBeLessThan(1.5);
+}
 /** Nothing was drawn or read again: the same cards, and no list asked for a second time. */
 async function samePage(page: Page, reads: string[]) {
   await expect(services(page)).toHaveAttribute('data-same', '1');
@@ -108,24 +118,24 @@ test.describe('A press on Bookings changes its own row (builder item 969, F837)'
     const seven = booking(page, 'Customer 7');
     await seven.scrollIntoViewIfNeeded();
     if (page.viewportSize()!.width > 760) await seven.evaluate((e) => window.scrollBy(0, e.getBoundingClientRect().bottom - innerHeight + 12));   // the last row on the screen: the page stays there too
-    const at = await y(page, seven);
+    const at = await stands(seven);
     await press(page, seven.getByRole('button', { name: 'Confirm' }));
     await expect(toast(page)).toContainText('Confirmed — the customer was emailed');
     await expect(seven).toContainText('Confirmed');
     await expect(seven.getByRole('button', { name: 'Confirm' })).toHaveCount(0);
     await expect(seven.getByRole('button', { name: 'Move the booking for Customer 7' })).toBeFocused();
-    expect(await y(page, seven)).toBe(at);
+    await stayed(seven, at);
     // Cancel: the row stays, saying so and what became of the deposit, with nothing left to press on it
     const eight = booking(page, 'Customer 8');
     await eight.getByRole('button', { name: 'Cancel' }).focus();
-    const there = await y(page, eight);
+    const there = await stands(eight);
     await press(page, eight.getByRole('button', { name: 'Cancel' }));
     await expect(toast(page)).toContainText('Canceled — the customer was emailed');
     await expect(eight).toContainText('Canceled');
     await expect(eight).toContainText('$20 deposit refunded');
     await expect(eight.getByRole('button')).toHaveCount(0);
     await expect(eight).toBeFocused();
-    expect(await y(page, eight)).toBe(there);
+    await stayed(eight, there);
     await expect(half).toHaveValue('Leaf clearing');
     expect(calls.map((c) => c.how)).toEqual(['POST /bookings/appointments/a7/confirm', 'POST /bookings/appointments/a8/cancel']);
     await samePage(page, reads);
