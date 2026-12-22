@@ -47,6 +47,22 @@ export interface NoticeInput {
  *  back to its own floor rather than treat a hollow 200 as delivery). */
 export type RaiseOutcome = 'created' | 'exists' | 'failed';
 
+/** Buzz the owner's device about a notice. Best-effort, never awaited. */
+function pushNotice(n: NoticeInput): void {
+  // builder item 488: a notice on a studio's client's site is the studio's (site down, a domain to
+  // renew, email to set up), linking to a studio page; it never goes to the client's phone, whose
+  // taps are the portal's own (lib/service_bridge.ts pushAccount)
+  (async () => {
+    const { pushConfigured } = await import('./webpush.ts');
+    if (!pushConfigured()) return;   // no keys, no pushes: nothing to read either
+    const { isClientSite } = await import('./sender.ts');
+    if ((await isClientSite(n.siteId)) !== false) return;   // a client's, or it can't be told (item 770): nothing goes to what may be a client's phone
+    const { pushToSite } = await import('../routes/push.ts');
+    const href = (await import('../routes/workspace.ts')).noticeHrefFor(n);
+    await pushToSite(n.siteId, { title: n.headline.slice(0, 80), body: n.body.slice(0, 140), url: href, tag: `notice:${n.kind}` });
+  })().catch(() => { /* push is best-effort */ });
+}
+
 /** Raise (or no-op if already present for this client/kind/period) a notice.
  *  'created' only when a NEW row was inserted — the exact send-once gate. */
 export async function raiseNoticeDetailed(n: NoticeInput): Promise<RaiseOutcome> {
@@ -72,20 +88,7 @@ export async function raiseNoticeDetailed(n: NoticeInput): Promise<RaiseOutcome>
     // `push` field above); a silent-ledger row that genuinely is urgent can and
     // must still reach the device.
     const wantsPush = n.push === undefined ? status === 'active' : n.push === true;
-    if (created && wantsPush) {
-      // builder item 488: a notice on a studio's client's site is the studio's (site down, a domain to
-      // renew, email to set up), linking to a studio page; it never goes to the client's phone, whose
-      // taps are the portal's own (lib/service_bridge.ts pushAccount)
-      (async () => {
-        const { pushConfigured } = await import('./webpush.ts');
-        if (!pushConfigured()) return;   // no keys, no pushes: nothing to read either
-        const { isClientSite } = await import('./sender.ts');
-        if ((await isClientSite(n.siteId)) !== false) return;   // a client's, or it can't be told (item 770): nothing goes to what may be a client's phone
-        const { pushToSite } = await import('../routes/push.ts');
-        const href = (await import('../routes/workspace.ts')).noticeHrefFor(n);
-        await pushToSite(n.siteId, { title: n.headline.slice(0, 80), body: n.body.slice(0, 140), url: href, tag: `notice:${n.kind}` });
-      })().catch(() => { /* push is best-effort */ });
-    }
+    if (created && wantsPush) pushNotice(n);
     return created ? 'created' : 'exists';
   } catch (e) {
     console.error(`[notice] failed to raise ${n.kind} for ${n.clientId}: ${String((e as Error)?.message || e)} (non-fatal)`);
@@ -266,4 +269,23 @@ export async function notifyOwnerOfReviewerDecision(
       headline, body: 'Your reviewer made a decision. Nothing needed from you — it’s on the timeline if you want the details.',
     });
   } catch { /* never block a decision on its echo */ }
+}
+
+/** Sales item 371: tell it again, on the row that is already there. raiseNotice tells once per client, kind and period
+ *  for good, which is right for anything that can be replayed. Some news can really happen twice under one key (a
+ *  second proposal accepted on a deal), and the second was told to nobody. The row comes back active, with the new
+ *  words and the time now, and the owner's device is told again. Only call it behind a guard that lets one request
+ *  through, a status flip whose write returned the row: called twice, it tells twice. True when it was told. */
+export async function raiseNoticeAgain(n: NoticeInput): Promise<boolean> {
+  const first = await raiseNoticeDetailed(n);
+  if (first !== 'exists') return first === 'created';
+  try {
+    const up = await svc(`presence_plan_notices?client_id=eq.${n.clientId}&kind=eq.${n.kind}&period=eq.${encodeURIComponent(n.period)}&select=id`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ headline: n.headline.slice(0, 200), body: n.body.slice(0, 1000), status: 'active', created_at: new Date().toISOString() }),
+    });
+    if (!up.ok || !Array.isArray(up.json) || !up.json[0]) { console.error(`[notice] failed to tell ${n.kind} again for ${n.clientId}: status ${up.status} (non-fatal)`); return false; }
+    pushNotice(n);
+    return true;
+  } catch (e) { console.error(`[notice] failed to tell ${n.kind} again for ${n.clientId}: ${String((e as Error)?.message || e)} (non-fatal)`); return false; }
 }
