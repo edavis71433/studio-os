@@ -103,6 +103,8 @@ export interface NextFacts {
     website?: { state?: unknown; live?: unknown; site_id?: unknown; in_trash?: unknown; left?: unknown } | null;
   } | null;
   project?: { id?: unknown; status?: unknown } | null;
+  /** sales item 379: the customer never came through a deal (added by hand), so no step of a sale happened */
+  by_hand?: boolean;
   /** a monthly plan already running for them (a retainer, a recurring invoice, a care plan); null when the
    *  read that would say failed, and then the rule says nothing about monthly care */
   care_active?: boolean | null;
@@ -264,7 +266,7 @@ function pathStep(f: NextFacts): NextStep | null {
 
   // ── after the sale: they are a customer ──
   const converted = !!str(deal?.converted_client_id) || (!deal && !!f.customer);
-  if (converted) return afterSale(f);
+  if (converted) return f.by_hand && !deal ? onlyDone(f, afterSale(f)) : afterSale(f);
 
   // ── the sale ──
   const props = live(f.proposals).filter((p) => !replaced(p));
@@ -386,6 +388,14 @@ function pathStep(f: NextFacts): NextStep | null {
   // builder item 818: the tips are for writing it (what's in, the budget, send it while it's fresh). A deal still at New
   // lead showed the New lead ones, "Reply the same day", under a step with nothing to reply to
   return make('proposal', 'todo', 'write', 'Write the proposal.', 'Start it from what they asked for. They can read it and accept it online.', { label: 'Write the proposal', act: 'write_proposal' }, ['You send it: they get a link to read it and accept it.', 'They accept: the agreement is written from it for you to check.'], 'qualified', f);
+}
+
+/** Sales item 379: a customer added by hand showed Enquiry, Proposal, Agreement and Deposit ticked, though none of it
+ *  happened. Their path ticks only what is there: a website made here (or a finished project), live, and care running. */
+function onlyDone(f: NextFacts, s: NextStep): NextStep {
+  const w = f.customer?.website, ours = str(w?.state) === 'ours' && !w?.in_trash, project = str(f.project?.status);
+  const real: Partial<Record<PathStep, boolean>> = { build: ours || project === 'complete' || project === 'archived', golive: ours && !!w?.live, lookafter: true };
+  return { ...s, done: s.done.filter((p) => !!real[p]) };
 }
 
 /** After the sale: building, going live, looking after. */

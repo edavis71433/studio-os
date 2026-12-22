@@ -124,6 +124,7 @@ world({
   ok('…a retainer running: nothing waits', (await nextJob())?.state === 'done');
   // the customer read, for a record with no deal on it
   const c = await res(await CU.handleCustomerRead(site, owner, CUST, cors));
+  ok('379: a customer who came through a deal keeps the steps they took', c.body?.data?.next_job?.done?.join() === 'enquiry,proposal,agreement,deposit,build,golive,lookafter', JSON.stringify(c.body?.data?.next_job?.done));
   ok('the customer read carries their next job too', c.status === 200 && c.body?.data?.next_job?.step === 'lookafter', JSON.stringify(c.body?.data?.next_job));
 }
 world({
@@ -133,6 +134,7 @@ world({
 });
 {
   const c = await res(await CU.handleCustomerRead(site, owner, CUST, cors));
+  ok('379: …and nothing is ticked on their path: none of it happened', JSON.stringify(c.body?.data?.next_job?.done) === '[]', JSON.stringify(c.body?.data?.next_job?.done));
   ok('a customer added with no website: Start building, the one box', c.body?.data?.next_job?.step === 'build' && c.body?.data?.next_job?.button?.act === 'start_building', JSON.stringify(c.body?.data?.next_job));
 }
 
