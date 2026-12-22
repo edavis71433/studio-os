@@ -1128,7 +1128,7 @@ async function within(ms: number, told: Promise<Told>): Promise<Told> {
   return first;
 }
 /** What the owner reads after canceling, when the customer's email didn't surely go. Pure. */
-function canceledNotTold(came: Exclude<Told, 'sent'>, deposit: DepositOnCancel, d: string): string {
+function canceledNotTold(came: Exclude<Told, 'sent'>, deposit: DepositOnCancel, d: string | null): string {
   const why = { no_email: 'They left no email', not_sent: 'Our email to them didn’t go', unsure: 'We can’t tell whether our email to them went' }[came];
   return `Canceled${deposit === 'refunded' ? `, and their ${d} deposit was refunded` : ''}. ${why}, so let them know yourself.${deposit === 'refund_failed' ? ` Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : ''}`;
 }

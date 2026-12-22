@@ -16,7 +16,7 @@ const SIGN_IN_MS = 3000;   // how long the sign-in service has to say whose a si
 
 /** The last word on an enquiry, as the record holds it: the studio's newest reply, else when they wrote.
  *  Null when it was marked Replied with no reply kept: nobody can say when. Pure. */
-export function lastWord(e: { created_at?: unknown; status?: unknown; fields?: unknown }): { at: number; ours: boolean } | null {
+export function lastWord(e: Row): { at: number; ours: boolean } | null {
   const msOf = (v: unknown): number | null => { const t = Date.parse(String(v ?? '')); return Number.isFinite(t) ? t : null; };
   const f = e.fields && typeof e.fields === 'object' ? e.fields as Record<string, unknown> : {};
   const replies = (Array.isArray(f.__studio_replies) ? f.__studio_replies : []).map((r: any) => msOf(r?.at)).filter((t: number | null): t is number => t !== null);
