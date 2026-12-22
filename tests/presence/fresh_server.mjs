@@ -3,23 +3,26 @@
 // has its own copy of every file, as a fresh server does, so nothing another question loaded is there. It stands a
 // pretend database up, loads the real presence/index.ts, then the files in `before` (none, for a fresh server), asks each
 // question in turn, and says what came back and what the tables held then. `broken` names a file that can't load there:
-// one that asks for a stand-in at its top (lib/lazy.ts makes a Proxy) throws as it does, and `threw` says how often.
+// one that asks for a stand-in at its top (lib/lazy.ts makes a Proxy) throws as it does, and `threw` says how often. Its
+// clock stands still, so the 15-minute job has the same chores to do whatever day this runs.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
 
 const PRESENCE = new URL('../../supabase/functions/presence/', import.meta.url);
 
 /** Ask one server these questions, in turn: [{ status, body, tables }], each with `error` when the server itself failed. */
-export const askServer = (asks, { users = {}, ownSite = {}, tables = {}, before = [], broken = '' } = {}) => new Promise((resolve) => {
+export const askServer = (asks, { users = {}, ownSite = {}, tables = {}, before = [], broken = '', at = '2026-12-21T19:00:00Z' } = {}) => new Promise((resolve) => {
   const w = new Worker(import.meta.url, { type: 'module' });
   const end = ({ error, answers, threw = 0 }) => { w.terminate(); resolve(Object.assign(asks.map((_, i) => answers?.[i] || { status: 0, body: null, tables: {}, error }), { threw })); };
   w.onmessage = ({ data }) => end(data);
   w.onerror = (e) => { e.preventDefault(); end({ error: e.message }); };
-  w.postMessage({ users, ownSite, tables, before, broken, asks });
+  w.postMessage({ users, ownSite, tables, before, broken, at, asks });
 });
 
 const inWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
 if (inWorker) for (const k of ['log', 'warn', 'error']) console[k] = () => {};   // the router's server says where it listens, and a chore why it failed
-if (inWorker) self.onmessage = async ({ data: { users, ownSite, tables, before, broken, asks } }) => {
+if (inWorker) self.onmessage = async ({ data: { users, ownSite, tables, before, broken, at, asks } }) => {
+  pinClock(at);
   let threw = 0;
   if (broken) { const Real = Proxy; globalThis.Proxy = new Real(Real, { construct: (T, a) => { if (new Error().stack.includes(broken)) { threw++; throw new Error(`${broken} could not be loaded`); } return Reflect.construct(T, a); } }); }
   try {
