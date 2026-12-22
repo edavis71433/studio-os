@@ -608,7 +608,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       // item 134 (review findings 4 and 20): the padlock stuck for a day with the records right,
       // or ending within two weeks without renewing (what happens when records drift)
       const stuckH = s.cert_pending_since ? (Date.parse(i.nowIso) - Date.parse(s.cert_pending_since)) / 3600_000 : null;
-      const pe = daysBetween(today, s.cert_expires_at);
+      const pe = daysBetween(today, dayFor(s.cert_expires_at, i.tzo));   // builder item 860: the reader's own day on both sides, here and for the two ends below
       if (s.custom_domain && stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS) {
         push({ key: `broken:padlock:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
           what: `the padlock for ${s.custom_domain} hasn’t come on`, when: s.cert_blocked_by || `Records right since ${shortDate(s.cert_pending_since)} · asked again each day`,   // builder item 553: who to ask, when a record is the cause
@@ -619,7 +619,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
           when: 'It renews by itself while the domain points here; a renewal that hasn’t happened usually means the records changed',
           verb: 'Fix', href: `/presence.html${sc(s.id)}#domain`, since: s.cert_expires_at || null });
       }
-      const de = daysBetween(today, s.domain_expires_at);
+      const de = daysBetween(today, dayFor(s.domain_expires_at, i.tzo));
       if (de !== null && de <= DOMAIN_SOON_DAYS) {
         const dom = s.custom_domain || 'the domain';
         push({ key: `broken:domain:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
@@ -630,7 +630,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       // (old links to it stop) and one whose padlock hasn't come on after a day, with the record that
       // keeps it off when one does
       for (const f of forwardChecksOf(s.forward_checks)) {
-        const fe = daysBetween(today, f.expires_at);
+        const fe = daysBetween(today, dayFor(f.expires_at, i.tzo));
         const fwd = `${f.domain}, which forwards to the site,`;
         if (fe !== null && fe <= DOMAIN_SOON_DAYS) {
           push({ key: `broken:forward:${s.id}:${f.domain}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),

@@ -36,7 +36,7 @@ import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { buildPortfolio, filterPortfolio } from './portfolio.ts';
 import type { PortfolioInput } from './portfolio.ts';
-import { daysBetween, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from './needs_dates.ts';   // round ten: the small file, not the whole list builder
+import { endOn, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from './needs_dates.ts';   // round ten: the small file, not the whole list builder
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { registryWarnings, sameCompany, whereToGo } from '../lib/rdap.ts';
 import { mailHosts } from '../lib/domain_health.ts';   // builder item 363: a null mail record takes no email
@@ -83,7 +83,9 @@ import { openingsPayload } from '../lib/kind_openings.ts';
 import { LOOK_KEYS } from '../lib/style_looks.ts';
 import { leavingRoute } from './client_leaving.ts';   // builder item 534: Client is leaving
 import { pausePlanForTrash, resumePlanFromTrash } from '../lib/plan_pause.ts';   // builder item 534: a site in the Trash pauses its plan
-import { leavingChip, studioToday, type LeavingTold } from '../lib/client_leaving.ts';
+import { leavingChip, type LeavingTold } from '../lib/client_leaving.ts';
+import { studioZone } from '../lib/studio_clock.ts';
+import { todayIn } from '../lib/special_dates.ts';
 import { moneyState, invoiceNotSent, type MoneyRow } from '../lib/money_state.ts';   // builder item 492: the one money rule
 import { validateThemeTokens } from '../lib/devmode.ts';
 
@@ -380,8 +382,9 @@ export interface DomainIn {
 export type DomainTone = 'good' | 'warn' | 'bad' | 'quiet';
 /** One domain's status in a few words. Expiry first, on the same 30-day line as
  *  Needs you (needs_you.ts), then what the domain is doing for the site. Pure. */
-export function domainStatus(d: DomainIn, nowIso: string): { key: string; words: string; tone: DomainTone; days_left: number | null } {
-  const days = daysBetween(nowIso, d.domain_expires_at);
+export function domainStatus(d: DomainIn, nowIso: string, zone?: string | null): { key: string; words: string; tone: DomainTone; days_left: number | null } {
+  const left = (at: unknown) => endOn(at, nowIso, zone)?.days ?? null;   // builder item 860: on the studio's calendar, as the day beside it is
+  const days = left(d.domain_expires_at);
   const is = (key: string, words: string, tone: DomainTone) => ({ key, words, tone, days_left: days });
   const plural = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
   // item 162 (review domains finding 6): the registry's own words beat our dates (a lapsed .com's date can jump a year ahead)
@@ -397,7 +400,7 @@ export function domainStatus(d: DomainIn, nowIso: string): { key: string; words:
   // item 134: the padlock, on the same lines as Home's Needs you (needs_you.ts)
   const stuckH = d.cert_pending_since ? (Date.parse(nowIso) - Date.parse(d.cert_pending_since)) / 3600_000 : null;
   if (d.edition !== 'monitor' && stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS) return is('padlock', 'Padlock not on yet', 'warn');
-  const pe = d.edition !== 'monitor' ? daysBetween(nowIso, d.cert_expires_at) : null;
+  const pe = d.edition !== 'monitor' ? left(d.cert_expires_at) : null;
   if (pe !== null && pe <= PADLOCK_SOON_DAYS) return is('padlock', pe < 0 ? 'Padlock ended' : pe === 0 ? 'Padlock ends today' : `Padlock ends in ${plural(pe)}`, 'warn');
   if ((Number(d.uptime_fail_streak) || 0) >= DOWN_THRESHOLD) return is('down', 'Not answering', 'bad');
   // item 134 (review findings 3 and 5): "Connected" needs the domain to show OUR latest site
@@ -412,15 +415,16 @@ export function domainStatus(d: DomainIn, nowIso: string): { key: string; words:
 }
 /** Every custom domain with its status, provider and expiry, the most urgent
  *  first; and the hosted sites still on their built-in address. Pure. */
-export function buildDomains(rows: DomainIn[], nowIso: string) {
+export function buildDomains(rows: DomainIn[], nowIso: string, zone?: string | null) {
   const RANK: Record<string, number> = { registry: 0, expired: 1, down: 2, old_copy: 3, other_site: 4, expiring: 5, padlock: 6, partly: 7, offline: 8, checking: 9, not_live: 10, elsewhere: 11, connected: 12 };
   const domains = rows.filter((r) => r.custom_domain).map((r) => {
-    const st = domainStatus(r, nowIso);
+    const st = domainStatus(r, nowIso, zone);
     return {
       domain: String(r.custom_domain), site_id: r.site_id, name: r.name, own: !!r.own,
       status: st.key, status_words: st.words, tone: st.tone, days_left: st.days_left,
       provider: String(r.domain_registrar || ''),
       expires_at: r.domain_expires_at || null,
+      expires_on: endOn(r.domain_expires_at, nowIso, zone)?.on || null,   // builder item 860: the day days_left counts to
       checked_at: r.domain_checked_at || null,
       // item 132: a lookup that failed or found no record is said, never a quiet "Not known yet"
       record: r.domain_lookup_status === 'failed' || r.domain_lookup_status === 'not_found' ? 'unreadable' : r.domain_lookup_status === 'ok' ? 'ok' : 'unknown',
@@ -615,12 +619,12 @@ export function domainHistory(events: Array<{ action?: string; summary?: string;
 }
 /** Everything the side panel shows for one domain: the row, the registry's facts, the
  *  checklist, every record live (finding 24: the client's card stops at six), and the notes. */
-async function domainDetail(siteId: string, nowIso: string) {
+async function domainDetail(siteId: string, nowIso: string, zone: string) {
   const row = rowsOf<DomainIn & { id: string; domain_registered_name?: string | null; netlify_site_id?: string | null }>(
     await svc(`presence_sites?id=eq.${siteId}&select=${DOMAIN_COLS},edition,status,last_published_at,custom_domain,domain_registrar,domain_expires_at,domain_registered_name&limit=1`).catch(() => ({ ok: false, json: [] })))[0];   // client_id comes with EXTRA_COLS
   if (!row || !row.custom_domain) return null;
   const ident = rowsOf<{ business_name?: string }>(await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => ({ ok: false, json: [] })))[0];
-  const built = buildDomains([{ ...row, site_id: siteId, name: String(ident?.business_name || 'This site') }], nowIso).domains[0];
+  const built = buildDomains([{ ...row, site_id: siteId, name: String(ident?.business_name || 'This site') }], nowIso, zone).domains[0];
   const { dnsRecords, twinName } = await import('../lib/domain_health.ts');
   const names = [row.custom_domain, twinName(row.custom_domain, row.domain_registered_name || null)].filter(Boolean) as string[];
   const records: Array<{ name: string; type: string; value: string }> = [];
@@ -710,6 +714,11 @@ async function domainAccessRoute(req: Request, method: string, siteId: string, o
 }
 
 /** The Sites and Domains routes, or null when the route is someone else's. */
+/** The studio's own time zone, '' when it has none or the read fails (then Pacific, lib/studio_clock.ts). */
+async function ownZone(deps: SitesDeps): Promise<string> {
+  const own = await deps.ownSite().catch(() => null);
+  return own ? await studioZone(own.id).catch(() => '') : '';
+}
 export async function handleAgencySites(req: Request, route: string, method: string, member: AgencyMember, principal: Principal, cors: Record<string, string>, deps: SitesDeps): Promise<Response | null> {
   const now = new Date().toISOString();
 
@@ -779,8 +788,9 @@ export async function handleAgencySites(req: Request, route: string, method: str
       if (!r.address) r.address = `https://${h}`;
     }
     let partial = [extraQ, planQ, seatQ, ownerQ, linkQ, studioQ, openQ, copiedQ].some((q) => (q as { ok?: boolean }).ok === false) || !pins.ok || !recorded;
-    // builder 668: the cards' days are the studio's own calendar day, not London's
-    const studioDay = await studioToday(now, (await deps.ownSite().catch(() => null))?.id);
+    // builder 668: the cards' days are the studio's own calendar day, not London's. Builder item 860: their domains' too
+    const zone = await ownZone(deps), studioDay = todayIn(now, zone);
+    for (const r of rows) { const e = endOn(r.domain_expires_at, now, zone); if (e) Object.assign(r, { domain_ends: e.on, domain_days: e.days }); }
     // builder item 534: a client who is leaving says so on their card, with their last day (before 0336: none)
     const leavingQ = ids.length ? await svc(`presence_agency_clients?agency_id=eq.${member.agency_id}&status=eq.active&leaving_until=not.is.null&select=site_id,leaving_until,leaving_told&limit=500`).catch(soft) : await none;
     for (const l of rowsOf<{ site_id: string; leaving_until: string; leaving_told?: LeavingTold | null }>(leavingQ)) {
@@ -970,9 +980,10 @@ export async function handleAgencySites(req: Request, route: string, method: str
     const portfolio = filterPortfolio(buildPortfolio(input), {}).filter((r) => !r.portal_only);
     const ids = portfolio.map((r) => r.site_id);
     const soft = () => ({ ok: false, json: null as unknown });
-    const [extraQ, own] = await Promise.all([
+    const [extraQ, own, zone] = await Promise.all([
       ids.length ? svc(`presence_sites?id=in.(${ids.join(',')})&select=${DOMAIN_COLS}&limit=1000`).catch(soft) : Promise.resolve({ ok: true, json: [] as unknown[] }),
       homeReach(member.role) === 'full' ? deps.ownSite().catch(() => null) : Promise.resolve(null),   // privacy-r10 (L4): the studio's own domain, whole-book roles only
+      ownZone(deps),
     ]);
     const extra = new Map(rowsOf<SiteExtra>(extraQ).map((x) => [x.id, x]));
     const list: DomainIn[] = portfolio.map((p) => ({ ...(extra.get(p.site_id) || {}), site_id: p.site_id, name: p.name, edition: p.edition, status: p.status, last_published_at: p.last_published_at, custom_domain: p.domain, domain_registrar: p.domain_registrar, domain_expires_at: p.domain_expires_at }));
@@ -999,7 +1010,7 @@ export async function handleAgencySites(req: Request, route: string, method: str
         d.domain_mail_words = m && typeof m.words === 'string' ? m.words : null;   // builder item 363
       }
     }
-    return json({ data: buildDomains(list, now), partial: (extraQ as { ok?: boolean }).ok === false }, 200, cors);
+    return json({ data: buildDomains(list, now, zone), partial: (extraQ as { ok?: boolean }).ok === false }, 200, cors);
   }
 
   // ── one domain: the side panel, the studio's notes, and "Check now" (item 162, review domains
@@ -1035,12 +1046,12 @@ export async function handleAgencySites(req: Request, route: string, method: str
         const since = sq.domain_checked_at ? Date.parse(now) - Date.parse(sq.domain_checked_at) : Infinity;
         if (since < CHECK_NOW_GAP_MS) return json({ error: 'too_soon', message: 'Checked a moment ago. Give it a minute before checking again.' }, 429, cors);
         await (await import('../commerce/lifecycle.ts')).checkOneDomain({ ...sq, custom_domain: sq.custom_domain }, now);
-        const detail = await domainDetail(siteId, now);
+        const detail = await domainDetail(siteId, now, await ownZone(deps));
         return detail ? json({ data: { ...detail, access_invite: detail.own ? '' : member.email || '', can_manage: true } }, 200, cors) : notYours(cors);   // item 222: as the panel's read
       }
       if (what === 'access') return domainAccessRoute(req, method, siteId, own, member, principal, now, cors);   // item 222
       if (what === '' && method === 'GET') {
-        const detail = await domainDetail(siteId, now);
+        const detail = await domainDetail(siteId, now, await ownZone(deps));
         // item 222: the address Ask for access invites, unless the studio types another
         // item 396: whether this seat may press Check now and save notes (the page greys them otherwise)
         return detail ? json({ data: { ...detail, access_invite: detail.own ? '' : member.email || '', can_manage: can(member.role, manageCap) } }, 200, { ...cors, 'Cache-Control': 'no-store' }) : notYours(cors);

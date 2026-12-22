@@ -933,9 +933,9 @@ const whoLabel=(t)=>(t.me?'You':t.who)+' — '+(t.side==='studio'?'your studio':
 function domainFact(s){
   if(!s.domain)return'<span class="sfd">No domain yet</span>';
   if(!s.domain_expires_at)return`<span class="sfd">${esc(s.domain)}</span>`;
-  const days=Math.round((new Date(s.domain_expires_at)-Date.now())/86400000);
-  if(days<0)return`<span class="sfd bad">${esc(s.domain)} expired ${esc(day(s.domain_expires_at))}</span>`;
-  return`<span class="sfd${days<=30?' warn':''}">${esc(s.domain)}, renews ${esc(day(s.domain_expires_at))}</span>`;
+  const days=domainDays(s),on=day(s.domain_ends||s.domain_expires_at);
+  if(days<0)return`<span class="sfd bad">${esc(s.domain)} expired ${esc(on)}</span>`;
+  return`<span class="sfd${days<=30?' warn':''}">${esc(s.domain)}, renews ${esc(on)}</span>`;
 }
 
 // ── the cards: built once per load ──
@@ -1173,7 +1173,9 @@ function tableHtml(list){
 }
 
 // ── the filters (the band's numbers and the pills share them) and the search ──
-const domainDays=(s)=>s.domain&&s.domain_expires_at?Math.round((new Date(s.domain_expires_at)-Date.now())/86400000):null;
+// builder item 860: calendar days, on the studio's own calendar (the server's domain_days, beside domain_ends for the day itself), so the
+// day on a card and "In 14 days" in the band agree in the evening too; an answer without them is counted on this device's
+const domainDays=(s)=>!s.domain||!s.domain_expires_at?null:Number.isFinite(s.domain_days)?s.domain_days:ddsDate.days(s.domain_expires_at);
 // builder item 774: a domain already past its date said "in -3 days"; the when comes first, since a long address is cut short
 const domainWhen=(d)=>{const n=Math.abs(d),days=`${n} day${n===1?'':'s'}`;return d<0?`Expired ${days} ago`:d===0?'Today':`In ${days}`;};
 // Item 173: a site hosted elsewhere has nothing here to publish, so it never says

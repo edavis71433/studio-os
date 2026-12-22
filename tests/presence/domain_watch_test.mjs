@@ -53,7 +53,7 @@ ok('issued and renewed are on; pending and none are not', certIsOn('issued') && 
   const one = (over) => buildDomains([{ ...base, ...over }], NOW).domains[0];
   ok('a padlock stuck over a day reads "Padlock not on yet"', one({ cert_pending_since: '2026-11-10T06:00:00Z' }).status_words === 'Padlock not on yet');
   ok('…but not before a day', one({ cert_pending_since: '2026-11-11T06:00:00Z' }).status === 'checking');   // builder item 194: no page comparison yet, so "Not checked yet"
-  ok('a padlock ending inside 14 days says when', one({ cert_expires_at: '2026-11-20T00:00:00Z' }).status_words === 'Padlock ends in 9 days');
+  ok('a padlock ending inside 14 days says when', one({ cert_expires_at: '2026-11-20T17:00:00Z' }).status_words === 'Padlock ends in 9 days');
   ok('its end date travels for the Padlock until column', one({ cert_expires_at: '2027-02-01T00:00:00Z' }).padlock_until === '2027-02-01T00:00:00Z');
   ok('a site on its own host has no padlock of ours', one({ edition: 'monitor', cert_expires_at: '2026-11-20T00:00:00Z' }).padlock_until === null);
   ok('a failed or empty lookup reads as unreadable, an untried one as unknown', one({ domain_lookup_status: 'failed' }).record === 'unreadable' && one({ domain_lookup_status: 'not_found' }).record === 'unreadable' && one({ domain_lookup_status: null }).record === 'unknown');

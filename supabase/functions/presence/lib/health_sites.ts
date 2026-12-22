@@ -21,7 +21,7 @@ import { hostedName } from './site.ts';
 import { recordedHostsFor } from './portal_address.ts';   // builder item 836: a watched site's saved address, as its Sites card reads it
 import { siteState, publishedOnce, DOWN_THRESHOLD } from './site_live.ts';
 import { speedOf, type SpeedRow } from './visits.ts';
-import { daysBetween, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_dates.ts';   // round ten: the small file, not the whole list builder
+import { endOn, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_dates.ts';   // round ten: the small file, not the whole list builder
 import { domainStatus } from '../agency/sites.ts';
 import { monthsCompared } from '../agency/site_numbers.ts';
 
@@ -109,7 +109,7 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
     padlock = { state: 'ok', words: 'On: the built-in address always has one' };
   } else {
     const stuckH = s.cert_pending_since ? (Date.parse(nowIso) - Date.parse(s.cert_pending_since)) / 3600_000 : null;
-    const ends = daysBetween(nowIso, s.cert_expires_at);
+    const ends = endOn(s.cert_expires_at, nowIso)?.days ?? null;   // builder item 860: counted to the day shortDate says
     padlock = stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS ? { state: 'attention', words: 'Not on yet', href: '/domains.html' }
       : ends !== null && ends <= PADLOCK_SOON_DAYS ? { state: 'attention', words: ends < 0 ? 'It ended' : ends === 0 ? 'It ends today' : `It ends in ${plural(ends, 'day')}`, href: '/domains.html' }
       : ends !== null ? { state: 'ok', words: `On, renews by itself before ${shortDate(s.cert_expires_at)}` }
@@ -132,7 +132,7 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
       : s.domain_lookup_status === 'failed' || s.domain_lookup_status === 'not_found' ? { state: 'unknown', words: `${name}: its registration couldn’t be read` }
       : { state: 'unknown', words: `${name}: not checked yet` };
     // the same 30 days Home and Domains use, even when the registry's word came first
-    const days = daysBetween(nowIso, s.domain_expires_at);
+    const days = endOn(s.domain_expires_at, nowIso)?.days ?? null;
     if (domain.state !== 'attention' && days !== null && days <= DOMAIN_SOON_DAYS) domain = { state: 'attention', words: `${name}: ${days < 0 ? 'expired' : days === 0 ? 'expires today' : `expires in ${plural(days, 'day')}`}`, href: '/domains.html' };
   }
 
