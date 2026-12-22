@@ -22,9 +22,11 @@
 //   POST  /assets/:id/put-back    — take a file out of the Trash
 //   DELETE /assets/:id/forever    — delete a file in the Trash for good (not while the live site shows it)
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount, svcPages } from '../lib/db.ts';
+import { mustRows, svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage } from '../lib/media.ts';
+import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage, readMediaSettings } from '../lib/media.ts';
+import { readAll } from '../lib/db.ts';
+import { postImageIds, swapPostImage } from '../lib/blog.ts';   // builder item 927
 import { trashRow, trashedBy, putBack, putBackRefusal, deleteFromTrash, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
 import { cutoutConfigured, startCutout, checkCutout, jobFor, idFromJob, isPng, cutoutFailWords, CUTOUT_MODEL, CUTOUT_MAX_SIDE, CUTOUT_MAX_BYTES, type CutoutState } from '../lib/cutout.ts';
 import { rateAllow, tooMany } from '../lib/ratelimit.ts';
@@ -33,6 +35,9 @@ import type { Principal } from '../../_shared/auth.ts';
 import { editionFromPlan, editionFromSite } from '../commerce/editions.ts';
 import { anthropicVisionModel } from '../writer/vision.ts';
 import { suggestFromImage } from '../lib/media_suggest.ts';
+import { aboutSite, smallCopy } from '../lib/photo_look.ts';   // builder item 776
+import { photosNeedingWords, postsFollow } from './photo_words.ts';
+import { afterResponseOrNow } from '../lib/after_response.ts';
 import { checkAiCeiling, ceilingDenial, recordUsage, recordImageUsage } from '../commerce/metering.ts';
 import { loadPlan, draftingDenial } from '../commerce/enforce.ts';
 import { imageEditModel, editSizeFor } from '../visual/model.ts';
@@ -76,6 +81,7 @@ const SERVER_META_KEYS = new Set(['replaces', 'replaced_by', 'replaced_at', 'pen
  *  the photo editor's record of an edited copy (files.html saveEdited). */
 const PAGE_META_KEYS = new Set(['edited_from', 'edited_from_name', 'edited_at', 'edits']);
 const PAGE_META_BYTES = 8_000;
+SERVER_META_KEYS.add('copy_of').add('words_were');   // builder item 776: whose words a copied photo has
 /** The page's own notes from a PATCH, or null when they are too big. Pure. */
 export function pageMetadata(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -89,8 +95,8 @@ const withoutServerMeta = (meta: unknown): Record<string, unknown> => Object.fro
 // displayName's alt_text rung — the one that recovers a file's REAL uploaded
 // filename — is opt-in, because filenames routinely carry client identity and an
 // agency site holds every bridged client's uploads in one table. /assets is
-// operator-only (not in reviewerAllowed, routes/workspace.ts), so this file, and
-// only this file, opts in. A /portal/* or /client/* surface must call
+// operator-only (not in reviewerAllowed, routes/workspace.ts), so this file
+// opts in, and beside it only the Email box's file list (lib/file_owners.ts, sales item 391). A /portal/* or /client/* surface must call
 // displayName() plain, which is why the flag lives here and not at the default.
 const fileName = (a: Asset, hint?: string | null): string => displayName(a, { hint, fromAltText: true });
 
@@ -116,20 +122,23 @@ async function loadAsset(siteId: string, id: string, includeDeleted = false): Pr
 // Item 115: every place the RENDERER resolves a media id — the logo, cover and
 // share image, every section on every page (a linked saved section through its
 // library item) and each page's own share image (settingsMediaUses) — plus
-// services and updates; and, off the website, the Brand Kit logo, saved sections
-// no page shows, and project files. Returns labelled refs per media id.
+// services and updates (the cover, and a photo inside the words: item 927); and, off
+// the website, the Brand Kit logo, saved sections no page shows, and project files.
+// Returns labelled refs per media id.
 // `complete` is false when a read that could name a use failed: Delete then
-// refuses instead of trusting a list with a hole in it. The library read is the
-// one exception — deleteMedia never consulted it, so its failure costs nothing
-// that was protected before.
+// refuses instead of trusting a list with a hole in it, and nothing in the Trash
+// goes for good (builder item 674). The saved sections count too: a photo only one
+// of them shows was deleted on a day they couldn't be read.
 const SETTINGS_MEDIA_COLS = 'logo_media_id,og_media_id,cover_media_id,blocks,pages,page_seo,brand_kit,industry_key';
 interface Refs { map: Map<string, UsageRef[]>; complete: boolean; library: LibraryItem[]; offeringLabel: string; settings: Record<string, unknown> | null }
 async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
-  const [settingsR, offs, posts, dels, libR] = await Promise.all([
-    // item 158 (0184): with the site icon; a database without it reads the rest
-    svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS},icon_media_id&limit=1`).then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS}&limit=1`))),
+  const [settingsR, offs, posts, inWords, dels, libR] = await Promise.all([
+    // item 158 (0184): with the site icon, and the blog's authors (0181); a database without one reads the rest
+    readMediaSettings(site.id, SETTINGS_MEDIA_COLS),
     svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=not.is.null&select=media_id,name,is_visible`),
-    svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=hero_media_id,title,status`),
+    svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=id,hero_media_id,title,status`),
+    // builder item 927: the updates with a photo on a line inside their words. Delete looked for these; this list didn't
+    readAll(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&body_md=ilike.*media:*&select=id,title,status,body_md`, { order: 'created_at.asc' }).then((g) => ({ ok: !g.cut, json: g.rows }), () => ({ ok: false, json: null })),
     // round eight (report L11 #17): every project file, a page at a time; the read asked for 2,000 and the database gives 1,000
     svcPages(`presence_deliverables?site_id=eq.${site.id}&deleted_at=is.null&select=media_id,title`, 'created_at.asc,id').then((g) => (g && !g.truncated ? { ok: true, json: g.rows } : { ok: false, json: null })),
     svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
@@ -140,9 +149,15 @@ async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
   const map = settingsMediaUses(settings, { library, offeringLabel });
   const add = (id: string | null | undefined, ref: UsageRef) => { if (!id) return; const k = String(id).toLowerCase(); map.set(k, [...(map.get(k) || []), ref]); };
   for (const o of arr(offs)) add(o.media_id, { surface: 'services', label: `“${o.name}” on your ${offeringLabel} page${o.is_visible === false ? ' (hidden)' : ''}`, live: false });
-  for (const p of arr(posts)) add(p.hero_media_id, { surface: 'blog', label: `the update “${p.title}”${p.status !== 'published' ? ' (draft)' : ''}`, live: false });
+  const inPost = new Set<string>();   // an update that shows one photo as its cover and in its words is one place
+  for (const p of [...arr(posts), ...arr(inWords)]) for (const id of [p.hero_media_id, ...postImageIds(p.body_md)]) {
+    const one = `${p.id} ${String(id || '').toLowerCase()}`;
+    if (!id || inPost.has(one)) continue;
+    inPost.add(one);
+    add(id, { surface: 'blog', label: `the update “${p.title}”${p.status !== 'published' ? ' (draft)' : ''}`, live: false });
+  }
   for (const d of arr(dels)) add(d.media_id, { surface: 'project', label: `the project file “${String(d.title || '').trim() || 'Untitled'}”`, live: false, site: false });
-  return { map, complete: settingsR.ok && offs.ok && posts.ok && dels.ok, library, offeringLabel, settings };
+  return { map, complete: settingsR.ok && offs.ok && posts.ok && inWords.ok && dels.ok && libR.ok, library, offeringLabel, settings };
 }
 /** Ids used ON THE WEBSITE — the "On your site" column, health's "not on your
  *  site", and whether a Replace touches the live site. */
@@ -153,14 +168,21 @@ function siteRefs(map: Map<string, UsageRef[]>): Set<string> {
 /** The media ids actually on the CURRENT live site — the live snapshot's manifest.
  *  Lets "where used" distinguish live vs pending-next-publish. */
 export async function liveMediaIds(site: Pick<SiteRow, 'id'>): Promise<Set<string>> {
+  return (await liveMediaIdsIfRead(site)) ?? new Set();
+}
+/** The same, or null when it couldn't be read. Builder item 674: what deletes for good asks this one. A read that failed
+ *  gave an empty list, which said the live site shows none of them, and a photo it does show was deleted for good. */
+export async function liveMediaIdsIfRead(site: Pick<SiteRow, 'id'>): Promise<Set<string> | null> {
   try {
     const pub = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=snapshot_id&order=created_at.desc&limit=1`);
+    if (!pub.ok || !Array.isArray(pub.json)) return null;
     const snapId = arr(pub)[0]?.snapshot_id;
     if (!snapId) return new Set();
     const snap = await svc(`presence_snapshots?id=eq.${snapId}&select=media_manifest&limit=1`);
+    if (!snap.ok || !Array.isArray(snap.json)) return null;
     const mm = arr(snap)[0]?.media_manifest;
     return new Set(Array.isArray(mm) ? mm.map((m: any) => m.media_id).filter(Boolean) : []);
-  } catch { return new Set(); }
+  } catch { return null; }
 }
 
 // ── the CLIENT dimension: which of my clients does this file belong to? ──────
@@ -353,8 +375,10 @@ export async function handleAssetsCollections(site: SiteRow, cors: Record<string
   return json({ data: collectionsOf(rows) }, 200, cors);
 }
 export async function handleAssetsHealth(site: SiteRow, cors: Record<string, string>) {
-  const [assets, refInfo] = await Promise.all([loadAssets(site.id), referencedRefs(site)]);
-  return json({ data: { findings: assetHealth(assets, siteRefs(refInfo.map)) } }, 200, cors);
+  // builder item 776: "need a description" is the photo words screen's own count (was: words under three
+  // letters, which the database refuses, so it never showed); one that couldn't be made is left out
+  const [assets, refInfo, needWords] = await Promise.all([loadAssets(site.id), referencedRefs(site), photosNeedingWords(site.id)]);
+  return json({ data: { findings: assetHealth(assets, siteRefs(refInfo.map), needWords) } }, 200, cors);
 }
 
 // ── item 115: is this file already here? ─────────────────────────────────────
@@ -618,18 +642,8 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
 // Gated on ANTHROPIC_KEY (honest 503 without it), cost-ceiling enforced BEFORE the
 // call, and metered afterward. We send a bounded, EXIF-stripped thumbnail (not the
 // full original) so latency + token cost stay small and predictable.
-const SUGGEST_THUMB_WIDTH = 512;          // enough detail to describe; cheap tokens
-const SUGGEST_MAX_BYTES = 2 * 1024 * 1024; // defensive cap on the image we forward
-
-async function fetchImageBytes(url: string): Promise<Uint8Array | null> {
-  try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!r.ok) return null;
-    const buf = new Uint8Array(await r.arrayBuffer());
-    return buf.byteLength > 0 && buf.byteLength <= SUGGEST_MAX_BYTES ? buf : null;
-  } catch { return null; }
-}
-
+// The copy, what is said about the business and the rules for the words are the photo words
+// screen's (lib/photo_look.ts, lib/photo_words.ts; builder item 776).
 export async function handleAssetSuggest(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
   const asset = await loadAsset(site.id, id);
   if (!asset) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
@@ -644,14 +658,14 @@ export async function handleAssetSuggest(site: SiteRow, principal: Principal, id
   // HARD cost ceiling — enforced BEFORE the provider call (a dismissed notice can't bypass it).
   const ceil = await checkAiCeiling(site.client_id);
   if (!ceil.allowed) { const d = ceilingDenial(cors); return json(d.body, d.status, d.cors); }
-  // Send a small, EXIF-stripped webp thumbnail (bounded cost/latency), not the original.
-  const thumb = await signThumb(asset.storage_path, asset.mime || '', SUGGEST_THUMB_WIDTH);
-  const bytes = thumb ? await fetchImageBytes(thumb) : null;
-  if (!bytes) return json({ error: 'image_unreadable', message: 'We couldn’t open that photo to describe it — try again in a moment.' }, 502, cors);
+  // Send a small, EXIF-stripped copy (bounded cost/latency), not the original.
+  const kind = mustRows(await svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`), 'the site’s settings')[0]?.industry_key;
+  const [copy, about] = await Promise.all([smallCopy(asset), aboutSite(site.id, kind)]);
+  if (!copy) return json({ error: 'image_unreadable', message: 'We couldn’t open that photo to describe it — try again in a moment.' }, 502, cors);
 
-  const res = await suggestFromImage(vision, bytes, 'image/webp');
-  // Meter the successful generative op (fire-and-forget; never blocks the reply).
-  if (res.usage) recordUsage({ siteId: site.id, clientId: site.client_id, agent: 'media_suggest' }, res.usage.model, res.usage.input_tokens ?? null, res.usage.output_tokens ?? null).catch(() => {});
+  const res = await suggestFromImage(vision, copy.bytes, copy.mime, about);
+  // Meter the generative op after the reply; a bare promise can be cut off when the worker winds down.
+  if (res.usage) await afterResponseOrNow(recordUsage({ siteId: site.id, clientId: site.client_id, agent: 'media_suggest' }, res.usage.model, res.usage.input_tokens ?? null, res.usage.output_tokens ?? null));
   void principal; // media RLS + site scope enforce ownership; the router already authed
   if (!res.ok || !res.suggestion) {
     return json({ error: 'suggest_failed', message: 'The description didn’t come through — nothing was changed. Try again, or write it yourself.' }, 502, cors);
@@ -802,7 +816,13 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
   // ties to a client; the roster shows the switch only there, the server just
   // stores the flag (it never grants or removes access — present() is operator-only).
   if (typeof b.client_private === 'boolean') patch.client_private = b.client_private;
-  if (typeof b.alt_text === 'string' && b.alt_text.trim().length >= 3) patch.alt_text = b.alt_text.trim().slice(0, 500);
+  // builder item 776: the Files page sends the words with every save. Only a real change is kept and named in the
+  // change log: naming them each time made a file's name look like a description someone wrote.
+  let sameWords = false;
+  if (typeof b.alt_text === 'string' && b.alt_text.trim().length >= 3) {
+    const words = b.alt_text.trim().slice(0, 500);
+    if (words === cur.alt_text) sameWords = true; else { patch.alt_text = words; meta.alt_ok = words; metaTouched = true; }   // alt_ok: a person's words, on the photo itself (routes/photo_words.ts)
+  }
   // rename → metadata.title; favorite → metadata.favorite; caption/description → metadata
   if (typeof b.name === 'string' && b.name.trim()) { meta.title = b.name.trim().slice(0, 200); metaTouched = true; }
   if (typeof b.favorite === 'boolean') { meta.favorite = b.favorite; metaTouched = true; }
@@ -815,13 +835,18 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
     if (Object.keys(own).length) { Object.assign(meta, own); metaTouched = true; }
   }
   if (metaTouched) patch.metadata = meta;
-  if (!Object.keys(patch).length) return json({ error: 'bad_request', message: 'Nothing to update.' }, 400, cors);
-  const r = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+  if (!Object.keys(patch).length) return sameWords ? json({ data: { ok: true, asset: present(cur) } }, 200, cors) : json({ error: 'bad_request', message: 'Nothing to update.' }, 400, cors);
+  // builder item 776: with no word from the database, new words may have landed. Pressed again they'd be the same, and a post would keep the old ones for good
+  const landed = async () => { const now = patch.alt_text ? await loadAsset(site.id, id).catch(() => null) : null; return now && now.alt_text === patch.alt_text ? { ok: true, status: 200, json: [now], text: '' } : null; };
+  const r = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) })
+    .then(async (w) => (w.status >= 500 && await landed()) || w, async (e) => { const w = await landed(); if (w) return w; throw e; });
   // pre-0131 database: say so, instead of a generic "isn't here" for a file that is
   if (!r.ok && 'client_private' in patch && missingColumnSignal(r.json, r.text, 'client_private')) return json({ error: 'needs_migration', message: 'Private files need the 0131 database update first — nothing was changed.' }, 503, cors);
   if (!(r.ok && arr(r)[0])) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'update', summary: 'client_private' in patch ? (patch.client_private ? 'Made a file private to its client' : 'Made a file visible in the library again') : 'Updated file details', principal, provenance: 'human', fields: Object.keys(patch) });
-  return json({ data: { ok: true, asset: present(arr(r)[0]) } }, 200, cors);
+  // builder item 776: a blog post keeps its own copy of a photo's words, and it follows
+  const note = typeof patch.alt_text === 'string' ? await postsFollow(site, principal, id, cur.alt_text, patch.alt_text) : '';
+  return json({ data: { ok: true, asset: present(arr(r)[0]), ...(note ? { note } : {}) } }, 200, cors);
 }
 
 // ── lifecycle (policy-based, reuses the approval philosophy) ──────────────────
@@ -912,11 +937,12 @@ async function repointReferences(site: SiteRow, fromId: string, toId: string): P
   // Item 115: the SAME places where-used names — the cover, every section on every
   // page, each page's share image, the Brand Kit logo — not just the logo and the
   // share image. A section left pointing at the retired version lost its photo.
+  // Builder item 927: the site's icon and the blog's authors too, asked for by the same read.
   let library: LibraryItem[] = [];
   let offeringLabel = '';
   for (let attempt = 0; ; attempt++) {
     const [st, libR] = await Promise.all([
-      svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS},updated_at&limit=1`),
+      readMediaSettings(site.id, `${SETTINGS_MEDIA_COLS},updated_at`),
       svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
     ]);
     if (!st.ok || !Array.isArray(st.json) || !libR.ok || !Array.isArray(libR.json)) return { ok: false, why: 'the read of where it is used' };
@@ -950,14 +976,28 @@ async function repointReferences(site: SiteRow, fromId: string, toId: string): P
     const w = await svc(`presence_offerings?site_id=eq.${site.id}&media_id=eq.${fromId}`, { method: 'PATCH', body: JSON.stringify({ media_id: toId }) });
     if (!w.ok) return { ok: false, why: `the ${offeringLabel} page` };
   }
-  const posts = await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}&deleted_at=is.null&select=title`);
+  const posts = await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}&deleted_at=is.null&select=id,title`);
   if (!posts.ok || !Array.isArray(posts.json)) return { ok: false, why: 'the read of the updates' };
   for (const p of arr(posts)) affected.push(`the update “${p.title}”`);
   if (arr(posts).length) {
     const w = await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}`, { method: 'PATCH', body: JSON.stringify({ hero_media_id: toId }) });
     if (!w.ok) return { ok: false, why: 'the updates' };
   }
-  return { ok: true, affected };
+  // Builder item 927: a photo on a line inside an update's words. Each is written only over the words it was worked out
+  // from: one saved in between is read again and kept, as the sections are. Done when no update names the old photo.
+  const named = new Set(arr(posts).map((p) => p.id));   // its cover named it already
+  for (let attempt = 0; ; attempt++) {
+    const inWords = await svc(`presence_posts?site_id=eq.${site.id}&body_md=ilike.*media:${fromId}*&deleted_at=is.null&select=id,title,body_md,updated_at`);
+    if (!inWords.ok || !Array.isArray(inWords.json)) return { ok: false, why: 'the read of the updates' };
+    if (!inWords.json.length) return { ok: true, affected };
+    if (attempt >= 3) return { ok: false, why: 'the updates (they kept changing)' };
+    for (const p of arr(inWords)) {
+      const stamp = p.updated_at ? `&updated_at=eq.${encodeURIComponent(String(p.updated_at))}` : '';
+      const w = await svc(`presence_posts?id=eq.${p.id}&site_id=eq.${site.id}${stamp}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ body_md: swapPostImage(p.body_md, fromId, toId) }) });
+      if (!w.ok) return { ok: false, why: `the update “${p.title}”` };
+      if (arr(w).length && !named.has(p.id)) { named.add(p.id); affected.push(`the update “${p.title}”`); }
+    }
+  }
 }
 /** The answer when a move didn't finish: both versions stay, nothing was retired. */
 const notMoved = (why: string, cors: Record<string, string>, again = 'Please try again.') => json({ error: 'repoint_failed', message: `That didn’t finish: ${why} couldn’t be changed just now, so both versions stay in Files and nothing was retired. Some places may already show the other one. ${again}` }, 502, cors);
@@ -973,6 +1013,10 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   // carry the old file's organization forward onto the new version
   const cf = carryForwardMetadata(oldA, newA);
   const newMeta: Record<string, unknown> = { ...(newA.metadata || {}), ...(cf.metadata || {}), replaces: id };
+  // builder item 776: a person stood by these words, and says so on the new version too while they are still its words. Left
+  // behind, the mark was missed at the next Replace, which took them for the old file's name
+  const stood = String(((oldA.metadata || {}) as Record<string, unknown>).alt_ok || '').trim();
+  if (stood && [oldA, newA].every((a) => String(a.alt_text || '').trim() === stood)) newMeta.alt_ok = stood;
   const newPatch: Record<string, unknown> = {};
   if (cf.collection) newPatch.collection = cf.collection;
   if (cf.tags) newPatch.tags = cf.tags;
@@ -1051,7 +1095,7 @@ export async function handleAssetDuplicate(site: SiteRow, principal: Principal, 
   const newPath = await copyObject(site.id, src.storage_path, src.mime || 'image/jpeg');
   if (!newPath) return json({ error: 'copy_failed', message: 'Could not duplicate that file — try again.' }, 502, cors);
   // the server's own notes (a replacement's links, who approved it) never travel to a copy
-  const meta = { ...withoutServerMeta(src.metadata), title: `${fileName(src)} (copy)` };
+  const meta = { ...withoutServerMeta(src.metadata), title: `${fileName(src)} (copy)`, copy_of: id };   // copy_of: whose words it has (item 776)
   const ins = await svc('presence_media', {
     method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({
@@ -1105,7 +1149,9 @@ export async function handleAssetsTrash(site: SiteRow, cors: Record<string, stri
 /** POST /assets/:id/put-back — out of the Trash and back in Files, in the folder it was in.
  *  Refused when the site is full, as an upload would be. */
 export async function handleAssetPutBack(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
-  const row = arr(await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,bytes,storage_path,alt_text,mime,metadata&limit=1`))[0] as Asset | undefined;
+  const rowQ = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,bytes,storage_path,alt_text,mime,metadata&limit=1`);
+  if (!rowQ.ok) return json({ error: 'put_back_failed', message: 'That didn’t come back. Try again.' }, 502, cors);   // a failed read isn't "not in the Trash"
+  const row = arr(rowQ)[0] as Asset | undefined;
   if (!row) return json({ error: 'not_in_trash', message: 'That file isn’t in the Trash any more.' }, 404, cors);
   const q = mediaQuota();
   const cap = limitFor(getTemplate(site.template_slug, site.template_version)?.manifest, 'media');   // builder item 527: 500 a site, as the upload door
@@ -1121,14 +1167,22 @@ export async function handleAssetPutBack(site: SiteRow, principal: Principal, id
 /** DELETE /assets/:id/forever — gone for good, stored file and all. Not while the live site
  *  still shows it: publishing first takes it off, and Back online keeps working until then. */
 export async function handleAssetDeleteForGood(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
-  const [rowQ, live] = await Promise.all([
-    svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,storage_path,alt_text,mime,metadata&limit=1`),
-    liveMediaIds(site),
+  const [rowQ, live, draft] = await Promise.all([
+    svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,storage_path,alt_text,mime,metadata,trashed_at&limit=1`),
+    liveMediaIdsIfRead(site),
+    referencedRefs(site),
   ]);
-  const row = arr(rowQ)[0] as Asset | undefined;
-  if (!row) return json({ error: 'not_in_trash', message: 'That file isn’t in the Trash any more.' }, 404, cors);
+  if (!rowQ.ok || !live || !draft.complete) return json({ error: 'usage_unknown', message: 'We couldn’t check whether your site still shows it, so it wasn’t deleted. Try again in a moment.' }, 502, cors);
+  const row = arr(rowQ)[0] as (Asset & { trashed_at?: string | null }) | undefined;
+  const gone = () => json({ error: 'not_in_trash', message: 'That file isn’t in the Trash any more.' }, 404, cors);
+  if (!row) return gone();
+  // builder item 674: the draft shows it again, as after an Undo in the editor. The 30 day clean-up puts such a photo back; by hand it was deleted
+  const uses = draft.map.get(String(id).toLowerCase()) || [];
+  if (uses.length) return json({ error: 'in_use', message: `“${fileName(row)}” is in use again: ${uses.slice(0, 2).map((u) => u.label).join(' and ')}${uses.length > 2 ? ` and ${uses.length - 2} more` : ''}. Put it back to keep it, or remove it there first.` }, 409, cors);
   if (live.has(id)) return json({ error: 'still_live', message: `“${fileName(row)}” is still on your live site. Publish your site first: your draft doesn’t use it, so the next publish takes it off. Then it can be deleted for good.` }, 409, cors);
-  if (!(await deleteFromTrash(site.id, row))) return json({ error: 'delete_failed', message: 'That didn’t delete just now. It’s still in the Trash; try again.' }, 502, cors);
+  const done = await deleteFromTrash(site.id, row);
+  if (done === 'not_in_trash') return gone();   // builder item 674: put back a moment ago
+  if (done === 'failed') return json({ error: 'delete_failed', message: 'That didn’t delete just now. It’s still in the Trash; try again.' }, 502, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'delete', summary: 'Deleted a file for good', principal, provenance: 'human' });
   return json({ data: { ok: true } }, 200, cors);
 }

@@ -219,9 +219,11 @@ const DECIDED = {
     'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/time', 'PATCH /sales/time/:id', 'DELETE /sales/time/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
     'POST /sales/invoices/:id/waive-late-fee',   // sales item 224: taking a late fee off an unpaid invoice is a change to it, like Change
     'POST /sales/documents/remind',   // sales item 180: re-sending a client's link, once
+    'POST /sales/drafts/send',   // sales item 210: one drafted follow-up, on one press
     'POST /visibility/check', 'PUT /visibility/follow', 'PUT /visibility/phrases', 'PUT /site/usable', 'PUT /visibility/ai/questions', 'POST /approve/send', 'POST /assets/:id/duplicate', 'POST /assets/:id/remove-background', 'POST /assets/:id/cutout',
     'POST /assets/:id/replace', 'POST /assets/:id/rollback', 'POST /assets/:id/suggest', 'POST /assets/bulk', 'POST /assets/folders/move',
     'POST /assets/:id/put-back',   // builder list item 218: taking a file out of the Trash deletes nothing
+    'POST /assets/words', 'POST /media/words',   // builder item 776: drafting the photos' descriptions, and saving them, as changing one is
     'POST /bookings/appointments/:id/cancel', 'POST /bookings/appointments/:id/complete',
     'POST /bookings/appointments/:id/confirm', 'POST /bookings/appointments/:id/no_show', 'POST /bookings/types', 'PUT /offerings/:id/booking',   // builder item 740
     'POST /bookings/appointments', 'POST /bookings/appointments/:id/move',   // builder item 544: a phone booking added, or one moved, like confirming one
@@ -560,6 +562,7 @@ const WRITE_HANDLERS = [
   'handleFormStatus', 'handleFoundationsDecide', 'handleFoundationsPrepare', 'handleKnowledgeDelete',
   'handleKnowledgeImport', 'handleLaunchCancel', 'handleLaunchCreate', 'handleLaunchDecide', 'handleLaunchPromote',
   'handleLaunchRecapture', 'handleLaunchRollback', 'handleLaunchSchedule', 'handleLocation', 'handleMediaDelete',
+  'handlePhotoWordsDraft', 'handlePhotoWordsSave',   // builder item 776
   'handleMediaUpdate', 'handleMediaUpload', 'handleMemberAdd', 'handleMemberRevoke', 'handleMessages',
   'handleMilestone', 'handleMilestonesCreate', 'handleMomentDismiss', 'handleMonitorConnect',
   'handleMonitorDisconnect', 'handleMonitorVerify', 'handleNotificationsRead',
@@ -629,6 +632,7 @@ const WRITE_HANDLERS = [
   'handleHandoverPack',   // sales item 93: POST /handover/notify (edit; the route refuses anyone but the studio)
   'handleGoalAi', 'handleAiDraft', 'handleAiSummary',   // sales item 94: PUT /sales/goal-ai (configure; the switch is the owner's), POST /sales/ai/(draft|summary) (edit)
   'handleSalesLog',   // sales item 186: PATCH /sales/logs/:id (edit; only the person who logged it can)
+  'handleDrafts',   // sales item 210: POST /sales/drafts/send (edit; the route answers only the studio's own team, at Account manager or above)
   'handleOldPagesRead', 'handleOldPagesCheck',   // builder item 524: POST /redirects/old(/check) (edit, as forwarding is)
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)

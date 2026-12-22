@@ -180,18 +180,18 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   ok('140: an approval through a link that is not the retainer’s own is an extra', RT.approvedThroughOldLink(pending(), session({ payment_link: 'plink_old' })) && !RT.approvedThroughOldLink(pending(), session()) && !RT.approvedThroughOldLink(pending({ stripe_payment_link_id: null }), session({ payment_link: 'plink_old' })));
   eq('140: what a subscription charges, read from Stripe', SH.subscriptionAmount(subAt(50000)), { amount_cents: 50000, interval: 'month' });
   ok('140: no readable price → nothing (the deal keeps what was set up)', SH.subscriptionAmount({ items: { data: [] } }) === null && SH.subscriptionAmount(null) === null);
-  // (c) an approval after Cancel: the retainer stays cancelled, the studio hears "approved after you cancelled it", and Cancel stops it
+  // (c) an approval after Cancel: the retainer stays cancelled, the studio hears "approved after you canceled it", and Cancel stops it
   seed({ retainer: pending({ status: 'canceled', stripe_payment_link_id: 'plink_cur', canceled_at: '2026-11-02T00:00:00Z' }), subs: { sub_x: subAt(40000) } });
   let s = await quiet(() => RT.applyRetainerSync('checkout.session.completed', session()));
   ok('140c: the late approval is recorded as an extra and the retainer stays Cancelled', s.synced && s.reason === 'second_approval' && deal().retainer.status === 'canceled' && (deal().retainer.extra_subscription_ids || []).includes('sub_x'), JSON.stringify({ s, r: deal().retainer }));
-  ok('140c: the studio is told, in the "approved after you cancelled it" words', notices((n) => /Retainer approved after you cancelled it/.test(n.headline)).length === 1, JSON.stringify(notices().map((n) => n.headline)));
+  ok('140c: the studio is told, in the "approved after you canceled it" words', notices((n) => /Retainer approved after you canceled it/.test(n.headline)).length === 1, JSON.stringify(notices().map((n) => n.headline)));
   r = await res(await S.handleSalesRetainerCancel(req('POST', `/sales/deals/${DEAL}/retainer/cancel`), site, owner, DEAL, cors));
   ok('140c: Cancel now stops the charges (it used to answer "already cancelled")', r.status === 200 && !r.body.data.already && world.stripe.some((c) => c.method === 'DELETE' && c.path === 'subscriptions/sub_x'), JSON.stringify(r.body));
   ok('140c: the client’s portal offers Cancel on it too', RT.retainerPortalView({ id: DEAL, title: 'Website care', retainer: pending({ status: 'canceled', extra_subscription_ids: ['sub_x'] }) }, [{ at: '2026-11-03T00:00:00Z', amount: 400 }])?.can_cancel === true);
   // (a, narrow) the old link finished after a cancel and a new set-up: an extra, told as after-cancel
   seed({ retainer: pending({ stripe_payment_link_id: 'plink_cur' }), subs: { sub_x: subAt(50000) } });
   s = await quiet(() => RT.applyRetainerSync('checkout.session.completed', session({ payment_link: 'plink_old' })));
-  ok('140a: an approval through the OLD link never becomes the new waiting retainer', s.synced && s.reason === 'second_approval' && deal().retainer.status === 'pending' && (deal().retainer.extra_subscription_ids || []).includes('sub_x') && notices((n) => /approved after you cancelled it/.test(n.headline)).length === 1, JSON.stringify({ s, r: deal().retainer }));
+  ok('140a: an approval through the OLD link never becomes the new waiting retainer', s.synced && s.reason === 'second_approval' && deal().retainer.status === 'pending' && (deal().retainer.extra_subscription_ids || []).includes('sub_x') && notices((n) => /approved after you canceled it/.test(n.headline)).length === 1, JSON.stringify({ s, r: deal().retainer }));
   // (b) on approval the amount is read from Stripe
   seed({ retainer: pending(), subs: { sub_x: subAt(50000) } });
   s = await quiet(() => RT.applyRetainerSync('checkout.session.completed', session()));

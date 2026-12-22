@@ -170,7 +170,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'photos',
     q: 'How do I add photos or fix alt text?',
-    a: 'Your photographs live in Files, and each can carry a one-sentence description, called alt text, that helps screen readers and search. Add photos there, then use them in image, gallery or team sections.',
+    a: 'Your photographs live in Files, and each can carry a one-sentence description, called alt text, that helps screen readers and search. Add photos there, then use them in image, gallery or team sections. When photos on your site still need a description, Files says so, and Describe photos brings them all to one place to write.',
     links: [{ href: '/presence.html#media', label: 'Open Photographs' }, { href: '/files.html', label: 'Open Files' }],
     signals: [{ all: ['add', 'photo'] }, { all: ['make', 'photo'] }, { all: ['photo'] }],
     not: ['logo'],

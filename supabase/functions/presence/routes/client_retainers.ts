@@ -101,10 +101,10 @@ export async function handleClientRetainerCancel(_req: Request, site: SiteRow, p
     if (studioClient) {
       const name = String(deal.title || 'a retainer client').slice(0, 80);
       const per = prior.interval === 'year' ? 'year' : 'month';
-      const headline = `The client cancelled their retainer: ${name}`;
+      const headline = `The client canceled their retainer: ${name}`;
       const body = leftCharging.length
-        ? `They cancelled the ${usd(prior.amount_cents)} a ${per} retainer from their portal, but Stripe didn’t stop a second approval of it, so that one is still charging them. Press Cancel retainer on the deal to stop it. Nothing was refunded.`
-        : `They cancelled the ${usd(prior.amount_cents)} a ${per} retainer from their portal. It won’t charge again. Nothing was refunded. If that’s a surprise, a quick message to them is the next step.`;
+        ? `They canceled the ${usd(prior.amount_cents)} a ${per} retainer from their portal, but Stripe didn’t stop a second approval of it, so that one is still charging them. Press Cancel retainer on the deal to stop it. Nothing was refunded.`
+        : `They canceled the ${usd(prior.amount_cents)} a ${per} retainer from their portal. It won’t charge again. Nothing was refunded. If that’s a surprise, a quick message to them is the next step.`;
       const fresh = await raiseNotice({ siteId: String(deal.site_id), clientId: studioClient, kind: 'retainer_status', period: `${retainerNoticePeriodPrefix(dealId)}clientcancel:${now.slice(0, 10)}`, headline, body });
       if (fresh) {
         const { emailOperator } = await import('../lib/service_bridge.ts');

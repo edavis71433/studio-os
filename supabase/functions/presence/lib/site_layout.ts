@@ -29,7 +29,7 @@ import { mediaIdsIn } from './dam.ts';
 export const LAYOUT_COLUMNS = ['blocks', 'pages', 'nav', 'sections_order', 'sections_hidden', 'hero_layout', 'nav_style', 'footer_hours', 'footer_social'] as const;
 export type LayoutColumn = typeof LAYOUT_COLUMNS[number];
 
-export interface LayoutMedia { id: string; storage_path: string; mime: string; alt_text: string; bytes: number | null; width: number | null; height: number | null; focal_x: number | null; focal_y: number | null }
+export interface LayoutMedia { id: string; storage_path: string; mime: string; alt_text: string; bytes: number | null; width: number | null; height: number | null; focal_x: number | null; focal_y: number | null; words?: string }   // words: what its description was there, when nobody wrote it (item 776)
 export interface LayoutLibraryItem { id: string; name: string; payload: unknown }
 /** A site's pages and sections, ready to land on another site. */
 export interface SiteLayout {

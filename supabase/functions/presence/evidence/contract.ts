@@ -147,9 +147,9 @@ export const CATALOG: Record<string, CatalogEntry> = {
 
   // ── performance ──
   'performance.image_oversized': { category: 'performance', severity: 'warning', confidence: 1,
-    next_action: 'Replace with a smaller photograph; the pipeline resizes but the source is heavy.',
-    human: (f) => `A photograph (“${s(f.alt)}”) is ${s(f.kb)} KB — heavy for the web.`,
-    tech: (f) => `media ${s(f.id)}: source ${s(f.kb)} KB > ${s(f.limit)} KB threshold.` },
+    next_action: 'In the website editor, crop it shorter or choose another photo.',   // builder item 912: a copy is at most 1,600 px wide, so what makes one heavy is its height or its detail
+    human: (f) => `A photo on ${s(f.page)}${f.alt ? ` (“${s(f.alt)}”)` : ''} is ${s(f.kb)} KB when a visitor opens the page, which is heavy on a phone.`,
+    tech: (f) => `media ${s(f.id)}: the live copy on ${s(f.page)} is ${s(f.kb)} KB > ${s(f.limit)} KB threshold.` },
   'performance.image_dimensions_missing': { category: 'performance', severity: 'info', confidence: 1,
     next_action: 'Re-upload so dimensions are recorded; prevents layout shift.',
     human: (f) => `A photograph (“${s(f.alt)}”) has no recorded size.`,
@@ -243,7 +243,7 @@ export const CATALOG: Record<string, CatalogEntry> = {
   'media.unused': { category: 'media', severity: 'info', confidence: 1,
     next_action: 'Place it somewhere on the site, or leave it in the collection.',
     human: (f) => `${s(f.count)} photograph${Number(f.count) === 1 ? ' is' : 's are'} in the collection but not on the site.`,
-    tech: (f) => `${s(f.count)} media rows with no offering/post/cover reference.` },
+    tech: (f) => `${s(f.count)} photos no page, item, post or cover names.` },
   'media.offering_photo_missing': { category: 'media', severity: 'info', confidence: 1,
     next_action: 'A photograph sells a dish better than its price.',
     human: (f) => `${s(f.count)} visible menu item${Number(f.count) === 1 ? ' has' : 's have'} no photograph.`,
