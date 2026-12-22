@@ -305,30 +305,49 @@ const BEFORE_A_PERSON = new RegExp(`(\\ban?\\s+)?(?<![\\w-])${RUN_OF_GUESSES}(?=
 // Builder item 1013: words that judge how somebody looks or what they are like. The AI is told to use none, and none should
 // reach the person who reads the drafts. Said of somebody, a word goes the way a guess does; said of a dog or a shed, it stays.
 /** Said of people or animals. Read once, like MORE_JOBS: each gets a stand-in the rules know as a guess ("xuaq"). */
+const ODDLY = '(?:poorly|badly|shabbily|sloppily|cheaply|scantily|suspiciously|oddly|strangely|weirdly)';
 const UNKIND = new RegExp(`(?<![\\w-])(?:${[
-  'scruffy|unkempt|dishevell?ed|slovenly|haggard|gaunt|unattractive|homely|frumpy|dowdy|scrawny|pudgy|tubby|flabby|gangly|crippled|balding|toothless|pimply|pockmarked|sexy|seductive|busty',
-  'suspicious|shifty|creepy|sleazy|sinister|menacing|threatening|lazy|stupid|idiotic|ignorant|clueless|incompetent|uneducated|illiterate|arrogant|smug|pathetic|pitiful|worthless|deranged|unhinged|psychotic|demented|retarded|perverted|effeminate|mannish|nerdy|geeky|dorky|grumpy|cranky|sullen',
-  '(?:odd|strange|weird|funny|rough|tough|mean|poor|plain|shady|scary|evil|dumb|sickly|cheap|dirty|shabby|seedy|sketchy|ugly)-looking|(?:poorly|badly|shabbily|sloppily|cheaply|scantily|suspiciously|oddly|strangely)[- ](?:dressed|clad)',
+  'scruffy|unkempt|dishevell?ed|slovenly|haggard|gaunt|unattractive|homely|frumpy|dowdy|scrawny|stocky|lanky|pudgy|tubby|flabby|gangly|crippled|hunchbacked|balding|toothless|pimply|pockmarked|unwashed|sexy|seductive|busty|disgusting|repulsive|grotesque',
+  'suspicious|shifty|creepy|sleazy|sinister|menacing|threatening|aggressive|hostile|unfriendly|unpleasant|lazy|stupid|idiotic|ignorant|clueless|incompetent|uneducated|illiterate|arrogant|smug|snobb(?:y|ish)|snooty|bossy|pathetic|pitiful|worthless|deranged|unhinged|psychotic|demented|retarded|perverted|effeminate|mannish|nerdy|geeky|dorky|grumpy|grouchy|surly|cranky|sullen|hung-?over|stoned|intoxicated|tipsy|immigrant|refugee',
+  `(?:odd|strange|weird|funny|rough|tough|mean|poor|plain|shady|scary|evil|dumb|sickly|cheap|dirty|shabby|seedy|sketchy|ugly)-looking|${ODDLY}[- ](?:dressed|clad)`,
 ].join('|')})(?:-looking)?(?![\\w-]|\\s+susans?\\b)`, 'gi');
 /** Said of things just as often ("dirty hands", "a shady patio", "an ugly sweater"): these go only right before somebody, or
  *  after "the man looks". */
 const ROUGH = '(?:ugly|dirty|filthy|grimy|shabby|ragged|shady|sketchy|seedy|trashy|sloppy|poor|strange|weird|odd|rude|crazy|insane|smelly|greasy|rough|wrinkled|wrinkly|hideous|bony|saggy)', AND_NEXT = '(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s+)';
 const ROUGH_WORD = new RegExp(`(?<![\\w-])${ROUGH}(?![\\w-])`, 'gi');
 const SAID_AHEAD = new RegExp(`^${AND_NEXT}(?:(?:${ROUGH}|${VERY}${GUESS})${AND_NEXT})*${PERSON}`, 'i'), SAID_BEHIND = new RegExp(`\\b(?:${PEOPLE}|${JOBS})\\s+(?:(?:who|that)\\s+)?(?:is|are|was|were|looks?|appears?|seems?|looking|appearing|seeming)\\s+(?:to\\s+be\\s+)?${VERY}$`, 'i');
-/** "An addict", "two thugs": the word for the person is the judgment. A criminal lawyer and an alcoholic drink are neither. */
-const UNKIND_ONE = new RegExp(`(\\ban?\\s+)?(?<![\\w-])(?:(?:(?:drug|heroin|meth|crack)\\s+)?addict|junkie|crackhead|druggie|drunkard|(?<=\\ban?\\s+(?:(?!(?:bit|little|lot|half|tad|${PEOPLE}|${JOBS})\\b)[a-z-]+,?\\s+)?)drunk|drunk(?=s)|alcoholic|wino|hobo|vagrant|beggar|panhandler|thug|gangster|gangbanger|hoodlum|hooligan|criminal|thie(?:f|ve)|convict|felon|delinquent|creep|pervert|weirdo|loser|slob|redneck|hillbilly|hillbillie|idiot|moron|lunatic|psycho|maniac|cripple|midget|prostitute|hooker)(s)?(?:${AFTER_A_PERSON}|(?=\\s+(?:sleeps?|lies?|begs?|smokes?|steals?|runs?|sit|stand)\\b))`, 'gi');
-/** "with crooked teeth", "with a beer belly": nobody needs that said of them. A comb may have missing teeth. */
-const FLAW = `(?:(?:an?|his|her|their|some|several|very|visibly|badly|rather)\\s+){0,2}(?:(?:crooked|missing|rott(?:en|ing)|yellow(?:ed|ing)?|bad|stained|broken|chipped|buck|decay(?:ed|ing)|discolou?red|few|no)\\s+teeth|(?:thinning|receding|greasy|matted|unwashed|stringy)\\s+(?:hair(?:line)?|beard)|double\\s+chin|(?:beer|pot|big|large|fat|round)[\\s-]*belly|paunch|unibrow|acne|pimples|bad\\s+skin|(?:big|large|crooked|hooked)\\s+(?:nose|ears)|wrinkles|wrinkled\\s+(?:skin|face)|(?:dark\\s+circles|bags)\\s+under\\s+(?:his|her|their)\\s+eyes)(?![\\w-])`;
-const NOT_A_BODYS = '(?<!\\b(?:gear|saw|blade|comb|zipper|cog|sprocket|rake|pumpkin|lantern|mask|costume|model|cast|mou?ld|statue|dog|shark)s?)';
-const FLAW_AND_MORE = new RegExp(`${NOT_A_BODYS}(\\s+with\\s+)${FLAW}(?:\\s+and\\s+(?!(?:${DOES}|sit|stand|[a-z]+ing|(?!glasses|braces|tattoos|freckles)[a-z]+s)\\b)|\\s*,\\s*(?:and\\s+)?(?=(?:an?|his|her|their|two)\\b))`, 'gi');
-const AND_A_FLAW = new RegExp(`(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${FLAW}`, 'gi'), WITH_A_FLAW = new RegExp(`${NOT_A_BODYS}\\s+with\\s+${FLAW}`, 'gi');
-/** "a scruffy beard": the beard may stay. */
-const THEIR_LOOKS = /(\ban?\s+)?\ba?xu[a-z]q\s+(?=(?:beard|mustache|moustache|hair|clothes|clothing|outfit|coat|jacket|face|hands)\b)/gi;
-const kindly = (s: string): string => s.replace(UNKIND_ONE, (_hit, art: string | undefined, many: string | undefined) => (many ? 'people' : `${art ? 'a ' : ''}person`));
+/** "An addict", "two thugs": the word for the person is the judgment, or a guess at where they come from. */
+const ONES = 'addict|junkie|crackhead|druggie|drunkard|wino|hobo|vagrant|beggar|panhandler|thug|goon|gangster|gangbanger|hoodlum|hooligan|thie(?:f|ve)|burglar|robber|felon|delinquent|pervert|weirdo|loser|liar|slob|snob|nerd|dork|redneck|hillbill(?:y|ie)|idiot|moron|lunatic|psycho|maniac|midget|prostitute|hooker|whore|slut|bimbo|hag|immigrant|refugee|foreigner';
+const A_DEED_TOO = 'creep|jerk|tramp|bum|freak|geek|cripple', A_KIND_TOO = 'criminal|alcoholic|convict|drunk';   // "ivy creeps over a wall"; "a criminal lawyer", "an alcoholic drink"
+const UNKIND_ONE = new RegExp(`(\\ban?\\s+)?(?<![\\w-])(?:(?:recovering|reformed|former|known|suspected|convicted|petty|violent|illegal|drug|heroin|meth|crack)\\s+){0,2}(?:(${A_DEED_TOO})|(${A_KIND_TOO})|${ONES})(s)?(?![\\w'’-]|\\s+(?:[a-z]+\\s+)?(?:sign|posters?|costumes?|masks?|movies?|films?|figurines?|dolls?|toys?|bags?|hats?|oils?|markets?)\\b)`, 'gi');
+const COUNTED = /(?:^|\b(?:two|three|four|five|six|some|several|many|few|the|these|those|of|other|more)\s+)$/i, RIGHT_AFTER_THE = /\b(?:the|this|that|one|another)\s+$/i;
+const ONE_BEFORE = new RegExp(`\\b(?:an?|the|this|that|one|another|his|her|their)\\s+(?:(?!(?:bit|little|lot|half|tad|and|or|is|are|was|were|looks?|gets?|${PEOPLE}|${JOBS})\\b)[a-z-]+,?\\s+){0,2}$`, 'i');
+const DOES_SOMETHING = new RegExp(`^(?:${AFTER_A_PERSON}|(?=\\s+(?:sleeps?|lies?|begs?|smokes?|steals?|runs?|climbs?|sit|stand)\\b))`, 'i');
+const LIKE_ONE = new RegExp(`(?:\\s+(?:dressed|dressing|acting|behaving)|\\b(looks?|looking|seems?|seeming))\\s+(?:just\\s+)?like\\s+(?:an?\\s+)?(?:[a-z]+\\s+)?(?:${ONES}|${A_DEED_TOO}|${A_KIND_TOO})s?(?![\\w-])`, 'gi');
+/** The unkind words that are no plain adjective, put kindly, or as an adjective the rules know what to do with. */
+const kindly = (said: string): string => said.replace(LIKE_ONE, (_hit, looks: string | undefined) => (looks ? `${looks} suspicious` : ''))
+  .replace(new RegExp(`(\\b(?:is|are|was|were))?\\s+dressed\\s+(?:(?:very|rather|quite)\\s+)?${ODDLY}(?![\\w-])`, 'gi'), (_hit, is: string | undefined) => (is ? `${is} unkempt` : ''))
+  .replace(UNKIND_ONE, (hit: string, art: string | undefined, deed: string | undefined, kind: string | undefined, many: string | undefined, at: number, all: string) => {
+    const before = all.slice(0, at), after = all.slice(at + hit.length);
+    if (/\bas\s+$/i.test(before)) return hit;                                             // a boy dressed as a gangster
+    if (many) return deed && !COUNTED.test(before) ? hit : 'people';
+    if (!art && !(deed ? RIGHT_AFTER_THE : ONE_BEFORE).test(before)) return hit;          // "vines creep", "hobo bags"
+    return DOES_SOMETHING.test(after) || (!kind && /^\s+[a-z]+s\b/i.test(after)) ? `${art ? 'a ' : ''}person` : hit;
+  });
+/** "with crooked teeth", "in shabby clothes": nobody needs that said of them. A comb may have missing teeth. */
+const BAD = '(?:a?xu[a-z]q|ugly|hideous|shabby|ragged|tattered|sloppy|trashy|tacky|cheap|mean|strange|weird|odd)', BADS = `${BAD}(?:${AND_NEXT}${BAD})*`;
+const FLAW = `(?:(?:an?|his|her|their|some|several|very|visibly|badly|rather)\\s+){0,2}(?:(?:crooked|missing|rott(?:en|ing)|yellow(?:ed|ing)?|bad|stained|broken|chipped|buck|decay(?:ed|ing)|discolou?red|few|no)\\s+(?:(?:front|top|upper|bottom|lower)\\s+)?(?:teeth|tooth)|(?:thinning|receding|greasy|dirty|matted|unwashed|stringy)\\s+(?:hair(?:line)?|beard)|double\\s+chin|(?:beer|pot|big|large|fat|round)[\\s-]*belly|paunch|unibrow|acne|pimples|bad\\s+skin|(?:big|large|crooked|hooked)\\s+(?:nose|ears)|wrinkles|wrinkled\\s+(?:skin|face)|(?:dark\\s+circles|bags)\\s+under\\s+(?:his|her|their)\\s+eyes|too\\s+much\\s+make-?up|${BADS}\\s+(?:hair|face|skin|eyes|clothes|clothing|scars?))(?![\\w-])`;
+const NOT_A_BODYS = '(?<!\\b(?:gear|saw|blade|comb|zipper|cog|sprocket|rake|pumpkin|lantern|mask|costume|model|cast|mou?ld|statue|dog|shark)s?)', HAS_ON = '(?:with|in|wearing|dressed\\s+in)';
+const FLAW_AND_MORE = new RegExp(`${NOT_A_BODYS}(\\s+${HAS_ON}\\s+)${FLAW}(?:\\s+and\\s+(?!(?:${DOES}|sit|stand|[a-z]+ing|(?!glasses|braces|tattoos|freckles)[a-z]+s)\\b)|\\s*,\\s*(?:and\\s+)?(?=(?:an?|his|her|their|two)\\b))`, 'gi');
+const AND_A_FLAW = new RegExp(`(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${FLAW}`, 'gi'), WITH_A_FLAW = new RegExp(`${NOT_A_BODYS}\\s+${HAS_ON}\\s+${FLAW}`, 'gi');
+/** "a scruffy beard", "a cheap suit": what they have on may stay. And how a thing is done: "lies lazily on a couch". */
+const THEIR_LOOKS = new RegExp(`(\\ban?\\s+)?(?<![\\w-])${BADS}\\s+(?=(?:beard|mustache|moustache|smile|grin|outfit|coat|jacket|suit|dress|shirt|tie|hat|shoes|haircut|hairstyle|tattoos?)\\b)`, 'gi');
+const DONE_BADLY = /\s+(?:lazily|creepily|suspiciously|menacingly|threateningly|aggressively|stupidly|drunkenly|rudely|arrogantly|smugly|sloppily|seductively)(?![\w-])/gi;
+const withoutFlaws = (s: string): string => takeOut(s.replace(FLAW_AND_MORE, '$1').replace(AND_A_FLAW, '').replace(WITH_A_FLAW, ''), THEIR_LOOKS).replace(DONE_BADLY, '');
 /** Does a caption or a tag judge somebody? Pure. */
 export function unkindly(said: string): boolean {
-  const s = plain(said), [t] = stoodIn(s);
-  return kindly(s) !== s || (/xu[a-z]q/.test(t) && (ANYONE.test(t) || /^a?xu[a-z]q$/.test(t))) || (ANYONE.test(t) && t.search(WITH_A_FLAW) >= 0);
+  const s = plain(said), [t] = stoodIn(s), someone = ANYONE.test(t), tag = s.split(' ').length < 3 ? `a ${s}` : s;   // a tag says "addict", with no "an" before it
+  return kindly(tag) !== tag || (/xu[a-z]q/.test(t) && (someone || /^a?xu[a-z]q$/.test(t))) || (someone && withoutFlaws(t) !== t);
 }
 /** Only the living are young or elderly, so that is somebody's age whatever the word for them, but for an animal's or a
  *  plant's: "a young quilter". Young's, with its capital, is a name. */
@@ -429,7 +448,7 @@ function guessesCut(raw: string): string | null {
   s = s.replace(A_TEENS, 'a person').replace(OF_AN_AGE, (_hit, art: string | undefined, school: string | undefined, who: string) => (/s$/i.test(who) ? (school ? 'students' : 'people') : `${art ? 'a ' : ''}${school ? 'student' : 'person'}`));
   if (!ANYONE.test(s)) return s.replace(GLADLY, '');
   s = takeOut(s, A_SMILE).replace(AGED_ABOUT, (hit: string) => (/^[^,]*,$/.test(hit) ? ',' : ''));
-  s = takeOut(s.replace(FLAW_AND_MORE, '$1').replace(AND_A_FLAW, '').replace(WITH_A_FLAW, ''), THEIR_LOOKS);
+  s = withoutFlaws(s);
   s = s.replace(TONE_AND_MORE, 'with ').replace(AND_TONE, '');
   for (const re of CLAUSES) s = s.replace(re, unjoined);
   s = s.replace(FEELING_AFTER, '$1').replace(GLADLY, '');
