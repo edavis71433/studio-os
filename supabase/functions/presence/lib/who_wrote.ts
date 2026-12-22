@@ -9,21 +9,11 @@ import { readAll, ReadFailed } from './db.ts';
 import { UUID_RE } from './uuid.ts';
 import { normEmail } from './contact_email.ts';
 import { dealOutcome, readCloseDates } from './deal_closes.ts';
-import { IMPORT_UNDO_HOURS } from '../routes/contacts_more.ts';
-import { byEmails, byId, byIds, chunks, ids, ms, type Row } from './read_many.ts';
+import { lastWord } from './follow_ups.ts';
+import { byEmails, byId, byIds, chunks, ids, ms, orNoTable, type Row } from './read_many.ts';
 
 const SIGN_IN_MS = 3000;   // how long the sign-in service has to say whose a sign-in is
-
-/** The last word on an enquiry, as the record holds it: the studio's newest reply, else when they wrote.
- *  Null when it was marked Replied with no reply kept: nobody can say when. Pure. */
-export function lastWord(e: Row): { at: number; ours: boolean } | null {
-  const msOf = (v: unknown): number | null => { const t = Date.parse(String(v ?? '')); return Number.isFinite(t) ? t : null; };
-  const f = e.fields && typeof e.fields === 'object' ? e.fields as Record<string, unknown> : {};
-  const replies = (Array.isArray(f.__studio_replies) ? f.__studio_replies : []).map((r: any) => msOf(r?.at)).filter((t: number | null): t is number => t !== null);
-  if (replies.length) return { at: Math.max(...replies), ours: true };
-  const wrote = msOf(e.created_at);
-  return wrote === null || String(e.status || '') === 'replied' ? null : { at: wrote, ours: false };
-}
+const UNDO_RUN_MS = 10 * 60_000;   // undoing an import of thousands of contacts is over well within this
 
 export interface Touch { kind: 'call' | 'email' | 'meeting'; at: string; unsure?: boolean }
 const LOGGED = ['call', 'email', 'meeting'];
@@ -165,7 +155,7 @@ export async function whoWrote(siteId: string, quiet: Row[], deleted: () => Prom
   ]);
   const saidP = saidSince(site, since);
   saidP.catch(() => null);   // awaited below
-  const [people, filed, own, bySource, gone, accounts] = await Promise.all([
+  const [people, filed, own, bySource, gone, accounts, imports] = await Promise.all([
     byEmails(PEOPLE, 'email', emails),
     byEmails(`presence_person_emails?${site}&select=id,email,contact_id,client_id`, 'email', emails),
     from(emails),
@@ -173,6 +163,7 @@ export async function whoWrote(siteId: string, quiet: Row[], deleted: () => Prom
     deleted(),
     // whoever signs in with one of these addresses, as the Inbox knows a customer (inbound_email.ts matchSiteIdentity): their card may hold only a phone number
     Promise.all(['email', 'contact_email'].map((col) => byEmails('clients?deleted_at=is.null&select=id,email,contact_email', col, emails, 'id.asc'))).then((x) => x.flat()),
+    orNoTable('presence_contact_imports', readAll<Row>(`presence_contact_imports?${site}&undone_at=gt.${since}&select=id,created_at,undone_at`, { order: 'undone_at.asc', what: 'the imports that were undone' })),
   ]);
   // who they are, and every other address of theirs: an answer from any of them is an answer
   const book = await bookOf(site, PEOPLE, people, filed, since);
@@ -187,8 +178,9 @@ export async function whoWrote(siteId: string, quiet: Row[], deleted: () => Prom
   ]);
   if (closes.partial) throw new ReadFailed('when their deals closed');
   const [asked, booked, held] = own.map((rows, i) => [...rows, ...rest[i]]), onDeals = touchesIn(notes);
-  /** Taken off as the import they came in with was undone, which it can be for a day (contacts_more.ts): nobody was let go. */
-  const undone = (p: Row) => p.came_in === 'import' && ms(p.deleted_at) - ms(p.created_at) <= IMPORT_UNDO_HOURS * 3_600_000;
+  /** Taken off as the import they came in with was undone (contacts_more.ts): nobody was let go. The undo is noted first, and its
+   *  people go in the moments after it. Whoever was taken off by hand went at some other time. */
+  const undone = (p: Row) => p.came_in === 'import' && imports.some((i) => { const after = ms(p.deleted_at) - ms(i.undone_at); return ms(p.created_at) >= ms(i.created_at) && after >= 0 && after <= UNDO_RUN_MS; });
   /** A customer the studio still has. */
   const there = (k: unknown) => !!k && gone.clients.get(String(k)) !== 'deleted' && (!numbers.includes(String(k)) || kept.some((r) => String(r.id) === String(k)));
   return new Map(quiet.map((e) => {
@@ -233,6 +225,6 @@ export function stillQuiet(due: Array<Row & { site_id: string }>): (e: Row & { s
     if (!sites.has(e.site_id)) sites.set(e.site_id, whoWrote(e.site_id, due.filter((d) => d.site_id === e.site_id)).catch((err) => { console.error(`[follow-ups] who wrote couldn't be read, so none goes: ${String(err?.message || err)}`); return null; }));
     const x = (await sites.get(e.site_id)!)?.get(String(e.id));
     if (!x || x.unchecked) return 'wait';
-    return x.made_deal || x.wrote_back || x.booked || x.customer || x.closed || x.let_go || ms(x.touched_at) > (lastWord(e)?.at ?? 0) ? 'stop' : 'go';
+    return x.made_deal || x.wrote_back || x.booked || x.customer || x.closed || x.let_go || ms(x.touched_at) > (lastWord(e as Row)?.at ?? 0) ? 'stop' : 'go';
   };
 }

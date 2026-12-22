@@ -81,7 +81,7 @@ const start = (more = {}, when = NOW) => {
     presence_locations: [{ id: id(90), site_id: STUDIO, timezone: 'America/Los_Angeles', address_line1: '1 Pine St', address_line2: '', city: 'Burbank', region: 'CA', postal_code: '91502', created_at: day(-300) }],
     presence_settings: [settings()], presence_deals: [deal(DEAL, JORDAN)], presence_contacts: [contact(JORDAN, 'Jordan Ellis', 'jordan@client.example')],
     presence_invoices: [], presence_contracts: [], presence_proposals: [], presence_estimates: [], presence_form_submissions: [], presence_appointments: [], presence_plan_notices: [], presence_deal_events: [],
-    presence_support_requests: [], presence_support_messages: [], presence_project_messages: [], presence_person_events: [], presence_person_emails: [], presence_inbound_held: [], presence_deleted_customers: [], presence_service_links: [],
+    presence_support_requests: [], presence_support_messages: [], presence_project_messages: [], presence_person_events: [], presence_person_emails: [], presence_inbound_held: [], presence_contact_imports: [], presence_deleted_customers: [], presence_service_links: [],
     presence_site_members: [], presence_agency_members: [], presence_agency_clients: [], contacts: [], suppressed_emails: [], email_outbox: [], presence_media: [], ...more,
   });
 };
@@ -194,6 +194,8 @@ for (const [name, make] of [
   ['she is a customer', () => { push('clients', { id: id(43), name: 'Ortiz Dental', email: 'lena@ortiz.example', contact_email: null, deleted_at: null }); push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { client_id: id(43) })); }],
   ['a deal was made from her enquiry', () => push('presence_deals', deal(LENA_DEAL, null, { source_submission_id: EL }))],
   ['the studio took her off its contact list since', () => push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { created_at: day(-4), deleted_at: day(-1) }))],
+  // sales item 210: an import's Undo lets nobody go, and is told from a hand on the list by the undo itself, not by a day having passed
+  ['she came in with an import the day before, and was taken off by hand', () => { push('presence_contact_imports', { id: id(46), site_id: STUDIO, file_name: 'list.csv', started_by: 'owner@studio.example', on_existing: 'skip', created_at: day(-1.6), undone_at: null, undone_by: '' }); push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { came_in: 'import', created_at: day(-1.5), deleted_at: day(-1) })); }],
   ['the studio deleted her as a customer since', () => push('presence_deleted_customers', { id: id(44), studio_site_id: STUDIO, client_id: id(43), name: 'x', email: 'lena@ortiz.example', deleted_at: day(-1), restored_at: null, closed_at: null })],
 ]) {
   lena(); make(); await follow();
@@ -203,6 +205,7 @@ for (const [name, make] of [
   ['somebody else wrote, booked and called', () => { push('presence_support_requests', talk('someone@else.example')); push('presence_appointments', { id: id(35), site_id: STUDIO, customer_name: 'Sam', customer_email: 'someone@else.example', customer_phone: '', note: '', status: 'confirmed', slot_start: day(3), created_at: day(-1), updated_at: day(-1) }); push('presence_project_messages', { id: id(38), site_id: STUDIO, project_id: id(39), body: 'x', author: STRANGER, author_kind: 'client', audience: 'client', created_at: day(-1), deleted_at: null }); }],
   ['the only record of her is the empty contact the app files for whoever writes in', () => push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { created_at: day(-4) }))],
   ['the studio closed an old conversation of hers yesterday, and nobody said anything', () => push('presence_support_requests', talk('lena@ortiz.example', { created_at: day(-90), updated_at: day(-1), status: 'closed' }))],
+  ['she came in with an import that was undone since', () => { push('presence_contact_imports', { id: id(46), site_id: STUDIO, file_name: 'list.csv', started_by: 'owner@studio.example', on_existing: 'skip', created_at: day(-1.6), undone_at: new Date(Date.parse(day(-1)) - 2000).toISOString(), undone_by: 'owner@studio.example' }); push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { came_in: 'import', created_at: day(-1.5), deleted_at: day(-1) })); }],
   ['she was taken off the list long before she wrote again', () => push('presence_contacts', contact(L1, 'Lena Ortiz', 'lena@ortiz.example', { deleted_at: day(-50) }))],
   ['her deal was closed as Not a fit long before she wrote again', () => closedDeal(day(-29))],
 ]) {

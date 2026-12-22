@@ -37,7 +37,7 @@ import { localClock, RECURRING_DEFAULT_TZ } from './recurring_invoices.ts';
 import { wallToUtc } from './zoned_time.ts';
 import { invoiceNo } from './invoice_no.ts';
 import { greetingName } from './customer_names.ts';
-import { followupPlan, FOLLOWUP_DEFAULT_DAYS, FOLLOWUP_STOP_STATUSES, QUOTE_EXPIRY_LEAD_DAYS, type FollowupSettings } from './follow_ups.ts';
+import { followupPlan, lastWord, FOLLOWUP_DEFAULT_DAYS, FOLLOWUP_STOP_STATUSES, QUOTE_EXPIRY_LEAD_DAYS, type FollowupSettings } from './follow_ups.ts';
 
 export const REMIND_GAP_DAYS = 7;          // between two reminders about one invoice
 export const JUST_SENT_DAYS = 2;           // an invoice that only just went out isn't chased, however late its date
@@ -323,16 +323,6 @@ export interface EnquiryContext {
   auto: Array<{ n: number; at: string; says?: Nudge['says'] }>;   // the automatic follow-ups that ran for it, from the ledger
   hand: Nudge | null;           // the one drafted here and approved, from the ledger
   touched_at: string | null;    // the newest call, email or meeting the studio logged with them, or its newest answer to them anywhere else
-}
-/** The last word on an enquiry, as the record holds it: the studio's newest reply, else when they wrote. `unsure`: that reply may
- *  not have arrived (sales item 422).
- *  Null when it was marked Replied with no reply kept: nobody can say when, so nothing is drafted. Pure. */
-export function lastWord(e: EnquiryFacts): { at: number; ours: boolean; unsure?: boolean } | null {
-  const f = e.fields && typeof e.fields === 'object' ? e.fields as Record<string, unknown> : {};
-  const replies = (Array.isArray(f.__studio_replies) ? f.__studio_replies : []).map((r: any) => ({ at: msOf(r?.at), unsure: r?.unsure === true })).filter((r): r is { at: number; unsure: boolean } => r.at !== null);
-  if (replies.length) { const { at, unsure } = replies.sort((a, b) => a.at - b.at).pop()!; return { at, ours: true, ...(unsure ? { unsure } : {}) }; }
-  const wrote = msOf(e.created_at);
-  return wrote === null || String(e.status || '') === 'replied' ? null : { at: wrote, ours: false };
 }
 /** " Your note of November 19: “…”": what the studio wrote down for itself since the last word ("called back, wants a quote in
  *  March"). It is on the card, for whoever presses Send, and never in the email. '' when there is none, or it's older. Pure. */
