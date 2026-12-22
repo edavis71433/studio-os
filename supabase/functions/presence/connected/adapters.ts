@@ -161,7 +161,7 @@ export async function discoverGa4Properties(token: string): Promise<{ ok: true; 
  *  one auto-selects and is recorded as such; several ask the human), then POST
  *  runReport for the recent window. Returns the raw RunReportResponse; the
  *  normalizer (parseGa4Report) turns it into plain visitors/pageviews. */
-export async function readGa4(siteId: string, token: string, now: Date = new Date()): Promise<StrategyRead> {
+export async function readGa4(siteId: string, token: string): Promise<StrategyRead> {
   const cfg = await getConnectionConfig(siteId, 'google_analytics');
   let prop = ga4PropertyPath(cfg.property_id);
   if (!prop) {
@@ -177,7 +177,7 @@ export async function readGa4(siteId: string, token: string, now: Date = new Dat
     await setConnectionConfig(siteId, 'google_analytics', { property_id: only.id, property_name: only.name, auto_selected: true });
     prop = ga4PropertyPath(only.id) as string;
   }
-  const { startDate, endDate } = ga4RecentWindow(now);
+  const { startDate, endDate } = ga4RecentWindow();
   const r = await fetch(`https://analyticsdata.googleapis.com/v1beta/${prop}:runReport`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', accept: 'application/json' },

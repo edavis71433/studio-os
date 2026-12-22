@@ -13,6 +13,7 @@
 //
 // Pure: no DB, no network, no clock (today is an input). agency/client_tools.ts
 // reads the rows and calls these.
+import { todayIn } from './special_dates.ts';
 
 export interface WeekThing {
   key: string;                  // stable; the same thing from two sources shares it (money:<invoice>, deal:<deal>)
@@ -88,9 +89,11 @@ export function thingsFromTasks(tasks: Array<{ kind: string; id: string; parent_
   return out;
 }
 
-export function thingsFromEstimates(rows: Array<{ id: string; deal_id: string; title?: string | null; subtotal_cents?: number | null; expires_at?: string | null; status?: string | null }>, deals: Record<string, { site_id: string | null; client_id: string | null; title?: string }>): WeekThing[] {
+/** Each on its own last day where the studio is (`tz`, Pacific when none), as the estimate's page says it. Builder item 735: it is good
+ *  to that day's last minute, which is the next day in London, so every one of them stood a day late here. */
+export function thingsFromEstimates(rows: Array<{ id: string; deal_id: string; title?: string | null; subtotal_cents?: number | null; expires_at?: string | null; status?: string | null }>, deals: Record<string, { site_id: string | null; client_id: string | null; title?: string }>, tz?: string | null): WeekThing[] {
   return (rows || []).filter((e) => e && e.status === 'sent' && dayOf(e.expires_at)).map((e) => {
-    const d = deals[e.deal_id] || { site_id: null, client_id: null }, day = dayOf(e.expires_at)!;
+    const d = deals[e.deal_id] || { site_id: null, client_id: null }, day = todayIn(String(e.expires_at), tz);
     const own = !d.site_id && !d.client_id;
     return { key: `estimate:${e.id}`, kind: 'estimate', site_id: d.site_id, client_id: d.client_id, name: '', what: `Estimate ${money(e.subtotal_cents)} runs out${own && d.title ? ` · ${d.title}` : ''}`, verb: 'Follow up', href: `/pipeline.html?deal=${encodeURIComponent(e.deal_id)}`, day, short: `an estimate runs out ${dow(day)}` };
   });

@@ -7364,7 +7364,51 @@ async function dcDelete(bi) {
 // render key never collides. Structured blocks only — never raw HTML.
 const DC_CLIP_KEY = "dds-section-clip";
 function dcClipGet() { try { return JSON.parse(sessionStorage.getItem(DC_CLIP_KEY) || "null"); } catch (_) { return null; } }
-function dcClipSet(b) { try { sessionStorage.setItem(DC_CLIP_KEY, JSON.stringify(b)); } catch (_) {} }
+// builder item 983: a copy says which site it is from, as it's still in the tab when the next client's editor opens there
+function dcClipSet(b) { try { sessionStorage.setItem(DC_CLIP_KEY, JSON.stringify({ ...b, _site: S.site.id })); } catch (_) {} }
+// Builder item 983: a section of another site's, or one whose copy doesn't say whose it is (made before this), readied for
+// this site. A form brought the first client's "Send its alerts to" address along, and one shop's messages were emailed to
+// another shop. What belongs to that site stays there: a form's alert addresses and thank-you link (the server's own rule for
+// a copy, lib/site_layout.ts formsForCopy), photos and files (only its library has them), an outside tool not named for this
+// site, and what ties "What you can book" to its booking services. A link to a page or a form that isn't here is said, and so
+// are the ones that still go to the other client's addresses.
+// Answers what to say, and `bare`: nothing left to draw, so its card opens, as a new one's does. Null: it can't be pasted.
+function dcFromOtherSite(b, site) {
+  const no = (why) => { toast(why, true); return null; }, book = BK_CARDS.test(b.id);
+  if (b.type === "linked") return clItemById(b.ref) ? {} : no("That section is linked to one saved on another site, so it can’t be pasted here. Open that site, press Make independent on it, then copy it again.");
+  if (book && S.settings.health_practice) return no("“What you can book” isn’t shown on a health practice’s site, so it wasn’t pasted.");   // builder item 555
+  const left = new Set(), links = new Set(), forms = blockIdsInUse();
+  const lost = (v) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(v) && !(S.media || []).some((m) => m.id === v);
+  let photos = 0, bare = false;
+  const walk = (o, key) => {
+    if (o.type === "form" || key === "form") {
+      if (o.notify && o.notify.length) left.add("its “Send its alerts to” address");
+      if (o.redirect_url) left.add("its thank-you link");
+      delete o.notify; delete o.redirect_url; forms.add(o.id);
+    }
+    if (o.type === "tool" && o.url && !(S.settings.outside_tools || []).some((t) => t.url === o.url)) { left.add("its outside tool"); bare = true; delete o.name; delete o.url; }
+    if (Array.isArray(o.image_ids)) {   // the words and links beside each photo go with it
+      const keep = o.image_ids.map((id) => !lost(id)); photos += keep.filter((k) => !k).length;
+      ["image_ids", "captions", "links"].forEach((k) => { if (Array.isArray(o[k])) o[k] = o[k].filter((_, i) => keep[i]); });
+    }
+    Object.entries(o).forEach(([k, v]) => {
+      const at = Array.isArray(o) ? key : k;
+      if (v && typeof v === "object") walk(v, at);
+      else if (typeof v !== "string") return;
+      else if (lost(v)) {
+        delete o[k]; if (k === "file_id") left.add("its file"); else photos++;
+        if (/^(image|before|after)_id$/.test(k)) ["alt", "caption", "decorative"].forEach((w) => { delete o[w]; });   // they were that photo's
+      } else (/^(url|links?|follow|directions_url)$/.test(at) ? [v] : (v.match(/\]\([^)\s]+/g) || []).map((m) => m.slice(2))).forEach((u) => links.add(u));
+    });
+  };
+  walk(b);
+  if (book) b.id = "cards";
+  if (photos) left.add(photos > 1 ? "its " + photos + " photos" : "its photo");
+  if (photos || left.has("its file")) bare = (MEDIA_FILL_TYPES.has(b.type) && b.type !== "video") || !/"(body|heading|text|name|address)":"[^"]/.test(JSON.stringify(b));
+  const pages = new Set(["/privacy/", "/accessibility/", ...hbStandardPages().filter((p) => !/^Not on/.test(p.sum)).map((p) => p.path), ...dcPagesArr().map((p) => "/" + p.slug + "/")]);
+  const dead = [...links].filter((u) => (/^#form-/.test(u) ? !forms.has(u.slice(6)) : ownPathOf(u) && !pages.has(u.split(/[?#]/)[0])));
+  return { bare, say: b.type === "divider" ? "" : (site ? "Pasted from another site." : "Pasted as if from another site.") + (left.size ? " Left there: " + seoList([...left]) + "." : "") + (dead.length ? " Its links to " + seoList(dead) + " go nowhere here." : "") + (book ? " Its services and prices are that site’s: change them." : " Check its words" + ([...links].some((u) => /^\w/.test(u)) ? ", and its links: they still go where they did there." : ".")) };
+}
 function dcCopyBlock(bi) {
   const b = BLOCKS_WORK[bi]; if (!b) return;
   const copy = JSON.parse(JSON.stringify(b)); delete copy._clEdit; delete copy.lock;   // item 155: a copy is never locked
@@ -7386,7 +7430,8 @@ function dcCutBlock(bi) {
 function dcPasteAt(gap) {
   dcSoloEnd();
   const clip = dcClipGet(); if (!clip) { toast("Nothing copied yet"); return; }
-  const blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock;
+  const blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock; delete blk._site;
+  const from = clip._site === S.site.id ? {} : dcFromOtherSite(blk, clip._site); if (!from) return;   // builder item 983
   // A copy gets a fresh id. What was cut keeps its own (the second read of PR 739): a form's messages come in under it, and
   // "What you can book" is known by it, so a new one stopped the live form's messages and the cards' new prices.
   const used = blockIdsInUse();
@@ -7396,7 +7441,8 @@ function dcPasteAt(gap) {
   // G13 fix (review finding 1): compose the insertion shift BEFORE the splice.
   dcCaptureScroll(); dcComposeSrcMap(BLOCKS_WORK.length, (v) => dcShiftIndex(v, at, 1)); BLOCKS_WORK.splice(at, 0, blk); BLOCK_FOCUS = at; DC_FOCUS_BI = at; renderBlocksCard();
   dcCanvasAdded(at, slot);   // item 318
-  saveBlocks();
+  if (from.bare) { DC_FOCUS_BI = null; eeEditBlock(at); } else saveBlocks();
+  if (from.say) toastAction(from.say, "Undo", dcUndo);
 }
 const DCK_ARIA = { "⌘": "Meta", Ctrl: "Control", "⌥": "Alt", Alt: "Alt", "⇧": "Shift", Shift: "Shift", "⌫": "Backspace", Delete: "Delete", "↑": "ArrowUp", "↓": "ArrowDown" };
 const dcKeysAria = (keys) => keys.map((k) => DCK_ARIA[k] || k).join("+");

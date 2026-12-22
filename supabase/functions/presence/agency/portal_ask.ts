@@ -18,6 +18,8 @@ import type { AgencyMember, AgencyRole } from './auth.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import * as A from '../lib/portal_ask.ts';
+import { studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
+import { usageMonth } from './usage.ts';
 
 type Helpers = { ownSite: () => Promise<SiteRow | null>; clients: () => Promise<Array<{ site_id: string; name: string }>> };
 const say = (status: number, error: string, message: string, cors: Record<string, string>) => json({ error, message }, status, cors);
@@ -28,10 +30,13 @@ export const mayTurnAsk = (role: AgencyRole | string) => role === 'owner' || rol
 const NO_SITE = 'Ask a question is kept on your studio’s own site, and this sign-in doesn’t have one.';
 const PAGE = 30;
 
-/** This month's questions, on the Usage page's clock (UTC months): how many, what they cost, how
- *  many it couldn't answer and how many went on to the Inbox. Null before 0378 or on a failed read. */
+/** This month's questions, in the studio's own month, as the Usage page counts it (builder item 735: it was
+ *  London's, so December's were gone from 4 PM on Dec 31 in Burbank): how many, what they cost, how many it
+ *  couldn't answer and how many went on to the Inbox. Null before 0378 or on a failed read. */
 async function monthUse(studio: string, nowIso: string): Promise<{ asked: number; cents: number; unknown: number; sent: number } | null> {
-  const start = `${nowIso.slice(0, 7)}-01T00:00:00.000Z`;
+  const tz = await studioZone(studio).catch(() => null);
+  if (tz === null) return null;
+  const start = usageMonth(null, nowIso, tz || STUDIO_DEFAULT_TZ).startIso;
   const r = await svc(`presence_portal_asks?studio_site_id=eq.${studio}&created_at=gte.${encodeURIComponent(start)}&select=cost_cents,outcome,sent_at&limit=5000`).catch(() => null);
   if (!r || !r.ok) return null;
   const list = rows(r);
