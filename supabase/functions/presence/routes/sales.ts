@@ -17,12 +17,12 @@ import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { studioMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
 import { isCustomerOfStudio, claimPortfolioSite, requestConnection } from '../lib/connect_requests.ts';
-import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal, ownerReplyTo } from '../lib/service_bridge.ts';
+import { ensureProjectForDeal, ensureBridge, linksForCustomer, emailOperator, tickChecklistForDeal, ownerReplyTo, type Link } from '../lib/service_bridge.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../lib/email_brand.ts';
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
 import { raiseNotice, raiseNoticeAgain, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, deactivatePaymentLink, cancelSubscription } from '../commerce/stripe.ts';
-import { stampFirstSent } from '../lib/pay_link.ts';
+import { CHANGED_WHILE_SENDING, keepPayLink, sameLink, stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
 import { withTax, taxOn, taxRate, isTaxLine, NO_RATE, RATE_MOVED } from '../lib/invoice_tax.ts';   // builder item 839
@@ -113,6 +113,7 @@ export const isReservedName = (n: unknown) => /^__.*__$/.test(String(n ?? '').tr
 // item 199 (Nov 15 2026) closed self-serve sign-up and took that join with it (it
 // trusted an email nobody had proved), so nothing writes or reads the marker for a
 // join any more; crm.ts only keeps it out of the notes it shows.
+import { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';
 export { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item 505: its own small file
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const actorOf = (p: Principal) => ({ actor: p.email || p.userId || 'system', actor_kind: p.kind });
@@ -698,6 +699,15 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
           if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: `Those details didn’t reach ${hit.name || 'them'} just now. Try again.` }, 502, cors);
           return json({ data: rows(up)[0], deduped: true, added, kept }, 200, cors);
         }
+        // sales item 382: what they said in the Inbox's New enquiry goes under their note; it was dropped without a word.
+        // Under what is there, once, and never cutting it: `note_kept` says when it couldn't be kept.
+        if (!imp && b.keep_note === true && c.notes) {
+          const cur = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&deleted_at=is.null&select=notes&limit=1`))[0];
+          const was = String(cur?.notes || ''), next = was.trim() ? `${was.trim()}\n\n${c.notes}` : c.notes;
+          let kept = !!cur && was.includes(c.notes);
+          if (cur && !kept && next.length <= 2000) kept = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ notes: next }) })).length > 0;
+          return json({ data: hit, deduped: true, note_kept: kept }, 200, cors);
+        }
         return json({ data: hit, deduped: true }, 200, cors);
       }
     }
@@ -1006,7 +1016,7 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     const composed = composeContactDetail(deals, events, { timelineLimit: 30 });
     const custom = normalizeFieldValues(defs, contact.custom);
     return json({ data: {
-      contact: { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone, company: contact.company, notes: contact.notes, created_at: contact.created_at, updated_at: contact.updated_at, custom,
+      contact: { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone, company: contact.company, notes: String(contact.notes || '').split(CONNECT_INTENT_TAG).join('').trim(), created_at: contact.created_at, updated_at: contact.updated_at, custom,
         found_via: contact.found_via || '', job_title: contact.job_title || '', phone2: contact.phone2 || '', address: contact.address || {}, tags: Array.isArray(contact.tags) ? contact.tags : [],   // item 89
         good_to_know: await goodToKnowOf(site.id, id),   // sales item 211: null before APPLY-0287 (the record then shows no box)
         // sales item 357: the other addresses mail from them lands by ("Also writes from", with Remove); null when unread
@@ -1022,7 +1032,11 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     if (b.name !== undefined) patch.name = clean(b.name, 120);
     if (b.phone !== undefined) patch.phone = clean(b.phone, 40);
     if (b.company !== undefined) patch.company = clean(b.company, 120);
-    if (b.notes !== undefined) patch.notes = clean(b.notes, 2000);
+    if (b.notes !== undefined) {
+      const note = clean(b.notes, 100_000);   // sales item 382: said, never cut
+      if (note.length > 2000) return json({ error: 'validation', message: `That note is too long: it’s ${note.length.toLocaleString('en-US')} characters, and a note holds 2,000. Shorten it, then save.` }, 422, cors);
+      patch.notes = note;
+    }
     if (b.found_via !== undefined) patch.found_via = normalizeFoundVia(b.found_via);   // item 69
     // sales item 211: "Good to know about them", the note AI help reads (APPLY-0287)
     if (b.good_to_know !== undefined) {
@@ -1277,10 +1291,15 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
     if (!d.converted_client_id && !d.converted_site_id && UUID_RE.test(String(d.contact_id || ''))) contactOfDeal.set(String(d.id), String(d.contact_id));
   }
   // sales item 375: a second deal for someone already a customer isn't converted, so its invoice was named by the
-  // deal's title. Its person says whose it is, while that customer is still one of the studio's. Best-effort, like the names.
+  // deal's title. Whose it is, by the one rule (lib/customer_invoices.ts), while they're still the studio's. Best-effort, like the names.
   if (contactOfDeal.size) {
-    const cl = await customersOfContacts(site.id, [...contactOfDeal.values()]).catch(() => new Map<string, { client_id: string; site_id: string | null }>());
-    for (const [dealId, contactId] of contactOfDeal) { const c = cl.get(contactId); if (c) dealCustomer[dealId] = c; }
+    const whose = await (await import('../lib/customer_invoices.ts')).customersOfPeople(site.id, [...contactOfDeal.values()]) || new Map<string, string>();
+    const mine = [...new Set(whose.values())], links: any[] = [];
+    for (let k = 0; k < mine.length; k += 100) links.push(...rows(await svc(`presence_service_links?agency_site_id=eq.${site.id}&customer_client_id=in.(${mine.slice(k, k + 100).join(',')})&status=eq.active&select=customer_client_id,customer_site_id&limit=1000`).catch(() => ({ json: [] }))));
+    for (const [dealId, contactId] of contactOfDeal) {
+      const id = whose.get(contactId) || '', theirs = links.filter((l: any) => String(l.customer_client_id) === id);
+      if (theirs.length) dealCustomer[dealId] = { client_id: id, site_id: String(theirs.find((l: any) => l.customer_site_id)?.customer_site_id || '') || null };
+    }
   }
   const customerOf = (dealId: unknown) => dealCustomer[String(dealId || '')] || { client_id: null, site_id: null };
   // builder item 615's follow-up: each invoice's customer by name, the name Customers gives them, so a
@@ -1299,22 +1318,6 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // total_cents = what is still WAITING on a client (upcoming + overdue) — a
   // processing payment is on its way, not due; it has its own number.
   return { items, paid, buckets, paid_window_days: PAID_WINDOW_DAYS, total_cents: buckets.upcoming.cents + buckets.overdue.cents, overdue_cents: buckets.overdue.cents, processing_cents: buckets.processing.cents };
-}
-
-/** The studio's customer each of these contacts belongs to (contact id → customer and website); a contact with none is left out. */
-async function customersOfContacts(siteId: string, contactIds: string[]): Promise<Map<string, { client_id: string; site_id: string | null }>> {
-  const out = new Map<string, { client_id: string; site_id: string | null }>(), ids = [...new Set(contactIds)];
-  for (let k = 0; k < ids.length; k += 100) {
-    const people = rows(await svc(`presence_contacts?site_id=eq.${siteId}&id=in.(${ids.slice(k, k + 100).join(',')})&client_id=not.is.null&deleted_at=is.null&select=id,client_id&limit=100`));
-    const clients = [...new Set(people.map((p: any) => String(p.client_id)))];
-    if (!clients.length) continue;
-    const links = rows(await svc(`presence_service_links?agency_site_id=eq.${siteId}&customer_client_id=in.(${clients.join(',')})&status=eq.active&select=customer_client_id,customer_site_id&limit=1000`));
-    for (const p of people) {
-      const theirs = links.filter((l: any) => String(l.customer_client_id) === String(p.client_id));
-      if (theirs.length) out.set(String(p.id), { client_id: String(p.client_id), site_id: String(theirs.find((l: any) => l.customer_site_id)?.customer_site_id || '') || null });
-    }
-  }
-  return out;
 }
 
 /** Builder item 615's follow-up: the customers behind a studio's invoices, by name (lib/customer_names.ts,
@@ -1782,7 +1785,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 141: not_sent rides along so every page's mirror of the formula reads a draft as one
     // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
     const partsBy = partsCentsById(rows(invoices));
-    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
+    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}), ...(costs ? { cost_cents: costs.on.get(String(i.id)) || 0 } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
     // builder item 839: tax added by hand is on top of a price that had none, so the form's "what's left" leaves it out
     const tax_unclear = taxOnTop(agreedProposals(rows(proposals)).map((p: any) => proposalTotals(p.line_items).tax_cents > 0), invoiceRows as any[]) || null;
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
@@ -1815,7 +1818,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 386: and what a blank "+ Invoice" would bill of them, from the sum that bills it. Null: nothing accepted, or a read failed
     const agreedNow = agreedProposals(proposalRows as any[]);
     const left_to_bill_cents = agreedNow.length && costs && !tax_unclear && (invoices as { ok?: boolean })?.ok !== false
-      ? leftToBill(agreedNow.reduce((n: number, p: any) => n + (Number(p.total_cents) || 0), 0), invoiceRows.map((i: any) => ({ ...i, cost_cents: costs.on.get(String(i.id)) || 0 })), returned).left_cents : null;
+      ? leftToBill(agreedNow.reduce((n: number, p: any) => n + (Number(p.total_cents) || 0), 0), invoiceRows, returned).left_cents : null;
     const notJustNewest = (list: any[]) => list.length > 1 || (list.length === 1 && list[0].id !== agreedNow[0]?.id);
     const openNow = (proposals as { ok?: boolean })?.ok !== false && (contracts as { ok?: boolean })?.ok !== false ? proposalsToAgree(proposalRows as any[], conRows) : [];
     // with two or more to agree, which ones is the studio's pick: work billed since its yes starts unticked
@@ -2422,7 +2425,7 @@ async function emailSalesFlow(siteId: string, dealId: string, url: string | null
  *  invoice says which one it is and when it's due.
  *  Sales item 81: it greets the person by their first name, gives the invoice its
  *  number and says when it's due; item 82: the invoice goes with it as a PDF. */
-export async function emailInvoice(siteId: string, dealId: string, title: string, url: string, amountCents: number, invoiceId?: string, note?: string): Promise<boolean> {
+export async function emailInvoice(siteId: string, dealId: string, title: string, url: string, amountCents: number, invoiceId?: string, note?: string, said?: { changed?: boolean }): Promise<boolean> {
   try {
     const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=contact_id&limit=1`))[0];
     const contact = deal?.contact_id ? rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,email&limit=1`))[0] : null;
@@ -2451,6 +2454,13 @@ export async function emailInvoice(siteId: string, dealId: string, title: string
     const { payOtherLines } = await import('../lib/documents.ts');
     const other = payOtherLines(ctx?.payOther);
     const otherLine = other.length ? `<p style="color:#6b6478;font-size:14px;margin-top:10px"><b style="color:#1b1525">Other ways to pay:</b> ${other.map(escH).join(' · ')}${no ? `. Please quote ${no}.` : ''}</p>` : '';
+    // sales item 394: read once more, right before it goes. A change or a payment that landed while this was written has its
+    // own link and amount: the email would ask for the old one, with a link that no longer works
+    if (invoiceId) {
+      const { outboxStillTrue } = await import('../lib/email_outbox.ts');
+      const now = await svc(`presence_invoices?id=eq.${invoiceId}&site_id=eq.${siteId}&select=status,stripe_url,amount_cents,deleted_at,processing_since&limit=1`);
+      if (now.ok && !outboxStillTrue({ invoice_id: invoiceId, status: 'open', url, amount_cents: amountCents }, rows(now)[0] || null).ok) { if (said) said.changed = true; return false; }
+    }
     return await sendEmail(String(email), `${title}${no ? ' ' + no : ''} — ${amount}`,
       `${emailBand(`${isDeposit ? 'Deposit request' : 'Invoice'}${no ? ' ' + no : ''}`, title)}<p>${first ? `Hi ${escH(first)},` : 'Hi there,'}</p><p>${who ? `${who} has sent you` : 'Here is'} ${what} for <strong>${amount}</strong>, ${due}. You can pay securely here — nothing else needed.</p>${noteLine}${emailFacts([['Due', row?.due_date ? dayLabel(row.due_date, ctx?.tz) : 'On receipt'], ['Amount due', amount]], { big: true })}<p class="cta">${btn}</p>${otherLine}${docLine}`,
       brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(invoiceId ? { about: { invoice_id: invoiceId, status: 'open' as const, url, amount_cents: amountCents } } : {}), ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // a payment link = transactional; their answer lands in the Inbox; sales item 237: what it says, checked again if it waits
@@ -2498,7 +2508,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     if (agreed.length) {
       // sales item 343: what came back (refunded_cents, dispute_status, the deal's refunds and disputes)
       // is read with it, so only money kept counts; every pack these columns need is long applied
-      const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid,void)&select=id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status,lines&order=created_at.asc&limit=500`);
+      const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid,void)&select=id,amount_cents,status,paid_at,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status,lines&order=created_at.asc&limit=500`);
       const back = ir.ok ? await svc(`presence_money_returns?site_id=eq.${site.id}&deal_id=eq.${dealId}&select=invoice_id,kind,status,amount_cents,counted_cents,happened_at,closed_at&order=happened_at.asc&limit=500`) : null;
       if (!ir.ok || !back || !back.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       // sales item 220: what each invoice carried in costs paid for the customer is no piece of the
@@ -2574,7 +2584,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   const rode = inv && !inv.stripe_url && !costs.length ? (await (await import('./costs.ts')).costsByInvoice(site.id, dealId).catch(() => null))?.get(String(inv.id)) || 0 : 0;
   const finishes = rode > 0 && Math.round(Number(inv.amount_cents) || 0) === amountCents + rode;
   // sales item 380: the number they said yes to, or nothing
-  if (seen !== null && seen !== amountCents && !(finishes && b.force !== true && seen === amountCents + rode)) return json({ error: 'amount_changed', amount_cents: amountCents, message: `This would bill ${usd2(amountCents)} now, not the ${usd2(seen)} you were shown, so nothing was sent. Open the form again to check it.` }, 409, cors);
+  // (a press that finishes an invoice saved without its pay link bills that one, its costs with it)
+  const bills = finishes && b.force !== true ? amountCents + rode : amountCents;
+  if (seen !== null && seen !== bills) return json({ error: 'amount_changed', amount_cents: bills, message: `This would bill ${usd2(bills)} now, not the ${usd2(seen)} you were shown, so nothing was sent. Open the form again to check it.` }, 409, cors);
   if (amountCents > 100000000) return json({ error: 'validation', message: 'That amount is over $1,000,000 — double-check it and try again.' }, 422, cors);
   // what's left after a deposit reads as the balance it is
   const title = clean(b.title, 200) || (purpose === 'deposit' ? 'Deposit' : (fromProposal && fromProposal.billed_cents > 0 ? 'Balance' : 'Invoice'));
@@ -2645,7 +2657,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       // under the per-row idempotency key (changed params + same key = hard error).
       const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || description), invoiceId: inv.id, gen: inv.link_gen });
       payUrl = link.url; repaired = true;
-      await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+      if (!(await keepPayLink(inv, link))) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 389
     } catch {
       // sales item 362 (04 #15): the way to finish it is the invoice's own Send, which never makes another; pressing
       // "+ Invoice" again asked about a second invoice once costs had ridden on this one
@@ -2656,7 +2668,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // not a deliberate resend — don't send the client two identical emails.
   const lastTouch = Date.parse(String(inv.updated_at || inv.created_at || '')) || 0;
   const doubleTap = reused && !repaired && (Date.now() - lastTouch) < 120000;
-  const emailed = doubleTap ? false : await emailInvoice(site.id, dealId, String(inv.title || title), payUrl, Number(inv.amount_cents), inv.id);
+  const said: { changed?: boolean } = {};
+  const emailed = doubleTap ? false : await emailInvoice(site.id, dealId, String(inv.title || title), payUrl, Number(inv.amount_cents), inv.id, undefined, said);
+  if (said.changed) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 394
   if (!doubleTap) await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso() }) }).catch(() => {});
   await stampFirstSent(inv.id, site.id, nowIso());   // sales item 118: reminders count from the day it first went out
   // `repaired` = the FIRST attempt's link failed before its event could be
@@ -2738,7 +2752,7 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
   if (sendFirst && first) {
     try {
       const link = await createServicePaymentLink({ amountCents: Number(first.amount_cents), currency: 'usd', description: String(first.description || first.title), invoiceId: first.id });
-      await svc(`presence_invoices?id=eq.${first.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+      if (!(await keepPayLink(first, link))) throw new Error('changed');   // sales item 389
       first.stripe_url = link.url; linked = true;
       emailed = await emailInvoice(site.id, dealId, String(first.title), link.url, Number(first.amount_cents), first.id);
       await stampFirstSent(first.id, site.id, nowIso());
@@ -2771,7 +2785,7 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
     try {
       const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || inv.title || 'Invoice'), invoiceId: inv.id, gen: inv.link_gen });
       payUrl = link.url; repaired = true;
-      await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+      if (!(await keepPayLink(inv, link))) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 389
     } catch {
       return json({ data: { ...inv, stripe_url: null }, warning: 'link_failed', message: 'The payment link didn’t generate — tap Send again (it finishes this same stage).' }, 200, cors);
     }
@@ -2780,7 +2794,9 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
   // resend — don't send the client two identical emails.
   const lastTouch = Date.parse(String(inv.updated_at || inv.created_at || '')) || 0;
   const doubleTap = hadLink && !repaired && (Date.now() - lastTouch) < 120000;
-  const emailed = doubleTap ? false : await emailInvoice(site.id, inv.deal_id, String(inv.title || 'Invoice'), payUrl!, Number(inv.amount_cents), inv.id);
+  const said: { changed?: boolean } = {};
+  const emailed = doubleTap ? false : await emailInvoice(site.id, inv.deal_id, String(inv.title || 'Invoice'), payUrl!, Number(inv.amount_cents), inv.id, undefined, said);
+  if (said.changed) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 394
   if (!doubleTap) await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso() }) }).catch(() => {});
   await stampFirstSent(inv.id, site.id, nowIso());   // a plan stage sent weeks after the plan was made counts from today (sales item 118)
   // First real send (or a link repair) writes the history line; a plain resend doesn't spam it.
@@ -2853,7 +2869,7 @@ export async function handleSalesInvoiceVoid(site: SiteRow, principal: Principal
     if (paid === null) return json({ error: 'read_failed', message: VOID_UNREAD }, 502, cors);
     if (paid > 0) return json({ error: 'part_paid', part_paid_cents: paid, message: `${voidSaysFirst(paid, Number(inv.amount_cents) || 0)} Load the page again, then press Void.` }, 409, cors);
   }
-  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&select=id,deal_id`,
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&deleted_at=is.null${sameLink(inv)}&select=id,deal_id`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'void', updated_at: nowIso() }) });
   if (!up.ok) return json({ error: 'conflict', message: 'Couldn’t void it just now — nothing changed. Try again.' }, 409, cors);   // infrastructure ≠ race (review F1)
   if (!rows(up)[0]) {
@@ -3203,7 +3219,7 @@ export async function handleSalesProposalSend(req: Request, site: SiteRow, princ
   }
   if (p.status !== 'draft') return json({ error: 'bad_state', message: 'Only a draft proposal can be sent.' }, 409, cors);
   const sentRow = await markProposalSent(site, principal, p);
-  if (!sentRow) return json({ error: 'conflict' }, 409, cors);
+  if (!sentRow) return json({ error: 'conflict', message: 'This proposal changed while it was being sent. Refresh and try again.' }, 409, cors);
   const url = await flowLink(site.id, p.deal_id, p.id);   // the human signing PAGE (one link per deal), not the raw API; sales item 320: it opens this proposal
   const emailed = await emailSalesDoc(site.id, p.deal_id, 'proposal', url);   // auto-send to the contact
   return json({ data: sentRow, url, emailed }, 200, cors);
@@ -3327,7 +3343,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   const patchUrl = `presence_proposals?id=eq.${id}&site_id=eq.${tok.site_id}&status=eq.sent&select=deal_id,status`;
   let up = await svc(patchUrl, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: decision, decided_at: decidedAt, decided_note: note, ...(reason ? { decided_reason: reason } : {}), ...(yesName ? { decided_name: yesName } : {}), ...(chosen ? { line_items: chosen.line_items, subtotal_cents: chosen.subtotal_cents, page: chosen.page } : {}) }) });
   if (!up.ok && reason) up = await svc(patchUrl, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: decision, decided_at: decidedAt, decided_note: declineWords(reason, note).slice(0, 500) }) });
-  if (!up.ok || !rows(up)[0]) return json({ error: 'conflict' }, 409, cors);
+  if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'This proposal was answered or changed a moment ago. Refresh to see where it stands.' }, 409, cors);
   const dealId = rows(up)[0].deal_id;
   const sys: Principal = { kind: 'public', userId: 'proposal-link', tenantId: null, role: null, email: null, jwt: null, requestId: 'proposal-decide' } as Principal;
   // ── The price flows forward: ACCEPTING a proposal sets the deal value ──
@@ -3603,8 +3619,7 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
     let linked = false;
     try {
       const link = await createServicePaymentLink({ amountCents: deposit_cents, currency: 'usd', description, invoiceId: inv.id });
-      const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
-      linked = !!(up && up.ok);
+      linked = await keepPayLink(inv, link);   // sales item 389
       await stampFirstSent(inv.id, site.id, nowIso());   // it goes out with the agreement
     } catch { /* the row stands; the drawer's Send repairs the link under the same idempotency key */ }
     // sales item 350 (review L15 #13d): "Invoice sent" in the history only when its pay link was made. It was written
@@ -4331,7 +4346,8 @@ export async function handleSalesConvert(req: Request, site: SiteRow, principal:
   // and a full plan stops nothing, since nothing joins the studio's list of sites here.
 
   // 1) the customer: found, or saved with no owner. Someone else's account is asked, never taken.
-  const saved = await customerForDeal(site, contact?.client_id ? String(contact.client_id) : null, email, businessName);
+  // builder 888: when "are they yours" can't be read, the claim is let go before it stops, so Start building can be pressed again
+  const saved = await customerForDeal(site, contact?.client_id ? String(contact.client_id) : null, email, businessName).catch(async (e) => { await unclaim(); throw e; });
   if (saved.error === 'needs_acceptance') {
     // S1: the deal's email already has an account that isn't yours — ask first;
     // once they accept, Convert again and it goes through as for any customer.
@@ -4729,9 +4745,10 @@ export async function inviteParts(studioSiteId: string, studioName: string): Pro
  *  empty project. Returns which happened (bridged / already owned elsewhere). */
 export async function bridgeCustomerToStudio(opts: {
   agencySiteId: string; clientId: string; customerSiteId: string | null; label: string;
+  links?: Link[];   // builder 888: their links, when the caller read them before it changed anything ([] for a customer just made)
 }): Promise<{ bridged: boolean; projectId: string | null; ownedElsewhere: boolean }> {
   const { agencySiteId, clientId, customerSiteId, label } = opts;
-  const links = await linksForCustomer(clientId);
+  const links = opts.links || await linksForCustomer(clientId);   // stops when it can't be read (builder 888)
   const mine = links.find((l) => l.agency_site_id === agencySiteId);
   if (mine) return { bridged: true, projectId: mine.project_id, ownedElsewhere: false };   // reuse — no duplicate project
   if (links.length) return { bridged: false, projectId: null, ownedElsewhere: true };       // linked to a DIFFERENT agency already
@@ -4913,7 +4930,7 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
   // another agency). Self-guard: never bridge the studio to itself.
   let projectId: string | null = null, bridged = false, ownedElsewhere = false;
   if (clientId !== site.client_id) {
-    const r = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: acct.siteId || null, label: businessName });
+    const r = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: acct.siteId || null, label: businessName, ...(acct.createdClient ? { links: [] } : {}) });
     projectId = r.projectId; bridged = r.bridged; ownedElsewhere = r.ownedElsewhere;
   }
 

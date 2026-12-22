@@ -110,7 +110,9 @@ async function handleSubscription(jwt: string, cors: Record<string, string>) {
   // billed SEPARATELY from this software subscription? Keep the two distinct.
   // sales item 360: Studio OS's own invoices (presence_invoices, by the customer); it read the old
   // pre-Studio OS table, so a client billed here never saw the line
-  const invCount = (await svc(`presence_invoices?customer_client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
+  let invCount = (await svc(`presence_invoices?customer_client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
+  // sales item 383: a first deposit waiting on a job that isn't theirs in name yet is on their portal's list too
+  if (Array.isArray(invCount) && !invCount.length) invCount = (await (await import('../lib/customer_invoices.ts')).waitingInvoicesOf(String(site.client_id), 'id,site_id', 1)) || [];
   const del = await delP;
   const open = del && del.ok && Array.isArray(del.json) ? (del.json[0] || null) : undefined;
   return json({ data: {

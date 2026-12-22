@@ -2,6 +2,7 @@
 // The record's Wrap up card: whether the client has a monthly plan running (so "Set up monthly care" is
 // offered only to one with none), and "Ask for a review" sent on its press. Its own file so it loads
 // when first needed, not at every wake of the function (tests/presence/cold_start_size_505_test.mjs).
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -28,9 +29,8 @@ export async function wrapFacts(siteId: string, project: { id: string; client_id
  *  their deals (active, past due or in a trial), or an active recurring invoice: the rule the client's own
  *  page uses for its next step (lib/next_step.ts, "Set up their monthly care"). null when a read fails. */
 export async function carePlanOf(siteId: string, clientId: string): Promise<{ has_plan: boolean } | null> {
-  const dq = await svc(`presence_deals?site_id=eq.${siteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=100`);
-  if (!dq.ok || !Array.isArray(dq.json)) return null;
-  const deals = rows(dq);
+  const deals = await dealsOfCustomer(clientId, { siteId, select: 'retainer' });
+  if (!deals) return null;
   if (deals.some((d) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')))) return { has_plan: true };
   const ids = deals.map((d) => String(d.id || '')).filter((x) => UUID_RE.test(x));
   if (!ids.length) return { has_plan: false };

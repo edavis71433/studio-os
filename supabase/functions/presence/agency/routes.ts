@@ -6,7 +6,7 @@
 // plans still wait on the client; publishing runs the one frozen pipeline).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages, svcCount } from '../lib/db.ts';
+import { isReadFailed, svc, svcPages, svcCount } from '../lib/db.ts';
 import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
 import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
@@ -306,6 +306,7 @@ export async function handleAgency(req: Request, route: string, method: string, 
   try {
     return await handleAgencyInner(req, route, method, member, principal, cors);
   } catch (e) {
+    if (isReadFailed(e)) return json({ error: 'read_failed', message: 'We couldn’t read everything just now, so this stopped. Try again in a moment.' }, 502, cors);
     // honest failure, never a bare 500: nothing was half-done downstream
     return json({ error: 'agency_failed', message: `That didn’t come through: ${(e as Error)?.message?.slice(0, 200) || 'unknown error'}` }, 502, cors);
   }

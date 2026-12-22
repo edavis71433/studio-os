@@ -5,7 +5,7 @@
 // the convert handoff (create project + bridge, idempotent) and the /client/*
 // endpoints (resolve which projects a customer may see).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
-import { svc } from './db.ts';
+import { svc, mustRows } from './db.ts';
 import { siteOrigin } from './site.ts';
 import { UUID_RE, UUID_RE as SUPPORT_UUID_RE, UUID_RE as UUID } from './uuid.ts';
 
@@ -103,18 +103,19 @@ export async function ensureProjectForDeal(opts: {
 // ── customer-side resolution (the /client/* endpoints) ──
 export interface Link { project_id: string; agency_site_id: string; customer_client_id: string; }
 
-/** The active links for a customer (by their clients.id). Bounded. */
+/** The active links for a customer (by their clients.id). Bounded. Builder 888: a read that failed stops the
+ *  step (502, try again). It read as "no links": an empty portal, or a second, empty project for them. */
 export async function linksForCustomer(customerClientId: string): Promise<Link[]> {
   if (!customerClientId) return [];
-  return rows(await svc(`presence_service_links?customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&order=created_at.desc&limit=200`)) as Link[];
+  return mustRows<Link>(await svc(`presence_service_links?customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&order=created_at.desc&limit=200`), 'their links');
 }
 
 /** Verify a customer is linked to a specific project; returns the link (with the
  *  agency_site_id the data lives on) or null. This is the tenant-isolation gate
- *  for every /client/* project action. */
+ *  for every /client/* project action. Builder 888: a failed read stops it, never "not yours". */
 export async function linkForCustomerProject(customerClientId: string, projectId: string): Promise<Link | null> {
   if (!customerClientId || !projectId) return null;
-  return rows(await svc(`presence_service_links?project_id=eq.${projectId}&customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&limit=1`))[0] || null;
+  return mustRows<Link>(await svc(`presence_service_links?project_id=eq.${projectId}&customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&limit=1`), 'their link')[0] || null;
 }
 
 /** Given an approval / deliverable / survey / support id, resolve the project it
@@ -124,7 +125,7 @@ export async function linkForCustomerProject(customerClientId: string, projectId
 export async function linkForCustomerVia(customerClientId: string, table: string, id: string, hasProject = true): Promise<{ link: Link; row: any } | null> {
   if (!customerClientId || !id) return null;
   const sel = hasProject ? 'project_id,site_id' : 'site_id';
-  const row = rows(await svc(`${table}?id=eq.${id}&deleted_at=is.null&select=id,${sel}&limit=1`))[0];
+  const row = mustRows(await svc(`${table}?id=eq.${id}&deleted_at=is.null&select=id,${sel}&limit=1`), 'what they opened')[0];
   if (!row || !row.project_id) return null;
   const link = await linkForCustomerProject(customerClientId, row.project_id);
   return link ? { link, row } : null;

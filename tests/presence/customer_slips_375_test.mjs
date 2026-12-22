@@ -33,7 +33,7 @@ const post = (b) => new Request('https://fn.test/x', { method: 'POST', body: JSO
 // ═══ whose invoice it is ═══
 const inv = (n, over) => ({ id: id('9', n), site_id: SITE, title: 'Website', amount_cents: 50000, due_date: '2026-12-01', status: 'open', stripe_url: 'https://pay.example/' + n, first_sent_at: '2026-11-20T00:00:00Z', link_gen: 1, created_at: '2026-11-20T00:00:00Z', deleted_at: null, payment_for: null, ...over });
 reset({
-  presence_contacts: [person(1, { name: 'Ivy Moss', client_id: CUST }), person(2, { name: 'New Lead' }), person(3, { name: 'Left', client_id: id('d', 9) })],
+  presence_contacts: [person(1, { name: 'Ivy Moss', email: 'ivy@harbor.example', client_id: CUST }), person(2, { name: 'New Lead' }), person(3, { name: 'Left', client_id: id('d', 9) })],
   presence_deals: [deal(1, { title: 'Second site', contact_id: id('c', 1) }), deal(2, { title: 'A first site', contact_id: id('c', 2) }), deal(3, { title: 'Old work', contact_id: id('c', 3) })],
   presence_invoices: [inv(1, { deal_id: deal(1).id }), inv(2, { deal_id: deal(2).id }), inv(3, { deal_id: deal(3).id })],
 });

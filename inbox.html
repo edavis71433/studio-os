@@ -2021,7 +2021,7 @@ function openNew(){
     if(!name&&!email&&!phone){toast('A name, email, or phone is enough to start.','err');return;}
     const go=$('ne-go'); go.disabled=true; go.textContent='Logging…';
     try{
-      const c=await api('/sales/contacts','POST',{name,email,phone,notes:msg?('Enquiry: '+msg):'',found_via});
+      const c=await api('/sales/contacts','POST',{name,email,phone,notes:msg?('Enquiry: '+msg):'',keep_note:true,found_via});   // sales item 382: kept on somebody already here too
       if(!c.ok){go.disabled=false;go.textContent='Log enquiry';toast((c.body&&c.body.message)||'Couldn’t log that just now.','err');return;}
       const contactId=c.body&&c.body.data&&c.body.data.id;
       let dealId=null;
@@ -2030,7 +2030,8 @@ function openNew(){
         if(d.ok)dealId=d.body&&d.body.data&&d.body.data.id;
       }
       dlg.close(); go.disabled=false; go.textContent='Log enquiry';
-      toast(dealId?'Logged — they’re in your pipeline.':'Logged — they’re in Customers.');
+      if(!dealId&&c.body.note_kept===false)toast('They’re in Customers, but what they said wasn’t saved. Add it to their notes there.','err');
+      else toast(dealId?'Logged — they’re in your pipeline.':'Logged — they’re in Customers.');
       const href=dealId?('/crm.html?deal='+encodeURIComponent(dealId)+'&tab=deal'):(contactId?('/crm.html?contact='+encodeURIComponent(contactId)):'/contacts.html');
       setTimeout(()=>{location.href=scoped(href);},800);
     }catch(_){go.disabled=false;go.textContent='Log enquiry';toast('Couldn’t log that just now.','err');}

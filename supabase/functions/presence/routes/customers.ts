@@ -24,9 +24,11 @@
 //     with them (90 days there) or stays on Sites, the studio's choice. Restore
 //     (POST /sales/customers/:id/restore, also from Recently deleted) puts back exactly
 //     that for 30 days; then ops/customer_trash.ts lets the row go.
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows } from '../lib/db.ts';
+import { sameName } from '../crm/dedupe.ts';
 import { validEmail, attachOwnerLogin } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -91,7 +93,12 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   // the person, found or made in the studio's contacts (one email, one person: K1); with no email
   // (sales item 150), the same phone is the same person
   // sales item 346: a read that failed is not "nobody with that email"
-  const findPerson = async () => mustRows(await svc(`presence_contacts?site_id=eq.${site.id}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(phone)}`}&deleted_at=is.null&select=id,client_id,company,name,phone&limit=1`), 'their contact')[0] || null;
+  // sales item 383: …and the same name, since a couple or an office can share a phone. Linked to the wrong customer, a
+  // person's invoices would be listed in that customer's portal.
+  const findPerson = async () => {
+    const found = mustRows(await svc(`presence_contacts?site_id=eq.${site.id}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(phone)}`}&deleted_at=is.null&select=id,client_id,company,name,phone&limit=${email ? 1 : 20}`), 'their contact');
+    return (email ? found[0] : found.find((c: any) => !String(c.name || '').trim() || sameName(c.name, o.name))) || null;
+  };
   let person = await findPerson();
   if (person && UUID_RE.test(String(person.client_id || '')) && (await studioLinks(site.id, String(person.client_id))).length) {
     return json({ data: { mode: 'save', saved: true, already: true, created: false, client_id: person.client_id, contact_id: person.id, email } }, 200, cors);
@@ -106,7 +113,7 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   const undo = () => svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => null);   // the link and project go with it (cascade)
   // the studio's project and link: this is what puts them on Customers with a profile
   const { bridgeCustomerToStudio } = await import('./sales.ts');
-  const br = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: null, label: o.label }).catch(() => ({ bridged: false, projectId: null, ownedElsewhere: false }));
+  const br = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: null, label: o.label, links: [] }).catch(() => ({ bridged: false, projectId: null, ownedElsewhere: false }));
   if (!br.bridged || !br.projectId) { await undo(); return json({ error: 'write_failed', message: 'We couldn’t save them just now. Please try again.' }, 502, cors); }
   // the person, linked to the customer (their business name on the contact, when it has none)
   if (!person) {
@@ -224,7 +231,7 @@ async function customerNextJob(site: SiteRow, clientId: string, links: Link[], w
   const [project, deals, tz] = await Promise.all([
     customerProject(site.id, clientId, links).catch(() => null),
     // review M4: a deals read that fails is not "no monthly care": null, and the rule says nothing about care
-    svc(`presence_deals?site_id=eq.${site.id}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=20`).then((r) => (r.ok && Array.isArray(r.json) ? r.json as any[] : null)).catch(() => null),
+    dealsOfCustomer(clientId, { siteId: site.id, select: 'retainer' }),
     studioZone(site.id).catch(() => ''),
   ]);
   const care = deals === null ? null : deals.some((d: any) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')));

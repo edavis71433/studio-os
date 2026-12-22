@@ -465,6 +465,7 @@
   #hlpanel .hl-k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
   #hlpanel .hl-v{font-size:20px;margin-top:4px}
   #hlpanel .hl-s{font-size:12px;color:var(--soft);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #hlpanel .hl-s.all{white-space:normal;text-overflow:clip}   /* sales item 388: the words that explain the number read whole */
   @media (max-width:760px){#hlpanel .hl-panel{grid-template-columns:1fr 1fr}#hlpanel .hl{border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}#hlpanel .hl:nth-child(odd){border-right:1px solid var(--line)}#hlpanel .hl:last-child:nth-child(odd){grid-column:1/-1;border-right:0}#hlpanel .hl:last-child,#hlpanel .hl:nth-last-child(2):nth-child(odd){border-bottom:0}}
   /* sales item 242: one short row of figures. The tiles were about 270px tall: the next step's value carries the
      class "wrap", and the page's .wrap padding (32px over, 90px under) landed on it; and at narrower widths the five
@@ -1283,6 +1284,8 @@ function renderHighlights(){
   const paid=inv.filter(v=>invState(v)==='paid'); const openInv=invWaiting(inv);
   const got=paid.reduce((a,b)=>a+Math.max(0,(b.amount_cents||0)-(b.refunded_cents||0)),0);   // sales item 126: what was kept
   const owed=DEAL&&DEAL.deal?openInv.reduce((a,b)=>a+(b.amount_cents||0),0):(hl.owed_cents||0);
+  // sales item 388: what they owe is what all their deals wait on, as Customers says; the line under it says how much is on another
+  const more=DEAL&&DEAL.deal?Number(hl.other_owed_cents)||0:0;
   // the four states, one formula (item 2): the tile's sub-line names them
   const mb=moneyBuckets(inv,recTodayYmd());
   const nx=nextJob();
@@ -1294,7 +1297,8 @@ function renderHighlights(){
     const sub=rp.cents?(got?'Incl. '+fmtC(rp.cents)+' retainer':'Retainer')+(rp.last_at?' · '+atLabel(rp.last_at):''):lastSub;
     tiles.push({k:'Paid',v:esc(fmtC(got+rp.cents)),ico:'paid',tone:'good',s:sub?esc(sub):'Nothing yet'});}
   const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.unclear?'Check what’s left to bill':lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':(planWaitWords()||'All paid up');})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
-  if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed)),ico:'owed',tone:owed?'warn':(mb.processing.count?'info':''),s:esc(owedSub)});
+  const moreSub=more?(owed?owedSub+' · ':'')+fmtC(more)+' on their other deals':hl.owed_unread?owedSub+' · other deals couldn’t load':owedSub;
+  if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed+more)),ico:'owed',tone:owed+more?'warn':(mb.processing.count?'info':''),s:esc(moreSub),all:true});
   const ns=(d.id?liveNextStep(d):hl.next_step)||'';
   // Phase 3 (stage-aware): with no next step set, the tile suggests the stage's
   // own "do next" (a won deal says "open their project", never a blank dash)
@@ -1312,7 +1316,7 @@ function renderHighlights(){
   if(!d.id&&p&&p.health)tiles.push({k:'Health',v:`<span class="word">${esc(p.health==='attention'?'Needs attention':p.health==='new'?'Getting set up':p.health)}</span>`,ico:'health',tone:p.health==='attention'?'warn':'good',s:''});
   if(!d.id&&p)tiles.push({k:'Website',v:esc(siteWord(p)),ico:'site',tone:'',s:''});
   if(!tiles.length){host.innerHTML='';return;}
-  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
+  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s${t.all?' all':''}">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
   const eb=host.querySelector('[data-hledit]');
   if(eb)eb.addEventListener('click',()=>{
     const tile=eb.closest('.hl'); const cur=(DEAL&&DEAL.deal&&DEAL.deal.next_step)||'';
@@ -1755,8 +1759,8 @@ async function loadDetails(host){
     const c=d.contact||{}; const cf=d.custom_fields||[]; const cv=c.custom||{};
     DETAIL={cid,c,cf};
     // sales item 298: everything Edit holds reads here too; the job title showed only in Edit
-    const rows=[['Name',c.name],['Business',c.company],['Job title',c.job_title],['Email',c.email],['Phone',phoneWords(c.phone)],['Second phone',c.phone2?phoneWords(c.phone2):''],['Address',addrText(c.address).replace(/\n/g,', ')],['Tags',Array.isArray(c.tags)?c.tags.join(', '):''],['Found you through',c.found_via]].filter(x=>x[1]);
-    html+=`<section><h2>Contact <button class="link" id="editContact" style="border:none;background:none;font-size:13px;color:var(--p);cursor:pointer;padding:0;text-transform:none;letter-spacing:0">Edit</button></h2><div class="card"><div class="kv">`+(rows.length?rows.map(x=>`<div class="k">${esc(x[0])}</div><div>${esc(x[1])}</div>`).join(''):'<div class="muted">No details yet — tap Edit to add them.</div>')+`</div></div></section>`;
+    const rows=[['Name',c.name],['Business',c.company],['Job title',c.job_title],['Email',c.email],['Phone',phoneWords(c.phone)],['Second phone',c.phone2?phoneWords(c.phone2):''],['Address',addrText(c.address).replace(/\n/g,', ')],['Tags',Array.isArray(c.tags)?c.tags.join(', '):''],['Found you through',c.found_via],['Notes',c.notes]].filter(x=>x[1]);   // sales item 382: an import's Notes were kept, found by Search and shown nowhere
+    html+=`<section><h2>Contact <button class="link" id="editContact" style="border:none;background:none;font-size:13px;color:var(--p);cursor:pointer;padding:0;text-transform:none;letter-spacing:0">Edit</button></h2><div class="card"><div class="kv">`+(rows.length?rows.map(x=>`<div class="k">${esc(x[0])}</div><div${x[0]==='Notes'?' style="white-space:pre-wrap;overflow-wrap:anywhere"':''}>${esc(x[1])}</div>`).join(''):'<div class="muted">No details yet — tap Edit to add them.</div>')+`</div></div></section>`;
     if(cf.length){
       html+=`<section><h2>Custom fields</h2><div class="card"><div class="kv">`+cf.map(f=>`<div class="k">${esc(f.label||f.key)}</div><div>${esc(cv[f.key]!=null&&cv[f.key]!==''?cv[f.key]:'—')}</div>`).join('')+`</div></div></section>`;
     }
@@ -1802,8 +1806,7 @@ async function loadDetails(host){
 // The owner's CUSTOM FIELDS edit here too: the Details tab has always DISPLAYED
 // them (loadDetails renders d.custom_fields), so an Edit that couldn't touch
 // them left the only fillable path on contacts.html. Same PATCH, `custom` bag.
-// `notes` stays off the form deliberately — that column doubles as the
-// connect-on-signup machine marker (CONNECT_INTENT_TAG, routes/sales.ts).
+// sales item 382: and their notes. They are sent only when changed.
 function editContact(host){
   const c=(DETAIL&&DETAIL.c)||{}; const cid=DETAIL&&DETAIL.cid;
   const defs=(DETAIL&&DETAIL.cf)||[]; const cv=c.custom||{};
@@ -1824,6 +1827,7 @@ function editContact(host){
     <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;margin-top:8px">${inp('ec-city',(c.address||{}).city,'text',' placeholder="City" aria-label="City" autocomplete="off"')}${inp('ec-state',(c.address||{}).state,'text',' placeholder="State" aria-label="State" autocomplete="off"')}${inp('ec-zip',(c.address||{}).zip,'text',' placeholder="ZIP" aria-label="ZIP" autocomplete="off"')}</div>
     ${lab('ec-tags','Tags')}<div id="ec-tagbox"></div>
     ${lab('ec-found','How did they find you?')}<select id="ec-found" class="dds-pick">${['','Google','Referral','Word of mouth','Social','Repeat client','Website','Other'].map(o=>`<option value="${esc(o)}"${(c.found_via||'')===o?' selected':''}>${esc(o||'Not recorded')}</option>`).join('')}</select>
+    ${lab('ec-notes','Notes')}<textarea id="ec-notes" rows="4" maxlength="2000" style="width:100%;box-sizing:border-box;font-family:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;resize:vertical">${esc(c.notes||'')}</textarea>
     ${defs.map(cfField).join('')}
     <div style="display:flex;gap:9px;justify-content:flex-end;margin-top:14px"><button id="ec-cancel">Cancel</button><button class="primary" id="ec-save">Save</button></div></div></section>
     <section><div class="card"><p class="muted" style="margin:0 0 10px;font-size:13.5px">Removing a contact takes them off your contact list. Their deals, agreements, invoices and projects are never deleted with them.</p>
@@ -1836,6 +1840,7 @@ function editContact(host){
     const body={name:$('ec-name').value.trim(),company:$('ec-company').value.trim(),email:$('ec-email').value.trim(),phone:$('ec-phone').value.trim(),found_via:$('ec-found').value,   // item 69
       job_title:$('ec-title').value.trim(),phone2:$('ec-phone2').value.trim(),   // item 89
       address:{street:$('ec-address').value.trim(),city:$('ec-city').value.trim(),state:$('ec-state').value.trim(),zip:$('ec-zip').value.trim()},tags:ecTags?ecTags.get():undefined};
+    {const n=$('ec-notes').value.trim();if(n!==String(c.notes||'').trim())body.notes=n;}
     if(defs.length){const custom={};host.querySelectorAll('[data-cf]').forEach(el=>{custom[el.getAttribute('data-cf')]=el.value;});body.custom=custom;}
     const btn=$('ec-save'); btn.disabled=true;
     const r=await apiP('/sales/contacts/'+cid,'PATCH',body);
@@ -1950,7 +1955,7 @@ function renderDealTab(host){
   if(relD.length>1){
     html+=`<section id="allDeals"><h2>All deals · ${relD.length}</h2><div class="card">`+relD.map(r=>{
       const cur=String(r.id)===String(d.id||'');
-      const bits=[stageLabel(r.stage)]; if(r.value_cents)bits.push(fmtC(r.value_cents));
+      const bits=[stageLabel(r.stage)]; if(r.value_cents)bits.push(fmtC(r.value_cents)); if(r.owed_cents)bits.push(fmtC(r.owed_cents)+' waiting');
       return `<div class="rrow"><span class="rt">${esc(r.title||'Deal')}<span class="s">${esc(bits.join(' · '))}${cur?' · shown above':''}</span></span><a class="link" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(r.id)))}">Open →</a></div>`;
     }).join('')+`</div></section>`;
   }
@@ -2201,7 +2206,7 @@ async function billingSend(path,okLabel,body){
 }
 async function reloadDeal(){
   const ids=idParams(); if(!ids.deal)return;
-  const r=await apiAg('/sales/deals/'+encodeURIComponent(ids.deal)); DEAL=r.ok?(r.body.data||null):{error:true};
+  const r=await apiAg('/sales/deals/'+encodeURIComponent(ids.deal)); DEAL=r.ok?(r.body.data||null):{error:true};COSTS=null;   // the deal just read is the newer of the two
   renderHighlights();renderPath();renderActions();renderSummaryCards();   // B12: the Money card missed the invoice just sent
   if(TAB==='billing'||TAB==='deal'||TAB==='files')showTab(TAB,true);
   loadActivity();
@@ -2310,8 +2315,9 @@ function leftOfProposal(){
   if(!acc.length)return null;
   const total=acc.reduce((n,p)=>n+(p.total_cents!=null?Number(p.total_cents)||0:Number(p.subtotal_cents)||0),0);
   if(DEAL.tax_unclear)return {total,billed:0,left:0,count:acc.length,unclear:DEAL.tax_unclear};   // builder item 839: what's left can't be told, and the words say why
-  const billed=billedOnDeal();
-  return {total,billed,left:Math.max(0,total-billed),count:acc.length};
+  // the server's own sum when it sent one: the number a blank invoice bills
+  const billed=billedOnDeal(),left=(DEAL||{}).left_to_bill_cents;
+  return {total,billed,left:left!=null?Number(left)||0:Math.max(0,total-billed),count:acc.length};
 }
 // what the deal's invoices bill of the job: a part payment counts with its invoice, and the late fees and
 // costs an invoice carried are no piece of the job's price (sales item 220). Sales item 343: only money the
@@ -2320,12 +2326,14 @@ function leftOfProposal(){
 // moneyBackWords (tests/presence/money_r9_test.mjs runs both on one table).
 function billedGroupsOnDeal(){
   const all=((DEAL&&DEAL.invoices)||[]).filter(v=>v&&!v.recurring_id&&!v.deleted_at),live=v=>v.status==='open'||v.status==='paid',toward=new Set(all.filter(v=>live(v)&&v.payment_for).map(v=>v.payment_for)),inv=all.filter(v=>live(v)||(v.status==='void'&&toward.has(v.id)));   // a voided one that part was paid toward says what of the part was tax or a late fee
-  const costOn={};((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
+  // each invoice says what it carried in costs; the Costs card, read after, only for a server that doesn't say
+  const costOn={};inv.forEach(v=>{if(v.cost_cents!=null)costOn[v.id]=Number(v.cost_cents)||0;});
+  if(!inv.some(v=>v.cost_cents!=null))((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
   const c=(x)=>Math.max(0,Math.round(Number(x)||0)),rets=((DEAL&&DEAL.returns)||[]).filter(r=>r&&r.kind==='dispute'&&r.invoice_id);
   const disputed=(v,st,f)=>{const mine=rets.filter(r=>String(r.invoice_id)===String(v.id)&&r.status===st);const left=Math.max(0,c(v.amount_cents)-c(v.refunded_cents));if(mine.length)return Math.min(left,mine.reduce((a,r)=>a+c(r[f]),0));return v.dispute_status===st?left:0;};
   const ids=new Set(inv.map(v=>v.id)),grp={},order=[];
-  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)&&v.payment_for!==v.id?v.payment_for:v.id;let g=grp[k];if(!g){g=grp[k]={id:k,row:null,w:0,x:0,t:0,r:0,l:0,o:0,v:0};order.push(k);}if(v.status==='void')g.v=c(v.amount_cents);else{g.w+=c(v.amount_cents);g.r+=c(v.refunded_cents);g.l+=disputed(v,'lost','counted_cents');g.o+=disputed(v,'open','amount_cents');}if(k===v.id){g.row=v;g.x+=c(v.late_fee_cents)+c(costOn[v.id]);g.t+=c(v.tax_extra_cents);}});
-  return order.map(k=>{const g=grp[k];if(g.v){const part=n=>Math.round(n*g.w/(g.w+g.v));g.x=part(g.x);g.t=part(g.t);}const bill=Math.max(0,g.w-g.x),all=Math.max(0,bill-g.t),share=n=>bill>0?Math.round(Math.min(bill,n)*all/bill):0,job=all-share(Math.max(0,g.r+g.l-g.x));return {id:g.id,row:g.row,whole:g.w,extra:g.x+g.t,tax:g.t,job,back:all-job,stake:Math.min(job,share(g.o)),refunded:g.r,lost:g.l};});
+  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)&&v.payment_for!==v.id?v.payment_for:v.id;let g=grp[k];if(!g){g=grp[k]={id:k,row:null,w:0,x:0,f:0,p:[],t:0,r:0,l:0,o:0,v:0};order.push(k);}if(v.status==='void')g.v=c(v.amount_cents);else{g.w+=c(v.amount_cents);g.p.push([String(v.paid_at||'').slice(0,10),c(v.amount_cents)]);g.r+=c(v.refunded_cents);g.l+=disputed(v,'lost','counted_cents');g.o+=disputed(v,'open','amount_cents');}if(k===v.id){g.row=v;g.f=c(v.late_fee_cents);g.x+=g.f+c(costOn[v.id]);g.t+=c(v.tax_extra_cents);}});
+  return order.map(k=>{const g=grp[k];if(g.v){const m=((g.row&&g.row.lines)||[]).map(l=>/^Late fee \(added (\d{4}-\d{2}-\d{2})\)$/.exec(String((l&&l.label)||'').trim())).find(Boolean),on=m&&m[1],aft=g.p.reduce((n,[d,a])=>n+(on&&d&&d<=on?0:a),0),fee=g.f?g.f*aft/(aft+g.v):0,rest=g.w+g.v-g.f,part=n=>rest>0?n*(g.w-fee)/rest:0;g.x=Math.round(fee+part(g.x-g.f));g.t=Math.round(part(g.t));}const bill=Math.max(0,g.w-g.x),all=Math.max(0,bill-g.t),share=n=>bill>0?Math.round(Math.min(bill,n)*all/bill):0,job=all-share(Math.max(0,g.r+g.l-g.x));return {id:g.id,row:g.row,whole:g.w,extra:g.x+g.t,tax:g.t,job,back:all-job,stake:Math.min(job,share(g.o)),refunded:g.r,lost:g.l};});
 }
 function billedOnDeal(){return billedGroupsOnDeal().reduce((a,g)=>a+g.job,0);}
 // sales item 343: the "+ Invoice" form names money that went back, and a dispute still open, before anything is sent
@@ -2570,7 +2578,7 @@ function billingForm(kind){
   const d=(DEAL&&DEAL.deal)||{}; const host=kind==='retainer'?$('rform'):$('bform'); if(!host)return;
   const today=recTodayYmd();   // item 65: after 5pm in Los Angeles the UTC slice refused today as a due date
   const c=DEAL.contact||REC.header||{};
-  let shown=0,total=()=>{};   // the total the form shows, sent with the press (sales item 386)
+  let shown=0,total=()=>{};BILL_TOTAL=null;   // the total the form shows, sent with the press (sales item 386)
   const who=[c.company,c.name].filter(Boolean).join(', ')||'the client';
   if(kind==='statement'){statementForm(host,d);return;}
   if(kind==='cost'){costForm(host,d);return;}
@@ -2605,12 +2613,12 @@ function billingForm(kind){
     const lines=$('bf-lines');
     total=()=>{const ls=docLines(lines),x=ddsTax.on(ls,tax),t=ls.reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),x);paintTax('bf-tax',x,tax);if(prop||est){$('bf-total').textContent=fmtC(t);return;}
       // left blank, it bills what's left of what they accepted; the costs waiting ride on either
-      const w=costsWaiting(),job=t>0?t:!dep&&lines.children.length<2&&lp&&lp.left>=50?lp.left:0,say=costsWords(w);
-      shown=job>0?job+(w||0):0;$('bf-total').textContent=fmtC(shown);$('bf-costs').textContent=say;$('bf-costs').hidden=!say;};
+      const w=costsWaiting(),job=t>0?t:!dep&&lines.children.length<2&&lp&&lp.left>=50?lp.left:0,fin=finishing(dep?'deposit':'service',job,w),say=fin?fin.say:costsWords(w);
+      shown=fin?fin.cents:job>0?job+(w||0):0;$('bf-total').textContent=fmtC(shown);$('bf-costs').textContent=say;$('bf-costs').hidden=!say;};
     $('bf-add').addEventListener('click',()=>{lines.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},lines.children.length,false,tax));lines.lastElementChild.querySelector('.dl-l').focus();total();});
     lines.addEventListener('input',total);
     lines.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x)return;if(lines.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
-    total();
+    total();if(!prop&&!est)BILL_TOTAL=()=>{if(lines.isConnected)total();};
     const save=$('bf-save'); if(save)save.addEventListener('click',()=>$('bf-go').dispatchEvent(new CustomEvent('click',{detail:{save:true}})));
   }
   host.scrollIntoView({block:'center',behavior:'smooth'});
@@ -2650,7 +2658,7 @@ function billingForm(kind){
     if(taxed&&!(amount>0)){toast('Type the amount to add tax to it.','err');go.disabled=false;return;}
     const body={purpose:dep?'deposit':'service'};
     if(taxed)body.tax_pct=Number(DEAL.tax_rate);   // builder item 839: the rate this form showed; the server does the sum
-    total();if(shown>0)body.expect_cents=shown;   // sales item 386: the total this form shows is what is billed, or nothing
+    if(shown>0)body.expect_cents=shown;   // sales item 386: the total on the screen is what is billed, or nothing; never one worked out at the press
     if(amount>0)body.amount_cents=amount;
     if(title)body.title=title;else if(dep)body.title='Deposit';
     if(ls.length>1||taxed)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
@@ -2686,10 +2694,15 @@ function statementForm(host,d){
 // Sales item 386: what the costs waiting add to the next invoice, in its form's total before the press. Null: they
 // couldn't be read, and the form says so. The Costs card is newer than the deal once a cost is added on this page.
 function costsWaiting(){const c=COSTS&&COSTS.unbilled_cents!=null?COSTS.unbilled_cents:(DEAL||{}).costs_waiting_cents;return c==null?null:Number(c)||0;}
+// An invoice whose pay link failed was saved with its costs on it: typing its amount again finishes that one, so the form
+// shows what that one comes to (routes/sales.ts, sales item 362).
+function finishing(purpose,job,w){const o=((DEAL&&DEAL.invoices)||[]).filter(v=>v&&v.status==='open'&&(v.purpose||'service')===purpose).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')))[0],c=Number((o||{}).cost_cents)||0;
+  return o&&!o.stripe_url&&c&&w===0&&job>0&&Number(o.amount_cents)===job+c?{cents:job+c,say:`This finishes the ${fmtC(job+c)} ${purpose==='deposit'?'deposit request':'invoice'} already saved, with its ${fmtC(c)} in costs on it.`}:null;}
 const costsWords=(c)=>c==null?'We couldn’t read the costs waiting on this deal, so they aren’t in this total.':c?`With the ${fmtC(c)} in costs waiting on this deal, as its own lines.`:'';
 // ── sales item 176: costs paid for this customer ──
-let COSTS=null;
-async function loadCosts(dealId){
+let COSTS=null,BILL_TOTAL=null;   // BILL_TOTAL: the open invoice form's total, redrawn when the costs change
+async function loadCosts(dealId){await readCosts(dealId);if(BILL_TOTAL)BILL_TOTAL();}
+async function readCosts(dealId){
   const sec=$('bCosts'),card=$('costsCard'); if(!sec||!card||!dealId)return;
   const r=await apiAg('/sales/deals/'+encodeURIComponent(dealId)+'/costs');
   if(r.status===503||r.status===404){sec.hidden=true;COSTS=null;return;}   // before the database update: nothing to show

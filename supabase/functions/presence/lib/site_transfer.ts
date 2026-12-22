@@ -21,6 +21,7 @@ import { TENANT_ID } from '../../_shared/auth.ts';
 import { validEmail, findClientByEmail, pgrstQuoted, sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from './email_brand.ts';
 import { mintSignInLink } from './workspace.ts';
+import { emailsMatch } from './contact_email.ts';
 
 export type TransferStatus = 'asked_owner' | 'asked_new' | 'done' | 'cancelled' | 'declined' | 'expired';
 export type TransferSide = 'owner' | 'studio';
@@ -260,6 +261,11 @@ export async function handOver(t: TransferRow, caller: { userId: string; email: 
     }).catch(() => null);
   }
   await svc(`presence_agency_clients?site_id=eq.${t.site_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ owner_email: me }) }).catch(() => null);
+  // Builder item 907: the old owner is no longer this customer's person, kept as Co-owner or not. Start building on their
+  // next deal joined it to the business they had handed over, and the new owner saw it. What the customer already has stays.
+  const old = [t.from_email, c.email, c.contact_email, facts.contact?.email].map(lower).filter((e) => e && e !== me);
+  const off = () => svc(`presence_contacts?client_id=eq.${c.id}&${emailsMatch(old)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ client_id: null }) }).then((r) => r.ok, () => false);
+  if (old.length && !(await off()) && !(await off())) console.error(`[site transfer] the old owner is still on customer ${c.id}`);
   return { ok: true };
 }
 

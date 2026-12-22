@@ -20,6 +20,7 @@
 //   • send-once → the notices table's unique(client,kind,period) IS the dedupe:
 //                emails go out only when the notice row is newly inserted.
 // Pure decision logic + copy up top (tested); the impure runner below.
+import { feeAddedOn } from '../lib/invoice_billing.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc, svcCount } from '../lib/db.ts';
 import { isOpenDealStage, OPEN_DEAL_STAGES_FILTER } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages (the first is `lead`, never `new`)
@@ -1110,14 +1111,7 @@ export const invoiceReminderFailedPeriod = (invoiceId: string, slot: InvoiceRemi
 // and a waived fee is never added again (late_fee_waived_at, APPLY-0297). An overdue reminder due
 // the same day waits a day, so the client never gets two emails at once.
 export interface LateFeeSetting { late_fee_mode?: unknown; late_fee_value?: unknown; late_fee_days?: unknown }
-/** The studio's day a late fee was added, from its own line ("Late fee (added 2026-12-13)"), or null. Pure. */
-export function feeAddedOn(lines: unknown): string | null {
-  for (const l of (Array.isArray(lines) ? lines : []) as Array<{ label?: unknown }>) {
-    const m = /^Late fee \(added (\d{4}-\d{2}-\d{2})\)$/.exec(String(l?.label ?? '').trim());
-    if (m) return m[1];
-  }
-  return null;
-}
+export { feeAddedOn };   // lib/invoice_billing.ts: the day on the fee's own line
 /** The fee this invoice is due today, in cents, or 0. Pure. */
 export function lateFeeDue(inv: { due_date?: unknown; amount_cents?: unknown; late_fee_cents?: unknown; late_fee_waived_at?: unknown; stripe_url?: unknown; status?: unknown; processing_since?: unknown; client_says_paid?: unknown }, s: LateFeeSetting | null | undefined, todayYmd: string): number {
   const mode = String(s?.late_fee_mode || 'off');
@@ -1194,13 +1188,13 @@ async function addLateFee(inv: { id: string; site_id: string; deal_id: string | 
   const parts = (partsRead.json as Array<{ amount_cents?: unknown }>).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
   const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
-  const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null&select=id,site_id,amount_cents,currency,description,title,link_gen`,
+  const { mintPayLink, sameLink } = await import('../lib/pay_link.ts');
+  const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=id,site_id,amount_cents,currency,description,title,link_gen`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: was + fee, lines, late_fee_cents: fee, stripe_url: null, stripe_payment_link_id: null, link_gen: gen, updated_at: new Date().toISOString() }) });
   const row = up.ok && Array.isArray(up.json) ? up.json[0] : null;
   if (!row) return false;
   let oldLinkOff: boolean | null = null;
   if (inv.stripe_payment_link_id) { const { deactivatePaymentLink } = await import('./stripe.ts'); oldLinkOff = await deactivatePaymentLink(String(inv.stripe_payment_link_id)).catch(() => false); }
-  const { mintPayLink } = await import('../lib/pay_link.ts');
   const url = await mintPayLink(row);
   inv.amount_cents = Number(row.amount_cents); inv.late_fee_cents = fee; inv.link_gen = gen; inv.stripe_url = url;   // the sweep below sees the new amount and link
   if (inv.deal_id) await svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ deal_id: inv.deal_id, site_id: inv.site_id, kind: 'invoice_changed', actor: 'system', actor_kind: 'system', detail: { invoice_id: inv.id, late_fee: true, amount_cents: Number(row.amount_cents), changes: [{ field: 'amount_cents', from: was, to: Number(row.amount_cents) }], words: [`late fee of ${usdOf(fee)} added`] } }) }).catch(() => {});
@@ -2021,7 +2015,7 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
   try { link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents) || 0, currency: 'usd', description: String(inv.description || title), invoiceId: inv.id, gen: inv.link_gen }); }
   catch { return 'failed'; }   // tried again on the next run, under the same key, so Stripe makes no second link
   // the claim: the link is written only where none is yet, so this part is sent once
-  const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&processing_since=is.null&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id, updated_at: new Date().toISOString() }) });
+  const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&processing_since=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id, updated_at: new Date().toISOString() }) });
   if (!claim.ok || !Array.isArray(claim.json) || !claim.json.length) return 'raced';
   const amount = Number(inv.amount_cents) || 0;
   const emailed = await S.emailInvoice(inv.site_id, String(deal.id), title, link.url, amount, inv.id).catch(() => false);

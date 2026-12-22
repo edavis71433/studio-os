@@ -115,6 +115,24 @@ for (const [n, o, paid, left] of [
   ok(n, l.left_cents === left, l);
   ok('…and the page says the same', pg.billed === l.billed_cents, [pg.billed, l.billed_cents]);
 }
+// Last read, Dec 21: a late fee is shared only over what was paid after the day on its own line; the tax over the rest, as before
+const feeLine = (c) => [{ label: 'Website', qty: 1, amount_cents: 50000 }, { label: 'Late fee (added 2026-12-05)', qty: 1, amount_cents: c }];
+for (const [n, o, paid, left] of [
+  ['$250 of $500 paid, then a $25 late fee, then voided: $750 is left (was $761.90)', { late_fee_cents: 2500 }, [[25000, '2026-12-02']], 75000],
+  ['…$400 paid first: $600', { late_fee_cents: 2500 }, [[40000, '2026-12-02']], 60000],
+  ['…a $100 fee: $750', { late_fee_cents: 10000 }, [[25000, '2026-12-02']], 75000],
+  ['…$275 of $550 with 10% tax, then a $25 fee: $750', { late_fee_cents: 2500, tax_extra_cents: 5000 }, [[27500, '2026-12-02']], 75000],
+  ['…paid the day the fee came: the price’s too', { late_fee_cents: 2500 }, [[25000, '2026-12-05']], 75000],
+  ['the fee first, then the payment: the payment keeps its share of it', { late_fee_cents: 2500 }, [[26250, '2026-12-07']], 75000],
+  ['…with 10% tax as well', { late_fee_cents: 2500, tax_extra_cents: 5000 }, [[28750, '2026-12-07']], 75000],
+  ['$250 before the fee and half of what was due after it: $125 of that is the price’s', { late_fee_cents: 5000 }, [[25000, '2026-12-02'], [15000, '2026-12-07']], 62500],
+]) {
+  const whole = 50000 + (o.tax_extra_cents || 0) + o.late_fee_cents, sum = paid.reduce((a, b) => a + b[0], 0);
+  const list = [job({ status: 'void', number: 12, amount_cents: whole - sum, lines: feeLine(o.late_fee_cents), ...o }), ...paid.map(([c, day], k) => job({ id: 'p' + k, payment_for: 'a', amount_cents: c, paid_at: day + 'T12:00:00Z' }))];
+  const l = B.leftToBill(100000, list), pg = pageLeft({ invoices: list, returns: [], studio_tz: 'America/Los_Angeles' }, { items: [] });
+  ok(n, l.left_cents === left, l);
+  ok('…and the page says the same', pg.billed === l.billed_cents, [pg.billed, l.billed_cents]);
+}
 ok('…one voided with nothing paid counts for nothing', B.leftToBill(100000, [job({ status: 'void', tax_extra_cents: 4750 })]).left_cents === 100000);
 
 // Dec 21 review: one proposal with tax and one without, and an invoice by hand with tax: which one it was for can't be told
@@ -139,6 +157,10 @@ ok('…nor when that invoice was voided: $2,095.00', r.status < 300 && invs().at
   seed(9.5, { presence_proposals: [prop(2, plain)], presence_invoices: [gone, part] });
   dl = await dealNow(); r = await make({});
   ok('part paid, then voided, on the real routes: the deal says $750.00 and a blank amount bills $750.00', dl.left_to_bill_cents === 75000 && r.status < 300 && invs().at(-1).amount_cents === 75000, [dl.left_to_bill_cents, r]);
+  const late = { ...gone, amount_cents: 27500, late_fee_cents: 2500, lines: feeLine(2500) }, early = { ...part, amount_cents: 25000, paid_at: '2026-12-02T12:00:00Z' };
+  seed(9.5, { presence_proposals: [prop(2, plain)], presence_invoices: [late, early] });
+  dl = await dealNow(); r = await make({});
+  ok('…and with a late fee that came after the part payment: $750.00 on the deal and on the bill', dl.left_to_bill_cents === 75000 && r.status < 300 && invs().at(-1).amount_cents === 75000, [dl.left_to_bill_cents, invs().at(-1).amount_cents, r]);
   seed(9.5, { presence_proposals: [prop(1, withRate), prop(2, plain)], presence_invoices: [gone, part] });
   r = await make({});
   ok('…and beside a proposal with tax of its own, it asks', r.status === 422 && r.body.error === 'tax_unclear' && invs().length === 2, r);
@@ -193,6 +215,13 @@ const up = () => db.tables.presence_plan_notices.find((x) => x.kind === 'invoice
 ok('the heads-up with no rate in Settings says it won’t go out, and how to put it right', /^Won’t go out Dec 16/.test(up().headline || '') && /plus tax/.test(up().headline || '') && /no tax rate in Settings/.test(up().body || ''), up());
 seed(9.5, { presence_recurring_invoices: [{ ...sched, next_on: '2026-12-16' }] });
 await R.runRecurringInvoices();
+const settings = () => db.tables.presence_settings[0];
+settings().invoice_tax_rate = 0; await R.runRecurringInvoices();
+ok('the rate goes after the heads-up: the same line now says it won’t go out', /^Won’t go out Dec 16/.test(up().headline || '') && /pause instead/.test(up().body || ''), up());
+settings().invoice_tax_rate = 9.5; await R.runRecurringInvoices();
+ok('…and the rate is back: “Won’t go out” is gone, it goes out (a second one sent by hand would bill them twice)', /^Goes out Dec 16/.test(up().headline || '') && /sends itself/.test(up().body || '') && db.tables.presence_plan_notices.filter((x) => x.kind === 'invoice_upcoming').length === 1, up());
+up().status = 'dismissed'; settings().invoice_tax_rate = 0; await R.runRecurringInvoices();
+ok('…one they put away stays away', up().status === 'dismissed', up()); up().status = 'active'; settings().invoice_tax_rate = 9.5; await R.runRecurringInvoices();
 ok('…with one, it says the total with tax', /^Goes out Dec 16/.test(up().headline || '') && /\$109\.50/.test(up().headline || ''), up());
 
 // Dec 21 review: Start and Resume said yes with no rate in Settings, and on the day it paused and nothing went out

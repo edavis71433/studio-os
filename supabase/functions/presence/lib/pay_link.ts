@@ -11,7 +11,7 @@
 // straight away. Never throws: null means "no link yet", and the next Send, or the
 // reminder sweep, tries again under the same number.
 import { svc } from './db.ts';
-import { stripeConfigured, createServicePaymentLink } from '../commerce/stripe.ts';
+import { stripeConfigured, createServicePaymentLink, deactivatePaymentLink } from '../commerce/stripe.ts';
 
 export interface PayLinkRow { id: string; site_id: string; amount_cents: unknown; currency?: unknown; description?: unknown; title?: unknown; link_gen?: unknown }
 
@@ -26,6 +26,23 @@ export async function mintPayLink(inv: PayLinkRow): Promise<string | null> {
     return up.ok && Array.isArray(up.json) && up.json[0] ? link.url : null;
   } catch { return null; }
 }
+
+/** Sales item 389: Send's own save of the link it just made. Kept only while the invoice is still open for the amount the
+ *  link asks for (two Sends at once hold the same link, and both keep it). False: a payment was recorded, or the amount
+ *  changed, while Stripe was making it, so the link is switched off and nobody is asked for the old amount. Throws when it
+ *  couldn't be saved, as a link that couldn't be made does: the next press gets the same one back from Stripe. */
+export async function keepPayLink(inv: { id: unknown; site_id: unknown; amount_cents: unknown }, link: { url: string; id: string }): Promise<boolean> {
+  const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&deleted_at=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents))}&or=(stripe_payment_link_id.is.null,stripe_payment_link_id.eq.${encodeURIComponent(link.id)})&select=id`,
+    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+  if (!up.ok || !Array.isArray(up.json)) throw new Error('link_not_saved');
+  if (up.json[0]) return true;
+  await deactivatePaymentLink(link.id).catch(() => false);
+  return false;
+}
+export const CHANGED_WHILE_SENDING = 'This invoice changed while it was being sent (a payment was recorded, or its amount changed). Nothing was sent. Refresh to see it, then press Send again.';
+/** The other half: whoever takes a link off a row, or closes the invoice, saves only while the row still holds the link it
+ *  read. A link saved in between would stay live at the old amount with nobody knowing to switch it off. */
+export const sameLink = (inv: { stripe_payment_link_id?: unknown }): string => `&stripe_payment_link_id=${inv.stripe_payment_link_id == null ? 'is.null' : 'eq.' + encodeURIComponent(String(inv.stripe_payment_link_id))}`;
 
 /** The first time an invoice goes to the client, it remembers the day (sales item
  *  118): reminders count from it. A resend never moves it. Best-effort; before

@@ -36,7 +36,12 @@ export function importChanges(existing: Record<string, any>, incoming: Record<st
   if (typeof incoming.notes === 'string' && incoming.notes.trim()) {
     const cur = String(existing.notes || '');
     const add = incoming.notes.trim();
-    if (!cur.includes(add)) put('notes', (cur.trim() ? cur.trim() + '\n\n' : '') + add);
+    // sales item 382: only what fits is added, cut at a word and marked "…" as a merge does, so what was there is never cut
+    // (a longer note lost its end at the next Edit). The same file again finds its cut part and adds nothing.
+    const old = cur.trim() ? cur.trim() + '\n\n' : '', room = MERGE_NOTES_MAX - old.length;
+    const from = cur.trim().endsWith('…') ? cur.lastIndexOf(add.slice(0, 12)) : -1;
+    const there = cur.includes(add) || (from >= 0 && add.startsWith(cur.trim().slice(from, -1)));
+    if (!there && (add.length <= room || room >= 60)) put('notes', old + cutNotes(add, room).text);
   }
   if (incoming.custom && typeof incoming.custom === 'object') {
     const cur = existing.custom && typeof existing.custom === 'object' ? existing.custom : {};

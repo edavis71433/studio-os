@@ -33,6 +33,12 @@ const post = (b) => S.handleSalesContacts(req('POST', '/sales/contacts', b), sit
   ok('importChanges: notes go under the ones there', patch.notes === 'Met at the expo\n\nWants a quote');
   ok('importChanges: your own fields fill in key by key', JSON.stringify(patch.custom) === JSON.stringify({ size: '5', area: 'North' }));
   ok('importChanges: every change keeps its before and after', changes.company.before === '' && changes.company.after === 'Bluebird Bakery' && Object.keys(changes).length === Object.keys(patch).length);
+  // sales item 382: two notes that together are over the 2,000 a note holds. The next Edit cut the end off without a word
+  const long = 'Likes mornings. '.repeat(90).trim(), add = 'Ask about parking and the side door. '.repeat(45).trim();
+  const j = String(L.importChanges({ notes: long }, { notes: add }).patch.notes);
+  ok('importChanges: the note stays within what one holds: theirs whole, the new part cut at a word and marked', j.length <= 2000 && j.length > 1900 && j.startsWith(long + '\n\nAsk about') && j.endsWith('…'), `${j.length} ${j.slice(-20)}`);
+  ok('importChanges: the same file again adds nothing more', !('notes' in L.importChanges({ notes: j }, { notes: add }).patch));
+  ok('importChanges: a full note is left alone', !('notes' in L.importChanges({ notes: 'x'.repeat(1998) }, { notes: add }).patch) && !('notes' in L.importChanges({ notes: 'x'.repeat(2600) }, { notes: add }).patch));
   const back = L.undoPatch({ ...ex, ...patch, company: 'Changed since' }, changes);
   ok('undoPatch: puts fields back, leaves one changed since', back.patch.notes === 'Met at the expo' && !('company' in back.patch) && back.kept.includes('company'));
   const m = L.mergeValues({ name: 'Jordan Ellis', email: 'jordan@ellis.example', phone: '', tags: ['referral'], notes: 'A', custom: { a: '1' } }, { name: 'J. Ellis', email: 'j.ellis@mail.example', phone: '555-0144', tags: ['dental'], notes: 'B', custom: { a: '2', b: '3' } }, { email: 'other' });

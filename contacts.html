@@ -284,10 +284,8 @@
 <!-- Edit a contact in place, from the row. Same four facts the record page's
      inline Edit carries (crm.html loadDetails → editContact), PLUS the owner's
      own custom fields — this page is where Manage fields defines them, so this
-     is where they have to be fillable. `notes` is deliberately NOT here: that
-     column doubles as the machine marker for connect-on-signup
-     (CONNECT_INTENT_TAG, routes/sales.ts), and a free-text box over it would let
-     a stray edit silently break a pending customer connection. -->
+     is where they have to be fillable. Their notes too (sales item 382), sent only
+     when changed. -->
 <dialog id="editDlg" aria-label="Edit contact">
   <form id="editForm" class="dbody">
     <h3 id="edit-h">Edit contact</h3>
@@ -313,6 +311,8 @@
     <div id="e-tagbox"></div>
     <label for="e-found">How did they find you?</label>
     <select id="e-found"><option value="">Not recorded</option><option>Google</option><option>Referral</option><option>Word of mouth</option><option>Social</option><option>Repeat client</option><option>Website</option><option>Other</option></select>
+      <div id="e-notesbox"><label for="e-notes">Notes</label>
+      <textarea id="e-notes" rows="4" maxlength="2000" style="resize:vertical"></textarea></div>
       <div id="e-custom"></div>
       <p class="note"><button type="button" class="linkbtn" id="e-merge" data-needs="delete" style="font:inherit;color:var(--p);background:none;border:0;padding:0;cursor:pointer;min-height:32px">Merge with another record…</button></p>
       <div class="row2"><button type="button" class="btn ghost" id="e-cancel">Cancel</button><button type="submit" class="btn" id="e-save">Save changes</button></div>
@@ -1090,9 +1090,14 @@ function paintImportStrip(){
   h.innerHTML=`<div class="impstrip" role="status"><span class="ok" aria-hidden="true">✓</span><span class="t">Imported ${day} at ${esc(when)}: ${IMPORT.added} added${IMPORT.updated?`, ${IMPORT.updated} updated`:''}.</span><span class="muted">Undo works for a day</span><button type="button" class="btn ghost" id="undoImport" data-needs="delete">Undo this import</button></div>`;
   $('undoImport').onclick=undoImport;
 }
+// sales item 382: only what happened is asked about ("the 0 updated go back as they were")
+function undoAsks(a,u){
+  const w=[...(a?[`the ${a} added ${a===1?'goes':'go'}`]:[]),...(u?[`the ${u} updated ${u===1?'goes back as it was':'go back as they were'}`]:[])].join(', and ');
+  return 'Take this import back?'+(w?' '+w[0].toUpperCase()+w.slice(1)+'.':'');
+}
 async function undoImport(){
   const k=KIT(),b=$('undoImport');if(!IMPORT||!b)return;
-  if(k&&!(await k.confirmIn(b,{text:`Take this import back? The ${IMPORT.added} added go, the ${IMPORT.updated} updated go back as they were.`,yes:'Yes, undo it'})))return;
+  if(k&&!(await k.confirmIn(b,{text:undoAsks(IMPORT.added,IMPORT.updated),yes:'Yes, undo it'})))return;
   b.disabled=true;
   let r;try{r=await api('/sales/contacts/imports/'+encodeURIComponent(IMPORT.id)+'/undo','POST',{});}catch(_){r={ok:false,status:0,body:{}};}
   if(!r.ok){toast((r.body&&r.body.message)||'That import couldn’t be undone just now — try again in a moment.','err');b.disabled=false;return;}
@@ -1140,7 +1145,7 @@ function openDetail(id){
 // page load. It also carries the owner's CUSTOM FIELDS, because Manage fields
 // (this page's own toolbar) is what defines them and a definition you can't
 // fill in anywhere is a dead end.
-let EDIT_ID='',EDIT_DEFS=[],EDIT_FULL=false;
+let EDIT_ID='',EDIT_DEFS=[],EDIT_FULL=false,EDIT_NOTES='';
 function customInput(f,v){
   const id='ecf-'+f.key, lab=`<label for="${id}">${esc(f.label||f.key)}</label>`;
   if(f.type==='select'){
@@ -1179,6 +1184,7 @@ async function openEdit(id){
   const cv=(d&&d.contact&&d.contact.custom)||{};
   $('e-name').value=c.name||'';$('e-email').value=c.email||'';fillMore('e',c);
   drawOthers(id,(d&&d.contact&&Array.isArray(d.contact.other_emails))?d.contact.other_emails:[]);
+  EDIT_NOTES=String((d&&d.contact&&d.contact.notes)||'').trim();$('e-notes').value=EDIT_NOTES;$('e-notesbox').hidden=!d;   // unread, it isn't shown or sent
   $('e-custom').innerHTML=EDIT_DEFS.length?EDIT_DEFS.map(f=>customInput(f,cv[f.key])).join(''):'';
   if(!d)$('e-custom').innerHTML=`<p class="note" style="color:var(--bad)">Your own custom fields couldn’t be loaded — ${esc(readFailNote(r))} Name, email, phone and company below are the values from your list and will still save.</p>`;
   $('edit-load').hidden=true;$('edit-fields').hidden=false;
@@ -1230,6 +1236,7 @@ $('editForm').onsubmit=async(e)=>{
   if(!name&&!email){toast('A contact needs a name or an email.','err');$('e-name').focus();return;}
   const m=readMore('e');   // item 89: the job title, second phone, address and tags save with the rest
   const body={name,email,phone:m.phone,phone2:m.phone2,job_title:m.job_title,company:m.company,address:m.address,tags:m.tags,...(EDIT_FULL?{found_via:m.found_via}:{})};
+  if(EDIT_FULL&&$('e-notes').value.trim()!==EDIT_NOTES)body.notes=$('e-notes').value.trim();
   if(EDIT_DEFS.length){
     const custom={};
     document.querySelectorAll('#e-custom [data-cf]').forEach(el=>{custom[el.getAttribute('data-cf')]=el.value;});

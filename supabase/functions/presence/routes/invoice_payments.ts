@@ -29,7 +29,7 @@ import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import { clearNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { deactivatePaymentLink } from '../commerce/stripe.ts';
-import { mintPayLink } from '../lib/pay_link.ts';
+import { mintPayLink, sameLink } from '../lib/pay_link.ts';
 import { invoiceWentOut } from '../lib/money_state.ts';
 import { validatePayment, paidAtOf } from '../lib/invoice_billing.ts';
 import { callerToday, stageAfterDepositPaid } from '../lib/sales_lifecycle.ts';
@@ -109,7 +109,7 @@ export async function handleInvoicePayment(req: Request, site: SiteRow, principa
   let updated: any = null;
   if (!p.part) {
     // all of it: the guard in the WHERE means a card payment landing this second wins, never both
-    const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null&select=${INV_COLS}`,
+    const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${sameLink(inv)}&select=${INV_COLS}`,
       { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'paid', paid_at: paidAt, paid_method: p.method, paid_note: p.note, paid_private_note: p.private_note, updated_at: nowIso() }) });
     if (!up.ok) return missingInsertColumns(up.json, up.text, ['paid_method', 'paid_note', 'paid_private_note']).length ? unavailable(cors) : json({ error: 'conflict', message: 'Couldn’t record it just now. Nothing changed. Try again.' }, 409, cors);
     updated = rows(up)[0] || null;
@@ -129,7 +129,7 @@ export async function handleInvoicePayment(req: Request, site: SiteRow, principa
     }) });
     payment = rows(ins)[0] || null;
     if (!ins.ok || !payment) return missingInsertColumns(ins.json, ins.text, ['paid_method', 'paid_note', 'payment_for', 'paid_private_note']).length ? unavailable(cors) : json({ error: 'write_failed', message: 'That payment didn’t save. Nothing changed. Try again.' }, 502, cors);
-    const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&amount_cents=eq.${Number(inv.amount_cents)}&deleted_at=is.null&select=${INV_COLS}`,
+    const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&amount_cents=eq.${Number(inv.amount_cents)}&deleted_at=is.null${sameLink(inv)}&select=${INV_COLS}`,
       { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: p.left_cents, ...linkCleared(inv), updated_at: nowIso() }) });
     updated = up.ok ? (rows(up)[0] || null) : null;
     if (!updated) {
@@ -193,7 +193,7 @@ export async function handleInvoicePaymentUndo(req: Request, site: SiteRow, prin
     if (!parent || (parent.status !== 'open' && !off)) return json({ error: 'bad_state', message: 'The rest of that invoice was paid since, so this part payment stays. Undo that first.' }, 409, cors);
     const gone = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: nowIso() }) });
     if (!gone.ok || !rows(gone)[0]) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
-    const back = await svc(`presence_invoices?id=eq.${parent.id}&site_id=eq.${site.id}&status=eq.${off ? parent.status : 'open'}&amount_cents=eq.${Number(parent.amount_cents)}&select=${INV_COLS}`,
+    const back = await svc(`presence_invoices?id=eq.${parent.id}&site_id=eq.${site.id}&status=eq.${off ? parent.status : 'open'}&amount_cents=eq.${Number(parent.amount_cents)}${sameLink(parent)}&select=${INV_COLS}`,
       { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: Number(parent.amount_cents) + Number(row.amount_cents), ...linkCleared(parent), updated_at: nowIso() }) });
     if (!back.ok || !rows(back)[0]) {
       await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null }) }).catch(() => {});
