@@ -1,5 +1,5 @@
 // ── Your Google reviews, on the Reviews page (builder items 545 and 378) ─────────────
-// presence-core.js loads this once a site's Google listing is connected and the Reviews page draws
+// presence-reviews.js loads this once a site's Google listing is connected and the Reviews page draws
 // its Google card. It lists the listing's reviews, read from Google as the page opens
 // (GET /reviews/google), with a tick that shows a review on the site's reviews wall, marked
 // From Google (POST /reviews/google/:id/show), and a Reply box under each. A reply goes to Google
