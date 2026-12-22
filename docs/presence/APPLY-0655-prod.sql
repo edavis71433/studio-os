@@ -13,6 +13,16 @@
 --
 --  If the deploy went first: nothing breaks. The list and the draft work, a call-back is added as
 --  it was before, and looks are not counted until this runs.
+--
+--  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run deploy.yml from the
+--  release before sales items 253, 255 and 354, check it is live, and only then run this.
+--    alter table public.presence_pitch_packs drop column if exists last_viewed_at, drop column if exists views;
+--    alter table public.presence_deal_tasks drop column if exists prospect_id;
+--    alter table public.presence_prospects drop column if exists site_checked_at, drop column if exists site_reason;
+--  The kind pack_looked may stay on the notices' list: it holds nothing on its own.
+--  Take its number out of the ledger too, or a later release goes out thinking the columns
+--  are there:
+--    delete from public.presence_change_ledger where number = 655;
 
 alter table public.presence_prospects add column if not exists site_reason text check (site_reason is null or char_length(site_reason) <= 60);
 alter table public.presence_prospects add column if not exists site_checked_at timestamptz;
