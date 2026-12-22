@@ -114,8 +114,8 @@ test.describe('item 32 — import customers and deals from a CSV', () => {
     if (await page.locator('.dds-ph-dots').isVisible()) await page.locator('.dds-ph-dots').click();   // builder item 165: on a phone Import waits behind the header's ⋯
     await page.getByRole('button', { name: 'Import', exact: true }).click();
     await page.locator('#csvZone input[type=file]').setInputFiles({ name: 'deals.csv', mimeType: 'text/csv', buffer: Buffer.from('Deal,Amount,Stage,Contact,Email,Close date\nWebsite rebuild,"$2,400",Proposal,Ana Ruiz,ana@harbor.example,2026-12-01\nOld win,500,Closed Won,,,\nLogo refresh,300,,,,\n') });
-    await expect(page.locator('#csvZone')).toContainText('3 deals found');
-    await page.locator('#csvZone').getByRole('button', { name: 'Import 3' }).click();
+    await expect(page.locator('#csvZone')).toContainText('2 deals to bring in, $2,700 in all, 1 won or lost skipped.');   // builder item 860: it said 3 and offered “Import 3”
+    await page.locator('#csvZone').getByRole('button', { name: 'Import 2' }).click();
     await expect.poll(() => deals.length).toBe(2);
     expect(contacts).toEqual([{ name: 'Ana Ruiz', email: 'ana@harbor.example' }]);
     expect(deals).toContainEqual({ title: 'Website rebuild', stage: 'proposal', expected_value_cents: 240000, contact_id: 'ct-1', expected_close: '2026-12-01', source: 'import' });
