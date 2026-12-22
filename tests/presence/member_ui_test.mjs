@@ -34,7 +34,7 @@ const CONTROLS = [
   ['DELETE /redirects/:id', 'presence.html', `api("DELETE", "/redirects/" + row.id)`, ['x.dataset.needs = "delete"']],
   ['POST /comments/:id/delete', 'presence.html', `"/comments/" + c.id + "/delete"`, ['d.dataset.needs = "delete"']],
   // sales item 382: an import's Undo takes back the people it made too; it's offered only to those who may delete
-  ['DELETE /sales/contacts/:id', 'pipeline.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, [`if(ds.length&&!/\\bdelete\\b/.test(document.documentElement.getAttribute('data-dds-lacks')||''))bulkDone(`]],
+  ['DELETE /sales/contacts/:id', 'pipeline.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, [`undoes=()=>made.length>0&&!/\\bdelete\\b/.test(document.documentElement.getAttribute('data-dds-lacks')||'')`, `undo=undoes();`, `if(undo)bulkDone(`]],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id),'DELETE')`, ['class="rowact danger" data-needs="delete" data-del=', 'class="danger" data-needs="delete" data-del=']],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, []],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, ['id="bulkDel" data-needs="delete"']],   // sales item 90: Delete for the people picked
