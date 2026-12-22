@@ -459,6 +459,10 @@ export function carryForwardMetadata(oldAsset: Asset, newAsset: Asset): {
   const oldTitle = String((oldAsset.metadata as Record<string, unknown> | null)?.title || '').trim();
   const newTitle = String((newAsset.metadata as Record<string, unknown> | null)?.title || '').trim();
   if (oldTitle && !newTitle) patch.metadata = { ...(newAsset.metadata || {}), title: oldTitle };
+  // builder item 290: a video's own picture, replaced: the new one is that video's picture from now on,
+  // so the next save of the section keeps it (lib/video_picture.ts)
+  const video = (oldAsset.metadata as Record<string, unknown> | null)?.video;
+  if (video) patch.metadata = { ...(newAsset.metadata || {}), ...patch.metadata, video };
   return patch;
 }
 

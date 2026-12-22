@@ -26,9 +26,11 @@ const notWords = (key: string) => NOT_WORDS.has(key) || /(^|_)(id|media|color|co
 
 // The section as the lock sees it: with words open, every word is the same blank, so only a
 // change to something else counts. Keys sorted, so the order a save writes them in doesn't matter.
+// A video's own picture (`thumb`) is left out: the server alone writes it, on every save, after this
+// check (builder item 290, lib/video_picture.ts), so it can't be what a client changed.
 function seen(v: unknown, words: boolean, key = '', frozen = false): string {
   if (Array.isArray(v)) return '[' + v.map((x) => seen(x, words, key, frozen)).join(',') + ']';
-  if (isObj(v)) return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + seen(v[k], words, k, frozen || notWords(k))).join(',') + '}';
+  if (isObj(v)) return '{' + Object.keys(v).filter((k) => k !== 'thumb').sort().map((k) => JSON.stringify(k) + ':' + seen(v[k], words, k, frozen || notWords(k))).join(',') + '}';
   if (typeof v === 'string' && words && !frozen && !notWords(key)) return '"·"';
   return JSON.stringify(v ?? null);
 }

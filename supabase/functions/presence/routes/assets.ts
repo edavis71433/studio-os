@@ -71,7 +71,7 @@ const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unkn
 // Replace, Undo and approval read these from a file's metadata, so only the server writes them:
 // PATCH /assets/:id never takes them from the page, and Duplicate never copies them.
 const SERVER_META_KEYS = new Set(['replaces', 'replaced_by', 'replaced_at', 'pending_replace', 'submitted_at', 'submitted_by',
-  'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rolled_back_to', 'rolled_back_at', 'trashed_by', 'upload_check']);
+  'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rolled_back_to', 'rolled_back_at', 'trashed_by', 'upload_check', 'video']);
 /** What the page may add to a file's notes beside its name, favourite, caption and description:
  *  the photo editor's record of an edited copy (files.html saveEdited). */
 const PAGE_META_KEYS = new Set(['edited_from', 'edited_from_name', 'edited_at', 'edits']);
