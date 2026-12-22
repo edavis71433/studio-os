@@ -86,7 +86,7 @@ export function bookingEvent(a: any, appBase: string): FeedEvent | null {
   const pending = a.status === 'pending';
   return {
     uid: `booking-${a.id}`,
-    summary: `${kind}${who ? ' — ' + who : ''}${pending ? ' (to confirm)' : ''}`,
+    summary: `${kind}${who ? ' — ' + who : ''}${pending ? ' (to confirm)' : a.status === 'no_show' ? ' (no-show)' : ''}`,   // builder item 893: marking one no longer takes it off the calendar
     description: pending ? 'Booked through your website. Confirm it in Studio OS.' : 'Booked through your website.',
     url: `${appBase}/presence.html#bookings`,
     start: String(a.slot_start), minutes: Number(a.duration_min) || 30, tentative: pending,

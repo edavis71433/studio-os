@@ -22,6 +22,7 @@
 // reviewReplyState (PENDING, REJECTED or APPROVED). Only the list read and a reply's own answer
 // carry that state: the one-review read leaves it out (developers.google.com/my-business/content/
 // review-data). A reply's comment is at most 4096 bytes.
+import { todayIn } from './special_dates.ts';
 
 /** A kept copy is deleted once this many days pass without Google giving it again. Google's limit
  *  is 30, and Supabase keeps its own daily backups 7 days (Pro plan, docs/RUN-SHEET.md "Backups"),
@@ -126,8 +127,9 @@ export function keptRow(siteId: string, g: GoogleReview, nowIso: string, shownBe
 export interface KeptRow { reviewer?: unknown; anonymous?: unknown; rating?: unknown; comment?: unknown; reply?: unknown; written_at?: unknown; read_at?: unknown }
 export interface WallReview { author: string; rating: number | null; text: string; date: string | null; reply?: string }
 /** What the live wall is given: the kept copies read from Google within GOOGLE_COPY_DAYS, newest
- *  written first, at most SHOW_MAX, each as Google gave it, with its reply once Google published it. Pure. */
-export function wallReviews(rows: ReadonlyArray<KeptRow> | null | undefined, nowMs: number): WallReview[] {
+ *  written first, at most SHOW_MAX, each as Google gave it, with its reply once Google published it, dated the
+ *  day it was written where the business is (`tz`; builder item 735). Pure. */
+export function wallReviews(rows: ReadonlyArray<KeptRow> | null | undefined, nowMs: number, tz?: string | null): WallReview[] {
   const since = nowMs - GOOGLE_COPY_DAYS * 86_400_000;
   return (rows || [])
     .filter((r) => { const t = Date.parse(str(r.read_at)); return Number.isFinite(t) && t >= since; })
@@ -138,7 +140,7 @@ export function wallReviews(rows: ReadonlyArray<KeptRow> | null | undefined, now
       const out: WallReview = {
         author: (r.anonymous === true ? '' : str(r.reviewer).trim()) || ANONYMOUS_REVIEWER,
         rating: Number.isInteger(n) && n >= 1 && n <= 5 ? n : null,
-        text: str(r.comment), date: str(r.written_at).slice(0, 10) || null,
+        text: str(r.comment), date: todayIn(str(r.written_at), tz) || null,
       };
       if (str(r.reply)) out.reply = str(r.reply);
       return out;

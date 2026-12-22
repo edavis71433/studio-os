@@ -131,10 +131,10 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (table === 'presence_connected_data') return reply(listingUri ? [{ data: { listing_review_uri: listingUri } }] : []);
   if (table === 'presence_identity') return reply([{ business_name: 'Copperline Plumbing', google_place_id: pasted }]);
-  if (table === 'presence_locations') return reply(noAddress ? [] : [{ address_line1: '4410 W Olive Ave', city: 'Burbank', region: 'CA', postal_code: '91505' }]);
+  if (table === 'presence_locations') { if (/timezone/.test(q)) { zoneReads++; if (zoneDown) return reply({}, 500); } return reply(noAddress ? [] : [{ site_id: SITE, address_line1: '4410 W Olive Ave', city: 'Burbank', region: 'CA', postal_code: '91505', timezone: zone }]); }
   return reply([]);
 };
-let scansMissing = false;
+let scansMissing = false, zone = 'America/Los_Angeles', zoneDown = false, zoneReads = 0;
 const reset = (s) => { grid = s ? { body: JSON.stringify(s), updated_at: 't0' } : null; scans = []; patches = []; google = []; googleDown = false; googleRefuses = false; rateOk = true; listingUri = null; pasted = null; failSpots = 0; scansMissing = false; meHidden = false; noAddress = false; quotaLeft = Infinity; Deno.env.set('PLACES_KEY', 'places-test-key'); };
 const stored = () => G.normalizeGridSetting(JSON.parse(grid.body));
 const ON = { enabled: true, phrases: ['plumber', 'emergency plumber'], size: 7, spacing: 1, place: { id: ME, source: 'listing', confirmed_by: 'e', confirmed_at: NOV }, month: '2026-10' };
@@ -226,6 +226,46 @@ const J = await import(`${P}/ops/rank_grid_scans.ts`);
   eq('tick: no key, not ready, resting and quiet runs are not failures; a failed scan is', [sweepIssues({ rank_grids: { scanned: 0, failed: 0, skipped: 1, skipped_no_key: true } }), sweepIssues({ rank_grids: { scanned: 0, failed: 0, skipped: 0, not_ready: true } }), sweepIssues({ rank_grids: { scanned: 0, failed: 0, skipped: 0, resting: true } }), sweepIssues({ rank_grids: { scanned: 0, failed: 1, skipped: 0 } })], [[], [], [], ['rank_grids.failed=1']]);
 }
 
+// ── 5b. the month, and its last week, where the client is (builder item 735, review F500) ──
+// At 4:30 PM in Burbank it is already tomorrow in London, and on a month's last evening next month.
+{
+  const LA = 'America/Los_Angeles', NY = 'America/New_York', DEC31 = '2027-01-01T00:30:00Z';
+  const first = { ...ON, month: null, last_result: null };                       // switched on, never scanned
+  const later = { ...ON, last_result: { month: '2026-11', status: 'scanned', reason: null, at: NOV } };   // scanned before: the month's last week only
+  eq('their month: on Dec 31 at 4:30 PM in Burbank December is handled, and nothing is due until it is January there', [DEC31, '2027-01-01T07:59:00Z', '2027-01-01T08:01:00Z'].map((t) => G.gridDueNow({ ...first, month: '2026-12' }, t, SITE, LA)), [false, false, true]);
+  eq('their month: New York is there three hours sooner', ['2027-01-01T04:59:00Z', '2027-01-01T05:01:00Z'].map((t) => G.gridDueNow({ ...first, month: '2026-12' }, t, SITE, NY)), [false, true]);
+  eq('their month: across the change to summer time, March ends at midnight in Burbank', ['2027-04-01T06:59:00Z', '2027-04-01T07:01:00Z'].map((t) => G.gridDueNow({ ...first, month: '2027-03' }, t, SITE, LA)), [false, true]);
+  eq('last week: December’s starts on the 25th there, not at 4 PM on the 24th', ['2026-12-25T00:30:00Z', '2026-12-25T08:01:00Z'].map((t) => [G.inLastWeek(t, LA), G.nextScanDay(t, LA)]), [[false, 'Dec 25'], [true, 'Jan 25']]);
+
+  // switched on that evening: its first map is December's, and January still gets its own
+  reset(first); scans = [];
+  const evening = await J.runRankGridScans(1, DEC31);
+  eq('job: a client switched on at 4:30 PM on Dec 31 has December’s map', [evening.scanned, stored().month, stored().last_result?.month], [1, '2026-12', '2026-12']);
+  const january = await J.runRankGridScans(1, '2027-01-31T20:00:00Z');
+  eq('job: …and January’s own scan in January’s last week', [january.scanned, stored().month, scans.length], [1, '2027-01', 4]);
+
+  // a scan from the evening of Nov 30 is November's: December's still runs
+  reset(later);
+  scans.push({ id: '00000000-0000-4000-8000-0000000000ab', site_id: SITE, phrase: 'plumber', kind: 'monthly', scanned_at: '2026-12-01T02:00:00.000Z', top3: 9 });
+  await J.runRankGridScans(1, '2026-12-31T20:00:00Z');
+  eq('job: what was scanned at 6 PM on Nov 30 doesn’t stand in for December’s', scans.map((x) => x.phrase), ['plumber', 'plumber', 'emergency plumber']);
+  reset(later);
+  scans.push({ id: '00000000-0000-4000-8000-0000000000ac', site_id: SITE, phrase: 'plumber', kind: 'monthly', scanned_at: '2026-12-01T08:10:00.000Z', top3: 9 });
+  await J.runRankGridScans(1, '2026-12-31T20:00:00Z');
+  eq('job: …and what was scanned just after midnight on Dec 1 does', scans.map((x) => x.phrase), ['plumber', 'emergency plumber']);
+
+  // whose clock: read only when a scan could be due somewhere, and never guessed
+  reset(later); zoneReads = 0;
+  await J.runRankGridScans(1, '2026-12-10T20:00:00Z');
+  eq('job: in the middle of a month nobody’s clock is asked for', zoneReads, 0);
+  reset(first); zoneDown = true;
+  const { runChore, sweepIssues } = await import(`${P}/routes/system.ts`);
+  const said = console.error; console.error = () => {};
+  const blind = await runChore('rank_grids', () => J.runRankGridScans(1, DEC31));
+  console.error = said; zoneDown = false;
+  eq('job: a client’s clock that can’t be read: nothing is scanned, no month is used up, and the run says it fell short', [sweepIssues({ rank_grids: blind }).length, google.length, stored().month], [1, 0, null]);
+}
+
 // ── 6. the routes ──
 const R = await import(`${P}/routes/rank_grid.ts`);
 const site = { id: SITE, client_id: 'c', status: 'live', edition: 'presence', custom_domain: 'copperline.example' };
@@ -310,6 +350,21 @@ const post = (body) => new Request('http://x/visibility/maps/scan', { method: 'P
   googleRefuses = false; quotaLeft = 0; scans = []; grid = { body: JSON.stringify({ ...ON, phrases: ['plumber'] }), updated_at: 'tq' };
   const limit = await call(R.handleMapsScan, post({ phrase: 'plumber' }), site, studio, {});
   eq('scan now: Google’s daily limit is said as that, not as a fault', [limit.status, limit.body.error, /used up for the platform/.test(limit.body.message), scans.length], [429, 'google_quota', true, 0]);
+}
+
+// ── 6a. the card and the switch at 4:30 PM on Dec 31 in Burbank (builder item 735) ──
+{
+  const evening = (fn) => { const back = pinClock('2027-01-01T00:30:00Z'); return fn().finally(back); };
+  reset({ ...ON, month: '2026-12', last_result: { month: '2026-12', status: 'scanned', reason: null, at: NOV } });
+  const card = await evening(async () => (await call(R.handleMapsGet, site, studio, {})).body.data);
+  eq('card: December is handled, and the next one is January’s last week', [card.due, card.next], [false, 'Jan 25']);
+  await evening(() => call(R.handleMapsPut, put({ enabled: false }), site, studio, {}));
+  const again = await evening(() => call(R.handleMapsPut, put({ enabled: true }), site, studio, {}));
+  eq('switch: off and on again that evening makes December’s scan due again, as it does on any other day', [again.status, stored().month], [200, null]);
+  zoneDown = true;
+  const blind = await evening(() => call(R.handleMapsPut, put({ enabled: false }), site, studio, {}));
+  zoneDown = false;
+  eq('switch: a clock that can’t be read saves nothing, and says so', [blind.status, stored().enabled], [502, true]);
 }
 
 // ── 7. wiring ──
