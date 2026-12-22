@@ -131,6 +131,58 @@ const says = (s) => JSON.stringify(s && [s.key, s.title, s.words, s.button]);
   ok('400 D6 a deal marked not a fit stays closed', lost.state === 'closed', says(lost));
 }
 
+// ═══ 401, the rule: a step is ticked when it happened, never by its place in the row ═══
+{
+  const BUILT = { client_id: CUSTOMER, website: { state: 'ours', live: false, site_id: HERS } }, LIVE = { client_id: CUSTOMER, website: { state: 'ours', live: true, site_id: HERS } };
+  const customer = (more = {}, site = BUILT) => N.nextStep({ customer: site, project: { id: PROJECT, status: 'active' }, proposals: [], contracts: [], invoices: [], recurring: [], care_active: false, today: TODAY, ...more, deal: { id: DEAL, stage: 'won', converted_client_id: CUSTOMER, ...(more.deal || {}) } });
+  const ticks = (s) => s.done.join(), con = (status) => ({ id: CON, status }), sentDep = dep(), paidDep = dep({ status: 'paid' });
+  const live1 = customer({ proposals: [accepted], contracts: [con('sent')], invoices: [sentDep, bal()] });
+  same('401 A1 the live check’s own customer: the agreement out unsigned, its $50 deposit unpaid, building started', [ticks(live1), live1.skipped, live1.step], ['enquiry,proposal,build', { agreement: 'Not signed', deposit: 'Not paid' }, 'golive']);
+  const live2 = customer({ proposals: [accepted] });
+  same('401 A2 …and the other one: no agreement was ever written, no deposit asked for', [ticks(live2), live2.skipped], ['enquiry,proposal,build', { agreement: 'Not used', deposit: 'Not used' }]);
+  const whole = customer({ proposals: [accepted], contracts: [con('signed')], invoices: [paidDep] });
+  same('401 A3 accepted, signed and paid: every step behind them ticked, and nothing said', [ticks(whole), whole.skipped], ['enquiry,proposal,agreement,deposit,build', undefined]);
+  const bare = customer({});
+  same('401 A4 a customer made from an enquiry alone', [ticks(bare), bare.skipped], ['enquiry,build', { proposal: 'Not used', agreement: 'Not used', deposit: 'Not used' }]);
+  const said = (more, site) => customer(more, site).skipped || {};
+  same('401 B1 the proposal: with them, declined, never sent, taken back, replaced by one they accepted', [
+    said({ proposals: [{ id: PROP, status: 'sent' }] }).proposal, said({ proposals: [{ id: PROP, status: 'declined' }] }).proposal, said({ proposals: [{ id: PROP, status: 'draft' }] }).proposal, said({ proposals: [{ id: PROP, status: 'withdrawn' }] }).proposal,
+    said({ proposals: [accepted, { id: id('c', 3), status: 'declined', line_items: [{ __meta__: { superseded_by: PROP } }] }] }).proposal], ['No answer yet', 'Declined', 'Not sent', 'Not used', undefined]);
+  same('401 B2 the agreement: with them, written and never sent, taken back, deleted', [said({ contracts: [con('sent')] }).agreement, said({ contracts: [con('draft')] }).agreement, said({ contracts: [con('voided')] }).agreement, said({ contracts: [{ ...con('signed'), deleted_at: '2026-12-18' }] }).agreement], ['Not signed', 'Not sent', 'Not used', 'Not used']);
+  same('401 B3 the deposit: with them, on its way, not sent, voided', [said({ invoices: [sentDep] }).deposit, said({ invoices: [dep({ processing_since: '2026-12-19T01:00:00Z' })] }).deposit, said({ invoices: [dep({ not_sent: true })] }).deposit, said({ invoices: [dep({ status: 'void' })] }).deposit], ['Not paid', 'On its way', 'Not sent', 'Not used']);
+  const pay = (x) => ({ id: HAND, title: 'Website', status: 'open', purpose: 'service', amount_cents: 10000, not_sent: false, created_at: PLANNED, ...x });
+  same('401 B4 …with no deposit, an invoice of theirs: paid, with them, not sent, or a part of one', [said({ invoices: [pay({ status: 'paid' })] }).deposit, said({ invoices: [pay({})] }).deposit, said({ invoices: [pay({ not_sent: true })] }).deposit, said({ invoices: [pay({}), pay({ id: P3, status: 'paid', payment_for: HAND })] }).deposit], [undefined, 'Not paid', 'Not used', 'Not paid']);
+  const monthly = { id: PROP, status: 'accepted', line_items: [{ __meta__: { recurring: { label: 'Care', cents: 15000, every: 'month' } } }], total_cents: 0 };
+  const plan = (status) => said({ proposals: [monthly], contracts: [con('signed')], deal: { retainer: { status, amount_cents: 15000, interval: 'month' } } }).deposit;
+  same('401 B5 a monthly plan with no one-time price is how they start paying: running, waiting for their yes, stopped', [plan('active'), plan('pending'), plan('canceled')], [undefined, 'Not paid', 'Not used']);
+  same('401 B6 …monthly care set up beside one-time work is not a deposit', said({ proposals: [accepted], deal: { retainer: { status: 'active', amount_cents: 15000, interval: 'month' } } }).deposit, 'Not used');
+
+  // later on the path
+  const papers = { proposals: [accepted], contracts: [con('signed')], invoices: [paidDep] };
+  const care = customer({ ...papers, deal: { retainer: { status: 'active', amount_cents: 15000, interval: 'month' } } }, LIVE);
+  same('401 C1 live, with care running: the whole path, seven ticks', [care.state, care.done.length, care.skipped], ['done', 7, undefined]);
+  const noPapers = customer({ deal: { retainer: { status: 'active', amount_cents: 15000, interval: 'month' } } }, LIVE);
+  same('401 C2 …the same with no papers: Look after is still ticked, and the ones that never happened aren’t', [noPapers.state, ticks(noPapers), noPapers.skipped], ['done', 'enquiry,build,golive,lookafter', { proposal: 'Not used', agreement: 'Not used', deposit: 'Not used' }]);
+  const away = customer(papers, { client_id: CUSTOMER, website: { state: 'elsewhere', live: false, site_id: HERS } });
+  same('401 C3 their website lives on its own host, their project under way', [ticks(away), away.skipped], ['enquiry,proposal,agreement,deposit', { build: 'In progress', golive: 'Hosted elsewhere' }]);
+  const noSite = customer({ ...papers, project: { id: PROJECT, status: 'complete' } }, { client_id: CUSTOMER, website: { state: 'none', live: false, site_id: null } });
+  same('401 C4 the project is done and there was no website in it', [noSite.step, ticks(noSite), noSite.skipped], ['lookafter', 'enquiry,proposal,agreement,deposit,build', { golive: 'Not used' }]);
+  const unread = customer({ ...papers, project: { id: PROJECT, status: 'complete' } }, null);
+  same('401 C5 their website couldn’t be read just now: neither ticked nor called unused', [unread.step, unread.done.includes('golive'), unread.skipped], ['lookafter', false, { golive: 'Not checked' }]);
+
+  // during the sale, and the ones that keep their ticks
+  const out = deal('contract', [dep()], { proposals: [{ id: PROP, status: 'sent', expires_at: '2027-01-12' }], contracts: [con('sent')] });
+  same('401 D1 the agreement went with a proposal they haven’t answered', [ticks(out), out.skipped], ['enquiry', { proposal: 'No answer yet' }]);
+  const cash = N.nextStep({ deal: { id: DEAL, stage: 'lead' }, proposals: [], contracts: [], invoices: [dep()], recurring: [], today: TODAY });
+  same('401 D2 an invoice with no paperwork before it', [cash.step, ticks(cash), cash.skipped], ['deposit', 'enquiry', { proposal: 'Not used', agreement: 'Not used' }]);
+  const late = deal('contract', [dep({ due_date: '2026-12-01' })], { proposals: [], contracts: [con('sent')] });
+  same('401 D3 money that comes first keeps the same ticks', [late.key.split(':')[1], ticks(late), late.skipped], ['overdue', 'enquiry', { proposal: 'Not used' }]);
+  const alone = N.nextStep({ customer: LIVE, project: null, proposals: [], care_active: true, today: TODAY });
+  same('401 D4 a customer with no deal has no papers to go by, so nothing is said of them', [alone.done.length, alone.skipped], [7, undefined]);
+  const lost = deal('lost', [dep()], { contracts: [con('sent')] });
+  same('401 D5 a closed path has no ticks and says nothing', [lost.done, lost.skipped], [[], undefined]);
+}
+
 // ═══ 400, through the server: the deal, Home and the morning note give one answer ═══
 const SITE = id('a', 1), CLIENT = id('a', 2), OWNER = id('9', 1), AGENCY = id('8', 1), PERSON = id('7', 1);
 const LOUD = { error: console.error, warn: console.warn, log: console.log };

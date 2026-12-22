@@ -56,8 +56,11 @@ export type NextState = 'todo' | 'waiting' | 'done' | 'closed';
 export interface NextButton { label: string; act: NextAct; id?: string | null }
 export interface NextStep {
   step: PathStep;
-  /** the steps behind it, drawn with a tick */
+  /** the steps behind it that happened, drawn with a tick */
   done: PathStep[];
+  /** sales item 401: the steps behind it that didn't, each with a word or two on where it stands ("Not signed"), drawn
+   *  with no tick. Absent when every one happened, or when there are no papers to go by */
+  skipped?: Partial<Record<PathStep, string>>;
   state: NextState;
   /** stable for one job: '<step>:<act or state>[:<id>]'. Home keys its row on the deal and this,
    *  so a snooze wakes when the job changes. */
@@ -259,13 +262,38 @@ function remindWords(on: boolean | null | undefined): string {
   return '';
 }
 
+// ── the steps behind them, as they went (sales item 401) ────────────────────
+/** A step is ticked when it happened, never by its place in the row: Start building can be pressed before anyone signs
+ *  or pays, and the path then said "Agreement, done". One that didn't happen says where it stands. "Not used" is how
+ *  some studios work, with no agreement or no deposit, so it reads as a choice and never as something missing. What
+ *  couldn't be read is "Not checked". A customer with no deal has no papers to go by and keeps the ticks they had. Pure. */
+function ticked(f: NextFacts, s: NextStep): NextStep {
+  if (!f.deal || s.state === 'closed') return s;
+  const is = (list: Array<{ status?: unknown }>, status: string): boolean => list.some((x) => str(x.status || 'open') === status);
+  const props = live(f.proposals).filter((p) => !replaced(p)), cons = live(f.contracts), inv = liveInvoices(f.invoices);
+  // with no deposit asked for, their first payment is what lets building start: an invoice, or a monthly plan that is all they buy
+  const deposits = inv.filter((i) => str(i.purpose) === 'deposit'), pays = deposits.length ? deposits : inv, open = pays.filter((i) => str(i.status || 'open') === 'open');
+  const yes = props.find((p) => str(p.status) === 'accepted'), monthly = !deposits.length && !!yes && !!agreedPlan(props) && !proposalCents(yes) ? str(f.deal.retainer?.status) : '';
+  const w = f.customer?.website || null, ours = str(w?.state) === 'ours' && !w?.in_trash, project = str(f.project?.status);
+  const stands: Partial<Record<PathStep, string>> = {
+    proposal: yes ? '' : is(props, 'sent') ? 'No answer yet' : is(props, 'declined') ? 'Declined' : is(props, 'draft') ? 'Not sent' : 'Not used',
+    agreement: is(cons, 'signed') ? '' : is(cons, 'sent') ? 'Not signed' : is(cons, 'draft') ? 'Not sent' : 'Not used',
+    deposit: is(pays, 'paid') || ['active', 'past_due', 'trialing'].includes(monthly) ? '' : open.some((i) => i.processing_since) ? 'On its way'
+      : open.some((i) => i.not_sent !== true) || monthly === 'pending' ? 'Not paid' : deposits.length ? 'Not sent' : 'Not used',
+    build: ours || project === 'complete' || project === 'archived' ? '' : project ? 'In progress' : 'Not used',
+    golive: !f.customer ? 'Not checked' : ours && w?.live ? '' : str(w?.state) === 'elsewhere' ? 'Hosted elsewhere' : 'Not used',
+  };
+  const not = s.done.filter((p) => stands[p]);
+  return not.length ? { ...s, done: s.done.filter((p) => !stands[p]), skipped: Object.fromEntries(not.map((p) => [p, stands[p]])) } : s;
+}
+
 // ── the rule ────────────────────────────────────────────────────────────────
 /** A client's next job. Null when there is nothing to say (no deal and no customer). Pure.
  *  The path decides the job; while the path waits on the client or has nothing left, money
  *  that needs the studio comes first: an invoice past its due day, then one written and not
  *  sent. (The Invoices tab had its own "What's next" for these, a second next step.) */
 export function nextStep(f: NextFacts): NextStep | null {
-  const s = pathStep(f);
+  const at = pathStep(f), s = at && ticked(f, at);
   if (!s || s.state === 'todo' || s.state === 'closed') return s;
   return moneyFirst(f, s) || s;
 }
