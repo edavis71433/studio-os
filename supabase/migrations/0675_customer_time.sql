@@ -6,8 +6,8 @@
 --   presence_customer_time: one row per time somebody logged on a customer: how many minutes, the
 --   day (the business's own day), a note, and who logged it. site_id is the business that logged it,
 --   never the customer's own website, so a customer's sign-in finds nothing. The server alone reads
---   and writes the table. A customer deleted for good takes their time with them. No existing row
---   or table changes.
+--   and writes the table. A deleted customer's time goes when that customer is let go for good, 30 days
+--   on (ops/customer_trash.ts), whether or not its own record goes then. No existing row or table changes.
 
 create table if not exists public.presence_customer_time (
   id uuid primary key default gen_random_uuid(),
@@ -27,6 +27,10 @@ revoke all on table public.presence_customer_time from public, anon, authenticat
 comment on table public.presence_customer_time is
   'Sales item 199: time logged on a customer (minutes, the business''s own day, a note, who logged it). site_id is the business that logged it. Server only: a customer never reads an entry.';
 
--- rollback: drop table if exists public.presence_customer_time;
+-- ROLLBACK (only if ever needed; it deletes the logged time). Put the old server back first: run deploy.yml
+-- from the release before sales item 199, check it is live, and only then:
+--   drop table if exists public.presence_customer_time;
+-- Take its number out of the ledger too, or a later release goes out thinking it is there:
+--   delete from public.presence_change_ledger where number = 675;
 
 select public.presence_ledger_note(675, 'customer_time');
