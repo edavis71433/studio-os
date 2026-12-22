@@ -77,6 +77,11 @@ export async function handleProjectWrapReview(req: Request, jwt: string, site: S
   let r = await ask('google');
   if (r.status === 409) r = await ask('site');   // no Google review box yet: the studio's own review page
   const body = await r.json().catch(() => null) as { data?: { sent?: boolean; destination?: string } } | null;
-  if (r.ok && body?.data?.sent === true) await projectEvent(site.id, id, 'review_asked', principal, false, { to: email, destination: body.data.destination || '' });
+  // builder item 883: the database refused this line until 0685, and nobody heard. The email has gone either way, so the
+  // page says when it won't be remembered
+  if (r.ok && body?.data?.sent === true) {
+    const noted = await projectEvent(site.id, id, 'review_asked', principal, false, { to: email, destination: body.data.destination || '' });
+    if (!noted) (body.data as Record<string, unknown>).noted = false;
+  }
   return json(body ?? { error: 'failed', message: 'That didn’t go out. Try again.' }, r.status, cors);
 }

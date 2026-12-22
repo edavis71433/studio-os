@@ -35,11 +35,14 @@ export interface SiteExport {
   /** builder item 863: "How did it go?" answers, the ones this account wrote and the ones its own clients
    *  wrote about projects done here. null: they couldn't be read just now, never "none". */
   project_survey_answers: unknown[] | null;
+  /** why some or all of them aren't here, in words; '' when they all are */
+  project_survey_note: string;
 }
 
 /** `own`: the account itself is asking, not a studio working inside it. What the account told one studio
- *  about its work isn't another's to read, so a studio's copy leaves out the answers it wrote. */
-export async function buildExport(site: SiteRow, own = false): Promise<SiteExport> {
+ *  about its work isn't another's to read, so a studio's copy leaves out the answers it wrote. `clients`: whether the
+ *  caller may have what this account's own clients wrote, the same people Download my data lets in (sales_export.ts). */
+export async function buildExport(site: SiteRow, own = false, clients = false): Promise<SiteExport> {
   const now = new Date().toISOString();
   const t = getTemplate(site.template_slug, site.template_version);
   const [{ snapshot }, mediaQ, brandQ, docsQ] = await Promise.all([
@@ -73,7 +76,7 @@ export async function buildExport(site: SiteRow, own = false): Promise<SiteExpor
   const { surveyAnswersFor } = await import('../lib/survey_answers.ts');
   const [wrote, given] = await Promise.all([
     own && site.client_id ? svc(`survey_responses?client_id=eq.${encodeURIComponent(site.client_id)}&select=message,created_at&order=created_at.asc,id.asc&limit=500`) : Promise.resolve({ ok: true, json: [] as any[] }),
-    surveyAnswersFor(site.id),
+    clients ? surveyAnswersFor(site.id) : Promise.resolve([]),
   ]);
   const project_survey_answers = wrote.ok && Array.isArray(wrote.json) && given
     ? [...wrote.json.map((r: any) => ({ from: 'you', project_id: null, message: r.message, created_at: r.created_at })),
@@ -117,5 +120,7 @@ export async function buildExport(site: SiteRow, own = false): Promise<SiteExpor
     support_requests: supportQ.json ?? [],
     survey_responses: surveyQ.json ?? [],
     project_survey_answers,
+    project_survey_note: !project_survey_answers ? 'The answers to “How did it go?” couldn’t be read just now, so they aren’t in this file. Download it again in a few minutes.'
+      : clients ? '' : 'What this account’s own clients answered to “How did it go?” is left out: only its owner, and whoever may use Download my data, gets those.',
   };
 }

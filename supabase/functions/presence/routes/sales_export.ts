@@ -196,20 +196,26 @@ export function costExportRows(costs: any[], invoices: any[] | null, dealTitle: 
   return costs.map((c) => [dealTitle(c.deal_id), c.label, dollars(c.amount_cents), s(c.spent_on).slice(0, 10), c.bill === false ? 'no' : 'yes', c.invoice_id ? (invoiceNo(byId.get(s(c.invoice_id))?.number) || 'yes') : '', c.note, day(c.created_at)]);
 }
 
-export async function handleSalesExport(site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
-  // owners always; a team seat only when its role may export (site_roles.ts)
+/** Whether this caller may download everything: the owner always; a team seat only when its role may export
+ *  (site_roles.ts). Builder 783d (plan 2.7, 4; decision 4): on a studio's home, every client's records come with it, so
+ *  only an Owner or Admin (a Co-owner seat there) does; a Staff seat, by role or given, doesn't. A check that can't be
+ *  read refuses. The account's own export asks it too, before it adds what the clients wrote (services.ts). */
+export async function mayExportAll(site: SiteRow, principal: Principal): Promise<'yes' | 'role' | 'home'> {
   const role = String((principal as any)?.member?.role || '');
-  if (role && (!isSiteRole(role) || !siteCan(role, 'export'))) {
-    return new Response(JSON.stringify({ error: 'forbidden', message: 'Downloading everything is for the studio’s owner.' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
-  }
-  // Builder 783d (plan 2.7, 4; decision 4): on a studio's home, every client's records come with it, so only an
-  // Owner or Admin (a Co-owner seat there) downloads everything; a Staff seat, by role or given, doesn't. A check
-  // that can't be read refuses.
+  if (role && (!isSiteRole(role) || !siteCan(role, 'export'))) return 'role';
   if (role && role !== 'business_owner') {
     // review of PR 711 (S2): the home on record, else the guess for a studio with none, as the other gates read it
     const { studioHomeOf } = await import('../lib/studio_home.ts');
     const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
-    if (!h.ok || h.studio) return new Response(JSON.stringify({ error: 'forbidden', message: 'Downloading everything from the studio’s own site is for its Owners and Admins.' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
+    if (!h.ok || h.studio) return 'home';
+  }
+  return 'yes';
+}
+export async function handleSalesExport(site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
+  const may = await mayExportAll(site, principal);
+  if (may !== 'yes') {
+    const message = may === 'role' ? 'Downloading everything is for the studio’s owner.' : 'Downloading everything from the studio’s own site is for its Owners and Admins.';
+    return new Response(JSON.stringify({ error: 'forbidden', message }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
   }
   const id = site.id;
   const labelsP = loadStageLabels(id).catch(() => null);

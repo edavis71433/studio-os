@@ -46,7 +46,7 @@ import { svc, svcPages } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { filePathsOf, removeFormFiles } from '../lib/form_files.ts';
 import { restoreEnquiry } from '../lib/deleted_rows.ts';
-import { removeSurveyAnswers, surveyAnswersFor, type SurveyAnswer } from '../lib/survey_answers.ts';
+import { forgetWhoWasAsked, removeSurveyAnswers, reviewAsksOf, surveyAnswersFor, type ReviewAsk, type SurveyAnswer } from '../lib/survey_answers.ts';
 import { cleanEmail, copyZip, eraseMarks, erasureWords, markKeys, marked, emailValue as markEmail, phoneValue, type PersonCopy } from '../lib/person_copy.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
@@ -83,6 +83,8 @@ export interface ErasePlan {
   /** builder item 794: the places the first erase missed */
   has_record?: boolean; newsletters?: string[]; threads?: string[]; outbox?: string[]; deal_notes?: string[]; summaries?: string[];
   deleted_customers?: string[]; survey_answers?: string[]; agreements?: number; shown_reviews?: number;
+  /** builder item 883: the lines that say a review was asked for at their address; each line stays, without it */
+  review_asks?: Array<Pick<ReviewAsk, 'id' | 'detail'>>;
   /** review of 794a: the record's own id, carried with the plan (M1), and every other record of theirs, live or deleted (H1) */
   contact_id?: string; other_records?: string[];
   /** re-review of 794a (3): each of those records by name, so a shared office address shows whose record it is */
@@ -139,7 +141,7 @@ export interface Gathered {
   enquiries: any[]; deletedEnquiries: any[]; bookings: any[]; reviews: any[]; sentEmails: any[]; heldEmails: any[];
   newsletters: any[]; threads: any[]; outbox: any[]; deletedCustomers: any[];
   /** builder item 863: their answers to the project survey */
-  surveys: SurveyAnswer[];
+  surveys: SurveyAnswer[]; reviewAsks: ReviewAsk[];
   todos: any[]; timeline: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; summaries: any[];
   maybe: NonNullable<ErasePlan['maybe']>; more: boolean;
 }
@@ -200,7 +202,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     byIds(`presence_reviews?site_id=eq.${siteId}&contact_id=in.(${ids})${b}&select=*&limit=${LIST}`),
     byIds(`presence_sent_emails?site_id=eq.${siteId}&contact_id=in.(${ids})${b}&select=*&limit=${LIST}`),
   ]);
-  const surveysP = surveyAnswersFor(siteId);
+  const surveysP = surveyAnswersFor(siteId), reviewAsksP = reviewAsksOf(siteId);
   const [enqE, goneE, bkE, rvE, seE, heldE, nlE, thE, obE, dcE] = await Promise.all([
     Promise.all(byEach((v) => `presence_form_submissions?site_id=eq.${siteId}&email=ilike.${v}${b}&select=*&limit=${LIST}`)),
     Promise.all(byEach((v) => `presence_deleted_rows?site_id=eq.${siteId}&kind=eq.enquiry&row->>email=ilike.${v}${bDel}&select=id,row_id,files,row,email:row->>email&limit=${LIST}`)),
@@ -221,8 +223,8 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     svc(`presence_appointments?site_id=eq.${siteId}&customer_phone=ilike.*${phone.slice(-4)}${b}&select=*&limit=${LIST}`).catch(() => null),
   ]) : [await none, await none];
   const all = [td, tl, dl, bkC, rvC, seC, enqP, bkP, ...enqE, ...bkE, ...rvE, ...seE, ...heldE, ...nlE, ...thE, ...obE];
-  const surveys = await surveysP;
-  if (!surveys || !all.every((r) => r && r.ok)) return null;
+  const surveys = await surveysP, reviewAsks = await reviewAsksP;
+  if (!surveys || !reviewAsks || !all.every((r) => r && r.ok)) return null;
   // before 0358 there are no kept enquiries to read, and the deleted-customers list is the studio's alone: those reads may fail without stopping the plan
   const exact = (lists: Rows[], col: string | ((r: any) => unknown)) =>
     lists.flatMap((l) => rows(l)).filter((r) => emails.some((e) => sameEmail(typeof col === 'string' ? r[col] : col(r), e)));
@@ -263,6 +265,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     deletedCustomers: byId(exact(dcE.filter((d) => d && d.ok), 'email')),
     // builder item 863: each answer carries whose it is (lib/survey_answers.ts); Erase again takes only what came before
     surveys: surveys.filter((a) => emails.includes(a.email) && (!opts.before || Date.parse(a.at || '') <= Date.parse(opts.before))),
+    reviewAsks: reviewAsks.filter((a) => emails.includes(a.to) && (!opts.before || Date.parse(a.at) <= Date.parse(opts.before))),
     todos: rows(td), timeline: rows(tl), deals, invoices: rows(inv), agreements: ag && ag.ok ? rows(ag) : [],
     dealNotes: rows(notes).filter((r) => r && r.detail && typeof r.detail === 'object' && typeof r.detail.activity_kind === 'string'),
     summaries: sm && sm.ok ? rows(sm) : [],
@@ -291,10 +294,10 @@ const planOf = (g: Gathered): ErasePlan => ({
   sent_emails: g.sentEmails.map((x) => String(x.id)), held_emails: g.heldEmails.map((x) => String(x.id)), other_addresses: g.addresses.map((x) => String(x.id)),
   newsletters: g.newsletters.map((x) => String(x.id)), threads: g.threads.map((x) => String(x.id)), outbox: g.outbox.map((x) => String(x.id)),
   deal_notes: g.dealNotes.map((x) => String(x.id)), summaries: g.summaries.map((x) => String(x.id)), deleted_customers: g.deletedCustomers.map((x) => String(x.id)),
-  survey_answers: g.surveys.map((x) => x.id),
+  survey_answers: g.surveys.map((x) => x.id), review_asks: g.reviewAsks.map((x) => ({ id: x.id, detail: x.detail })),
   maybe: g.maybe, more: g.more,
 });
-const nothingKept = (p: ErasePlan) => !p.has_record && ![p.other_addresses, p.enquiries, p.deleted_enquiries, p.bookings, p.reviews, p.sent_emails, p.held_emails, p.newsletters || [], p.threads || [], p.outbox || [], p.deleted_customers || [], p.survey_answers || [], p.other_records || []].some((l) => l.length);
+const nothingKept = (p: ErasePlan) => !p.has_record && ![p.other_addresses, p.enquiries, p.deleted_enquiries, p.bookings, p.reviews, p.sent_emails, p.held_emails, p.newsletters || [], p.threads || [], p.outbox || [], p.deleted_customers || [], p.survey_answers || [], p.review_asks || [], p.other_records || []].some((l) => l.length);
 
 /** Everything that would go, read once. Null when a read failed: nothing is guessed. */
 export async function erasePlanFor(siteId: string, key: PersonKey, opts: { before?: string } = {}): Promise<ErasePlan | 'not_found' | null> {
@@ -320,6 +323,7 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
     ...(p.bookings.length ? [n(p.bookings.length, 'booking', 'bookings')] : []),
     ...(p.reviews.length ? [n(p.reviews.length, 'review', 'reviews')] : []),
     ...(len(p.survey_answers) ? [n(len(p.survey_answers), 'answer to your project survey', 'answers to your project survey')] : []),   // builder item 863
+    ...(len(p.review_asks) ? [len(p.review_asks) === 1 ? 'Their address on your note of asking them for a review' : `Their address on your ${len(p.review_asks)} notes of asking them for a review`] : []),   // builder item 883
     ...(p.sent_emails?.length ? [n(p.sent_emails.length, 'email sent to them from here, with what it linked', 'emails sent to them from here, with what they linked')] : []),
     ...(p.held_emails?.length ? [n(p.held_emails.length, 'email from them waiting in Didn’t land', 'emails from them waiting in Didn’t land')] : []),
     // builder item 794: the places the first erase missed
@@ -402,6 +406,11 @@ export async function carryOut(siteId: string, contactId: string, p: ErasePlan, 
   if (p.survey_answers?.length) {
     if (!(await removeSurveyAnswers(p.survey_answers))) return stop('survey answers');
     c.survey_answers = p.survey_answers.length;
+  }
+  // builder item 883: then the address on the lines that say who was asked. After the answers, which are found by it
+  if (p.review_asks?.length) {
+    if (!(await forgetWhoWasAsked(p.review_asks))) return stop('review asks');
+    c.review_asks = p.review_asks.length;
   }
   // the bell's notices about what they sent: each one's key carries the message's, booking's, review's or email's id
   const told = [...p.enquiries.map((e) => e.id), ...p.deleted_enquiries.map((g) => g.row_id || ''), ...p.bookings, ...p.reviews, ...(p.outbox || [])].filter((x) => UUID_RE.test(x));
@@ -614,7 +623,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   // review of 794a (M4): another signer's name, address and where they signed from are theirs, not this person's: an
   // agreement someone else signed keeps its title and state without them, and only this person's signing records go in
   // builder item 863: each survey answer by its project's name
-  const projIds = [...new Set(g.surveys.map((a) => a.project_id || '').filter((x) => UUID_RE.test(x)))];
+  const projIds = [...new Set([...g.surveys, ...g.reviewAsks].map((a) => a.project_id || '').filter((x) => UUID_RE.test(x)))];
   const projs = projIds.length ? await svc(`presence_projects?site_id=eq.${site.id}&id=in.(${projIds.join(',')})&select=id,name`).catch(() => null) : null;
   const projName = new Map(rows(projs).map((x) => [String(x.id), String(x.name || '')]));
   const own = (k: any) => g.emails.includes(String(k?.signer_email || '').trim().toLowerCase());
@@ -629,7 +638,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
     newsletters: g.newsletters.map((x) => ({ ...x, subject: subj.get(String(x.broadcast_id)) || '' })),
     threads: g.threads.map((t) => ({ ...t, messages: rows(msgs).filter((m) => String(m.request_id) === String(t.id)) })),
     outbox: g.outbox, timeline: g.timeline, todos: g.todos, deals: g.deals, dealNotes: g.dealNotes, invoices: g.invoices, agreements,
-    signing, surveys: g.surveys.map((a) => ({ ...a, project: projName.get(a.project_id || '') || '' })), doNotEmail, more: g.more,
+    signing, surveys: g.surveys.map((a) => ({ ...a, project: projName.get(a.project_id || '') || '' })), reviewAsks: g.reviewAsks.map((a) => ({ at: a.at, project: projName.get(a.project_id) || '' })), doNotEmail, more: g.more,
   };
   const zip = copyZip(copy);
   return new Response(zip.bytes.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${zip.name}"`, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Cache-Control': 'no-store' } });   // the page names the file as the server does
@@ -672,9 +681,10 @@ export async function findMarked(siteId: string, marks: string[], before: string
     }
   });
   // builder item 863: someone who only ever answered the project survey is found by it too
-  const answers = await surveyAnswersFor(siteId);
-  if (!answers) return null;
+  const [answers, asked] = await Promise.all([surveyAnswersFor(siteId), reviewAsksOf(siteId)]);
+  if (!answers || !asked) return null;
   for (const a of answers) if (Date.parse(a.at || '') <= Date.parse(before) && cleanEmail(a.email) && want(markEmail(a.email))) emails.add(a.email);
+  for (const a of asked) if (Date.parse(a.at) <= Date.parse(before) && cleanEmail(a.to) && want(markEmail(a.to))) emails.add(a.to);
   const out: Array<{ key: PersonKey; how: 'email' | 'phone' | 'address' }> = [];
   // the coordinator's rule of Dec 20: a record whose main address isn't the erase's first fingerprint was found only
   // through an other address, and may be a company's: offered for the owner to tick (`how: 'address'`), like a phone
@@ -699,7 +709,7 @@ const keyId = (k: PersonKey) => (k.contactId ? `c:${k.contactId}` : k.email ? `e
 const planCounts = (p: ErasePlan): Record<string, number> => ({
   record: p.has_record === false ? 0 : 1, enquiries: p.enquiries.length + p.deleted_enquiries.length, bookings: p.bookings.length, reviews: p.reviews.length,
   sent_emails: p.sent_emails.length, held_emails: p.held_emails.length, newsletters: (p.newsletters || []).length, threads: (p.threads || []).length,
-  outbox: (p.outbox || []).length, survey_answers: (p.survey_answers || []).length, other_records: (p.other_records || []).length,
+  outbox: (p.outbox || []).length, survey_answers: (p.survey_answers || []).length, review_asks: (p.review_asks || []).length, other_records: (p.other_records || []).length,
 });
 
 /** GET /people/erasures/:id/again: each person found again, what each would lose, and how they were found. POST

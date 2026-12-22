@@ -57,6 +57,7 @@ const ERASED_WORDS: Array<[string, string, string]> = [
   ['merged', 'older record', 'older records'], ['testimonials', 'testimonial', 'testimonials'], ['google_reviews', 'Google review copy', 'Google review copies'],
   ['ai_summaries', 'AI summary', 'AI summaries'], ['deleted_customers', 'line on the list of deleted customers', 'lines on the list of deleted customers'],
   ['survey_answers', 'project survey answer', 'project survey answers'],   // builder item 863
+  ['review_asks', 'address on your note of asking them for a review', 'addresses on your notes of asking them for a review'],   // builder item 883
   ['other_records', 'other record of theirs', 'other records of theirs'],
 ];
 /** Pure: one erase in a line of counts, never who it was. "Their record, 2 messages and 1 booking." */
@@ -85,6 +86,8 @@ export interface PersonCopy {
   timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; signing: any[];
   /** builder item 863: their answers to "How did it go?", and each project's name */
   surveys: Array<SurveyAnswer & { project: string }>;
+  /** builder item 883: each time a review was asked for at their address */
+  reviewAsks: Array<{ at: string; project: string }>;
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
 }
@@ -129,6 +132,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...c.timeline.map((x) => [when(x.occurred_at || x.created_at), s(x.kind), s(x.subject), s(x.body)]),
     ...c.dealNotes.map((x) => [when(x.created_at), `${ACTIVITY(x.detail)} on a deal`, s(x.detail?.subject), s(x.detail?.body ?? x.detail?.note ?? x.detail?.text)]),
     ...c.todos.map((x) => [day(x.due_date) || when(x.created_at), 'to-do', s(x.title), s(x.status)]),
+    ...c.reviewAsks.map((a) => [when(a.at), 'Asked for a review', a.project, '']),
   ];
   const records: unknown[][] = [
     ...c.deals.map((d) => ['Deal', s(d.title), money(d.expected_value_cents), s(d.stage), when(d.created_at), '']),
@@ -183,7 +187,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     conversations: c.threads.map(strip), emails_waiting: c.outbox.map(strip),
     timeline: c.timeline.map(strip), to_dos: c.todos.map(strip), deals: c.deals.map(strip), notes_on_deals: c.dealNotes.map(strip),
     invoices: c.invoices.map(strip), agreements: c.agreements.map(strip), signing_records: c.signing.map(strip),
-    project_survey_answers: c.surveys.map(strip),
+    project_survey_answers: c.surveys.map(strip), asked_for_a_review: c.reviewAsks.map(strip),
     do_not_email: c.doNotEmail,
   };
   return [

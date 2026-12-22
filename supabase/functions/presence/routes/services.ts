@@ -37,7 +37,9 @@ async function siteDomain(site: SiteRow): Promise<string | null> {
 export async function handleExport(site: SiteRow, principal: Principal, cors: Record<string, string>) {
   // builder item 863: the account's owner, not a studio inside it or a seat
   const own = !principal.scope && principal.kind === 'client' && (!principal.member || principal.member.role === 'business_owner');
-  const data = await buildExport(site, own);
+  // review of 863 (5): what its clients wrote goes only to those Download my data lets in
+  const { mayExportAll } = await import('./sales_export.ts');
+  const data = await buildExport(site, own, (await mayExportAll(site, principal)) === 'yes');
   await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: 'Exported everything (ownership export)', principal, provenance: 'human', fields: ['export'] });
   return json({ data }, 200, cors);
 }

@@ -1694,7 +1694,7 @@ async function openProject(id,opts){
     // builder item 810: Wrap up — the review ask on its press; the project complete on its own
     if($('wrapReview'))$('wrapReview').onclick=once($('wrapReview'),async()=>{
       const r=await api('/projects/'+id+'/wrap/review','POST',{});const d=(r&&r.data)||{};
-      if(d.sent){toast('Asked '+(d.email||'them')+' for a review.');const b=$('wrapReview');if(b)b.outerHTML='<span class="wrap-done" id="wrapAsked">Asked for a review just now</span>';}
+      if(d.sent){if(d.noted===false)toast('Asked '+(d.email||'them')+' for a review. We couldn’t save that you asked, so this page may offer it again.',true);else toast('Asked '+(d.email||'them')+' for a review.');const b=$('wrapReview');if(b)b.outerHTML='<span class="wrap-done" id="wrapAsked">Asked for a review just now</span>';}
       else toast(d.reason==='opted_out'?'They opted out of emails like this, so nothing was sent.':'That email didn’t go out. Try again.',true);
     });
     // the kit goes in their portal as it stands (saved, or the studio's ready one) on one press; nobody is emailed
