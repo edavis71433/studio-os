@@ -168,6 +168,7 @@ function installFake(rows) {
       return jr([{ id }], 200);
     }
     if (url.includes('presence_service_links')) return jr([{ customer_client_id: CUST }]);
+    if (url.includes('presence_projects')) return jr([{ id: PROJ }]);   // active and shown to them (builder item 1003; dated_approval_1003_test.mjs drives the others)
     if (url.includes('clients?id=eq.')) return jr([{ email: 'client@biz.test', name: 'Biz' }]);
     if (url.includes('presence_plan_notices') && method === 'POST') {
       const key = `${body?.kind}|${body?.period}`;
@@ -247,7 +248,7 @@ const restore = () => { globalThis.fetch = realFetch; };
   const fake2 = installFake(rows2);
   const r6 = await runApprovalReminders(1);
   const read = fake2.calls.find((x) => x.url.includes('presence_approvals') && x.method === 'GET');
-  ok('C13a: the read excludes rows already reminded today (or=(last_reminded_at.is.null,last_reminded_at.lt.<today 00:00Z>))', !!read && new RegExp(`or=\\(last_reminded_at\\.is\\.null,last_reminded_at\\.lt\\.${encodeURIComponent(`${dayOff(0)}T00:00:00Z`).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`).test(read.url) && /&limit=1$/.test(read.url), read && read.url);
+  ok('C13a: the read excludes rows already reminded today, and takes ten for each email it may try (or=(last_reminded_at.is.null,last_reminded_at.lt.<today 00:00Z>))', !!read && new RegExp(`or=\\(last_reminded_at\\.is\\.null,last_reminded_at\\.lt\\.${encodeURIComponent(`${dayOff(0)}T00:00:00Z`).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`).test(read.url) && /&limit=10$/.test(read.url), read && read.url);
   ok('C13b: with limit=1 and X (reminded today) sorting first, Y STILL gets its reminder and its studio notice', r6.reminded === 1 && r6.overdue_notices === 1 && fake2.claims.length === 2 && fake2.claims.every((c) => c.id === Y) && fake2.sent.length === 1 && /File 2/.test(fake2.sent[0].subject) && fake2.notices.length === 1 && fake2.notices[0].period === `approval:${PROJ}:${Y}`, JSON.stringify(r6));
   ok('C13c: X was neither claimed nor mailed again today', !fake2.claims.some((c) => c.id === X) && rows2[0].last_reminded_at === todayAt(17));
   restore();
