@@ -10704,6 +10704,7 @@ async function svDescribePhotos() {
     onSaved: async (_n, posts) => {
       // a post's text holds its photos' words: the copy here follows, or the next edit of that post sends the old ones back
       for (const p of posts) { const had = S.posts.find((x) => x.id === p.id); if (had) had.body_md = p.body_md; }
+      scheduleChangesRefresh();
       await Promise.all([loadMedia(), loadSearch()]);
       if ($("panelFilesGrid")) pfRefresh();
       const b = back(); if (b && document.activeElement === document.body) b.focus({ preventScroll: true });   // the list was drawn again under it

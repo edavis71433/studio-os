@@ -580,12 +580,12 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
 
   test('the editor’s Search tab opens the same screen; its Save keeps the editor in step, and the list is read again', async ({ page }) => {
     await pinClock(page, '2026-12-21T18:00:00Z', { ticking: true });
-    const s = stand(), read = { visibility: 0, media: 0 };
+    const s = stand(), read = { visibility: 0, media: 0, changes: 0 };
     const task = { key: 'health:accessibility.img_alt_missing', priority: 'medium', done: false, title: 'Describe 4 photos for Google', sub: 'Google can’t see pictures. It reads their descriptions.', go: 'files' };
     const inPost = (words: string) => `Hello.\n\n![${words}](media:${STOCK.id})`;
     const llms = { key: 'llms', priority: 'medium', done: false, title: 'Write your llms.txt for AI tools', sub: 'A short file that tells ChatGPT and Claude what you do.', go: 'tool:llms' };
     await installApp(page, { api: {
-      '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'before' } },
+      '/changes': () => { read.changes++; return { data: { count: s.saves.length ? 4 : 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: s.saves.length > 1 ? 'saved-2' : 'before' } }; },
       '/settings': { data: { blocks: [], section_meta: {}, pages: [], search_hidden: false, llms_txt: null } },
       '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [{ id: id(80), title: 'A new chair', slug: 'a-new-chair', status: 'published', body_md: inPost(STOCK.words), tags: [], published_at: '2026-12-01T00:00:00Z' }] },
       '/media': () => { read.media++; return { data: [] }; },
@@ -619,6 +619,7 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     // the blog's writing screen opens a post from the page's copy and sends all of its text with any edit
     expect(await page.evaluate('S.posts[0].body_md'), 'the post here has the new words too').toBe(inPost(DRAFT[STOCK.id]));
     await expect.poll(() => read.visibility > before.visibility && read.media > before.media).toBe(true);
+    await expect.poll(() => read.changes, { message: 'what waits to be published is read again too' }).toBeGreaterThan(before.changes);
     await expect(page.locator(`[data-task="${task.key}"]`)).toHaveCount(0);
     await close(page);
     await expect(screen(page)).toHaveCount(0);
