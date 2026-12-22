@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, OWNER_SESSION, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { installApp, settled, OWNER_SESSION, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 
 // Builder item 677, finding F301 (Dec 22 2026): one failed read while a page started left somebody who was
 // signed in with no menu and a "Sign in" link, and nothing asked again: the page had to be opened afresh, or
@@ -99,11 +99,12 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
     await expect(page.locator('#addTitle')).toBeVisible();
     for (const [ms, asked] of [[1_100, 2], [3_100, 3], [10_100, 4], [30_100, 5], [60_100, 6]] as const) {
       await expect.poll(() => read.asked).toBe(asked - 1);
-      await expect(frame(page).locator('.dds-brand')).toBeVisible();
+      await settled(page);   // the page has heard that one fail, so the next is due
       await page.clock.runFor(ms);
       await expect.poll(() => read.asked).toBe(asked);
     }
     await expect(frame(page).getByRole('status')).toContainText(SORRY);
+    await settled(page);
     read.how = null;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(menu(page)).toBeVisible();
@@ -117,7 +118,7 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
     await expect(page.locator('#addTitle')).toBeVisible();
     for (const [ms, asked] of [[1_100, 2], [3_100, 3], [10_100, 4]] as const) {
       await expect.poll(() => read.asked).toBe(asked - 1);
-      await expect(frame(page).locator('.dds-brand')).toBeVisible();
+      await settled(page);   // the page has heard that one fail, so the next is due
       await page.clock.runFor(ms);
       await expect.poll(() => read.asked).toBe(asked);
     }
@@ -131,6 +132,22 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
     drop();
     await expect(menu(page)).toBeVisible();   // a second later, not a minute
     expect(read.asked).toBe(6);
+  });
+
+  test('a try already out that works leaves the keyboard in the frame', async ({ page }) => {
+    let answer = () => { /* set once the third try has gone out */ };
+    const read = await openWith(page, down);
+    read.how = (r) => read.asked < 3 ? down(r) : new Promise<void>((done) => { answer = () => { void r.fallback().then(done); }; });
+    await page.clock.install();
+    await page.goto('/todos.html');
+    await expect(page.locator('#addTitle')).toBeVisible();
+    await expect.poll(async () => { await page.clock.runFor(500); return read.asked; }, { intervals: [50] }).toBe(3);
+    const again = frame(page).getByRole('button', { name: 'Try again' });
+    await again.focus();   // the keyboard gets to the button while that try is out
+    await expect(again).toBeFocused();
+    answer();
+    await expect(menu(page)).toBeVisible();
+    expect(await page.evaluate(() => document.getElementById('dds-shell')!.contains(document.activeElement))).toBe(true);
   });
 
   test('a sign-in that couldn’t be renewed just now is not a missing one', async ({ page }) => {

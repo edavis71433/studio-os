@@ -236,7 +236,7 @@
   // shell-kit.js: the one API helper. Who-is-this answered with a no is noted: a read that failed isn't one (minimalShell)
   var saidNo = false;
   function api(path) {
-    return window.ddsApi(path).then(function (r) { if (path.indexOf('/portal/context') === 0) saidNo = r.status >= 400 && r.status < 500 && r.status !== 429; return r; });
+    return window.ddsApi(path).then(function (r) { if (path.indexOf('/portal/context') === 0) { saidNo = r.status >= 400 && r.status < 500 && r.status !== 429; noteKeyboard(); } return r; });
   }
 
   // ── THE shared API helper for app pages ──────────────────────────────────────
@@ -3267,9 +3267,11 @@
   function askMenu() {
     if (!menuTimer) { askSoon = true; return; }   // one is on its way, and never two at once: if it fails, the next goes in a second
     clearTimeout(menuTimer); menuTimer = 0;
-    inFrame = root.contains(document.activeElement);
+    noteKeyboard();
     openMenu();
   }
+  // is the keyboard in the frame, while the menu isn't there yet? Looked at when a try goes out and again when it is answered
+  function noteKeyboard() { inFrame = !!root.querySelector('.dds-nomenu') && root.contains(document.activeElement); }
   window.addEventListener('online', askMenu);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') askMenu(); });
   // the menu is drawn over the button: a keyboard that was on it goes to the menu's start, not to the top of the page
