@@ -7,10 +7,11 @@ import { API } from './helpers/editor';
 const PHOTOS = ['m1', 'm2', 'm3'].map((id) => ({ id, thumb: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', alt_text: `Photo ${id}`, used_by: [] }));
 
 type Write = { method: string; path: string; body: any };
-/** The editor on Design, with one section: what each save sent, in order. */
-async function openEditor(page: Page, block: Record<string, unknown>, inner: string, api: Record<string, unknown> = {}): Promise<Write[]> {
-  const type = String(block.type), writes: Write[] = [];
-  let settings: Record<string, unknown> = { blocks: [block], pages: [], section_meta: { blocks: [{ sid: type, key: `block_${type}`, src_index: 0 }], pages: {} } };
+/** The editor on Design, with these sections on the home page: what each save sent, in order. */
+async function openPage(page: Page, blocks: Array<Record<string, unknown>>, main: string, api: Record<string, unknown> = {}, head = ''): Promise<Write[]> {
+  const writes: Write[] = [], n: Record<string, number> = {};
+  const meta = blocks.map((b, i) => { const t = String(b.type), at = n[t] = (n[t] || 0) + 1, sid = at > 1 ? `${t}-${at}` : t; return { sid, key: `block_${sid}`, src_index: i }; });
+  let settings: Record<string, unknown> = { blocks, pages: [], section_meta: { blocks: meta, pages: {} } };
   await installApp(page, { api: { ...API, ...api, '/settings': { data: settings } } as never });
   await page.route('**/functions/v1/presence/**', (route: Route) => {
     const req = route.request();
@@ -20,17 +21,21 @@ async function openEditor(page: Page, block: Record<string, unknown>, inner: str
     if (path === '/settings') settings = { ...settings, ...body };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: path === '/settings' ? settings : body || {} }) });
   });
-  const html = `<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><section id="a" data-dds-sid="${type}" data-dds-key="block_${type}" data-dds-src="0" class="block"><h2 data-dds-field="title">${String(block.title || '')}</h2>${inner}</section></main></body></html>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8">${head}</head><body><main id="main">${main}</main></body></html>`;
   await page.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
   await page.goto('/presence.html#design');
-  await page.frameLocator('#designPreview').locator('#a h2').waitFor();
+  await page.frameLocator('#designPreview').locator('main h2').first().waitFor();
   await settled(page);
   return writes;
 }
+/** The same with one section. */
+const openEditor = (page: Page, block: Record<string, unknown>, inner: string, api: Record<string, unknown> = {}) =>
+  openPage(page, [block], `<section id="a" data-dds-sid="${block.type}" data-dds-key="block_${block.type}" data-dds-src="0" class="block"><h2 data-dds-field="title">${String(block.title || '')}</h2>${inner}</section>`, api);
 const sections = (writes: Write[]) => writes.filter((w) => w.path === '/settings' && w.method === 'PUT' && Array.isArray(w.body?.blocks));
 
 test.describe('builder 849: a column keeps everything it holds, whatever is changed in its panel', () => {
   test('text, button, width, photo, heading, the component’s own lines and the columns beside it: only what was changed changes', async ({ page }) => {
+    test.slow();   // ten changes, each with its save to wait for
     const table = { type: 'table', title: 'Prices', headers: ['Name', 'Price'], rows: [['Basic', '$10']] };
     // 5 of 12 is a width dragged on the page: the panel's own list doesn't have it
     let want: any = { body: 'Our prices.', image_id: 'm1', button: { label: 'Book', url: 'https://example.com/book' }, span: 5, block: table };
@@ -71,5 +76,58 @@ test.describe('builder 849: a column keeps everything it holds, whatever is chan
     await card.locator('select').filter({ has: page.locator('option', { hasText: 'none (use the text above)' }) }).first().selectOption('');
     { const { block: _gone, ...rest } = want; want = rest; }
     await saved('after the component is taken out on purpose');
+  });
+});
+
+// Drawn as the site draws them (lib/site_blocks.ts): a line and an empty space are each a <div>, never a <section>.
+const DIVIDERS = {
+  blocks: [{ type: 'richtext', title: 'First words' }, { type: 'divider', style: 'line', size: 'medium' }, { type: 'richtext', title: 'Last words' }, { type: 'divider', style: 'space', size: 'medium' }],
+  main: '<section data-dds-sid="richtext" data-dds-key="block_richtext" data-dds-src="0" class="block wrap"><h2>First words</h2></section>'
+    + '<div data-dds-sid="divider" data-dds-key="block_divider" data-dds-src="1" class="block wrap block-divider div-line div-medium"><hr></div>'
+    + '<section data-dds-sid="richtext-2" data-dds-key="block_richtext-2" data-dds-src="2" class="block wrap"><h2>Last words</h2></section>'
+    + '<div data-dds-sid="divider-2" data-dds-key="block_divider-2" data-dds-src="3" class="block-divider div-space div-medium" aria-hidden="true"></div>',
+  head: '<meta name="viewport" content="width=device-width,initial-scale=1"><style>section{padding:60px 0}.block-divider{padding-top:0;padding-bottom:0}.block-divider hr{border:none;border-top:1px solid #999;margin:0}.div-medium{--div-gap:36px}'
+    + '.block-divider.div-line{margin-top:var(--div-gap,36px);margin-bottom:var(--div-gap,36px)}.div-space{height:var(--div-gap,36px)}</style>',
+};
+
+test.describe('builder 747: a Divider can be picked on the page and in Layers, and hidden on phones', () => {
+  test('@touch the pointer beside the line, or a finger, picks it, and Add section stands on both sides of it', async ({ page, hasTouch }) => {
+    await openPage(page, DIVIDERS.blocks, DIVIDERS.main, {}, DIVIDERS.head);
+    const canvas = page.frameLocator('#designPreview'), bar = canvas.locator('#dds-dc-bar'), chip = canvas.locator('#dds-dc-chip');
+    // the line itself is one pixel tall: the empty space beside it counts as the Divider
+    for (const [what, at, off] of [['the line', '.div-line', -14], ['the empty space', '.div-space', 14]] as const) {
+      const box = (await canvas.locator(at).boundingBox())!, x = box.x + box.width * 0.6, y = box.y + off;   // clear of the dock at the left
+      if (hasTouch) await page.touchscreen.tap(x, y); else await page.mouse.move(x, y);
+      await expect(bar, `${what} shows its tools`).toHaveClass(/\bon\b/);
+      await expect(chip, `${what} is named`).toContainText('Divider');
+    }
+    expect(await canvas.locator('.dc-ins').evaluateAll((els) => els.map((e) => e.getAttribute('data-gap'))), 'a place to add before and after every section').toEqual(['0', '1', '2', '3', '4']);
+  });
+  test('Layers lists it in its place, a press picks it, and its card hides it on phones and keeps that when its size changes', async ({ page }) => {
+    const writes = await openPage(page, DIVIDERS.blocks, DIVIDERS.main, {}, DIVIDERS.head);
+    await page.evaluate(() => (window as any).openTrayPanel('contents'));
+    const rows = page.locator('#designTreeList .dc-tree-row.block');
+    await expect(rows.locator('.dc-tree-name')).toHaveText([/Text/, 'Divider / space', /Text/, 'Divider / space']);
+    await rows.nth(1).locator('.dc-tree-main').click();
+    const canvas = page.frameLocator('#designPreview');
+    await expect(canvas.locator('.div-line')).toHaveClass(/dc-hot/);
+    await expect(canvas.locator('#dds-dc-bar').getByRole('button', { name: 'Edit this section' })).toBeVisible();
+
+    await page.evaluate(() => (window as any).eeEditBlock(1));
+    const card = page.locator('#settingsPanel');
+    await expect(card.getByLabel('Heading'), 'a Divider shows no heading, so its card asks for none').toHaveCount(0);
+    await card.getByRole('tab', { name: 'When' }).click();
+    await card.getByRole('button', { name: 'Desktop only' }).click();
+    await settled(page);
+    const saved = () => sections(writes).at(-1)?.body.blocks[1];
+    expect(saved()).toEqual({ type: 'divider', style: 'line', size: 'medium', look: { hideOn: 'mobile' } });
+    await card.getByRole('tab', { name: 'Content' }).click();
+    await card.getByLabel('Size').selectOption('large');
+    await settled(page);
+    expect(saved(), 'a new size keeps it hidden on phones').toEqual({ type: 'divider', style: 'line', size: 'large', look: { hideOn: 'mobile' } });
+    await card.getByRole('tab', { name: 'When' }).click();
+    await card.getByRole('button', { name: 'All screens' }).click();
+    await settled(page);
+    expect(saved()).toEqual({ type: 'divider', style: 'line', size: 'large' });
   });
 });

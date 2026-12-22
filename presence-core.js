@@ -12342,9 +12342,12 @@ window.addEventListener('beforeunload', (e) => {
 function blogPending() { const bs = window.DDSBlogStudio && window.DDSBlogStudio.current && window.DDSBlogStudio.current(); return !!(bs && bs.dirty && bs.dirty()); }
 let IDE = null;
 let IDE_SAVING = null;   // words just typed, on their way to the server; the canvas holds its redraw till they land
+// A page's sections as the canvas and Layers find them. A contents list is drawn as a <nav>, a Divider as a <div>
+// (builder item 747: left out here, it couldn't be picked on the page or in Layers, changed or taken away).
+const DC_SECTIONS = ":scope > section, :scope > nav.block-toc, :scope > div.block-divider";
 function dcBlockSections(main) {
   const out = [];
-  Array.prototype.forEach.call(main.querySelectorAll(":scope > section, :scope > nav.block-toc"), (el2) => {
+  Array.prototype.forEach.call(main.querySelectorAll(DC_SECTIONS), (el2) => {
     const c = eeClassify(el2); if (c && c.kind === "block") out.push({ el: el2, bi: c.bi });
   });
   return out;

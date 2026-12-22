@@ -2460,6 +2460,10 @@ function designExtras(host, idx, blk, inPane) {
     host.appendChild(n);
   }
 }
+// Which screens a section shows on.
+function showOnRow(host, idx, cur) {
+  pillRow(host, "Show on", [["All screens", ""], ["Desktop only", "mobile"], ["Phones only", "desktop"]], (o) => (cur.hideOn || "") === o[1], (o) => lookSet(idx, "hideOn", o[1]));
+}
 // A calm, collapsed "Look of this section" control row — plain words, smart defaults,
 // no CSS. Lives INSIDE the block you're already editing (no separate panel). The
 // options are enumerated; the server re-validates and only known values are stored.
@@ -2475,7 +2479,7 @@ function blockLookRow(idx, blk, sub) {
     pillRow(panes.layout, "Text", [["Default", ""], ["Centered", "center"]], (o) => (cur.align || "") === o[1], (o) => lookSet(idx, "align", o[1]));
     insLinkName(panes.layout, idx, blk);   // item 225
     insEdgeRow(panes.layout, idx, cur);    // item 225
-    pillRow(panes.when, "Show on", [["All screens", ""], ["Desktop only", "mobile"], ["Phones only", "desktop"]], (o) => (cur.hideOn || "") === o[1], (o) => lookSet(idx, "hideOn", o[1]));
+    showOnRow(panes.when, idx, cur);
     return;
   }
   const OPTS = [
@@ -2810,7 +2814,7 @@ function renderBlocksCard() {
     if (panes) insHead(blk, def);
     const ti = el("input"); ti.type = "text"; ti.placeholder = "Section heading (optional)"; ti.value = blk.title || ""; ti.style.cssText = inputCss;
     ti.addEventListener("change", () => { BLOCKS_WORK[idx] = { ...BLOCKS_WORK[idx], title: ti.value.trim() }; if (panes) insHead(BLOCKS_WORK[idx], def); });
-    if (def.stackSimple) { /* item 57: a Blocks section's heading is one of its blocks */ }
+    if (def.stackSimple || def.dividerSimple) { /* item 57: a Blocks section's heading is one of its blocks; a Divider shows none */ }
     else if (panes) { const f = el("div", "ins-field"); ti.id = "insTitle-" + idx; const l = el("label", "ins-lbl", "Heading"); l.htmlFor = ti.id; f.append(l, ti); sub.appendChild(f); }
     else sub.appendChild(ti);
     // "Write with AI" on the section heading itself — covers headings everywhere
@@ -2973,12 +2977,12 @@ function renderBlocksCard() {
       const szWrap = el("label", "hint", "Size "); const sz = el("select");
       [["small", "Small"], ["medium", "Medium"], ["large", "Large"]].forEach(([v, l]) => { const o = el("option", null, l); o.value = v; if ((blk.size || "medium") === v) o.selected = true; sz.appendChild(o); });
       [sty, sz].forEach((se) => { se.style.cssText = "font:inherit;font-size:13px;margin-left:6px;padding:4px 6px;border:1px solid var(--line,#ddd);border-radius:8px"; });
-      const commit = () => { BLOCKS_WORK[idx] = { type: "divider", style: sty.value === "space" ? "space" : "line", size: (["small", "large"].includes(sz.value) ? sz.value : "medium") }; };
+      const commit = () => { BLOCKS_WORK[idx] = { ...BLOCKS_WORK[idx], type: "divider", style: sty.value === "space" ? "space" : "line", size: (["small", "large"].includes(sz.value) ? sz.value : "medium") }; };
       [sty, sz].forEach((se) => se.addEventListener("change", commit));
       styWrap.appendChild(sty); szWrap.appendChild(sz);
       const row = el("div"); row.style.cssText = "display:flex;gap:16px;flex-wrap:wrap;align-items:center"; row.append(styWrap, szWrap);
       sub.appendChild(row);
-      sub.appendChild(el("div", "hint", "Purely visual — a divider line or blank space between sections. (The heading above is ignored for dividers.)"));
+      sub.appendChild(el("div", "hint", "A line, or an empty space, between two sections."));
     } else if (def.downloadSimple) {
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-bottom:8px";
       if (blk.file_id) picRow.appendChild(mediaThumb(blk.file_id));
@@ -3043,6 +3047,7 @@ function renderBlocksCard() {
     // Phase T-STYLE: the shared "Look of this section" options — every content
     // section, but not the presentational divider or the auto-built table of contents.
     if (!def.dividerSimple && !def.tocSimple) blockLookRow(idx, blk, panes || sub);
+    if (def.dividerSimple) showOnRow(panes ? panes.when : sub, idx, blk.look || {});   // builder item 747: the one look a Divider takes
     // G27: the per-element style overrides popover — same sections as the look row.
     if (!def.dividerSimple && !def.tocSimple) blockStyleRow(idx, blk, panes ? panes.style : sub, !!panes);
     // Phase EXP: the shared "Show this only for a while" window — same set of sections
@@ -6780,7 +6785,7 @@ function pdGaps() {
   });
   if (gaps.length) return { gaps: gaps, fr: fr };
   // FALLBACK (bars not injected yet): derive gaps from the block section rects.
-  const secs = main.querySelectorAll(":scope > section, :scope > nav.block-toc");
+  const secs = main.querySelectorAll(DC_SECTIONS);
   let lastBottom = null;
   Array.prototype.forEach.call(secs, (elx) => {
     const c = eeClassify(elx); const r = elx.getBoundingClientRect();
@@ -7365,7 +7370,7 @@ function dcSectionActions(el2) {
       return out;
     }
     out.push({ id: "edit", label: "Edit section", icon: "pencil", keys: ["Enter"], run: () => eeEditBlock(bi) });
-    out.push({ id: "style", label: "Style", icon: "spark", run: () => eeEditBlock(bi, "style") });
+    if (b.type !== "divider") out.push({ id: "style", label: "Style", icon: "spark", run: () => eeEditBlock(bi, "style") });   // a Divider's card has no Style of its own to open
     out.push({ id: "dup", label: "Duplicate", icon: "copy", keys: [DCK.mod, "D"], run: () => dcDuplicate(bi) });
     out.push(null);
     out.push({ id: "copy", label: "Copy", icon: "clipboard", keys: [DCK.mod, "C"], run: () => dcCopyBlock(bi) });
@@ -9137,6 +9142,9 @@ function dcInjectCanvas(doc, main, live) {
       // handed in by dcChromeTokens (#dds-dc-tokens), so the tools follow the editor's
       // light and dark modes while the page underneath keeps its own colours.
       ".dc-hot{outline:2px solid var(--ddsdc-p)!important;outline-offset:-2px}" +
+      // builder item 747: a Divider's line is one pixel tall, so the empty space above and below it counts as the Divider
+      ".block-divider.div-line{position:relative}.block-divider.div-line::before{content:'';position:absolute;left:0;right:0;top:calc(-1*var(--div-gap,36px));bottom:calc(-1*var(--div-gap,36px))}" +
+      ".block-divider.div-line.dc-hot{outline:0!important}.block-divider.div-line.dc-hot::before{outline:2px solid var(--ddsdc-p);outline-offset:-2px}" +
       "[data-dds-field]:hover{outline:1px dashed rgba(var(--ddsdc-p-rgb),.6);outline-offset:3px;cursor:text}" +   // says "you can type here" before anyone double-clicks
       Object.keys(IDE_FIELDS).map((p) => '[data-pr="' + p + '"]:hover').join(",") + ',[data-pr="offering"] .nm:hover,[data-pr="offering"] .ds:hover,[data-pr="offering"] .pr:hover,dt[data-pr="faq"]:hover,dt[data-pr="faq"]+dd:hover,[data-pr="testimonial"] blockquote p:hover' + "{outline:1px dashed rgba(var(--ddsdc-p-rgb),.6);outline-offset:3px;cursor:text}" +
       // the section pill: a white card of icons inside the selected section's top-right corner
@@ -9470,7 +9478,7 @@ function dcInjectCanvas(doc, main, live) {
           ar.lastChild.className = "dc-addblk-l"; bar.appendChild(ar);
         }
         bar.appendChild(mkBtn("Duplicate", "Duplicate this section", () => dcDuplicate(bi), { icon: "copy" }));
-        bar.appendChild(mkBtn("Style", "Style this section — its colours, type and layout", () => eeEditBlock(bi, "style"), { icon: "spark" }));
+        if (b.type !== "divider") bar.appendChild(mkBtn("Style", "Style this section — its colours, type and layout", () => eeEditBlock(bi, "style"), { icon: "spark" }));
         bar.appendChild(mkBtn("Delete", "Delete this section", () => dcDelete(bi), { cls: "dc-danger", icon: "x" }));
         // the rest behind More: copy, cut, hide, and a Columns section's column count
         more.appendChild(mkItem("Copy", "Copy this section — paste it anywhere", () => dcCopyBlock(bi), { icon: "clipboard" }));
@@ -9560,11 +9568,11 @@ function dcInjectCanvas(doc, main, live) {
       const from = doc.__dcTapFrom; doc.__dcTapFrom = null;
       if (!from || Math.abs(e.clientX - from.x) > 10 || Math.abs(e.clientY - from.y) > 10 || Date.now() - from.at > 600) return;
       if (!doc.__dcSel) return;
-      if (e.target.closest && e.target.closest("main > section, main > nav.block-toc, #dds-dc-bar, #dds-dc-more, #dds-ipe-bar, .dc-ins, .dc-colh, .dc-emptyzone")) return;
+      if (e.target.closest && e.target.closest("main > section, main > nav.block-toc, main > div.block-divider, #dds-dc-bar, #dds-dc-more, #dds-ipe-bar, .dc-ins, .dc-colh, .dc-emptyzone")) return;
       hideBar();
     }, true);
   }
-  const targets = main.querySelectorAll(":scope > section, :scope > nav.block-toc");
+  const targets = main.querySelectorAll(DC_SECTIONS);
   Array.prototype.forEach.call(targets, (el2) => {
     if (!el2.hasAttribute("data-dc")) {
       el2.setAttribute("data-dc", "1");
@@ -10571,7 +10579,7 @@ function dcPageTreeRow(pg, cur) {
 }
 // The sections of the currently-open page, nested (indented) under its page row.
 function dcTreeSectionRows(host, main) {
-  const secs = main.querySelectorAll(":scope > section, :scope > nav.block-toc");
+  const secs = main.querySelectorAll(DC_SECTIONS);
   if (!secs.length) { host.appendChild(el("div", "dc-tree-empty2", "No sections yet — use ＋ Add section on the canvas.")); cmOrphanRows(host, main); return; }
   Array.prototype.forEach.call(secs, (el2) => {
     const c = eeClassify(el2);
