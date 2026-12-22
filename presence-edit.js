@@ -1914,7 +1914,7 @@ async function dcAddPage() {
       if (pgHasCustomNav() && S.settings.nav.length < PG_NAV_MAX) body.nav = [...S.settings.nav, { label: title.slice(0, 40), href: "/" + slug + "/" }];
       return body;
     });
-    if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }   // anything typed during that write stays on its own page
+    if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }   // anything typed during that write stays on its own page
     dcOpenPage(slug);
     dcPagesDone();
     toast("Page “" + title + "” created. Change its words, then publish.");
@@ -1949,7 +1949,7 @@ async function dcAddSavedPage(saved, title, slug) {
       return got;
     });
     CL_ITEMS = null;   // the saved sections it links to are this site's own now
-    if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }
+    if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }
     if (d.slug) dcOpenPage(d.slug);
     dcPagesDone();
     api("GET", "/media").then((m) => { if (m && Array.isArray(m.data)) S.media = m.data; }).catch(() => {});   // its photos are in Files now
@@ -2089,7 +2089,13 @@ async function dcTogglePageNav(slug) {
     }
     return body;
   };
-  try { await settingsPut(toggled); renderPagesBar(); refreshDesignPreview(); scheduleChangesRefresh(); toast((dcPageObj(slug) && dcPageObj(slug).hideNav ? "Hidden from the menu. It still opens by its link." : "Shown in the menu.") + " Publish to apply."); } catch (err) { toast(nice(err), true); }
+  try {
+    await settingsPut(toggled); renderPagesBar(); refreshDesignPreview(); scheduleChangesRefresh();
+    const hid = !!(dcPageObj(slug) || {}).hideNav;
+    // shown again as it is on the live site, nothing may wait: then there is nothing to publish (the second read of PR 739)
+    const waits = hid || (await readChanges().then((c) => c.data.count > 0, () => true));
+    toast((hid ? "Hidden from the menu. It still opens by its link." : "Shown in the menu.") + (waits ? " Publish to apply." : ""));
+  } catch (err) { toast(nice(err), true); }
 }
 // G7: duplicate a page ('' = Home) server-side — deep copy with fresh section ids,
 // "<Title> copy" + a "-copy" address; the response carries the whole new pages list.
@@ -2103,7 +2109,7 @@ async function dcDuplicatePage(slug) {
       S.settings = { ...(S.settings || {}), pages: Array.isArray(copy.pages) ? copy.pages : dcPagesArr() };
       return copy;
     });
-    if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }   // anything typed during the copy stays on its own page
+    if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }   // anything typed during the copy stays on its own page
     if (d.slug) dcOpenPage(d.slug);
     dcPagesDone();
     toast("Duplicated — now editing “" + (d.title || "the copy") + "”. Publish when it’s ready.");

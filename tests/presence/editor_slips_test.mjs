@@ -294,6 +294,19 @@ const lift = (file, name, ctx = {}) => {
   const drain = sv('Drain cleaning', 30, 4000), several = await follow(cards([...behind, { heading: 'Drain cleaning', text: '30 minutes · $40' }]), [[booked, null, longer, null], [drain, null, { ...drain, duration_min: 45 }, null]]);
   ok('859: of several at once, one card that didn’t follow is named as one', several.said === ' Their cards on “Book a visit” say so too. Publish to show them on your live site. A card on “Book a visit” says something else. Look there.', several.said);
 
+  // the second read of PR 739: of two booking services with one name, only one has a card on the page, and the other changed
+  const shorts = [{ heading: 'Haircut', text: '30 minutes · $20' }], pair = [short, long];
+  const dearer2 = await follow(cards(shorts), [[long, null, { ...long, price_cents: 4500 }, null, pair]]);
+  ok('859: a card that is the other service’s, and right, is not “something else” (was: said)', !dearer2.said && !dearer2.writes, dearer2.said);
+  const renamed2 = await follow(cards(shorts), [[long, null, { ...long, name: 'Long haircut' }, null, pair]]);
+  ok('859: nor does it take the other one’s new name', !renamed2.said && same(renamed2.blocks[0].cards, shorts), JSON.stringify(renamed2.blocks[0].cards));
+  const own2 = await follow(cards(shorts), [[short, null, { ...short, price_cents: 2500 }, null, pair]]), stray = await follow(cards([{ heading: 'Haircut', text: '45 minutes · $20' }]), [[long, null, { ...long, price_cents: 4500 }, null, pair]]);
+  ok('859: its own service’s change still reaches it, and a card neither of them says is still named', same(own2.blocks[0].cards, [{ heading: 'Haircut', text: '30 minutes · $25' }]) && stray.said === LOOK, stray.said);
+  const twin = { ...short, id: 'twin' }, alike = await follow(cards(shorts), [[short, null, { ...short, price_cents: 2500 }, null, [short, twin]]]);
+  ok('859: two that say the very same: the card follows the one that changed', same(alike.blocks[0].cards, [{ heading: 'Haircut', text: '30 minutes · $25' }]));
+  const byList = await follow(cards(shorts), [[line('Haircut', '$45'), line('Haircut', '$40')]], { list: true, types: [short, { ...long, offering_id: 'o1' }] });
+  ok('859: the services list says nothing of it either', !byList.toasts.length && !byList.writes, JSON.stringify(byList.toasts));
+
   // the same from the services list, where a card that follows says nothing
   const list = (blocks, now, was, types, o = {}) => follow(cards(blocks), [[now, was]], { list: true, types, ...o });
   const told = await list(behind, line('Leak repair', '$105'), line('Leak repair', '$95'), [booked]), went = await list(CARD, line('Leak repair', '$105'), line('Leak repair', '$95'), [booked]);

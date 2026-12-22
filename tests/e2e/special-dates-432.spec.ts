@@ -256,6 +256,18 @@ test.describe('a special date typed with a two-digit year', () => {
   });
 });
 
+// the second read of PR 739: only a year finished by the press itself holds it back. A screen reader can press Save with
+// no finger, mouse or key before it, and after a day picked from the calendar that first press was dropped without a word
+test('a day on the list, picked from the calendar, is saved by the first press, whatever sends it', async ({ page }) => {
+  const saves = await open(page);
+  await page.getByRole('button', { name: 'Add a date' }).click();
+  await page.locator('#sdDate').fill('2026-12-24');
+  await expect(page.locator('#sdNote')).toHaveValue('Closing early for Christmas Eve');
+  await page.locator('#btnSdSave').evaluate((b) => (b as HTMLElement).click());
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0]).toEqual([THANKSGIVING, XMAS_EVE]);
+});
+
 test.describe('the week on one line (the Nov 5 phone line) @layout', () => {
   for (const width of [0, 375]) {
     test(`each day’s name, times and Closed share one line${width ? ` at ${width}px` : ''}`, async ({ page }, info) => {

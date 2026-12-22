@@ -592,8 +592,8 @@ test.describe('builder 889: what is done to a page’s place waits on the publis
   const LIVE = { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'abc' }, live: { is_live: true, published: true }, identity: { business_name: 'Fern Hill Gardens' }, location: {} };
   const PAGES: Block[] = [{ slug: 'our-promise', title: 'Our promise', blocks: [] }, { slug: 'lost', title: 'Lost', blocks: [] }];
   // the server's own list, read against the site as it opened
-  async function site(page: Page) {
-    const draft: Block = { blocks: BLOCKS, pages: PAGES }, live = structuredClone(draft);
+  async function site(page: Page, live: Block = { blocks: BLOCKS, pages: PAGES }) {
+    const draft: Block = structuredClone(live);
     const content = (settings: Block) => ({ identity: { business_name: 'Fern Hill Gardens' }, settings }) as any;
     await mountCanvas(page, { settings: { ...draft, section_meta: META }, beforeGoto: async (p) => {
       await p.route(/\/functions\/v1\/presence\/site(\?|$)/, (r) => fulfil(r, LIVE));
@@ -616,6 +616,31 @@ test.describe('builder 889: what is done to a page’s place waits on the publis
     await pageMenu(page, 'Our promise', 'Hide from menu');
     await expect(page.locator('.dds-toast, .toast').getByText('Hidden from the menu. It still opens by its link. Publish to apply.')).toBeVisible();
     await waits(page, '“Our promise” is hidden from your menu\\.');
+  });
+  // the second read of PR 739: put back as it is live, nothing waits, so nothing says "Publish to apply"
+  test('hidden and shown again, it promises nothing; hidden on the live site, it does', async ({ page }) => {
+    const says = (words: string) => page.locator('.dds-toast, .toast').getByText(words, { exact: true });
+    await site(page, { blocks: BLOCKS, pages: [PAGES[0], { ...PAGES[1], hideNav: true }] });
+    await pageMenu(page, 'Our promise', 'Hide from menu');
+    await expect(page.locator('#btnPublish')).toHaveText('Publish 1 change');
+    await pageMenu(page, 'Our promise', 'Show in menu');
+    await expect(says('Shown in the menu.')).toBeVisible();
+    await expect(page.locator('#btnPublish')).toHaveText('Publish');
+    await pageMenu(page, 'Lost', 'Show in menu');
+    await expect(says('Shown in the menu. Publish to apply.')).toBeVisible();
+    await expect(page.locator('#btnPublish')).toHaveText('Publish 1 change');
+  });
+  // the second read: words typed while a page was being copied, that couldn't be saved, held the count back too
+  test('a page copied while words on this one couldn’t be saved is counted all the same', async ({ page }) => {
+    await site(page);
+    await page.route('**/functions/v1/presence/pages/duplicate', async (r) => {
+      await page.evaluate(() => (0, eval)('BLOCKS_WORK[0] = { ...BLOCKS_WORK[0], title: "Typed meanwhile" }'));
+      return r.fallback();
+    });
+    await page.route('**/functions/v1/presence/settings**', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"write_failed","message":"That didn’t save."}' }) : r.fallback()));
+    await pageMenu(page, 'Lost', 'Duplicate page');
+    await expect(page.locator('#dcWhisper')).toHaveText(/^Not saved/);
+    await expect(page.locator('#btnPublish')).toHaveText('Publish 1 change');
   });
   test('picked to stand in for the privacy page', async ({ page }) => {
     await site(page);

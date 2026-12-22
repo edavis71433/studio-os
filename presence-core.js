@@ -1144,7 +1144,7 @@ function yearDone(t) {
   if (yearWhole(t)) return;
   const two = yearTyped(t) > 9 && yearTyped(t) < 100;
   t.value = two ? "20" + t.value.slice(2) : t.__held || "";
-  t.dispatchEvent(new Event("input", { bubbles: true }));   // as a browser sends them: the special dates form listens to this one
+  t.dispatchEvent(Object.assign(new Event("input", { bubbles: true }), { yearDone: true }));   // as a browser sends them: the special dates form listens to this one
   if (two) t.dispatchEvent(new Event("change", { bubbles: true }));
 }
 document.addEventListener("focusout", (e) => yearDone(e.target));
@@ -1666,12 +1666,12 @@ function sdFill(have) {
 }
 // The weekday beside the date, the times on when the day isn't closed (that weekday's usual
 // hours the first time), and the button's words: Add, or Save for a date already on the list
-function sdFormState(fromTick) {
+function sdFormState(fromTick, fromYear) {
   const day = $("sdDate").value, ok = sdIsDay(day);
   $("sdWd").textContent = ok ? SD_WEEKDAYS[sdUtc(day).getUTCDay()] : "";
   const saved = ok ? specialFromState().find((x) => x.date === day) : null;
   if (saved && $("sdForm").dataset.filled !== day) {   // item 578: its saved hours, not the typed ones
-    sdFill(saved); SD_FRESH = true;
+    sdFill(saved); SD_FRESH = !!fromYear;
     sdSay(sdWords(day) + " is already on your list. Here’s how it’s set now. Change what you like, then save.", null, true);
   }
   const closed = $("sdClosed").checked;
@@ -1693,7 +1693,8 @@ function sdFormState(fromTick) {
 function sdCloseForm() { $("sdForm").hidden = true; $("btnSdAdd").hidden = false; }
 function sdSay(msg, focus, info) { const m = $("sdMsg"); m.textContent = msg; m.classList.toggle("sd-info", !!info); m.hidden = false; if (focus) focus.focus(); }
 // A two-digit year is finished as the box is left, by the very press on Add or by Enter in the box. A day that turns out
-// to be on the list has only then brought in its hours and note: that press shows them, and never saves.
+// to be on the list has only then brought in its hours and note: that press shows them, and never saves. A day picked from
+// the calendar shows them at once, so any press after it saves, one a screen reader sends with no finger or key too.
 let SD_FRESH = false;
 ["pointerdown", "keydown"].forEach((k) => $("sdForm").addEventListener(k, () => { SD_FRESH = false; }, true));
 async function sdSubmit(ev) {
@@ -1721,7 +1722,7 @@ async function sdSubmit(ev) {
 $("btnSdAdd").addEventListener("click", () => sdOpenForm(""));
 $("btnSdCancel").addEventListener("click", () => { sdCloseForm(); $("btnSdAdd").focus(); });
 $("sdForm").addEventListener("submit", sdSubmit);
-$("sdDate").addEventListener("input", () => { $("sdMsg").hidden = true; sdFormState(); });
+$("sdDate").addEventListener("input", (e) => { $("sdMsg").hidden = true; sdFormState(false, e.yearDone); });
 $("sdClosed").addEventListener("change", () => sdFormState(true));
 // The Do next line's "Thanksgiving is Thursday: are you open?" (#hours-2026-11-26): the form,
 // that date filled in, focus on Closed all day
@@ -2205,12 +2206,15 @@ const svcHidden = (o) => !!o && o.is_visible === false;
 const bkAsListed = (t, o) => (svcHidden(o) ? t : { ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
 // One service's change, as a card would say it: every way the card could have been filled in, and what it says now.
 // `t` and `o`: the booking service and its line on the services list, as they were (either can be missing); `nt`, `no`: as they are.
-function bkCardMove(t, o, nt, no) {
+// `all`: every booking service, as one with the same name has a card of its own, known by its words.
+function bkCardMove(t, o, nt, no, all) {
   const on = (x) => !!(x && x.id && x.active !== false), line = (x, l) => bkCardText(l ? bkAsListed(x, l) : x), price = (l) => String((l && l.price_text) || "").trim();
   const its = (x, l) => bkCardName(on(x) && svcHidden(l) ? x : l) || bkCardName(x);
   const texts = on(t) ? [line(t), line(t, o)] : on(nt) ? [""] : [];   // by its name alone, before it could be booked
   if (price(o)) texts.push(price(o));
-  return { names: [bkCardName(t), its(t, o)].filter(Boolean), texts, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
+  const names = [bkCardName(t), its(t, o)].filter(Boolean), listed = (x) => (S.offerings || []).find((l) => l.id === x.offering_id);
+  const theirs = (all || []).filter((x) => on(x) && x.id !== (t || nt || {}).id && [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n))).flatMap((x) => [line(x), line(x, listed(x))]);
+  return { names, texts, theirs: theirs.filter((w) => !texts.includes(w)), heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
 }
 const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
 // On their way: a page change and the publish review wait for them (dcSavePendingEdits)
@@ -2225,7 +2229,7 @@ function bkCardsFollow(moves, many) {
   if (!moves.length || (S.settings && S.settings.health_practice)) return Promise.resolve(none);
   const text = (c) => String(c.text || "").trim();
   const move = (cards, m, slug) => {
-    const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()));
+    const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
     if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
     return cards.map((c) => {
       const filled = !!c && m.texts.includes(text(c));
@@ -2277,7 +2281,7 @@ async function svcCardMoves(o, was) {
   const t = types.find((x) => x && x.offering_id === o.id) || null, on = (x) => !!x && x.active !== false;
   // a booking service typed by hand under the same name: that card is its own, and Bookings keeps its name
   if (!on(t) && types.some((x) => on(x) && bkCardName(x) === bkCardName(was))) return;
-  const f = await bkCardsFollow([bkCardMove(t, was, t, o)]);
+  const f = await bkCardsFollow([bkCardMove(t, was, t, o, types)]);
   if (f.failed || f.other) toast((f.failed ? f.said : f.other).trim(), f.failed);
 }
 async function readSvcBook() {
@@ -2299,7 +2303,7 @@ async function svcBook(o, want, ed) {
     const t = r && r.data && r.data.type;
     if (SVC_BOOK instanceof Map) { if (t) SVC_BOOK.set(o.id, t); else SVC_BOOK.delete(o.id); }
     if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
-    else { const f = await bkCardsFollow([bkCardMove(was, o, t, o)]); toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.` + f.said, f.failed); }
+    else { const f = await bkCardsFollow([bkCardMove(was, o, t, o, SVC_BOOK instanceof Map ? [...SVC_BOOK.values()] : [])]); toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.` + f.said, f.failed); }
     const nmEl = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish .dn`), tag = nmEl && nmEl.querySelector(".svc-booktag");
     if (want && nmEl && !tag) nmEl.appendChild(svcBookTag()); else if (!want && tag) tag.remove();
     return true;
@@ -4764,7 +4768,7 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
       const r = t && t.id ? await api("PATCH", "/bookings/types/" + t.id, t.offering_id ? { ...body, active: t.active !== false, ...(Number.isInteger(t.sort_order) ? { sort_order: t.sort_order } : {}) } : body) : t && t.offering_id ? await bkMakeBookable({ ...body, offering_id: t.offering_id }, true) : await api("POST", "/bookings/types", body);
       // builder item 859: its card on Book a visit follows. One on the services list goes by the list's name and plain price, as its booking form does from the next publish
       const o = t && t.offering_id ? (S.offerings || []).find((x) => x.id === t.offering_id) : null;
-      const f = await bkCardsFollow(t ? [bkCardMove(t, o, bkTypeOf(r), o)] : []);
+      const f = await bkCardsFollow(t ? [bkCardMove(t, o, bkTypeOf(r), o, BK.types)] : []);
       toast("Saved" + (f.said ? "." + f.said : ""), f.failed); loadBookings();
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
