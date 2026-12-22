@@ -313,7 +313,18 @@ function toast(msg, bad) {
   // P2-B: the ONE shared toast (success or failure) from the shell; since builder item 101 the
   // editor keeps no toast of its own (shell-kit.js ddsToast loads before this file).
   if (bad && STALE_TOAST && STALE_TOAST.isConnected && STALE_TOAST.textContent.includes(msg)) return;   // offered with its button already
-  window.ddsToast(msg, bad ? "err" : "ok");
+  const t = window.ddsToast(msg, bad ? "err" : "ok");
+  if (!bad && TO_PUBLISH.test(msg)) SAID_PUBLISH = { t, msg };
+}
+// Builder item 979: a setting put back as the live site has it leaves nothing to publish, and its message still said to.
+// The draft is compared a moment after every save: when it is the live version, a message still up is said again so.
+const TO_PUBLISH = /(?:\.| —) publish to [^.]+\.?$/i;
+let SAID_PUBLISH = null;
+function saidPublish() {
+  const { t, msg } = SAID_PUBLISH || {}, c = S.changes || {};
+  // only from an answer about the draft as this page last left it: one from before a newer save would speak for that one too
+  if (!t || !t.isConnected || !c.as_live || DRAFT_WRITES_OUT || !c.draft_hash || c.draft_hash !== S.draftHash) return;
+  t.remove(); SAID_PUBLISH = null; toast(msg.replace(TO_PUBLISH, ". Your live site already matches."));
 }
 // Wave-1 G7: a toast that carries ONE action (Undo a page delete, Load the latest
 // after an edit conflict): the shell's toast with its one button (builder item 101);
@@ -7449,7 +7460,7 @@ async function readChanges() {
 }
 function scheduleChangesRefresh() {
   debounce("changes", async () => {
-    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
+    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
   }, 1200);

@@ -96,6 +96,29 @@ test.describe('the editor: a pick keeps the site’s own code (builder item 937)
   });
 });
 
+// Builder item 979: a header set back to the one the live site has leaves nothing to publish, and the message still said
+// "publish to apply". The server compares the draft with the live version after each save (tests/presence/nothing_to_publish_979_test.mjs).
+test('a header put back as the live site has it says so, in place of “publish to apply” (builder item 979)', async ({ page }) => {
+  let asLive = false;
+  await mountCanvas(page, { beforeGoto: async (p) => {
+    await lookServer(p);
+    await p.route('**/functions/v1/presence/changes**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...(API['/changes'] as { data: object }).data, ...(asLive ? { as_live: true } : { count: 1, changes: [{ section: 'site', sentence: 'Your menu changes.' }] }) } }) }));
+  } });
+  await page.locator('#btnSettingsOpen').click();
+  await page.locator('#stylesSeg [data-stab="looks"]').click();
+  // a message is up for 3.2 seconds and the draft is read after 1.2: here it stays longer, so a slow test machine sees both
+  await page.evaluate(() => { const wait = window.setTimeout; window.setTimeout = ((f: () => void, ms?: number) => wait(f, ms === 3200 ? 20_000 : ms)) as typeof window.setTimeout; });
+  const header = (name: string) => page.locator('#designCard').getByRole('button', { name, exact: true }), said = (words: string) => page.locator('.dds-toast').filter({ hasText: words });
+  await header('Centered').click();
+  await expect(said('Header: Centered — publish to apply')).toBeVisible();
+  await settled(page);   // read by now
+  await expect(said('Header: Centered — publish to apply')).toBeVisible();   // it waits: the words stay
+  asLive = true;
+  await header('Standard').click();
+  await expect(said('Header: Standard. Your live site already matches.')).toBeVisible();
+  await expect(said('Header: Standard — publish to apply')).toHaveCount(0);
+});
+
 // Builder item 979: the Custom CSS box is drawn once, and kept the CSS it opened with. After "Load the latest", or
 // a version brought back to the draft, Save then put the older CSS over what the site had by then.
 test.describe('the Custom CSS box follows the site (builder item 979)', () => {
