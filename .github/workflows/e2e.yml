@@ -172,6 +172,7 @@ jobs:
               supabase/functions/presence/lib/brand_kit.ts) run=true ;;
               supabase/functions/presence/lib/content_window.ts) run=true ;;
               supabase/functions/presence/lib/google_wall.ts) run=true ;;
+              supabase/functions/presence/lib/holidays.ts) run=true ;;
               supabase/functions/presence/lib/layout_sample_lines.ts) run=true ;;
               supabase/functions/presence/lib/outside_tools.ts) run=true ;;
               supabase/functions/presence/lib/palettes.ts) run=true ;;
@@ -179,6 +180,7 @@ jobs:
               supabase/functions/presence/lib/reviews.ts) run=true ;;
               supabase/functions/presence/lib/sample_words_check.ts) run=true ;;
               supabase/functions/presence/lib/section_links.ts) run=true ;;
+              supabase/functions/presence/lib/special_dates.ts) run=true ;;
               supabase/functions/presence/lib/uuid.ts) run=true ;;
               supabase/functions/presence/lib/zoned_time.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
