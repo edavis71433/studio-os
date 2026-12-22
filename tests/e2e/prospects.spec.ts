@@ -128,6 +128,7 @@ test.describe('Prospects — find, keep, pitch (item 112)', () => {
     await expect(dlg.getByLabel('Email')).toHaveValue(/couldn’t find a website/);
     // sales item 255: no pack yet, so it says so and offers to make one
     await expect(dlg.locator('#d-notes')).toContainText('There’s no pitch pack for them yet');
+    expect((await dlg.locator('#d-body').boundingBox())!.height).toBeGreaterThan(180);   // enough of it to read on a phone
     await dlg.getByRole('button', { name: 'Make a pitch pack' }).click();
     await expect(dlg).toBeHidden();
     await expect(page.locator('#packDlg').getByRole('button', { name: 'Build it' })).toBeVisible();
