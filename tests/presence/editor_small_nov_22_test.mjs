@@ -93,7 +93,7 @@ const fn = (name, scope = {}) => new Function(...Object.keys(scope), 'return (' 
   const el = (tag, cls, text) => { const n = { tag, cls, text, kids: [] }; n.appendChild = (k) => n.kids.push(k); n.addEventListener = () => {}; made.push(n); return n; };
   const host = { textContent: '', kids: [] }; host.appendChild = (k) => host.kids.push(k);
   const pages = [{ slug: '', title: 'Home' }, { slug: 'about-us', title: 'About us' }, { slug: 'menu', title: 'Menu' }];
-  const scope = { $: () => host, PDRAG: null, pdFinish: () => {}, el, dcPageList: () => pages, DC_PAGE: 'about-us', dcPageTreeRow: (pg, cur) => ({ cls: 'pagerow', page: pg.slug, cur }), dcTreeSectionRows: (h) => h.appendChild({ cls: 'block' }), dcAddPage: () => {}, CM_ON: false };
+  const scope = { $: () => host, PDRAG: null, pdFinish: () => {}, el, dcPageList: () => pages, DC_PAGE: 'about-us', dcPageTreeRow: (pg, cur) => ({ cls: 'pagerow', page: pg.slug, cur }), dcTreeSectionRows: (h) => h.appendChild({ cls: 'block' }), dcTreeOffRows: () => {}, dcAddPage: () => {}, CM_ON: false };
   fn('dcBuildTree', scope)({});
   const order = host.kids.map((k) => k.text || (k.cls === 'pagerow' ? 'page:' + k.page + (k.cur ? '*' : '') : k.cls));
   ok('326: Layers is headed "Sections on this page", the open page and its sections first', order[0] === 'Sections on this page' && order[1] === 'page:about-us*' && order[2] === 'block');
