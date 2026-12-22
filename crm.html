@@ -1546,7 +1546,7 @@ async function checkAgreement(act,id,btn){
   else if(acc){
     const biz=await apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
     const plan=dealParts(props), T=propTotals(acc.line_items), recur=(T.meta||{}).recurring||null;
-    const raw=planIntoAgreement(plan?partsIntoAgreement(agreementFromProposal(acc),plan.parts,plan.total).text:agreementFromProposal(acc),recur,T.total).text;
+    const raw=planIntoAgreement(plan?partsIntoAgreement(agreementFromProposal(acc,docTz(DEAL)),plan.parts,plan.total).text:agreementFromProposal(acc,docTz(DEAL)),recur,T.total).text;
     text=fillDocPlaceholders(raw,docPlaceholderValues(dealForDocs(d,props),c,biz,undefined,docTz(DEAL)));
     const who=String(c.name||d.title||'').trim(); title=who?'Service agreement — '+who:'Service agreement';
   }

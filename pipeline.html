@@ -2758,7 +2758,7 @@ async function openDeal(id,opts){
       // sales item 88: a decline says what would make it a yes (the client's own words, from their page)
       if(p.status==='declined'&&declineWords(p.decided_reason,p.decided_note))vbits.push('Why: '+esc(declineWords(p.decided_reason,p.decided_note)));
       if(p.status==='accepted'&&p.decided_name)vbits.push('Accepted by '+esc(p.decided_name));   // sales item 184
-      if(p.status==='withdrawn'&&p.withdrawn_at)vbits.push('Withdrawn '+esc(niceDay(p.withdrawn_at))+(p.withdrawn_why==='not_a_fit'?' when the deal closed as Not a fit':p.withdrawn_why==='deal_deleted'?' when the deal was deleted':''));
+      if(p.status==='withdrawn'&&p.withdrawn_at)vbits.push('Withdrawn '+esc(niceDay(p.withdrawn_at,docTz(data)))+(p.withdrawn_why==='not_a_fit'?' when the deal closed as Not a fit':p.withdrawn_why==='deal_deleted'?' when the deal was deleted':''));
       {const sch=splitPropLI(p.line_items).meta.schedule;if(Array.isArray(sch)&&sch.length)vbits.push('Paid in '+sch.length+' parts');}   // sales item 106
       const vnote=(vbits.length&&(p.status==='sent'||p.status==='declined'||p.status==='accepted'||p.status==='draft'||p.status==='withdrawn'))?`<div class="mut" style="font-size:12px;margin-top:2px">${vbits.join(' · ')}</div>`:'';
       const rec=(T.meta||{}).recurring,per=rec&&rec.every==='year'?'a year':'a month',price=rec&&rec.cents>0?(T.total>0?`${money0(T.total)}, then ${money0(rec.cents)} ${per}`:`${money0(rec.cents)} ${per}`):money0(T.total);   // sales item 329: a monthly-only proposal read $0
@@ -2782,7 +2782,7 @@ async function openDeal(id,opts){
       const del=e.status==='draft'?`<button class="btn ghost" data-needs="delete" data-del-est="${e.id}" title="Remove this draft — it was never sent" aria-label="Delete draft estimate ${esc(e.title||'Estimate')}">Delete</button>`:'';
       const bits=[];
       if(e.first_viewed_at)bits.push(svgi('eye')+' Opened '+ago(e.first_viewed_at));else if(e.status==='sent')bits.push('Not opened yet');
-      if(e.status==='sent'&&e.expires_at&&!expired)bits.push('Good until '+esc(niceDay(e.expires_at)));
+      if(e.status==='sent'&&e.expires_at&&!expired)bits.push('Good until '+esc(niceDay(e.expires_at,docTz(data))));
       if(e.status==='approved'&&e.decided_name)bits.push('Approved by '+esc(e.decided_name));   // sales item 183
       if(e.decided_note)bits.push('Their note: “'+esc(e.decided_note)+'”');
       if(e.proposal_id)bits.push('Turned into a proposal');else if(e.invoice_id)bits.push('Billed as an invoice');
@@ -3573,7 +3573,7 @@ async function openDeal(id,opts){
       // the standard agreements stay one pick away
       const ACC=acceptedProposal(data.proposals);
       let PKG=ACC?'accepted':DDS_PACKAGE_KEYS[0], SEEDED='', VALS=null;
-      const bodyOf=(k)=>k==='accepted'&&ACC?agreementFromProposal(ACC):DDS_AGREEMENT_PACKAGES[k].body;
+      const bodyOf=(k)=>k==='accepted'&&ACC?agreementFromProposal(ACC,docTz(data)):DDS_AGREEMENT_PACKAGES[k].body;
       const labelOf=(k)=>k==='accepted'?'Their accepted proposal':DDS_AGREEMENT_PACKAGES[k].label;
       // sales item 106: a proposal paid in parts rewrites the standard half-and-half wording
       const CON_PLAN=dealParts(data.proposals);
