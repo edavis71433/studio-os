@@ -20,7 +20,7 @@
 //   • send-once → the notices table's unique(client,kind,period) IS the dedupe:
 //                emails go out only when the notice row is newly inserted.
 // Pure decision logic + copy up top (tested); the impure runner below.
-import { feeAddedOn } from '../lib/invoice_billing.ts';
+import { feeAddedOn } from '../lib/late_fee_day.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc, svcCount } from '../lib/db.ts';
 import { isOpenDealStage, OPEN_DEAL_STAGES_FILTER } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages (the first is `lead`, never `new`)
@@ -1113,7 +1113,7 @@ export const invoiceReminderFailedPeriod = (invoiceId: string, slot: InvoiceRemi
 // and a waived fee is never added again (late_fee_waived_at, APPLY-0297). An overdue reminder due
 // the same day waits a day, so the client never gets two emails at once.
 export interface LateFeeSetting { late_fee_mode?: unknown; late_fee_value?: unknown; late_fee_days?: unknown }
-export { feeAddedOn };   // lib/invoice_billing.ts: the day on the fee's own line
+export { feeAddedOn };   // lib/late_fee_day.ts: the day on the fee's own line
 /** The fee this invoice is due today, in cents, or 0. Pure. */
 export function lateFeeDue(inv: { due_date?: unknown; amount_cents?: unknown; late_fee_cents?: unknown; late_fee_waived_at?: unknown; stripe_url?: unknown; status?: unknown; processing_since?: unknown; client_says_paid?: unknown }, s: LateFeeSetting | null | undefined, todayYmd: string): number {
   const mode = String(s?.late_fee_mode || 'off');
