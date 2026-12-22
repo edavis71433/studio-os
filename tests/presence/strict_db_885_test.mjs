@@ -7,6 +7,7 @@
 //     migrations by the rule's own name, so the last one wins, on made-up SQL and on real tables;
 //   · the stand-in (fake_pgrst.mjs): a value off the list, a column or a table that isn't there, rows that
 //     don't match, each answered as PostgREST answers it, and said aloud, so a suite can't pass over one;
+//   · the nightly strict run (strict_run.mjs), which holds a suite's own small stand-in to the same;
 //   · what is still excused (strict_excused.json): the three values named at the end, and no others.
 // The reader was held against a real Postgres when it was written (Dec 21 2026: every migration but the
 // fenced three, run on PGlite): 193 tables, their primary keys, 2,517 columns and 198 lists, name by
@@ -90,6 +91,7 @@ if (shared) is('what the sweep read once for all its suites is what the migratio
 // What it says aloud is caught here; then the console is muted, as a suite may mute it while the app runs.
 const said = [], err = console.error; console.error = (...a) => said.push(a.join(' '));
 const { installFakePostgrest, EXCUSED } = await import('./fake_pgrst.mjs');
+const { holdEveryStandIn } = await import('./strict_run.mjs');
 console.error = () => {};
 const SITE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', EVENT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const ask = async (path, method = 'GET', body, prefer = 'return=representation') => { const r = await fetch(`https://db.test/rest/v1/${path}`, { method, headers: { Authorization: 'Bearer svc-key', Prefer: prefer }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
@@ -138,6 +140,23 @@ installFakePostgrest(); r = await ask('presence_project_events', 'POST', noSite)
 installFakePostgrest({ notNull: true }); const held = await ask('presence_project_events', 'POST', noSite);
 env('all'); installFakePostgrest(); const all = await ask('presence_project_events', 'POST', noSite); env('');
 is('a NOT NULL column left empty is refused when the suite asks, or FAKE_PGRST_NOT_NULL=all does', [r.status, held.body?.code, all.body?.code], [201, '23502', '23502']);
+
+// ── A suite with a stand-in of its own, in the nightly strict run ──
+{
+  const real = globalThis.fetch, asked = []; said.length = 0;
+  Deno.env.set('SERVICE_ROLE_KEY', 'its-own'); Deno.env.delete('SUPABASE_ANON_KEY');
+  await holdEveryStandIn();
+  const own = async (url) => { asked.push(String(url)); return new Response('[{"id":"own"}]', { status: 200 }); };
+  globalThis.fetch = own;
+  const mine = { site_id: SITE, project_id: SITE }, person = { Authorization: 'Bearer a-person' };
+  const post = async (body, headers = person) => (await fetch('https://other.test/rest/v1/presence_project_events', { method: 'POST', headers, body: JSON.stringify(body) })).status;
+  is('one that takes anything isn’t asked what the real database would refuse, whoever is signed in', [await post({ ...mine, kind: 'made_up_kind' }), (await fetch('https://other.test/rest/v1/presence_sites?made_up=eq.1')).status, asked.length, said.length], [400, 400, 0, 2]);
+  is('…and is asked the rest, as it was sent', [await post({ ...mine, kind: 'note' }), (await fetch('https://elsewhere.test/v1/messages?made_up=1')).status, asked], [200, 200, ['https://other.test/rest/v1/presence_project_events', 'https://elsewhere.test/v1/messages?made_up=1']]);
+  is('…with the settings it had', [Deno.env.get('SERVICE_ROLE_KEY'), Deno.env.has('SUPABASE_ANON_KEY')], ['its-own', false]);
+  db = installFakePostgrest(); await ask('presence_project_events', 'POST', { ...mine, kind: 'made_up_kind' });
+  is('one that uses fake_pgrst.mjs is not held twice', [db.refused.length, said.length], [1, 3]);
+  Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: real });
+}
 
 // ── What is still excused ──
 const codes = async (opts) => { installFakePostgrest(opts); const out = []; for (const kind of ['made_up_kind', 'another']) out.push((await ask('presence_project_events', 'POST', { site_id: SITE, kind })).status); return out; };

@@ -9,7 +9,7 @@
 //     "integration tiers skipped" note are counted as they always were.
 // Then it holds the 19 suites to their own last line, so none can print FAIL and exit 0 again.
 // Builder item 736: it runs the evening run's rule on stand-ins too (PINNED_AT=evening and a list).
-// Builder item 885: and the one read of the migrations that every suite is handed.
+// Builder item 885: and the one read of the migrations that every suite is handed, and the nightly strict run.
 // ci.yml runs this file on every pull request and push to main (tests/workflows/ci_scope_test.mjs
 // holds that), and the release runs ci.yml as its first gate.
 
@@ -25,14 +25,14 @@ const text = new TextDecoder();
 // A folder with tests/presence/ holding the suites given, and the sweep run from it as ci.yml runs
 // it from the repository's root.
 // The real tests/presence/clock.mjs goes beside them, for the evening run's cases (builder item 736).
-async function sweep(suites, { env = {}, list = null, reader = '' } = {}) {
+async function sweep(suites, { env = {}, list = null, beside = {} } = {}) {
   const dir = await Deno.makeTempDir({ prefix: 'pure-sweep-' });
   try {
     await Deno.mkdir(`${dir}/tests/presence`, { recursive: true });
     await Deno.copyFile(path('tests/presence/clock.mjs'), `${dir}/tests/presence/clock.mjs`);
     for (const [name, body] of Object.entries(suites)) await Deno.writeTextFile(`${dir}/tests/presence/${name}_test.mjs`, body);
     if (list) await Deno.writeTextFile(`${dir}/list.txt`, list);
-    if (reader) await Deno.writeTextFile(`${dir}/tests/presence/schema_from_migrations.mjs`, reader);
+    for (const [name, body] of Object.entries(beside)) await Deno.writeTextFile(`${dir}/tests/presence/${name}`, body);
     const out = await new Deno.Command('bash', { args: [SWEEP], cwd: dir, env: { DENO, TIME_TRAVEL_DAYS: '', PINNED_AT: '', PURE_LIST: list ? `${dir}/list.txt` : '', ...env }, stdout: 'piped', stderr: 'piped' }).output();
     return { code: out.code, log: text.decode(out.stdout) + text.decode(out.stderr) };
   } finally {
@@ -95,10 +95,12 @@ const PURE_THEN_NOTE = `console.log('PASS  one'); console.log('\\n(integration t
 // Builder item 885: the migrations are read once a sweep, not once a suite.
 {
   const SHOWS = `const at = Deno.env.get('FAKE_PGRST_SCHEMA'); console.log('FAIL  shown so its line is'); console.log('READ ' + (at ? Deno.readTextFileSync(at).trim() : 'nothing'));`;
-  const shown = async (reader) => [...(await sweep({ a_shows: SHOWS, b_shows: SHOWS }, { reader, env: { FAKE_PGRST_SCHEMA: '' } })).log.matchAll(/^READ (.+)$/gm)].map((m) => m[1]);
+  const shown = async (reader) => [...(await sweep({ a_shows: SHOWS, b_shows: SHOWS }, { beside: { 'schema_from_migrations.mjs': reader }, env: { FAKE_PGRST_SCHEMA: '' } })).log.matchAll(/^READ (.+)$/gm)].map((m) => m[1]);
   const [a, b] = await shown('console.log(crypto.randomUUID());');
   ok('every suite is handed the same one read of the migrations', /^[0-9a-f-]{36}$/.test(a || '') && a === b, `${a} ${b}`);
   ok('…and nothing when they could not be read, so each reads them itself and says what is wrong', (await shown('Deno.exit(1);')).join() === 'nothing,nothing');
+  const started = async (FAKE_PGRST_NOT_NULL) => (await sweep({ a_passes: PASSES }, { beside: { 'strict_run.mjs': `console.log('FAIL  held: ' + Deno.args[0]);` }, env: { FAKE_PGRST_NOT_NULL } })).log;
+  ok('the nightly strict run starts each suite through strict_run.mjs, and a pull request\'s run starts it as it is', /^FAIL  held: tests\/presence\/a_passes_test\.mjs$/m.test(await started('all')) && line(await started(''), 'PASS', 'a_passes'));
 }
 
 // Builder item 736: the evening run. A suite pinned at 10 am Pacific on Nov 22 that takes the UTC

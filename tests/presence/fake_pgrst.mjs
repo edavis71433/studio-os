@@ -35,13 +35,14 @@
 //             nightly strict run (FAKE_PGRST_NOT_NULL=all)
 // strict_excused.json has the values the app still writes that the real lists don't have: the suite that drives one is
 // let write it, and only it, until it is put right (checks: true, or FAKE_PGRST_CHECKS=all for every suite, lets none).
+// strict_run.mjs holds a suite whose stand-in is its own to the same, in the nightly strict run.
 // The app often carries on when the database refuses it, so a refusal is said as a line that starts FAIL, which fails the
 // suite in the sweep (scripts/ci-pure-tests.sh), with the line of the app that sent the request. A part of a suite that
 // means to be refused sets db.refusedOnPurpose = true around it, and nothing is said; db.refused keeps every one.
 // (columns: true, in older suites, asked for what every suite has now.)
 // `exclude` (review Dec 13, 22 #1) holds an exclusion rule as `exclude using gist (…) where (…)` does:
 //   exclude: { presence_appointments: [{ where: (r) => …, clash: (a, b) => … }] }
-// an insert, or a change, that leaves two rows passing `where` with clash(a, b) true answers 409 23P01,
+// an insert, or a change, that leaves two rows passing `where` with clash(a, b) true answers 400 23P01,
 // as PostgREST answers an exclusion violation. `maxRows` gives no read more rows than that, whatever
 // its limit asks, as the project's max-rows setting (1,000) does: a read that asks for more is cut.
 import { readMigrations } from './schema_from_migrations.mjs';
@@ -55,9 +56,10 @@ const migrations = () => {
   return (READ = { tables, views: new Set(views) });
 };
 export const EXCUSED = JSON.parse(Deno.readTextFileSync(new URL('./strict_excused.json', import.meta.url)));
-const SUITE = String(Deno.mainModule || '').split('/').pop();
+const MAIN = String(Deno.mainModule || ''), SUITE = (MAIN.endsWith('/strict_run.mjs') ? String(Deno.args[0]) : MAIN).split('/').pop();
 // A suite may mute the console while the app runs; a refusal is said all the same.
 const say = console.error.bind(console);
+let onPurpose = false;   // db.refusedOnPurpose, one for every stand-in in the run
 
 export function installFakePostgrest(opts = {}) {
   const SERVICE = opts.service || 'svc-key';
@@ -133,7 +135,8 @@ export function installFakePostgrest(opts = {}) {
   Deno.env.set('SERVICE_ROLE_KEY', SERVICE);
   Deno.env.set('SUPABASE_ANON_KEY', 'anon-key');
   const users = opts.users || {}, ownSite = opts.ownSite || {}, unique = opts.unique || {}, exclude = opts.exclude || {}, maxRows = Number(opts.maxRows) || 0;
-  const db = { tables: {}, log: [], refused: [], refusedOnPurpose: false, fail: new Set(), failMethod: new Map() };
+  const db = { tables: {}, log: [], refused: [], fail: new Set(), failMethod: new Map(), get refusedOnPurpose() { return onPurpose; }, set refusedOnPurpose(v) { onPurpose = v; } };
+  onPurpose = false;
   // a clock that always moves: every write gets a later updated_at, like a touch trigger
   let clock = Date.parse('2026-11-08T12:00:00Z');
   const tick = () => new Date(clock += 1000).toISOString();
@@ -147,7 +150,7 @@ export function installFakePostgrest(opts = {}) {
   // a request refused: kept in db.refused, and said as a failure unless the suite means it
   const refuse = (no, method, u, status = 400) => {
     const from = sender(); db.refused.push({ method, table: u.pathname.slice('/rest/v1/'.length), code: no.code, message: no.message, from });
-    if (no.loud && !db.refusedOnPurpose) say(`FAIL  the real database refuses this: ${no.message} (${method} ${decodeURIComponent(u.pathname + u.search).slice(9, 200)}) from ${from}`);
+    if (no.loud && !onPurpose) say(`FAIL  the real database refuses this: ${no.message} (${method} ${decodeURIComponent(u.pathname + u.search).slice(9, 200)}) from ${from}`);
     return reply(no, status);
   };
   const unq = (v) => { v = String(v); return v.startsWith('"') && v.endsWith('"') ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v; };
@@ -216,7 +219,7 @@ export function installFakePostgrest(opts = {}) {
     if (!cols || !cols.every((c) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(c))) return { ...r };
     return Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]));
   };
-  globalThis.fetch = async (url, init = {}) => {
+  const answer = async (url, init = {}) => {
     const u = new URL(String(url));
     const method = (init.method || 'GET').toUpperCase();
     const h = new Headers(init.headers); const token = (h.get('Authorization') || '').replace(/^Bearer /, '');
@@ -298,6 +301,7 @@ export function installFakePostgrest(opts = {}) {
     if (method === 'DELETE') { const hit = new Set(filterRows(rows, params)); db.tables[table] = rows.filter((r) => !hit.has(r)); return rep ? reply([...hit].map((r) => ({ ...r }))) : reply(null, 204); }
     return reply({}, 405);
   };
+  globalThis.fetch = Object.assign(answer, { strict: true });   // strict_run.mjs has nothing to add to it
 
   db.writes = (table) => db.log.filter((c) => c.method !== 'GET' && c.method !== 'HEAD' && c.url.startsWith(`/rest/v1/${table}`));
   db.reads = (frag) => db.log.filter((c) => c.method === 'GET' && c.url.includes(frag));
