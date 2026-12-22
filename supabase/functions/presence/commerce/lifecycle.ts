@@ -2193,6 +2193,8 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
     }
     if (once.came === 'unsure') break;   // the sending service isn't answering: the rest wait for the next run
   }
+  // builder item 678: what was put to a client in a row and waited for its turn goes now, in one email a project
+  failures += await (await import('../lib/client_reminders.ts')).runHeldAsks().catch(() => 1);
   return { reminded, overdue_notices, skipped_no_email, failures };
 }
 

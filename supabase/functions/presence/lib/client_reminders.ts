@@ -3,7 +3,8 @@
 // nothing emailed them about a to-do, a questionnaire, or an approval with no date: an
 // approval was chased only when it had a due date (lib/approvals.ts). Now:
 //   · one email when a to-do is put to the client, or a questionnaire is posted
-//     (emailClientAsk, called from the routes that create or flag them);
+//     (emailClientAsk, called from the routes that create or flag them), what was put to
+//     them in a row in one email (builder item 678);
 //   · a gentle reminder after 3 days and again after 7 while it is still open, for a
 //     to-do, an unanswered questionnaire, and a pending approval with no due date
 //     (runClientReminders, a step of the daily tick in routes/system.ts, signed as system);
@@ -38,6 +39,7 @@ import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailPreheader } from './email_bra
 import { normalizePortal } from './portal_settings.ts';
 import { readReservedJsonOrThrow, RESERVED_NAMES } from './reserved_store.ts';
 import { localClock, studioZone } from './studio_clock.ts';
+import { rateCheck, rateGiveBack, storedBucket, windowFiledAt } from './ratelimit.ts';
 
 export type ClientAskKind = 'todo' | 'questionnaire' | 'approval';
 export type ClientReminderKind = 'day3' | 'day7';
@@ -150,23 +152,103 @@ export function clientRemindersCopy(items: ReminderItem[], studio = ''): { subje
   return { subject, html: `${emailPreheader(`${items.length} things from ${who} are still waiting on you.`)}<p>${escHtml(who)} is waiting on you for ${items.length} things:</p><ul>${list}</ul><p>${close}</p>` };
 }
 
+/** Builder item 678: several things put to a client in a row, in one email. One alone reads as clientAskCopy. Pure. */
+export function clientAsksCopy(items: Array<{ kind: ClientAskKind; title: string }>, studio = ''): { subject: string; html: string; preview: string } {
+  if (items.length === 1) return clientAskCopy(items[0].kind, items[0].title, studio);
+  const who = String(studio || '').trim() || 'Your studio';
+  const list = items.map((i) => `<li><strong>${escHtml((i.title || '').trim() || WHAT[i.kind][0])}</strong>${i.kind === 'questionnaire' ? ', a few questions' : ''}</li>`).join('');
+  const preview = 'Open them in your client portal when you have a minute.';
+  return { subject: `${who} needs ${items.length} things from you`, preview, html: `${emailPreheader(preview)}<p>${escHtml(who)} needs ${items.length} things from you:</p><ul>${list}</ul><p>${preview} There’s no rush.</p>` };
+}
+
 // ── the first email: called by the routes that put something to the client ──
-// One per project every ten minutes: a studio adding five to-dos in a row sends one email
-// (the first), and the reminders cover the rest. Best-effort; never throws.
-const ASKED = new Map<string, number>();
-const ASK_EVERY_MS = 10 * 60_000;
-export async function emailClientAsk(agencySiteId: string, projectId: string, kind: ClientAskKind, title: string, nowMs = Date.now()): Promise<boolean> {
+// One per project every ten minutes: a studio adding five to-dos in a row sends one email. Builder item 678 (F247):
+// that was remembered inside one copy of the server, and only once an email had gone, so five in a row could send
+// five; and one that was held back was in no email until the 3-day reminder. Now:
+//   1. each ask is noted on its own row as owed an email (OWED), and the note comes off once an email told them of it;
+//   2. the turn is taken in the database, before the send, so every copy of the server sees it;
+//   3. what is owed goes in one email: with the next ask that gets a turn, or within the hour (runHeldAsks).
+/** What stands in a row's `last_reminded_at` until then. Nobody was reminded in 1970, so whatever reads that mark
+ *  takes it for what it is: no reminder yet. No column was added for it. */
+const OWED = '1970-01-01T00:00:00+00:00', IS_OWED = `last_reminded_at=eq.${encodeURIComponent(OWED)}`;
+const ASK_EVERY_S = 600;
+type Asked = 'todo' | 'questionnaire';
+/** What is still asked of the client, by kind: neither done nor taken back since. */
+const STILL_ASKED: Record<Asked, string> = {
+  todo: 'presence_tasks?status=in.(todo,in_progress,blocked)&client_visible=is.true&client_action_required=is.true&deleted_at=is.null',
+  questionnaire: 'presence_surveys?status=eq.active&client_visible=is.true&deleted_at=is.null',
+};
+const KINDS: Asked[] = ['todo', 'questionnaire'];
+const mark = (path: string, value: string | null) => svc(path, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ last_reminded_at: value }) });
+
+/** Something was put to the client: tell them now if this project has its turn, else soon. True only when an email
+ *  that names it has gone. Best-effort; never throws. */
+export async function emailClientAsk(agencySiteId: string, projectId: string, kind: Asked, rowId: string): Promise<boolean> {
   try {
-    if (!projectId) return false;
-    const last = ASKED.get(projectId) || 0;
-    if (nowMs - last < ASK_EVERY_MS) return false;
-    if (await remindersOff(agencySiteId, projectId)) return false;
-    const studio = await studioName(agencySiteId);
-    const copy = clientAskCopy(kind, title, studio);
-    const sent = await emailBridgedCustomer(agencySiteId, projectId, copy.subject, copy.html);
-    if (sent) { ASKED.set(projectId, nowMs); if (ASKED.size > 2000) ASKED.clear(); }
-    return sent;
+    if (!projectId || !rowId) return false;
+    const table = STILL_ASKED[kind].split('?')[0];
+    if (!(await mark(`${table}?id=eq.${rowId}&project_id=eq.${projectId}&site_id=eq.${agencySiteId}`, OWED)).ok) return false;
+    return (await sendOwed(agencySiteId, projectId)).told.includes(rowId);
   } catch { return false; }
+}
+
+/** One email with everything on this project that no email has told the client of. `told`: what it named. `failed`: it is
+ *  still owed for a reason that passes, so the hourly run says so and comes back. `stop`: the sending service takes nothing now. */
+async function sendOwed(agencySiteId: string, projectId: string): Promise<{ told: string[]; failed: boolean; stop: boolean }> {
+  const nothing = (failed = false, stop = false) => ({ told: [], failed, stop });
+  const settled = async (kind: Asked, ids?: string[]) => (ids && !ids.length) || (await mark(`${STILL_ASKED[kind].split('?')[0]}?project_id=eq.${projectId}&site_id=eq.${agencySiteId}&${IS_OWED}${ids ? `&id=in.(${ids.join(',')})` : ''}`, null)).ok;
+  // their emails are switched off: nothing now, and nothing about it later. Whether they are can't be read: it waits
+  const off = await remindersOff(agencySiteId, projectId);
+  if (off) for (const kind of KINDS) await settled(kind);
+  if (off !== false) return nothing(off === null);
+  const bucket = `client_ask:${projectId}`, at = Date.now(), turn = await rateCheck(bucket, 1, ASK_EVERY_S);
+  if (turn !== 'ok') return nothing(turn === 'down');
+  const wait = async (failed = false, stop = false) => { await rateGiveBack(bucket, ASK_EVERY_S, at); return nothing(failed, stop); };
+  // the ten minutes before count too, or a burst across the limiter's own mark would be two emails
+  const before = windowFiledAt(ASK_EVERY_S, Date.now() - ASK_EVERY_S * 1000);
+  const last = await svc(`rate_limit_state?bucket_key=eq.${encodeURIComponent(storedBucket(bucket, before))}&window_start=eq.${encodeURIComponent(before)}&select=count&limit=1`).catch(() => null);
+  if (!last?.ok || rows(last).length) return await wait(!last?.ok);
+  // read once the turn is ours, so whatever another copy just sent is no longer in it
+  const read = await Promise.all(KINDS.map((kind) => svc(`${STILL_ASKED[kind]}&project_id=eq.${projectId}&site_id=eq.${agencySiteId}&${IS_OWED}&select=id,title,asked_at&order=asked_at.asc,id.asc&limit=25`).catch(() => null)));
+  if (read.some((r) => !r?.ok)) return await wait(true);
+  const [todos, asked] = read.map((r) => rows(r!) as Array<{ id: string; title?: string; asked_at?: string }>);
+  const ids = asked.map((s) => s.id), answers = ids.length ? await svc(`presence_survey_responses?survey_id=in.(${ids.join(',')})&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=1000`).catch(() => null) : { ok: true, json: [] };
+  if (!answers?.ok) return await wait(true);
+  const answered = new Set(rows(answers).map((r) => String(r.survey_id)));
+  await settled('questionnaire', ids.filter((id) => answered.has(id)));
+  const tell = [...todos.map((r) => ({ ...r, kind: 'todo' as Asked })), ...asked.filter((r) => !answered.has(r.id)).map((r) => ({ ...r, kind: 'questionnaire' as Asked }))]
+    .sort((a, b) => String(a.asked_at || '').localeCompare(String(b.asked_at || '')));
+  if (!tell.length) return await wait();
+  // its key is made of what it names, so the same email tried again (its answer was lost, or a write after it failed) is never a second one
+  const code = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tell.map((r) => `${r.id}${r.asked_at}`).sort().join())))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+  const copy = clientAsksCopy(tell.map((r) => ({ kind: r.kind, title: r.title || '' })), await studioName(agencySiteId));
+  const once: Once = { key: `ask-${projectId}-${code}`, again: false };
+  await emailBridgedCustomer(agencySiteId, projectId, copy.subject, copy.html, { once });
+  if (once.came === 'unsure') return nothing(true, true);   // it may have gone, so the turn stays taken
+  if (once.came !== 'sent' && once.came !== 'nobody') return await wait(true, once.came === 'not_now');
+  let kept = true;
+  for (const kind of KINDS) kept = (await settled(kind, tell.filter((r) => r.kind === kind).map((r) => r.id)).catch(() => false)) && kept;
+  if (once.came === 'nobody') return await wait(!kept);   // there is no address for them: nothing to try again
+  return { told: tell.map((r) => r.id), failed: !kept, stop: false };
+}
+
+/** The hourly part (commerce/lifecycle.ts runApprovalReminders): what waited for its turn, or didn't go, on projects still
+ *  active and shown to the client. After three days the first reminder tells them instead. Answers how many tries failed. */
+export async function runHeldAsks(limit = 25, nowMs = Date.now()): Promise<number> {
+  const since = encodeURIComponent(new Date(nowMs - REMIND_DAYS[0] * DAY_MS).toISOString());
+  const held = await Promise.all(KINDS.map((kind) => svc(`${STILL_ASKED[kind]}&project_id=not.is.null&${IS_OWED}&asked_at=gt.${since}&select=site_id,project_id&order=asked_at.asc,id.asc&limit=500`)));
+  if (held.some((r) => !r.ok)) return 1;
+  const studio = new Map(held.flatMap((r) => rows(r)).map((r) => [String(r.project_id), String(r.site_id)]));
+  if (!studio.size) return 0;
+  const open = await svc(`presence_projects?id=in.(${[...studio.keys()].slice(0, 100).join(',')})&status=eq.active&client_visible=is.true&deleted_at=is.null&select=id&limit=100`);
+  if (!open.ok) return 1;
+  let failures = 0;
+  for (const p of rows(open).slice(0, limit)) {
+    const went = await sendOwed(studio.get(String(p.id)) || '', String(p.id)).catch(() => ({ failed: true, stop: false }));
+    if (went.failed) failures++;
+    if (went.stop) break;   // the sending service isn't answering, or takes no more for now: the rest wait for the next run
+  }
+  return failures;
 }
 
 async function studioName(siteId: string): Promise<string> {
