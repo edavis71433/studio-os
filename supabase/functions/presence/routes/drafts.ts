@@ -331,7 +331,7 @@ function marker(c: Ctx, kind: 'deal_followup' | 'lead_followup') {
     giveBack: async () => { if (made.length) await svc(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.${kind}&period=in.(${made.map(quoted).join(',')})`, { method: 'DELETE' }).catch(() => null); },
   };
 }
-const already = (cors: Record<string, string>) => json({ error: 'already_sent', message: 'This one just went, from another window or another person here. Nothing was sent twice.' }, 409, cors);
+const already = (cors: Record<string, string>) => json({ error: 'already_sent', message: 'This one just went, from another window, someone else here or an automatic reminder. Nothing was sent twice.' }, 409, cors);
 const unmarked = (cors: Record<string, string>) => json({ error: 'write_failed', message: 'We couldn’t note that this is being sent, so nothing went out. Try again in a moment.' }, 502, cors);
 const notSent = (cors: Record<string, string>) => json({ error: 'not_sent', message: 'That didn’t go out, and nothing changed. Try again in a moment.' }, 502, cors);
 const mayHaveGone = (cors: Record<string, string>) => json({ error: 'may_have_gone', message: 'The email service didn’t answer, so this may have gone. We won’t offer it again. Look for a reply before you write to them.' }, 502, cors);
@@ -352,9 +352,10 @@ async function sendDocument(c: Ctx, f: Case, body: string, today: string, princi
   if (first !== 'created') return first === 'exists' ? already(cors) : unmarked(cors);
   let undo = marks.giveBack;
   if (invoice) {
-    // and the automatic reminder's own leg, so switching the recipe on later doesn't send the same thing again
-    const leg = (f.claimed || []).some((l) => l === 'after' || l === '') ? 'again' : 'after';
-    if ((await marks.take(`invremind:${id}:${leg}`)) === 'failed') { await undo(); return unmarked(cors); }
+    // and the automatic reminder's own leg, so switching the recipe on later doesn't send the same thing again.
+    // Taken since the record was read: that reminder just went by itself, so this one doesn't
+    const had = f.claimed || [], leg = had.some((l) => l === 'after' || l === '') ? 'again' : 'after', took = await marks.take(`invremind:${id}:${leg}`);
+    if (took === 'failed' || (took === 'exists' && !had.includes(leg))) { await undo(); return took === 'failed' ? unmarked(cors) : already(cors); }
   } else {
     // the Documents page's own count, moved on only by the press that finds it as it was (as Remind there does)
     const n = remindCount(f.row), was = Math.trunc(Number(f.row.remind_count) || 0), P = `presence_proposals?id=eq.${id}&site_id=eq.${c.site.id}`;

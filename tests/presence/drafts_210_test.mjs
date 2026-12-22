@@ -236,6 +236,14 @@ for (const kind of ['invoice', 'proposal', 'enquiry']) {
   for (const n of [1, 2, 3, 6]) { moveTo(day(n)); went.push(...(await sweeps())); }
   ok(`B7 ${kind}: once a draft went, the automatic one for the same thing never goes on top of it`, s.status === 200 && !!to && went.filter((m) => m.startsWith(to + ':')).length === 0, JSON.stringify([s.status, went]));
 }
+// the automatic one goes in the moment between Send's own look at the record and its mark
+for (const [kind, row] of [['invoice', () => notice(`invremind:${IA}:after`, NOW, { status: 'active' })], ['proposal', () => notice(`expiry:${PB}`, NOW)]]) {
+  start();
+  const d = of(await list(), kind);
+  gate.before = (method, table) => { if (method === 'POST' && table === 'presence_plan_notices') { gate.before = null; db.tables.presence_plan_notices.push(row()); } };
+  const s = await send(d?.key, d?.body);
+  ok(`B7a ${kind}: the automatic reminder went a moment before, so Send stops and leaves no mark of its own`, s.status === 409 && s.error === 'already_sent' && mail.out.length === 0 && !db.tables.presence_plan_notices.some((n) => /Drafts for your OK/.test(n.body)), JSON.stringify([s.status, s.error, mail.out.length, db.tables.presence_plan_notices.map((n) => n.period)]));
+}
 // reminded by hand elsewhere: the draft goes with it
 start();
 {
