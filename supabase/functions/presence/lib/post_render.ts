@@ -8,6 +8,7 @@
 import { attr, esc } from './markdown.ts';
 import { normalizeTags, postTagsAttr, postTagsHtml, tagFilterBar, tagFilterScript } from './search_index.ts';
 import { categoriesWithPosts, postSummary, renderPostBody, type PostCategory } from './blog.ts';
+import { notWords } from './not_words.ts';
 import type { MediaRef, SiteConfig, SnapshotContent } from './render_types.ts';
 
 type Post = SnapshotContent['posts'][number];
@@ -74,7 +75,7 @@ ${posts.length === 0 ? '<p>No updates yet — our news will land here.</p>' : ''
 
 /** One post's page. Pure. */
 export function postPageBody(_c: SnapshotContent, p: Post, d: PostDraw): string {
-  const figure = (m: MediaRef, alt: string, caption: string) => `<figure class="post-fig">${d.img({ ...m, alt: alt || m.alt }, '(max-width: 900px) 100vw, 760px')}${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`;
+  const figure = (m: MediaRef, alt: string, caption: string) => `<figure class="post-fig">${d.img({ ...m, alt: notWords(alt) ? m.alt : alt }, '(max-width: 900px) 100vw, 760px')}${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`;
   const a = p.author;
   const author = a?.name ? `
 <aside class="post-author" aria-label="About the author">${a.photo ? d.img(a.photo, '56px', true, 'post-author-photo') : `<span class="post-author-mark" aria-hidden="true">${esc(initials(a.name))}</span>`}<div><p class="post-author-name">Written by ${esc(a.name)}</p>${a.bio ? `<p class="post-author-bio">${esc(a.bio)}</p>` : ''}</div></aside>` : '';
