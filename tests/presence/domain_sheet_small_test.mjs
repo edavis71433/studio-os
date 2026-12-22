@@ -238,8 +238,8 @@ world({ dns: { ...BOTH, 'old.example': { A: [NETLIFY_APEX_IP] } }, aliases: ['ol
 world();
 {
   const r = await quiet(async () => jsonOf(await handleDomain(new Request('http://stub.local/functions/v1/presence/foundations/domain', { method: 'POST', body: JSON.stringify({ domain: 'bistro.example' }), headers: { 'Content-Type': 'application/json' } }), 'POST', SITE(null), OWNER, {})));
-  const m = w.mails.find((x) => x.to === 'owner@bistro.example');
-  ok('attaching a domain emails the owner the records and a way back to check', r.status === 200 && !!m && m.subject === 'bistro.example was connected to your website' && m.html.includes(`<td>A</td><td>@</td><td>${NETLIFY_APEX_IP}</td>`) && m.html.includes(`<td>CNAME</td><td>www</td><td>${T}</td>`) && m.html.includes('https://app.example/presence.html#domain'), m ? m.html : 'no email');
+  const m = w.mails.find((x) => x.to === 'owner@bistro.example');   // spans out below: a long name has one of its own, to break on a phone (builder item 972)
+  ok('attaching a domain emails the owner the records and a way back to check', r.status === 200 && !!m && m.subject === 'bistro.example was connected to your website' && m.html.includes(`<td>A</td><td>@</td><td>${NETLIFY_APEX_IP}</td>`) && m.html.replace(/<\/?span[^>]*>/g, '').includes(`<td>CNAME</td><td>www</td><td>${T}</td>`) && m.html.includes('https://app.example/presence.html#domain'), m ? m.html : 'no email');
   ok('…and the new name’s lookup is saved on the site', w.sitePatches.some((p) => 'domain_lookup_status' in p));
 }
 

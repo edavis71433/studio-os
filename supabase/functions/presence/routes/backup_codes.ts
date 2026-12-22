@@ -132,9 +132,12 @@ export async function brandForUser(uid: string, email: string): Promise<{ brand:
   return out;
 }
 
-async function sendOff(to: string, by: 'code' | 'studio', brand: EmailBrand, studioSiteId: string | null, at: string): Promise<boolean> {
-  const { sendEmail } = await import('../commerce/account.ts');   // lazy: account pulls in the email shell
-  const mail = offEmail(by, { at, studio: brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : '', signInUrl: signInUrl() });
+async function sendOff(to: string, by: 'code' | 'studio', brand: EmailBrand, studioSiteId: string | null, at: string, siteId: string | null): Promise<boolean> {
+  // lazy: account pulls in the email shell
+  const [{ sendEmail }, { alertWhen }, { studioZone }] = await Promise.all([import('../commerce/account.ts'), import('../lib/security_alerts.ts'), import('../lib/studio_clock.ts')]);
+  const clock = siteId || studioSiteId;   // builder item 972: the business's own clock; one that can't be read is Pacific, and the words say which it is
+  const when = alertWhen(at, clock ? await studioZone(clock).catch(() => '') : '');
+  const mail = offEmail(by, { when, studio: brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : '', signInUrl: signInUrl() });
   const asBusiness = !!studioSiteId && brand.name !== EMAIL_BRAND_DEFAULT.name;
   return await sendEmail(to, mail.subject, mail.html, brand, { critical: true, asBusiness, keep: 'sign_in', ...(asBusiness ? { siteId: studioSiteId! } : {}) }).catch(() => false);
 }
@@ -212,7 +215,7 @@ export async function handleBackupCodeUse(req: Request, cors: Record<string, str
   await adminApi.markOff(user.id, at, 'code');   // item 487: the next sign-in asks once to turn it back on
 
   const who = await brandForUser(user.id, user.email || email);
-  const emailed = await sendOff(user.email || email, 'code', who.brand, who.studioSiteId, at);
+  const emailed = await sendOff(user.email || email, 'code', who.brand, who.studioSiteId, at, who.siteId);
   if (who.siteId) {
     const actor: Principal = { kind: 'client', userId: user.id, tenantId: null, role: 'client', email: user.email || email, jwt: null, requestId: crypto.randomUUID() };
     await writeChangeEvent({ siteId: who.siteId, entityType: 'site', entityId: who.siteId, action: 'update', summary: offSummary('code', maskEmail(user.email || email)), principal: actor, provenance: 'human' }).catch(() => false);
@@ -254,7 +257,7 @@ export async function handleTwoStepOff(req: Request, member: AgencyMember, princ
   await adminApi.markOff(user.id, at, 'studio');   // item 487: their next sign-in asks once to turn it back on
   const to = user.email || String(client.email || client.contact_email || '').trim().toLowerCase();
   const brand = studioSiteId ? await loadEmailBrand(studioSiteId).catch(() => EMAIL_BRAND_DEFAULT) : EMAIL_BRAND_DEFAULT;
-  const emailed = to ? await sendOff(to, 'studio', brand, studioSiteId, at) : false;
+  const emailed = to ? await sendOff(to, 'studio', brand, studioSiteId, at, siteId) : false;
   await writeChangeEvent({ siteId, entityType: 'site', entityId: siteId, action: 'update', summary: offSummary('studio', maskEmail(to || user.id)), principal, provenance: 'human' }).catch(() => false);
   return json({ data: { site_id: siteId, removed: off.removed, all_removed: true, emailed, email: to ? maskEmail(to) : '', confirmed_with: fresh.way } }, 200, noStore(cors));
 }

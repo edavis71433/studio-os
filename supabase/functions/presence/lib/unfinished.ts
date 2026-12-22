@@ -12,34 +12,41 @@ import { svc } from './db.ts';
 import { getTemplate } from './render.ts';
 import { serializeDraft } from './serializer.ts';
 import { validateSnapshot } from './manifest_validate.ts';
-import { buildContentTree } from './content_tree.ts';
+import { buildContentTree, inASection } from './content_tree.ts';
 import type { Snapshot, TemplateManifest } from './render_types.ts';
 import type { SiteRow } from './site.ts';
 
 /** How many sections of the draft need something before it can publish: the Content
- *  Tree's "Needs something before publishing" rows. Worked out from the draft alone, so
- *  the publish history doesn't change it. Pure. */
-export function unfinishedOf(manifest: TemplateManifest, snapshot: Snapshot): number {
+ *  Tree's "Needs something before publishing" rows, and (builder item 914) each other place
+ *  Publish refuses for: a note left in square brackets or a starter line in a section of a page, a
+ *  page with no password. It said 0 for those, so Home said "one button" of a site Publish refused.
+ *  Worked out from the draft alone, so the publish history doesn't change it. Pure. */
+export function unfinishedOf(manifest: TemplateManifest, snapshot: Snapshot, validation = validateSnapshot(snapshot, manifest)): number {
   const tree = buildContentTree({
     manifest, draft: snapshot.content, live: null,
-    validation: validateSnapshot(snapshot, manifest),
+    validation,
     changes: { count: 0, changes: [], first_publish: false },
     publish: { lastPublishedAt: null, lastPublishFailed: false, scheduledPending: false, everPublished: false },
   });
-  return tree.pages.reduce((n, p) => n + p.sections.filter((s) => s.status === 'missing_required').length, 0);
+  const elsewhere = new Set(validation.blockers.filter((b) => !inASection(b.field)).map((b) => (b.at ? `${b.at.page}#${b.at.index}` : b.field)));
+  return tree.pages.reduce((n, p) => n + p.sections.filter((s) => s.status === 'missing_required').length, elsewhere.size);
 }
 
 /** The site's unfinished sections: the kept count, or worked out now and kept. Null when
  *  the site's template isn't available. Before migration 0206 it is worked out every
  *  time, as before, and nothing is kept. */
 export async function unfinishedSectionsOf(site: SiteRow): Promise<number | null> {
+  if (site.edition === 'monitor') return null;   // builder item 914: hosted elsewhere, so there is nothing of ours to publish
   const r = await svc(`presence_sites?id=eq.${site.id}&select=unfinished_sections,last_change_at&limit=1`).catch(() => null);
   const row = r && r.ok && Array.isArray(r.json) ? r.json[0] as { unfinished_sections: number | null; last_change_at: string | null } | undefined : undefined;
   if (row && Number.isInteger(row.unfinished_sections)) return row.unfinished_sections as number;
   const t = getTemplate(site.template_slug, site.template_version);
   if (!t) return null;
-  const { snapshot } = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now: new Date().toISOString() });
-  const n = unfinishedOf(t.manifest, snapshot);
+  const { snapshot, mediaManifest } = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now: new Date().toISOString() });
+  // builder item 914: with the stops Publish adds to the template's checks (lib/publish_stops.ts, loaded only to count).
+  // Settling one is a change like any other, so it empties the count too
+  const { addPublishStops } = await import('./publish_stops.ts');
+  const n = unfinishedOf(t.manifest, snapshot, await addPublishStops(site.id, snapshot.content, mediaManifest, validateSnapshot(snapshot, t.manifest)));
   if (row) {
     const same = row.last_change_at ? `last_change_at=eq.${encodeURIComponent(row.last_change_at)}` : 'last_change_at=is.null';
     await svc(`presence_sites?id=eq.${site.id}&${same}&unfinished_sections=is.null`, { method: 'PATCH', body: JSON.stringify({ unfinished_sections: n }) }).catch(() => null);

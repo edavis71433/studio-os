@@ -446,7 +446,7 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     // Log failures (mirrors clever-api) so a Resend outage isn't invisible.
     if (!r.ok) console.error(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(to)}: ${r.said}`);
     else await countEmailSent(kind, countSite);   // item 533: the month's count against the email plan; item 373: and the website's
-    if (!r.ok && opts?.result) Object.assign(opts.result, { why: r.status ? 'service' : 'no_answer', status: r.status, said: r.said });   // PR 712 review M3: no answer may still have gone
+    if (!r.ok && opts?.result) Object.assign(opts.result, { why: r.status && ![502, 504, 520, 522, 524].includes(r.status) ? 'service' : 'no_answer', status: r.status, said: r.said });   // PR 712 review M3: no answer may still have gone. Sales item 210: these five are a gateway's words, for a service that didn't answer it
     return said(r.ok);
   } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); if (opts?.result) opts.result.why ||= 'no_answer'; return said(false); }
 }

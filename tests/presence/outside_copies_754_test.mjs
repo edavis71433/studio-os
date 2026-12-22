@@ -15,11 +15,14 @@ const setNow = (iso) => { restore(); NOW = Date.parse(iso); restore = pinClock(i
 const iso = (hoursAgo) => new Date(NOW - hoursAgo * 3600_000).toISOString();
 const db = installFakePostgrest({}); const inner = globalThis.fetch;
 const js = (b, s = 200) => new Response(b === null ? null : JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
-const gh = { copy: null, nightly: null, calls: [] }, mails = []; let mailDown = false, counts = null;
-const run = (h, conclusion = 'success', x = {}) => ({ id: Math.round(h * 100), status: 'completed', conclusion, event: 'schedule', created_at: iso(h), run_started_at: iso(h), updated_at: iso(h - 0.05), ...x });
+const gh = { copy: null, nightly: null, refuse: null, calls: [] }, mails = []; let mailDown = false, counts = null;
+const run = (h, conclusion = 'success', x = {}) => ({ id: Math.round(h * 100), status: 'completed', conclusion, event: 'schedule', head_branch: 'main', created_at: iso(h), run_started_at: iso(h), updated_at: iso(h - 0.05), ...x });
+const byHand = (h, conclusion = 'success') => run(h, conclusion, { event: 'workflow_dispatch' });
 const listed = (runs) => ({ total_count: runs.length, workflow_runs: runs });
+// GitHub answers with the runs the address asks for: that branch's, that event's, and as many as per_page says
+const answer = (url, list) => { const q = new URL(url).searchParams; return listed(list.workflow_runs.filter((r) => [['branch', r.head_branch], ['event', r.event]].every(([k, v]) => !q.has(k) || q.get(k) === v)).slice(0, Number(q.get('per_page') || 30))); };
 globalThis.fetch = async (u, i = {}) => { const url = String(typeof u === 'string' ? u : u.url);
-  if (url.includes('api.github.com')) { gh.calls.push({ url, method: i.method || 'GET', headers: new Headers(i.headers || {}) }); const a = /database-copy/.test(url) ? gh.copy : gh.nightly; return a === null ? js({ message: 'API rate limit exceeded' }, 403) : js(a); }
+  if (url.includes('api.github.com')) { gh.calls.push({ url, method: i.method || 'GET', headers: new Headers(i.headers || {}) }); const a = /database-copy/.test(url) ? gh.copy : gh.nightly; return a === null || gh.refuse?.test(url) ? js({ message: 'API rate limit exceeded' }, 403) : js(answer(url, a)); }
   if (url.includes('api.resend.com')) { if (mailDown) return js({ message: 'down' }, 500); const b = JSON.parse(String(i.body || '{}')); mails.push({ to: [].concat(b.to).join(), subject: b.subject, html: b.html }); return js({ id: 'm' }); }
   if (url.includes('/rpc/presence_health_counts')) return counts ? js(counts) : js({ message: 'not found' }, 404);
   return inner(u, i); };
@@ -30,19 +33,22 @@ const NY = await import('../../supabase/functions/presence/agency/needs_you.ts')
 const A = await import('../../supabase/functions/presence/agency/routes.ts');
 let pass = 0, fail = 0; const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
 const quiet = async (fn) => { const e = console.error, w = console.warn; console.error = console.warn = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; } };
-const reset = (outside = null) => { mails.length = gh.calls.length = 0; mailDown = false; db.reset({ presence_ops_state: [{ id: 1, last_digest_at: null, outside_reads: outside, traffic_week: null, email_use: null, calls_month: null, db_use: null, own_domain: null }], suppressed_emails: [], presence_email_months: [], email_outbox: [] }); };
+const reset = (outside = null) => { mails.length = gh.calls.length = 0; mailDown = false; gh.refuse = null; db.reset({ presence_ops_state: [{ id: 1, last_digest_at: null, outside_reads: outside, traffic_week: null, email_use: null, calls_month: null, db_use: null, own_domain: null }], suppressed_emails: [], presence_email_months: [], email_outbox: [] }); };
 const kept = () => db.tables.presence_ops_state[0].outside_reads?.github || {};
 const hourly = () => quiet(() => C.runGithubWatch(new Date(NOW).toISOString()));
 const later = (h) => setNow(new Date(NOW + h * 3600_000).toISOString());
+const copyCalls = () => gh.calls.filter((c) => /database-copy/.test(c.url)), copyReads = () => copyCalls().length;
 
 // ═══ what GitHub's answer says ═══
 ok('only finished runs count, newest first; one still going, or skipped, is no copy', JSON.stringify(C.finishedRuns(listed([run(1, null, { status: 'in_progress' }), run(3, 'skipped'), run(30, 'failure'), run(9)])).map((r) => r.ok)) === '[true,false]');
 ok('a refusal, an empty list and anything else are no answer', C.finishedRuns({ message: 'rate limit' }) === null && C.finishedRuns(listed([])) === null && C.finishedRuns(null) === null && C.finishedRuns('x') === null);
+ok('main’s own runs count, scheduled or started by hand, and no others', JSON.stringify(C.finishedRuns(listed([run(1, 'success', { head_branch: 'try-it' }), run(2, 'success', { event: 'pull_request' }), run(3, 'success', { event: 'push' }), byHand(4, 'failure'), run(5), run(6, 'success', { head_branch: null }), run(7, 'success', { event: undefined })]))) === JSON.stringify([{ at: iso(4), ok: false }, { at: iso(5), ok: true }]));
+ok('…a list that holds none of them is no answer', C.finishedRuns(listed([run(1, 'success', { event: 'pull_request' }), run(2, 'success', { head_branch: 'try-it' })])) === null);
 
 // ═══ the hourly job ═══
 reset({ at: iso(2), host: { plan: 'pro' }, stock: null }); gh.copy = listed([run(9), run(33)]); gh.nightly = listed([run(7)]);
 let r = await hourly();
-ok('two reads, with no key, and nothing but reads', gh.calls.length === 2 && gh.calls.every((c) => c.method === 'GET' && !c.headers.has('authorization')) && gh.calls.some((c) => c.url.endsWith('/actions/workflows/database-copy.yml/runs?per_page=5')) && gh.calls.some((c) => c.url.endsWith('/actions/workflows/e2e.yml/runs?event=schedule&per_page=5')), JSON.stringify(gh.calls.map((c) => c.url)));
+ok('two reads, with no key, and nothing but reads', gh.calls.length === 2 && gh.calls.every((c) => c.method === 'GET' && !c.headers.has('authorization')) && gh.calls.some((c) => c.url.endsWith('/actions/workflows/database-copy.yml/runs?branch=main&event=schedule&per_page=5')) && gh.calls.some((c) => c.url.endsWith('/actions/workflows/e2e.yml/runs?branch=main&event=schedule&per_page=5')), JSON.stringify(gh.calls.map((c) => c.url)));
 ok('a copy nine hours old: kept, no alarm, no email, and the host’s own answer is still beside it', kept().copy_at === iso(9) && kept().alarm === null && !mails.length && db.tables.presence_ops_state[0].outside_reads.host.plan === 'pro' && r.github_read === 2, JSON.stringify([r, kept()]));
 r = await hourly(); ok('asked again within the hour: no call goes out', r.skipped_github_not_due === true && gh.calls.length === 2);
 later(1); await hourly(); ok('…an hour later it asks again', gh.calls.length === 4);
@@ -65,6 +71,24 @@ reset(); gh.copy = listed([run(50)]); gh.nightly = listed([run(7, 'failure')]); 
 ok('the ops row can’t be read: nothing is asked or emailed', !gh.calls.length && !mails.length);
 reset(); gh.copy = listed([run(9)]); gh.nightly = listed([run(7, 'failure')]); await hourly();
 ok('a red nightly run: no email and no row, Health only', !mails.length && C.lateCopyRow(kept()) === null && kept().nightly.ok === false);
+
+// ═══ main's own runs, and the ones started by hand ═══
+{ const beside = (h) => Array.from({ length: 12 }, (_, i) => run(h + i / 100, 'success', i % 2 ? { head_branch: 'try-it' } : { event: 'pull_request' })), state = () => C.githubHealth(kept(), new Date(NOW).toISOString());
+  reset(); gh.copy = listed([...beside(1), run(50), run(74)]); gh.nightly = listed([...beside(1), run(7, 'failure')]); await hourly();
+  ok('main’s own newest copy is 50 hours old: late, whatever else is in the list, and the nightly run is main’s own too', kept().copy_at === iso(50) && !!kept().alarm && mails.length === 1 && state().copy.state === 'attention' && kept().nightly.ok === false && state().nightly.state === 'attention', JSON.stringify(kept()));
+  reset(); gh.copy = listed([...beside(1), run(9), run(33)]); gh.nightly = listed([...beside(1), run(7)]); await hourly();
+  ok('…nine hours old: up to date, found under a dozen others, from one read', kept().copy_at === iso(9) && !kept().alarm && state().copy.state === 'ok' && state().nightly.state === 'ok' && copyReads() === 1, JSON.stringify([kept(), copyReads()]));
+  reset(); gh.copy = listed([byHand(5), run(50), run(74)]); let r = await hourly();
+  ok('the scheduled copies are late, and one was started by hand since: a second read finds it, so no alarm', kept().copy_at === iso(5) && kept().alarm === null && !mails.length && state().copy.state === 'ok' && copyReads() === 2 && r.github_read === 2 && !r.github_refused, JSON.stringify([r, kept(), copyReads()]));
+  ok('…both reads are main’s own runs, with no key', copyCalls().every((c) => new URL(c.url).searchParams.get('branch') === 'main' && !c.headers.has('authorization')) && copyCalls()[1]?.url.endsWith('/database-copy.yml/runs?branch=main&event=workflow_dispatch&per_page=5'), JSON.stringify(gh.calls.map((c) => c.url)));
+  const at = kept().copy_at; gh.calls.length = 0; later(1); await hourly(); ok('…and the hour after, one read is enough again', copyReads() === 1 && kept().copy_at === at && !kept().alarm);
+  reset(); gh.copy = listed([byHand(5), run(50)]); gh.refuse = /database-copy.*workflow_dispatch/; r = await hourly();
+  ok('…that second read refused: it can’t tell, so no alarm and no email', kept().alarm === null && !mails.length && kept().copy_read_at === null && state().copy.state === 'unknown' && copyReads() === 2 && r.github_refused === 1 && r.github_read === 1, JSON.stringify([r, kept()]));
+  gh.refuse = null; later(1); await hourly(); ok('…and the next hour it can', state().copy.state === 'ok' && !kept().alarm && !mails.length);
+  reset(); gh.copy = listed([byHand(60), run(50)]); await hourly(); ok('…one by hand that is late as well: the alarm, naming the newer of the two', kept().copy_at === iso(50) && mails.length === 1);
+  reset(); gh.copy = listed([byHand(3), run(6, 'failure'), run(30, 'failure')]); await hourly();
+  ok('the last scheduled copies failed, and one started by hand since worked: up to date', kept().copy_at === iso(3) && state().copy.state === 'ok' && !mails.length, JSON.stringify(state().copy));
+  reset(); gh.copy = null; r = await hourly(); ok('the first read refused: the second isn’t asked', copyReads() === 1 && r.github_refused === 1); }
 
 // ═══ its neighbours keep it ═══
 { Deno.env.set('PEXELS_API_KEY', 'test'); const real = O.outsideDeps.readNow; O.outsideDeps.readNow = async (at) => ({ at, host: null, stock: null });

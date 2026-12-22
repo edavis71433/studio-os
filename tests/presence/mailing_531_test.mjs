@@ -139,7 +139,7 @@ const seed = (over = {}) => {
   seed({ presence_broadcasts: [draft(ALONE)], presence_contacts: [{ id: 'c1', site_id: ALONE, email: 'pat@customer.example', name: 'Pat', deleted_at: null }], presence_broadcast_sends: [] });
   const refused = await handleBroadcastSend(new Request('https://x/send', { method: 'POST', body: '{}' }), { id: ALONE }, who, BC, {});
   const said = await refused.json();
-  ok('no address anywhere: Send is refused, saying where to add one', refused.status === 409 && said.error === 'no_mailing_address' && /Settings, Studio profile, Mailing address for emails/.test(said.message));
+  ok('no address anywhere: Send is refused, saying where to add one', refused.status === 409 && said.error === 'no_mailing_address' && /It goes in Settings, under “Mailing address for emails”\./.test(said.message) && !/Studio profile/.test(said.message));
   const later = await handleBroadcastSend(new Request('https://x/send', { method: 'POST', body: JSON.stringify({ scheduled_at: '2099-01-01T10:00:00Z' }) }), { id: ALONE }, who, BC, {});
   ok('…and so is Schedule, and nothing went out', later.status === 409 && mail.length === 0 && db.tables.presence_broadcasts[0].status === 'draft');
   const pv = (await (await handleBroadcastGet({ id: ALONE }, BC, {})).json()).data;
