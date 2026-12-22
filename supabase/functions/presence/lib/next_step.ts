@@ -280,6 +280,8 @@ function pathStep(f: NextFacts): NextStep | null {
   const agreement = cons.find((c) => str(c.status) === 'signed') || draftCon, said = props.filter((p) => str(p.status) === 'accepted');
   const forIds = said.length > 1 && !signed && !recordedCovers(draftCon).length ? toAgree(live(f.proposals), said, live(f.invoices)).ids : null;
   const yes = forIds ? said.filter((p) => forIds.includes(str(p.id))) : said.length > 1 && recordedCovers(agreement).length ? proposalsOfAgreement(live(f.proposals), agreement) : said;
+  // sales item 371: Needs you and the bell list this step in place of the notice, so a second yes says it is one here too
+  const saidYes = said.length > 1 ? 'They accepted another proposal. Write the agreement.' : 'They said yes. Write the agreement.';
   const yesCents = yes.reduce((a, p) => a + proposalCents(p), 0);
   const fromYes = yes.length > 1 ? `It’s drafted from the ${yes.length} proposals they accepted.` : 'It’s drafted from the proposal they accepted.';
   const reminders = remindWords(f.invoice_reminders);
@@ -335,7 +337,7 @@ function pathStep(f: NextFacts): NextStep | null {
       return make('proposal', 'waiting', 'choosing', 'The proposal is with them.', 'They choose first. The agreement you drafted goes out after they accept, priced from what they chose.', out ? { label: 'See the proposal', act: 'see_proposal', id: str(out.id) || null } : null, ['They accept: the next step is to send the agreement.'], 'proposal', f);
     }
     const remake = why === 'agreement_before_choice';
-    return make('agreement', 'todo', remake ? 'remake' : 'send', accepted ? 'They said yes. Write the agreement.' : 'The agreement is written. Check it, then send it.',
+    return make('agreement', 'todo', remake ? 'remake' : 'send', accepted ? saidYes : 'The agreement is written. Check it, then send it.',
       remake ? 'The draft was written before they chose, so it is made again from what they accepted. Check it, then send. The deposit invoice goes with it.'
         : accepted ? `${fromYes} Check it, then send. The deposit invoice goes with it.` : 'Check it, then send. The deposit invoice goes with it.',
       { label: 'Check and send', act: remake ? 'write_agreement' : 'send_agreement', id: str(draftCon.id) || null }, [AFTER_SIGN, AFTER_PAY], null, f);
@@ -344,7 +346,7 @@ function pathStep(f: NextFacts): NextStep | null {
   // they accepted: the agreement is next (sales item 369: never the Proposal sent tips)
   if (accepted) {
     const once = yesCents;
-    return make('agreement', 'todo', 'write', 'They said yes. Write the agreement.',
+    return make('agreement', 'todo', 'write', saidYes,
       once ? `${fromYes} Check it, then send. The deposit invoice goes with it.` : `${fromYes} Check it, then send.`,
       { label: 'Check and send', act: 'write_agreement', id: str(accepted.id) || null }, once ? [AFTER_SIGN, AFTER_PAY] : ['They sign: you get told.', AFTER_BOX], null, f);
   }

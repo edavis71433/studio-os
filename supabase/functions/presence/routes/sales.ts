@@ -58,7 +58,7 @@ import {
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, extraSentAt, proposalForAgreement, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
-import { agreementFigures, billedSinceDraft, coversWorkAfter, proposalsOfAgreement, proposalsToAgree, toAgree, type AgreementPlan, paymentPlanOf } from '../lib/agreement_covers.ts';   // sales item 373
+import { agreementFigures, billedSinceDraft, coversWorkAfter, proposalsOfAgreement, recordedCovers, proposalsToAgree, toAgree, type AgreementPlan, paymentPlanOf } from '../lib/agreement_covers.ts';   // sales item 373
 import {
   isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt,
   buildActivityDetail, mergeDealTimeline, lastContactedAt, type DealActivityKind,
@@ -192,8 +192,8 @@ async function flowDocuments(siteId: string, dealId: string, linkedId?: string, 
   if (!pr.ok) pr = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,line_items,subtotal_cents,currency,terms,status&order=created_at.desc&limit=20`);
   const { proposal, pending } = linkedProposal<any>(rows(pr), linkedId);   // sales item 320: the one this link was sent for, else the deal's current one
   // sales item 88: the studio's countersignature lands with 0176 — tolerant read before it
-  let cr = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,body,content_hash,status,signed_at,signer_name,signer_email,countersigned_name,countersigned_title,countersigned_at,sent_at,created_at&order=created_at.desc&limit=20`);
-  if (!cr.ok) cr = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,body,content_hash,status,signed_at,signer_name,signer_email,sent_at,created_at&order=created_at.desc&limit=20`);
+  let cr = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,body,content_hash,status,signed_at,signer_name,signer_email,countersigned_name,countersigned_title,countersigned_at,sent_at,created_at,terms_snapshot&order=created_at.desc&limit=20`);
+  if (!cr.ok) cr = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,body,content_hash,status,signed_at,signer_name,signer_email,sent_at,created_at,terms_snapshot&order=created_at.desc&limit=20`);
   const all = rows(cr);
   // sales item 330 (Dec 12 live check): accepting a new proposal on a deal whose agreement was already signed took
   // the client to that old agreement, with Pay next (and before the answer, Sign read as done). An agreement signed
@@ -210,7 +210,10 @@ async function flowDocuments(siteId: string, dealId: string, linkedId?: string, 
   // first one, and to its own deposit (`since`). The deal's own link, an agreement's email, shows as it did.
   const extraAt = !keepEarlier && linkedId ? ms(extraSentAt(rows(pr), proposal)) : NaN;
   const cons0 = Number.isFinite(earlier) ? all.filter((c) => !(ms(c.created_at) <= earlier)) : all;
-  const cons = Number.isFinite(extraAt) ? cons0.filter((c) => c.status === 'draft' || !(ms(c.sent_at || c.signed_at || c.created_at) < extraAt)) : cons0;
+  // …and a draft is its own only when it says it covers this proposal, or, saying nothing, was written since: the first
+  // job's agreement, never sent, read as "The agreement is on its way" on the extra's page
+  const ownDraft = (c: any) => recordedCovers(c).length ? proposalsOfAgreement<any>(rows(pr), c).some((p) => String(p.id) === String(proposal?.id)) : ms(c.created_at) >= extraAt;
+  const cons = Number.isFinite(extraAt) ? cons0.filter((c) => c.status === 'draft' ? ownDraft(c) : !(ms(c.sent_at || c.signed_at || c.created_at) < extraAt)) : cons0;
   const cut = Math.max(Number.isFinite(earlier) ? earlier : -Infinity, Number.isFinite(extraAt) ? extraAt : -Infinity);
   const contract = cons.find((c) => c.status === 'signed') || cons.find((c) => c.status === 'sent') || null;
   // sales item 181: the one they had was taken back to be updated (and no new draft yet)

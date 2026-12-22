@@ -14,6 +14,7 @@
 import { unsubscribeTokenOk, suppress, verifySvix, suppressionDetail, resubscribe, linkScope, SCOPE_ALL, SCOPE_PLATFORM } from '../../_shared/email_infra.ts';
 import { corsFor } from '../../_shared/cors.ts';
 import { svc } from '../lib/db.ts';
+import { EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 export { isSuppressed, maskEmail, maySend, suppressionOf, suppressionDetail, unsubscribeUrl, unsubscribePageUrl, scopeOf } from '../../_shared/email_infra.ts';
 
 /** What still arrives after an unsubscribe, in the page's words (sales item 74: the mail
@@ -37,6 +38,14 @@ export async function scopeName(scope: string): Promise<string> {
     if (named) return named;
     return await (await import('./studio_brand.ts')).accountNameOf(scope);
   } catch { return ''; }
+}
+
+/** Builder item 774: whose page it is, by name, logo and colour, from the scope the link was signed
+ *  for. The platform's own mail has its sender's name; a link for everyone names nobody. */
+async function scopeStudio(scope: string): Promise<{ name: string; logo_url: string | null; accent: string } | null> {
+  if (scope === SCOPE_ALL) return null;
+  if (scope === SCOPE_PLATFORM) return { name: await scopeName(scope), logo_url: null, accent: EMAIL_BRAND_DEFAULT.accent };
+  return await import('./studio_brand.ts').then((m) => m.linkStudioOf(scope)).catch(() => null);
 }
 
 /** POST without a JSON ask = do it, answering with a page (RFC 8058 One-Click from a mail
@@ -75,8 +84,8 @@ export async function handleUnsubscribe(req: Request, method: string): Promise<R
     }
     // where things stand, so the page can offer "Start emails again" to someone already unsubscribed,
     // and (item 532) whose mail this is, so the page can say so
-    const [now, business] = await Promise.all([suppressionDetail(email, scope), scopeName(scope)]);
-    return reply({ data: { valid: true, unsubscribed: now?.reason === 'opt_out', since: now?.since || null, stopped: now && now.reason !== 'opt_out' ? now.reason : null, still: STILL_ARRIVES, business: business || null, everyone: scope === SCOPE_ALL } });
+    const [now, business, studio] = await Promise.all([suppressionDetail(email, scope), scopeName(scope), scopeStudio(scope)]);
+    return reply({ data: { valid: true, unsubscribed: now?.reason === 'opt_out', since: now?.since || null, stopped: now && now.reason !== 'opt_out' ? now.reason : null, still: STILL_ARRIVES, business: business || null, studio, everyone: scope === SCOPE_ALL } });
   }
   if (!valid || scope === null) return page('That link didn’t work', `<p>The unsubscribe link looks incomplete or expired. You can always email <a href="mailto:support@davisdigitalstudio.com">support@davisdigitalstudio.com</a> and we’ll take care of it.</p>`);
   // a mail app's one click: when the store can't take it, say so (the app may try again)

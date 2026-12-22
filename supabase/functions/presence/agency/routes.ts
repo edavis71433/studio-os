@@ -41,10 +41,10 @@ import { handleClientTools } from './client_tools.ts';
 import { handleSiteNumbers } from './site_numbers.ts';
 import { handleUsage } from './usage.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // builder item 647
+import { callerOffsetMinutes } from '../lib/sales_lifecycle.ts';   // builder item 853: loaded here already, by lib/kit_setup.ts
 import { netlifyConfigured } from '../lib/netlify.ts';   // builder item 358: the hosting account on platform staff's list
 import { readHostCredits, type HostCredits } from '../lib/host_credits.ts';   // builder item 448: its credits used, counted at the host
 import { handleAgencyChangeLog } from '../routes/change_log.ts';
-import { handleDoNext } from './do_next.ts';
 import { HIDEABLE_SECTIONS, normalizeHidden } from '../lib/navigation.ts';
 import { readReservedJson, readReservedJsonOrThrow, writeReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { cleanSlug, slugRefusal, portalAddressOf } from '../lib/portal_slug.ts';   // builder item 350
@@ -657,10 +657,12 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (r) return r;
   }
 
-  // ── builder list item 184: one Do next list per client, with Done and Not relevant ──
-  {
+  // ── builder list item 184: one Do next list per client, with Done and Not relevant; loaded only when asked for ──
+  if (/^\/agency\/sites\/[^/]+\/do-next(\/decide)?$/.test(route)) {
+    const { handleDoNext } = await import('./do_next.ts');
     const jwt = req.headers.get('x-dds-user-jwt') || '';
-    const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now) });
+    const here = readerOf(req);   // builder item 853: a client's Home says the same day as the studio's
+    const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now, here), today: here.today });
     if (r) return r;
   }
 
@@ -690,7 +692,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const jwt = req.headers.get('x-dds-user-jwt') || '';
     const r = await handleClientTools(req, route, method, member, principal, cors, {
       ownSite: () => ownSiteOf(jwt, principal, member),
-      needs: () => computeStudioNeeds(member, principal, jwt, now),
+      needs: () => computeStudioNeeds(member, principal, jwt, now, readerOf(req)),
       gather: sharedGather,
     });
     if (r) return r;
@@ -740,7 +742,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     // batch B: ?fresh=1 when a page just changed something (never a shared run);
     // ?only=total is the bell's badge — the same list, just its number
     // sales item 151: ?today= is the page's own day, so "overdue by 1 day" follows the studio's calendar
-    const d = await computeStudioNeeds(member, principal, jwt, now, { fresh: q.get('fresh') === '1', today: callerDay(q.get('today')) });
+    const d = await computeStudioNeeds(member, principal, jwt, now, { fresh: q.get('fresh') === '1', ...readerOf(req) });
     if (q.get('only') === 'total') return json({ data: { total: Number(d.total) || 0, partial: !!d.partial } }, 200, cors);
     return json({ data: d }, 200, cors);
   }
@@ -1468,12 +1470,18 @@ export function callerDay(v: unknown, nowIso = new Date().toISOString()): string
   if (!Number.isFinite(ms) || Math.abs(ms - Date.parse(nowIso)) > 2 * 86_400_000) return undefined;   // a day either side of the clock is a time zone; further is a typo
   return s;
 }
-export function computeStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, opts: { fresh?: boolean; today?: string } = {}) {
-  const key = `${member.agency_id}:${principal.userId || principal.email || ''}:${opts.today || ''}:${homeReach(member.role)}`;   // a different day is a different list; 783c: and a different reach
+/** Builder item 853: the reader's own day and clock, as every page that reads Home's list sends them (?today= and ?tzo=).
+ *  Both or neither: a clock beside London's day would only move the lines. */
+function readerOf(req: Request): { today?: string; tzo?: number } {
+  const q = new URL(req.url).searchParams, today = callerDay(q.get('today'));
+  return today ? { today, tzo: callerOffsetMinutes(q.get('tzo')) ?? undefined } : {};
+}
+export function computeStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, opts: { fresh?: boolean; today?: string; tzo?: number } = {}) {
+  const key = `${member.agency_id}:${principal.userId || principal.email || ''}:${opts.today || ''}:${opts.tzo ?? ''}:${homeReach(member.role)}`;   // a different day, or clock (853), is a different list; 783c: and a different reach
   const hit = needsRuns.get(key);
   if (!opts.fresh && hit && Date.now() - hit.at < NEEDS_KEEP_MS) return hit.p;
   if (opts.fresh) gathers.delete(member.agency_id);
-  const p = runStudioNeeds(member, principal, jwt, now, opts.today);
+  const p = runStudioNeeds(member, principal, jwt, now, opts.today, opts.tzo);
   needsRuns.set(key, { at: Date.now(), p });
   p.catch(() => { if (needsRuns.get(key)?.p === p) needsRuns.delete(key); });
   return p;
@@ -1508,10 +1516,22 @@ function crashesForList(principal: Principal, now: string): Promise<number | nul
   if (principal.kind !== 'staff') return Promise.resolve(null);
   return svcCount(`ops_errors?created_at=gte.${encodeURIComponent(new Date(Date.parse(now) - 24 * 3600_000).toISOString())}`).catch(() => null);
 }
-async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, today?: string) {
+
+/** Builder item 754: the daily outside copy of the database has stopped, for platform staff only (the backups are the
+ *  platform's). What the hourly check kept, never a call out. Null for everyone else, or when it can't be read. */
+async function lateCopyForList(principal: Principal): Promise<{ gap: string; what: string } | null> {
+  if (principal.kind !== 'staff') return null;
+  try {
+    const [{ keptGithub, lateCopyRow }, { readOpsState }] = await Promise.all([import('../ops/outside_copies.ts'), import('../lib/ops_state.ts')]);
+    const row = await readOpsState('outside_reads');
+    return row ? lateCopyRow(keptGithub(row.outside_reads)) : null;
+  } catch { return null; }
+}
+async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, today?: string, tzo?: number) {
     const { needsYouPayload, dealNoticeIds, staleDealNotices } = await needsYouMod();   // round ten: loaded on first use
     const hostingP = hostingForList(principal, now);   // side by side with the reads below
     const crashesP = crashesForList(principal, now);   // builder item 460: platform staff only, beside it
+    const lateCopyP = lateCopyForList(principal);   // builder item 754: the same
     // builder 783c (plan 2.7, 2): the studio's own rows (money, deals, requests, its Inbox) are for the roles that
     // reach its whole book; the others get their clients' rows, as before
     const [input, own] = await Promise.all([sharedGather(member.agency_id, now), homeReach(member.role) === 'full' ? ownSiteOf(jwt, principal, member) : Promise.resolve(null)]);
@@ -1650,7 +1670,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const bookReach = homeReach(member.role) === 'full';
     const payload = needsYouPayload({
       book: bookReach,
-      nowIso: now, today, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
+      nowIso: now, today, tzo, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
       nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id) })) : undefined,
       plansShort: (plansShort || []).map((p) => ({ ...p, contact_name: dealWho(p.contact_id, p.client_id) })),
@@ -1666,6 +1686,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       quiet: [...quietSites(notify)],   // item 126
       hosting: await hostingP,   // builder item 358
       crashes: await crashesP,   // builder item 460
+      lateCopy: await lateCopyP,   // builder item 754
     });
     // partial = a slot could not be read (the list may be missing rows, never wrong ones); own_site=false = no studio site to read money/support/deals from
     // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was

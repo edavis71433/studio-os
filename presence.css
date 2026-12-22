@@ -452,6 +452,11 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
    ("Wed") stands in for the long one, which a screen reader still hears. A phone too narrow
    for all of it moves Closed under the times rather than squeeze them. */
 .biz-card{container-type:inline-size}
+/* a card's save line never changes the height of its heading, or what is under a finger jumps and the tap misses (Dec 21, on a
+   phone): "Try again" is 44px tall on a touch screen, and in the two long headings the line wrapped the words. On a narrow card
+   those two say it in the gap just under the heading */
+.biz-card>h5.rune>.whisper{display:flex;align-items:center;margin-block:-10px}
+@container (max-width:470px){:is(#bizAboutH,#fpH){position:relative}:is(#bizAboutH,#fpH)>.whisper{position:absolute;left:0;bottom:-16px;align-items:flex-end;margin:0;line-height:16px;white-space:nowrap}}
 .hrow .day-short{display:none}
 @container (max-width:470px){
 .biz-card .hrow{flex-wrap:wrap;gap:6px 8px}

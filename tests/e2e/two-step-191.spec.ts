@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { installApp, STUDIO_NAV, ALL_FEATURES, settled } from './helpers/app';
 
 // ── Two-step sign-in and fresh codes (builder list item 191) ─────────────────
 // Drawn in Figma first (page "Two-step sign-in and fresh codes — item 191"): A the
@@ -432,6 +432,7 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     const fresh = page.locator('[data-member="m3"]');
     await expect(fresh).toContainText('Hasn’t signed in yet.');
     await expect(page.locator('[data-member="m2"]')).not.toContainText('Hasn’t signed in yet.');
+    await settled(page);   // builder item 848: the cards above the list fill in late and push it down, and a press was lost on the way
     await fresh.getByRole('button', { name: 'Send again' }).click();
     await expect(page.getByText('A new invite is on its way to new@bright.example.')).toBeVisible();
     const rm = page.locator('[data-member="m2"] [data-revoke]');

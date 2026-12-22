@@ -9,6 +9,13 @@ export const PADLOCK_SOON_DAYS = 14, PADLOCK_STUCK_HOURS = 24;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const ymdOf = (s: unknown): string | null => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s ?? '')); return m ? m[0] : null; };
+/** Builder item 853: the day a moment falls on where the reader is. `tzo` is their page's getTimezoneOffset(), the minutes
+ *  they are behind London (480 in Burbank in winter). Without it, London's day, as an older page gets; a plain date has
+ *  no hour, so no clock moves it. Pure. */
+export function dayFor(s: unknown, tzo?: number | null): string | null {
+  const raw = String(s ?? ''), at = typeof tzo === 'number' && /^\d{4}-\d{2}-\d{2}T\d/.test(raw) ? Date.parse(raw) : NaN;
+  return Number.isNaN(at) ? ymdOf(raw) : new Date(at - (tzo as number) * 60_000).toISOString().slice(0, 10);
+}
 const utcDay = (ymd: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd)!; return Date.UTC(+m[1], +m[2] - 1, +m[3]); };
 /** whole days from a → b (y-m-d text, UTC); null when either is not a date */
 export function daysBetween(a: unknown, b: unknown): number | null {

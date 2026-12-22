@@ -217,7 +217,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   let threw = false; try { await quiet(() => D.depositFor(STUDIO.id, { deposit_cents: 5000 })); } catch { threw = true; }
   globalThis.fetch = real;
   ok('344 (L02 #14b): a failed read is not “needs a database update” (was needs_update)', st.on === false && st.why === 'read_failed' && !/database update/.test(D.DEPOSITS_SAY[st.why] || ''), JSON.stringify(st));
-  ok('344 (L02 #14b): …and a booking made then is refused, never booked without its deposit (was booked with none)', threw && /catch \{ return json\(\{ error: 'deposit_unavailable', message: 'We couldn’t check the deposit for this booking just now, so nothing is booked/.test(read('supabase/functions/presence/routes/booking.ts')));
+  ok('344 (L02 #14b): …and a booking made then is refused, never booked without its deposit (was booked with none)', threw && /depositFor\(siteId, type\)\.catch\(\(\) => 'unread' as const\)\]\);\s*if \(dep === 'unread'\) \{\s*return json\(\{ error: 'deposit_unavailable', message: 'We couldn’t check the deposit for this booking just now, so nothing is booked/.test(read('supabase/functions/presence/routes/booking.ts')));
   // L03 #12: a second try gets the same page, and the key carries the minute
   seed({});
   const APPT = '66666666-6666-4666-8666-666666666666';

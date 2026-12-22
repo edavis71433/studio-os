@@ -131,6 +131,39 @@ test.describe('Footer and privacy words in Business details (builder item 529)',
     await expect.poll(() => previews.at(-1)).toBe('/privacy/');
   });
 
+  test('a save landing leaves the button under a finger as it is (Safari drops a tap on words that are replaced)', async ({ page }) => {
+    const { saves } = await mount(page, AFTER_0645);
+    const words = await page.locator('#fpSeePriv').evaluateHandle((b) => b.firstChild);
+    await page.locator('#f-privacy_words').fill('We follow California law.');
+    await expect.poll(() => saves.some((b) => 'privacy_words' in b), { timeout: 8000 }).toBe(true);
+    await expect(page.locator('#save-footpriv')).toHaveText('Saved just now');
+    expect(await words.evaluate((n) => n === document.getElementById('fpSeePriv')!.firstChild)).toBe(true);
+  });
+
+  test('a card says Saving, Saved and Not saved without moving, on its own card and clear of what is there', async ({ page }) => {
+    await mount(page, AFTER_0645);
+    for (const width of [320, 390, 600, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const wrong = await page.evaluate(() => ['save-identity', 'save-location', 'save-hours', 'save-footpriv', 'save-privacy'].flatMap((id) => {
+        const say = (window as unknown as { whisper: (id: string, state: string) => void }).whisper, out: string[] = [];
+        const line = document.getElementById(id)!, head = line.closest('h5')!, card = line.closest('.biz-card')!;
+        const words = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+        const meet = (a: DOMRect, b: DOMRect) => a.width > 0 && b.width > 0 && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        const still = head.getBoundingClientRect().height;
+        for (const state of ['unsaved', 'saving', 'saved', 'failed', 'notsent']) {
+          say(id, state);
+          const said = words(line), tap = line.getBoundingClientRect(), c = card.getBoundingClientRect();
+          if (Math.abs(head.getBoundingClientRect().height - still) > 0.5) out.push(`${id} ${state}: the card moved`);
+          if (said.left < c.left || said.right > c.right || said.top < c.top || said.bottom > c.bottom) out.push(`${id} ${state}: off its card`);
+          if ([...head.childNodes].some((n) => n !== line && meet(said, words(n)))) out.push(`${id} ${state}: over the heading`);
+          if ([...card.querySelectorAll('button,input,textarea,select,a')].some((el) => meet(tap, el.getBoundingClientRect()))) out.push(`${id} ${state}: over a control`);
+        }
+        say(id, ''); return out;
+      }));
+      expect(wrong, `${width} wide`).toEqual([]);
+    }
+  });
+
   test('My own page: one of your pages, or one on another website (https only); then back to ours', async ({ page }) => {
     const { saves, now } = await mount(page, AFTER_0645);
     await page.locator('#footPrivacy input[name="fpPriv"][value="own"]').check();

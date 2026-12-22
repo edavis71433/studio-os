@@ -24,6 +24,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { svc, svcCount } from '../lib/db.ts';
 import { isOpenDealStage, OPEN_DEAL_STAGES_FILTER } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages (the first is `lead`, never `new`)
 import { rateAllow } from '../lib/ratelimit.ts';
+import { waitsForDomain } from '../lib/site.ts';   // builder item 309
 import { deleteSite } from '../lib/netlify.ts';
 import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
@@ -312,9 +313,10 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
 
     // Phase SD: the search-setup nudge — published site, no verification code, once ever
     if (e.status === 'active') {
-      const sQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id,last_published_at&limit=1`);
+      const sQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id,last_published_at,edition,custom_domain&limit=1`);
       const vQ = sQ.json?.[0]?.id ? await svc(`presence_settings?site_id=eq.${sQ.json[0].id}&select=google_site_verification&limit=1`) : { json: [] as any[] };
-      if (sQ.json?.[0]?.last_published_at && !String(vQ.json?.[0]?.google_site_verification || '').trim()) {
+      // builder item 309: "Google can find it" is true once the site has a domain of its own, so the tip waits for one
+      if (sQ.json?.[0]?.last_published_at && !waitsForDomain(sQ.json[0]) && !String(vQ.json?.[0]?.google_site_verification || '').trim()) {
         const copy = lifecycleCopy('search_setup', bizName);
         const fresh = await raiseNotice({ siteId: sQ.json[0].id, clientId: e.client_id, kind: 'search_setup', period: 'once', headline: copy.headline, body: copy.body });
         if (fresh) { notices++; if (email && (await sendEmail(email, copy.subject, copy.html))) emails++; }

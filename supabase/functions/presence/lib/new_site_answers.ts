@@ -101,35 +101,42 @@ export function startDescription(a: StartAbout): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}${a.town ? ` in ${a.town}` : ''}.`.slice(0, 500);
 }
 
-/** Item 482: the Book a visit page's sections with "What you can book" naming their services, in place of "A service,
- *  Another service, One more". Each card keeps the ready-made page's own line for its length and price, which the
- *  publish check names until the owner writes it, so a length nobody confirmed never reaches a public page, and a
- *  change in Bookings is never contradicted by words fixed here. With nothing to book, the page as it is. Pure. */
-export function bookingPageBlocks(names: readonly string[], o: { goesOut?: boolean; health?: boolean } = {}): StoredBlock[] {
-  const page = readyPagesFor(o).find((p) => p.key === 'book_a_visit');   // builder item 704: a visit at their place, for one that goes to them
-  // builder item 555: a health practice's page names no treatment, so it has no "What you can book" (the picker names visits by length)
-  const blocks = (structuredClone(page ? page.blocks : []) as unknown as Array<Record<string, unknown>>).filter((b) => !(o.health && b.type === 'cards' && b.id === 'bookable'));
-  const items = names.map((n) => String(n || '').trim().slice(0, 120)).filter(Boolean).slice(0, 12);
-  return blocks.map((b) => {
-    const out = { ...b };
-    if (typeof out.id === 'string') out.id = `${out.type}_${out.id}`;   // the editor's own ids for a page it adds
-    if (b.type === 'cards' && b.id === 'bookable' && items.length) {
-      const cards = Array.isArray(b.cards) ? b.cards as Array<{ text?: string }> : [];
-      const line = String(cards[0]?.text || 'How long it takes, and the price.');
-      out.cards = items.map((heading) => ({ heading, text: line }));
-    }
-    return out;
-  }) as unknown as StoredBlock[];
+/** A booking service's length and price, as its card says them: "1 hour 30 minutes · $89" (the editor's Add a page says
+ *  them the same way, presence-edit.js dcFillBookable). The price is written here rather than with lib/booking.ts's
+ *  priceText, since that file would then load at every wake. Pure. */
+export function lengthAndPrice(min?: number | null, cents?: number | null): string {
+  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
+  const price = cents == null || !Number.isFinite(cents) ? '' : `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+  return [[h ? `${h} hour${h === 1 ? '' : 's'}` : '', r ? `${r} minute${r === 1 ? '' : 's'}` : ''].filter(Boolean).join(' '), price].filter(Boolean).join(' · ');
 }
 
-/** Item 482: a blog's first post from their answers alone, when there's no first draft to write one. Null with
- *  nothing to say. Pure. */
+/** Item 482: the Book a visit page's sections, with "What you can book" naming their own services in place of "A
+ *  service, Another service, One more". A booking service that is switched on says its length and price. One still
+ *  switched off, or a service just typed, goes by its name alone: nobody has set its length yet. With nothing to book
+ *  the section is left out. Live check, Dec 21: each card kept the ready-made page's "How long it takes, and the
+ *  price.", a line for the owner to replace, so a new site couldn't be published until every one was written. Pure. */
+export function bookingPageBlocks(services: ReadonlyArray<string | { name: string; duration_min?: number | null; price_cents?: number | null; active?: boolean | null }>, o: { goesOut?: boolean; health?: boolean } = {}): StoredBlock[] {
+  const page = readyPagesFor(o).find((p) => p.key === 'book_a_visit');   // builder item 704: a visit at their place, for one that goes to them
+  const cards = services.map((x) => {
+    const t = typeof x === 'string' ? { name: x } : x;
+    const heading = String(t.name || '').trim().slice(0, 120), text = t.active === true ? lengthAndPrice(t.duration_min, t.price_cents) : '';
+    return text ? { heading, text } : { heading };
+  }).filter((c) => c.heading).slice(0, 12);
+  const bookable = (b: Record<string, unknown>) => b.type === 'cards' && b.id === 'bookable';
+  // builder item 555: a health practice's page names no treatment, so it has no "What you can book" (the picker names visits by length)
+  return (structuredClone(page ? page.blocks : []) as unknown as Array<Record<string, unknown>>)
+    .filter((b) => !bookable(b) || (!o.health && cards.length > 0))
+    .map((b) => ({ ...b, ...(bookable(b) ? { cards } : {}), ...(typeof b.id === 'string' ? { id: `${b.type}_${b.id}` } : {}) })) as unknown as StoredBlock[];   // the editor's own ids for a page it adds
+}
+
+/** Item 482: a blog's first post from their answers alone, when there's no first draft to write one, or the draft
+ *  came without one (builder item 739). Null with nothing typed. Pure. */
 export function welcomePost(name: string, a: StartAbout): { title: string; slug: string; body_md: string; excerpt: string } | null {
   const biz = line(name, 120);
-  if (!biz || (!a.services.length && !a.different)) return null;
+  if (!biz || (!a.services.length && !a.different && !a.town)) return null;
   const parts = [
     `Welcome to ${biz}’s new website.`,
-    a.services.length ? `We offer ${listWords(a.services.map(midSentence))}${a.town ? ` in ${a.town}` : ''}.` : '',
+    a.services.length ? `We offer ${listWords(a.services.map(midSentence))}${a.town ? ` in ${a.town}` : ''}.` : a.town ? `We’re in ${a.town}.` : '',
     a.different ? a.different.replace(/([^.!?])$/, '$1.') : '',
     'Have a look around, and get in touch any time.',
   ].filter(Boolean);

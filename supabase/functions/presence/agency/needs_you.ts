@@ -32,7 +32,7 @@ import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } 
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // builder 812: the one rule for an invoice nobody sent yet; 818: and its one sentence
-import { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate, ymdOf } from './needs_dates.ts';
+import { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate, ymdOf, dayFor } from './needs_dates.ts';
 
 // Builder item 358: why a publish failed, in plain words, by the stage it stopped at. The host's
 // raw error stays on the publish row for whoever looks into it; Home never shows it.
@@ -82,6 +82,8 @@ export interface NeedsInput {
   nowIso: string;
   /** sales item 151: the studio's own day (YYYY-MM-DD, from the page's ?today=); without it, nowIso's UTC day */
   today?: string;
+  /** builder item 853: the clock beside it (the page's ?tzo=), so a line from 8 PM last evening is yesterday's */
+  tzo?: number;
   /** the agency's client links — only ACTIVE links feed the list */
   links: Array<{ site_id: string; status: string }>;
   /** site_id → customer name (the portfolio's names) */
@@ -173,6 +175,8 @@ export interface NeedsInput {
   /** Builder item 460: server crashes since yesterday (ops_errors, the last 24 hours), read for
    *  platform staff only: the server is the platform's. Above 0 it is one of the account rows. */
   crashes?: number | null;
+  /** builder item 754: the daily outside copy of the database is late, for platform staff; null for everyone else */
+  lateCopy?: { gap: string; what: string } | null;
   // accepted and deliberately IGNORED — the point of this list
   moments?: unknown[]; opportunities?: unknown[]; reviewReports?: unknown[]; brandReports?: unknown[];
 }
@@ -199,9 +203,9 @@ export function publishTimeWords(atIso: string, tz: string | null | undefined, n
 }
 /** "today" · "yesterday" · "3 days ago" · "3 weeks ago" · "2 months ago" · "over a year ago".
  *  Item 96: beyond two weeks it said only the date ("Aug 8"), so an enquiry from
- *  August sat in Needs you looking as fresh as last week's. */
-export function ago(s: unknown, todayYmd: string): string {
-  const d = daysBetween(s, todayYmd);
+ *  August sat in Needs you looking as fresh as last week's. Item 853: by the reader's own day, given their clock. */
+export function ago(s: unknown, todayYmd: string, tzo?: number | null): string {
+  const d = daysBetween(dayFor(s, tzo), todayYmd);
   if (d === null) return '';
   if (d <= 0) return 'today';
   if (d === 1) return 'yesterday';
@@ -332,7 +336,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const who = String(e.name || e.email || '').trim() || 'a visitor';
     const kind = String(e.form_kind || '').trim();
     push({ key: `enquiry:${e.id}`, kind: 'enquiry', site_id: e.site_id, client_id: clientOfSite.get(String(e.site_id)) || null, name: nameOf(e.site_id, null),
-      what: `new enquiry from ${who}`, when: [ago(e.created_at, today), kind ? `${kind} form` : ''].filter(Boolean).join(' · ').replace(/^\w/, (c) => c.toUpperCase()),
+      what: `new enquiry from ${who}`, when: [ago(e.created_at, today, i.tzo), kind ? `${kind} form` : ''].filter(Boolean).join(' · ').replace(/^\w/, (c) => c.toUpperCase()),
       verb: 'Reply', href: `/inbox.html${sc(e.site_id)}#enquiries?sel=lead:${encodeURIComponent(e.id)}`,
       at: e.created_at || null, clear: { kind: 'enquiry', site_id: e.site_id, ids: [String(e.id)] } });
   }
@@ -356,7 +360,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       const noun = kind === 'quote' ? 'quote request' : kind === 'booking' ? 'booking request' : 'enquiry';
       push({ key: `enquiry:own:${newest.id}`, kind: 'enquiry', site_id: null, client_id: null, name: who,
         what: g.length > 1 ? `${g.length} new ${noun === 'enquiry' ? 'enquiries' : noun + 's'} through your website` : `new ${noun} through your website`,
-        when: ago(g[g.length - 1].created_at, today).replace(/^\w/, (c) => c.toUpperCase()),
+        when: ago(g[g.length - 1].created_at, today, i.tzo).replace(/^\w/, (c) => c.toUpperCase()),
         verb: 'Reply', href: `/inbox.html#enquiries?sel=lead:${encodeURIComponent(String(newest.id))}`,
         at: g[g.length - 1].created_at || null, clear: { kind: 'enquiry', site_id: null, ids: g.map((x) => String(x.id)) } });
     }
@@ -374,7 +378,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const w = waitingBookingWords(b);
     push({ key: `booking:${b.id}`, kind: 'booking', site_id: b.site_id, client_id: clientOfSite.get(String(b.site_id)) || null, name: nameOf(b.site_id, null),
       what: w.what,
-      when: [w.slot ? `For ${w.slot}` : '', ago(b.created_at, today) ? `asked ${ago(b.created_at, today)}` : ''].filter(Boolean).join(' · ').replace(/^\w/, (c) => c.toUpperCase()),
+      when: [w.slot ? `For ${w.slot}` : '', ago(b.created_at, today, i.tzo) ? `asked ${ago(b.created_at, today, i.tzo)}` : ''].filter(Boolean).join(' · ').replace(/^\w/, (c) => c.toUpperCase()),
       verb: 'Confirm', href: `/presence.html${sc(b.site_id)}#bookings`, at: b.created_at || null, since: b.created_at || null });
   }
 
@@ -395,7 +399,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       const subject = String(s.subject || '').trim();
       push({ key: `support:${s.id}`, kind: 'support', site_id: cust.site_id, client_id: cust.client_id, name: nameOf(cust.site_id, cust.client_id, String(s.requester_name || s.requester_email || '').trim() || 'A customer'),
         what: subject ? `support request: ${subject}` : 'has an open support request',
-        when: `Opened ${ago(s.created_at || s.updated_at, today) || 'recently'}`,
+        when: `Opened ${ago(s.created_at || s.updated_at, today, i.tzo) || 'recently'}`,
         verb: 'Reply', href: `/inbox.html#support?sel=sup:${encodeURIComponent(s.id)}`,
         at: s.last_activity_at ?? null, since: s.last_activity_at ?? null, clear: { kind: 'support', site_id: null, ids: [String(s.id)] } });   // old = no message for a month (routes.ts reads it); unknown = never old
     }
@@ -451,7 +455,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       // sales item 285: the name every page gives them, the business first; the conversation's own is the stored one, often the person
       name: nameOf(siteId, m.client_id || null, String(m.client || m.project || '').trim() || 'A customer'),
       what: words || (Number(m.count || 0) > 1 && !asks ? `${Number(m.count)} messages are waiting for your reply` : 'is waiting for your reply'),
-      when: ago((replyWaits ? asks?.newest : approvedNew[0]?.at) || m.created_at, today).replace(/^\w/, (c) => c.toUpperCase()),
+      when: ago((replyWaits ? asks?.newest : approvedNew[0]?.at) || m.created_at, today, i.tzo).replace(/^\w/, (c) => c.toUpperCase()),
       verb: replyWaits && !fileHref ? 'Reply' : 'Open',
       href: fileHref || (replyWaits || !pid ? String(m.href || '/inbox.html') : `/crm.html?project=${encodeURIComponent(pid)}&tab=delivery`),
       since: (asks?.newest || m.created_at) || null,
@@ -509,6 +513,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // round ten (builder 806): a deal's next job, in the words its own page shows, keyed on the deal and the job so a
   // snooze wakes when the job changes. A deal with one has no "accepted" or "signed" notice row besides.
   const nextDeals = new Set<string>();
+  const saysAnother = new Set<string>();   // the deals whose next job already says they accepted another proposal
   // sales item 370 (with money-r10): a plan they chose rides along, from the acceptance notice's own words
   const planOf = new Map<string, string>();
   for (const n of ownNotices(i)) {
@@ -519,7 +524,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (!j || !j.deal_id || !j.key) continue;
     const title = String(j.deal_title || '').trim() || 'A deal', who = String(j.contact_name || '').trim();
     const dk = String(j.deal_id).toLowerCase(), plan = planOf.get(dk);
-    nextDeals.add(dk);
+    nextDeals.add(dk); if (/another proposal/.test(String(j.title || ''))) saysAnother.add(dk);
     push({ key: `next:${j.deal_id}:${j.key}`, kind: 'deal', site_id: null, client_id: null, name: who || title,
       what: String(j.title || '').replace(/^\w/, (c) => c.toLowerCase()),
       when: [who ? title : '', plan !== undefined && j.key.startsWith('agreement:') ? `Set up the ${plan ? plan + ' ' : ''}retainer too` : ''].filter(Boolean).join(' · '),
@@ -541,7 +546,9 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     let m: RegExpExecArray | null;
     if (kind === 'deal_signed' && (m = /^(signed|accepted):(.+)$/.exec(p))) {
       const signed = m[1] === 'signed'; const dealId = m[2];
-      if (nextDeals.has(dealId.toLowerCase())) continue;   // round ten: its next job is the row
+      // round ten: its next job is the row, unless they accepted another proposal and the job is about something else (sales item 371)
+      const dk = dealId.toLowerCase();
+      if (nextDeals.has(dk) && (signed || saysAnother.has(dk) || !/^They accepted another proposal/.test(head))) continue;
       const title = head.replace(/^Agreement signed — ready to (?:convert|start building)\s*/, '').replace(/^(?:Proposal accepted|They accepted another proposal|They signed another agreement) —\s*/, '').trim() || 'A deal';
       // sales item 371: a second yes says it is one, and a deal already a customer's has nothing to start
       const again = /^They (?:accepted another proposal|signed another agreement)/.test(head), started = !!i.own?.deals?.[dealId.toLowerCase()]?.converted_client_id;
@@ -581,7 +588,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
         const credits = hostOutOfCredits(p.error_text);
         push({ key: `broken:publish:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
           what: credits ? OUT_OF_CREDITS_ROW.what : 'the last publish failed',
-          when: [ago(p.created_at, today) ? `Failed ${ago(p.created_at, today)}` : 'Failed', credits ? OUT_OF_CREDITS_ROW.when : publishFailWords(p.error_text)].filter(Boolean).join(' · '),
+          when: [ago(p.created_at, today, i.tzo) ? `Failed ${ago(p.created_at, today, i.tzo)}` : 'Failed', credits ? OUT_OF_CREDITS_ROW.when : publishFailWords(p.error_text)].filter(Boolean).join(' · '),
           verb: 'Fix', href: `/presence.html${sc(s.id)}#publish`, since: p.created_at || null });
       }
       // item 162 (review domains finding 6): the registry says the domain itself is in trouble
@@ -678,7 +685,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (!lc || (s.last_published_at && lc <= s.last_published_at)) continue;
     const set = (i.scheduled || []).filter((x) => x && x.site_id === s.id && x.scheduled_for > i.nowIso).sort((a, b) => a.scheduled_for.localeCompare(b.scheduled_for))[0];
     const at = set ? publishTimeWords(set.scheduled_for, set.tz, i.nowIso) : '';
-    const last = `Last change ${ago(lc, today) || shortDate(lc)}`;
+    const last = `Last change ${ago(lc, today, i.tzo) || shortDate(lc)}`;
     if (at && String(set!.created_at || '') >= lc) {
       push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
         what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish-scheduled`, since: lc });   // builder item 642: the scheduled box, its Cancel in reach
@@ -702,6 +709,10 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       when: '', verb: 'Open', href: String(n.href || '/inbox.html') });
   }
   if (hostRow) push(hostRow);   // the amber row (a paused or red one is already first; push keeps one)
+  // builder item 754: for the platform's own staff, the daily outside copy of the database has stopped. Keyed on the last
+  // good copy, so each time it stops is one row; the next good copy takes it away (ops/outside_copies.ts)
+  if (i.lateCopy) push({ key: `account:copy:${i.lateCopy.gap}`, kind: 'account', site_id: null, client_id: null, name: 'Studio OS',
+    what: i.lateCopy.what, when: 'Backups · Health says more', verb: 'Open', href: '/admin-health.html' });
   // builder item 460: for the studio's own staff, what crashed since yesterday, with Health's list behind it
   const crashed = Math.max(0, Math.floor(Number(i.crashes) || 0));
   if (crashed > 0) push({ key: `account:crashes:${today}`, kind: 'account', site_id: null, client_id: null, name: 'Studio OS',

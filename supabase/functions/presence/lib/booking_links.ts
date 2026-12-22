@@ -44,7 +44,11 @@ export async function readManageToken(token: unknown, key = signingKey()): Promi
 // Builder item 494: review_asks, "Ask for a review the day after a booking" (off unless turned on)
 export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string; review_asks?: boolean }
 export async function bookingOptions(siteId: string): Promise<BookingOptions> {
-  const r = (await readReservedJson(siteId, RESERVED_NAMES.bookingOptions)) as Partial<BookingOptions> | null;
+  return bookingOptionsFrom(await readReservedJson(siteId, RESERVED_NAMES.bookingOptions));
+}
+/** The same from the stored setting, for a caller that read it with others (item 765). Pure. */
+export function bookingOptionsFrom(stored: unknown): BookingOptions {
+  const r = (stored && typeof stored === 'object' ? stored : null) as Partial<BookingOptions> | null;
   return {
     self_manage: r?.self_manage !== false,
     review_asks: r?.review_asks === true,
@@ -102,14 +106,17 @@ export function outlookCalendarLink(e: BookingEvent): string {
 // ── the business, as the customer's links need it ──
 export interface BookingBits { name: string; location: string; tel: string; mail: string }
 /** The business's name, address and ways to reach it, what the owner allows, and the
- *  notice a booking needs: read once for an email or the customer's page. */
-export async function bookingBits(siteId: string): Promise<{ biz: BookingBits; opts: BookingOptions; leadHours: number }> {
+ *  notice a booking needs: read once for an email or the customer's page. Builder item 765: `known`
+ *  is what the caller has read already (the location, the booking settings, the owner's choices),
+ *  each an answer or one on its way, so it isn't asked for twice. */
+type Known<T> = T | Promise<T>;
+export async function bookingBits(siteId: string, known: { loc?: Known<unknown>; settings?: Known<unknown>; opts?: Known<BookingOptions> } = {}): Promise<{ biz: BookingBits; opts: BookingOptions; leadHours: number }> {
   const [ident, loc, set, opts] = await Promise.all([
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name,email,phone&limit=1`).catch(() => null),
     // every column (*): reads the same before and after 0255 adds goes_to_customers
-    svc(`presence_locations?site_id=eq.${siteId}&select=*&limit=1`).catch(() => null),
-    svc(`presence_booking_settings?site_id=eq.${siteId}&select=lead_time_hours&limit=1`).catch(() => null),
-    bookingOptions(siteId),
+    known.loc ?? svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => null),
+    known.settings ?? svc(`presence_booking_settings?site_id=eq.${siteId}&select=lead_time_hours&limit=1`).catch(() => null),
+    known.opts ?? bookingOptions(siteId),
   ]);
   const i = rows(ident)[0] || {}, l = rows(loc)[0] || {};
   const line = (...xs: unknown[]) => xs.map((x) => String(x ?? '').trim()).filter(Boolean);

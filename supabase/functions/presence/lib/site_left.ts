@@ -123,7 +123,7 @@ export function siteLeft(f: LeftFacts): LeftList {
   const stopped = rows.some((r) => r.blocks && !r.done);
   add({ key: 'publish', stage: 'publish', title: f.published ? 'Published' : 'Publish the website', why: f.published ? 'It is live.' : stopped ? 'Once the rows above are done, it can go live.' : 'Look it over, then put it live.', done: f.published, blocks: false, action: 'Publish', href: '#publish' });
   // 3. a domain of their own, and Google
-  add({ key: 'domain', stage: 'after', title: 'Connect a domain', why: 'A name of their own, like yourbusiness.com, in place of the built-in address.', done: !!String(f.customDomain || '').trim(), blocks: false, action: 'Connect a domain', href: '#domain' });
+  add({ key: 'domain', stage: 'after', title: 'Connect a domain', why: 'A name of their own, like yourbusiness.com, in place of the built-in address. Google starts once it is connected.', done: !!String(f.customDomain || '').trim(), blocks: false, action: 'Connect a domain', href: '#domain' });
   if (f.google) {
     const both = f.google.console && f.google.listing;
     add({ key: 'google', stage: 'after', title: 'Connect Google', why: both ? 'Search Console and the Google listing are connected.'

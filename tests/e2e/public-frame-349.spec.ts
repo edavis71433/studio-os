@@ -85,14 +85,14 @@ test.describe('The one public frame (builder item 349)', () => {
   test('a saved name is only ever text, and a colour only when it is a plain hex', async ({ page }) => {
     await installApp(page, { session: null, api: { [`/public/studio/${SITE}/brand`]: { data: { name: '<img src=x onerror=window.__x=2>', logo_url: null, accent: 'red', is_default: false, contact: { email: 'javascript:alert(1)', phone: 'call <b>us</b>' } } } } });
     await remember(page, { name: '<img src=x onerror=window.__x=1>', accent: 'red;background:url(//evil.example)' });
-    await page.goto('/unsubscribe.html');
+    await page.goto('/terms.html');
     await expect(page.locator('#pf-studio')).toContainText('<img src=x onerror=window.__x=1>');   // drawn, as words
     await expect(page.locator('#pf-studio img')).toHaveCount(0);
     await expect(page.locator('[data-pf-foot] a')).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
     expect(await bandColour(page)).toContain('rgb(91, 63, 160)');
     // the server's answer for a named studio, with a contact that is no address and no number
-    await page.goto(`/unsubscribe.html?studio=${SITE}`);
+    await page.goto(`/terms.html?studio=${SITE}`);
     await expect(page.locator('#pf-studio')).toContainText('<img src=x onerror=window.__x=2>');
     await expect(page.locator('#pf-studio img')).toHaveCount(0);
     await expect(page.locator('[data-pf-foot] a')).toHaveCount(0);

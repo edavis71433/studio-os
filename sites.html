@@ -1175,6 +1175,8 @@ function tableHtml(list){
 
 // ── the filters (the band's numbers and the pills share them) and the search ──
 const domainDays=(s)=>s.domain&&s.domain_expires_at?Math.round((new Date(s.domain_expires_at)-Date.now())/86400000):null;
+// builder item 774: a domain already past its date said "in -3 days"; the when comes first, since a long address is cut short
+const domainWhen=(d)=>{const n=Math.abs(d),days=`${n} day${n===1?'':'s'}`;return d<0?`Expired ${days} ago`:d===0?'Today':`In ${days}`;};
 // Item 173: a site hosted elsewhere has nothing here to publish, so it never says
 // "Changes waiting" (three such cards did, and the band counted them).
 const changesWaiting=(s)=>!!s.unpublished_changes&&s.state!=='not_live'&&s.state!=='elsewhere';
@@ -1185,7 +1187,7 @@ const FILTERS={
   notlive:{label:'Not published',test:(s)=>s.state==='not_live'},
   elsewhere:{label:'Hosted elsewhere',test:(s)=>s.state==='elsewhere'},
   changes:{label:'Changes waiting',test:changesWaiting},
-  domains:{label:'Domain renews soon',test:(s)=>{const d=domainDays(s);return d!=null&&d<=30;}},
+  domains:{label:'Domains to renew',test:(s)=>{const d=domainDays(s);return d!=null&&d<=30;}},
   drops:{label:'Dropped this month',test:(s)=>dropOf(s)<0},   // items 129 and 180
 };
 const countOf=(k)=>scopedSites().filter(FILTERS[k].test).length;   // item 176: the counts are the folder's
@@ -1245,7 +1247,7 @@ function bandHtml(){
     ${kpi('live','Live',String(live),`of ${n} site${n===1?'':'s'}`,live&&!down?'ok':'')}
     ${kpi('needs','Needs you',String(needs),needs?'from Home’s own list':'nothing waiting')}
     ${kpi('changes','Changes waiting',String(changes),changes?'to be published':'everything published')}
-    ${kpi('domains','Domains to renew',String(doms),soon?`${esc(soon.s.domain)} in ${soon.d} day${soon.d===1?'':'s'}`:'none within 30 days')}
+    ${kpi('domains','Domains to renew',String(doms),soon?`${domainWhen(soon.d)} · ${soon.s.domain}`:'none within 30 days')}
   </section>`;
 }
 // what needs you next, from Home's own list: the first row that belongs to a site here, on one
@@ -2853,7 +2855,7 @@ $('invForm').onsubmit=async(e)=>{
 let NSEQ=0;
 async function mountNeeds(){
   const gen=++NSEQ;
-  let r;try{r=await api('/agency/needs-you');}catch(_){return;}
+  let r;try{r=await api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset());}catch(_){return;}   // builder item 853: on this device's day, as Home asks
   if(gen!==NSEQ||!r.ok||!r.body||!r.body.data)return;   // best-effort: without it the cards keep the website's own state
   NEXT=r.body.data.next_by_site||{};NEEDS_ROWS=Array.isArray(r.body.data.rows)?r.body.data.rows:[];
   const nh=$('needsHost');if(nh)nh.innerHTML=needsHtml();
