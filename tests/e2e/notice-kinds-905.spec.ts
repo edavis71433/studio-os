@@ -20,6 +20,7 @@ const SETTINGS = {
   '/identity': { data: { site_id: 's1', business_name: 'Bright Studio', email: 'hello@example.com', phone: '', service_area: 'Testville, CA' } },
   '/settings': { data: { industry_key: 'generic', mailing_address: null } },
 };
+const CAFE = 'cccccccc-0905-4111-8111-cccccccccccc', CAFE_LINK = `/settings.html?client=${CAFE}#mailing`;
 const STUDIO = {
   ...SETTINGS,
   '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
@@ -35,7 +36,7 @@ const STUDIO = {
     { key: 'notice:2', kind: 'notice', name: UNSENT.headline, what: 'check the email address in Settings', when: 'Today', verb: 'Open', href: UNSENT.href },
     { key: 'notice:3', kind: 'notice', name: PAT.headline, what: 'check their email address in Settings, Team', when: 'Today', verb: 'Open', href: PAT.href },
   ], rest: [], more: 0, total: 3, empty_line: '', partial: false, own_site: true, snooze_ready: true, next_by_site: {}, next_by_client: {}, snoozed: [], update_notices: [],
-    news: [{ id: 'n9', site_id: 'cafe', name: 'Corner Cafe', kind: 'update_held', title: 'Corner Cafe: “Spring hours” didn’t go out', sub: HELD.body, link: 'Add the address', count: 1, at: '2026-12-21T19:00:00Z', tier: 'needs_you', href: '/settings.html?client=cafe#mailing' }] } },
+    news: [{ id: 'n9', site_id: CAFE, name: 'Corner Cafe', kind: 'update_held', title: 'Corner Cafe: “Spring hours” didn’t go out', sub: HELD.body, link: 'Add the address', count: 1, at: '2026-12-21T19:00:00Z', tier: 'needs_you', href: CAFE_LINK }] } },
 };
 
 /** In view, with nothing drawn over it: what is drawn at its left, its middle and its right is the thing itself. */
@@ -83,11 +84,17 @@ test('the studio’s Home and bell say them, a teammate’s opens Team, a client
   await clear(page.locator('#teamHead'));   // a phone's top bar covered the heading of any card a link opened
 
   const pop = await openBell(page);
-  await expect(pop.locator('a.row', { hasText: 'Corner Cafe: “Spring hours” didn’t go out' })).toHaveAttribute('href', '/settings.html?client=cafe#mailing');
+  await expect(pop.locator('a.row', { hasText: 'Corner Cafe: “Spring hours” didn’t go out' })).toHaveAttribute('href', CAFE_LINK);
   await expect(pop.locator('a.row', { hasText: 'Corner Cafe' })).toContainText('Add the address');
   // pressed from the bell while Settings is already open: the same page, so nothing loads again, and the bell gets out of the way
   await pop.locator(`a.row[href="${HELD.href}"]`).click();
   await expect(page).toHaveURL(/\/settings\.html#mailing$/);
   await expect(pop).toBeHidden();
+  await ready(page.locator('#f-mail'));
+});
+
+test('a client’s line lands on that client’s own address, in their Settings', async ({ page }) => {
+  await installApp(page, { api: { ...STUDIO, '/portal/context': { data: { ...STUDIO['/portal/context'].data, scope: { site_id: CAFE, name: 'Corner Cafe' } } } } });
+  await page.goto(CAFE_LINK);
   await ready(page.locator('#f-mail'));
 });

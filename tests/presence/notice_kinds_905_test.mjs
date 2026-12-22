@@ -255,18 +255,18 @@ const remind = async (times = 1, day = 0) => { for (let k = 0; k < times; k++) a
   ok('changing the email address takes the line away; changing the phone number doesn’t', phone.status === 200 && kept === 1 && email.status === 200 && active('reminder_email_failed').length === 0, JSON.stringify([phone.status, kept, email.status, active('reminder_email_failed').length]));
 }
 {
-  // a teammate's own go to them, so it is their address that fails
+  // a teammate's own go to them. The business's address is refused here too: an email theirs refuses may go there instead
   const theirs = (x = {}) => todo(1, { assigned_to: PAT, ...x });
-  reset({ presence_deal_tasks: [theirs()] }); mailDown = 'pat@studio.test'; await remind(3); stamp();
+  reset({ presence_deal_tasks: [theirs()] }); mailDown = 'studio.test'; await remind(3); stamp();
   let b = await bell();
   ok('a teammate’s couldn’t be sent: it says whose, and opens Team', b.length === 1 && b[0].headline === 'Pat Reed’s to-do reminders couldn’t be emailed' && b[0].body === 'Check their email address in Settings, Team. The to-dos themselves are on the To-dos page.' && b[0].href === '/settings.html#team', JSON.stringify(b));
-  db.tables.presence_deal_tasks.push(todo(2)); await remind(1);
+  mailDown = 'pat@studio.test'; db.tables.presence_deal_tasks.push(todo(2)); await remind(1);
   ok('…your own getting through doesn’t take theirs away', mail.length === 1 && mail[0].to.includes('hello@studio.test') && active('reminder_email_failed').length === 1, JSON.stringify([mail.map((m) => m.to), active('reminder_email_failed').length]));
   mailDown = 'studio.test'; db.tables.presence_deal_tasks.push(todo(3)); await remind(3); stamp(); b = await bell();
   ok('…both failing on one day are two lines, one each', b.map((n) => n.headline).sort().join(' | ') === 'Pat Reed’s to-do reminders couldn’t be emailed | Your to-do reminders couldn’t be emailed', JSON.stringify(b.map((n) => n.headline)));
   mailDown = 'hello@studio.test'; db.tables.presence_deal_tasks.push(theirs({ id: id('6', 4) })); await remind(1); b = await bell();
   ok('…theirs getting through takes away theirs alone', b.map((n) => n.headline).join() === 'Your to-do reminders couldn’t be emailed', JSON.stringify(b.map((n) => n.headline)));
-  reset({ presence_deal_tasks: [theirs()] }); db.tables.presence_agency_members[1].display_name = null; mailDown = 'pat@studio.test'; await remind(3); b = await bell();
+  reset({ presence_deal_tasks: [theirs()] }); db.tables.presence_agency_members[1].display_name = null; mailDown = 'studio.test'; await remind(3); b = await bell();
   ok('…a teammate with no name on file is “A teammate”, never an empty name', b.length === 1 && b[0].headline === 'A teammate’s to-do reminders couldn’t be emailed', JSON.stringify(b));
 }
 
