@@ -56,13 +56,15 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
 const todayStartMs = (nowMs: number) => Math.floor(nowMs / DAY_MS) * DAY_MS;
 
 /** The setting as the studio's page reads it. Pure. */
-export function settingView(s: GridSetting, nowIso: string) {
+export function settingView(s: GridSetting, nowIso: string, tz: string) {
   return {
-    enabled: s.enabled, phrases: s.phrases, size: s.size, spacing: s.spacing, next: nextScanDay(nowIso), due: gridDueNow(s, nowIso),
+    enabled: s.enabled, phrases: s.phrases, size: s.size, spacing: s.spacing, next: nextScanDay(nowIso, tz), due: gridDueNow(s, nowIso, undefined, tz),
     place: s.place ? { ...s.place, maps: mapsPlaceUrl(s.place.id) } : null,
     last_result: s.last_result,
   };
 }
+/** Builder item 735: the client's own time zone ('' when it has none), whose month and day the scans go by. */
+const clockOf = async (siteId: string): Promise<string> => (await import('../lib/studio_clock.ts')).studioZone(siteId);
 
 /** One scan as the card shows it. The client's view leaves out who came up ahead, the
  *  place ids, where the spots are and the cost. Pure. */
@@ -117,8 +119,9 @@ async function suggestedPlace(siteId: string): Promise<{ id: string; source: Pla
 export async function handleMapsGet(site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const studio = isStudio(principal);
   const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
-  const [s, histQ] = await Promise.all([
+  const [s, tz, histQ] = await Promise.all([
     readGridSetting(site.id),
+    clockOf(site.id).catch(() => ''),
     svc(`presence_rank_grid_scans?site_id=eq.${site.id}&select=${HIST_COLS}&order=scanned_at.desc&limit=60`).catch(() => null),
   ]);
   const ready = !!(histQ && histQ.ok);
@@ -139,8 +142,8 @@ export async function handleMapsGet(site: SiteRow, principal: Principal, cors: R
     if (row) latest[p] = scanView(row, studio, nowMs, list[1] || null);
   }
   const data: Record<string, unknown> = {
-    ready, studio, enabled: s.enabled, phrases, size: s.size, spacing: s.spacing, next: nextScanDay(nowIso),
-    due: gridDueNow(s, nowIso),   // this month's scan is still to run: a tick does it, usually the next one (one client a tick; none while Google’s daily allowance is used up)
+    ready, studio, enabled: s.enabled, phrases, size: s.size, spacing: s.spacing, next: nextScanDay(nowIso, tz),
+    due: gridDueNow(s, nowIso, undefined, tz),   // this month's scan is still to run: a tick does it, usually the next one (one client a tick; none while Google’s daily allowance is used up)
     latest, history: hist.slice(0, 24).map((h) => histView(h, studio)),
   };
   if (studio) {
@@ -161,16 +164,17 @@ export async function handleMapsPut(req: Request, site: SiteRow, principal: Prin
   if (!isStudio(principal)) return studioOnly(cors);
   const b = await readBody(req);
   if (!['enabled', 'phrases', 'size', 'spacing'].some((k) => b[k] !== undefined)) return json({ error: 'bad_request', message: 'Say what to change: on or off, the searches, or the grid.' }, 400, cors);
-  const nowIso = new Date().toISOString();
+  const nowIso = new Date().toISOString(), tz = await clockOf(site.id).catch(() => null);
+  if (tz === null) return json({ error: 'read_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
   let refused = '';
   const saved = await updateReservedJson(site.id, RESERVED_NAMES.rankGrid, (cur) => {
-    const r = applyGridChange(normalizeGridSetting(cur), b, principal.email || null, nowIso);
+    const r = applyGridChange(normalizeGridSetting(cur), b, principal.email || null, nowIso, tz);
     if ('error' in r) { refused = r.error; throw new Error('refused'); }
     return r;
   }, principal.email || 'studio').catch(() => null);
   if (refused) return json({ error: 'bad_request', message: refused }, 400, cors);
   if (!saved) return json({ error: 'write_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
-  return json({ data: settingView(saved, nowIso) }, 200, cors);
+  return json({ data: settingView(saved, nowIso, tz) }, 200, cors);
 }
 
 export async function handleMapsPlace(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
@@ -180,7 +184,7 @@ export async function handleMapsPlace(req: Request, site: SiteRow, principal: Pr
   const save = (change: (s: GridSetting) => GridSetting) => updateReservedJson(site.id, RESERVED_NAMES.rankGrid, (cur) => change(normalizeGridSetting(cur)), who || 'studio').catch(() => null);
   if (b.place_id === null) {   // forget the business: the grid can't run without one, so it switches off
     const saved = await save((s) => ({ ...s, place: null, enabled: false, updated_by: who, updated_at: nowIso }));
-    return saved ? json({ data: settingView(saved, nowIso) }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
+    return saved ? json({ data: settingView(saved, nowIso, await clockOf(site.id).catch(() => '')) }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
   }
   const raw = clean(b.place_id, 600);
   const id = /^https?:\/\//i.test(raw) ? placeIdFromReviewUri(raw) || '' : raw;
@@ -194,7 +198,7 @@ export async function handleMapsPlace(req: Request, site: SiteRow, principal: Pr
     : json({ error: chk.reason, message: SCAN_WORDS[chk.reason] }, 502, cors);
   const saved = await save((s) => ({ ...s, place: { id: chk.id, source, confirmed_by: who, confirmed_at: nowIso }, updated_by: who, updated_at: nowIso }));
   if (!saved) return json({ error: 'write_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
-  return json({ data: settingView(saved, nowIso) }, 200, cors);
+  return json({ data: settingView(saved, nowIso, await clockOf(site.id).catch(() => '')) }, 200, cors);
 }
 
 /** The search to start from: the business's name and its address on file. */
