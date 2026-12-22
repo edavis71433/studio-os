@@ -36,7 +36,8 @@ export interface HealthCenterInputs {
   activeNotices: number;
   backupsVerified: boolean;   // owner confirms a restore drill was done
   /** builder item 754: the daily outside copy and the nightly full test run, as GitHub last told it
-   *  (ops/outside_copies.ts githubHealth). Left out, Backups says it isn't known and Nightly test run isn't shown. */
+   *  (ops/outside_copies.ts githubHealth). Left out, Backups says it isn't known and Nightly test run isn't shown;
+   *  null, when that file couldn't be loaded, both say they can't tell (builder item 761). */
   github?: GithubHealth | null;
   /** sales item 131: which kind of Stripe key Studio OS holds, from its prefix only
    *  (commerce/stripe.ts heldKeyKind). Left out, the area isn't shown. */
@@ -290,6 +291,7 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
     `${copy ? copy.words : 'Whether the daily outside copy is up to date isn’t known here.'} ${i.backupsVerified ? 'A restore has been tried.' : 'A restore hasn’t been tried yet.'}`,
     copy?.state === 'attention' ? { href: COPY_PAGE, words: 'See the copies at GitHub' } : undefined);
   if (i.github) add('nightly', 'Nightly test run', i.github.nightly.state, i.github.nightly.words, i.github.nightly.state === 'attention' ? { href: NIGHTLY_PAGE, words: 'See the nightly runs at GitHub' } : undefined);
+  else if (i.github === null) add('nightly', 'Nightly test run', 'unknown', 'Can’t tell how the nightly test run went: it couldn’t be read just now.');
 
   const overall: AreaState = areas.some((a) => a.state === 'attention') ? 'attention' : 'ok';
   // builder item 526: a red area makes the page's banner red; `overall` stays 'attention' for every other reader

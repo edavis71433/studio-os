@@ -55,24 +55,41 @@ Deno.env.get = envGet;
 // Four files read the hosting, the plans' limits and GitHub, for Health's cards and as chores. The alarm check, /status and
 // the 15-minute job are one file, which loaded all four at its top, so any one of them that couldn't load stopped all three
 // (review of Dec 21). Each server here is a fresh one on which one of them can't load. The fourth, ops/outside_reads.ts,
-// runs nothing as it loads, so it can't be made to fail here: cold_start_size_505_test.mjs holds that it loads late too.
+// runs nothing as it loads, so it can't be made to fail here: cold_start_size_505_test.mjs holds that it loads late too,
+// and outside_reads_501_test.mjs what Health says without it. Every card stays, says it can't tell, and the file is
+// written where a crash is, so the alarm rings: a card that only went away told nobody (second review, Dec 22).
 {
   Deno.env.set('RESEND_KEY', 'test-key');   // Health reads the kept answers when a service is set up; the pretend database answers for every address
   const asks = [{ route: '/status' }, { route: '/system/health', headers: { 'x-system-secret': SECRET } }, { route: '/system/run', method: 'POST', body: { secret: SECRET, task: 'cycle' } }];
   const tables = { presence_scheduled_runs: [], presence_ops_state: [{ id: 1, outside_reads: null }] };
   const parts = (v) => Object.entries(v || {}).filter(([k]) => !['checked_at', 'version'].includes(k)).map(([k, x]) => `${k}=${x}`).join(' ');
-  const cards = (r) => (r.body?.data?.health_center?.areas || []).map((a) => a.key);
+  const areas = (r) => r.body?.data?.health_center?.areas || [], cards = (r) => areas(r).map((a) => a.key), card = (r, key) => areas(r).find((a) => a.key === key) || {};
+  const noted = (r) => (r.tables.ops_errors || []).map((x) => `${x.kind} ${x.version ? 'on this version' : ''}`);
   const threwIn = (r) => Object.entries((r.tables.presence_scheduled_runs || []).find((x) => x.run_type === 'tick')?.result?.progress || {}).filter(([, v]) => v?.threw).map(([k]) => k).sort();
-  const WATCHES = { 'ops/hosting_watch.ts': { chores: ['hosting_watch', 'traffic_week'], cards: [] }, 'ops/limits_watch.ts': { chores: ['limits_watch'], cards: [] }, 'ops/outside_copies.ts': { chores: ['outside_reads'], cards: ['nightly'] } };
+  const WATCHES = { 'ops/hosting_watch.ts': { chores: ['hosting_watch', 'traffic_week'], unsure: [] }, 'ops/limits_watch.ts': { chores: ['limits_watch'], unsure: ['email_use', 'database_use'] }, 'ops/outside_copies.ts': { chores: ['outside_reads'], unsure: ['backups', 'nightly'] } };
   const [well, ...ill] = await Promise.all(['', ...Object.keys(WATCHES)].map((broken) => askServer(asks, { tables, broken })));
   ok('a server with nothing broken answers all three (guard)', well.every((r) => r.status === 200) && cards(well[1]).length >= 17 && threwIn(well[2]).length === 0, well[0].error || JSON.stringify([well.map((r) => r.status), cards(well[1]), threwIn(well[2])]));
+  ok('…and with no hosting or photo key, Health says none is set', /^No hosting key is set/.test(card(well[1], 'hosting').detail) && /^No stock photo key is set/.test(card(well[1], 'stock').detail) && noted(well[1]).length === 0, JSON.stringify([card(well[1], 'hosting'), card(well[1], 'stock'), noted(well[1])]));
   for (const [i, [file, its]] of Object.entries(WATCHES).entries()) {
     const [status, health, run] = ill[i];
     ok(`${file} can't load: /status answers the same`, ill[i].threw > 0 && status.status === 200 && parts(status.body.data) === parts(well[0].body.data), status.error || `${status.status} ${JSON.stringify(status.body)}`);
-    ok('…the alarm check gives the same verdict, with every card but its own', health.status === 200 && health.body.data.ok === well[1].body.data.ok && cards(health).join() === cards(well[1]).filter((k) => !its.cards.includes(k)).join(), health.error || `${health.status} ${cards(health)}`);
+    ok('…the alarm check gives the same verdict, with every card there', health.status === 200 && health.body.data.ok === well[1].body.data.ok && cards(health).join() === cards(well[1]).join(), health.error || `${health.status} ${cards(health)}`);
+    if (its.unsure.length) ok('…its own cards say they can\'t tell, and the file is written where a crash is', its.unsure.every((k) => ['unknown', 'attention'].includes(card(health, k).state) && /isn’t known|can’t tell|couldn’t be/i.test(card(health, k).detail)) && noted(health).join() === `presence:Health part ${file} on this version`, JSON.stringify([its.unsure.map((k) => card(health, k)), noted(health)]));
+    else ok('…Health never asks for it, so nothing is written', noted(health).length === 0, `${noted(health)}`);
     ok('…and the run finishes, with its own chores the only failures', run.status === 200 && threwIn(run).join() === its.chores.join(), run.error || `${run.status} ${threwIn(run)}`);
   }
   Deno.env.delete('RESEND_KEY');
+}
+
+// ── a sign-in check that can't load stops a release, as it did when everything loaded at the start ──
+// A release, and the undo, ask the new server four things: /status, the plans, /connections without a sign-in and
+// /system/health without the secret. None of them loaded the gates (lib/gates.ts), so a server where the client portal
+// and the editor answered 500 to everybody passed all four, and the pages went out (second review, Dec 22).
+{
+  const [well, ill] = await Promise.all(['', 'lib/scope.ts'].map((broken) => askServer([{ route: '/status' }, { route: '/connections' }], { broken })));
+  ok('/connections without a sign-in asks for one, which is what a release waits for (guard)', well[0].status === 200 && well[1].status === 401 && well[1].body.message === 'Please sign in.', well[1].error || `${well[1].status} ${JSON.stringify(well[1].body)}`);
+  ok('one file of the gates can\'t load: /connections fails, so the release and the undo stop there', ill.threw > 0 && ill[1].status === 500, ill[1].error || `${ill.threw} ${ill[1].status}`);
+  ok('…and /status still answers', ill[0].status === 200, `${ill[0].status}`);
 }
 
 // ── a load that failed: when asking again helps, and when it can't (the words in lib/lazy.ts) ──
@@ -118,6 +135,11 @@ Deno.env.get = envGet;
   const same = await Promise.all(Object.entries(homes).map(async ([n, f]) => typeof gates[n] === 'function' && gates[n] === (await import(new URL(f, PRESENCE).href))[n]));
   ok('the router\'s gates are the real functions, the very ones their own files have', same.every(Boolean), Object.keys(homes).filter((_, k) => !same[k]).join(', '));
   ok('…and one that answers at once still does', gates.reviewerAllowed('/portal/feed', 'GET') === true && gates.reviewerAllowed('/crm/record', 'GET') === false);
+
+  // when everything loaded at the start, a file that threw as it loaded stopped the server, and the release with it. Now
+  // only the first call to need it would find out, so a fresh server loads each one here
+  const [all] = await askServer([{ route: '/status' }], { before: files });
+  ok('every one of the server\'s files loads', files.length > 600 && all.status === 200, `${files.length} files; ${all.error}`);
 }
 restoreClock();
 const passed = results.filter(Boolean).length;

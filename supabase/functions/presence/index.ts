@@ -495,6 +495,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     const res = await handleCalendarFeed(calFeed[1]);
     return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
   }
+  // builder item 761: the gates load before anybody is asked to sign in. A release, and the undo, wait for that 401 from
+  // /connections, so a server whose gates can't load fails them there, not each person who signs in afterwards.
+  await import('./lib/gates.ts');
 
   if (principal.kind !== 'client' && principal.kind !== 'staff') {
     return json({ error: 'unauthorized', message: 'Please sign in.' }, 401, cors);

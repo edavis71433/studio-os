@@ -324,7 +324,7 @@ jobs:
             echo "::error title=Browser check::At least one part of one device didn't pass (the devices ended $DEVICES). Each part's run names its failures."
             exit 1
           fi
-          echo "Every part of the desktop, the tablet and the phone passed."
+          echo "Every part of the desktop, the tablet, the phone and Android passed."
 
   # Builder item 767: the exact files a full run passed on, written down for the release. A release
   # waited 15 to 35 minutes for main's own run of files its pull request had just passed on: a squash

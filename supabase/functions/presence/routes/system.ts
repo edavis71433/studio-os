@@ -46,7 +46,7 @@ const { runScheduledBroadcasts } = lazyRoutes(() => import('../lib/broadcast.ts'
 const { runDeletionSweep } = lazyRoutes(() => import('../commerce/deletion.ts'));
 const { runBillingReconcile } = lazyRoutes(() => import('../commerce/entitlement_sync.ts'));
 const { runStripeCheck } = lazyRoutes(() => import('../commerce/stripe_check.ts'));   // sales item 130: the daily check against Stripe
-import { summarizeHealthCenter } from '../lib/health_center.ts';
+import { summarizeHealthCenter, type HostingRead } from '../lib/health_center.ts';
 const { runOutsideChore } = lazyRoutes(() => import('../ops/outside_copies.ts'));   // builder item 754: the daily outside copy and the nightly full run
 const { outsideForCheck, outsideConfigured, readOutsideNow } = lazyRoutes(() => import('../ops/outside_reads.ts'));   // builder item 501: the host's and the photo library's answers, kept a day
 import { choresDue } from '../ops/chore_cadence.ts';   // builder item 502: one read says which hourly and daily chores are due
@@ -472,6 +472,15 @@ export async function handleStatus(_req: Request, cors: Record<string, string>, 
   return json({ data: body }, alarm && body.ok !== true ? 503 : 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
+/** Builder item 761: a file Health asks for that can't load, or throws, costs only what its own cards say. It is written
+ *  where a crash is, so the alarm rings for it as it did when such a file stopped the whole server. */
+const partLost = (file: string) => async (e: unknown): Promise<null> => {
+  const detail = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
+  console.error(`[system] Health part ${file}: ${detail}`);
+  await svc('ops_errors', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ kind: `presence:Health part ${file}`, detail, version: BUILD }) }).catch(() => null);
+  return null;
+};
+
 // ── PT-8: the Admin Health Center — ONE unified operational read (no new monitoring).
 // Aggregates signals the platform already produces into one status per area.
 // Self-contained so it also powers the operator-authenticated /admin/health-center.
@@ -513,21 +522,22 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
     // the 5-minute check reads them as kept, in the read of the ops row it makes for the readings
     ...await (async () => {
       const kept = opts.outside === 'kept' && await outsideConfigured().catch(() => false);
-      const copiesP = import('../ops/outside_copies.ts').catch(() => null);   // builder item 761: a file that can't load costs Health its own cards, never the answer
+      const copiesP = import('../ops/outside_copies.ts').catch(partLost('ops/outside_copies.ts'));   // builder item 761: a file that can't load costs Health what its own cards say, never the answer
       // builder item 526: the week's busiest site, when one ran far above its usual week; item 551:
       // the email and database readings, from the same one row in the same read
-      const readingsP = netlifyConfigured() || envPresent('RESEND_KEY') || kept ? readHealthReadings(netlifyConfigured(), envPresent('RESEND_KEY'), nowIso, kept).catch(() => null) : Promise.resolve(undefined);
+      const readingsP = netlifyConfigured() || envPresent('RESEND_KEY') || kept ? readHealthReadings(netlifyConfigured(), envPresent('RESEND_KEY'), nowIso, kept).catch(partLost('ops/limits_watch.ts')) : Promise.resolve(undefined);
       // builder list item 269: the host's plan, as the host tells it; item 448: with the credits used
       // counted from the host's own deploy lists (a 0 from the host is never believed); item 263: a
       // refused photo key shows here, not only in a failed search
-      const outsideP = opts.outside === 'kept'
-        ? readingsP.then((r) => outsideForCheck(nowIso, r ? r.ops ?? null : null)).catch(() => null)
-        : readOutsideNow(nowIso, opts.hostWaitMs ?? HOST_COUNT_WAIT_MS).catch(() => null);
+      const outsideP = (opts.outside === 'kept'
+        ? readingsP.then((r) => outsideForCheck(nowIso, r ? r.ops ?? null : null))
+        : readOutsideNow(nowIso, opts.hostWaitMs ?? HOST_COUNT_WAIT_MS)).catch(partLost('ops/outside_reads.ts'));
       const [outside, readings, copies] = await Promise.all([outsideP, readingsP, copiesP]);
       // builder item 363: the studio's own domain, from the same read of the ops row
-      const ownDomain = readings && readings.ownDomain ? await import('../ops/own_domain.ts').then((m) => m.ownDomainLine(readings.ownDomain as never, nowIso)).catch(() => null) : null;
-      return { hosting: outside ? outside.host : null, stock: outside ? outside.stock : null, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }), ownDomain,
-        ...(readings === undefined || !copies ? {} : { github: copies.githubHealth(copies.keptGithub(readings?.outsideRow), nowIso) }) };   // builder item 754: from the same read; a row that couldn't be read is "can't tell"
+      const ownDomain = readings && readings.ownDomain ? await import('../ops/own_domain.ts').then((m) => m.ownDomainLine(readings.ownDomain as never, nowIso)).catch(partLost('ops/own_domain.ts')) : null;
+      // no answer from a service whose key is set reads as "couldn't be read just now", never as "no key is set"
+      return { hosting: outside?.host ?? (netlifyConfigured() ? { ok: false, why: 'unread' } as HostingRead : null), stock: outside?.stock ?? (envPresent('PEXELS_API_KEY') ? { configured: true, answered: null, status: 0, provider: 'Pexels' } : null), trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }), ownDomain,
+        ...(readings === undefined ? {} : { github: copies ? copies.githubHealth(copies.keptGithub(readings?.outsideRow), nowIso) : null }) };   // builder item 754: from the same read; a row that couldn't be read is "can't tell"
     })(),
   });
 }
