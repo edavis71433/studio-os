@@ -267,7 +267,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const theirCards = [who.contact, ...who.merged, ...otherRecords].filter(Boolean);
   const { timeNotesAbout } = await import('../lib/customer_time.ts');
   const time = await timeNotesAbout(siteId, [...theirCards.map((x) => String(x.client_id || '')), ...deals.map((d) => String(d.converted_client_id || ''))],
-    { ids: [...going], names: theirCards.map((x) => String(x.name || '')), emails, phones: theirCards.map((x) => String(x.phone || '')) }, b);
+    { ids: [...going], names: theirCards.map((x) => String(x.name || '')), emails, mains, phones: theirCards.map((x) => String(x.phone || '')) }, b);
   if (!time) return null;
   // builder item 871: the businesses on the Prospects list that are theirs, and the ones that may be
   const prospects = await prospectsAbout(siteId, { prospectId: who.prospectId, names: theirCards.map((x) => String(x.name || '')), own: ownNames(theirCards, deals.map((d) => d.title)), companies: theirCards.map((x) => String(x.company || '')), addresses: theirCards.map((x) => x.address),

@@ -262,6 +262,39 @@ for (const [name, other] of [['a father and a son', 'Tim Oak Jr.'], ['two people
 }
 p = await plan2({ time: [entry(E1, { note: 'Rosa Diaz Sr. called' })] });
 ok('…a note on the “Sr.” of somebody we only know without one is offered, even on their own customer', p && !p.time_notes.length && offered(p) === E1, JSON.stringify(p && p.time_notes));
+// ═══ the third read (Dec 22) ═══
+// 1: a name inside a longer one is somebody else's
+{
+  const SI = id(76), signIn = (name, email, client = 'Oak Street Bakery') => ({ clients: [{ id: C1, name: client, email, contact_id: name ? SI : null }, { id: C2, name: 'Pine Cafe' }], contacts: name ? [{ id: SI, name, email }] : [] });
+  const table = [
+    ['Rosa Diaz', 'Ana Rosa Diaz', 'Ana Rosa Diaz is ill'], ['Maria Smith', 'Maria Smith-Jones', 'Maria Smith-Jones owes two months'],
+    ['Juan Garcia', 'Juan Garcia Moreno', 'Juan Garcia Moreno was let go'], ['Ann Lee', 'Mary-Ann Lee', 'Mary-Ann Lee is pregnant'],
+    ['Ann Lee', null, 'Mary-Ann Lee is pregnant'], ['Maria Lopez', 'Juan Lopez', 'Juan Lopez, Maria Cruz are both behind on rent'],
+    ['Rosa Diaz', 'Ana Moreno', 'Ana Rosa Diaz is ill'], ['Rosa Diaz', 'Ben Moreno', 'Rosa Diaz Moreno’s card failed'],
+  ];
+  for (const [mine, other, words] of table) {
+    p = await plan2({ time: [entry(E1, { note: words })], rows: { presence_contacts: [person(P1, mine, 'mine@oak.test', C1), ...(other ? [person(P2, other, 'other@oak.test', C1)] : [])] } });
+    ok(`third read, 1: ${mine} doesn’t take “${words}” (${other || 'nobody else on record'})`, p && !p.time_notes.length && offered(p) === E1, JSON.stringify(p && [p.time_notes, p.maybe.time]));
+  }
+  for (const [what, rowsOver, mine, words] of [['known only by a sign-in', signIn('Maria Lopez', 'ml@else.test'), 'Maria Lopez', 'Maria Lopez says the owner is hiding money'], ['the customer itself, signing in elsewhere', signIn('', 'tim@else.test', 'Tim Oak'), 'Tim Oak', 'Tim Oak is behind on his taxes']]) {
+    p = await plan2({ time: [entry(E1, { note: words })], rows: { ...rowsOver, presence_contacts: [person(P1, mine, 'mine@oak.test', C1)] } });
+    ok(`…nor one that may be about somebody of the same name, ${what}`, p && !p.time_notes.length && offered(p) === E1, JSON.stringify(p && p.time_notes));
+  }
+  for (const words of ['Rosa Diaz is ill', '-Rosa Diaz: call back', 'Called Rosa Diaz’s cell', 'Diaz, Rosa called', 'Ben Oak met Rosa Diaz, Ben Oak paid', 'Rosa Diaz - late again', 'Ana Rosa Diaz is ill. Rosa Diaz signed for her']) {
+    p = await plan2({ time: [entry(E1, { note: words })], rows: { presence_contacts: [person(P1, 'Rosa Diaz', 'mine@oak.test', C1), person(P2, 'Ben Oak', 'ben@oak.test', C1)] } });
+    ok(`…a name that stands alone still goes by itself: “${words}”`, p && p.time_notes.join() === E1, JSON.stringify(p && p.maybe.time));
+  }
+}
+// 3: a shared office address is only one of their other addresses: it leads to nobody else's notes
+{
+  const office = (over = {}) => ({ time: [entry(E1, { note: 'Menu photos for Rosa' }), entry(E2, { customer_client_id: C2, note: 'The owner is late again' }), entry(E3, { customer_client_id: C2, note: 'Rosa Diaz dropped off keys' })],
+    rows: { clients: [{ id: C1, name: 'Oak Street Bakery' }, { id: C2, name: 'Elm Dental', email: 'office@elm.test' }], presence_person_emails: [{ id: id(77), site_id: STUDIO, contact_id: P1, email: 'office@elm.test', created_at: '2026-01-02T00:00:00Z' }], ...over } });
+  p = await plan2(office());
+  ok('third read, 3: a customer who signs in with one of her other addresses isn’t hers: its notes stay, one with her full name is offered', p && p.time_notes.join() === E1 && offered(p) === E3, JSON.stringify(p && [p.time_notes, p.maybe.time]));
+}
+// 5: somebody who left the customer, still in the studio's people
+p = await plan2({ time: [entry(E1, { note: 'Ben Oak is unhappy with the menu' }), entry(E3, { note: 'Menu photos' })], rows: { presence_contacts: [person(P1, 'Rosa Diaz', 'rosa@oak.test', C1), person(P2, 'Ben Oak', 'ben@oak.test', null)] } });
+ok('third read, 5: a note with the full name of somebody who left the customer is offered, not taken; the rest go', p && p.time_notes.join() === E3 && offered(p) === E1, JSON.stringify(p && [p.time_notes, p.maybe.time]));
 for (const t of ALL) {
   db.reset(world([entry(E1, { note: LATE })])); db.fail.add(t);
   ok(`a failed read of ${t} guesses nothing`, (await E.erasePlan(STUDIO, P1)) === null);

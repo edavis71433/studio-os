@@ -11,8 +11,9 @@
 --
 --  Who can read it: only the server. A customer's sign-in can't read an entry.
 --
---  A deleted customer's time goes when that customer is let go for good (30 days on), and
---  all of it goes when the studio's account closes.
+--  A deleted customer's time goes when that customer is let go for good (30 days on).
+--  One with a won deal still on file here keeps its time while its record stays. All of
+--  it goes when the studio's account closes.
 --
 --  Rollback (only if ever needed; it deletes the logged time).
 --  PUT THE OLD SERVER BACK FIRST: run "Rollback Functions"

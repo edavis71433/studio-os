@@ -9,7 +9,8 @@
 //     it (money records are never deleted). Anything else stays: their own sign-in,
 //     a website kept on Sites, or one still in the Trash (which keeps its own 90 days);
 //   · the time the studio logged on it, with its notes, goes whether or not that record
-//     does: no page opens it any more (sales item 199). One that is their customer again keeps it.
+//     does: no page opens it any more (sales item 199). One that is their customer again, or that has a won deal still on
+//     file, keeps it while its record stays.
 // Their project and contact stay deleted, as every soft delete here does.
 import { svc } from '../lib/db.ts';
 import { CUSTOMER_KEEP_DAYS } from '../routes/customers.ts';

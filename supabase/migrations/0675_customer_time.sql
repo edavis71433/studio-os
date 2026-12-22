@@ -7,7 +7,8 @@
 --   day (the business's own day), a note, and who logged it. site_id is the business that logged it,
 --   never the customer's own website, so a customer's sign-in finds nothing. The server alone reads
 --   and writes the table. A deleted customer's time goes when that customer is let go for good, 30 days
---   on (ops/customer_trash.ts), whether or not its own record goes then. No existing row or table changes.
+--   on (ops/customer_trash.ts), whether or not its own record goes then. Except one with a won deal still on file here:
+--   its time stays while its record stays. No existing row or table changes.
 
 create table if not exists public.presence_customer_time (
   id uuid primary key default gen_random_uuid(),
