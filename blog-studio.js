@@ -100,7 +100,7 @@
 .bs-done .out{background:var(--dds-card,#fff);color:var(--dds-ink,#171522);border:1px solid var(--dds-line-strong,#d6d4e2)}
 .bs-done .x{position:absolute;top:10px;right:10px;background:none;border:0;color:var(--dds-soft,#55526a);padding:8px;min-height:36px}
 .bs-tools{display:none}
-.bs.previewing .bs-card,.bs.previewing .bs-tools,.bs.previewing .bs-cover .bs-pill,.bs.previewing .bs-bar>:not(.bs-back):not(.bs-endpv){display:none!important}
+.bs.previewing .bs-card,.bs.previewing .bs-long,.bs.previewing .bs-tools,.bs.previewing .bs-cover .bs-pill,.bs.previewing .bs-bar>:not(.bs-back):not(.bs-endpv){display:none!important}
 .bs.previewing .bs-post{margin:0 auto!important}
 .bs-bar .bs-endpv{background:var(--dds-p-soft,#f0ebfd);color:var(--dds-p,#6d3fd4);font-weight:600}
 @media (max-width:900px){.bs.has-card .bs-post{margin:0 auto}.bs-card{left:0;right:0;top:auto;bottom:0;width:auto;max-height:78vh;border-radius:24px 24px 0 0}.bs-bar .bs-fmt,.bs-bar .bs-photo,.bs-bar .bs-preview,.bs-bar .bs-sep{display:none}
@@ -359,8 +359,8 @@
     body.addEventListener("click", (e) => { const f = e.target.closest(".bs-fig"); if (f && !e.target.closest(".bs-figtools")) selectFig(f); else if (!f) selectFig(null); });
     const refreshFig = (f) => { const n = h("div"); n.innerHTML = figureHtml(f.dataset.media, f.dataset.alt, f.dataset.caption, host.mediaOf); const nf = n.firstChild; f.replaceWith(nf); selectFig(nf); queue({ body_md: htmlToMd(body) }); };
     fReplace.addEventListener("click", () => host.openPicker((id) => { if (!id || !figOn) return; const m = host.mediaOf(id) || {}; figOn.dataset.media = id; figOn.dataset.alt = m.alt_text || figOn.dataset.alt || ""; refreshFig(figOn); }));
-    fDesc.addEventListener("click", () => { const f = figOn; host.askText("Describe this photo", { hint: "For people who can’t see it, and for Google.", value: f.dataset.alt || "", ok: "Save" }).then((v) => { if (v == null) return; f.dataset.alt = v.trim().slice(0, 200); refreshFig(f); }); });
-    fCap.addEventListener("click", () => { const f = figOn; host.askText("A caption under the photo", { hint: "Leave it empty for none.", value: f.dataset.caption || "", ok: "Save" }).then((v) => { if (v == null) return; f.dataset.caption = v.trim().slice(0, 200); refreshFig(f); }); });
+    fDesc.addEventListener("click", () => { const f = figOn; host.askText("Describe this photo", { hint: "For people who can’t see it, and for Google. Up to 200 characters.", value: f.dataset.alt || "", ok: "Save", max: 200 }).then((v) => { if (v == null) return; f.dataset.alt = v.trim().slice(0, 200); refreshFig(f); }); });
+    fCap.addEventListener("click", () => { const f = figOn; host.askText("A caption under the photo", { hint: "Up to 200 characters. Leave it empty for none.", value: f.dataset.caption || "", ok: "Save", max: 200 }).then((v) => { if (v == null) return; f.dataset.caption = v.trim().slice(0, 200); refreshFig(f); }); });
     fRm.addEventListener("click", () => { const f = figOn; selectFig(null); if (f) f.remove(); queue({ body_md: htmlToMd(body) }); });
     let lastRange = null;
     document.addEventListener("selectionchange", () => { const s = window.getSelection(); if (s && s.rangeCount && body.contains(s.anchorNode)) lastRange = s.getRangeAt(0).cloneRange(); });
