@@ -201,23 +201,25 @@ const unzip = (bytes) => {
       ok('F6: a table past 50,000 rows is named in the READ-ME, with where it stops', /These hold only their first 50,000 rows, oldest first: tasks\.csv\./.test(cut['READ-ME.txt']) && cut['tasks.csv'].trim().split('\r\n').length - 1 >= 50000, cut['READ-ME.txt']);
     } finally { globalThis.fetch = fake; }
   }
-  // a table without deleted_at (enquiries) is refused that filter (400) and read without it;
-  // a read that merely failed is a failure, never a file with deleted rows in it
+  // enquiries have no deleted_at, so they are read without asking for it (builder item 885: that ask was refused, 400, at
+  // the start of every download); a read that merely failed is a failure, never a file with deleted rows in it
   {
     const fake = globalThis.fetch;
-    let mode = 'no_column';
+    let down = '', refused = 0; const asked = [];
     globalThis.fetch = (url, init) => {
       const u = decodeURIComponent(String(url));
-      if (/\/rest\/v1\/presence_form_submissions\?/.test(u) && u.includes('deleted_at=is.null')) return Promise.resolve(new Response(JSON.stringify(mode === 'no_column' ? { code: '42703', message: 'column presence_form_submissions.deleted_at does not exist' } : { message: 'boom' }), { status: mode === 'no_column' ? 400 : 503, headers: { 'Content-Type': 'application/json' } }));
+      if (/\/rest\/v1\/presence_form_submissions\?/.test(u) && u.includes('deleted_at')) { refused++; return Promise.resolve(new Response(JSON.stringify({ code: '42703', message: 'column presence_form_submissions.deleted_at does not exist' }), { status: 400, headers: { 'Content-Type': 'application/json' } })); }
+      if (down && u.includes(`/rest/v1/${down}?`)) { asked.push(u); return Promise.resolve(new Response(JSON.stringify({ message: 'boom' }), { status: 503, headers: { 'Content-Type': 'application/json' } })); }
       return fake(url, init);
     };
+    const download = async (table = '') => { down = table; asked.length = 0; db.reset(world()); return unzip(new Uint8Array(await (await X.handleSalesExport(site, owner, cors)).arrayBuffer())); };
     try {
-      db.reset(world());
-      const a = unzip(new Uint8Array(await (await X.handleSalesExport(site, owner, cors)).arrayBuffer()));
-      ok('F6: no deleted_at column (400) → read without it', /Sam,sam@example\.com/.test(a['enquiries.csv'] || ''));
-      mode = 'down';
-      const b = unzip(new Uint8Array(await (await X.handleSalesExport(site, owner, cors)).arrayBuffer()));
-      ok('F6: a read that failed (503) is left out and named, not read again without the filter', !('enquiries.csv' in b) && /couldn't be read just now.*enquiries\.csv/.test(b['READ-ME.txt']));
+      const a = await download();
+      ok('F6: enquiries are in the file, and nothing asked for a deleted_at they don’t have', /Sam,sam@example\.com/.test(a['enquiries.csv'] || '') && refused === 0, `${refused} refused`);
+      const b = await download('presence_form_submissions');
+      ok('F6: a read that failed (503) is left out and named', !('enquiries.csv' in b) && /couldn't be read just now.*enquiries\.csv/.test(b['READ-ME.txt']));
+      const c = await download('presence_support_requests');
+      ok('F6: …and not read again without the filter, where the table has one', !('support-requests.csv' in c) && /couldn't be read just now.*support-requests\.csv/.test(c['READ-ME.txt']) && asked.length > 0 && asked.every((u) => u.includes('deleted_at=is.null')), JSON.stringify(asked).slice(0, 200));
     } finally { globalThis.fetch = fake; }
   }
 

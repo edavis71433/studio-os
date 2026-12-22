@@ -173,7 +173,7 @@ export async function startSite(o: {
     const newOnes = ask.about.services.filter((s) => !had.includes(s.toLowerCase()));
     if (newOnes.length) {
       const ins = await svc('presence_offerings', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(newOnes.map((name, i) => ({
-        site_id: siteId, name, category, description: '', price_text: '', is_visible: true, sort_order: had.length + i + 1, ...(photos[i + 1] ? { media_id: photos[i + 1] } : {}),
+        site_id: siteId, name, category, description: '', price_text: '', is_visible: true, sort_order: had.length + i + 1, media_id: photos[i + 1] || null,   // builder item 885: on every row, or the database refuses them all
       }))) }).catch(() => null);
       const made = rowsOf<{ id: string; name: string; media_id?: string | null }>(ins);
       out.services = made.length;
