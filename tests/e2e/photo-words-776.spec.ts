@@ -25,11 +25,13 @@ const DRAFT: Record<string, string> = { [NAMED.id]: 'A row of three black barber
 
 type Sent = { ids?: string[]; again?: boolean; items?: Array<{ id: string; words: string; was: string; by: string; again?: boolean }> };
 type Reply = { status?: number; body: unknown } | null;
-interface Stand { drafts: Sent[]; saves: Sent[]; lists: number; filesRead: number; onDraft: (s: Sent, n: number) => Reply | Promise<Reply>; onSave: (s: Sent, n: number) => Reply | Promise<Reply>; onList: (n: number) => Reply }
+interface Stand { drafts: Sent[]; saves: Sent[]; named: Array<string | undefined>; lists: number; filesRead: number; onDraft: (s: Sent, n: number) => Reply | Promise<Reply>; onSave: (s: Sent, n: number) => Reply | Promise<Reply>; onList: (n: number) => Reply }
+
+const stand = (): Stand => ({ drafts: [], saves: [], named: [], lists: 0, filesRead: 0, onDraft: () => null, onSave: () => null, onList: () => null });
 
 /** Files, with a pretend server behind the screen: it keeps what was sent, and each test may answer its own way. */
 async function files(page: Page, photos: Photo[] = SITE, over: { ai?: unknown; context?: unknown } = {}): Promise<Stand> {
-  const s: Stand = { drafts: [], saves: [], lists: 0, filesRead: 0, onDraft: () => null, onSave: () => null, onList: () => null };
+  const s = stand();
   const file = (p: Photo) => ({ id: p.id, name: p.words || 'Photo', kind: 'image', mime: 'image/jpeg', alt_text: p.words, tags: [], collection: '', metadata: {}, asset_status: 'approved', state: 'approved', favorite: false, in_use: true, bytes: 200000, width: 1200, height: 900, created_at: '2026-12-01T10:00:00Z', thumb: p.thumb });
   await pinClock(page, '2026-12-21T18:00:00Z', { ticking: true });   // it runs on: Stop tells a double press by the time between them
   await page.addInitScript(() => { try { localStorage.setItem('dds-display:files', 'grid'); } catch { /* denied */ } });
@@ -39,22 +41,26 @@ async function files(page: Page, photos: Photo[] = SITE, over: { ai?: unknown; c
     '/assets': () => { s.filesRead++; return { data: { assets: photos.map(file), total: photos.length, shown: photos.length, live_count: 0, policy: 'immediate' } }; },
     ...(over.context ? { '/portal/context': over.context } : {}),
   } as never });
-  const answer = (route: Route, r: NonNullable<Reply>) => route.fulfill({ status: r.status || 200, contentType: 'application/json', body: JSON.stringify(r.body) });
+  await server(page, s, photos, over.ai);
+  await page.goto('/files.html');
+  return s;
+}
+/** The screen's three requests, answered here. */
+async function server(page: Page, s: Stand, photos: Photo[], ai?: unknown): Promise<void> {
+  const answer = (route: Route, r: NonNullable<Reply>, headers = {}) => route.fulfill({ status: r.status || 200, contentType: 'application/json', headers, body: JSON.stringify(r.body) });
   await page.route(/\/functions\/v1\/presence\/assets\/words$/, async (route) => {
     if (route.request().method() === 'GET') {
       s.lists++;
       const n = (k: (p: Photo) => boolean) => photos.filter(k).length;
-      return answer(route, s.onList(s.lists) || { body: { data: { photos, counts: { total: photos.length, described: n((p) => p.kind === 'described'), need: n((p) => p.needs), stand_in: n((p) => p.kind === 'stand_in') }, ai: over.ai || { ready: true }, draft_max: 8, save_max: 25 } } });
+      return answer(route, s.onList(s.lists) || { body: { data: { photos, counts: { total: photos.length, described: n((p) => p.kind === 'described'), need: n((p) => p.needs), stand_in: n((p) => p.kind === 'stand_in') }, ai: ai || { ready: true }, draft_max: 8, save_max: 25 } } });
     }
     const sent = route.request().postDataJSON() as Sent; s.drafts.push(sent);
     return answer(route, await s.onDraft(sent, s.drafts.length) || { body: { data: { drafts: (sent.ids || []).map((x) => ({ id: x, words: DRAFT[x] || `A draft for photo ${Number(x.slice(-2))}` })), missed: [] } } });
   });
   await page.route(/\/functions\/v1\/presence\/media\/words$/, async (route) => {
-    const sent = route.request().postDataJSON() as Sent; s.saves.push(sent);
-    return answer(route, await s.onSave(sent, s.saves.length) || { body: { data: { saved: (sent.items || []).map((x) => ({ id: x.id, words: x.words })), left: [] } } });
+    const sent = route.request().postDataJSON() as Sent; s.saves.push(sent); s.named.push(route.request().headers()['if-match']);
+    return answer(route, await s.onSave(sent, s.saves.length) || { body: { data: { saved: (sent.items || []).map((x) => ({ id: x.id, words: x.words })), left: [] } } }, { 'X-Draft-Version': `saved-${s.saves.length}`, 'Access-Control-Expose-Headers': 'X-Draft-Version' });
   });
-  await page.goto('/files.html');
-  return s;
 }
 const screen = (page: Page) => page.getByRole('dialog', { name: 'Photo descriptions' });
 const row = (page: Page, n: number) => screen(page).locator('.phw-row').filter({ has: page.locator('.phw-where', { hasText: new RegExp(`^Photo ${n}: `) }) });
@@ -349,6 +355,40 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await open(page);
     await expect(screen(page).locator('.phw-count')).toHaveText('There are no photos on this site yet. Once there are, the ones that need a description show here.');
     await close(page);
+  });
+
+  test('the editor’s Search tab opens the same screen; its Save keeps the editor in step, and the list is read again', async ({ page }) => {
+    await pinClock(page, '2026-12-21T18:00:00Z', { ticking: true });
+    const s = stand(), read = { visibility: 0, media: 0 };
+    const task = { key: 'health:accessibility.img_alt_missing', priority: 'medium', done: false, title: 'Describe 4 photos for Google', sub: 'Google can’t see pictures. It reads their descriptions.', go: 'files' };
+    const llms = { key: 'llms', priority: 'medium', done: false, title: 'Write your llms.txt for AI tools', sub: 'A short file that tells ChatGPT and Claude what you do.', go: 'tool:llms' };
+    await installApp(page, { api: {
+      '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'before' } },
+      '/settings': { data: { blocks: [], section_meta: {}, pages: [], search_hidden: false, llms_txt: null } },
+      '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] },
+      '/media': () => { read.media++; return { data: [] }; },
+      '/site': { data: { site: { id: id(90), status: 'live', edition: 'presence', custom_domain: 'maple.example', template_slug: 'bistro', last_published_at: '2026-12-01T00:00:00Z', netlify_site_id: 'n1' }, identity: { business_name: 'Maple & Main Barbers' }, location: null } },
+      '/visibility': () => { read.visibility++; return { data: { state: 'ready', address: { url: 'https://maple.example/', domain: 'maple.example', hosted: true }, score: null, ai: null,
+        console: { status: 'disconnected', health: 'unknown', reason: '', connect_href: '/connections.html', readiness: 'waiting', unavailable: false, has_data: false }, listing: { status: 'disconnected', health: 'unknown', reason: '', connect_href: '/connections.html', property: null, data: null },
+        tools: { ready: true, redirects: 0, verification: { google: false, bing: false }, sitemap: 'https://maple.example/sitemap.xml', llms: { set: false, chars: 0, url: 'https://maple.example/llms.txt', max: 4000 }, hidden: false },
+        tasks: s.saves.length ? [llms] : [task, llms], movers: null, follow: { count: 0, max: 10 } } }; },
+    } as never });
+    await server(page, s, SITE);
+    await page.goto('/presence.html#search');
+    await page.locator(`[data-task="${task.key}"]`).getByRole('button', { name: 'Describe: Describe 4 photos for Google' }).click();
+    await expect(screen(page).locator('.phw-count')).toContainText('4 of the 6 photos on this site need a description.');
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toHaveText('4 are ready to check. Change any that are off, then press Save.');
+    const before = { ...read };
+    await press(page, 'Save 4 descriptions');
+    await expect(foot(page)).toHaveText('Saved 4 descriptions. They go live the next time this site is published.');
+    expect(s.named, 'it names the version of the draft the editor holds').toEqual(['before']);
+    expect(await page.evaluate('S.draftHash'), 'and the editor holds the new one').toBe('saved-1');
+    await expect.poll(() => read.visibility > before.visibility && read.media > before.media).toBe(true);
+    await expect(page.locator(`[data-task="${task.key}"]`)).toHaveCount(0);
+    await close(page);
+    await expect(screen(page)).toHaveCount(0);
+    await expect(page.locator('#seoTasks button:focus')).toHaveCount(1);   // its own row is done, so the focus goes to the list
   });
 
   test('someone who may only look isn’t offered it', async ({ page }) => {

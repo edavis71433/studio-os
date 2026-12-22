@@ -10666,7 +10666,7 @@ function svNearGo(x, live) {
   if (x.key === "home") { const n = $(x.fix === "description" ? "f-seo_description" : "f-seo_title"); if (n) { n.scrollIntoView({ behavior: "smooth", block: "center" }); n.focus({ preventScroll: true }); } return; }
   pgOpenSettings({ href: x.path });   // that page's own title and description on Google, and whether Google may show it
 }
-const SV_GO_WORD = { phrases: "Pick a page", publish: "Publish", "tool:hide": "Open", health: "See it", "connect:console": "Connect", domain: "Connect", wording: "Write", pages: "Open Pages", review: "Read it", "connect:listing": "Connect", files: "Open Files", "tool:llms": "Write", follow: "Follow", monitor: "Add it" };
+const SV_GO_WORD = { phrases: "Pick a page", publish: "Publish", "tool:hide": "Open", health: "See it", "connect:console": "Connect", domain: "Connect", wording: "Write", pages: "Open Pages", review: "Read it", "connect:listing": "Connect", files: "Describe", "tool:llms": "Write", follow: "Follow", monitor: "Add it" };
 function svTodoGo(t) {
   const g = String(t.go || "");
   const toCard = (id) => { const n = $(id); if (n) { n.hidden = false; n.scrollIntoView({ behavior: "smooth", block: "center" }); } };
@@ -10675,7 +10675,7 @@ function svTodoGo(t) {
   if (g === "monitor") { location.hash = "monitor"; return; }
   if (g === "wording") { const n = $(t.key === "description" ? "f-seo_description" : "f-seo_title"); if (n) { n.scrollIntoView({ behavior: "smooth", block: "center" }); n.focus({ preventScroll: true }); } return; }
   if (g === "pages") return go("pages");
-  if (g === "files") return go("media");
+  if (g === "files") return svDescribePhotos();
   if (g === "health") return hbScrollTo("healthCard");
   if (g === "review") return toCard("svScore");
   if (g === "connect:console") return toCard("svConsoleCard");
@@ -10683,6 +10683,28 @@ function svTodoGo(t) {
   if (g === "follow") return svOpenFollow();
   if (g === "phrases") { const ph = String(t.key).replace(/^phrase:/, ""); SV_PH_PICK = { phrase: ph, key: null, title: svPhraseTitle(ph) }; renderSvPhrases(); return toCard("svPhrasesCard"); }
   if (g.startsWith("tool:")) return svOpenTool(g.slice(5));
+}
+// builder item 776: the photos on the site without a true description, drafted from the pictures and checked by a
+// person, on the screen Files opens too (photo-words.js). Its Save goes through api(), so the draft's version here
+// moves with it; then the photos and this tab are read again.
+let PHOTO_WORDS_KIT = null;
+async function svDescribePhotos() {
+  if (!PHOTO_WORDS_KIT) PHOTO_WORDS_KIT = new Promise((res) => {
+    const s = document.createElement("script"); s.src = "/photo-words.js";
+    s.onload = () => res(!!window.ddsPhotoWords); s.onerror = () => { PHOTO_WORDS_KIT = null; res(false); };
+    document.head.appendChild(s);
+  });
+  if (!await PHOTO_WORDS_KIT) { toast("That didn’t open. Check your connection and try again.", true); return; }
+  const back = () => document.querySelector('[data-task="health:accessibility.img_alt_missing"] .sv-go') || document.querySelector("#seoTasks button");
+  window.ddsPhotoWords.open({
+    send: (method, route, body) => api(method, route, body).then((j) => ({ ok: true, status: 200, body: j }), (e) => ({ ok: false, status: e.status || 0, body: { ...e.body, message: nice(e) } })),
+    button: back,
+    onSaved: async () => {
+      await Promise.all([loadMedia(), loadSearch()]);
+      if ($("panelFilesGrid")) pfRefresh();
+      const b = back(); if (b && document.activeElement === document.body) b.focus({ preventScroll: true });   // the list was drawn again under it
+    },
+  });
 }
 /* ── item 160: what people type to find you ── */
 // The two or three phrases the business wants to be found for, each checked against every
