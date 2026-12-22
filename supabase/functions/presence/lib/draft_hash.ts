@@ -2,7 +2,8 @@
 // The canonical fingerprint of a draft's CONTENT. Reuses the ONE serializer
 // (serializeDraft) — no second content model — and hashes exactly what a render
 // consumes, EXCEPT the capture timestamp (`created_at`, which changes every
-// serialize and is not content). Two drafts render identically ⇔ same hash.
+// serialize and is not content). Two drafts render identically ⇔ same hash (but for
+// the map the server draws of the address: draftHashMaterial, below).
 //
 // FOUNDATION ONLY (M3): hash generation + a stable, deterministic hash. The
 // downstream features it enables — optimistic locking (M9), preview cache (M8),
@@ -45,10 +46,13 @@ async function sha256Hex(s: string): Promise<string> {
 }
 
 /** The material that defines a draft's identity: everything a render consumes,
- *  minus the capture timestamp. Pure. */
+ *  minus the capture timestamp, and minus the map drawn of the address (builder item
+ *  749): the server puts that in behind a page that has just been opened, so with it
+ *  here the first save after opening was refused as somebody else's change. Pure. */
 export function draftHashMaterial(snapshot: Snapshot): unknown {
+  const content = snapshot.content, map = content?.settings?.place_map;
   return canonicalize({
-    content: snapshot.content,
+    content: map ? { ...content, settings: { ...content.settings, place_map: undefined } } : content,
     dev_customization: snapshot.dev_customization ?? null,
     template_slug: snapshot.template_slug,
     template_version: snapshot.template_version,
@@ -60,6 +64,13 @@ export function draftHashMaterial(snapshot: Snapshot): unknown {
  *  the snapshot — identical content yields an identical hash, forever. */
 export async function computeDraftHash(snapshot: Snapshot): Promise<string> {
   return await sha256Hex(JSON.stringify(draftHashMaterial(snapshot)));
+}
+
+/** The same with that map in it, for a kept copy of the drawn page (lib/preview_cache.ts): a map that has just
+ *  been drawn shows at the next preview. The draft's own version when there is no map. */
+export async function computeDrawnHash(snapshot: Snapshot): Promise<string> {
+  const map = snapshot.content?.settings?.place_map, hash = await computeDraftHash(snapshot);
+  return map ? await sha256Hex(hash + JSON.stringify(canonicalize(map))) : hash;
 }
 
 /** Builder item 588: the version a draft read had before the posts `ids` were published: the

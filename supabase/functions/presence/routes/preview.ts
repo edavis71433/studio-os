@@ -16,7 +16,7 @@ import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { previewUrlMap } from '../lib/media.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
 import { placeMapAddress } from '../lib/place_map_core.ts';   // builder item 749 (the small pure part)
-import { computeDraftHash } from '../lib/draft_hash.ts';
+import { computeDrawnHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { injectPreviewBadge, signPreviewImages } from '../lib/preview_env.ts';
 import { withSampleWords } from '../lib/sample_words.ts';
@@ -131,7 +131,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   let fileMap: Record<string, string | Uint8Array>;
   let cacheHit = false;
   try {
-    const hash = await computeDraftHash(snapshot);
+    const hash = await computeDrawnHash(snapshot);
     const key = previewCacheKey(site.id, 'draft', hash);
     const cached = previewCache.get(key);
     if (cached) {

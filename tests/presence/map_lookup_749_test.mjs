@@ -266,6 +266,40 @@ const noteNow = () => { const row = (db.tables.presence_sales_templates || []).f
   ok('every line is short and plain: one or two sentences, no number or code in it', ['not_found', 'several', 'lookup_403', 'tiles_403', 'files'].every((reason) => { const l = K.placeMapWhy({ address: ADDRESS, failed_at: 'x', reason }, ADDRESS).line; return l.length <= 150 && !/[\d_]/.test(l) && (l.match(/\./g) || []).length <= 2; }));
 }
 
+// ═══ I · a save made while the map was being drawn ═══
+{
+  // In the editor's own order, through the real routes: the version it holds (GET /changes), the page (GET /preview), the map
+  // drawn behind it, then the first save. The map moved the draft's version, so that save was refused as somebody else's change.
+  const { handleSettings } = await import(`${P}/routes/content.ts`), { handleChanges } = await import(`${P}/routes/room.ts`);
+  const { withDraftVersion, noteDraftBefore } = await import(`${P}/lib/optimistic_lock.ts`), { svc } = await import(`${P}/lib/db.ts`);
+  const who = { kind: 'client', userId: 'u1', tenantId: null, role: 'client', email: 'owner@bakery.example', jwt: 'jwt', requestId: 'r1', scope: { site_id: SITE } };
+  const inner = globalThis.fetch, waits = [], w = world();
+  globalThis.EdgeRuntime = { waitUntil: (p) => waits.push(p) };   // the live server's: what is drawn after the answer
+  const names = Deno.resolveDns; Object.defineProperty(Deno, 'resolveDns', { configurable: true, value: async (_h, t) => (t === 'A' ? ['203.0.113.9'] : []) });
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.pathname.includes('/upload/sign/')) return (init.method || 'GET').toUpperCase() === 'POST' ? json({ url: '/object/upload/sign/x?token=t' }) : new Response('{}', { status: 200 });
+    return [CENSUS, TILES].some((x) => u.href.startsWith(x)) ? w.fetcher(url, init) : inner(url, init);
+  };
+  reset(null);
+  const version = async () => (await (await handleChanges({ ...site }, {}, { principal: who, who: true })).json()).data.draft_hash;
+  const open = async () => { const r = await handlePreview(new Request('https://fn.test/functions/v1/presence/preview?version=draft&page=%2F'), { ...site }, {}); const html = await r.text(); await Promise.all(waits.splice(0)); return html; };
+  const save = async (text, held) => {
+    const req = new Request('https://fn.test/functions/v1/presence/settings', { method: 'PUT', headers: { 'If-Match': held, 'Content-Type': 'application/json' }, body: JSON.stringify({ blocks: [{ type: 'map' }, { type: 'richtext', title: 'About', body: text }] }) });
+    await noteDraftBefore(req, '/settings', { ...site });
+    const r = await withDraftVersion(req, await handleSettings(req, svc, { ...site }, who, {}));
+    return { status: r.status, version: r.headers.get('X-Draft-Version'), error: (await r.json()).error };
+  };
+  const held = await version(), before = await open();
+  ok('the map is drawn behind the page that was opened', !!noteNow()?.media_id && !before.includes('OpenStreetMap</a> contributors'), JSON.stringify(noteNow()));
+  ok('…the draft is the version it was: a map the server drew is nobody’s change', (await version()) === held);
+  ok('…and the next preview shows it, not the page kept from before', (await open()).includes('OpenStreetMap</a> contributors'));
+  const first = await save('Baked each morning.', held), second = await save('Baked twice a day.', first.version || held);
+  ok('so the first save of the visit is taken, and the next one too', first.status === 200 && second.status === 200, JSON.stringify([first, second]));
+  ok('a save that really is out of date is still refused', (await save('An older page', held)).status === 409);
+  globalThis.fetch = inner; Object.defineProperty(Deno, 'resolveDns', { configurable: true, value: names }); delete globalThis.EdgeRuntime;
+}
+
 restoreClock();
 const failed = results.filter((p) => !p).length;
 console.log(`\n════ MAP LOOKUP, ITEM 749: ${results.length - failed}/${results.length} ${failed ? 'FAILED' : 'PASSED'} ════`);

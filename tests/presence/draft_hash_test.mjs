@@ -1,7 +1,7 @@
 // ── Draft-version hash (Presence CMS Phase 1, M3) ────────────────────────────
 //   deno run --allow-read tests/presence/draft_hash_test.mjs
 // Pure: hashes a real template fixture (a Snapshot) and verifies the M3 contract.
-import { computeDraftHash, canonicalize, draftHashMaterial } from '../../supabase/functions/presence/lib/draft_hash.ts';
+import { computeDraftHash, computeDrawnHash, canonicalize, draftHashMaterial } from '../../supabase/functions/presence/lib/draft_hash.ts';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => JSON.parse(Deno.readTextFileSync(new URL(p, ROOT)));
@@ -53,6 +53,19 @@ ok('canonicalize: array order preserved', JSON.stringify(canonicalize([3, 1, 2])
 {
   const mat = draftHashMaterial(fixture);
   ok('material: includes content + template, excludes created_at', 'content' in mat && 'template_slug' in mat && !('created_at' in mat));
+}
+
+// 10. builder item 749: the map the server draws of the address is nobody's change, so the version stands; the mark a
+// kept copy of the page goes by does move, so the map shows at the next preview
+{
+  const mapped = (w400) => { const s = clone(fixture); s.content.settings = { ...s.content.settings, place_map: { address: '1 Main St', image: { alt: 'Map of 1 Main St', variants: { w400 } } } }; return s; };
+  const one = mapped('/img/map-400.webp'), two = mapped('/img/another-400.webp');
+  ok('a map drawn of the address leaves the draft’s version as it was', (await computeDraftHash(one)) === h1 && (await computeDraftHash(two)) === h1);
+  const marks = await Promise.all([fixture, one, two].map(computeDrawnHash));
+  ok('…and moves the mark a kept page goes by, as does another map', new Set(marks).size === 3, marks.join(' '));
+  ok('…which is the version itself while there is no map', marks[0] === h1);
+  const bare = clone(fixture); delete bare.content.settings;
+  ok('a draft with no settings at all has both', (await computeDrawnHash(bare)) === (await computeDraftHash(bare)));
 }
 
 const passed = results.filter((r) => r.p).length;
