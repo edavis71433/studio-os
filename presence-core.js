@@ -2222,7 +2222,8 @@ function bkLength(min) {
   return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
 }
 const bkCardName = (x) => String((x && x.name) || "").trim().slice(0, 120);
-const bkCardText = (t) => [bkLength(t.duration_min), t.price_cents == null || t.price_cents === "" ? "" : "$" + (Number(t.price_cents) / 100).toFixed(Number(t.price_cents) % 100 ? 2 : 0)].filter(Boolean).join(" · ");
+const bkCardText = (t) => [bkLength(t.duration_min), ddsMoney(t.price_cents)].filter(Boolean).join(" · ");
+const bkBare = (w) => String(w || "").trim().replace(/,(?=\d{3})/g, "");   // how cards are compared: one filled in before builder item 1045 says "$5000"
 // a booking service as its line on the services list has it: the name, and a plain price. While the list hides the line, its
 // booking form goes on with its own name and price (lib/one_services.ts followPlan), and so does its card
 const svcHidden = (o) => !!o && o.is_visible === false;
@@ -2239,7 +2240,7 @@ function bkCardMove(t, o, nt, no, all) {
   const names = [bkCardName(t), its(t, o)].filter(Boolean), listed = (x) => (S.offerings || []).find((l) => l.id === x.offering_id);
   const own = (x) => x.id === (t || nt || {}).id, says = (x) => [line(x), line(x, listed(x))];
   const same = (all || []).filter((x) => on(x) && (own(x) || [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n)))), alike = same.filter((x) => own(x) || says(x).some((w) => texts.includes(w)));
-  return { names, texts, theirs: same.filter((x) => !own(x)).flatMap(says).filter((w) => !texts.includes(w)), nth: alike.length > 1 ? alike.findIndex(own) : -1, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
+  return { names, texts: texts.map(bkBare), theirs: same.filter((x) => !own(x)).flatMap(says).filter((w) => !texts.includes(w)).map(bkBare), nth: alike.length > 1 ? alike.findIndex(own) : -1, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
 }
 const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
 // On their way: a page change and the publish review wait for them (dcSavePendingEdits)
@@ -2252,15 +2253,15 @@ function bkCardsFollow(moves, many) {
   const none = { said: "", other: "", failed: false }, on = new Set(), off = new Set();
   moves = moves.filter((m) => m.heading && m.names.length);
   if (!moves.length || (S.settings && S.settings.health_practice)) return Promise.resolve(none);
-  const text = (c) => String(c.text || "").trim();
+  const text = (c) => bkBare(c.text);
   const move = (cards, m, slug) => {
-    const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
-    if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
+    const to = bkBare(m.text), mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
+    if (slug !== undefined && to && !m.texts.includes(to) && mine.some(text) && !mine.some((c) => text(c) === to || m.texts.includes(text(c)))) off.add(slug);
     const says = mine.filter((c) => m.texts.includes(text(c))), own = m.nth >= 0 && says[Math.min(m.nth, says.length - 1)];
     return cards.map((c) => {
       const filled = !!c && m.texts.includes(text(c));
       if (!mine.includes(c) || (filled ? own && c !== own : mine.length > 1)) return c;   // two services of one name: the one its words say
-      if (c.heading === m.heading && (!filled || text(c) === m.text)) return c;
+      if (c.heading === m.heading && (!filled || text(c) === to)) return c;
       const { text: old, ...rest } = c, now = filled ? m.text : old;
       return { ...rest, heading: m.heading, ...(now ? { text: now } : {}) };
     });

@@ -466,11 +466,10 @@ export function humanSlot(local: string): string | null {
   const h12 = hh % 12 === 0 ? 12 : hh % 12;
   return `${DAYS[dow]}, ${MONTHS[mo - 1]} ${d} at ${h12}:${String(mm).padStart(2, '0')} ${ampm}`;
 }
-/** cents → "$40" / "$39.50" (null when no price). Pure. */
+/** cents → "$40" / "$39.50" / "$5,000" (null when no price). Pure. */
 export function priceText(cents?: number | null): string | null {
   if (cents == null || !Number.isFinite(cents)) return null;
-  const whole = cents % 100 === 0;
-  return `$${whole ? String(cents / 100) : (cents / 100).toFixed(2)}`;
+  return `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;   // builder item 1045: with its comma
 }
 
 // ═════════ reminders + no-show handling — PURE decision cores (task #164) ═════════
