@@ -3906,9 +3906,11 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     const WIDTHS = [[0, "Auto (equal)"], [3, "¼ — narrow"], [4, "⅓"], [6, "½ — half"], [8, "⅔"], [9, "¾ — wide"], [12, "Full row"]];
     WIDTHS.forEach(([v, lab]) => { const o = el("option", null, lab); o.value = String(v); if ((c.span || 0) === v) o.selected = true; wsel.appendChild(o); });
     wrap.appendChild(wsel);
-    const commit = () => { const o = { body: bd.value.trim(), image_id: cur().columns[k]?.image_id || undefined }; const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U }; const sp = parseInt(wsel.value, 10) || 0; if (sp) o.span = sp; cur().columns[k] = o; };
+    // builder 849: the column as it stands, with only these boxes laid over it. Built afresh, it lost the component
+    // inside it, and a width dragged on the page, which the list above doesn't have
+    const commit = () => { const o = { ...(cur().columns[k] || {}), body: bd.value.trim() }; const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U }; else delete o.button; cur().columns[k] = o; };
     [bd, bl, bu].forEach((inp) => inp.addEventListener("change", commit));
-    wsel.addEventListener("change", () => { commit(); renderBlocksCard(); });
+    wsel.addEventListener("change", () => { commit(); const sp = parseInt(wsel.value, 10) || 0; if (sp) cur().columns[k].span = sp; else delete cur().columns[k].span; renderBlocksCard(); });
     row.append(bd, aiField(bd, {}), bl, bu, wrap);
     linkPick(bu);   // item 225
     // #184: OR drop a component into this column (a video, a feature list, stats, a
@@ -3920,7 +3922,7 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     [["", "— none (use the text above) —"], ["video", "Video"], ["features", "Feature list"], ["stats", "Stats / numbers"], ["pricing", "Pricing"], ["table", "Table"], ["title", "Heading"], ["richtext", "Rich text"], ["link_list", "Link list"], ["accordion", "Accordion"]].forEach(([v, lab]) => { const o = el("option", null, lab); o.value = v; if (((c.block && c.block.type) || "") === v) o.selected = true; cSel.appendChild(o); });
     cSel.addEventListener("change", () => { commit(); const t = cSel.value; if (!t) { delete cur().columns[k].block; } else { const d = BLOCK_DEFS.find((x) => x.type === t); cur().columns[k].block = d ? emptyBlock(d) : { type: t }; } renderBlocksCard(); });
     cLab.appendChild(cSel); compRow.appendChild(cLab);
-    if (c.block && c.block.type) { const host = el("div"); host.style.cssText = "margin-top:8px"; renderCellBlockEditor(c.block, (nb) => { cur().columns[k].block = nb; }, host); compRow.appendChild(host); }
+    if (c.block && c.block.type) { const host = el("div"); host.style.cssText = "margin-top:8px"; renderCellBlockEditor(c.block, (nb) => { cur().columns[k].block = { ...c.block, ...nb }; }, host); compRow.appendChild(host); }
     row.appendChild(compRow);
     if (cols.length > 1) {
       const rm = el("button", null, "Remove column"); rm.type = "button"; rm.style.cssText = miniBtn;
