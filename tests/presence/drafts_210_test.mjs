@@ -119,6 +119,10 @@ const letIn = () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz',
 // a merge files the address it drops, and says so on the record it sets aside; before sales item 357 it did neither
 const merged = (into = {}, kept = true) => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { deleted_at: day(-2), merged_into: CL2, merge_record: { into: CL2, ...(kept ? { kept_email: 'lena@ortiz.example' } : {}) } }), contact(CL2, 'Lena Ortiz', HOME, into)); if (kept) db.tables.presence_person_emails.push(alsoAt('lena@ortiz.example', { contact_id: CL2 })); };
 const mergedTwice = (into = {}) => { merged({ deleted_at: day(-2), merged_into: CL3 }, false); db.tables.presence_contacts.push(contact(CL3, 'Lena Ortiz', 'lena@third.example', into)); };
+// taken off the contact list, which leaves their deals and their customer where they are; and the empty contact the app files
+// by itself for whoever writes in (lib/lead_contact.ts), so having one with their address says nothing of who they are
+const aside = (id, email, n, more = {}) => db.tables.presence_contacts.push(contact(id, 'Lena Ortiz', email, { deleted_at: day(-n), ...more }));
+const filed = () => db.tables.presence_contacts.push(contact(CL3, 'Lena Ortiz', 'lena@ortiz.example', { created_at: day(-6) }));
 const wroteFrom = (email) => db.tables.presence_support_requests.push(signedInNote(email));   // an email that landed is kept under its address
 // a conversation in the Inbox from before she wrote, moved on yesterday, and what was said in it since: by her, or by the studio
 const talk = (requester, lines = [], more = {}) => { const r = signedInNote(requester, { created_at: day(-90), ...more }); db.tables.presence_support_requests.push(r); for (const [author, at] of lines) db.tables.presence_support_messages.push({ id: crypto.randomUUID(), site_id: STUDIO, request_id: r.id, body: 'x', author, author_kind: 'client', created_at: at, deleted_at: null }); };
@@ -574,7 +578,7 @@ const stops = [
   ['enquiry', 'merged twice, and the last record deleted', () => mergedTwice({ deleted_at: day(-1) }), /was deleted/],
   ['enquiry', 'another record was merged into theirs before the app kept old addresses, and they answered from that one’s', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example'), contact(CL2, 'L. Ortiz', HOME, { deleted_at: day(-20), merged_into: CL })); wroteFrom(HOME); }, /in touch again/],
   ['enquiry', 'two others were merged one after the other into theirs before the app kept old addresses, and they answered from the first', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example'), contact(CL2, 'L. Ortiz', HOME, { deleted_at: day(-40), merged_into: CL }), contact(CL3, 'L', 'lena@third.example', { deleted_at: day(-50), merged_into: CL2 })); wroteFrom('lena@third.example'); }, /in touch again/],
-  ['enquiry', 'their deal was closed as Not a fit', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lost' })); db.tables.presence_deal_events.push({ id: uuid('9'), deal_id: uuid('8'), site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: day(-1), from_stage: 'proposal', to_stage: 'lost', detail: {} }); }, /deal or a customer record/],
+  ['enquiry', 'their deal was closed as Not a fit', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lost' })); db.tables.presence_deal_events.push({ id: uuid('9'), deal_id: uuid('8'), site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: day(-1), from_stage: 'proposal', to_stage: 'lost', detail: {} }); }, /^Their deal was closed as Not a fit since they wrote\. Nothing was sent\.$/],
   ['enquiry', 'their address was let in for a customer the studio then deleted', () => { db.tables.presence_person_emails.push(alsoAt('lena@ortiz.example', { client_id: CLIENT_A })); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'ana@juniper.example', 1)); }, /was deleted/],
   ['enquiry', 'merged into the record of someone with a deal', () => { merged(); db.tables.presence_deals.push(deal(uuid('8'), CL2, { stage: 'lead' })); }, /deal or a customer record/],
   ['enquiry', 'merged into the record of a customer', () => merged({ client_id: CLIENT_A }), /deal or a customer record/],
@@ -624,9 +628,11 @@ for (const [what, change] of [
   ['a deal closed as Not a fit long before', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lost', created_at: day(-400) })); db.tables.presence_deal_events.push({ id: uuid('9'), deal_id: uuid('8'), site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: day(-390), from_stage: 'proposal', to_stage: 'lost', detail: {} }); }],
   ['their record merged into a customer’s by mistake, and the address taken off again', () => { merged({ client_id: CLIENT_A }); db.tables.presence_person_emails = []; }],
   ['their address let in for someone new, once the record it was merged into had been deleted', () => { merged({ deleted_at: day(-1.5) }); db.tables.presence_person_emails = [alsoAt('lena@ortiz.example', { contact_id: CL3 })]; db.tables.presence_contacts.push(contact(CL3, 'Lena Ortiz', 'lena@third.example')); wroteFrom(HOME); }],
-  ['their old record merged into a customer’s long ago, and one of their own since', () => { merged({ client_id: CLIENT_A }, false); db.tables.presence_contacts.push(contact(CL3, 'Lena Ortiz', 'lena@ortiz.example')); }],
   ['the customer they were deleted after they wrote, and a record of their own again since', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_A, deleted_at: day(-3) }), contact(CL2, 'Lena Ortiz', 'lena@ortiz.example', { created_at: day(-2) })); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'lena@ortiz.example', 3)); }],
   ['the same, merged before the app kept the old address', () => merged({}, false)],
+  // a customer deleted for good: their row is gone, and their number stays behind on the record that was set aside with them
+  ['a record from when they were a customer, deleted for good since', () => { aside(CL, 'lena@ortiz.example', 50, { client_id: CLIENT_L }); filed(); }],
+  ['the same, and the deal they became one by', () => { aside(CL, 'lena@ortiz.example', 50, { client_id: CLIENT_L }); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won' })); }],
   ['their record merged twice, and no word from any of the three', () => mergedTwice()],
   ['someone else’s record merged into another person’s', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example'), contact(CL2, 'Ben', HOME, { deleted_at: day(-2), merged_into: CB })); wroteFrom(HOME); }],
 ]) {
@@ -635,13 +641,27 @@ for (const [what, change] of [
   ok(`C1a an enquiry with ${what}: still drafted, and it goes to the address they wrote from`, s.status === 200 && mail.out.length === 1 && mail.out[0].to === 'lena@ortiz.example', JSON.stringify([s.status, s.message || s.error]));
 }
 // a message from someone the studio already works with isn't drafted. That is said, so it can't just vanish
-for (const [what, change] of [['has a deal', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lead' })); }], ['is a customer', () => db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_A }))], ['writes from an address on file for someone with a deal', () => db.tables.presence_person_emails.push(alsoAt('lena@ortiz.example', { contact_id: CB }))]]) {
+for (const [what, change] of [
+  ['has an open deal, whose contact was taken off the list long before they wrote', () => { aside(CL, 'lena@ortiz.example', 20); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL)); }],
+  ['has an open deal, whose contact was taken off the list since they wrote', () => { aside(CL, 'lena@ortiz.example', 1); db.tables.presence_deals.push(deal(uuid('8'), CL)); }],
+  ['is a customer through a deal, whose contact was taken off the list', () => { aside(CL, 'lena@ortiz.example', 20); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won', converted_client_id: CLIENT_A })); }],
+  ['has a won deal, whose contact was taken off the list', () => { aside(CL, 'lena@ortiz.example', 20); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won' })); }],
+  ['is on the contact list with a won deal, though the customer record it made was deleted', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won', converted_client_id: CLIENT_A })); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'office@juniper.example', 60)); }],
+  ['is a customer with no deal, whose contact was taken off the list', () => { aside(CL, 'lena@ortiz.example', 20, { client_id: CLIENT_A }); filed(); }],
+  ['was merged into a customer’s record before the app kept old addresses, and has a new one since', () => { merged({ client_id: CLIENT_A }, false); filed(); }],
+  ['was merged into the record of someone with a deal before the app kept old addresses, and has a new one since', () => { merged({}, false); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL2)); }],
+  ['has a deal that came back from Recently deleted onto the record that was merged away', () => { merged(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'proposal' })); }],
+  ['has a won deal on a record merged into theirs', () => { merged(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won' })); }],
+  ['has a lost deal changed since they wrote, with no note of when it was closed', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lost', updated_at: day(-1) })); }],
+  ['has a deal', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lead' })); }], ['is a customer', () => db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_A }))], ['writes from an address on file for someone with a deal', () => db.tables.presence_person_emails.push(alsoAt('lena@ortiz.example', { contact_id: CB }))]]) {
   start(); change(); const r = await list();
   ok(`C1c someone who ${what}: no draft, and the list says why`, !of(r, 'enquiry') && /^They have a deal or a customer record, so follow up from there\.$/.test(left(r, 'enquiry')?.why || ''), JSON.stringify([!!of(r, 'enquiry'), left(r, 'enquiry')?.why]));
 }
 {
   // one the studio has answered since, somewhere else, isn't waiting: nor is one whose deal was made from it. Neither is on the list
-  for (const [what, change] of [['a customer the studio answered in the Inbox since', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_A })); talk('lena@ortiz.example', [[owner.userId, day(-1)]]); }], ['someone whose enquiry was made into a deal', () => db.tables.presence_deals.push(deal(uuid('8'), null, { source_submission_id: EL, stage: 'lead' }))]]) {
+  for (const [what, change] of [['a customer the studio answered in the Inbox since', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_A })); talk('lena@ortiz.example', [[owner.userId, day(-1)]]); }], ['someone whose enquiry was made into a deal', () => db.tables.presence_deals.push(deal(uuid('8'), null, { source_submission_id: EL, stage: 'lead' }))],
+    ['someone the studio turned down since they wrote', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lost', updated_at: day(-1) })); db.tables.presence_deal_events.push({ id: uuid('9'), deal_id: uuid('8'), site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: day(-1), from_stage: 'proposal', to_stage: 'lost', detail: {} }); }],
+    ['someone whose customer record was deleted since they wrote, with a deal still open', () => { aside(CL, 'lena@ortiz.example', 1, { client_id: CLIENT_A }); db.tables.presence_deals.push(deal(uuid('8'), CL)); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'lena@ortiz.example', 1)); }]]) {
     start(); change(); const r = await list();
     ok(`C1d ${what}: no draft, and nothing on the list to look at`, r.status === 200 && !of(r, 'enquiry') && !left(r, 'enquiry'), JSON.stringify([!!of(r, 'enquiry'), left(r, 'enquiry')?.why]));
   }
@@ -746,6 +766,9 @@ const people = [
   ['whose website is in the Trash, known by their customer record only', () => { Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); }, /website is in your Trash/],
   // deleted with the website, then added again: the person is a customer, and only the website is in the Trash
   ['deleted, then added again while the old website is still in the Trash', () => { Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Ana', email: 'ana@juniper.example', deleted_at: day(-20), restored_at: null, closed_at: null }); }, /website is in your Trash/],
+  // taking someone off the contact list leaves their invoices where they are (sales.ts), and the app says so
+  ['whose contact was taken off the list', () => Object.assign(rowIn('presence_contacts', CA), { deleted_at: day(-1) }), /^The contact on this deal isn’t in your contacts any more\. Look at it before you write\./],
+  ['whose contact was merged into another record while the deal was in Recently deleted', () => Object.assign(rowIn('presence_contacts', CA), { deleted_at: day(-1), merged_into: CB, merge_record: { into: CB } }), /isn’t in your contacts any more/],
   ['who paid part of it this week', () => db.tables.presence_invoices.push(invoice(uuid('8'), DA, { payment_for: IA, status: 'paid', paid_at: day(-2), amount_cents: 20000, number: 43 })), /paid part of it on November 18/],
 ];
 for (const [what, change, words] of people) {
@@ -757,10 +780,15 @@ for (const [what, change, words] of people) {
   const s = await send(d?.key, d?.body);
   ok(`D2 …and ${what} after the list was opened, Send stops`, s.status === 409 && words.test(s.message || '') && mail.out.length === 0, JSON.stringify([s.status, s.message]));
 }
+start(); Object.assign(rowIn('presence_contacts', CB), { deleted_at: day(-1) });
+{
+  const r = await list();
+  ok('D1a …and the same goes for a proposal', !of(r, 'proposal') && /isn’t in your contacts any more/.test(left(r, 'proposal')?.why || ''), JSON.stringify(left(r, 'proposal')));
+}
 const goneFrom = [
   ['deleted', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A }); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Ana', email: 'ana@juniper.example', deleted_at: day(-2), restored_at: null, closed_at: null }); }, /deleted/],
   ['deleted with their website', () => { Object.assign(rowIn('presence_invoices', IA), { customer_client_id: CLIENT_A, customer_site_id: SITE_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Ana', email: 'ana@juniper.example', deleted_at: day(-2), restored_at: null, closed_at: null }); }, /was deleted/],
-  ['whose person was deleted', () => Object.assign(rowIn('presence_contacts', CA), { deleted_at: day(-1) }), /deleted/],
+  ['deleted, and their contact with them', () => { Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A, deleted_at: day(-2) }); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'ana@juniper.example', 2)); }, /was deleted/],
   ['whose deal was deleted', () => Object.assign(rowIn('presence_deals', DA), { deleted_at: day(-1) }), /deleted/],
   ['who is the example', () => Object.assign(rowIn('presence_deals', DA), { source: 'example' }), /example/],
 ];
@@ -975,7 +1003,7 @@ for (const [name, table] of [['the customer who wrote', 'clients'], ['who has a 
 }
 {
   // and for someone with a whole history: an old merge, another address, a lost deal, a call long ago, another enquiry, and other people's messages, seats, disputes and deletions
-  start({ presence_contacts: [contact(CA, 'Ana Ruiz', 'ana@juniper.example'), contact(CB, 'Ben Cole', 'ben@cole.example'), contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { deleted_at: day(-100), merged_into: CL2, merge_record: { into: CL2 } }), contact(CL2, 'Lena Ortiz', HOME)],
+  start({ presence_contacts: [contact(CA, 'Ana Ruiz', 'ana@juniper.example'), contact(CB, 'Ben Cole', 'ben@cole.example'), contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_L, deleted_at: day(-100), merged_into: CL2, merge_record: { into: CL2 } }), contact(CL2, 'Lena Ortiz', HOME)],
     presence_person_emails: [alsoAt('lena@third.example', { contact_id: CL2 })], presence_deals: [deal(DA, CA), deal(DB, CB, { stage: 'proposal' }), deal(uuid('8'), CL2, { stage: 'lost', created_at: day(-400), updated_at: day(-1) }), deal(uuid('9'), CB, { stage: 'won' })],
     presence_deal_events: [{ id: uuid('8'), deal_id: uuid('8'), site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: day(-390), from_stage: 'proposal', to_stage: 'lost', detail: {} }],
     presence_deleted_customers: [deletedCustomer(CLIENT_L, 'gone@customer.example', 40)], presence_agency_clients: [{ site_id: SITE_A, agency_id: AG, status: 'archived' }],
@@ -988,7 +1016,7 @@ for (const [name, table] of [['the customer who wrote', 'clients'], ['who has a 
     gate.url = url; const r = await list(); gate.url = '';
     if (!(r.status === 502 || (r.status === 200 && r.data.failed.length > 0 && r.data.failed.every((k) => !r.data.drafts.some((d) => d.kind === k))))) bad.push(`${url.slice(9, 170)} (${r.status} ${JSON.stringify(r.data?.failed)})`);
   }
-  ok(`E14l someone with a whole history: each of the ${urls.length} requests, failed one at a time, is said`, !!of(whole, 'enquiry') && urls.length > 40 && bad.length === 0, JSON.stringify([left(whole, 'enquiry')?.why, urls.length, bad.slice(0, 4)]));
+  ok(`E14l someone with a whole history: each of the ${urls.length} requests, failed one at a time, is said`, !!of(whole, 'enquiry') && urls.length > 40 && urls.some((x) => x.startsWith('/rest/v1/clients?select=id&id=in.')) && bad.length === 0, JSON.stringify([left(whole, 'enquiry')?.why, urls.length, bad.slice(0, 4)]));
 }
 start(); db.fail.add('presence_proposals');
 {

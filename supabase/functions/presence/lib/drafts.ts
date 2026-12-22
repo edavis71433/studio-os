@@ -19,7 +19,8 @@
 //                each, ever. Not once the studio logged a call, an email or a meeting with them, or
 //                answered them anywhere else, nor once they wrote or booked from any address the studio
 //                holds as theirs. Someone with a deal or a customer record is followed up from there;
-//                a customer deleted, or a deal lost, before they wrote says nothing of a new enquiry.
+//                a customer deleted, or a deal lost, before they wrote says nothing of a new enquiry,
+//                and a deal closed as Not a fit since is the studio's answer to it.
 //   a person     one message at a time, and 2 days between two about different things, unless the first is
 //                settled since: paid, decided or closed.
 //   Skip         14 days, or sooner when the amount, the date or the conversation changes: the
@@ -59,12 +60,12 @@ export type StopWhy =
   | 'gone' | 'paid' | 'settling' | 'voided' | 'unsent' | 'unsigned' | 'agreement_off' | 'no_link' | 'not_due'   // an invoice's own state
   | 'accepted' | 'declined' | 'withdrawn' | 'replaced' | 'expired' | 'not_soon' | 'closed' | 'won'      // a proposal's
   | 'answered' | 'in_touch' | 'wrote_back' | 'booked' | 'made_deal' | 'customer' | 'marked' | 'not_quiet' | 'too_old' | 'unchecked'   // an enquiry's
-  | 'example' | 'deleted' | 'archived' | 'trashed'                                                      // whose it is
+  | 'example' | 'deleted' | 'removed' | 'archived' | 'trashed'                                          // whose it is
   | 'says_paid' | 'paid_part' | 'disputed' | 'returned'                                                // money talks going on
   | 'no_email' | 'opt_out' | 'bounce' | 'complaint' | 'off'                                             // don't write to them
   | 'auto_next' | 'auto_went' | 'auto_ran' | 'fee_next' | 'had_one' | 'lately' | 'sent_again' | 'twice'              // never the same nudge twice
   | 'person_waiting' | 'person_lately' | 'skipped';
-export const LISTED: ReadonlySet<StopWhy> = new Set<StopWhy>(['unsigned', 'agreement_off', 'won', 'archived', 'trashed', 'says_paid', 'paid_part', 'disputed', 'returned', 'no_email', 'opt_out', 'bounce', 'complaint', 'off',
+export const LISTED: ReadonlySet<StopWhy> = new Set<StopWhy>(['unsigned', 'agreement_off', 'won', 'removed', 'archived', 'trashed', 'says_paid', 'paid_part', 'disputed', 'returned', 'no_email', 'opt_out', 'bounce', 'complaint', 'off',
   'customer', 'unchecked', 'auto_next', 'auto_went', 'auto_ran', 'fee_next', 'had_one', 'lately', 'sent_again', 'twice', 'person_waiting', 'person_lately', 'skipped']);
 export interface Stop { why: StopWhy; at?: string | null; until?: string | null; unsure?: boolean; auto?: boolean }
 /** An email about it, and when. `unsure`: the record doesn't say that the email service took it, so it may not have gone.
@@ -92,7 +93,8 @@ export interface Found { kind: DraftKind; id: string; who: string; what: string;
 /** The studio's day, and the moment, that every case is judged on. */
 export interface Day { nowMs: number; tz: string | null }
 /** Who it would go to. `stopped` is the do-not-send list's word on the address. */
-export interface Person { name: string; email: string; gone: 'deleted' | 'archived' | 'trashed' | 'example' | null; disputed: boolean; stopped: 'opt_out' | 'bounce' | 'complaint' | null }
+/** `gone`: 'deleted' with the customer they were; 'removed' only from the contact list, which leaves what they owe where it is. */
+export interface Person { name: string; email: string; gone: 'deleted' | 'removed' | 'archived' | 'trashed' | 'example' | null; disputed: boolean; stopped: 'opt_out' | 'bounce' | 'complaint' | null }
 
 // ── small things ──────────────────────────────────────────────────────────────────────
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -307,7 +309,8 @@ export interface EnquiryContext {
   unchecked: boolean;           // someone wrote since then, and nobody can say just now whether it was them
   booked: boolean;              // a booking since they wrote
   made_deal: boolean;           // a deal was made from it
-  customer: boolean;            // they have a deal or a customer record
+  customer: boolean;            // they have a deal that isn't lost, or a customer record
+  closed: boolean;              // a deal of theirs was closed as Not a fit since they wrote: that is the studio's answer
   auto: Array<{ n: number; at: string }>;   // the automatic follow-ups that ran for it, from the ledger
   hand: Nudge | null;           // the one drafted here and approved, from the ledger
   touched_at: string | null;    // the newest call, email or meeting the studio logged with them, or its newest answer to them anywhere else
@@ -349,6 +352,7 @@ export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, busin
   const w = lastWord(e)!, touch = x.touched_at ? msOf(x.touched_at) : null;
   if (touch !== null && touch > w.at) return stop({ why: 'in_touch', at: dayOf(x.touched_at, day.tz) });
   if (x.customer) return stop({ why: 'customer' });
+  if (x.closed) return stop({ why: 'closed' });
   const who = personStop(p);
   if (who) return stop(who);
   if (plan.off) return stop({ why: 'off' });
@@ -417,7 +421,7 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'replaced': return 'A newer proposal took this one’s place.';
     case 'expired': return 'This proposal has run out. Revise it to send them a fresh one.';
     case 'not_soon': return 'This proposal isn’t about to run out any more.';
-    case 'closed': return 'This deal is closed as Not a fit.';
+    case 'closed': return kind === 'enquiry' ? 'Their deal was closed as Not a fit since they wrote.' : 'This deal is closed as Not a fit.';
     case 'won': return 'The deal is marked Won, so they may have said yes already. Look at it before you write.';
     case 'answered': return s.at ? `You replied to them${on}.` : 'This enquiry is marked Replied.';
     case 'in_touch': return `You were in touch with them${on}, so it isn’t waiting.`;
@@ -430,6 +434,7 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'not_quiet': case 'too_old': return 'This enquiry isn’t waiting for a follow-up any more.';
     case 'example': return 'This is the example customer, so nobody gets an email.';
     case 'deleted': return kind === 'enquiry' ? 'This person was deleted.' : 'This customer or their deal was deleted.';
+    case 'removed': return 'The contact on this deal isn’t in your contacts any more. Look at it before you write.';
     case 'archived': return 'You archived this customer’s site.';
     case 'trashed': return 'Their website is in your Trash.';
     case 'says_paid': return 'They say they’ve paid this one. Confirm it, or press Not received, first.';
