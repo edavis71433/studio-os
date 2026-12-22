@@ -509,6 +509,53 @@ test.describe('builder 859: Book a visit’s cards follow their services', () =>
     expect(puts.length).toBe(1);
   });
 
+  // the review of PR 739: the booking form of a service the list hides keeps its own name and price, so its card does
+  test('hidden on the list, a service’s card says what its booking form says, and it follows once shown again', async ({ page }) => {
+    const { cards, writes } = await mountVisit(page, { offers: [{ ...offer('o1', 'Leak repair', '$95', 0), is_visible: false }] });
+    const row = page.locator('[data-offering="o1"]'), open = async () => { await go(page, 'offerings'); if (!(await row.locator('.editor').count())) await row.locator('.dish').click(); };
+    await open();
+    await row.locator('[data-k="name"]').fill('Leak fixing');
+    await row.locator('[data-k="price_text"]').fill('$105');
+    await row.locator('[data-act="save"]').click();
+    await expect(row.locator('.dish')).toContainText('Leak fixing');
+    await settled(page);
+    expect(writes(), 'renamed and re-priced while hidden: the card stays').toBe(0);
+    await go(page, 'bookings');
+    await service(page, 0, { 'Price (optional)': '110' });
+    await expect(page.getByText('Saved. ' + SAYS)).toBeVisible();
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak repair', text: '1 hour · $110' });
+    const ready = await page.evaluate(async () => { const made = [{ type: 'cards', id: 'bookable', cards: [] as any[] }]; await (0, eval)('dcFillBookable')(made); return made[0].cards; });
+    expect(ready[0], 'and so does a Book a visit page added now').toEqual({ heading: 'Leak repair', text: '1 hour · $110' });
+    await open();
+    await row.locator('[data-act="vis"]').click();
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak fixing', text: '1 hour · $105' });
+    await open();
+    await row.locator('[data-act="vis"]').click();
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak repair', text: '1 hour · $110' });
+  });
+
+  test('a card with its name but other words is said, in Bookings and on the list', async ({ page }) => {
+    const LOOK = 'Its card on “Book a visit” says something else. Look there.', { writes } = await mountVisit(page, { cards: [{ heading: 'Leak repair', text: '45 minutes · $95' }] });
+    await go(page, 'bookings');
+    await service(page, 0, { 'Duration (minutes)': '120' });
+    await expect(page.getByText('Saved. ' + LOOK)).toBeVisible();
+    await go(page, 'offerings');
+    await page.locator('[data-offering="o1"] .dish').click();
+    await page.locator('[data-offering="o1"] [data-k="price_text"]').fill('$105');
+    await page.locator('[data-offering="o1"] [data-act="save"]').click();
+    await expect(page.getByText(LOOK, { exact: true })).toBeVisible();
+    await settled(page);
+    expect(writes()).toBe(0);
+  });
+
+  test('a card in a section the studio locked: a client is told who can change it', async ({ page }) => {
+    await mountVisit(page);
+    await page.route('**/functions/v1/presence/settings**', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"section_locked","message":"Your studio locked “What you can book”."}' }) : r.fallback()));
+    await go(page, 'bookings');
+    await service(page, 0, { 'Duration (minutes)': '90' });
+    await expect(page.getByText('Saved. Its card on “Book a visit” still says the old words. Your studio locked a section there. Ask them to change it.')).toBeVisible();
+  });
+
   test('a health practice’s site never shows these cards, so nothing is written and nothing is promised', async ({ page }) => {
     const { writes } = await mountVisit(page, { settings: { health_practice: true } });
     await go(page, 'bookings');

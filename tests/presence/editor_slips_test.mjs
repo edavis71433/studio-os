@@ -231,14 +231,16 @@ const lift = (file, name, ctx = {}) => {
   const core = FILES.core, words = core.slice(core.indexOf('const svcPlainPrice ='), core.indexOf('\n', core.indexOf('const svcPlainPrice =')));
   const block = core.slice(core.indexOf('const BK_CARDS ='), core.indexOf('async function readSvcBook('));
   const door = core.slice(core.indexOf('function settingsPut('), core.indexOf('\n}', core.indexOf('function settingsPut(')) + 2);   // the one every settings save goes through
-  /** The editor's own step over a page's sections: what they are afterwards, and how many writes it took. */
-  const follow = async (blocks, moves) => {
-    const S = { settings: { blocks: [], pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks }] } }; let writes = 0;
+  /** The editor's own step over a page's sections: what they are afterwards, how many writes it took, and what it says.
+   *  `more.list`: the change is [the list's line now, as it was], read against `more.types`, what Bookings has. */
+  const follow = async (blocks, moves, more = {}) => {
+    const S = { settings: { blocks: more.home || [], pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks }] } }, toasts = []; let writes = 0;
     const ctx = { S, dcPagesArr: () => S.settings.pages, dcPageObj: (s) => S.settings.pages.find((x) => x.slug === s), bkPriceCents: lift('core', 'bkPriceCents'), settingsTurn: (fn) => fn(),
-      api: async (_m, _r, sent) => { writes++; return { data: { ...S.settings, ...sent } }; }, document: {}, renderBlocksCard() {}, scheduleChangesRefresh() {}, refreshDesignPreview() {}, stageStale() {} };
-    const { bkCardMove, bkCardsFollow } = new Function(...Object.keys(ctx), `let UNDO_QUIET = 0, BLOCKS_WORK = null, DC_PAGE = '', DC_HIST_LAST = null, DC_STEP_BASE = null, DC_UNDO = [], DC_REDO = [];\n${words}\n${door}\n${block}\nreturn { bkCardMove, bkCardsFollow };`)(...Object.values(ctx));
-    await bkCardsFollow(moves.map((m) => bkCardMove(...m)));
-    return { blocks: S.settings.pages[0].blocks, writes };
+      api: async (m, _r, sent) => { if (m === 'GET') return { data: { types: more.types } }; if (more.refused) throw Object.assign(new Error('No.'), more.refused); writes++; return { data: { ...S.settings, ...sent } }; },
+      toast: (words, bad) => toasts.push([words, !!bad]), document: {}, renderBlocksCard() {}, scheduleChangesRefresh() {}, refreshDesignPreview() {}, stageStale() {} };
+    const { bkCardMove, bkCardsFollow, svcCardFollows } = new Function(...Object.keys(ctx), `let UNDO_QUIET = 0, BLOCKS_WORK = null, DC_PAGE = '', DC_HIST_LAST = null, DC_STEP_BASE = null, DC_UNDO = [], DC_REDO = [];\n${words}\n${door}\n${block}\nreturn { bkCardMove, bkCardsFollow, svcCardFollows };`)(...Object.values(ctx));
+    const { said, failed } = more.list ? (await svcCardFollows(...moves[0])) || {} : await bkCardsFollow(moves.map((m) => bkCardMove(...m)), moves.length > 1);
+    return { blocks: S.settings.pages[0].blocks, home: S.settings.blocks, writes, said, failed: !!failed, toasts };
   };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const sv = (name, duration_min, price_cents, more = {}) => ({ id: 't-' + name + duration_min, name, duration_min, price_cents, active: true, ...more });
@@ -263,6 +265,52 @@ const lift = (file, name, ctx = {}) => {
   ok('859: a price in words leaves the number the booking keeps', same(await after(CARD, [booked, line('Leak repair', '$95'), booked, line('Leak fixing', 'From $80')]), [{ heading: 'Leak fixing', text: '1 hour · $95' }]));
   ok('859: a card filled in from the list alone takes the list’s new price', same(await after([{ heading: 'Leak repair', text: 'From $95' }], [null, line('Leak repair', 'From $95'), null, line('Leak repair', 'From $110')]), [{ heading: 'Leak repair', text: 'From $110' }]));
   ok('859: one by its name alone gets its length and price once it can be booked', same(await after([{ heading: 'Leak repair' }], [{ ...booked, active: false }, line('Leak repair', '$95'), booked, line('Leak repair', '$95')]), CARD));
+
+  // the review of PR 739, finding 3: a service hidden on the list gives its booking form nothing (lib/one_services.ts followPlan), so its card nothing either
+  const { followPlan } = await import(`${P}/lib/one_services.ts`);
+  const hid = (o) => ({ ...o, is_visible: false }), form = (t, o) => ({ ...t, ...(followPlan([t], o.is_visible === false ? [] : [o], new Set())[0] || {}).body });   // the booking form after a publish
+  const seen = (t) => [{ heading: t.name, text: bookingPageBlocks([t]).find((b) => b.type === 'cards').cards[0].text }];
+  const wrong = [];
+  for (const [was, now] of [[hid(line('Leak repair', '$95')), hid(line('Leak fixing', '$105'))], [line('Leak fixing', '$105'), hid(line('Leak fixing', '$105'))], [hid(line('Leak fixing', '$105')), line('Leak fixing', '$105')], [hid(line('Leak repair', '$95')), line('Leak fixing', 'From $80')], [line('Leak repair', '$95'), hid(line('Leak fixing', '$105'))]]) {
+    const got = await after(seen(form(booked, was)), [booked, was, booked, now]), want = seen(form(booked, now));
+    if (!same(got, want)) wrong.push(JSON.stringify([was.is_visible !== false, now.is_visible !== false, got]));
+  }
+  ok('859: hidden, renamed while hidden or shown again, the card says what the booking form will say', !wrong.length, wrong.join('; '));
+  const dearer = { ...booked, price_cents: 11000 };
+  ok('859: a new price in Bookings is the card’s, while the list hides the service at the old one', same(await after(CARD, [booked, hid(line('Leak repair', '$95')), dearer, hid(line('Leak repair', '$95'))]), [{ heading: 'Leak repair', text: '1 hour · $110' }]));
+  ok('859: a card filled in from the list alone still follows a hidden line', same(await after([{ heading: 'Leak repair', text: '$95' }], [null, hid(line('Leak repair', '$95')), null, hid(line('Leak fixing', '$105'))]), [{ heading: 'Leak fixing', text: '$105' }]));
+
+  // finding 5: a card with the service's name and other words can't be followed, so it's said
+  const LOOK = ' Its card on “Book a visit” says something else. Look there.', says = async (list, ...moves) => (await follow(cards(list), moves)).said;
+  const longer = { ...booked, duration_min: 120 }, behind = [{ heading: 'Leak repair', text: '45 minutes · $95' }];
+  ok('859: a card that has fallen behind is said, not passed over', (await says(behind, [booked, null, longer, null])) === LOOK, await says(behind, [booked, null, longer, null]));
+  ok('859: …of two with its name, when neither says it', (await says([...behind, { heading: 'Leak repair', text: 'Ask us.' }], [booked, null, longer, null])) === LOOK);
+  const silent = [['no length or price changed', behind, { ...booked, description: 'Any make.' }], ['a card with no words of its own', [{ heading: 'Leak repair' }], longer], ['a card that says it already', [{ heading: 'Leak repair', text: '2 hours · $95' }], longer], ['no card of its name', [{ heading: 'Leaks', text: 'Ask us.' }], longer]];
+  const loud = []; for (const [why, list, now] of silent) { const w = await says(list, [booked, null, now, null]); if (w) loud.push(why + ':' + w); }
+  ok('859: nothing is said of a change no card shows, or a card that isn’t wrong', !loud.length, loud.join('; '));
+  ok('859: a new name with the owner’s own words follows, and says only that', (await says([{ heading: 'Leak repair', text: 'Same day.' }], [booked, null, { ...booked, name: 'Leak fixing' }, null])) === ' Its card on “Book a visit” says so too. Publish to show it on your live site.');
+  const both = await follow(cards(CARD), [[booked, null, longer, null]], { home: cards(behind) });
+  ok('859: one page’s card followed and another’s didn’t: both are said', both.said === ' Its card on “Book a visit” says so too. Publish to show it on your live site. Its card on your home page says something else. Look there.' && both.writes === 1, both.said);
+  const drain = sv('Drain cleaning', 30, 4000), several = await follow(cards([...behind, { heading: 'Drain cleaning', text: '30 minutes · $40' }]), [[booked, null, longer, null], [drain, null, { ...drain, duration_min: 45 }, null]]);
+  ok('859: of several at once, one card that didn’t follow is named as one', several.said === ' Their cards on “Book a visit” say so too. Publish to show them on your live site. A card on “Book a visit” says something else. Look there.', several.said);
+
+  // the same from the services list, where a card that follows says nothing
+  const list = (blocks, now, was, types, o = {}) => follow(cards(blocks), [[now, was]], { list: true, types, ...o });
+  const told = await list(behind, line('Leak repair', '$105'), line('Leak repair', '$95'), [booked]), went = await list(CARD, line('Leak repair', '$105'), line('Leak repair', '$95'), [booked]);
+  ok('859: …on the services list too, and one that follows says nothing', same(told.toasts, [[LOOK.trim(), false]]) && !went.toasts.length && went.blocks[0].cards[0].text === '1 hour · $105', JSON.stringify([told.toasts, went.toasts]));
+  const shownAgain = await list(CARD, line('Leak fixing', '$105'), hid(line('Leak fixing', '$105')), [booked]);
+  ok('859: Show on site takes the card with it, though its words didn’t change', same(shownAgain.blocks[0].cards, [{ heading: 'Leak fixing', text: '1 hour · $105' }]), JSON.stringify(shownAgain.blocks[0].cards));
+
+  // finding 8: a card belongs to the booking service typed by hand, not to a list line that only shares its name
+  const hand = sv('Leak repair', 60, 9500), off = { ...booked, active: false };
+  for (const [why, types] of [['typed by hand', [hand]], ['typed by hand, beside one no longer booked', [off, hand]]]) {
+    const r = await list(CARD, line('Leak fixing', '$105'), line('Leak repair', '$95'), types);
+    ok(`859: the card of a service ${why} keeps its words`, same(r.blocks[0].cards, CARD) && !r.writes && !r.toasts.length, JSON.stringify(r));
+  }
+  const LOCKED = { status: 403, body: { error: 'section_locked' } }, words2 = async (refused) => (await follow(cards(CARD), [[booked, null, longer, null]], { refused })).said;
+  ok('859: a section the studio locked: ask them, not "Change it there"', (await words2(LOCKED)) === ' Its card on “Book a visit” still says the old words. Your studio locked a section there. Ask them to change it.', await words2(LOCKED));
+  ok('859: any other refusal reads as before', (await words2({ status: 422, body: { error: 'validation' } })) === ' Its card on “Book a visit” still says the old words. Change it there, then publish.');
+
   ok('859: words the owner wrote are never changed, nor a card with none of ours', same(await after([{ heading: 'Leak repair', text: 'Same day.' }, { heading: 'Leaks', text: '1 hour · $95' }], [booked, null, { ...booked, price_cents: 1 }, null]), [{ heading: 'Leak repair', text: 'Same day.' }, { heading: 'Leaks', text: '1 hour · $95' }]));
 }
 

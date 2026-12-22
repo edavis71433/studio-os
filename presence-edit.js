@@ -8938,7 +8938,7 @@ async function ideRowSave(r, text, quoted, html) {
   whisper("topWhisper", "saving");
   try {
     const res = await api("PATCH", "/" + r.col + "/" + r.id, { [r.field]: text });
-    const row = (S[r.col] || []).find((x) => x.id === r.id), was = { name: row && row.name, price_text: row && row.price_text };
+    const row = (S[r.col] || []).find((x) => x.id === r.id), was = { ...row };
     if (row && res && res.data) Object.assign(row, res.data); else if (row) row[r.field] = text;
     if (r.col === "offerings") svcCardFollows(row, was);   // builder item 859: not waited for here; dcSavePendingEdits does
     const now = IDE_UNSAVED.get(key);
