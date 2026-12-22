@@ -130,14 +130,18 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 </section>
 <section id="see-us-at-work" data-dds-sid="video" data-dds-key="block_video" data-dds-src="0" class="block wrap block-video">
 <h2 data-dds-field="title">See us at work</h2>
-<a class="v-link" href="https://www.youtube.com/watch?v=aqz-KE-bpKQ" rel="noopener" aria-label="Watch: See us at work">
+<a class="v-link v-here" href="https://www.youtube.com/watch?v=aqz-KE-bpKQ" rel="noopener" aria-label="Watch: See us at work" data-open="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1&amp;playsinline=1&amp;rel=0" data-from="YouTube">
 <span class="v-poster">
 <picture>
 <source type="image/avif" srcset="/img/s0012-400.avif 400w, /img/s0012-800.avif 800w, /img/s0012-1600.avif 1600w" sizes="(min-resolution:2.5dppx) and (max-width:900px) 67vw, (max-width:900px) 100vw, 820px">
 <source type="image/webp" srcset="/img/s0012-400.webp 400w, /img/s0012-800.webp 800w, /img/s0012-1600.webp 1600w" sizes="(min-resolution:2.5dppx) and (max-width:900px) 67vw, (max-width:900px) 100vw, 820px">
 <img src="/img/s0012-800.webp" srcset="/img/s0012-400.webp 400w, /img/s0012-800.webp 800w, /img/s0012-1600.webp 1600w" sizes="(max-width:900px) 100vw, 820px" alt="A sample photo" width="1600" height="1067" loading="lazy" decoding="async">
 </picture>
-<span class="v-play" aria-hidden="true">▶</span>
+<span class="v-play" aria-hidden="true">
+<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true" focusable="false">
+<path d="M8 5v14l11-7z"/>
+</svg>
+</span>
 </span>
 </a>
 </section>
@@ -653,14 +657,18 @@ header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;mar
 </p>
 <h3 class="stk-b stk-h" data-dds-item="4" data-dds-field="items.4.text">A smaller heading</h3>
 <div class="stk-b stk-video" data-dds-item="5">
-<a class="v-link" href="https://www.youtube.com/watch?v=aqz-KE-bpKQ" rel="noopener" aria-label="Watch: A minute in the shop">
+<a class="v-link v-here" href="https://www.youtube.com/watch?v=aqz-KE-bpKQ" rel="noopener" aria-label="Watch: A minute in the shop" data-open="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1&amp;playsinline=1&amp;rel=0" data-from="YouTube">
 <span class="v-poster">
 <picture>
 <source type="image/avif" srcset="/img/s00f3-400.avif 400w, /img/s00f3-800.avif 800w, /img/s00f3-1600.avif 1600w" sizes="(min-resolution:2.5dppx) and (max-width:620px) 67vw, (max-width:620px) 100vw, 820px">
 <source type="image/webp" srcset="/img/s00f3-400.webp 400w, /img/s00f3-800.webp 800w, /img/s00f3-1600.webp 1600w" sizes="(min-resolution:2.5dppx) and (max-width:620px) 67vw, (max-width:620px) 100vw, 820px">
 <img src="/img/s00f3-800.webp" srcset="/img/s00f3-400.webp 400w, /img/s00f3-800.webp 800w, /img/s00f3-1600.webp 1600w" sizes="(max-width:620px) 100vw, 820px" alt="A sample photo" width="1600" height="1067" loading="lazy" decoding="async">
 </picture>
-<span class="v-play" aria-hidden="true">▶</span>
+<span class="v-play" aria-hidden="true">
+<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true" focusable="false">
+<path d="M8 5v14l11-7z"/>
+</svg>
+</span>
 </span>
 </a>
 <p class="v-cap" data-dds-field="items.5.caption">A minute in the shop</p>
@@ -810,5 +818,13 @@ catch(e){}
 )()</script>
 <script src="/assets/site-ecf44dc03465f1d4.js" defer>
 </script>
+<script>(function(){var back;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[data-open]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();var n=a.getAttribute('data-from'),u=a.getAttribute('data-open'),w=(a.getAttribute('aria-label')||'').replace(/^Watch[^:]*:? ?/,''),b=a.closest('.tool-box'),i=a.querySelector('img'),p=a.parentNode,h=a.cloneNode(true),f=document.createElement('iframe'),s=function(k,v){f.setAttribute(k,v)}
+;s('referrerpolicy','strict-origin-when-cross-origin');f.src=u;if(b){f.className='tool-frame';s('title',n);s('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');s('allow','payment');b.insertBefore(f,b.firstChild);b.classList.add('tool-on');a.textContent='Not showing? Open '+n+' in a new tab'}
+else{if(back)back();f.className=a.className.replace('v-link','v-frame');s('title',n+' video'+(w?': '+w:''));s('allow','autoplay; encrypted-media; fullscreen; picture-in-picture');s('allowfullscreen','');if(i&&i.currentSrc)f.style.background='#000 url("'+i.currentSrc+'") center/cover';p.replaceChild(f,a);p.appendChild(a);a.textContent='Not playing? Watch it on '+n;back=function(){p.replaceChild(h,f);p.removeChild(a)}
+}
+a.className='v-out';a.removeAttribute('data-open');a.removeAttribute('aria-label');f.focus({preventScroll:true}
+)}
+)}
+)();</script>
 </body>
 </html>
