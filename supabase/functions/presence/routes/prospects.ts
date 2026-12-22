@@ -30,7 +30,7 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import { townOf, addressParts } from '../lib/town.ts';
-import { businessKey, onSharedHost } from '../lib/prospect_keys.ts';   // sales item 354
+import { businessKey, onSharedHost, pageKey, savedAlready } from '../lib/prospect_keys.ts';   // sales item 354
 import { packNotes } from '../lib/pitch_notes.ts';
 import { firstEmail, fillEmail, healthWord, reasonsOf } from '../lib/first_email.ts';   // sales item 255
 import { appBase } from '../../_shared/app_url.ts';
@@ -170,7 +170,6 @@ export async function handleProspectDiscover(req: Request, site: SiteRow, _princ
   const keptR = await readProspects((cols) => `presence_prospects?site_id=eq.${site.id}&deleted_at=is.null&select=${cols}&limit=1000`);
   const kept = keptR && (keptR as any).ok ? rows(keptR) : [];
   const keptNames = new Set(kept.map((p: any) => norm(p.business_name)));
-  const keptHosts = new Set(kept.map((p: any) => host(p.website)).filter(Boolean));
 
   const finds = places.map((pl: any) => ({
     business_name: clean(pl?.displayName?.text, 200),
@@ -184,7 +183,7 @@ export async function handleProspectDiscover(req: Request, site: SiteRow, _princ
   const data = finds.map((f, i) => ({
     ...f, site_health: looks[i].health, score: looks[i].score,
     site_reason: looks[i].reason || '', health_word: healthWord(looks[i].health, looks[i].reason),
-    already_saved: keptNames.has(norm(f.business_name)) || (!!f.website && keptHosts.has(host(f.website))),
+    already_saved: keptNames.has(norm(f.business_name)) || savedAlready(kept, f.business_name, f.website),
   })).sort((a, b) => b.score - a.score);
   const updated = (await Promise.all(kept.map((p: any) => {
     const i = findOf(p, finds);
@@ -225,13 +224,12 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
     if (keptR && !(keptR as any).ok && tableMissing(keptR as any)) return needsUpdate(cors);
     const kept = keptR && (keptR as any).ok ? rows(keptR) : [];
     const seenNames = new Set(kept.map((p: any) => norm(p.business_name)));
-    const seenHosts = new Set(kept.map((p: any) => host(p.website)).filter(Boolean));
     const saved: any[] = []; let skipped = 0;
     for (const f of asked) {
       const name = clean(f?.business_name, 200);
       if (!name) { skipped++; continue; }
       const site_ = clean(f?.website, 300);
-      if (seenNames.has(norm(name)) || (site_ && seenHosts.has(host(site_)))) { skipped++; continue; }
+      if (seenNames.has(norm(name)) || savedAlready(kept, name, site_)) { skipped++; continue; }
       const health = HEALTH.has(String(f?.site_health)) ? String(f.site_health) : 'unknown';
       const score = Number.isFinite(Number(f?.score)) ? Math.min(100, Math.max(0, Math.trunc(Number(f.score)))) : null;
       const row_: Record<string, unknown> = {
@@ -246,7 +244,7 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
       if (ins && !(ins as any).ok && missingInsertColumns((ins as any).json, (ins as any).text, ['site_reason', 'site_checked_at']).length) { delete row_.site_reason; delete row_.site_checked_at; ins = await add(); }   // before APPLY-0655
       if (ins && !(ins as any).ok && tableMissing(ins as any)) return needsUpdate(cors);
       const row = ins && (ins as any).ok ? rows(ins)[0] : null;
-      if (row) { saved.push(withWord(row)); seenNames.add(norm(name)); if (site_) seenHosts.add(host(site_)); } else skipped++;
+      if (row) { saved.push(withWord(row)); seenNames.add(norm(name)); kept.push(row); } else skipped++;
     }
     return json({ data: { saved, skipped } }, 201, cors);
   }
@@ -275,14 +273,14 @@ async function keepLook(siteId: string, p: any, look: Look, website = ''): Promi
 const lookAgain = async (siteId: string, p: any) => keepLook(siteId, p, await quickSiteLook(p.website || '', String(p.business_name || '')).catch(() => ({ ...UNKNOWN })));
 /** What the page needs to change a row it is already showing. */
 const forList = (p: any) => { const { id, website, site_health, site_reason, score, site_checked_at } = p; return withWord({ id, website, site_health, site_reason, score, site_checked_at: site_checked_at || null }); };
-/** Sales item 354: which of a search's finds is this saved business: the same website, or, for one saved with none, the
+/** Sales item 354: which of a search's finds is this saved business: the same name at the same website, the same page, or, for one saved with none, the
  *  same name and phone number. A namesake at another website is another website. Answers its place in the list, or -1. */
 function findOf(p: any, finds: any[]): number {
   const at = host(p.website), tel = digitsOf(p.phone).slice(-10);
   const named = (f: any) => norm(f.business_name) === norm(p.business_name);
   if (!at) return tel.length < 7 ? -1 : finds.findIndex((f) => named(f) && digitsOf(f.phone).slice(-10) === tel);
   const same = finds.findIndex((f) => named(f) && host(f.website) === at);
-  return same >= 0 ? same : finds.findIndex((f) => host(f.website) === at);
+  return same >= 0 ? same : finds.findIndex((f) => pageKey(f.website) === pageKey(p.website));   // by address alone: the same page (review 2, 10)
 }
 /** A read of prospects with why each website needs work, or as it was before APPLY-0655. */
 async function readProspects(path: (cols: string) => string) {
