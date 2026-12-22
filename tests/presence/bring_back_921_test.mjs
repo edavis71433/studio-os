@@ -8,7 +8,8 @@
 //      address, and whether the live site still shows it;
 //   C  Services, reviews and questions, shown or hidden as they were, in their place, within the site's number;
 //   D  what must not happen: another site's post, one past its 30 days, a read that failed read as "nothing there";
-//   E  who may, and what the history says.
+//   E  who may, and what the history says;
+//   F  the publish list says which post is new to the live site, so a card never says Live before it is.
 import { askServer } from './fresh_server.mjs';
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -188,6 +189,17 @@ for (const [kind, table, seed] of [
   await remove('posts', POST); await restore('posts', POST); await remove('offerings', id('d1', 1)); await restore('offerings', id('d1', 1), { is_visible: true });
   const said = T().presence_change_events.map((e) => describeEvent({ ...e, id: '', at: '', source: 'event', actor: null, fields: e.detail?.fields || [] }, undefined, new Map([[POST, 'Summer patio is open'], [id('d1', 1), 'Drain cleaning']]))?.text);
   ok('E3 the Changes page says removed, then put back, by name', same(said, ['removed “Summer patio is open”', 'put back “Summer patio is open”', 'removed “Drain cleaning”', 'put back “Drain cleaning”']), said);
+}
+
+// ═══ F. the publish list marks a post the live site hasn't got, and no other ═══
+{
+  const { describeChanges } = await import('../../supabase/functions/presence/lib/diff.ts');
+  const content = { identity: { business_name: 'Marlow Kitchen', description: '', phone: '', email: '' }, locations: [], settings: {}, offerings: [], testimonials: [], faqs: [], posts: [], redirects: [] };
+  const one = (pid, over = {}) => ({ id: pid, title: 'Summer patio is open', slug: 'summer-patio-is-open', body_md: 'Come by.', excerpt: '', published_at: days(-12), ...over });
+  const about = (draft, live) => describeChanges({ ...content, posts: draft }, { ...content, posts: live }).changes.filter((c) => c.section === 'updates').map((c) => [c.entity_id, c.new_post === true]);
+  ok('F1 one that is back after a publish went without it is new to the site', same(about([one(POST), one(DRAFT, { slug: 'a' })], [one(DRAFT, { slug: 'a' })]), [[POST, true]]), about([one(POST)], []));
+  ok('F2 an edit, one that comes off, and one that came back unchanged aren’t', same(about([one(POST, { title: 'Now open late' })], [one(POST), one(DRAFT, { slug: 'a' })]), [[POST, false], [DRAFT, false]]) && about([one(POST)], [one(POST)]).length === 0,
+    about([one(POST, { title: 'Now open late' })], [one(POST), one(DRAFT, { slug: 'a' })]));
 }
 
 restoreClock();
