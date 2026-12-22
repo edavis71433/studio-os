@@ -75,6 +75,23 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
     expect(await page.evaluate(() => document.getElementById('dds-shell')!.contains(document.activeElement))).toBe(true);   // the keyboard stays in the frame, not at the top of the page
   });
 
+  test('on the smallest phone the line and its button stay inside the bar', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openWith(page, down);
+    await page.clock.install();
+    await page.goto('/todos.html');
+    await expect(page.locator('#addTitle')).toBeVisible();
+    await page.clock.runFor(1_500);
+    await expect(frame(page).getByRole('status')).toContainText(SORRY);
+    const cutOff = await page.evaluate(() => {
+      const bar = document.getElementById('dds-shell')!.getBoundingClientRect(), say = document.querySelector('.dds-nomenu')!;
+      const words = document.createRange(); words.selectNode(say.firstChild!);
+      return [words, say.querySelector('button')!].map((x) => x.getBoundingClientRect())
+        .filter((b) => b.top < bar.top || b.bottom > bar.bottom || b.left < bar.left || b.right > bar.right).length;
+    });
+    expect(cutOff).toBe(0);
+  });
+
   test('it goes on asking by itself, less and less often, and at once when the connection is back', async ({ page }) => {
     const read = await openWith(page, gone);
     await page.clock.install();

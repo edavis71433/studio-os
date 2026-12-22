@@ -43,6 +43,8 @@ test.describe('Builder 677 (F254): Ask for access, when the note of it didn’t 
     await sheet(page, null);
     await expect(page.locator('#dpMsg')).toHaveText(WORDS);
     await expect(page.locator('#dpanel .dp-acc [data-acc="ask"]')).toBeFocused();   // the keyboard is on the card, not lost with the sheet
+    // two lines of it, so it starts under the heading like the rest, not against the panel's edge
+    expect(await page.evaluate(() => { const words = document.createRange(); words.selectNodeContents(document.getElementById('dpMsg')!); return words.getBoundingClientRect().left - document.getElementById('dpTitle')!.getBoundingClientRect().left; })).toBeCloseTo(0, 0);
   });
   test('asked again: the earlier ask stays on the page', async ({ page }) => {
     await sheet(page, asked(1));
