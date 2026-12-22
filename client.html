@@ -1514,7 +1514,7 @@ async function snapsRead(){
     try{const r=await api('/client/projects/'+p.id);
       if(!r.ok)throw 0;   // an error response is a FAILED read, not an empty project
       const d=(r&&r.body&&r.body.data)||{};const prog=d.progress||{};
-      return {id:p.id,name:p.name,pct:prog.pct,total:prog.total,
+      return {id:p.id,name:projName(p),pct:prog.pct,total:prog.total,
         milestones:(d.milestones||[]),
         approvals:(d.approvals||[]).filter(a=>a&&a.status==='pending'),
         // "Review the design draft" asks for nothing until the studio shares the draft, and then
@@ -1524,7 +1524,7 @@ async function snapsRead(){
         website:(d.approvals||[]).find(a=>a&&a.subject_type==='website')||null};
     // failed:true so the queue can tell "couldn't read" from "genuinely
     // empty" — its empty arrays keep every other consumer degrading as before
-    }catch(_){return {id:p.id,name:p.name,failed:true,milestones:[],approvals:[],todos:[],surveys:[],deliverables:[]};}
+    }catch(_){return {id:p.id,name:projName(p),failed:true,milestones:[],approvals:[],todos:[],surveys:[],deliverables:[]};}
   };
   // failed entries are never pinned for the session (A4's billing rule, per
   // project): each call REFETCHES just the failed ids and keeps the warm rest,
@@ -1604,12 +1604,18 @@ function milestonePathHtml(ms){
 async function decideFeed(path,decision,btn){btn.disabled=true;const r=await api(path,'POST',{decision});if(r.ok){if(decision==='approve')celebrate('Approved. Thank you.');else toast('Noted — your studio has been told. Nothing changed.');return load();}toast('That didn’t go through — please try again.');btn.disabled=false;}
 
 // ── HOME — aggregates ACROSS all projects (needs-you · projects · updates) ──
-// item 351: a project named after its web address reads as "Your new website" to the client
-function projectTitle(p){const n=String((p&&p.name)||'').trim();return !n||/^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/?$/i.test(n)?'Your new website':n;}
+// item 351: a project named after its web address reads as "Your new website" to the client. Builder item 898:
+// wherever the client reads it; when two of theirs (`all`) are named that way, each says which it is.
+function projectTitle(p,all){
+  const nm=(x)=>String((x&&x.name)||'').trim(),site=(n)=>!n||/^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/?$/i.test(n),n=nm(p);
+  if(!site(n))return n;
+  return'Your new website'+(n&&(all||[]).filter(x=>x&&site(nm(x))).length>1?' ('+n.replace(/^(https?:\/\/)?(www\.)?|\/$/gi,'')+')':'');
+}
+const projName=(p)=>projectTitle(p,PORTAL.projects);
 function projectCardsHtml(projects){
   if(!projects.length)return emptyCard('When your studio starts a project, it’ll appear here with your tasks, files, and approvals.','🚀');
   let h='';
-  for(const p of projects){h+=`<div class="card" role="button" tabindex="0" data-proj="${esc(p.id)}"><h3>${esc(projectTitle(p))}</h3><p>Status: <span class="pstatus" data-pstatus="${esc(p.id)}">${esc(projectWord(p.status))}</span>${p.target_date?` · target ${esc(niceDay(p.target_date))}`:''}</p><div id="mp-${esc(p.id)}"></div><p class="muted" id="glance-${esc(p.id)}" style="margin-top:4px"></p></div>`;}
+  for(const p of projects){h+=`<div class="card" role="button" tabindex="0" data-proj="${esc(p.id)}"><h3>${esc(projectTitle(p,projects))}</h3><p>Status: <span class="pstatus" data-pstatus="${esc(p.id)}">${esc(projectWord(p.status))}</span>${p.target_date?` · target ${esc(niceDay(p.target_date))}`:''}</p><div id="mp-${esc(p.id)}"></div><p class="muted" id="glance-${esc(p.id)}" style="margin-top:4px"></p></div>`;}
   return h;
 }
 // Builder item 486: once the website is live, its project no longer says "In progress" beside "Live
@@ -2177,14 +2183,14 @@ async function loadWebsiteThumb(){
 // Only a fetched-and-empty thread may claim "No messages yet"; unfetched rows
 // get a neutral preview and sort after fetched ones — they can claim nothing.
 function convRows(projects,support,latest,studio){
-  const names={};for(const p of (projects||[]))if(p&&p.id)names[p.id]=p.name;
+  const names={};for(const p of (projects||[]))if(p&&p.id)names[p.id]=projectTitle(p,projects);
   const who=String(studio||'').trim()||'Your studio';
   const rows=[];
   for(const p of (projects||[])){
     if(!p||!p.id)continue;
     const fetched=Object.prototype.hasOwnProperty.call(latest||{},p.id);
     const lm=fetched?(latest||{})[p.id]:null;
-    rows.push({id:'proj:'+p.id,kind:'project',pid:p.id,title:projectTitle(p),when:(lm&&lm.created_at)||'',
+    rows.push({id:'proj:'+p.id,kind:'project',pid:p.id,title:projectTitle(p,projects),when:(lm&&lm.created_at)||'',
       preview:lm?(lm.body||''):(fetched?'No messages yet — say hello any time.':'Open this conversation'),
       unfetched:!fetched,chip:'',chipCls:'',unreadKey:'msgs-'+p.id});
   }
@@ -2793,7 +2799,7 @@ async function shareComposeMany(files){
   host.innerHTML=`<p class="fsel">${good.length} files</p><ul class="fmany">${good.map(f=>`<li>${esc(f.name)}</li>`).join('')}</ul>`+
     (bad.length?`<p class="fshare-d fbad">${bad.length===1?`${esc(bad[0].f.name)} can’t go: ${esc(bad[0].m)}`:`${bad.length} can’t go: ${esc(bad.map(x=>x.f.name).join(', '))}. ${esc(SHARE_WORDS)}`}</p>`:'')+
     (host.classList.contains('shelfform')?`<p class="fshare-d">${SHARE_WORDS} They land in your project’s files right away.</p>`:'')+
-    (multi?`<label class="fld" for="fproj">Which project are these for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(p.name)}</option>`).join('')}</select>`:'')+
+    (multi?`<label class="fld" for="fproj">Which project are these for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(projectTitle(p,list))}</option>`).join('')}</select>`:'')+
     `<progress id="fprogress" class="fprogress" max="100" value="0" hidden aria-label="How much has been sent"></progress>`+
     `<div class="row" style="margin-top:14px"><button type="submit" class="approve" id="fgo">Send ${good.length} files to your studio</button><button type="button" id="fno">Cancel</button></div>`;
   host.onsubmit=(e)=>{e.preventDefault();shareSendMany(good);};
@@ -2847,7 +2853,7 @@ async function shareCompose(file){
   host.innerHTML=`<p class="fsel">${esc(file.name)}</p>`+
     // the shelf's send button has no card around it to name the limits, so its form does
     (host.classList.contains('shelfform')?`<p class="fshare-d">${SHARE_WORDS} It lands in your project’s files right away.</p>`:'')+
-    (multi?`<label class="fld" for="fproj">Which project is this for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(p.name)}</option>`).join('')}</select>`:'')+
+    (multi?`<label class="fld" for="fproj">Which project is this for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(projectTitle(p,list))}</option>`).join('')}</select>`:'')+
     `<label class="fld" for="ftitle">Title <span class="muted" style="font-weight:400">(optional)</span></label><input id="ftitle" class="fin" type="text" value="${esc(file.name)}">`+
     `<progress id="fprogress" class="fprogress" max="100" value="0" hidden aria-label="How much has been sent"></progress>`+   // item 485
     `<div class="row" style="margin-top:14px"><button type="submit" class="approve" id="fgo">Send to your studio</button><button type="button" id="fno">Cancel</button></div>`;
@@ -4148,10 +4154,15 @@ function wireBellAt(bellId,panelId){
 // ticks them, with nothing to press. Each now points at where it's done on the
 // record page — the file box, the questionnaire, the draft waiting for an OK — or
 // says plainly that the studio hasn't sent it yet. The tick stays the studio's.
+// builder item 898: the draft that waits for their OK: the website's own, or a file whose name says it is one. Never
+// whatever else waits, which "Review the design draft" used to open
+function draftAsk(aps){const w=(aps||[]).filter(a=>a&&a.status==='pending');return w.find(a=>a.subject_type==='website')||w.find(a=>a.subject_type==='deliverable'&&/\b(draft|design|mock-?ups?)\b/i.test(a.title||''));}
+// what that to-do says while no draft waits
+function draftNote(aps){const a=(aps||[]).find(x=>x&&x.subject_type==='website'),s=a&&a.status;
+  return s==='approved'?'You approved the draft. Your studio marks this one off.':s==='changes_requested'||s==='rejected'?'You asked for a change. The new draft will show up here.':'Your studio will share the draft here for your OK. Nothing to do until then.';}
 function todoAskHtml(t,data,aps){
   const key=String((t&&t.source)||'').replace(/^checklist:/,'');
   const tick='<p class="muted tdnote">Your studio marks this one off once it arrives.</p>';
-  const go=(to,label)=>`<div class="row"><button data-todo-go="${to}">${label}</button></div>`;
   // item 179 part two: each ask opens its own page, with the thing to do right there
   const open=(label)=>`<div class="row"><button data-todo-open="${esc(t.id)}">${label}</button></div>`;
   if(key==='content_received')return open('Send')+tick;   // the same verb Home's row says
@@ -4161,9 +4172,9 @@ function todoAskHtml(t,data,aps){
       :`<p class="muted tdnote">Your studio sends the questionnaire by email. Filled it in already? Send it here, and your studio marks this one off.</p>${open('Send')}`;
   }
   if(key==='client_review'){
-    const wa=(aps||[]).find(a=>a&&a.subject_type==='website');
-    if(wa)return `<div class="row"><button data-apr-open="${esc(wa.id)}">See the draft</button></div>`+tick;
-    return (aps||[]).length?go('review','Review it')+tick:'<p class="muted tdnote">Your studio will share the draft here for your OK. Nothing to do until then.</p>';
+    const wa=draftAsk(aps);
+    if(wa)return `<div class="row"><button data-apr-open="${esc(wa.id)}">See the draft</button></div>`+tick.replace('it arrives','you approve it');
+    return `<p class="muted tdnote">${draftNote(data&&data.approvals)}</p>`;
   }
   return tick;
 }
@@ -4305,7 +4316,7 @@ async function openApproval(pid,aid,from){
   const f=a.subject_type==='deliverable'?((data.deliverables||[]).find(d=>d&&d.id===a.subject_id)||null):null;
   if(draft&&DRAFT.aid!==aid)Object.assign(DRAFT,{aid,page:'',pages:[],sections:{},notes:[],notesRead:false,cache:new Map()});
   const ttl=a.title||(draft?'Your website draft':'A change is ready');
-  const chips=`<span class="tag">${esc(AP_KIND[a.subject_type]||'Approval')}</span><span class="sm">${draft?'Not live yet · ':''}${esc(proj.name||'')}</span>`;
+  const chips=`<span class="tag">${esc(AP_KIND[a.subject_type]||'Approval')}</span><span class="sm">${draft?'Not live yet · ':''}${esc(projName(proj))}</span>`;
   let ask=sheetHead(chips,ttl,'');
   if(a.summary)ask+=`<div class="askcard"><span class="askav" aria-hidden="true">${esc(studioInitial())}</span><span><span class="askwho">${esc(studioBrand())} asked</span><span class="askq">“${esc(a.summary)}”</span></span></div>`;
   let thing='';
@@ -4396,10 +4407,10 @@ async function openTodo(pid,tid,from){
   if(!t){toast('That to-do isn’t here any more.');return back.go();}
   const k=todoKind(t);
   // the draft and the questionnaire are the things themselves
-  if(k==='review'){const wa=(data.approvals||[]).find(a=>a&&a.status==='pending'&&a.subject_type==='website');if(wa)return openApproval(pid,wa.id,from);}
+  if(k==='review'){const wa=draftAsk(data.approvals);if(wa)return openApproval(pid,wa.id,from);}
   if(k==='questionnaire'){const sv=questionnaireOf(data.surveys);if(sv)return openSurvey(sv.id,pid,null,from||'home');}
   const done=t.status==='done';
-  const chips=`<span class="tag todo">To-do</span><span class="sm">For ${esc(proj.name||'your project')}</span>`;
+  const chips=`<span class="tag todo">To-do</span><span class="sm">For ${esc(projName(proj))}</span>`;
   const subs={content:'Your studio ticks this off once everything has arrived.',questionnaire:'Your studio sends the questionnaire by email. Filled it in already? Send it here, and your studio ticks this off.'};
   if(k==='content'||k==='questionnaire'){
     const mine=(data.deliverables||[]).filter(isClientUpload);
@@ -4442,15 +4453,13 @@ async function openTodo(pid,tid,from){
   const due=t.due_date?`<p class="apdue${t.derived&&t.derived.overdue?' late':''}" style="margin-top:14px">${t.derived&&t.derived.overdue?'Overdue — this was due ':'Due '}${esc(niceDay(t.due_date))}.</p>`:'';
   let body='';
   if(k==='review'){
-    const other=(data.approvals||[]).some(a=>a&&a.status==='pending');
-    body=`<div class="card" style="margin-top:16px"><p>${other?'Something is waiting for your OK on this project.':'Your studio will share the draft here for your OK. Nothing to do until then.'}</p>${other?`<div class="row"><button class="approve" id="tseeaps">See what’s waiting</button></div>`:''}</div>`;
+    body=`<div class="card" style="margin-top:16px"><p>${draftNote(data.approvals)}</p></div>`;
   }else{
     body=`<div class="card" style="margin-top:16px">${t.detail?`<p style="white-space:pre-wrap">${esc(t.detail)}</p>`:`<p>${esc(TASK_WORD[t.status]||String(t.status||'').replace(/_/g,' '))}</p>`}`+
       (done?`<p class="histline"><span aria-hidden="true">✓</span>Done</p>`:clientMayTick(t)?`<div class="row"><button class="approve" id="tmark">Mark done</button></div>`:`<p class="muted tdnote" style="margin-top:10px">Your studio marks this one off once it’s done.</p>`)+`</div>`;
   }
   $('main').innerHTML=sheetBackHtml(back)+`<div class="sheetcols solo"><div class="s-ask">${sheetHead(chips,t.title||'A to-do','')}</div><div class="s-answer">${due}${body}</div></div>`;
   wireSheet(back);
-  const sa=$('tseeaps');if(sa)sa.addEventListener('click',()=>openProject(pid,'sec-approvals'));
   const tm=$('tmark');
   if(tm)tm.addEventListener('click',async()=>{
     tm.disabled=true;
@@ -4523,7 +4532,7 @@ async function openProject(id,focusSection){
   const hasOverview=!!(s&&s.progress&&s.milestones);
   const aps=(data.approvals||[]).filter(a=>a.status==='pending');
   const acts=(data.tasks||[]).filter(t=>t.client_action_required);
-  let html=`<p><a class="link" href="/client.html" id="projBack">← Back to home</a></p><header><div class="phead"><h1>${esc(p.name)}</h1><span class="statuschip">${esc(projectWord(p.status))}</span></div></header>`;
+  let html=`<p><a class="link" href="/client.html" id="projBack">← Back to home</a></p><header><div class="phead"><h1>${esc(projName(p))}</h1><span class="statuschip">${esc(projectWord(p.status))}</span></div></header>`;
   // slim sticky chip bar — anchors within this one screen (no new pages); only
   // sections that actually have content get a chip.
   // item 229: no Files chip with Files off, and the rail is Activity with Messages off
@@ -4620,12 +4629,10 @@ async function openProject(id,focusSection){
   wireShareCard({pid:id,ondone:()=>openProject(id,'sec-files')});
   wireDownloads(document);
   // item 179 part two: a to-do, the draft and the questionnaire open their own pages, with the way back to this record
-  const fromHere={pid:id,name:p.name};
+  const fromHere={pid:id,name:projName(p)};
   document.querySelectorAll('[data-survey]').forEach(a=>a.addEventListener('click',(e)=>{e.preventDefault();openSurvey(a.getAttribute('data-survey'),id,a,fromHere);}));
   document.querySelectorAll('[data-todo-open]').forEach(b=>b.addEventListener('click',()=>openTodo(id,b.getAttribute('data-todo-open'),fromHere)));
   document.querySelectorAll('[data-apr-open]').forEach(b=>b.addEventListener('click',()=>openApproval(id,b.getAttribute('data-apr-open'),fromHere)));
-  // a to-do's "Share a file" / "Review it" jump to the place on this page where it's done
-  document.querySelectorAll('[data-todo-go]').forEach(b=>b.addEventListener('click',()=>{const share=b.getAttribute('data-todo-go')==='share';scrollToSection(share?'sec-files':'sec-approvals');const t=share?$('fchoose'):document.querySelector('#sec-approvals [data-adec]');if(t)t.focus({preventScroll:true});}));
   const pb=$('projBack');if(pb)pb.addEventListener('click',(e)=>{e.preventDefault();backHome(id);});
   const tm=$('toMessages');if(tm)tm.addEventListener('click',(e)=>{e.preventDefault();showTab('messages');});
   if($('send'))$('send').addEventListener('click',async()=>{const b=$('send');const v=$('msg').value.trim();if(!v)return;b.disabled=true;const r=await api('/client/projects/'+id+'/messages','POST',{body:v});if(r.ok){$('msg').value='';PROJ_MSGS=[sentMessage(r,v)].concat(PROJ_MSGS);renderProjTimeline();loadThread(id);}else toast('That didn’t send.');b.disabled=false;});   // the sent message shows at once; loadThread confirms it (experience review #44)
