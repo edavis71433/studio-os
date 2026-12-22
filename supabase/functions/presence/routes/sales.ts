@@ -22,7 +22,7 @@ import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../l
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
 import { raiseNotice, raiseNoticeAgain, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, deactivatePaymentLink, cancelSubscription } from '../commerce/stripe.ts';
-import { stampFirstSent } from '../lib/pay_link.ts';
+import { CHANGED_WHILE_SENDING, keepPayLink, sameLink, stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
 import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
@@ -2572,7 +2572,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       // under the per-row idempotency key (changed params + same key = hard error).
       const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || description), invoiceId: inv.id, gen: inv.link_gen });
       payUrl = link.url; repaired = true;
-      await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+      if (!(await keepPayLink(inv, link))) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 389
     } catch {
       // sales item 362 (04 #15): the way to finish it is the invoice's own Send, which never makes another; pressing
       // "+ Invoice" again asked about a second invoice once costs had ridden on this one
@@ -2698,7 +2698,7 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
     try {
       const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || inv.title || 'Invoice'), invoiceId: inv.id, gen: inv.link_gen });
       payUrl = link.url; repaired = true;
-      await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+      if (!(await keepPayLink(inv, link))) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 389
     } catch {
       return json({ data: { ...inv, stripe_url: null }, warning: 'link_failed', message: 'The payment link didn’t generate — tap Send again (it finishes this same stage).' }, 200, cors);
     }
@@ -2780,7 +2780,7 @@ export async function handleSalesInvoiceVoid(site: SiteRow, principal: Principal
     if (paid === null) return json({ error: 'read_failed', message: VOID_UNREAD }, 502, cors);
     if (paid > 0) return json({ error: 'part_paid', part_paid_cents: paid, message: `${voidSaysFirst(paid, Number(inv.amount_cents) || 0)} Load the page again, then press Void.` }, 409, cors);
   }
-  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&deleted_at=is.null&select=id,deal_id`,
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&deleted_at=is.null${sameLink(inv)}&select=id,deal_id`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'void', updated_at: nowIso() }) });
   if (!up.ok) return json({ error: 'conflict', message: 'Couldn’t void it just now — nothing changed. Try again.' }, 409, cors);   // infrastructure ≠ race (review F1)
   if (!rows(up)[0]) {
@@ -3130,7 +3130,7 @@ export async function handleSalesProposalSend(req: Request, site: SiteRow, princ
   }
   if (p.status !== 'draft') return json({ error: 'bad_state', message: 'Only a draft proposal can be sent.' }, 409, cors);
   const sentRow = await markProposalSent(site, principal, p);
-  if (!sentRow) return json({ error: 'conflict' }, 409, cors);
+  if (!sentRow) return json({ error: 'conflict', message: 'This proposal changed while it was being sent. Refresh and try again.' }, 409, cors);
   const url = await flowLink(site.id, p.deal_id, p.id);   // the human signing PAGE (one link per deal), not the raw API; sales item 320: it opens this proposal
   const emailed = await emailSalesDoc(site.id, p.deal_id, 'proposal', url);   // auto-send to the contact
   return json({ data: sentRow, url, emailed }, 200, cors);
@@ -3254,7 +3254,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
   const patchUrl = `presence_proposals?id=eq.${id}&site_id=eq.${tok.site_id}&status=eq.sent&select=deal_id,status`;
   let up = await svc(patchUrl, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: decision, decided_at: decidedAt, decided_note: note, ...(reason ? { decided_reason: reason } : {}), ...(yesName ? { decided_name: yesName } : {}), ...(chosen ? { line_items: chosen.line_items, subtotal_cents: chosen.subtotal_cents, page: chosen.page } : {}) }) });
   if (!up.ok && reason) up = await svc(patchUrl, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: decision, decided_at: decidedAt, decided_note: declineWords(reason, note).slice(0, 500) }) });
-  if (!up.ok || !rows(up)[0]) return json({ error: 'conflict' }, 409, cors);
+  if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'This proposal was answered or changed a moment ago. Refresh to see where it stands.' }, 409, cors);
   const dealId = rows(up)[0].deal_id;
   const sys: Principal = { kind: 'public', userId: 'proposal-link', tenantId: null, role: null, email: null, jwt: null, requestId: 'proposal-decide' } as Principal;
   // ── The price flows forward: ACCEPTING a proposal sets the deal value ──

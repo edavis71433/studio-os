@@ -158,9 +158,18 @@ export const payLinkKey = (invoiceId: string, gen?: unknown): string => {
   const g = Math.max(0, Math.trunc(Number(gen) || 0));
   return g ? `${invoiceId}-g${g}` : invoiceId;
 };
-export async function createServicePaymentLink(p: { amountCents: number; currency?: string; description: string; invoiceId: string; gen?: unknown }): Promise<{ url: string; id: string }> {
-  if (!STRIPE_SECRET) throw new Error('not_configured');
+type LinkAsk = { amountCents: number; currency?: string; description: string; invoiceId: string; gen?: unknown };
+export async function createServicePaymentLink(p: LinkAsk): Promise<{ url: string; id: string }> {
   const key = payLinkKey(p.invoiceId, p.gen);
+  try { return await linkUnder(key, p); } catch (e) {
+    // sales item 389: a draft's amount changed after a Send that never went through. Its count stays (raising it would make
+    // the draft read as sent), so the old key is refused with the new amount: the new amount gets a key of its own
+    if (!(e instanceof StripeError && e.status === 400 && /idempotent/i.test(e.message))) throw e;
+    return await linkUnder(`${key}-a${Math.max(1, Math.round(p.amountCents))}`, p);
+  }
+}
+async function linkUnder(key: string, p: LinkAsk): Promise<{ url: string; id: string }> {
+  if (!STRIPE_SECRET) throw new Error('not_configured');
   const price = await stripeReq('prices', {
     'unit_amount': String(Math.max(1, Math.round(p.amountCents))),
     'currency': (p.currency || 'usd').toLowerCase(),

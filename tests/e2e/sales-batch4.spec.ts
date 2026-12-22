@@ -129,6 +129,16 @@ test.describe('item 26 — a repeat customer\'s projects and deals are lists', (
     await expect(deals.locator('.rrow').nth(1).getByRole('link', { name: 'Open →' })).toHaveAttribute('href', `/pipeline.html?deal=${DEAL_2}&client=`);
   });
 
+  // Sales item 388: a second deal's $500.00 showed nowhere on their record
+  test('what their other deals wait on is in Outstanding, and on its row', async ({ page }) => {
+    const deals = [lists.related_deals[0], { ...lists.related_deals[1], owed_cents: 50000 }];
+    await installApp(page, { api: api(RECORD({ ...lists, related_deals: deals, highlights: { stage: 'won', owed_cents: 50000, other_owed_cents: 50000 } })) });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=deal`);
+    const tile = page.locator('.hl', { hasText: 'Outstanding' });
+    await expect(tile).toContainText(/\$500(\.00)?/); await expect(tile).toContainText('on their other deals'); await expect(tile).not.toContainText('All paid up');
+    await expect(page.locator('#allDeals .rrow').nth(1)).toContainText(/\$500(\.00)? waiting/);
+  });
+
   test('one of each: no extra list', async ({ page }) => {
     await installApp(page, { api: api(RECORD({ related_projects: lists.related_projects.slice(0, 1), related_deals: lists.related_deals.slice(0, 1) })) });
     await page.goto(`/crm.html?client=${CLIENT}&tab=delivery`);   // the record opens on Activity since the bold redesign (part B); the project lists live on the Project tab

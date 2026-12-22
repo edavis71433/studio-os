@@ -26,7 +26,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { validateInvoiceEdit, changeWords, validateMoneyBack, remindNowSlot } from '../lib/invoice_changes.ts';
 import { deactivatePaymentLink } from '../commerce/stripe.ts';
-import { mintPayLink } from '../lib/pay_link.ts';
+import { mintPayLink, sameLink } from '../lib/pay_link.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -198,7 +198,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   // replace. A draft nobody sent has none, so its count stays as it is: raising it made the draft read
   // as sent, and the reminder sweep's net then made it a live pay link.
   if (amountChanges && (inv.stripe_url || inv.first_sent_at)) Object.assign(patch, { stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1 });
-  const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
+  const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}${sameLink(inv)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
   const up = await svc(guard, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen', 'send_on_due']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
   let updated = rows(up)[0] || null;
