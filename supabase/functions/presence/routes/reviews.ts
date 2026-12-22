@@ -327,9 +327,9 @@ async function whereTheyShow(site: SiteRow): Promise<{ wall: { on: string[]; liv
 }
 /** A review as a visitor reads it, without its day: one hidden and approved again is the same review. */
 const saysOf = (x: DisplayReview): string => JSON.stringify([x.author, x.rating, x.body]);
-/** What the live site has of it: that it is there, and the reply under it. Nothing for one that isn't. */
+/** What the live site has of it: that it is there, and the reply under it. Nothing for one that isn't. (Its day isn't compared, so any zone will do.) */
 function onTheSite(x: ReviewRow, held: Map<string, DisplayReview> | undefined): { on_site?: true; site_reply?: string } {
-  const [shown] = held?.size ? shapeReviewsForDisplay([{ ...x, status: 'approved' }], 1) : [], there = shown && held!.get(saysOf(shown));
+  const [shown] = held?.size ? shapeReviewsForDisplay([{ ...x, status: 'approved' }], 1, 'UTC') : [], there = shown && held!.get(saysOf(shown));
   return there ? { on_site: true, site_reply: there.reply || '' } : {};
 }
 
