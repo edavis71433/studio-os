@@ -484,6 +484,9 @@ start();
   ok('D13b …and the one its first Owner owns does', (await list()).status === 200, JSON.stringify(await list()).slice(0, 200));
   AUTH.forgetAgencyMembers(); db.fail.add('presence_agency_members');
   ok('D13c …and when who works here can’t be read, it says so rather than no', (await list()).status === 502);
+  start(); homeless(); Object.assign(rowIn('clients', STUDIO_CLIENT), { user_id: owner.userId, email: owner.email }); db.fail.add('contacts');
+  const [mine, theirs] = [await list(), await list(owner, client)];
+  ok('D13d …and when whose site it is can’t be read, it says so, and opens neither the studio’s own nor a client’s', mine.status === 502 && theirs.status === 502 && mine.error === 'read_failed', JSON.stringify([mine.status, theirs.status, mine.error]));
 }
 start({ presence_invoices: [invoice(IA, DA), invoice(uuid('8'), uuid('9'), { site_id: OTHER, title: 'Not yours' })], presence_form_submissions: [enquiry(uuid('8'), 'Someone Else', 'else@else.example', { site_id: OTHER })], presence_proposals: [proposal(PB, DB, { site_id: OTHER })] });
 {
