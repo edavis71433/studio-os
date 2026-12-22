@@ -5305,7 +5305,7 @@ function mediaCell(grid, m, manage, onPick) {
     const open = el("button", "mopen"); open.type = "button"; open.setAttribute("aria-label", "Open photograph" + (m.alt_text ? ": " + m.alt_text : ""));
     open.title = (m.used_by || []).map(hbCap).join("\n");
     open.addEventListener("click", () => openPhoto(m));
-    cell.appendChild(open);
+    if (!file) cell.appendChild(open);   // a PDF is no photo: it can't be a logo or the big photo on Home
     const del = icoBtn("x", "Remove photograph: " + (m.alt_text || ""), "del", 14); del.dataset.needs = "delete"; del.title = "Move this photograph to the Trash";
     del.addEventListener("click", async () => {
       // item 218: Remove moves the photo to Files' Trash for 30 days; Files puts it back

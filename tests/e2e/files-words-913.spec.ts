@@ -14,7 +14,7 @@ const PHOTO = (color: string) => 'data:image/svg+xml,' + encodeURIComponent(`<sv
 const HOME = 'the Photo gallery section “From our Instagram” on your Home page', WORK = 'the Photo gallery section “Photos (test)” on your “Our work” page', SPOT = 'the Spotlight section “Spring” on your “Our work” page';
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
 const HEDGES = 'A winding path between tall green hedges, with soft light, perfect for a quiet walk on a summer evening after work.';
-type Photo = { id: string; alt_text: string; used_by: string[] | null; color: string; focal_x?: number; focal_y?: number };
+type Photo = { id: string; alt_text: string; used_by: string[] | null; color: string; mime?: string; focal_x?: number; focal_y?: number };
 const photos = (): Photo[] => [
   { id: id(1), alt_text: HEDGES, used_by: [HOME, WORK], color: '#3e5a3a' },
   { id: id(2), alt_text: 'Vibrant foliage of many kinds of trees and shrubs under a bright sky.', used_by: [WORK, SPOT], color: '#6d8b3d' },
@@ -23,17 +23,18 @@ const photos = (): Photo[] => [
   { id: id(5), alt_text: 'Averyveryveryveryveryveryverylongfilenamewithoutonesinglespaceinit_2026_12_01_final_v2', used_by: ['your logo (on every page)', HOME, 'service “Lawn care”'], color: '#54708a' },
 ];
 type World = { media: Photo[]; settings: Record<string, unknown>; sent: Array<{ save: string; body: Record<string, unknown> }> };
-async function openFiles(page: Page, change: (media: Photo[]) => void = () => {}): Promise<World> {
+async function openFiles(page: Page, change: (media: Photo[]) => void = () => {}, library = true): Promise<World> {
   const w: World = { media: photos(), settings: { blocks: BLOCKS, section_meta: META, pages: [] }, sent: [] };
   change(w.media);
   await installApp(page, { api: { ...API, '/assets/health': { data: { findings: [] } }, '/assets/collections': { data: [] } } as never });
   const answer = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-  const full = (m: Photo) => ({ ...m, mime: 'image/jpeg', kind: 'image', width: 1200, height: 800, created_at: '2026-12-01T00:00:00Z', thumb: PHOTO(m.color) });
+  const full = (m: Photo) => ({ mime: 'image/jpeg', ...m, kind: m.mime ? 'document' : 'image', width: 1200, height: 800, created_at: '2026-12-01T00:00:00Z', thumb: PHOTO(m.color) });
   await page.route(/\/functions\/v1\/presence\/(media|settings|assets)(\/[0-9a-f-]{36}(\/suggest)?)?(\?.*)?$/, (route: Route) => {
     const req = route.request(), path = new URL(req.url()).pathname.replace(/^.*\/presence/, ''), [, what, at, act] = path.split('/');
     if (req.method() === 'GET') {
       if (what === 'settings') return answer(route, { data: w.settings });
       if (what === 'media') return answer(route, { data: w.media.map(full) });
+      if (!library) return route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"read_failed"}' });
       return answer(route, { data: { assets: w.media.map((m) => ({ id: m.id, name: m.alt_text, kind: 'image', thumb: PHOTO(m.color), in_use: !!m.used_by?.length, state: 'live', bytes: 90_000, created_at: '2026-12-01T00:00:00Z' })) } });
     }
     const body = (req.postDataJSON() || {}) as Record<string, unknown>; w.sent.push({ save: `${req.method()} ${path}`, body });
@@ -43,7 +44,7 @@ async function openFiles(page: Page, change: (media: Photo[]) => void = () => {}
     return answer(route, { data: { ok: true } });
   });
   await page.goto('/presence.html#media');
-  await expect(page.locator('#flBar')).toBeVisible();
+  await expect(page.locator('#flBar')).toBeVisible({ visible: library });
   await expect(page.locator('#mediaGrid .mcell')).toHaveCount(5);
   return w;
 }
@@ -152,6 +153,13 @@ test.describe('a photo opened on Files', () => {
   });
 
   // builder item 927: the server sends no list when one of the places couldn't be read
+  test('a PDF among them, as when Files can’t list its library, has no photo’s buttons to press', async ({ page }) => {
+    await openFiles(page, (media) => { media[3] = { ...media[3], alt_text: 'Price list', mime: 'application/pdf' }; }, false);
+    await expect(square(page, 4)).toHaveText('PDFPrice list');
+    await expect(page.getByRole('button', { name: /^Open photograph/ }), 'the four photos open, the PDF doesn’t').toHaveCount(4);
+    await expect(square(page, 4).getByRole('button', { name: /^Open photograph/ })).toHaveCount(0);
+  });
+
   test('when it couldn’t be checked where a photo is used, the photo says that, not that nothing uses it', async ({ page }) => {
     await openFiles(page, (media) => { media[3].used_by = null; });
     await openPhoto(page, 4);
