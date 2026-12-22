@@ -139,6 +139,10 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   // the one tried longest ago goes first, so a long list never holds up another studio's update
   reset({ presence_broadcasts: [update(60, { updated_at: ago(1) }), update(5, { id: UP2, subject: 'Summer hours', updated_at: ago(400) })] }); await run();
   ok('4: the one tried longest ago goes first', mail[0]?.subject === 'Summer hours' && mail.length === 6, mail.map((m) => m.subject));
+  // a list too long for one run (the clock moves on after the first email): the rest goes in the next one
+  reset({ presence_broadcasts: [update(60)] }); const clock = Date.now; let later = 0; Date.now = () => clock() + later; onMail = async () => { later = B.SEND_RUN_MS + 1000; }; await run(); Date.now = clock; onMail = null;
+  const left = [row().status, row().scheduled_at, mail.length].join(); await run();
+  ok('4: a list too long for one run goes on in the next, with the time its owner chose still on it', left === `scheduled,${ago(60)},1` && row().status === 'sent' && mail.length === 3, [left, row().status, mail.length]);
   // Send now on one that was set for Thursday
   reset({ presence_broadcasts: [update(5, { scheduled_at: THURSDAY })] }); let during = null; onMail = async () => { during ??= row().scheduled_at; }; const sent = await press();
   ok('4: Send now on one set for Thursday writes its own time, so what is left of a long list never waits for Thursday', sent.data?.status === 'sent' && Date.parse(during) <= Date.now(), [sent, during]);
