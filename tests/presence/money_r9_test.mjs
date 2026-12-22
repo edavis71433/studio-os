@@ -386,7 +386,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   const a1 = wrote ? await quiet(apply) : null, a2 = wrote ? await quiet(apply) : null;
   ok('342 (L16 #19e): the same saved list added twice in a row adds it once (was twice)', wrote && a1.status === 201 && a2.status === 200 && a2.body?.data?.already === true && db.tables.presence_deal_tasks.length === 2, JSON.stringify({ wrote, a1: a1 && [a1.status, a1.body], a2: a2 && [a2.status, a2.body], n: db.tables.presence_deal_tasks.length }));
   // the rest, in the code: the free report unlock, an email from a record, the visit note, AI help's day, a pitch pack's step
-  const unlock = read('supabase/functions/unlock-report/handler.ts'), visit = read('supabase/functions/presence/routes/visit_source.ts'), ai = read('supabase/functions/presence/routes/sales_ai.ts'), pack = read('supabase/functions/presence/routes/pitch_pack.ts'), pp = read('prospects.html');
+  const unlock = read('supabase/functions/unlock-report/handler.ts'), visit = read('supabase/functions/presence/routes/visit_source.ts'), ai = read('supabase/functions/presence/routes/sales_ai.ts'), pack = read('supabase/functions/presence/routes/pitch_pack.ts'), pp = read('prospects-pack.js');
   ok('342 (L16 #15): the free report is unlocked first (a guarded write), then the lead is saved', /patchReturning\(`tool_reports\?id=eq\.\$\{enc\(reportId\)\}&unlocked=not\.is\.true&select=id`/.test(unlock) && unlock.indexOf('patchReturning(`tool_reports') < unlock.indexOf("insert('tool_leads'"));
   {
     const RE = await import(`${P}/routes/record_email.ts`);
