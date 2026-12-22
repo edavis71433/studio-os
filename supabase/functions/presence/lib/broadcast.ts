@@ -28,7 +28,7 @@ import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
 import { isSuppressed } from '../routes/email_infra.ts';
 import { suppressionFor } from '../../_shared/email_infra.ts';
 import { normalizeLists } from './saved_views.ts';
-import { readReservedJson, RESERVED_NAMES } from './reserved_store.ts';
+import { readReservedJson, readReservedJsonOrThrow, RESERVED_NAMES } from './reserved_store.ts';
 import { BOOKING_TOKEN_RE, BOOKING_LINE_RE, IMAGE_LINE_RE, LINK_LINE_RE, bookingHref, bookingButton, linkButton, imageBlock, loadUpdateExtras, type UpdateExtras } from './update_media.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
@@ -68,8 +68,8 @@ export type AudienceKey = SegmentKey | `list:${string}`;
 const LIST_KEY_RE = /^list:[A-Za-z0-9-]{6,40}$/;
 export function isListKey(k: unknown): k is `list:${string}` { return typeof k === 'string' && LIST_KEY_RE.test(k); }
 export function isAudienceKey(k: unknown): k is AudienceKey { return isSegmentKey(k) || isListKey(k); }
-/** The site's picked lists (newest last), read from its own reserved store. */
-export async function loadPickedLists(siteId: string) { return normalizeLists(await readReservedJson(siteId, RESERVED_NAMES.broadcastLists)); }
+/** The site's picked lists (newest last), read from its own reserved store. Strict: a failed read throws. */
+export async function loadPickedLists(siteId: string, strict = false) { return normalizeLists(await (strict ? readReservedJsonOrThrow : readReservedJson)(siteId, RESERVED_NAMES.broadcastLists)); }
 
 // ── Merge tokens (a FEW, safe): {{first_name}} + {{business_name}} ───────────
 // Merge happens on the RAW markdown/subject text; renderMarkdown then escapes all
@@ -253,7 +253,7 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
   // read as every website enquiry, the last case below)
   if (!isAudienceKey(key)) return [];
   if (isListKey(key)) {
-    const l = (await loadPickedLists(siteId)).find((x) => `list:${x.id}` === key);
+    const l = (await loadPickedLists(siteId, !!opts.strict)).find((x) => `list:${x.id}` === key);
     if (!l) return [];   // a removed list reaches no one
     // S4: only the studio's own people, also for a list saved before this check.
     // Strict: if they can't be read, this throws, so nothing goes to strangers.
@@ -383,6 +383,8 @@ export async function sentInLastDay(siteId: string, nowMs = Date.now(), notId = 
 }
 
 export interface SendableDeps {
+  /** builder item 926: when sending, people who can't be read are never "nobody" (the update was marked sent, to no one) */
+  strict?: boolean;
   fetchRows?: (key: AudienceKey) => Promise<Array<{ email?: string; name?: string }>>;
   // builder item 532: asked with the sending site, so only this business's unsubscribes (and
   // bounces or spam reports, which stop everyone's mail) leave a person out
@@ -396,7 +398,7 @@ export interface SendableDeps {
 export async function resolveSendable(siteId: string, key: AudienceKey, deps: SendableDeps = {}): Promise<{ recipients: Recipient[]; suppressed: number; audience: number; cold_left_out?: number }> {
   // sales item 230: "All contacts" also says how many who came in cold it left out
   let coldLeftOut = 0;
-  const fetchRows = deps.fetchRows || ((k: AudienceKey) => k === 'contacts' ? allContactsAudience(siteId).then((a) => { coldLeftOut = a.left_out; return a.rows; }) : fetchAudienceRows(siteId, k));
+  const fetchRows = deps.fetchRows || ((k: AudienceKey) => k === 'contacts' ? allContactsAudience(siteId, { strict: deps.strict }).then((a) => { coldLeftOut = a.left_out; return a.rows; }) : fetchAudienceRows(siteId, k, { strict: deps.strict }));
   const recips = normalizeRecipients(await fetchRows(key));
   // PR 707 review M1: one read for every 100 addresses (it was one read a person, in a row: 5,000 people
   // took longer than a whole run, so a big update sent nobody and went back in the queue for ever).
@@ -509,7 +511,7 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   const claim = deps.claimFn || defaultClaim;
   const markFailed = deps.markFailedFn || defaultMarkFailed;
   const recordSkipped = deps.recordSkippedFn || defaultRecordSkipped;
-  const resolve = deps.resolveFn || ((siteId: string, key: AudienceKey) => resolveSendable(siteId, key, deps));
+  const resolve = deps.resolveFn || ((siteId: string, key: AudienceKey) => resolveSendable(siteId, key, { strict: true, ...deps }));
 
   const brand = await loadBrand(b.site_id);
   const businessName = brand?.name || 'us';

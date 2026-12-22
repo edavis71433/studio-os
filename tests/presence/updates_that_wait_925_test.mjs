@@ -83,5 +83,32 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   ok('1: long-ended plans never crowd the real one out of the run', (await told([plan({ id: id('5', 2), client_id: CAFE_CLIENT, current_period_end: '2026-03-01T00:00:00Z' }), plan()], 1)) === '1,1');
 }
 
+// ═══ 2 · the list of people can't be read ═══
+{
+  const SENT_TO = { contacts: 'presence_contacts', subscribers: 'presence_contacts', customers: 'presence_service_links', enquiries: 'presence_form_submissions', [`list:${LIST}`]: 'presence_sales_templates' };
+  const all = (audience) => ({
+    presence_broadcasts: [update(5, { audience })],
+    presence_form_submissions: people(3).map((p) => ({ id: p.id, site_id: STUDIO, email: p.email, name: p.name, spam: false, created_at: p.created_at })),
+    presence_service_links: [{ id: id('e', 1), agency_site_id: STUDIO, customer_client_id: CAFE_CLIENT, customer_site_id: CAFE, status: 'active', created_at: ago(99999) }],
+    presence_sales_templates: [{ id: id('4', 1), site_id: STUDIO, kind: 'proposal', name: '__broadcast_lists__', body: JSON.stringify([{ id: LIST, name: 'Spring offer', people: people(3).map((p) => ({ email: p.email, name: p.name })) }]), deleted_at: null, updated_at: ago(500), created_at: ago(500) }],
+  });
+  const lost = [], later = [];
+  for (const [audience, table] of Object.entries(SENT_TO)) {
+    reset(all(audience)); refuse = (u, m) => m === 'GET' && u.includes(`/${table}?`); const r = await run();
+    if (row().status !== 'scheduled' || mail.length || !r.failures) lost.push([audience, row().status, mail.length, r]);
+    refuse = null; await run(); if (row().status !== 'sent' || mail.length !== (audience === 'customers' ? 1 : 3)) later.push([audience, row().status, mail.length]);
+  }
+  ok('2: nobody can be read: the update waits, and the health check hears of it; it is never “sent” to no one', !lost.length, lost);
+  ok('2: …and the next run sends it to everyone', !later.length, later);
+  // three of six had it, then the list can't be read
+  reset({ presence_contacts: people(6), presence_broadcasts: [update(5)], presence_broadcast_sends: people(3).map((p, k) => ({ id: id('6', k + 1), broadcast_id: UP, site_id: STUDIO, email: p.email, status: 'sent', created_at: ago(3) })) });
+  refuse = (u, m) => m === 'GET' && u.includes('/presence_contacts?'); await run(); const half = [row().status, mail.length].join(); refuse = null; await run();
+  ok('2: half sent, then unreadable: the other three still get it, and nobody twice', half === 'scheduled,0' && row().status === 'sent' && mail.map((m) => m.to).sort().join() === 'person4@example.test,person5@example.test,person6@example.test' && row().sent_count === 6, [half, row(), mail]);
+}
+{
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); refuse = (u, m) => m === 'GET' && u.includes('/presence_contacts?'); const r = await press();
+  ok('2: Send now says it couldn’t check, never that everyone is unsubscribed', r.error === 'read_failed' && row().status === 'draft' && !mail.length, r);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

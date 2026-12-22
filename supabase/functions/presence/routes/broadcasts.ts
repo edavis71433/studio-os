@@ -281,7 +281,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   }
 
   // ── SEND NOW. Resolve the honest (suppression-filtered) audience first.
-  const sendable = await resolveSendable(site.id, b.audience as AudienceKey).catch(() => null);
+  const sendable = await resolveSendable(site.id, b.audience as AudienceKey, { strict: true }).catch(() => null);   // builder 926: unread is never "no one"
   // PR 707 review: who it can go to couldn't be checked (who unsubscribed, say): nothing is sent, said plainly
   if (!sendable) return json({ error: 'read_failed', message: 'We couldn’t check who gets this update just now, so nothing was sent. Try again in a moment.' }, 502, cors);
   if (sendable.recipients.length === 0) {
