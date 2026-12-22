@@ -85,6 +85,9 @@ test.describe('the editor: a pick keeps the site’s own code (builder item 937)
     await card.getByRole('button', { name: 'Try again' }).click();
     await tab(page, 'colours');
     await expect(evergreen(page)).toBeVisible();
+    // the logo and brand color stay above it, as on any other day (builder item 979)
+    const order = () => page.locator('#brandKitCard, #designCard').evaluateAll((cards) => cards.map((c) => c.id));
+    await expect.poll(order).toEqual(['brandKitCard', 'designCard']);
     expect(site.puts).toEqual([]);
     await evergreen(page).click();
     await expect.poll(() => site.puts).toEqual([{ theme_tokens: { ...TOKENS, ...EVERGREEN } }]);   // the corners the site had stay

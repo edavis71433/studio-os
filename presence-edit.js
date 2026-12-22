@@ -501,15 +501,15 @@ async function saveTokens(change, msg) {
 }
 // Item 333: the card is drawn again where it stands, so a pick never moves the panel. The panel
 // keeps its scroll, and the choice that had the keyboard keeps it: a look's tile by its look, any
-// other control by its place among the card's controls.
-function designCardRedraw() {
+// other control by its place among the card's controls. `fresh`: read the look again first.
+function designCardRedraw(fresh = false) {
   if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // item 457: the brand colour above the card too
   const old = $("designCard"); if (!old) return mountDesignCard(false);
   const sc = old.closest(".dc-panel-scroll"), top = sc ? sc.scrollTop : 0;
   const controls = (root) => [...root.querySelectorAll("button, input, select, textarea, summary, a[href]")];
   const ae = document.activeElement, had = ae && ae !== old && old.contains(ae);
   const look = had && ae.classList.contains("st-look") ? ae.dataset.look : null, at = had ? controls(old).indexOf(ae) : -1;
-  return remountInPlace("designCard", () => mountDesignCard(false), true).then(() => {
+  return remountInPlace("designCard", () => mountDesignCard(fresh), true).then(() => {
     if (sc) sc.scrollTop = top;
     const nu = $("designCard"); if (!nu || !had) return;
     const t = look !== null ? [...nu.querySelectorAll(".st-look")].find((x) => x.dataset.look === look) : controls(nu)[at];
@@ -558,7 +558,7 @@ const MOTION_KIND = " Anyone whose device asks for less motion sees the site sti
 // `after` lets the second redraw its own row once the pick has landed.
 function navStyleRow(host, after, label) {
   return pillRow(host, label || "Header", [["Standard", ""], ["Centered", "centered"], ["With your main button", "button"], ["Over the welcome photo", "over"]], (o) => String((S.settings && S.settings.nav_style) || "") === o[1],
-    async (o) => { try { await settingsPut({ nav_style: o[1] }); const c2 = $("designCard"); if (c2) c2.remove(); mountDesignCard(); toast("Header: " + o[0] + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); if (after) after(); } catch (err) { toast(nice(err), true); } });
+    async (o) => { try { await settingsPut({ nav_style: o[1] }); designCardRedraw(true); toast("Header: " + o[0] + " — publish to apply"); scheduleChangesRefresh(); refreshDesignPreview(); if (after) after(); } catch (err) { toast(nice(err), true); } });
 }
 // Item 330: what the picked front-page layout does, in a line, for the three new ones. 'panel' and
 // 'editorial' need a photo (the cover, a service's or a published update's); without one the site
@@ -836,7 +836,7 @@ async function mountBrandKitCard() {
       DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS;
       colourSaved = st.primary;   // item 560: the box's colour is the saved one now
       if (st.logo_media_id) S.settings = { ...(S.settings || {}), logo_media_id: st.logo_media_id };
-      const c = $("designCard"); if (c) c.remove(); mountDesignCard();
+      designCardRedraw(true);
       toast("Applied. Publish to take it live"); scheduleChangesRefresh(); refreshDesignPreview();
     } catch (err) { toast(nice(err), true); }
   });
@@ -865,7 +865,7 @@ async function mountBrandKitCard() {
         const r = await api("POST", "/dev/brand-kit/apply", {});
         const d = (r && r.data) || {};
         DESIGN_TOKENS = d.applied_tokens || DESIGN_TOKENS;
-        const c = $("designCard"); if (c) c.remove(); mountDesignCard();
+        designCardRedraw(true);
         toast("Brand applied — publish to take it live"); scheduleChangesRefresh(); refreshDesignPreview();
         renderBrandImageryReport(report, d);
       } catch (err) { toast(nice(err), true); }
@@ -878,7 +878,9 @@ async function mountBrandKitCard() {
     again.addEventListener("click", () => remountInPlace("brandKitCard", mountBrandKitCard, true).then(() => { const c = $("brandKitCard"), b = c && [...c.querySelectorAll("button")].pop(); if (b) b.focus({ preventScroll: true }); }));
     card.append(el("p", "hint", "We couldn’t check for a saved brand kit just now, so “Apply my brand” isn’t shown. Nothing has changed."), again);
   }
-  host.appendChild(card);
+  // above "Colours and fonts", also while that one is being drawn again (remountInPlace keeps its place with a comment): builder item 979
+  const was = $("brandKitCard");   // one drawn while this one's read was out
+  if (was) was.replaceWith(card); else host.insertBefore(card, [...host.childNodes].find((n) => [n.id, n.data].includes("designCard")) || null);
 }
 // G30 imagery half, honestly scoped: AI-made images re-GENERATE in the brand
 // palette through the existing approval-gated /visual routes (options land in
@@ -1122,7 +1124,7 @@ async function mountDesignCard(fresh = true) {
       DESIGN_DEV = null;
       const no = el("div", "field"), again = el("button", "dc-actbtn", "Try again");
       no.id = "designCard"; no.style.marginTop = "18px"; again.type = "button";
-      again.addEventListener("click", designCardRedraw);
+      again.addEventListener("click", () => designCardRedraw());
       no.append(el("p", "hint", "Your site’s look couldn’t load just now. Nothing has changed."), again);
       return designCardIn(host, no);
     }
@@ -1170,7 +1172,7 @@ async function mountDesignCard(fresh = true) {
     ["Split: words on a colour panel", "panel"], ["Centred editorial", "editorial"], ["Type only", "type"]];
   const heroNow = String((S.settings && S.settings.hero_layout) || "");
   const heroPills = stab(pillRow(card, "Front-page layout", heroRow, (o) => heroNow === o[1],
-    async (o) => { try { await settingsPut({ hero_layout: o[1] }); const c2 = $("designCard"); if (c2) c2.remove(); mountDesignCard(); toast("Layout: " + o[0] + ". Publish to apply."); scheduleChangesRefresh(); refreshDesignPreview(); } catch (err) { toast(nice(err), true); } }), "looks");
+    async (o) => { try { await settingsPut({ hero_layout: o[1] }); designCardRedraw(true); toast("Layout: " + o[0] + ". Publish to apply."); scheduleChangesRefresh(); refreshDesignPreview(); } catch (err) { toast(nice(err), true); } }), "looks");
   heroPills.classList.add("ins-heros");   // a full 44px tap on a touch screen (presence.css)
   const heroSays = heroLayoutSays(heroNow);
   if (heroSays) heroPills.parentNode.appendChild(Object.assign(el("p", "hint", heroSays), { id: "heroSays" }));
@@ -1218,7 +1220,7 @@ async function mountDesignCard(fresh = true) {
   designCardIn(host, card);
 }
 function designCardIn(host, card) {   // the colours and fonts card, then the cards after it
-  host.appendChild(card);
+  const was = $("designCard"); if (was) was.replaceWith(card); else host.appendChild(card);   // one drawn while this one's read was out
   mountSectionsCard();
   mountBlocksCard();
   mountFormsCard();    // Phase FB — the custom form builder (typed, structured, safe)
@@ -5959,7 +5961,7 @@ async function applyTemplateFromGallery(t) {
     LOOKS = (await api("GET", "/site/templates")).data;
     renderTemplateGallery();
     // re-dress the styles card + refresh the canvas
-    const dc = $("designCard"); if (dc) { dc.remove(); mountDesignCard(); }
+    if ($("designCard")) designCardRedraw(true);
     if (typeof applyVocab === "function") applyVocab();
     await pgFollowOffering(wasWords);
     scheduleChangesRefresh(); refreshDesignPreview();

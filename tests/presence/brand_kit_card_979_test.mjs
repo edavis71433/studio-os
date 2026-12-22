@@ -79,7 +79,7 @@ const open = async (o = {}) => {
   const page = new Function(...Object.keys(ctx), `let BRAND_KIT_FOLLOW = null, DESIGN_DEV = null, DESIGN_TOKENS = {}, DESIGN_FONTS = [], STYLE_LOOKS = [], LOOK_CLEAR = {};
     ${PARTS}\nreturn { mountDesignCard, designCardRedraw };`)(...Object.values(ctx));
   const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0)); };
-  await page.mountDesignCard(); await settle();
+  const first = page.mountDesignCard(); if (o.meanwhile) o.meanwhile(page); await first; await settle();
   const kit = () => ctx.$('brandKitCard'), button = (words, into = doc.body) => into.querySelectorAll('button').find((b) => b.textContent.startsWith(words));
   return {
     site, ctx, page, settle, kit, button, order: () => host.childNodes.map((n) => (n.nodeType === 8 ? `(${n.data})` : n.id)),
@@ -105,6 +105,33 @@ const ORDER = ['brandKitCard', 'designCard', 'sectionsCard', 'blocksCard', 'form
   ok('979: a site with no kit yet says nothing about one, as before', !/couldn’t check/.test(none.kit().textContent) && !none.button('Apply my brand') && !none.button('Try again') && !!none.button('Build & apply brand kit'));
   const not = await open({ kit: 403 });
   ok('979: someone who may not set the look has no card, as before', !not.kit());
+}
+
+// ═══ 2 · where the two cards stand ═══
+{
+  const lost = await open({ look: 502 });
+  ok('979: a look that couldn’t load is said, and the rest is there', /couldn’t load just now/.test(lost.ctx.$('designCard').textContent) && !lost.kit() && !!lost.ctx.$('blocksCard'), lost.order().join(' '));
+  lost.site.look = 200;
+  await lost.press('Try again');
+  ok('979: Try again puts “Logo and brand colour” first, above the colours', ...same(lost.order(), ORDER));
+
+  const e = await open();
+  ok('979: opened as before', ...same(e.order(), ORDER));
+  await e.press('Centered');
+  ok('979: a header picked: the cards stay where they were', ...same(e.order(), ORDER));
+  ok('979: and the pick keeps the keyboard', doc.activeElement.textContent.startsWith('Centered'), doc.activeElement.textContent);
+  await e.press('Type only');
+  ok('979: a front-page layout picked: the same', ...same([e.order(), e.site.sent.map((x) => x[2])], [ORDER, [{ nav_style: 'centered' }, { hero_layout: 'type' }]]));
+  await e.press('Apply my brand');
+  ok('979: the brand applied: the same', ...same([e.order(), e.site.said.at(-1)], [ORDER, 'Brand applied — publish to take it live']));
+  await e.press('Build & apply brand kit');
+  ok('979: the kit built again: the same', ...same([e.order(), e.site.said.at(-1)], [ORDER, 'Applied. Publish to take it live']));
+
+  // an Undo of something else draws the card again while a pick is still reading the look
+  const both = await open(), pick = both.press('Standard'); both.page.designCardRedraw(); await pick; await both.settle();
+  ok('979: drawn twice at once, it is still one card, in its place', ...same(both.order(), ORDER));
+  const early = await open({ meanwhile: (p) => { p.designCardRedraw(); } });
+  ok('979: the same while the look is being read for the first time', ...same(early.order(), ORDER));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
