@@ -10350,7 +10350,9 @@ function redirectsImport(onDone) {
   file.addEventListener("change", async () => {
     const f = file.files && file.files[0]; if (!f) return;
     if (f.size > 512 * 1024) { toast("That file is too big. A list of up to 1,000 lines fits.", true); file.value = ""; return; }
-    ta.value = await f.text(); file.value = ""; reset(); ta.focus();
+    const got = await window.ddsFileText(f).catch(() => null); file.value = "";   // sales item 420: Excel's older letters and its "Unicode Text" too
+    if (!got) return toast("That file isn’t a list of addresses, so save it as CSV and choose it again.", true);
+    ta.value = got.text; reset(); ta.focus();
   });
   read.addEventListener("click", async () => {
     const v = oldSite.value.trim(); if (!v) { oldSite.focus(); return; }

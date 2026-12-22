@@ -38,7 +38,7 @@ test.describe('a tag on a published blog (builder item 971)', () => {
     expect(await shown(page), 'the two evenings of live music').toEqual(['Friday jazz on the patio', 'A quartet for New Year']);
     // each tag, as the visitor reads it: its posts are the ones that name it under them
     const words = (await tags(page).allTextContents()).slice(1);
-    expect(words.length, words.join(', ')).toBe(9);
+    expect(words.length, words.join(', ')).toBe(new Set(POSTS.flatMap((p) => p.tags)).size);
     for (const word of words) {
       const chip = tags(page).nth(words.indexOf(word) + 1);
       await press(chip);

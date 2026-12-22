@@ -453,18 +453,28 @@
       });
     }
     // ── CSV: the contacts importer's parser, shared ──
-    function parseCsv(text) {
+    function parseCsv(text, sep) {
       var rows = [], row = [], cell = '', inQ = false;
       // final pass (Nov 8, batch D): Excel starts a "CSV UTF-8" file with a byte-order mark. The
       // importers' header match trims it off, but the first cell kept it, so the reader drops it here
       text = String(text || ''); if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+      // sales item 420: what splits the columns. Excel in much of the world writes a semicolon, its "Text" a tab: the one
+      // that gives the heading row several columns, and most of the rows under it as many. None does: one column a line
+      if (sep === undefined) text = text.replace(/^sep=(.)\r?\n/i, function (_, s) { sep = s; return ''; });   // Excel's own first line, naming it
+      if (sep === undefined) {
+        var most = 1; sep = '';
+        [',', ';', '\t'].forEach(function (s) {
+          var top = parseCsv(text.slice(0, 20000), s).slice(0, 20), n = top.length ? top[0].length : 0, v = n * top.filter(function (r) { return r.length === n; }).length;
+          if (n > 1 && v > most) { most = v; sep = s; }
+        });
+      }
       for (var i = 0; i < text.length; i++) {
         var ch = text[i];
         if (inQ) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else inQ = false; } else cell += ch; }
         // a quote opens a quoted cell only as its first character: `6" sub` mid-cell is an inch mark,
         // and reading it as an opening quote swallowed every row after it into that one cell
         else if (ch === '"' && cell === '') inQ = true;
-        else if (ch === ',') { row.push(cell); cell = ''; }
+        else if (ch === sep) { row.push(cell); cell = ''; }
         else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(function (c) { return c.trim() !== ''; })) rows.push(row); row = []; }
         else cell += ch;
       }
@@ -503,9 +513,24 @@
     function fileRows(f) {
       return f.slice(0, 4).arrayBuffer().then(function (b) {
         // whatever it is called, an .xlsx begins PK, and an old .xls, or a file with a password, D0 CF 11 E0
-        if (!/\.(xls\w?|numbers)$/i.test(f.name || '') && !/^(80,75,3,4|208,207,17,224)$/.test(new Uint8Array(b).join())) return f.text().then(function (t) { return { rows: parseCsv(t) }; });
+        if (!/\.(xls\w?|numbers)$/i.test(f.name || '') && !/^(80,75,3,4|208,207,17,224)$/.test(new Uint8Array(b).join())) return window.ddsFileText(f).then(function (t) { return t ? { rows: parseCsv(t.text), older: t.older } : { why: 'That file isn’t a list that can be read here, so choose an Excel file (.xlsx) or a CSV.' }; });
         return loadExcel().then(function (x) { return x.read(f); }, function () { return { why: 'The Excel reader didn’t load, so check your connection and choose the file again, or save it as CSV.' }; });
       });
+    }
+    // Sales item 420: what the sheet says about a list that may not have come in whole, and the guess it keeps. One column is
+    // said, never guessed to be the email ("name;email;phone" was, whole). Letters read as older ones are shown once, to check
+    function csvLook(rows, guess, older) {
+      var one = rows[0].length < 2, lost = '', odd = '', q = function (c) { return '“' + c.trim().slice(0, 60) + '”'; };
+      if (one && !(guess[0] === 'email' ? /^[\w.+'-]+@[\w.-]+$/.test(rows[1][0].trim()) : /^[\w .-]+$/.test(rows[0][0]))) guess = [null];
+      rows.slice(1).forEach(function (r) {
+        r.forEach(function (c, i) {
+          if (!lost && (/\ufffd/.test(c) || /^(name|first|last|company|business|title)$/.test(guess[i] || '') && /\?[\p{L}?]/u.test(c))) lost = c;
+          if (!odd && /[^\x00-\x7f]/.test(c)) odd = c;
+        });
+      });
+      return { guess: guess, say: one ? 'Only one column was found. The first row needs a heading for each column, like Name and Email. If yours has them, save the file as .xlsx and choose that one.'
+        : lost ? 'Some letters were already lost when this file was saved, as in ' + q(lost) + '. Save the list again as .xlsx and choose that one.'
+        : older && odd ? 'This file was saved in an older way. Check that this reads right: ' + q(odd) + '. If not, save the list as .xlsx and choose that one.' : '' };
     }
     // host: an element to fill. o: {title, help, mapHeader(h)→key|null, ready(keys)→'' or a message, toItem(obj, exact)→item|null,
     // label(item)→string, noun, send(item)→Promise<'added'|'existed'|'skipped'|'failed'>, summary(counts)→string, done()}
@@ -520,7 +545,7 @@
       // words and buttons side by side (two letters a line on a phone). An old .xls and a Numbers file can be picked
       // too, so the sheet can say what to do with them: greyed out in the picker, they would leave a person guessing
       host.innerHTML = '<div class="card" style="display:block;cursor:auto;margin:10px 0;padding:14px 16px"><p style="font-weight:600;margin:0 0 4px"></p><p class="muted" style="margin-top:0"></p>'
-        + '<label style="display:block;margin:12px 0 0;font-size:14px;font-weight:600;color:inherit">Choose an Excel file (.xlsx) or a CSV<input type="file" accept=".xlsx,.csv,.xls,.numbers,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:block;margin:6px 0 0;font-weight:400"></label>'
+        + '<label style="display:block;margin:12px 0 0;font-size:14px;font-weight:600;color:inherit">Choose an Excel file (.xlsx) or a CSV<input type="file" accept=".xlsx,.csv,.txt,.tsv,.xls,.numbers,text/csv,text/plain,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:block;margin:6px 0 0;font-weight:400"></label>'
         + '<p class="muted" style="margin:6px 0 0">From an Excel file, the first sheet with rows is read.</p>'
         + '<div class="muted dds-csvsay" role="status" style="margin:10px 0 0"></div><div class="dds-csvprev"></div><p class="muted" style="margin:10px 0 0"><button type="button" class="linkbtn dds-csvx" style="font:inherit;color:var(--p,#5b3fa0);background:none;border:none;padding:0;cursor:pointer">Close</button></p></div>';
       host.querySelector('p').textContent = o.title; host.querySelectorAll('p')[1].textContent = o.help;
@@ -545,6 +570,7 @@
           run.exact = !!got.exact;
           say.textContent = got.why || (full ? '' : 'That file looks empty (or has only a header row).');
           var guess = full && rows[0].map(function (h) { return csvSideColumn(h) ? null : o.mapHeader(h); });
+          if (full && !got.exact) { var look = csvLook(rows, guess, got.older); guess = look.guess; say.textContent = look.say; }
           if (full && o.targets) matchStep(rows, guess, f.name || '');   // item 86: a page that names its fields lets you match each column
           else if (full) preview(rows, guess, {});
           // nothing to bring in: the same name, put right and saved again, counts as a new pick (a browser

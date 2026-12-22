@@ -673,6 +673,26 @@
   }
   window.ddsPlain = plain;
   window.ddsAddress = address;
+  // ── A picked file's words, whatever program saved it (sales item 420) ─────────
+  //   ddsFileText(file) → Promise<{ text, older }>, or null inside it for a photo or anything else that isn't words
+  // UTF-8 when its bytes are that, and UTF-16 when it starts with its mark (Excel's "Unicode Text"). Any other is `older`:
+  // the Windows letters Outlook and Excel's plain CSV save, or a Mac's, when small letters are followed by signs that never
+  // follow one in Windows' ("JosŽ"). One letter cut in half in a UTF-8 file costs that letter, never the whole list.
+  function fileText(file) {
+    return file.arrayBuffer().then(function (b) {
+      var u = new Uint8Array(b), mark = u[0] * 256 + u[1], older = false, text;
+      function read(kind, strict) { text = new TextDecoder(kind, { fatal: !!strict }).decode(b); }
+      function many(re) { return (text.match(re) || []).length; }
+      if (mark === 0xFFFE || mark === 0xFEFF) read(mark === 0xFFFE ? 'utf-16le' : 'utf-16be');
+      else try { read('utf-8', true); } catch (_) {
+        read('utf-8'); older = many(/\ufffd/g) > many(/[^\x00-\x7f\ufffd]/g);
+        if (older) read('windows-1252');
+        if (older && many(/[a-z][\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f\u0090\u02dc\u203a\u009d\u0178]/g) > many(/[a-z][\u00df-\u00ff]/g)) read('macintosh');
+      }
+      return text.indexOf('\0') < 0 ? { text: text, older: older } : null;
+    });
+  }
+  window.ddsFileText = fileText;
   window.ddsConfirm = confirmBox;
   window.ddsAsk = askBox;
   window.ddsSendAsk = sendAsk;
