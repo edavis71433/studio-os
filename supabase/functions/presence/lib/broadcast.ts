@@ -205,12 +205,7 @@ export function validSubject(s: unknown): boolean {
   const t = String(s ?? '').trim();
   return t.length > 0 && t.length <= 200;
 }
-export function cleanBody(s: unknown): string {
-  return String(s ?? '').replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '').slice(0, 20000);
-}
-export function cleanSubject(s: unknown): string {
-  return String(s ?? '').replace(/[\r\n\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
-}
+export { cleanBody, cleanSubject } from './update_words.ts';
 
 // ── Scheduling. Pure. ─────────────────────────────────────────────────────────
 /** Is this scheduled broadcast due to go out now? Pure — the sweep's guard. */
