@@ -181,6 +181,14 @@ start();
   ok('A9 the pay button is the invoice’s own link and amount', mail.out[0]?.html.includes('href="https://pay.example/dddd"') && /Pay \$650\.00 securely/.test(mail.out[0].html));
 }
 
+// what the card shows is what goes: the person, the subject, every line of the words, and the button
+for (const [kind, form] of [['invoice', ''], ['proposal', ''], ['enquiry', 'contact'], ['enquiry', 'quote'], ['enquiry', 'booking']]) {
+  start(form ? { presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { form_kind: form })] } : {});
+  const d = of(await list(), kind), s = await send(d?.key, d?.body), m = mail.out[0];
+  const missing = String(d?.body || 'none').split('\n').filter((line) => line && !m?.text.includes(line));
+  ok(`A10 ${kind}${form ? ` (${form})` : ''}: the person, subject, words and button on the card are what goes`, s.status === 200 && m?.to === d.to.email && m.subject === d.subject && !missing.length && (!d.button || m.text.includes(d.button)), JSON.stringify([s.status, d?.subject, m?.subject, missing]));
+}
+
 // ═══ B. nobody gets the same nudge twice ═══
 for (const kind of ['invoice', 'proposal', 'enquiry']) {
   start();
