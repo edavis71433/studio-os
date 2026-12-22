@@ -94,7 +94,7 @@ const owner = who('owner');
 const DA = uuid('b'), CA = uuid('c'), IA = uuid('d');   // Ana: a deal, a contact, an overdue invoice
 const DB = '11111111-2222-4333-8444-555555555501', CB = '11111111-2222-4333-8444-555555555502', PB = '11111111-2222-4333-8444-555555555503';   // Ben: a proposal running out
 const EL = '11111111-2222-4333-8444-555555555504';   // Lena: an enquiry gone quiet
-const SITE_A = '11111111-2222-4333-8444-555555555505', CLIENT_A = '11111111-2222-4333-8444-555555555506';
+const SITE_A = '11111111-2222-4333-8444-555555555505', CLIENT_A = '11111111-2222-4333-8444-555555555506', CLIENT_B = '11111111-2222-4333-8444-555555555507';
 const deal = (id, contact, more = {}) => ({ id, site_id: STUDIO, contact_id: contact, title: 'Website', stage: 'contract', source: 'website', source_submission_id: null, converted_client_id: null, converted_site_id: null, created_at: day(-60), updated_at: day(-60), deleted_at: null, ...more });
 const contact = (id, name, email, more = {}) => ({ id, site_id: STUDIO, name, email, phone: '', company: '', client_id: null, deleted_at: null, created_at: day(-60), updated_at: day(-60), ...more });
 const invoice = (id, dealId, more = {}) => ({ id, site_id: STUDIO, deal_id: dealId, customer_client_id: null, customer_site_id: null, title: 'Homepage design', description: '', amount_cents: 65000, currency: 'usd', purpose: 'service', status: 'open',
@@ -523,6 +523,7 @@ const people = [
   ['with no email', () => Object.assign(rowIn('presence_contacts', CA), { email: '' }), /no email/],
   ['with a payment dispute open', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: null, deal_id: DA, kind: 'dispute', status: 'open', happened_at: day(-2), amount_cents: 100 }), /dispute/],
   ['with a dispute open on another of their deals, under another contact', () => { Object.assign(rowIn('presence_deals', DB), { converted_client_id: CLIENT_A }); Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: null, deal_id: DB, kind: 'dispute', status: 'open', happened_at: day(-2), amount_cents: 100 }); }, /dispute/],
+  ['with a dispute open over their other business', () => { Object.assign(rowIn('presence_invoices', IA), { customer_client_id: CLIENT_B }); Object.assign(rowIn('presence_deals', DB), { converted_client_id: CLIENT_A }); Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: null, deal_id: DB, kind: 'dispute', status: 'open', happened_at: day(-2), amount_cents: 100 }); }, /dispute/],
   ['who won a dispute against the studio', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'dispute', status: 'lost', happened_at: day(-20), amount_cents: 100 }), /dispute/],
   ['given money back on it', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'refund', status: 'succeeded', happened_at: day(-50), amount_cents: 100 }), /[Mm]oney was given back/],
   ['with a refund on its way', () => db.tables.presence_money_returns.push({ id: uuid('8'), site_id: STUDIO, invoice_id: IA, deal_id: DA, kind: 'refund', status: 'pending', happened_at: day(-1), amount_cents: 100 }), /[Mm]oney was given back/],
@@ -557,6 +558,13 @@ for (const [what, change, words] of goneFrom) {
   const d = of(await list(), 'invoice'); change();
   const s = await send(d?.key, d?.body);
   ok(`D4 …and ${what} after the list was opened, Send stops and says so`, s.status === 409 && words.test(s.message || '') && mail.out.length === 0, JSON.stringify([s.status, s.message]));
+}
+// one person, two businesses: the person is linked to the customer they became last, so an archived one says nothing of the other's work
+for (const [what, table, id, more] of [['its invoice names the other', 'presence_invoices', IA, { customer_client_id: CLIENT_B }], ['its deal became the other', 'presence_deals', DA, { converted_client_id: CLIENT_B }]]) {
+  start(); Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); Object.assign(rowIn(table, id), more);
+  db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'archived' });
+  const r = await list(), s = await press('invoice');
+  ok(`D4b someone with two businesses, one of them archived, and ${what}: still drafted, and it goes`, !!of(r, 'invoice') && s.status === 200 && mail.out.length === 1, JSON.stringify([left(r, 'invoice'), s.status, s.message]));
 }
 start(); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Lena', email: 'Lena@Ortiz.example', deleted_at: day(-2), restored_at: null, closed_at: null });
 ok('D5 a deleted customer’s old enquiry has no draft', !of(await list(), 'enquiry'));

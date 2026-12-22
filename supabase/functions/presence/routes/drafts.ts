@@ -144,12 +144,13 @@ async function peopleOf(c: Ctx, dealIds: string[]): Promise<{ deals: Map<string,
   const stopped = await stoppedOf(c, people.map((p) => String(p.email || '')));
   return { deals, touch: (id) => touches.filter((t) => t.deal === String(id || '')).pop() || null, person: (d, inv) => {
     const p = d?.contact_id ? byId.get(String(d.contact_id)) : null, email = String(p?.email || '').trim();
-    // whose it is, as agency/overdue_sites.ts tells it: only one of a customer's deals can say so itself
-    const clients = ids([inv?.customer_client_id, d?.converted_client_id, p?.client_id]), theirSites = ids([inv?.customer_site_id, d?.converted_site_id]);
-    const away = [...clients.map((x) => gone.clients.get(x)), ...theirSites.map((x) => gone.sites.get(x))].find((x) => !!x) || null;
+    // whose it is, as agency/overdue_sites.ts tells it: the invoice's own customer, else its deal's, else its person's. Someone
+    // with two businesses is linked to the one they became last, so an archived one never speaks for the other's work
+    const named = [[inv?.customer_client_id, inv?.customer_site_id], [d?.converted_client_id, d?.converted_site_id], [p?.client_id]].map(ids);
+    const away = (named.find((x) => x.length) || []).map((x) => gone.clients.get(x) || gone.sites.get(x)).find((x) => !!x) || null;
     return { name: String(p?.name || '').trim(), email, stopped: stopped.get(normEmail(email)) || null,
       gone: !d ? null : d.source === 'example' ? 'example' : d.deleted_at || p?.deleted_at ? 'deleted' : away,
-      disputed: !!d && (disputes.deals.has(String(d.id)) || disputes.contacts.has(String(d.contact_id || '')) || clients.some((x) => disputes.clients.has(x))) };
+      disputed: !!d && (disputes.deals.has(String(d.id)) || disputes.contacts.has(String(d.contact_id || '')) || named.flat().some((x) => disputes.clients.has(x))) };
   } };
 }
 
