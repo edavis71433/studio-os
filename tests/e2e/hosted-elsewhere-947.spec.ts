@@ -67,6 +67,8 @@ test.describe('947: the tag, on the website page', () => {
 
   test('Disconnect takes the address off everywhere, so the card asks for one again', async ({ page }) => {
     const server = await card(page, { custom_domain: HOST }, conn());
+    // what ends with it stands above the button, before anybody presses it
+    await expect(page.locator('#monitorStatus')).toContainText('Disconnect ends the check every 15 minutes and any reminders before its domain runs out.');
     await page.locator('#monitorStatus').getByRole('button', { name: 'Disconnect' }).click();
     await expect(page.locator(BUTTON)).toHaveText('Add the website’s address');
     await expect(page.locator('#monitorStatus')).toBeEmpty();

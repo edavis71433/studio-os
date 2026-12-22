@@ -36,6 +36,7 @@ async function elsewhereCard() {
     } else {
       card.appendChild(el("p", "aihint", `Verified ${new Date(c.verified_at).toLocaleDateString()} · looks like ${c.platform === "custom" ? "a custom site" : c.platform}`));
     }
+    if (monitorEdition) card.appendChild(el("p", "aihint", "Disconnect ends the check every 15 minutes and any reminders before its domain runs out."));
     const acts = el("div", "doa");
     if (c.status !== "verified") {
       const v = el("button", "textact", "I’ve placed it, check now");

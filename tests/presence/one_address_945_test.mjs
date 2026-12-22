@@ -254,7 +254,27 @@ const notices = (c) => T().presence_plan_notices.filter((n) => n.client_id === c
   ok('a record past the first thousand is found too', asked().includes('last.example') && !!last.site().domain_checked_at, J(asked()));
 }
 
-// ═══ 8. One that is passed over never holds a place in the round ═══
+// ═══ 8. Disconnect pressed by the client: the studio gets a line in the app, and nobody an email ═══
+{
+  world(NOW);
+  const theirs = client({ name: 'Harbor Bakery', domain: 'harborbakery.example', record: 'harborbakery.example' }), byUs = client({ name: 'Hill Florist', domain: 'hillflorist.example', record: 'hillflorist.example' });
+  const alone = client({ name: 'Marlow Kitchen', domain: 'marlow.example', record: 'marlow.example' });
+  T().presence_agency_clients = T().presence_agency_clients.filter((l) => l.site_id !== alone.ws); T().presence_service_links = T().presence_service_links.filter((l) => l.customer_site_id !== alone.ws);   // no studio looks after it: whoever presses it owns it
+  const person = (c) => ({ kind: 'client', userId: '44444444-4444-4444-8444-444444444444', email: c.email, jwt: 'jwt-client', requestId: 't' });
+  const said = [];
+  for (const [c, who] of [[theirs, person(theirs)], [byUs, owner], [byUs, null], [alone, person(alone)]]) if (who) said.push((await front(() => M.handleMonitorDisconnect(c.site(), who, {}))).status);
+  await settled();
+  for (const n of T().presence_plan_notices) n.created_at = new Date(NOW).toISOString();   // the stand-in stamps its own day, and the bell goes back two weeks
+  const bell = (await agency('GET', '/agency/needs-you?fresh=1&today=2026-12-22&tzo=480')).body?.data?.news || [];
+  const line = bell.filter((n) => n.site_id === theirs.ws);
+  ok('all three come off', J(said) === J([200, 200, 200]), J(said));
+  ok('the studio’s bell says whose, which address and who pressed it', line.length === 1 && line[0].title === `Harbor Bakery: harborbakery.example was disconnected by ${theirs.email}`, J(bell));
+  ok('…and what ended with it', line[0]?.sub === 'The check every 15 minutes and any reminders before its domain runs out ended with it.', J(line));
+  ok('nothing when the studio pressed it itself, or when no studio looks after the website', bell.length === 1 && T().presence_plan_notices.length === 1, J(T().presence_plan_notices));
+  ok('nobody is emailed', !out.mails.length, J(out.mails.map((m) => [m.to, m.subject])));
+}
+
+// ═══ 9. One that is passed over never holds a place in the round ═══
 {
   // our own free address, left on a card from before: nobody's domain, so nothing is looked up
   world(NOW);
@@ -273,7 +293,7 @@ const notices = (c) => T().presence_plan_notices.filter((n) => n.client_id === c
   ok('more than a hundred in the Trash: the others are looked up all the same, and nobody in the Trash is', J(asked()) === J(['still-here.example']) && to(here.email).length === 1, J(asked()));
 }
 
-// ═══ 9. A website builder's free address: watched, with no domain of theirs to renew ═══
+// ═══ 10. A website builder's free address: watched, with no domain of theirs to renew ═══
 {
   world(NOW);
   const wix = client({ name: 'Harbor Bakery', domain: 'harborbakery.wixsite.com' }), net = client({ name: 'Hill Florist', domain: 'hillflorist.netlify.app' }), own = client({ name: 'Mill Lane', domain: 'milllane.example' });

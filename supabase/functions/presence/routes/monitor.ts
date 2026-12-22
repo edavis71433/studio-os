@@ -10,6 +10,9 @@ import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { readRecordedAddress } from '../lib/portal_address.ts';
+import { changeActorKind } from '../lib/actor_kind.ts';
+import { studioSiteFor } from '../lib/client_reach.ts';
+import { raiseNotice } from '../lib/notice.ts';
 import { verifyConnection, fetchExternalSite } from '../monitor/external.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
 import { assessMigrationReadiness } from '../monitor/readiness.ts';
@@ -136,5 +139,10 @@ export async function handleMonitorDisconnect(site: SiteRow, principal: Principa
   if (!w.ok) return json({ error: 'write_failed', message: 'That didn’t save. Press Disconnect again in a moment.' }, 502, cors);
   if (!w.json?.[0]) return json({ error: 'not_found', message: 'No website is connected.' }, 404, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'delete', summary: `Disconnected website ${w.json[0].domain}`, principal, provenance: 'human' });
+  // builder item 945: with the address go the checks and the reminders, so when it is the client who takes it off, their studio has a line in its bell. Nobody is emailed
+  if (site.edition === 'monitor' && changeActorKind(principal) === 'client' && await studioSiteFor(site.id).catch(() => null)) {
+    await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'domain_expiry', period: `gone:${new Date().toISOString()}`, push: false,
+      headline: `${w.json[0].domain} was disconnected by ${principal.email || 'the client'}`, body: 'The check every 15 minutes and any reminders before its domain runs out ended with it.' });
+  }
   return json({ data: { ok: true } }, 200, cors);
 }
