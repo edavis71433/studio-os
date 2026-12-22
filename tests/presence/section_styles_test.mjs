@@ -22,7 +22,8 @@ const classesOf = (files) => { const c = new Set(); for (const [, v] of pages(fi
 const GALLERY = { type: 'gallery', title: 'Recent work', image_ids: ['00000000-0000-4000-8000-0000000000a1'] };
 const photoRef = () => ({ alt: 'A photo', variants: { w400: '/img/a-400.webp', w800: '/img/a-800.webp' }, width: 800, height: 600 });
 // the names a script of the site gives to what it makes on the page, and the rule for one of them
-const madeBy = (files) => Object.entries(files).filter(([k]) => k.endsWith('.js')).flatMap(([, v]) => [...String(v).matchAll(/(?:\.className=|\bmk\(|\bel\('\w+',)["']([\w -]+)["']/g)].flatMap((m) => m[1].split(' ')));
+const GIVES = /(?:\.className\s*\+?=\s*|\bmk\(|\bel\('\w+',|\.classList\.(?:add|toggle)\(|\.setAttribute\(["']class["'],\s*|\bclass=)\\?["']([\w -]+)/g;
+const madeBy = (files) => Object.entries(files).filter(([k]) => k.endsWith('.js')).flatMap(([, v]) => [...String(v).matchAll(GIVES)].flatMap((m) => m[1].trim().split(/\s+/)));
 const ruleFor = (c) => new RegExp(`\\.${c}(?![\\w-])`);
 const withGallery = (fx, extra = {}) => { const s = structuredClone(fx); const d = composeBlocks([{ ...GALLERY, ...extra }], () => null, photoRef); s.content.settings = { ...s.content.settings, blocks: d.blocks, blocks_src: d.src }; return s; };
 

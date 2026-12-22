@@ -178,6 +178,11 @@ const answers = (html) => [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script\
     const a = answers(html);
     ok(`E: ${name}, of a site that is live: in the words of one that is`, a.length === 1 && /\sdata-live\b/.test(a[0][1]), a[0]?.[1]);
   }
+  // Book: only a published page has the real one (routes/publish.ts). In a draft the part is a line that says when it
+  // comes, with nothing to press and no script to fetch
+  for (const [name, html] of await at(await draftOf({ blocks: [{ type: 'booking', title: 'Choose a time', intro: 'Pick a service, then a time.' }, FORM] }))) {
+    ok(`E: ${name}: the booking part says when it comes, and there is nothing in it to press`, html.includes('Your booking widget will appear here once your site is published.') && !/data-book=|\/assets\/book-|class="bk-stage/.test(html), html.match(/<section class="block wrap block-booking[\s\S]{0,300}/)?.[0]);
+  }
   const d = await draftOf(), files = await d.files();
   ok('E: a picture runs nothing, so it carries none of it', answers(ONE.pageInOne(String(files['index.html']), files, 'picture')).length === 0);
   ok('E: the published pages carry none of it', Object.entries(files).filter(([k, v]) => k.endsWith('.html') && answers(String(v)).length).length === 0);
