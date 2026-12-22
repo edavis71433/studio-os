@@ -93,7 +93,9 @@
   .dl-x:hover{background:var(--bad-soft,#fbeaea);color:var(--bad)}
   .docf-total{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);margin-top:10px;padding-top:8px;font-size:14px}
   .docf-total b{font-size:18px}
-  @media (max-width:560px){.dl{grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}}
+  .dl .dl-t{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft);min-height:32px}.dl .dl-t input{width:auto;min-height:0;margin:0}
+  .docf-tax{display:flex;justify-content:space-between;font-size:14px;margin-top:10px}.docf-tax[hidden]{display:none}
+  @media (max-width:560px){.dl{grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}.dl .dl-t{min-height:44px}}
   .brow2 label{display:flex;flex-direction:column;gap:var(--dds-s1,4px);font-size:12.5px;color:var(--faint);font-weight:600}
   .brow2 input,.brow2 select{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px;width:100%}
   .brow2 input:focus,.brow2 select:focus{outline:none;border-color:var(--p)}
@@ -202,17 +204,17 @@
   .nx-mine-edit input{flex:1 1 260px;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px;background:var(--card);color:var(--ink)}
   .nx-mine-edit button{min-height:44px;border-radius:999px;padding:0 16px;font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
   .nx-mine-edit button.primary{background:var(--p);color:#fff;border-color:var(--p)}
-  #endDlg{margin:auto;border:none;border-radius:20px;padding:0;width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(26,13,64,.25)}
-  #endDlg::backdrop{background:rgba(23,21,34,.42)}
-  #endDlg form{padding:24px 24px 20px;display:flex;flex-direction:column;gap:10px}
-  #endDlg h2{margin:0;font-size:20px;font-weight:700}
-  #endDlg h2:focus{outline:none}
-  #endDlg .endsub{margin:0;color:var(--soft);font-size:14px;line-height:1.5}
-  #endDlg label{font-size:13px;font-weight:600;color:var(--soft)}
-  #endDlg input{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--ink);min-height:44px}
-  #endDlg .enderr{color:var(--dds-bad,#b42318);font-size:13.5px;margin:0}
-  #endDlg .endfoot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:6px}
-  #endDlg .endfoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
+  :is(#endDlg,#perDlg){margin:auto;border:none;border-radius:20px;padding:0;width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(26,13,64,.25)}
+  :is(#endDlg,#perDlg)::backdrop{background:rgba(23,21,34,.42)}
+  :is(#endDlg,#perDlg) form{padding:24px 24px 20px;display:flex;flex-direction:column;gap:10px}
+  :is(#endDlg,#perDlg) h2{margin:0;font-size:20px;font-weight:700}
+  :is(#endDlg,#perDlg) h2:focus{outline:none}
+  :is(#endDlg,#perDlg) .endsub{margin:0;color:var(--soft);font-size:14px;line-height:1.5}
+  :is(#endDlg,#perDlg) label{font-size:13px;font-weight:600;color:var(--soft)}
+  :is(#endDlg,#perDlg) input{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--ink);min-height:44px}
+  :is(#endDlg,#perDlg) .enderr{color:var(--dds-bad,#b42318);font-size:13.5px;margin:0}
+  :is(#endDlg,#perDlg) .endfoot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:6px}
+  :is(#endDlg,#perDlg) .endfoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
   .end-acts .cs-go{white-space:nowrap}
   @media (max-width:860px){.end-acts{width:100%;flex-direction:column}.end-acts .cs-go,.end-btns .cs-go{width:100%}}
 
@@ -463,6 +465,7 @@
   #hlpanel .hl-k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
   #hlpanel .hl-v{font-size:20px;margin-top:4px}
   #hlpanel .hl-s{font-size:12px;color:var(--soft);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #hlpanel .hl-s.all{white-space:normal;text-overflow:clip}   /* sales item 388: the words that explain the number read whole */
   @media (max-width:760px){#hlpanel .hl-panel{grid-template-columns:1fr 1fr}#hlpanel .hl{border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}#hlpanel .hl:nth-child(odd){border-right:1px solid var(--line)}#hlpanel .hl:last-child:nth-child(odd){grid-column:1/-1;border-right:0}#hlpanel .hl:last-child,#hlpanel .hl:nth-last-child(2):nth-child(odd){border-bottom:0}}
   /* sales item 242: one short row of figures. The tiles were about 270px tall: the next step's value carries the
      class "wrap", and the page's .wrap padding (32px over, 90px under) landed on it; and at narrower widths the five
@@ -658,7 +661,8 @@ function recTodayYmd(ms){return ddsDate.ymd(ms==null?undefined:ms);}   // the sh
 // payment at 6pm in Los Angeles the next day's date
 const atLabel=(ts)=>{const s=String(ts||''),t=/T\d/.test(s)?Date.parse(s):NaN;return isFinite(t)?dueLabel(recTodayYmd(t)):dueLabel(s);};
 // a picked day sent as local noon, so the server never files it under a neighbouring day
-function recDayAtNoon(ymd){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3],12).toISOString():undefined;}
+// sales item 375: today means now (noon put a note under this afternoon's "Deal created"); an earlier day is its noon
+function recDayAtNoon(ymd){if(ymd===recTodayYmd())return undefined;const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3],12).toISOString():undefined;}
 const invState=(v)=>moneyState(v,recTodayYmd());
 // still WAITING on the client (upcoming + overdue) — a processing payment is on its way, not owed
 const invWaiting=(list)=>(list||[]).filter(v=>{const s=invState(v);return s==='upcoming'||s==='overdue';});
@@ -894,6 +898,7 @@ function renderShell(){
         <div id="aicard"></div>
         <div id="gtk"></div>
         <div id="sumcards"></div>
+        <div id="timecard"></div>
         <div id="dcard"></div>
       </aside>
     </div>`;
@@ -918,6 +923,16 @@ function renderShell(){
   renderAiCard();
   renderDetailsCard();
   renderCustSteps();   // builder item 241
+  renderTimeCard();
+}
+// sales item 199: Log time on a customer (customer-time.js, fetched once a customer's page is drawn). At the
+// studio's own level (apiAg: studioScoped, never the bare ?client=).
+let TIME=null,TIME_JS=null;
+const timeFor=()=>REC&&REC.header&&REC.header.status==='customer'&&REC.identity&&REC.identity.client_id||'';
+function renderTimeCard(){
+  const host=$('timecard'),clientId=timeFor(); TIME=null; if(!host||!clientId)return;
+  if(!TIME_JS)TIME_JS=new Promise((res,rej)=>{const s=document.createElement('script');s.src='/customer-time.js';s.async=true;s.onload=res;s.onerror=()=>{TIME_JS=null;s.remove();rej();};document.head.appendChild(s);});
+  TIME_JS.then(()=>{if(host.isConnected)TIME=window.ddsCustomerTime.draw(host,{req:apiAg,clientId,toast});},()=>{if(!host.isConnected)return;host.innerHTML='<p class="muted">Couldn’t load the time just now. <button type="button" class="sc-link">Try again</button></p>';host.querySelector('button').addEventListener('click',renderTimeCard);});
 }
 
 // ── Builder item 241: a customer's two next steps, each on its own ──────────────
@@ -992,7 +1007,7 @@ async function sendInvite(btn,email){
 function openDeleteCustomer(){
   if(!CUST||!window.ddsCustomerDelete)return;
   const name=(REC&&REC.header&&REC.header.name)||CUST.business_name||'this customer';
-  window.ddsCustomerDelete.open({request:(m,p,b)=>apiAg(p,m,b),toast,back:$('act-more'),customer:{client_id:CUST.client_id,name,website:CUST.website,can_manage_sites:!!(CUST.offers&&CUST.offers.can_manage_sites)},onDeleted:(d)=>showDeleted(name,d)});
+  window.ddsCustomerDelete.open({request:(m,p,b)=>apiAg(p,m,b),toast,back:$('act-more'),customer:{client_id:CUST.client_id,name,website:CUST.website,open_deals:CUST.open_deals,can_manage_sites:!!(CUST.offers&&CUST.offers.can_manage_sites)},onDeleted:(d)=>showDeleted(name,d)});
 }
 // the profile is gone: say so in place, with Undo for the next while and the way back to Customers
 function showDeleted(name,d){
@@ -1150,6 +1165,8 @@ function renderActions(){
   if(ids.deal)btns.push({id:'act-pipeline',label:'Deal in pipeline',href:agHref('pipeline.html','deal='+encodeURIComponent(ids.deal))});
   // sales item 93: a customer with a website can take everything with them (under More)
   if(ids.client&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-handover',label:'Hand-over pack',on:()=>openHandover()});
+  if(timeFor())btns.push({id:'act-time',label:'Log time',on:()=>{if(TIME)TIME.open();else{const h=$('timecard');if(h)h.scrollIntoView({block:'center'});}}});   // sales item 199
+  if(CUST&&Array.isArray(CUST.people))btns.push({id:'act-person',label:'Add a person…',on:()=>openAddPerson()});   // sales item 375
   // sales item 262: a customer who is leaving gets one list, begun with their last day (under More)
   if(CUST&&ENDING&&!ENDING.unavailable&&!ENDING.ending&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-end',label:'End our work together…',on:()=>openEndDialog()});
   // round ten (builder item 807): moving the stage by hand, and the deal's own next step, are under More
@@ -1232,7 +1249,7 @@ async function loadPanels(){
   if(ids.project)jobs.push(apiAg('/projects/'+encodeURIComponent(ids.project)).then(r=>{PROJ=r.ok?(r.body.data||null):{error:true};renderPath();renderHighlights();renderSummaryCards();if(TAB==='delivery'||TAB==='files')showTab(TAB,true);}));
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
   const cid=REC&&REC.identity&&REC.identity.client_id;
-  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();if(!ids.deal){renderPath();renderHighlights();}}));
+  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();if(GTK)drawGoodToKnow();if(!ids.deal){renderPath();renderHighlights();}}));
   if(cid&&!ownBusiness())jobs.push(loadEnding(cid));   // sales item 262
   jobs.push(loadActivity());
   await Promise.allSettled(jobs);
@@ -1267,6 +1284,8 @@ function renderHighlights(){
   const paid=inv.filter(v=>invState(v)==='paid'); const openInv=invWaiting(inv);
   const got=paid.reduce((a,b)=>a+Math.max(0,(b.amount_cents||0)-(b.refunded_cents||0)),0);   // sales item 126: what was kept
   const owed=DEAL&&DEAL.deal?openInv.reduce((a,b)=>a+(b.amount_cents||0),0):(hl.owed_cents||0);
+  // sales item 388: what they owe is what all their deals wait on, as Customers says; the line under it says how much is on another
+  const more=DEAL&&DEAL.deal?Number(hl.other_owed_cents)||0:0;
   // the four states, one formula (item 2): the tile's sub-line names them
   const mb=moneyBuckets(inv,recTodayYmd());
   const nx=nextJob();
@@ -1277,8 +1296,9 @@ function renderHighlights(){
     const lastSub=last?(last.title||'Payment')+(last.paid_at?' · '+atLabel(last.paid_at):''):'';
     const sub=rp.cents?(got?'Incl. '+fmtC(rp.cents)+' retainer':'Retainer')+(rp.last_at?' · '+atLabel(rp.last_at):''):lastSub;
     tiles.push({k:'Paid',v:esc(fmtC(got+rp.cents)),ico:'paid',tone:'good',s:sub?esc(sub):'Nothing yet'});}
-  const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':(planWaitWords()||'All paid up');})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
-  if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed)),ico:'owed',tone:owed?'warn':(mb.processing.count?'info':''),s:esc(owedSub)});
+  const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.unclear?'Check what’s left to bill':lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':(planWaitWords()||'All paid up');})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
+  const moreSub=more?(owed?owedSub+' · ':'')+fmtC(more)+' on their other deals':hl.owed_unread?owedSub+' · other deals couldn’t load':owedSub;
+  if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed+more)),ico:'owed',tone:owed+more?'warn':(mb.processing.count?'info':''),s:esc(moreSub),all:true});
   const ns=(d.id?liveNextStep(d):hl.next_step)||'';
   // Phase 3 (stage-aware): with no next step set, the tile suggests the stage's
   // own "do next" (a won deal says "open their project", never a blank dash)
@@ -1296,7 +1316,7 @@ function renderHighlights(){
   if(!d.id&&p&&p.health)tiles.push({k:'Health',v:`<span class="word">${esc(p.health==='attention'?'Needs attention':p.health==='new'?'Getting set up':p.health)}</span>`,ico:'health',tone:p.health==='attention'?'warn':'good',s:''});
   if(!d.id&&p)tiles.push({k:'Website',v:esc(siteWord(p)),ico:'site',tone:'',s:''});
   if(!tiles.length){host.innerHTML='';return;}
-  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
+  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s${t.all?' all':''}">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
   const eb=host.querySelector('[data-hledit]');
   if(eb)eb.addEventListener('click',()=>{
     const tile=eb.closest('.hl'); const cur=(DEAL&&DEAL.deal&&DEAL.deal.next_step)||'';
@@ -1663,7 +1683,7 @@ async function writeProposal(btn){
   if(btn)btn.disabled=true;
   const sv=await apiAg('/sales/services').then(r=>(r.ok&&r.body&&Array.isArray(r.body.data))?r.body.data:[]).catch(()=>[]);
   if(btn)btn.disabled=false;
-  ddsDealPath.startProposal({dealId:d.id,value:d.expected_value_cents,services:sv,own:true,request:(m,path,b)=>apiAg(path,m,b),toast:(m,bad)=>toast(m,bad?'err':undefined),fallback:()=>openBilling('proposal'),
+  ddsDealPath.startProposal({dealId:d.id,value:d.expected_value_cents,extra:ddsDealPath.workAgreed(DEAL),services:sv,own:true,request:(m,path,b)=>apiAg(path,m,b),toast:(m,bad)=>toast(m,bad?'err':undefined),fallback:()=>openBilling('proposal'),
     editorUrl:(pid,ai)=>'/proposal.html?id='+encodeURIComponent(pid)+'&deal='+encodeURIComponent(d.id)+(ownBusiness()?'&client='+encodeURIComponent(ownBusiness()):'')+(ai?'&ai=1':'')+'&from=crm'});
 }
 // a declined or expired proposal: its next version, in the proposal's own editor, which brings them back here
@@ -1739,8 +1759,8 @@ async function loadDetails(host){
     const c=d.contact||{}; const cf=d.custom_fields||[]; const cv=c.custom||{};
     DETAIL={cid,c,cf};
     // sales item 298: everything Edit holds reads here too; the job title showed only in Edit
-    const rows=[['Name',c.name],['Business',c.company],['Job title',c.job_title],['Email',c.email],['Phone',phoneWords(c.phone)],['Second phone',c.phone2?phoneWords(c.phone2):''],['Address',addrText(c.address).replace(/\n/g,', ')],['Tags',Array.isArray(c.tags)?c.tags.join(', '):''],['Found you through',c.found_via]].filter(x=>x[1]);
-    html+=`<section><h2>Contact <button class="link" id="editContact" style="border:none;background:none;font-size:13px;color:var(--p);cursor:pointer;padding:0;text-transform:none;letter-spacing:0">Edit</button></h2><div class="card"><div class="kv">`+(rows.length?rows.map(x=>`<div class="k">${esc(x[0])}</div><div>${esc(x[1])}</div>`).join(''):'<div class="muted">No details yet — tap Edit to add them.</div>')+`</div></div></section>`;
+    const rows=[['Name',c.name],['Business',c.company],['Job title',c.job_title],['Email',c.email],['Phone',phoneWords(c.phone)],['Second phone',c.phone2?phoneWords(c.phone2):''],['Address',addrText(c.address).replace(/\n/g,', ')],['Tags',Array.isArray(c.tags)?c.tags.join(', '):''],['Found you through',c.found_via],['Notes',c.notes]].filter(x=>x[1]);   // sales item 382: an import's Notes were kept, found by Search and shown nowhere
+    html+=`<section><h2>Contact <button class="link" id="editContact" style="border:none;background:none;font-size:13px;color:var(--p);cursor:pointer;padding:0;text-transform:none;letter-spacing:0">Edit</button></h2><div class="card"><div class="kv">`+(rows.length?rows.map(x=>`<div class="k">${esc(x[0])}</div><div${x[0]==='Notes'?' style="white-space:pre-wrap;overflow-wrap:anywhere"':''}>${esc(x[1])}</div>`).join(''):'<div class="muted">No details yet — tap Edit to add them.</div>')+`</div></div></section>`;
     if(cf.length){
       html+=`<section><h2>Custom fields</h2><div class="card"><div class="kv">`+cf.map(f=>`<div class="k">${esc(f.label||f.key)}</div><div>${esc(cv[f.key]!=null&&cv[f.key]!==''?cv[f.key]:'—')}</div>`).join('')+`</div></div></section>`;
     }
@@ -1786,8 +1806,7 @@ async function loadDetails(host){
 // The owner's CUSTOM FIELDS edit here too: the Details tab has always DISPLAYED
 // them (loadDetails renders d.custom_fields), so an Edit that couldn't touch
 // them left the only fillable path on contacts.html. Same PATCH, `custom` bag.
-// `notes` stays off the form deliberately — that column doubles as the
-// connect-on-signup machine marker (CONNECT_INTENT_TAG, routes/sales.ts).
+// sales item 382: and their notes. They are sent only when changed.
 function editContact(host){
   const c=(DETAIL&&DETAIL.c)||{}; const cid=DETAIL&&DETAIL.cid;
   const defs=(DETAIL&&DETAIL.cf)||[]; const cv=c.custom||{};
@@ -1808,11 +1827,12 @@ function editContact(host){
     <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;margin-top:8px">${inp('ec-city',(c.address||{}).city,'text',' placeholder="City" aria-label="City" autocomplete="off"')}${inp('ec-state',(c.address||{}).state,'text',' placeholder="State" aria-label="State" autocomplete="off"')}${inp('ec-zip',(c.address||{}).zip,'text',' placeholder="ZIP" aria-label="ZIP" autocomplete="off"')}</div>
     ${lab('ec-tags','Tags')}<div id="ec-tagbox"></div>
     ${lab('ec-found','How did they find you?')}<select id="ec-found" class="dds-pick">${['','Google','Referral','Word of mouth','Social','Repeat client','Website','Other'].map(o=>`<option value="${esc(o)}"${(c.found_via||'')===o?' selected':''}>${esc(o||'Not recorded')}</option>`).join('')}</select>
+    ${lab('ec-notes','Notes')}<textarea id="ec-notes" rows="4" maxlength="2000" style="width:100%;box-sizing:border-box;font-family:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;resize:vertical">${esc(c.notes||'')}</textarea>
     ${defs.map(cfField).join('')}
     <div style="display:flex;gap:9px;justify-content:flex-end;margin-top:14px"><button id="ec-cancel">Cancel</button><button class="primary" id="ec-save">Save</button></div></div></section>
     <section><div class="card"><p class="muted" style="margin:0 0 10px;font-size:13.5px">Removing a contact takes them off your contact list. Their deals, agreements, invoices and projects are never deleted with them.</p>
     <button id="ec-del" data-needs="delete" style="border-color:transparent;color:var(--bad)">Delete this contact</button>
-    <p class="muted" style="margin:14px 0 10px;font-size:13.5px">When someone asks to be deleted, erase them: the messages they sent, their bookings and reviews, and everything written about them here go for good.</p>
+    <p class="muted" style="margin:14px 0 10px;font-size:13.5px">When someone asks to be deleted, erase them: the messages they sent, their bookings and reviews, and everything written on their record go for good. You see the list first.</p>
     <button id="ec-erase" data-needs="delete" style="border-color:transparent;color:var(--bad)">Erase this person</button></div></section>`;
   const ecTags=window.ddsListKit?window.ddsListKit.tagInput($('ec-tagbox'),Array.isArray(c.tags)?c.tags:[],{id:'ec-tags',label:'Tags'}):null;   // item 89
   $('ec-cancel').onclick=()=>loadDetails(host);
@@ -1820,6 +1840,7 @@ function editContact(host){
     const body={name:$('ec-name').value.trim(),company:$('ec-company').value.trim(),email:$('ec-email').value.trim(),phone:$('ec-phone').value.trim(),found_via:$('ec-found').value,   // item 69
       job_title:$('ec-title').value.trim(),phone2:$('ec-phone2').value.trim(),   // item 89
       address:{street:$('ec-address').value.trim(),city:$('ec-city').value.trim(),state:$('ec-state').value.trim(),zip:$('ec-zip').value.trim()},tags:ecTags?ecTags.get():undefined};
+    {const n=$('ec-notes').value.trim();if(n!==String(c.notes||'').trim())body.notes=n;}
     if(defs.length){const custom={};host.querySelectorAll('[data-cf]').forEach(el=>{custom[el.getAttribute('data-cf')]=el.value;});body.custom=custom;}
     const btn=$('ec-save'); btn.disabled=true;
     const r=await apiP('/sales/contacts/'+cid,'PATCH',body);
@@ -1870,7 +1891,7 @@ async function openErase(cid,who,btn){
 // builder item 794: "Download what we keep", one zip of everything kept about this person here
 async function copyPerson(cid,btn){
   if(!(await personKit())){toast('The download didn’t start. Check your connection and try again.','err');return;}
-  ddsPersonData.download({path:'/people/data?contact='+encodeURIComponent(cid),scope:personScope(),button:btn});
+  ddsPersonData.download({path:'/people/data?contact='+encodeURIComponent(cid),scope:personScope(),button:btn,who:{contact:cid}});
 }
 
 // ── Deal tab: a related-list card — read-only rows + links into pipeline.html
@@ -1927,14 +1948,14 @@ function renderDealTab(host){
     +sum('Proposals',0,(DEAL.proposals||[]).length?(DEAL.proposals||[]).map(p=>esc(p.title||'Proposal')+' · '+esc(propWord(p)[0].toLowerCase())).join(' · '):'None yet')
     +sum('Agreement',0,(DEAL.contracts||[]).length?(DEAL.contracts||[]).map(c=>esc(c.title||'Agreement')+' · '+esc(c.status||'draft')).join(' · '):'None yet')
     +sum('Invoices',0,inv.length?`${live.length} · ${fmtC(live.reduce((a,b)=>a+(b.amount_cents||0),0))} total${owed?' · '+fmtC(owed)+' open':''}${inv.length>live.length?' · '+(inv.length-live.length)+' voided':''}`:'None yet')
-    +(recs.length?sum('Recurring invoice',0,recs.map(s=>esc(s.title||'Invoice')+' · '+esc(fmtC(s.amount_cents))+' '+esc(everyWord(s.every))+(s.status==='paused'?' · paused':'')).join(' · ')):'')
+    +(recs.length?sum('Recurring invoice',0,recs.map(s=>esc(s.title||'Invoice')+' · '+esc(fmtC(s.amount_cents))+(s.taxed?' plus tax ':' ')+esc(everyWord(s.every))+(s.status==='paused'?' · paused':'')).join(' · ')):'')
     +`</div></section>`;
   // Sales review item 26: a repeat customer's deals as a list when there is more than one.
   const relD=(REC&&Array.isArray(REC.related_deals))?REC.related_deals:[];
   if(relD.length>1){
     html+=`<section id="allDeals"><h2>All deals · ${relD.length}</h2><div class="card">`+relD.map(r=>{
       const cur=String(r.id)===String(d.id||'');
-      const bits=[stageLabel(r.stage)]; if(r.value_cents)bits.push(fmtC(r.value_cents));
+      const bits=[stageLabel(r.stage)]; if(r.value_cents)bits.push(fmtC(r.value_cents)); if(r.owed_cents)bits.push(fmtC(r.owed_cents)+' waiting');
       return `<div class="rrow"><span class="rt">${esc(r.title||'Deal')}<span class="s">${esc(bits.join(' · '))}${cur?' · shown above':''}</span></span><a class="link" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(r.id)))}">Open →</a></div>`;
     }).join('')+`</div></section>`;
   }
@@ -1975,6 +1996,7 @@ function nextMoneyStep(){
   const waiting=invWaiting(inv).filter(v=>!v.payment_for)[0];
   if(waiting)return{label:'Record a payment',act:'pay:'+waiting.id,why:`${invNo(waiting.number)||'An invoice'} for ${fmtC(waiting.amount_cents)} is out${waiting.due_date?', due '+dueLabel(waiting.due_date):''}. Paid by check or Zelle? Record it here.`};
   const lp=leftToBill();
+  if(lp&&lp.unclear)return{label:'Send an invoice',act:'invoice',why:lp.unclear};
   if(lp&&lp.from==='deal'&&lp.left>=50)return{label:'Bill what’s left ('+fmtC(lp.left)+')',act:'invoice',why:`${fmtC(lp.left)} of the agreed ${fmtC(lp.total)} isn’t billed yet.`};   // sales item 242
   if(lp&&lp.left>=50)return{label:lp.billed?'Bill what’s left ('+fmtC(lp.left)+')':'Request the deposit',act:lp.billed?'invoice':'deposit',why:lp.count>1?(lp.billed?`${fmtC(lp.left)} of the ${fmtC(lp.total)} agreed in ${lp.count} proposals is still to bill.`:`${lp.count} proposals were accepted for ${fmtC(lp.total)} in all. Ask for the deposit to start.`):lp.billed?`${fmtC(lp.left)} of the accepted ${fmtC(lp.total)} proposal is still to bill.`:`The proposal was accepted for ${fmtC(lp.total)}. Ask for the deposit to start.`};
   {const pl=planOnDeal();if(pl&&!pl.live)return{label:'Set up the retainer',act:'retainer',why:`They accepted a plan of ${pl.per}. Set up the retainer so it charges each ${pl.every}; nothing is charged until they authorize it.`};}
@@ -2055,7 +2077,7 @@ function renderBillingTab(host){
     else if(st==='processing'){state=`<span class="schip info">Processing</span>`;sub=(sub?sub+' · ':'')+'Payment on its way';due=v.due_date?esc(dueLabel(v.due_date)):'';}
     else{state=`<span class="schip ${MONEY_TONE[st]}">${MONEY_WORD[st]}</span>`;
       if(parts.length)sub=(sub?sub+' · ':'')+esc(fmtC(parts.reduce((a,b)=>a+(b.amount_cents||0),0)))+' paid so far';
-      if(!v.stripe_url)sub=(sub?sub+' · ':'')+(parts.length?'Send it for a link for what’s left':'Not sent yet');
+      if(!v.stripe_url)sub=(sub?sub+' · ':'')+(parts.length&&v.not_sent!==true?'Send it for a link for what’s left':'Not sent yet');
       if(v.late_fee_cents>0){sub=(sub?sub+' · ':'')+'incl. '+esc(fmtC(v.late_fee_cents))+' late fee';acts+=act(`data-waive-inv="${esc(v.id)}"`,'Waive the late fee','Take the '+fmtC(v.late_fee_cents)+' late fee off. They get the invoice again at the new amount.');}   // sales items 167, 224
       due=v.due_date?esc(dueLabel(v.due_date)):'On receipt'; dueCls=st==='overdue'?'due':'';
       // sales item 172: the client says they paid another way; Confirm records it, Not received puts the reminders back
@@ -2137,7 +2159,7 @@ function renderBillingTab(host){
       if(s.status==='active')acts+=act(`data-rec-skip="${esc(s.id)}"`,'Skip this one')+act(`data-rec-pause="${esc(s.id)}"`,'Pause');
       else if(s.status==='paused')acts+=act(`data-rec-resume="${esc(s.id)}"`,s.paused_reason==='not_started'?'Start':'Resume');   // sales item 279
       if(live)acts+=act(`data-rec-stop="${esc(s.id)}" data-needs="delete"`,'Stop');
-      return `<div class="rrow brow"><span class="rt"><strong>Recurring invoice</strong> · ${esc(s.title||'Invoice')} · ${esc(fmtC(s.amount_cents))} ${esc(everyWord(s.every))}<span class="s">${esc([state,count].filter(Boolean).join(' · '))}</span></span><span class="racts">${chip}${acts}</span></div>`;
+      return `<div class="rrow brow"><span class="rt"><strong>Recurring invoice</strong> · ${esc(s.title||'Invoice')} · ${esc(fmtC(s.amount_cents))}${s.taxed?' plus tax':''} ${esc(everyWord(s.every))}<span class="s">${esc([state,count].filter(Boolean).join(' · '))}</span></span><span class="racts">${chip}${acts}</span></div>`;
     }).join('');
   html+=`<section id="bRecurring"><h2>Ongoing</h2><div class="card">${ongoing||`<p class="muted" style="font-size:13.5px;margin:0">Nothing recurring. A retainer charges the same amount every month or year once they authorize it with Stripe; a recurring invoice sends them a fresh bill on a schedule that they pay themselves. Both are under More.</p>`}<div id="rform"></div></div></section>`;
   // sales item 176: costs paid for this customer (read after the tab draws; the card fills itself)
@@ -2184,7 +2206,7 @@ async function billingSend(path,okLabel,body){
 }
 async function reloadDeal(){
   const ids=idParams(); if(!ids.deal)return;
-  const r=await apiAg('/sales/deals/'+encodeURIComponent(ids.deal)); DEAL=r.ok?(r.body.data||null):{error:true};
+  const r=await apiAg('/sales/deals/'+encodeURIComponent(ids.deal)); DEAL=r.ok?(r.body.data||null):{error:true};COSTS=null;   // the deal just read is the newer of the two
   renderHighlights();renderPath();renderActions();renderSummaryCards();   // B12: the Money card missed the invoice just sent
   if(TAB==='billing'||TAB==='deal'||TAB==='files')showTab(TAB,true);
   loadActivity();
@@ -2210,7 +2232,7 @@ function wireBilling(host,d){
     const off=!!v.payment_for&&/^(void|canceled)$/.test((((DEAL&&DEAL.invoices)||[]).find(x=>x.id===v.payment_for)||{}).status||'');   // sales item 372: the rest of its invoice was voided
     if(!(await ddsConfirm(off?`Take out this ${fmtC(v.amount_cents)} part payment? The rest of its invoice was voided, so nothing is due again. It comes off your paid totals. Use this only for a payment recorded by mistake.`:v.payment_for?`Undo this ${fmtC(v.amount_cents)} part payment? Its amount goes back on the invoice as due.`:`Undo this payment? ${no} goes back to unpaid (${fmtC(v.amount_cents)} due) and its reminders can start again. Use this only for a payment recorded by mistake.`,null,off?'Take it out':v.payment_for?'Undo part payment':'Undo payment',{danger:true})))return;
     b.disabled=true; const r=await apiAg('/sales/invoices/'+encodeURIComponent(id)+'/payment/undo','POST',{});
-    if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link, so its reminders carry on.';
+    if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link, so its reminders carry on.';
       toast(x.invoice_void?'Part payment taken out. Its invoice stays void, so nothing is due.':(v.payment_for?'Part payment undone. Its amount is due again.':`Payment undone. ${no} is open again.`)+link+(x.moved_back?' The deal is back where it was.':''));reloadDeal();}
     else{toast((r.body&&r.body.message)||'Couldn’t undo it.','err');b.disabled=false;}}));
   const ea=host.querySelector('[data-edit-address]'); if(ea)ea.addEventListener('click',()=>{WANT_EDIT='ec-address';showTab('details');});   // item 81
@@ -2292,8 +2314,10 @@ function leftOfProposal(){
   const acc=agreedProps();
   if(!acc.length)return null;
   const total=acc.reduce((n,p)=>n+(p.total_cents!=null?Number(p.total_cents)||0:Number(p.subtotal_cents)||0),0);
-  const billed=billedOnDeal();
-  return {total,billed,left:Math.max(0,total-billed),count:acc.length};
+  if(DEAL.tax_unclear)return {total,billed:0,left:0,count:acc.length,unclear:DEAL.tax_unclear};   // builder item 839: what's left can't be told, and the words say why
+  // the server's own sum when it sent one: the number a blank invoice bills
+  const billed=billedOnDeal(),left=(DEAL||{}).left_to_bill_cents;
+  return {total,billed,left:left!=null?Number(left)||0:Math.max(0,total-billed),count:acc.length};
 }
 // what the deal's invoices bill of the job: a part payment counts with its invoice, and the late fees and
 // costs an invoice carried are no piece of the job's price (sales item 220). Sales item 343: only money the
@@ -2301,17 +2325,20 @@ function leftOfProposal(){
 // first; a dispute still open counts until it is decided. Mirrors lib/invoice_billing.ts billedGroups and
 // moneyBackWords (tests/presence/money_r9_test.mjs runs both on one table).
 function billedGroupsOnDeal(){
-  const inv=((DEAL&&DEAL.invoices)||[]).filter(v=>v&&(v.status==='open'||v.status==='paid')&&!v.recurring_id&&!v.deleted_at);
-  const costOn={};((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
+  const all=((DEAL&&DEAL.invoices)||[]).filter(v=>v&&!v.recurring_id&&!v.deleted_at),live=v=>v.status==='open'||v.status==='paid',toward=new Set(all.filter(v=>live(v)&&v.payment_for).map(v=>v.payment_for)),inv=all.filter(v=>live(v)||(v.status==='void'&&toward.has(v.id)));   // a voided one that part was paid toward says what of the part was tax or a late fee
+  // each invoice says what it carried in costs; the Costs card, read after, only for a server that doesn't say
+  const costOn={};inv.forEach(v=>{if(v.cost_cents!=null)costOn[v.id]=Number(v.cost_cents)||0;});
+  if(!inv.some(v=>v.cost_cents!=null))((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
   const c=(x)=>Math.max(0,Math.round(Number(x)||0)),rets=((DEAL&&DEAL.returns)||[]).filter(r=>r&&r.kind==='dispute'&&r.invoice_id);
   const disputed=(v,st,f)=>{const mine=rets.filter(r=>String(r.invoice_id)===String(v.id)&&r.status===st);const left=Math.max(0,c(v.amount_cents)-c(v.refunded_cents));if(mine.length)return Math.min(left,mine.reduce((a,r)=>a+c(r[f]),0));return v.dispute_status===st?left:0;};
   const ids=new Set(inv.map(v=>v.id)),grp={},order=[];
-  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)&&v.payment_for!==v.id?v.payment_for:v.id;let g=grp[k];if(!g){g=grp[k]={id:k,row:null,w:0,x:0,r:0,l:0,o:0};order.push(k);}g.w+=c(v.amount_cents);g.r+=c(v.refunded_cents);g.l+=disputed(v,'lost','counted_cents');g.o+=disputed(v,'open','amount_cents');if(k===v.id){g.row=v;g.x+=c(v.late_fee_cents)+c(costOn[v.id]);}});
-  return order.map(k=>{const g=grp[k],all=Math.max(0,g.w-g.x),job=Math.min(all,Math.max(0,g.w-g.r-g.l));return {id:g.id,row:g.row,whole:g.w,extra:g.x,job,back:all-job,stake:Math.min(job,g.o),refunded:g.r,lost:g.l};});
+  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)&&v.payment_for!==v.id?v.payment_for:v.id;let g=grp[k];if(!g){g=grp[k]={id:k,row:null,w:0,x:0,f:0,p:[],t:0,r:0,l:0,o:0,v:0};order.push(k);}if(v.status==='void')g.v=c(v.amount_cents);else{g.w+=c(v.amount_cents);g.p.push([String(v.paid_at||'').slice(0,10),c(v.amount_cents)]);g.r+=c(v.refunded_cents);g.l+=disputed(v,'lost','counted_cents');g.o+=disputed(v,'open','amount_cents');}if(k===v.id){g.row=v;g.f=c(v.late_fee_cents);g.x+=g.f+c(costOn[v.id]);g.t+=c(v.tax_extra_cents);}});
+  return order.map(k=>{const g=grp[k];if(g.v){const m=((g.row&&g.row.lines)||[]).map(l=>/^Late fee \(added (\d{4}-\d{2}-\d{2})\)$/.exec(String((l&&l.label)||'').trim())).find(Boolean),on=m&&m[1],aft=g.p.reduce((n,[d,a])=>n+(on&&d&&d<=on?0:a),0),fee=g.f?g.f*aft/(aft+g.v):0,rest=g.w+g.v-g.f,part=n=>rest>0?n*(g.w-fee)/rest:0;g.x=Math.round(fee+part(g.x-g.f));g.t=Math.round(part(g.t));}const bill=Math.max(0,g.w-g.x),all=Math.max(0,bill-g.t),share=n=>bill>0?Math.round(Math.min(bill,n)*all/bill):0,job=all-share(Math.max(0,g.r+g.l-g.x));return {id:g.id,row:g.row,whole:g.w,extra:g.x+g.t,tax:g.t,job,back:all-job,stake:Math.min(job,share(g.o)),refunded:g.r,lost:g.l};});
 }
 function billedOnDeal(){return billedGroupsOnDeal().reduce((a,g)=>a+g.job,0);}
 // sales item 343: the "+ Invoice" form names money that went back, and a dispute still open, before anything is sent
 function moneyBackWords(){
+  if(DEAL&&DEAL.tax_unclear)return [];   // what's left can't be told, so neither can what a refund adds to it
   const rets=((DEAL&&DEAL.returns)||[]).filter(Boolean),tz=(DEAL&&DEAL.studio_tz)||'America/Los_Angeles';
   const m=(c)=>{const w=Math.floor(c/100),p=c%100;return '$'+String(w).replace(/\B(?=(\d{3})+(?!\d))/g,',')+(p?'.'+String(p).padStart(2,'0'):'');};
   const no=(n)=>{const v=Math.trunc(Number(n));return v>0?' #'+String(v).padStart(4,'0'):'';};
@@ -2320,7 +2347,7 @@ function moneyBackWords(){
   billedGroupsOnDeal().forEach(g=>{const r=g.row||{},what=(r.purpose==='deposit'?'deposit':'invoice')+no(r.number);
     if(g.back>0){const all=g.back===Math.max(0,g.whole-g.extra);
       const last=(kind,ok,f)=>rets.filter(x=>x.kind===kind&&String(x.invoice_id||'')===g.id&&ok(String(x.status||''))).map(x=>String(x[f]||x.happened_at||'')).sort().pop()||'';
-      if(g.refunded>0&&!g.lost){const on=day(last('refund',s=>s==='succeeded'||s==='pending','happened_at'));out.push(`${all?`The ${m(g.back)} ${what}`:`${m(g.back)} of the ${what}`} was refunded${on?' on '+on:''}, so it is left to bill again.`);refunds++;}
+      if(g.refunded>0&&!g.lost){const on=day(last('refund',s=>s==='succeeded'||s==='pending','happened_at'));out.push(`${g.tax?`${m(g.back)} of the price on ${what}`:all?`The ${m(g.back)} ${what}`:`${m(g.back)} of the ${what}`} was refunded${on?' on '+on:''}, so it is left to bill again.`);refunds++;}
       else if(g.lost>0&&!g.refunded){const on=day(last('dispute',s=>s==='lost','closed_at'));out.push(`The dispute on ${what} was lost${on?' on '+on:''}, so its ${m(g.back)} is left to bill again.`);}
       else{out.push(`${m(g.back)} of the ${what} went back to the client, so it is left to bill again.`);refunds++;}}
     if(g.stake>0)stakes.push(`A dispute on ${what} is still open. If it is lost, ${m(g.stake)} more will be left to bill.`);});
@@ -2448,22 +2475,26 @@ function editForm(row,v){
   const lines0=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
   // sales item 341 (review 04 opt5): the late fee's line stays out of Change and rides along as it is; Waive takes it off
   const fee=Number(v.late_fee_cents)||0, feeLine=fee>0&&lines0.length>1?lines0.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
-  const lines=feeLine?lines0.filter(l=>l!==feeLine):lines0;
+  const lines=ddsTax.bare(feeLine?lines0.filter(l=>l!==feeLine):lines0);
+  // builder item 839: its own rate when it has tax, else the one in Settings; a proposal's own tax line stays a line
+  const tax=ddsTax.own(lines)?0:ddsTax.rateOf(lines0)||Number(DEAL.tax_rate)||0;
   const c=DEAL.contact||REC.header||{}; const first=callName(c.name);
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform editform docform" role="group" aria-labelledby="ef-h" data-for="${esc(v.id)}"><p class="pf-h" id="ef-h">Change ${esc(no)} · the number stays</p>
     <label class="docf-title">Title<input type="text" id="ef-title" maxlength="200" value="${esc(v.title||'')}"></label>
-    <div class="docf-lines" id="ef-lines">${lines.map((l,i)=>docLine(l,i)).join('')}</div>
+    <div class="docf-lines" id="ef-lines">${lines.map((l,i)=>docLine(l,i,false,tax)).join('')}</div>
     ${parts>0?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${esc(fmtC(parts))} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.</p>`:'<button type="button" class="link-btn" id="ef-add">+ another line</button>'}
     <div class="brow2" style="margin-top:10px"><label>Due (blank = on receipt)<input type="date" id="ef-due" value="${esc(String(v.due_date||'').slice(0,10))}"></label><label>Note on the invoice (optional)<input type="text" id="ef-note" maxlength="300" value="${esc(v.description||'')}"></label></div>
     ${feeLine&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Its late fee of ${esc(fmtC(fee))} stays on it: Waive the late fee takes it off.</p>`:''}
+    <div class="docf-tax" id="ef-tax" hidden></div>${!tax&&DEAL.tax_unread&&!ddsTax.own(lines)&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${ddsTax.UNREAD}</p>`:''}
     <div class="docf-total"><span>Amount due</span><b id="ef-total">${esc(fmtC(v.amount_cents))}</b></div>
     ${sent?`<label class="pf-rcpt"><input type="checkbox" id="ef-resend" checked> Send the corrected copy to ${esc(first||'them')} (same number)</label>`:''}
     <div class="bacts"><button type="button" id="ef-cancel">Cancel</button><button type="button" class="primary" id="ef-go">Save changes</button></div></div>`;
   const box=host.firstElementChild, ls=$('ef-lines');
   if(parts>0)ls.querySelectorAll('input,button').forEach(el=>{el.disabled=true;});
-  const total=()=>{$('ef-total').textContent=fmtC(docLines(ls).reduce((n,l)=>n+l.amount_cents,0)+(feeLine?fee:0));};
-  const add=$('ef-add'); if(add)add.addEventListener('click',()=>{ls.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},ls.children.length));ls.lastElementChild.querySelector('.dl-l').focus();total();});
+  const total=()=>{const l=docLines(ls),x=ddsTax.on(l,tax);paintTax('ef-tax',x,tax);$('ef-total').textContent=fmtC(l.reduce((n,l)=>n+l.amount_cents,x)+(feeLine?fee:0));};
+  paintTax('ef-tax',ddsTax.on(docLines(ls),tax),tax);
+  const add=$('ef-add'); if(add)add.addEventListener('click',()=>{ls.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},ls.children.length,false,tax));ls.lastElementChild.querySelector('.dl-l').focus();total();});
   ls.addEventListener('input',total);
   ls.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x||parts>0)return;if(ls.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
   $('ef-cancel').addEventListener('click',()=>{clear();const b=row.querySelector('[data-edit-inv]');if(b)b.focus();});
@@ -2472,7 +2503,8 @@ function editForm(row,v){
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked)};
-    if(parts===0){if(!linesRight(ls))return;const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,0);if(l.length>1)body.lines=l;else body.lines=null;}
+    if(parts===0){if(!linesRight(ls))return;const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||ddsTax.rateOf(v.lines)?l:null;
+      if(lines0.length<2&&l.length<2){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=w;}}   /* builder item 839: every line says if it is taxed */
     go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'?today='+recTodayYmd(),'PATCH',body);
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');go.disabled=false;return;}
@@ -2524,7 +2556,7 @@ function retainerPaidNow(){const r=DEAL&&DEAL.retainer_paid;return r&&typeof r==
 const estExpired=(e)=>!!(e&&e.status==='sent'&&e.expires_at&&Date.parse(e.expires_at)<Date.now());
 function estWord(e){if(propReplaced(e))return['Replaced',''];if(e.status==='approved')return['Approved','good'];if(e.status==='declined')return['Not now','bad'];if(e.status==='withdrawn')return['Withdrawn',''];if(estExpired(e))return['Expired',''];if(e.status==='sent')return['Sent',''];return['Draft','warn'];}
 const everyWord=(e)=>e==='quarter'?'every 3 months':e==='year'?'every year':'every month';
-const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':r==='not_started'?'saved, not started yet':'you paused it';   // not_started: sales item 279
+const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':r==='not_started'?'saved, not started yet':'you paused it';   // not_started: sales item 279
 // the inline forms: invoice · deposit · proposal · estimate (each filled in like the document
 // itself, sales item 164: lines with words, quantity and amount, "+ another line", a due date
 // and a note) · retainer
@@ -2533,18 +2565,23 @@ const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='n
 // $100 and Change ignored Qty. A line nobody touches keeps the total it had (a price each worked back from a part
 // quantity can be a cent off), and a minus line is a quantity of 1 at a minus price.
 const dlUnit=(l)=>{const q=Number(l.qty)||1,a=Number(l.amount_cents)||0;return Number.isInteger(l.unit_cents)&&Math.round(q*l.unit_cents)===a?l.unit_cents:Math.round(a/q);};
-const docLine=(l,i,first)=>{const q=Number(l.qty)||1,u=l.amount_cents?dlUnit(l):0;return `<div class="dl" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="dl-l" maxlength="200" placeholder="${i?'Another line':'What this is for'}" value="${esc(l.label||'')}" aria-label="Line ${i+1}"><input type="number" class="dl-q" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="dl-a" inputmode="decimal"${first?' id="bf-amt"':''} placeholder="${l.placeholder||'0.00'}" value="${u?(u/100).toFixed(2):''}" aria-label="Price each"><button type="button" class="dl-x" aria-label="Remove line ${i+1}">×</button></div>`;};
+// builder item 839: `tax` is the rate a line can be ticked for (none: no tick, as before)
+const taxTick=(l,tax)=>tax?`<label class="dl-t"><input type="checkbox" class="dl-tax"${l.taxed===true?' checked':''}><span>Tax this line (${tax}%)</span></label>`:'';
+const docLine=(l,i,first,tax)=>{const q=Number(l.qty)||1,u=l.amount_cents?dlUnit(l):0;return `<div class="dl" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="dl-l" maxlength="200" placeholder="${i?'Another line':'What this is for'}" value="${esc(l.label||'')}" aria-label="Line ${i+1}"><input type="number" class="dl-q" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="dl-a" inputmode="decimal"${first?' id="bf-amt"':''} placeholder="${l.placeholder||'0.00'}" value="${u?(u/100).toFixed(2):''}" aria-label="Price each"><button type="button" class="dl-x" aria-label="Remove line ${i+1}">×</button>${taxTick(l,tax)}</div>`;};
 // builder item 996: a price is read the one way (ddsAmount; a minus is allowed on a line). While one is half typed the total keeps the
 // last amount, and nothing is saved until linesRight finds every one right: "60 to 80" went on the invoice as $6,080, "free" as $0
 const LINE={minus:true,within:'.dl'};
 const linesRight=(host)=>!!ddsAmount.all([...host.querySelectorAll('.dl-a')].map(x=>[x,LINE]));
 function docLines(host){return [...host.querySelectorAll('.dl')].map(r=>{const qty=Number(r.querySelector('.dl-q').value)||1,unit=ddsAmount.soFar(r.querySelector('.dl-a'),LINE)||0;
   const amount_cents=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
-  return {label:r.querySelector('.dl-l').value.trim(),qty,unit_cents:unit,amount_cents};});}
+  const t=r.querySelector('.dl-tax');
+  return {label:r.querySelector('.dl-l').value.trim(),qty,unit_cents:unit,amount_cents,...(t?{taxed:t.checked}:{})};});}
+function paintTax(id,cents,tax){const x=$(id);if(!x)return;x.hidden=!cents;x.innerHTML=cents?`<span>Tax (${tax}%)</span><span>${esc(fmtC(cents))}</span>`:'';}
 function billingForm(kind){
   const d=(DEAL&&DEAL.deal)||{}; const host=kind==='retainer'?$('rform'):$('bform'); if(!host)return;
   const today=recTodayYmd();   // item 65: after 5pm in Los Angeles the UTC slice refused today as a due date
   const c=DEAL.contact||REC.header||{};
+  let shown=0,total=()=>{};BILL_TOTAL=null;   // the total the form shows, sent with the press (sales item 386)
   const who=[c.company,c.name].filter(Boolean).join(', ')||'the client';
   if(kind==='statement'){statementForm(host,d);return;}
   if(kind==='cost'){costForm(host,d);return;}
@@ -2556,31 +2593,35 @@ function billingForm(kind){
     const rec=recs.length===1?recs[0]:{label:''},recC=recM||recYr,recY=!recM&&recYr>0;
     host.innerHTML=`<div class="bform"><div class="brow2"><div><label>Amount (USD)<input type="text" inputmode="decimal" autocomplete="off" id="bf-amt" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label></div><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan${recs.length>1?'s':''} they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
   }else{
-    const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
+    const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate', tax=kind==='invoice'?Number(DEAL.tax_rate)||0:0;
     const lp=leftOfProposal();
     // sales item 242: with no proposal, what's left of a deal agreed on its value is filled in (the server can't work it out)
     const lb=!lp&&!dep&&kind==='invoice'?leftToBill():null,fill=lb&&lb.left>=50?lb:null;
     // item 107 (J2): blank bills what's LEFT of the accepted proposal — the hint says how much
     const back=!dep&&!prop&&!est?moneyBackWords():[];   // sales item 343
-    const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.count>1?(lp.left<50?`The accepted proposals (${fmtC(lp.total)} in all) are billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposals: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposals (${fmtC(lp.left)} in all).`):lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
+    const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.unclear?lp.unclear:lp.count>1?(lp.left<50?`The accepted proposals (${fmtC(lp.total)} in all) are billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposals: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposals (${fmtC(lp.left)} in all).`):lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
     const first=dep?{label:'Deposit',qty:1,amount_cents:0,placeholder:'500'}:{label:'',qty:1,amount_cents:fill?fill.left:0,placeholder:(!prop&&!est&&lp&&lp.left>=50?String(lp.left/100):'2500')};
     const label=dep?'Deposit request':prop?'Proposal':est?'Estimate':'Invoice';
     const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From ${esc((IDENT_NAME||'your studio'))} · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
       <label class="docf-title">Title<input type="text" id="bf-title" maxlength="200" placeholder="${dep?'Deposit':prop?'e.g. Website for Maple & Rye':est?'e.g. Logo refresh':'e.g. Balance at launch'}" value="${dep?'Deposit':''}"></label>
-      <div class="docf-lines" id="bf-lines">${docLine(first,0,true)}</div>
+      <div class="docf-lines" id="bf-lines">${docLine(first,0,true,tax)}</div>
       <button type="button" class="link-btn" id="bf-add">+ another line</button>
       ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><label>Due<input type="date" id="bf-due" min="${today}"></label><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="300" placeholder="e.g. Thank you for choosing us"></label></div>`}${!prop&&!est&&!dep&&(DEAL.late_fee||DEAL.late_fee_unread)?`<label class="bf-late" style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="bf-late" checked><span>Add the late fee if it’s paid late: ${DEAL.late_fee?esc(lateFeeWords(DEAL.late_fee))+', from Settings':'the one in Settings'}</span></label>`:''}
       ${(prop||est)?`<label class="docf-title" style="margin-top:10px">Good to know (optional)<input type="text" id="bf-terms" maxlength="2000" placeholder="e.g. Good for 30 days. Two rounds of changes included."></label>`:''}
-      <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>
+      <div class="docf-tax" id="bf-tax" hidden></div>${kind==='invoice'&&DEAL.tax_unread?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${ddsTax.UNREAD}</p>`:''}
+      <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>${(prop||est)?'':'<p class="muted" id="bf-costs" style="font-size:12.5px;margin:4px 0 0" hidden></p>'}
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
       <div class="bacts"><button type="button" id="bf-cancel">Cancel</button>${(prop||est)?'':'<button type="button" id="bf-save">Save without sending</button>'}<button type="button" class="primary" id="bf-go">${dep?'Request deposit':prop?'Save the draft':est?'Save the draft':'Send invoice'}</button></div></div>`;
     host.innerHTML=html;
     const lines=$('bf-lines');
-    const total=()=>{const t=docLines(lines).reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),0);$('bf-total').textContent=fmtC(t);};
-    $('bf-add').addEventListener('click',()=>{lines.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},lines.children.length));lines.lastElementChild.querySelector('.dl-l').focus();total();});
+    total=()=>{const ls=docLines(lines),x=ddsTax.on(ls,tax),t=ls.reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),x);paintTax('bf-tax',x,tax);if(prop||est){$('bf-total').textContent=fmtC(t);return;}
+      // left blank, it bills what's left of what they accepted; the costs waiting ride on either
+      const w=costsWaiting(),job=t>0?t:!dep&&lines.children.length<2&&lp&&lp.left>=50?lp.left:0,fin=finishing(dep?'deposit':'service',job,w),say=fin?fin.say:costsWords(w);
+      shown=fin?fin.cents:job>0?job+(w||0):0;$('bf-total').textContent=fmtC(shown);$('bf-costs').textContent=say;$('bf-costs').hidden=!say;};
+    $('bf-add').addEventListener('click',()=>{lines.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},lines.children.length,false,tax));lines.lastElementChild.querySelector('.dl-l').focus();total();});
     lines.addEventListener('input',total);
     lines.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x)return;if(lines.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
-    total();
+    total();if(!prop&&!est)BILL_TOTAL=()=>{if(lines.isConnected)total();};
     const save=$('bf-save'); if(save)save.addEventListener('click',()=>$('bf-go').dispatchEvent(new CustomEvent('click',{detail:{save:true}})));
   }
   host.scrollIntoView({block:'center',behavior:'smooth'});
@@ -2616,10 +2657,14 @@ function billingForm(kind){
     const lp2=leftOfProposal(),blank=ls.length===1&&!$('bf-lines').querySelector('.dl-a').value.trim();   // builder item 996: a 0 typed there isn't blank
     if(!(amount>0)&&(dep||!blank||!lp2||lp2.left<50)){toast(dep?'Enter a deposit amount.':'Enter the amount to bill.','err');go.disabled=false;return;}
     // item 107 (J2): left blank with an accepted proposal, the server bills what's left of it
+    const taxed=ls.some(l=>l.taxed);
+    if(taxed&&!(amount>0)){toast('Type the amount to add tax to it.','err');go.disabled=false;return;}
     const body={purpose:dep?'deposit':'service'};
+    if(taxed)body.tax_pct=Number(DEAL.tax_rate);   // builder item 839: the rate this form showed; the server does the sum
+    if(shown>0)body.expect_cents=shown;   // sales item 386: the total on the screen is what is billed, or nothing; never one worked out at the press
     if(amount>0)body.amount_cents=amount;
     if(title)body.title=title;else if(dep)body.title='Deposit';
-    if(ls.length>1)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
+    if(ls.length>1||taxed)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
     const due=$('bf-due').value; if(due)body.due_date=due;
     const note=($('bf-note').value||'').trim(); if(note)body.description=note;
     {const lf=$('bf-late');if(lf)body.late_fee=lf.checked;}
@@ -2649,9 +2694,18 @@ function statementForm(host,d){
     const res=await apiAg('/sales/statement/email?tzo='+new Date().getTimezoneOffset()+'&today='+recTodayYmd(),'POST',{deal:d.id,from:r.f,to:r.t});
     if(res.ok){toast('Statement emailed to '+(((res.body||{}).data||{}).to_first||'the customer')+'.');host.innerHTML='';}else{err((res.body&&res.body.message)||'The statement didn’t send.');b.disabled=false;}});
 }
+// Sales item 386: what the costs waiting add to the next invoice, in its form's total before the press. Null: they
+// couldn't be read, and the form says so. The Costs card is newer than the deal once a cost is added on this page.
+function costsWaiting(){const c=COSTS&&COSTS.unbilled_cents!=null?COSTS.unbilled_cents:(DEAL||{}).costs_waiting_cents;return c==null?null:Number(c)||0;}
+// An invoice whose pay link failed was saved with its costs on it: typing its amount again finishes that one, so the form
+// shows what that one comes to (routes/sales.ts, sales item 362).
+function finishing(purpose,job,w){const o=((DEAL&&DEAL.invoices)||[]).filter(v=>v&&v.status==='open'&&(v.purpose||'service')===purpose).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')))[0],c=Number((o||{}).cost_cents)||0;
+  return o&&!o.stripe_url&&c&&w===0&&job>0&&Number(o.amount_cents)===job+c?{cents:job+c,say:`This finishes the ${fmtC(job+c)} ${purpose==='deposit'?'deposit request':'invoice'} already saved, with its ${fmtC(c)} in costs on it.`}:null;}
+const costsWords=(c)=>c==null?'We couldn’t read the costs waiting on this deal, so they aren’t in this total.':c?`With the ${fmtC(c)} in costs waiting on this deal, as its own lines.`:'';
 // ── sales item 176: costs paid for this customer ──
-let COSTS=null;
-async function loadCosts(dealId){
+let COSTS=null,BILL_TOTAL=null;   // BILL_TOTAL: the open invoice form's total, redrawn when the costs change
+async function loadCosts(dealId){await readCosts(dealId);if(BILL_TOTAL)BILL_TOTAL();}
+async function readCosts(dealId){
   const sec=$('bCosts'),card=$('costsCard'); if(!sec||!card||!dealId)return;
   const r=await apiAg('/sales/deals/'+encodeURIComponent(dealId)+'/costs');
   if(r.status===503||r.status===404){sec.hidden=true;COSTS=null;return;}   // before the database update: nothing to show
@@ -2747,7 +2801,7 @@ async function sendMoney(body,host){
   // (its own send route, which never makes a new one) or send another.
   const why=r.status===409&&r.body&&r.body.error;
   // sales item 343: money went back on the deal since the form opened; say it, then bill it only on a yes
-  if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:r.body.message||'',yes:'Bill '+fmtC(r.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true},host);const g=$('bf-go');if(g)g.disabled=false;return;}
+  if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:r.body.message||'',yes:'Bill '+fmtC(r.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true,expect_cents:r.body.amount_cents},host);const g=$('bf-go');if(g)g.disabled=false;return;}
   if((why==='amount_mismatch'||why==='already_open')&&host){
     const open=r.body.open_invoice||{}; const want=Number(r.body.amount_cents)||body.amount_cents||0;
     host.innerHTML=`<div class="bform" role="alert"><p style="font-size:13.5px;margin:0 0 10px">${esc(r.body.message||'An open invoice already exists on this deal.')} If you send another, both links stay payable until one is paid.</p><div class="bacts"><button type="button" id="bf-resend">Resend the ${esc(fmtC(open.amount_cents))} ${body.purpose==='deposit'?'deposit request':'invoice'}</button><button type="button" class="primary" id="bf-force">${why==='already_open'?(body.send===false?'Save another':'Send another'):`Send another for ${esc(fmtC(want))}`}</button></div></div>`;
@@ -2755,11 +2809,12 @@ async function sendMoney(body,host){
     // click while the first is on its way would bill the client twice.
     const arm=(bid,fn)=>{$(bid).addEventListener('click',()=>{$('bf-resend').disabled=true;$('bf-force').disabled=true;fn();});};
     arm('bf-resend',async()=>{const x=await billingSend('/sales/invoices/'+encodeURIComponent(open.id)+'/send',body.purpose==='deposit'?'Deposit request re-sent':'Invoice re-sent');if(x){host.innerHTML='';reloadDeal();}else{$('bf-resend').disabled=false;$('bf-force').disabled=false;}});
-    arm('bf-force',()=>sendMoney({...body,...(want&&!body.amount_cents?{amount_cents:want}:{}),force:true},host));
+    arm('bf-force',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true,newest_id:r.body.newest_id||undefined},host));   // sales item 380: the same form again and the number shown, never that number as an amount
     return;
   }
   toast((r.body&&r.body.message)||'That didn’t go through.','err');
-  const go=$('bf-go'); if(go)go.disabled=false;
+  if(why==='amount_changed'){if(host)host.innerHTML='';reloadDeal();return;}   // the form's number is old: open it again on today's
+  ['bf-go','bf-resend','bf-force'].forEach(k=>{const go=$(k);if(go)go.disabled=false;});
 }
 
 // ── Delivery tab: the project as a related-list card (heavy tools stay on
@@ -3162,42 +3217,58 @@ function renderGoodToKnow(inRail){
   }
   drawGoodToKnow();
 }
+// Sales item 377: a customer's other people have notes too. Every draft reads them all (sales item 248) and only the
+// first person's could be seen or changed. One box each, under theirs (GET /sales/customers/:id sends the people).
+let GTKS=[];   // the others, each shaped as GTK, kept while the same customer is open
+function gtkOthers(){
+  const main=gtkPid(),list=((CUST&&CUST.people)||[]).filter(p=>p&&p.id!==main&&typeof p.good_to_know==='string');
+  GTKS=list.map(p=>GTKS.find(g=>g.pid===p.id)||{pid:p.id,who:callName(p.name)||p.email||'them',text:p.good_to_know,editing:false,busy:false,draft:null});
+  return GTKS;
+}
+const gtkOf=(pid)=>GTK&&GTK.pid===pid?GTK:GTKS.find(g=>g.pid===pid);
 function gtkHost(){const rail=document.querySelector('aside.rail'),inRail=!!(rail&&!rail.hidden);return $(inRail?'gtk':'gtkMain');}
-function drawGoodToKnow(focusTa){
+function drawGoodToKnow(focusPid){
   const host=gtkHost();if(!host)return;
   if(!GTK||typeof GTK.text!=='string'){host.innerHTML='';return;}   // not read yet, or no box before the update
-  const who=aiWho(),t=GTK.text;
-  if(GTK.editing){
-    host.innerHTML=`<section class="gtk" aria-labelledby="gtkH"><div class="gtk-h"><h2 id="gtkH">Good to know about ${esc(who||'them')}</h2></div>
-      <label class="sr-only" for="gtkTa">Good to know about ${esc(who||'them')}</label>
-      <textarea id="gtkTa" maxlength="${GTK_MAX}" aria-describedby="gtkHow" placeholder="How they like to be reached, who pays the invoices, what matters to them">${esc(GTK.draft!=null?GTK.draft:t)}</textarea>
-      <p class="gtk-foot" id="gtkHow">AI help reads this whenever it drafts to ${esc(who||'them')} or sums them up.</p>
-      <div class="gtk-acts"><button type="button" class="abtn primary" data-gtk="save"${GTK.busy?' disabled':''}>Save</button><button type="button" class="abtn" data-gtk="cancel">Cancel</button><span class="gtk-n" id="gtkN" aria-live="polite"></span></div></section>`;
-    const ta=$('gtkTa'),n=$('gtkN');
+  const at=document.activeElement;if(!focusPid&&at&&at.tagName==='TEXTAREA'&&host.contains(at))focusPid=at.closest('[data-pid]').dataset.pid;   // the others arriving never takes the box from someone typing
+  host.innerHTML='';
+  drawGtk(host,GTK,aiWho(),'',focusPid===GTK.pid);
+  gtkOthers().forEach((g,i)=>drawGtk(host,g,g.who,String(i+2),focusPid===g.pid));
+}
+function drawGtk(into,G,who,n0,focusTa){
+  const host=document.createElement('div'),t=G.text;host.dataset.pid=G.pid;if(n0)host.style.marginTop='10px';into.appendChild(host);
+  if(G.editing){
+    host.innerHTML=`<section class="gtk" aria-labelledby="gtkH${n0}"><div class="gtk-h"><h2 id="gtkH${n0}">Good to know about ${esc(who||'them')}</h2></div>
+      <label class="sr-only" for="gtkTa${n0}">Good to know about ${esc(who||'them')}</label>
+      <textarea id="gtkTa${n0}" maxlength="${GTK_MAX}" aria-describedby="gtkHow${n0}" placeholder="How they like to be reached, who pays the invoices, what matters to them">${esc(G.draft!=null?G.draft:t)}</textarea>
+      <p class="gtk-foot" id="gtkHow${n0}">AI help reads this whenever it drafts to ${esc(who||'them')} or sums them up.</p>
+      <div class="gtk-acts"><button type="button" class="abtn primary" data-gtk="save"${G.busy?' disabled':''}>Save</button><button type="button" class="abtn" data-gtk="cancel">Cancel</button><span class="gtk-n" id="gtkN${n0}" aria-live="polite"></span></div></section>`;
+    const ta=$('gtkTa'+n0),n=$('gtkN'+n0);
     const count=()=>{if(n)n.textContent=ta.value.length>GTK_MAX*0.8?ta.value.length+' of '+GTK_MAX:'';};
-    ta.addEventListener('input',()=>{GTK.draft=ta.value;count();});count();   // what's typed outlives a redraw of the record
+    ta.addEventListener('input',()=>{G.draft=ta.value;count();});count();   // what's typed outlives a redraw of the record
     if(focusTa){ta.focus();try{ta.setSelectionRange(ta.value.length,ta.value.length);}catch(_){}}
   }else{
-    host.innerHTML=`<section class="gtk" aria-labelledby="gtkH"><div class="gtk-h"><h2 id="gtkH">Good to know about ${esc(who||'them')}</h2><button type="button" class="gtk-ed" data-gtk="edit">${t?'Edit':'Add a note'}</button></div>
+    host.innerHTML=`<section class="gtk" aria-labelledby="gtkH${n0}"><div class="gtk-h"><h2 id="gtkH${n0}">Good to know about ${esc(who||'them')}</h2><button type="button" class="gtk-ed" data-gtk="edit"${n0?` aria-label="${t?'Edit':'Add a note'}: good to know about ${esc(who)}"`:''}>${t?'Edit':'Add a note'}</button></div>
       ${t?`<p class="gtk-t">${esc(t)}</p>`:`<p class="gtk-t none">Nothing yet. Add what AI help should keep in mind when it writes to them.</p>`}</section>`;
   }
-  host.querySelectorAll('[data-gtk]').forEach(b=>b.addEventListener('click',()=>gtkAct(b.getAttribute('data-gtk'))));
+  host.querySelectorAll('[data-gtk]').forEach(b=>b.addEventListener('click',()=>gtkAct(b.getAttribute('data-gtk'),G.pid)));
 }
-async function gtkAct(a){
-  if(!GTK)return;
-  if(a==='edit'){GTK.editing=true;drawGoodToKnow(true);return;}
-  if(a==='cancel'){GTK.editing=false;GTK.draft=null;drawGoodToKnow();const e=gtkHost()&&gtkHost().querySelector('[data-gtk="edit"]');if(e)e.focus();return;}
-  if(a!=='save'||GTK.busy)return;
-  const ta=$('gtkTa');if(!ta)return;
-  const v=ta.value.trim(),pid=GTK.pid;
-  GTK.busy=true;const sb=gtkHost().querySelector('[data-gtk="save"]');if(sb)sb.disabled=true;
+async function gtkAct(a,pid){
+  const G=gtkOf(pid);if(!G)return;
+  const box=()=>{const h=gtkHost();return h&&[...h.children].find(x=>x.dataset.pid===pid);},edit=()=>{const e=box()&&box().querySelector('[data-gtk="edit"]');if(e)e.focus();};
+  if(a==='edit'){G.editing=true;drawGoodToKnow(pid);return;}
+  if(a==='cancel'){G.editing=false;G.draft=null;drawGoodToKnow();edit();return;}
+  if(a!=='save'||G.busy)return;
+  const ta=box()&&box().querySelector('textarea');if(!ta)return;
+  const v=ta.value.trim();
+  G.busy=true;const sb=box().querySelector('[data-gtk="save"]');if(sb)sb.disabled=true;
   let r;try{r=await apiP('/sales/contacts/'+encodeURIComponent(pid),'PATCH',{good_to_know:v});}catch(_){r={ok:false,body:{}};}
-  if(!GTK||GTK.pid!==pid)return;
-  GTK.busy=false;
-  if(!r.ok){if(sb)sb.disabled=false;toast((r.body&&r.body.message)||'That didn’t save just now. Your note is still in the box.','err');return;}
-  GTK.text=(r.body&&r.body.data&&typeof r.body.data.good_to_know==='string')?r.body.data.good_to_know:v;GTK.editing=false;GTK.draft=null;CONTACT_CACHE=null;
-  drawGoodToKnow();toast(GTK.text?'Saved. AI help will keep it in mind.':'Note removed.');
-  const e=gtkHost()&&gtkHost().querySelector('[data-gtk="edit"]');if(e)e.focus();
+  if(gtkOf(pid)!==G)return;
+  G.busy=false;
+  if(!r.ok){const s=box()&&box().querySelector('[data-gtk="save"]');if(s)s.disabled=false;toast((r.body&&r.body.message)||'That didn’t save just now. Your note is still in the box.','err');return;}
+  G.text=(r.body&&r.body.data&&typeof r.body.data.good_to_know==='string')?r.body.data.good_to_know:v;G.editing=false;G.draft=null;if(G===GTK)CONTACT_CACHE=null;
+  drawGoodToKnow();toast(G.text?'Saved. AI help will keep it in mind.':'Note removed.');
+  edit();
 }
 function emAiTools(row,k){
   if(!window.ddsSalesAi)return;
@@ -3520,6 +3591,35 @@ async function pressEndStep(b){
   const next=document.querySelector('#ending .end-step.todo .cs-go')||$('endCount');
   if(next){if(next.id==='endCount')next.setAttribute('tabindex','-1');next.focus();}
   if((key==='retainer'||key==='recurring')&&idParams().deal&&typeof reloadDeal==='function')reloadDeal();   // the deal's Invoices tab says so too
+}
+// Sales item 375: someone else at this customer (a new contact tied to them, or one already in Contacts). Nobody is emailed.
+function openAddPerson(){
+  const old=$('perDlg');if(old)old.remove();
+  const name=(REC&&REC.header&&REC.header.name)||CUST.business_name||'this customer';
+  const d=document.createElement('dialog');d.id='perDlg';d.setAttribute('aria-labelledby','perH');document.body.appendChild(d);
+  d.innerHTML=`<form method="dialog" id="perForm" novalidate><h2 id="perH">Add a person at ${esc(name)}</h2><p class="endsub">They’re saved in your contacts as theirs. Nobody is emailed.</p>
+    <label for="perName">Their name</label><input id="perName" maxlength="120" autocomplete="off">
+    <label for="perEmail">Email (optional)</label><input id="perEmail" type="email" maxlength="160" autocomplete="off">
+    <label for="perPhone">Phone (optional)</label><input id="perPhone" type="tel" maxlength="40" autocomplete="off">
+    <p class="enderr" id="perErr" role="alert" hidden></p><div class="endfoot"><button type="button" class="abtn" id="perNo">Cancel</button><button type="submit" class="abtn primary" id="perGo">Add them</button></div></form>`;
+  const cid=CUST.client_id,err=(m,el)=>{const e=$('perErr');e.textContent=m;e.hidden=false;if(el)el.focus();};
+  d.addEventListener('close',()=>{d.remove();const t=$('act-more')||$('pagehead');if(t)t.focus();},{once:true});
+  $('perNo').addEventListener('click',()=>d.close());
+  $('perForm').addEventListener('submit',async(ev)=>{
+    ev.preventDefault();
+    const v=(id)=>String($(id).value||'').trim(),nm=v('perName'),em=v('perEmail'),go=$('perGo');
+    if(!nm)return err('Type their name.',$('perName'));
+    if(em&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em))return err('That email doesn’t look right.',$('perEmail'));
+    go.disabled=true;$('perErr').hidden=true;
+    const path='/sales/customers/'+encodeURIComponent(cid),r=await apiAg(path+'/people','POST',{name:nm,email:em,phone:v('perPhone')});
+    go.disabled=false;
+    if(!r.ok)return err((r.body&&r.body.message)||'That didn’t save just now. Please try again.');
+    const p=r.body.data||{};
+    d.close();toast(p.already?(p.name||nm)+' is already one of their people.':(p.name||nm)+' is added.','ok');
+    const again=await apiAg(path);
+    if(again.ok&&again.body&&again.body.data&&CUST&&CUST.client_id===cid){CUST=again.body.data;if(GTK)drawGoodToKnow();}
+  });
+  d.showModal();$('perName').focus();
 }
 function openEndDialog(current){
   const name=(REC&&REC.header&&REC.header.name)||(CUST&&CUST.business_name)||'them';

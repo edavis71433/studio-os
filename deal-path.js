@@ -245,7 +245,7 @@
     var items = PATH.map(function (p, i) {
       var isDone = !closed && (done.indexOf(p) >= 0 || whole);
       var isCur = !closed && !isDone && p === n.step;
-      var state = isDone ? 'done' : isCur ? 'now' : 'to come';
+      var state = isDone ? 'done' : isCur ? 'now' : !closed && i < at ? 'not used' : 'to come';   // sales item 379: a step behind them that never happened
       return '<li class="jp' + (isDone ? ' done' : isCur ? ' current' : '') + '"' + (isCur ? ' aria-current="step"' : '') + '><span class="jp-bar" aria-hidden="true"></span>'
         + '<span class="jp-t">' + (isDone ? '<span aria-hidden="true">✓ </span>' : '') + esc(PATH_LABEL[p]) + '<span class="sr-only">, ' + state + '</span></span></li>';
     }).join('');
@@ -276,6 +276,11 @@
   // request(method, path, body) → { ok, status, body }, toast(msg, bad), fallback() (the plain price list),
   // editorUrl(proposalId, ai) (the proposal editor's address), own (the box brings its own buttons' look) }.
   var PAGE_DESIGNS = [['photo', 'Photo cover', 'Their business in a big photo, editorial words, numbered sections.'], ['colour', 'Studio colour', 'Your colour across the top, big type, bold cards.'], ['letter', 'Simple letter', 'A short letter from you, then the price. Calm and quick.']];
+  // sales item 378: an extra proposal (work is already agreed on the deal) starts at nothing: the deal's value counts that work.
+  // The server decides the same for the page it makes (routes/proposal_pages.ts)
+  function workAgreed(x) {
+    return ((x && x.proposals) || []).some(function (p) { return p && p.status === 'accepted'; }) || ((x && x.contracts) || []).some(function (c) { return c && c.status === 'signed'; });
+  }
   function startProposal(o) {
     css();
     o = o || {};
@@ -283,9 +288,9 @@
     var money = function (c) { return c ? (window.ddsMoney ? window.ddsMoney(c) : '$' + (c / 100).toLocaleString('en-US')) : ''; };
     var toast = function (m, bad) { try { if (o.toast) o.toast(m, bad); } catch (_) { /* a toast is never worth an error */ } };
     var dealId = o.dealId, fallback = o.fallback || function () {};
-    var value = Math.max(0, Math.trunc(Number(o.value)) || 0);
+    var value = o.extra ? 0 : Math.max(0, Math.trunc(Number(o.value)) || 0);
     var svcs = (o.services || []).filter(function (s) { return s && String(s.name || '').trim(); });
-    var fromHtml = '<fieldset class="pp-from"><legend>It starts with</legend><label><input type="radio" name="ppFrom" value="deal" checked><span>' + (value ? 'One package at the deal’s value, ' + esc(money(value)) : 'One package, priced on the page') + '</span></label>'
+    var fromHtml = '<fieldset class="pp-from"><legend>It starts with</legend><label><input type="radio" name="ppFrom" value="deal" checked><span>' + (value ? 'One package at the deal’s value, ' + esc(money(value)) : 'One package, priced on the page' + (o.extra ? '. The work they already agreed to isn’t in it.' : '')) + '</span></label>'
       + (svcs.length ? '<label><input type="radio" name="ppFrom" value="services"><span>Packages from your services</span></label><div class="pp-svcs" id="ppSvcs" role="group" aria-label="Services that become packages, up to four" hidden>' + svcs.map(function (s, i) { return '<label><input type="checkbox" name="ppSvc" value="' + i + '"><span>' + esc(s.name) + '</span><span class="pr">' + esc(money(s.price_cents) || '$0') + '</span></label>'; }).join('') + '</div>' : '') + '</fieldset>';
     var d = document.createElement('dialog'); d.className = 'pp-start' + (o.own ? ' own' : ''); d.setAttribute('aria-labelledby', 'ppStartT');
     d.innerHTML = '<form method="dialog" class="pp-start-in"><h2 id="ppStartT">Start a proposal</h2><p class="mut">Pick a design. You change the words, the prices and the design on the page afterwards.</p><fieldset class="pp-designs"><legend class="sr-only">Design</legend>'
@@ -325,5 +330,5 @@
     return d;
   }
 
-  window.ddsDealPath = { STEPS: STEPS.slice(), steps: steps, noteHtml: noteHtml, wireNote: wireNote, center: center, css: css, PATH: PATH.slice(), PATH_LABEL: PATH_LABEL, journey: journey, after: after, startProposal: startProposal };
+  window.ddsDealPath = { STEPS: STEPS.slice(), steps: steps, noteHtml: noteHtml, wireNote: wireNote, center: center, css: css, PATH: PATH.slice(), PATH_LABEL: PATH_LABEL, journey: journey, after: after, startProposal: startProposal, workAgreed: workAgreed };
 })();

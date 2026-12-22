@@ -13,6 +13,7 @@ test.beforeEach(async ({ page }) => { await pinClock(page); });   // builder ite
 
 type Body = Record<string, any>;
 const SAY = 'Write one amount, like 60 or 1,200.', NONE = 'Write one amount, like 60 or 1,200, or leave it empty for none.';
+const REST = 'Write one amount, like 60 or 1,200, or leave it empty to bill what’s left.';
 const PERCENT = 'Write one percent from 0 to 100, like 10 or 7.25, or leave it empty for none.';
 const DEAL = '99600000-0000-4000-8000-000000000001', CT = '99600000-0000-4000-8000-000000000002', CLIENT = '99600000-0000-4000-8000-000000000003';
 const OPEN = '99600000-0000-4000-8000-000000000004', LINED = '99600000-0000-4000-8000-000000000005', PAID = '99600000-0000-4000-8000-000000000006';
@@ -206,7 +207,7 @@ test.describe('the pipeline', () => {
   });
 
   for (const [name, button, save, how, want, words] of [
-    ['an invoice', '#sendInvoice', 'Save without sending', 'POST /sales/deals/:id/invoice', { purpose: 'service', amount_cents: 120000 }, 'Write one amount, like 60 or 1,200, or leave it empty to bill what’s left.'],
+    ['an invoice', '#sendInvoice', 'Save without sending', 'POST /sales/deals/:id/invoice', { purpose: 'service', amount_cents: 120000 }, REST],
     ['a deposit', '#sendDeposit', 'Request deposit', 'POST /sales/deals/:id/invoice', { purpose: 'deposit', amount_cents: 120000 }, SAY],
   ] as const) test(`on a deal: ${name}’s amount`, async ({ page }) => {
     const sent = await sales(page, BILLING);
@@ -226,7 +227,27 @@ test.describe('the pipeline', () => {
     await box.fill('');
     await press(page, go);
     await expect.poll(() => sent.length).toBe(1);
-    expect(sent[0]).toEqual({ how: 'POST /sales/deals/:id/invoice', body: { purpose: 'service', send: false } });
+    expect(sent[0]).toMatchObject({ how: 'POST /sales/deals/:id/invoice', body: { purpose: 'service', send: false } });
+    expect(sent[0].body.amount_cents).toBeUndefined();
+  });
+
+  test('on a deal: the tax and the total under an invoice’s amount follow what was typed (builder item 839)', async ({ page }) => {
+    const sent = await sales(page, BILLING, { tax_rate: 9.5 });
+    await page.locator('#sendInvoice').click();
+    const box = page.locator('#mf-amount'), go = page.locator('#invForm').getByRole('button', { name: 'Save without sending' });
+    await page.locator('#inv-tax').check();
+    for (const typed of ['$1,200', '1,200 or so']) {   // while it isn't one amount, the last one stays
+      await box.fill(typed);
+      await expect(page.locator('#inv-tax-say')).toHaveText(/^Add tax \(9\.5%\): \$114(\.00)?, \$1,314(\.00)? in all$/);
+      await expect(page.locator('#inv-total b')).toHaveText(/^\$1,314(\.00)?$/);
+    }
+    await press(page, go);
+    await saidBeside(page, box, REST);
+    expect(sent).toEqual([]);
+    await box.fill('1,200');
+    await press(page, go);
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].body).toMatchObject({ amount_cents: 120000, tax_pct: 9.5, expect_cents: 131400 });
   });
 
   test('on a deal: a retainer’s amount', async ({ page }) => {
@@ -462,6 +483,30 @@ test.describe('the late fee in Settings', () => {
     await box.press('Tab');
     await expect(say).toHaveText(SAY);
     expect(puts).toHaveLength(2);
+  });
+});
+
+test.describe('the sales tax rate in Settings (builder item 839)', () => {
+  test('“9.5%” is 9.5, and “1 to 2” is said, not saved as 12', async ({ page }) => {
+    const puts: Body[] = [];
+    let now: Body = { industry_key: 'generic', late_fee_mode: 'off', late_fee_value: 0, late_fee_days: 7, invoice_tax_rate: 0 };
+    await installApp(page, { api: { '/identity': { data: { site_id: 's1', business_name: 'Example Studio' } }, '/settings': { data: now }, '/sales/stages': { data: { labels: {}, custom: {}, defaults: {}, chances: {} } } } as never });
+    await page.route((u) => u.pathname.endsWith('/presence/settings'), (route) => {
+      if (route.request().method() !== 'PUT') return route.fulfill(json({ data: now }));
+      const body = route.request().postDataJSON() as Body; puts.push(body); now = { ...now, ...body };
+      return route.fulfill(json({ data: now }));
+    });
+    await page.goto('/settings.html');
+    const box = page.locator('#f-taxrate'), say = page.locator('#fs-f-taxrate');
+    for (const typed of ['1 to 2', 'ten', '$9', '45']) {
+      await box.fill(typed);
+      await box.press('Tab');
+      await expect(say, typed).toContainText('Enter a rate from 0 to 30, like 9.5.');
+    }
+    expect(puts).toEqual([]);
+    await box.fill('9.5%');
+    await box.press('Tab');
+    await expect.poll(() => puts.map((p) => p.invoice_tax_rate)).toEqual([9.5]);
   });
 });
 
