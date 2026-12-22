@@ -17,7 +17,9 @@
 //     email may have gone until the email service has taken it. A send that surely failed gives its
 //     marks back, those whose own answer was lost too: each carries its press's number, so nobody
 //     else's is touched. One the email service never answered keeps them
-//   · every read is strict: a failed one is named (`failed`) or answers 502, never "nothing to send"
+//   · every read is strict: a failed one is named (`failed`) or answers 502, never "nothing to send".
+//     One thing is asked outside the database, whose sign-in a message is under. With no answer, the
+//     enquiries it may be about are held back and called unread, and the rest can still go
 //   · Skip is Home's own Snooze (presence_needs_snoozes) on the draft's key, so there is no new table
 // Only for the studio's own book: the people whose Home already shows its money, deals and enquiries
 // (Owner, Admin, Account manager; agency/auth.ts homeReach), and never inside a client's workspace.
@@ -36,7 +38,7 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { loggedEmailBody } from '../lib/email_log.ts';
 import { wordsHtml, QUOTE_EXPIRY_LEAD_DAYS } from '../lib/follow_ups.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { signInEmail } from '../lib/service_bridge.ts';
+import { dealOutcome, readCloseDates } from '../lib/deal_closes.ts';
 import { sendEmail, type SendResult } from '../commerce/account.ts';
 import { automationSettings, followupSettingsOf, lateFeeDue, saidPaidPauses, invoiceReminderPeriod, AUTOMATION_COLS_0451, type AutomationSettings, type LateFeeSetting } from '../commerce/lifecycle.ts';
 import { studioMember, homeReach, type AgencyMember } from '../agency/auth.ts';
@@ -44,7 +46,7 @@ import { studioOwnSite } from '../lib/studio_home.ts';
 import { replacedBy, canRemind, remindCount, nextRemindAt } from './documents_list.ts';
 import { flowLink, docLinkFor } from './sales.ts';
 import {
-  DRAFT_KINDS, LISTED, TOUCH_DAYS, SKIP_DAYS, FEE_SOON_DAYS, QUIET_WROTE_DAYS, invoiceState, invoiceCase, proposalState, proposalCase, enquiryState, enquiryCase, settle, stopWords, homeLine, readKey, dayOf,
+  DRAFT_KINDS, LISTED, TOUCH_DAYS, SKIP_DAYS, FEE_SOON_DAYS, QUIET_WROTE_DAYS, invoiceState, invoiceCase, proposalState, proposalCase, enquiryState, enquiryCase, lastWord, settle, stopWords, homeLine, readKey, dayOf,
   type Day, type DraftKind, type Found, type InvoiceContext, type Person, type Stop, type Touch,
 } from '../lib/drafts.ts';
 
@@ -53,13 +55,14 @@ export const DRAFT_BODY_MAX = 4000;   // as an Inbox reply
 const DEAL_REFUND_DAYS = 30;
 const DAY_MS = 86_400_000;
 const CHUNK = 40;   // ids or addresses in one read, so its address stays short
+const SIGN_IN_MS = 3000;   // how long the sign-in service has to say whose a sign-in is
 
 type Row = Record<string, any>;
 type Case = Found & { row: Row; deal?: Row | null; claimed?: string[] };
 interface Ctx { site: SiteRow; agencyId: string; clientId: string; day: Day; business: string; auto: AutomationSettings; fee: LateFeeSetting | null; skips: Map<string, string>;
   gone: () => Promise<Gone>; returns: () => Promise<Row[]>; disputes: () => Promise<Disputes> }
 type Away = 'archived' | 'trashed' | 'deleted';
-interface Gone { sites: Map<string, Away>; clients: Map<string, Away>; emails: Map<string, string> }
+interface Gone { sites: Map<string, Away>; clients: Map<string, Away>; since: Map<string, string> }   // since: when each deleted customer went, by their number and by their address
 interface Disputes { deals: Set<string>; contacts: Set<string>; clients: Set<string> }
 
 const ids = (list: unknown[]): string[] => [...new Set(list.map((x) => String(x || '')).filter((x) => UUID_RE.test(x)))];
@@ -76,6 +79,8 @@ async function byEmails(path: string, col: string, emails: string[], order = 'cr
   return (await Promise.all(chunks(emails).map((c) => readAll<Row>(`${path}&${emailsMatch(c, col)}`, { order })))).flatMap((r) => r.rows);
 }
 const newest = (list: Array<string | null | undefined>): string | null => list.filter((t): t is string => !!t).sort().pop() || null;
+const ms = (v: unknown): number => Date.parse(String(v ?? '')) || 0;
+const byId = (rows: Row[]): Map<string, Row> => new Map(rows.map((r) => [String(r.id), r]));
 
 /** What was skipped and hasn't come back. A database without the Snooze table yet holds nothing back, as
  *  Home's list has it (agency/routes.ts); any other failure is a failed read. */
@@ -115,16 +120,22 @@ async function context(site: SiteRow, agencyId: string, nowMs: number): Promise<
       ]);
       const clients = new Map(theirs.filter((s) => s.client_id).map((s) => [String(s.client_id), sites.get(String(s.id))!]));
       // deleted, then added again: the old deletion stays on file, and a person of theirs is back in the contacts
-      const again = new Set(back.map((p) => String(p.client_id)));
-      for (const d of deleted.rows) if (d.client_id && !again.has(String(d.client_id))) clients.set(String(d.client_id), 'deleted');
-      return { sites, clients, emails: new Map(deleted.rows.filter((d) => d.email).map((d) => [normEmail(d.email), String(d.deleted_at || '')])) };
+      const again = new Set(back.map((p) => String(p.client_id))), since = new Map<string, string>();
+      for (const d of deleted.rows.filter((d) => !again.has(String(d.client_id)))) {
+        if (d.client_id) clients.set(String(d.client_id), 'deleted');
+        for (const k of [String(d.client_id || ''), normEmail(d.email)]) if (k) since.set(k, String(d.deleted_at || ''));   // the newest last, as they were read
+      }
+      return { sites, clients, since };
     }),
     // a dispute that is open, or that went against the studio, holds everything to that person
     disputes: once(async () => {
       const on = (await returns()).filter((r) => r.kind === 'dispute'), deals = ids(on.map((r) => r.deal_id));
       const [rows, bills] = await Promise.all([byIds(`presence_deals?site_id=eq.${site.id}&select=id,contact_id,converted_client_id`, 'id', deals), byIds(`presence_invoices?site_id=eq.${site.id}&select=id,customer_client_id`, 'id', ids(on.map((r) => r.invoice_id)))]);
-      const contacts = ids(rows.map((d) => d.contact_id)), people = await byIds(`presence_contacts?site_id=eq.${site.id}&select=id,client_id`, 'id', contacts);
-      return { deals: new Set(deals), contacts: new Set(contacts), clients: new Set(ids([...rows.map((d) => d.converted_client_id), ...bills.map((v) => v.customer_client_id), ...people.map((p) => p.client_id)])) };
+      const contacts = ids(rows.map((d) => d.contact_id)), people = byId(await byIds(`presence_contacts?site_id=eq.${site.id}&select=id,client_id`, 'id', contacts)), deal = byId(rows), bill = byId(bills);
+      // one customer each, told as everywhere here: the one the invoice names, else its deal's, else its person's. So a dispute over
+      // a colleague's other business isn't taken for one with the business they share
+      const clients = on.map((r) => { const d = deal.get(String(r.deal_id)); return bill.get(String(r.invoice_id))?.customer_client_id || d?.converted_client_id || people.get(String(d?.contact_id))?.client_id; });
+      return { deals: new Set(deals), contacts: new Set(contacts), clients: new Set(ids(clients)) };
     }),
   };
 }
@@ -134,6 +145,10 @@ async function stoppedOf(c: Ctx, emails: string[]): Promise<Map<string, Person['
   for (const r of await Promise.all(chunks(want).map((part) => svc(`suppressed_emails?email=in.(${part.map(quoted).join(',')})&select=*&limit=1000`)))) rows.push(...mustRows<Row>(r, 'the do-not-send list'));
   return new Map(want.map((e) => { const why = suppressionFor(rows.filter((r) => normEmail(r.email) === e), c.site.id)?.reason; return [e, !why ? null : why === 'opt_out' || why === 'complaint' ? why : 'bounce'] as const; }));
 }
+const LOGGED = ['call', 'email', 'meeting'];
+/** The calls, emails and meetings among a deal's notes, oldest first. */
+const touchesIn = (notes: Row[]): Array<Touch & { deal: string }> => notes.filter((e) => LOGGED.includes(String(e.detail?.activity_kind)))
+  .map((e) => ({ deal: String(e.deal_id), kind: e.detail.activity_kind as Touch['kind'], at: String(e.detail.occurred_at || e.created_at), unsure: e.detail.unsure === true })).sort((a, b) => a.at.localeCompare(b.at));
 /** Who each deal's messages go to: its own contact, as the invoice and the proposal themselves went. And the newest
  *  email, call or meeting logged on the deal. */
 async function peopleOf(c: Ctx, dealIds: string[]): Promise<{ deals: Map<string, Row>; person: (deal: Row | null | undefined, invoice?: Row) => Person; touch: (dealId: unknown) => Touch | null }> {
@@ -143,11 +158,10 @@ async function peopleOf(c: Ctx, dealIds: string[]): Promise<{ deals: Map<string,
   const [people, gone, disputes, logged] = await Promise.all([
     byIds(`presence_contacts?site_id=eq.${c.site.id}&select=id,name,email,client_id,deleted_at`, 'id', ids([...deals.values()].map((d) => d.contact_id))), c.gone(), c.disputes(), touchesP,
   ]);
-  const touches = logged.filter((e) => ['call', 'email', 'meeting'].includes(String(e.detail?.activity_kind))).map((e) => ({ deal: String(e.deal_id), kind: e.detail.activity_kind as Touch['kind'], at: String(e.detail.occurred_at || e.created_at) })).sort((a, b) => a.at.localeCompare(b.at));
-  const byId = new Map(people.map((p) => [String(p.id), p]));
+  const touches = touchesIn(logged), contacts = byId(people);
   const stopped = await stoppedOf(c, people.map((p) => String(p.email || '')));
   return { deals, touch: (id) => touches.filter((t) => t.deal === String(id || '')).pop() || null, person: (d, inv) => {
-    const p = d?.contact_id ? byId.get(String(d.contact_id)) : null, email = String(p?.email || '').trim();
+    const p = d?.contact_id ? contacts.get(String(d.contact_id)) : null, email = String(p?.email || '').trim();
     // whose it is, as agency/overdue_sites.ts tells it: the invoice's own customer, else its deal's, else its person's. Someone
     // with two businesses is linked to the one they became last, so an archived one never speaks for the other's work
     const named = [[inv?.customer_client_id, inv?.customer_site_id], [d?.converted_client_id, d?.converted_site_id], [p?.client_id]].map(ids);
@@ -163,16 +177,18 @@ const INVOICE_COLS = 'id,deal_id,customer_client_id,customer_site_id,number,titl
 /** A ledger row that found nobody to email, or whose email didn't go: it holds its leg, but nobody was reminded. */
 const NOT_REACHED = /no client email|wasn’t told|didn’t go out/;
 /** One of ours that the email service hasn't said it took. */
-const MAYBE = 'May have gone', unsure = (mark: Row): boolean => String(mark.body || '').startsWith(MAYBE);
+const MAYBE = 'May have gone', PRESS = 'from Drafts for your OK, press', unsure = (mark: Row): boolean => String(mark.body || '').startsWith(MAYBE);
+const ours = (mark: Row): boolean => String(mark.body || '').includes(PRESS);
 /** The agreement a deposit waits for. The app makes one as an agreement goes out (sales.ts), under its key, or before there
  *  were keys with a line in the deal's history, and the client finds it on their page once they've signed. While that agreement
- *  stands it decides. Taken back, it's one that is out now, or one they signed since the deposit was made: never an older one.
+ *  stands it decides. Taken back, or replaced by a later one on the deal, it's one that is out now, or one they signed since the
+ *  deposit was made: never an older one.
  *  A deposit the studio asked for by hand went to them in an email of its own, and waits for nothing. */
 const keyOf = (inv: Row): string => /^agreement-deposit:(.+)$/.exec(String(inv.mint_key || ''))?.[1] || '';
 function agreementOf(inv: Row, all: Row[], history: Row[]): InvoiceContext['agreement'] {
   const key = keyOf(inv);
   if (inv.purpose !== 'deposit' || !(key || history.some((e) => e.detail?.auto === 'contract_send' && String(e.detail.invoice_id) === String(inv.id)))) return { waits: null, signed_at: null };
-  const stand = all.filter((k) => String(k.deal_id) === String(inv.deal_id) && k.status !== 'voided'), own = stand.find((k) => String(k.id) === key);
+  const stand = all.filter((k) => String(k.deal_id) === String(inv.deal_id) && k.status !== 'voided' && !replacedBy('contract', k, all)), own = stand.find((k) => String(k.id) === key);
   const signed = (own ? [own] : stand).filter((k) => k.status === 'signed' && (!!own || String(k.signed_at || '') > String(inv.created_at || '')));
   return signed.length ? { waits: null, signed_at: newest(signed.map((k) => k.signed_at)) } : { waits: own || stand.some((k) => k.status === 'sent') ? 'signing' : 'off', signed_at: null };
 }
@@ -187,7 +203,7 @@ async function invoiceCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     Promise.all(chunks(mine, 20).map((part) => readAll<Row>(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.deal_followup&or=(${part.map((id) => `period.like.${quoted(`invremind:${id}*`)}`).join(',')})&select=id,period,body,created_at`, { order: 'created_at.asc', what: 'the reminders that went' }))).then((x) => x.flatMap((r) => r.rows)),
     byIds(`${S}&status=eq.paid&deleted_at=is.null&select=id,payment_for,amount_cents,paid_at`, 'payment_for', mine),
     c.returns(),
-    byIds(`presence_contracts?site_id=eq.${siteId}&deleted_at=is.null&select=id,deal_id,status,signed_at`, 'deal_id', ids(deposits.map((v) => v.deal_id))),
+    byIds(`presence_contracts?site_id=eq.${siteId}&deleted_at=is.null&select=id,deal_id,status,signed_at,created_at`, 'deal_id', ids(deposits.map((v) => v.deal_id))),
     byIds(`presence_deal_events?site_id=eq.${siteId}&kind=eq.invoice_sent&select=id,deal_id,detail,created_at`, 'deal_id', ids(deposits.filter((v) => !keyOf(v)).map((v) => v.deal_id))),
   ]);
   const today = localClock(day.tz, day.nowMs).ymd;
@@ -226,29 +242,104 @@ async function proposalCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): 
     const f = proposalCase(d as never, {
       replaced: !!replaced, deal: !deal || deal.deleted_at ? 'gone' : deal.stage === 'lost' ? 'lost' : deal.stage === 'won' && !yes ? 'won' : 'open',
       reminded: { count: remindCount(d), at: d.reminded_at || null, next_at: nextRemindAt(d), may: canRemind('proposal', d, nowIso, deal?.stage, replaced) },
-      touch: who.touch(d.deal_id), auto_note: { spent: !!note, at: note && /^Reminder sent/.test(String(note.headline || '')) ? String(note.created_at) : null }, expiry: expiry ? { at: String(expiry.created_at), unsure: unsure(expiry) } : null,
+      touch: who.touch(d.deal_id), auto_note: { spent: !!note, at: note && /^Reminder sent/.test(String(note.headline || '')) ? String(note.created_at) : null }, expiry: expiry ? { at: String(expiry.created_at), ...(ours(expiry) ? { unsure: unsure(expiry) } : { unsure: true, auto: true }) } : null,
     }, who.person(deal), c.business, c.auto.quote_expiry_reminders, day);
     return { ...f, row: d, deal };
   });
 }
 
-/** The addresses behind each message in the Inbox. One that came by email is kept under its address, one from someone
- *  signed in under their sign-in (inbound_email.ts), and a customer's under their number too, whoever of theirs wrote it. */
-async function writersOf(wrote: Row[]): Promise<(r: Row) => string[]> {
-  const base = Deno.env.get('SUPABASE_URL') || '', key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', signIns = new Map<string, string>();
-  const customersP = byIds('clients?select=id,email,contact_email', 'id', ids(wrote.map((r) => r.client_id)), 'id.asc');
-  customersP.catch(() => null);   // awaited below
-  for (const part of chunks(ids(wrote.map((r) => r.requester)), 10)) await Promise.all(part.map(async (id) => {
-    // the kept answer is blank for "no such sign-in" and for "couldn't ask" alike, so a blank one is asked again: gone is
-    // nobody, anything else is a failed read
-    const known = await signInEmail(id);
-    const r = known ? null : await fetchT(`${base}/auth/v1/admin/users/${id}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => ({ ok: false, status: 0 } as Response));
-    if (r && !r.ok && r.status !== 404) throw new ReadFailed('who wrote while signed in');
-    signIns.set(id, known || String((r && r.ok ? await r.json().catch(() => null) : null)?.email || ''));
-  }));
-  const customers = new Map((await customersP).map((c) => [String(c.id), [c.email, c.contact_email]]));
-  return (r) => [r.requester, signIns.get(String(r.requester)), ...(customers.get(String(r.client_id)) || [])].map(normEmail).filter(Boolean);
+// ── who wrote, and who they are ────────────────────────────────────────────────────────
+/** Whose each sign-in is, asked of the sign-in service: its address, or '' when there's no such sign-in. One it couldn't say isn't in the answer. */
+async function askSignIns(list: string[]): Promise<Map<string, string>> {
+  const base = Deno.env.get('SUPABASE_URL') || '', key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', out = new Map<string, string>();
+  for (const part of chunks(list, 10)) {
+    const had = out.size;
+    await Promise.all(part.map(async (id) => {
+      const r = await fetchT(`${base}/auth/v1/admin/users/${id}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } }, SIGN_IN_MS).catch(() => null);
+      const u = r?.ok ? await r.json().catch(() => null) : null;
+      if (u || r?.status === 404) out.set(id, normEmail(u?.email));
+    }));
+    if (out.size < had + part.length) break;   // it isn't answering, so the rest aren't asked
+  }
+  return out;
 }
+/** One thing said in the Inbox or in a project: when, the addresses of whoever said it, and of the person whose conversation
+ *  it is. Null for a sign-in nobody can say anything about just now: it may be anyone's. */
+interface Said { at: number; by: string[] | null; to: string[] | null }
+/** Everything said since. By when each thing was said, never by when its conversation last moved: closing one, or giving it to
+ *  someone, moves that too, and nobody wrote. */
+async function saidSince(site: string, since: string): Promise<Said[]> {
+  const read = async (path: string, what: string) => (await readAll<Row>(path, { order: 'created_at.asc', what })).rows;
+  const TALK = `presence_support_requests?${site}&select=id,requester,client_id,created_at`, NEW = `&created_at=gt.${since}`, LINE = `${NEW}&deleted_at=is.null&select=id,author,created_at`;
+  const [opened, lines, project] = await Promise.all([
+    read(TALK + NEW, 'messages in the Inbox'),
+    read(`presence_support_messages?${site}${LINE},request_id`, 'messages in the Inbox'),
+    read(`presence_project_messages?${site}${LINE}&audience=eq.client`, 'messages in projects'),
+  ]);
+  const talks = byId(opened);
+  for (const r of await byIds(TALK, 'id', ids(lines.map((l) => l.request_id)).filter((id) => !talks.has(id)))) talks.set(String(r.id), r);
+  // each under a name: an address, or a sign-in's number (inbound_email.ts). A conversation is its requester's: a line of theirs
+  // carries the same name, and anyone else's in it is the studio's
+  const all = [...opened.map((r) => ({ ...r, author: r.requester, talk: r })), ...lines.map((l) => ({ ...l, talk: talks.get(String(l.request_id)) })), ...project.map((l) => ({ ...l, talk: undefined }))] as Array<Row & { talk?: Row }>;
+  const said = all.map((l) => ({ at: ms(l.created_at), by: normEmail(l.author), to: normEmail(l.talk?.requester), client: String(l.talk?.client_id || '') }));
+  // a sign-in's address is on the record the app knows it by: a customer's own contact, a seat on a customer's account, or the studio's team
+  const names = ids(said.flatMap((l) => [l.by, l.to])), named = new Map<string, string[]>();
+  const add = (id: unknown, ...emails: unknown[]) => named.set(String(id), [...(named.get(String(id)) || []), ...emails.map(normEmail).filter(Boolean)]);
+  const [customers, ...known] = await Promise.all([
+    byIds('clients?select=id,email,contact_email', 'id', ids(said.map((l) => l.client)), 'id.asc'),
+    byIds('contacts?select=id,email,auth_user_id', 'auth_user_id', names, 'id.asc'),
+    byIds('presence_site_members?select=id,email,user_id', 'user_id', names),
+    byIds('presence_agency_members?select=id,email,user_id', 'user_id', names),
+  ]);
+  for (const c of customers) add(c.id, c.email, c.contact_email);
+  for (const p of known.flat()) add(p.auth_user_id || p.user_id, p.email);
+  // a customer's conversation is under the customer's own addresses too, whoever of theirs wrote it: whoever signed in by one of
+  // those is on none of the three. Only a sign-in that nothing here knows is asked about
+  const of = (name: string, client = ''): string[] | null => { const own = UUID_RE.test(name) ? named.get(name) : [name]; return own || client ? [...(own || []), ...(named.get(client) || [])].filter(Boolean) : null; };
+  const both = (l: typeof said[number]): Said => ({ at: l.at, by: of(l.by, l.by === l.to ? l.client : ''), to: of(l.to, l.client) });
+  const strangers = ids(said.flatMap((l) => { const x = both(l); return [x.by ? '' : l.by, x.to ? '' : l.to]; }));
+  for (const [id, email] of await askSignIns(strangers)) add(id, email);
+  return said.map(both);
+}
+
+/** The people behind some addresses: their records, followed along every merge both ways, with the other addresses on file for
+ *  them, their deals and what was logged with them since. */
+interface Book { contacts: Map<string, Row>; mails: Row[]; deals: Row[]; logs: Row[] }
+async function bookOf(site: string, people: string, start: Row[], filed: Row[], since: string): Promise<Book> {
+  const b: Book = { contacts: byId(start), mails: [], deals: [], logs: [] }, seen = new Set<string>();
+  for (let next = ids([...start.flatMap((p) => [p.id, p.merged_into]), ...filed.map((f) => f.contact_id)]); next.length;) {
+    for (const id of next) seen.add(id);
+    const [up, down, mails, deals, logs] = await Promise.all([
+      byIds(people, 'id', next.filter((id) => !b.contacts.has(id))),
+      byIds(people, 'merged_into', next),
+      byIds(`presence_person_emails?${site}&select=id,email,contact_id`, 'contact_id', next),
+      byIds(`presence_deals?${site}&deleted_at=is.null&select=id,contact_id,stage,converted_client_id,updated_at`, 'contact_id', next),
+      byIds(`presence_person_events?${site}&kind=in.(call,email,meeting)&deleted_at=is.null&occurred_at=gt.${since}&select=id,contact_id,occurred_at`, 'contact_id', next),
+    ]);
+    for (const p of [...up, ...down]) b.contacts.set(String(p.id), p);
+    b.mails.push(...mails); b.deals.push(...deals); b.logs.push(...logs);
+    next = ids([...up, ...down].flatMap((p) => [p.id, p.merged_into])).filter((id) => !seen.has(id));
+  }
+  return b;
+}
+/** Whose address this is: every record it leads to, along the merges. `filing`: who it is on file for as an "also writes from" address. */
+function whose(b: Book, email: string, filing: Row | undefined): Map<string, Row> {
+  const them = new Map<string, Row>(), has = (id: unknown) => them.has(String(id || ''));
+  // a merge files the address it drops (contacts_more.ts), so whose that one is now, the file says: it can be let in for someone
+  // else later, or taken off again, and then the merge says nothing of whoever writes from it
+  const dropped = (p: Row) => { const e = normEmail(p.merge_record?.kept_email); return !!e && e === normEmail(p.email); };
+  const filedFor = (p: Row) => String(b.mails.find((m) => normEmail(m.email) === normEmail(p.email))?.contact_id || '');
+  const takenOff = (p: Row) => dropped(p) && b.contacts.has(String(p.merged_into || '')) && !has(filedFor(p));
+  const leadsTo = (p: Row) => (dropped(p) ? filedFor(p) : String(p.merged_into || ''));
+  for (let n = -1; n < them.size;) {
+    n = them.size;
+    for (const [id, p] of b.contacts) {
+      if (!has(id) && (id === String(filing?.contact_id) || [...them.values()].some((x) => leadsTo(x) === id) || ((normEmail(p.email) === email || has(p.merged_into)) && !takenOff(p)))) them.set(id, p);
+    }
+  }
+  return them;
+}
+
 const ENQUIRY_COLS = 'id,form_kind,name,email,message,status,spam,created_at,fields';
 async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): Promise<Case[]> {
   const site = `site_id=eq.${siteId}`, S = `presence_form_submissions?${site}`;
@@ -256,78 +347,82 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
   const [c, lately] = await Promise.all([ctx, readAll<Row>(`${S}&spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(isoAgo(nowMs, QUIET_WROTE_DAYS + 1))}&created_at=lte.${encodeURIComponent(isoAgo(nowMs, 1))}&select=${ENQUIRY_COLS}`, { order: 'created_at.asc', what: 'enquiries' })]);
   const { day } = c, quiet = lately.rows.filter((e) => !enquiryState(e as never, day));
   if (!quiet.length) return [];
-  const mine = ids(quiet.map((e) => e.id)), emails = [...new Set(quiet.map((e) => normEmail(e.email)))], since = encodeURIComponent(String(quiet[0].created_at)), PEOPLE = `presence_contacts?${site}&select=id,name,email,client_id,deleted_at,merged_into`;
-  // what came from these addresses since: another enquiry, a booking, or an email that waits in Didn't land
+  const mine = ids(quiet.map((e) => e.id)), emails = [...new Set(quiet.map((e) => normEmail(e.email)))], since = encodeURIComponent(String(quiet[0].created_at));
+  const PEOPLE = `presence_contacts?${site}&select=id,name,email,client_id,created_at,deleted_at,merged_into,merge_record`;
+  // what came from these addresses: every enquiry, with what the studio answered. And since, a booking, or an email that waits in Didn't land
   const from = (list: string[]) => Promise.all([
-    byEmails(`${S}&spam=is.false&created_at=gt.${since}&select=id,email,created_at`, 'email', list),
+    byEmails(`${S}&spam=is.false&select=id,email,status,created_at,fields`, 'email', list),
     byEmails(`presence_appointments?${site}&created_at=gt.${since}&select=id,customer_email,created_at`, 'customer_email', list),
     byEmails(`presence_inbound_held?${site}&created_at=gt.${since}&select=id,from_email,created_at`, 'from_email', list),
   ]);
-  const [people, filed, own, wrote, bySource, marks, gone, disputes, stopped] = await Promise.all([
+  const saidP = saidSince(site, since);
+  saidP.catch(() => null);   // awaited below
+  const [people, filed, own, bySource, marks, gone, disputes, stopped] = await Promise.all([
     byEmails(PEOPLE, 'email', emails),
     byEmails(`presence_person_emails?${site}&select=id,email,contact_id,client_id`, 'email', emails),
     from(emails),
-    readAll<Row>(`presence_support_requests?${site}&updated_at=gt.${since}&select=id,requester,client_id,updated_at`, { order: 'created_at.asc', what: 'messages in the Inbox' }).then((r) => r.rows),
     byIds(`presence_deals?${site}&deleted_at=is.null&select=id,source_submission_id`, 'source_submission_id', mine),
     Promise.all(chunks(mine, 20).map((part) => readAll<Row>(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.lead_followup&period=in.(${part.flatMap((id) => ['1', '2', 'hand'].map((n) => quoted(`enqfollow:${id}:${n}`))).join(',')})&select=id,period,body,created_at`, { order: 'created_at.asc', what: 'the follow-ups that went' }))).then((x) => x.flatMap((r) => r.rows)),
     c.gone(), c.disputes(), stoppedOf(c, emails),
   ]);
-  // whose address each one is: the contact that has it or that it was let in for, and wherever that one was merged since
-  const contacts = new Map(people.map((p) => [String(p.id), p]));
-  for (let next = ids([...filed.map((f) => f.contact_id), ...people.map((p) => p.merged_into)]).filter((id) => !contacts.has(id)); next.length;) {
-    const more = await byIds(PEOPLE, 'id', next);
-    for (const p of more) contacts.set(String(p.id), p);
-    next = ids(more.map((p) => p.merged_into)).filter((id) => !contacts.has(id));
-  }
-  // …and every other address of those people's: an answer from any of them is an answer
-  const contactIds = [...contacts.keys()];
-  const [others, dropped, dealsOf, touches, writers] = await Promise.all([
-    byIds(`presence_person_emails?${site}&select=id,email,contact_id`, 'contact_id', contactIds),
-    byIds(`presence_contacts?${site}&select=id,email,merged_into`, 'merged_into', contactIds),   // a merge from before the app filed the address it dropped
-    byIds(`presence_deals?${site}&deleted_at=is.null&select=id,contact_id`, 'contact_id', contactIds),
-    byIds(`presence_person_events?${site}&kind=in.(call,email,meeting)&deleted_at=is.null&occurred_at=gt.${since}&select=id,contact_id,occurred_at`, 'contact_id', contactIds),
-    writersOf(wrote),
+  // who they are, and every other address of theirs: an answer from any of them is an answer
+  const book = await bookOf(site, PEOPLE, people, filed, since);
+  const [rest, notes, closes, said] = await Promise.all([
+    from([...new Set([...book.contacts.values(), ...book.mails].map((x) => normEmail(x.email)))].filter((x) => x && !emails.includes(x))),
+    byIds(`presence_deal_events?${site}&kind=eq.note&created_at=gt.${since}&select=id,deal_id,detail,created_at`, 'deal_id', ids(book.deals.map((d) => d.id))),
+    readCloseDates(book.deals.filter((d) => dealOutcome(d) === 'lost'), site),
+    saidP,
   ]);
-  const also = [...others, ...dropped], rest = await from([...new Set([...contacts.values(), ...also].map((x) => normEmail(x.email)))].filter((x) => x && !emails.includes(x)));
-  const [later, booked, held] = own.map((rows, i) => [...rows, ...rest[i]]);
+  if (closes.partial) throw new ReadFailed('when their deals closed');
+  const [asked, booked, held] = own.map((rows, i) => [...rows, ...rest[i]]), onDeals = touchesIn(notes);
   return quiet.map((e) => {
-    const id = String(e.id), email = normEmail(e.email), at = String(e.created_at), filing = filed.find((f) => normEmail(f.email) === email);
-    const theirs = [...contacts.values()].filter((p) => normEmail(p.email) === email || String(p.id) === String(filing?.contact_id));
-    for (const p of theirs) { const into = contacts.get(String(p.merged_into)); if (into && !theirs.includes(into)) theirs.push(into); }   // the ones added are followed too
-    const live = theirs.filter((p) => !p.deleted_at), has = new Set(theirs.map((p) => String(p.id)));
-    const all = new Set([email, ...[...theirs, ...also.filter((x) => has.has(String(x.contact_id || x.merged_into)))].map((x) => normEmail(x.email)).filter(Boolean)]);
-    const after = (rows: Row[], col: string) => rows.some((r) => all.has(normEmail(r[col])) && String(r.created_at || '') > at && String(r.id) !== id);
-    // deleted after they wrote: the studio let them go. Someone who wrote again since is a new enquiry
-    const let_go = (gone.emails.get(email) || '') > at || (!live.length && theirs.some((p) => String(p.deleted_at || '') > at));
+    const id = String(e.id), email = normEmail(e.email), at = ms(e.created_at), word = lastWord(e as never)?.at || at;
+    const filing = filed.find((f) => normEmail(f.email) === email), them = whose(book, email, filing), theirs = [...them.values()], live = theirs.filter((p) => !p.deleted_at);
+    // the record that has this address now says who they are. A merge is followed only when none does
+    const has = live.filter((p) => normEmail(p.email) === email || String(p.id) === String(filing?.contact_id)), now = has.length ? has : live;
+    const all = new Set([email, ...[...theirs, ...book.mails.filter((m) => them.has(String(m.contact_id)))].map((x) => normEmail(x.email)).filter(Boolean)]), hers = (list: string[] | null) => !!list?.some((a) => all.has(a));
+    const others = asked.filter((r) => String(r.id) !== id && hers([normEmail(r.email)])), deals = book.deals.filter((d) => them.has(String(d.contact_id)));
+    // the customer they are on file for, or that they were, until the studio deleted it. Someone who wrote again since, or was added again, is here
+    const client = String(filing?.client_id || ''), left = Math.max(ms(gone.since.get(email)), ms(gone.since.get(client)));
+    const let_go = (left > at && !live.some((p) => ms(p.created_at) > left)) || (!live.length && theirs.some((p) => !book.contacts.has(String(p.merged_into || '')) && ms(p.deleted_at) > at));
+    // a deal lost before they wrote is over. One closed since is the studio's answer
+    const counts = (d: Row) => dealOutcome(d) !== 'lost' || ms(closes.closedAt[String(d.id)] || d.updated_at) > at;
+    const touched = Math.max(0, ...book.logs.filter((t) => them.has(String(t.contact_id))).map((t) => ms(t.occurred_at)), ...onDeals.filter((t) => deals.some((d) => String(d.id) === t.deal)).map((t) => ms(t.at)),
+      ...said.filter((l) => hers(l.to) && !hers(l.by)).map((l) => l.at), ...others.map((r) => lastWord(r as never)).map((w) => (w?.ours ? w.at : 0)));
     const hand = marks.find((m) => m.period === `enqfollow:${id}:hand`);
     const f = enquiryCase(e as never, {
-      wrote_back: after(later, 'email') || after(held, 'from_email') || wrote.some((r) => String(r.updated_at || '') > at && writers(r).some((a) => all.has(a))),
-      booked: after(booked, 'customer_email'),
-      customer: !!filing?.client_id || bySource.some((d) => String(d.source_submission_id) === id) || live.some((p) => !!p.client_id) || dealsOf.some((d) => has.has(String(d.contact_id))),
-      auto_at: newest(marks.filter((m) => m.period === `enqfollow:${id}:1` || m.period === `enqfollow:${id}:2`).map((m) => m.created_at)), hand: hand ? { at: String(hand.created_at), unsure: unsure(hand) } : null,
-      touched_at: newest(touches.filter((t) => has.has(String(t.contact_id))).map((t) => t.occurred_at)),
-    }, { name: String(e.name || '').trim() || String(live[0]?.name || '').trim(), email: String(e.email || '').trim(), gone: let_go ? 'deleted' : null, stopped: stopped.get(email) || null, disputed: theirs.some((p) => disputes.contacts.has(String(p.id))) }, c.business, followupSettingsOf(c.auto), day);
+      // an email still in Didn't land counts from the day they wrote: nobody may have seen it
+      wrote_back: others.some((r) => ms(r.created_at) > word) || said.some((l) => l.at > word && hers(l.by)) || held.some((h) => ms(h.created_at) > at && hers([normEmail(h.from_email)])),
+      unchecked: said.some((l) => l.at > word && (!l.by || !l.to)),
+      booked: booked.some((b) => ms(b.created_at) > at && hers([normEmail(b.customer_email)])),
+      made_deal: bySource.some((d) => String(d.source_submission_id) === id),
+      customer: (!!client && gone.clients.get(client) !== 'deleted') || now.some((p) => !!p.client_id || deals.some((d) => String(d.contact_id) === String(p.id) && counts(d))),
+      auto: marks.filter((m) => !ours(m)).map((m) => ({ n: [1, 2].find((n) => m.period === `enqfollow:${id}:${n}`) || 0, at: String(m.created_at) })).filter((m) => m.n),
+      hand: hand ? { at: String(hand.created_at), unsure: unsure(hand) } : null,
+      touched_at: touched ? new Date(touched).toISOString() : null,
+    }, { name: String(e.name || '').trim() || String(now[0]?.name || '').trim(), email: String(e.email || '').trim(), gone: let_go ? 'deleted' : null, stopped: stopped.get(email) || null, disputed: theirs.some((p) => disputes.contacts.has(String(p.id))) }, c.business, followupSettingsOf(c.auto), day);
     return { ...f, row: e };
   });
 }
 
-/** Every case, settled: what is ready, and what isn't and why. A case whose reads failed is named in `failed`; a read
- *  they all need that fails throws. */
-async function loadDrafts(site: SiteRow, agencyId: string): Promise<{ c: Ctx; cases: Case[]; failed: DraftKind[] }> {
+/** Every case, settled: what is ready, and what isn't and why. A kind whose reads failed is named in `failed`; a read
+ *  they all need that fails throws. `unread` is what the list and Home say couldn't be read: those, and the enquiries when
+ *  one of them couldn't be checked. */
+async function loadDrafts(site: SiteRow, agencyId: string): Promise<{ c: Ctx; cases: Case[]; failed: DraftKind[]; unread: DraftKind[] }> {
   const nowMs = Date.now(), ctx = context(site, agencyId, nowMs);
   const read = { proposal: proposalCases, invoice: invoiceCases, enquiry: enquiryCases };
   const got = await Promise.allSettled(DRAFT_KINDS.map((k) => read[k](ctx, String(site.id), nowMs)));
   const c = await ctx;   // the studio's day, settings and skips: without them nothing can be judged
   const failed = DRAFT_KINDS.filter((_, i) => got[i].status === 'rejected');
   got.forEach((g, i) => { if (g.status === 'rejected') console.error(`[drafts] the ${DRAFT_KINDS[i]} drafts couldn't be read: ${String((g.reason as Error)?.message || g.reason)}`); });
-  const cases = got.flatMap((g) => (g.status === 'fulfilled' ? g.value : []));
-  return { c, cases: settle(cases, c.skips, c.day) as Case[], failed };
+  const cases = settle(got.flatMap((g) => (g.status === 'fulfilled' ? g.value : [])), c.skips, c.day) as Case[];
+  return { c, cases, failed, unread: DRAFT_KINDS.filter((k) => failed.includes(k) || cases.some((f) => f.kind === k && f.stop?.why === 'unchecked')) };
 }
 
 /** Home's one row: how many are waiting, or null for none. `failed` when some couldn't be read, so Home says its list is partial. */
 export async function draftsForHome(site: SiteRow, agencyId: string): Promise<{ row: ReturnType<typeof homeLine>; failed: boolean }> {
-  const { cases, failed } = await loadDrafts(site, agencyId);
-  return { row: homeLine(cases.flatMap((f) => (f.draft ? [f.draft] : []))), failed: failed.length > 0 };
+  const { cases, unread } = await loadDrafts(site, agencyId);
+  return { row: homeLine(cases.flatMap((f) => (f.draft ? [f.draft] : []))), failed: unread.length > 0 };
 }
 
 // ── the door ──────────────────────────────────────────────────────────────────────────
@@ -356,11 +451,11 @@ export async function handleDrafts(req: Request, route: string, jwt: string, sit
 }
 
 async function listDrafts(site: SiteRow, member: AgencyMember, cors: Record<string, string>): Promise<Response> {
-  const { c, cases, failed } = await loadDrafts(site, member.agency_id), today = localClock(c.day.tz, c.day.nowMs).ymd;
+  const { c, cases, unread } = await loadDrafts(site, member.agency_id), today = localClock(c.day.tz, c.day.nowMs).ymd;
   return json({ data: {
     drafts: cases.flatMap((f) => (f.draft ? [f.draft] : [])),
     left_out: cases.filter((f) => f.stop && LISTED.has(f.stop.why)).map((f) => ({ kind: f.kind, id: f.id, who: f.who, what: f.what, why: stopWords(f.kind, f.stop!, today), href: f.href, ...(f.stop!.why === 'skipped' ? { key: f.key } : {}) })),
-    failed, skip_days: SKIP_DAYS, body_max: DRAFT_BODY_MAX,
+    failed: unread, skip_days: SKIP_DAYS, body_max: DRAFT_BODY_MAX,
   } }, 200, cors);
 }
 
@@ -399,7 +494,7 @@ const twice = async (write: () => Promise<{ ok: boolean }>): Promise<boolean> =>
 /** Marks on the ledger the automatic reminders ask, written before the email. They hold no name, address or words, and say
  *  no more than that it may have gone until the email service has taken it. */
 function marker(c: Ctx, kind: 'deal_followup' | 'lead_followup') {
-  const mine: string[] = [], press = `from Drafts for your OK, press ${crypto.randomUUID()}.`, body = `${MAYBE} ${press}`;
+  const mine: string[] = [], press = `${PRESS} ${crypto.randomUUID()}.`, body = `${MAYBE} ${press}`;
   const ours = () => `presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.${kind}&period=in.(${mine.map(quoted).join(',')})&body=eq.${encodeURIComponent(body)}`;
   return {
     /** Off again. False when one may still be there. */
@@ -461,7 +556,7 @@ async function sendDocument(c: Ctx, f: Case, body: string, today: string, princi
 
   // on the deal, as an email written from their record is (routes/record_email.ts)
   const at = new Date().toISOString(), said = sent ? body : `${body}\n\n(The email service didn’t answer, so this one may not have arrived.)`;
-  const [saved] = await Promise.all([!!dealId && keepOnDeal(c.site.id, dealId, principal, { activity_kind: 'email', body: loggedEmailBody(d.subject, said), occurred_at: at, via: 'app', subject: d.subject }), sent && marks.sure()]);
+  const [saved] = await Promise.all([!!dealId && keepOnDeal(c.site.id, dealId, principal, { activity_kind: 'email', body: loggedEmailBody(d.subject, said), occurred_at: at, via: 'app', subject: d.subject, ...(sent ? {} : { unsure: true }) }), sent && marks.sure()]);
   return sent ? went(d.to.email, saved, cors) : mayHaveGone(cors);
 }
 /** The email has gone, so the record must say so if it can, and once: a second try after a lost answer finds the first by its id. */
