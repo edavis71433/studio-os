@@ -627,6 +627,36 @@ const STOCK_WORDS = 'A serene garden in Lakeview, Farland', OURS = 'Our own fron
   const no = await save([{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'person', sent: [typo] }]);
   ok('…but words somebody else wrote since are kept', left(no, INPOST)?.reason === 'changed' && left(no, INPOST)?.words === 'The chair by the door' && row(INPOST).alt_text === 'The chair by the door', JSON.stringify(no.json));
 }
+// something else lands on the photo between Save's look at it and its write
+const meanwhile = async (id, change, items) => {
+  let once = true; const was = globalThis.fetch;
+  globalThis.fetch = (url, init = {}) => { if (once && (init.method || 'GET').toUpperCase() === 'PATCH' && String(url).includes('/presence_media')) { once = false; Object.assign(row(id), change, { updated_at: T(9) }); } return was(url, init); };
+  try { return await save(items); } finally { globalThis.fetch = was; }
+};
+{
+  fresh(); const DRAFT = 'Four chairs facing a long mirror', keptNow = { metadata: { ...row(COVER).metadata, alt_ok: STOCK_WORDS } };
+  const r = await meanwhile(COVER, keptNow, [{ id: COVER, words: DRAFT, was: STOCK_WORDS, by: 'ai' }]);
+  ok('somebody keeps a photo’s words at that very moment: the AI’s don’t go over them', row(COVER).alt_text === STOCK_WORDS && left(r, COVER)?.reason === 'changed' && left(r, COVER)?.words === STOCK_WORDS, JSON.stringify([r.json, row(COVER).alt_text]));
+  fresh(); const TYPO = 'A barbr trimming a beard', RIGHT = 'A barber trimming a beard';
+  const late = await meanwhile(NAMED, { alt_text: TYPO, metadata: { alt_ok: TYPO } }, [{ id: NAMED, words: RIGHT, was: 'IMG_2034', by: 'person', sent: [TYPO] }]);
+  ok('their own Save from before lands at that moment: it isn’t called someone else’s', row(NAMED).alt_text === RIGHT && late.json?.data?.saved?.length === 1, JSON.stringify([late.json, row(NAMED).alt_text]));
+  fresh(); const OWN = 'Two barber chairs by the front window';
+  const back = await meanwhile(MINE, { alt_text: DRAFT, metadata: { alt_ok: DRAFT } }, [{ id: MINE, words: OWN, was: OWN, by: 'person', sent: [DRAFT] }]);
+  ok('…and words put back over a draft that lands just then are the ones it has', row(MINE).alt_text === OWN && row(MINE).metadata.alt_ok === OWN && back.json?.data?.saved?.length === 1, JSON.stringify([back.json, row(MINE).alt_text, row(MINE).metadata]));
+}
+{
+  // a post that wouldn't take the new words still has the photographer's, and the photo has a person's: it isn't lost
+  fresh(stockInPost); db.failMethod.set('presence_posts', 'PATCH');
+  const r = await save([{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'person' }]); db.failMethod.delete('presence_posts');
+  ok('a post that wouldn’t save, read again and still the old words: said for certain', same(r.json?.data?.saved?.[0]?.posts_left, ['A new chair']) && !r.json.data.posts_unsure, JSON.stringify(r.json));
+  const d = await draft([INPOST], { again: true });
+  ok('…that photo can still have a new draft (was: “isn’t on the site any more”)', !!drafted(d, INPOST), JSON.stringify(d.json));
+  const next = await save([{ id: INPOST, words: 'A red chair by a window', was: 'A red barber chair', by: 'person', had: [CAPTION] }]);
+  ok('…and new words, with the old ones the post has: both follow', next.json?.data?.saved?.length === 1 && row(INPOST).alt_text === 'A red chair by a window' && post().body_md === line('A red chair by a window', INPOST), `${JSON.stringify(next.json)} ${post().body_md}`);
+  fresh(stockInPost); const slow = silent('presence_posts', 9, { reads: true });
+  const q = await whatever(() => save([{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'person' }])); slow.back();
+  ok('a post nobody could answer about may have the new words: not said for certain', q.json?.data?.posts_unsure === true && same(q.json?.data?.saved?.[0]?.posts_left, ['A new chair']), JSON.stringify(q.json));
+}
 {
   // keeping the words a photo has is a write too
   fresh(); let slow = silent('presence_media', 1, { landed: true });
@@ -670,9 +700,28 @@ const STOCK_WORDS = 'A serene garden in Lakeview, Farland', OURS = 'Our own fron
   const only = await patch(COVER, { alt_text: 'A serene garden in Lakeview, Farland' });
   ok('…a save with nothing changed is still answered as saved', only.status === 200 && only.json?.data?.ok === true, JSON.stringify(only.json));
   await patch(COVER, { alt_text: 'A striped pole by the door' });
-  ok('…and a real change does', same(eventsFor(COVER).at(-1)?.detail?.fields, ['alt_text']) && of(await list(), COVER)?.kind === 'described');
+  ok('…and a real change does', (eventsFor(COVER).at(-1)?.detail?.fields || []).includes('alt_text') && of(await list(), COVER)?.kind === 'described');
+  db.tables.presence_change_events = [];
+  ok('…on the photo itself too, so a lost line in the change log doesn’t make the words the photographer’s', of(await list(), COVER)?.kind === 'described' && row(COVER).metadata.stock_id === '123', JSON.stringify(row(COVER).metadata));
   await patch(GUESS, { name: 'Bread on the kitchen counter', alt_text: 'Bread on the kitchen counter' });
   ok('…and one typed as the photo’s name too is a person’s, not “the file’s name”', of(await list(), GUESS)?.kind === 'described', JSON.stringify(of(await list(), GUESS)));
+}
+{
+  // the same photo inside a post: with only the photo described, the post kept the photographer's caption for good
+  const patch = (id, body) => call(() => A.handleAssetUpdate(new Request('http://stub.local/x', { method: 'PATCH', body: JSON.stringify(body) }), site, owner, id, {}));
+  fresh(stockInPost);
+  const r = await patch(INPOST, { alt_text: 'A red barber chair' });
+  ok('a photo described in Files’ own details: the post that copied its old words follows', r.status === 200 && post().body_md === line('A red barber chair', INPOST) && !r.json?.data?.note, `${JSON.stringify(r.json)} ${post().body_md}`);
+  ok('…and the change log has both', eventsFor(INPOST).length === 1 && eventsFor(POST).length === 1);
+  fresh(stockInPost); db.failMethod.set('presence_posts', 'PATCH');
+  const no = await patch(INPOST, { alt_text: 'A red barber chair' });
+  ok('…and one that wouldn’t save is named', no.status === 200 && row(INPOST).alt_text === 'A red barber chair' && /“A new chair” still has the old description/.test(no.json?.data?.note || ''), JSON.stringify(no.json));
+  fresh(stockInPost); db.fail.add('presence_posts');
+  const blind = await patch(INPOST, { alt_text: 'A red barber chair' });
+  ok('…and posts that couldn’t be read are said to be unread', blind.status === 200 && /couldn’t check your blog posts/.test(blind.json?.data?.note || ''), JSON.stringify(blind.json));
+  fresh((w) => { w.presence_posts[0].body_md = line('My own words for this post', INPOST); });
+  await patch(INPOST, { alt_text: 'A red barber chair' }); await patch(INPOST, { tags: ['chair'] });
+  ok('…but words a person wrote in the post stay', post().body_md === line('My own words for this post', INPOST) && !eventsFor(POST).length, post().body_md);
 }
 {
   fresh(); ai.words = { [NAMED]: 'Photo of a young man at Maple & Main Barbers' };
@@ -753,6 +802,33 @@ const STOCK_WORDS = 'A serene garden in Lakeview, Farland', OURS = 'Our own fron
   fresh(); Object.assign(row(OWNALT), { alt_text: STOCK_WORDS, ...stock });
   const went = await quiet(() => R.withWordsKind(SITE, [{ id: OWNALT }, { id: MINE }, { id: hex(2, 98) }]));
   ok('…and one its section describes takes its mark along too', !of(await list(), OWNALT) && went[0].words === 'stock' && !('words' in went[1]) && !('words' in went[2]), JSON.stringify(went));
+}
+{
+  // photos that came in before that was put right carry the old page's title and no mark. The old home page's own title is
+  // kept as its first section's heading and as what Google shows; a page renamed since is told by its old address
+  const old = (id, alt, page, over = {}) => photo(id, alt, { collection: 'import', metadata: { source: 'old_site', from: 'https://old.example/a.jpg', page: `https://www.maple-main.example${page}`, ...over } });
+  const [HOME1, HOME2, MOVED, FRONT, REAL, MADE] = [71, 72, 73, 74, 75, 76].map(ph);
+  const setUp = (w) => {
+    w.presence_media.push(old(HOME1, 'Haircuts done right since 1998', '/'), old(HOME2, 'Your barbers on Main', '/'), old(MOVED, 'Our Story', '/our-story.html'), old(FRONT, 'Maple Main', '/'), old(REAL, 'Loaves on a rack', '/bread/'), old(MADE, 'Our Story', '/our-story.html', { alt_ok: 'Our Story' }));
+    w.presence_settings[0].page_seo = { 'page:home-2': { title: 'Your barbers on Main | Maple & Main Barbers' } };
+    w.presence_settings[0].pages.push({ slug: 'home-2', title: 'Old home page', blocks: [{ type: 'image_text', title: 'Haircuts done right since 1998', image_id: HOME1, body: 'x' }, { type: 'gallery', image_ids: [HOME2, MOVED, FRONT, REAL, MADE] }] });
+  };
+  fresh(setUp);
+  const l = await list(), kind = (id) => of(l, id)?.kind;
+  ok('a photo from the old home page, with that page’s title for words, needs a description', kind(HOME1) === 'place' && kind(HOME2) === 'place', JSON.stringify([HOME1, HOME2].map((id) => of(l, id))));
+  ok('…and so does one from a page renamed since, and one with the old site’s name', kind(MOVED) === 'place' && kind(FRONT) === 'place', JSON.stringify([MOVED, FRONT].map((id) => of(l, id))));
+  ok('…each told the true reason', [HOME1, HOME2, MOVED, FRONT].every((id) => of(l, id)?.why === 'That is a title from the old website, not what the photo shows.') && of(l, SHEET)?.why === 'That says where the photo goes, not what it shows.', JSON.stringify([of(l, HOME1)?.why, of(l, SHEET)?.why]));
+  ok('…but words that say what it shows, or that a person kept, are a description', kind(REAL) === 'described' && kind(MADE) === 'described', JSON.stringify([REAL, MADE].map((id) => of(l, id))));
+  const had = new Set(db.tables.presence_media.map((m) => m.id));
+  for (const id of [MOVED, REAL]) await call(() => A.handleAssetDuplicate(site, owner, id, {}));
+  const [again, right] = db.tables.presence_media.filter((m) => !had.has(m.id)).map((m) => Object.assign(m, { created_at: T(20) }));
+  Object.assign(row(MOVED), { alt_text: 'A red chair', metadata: { ...row(MOVED).metadata, alt_ok: 'A red chair' } });
+  db.tables.presence_settings[0].blocks.push({ type: 'gallery', image_ids: [again.id, right.id] });
+  const two = await list();
+  ok('…and a duplicate made of one still needs words after the first has them', of(two, MOVED)?.kind === 'described' && of(two, again.id)?.kind === 'place' && of(two, right.id)?.kind === 'described', JSON.stringify([of(two, again.id), of(two, right.id)]));
+  Object.assign(row(MOVED), { alt_text: 'Our Story', metadata: { ...row(MOVED).metadata, alt_ok: undefined } });
+  const went = await quiet(() => R.withWordsKind(SITE, [{ id: HOME1 }, { id: HOME2 }, { id: REAL }], [db.tables.presence_settings[0].pages, db.tables.presence_settings[0].page_seo]));
+  ok('…and copied to another site, it takes that along', went[0].words === 'place' && went[1].words === 'place' && !('words' in went[2]), JSON.stringify(went));
 }
 {
   // photos brought in from an old website: one it said nothing about was given its page's title for a description

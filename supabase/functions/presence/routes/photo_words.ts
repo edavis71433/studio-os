@@ -1,7 +1,7 @@
 // ── A description for every photo on the site (builder item 776) ─────────────
 //   GET  /assets/words  the photos on the site: which still need a description, why, and where they show
 //   POST /assets/words  { ids, again? }  a draft for up to 8 of them, written by the AI. Saves nothing
-//   POST /media/words   { items: [{ id, words, was, by, again?, sent? }] }  the one Save
+//   POST /media/words   { items: [{ id, words, was, by, again?, sent?, had? }] }  the one Save
 // The Save sits under /media so that an open editor is told the draft moved (lib/optimistic_lock.ts);
 // the drafts sit under /assets, so a slow answer never holds up the editor's own saves.
 // The rules (whose words a photo has, what a draft may say) are in lib/photo_words.ts.
@@ -19,7 +19,7 @@ import { aboutSite, smallCopy } from '../lib/photo_look.ts';
 import { bytesToB64 } from '../lib/media_suggest.ts';
 import {
   checkDraft, COPY_HOPS, inDoubt, kindOf, lineWords, madeFrom, needsWords, notWords, photoPlaces, photoWordsSystem, photoWordsTask,
-  PHOTO_WORDS_SCHEMA, plain, postPhotos, readWords, reworded, showsOwnWords, whyWords,
+  PHOTO_WORDS_SCHEMA, plain, postPhotos, readWords, reworded, showsOwnWords, titlesIn, whyWords,
   type LogLine, type PhotoRow, type PostRow, type SiteWords, type WordsKind,
 } from '../lib/photo_words.ts';
 import type { LibraryItem } from '../lib/dam.ts';
@@ -32,7 +32,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const DRAFT_MAX = 8;     // photos in one question to the AI: past 20 it reads them worse
 export const SAVE_MAX = 25;     // descriptions in one Save; the page sends more in turns
 const WORDS_MAX = 500;          // as long as Files' own details allow (routes/assets.ts)
-const SENT_MAX = 5;             // Saves nobody answered, told back with the next one
+const SENT_MAX = 5;             // Saves nobody answered, and words a post still has, told back with the next one
 const DRAFTS_AN_HOUR = 60;      // questions a site may ask: 480 photos
 const THUMBS_MAX = 300;         // small pictures signed for one list
 const TYPE_IT = 'You can type each description yourself.';
@@ -51,7 +51,7 @@ async function byHundreds<T>(ids: string[], read: (list: string) => Promise<T[]>
   return (await Promise.all(parts.map((p) => read(p.join(','))))).flat();
 }
 
-/** These photos, and whose words each one has. `titles`: the names of the site's pages and posts. */
+/** These photos, and whose words each one has. `titles`: those of the site's pages, sections and posts. */
 async function whoseWords(siteId: string, ids: string[], titles: ReadonlySet<string> = new Set()): Promise<Map<string, { row: MediaRow; kind: WordsKind }>> {
   const found = await byHundreds<MediaRow>(ids.filter((id) => UUID.test(id)), (list) => svc(`presence_media?site_id=eq.${siteId}&deleted_at=is.null&id=in.(${list})&select=${MEDIA_COLS}`).then((r) => mustRows(r, 'the photos')));
   const rows = new Map(found.filter((r) => isImageMime(r.mime || '') && r.client_private !== true).map((r) => [r.id, r]));
@@ -68,19 +68,16 @@ async function whoseWords(siteId: string, ids: string[], titles: ReadonlySet<str
     const id = String(l.entity_id); log.set(id, [...(log.get(id) || []), l]);
   }
   const known = (id: string) => { const row = asked.get(id); return row ? { row, log: log.get(id) || [] } : null; };
-  const place = (r: MediaRow) => (r.metadata || {}).source === 'old_site' && titles.has(titleKey(r.alt_text));
-  return new Map([...rows].map(([id, row]) => [id, { row, kind: kindOf({ row, log: log.get(id) || [], place: place(row) }, known) }]));
+  return new Map([...rows].map(([id, row]) => [id, { row, kind: kindOf({ row, log: log.get(id) || [], titles }, known) }]));
 }
-/** A page brought in keeps the first 120 letters of its title (routes/site_import.ts). */
-const titleKey = (v: unknown): string => plain(v).slice(0, 120).trim().toLowerCase();
 
 /** Every photo whose own words a visitor meets on the draft site, in page order, with whose words they
- *  are. `only` reads just those photos, each with the words its person was shown: a post still has those
- *  after a Save that stopped half way. Any read that fails is thrown: a count with a hole in it is
- *  worse than none. */
-async function photosOnSite(siteId: string, only?: ReadonlyMap<string, unknown>): Promise<{ photos: Map<string, Shown>; words: SiteWords }> {
+ *  are. `only` reads just those photos, and one inside a post is then on the site whatever that post says
+ *  for it: those may be the photo's old words, which wouldn't change with it. Any read that fails is
+ *  thrown: a count with a hole in it is worse than none. */
+async function photosOnSite(siteId: string, only?: ReadonlySet<string>): Promise<{ photos: Map<string, Shown>; words: SiteWords }> {
   const [set, library, offerings, posts] = await Promise.all([
-    svc(`presence_settings?site_id=eq.${siteId}&select=cover_media_id,blocks,pages,industry_key,post_authors&limit=1`).then((r) => mustRows<Record<string, unknown>>(r, 'the site’s pages')),
+    svc(`presence_settings?site_id=eq.${siteId}&select=cover_media_id,blocks,pages,page_seo,industry_key,post_authors&limit=1`).then((r) => mustRows<Record<string, unknown>>(r, 'the site’s pages')),
     readAll<LibraryItem>(`presence_content_library?site_id=eq.${siteId}&select=id,name,payload`, { order: 'created_at.asc', what: 'the saved sections' }),
     readAll(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&media_id=not.is.null&select=id,media_id,name,is_visible`, { order: 'sort_order.asc', what: 'the services' }),
     readAll<PostRow>(`presence_posts?site_id=eq.${siteId}&deleted_at=is.null&or=(hero_media_id.not.is.null,body_md.like."*media:*")&select=id,title,status,hero_media_id,body_md,updated_at`, { order: 'created_at.desc', what: 'the updates' }),
@@ -91,11 +88,10 @@ async function photosOnSite(siteId: string, only?: ReadonlyMap<string, unknown>)
   const ids = [...new Set([...uses.keys(), ...inPosts.keys()])].filter((id) => UUID.test(id) && (!only || only.has(id)));
   const photos = new Map<string, Shown>();
   if (!ids.length) return { photos, words };
-  const pages = (Array.isArray(settings?.pages) ? settings.pages : []) as Array<{ title?: unknown } | null>;
-  const whose = await whoseWords(siteId, ids, new Set([...pages, ...posts.rows].map((p) => titleKey(p?.title)).filter(Boolean)));
+  const whose = await whoseWords(siteId, ids, titlesIn([settings?.blocks, settings?.pages, settings?.page_seo, library.rows, posts.rows]));
   for (const id of ids) {
     const it = whose.get(id); if (!it) continue;
-    const row = it.row, at = [...(uses.get(id) || []), ...(inPosts.get(id) || []).filter((p) => showsOwnWords(p.alt, row.alt_text) || (only && showsOwnWords(p.alt, only.get(id)))).map((p) => p.label)];
+    const row = it.row, at = [...(uses.get(id) || []), ...(inPosts.get(id) || []).filter((p) => only || showsOwnWords(p.alt, row.alt_text)).map((p) => p.label)];
     if (!at.length) continue;   // only inside a post, under words of its own
     photos.set(id, { ...it, uses: [...new Set(at)] });
   }
@@ -110,11 +106,12 @@ export async function photosNeedingWords(siteId: string): Promise<Set<string> | 
 }
 
 /** Photos on their way to another site, in a saved page or a template, each with what its words are
- *  here when nobody has written them: the change log that says so stays behind. */
-export async function withWordsKind<T extends { id: string }>(siteId: string, media: T[]): Promise<Array<T & { words?: string }>> {
+ *  here when nobody has written them: the change log that says so stays behind. `on`: the pages and
+ *  sections they are on. */
+export async function withWordsKind<T extends { id: string }>(siteId: string, media: T[], on: unknown = null): Promise<Array<T & { words?: string }>> {
   if (!media.length) return media;
   try {
-    const whose = await whoseWords(siteId, media.map((m) => m.id.toLowerCase()));
+    const whose = await whoseWords(siteId, media.map((m) => m.id.toLowerCase()), titlesIn(on));
     return media.map((m) => { const kind = whose.get(m.id.toLowerCase())?.kind; return kind && needsWords(kind) ? { ...m, words: kind } : m; });
   } catch (e) { console.warn(`[photo-words] copying from site=${siteId}: ${String(e).slice(0, 160)}`); return media; }
 }
@@ -135,7 +132,7 @@ export async function handlePhotoWordsList(site: Site, cors: Cors) {
   return json({ data: {
     photos: all.map((p, i) => {
       const words = plain(p.row.alt_text), title = plain((p.row.metadata || {}).title);
-      return { id: p.row.id, thumb: thumbs[i] || null, words, kind: p.kind, needs: needsWords(p.kind), why: whyWords(p.kind, words), uses: p.uses, ...(title && title !== words ? { name: title } : {}) };
+      return { id: p.row.id, thumb: thumbs[i] || null, words, kind: p.kind, needs: needsWords(p.kind), why: whyWords(p.kind, p.row), uses: p.uses, ...(title && title !== words ? { name: title } : {}) };
     }),
     counts, ai, draft_max: DRAFT_MAX, save_max: SAVE_MAX,
   } }, 200, cors);
@@ -171,7 +168,7 @@ export async function handlePhotoWordsDraft(req: Request, site: Site, principal:
   }
   if (!(await rateAllow(`photo-words:${site.id}`, DRAFTS_AN_HOUR, 3600))) return json({ error: 'rate_limited', message: `That’s as many drafts as one site can have in an hour. Try again in an hour. ${TYPE_IT}` }, 429, cors);
 
-  const { photos, words } = await photosOnSite(site.id, new Map(ids.map((id) => [id, ''])));
+  const { photos, words } = await photosOnSite(site.id, new Set(ids));
   const missed: Array<{ id: string; reason: Miss; message: string }> = [], drafts: Array<{ id: string; words: string }> = [];
   const miss = (id: string, reason: Miss) => { missed.push({ id, reason, message: MISSED[reason] }); };
   const wanted: MediaRow[] = [];
@@ -239,19 +236,21 @@ const rowNow = async (path: string): Promise<Record<string, unknown> | undefined
 
 /** The words, and the note that a person stood by them (`alt_ok`), in one write: with only the change log to say so,
  *  a lost line called a person's words the stock photographer's. It lands only on the photo as it was read, so a name
- *  or a tag given meanwhile is kept, by going again from there. `there`: another press had just saved the same words. */
+ *  or a tag given meanwhile is kept, by going again from there. `there`: another press had just saved the same words.
+ *  `sent`: words of theirs from a Save nobody answered, which may land only now. */
 type Kept = { out: 'done' | 'there' | 'gone' | 'failed' | 'quiet' } | { out: 'theirs'; words: string };
-async function keepWords(mine: string, now: string, first: MediaRow): Promise<Kept> {
-  const has = plain(first.alt_text);
-  let row: Pick<MediaRow, 'metadata' | 'updated_at'> = first;
+async function keepWords(mine: string, now: string, first: MediaRow, sent: string[]): Promise<Kept> {
+  const has = plain(first.alt_text), stood = (r: MediaRow) => plain((r.metadata || {}).alt_ok);
+  let row = first;
   for (let go = 0; go < 3; go++) {
-    const out = await patched(`${mine}&updated_at=eq.${encodeURIComponent(String(row.updated_at))}`, { ...(has === now ? {} : { alt_text: now }), metadata: { ...(row.metadata || {}), alt_ok: now } });
+    const out = await patched(`${mine}&updated_at=eq.${encodeURIComponent(String(row.updated_at))}`, { ...(plain(row.alt_text) === now ? {} : { alt_text: now }), metadata: { ...(row.metadata || {}), alt_ok: now } });
     if (out === 'done') return { out };
     const read = await rowNow(`${mine}&select=alt_text,metadata,updated_at`);
     if (!read) return { out: read === null ? 'quiet' : 'gone' };
     const it = read as unknown as MediaRow, says = plain(it.alt_text);
-    if (says === now && plain((it.metadata || {}).alt_ok) === now) return { out: out === 'moved' ? 'there' : 'done' };   // it had landed
-    if (says !== has && says !== now) return { out: 'theirs', words: says };
+    if (says === now && stood(it) === now) return { out: out === 'moved' ? 'there' : 'done' };   // it had landed
+    // somebody wrote words of their own since, or stood by the ones it has
+    if (says !== now && !sent.includes(says) && (says !== has || (stood(it) === says && stood(first) !== says))) return { out: 'theirs', words: says };
     if (out === 'failed') return { out };
     row = it;
   }
@@ -265,7 +264,7 @@ async function inHistory(siteId: string, id: string, since: string): Promise<boo
 
 /** A post keeps a copy of a photo's words in its own text. Where that copy is still the old words, it
  *  follows; words a person wrote for the post stay. Gives back the new text of each post it changed,
- *  and, by photo, the titles of the ones that wouldn't save. */
+ *  and, by photo, the titles of the ones that wouldn't save; `quiet`: no answer came, so they may have. */
 async function rewordPosts(site: Site, principal: Principal, posts: PostRow[], changes: Array<{ id: string; was: string; now: string }>) {
   const left = new Map<string, Set<string>>(), texts: Array<{ id: string; body_md: string }> = [];
   const redo = (text: string) => changes.reduce((t, c) => reworded(t, c.id, c.was, c.now), text);
@@ -292,7 +291,17 @@ async function rewordPosts(site: Site, principal: Principal, posts: PostRow[], c
     if (done && ours) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: post.id, action: 'update', summary: 'Updated a photo description in a blog post', principal, provenance: 'human', fields: ['body_md'] });
     if (!done) for (const c of mine) left.set(c.id, (left.get(c.id) || new Set<string>()).add(plain(post.title) || 'Untitled'));
   }
-  return { left, texts };
+  return { left, texts, quiet };
+}
+/** A photo was described somewhere else, in Files' own details: the posts that copied its old words follow, or they would
+ *  keep them for good. Gives back what to tell the person, or '' when all is well. */
+export async function postsFollow(site: Site, principal: Principal, id: string, was: unknown, now: string): Promise<string> {
+  try {
+    const { rows } = await readAll<PostRow>(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&body_md=ilike.*media:${id}*&select=id,title,status,hero_media_id,body_md,updated_at`, { order: 'created_at.desc', what: 'the updates' });
+    const { left, quiet } = await rewordPosts(site, principal, rows, [{ id: id.toLowerCase(), was: plain(was), now }]);
+    const titles = [...(left.get(id.toLowerCase()) || [])], one = titles.length === 1;
+    return titles.length ? `Saved. ${one ? `“${titles[0]}”` : `${titles.length} of your posts`} ${quiet ? 'may still have' : one ? 'still has' : 'still have'} the old description in the ${one ? 'post' : 'posts'}. Change it there.` : '';
+  } catch (e) { console.warn(`[photo-words] posts of site=${site.id}: ${String(e).slice(0, 160)}`); return 'Saved. We couldn’t check your blog posts just now. One that shows this photo may still have its old description.'; }
 }
 
 export async function handlePhotoWordsSave(req: Request, site: Site, principal: Principal, cors: Cors) {
@@ -300,7 +309,7 @@ export async function handlePhotoWordsSave(req: Request, site: Site, principal: 
   const items = new Map((Array.isArray(b.items) ? b.items : []).map((x) => { const it = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>; return [String(it.id || '').toLowerCase(), it] as const; }));
   if (!items.size) return json({ error: 'bad_request', message: 'There is nothing to save yet.' }, 400, cors);
   if (items.size > SAVE_MAX) return json({ error: 'too_many', message: `Save up to ${SAVE_MAX} descriptions at a time.` }, 400, cors);
-  const { photos, words: siteWords } = await photosOnSite(site.id, new Map([...items].map(([id, it]) => [id, it.was])));
+  const { photos, words: siteWords } = await photosOnSite(site.id, new Set(items.keys()));
 
   const saved: Saved[] = [], left: Array<{ id: string; reason: Left; message: string; words?: string }> = [], changes: Array<{ id: string; was: string; now: string }> = [];
   const leave = (id: string, reason: Left, words?: string) => { left.push({ id, reason, message: LEFT[reason], ...(words !== undefined ? { words } : {}) }); };
@@ -314,20 +323,22 @@ export async function handlePhotoWordsSave(req: Request, site: Site, principal: 
     if (notWords(now)) return leave(id, 'not_words');
     if (quiet) return leave(id, 'no_answer');
     // the words it has already: either a Save sent twice, or a person keeping them. `sent`: what the page sent for this
-    // photo before, when no answer came; found here, that Save had landed, and the words are nobody else's.
-    const same = plain(has) === now, sent = (Array.isArray(it.sent) ? it.sent : []).slice(-SENT_MAX).map(plain);
+    // photo before, when no answer came; found here, that Save had landed, and the words are nobody else's. `had`: the
+    // words a post of theirs still has, from a Save that couldn't change it.
+    const few = (v: unknown): string[] => (Array.isArray(v) ? v : []).slice(-SENT_MAX).map(plain);
+    const same = plain(has) === now, sent = few(it.sent);
     if (!same && !sent.includes(plain(has))) {
       if (plain(has) !== plain(was)) return leave(id, 'changed', plain(has));
       if (byAi && p.kind === 'described' && it.again !== true) return leave(id, 'has_words', plain(has));
     }
-    const kept: Kept = same && !needsWords(p.kind) ? { out: 'there' } : await keepWords(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`, now, p.row);
+    const kept: Kept = same && !needsWords(p.kind) && !sent.length ? { out: 'there' } : await keepWords(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`, now, p.row, sent);
     if (kept.out === 'theirs') return leave(id, 'changed', kept.words);
     if (kept.out === 'gone') return leave(id, 'not_here');
     if (kept.out === 'quiet') { quiet = true; return leave(id, 'no_answer'); }
     if (kept.out === 'failed') return leave(id, 'failed');
     saved.push({ id, words: now });
     // the posts may still have any words this page knew it by: a Save that stopped part way hadn't got to them
-    for (const old of new Set([was, has, ...sent])) if (plain(old) !== now) changes.push({ id, was: old, now });
+    for (const old of new Set([was, has, ...sent, ...few(it.had)])) if (plain(old) !== now) changes.push({ id, was: old, now });
     // words kept as they are change nothing on the site, so that is no change to publish, and none in the history
     const news = same ? plain(was) !== now && !(await inHistory(site.id, id, p.row.updated_at)) : kept.out === 'done';
     if (news) await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'update', summary: byAi ? 'Saved a photo description drafted by AI' : 'Updated a photo description', principal, provenance: byAi ? 'ai_approved' : 'human', fields: ['alt_text'] });
@@ -337,5 +348,5 @@ export async function handlePhotoWordsSave(req: Request, site: Site, principal: 
   if (!saved.length && left.some((l) => l.reason === 'failed' || l.reason === 'no_answer')) {
     return json({ error: 'save_failed', message: quiet ? 'No answer came, so those descriptions may not have saved. Press Save again in a minute.' : 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved, left } }, 502, cors);
   }
-  return json({ data: { saved, left, posts: inPosts.texts } }, 200, cors);
+  return json({ data: { saved, left, posts: inPosts.texts, ...(inPosts.quiet ? { posts_unsure: true } : {}) } }, 200, cors);
 }

@@ -34,7 +34,7 @@ import { editionFromPlan, editionFromSite } from '../commerce/editions.ts';
 import { anthropicVisionModel } from '../writer/vision.ts';
 import { suggestFromImage } from '../lib/media_suggest.ts';
 import { aboutSite, smallCopy } from '../lib/photo_look.ts';   // builder item 776
-import { photosNeedingWords } from './photo_words.ts';
+import { photosNeedingWords, postsFollow } from './photo_words.ts';
 import { afterResponseOrNow } from '../lib/after_response.ts';
 import { checkAiCeiling, ceilingDenial, recordUsage, recordImageUsage } from '../commerce/metering.ts';
 import { loadPlan, draftingDenial } from '../commerce/enforce.ts';
@@ -803,7 +803,7 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
   let sameWords = false;
   if (typeof b.alt_text === 'string' && b.alt_text.trim().length >= 3) {
     const words = b.alt_text.trim().slice(0, 500);
-    if (words === cur.alt_text) sameWords = true; else { patch.alt_text = words; meta.alt_ok = words; }   // alt_ok: a person's words, on the photo itself (routes/photo_words.ts)
+    if (words === cur.alt_text) sameWords = true; else { patch.alt_text = words; meta.alt_ok = words; metaTouched = true; }   // alt_ok: a person's words, on the photo itself (routes/photo_words.ts)
   }
   // rename → metadata.title; favorite → metadata.favorite; caption/description → metadata
   if (typeof b.name === 'string' && b.name.trim()) { meta.title = b.name.trim().slice(0, 200); metaTouched = true; }
@@ -823,7 +823,9 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
   if (!r.ok && 'client_private' in patch && missingColumnSignal(r.json, r.text, 'client_private')) return json({ error: 'needs_migration', message: 'Private files need the 0131 database update first — nothing was changed.' }, 503, cors);
   if (!(r.ok && arr(r)[0])) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'update', summary: 'client_private' in patch ? (patch.client_private ? 'Made a file private to its client' : 'Made a file visible in the library again') : 'Updated file details', principal, provenance: 'human', fields: Object.keys(patch) });
-  return json({ data: { ok: true, asset: present(arr(r)[0]) } }, 200, cors);
+  // builder item 776: a blog post keeps its own copy of a photo's words, and it follows
+  const note = typeof patch.alt_text === 'string' ? await postsFollow(site, principal, id, cur.alt_text, patch.alt_text) : '';
+  return json({ data: { ok: true, asset: present(arr(r)[0]), ...(note ? { note } : {}) } }, 200, cors);
 }
 
 // ── lifecycle (policy-based, reuses the approval philosophy) ──────────────────

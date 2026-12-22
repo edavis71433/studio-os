@@ -20,8 +20,8 @@ const KINDS = ['described', 'empty', 'placeholder', 'file_name', 'guess', 'stock
 export type WordsKind = typeof KINDS[number];
 export interface PhotoRow { id: string; alt_text?: string | null; collection?: string | null; metadata?: Record<string, unknown> | null; created_at?: string | null }
 export interface LogLine { entity_id?: string | null; action?: string | null; summary?: string | null; provenance?: string | null; detail?: { fields?: unknown } | null; created_at?: string | null }
-/** `place`: its words are the title of a page here, and it came in from an old website. */
-export interface Known { row: PhotoRow; log: LogLine[]; place?: boolean }
+/** `titles`: those of the site's pages, sections and posts, which an old website's photo may have for words. */
+export interface Known { row: PhotoRow; log: LogLine[]; titles?: ReadonlySet<string> }
 
 /** The editor began filling a first description in from the file's name on Nov 22 2026 (item 317);
  *  until then it asked for the words before it took the photo, so an older one is a person's. */
@@ -32,12 +32,34 @@ const meta = (r: PhotoRow): Record<string, unknown> => (r.metadata && typeof r.m
 const named = (l: LogLine, field: string): boolean => Array.isArray(l.detail?.fields) && (l.detail!.fields as unknown[]).includes(field);
 const when = (v: unknown): number => Date.parse(String(v || '')) || 0;
 const isStock = (r: PhotoRow): boolean => !!meta(r).stock_id || r.collection === 'stock';
+const fromOldSite = (r: PhotoRow): boolean => meta(r).source === 'old_site';
 const sameAsTitle = (r: PhotoRow): boolean => { const t = plain(meta(r).title); return !!t && t.toLowerCase() === plain(r.alt_text).toLowerCase(); };
 /** A person stood by these very words: they wrote them, or checked them and pressed Save. */
 const kept = (r: PhotoRow): boolean => { const w = plain(r.alt_text); return !!w && plain(meta(r).alt_ok) === w; };
 /** The change log says someone wrote this photo's words. A file's name still standing as both its
  *  title and its words was never written, whatever an old "Updated file details" line says. */
 const written = (k: Known): boolean => k.log.some((l) => l.action === 'update' && named(l, 'alt_text') && !(sameAsTitle(k.row) && l.summary === FILE_DETAILS));
+
+/** A page brought in keeps the first 120 letters of its title (routes/site_import.ts). */
+const titleKey = (v: unknown): string => plain(v).slice(0, 120).trim().toLowerCase();
+/** Every title in these pages, sections and posts, and in what Google shows for them: "About us | Maple Barbers" is
+ *  the page "About us" too. Pure. */
+export function titlesIn(v: unknown, out = new Set<string>(), depth = 0): Set<string> {
+  if (!v || typeof v !== 'object' || depth > 12) return out;
+  for (const [key, x] of Object.entries(v)) {
+    if (key === 'title' && typeof x === 'string') { for (const t of [x, x.split(/\s+[|·•–—-]\s+/)[0]]) if (plain(t).length >= 3) out.add(titleKey(t)); }
+    else titlesIn(x, out, depth + 1);
+  }
+  return out;
+}
+/** An old website's photo with nothing said about it was given the title of its page for words. Its page may have been
+ *  renamed since, so the page's old address says so too: /our-story.html, or the old site's own name. Pure. */
+function underAPagesName(r: PhotoRow, titles: ReadonlySet<string> = new Set()): boolean {
+  if (!fromOldSite(r)) return false;
+  if (titles.has(titleKey(r.alt_text))) return true;
+  const bare = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  try { const at = new URL(String(meta(r).page)), last = decodeURIComponent(at.pathname).split('/').filter(Boolean).pop(); return bare(last ? last.replace(/\.\w{2,5}$/, '') : at.hostname.replace(/^www\./, '').split('.')[0]) === bare(plain(r.alt_text)); } catch { return false; }
+}
 
 /** The photo a duplicate, an edited copy, or a new version, was made from. */
 export const madeFrom = (r: PhotoRow): string | null => { const m = meta(r), id = String(m.copy_of || m.edited_from || m.replaces || '').toLowerCase(); return /^[0-9a-f-]{36}$/.test(id) && id !== r.id ? id : null; };
@@ -58,13 +80,13 @@ export function kindOf(k: Known, source: (id: string) => Known | null = () => nu
   // a copy began with its source's words, and so does a new version that still has them: whose were they
   // on the source, when the copy was made?
   if (from && (m.copy_of || m.edited_from || plain(from.row.alt_text) === plain(row.alt_text))) {
-    return kindOf({ row: { ...from.row, alt_text: row.alt_text }, log: from.log.filter((l) => when(l.created_at) <= when(row.created_at)) }, source, hops - 1);
+    return kindOf({ row: { ...from.row, alt_text: row.alt_text }, log: from.log.filter((l) => when(l.created_at) <= when(row.created_at)), titles: k.titles }, source, hops - 1);
   }
   // one that came from another site says what its words were there (routes/photo_words.ts withWordsKind)
   const were = KINDS.find((x) => x === m.words_were);
   if (were && needsWords(were)) return were;
   if (isStock(row)) return 'stock';
-  if (k.place || m.source === 'content_form' || m.copied_from === 'their questionnaire answers') return 'place';
+  if (underAPagesName(row, k.titles) || m.source === 'content_form' || m.copied_from === 'their questionnaire answers') return 'place';
   if (sameAsTitle(row)) return 'file_name';
   if (!m.edited_from && when(row.created_at) >= GUESSED_SINCE && log.some((l) => l.action === 'create' && l.summary === 'Added a photo' && l.provenance === 'human' && named(l, 'alt_text'))) return 'guess';
   return 'described';
@@ -72,14 +94,14 @@ export function kindOf(k: Known, source: (id: string) => Known | null = () => nu
 /** Does this photo still need someone to say what it shows? (A stand-in needs swapping, not words.) */
 export const needsWords = (k: WordsKind): boolean => k !== 'described' && k !== 'stand_in';
 /** Why it is on the list, in plain words. */
-export function whyWords(k: WordsKind, words: string): string {
+export function whyWords(k: WordsKind, r: PhotoRow): string {
   switch (k) {
     case 'empty': return 'It has no description.';
-    case 'placeholder': return `It only says “${words}”.`;
+    case 'placeholder': return `It only says “${plain(r.alt_text)}”.`;
     case 'file_name': return 'That is the file’s name.';
     case 'guess': return 'That is a first guess from the file’s name.';
     case 'stock': return 'That is the stock photographer’s caption.';
-    case 'place': return 'That says where the photo goes, not what it shows.';
+    case 'place': return fromOldSite(r) ? 'That is a title from the old website, not what the photo shows.' : 'That says where the photo goes, not what it shows.';
     case 'stand_in': return 'This is a stand-in picture. Swap it for a photo of the business, then describe that.';
     default: return '';
   }
