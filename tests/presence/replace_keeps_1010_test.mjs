@@ -10,6 +10,7 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 
 Deno.env.set('APP_URL', 'https://app.example');
+Deno.env.set('RESEND_KEY', 're_test');
 const db = installFakePostgrest({ url: 'https://db.test' });
 const pg = globalThis.fetch;
 let gone = new Set(), storeBusy = false, before = null, refuse = null;
@@ -22,6 +23,7 @@ globalThis.fetch = async (url, init = {}) => {
     return say({});
   }
   if (u.pathname === '/rest/v1/rpc/presence_media_usage') return say([{ files: 3, bytes: 3000 }]);
+  if (u.hostname === 'api.resend.com') return say({ id: 'mail' });
   // a write the database turns down, or something that lands just before one
   if (refuse && refuse(method, u)) return say({ message: 'canceling statement due to statement timeout' }, 503);
   if (before && method === 'PATCH' && u.pathname === `/rest/v1/${before.table}`) { const f = before.run; before = null; f(); }
@@ -64,10 +66,10 @@ const start = (over) => { db.reset(world(over)); db.fail.clear(); db.failMethod.
 const T = (t) => db.tables[t], row = (id) => T('presence_media').find((m) => m.id === id);
 const body = async (res) => ({ status: res.status, json: await res.json().catch(() => null) });
 const send = (x) => new Request('http://stub.local/x', { method: 'POST', body: JSON.stringify(x) });
-const replace = (id = OLD, withId = NEW) => quiet(async () => body(await A.handleAssetReplace(send({ with: withId }), site, owner, id, {})));
-const undo = (id = NEW) => quiet(async () => body(await A.handleAssetRollback(site, owner, id, {})));
+const replace = (id = OLD, withId = NEW, websiteSeat = false) => quiet(async () => body(await A.handleAssetReplace(send({ with: withId }), site, owner, id, {}, websiteSeat)));
+const undo = (id = NEW, websiteSeat = false) => quiet(async () => body(await A.handleAssetRollback(site, owner, id, {}, websiteSeat)));
 const del = (id = OLD) => quiet(async () => body(await A.handleAssetDelete(site, owner, id, {})));
-const panel = async (id = OLD) => (await quiet(async () => body(await A.handleAssetDetail(site, id, {})))).json?.data || {};
+const panel = async (id = OLD, websiteSeat = false) => (await quiet(async () => body(await A.handleAssetDetail(site, id, {}, websiteSeat)))).json?.data || {};
 const opens = async (id) => (await quiet(async () => body(await A.handleAssetDownload(site, id, {})))).status === 200;
 const clean = (limit = 100) => quiet(() => reapMedia(limit));
 const eightDaysOn = async (id = OLD) => { row(id).deleted_at = day(8); return clean(); };
@@ -185,13 +187,16 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   const form = { v: 1, kind: 'other', questions: [{ id: 'logo', label: 'Your logo', hint: '', kind: 'files' }], secret, status: 'open', business_name: 'Bun House', studio_site_id: null, created_at: now, created_by: 'studio@example.test', updated_at: now, opened_at: now, saved_at: now, answered: 1, total: 1, files: 1, sent_at: null, seen_at: null, notified_at: null, emailed_to: null, emailed_at: null };
   start({ presence_sales_templates: [saved('__intake_form__', form), saved('__intake_answers__', { v: 1, answers: { logo: { files: [{ id: OLD, name: 'logo.jpg', mime: 'image/jpeg', at: now }], at: now } } }, { id: hex(7, 2) })] });
   const theirs = async () => (await quiet(async () => body(await handleIntakePublic(new Request('http://stub.local/x', { headers: { 'x-forwarded-for': '203.0.113.9' } }), linkToken(SITE, secret), '', 'GET', {})))).json?.data?.answers?.logo?.files || [];
-  const before1 = await theirs(), r = await replace(), after1 = await theirs();
+  const studios = async () => (await quiet(async () => body(await handleClientTools(new Request('http://stub.local/x'), `/agency/sites/${SITE}/intake/answers`, 'GET', { agency_id: hex(9, 2), member_id: 'm1', email: 'sam@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {} }, { kind: 'client', userId: 'u1', email: 'sam@studio.example' }, {}, { ownSite: async () => null, needs: async () => ({ rows: [] }), gather: async () => ({ links: [], clientNames: {} }) })))).json?.data?.answers?.[0]?.files || [];
+  db.tables.presence_agency_clients = [{ agency_id: hex(9, 2), site_id: SITE, status: 'active' }];
+  const seen1 = await studios(), before1 = await theirs(), r = await replace(), after1 = await theirs();
   ok('1010: what a client sent on the content form stays what they sent, and still shows (was: it dropped off the form)', before1.length === 1 && after1.length === 1 && after1[0].id === OLD && has(r.json?.data?.keeps, 'content form'), JSON.stringify([before1.length, after1, r.json?.data]));
   await eightDaysOn();
   ok('1010: …eight days on too', !gone.has(OLD) && (await theirs()).length === 1);
+  const seen2 = await studios();
+  ok('1010: …and the studio reading the answers still sees it and can download it', seen1.length === 1 && seen2.length === 1 && seen2[0].id === OLD && !!seen2[0].url, JSON.stringify([seen1, seen2]));
 }
 {
-  Deno.env.set('RESEND_KEY', 're_test');
   const words = { enabled: true, subject: 'Welcome!', body: `Hi {{first_name}}\n\n![Our oven](media:${OLD})`, sent: 12, last_sent_at: day(1), updated_by: 'studio', updated_at: day(5) };
   start({ presence_sales_templates: [saved('__join_welcome__', words)] });
   const r = await replace(), w = await readWelcome(SITE);
@@ -200,6 +205,8 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   await quiet(async () => body(await handleWelcomePut(new Request('http://stub.local/x', { method: 'PUT', body: JSON.stringify({ subject: 'Hello!' }) }), site, owner, {})));
   await eightDaysOn();
   ok('1010: …eight days on too, after its words were changed again', !gone.has(OLD) && await pictureIn(OLD) && (await readWelcome(SITE)).subject === 'Hello!');
+  const went = await quiet(() => sendJoinWelcome(SITE, 'pat@example.test')); await askAgain();
+  ok('1010: …and after the next one goes out', went === 'sent' && (await readWelcome(SITE)).sent === 13 && !gone.has(OLD) && await pictureIn(OLD), JSON.stringify([went, await readWelcome(SITE)]));
   start({ presence_sales_templates: [saved('__join_welcome__', { ...words, sent: 0, last_sent_at: null })] });
   const r2 = await replace(); await eightDaysOn();
   ok('1010: …and with none sent yet, nothing keeps the old photo', !r2.json?.data?.keeps?.length && gone.has(OLD), JSON.stringify(r2.json?.data));
@@ -248,6 +255,15 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   ok('1010: a stored file the store won’t delete keeps its record, as before', !!row(OLD));
   storeBusy = false; await clean();
   ok('1010: …and goes at a later run', gone.has(OLD) && !row(OLD));
+}
+
+{
+  start({ presence_project_messages: [{ id: hex(5, 1), site_id: SITE, project_id: hex(4, 1), attachment_media_id: OTHER, body: '', deleted_at: null }] });
+  Object.assign(row(OTHER), { deleted_at: day(8), metadata: { rejected: 'not_an_image' } }); const mark = db.log.length; await clean();
+  ok('1010: an upload that was refused still goes after eight days, with no question asked', gone.has(OTHER) && !row(OTHER) && !db.log.slice(mark).some((l) => /attachment_media_id/.test(l.url)));
+  start(); await replace(); refuse = (m, u) => m === 'DELETE' && u.pathname === '/rest/v1/presence_media';
+  await eightDaysOn(); refuse = null; const again = db.log.length; await clean();
+  ok('1010: a file the database won’t let go is asked about the next day, so it doesn’t hold up the ones behind it', !!row(OLD) && !!row(OLD).trash_looked_at && !db.log.slice(again).some((l) => l.method === 'DELETE'), JSON.stringify(row(OLD)));
 }
 
 // ═══ 4. Undo replace, and a replacement someone approved, take the same road ═══
@@ -305,11 +321,14 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
 
 // ═══ 6. where it is used: the file's own panel, and Delete ═══
 {
-  start({ presence_broadcasts: [email(), email({ id: hex(6, 2), subject: 'Old news', status: 'sent' })], presence_customer_costs: [{ id: hex(8, 1), site_id: SITE, label: 'Print run', receipt_media_id: OLD, deleted_at: null }], presence_proposals: [proposal({ status: 'sent' })],
+  start({ presence_broadcasts: [email(), email({ id: hex(6, 2), subject: 'Old news', status: 'sent' })], presence_customer_costs: [{ id: hex(8, 1), site_id: SITE, deal_id: hex(8, 9), label: 'Print run', receipt_media_id: OLD, deleted_at: null }], presence_proposals: [proposal({ status: 'sent' })],
     presence_sales_templates: [saved('__portal_settings__', { look: { cover_media_id: OLD } }), saved('__place_map__', { address: 'x', media_id: OTHER }, { id: hex(7, 3) })] });
   const p = await panel(), labels = (p.usage || []).map((u) => u.label);
   ok('1010: the panel names the email, the receipt, the portal and the proposal, each off the website (was: “Not used anywhere yet”)', ['“Holiday hours” (scheduled)', 'the receipt on the cost “Print run”', 'cover of your client portal', 'cover of the proposal “A new website” (already sent)'].every((x) => has(labels, x)) && p.usage.every((u) => u.site === false && u.live === false) && p.usage_complete === true, JSON.stringify(p.usage));
   ok('1010: …says which one went out and keeps its file, and leaves out an email already in people’s inboxes', p.usage.filter((u) => u.sent).length === 1 && !has(labels, 'Old news'));
+  ok('1010: …the proposal and the receipt open on their own records', p.usage.find((u) => u.surface === 'proposal')?.at === hex(8, 5) && p.usage.find((u) => u.surface === 'cost')?.at === hex(8, 9), JSON.stringify(p.usage));
+  const theirs = await panel(OLD, true), off = (theirs.usage || []).filter((u) => u.site === false);
+  ok('1010: a Designer reads that something outside the website uses it, and no email, proposal or cost by name', off.length === 1 && off[0].label === 'something outside the website' && !/Holiday|website”|Print run|portal/.test(JSON.stringify([theirs.usage, theirs.summary])), JSON.stringify([theirs.usage, theirs.summary]));
   T('presence_customer_costs').length = 0;   // Delete knew the receipt already
   const d = await del();
   ok('1010: Delete is refused and says where (was: the photo left the email, the portal and the proposal at once)', d.status === 409 && /Holiday hours/.test(d.json?.message) && /client portal/.test(d.json?.message) && !row(OLD)?.deleted_at, JSON.stringify(d));
@@ -323,6 +342,16 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   start({ presence_broadcasts: [email({ status: 'sent' })] }); await replace();
   const back = await quiet(() => deleteMedia(SITE, OLD));
   ok('1010: the server’s own clean-ups leave a file an email that went out shows', back.error === 'in_use' && !gone.has(OLD), JSON.stringify(back));
+}
+
+{
+  const seeds = () => ({ presence_broadcasts: [email()], presence_customer_costs: [{ id: hex(8, 1), site_id: SITE, label: 'Print run', receipt_media_id: OLD, deleted_at: null }], presence_project_messages: [{ id: hex(5, 1), site_id: SITE, project_id: hex(4, 1), attachment_media_id: OLD, body: '', deleted_at: null }] });
+  const named = /Holiday|Print run|project message/, says = [];
+  start(seeds()); const r = await replace(OLD, NEW, true); says.push(r);
+  ok('1010: a Designer’s Replace moves the email and the receipt too, and the message keeps its file', r.status === 200 && T('presence_broadcasts')[0].body.includes(NEW) && T('presence_customer_costs')[0].receipt_media_id === NEW && await opens(OLD));
+  says.push(await undo(NEW, true));
+  start(seeds()); db.failMethod.set('presence_customer_costs', 'PATCH'); says.push(await replace(OLD, NEW, true));
+  ok('1010: …and neither answer, Undo’s or one that didn’t finish names any of them', says.map((x) => x.status).join() === '200,200,502' && says.every((x) => !named.test(JSON.stringify(x.json)) && JSON.stringify(x.json).includes('something outside the website')), JSON.stringify(says));
 }
 
 const bad = results.filter((r) => !r.p);

@@ -25,7 +25,7 @@ import { json } from '../../_shared/http.ts';
 import { mustRows, svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage, readMediaSettings, STILL_OPENS } from '../lib/media.ts';
-import { filePlaces, movePlaces } from '../lib/file_places.ts';   // builder item 1010
+import { filePlaces, movePlaces, placesFor, OFF_WEBSITE } from '../lib/file_places.ts';   // builder item 1010
 import { readAll } from '../lib/db.ts';
 import { postImageIds, swapPostImage } from '../lib/blog.ts';   // builder item 927
 import { trashRow, trashedBy, putBack, putBackRefusal, deleteFromTrash, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
@@ -595,7 +595,7 @@ export async function handleAssetCards(req: Request, site: SiteRow, id: string, 
 }
 
 // ── one file: the detail panel (metadata + complete where-used + versions) ────
-export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<string, string>) {
+export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<string, string>, websiteSeat = false) {
   const asset = await loadAsset(site.id, id);
   if (!asset) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
   const probe: RepeatProbe = { hash: asset.content_hash || null, bytes: asset.bytes, width: asset.width, height: asset.height };
@@ -614,7 +614,7 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
   // `live` is the file's own fact (it's in the live snapshot), so it only speaks
   // for its places ON the website — never the Brand Kit or a project file
   const usage = [...(refInfo.map.get(id) || []).map((r) => ({ ...r, live: r.site !== false && live.has(id) })),
-    ...(places || []).filter((p) => p.holds && !p.hidden).map((p) => ({ surface: p.surface, label: p.label, live: false, site: false, ...(p.sent ? { sent: true } : {}) }))];
+    ...placesFor((places || []).filter((p) => p.holds && !p.hidden), websiteSeat).map((p) => ({ surface: p.surface, label: p.label, live: false, site: false, ...(p.sent ? { sent: true } : {}), ...(p.at ? { at: p.at } : {}) }))];
   // item 115: the same photo stored more than once — named, so the owner can keep one
   const repeats = findRepeats(twins, probe, id).slice(0, 3).map((x) => ({ id: x.asset.id, name: fileName(x.asset), exact: x.match === 'exact', archived: x.asset.asset_status === 'archived' }));
   // versions: the immediate prior (what this replaced) + whether a newer exists
@@ -936,14 +936,16 @@ export async function handleAssetStatus(req: Request, site: SiteRow, principal: 
 // from: a section save landing in between is read again and kept, not written over.
 // Builder item 1010: then the places off the website's pages (lib/file_places.ts): an email waiting to go out, the client
 // portal, a draft proposal, a receipt. `keeps` names what went out with the old file and stays with it, and `publish` says
-// whether anything on the website changed.
+// whether anything on the website changed. A Designer's or a Developer's seat (`websiteSeat`) moves them the same, as it
+// moves the Brand Kit's email logo, and reads only that something outside the website uses the file.
 type Repointed = { ok: true; affected: string[]; keeps: string[]; publish: boolean } | { ok: false; why: string };
-async function repointReferences(site: SiteRow, fromId: string, toId: string): Promise<Repointed> {
+async function repointReferences(site: SiteRow, fromId: string, toId: string, websiteSeat = false): Promise<Repointed> {
   const onSite = await repointSite(site, fromId, toId);
   if (!onSite.ok) return onSite;
   const rest = await movePlaces(site.id, fromId, toId);
-  if (!rest.ok) return rest;
-  return { ok: true, affected: [...onSite.affected, ...rest.moved.map((p) => p.label)], keeps: rest.keeps.map((p) => p.label), publish: onSite.affected.length > 0 || rest.moved.some((p) => p.site) };
+  if (!rest.ok) return websiteSeat ? { ok: false, why: OFF_WEBSITE } : rest;
+  const names = (list: typeof rest.moved) => placesFor(list, websiteSeat).map((p) => p.label);
+  return { ok: true, affected: [...onSite.affected, ...names(rest.moved)], keeps: names(rest.keeps), publish: onSite.affected.length > 0 || rest.moved.some((p) => p.site) };
 }
 async function repointSite(site: SiteRow, fromId: string, toId: string): Promise<{ ok: true; affected: string[] } | { ok: false; why: string }> {
   const affected: string[] = [];
@@ -1015,7 +1017,7 @@ async function repointSite(site: SiteRow, fromId: string, toId: string): Promise
 /** The answer when a move didn't finish: both versions stay, nothing was retired. */
 const notMoved = (why: string, cors: Record<string, string>, again = 'Please try again.') => json({ error: 'repoint_failed', message: `That didn’t finish: ${why} couldn’t be changed just now, so both versions stay in Files and nothing was retired. Some places may already show the other one. ${again}` }, 502, cors);
 
-export async function handleAssetReplace(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
+export async function handleAssetReplace(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, websiteSeat = false) {
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   const withId = String(b.with || '');
   if (!/^[0-9a-f-]{36}$/.test(withId)) return json({ error: 'bad_request', message: 'Upload the replacement first, then confirm.' }, 400, cors);
@@ -1066,7 +1068,7 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   // round eight (L11 #3): each step checked; the old version is retired only once every use has moved
   const linked = await svc(`presence_media?id=eq.${withId}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ ...newPatch, metadata: newMeta }) });
   if (!linked.ok) return json({ error: 'write_failed', message: 'That didn’t save, so nothing was changed. Try again.' }, 502, cors);
-  const moved = await repointReferences(site, id, withId);
+  const moved = await repointReferences(site, id, withId, websiteSeat);
   if (!moved.ok) return notMoved(moved.why, cors);
   const affected = moved.affected;
   const retired = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...(oldA.metadata || {}), replaced_by: withId, replaced_at: now } }) });
@@ -1075,7 +1077,7 @@ export async function handleAssetReplace(req: Request, site: SiteRow, principal:
   return json({ data: { ok: true, pending: false, replaced: fileName(oldA), affects: affected, keeps: moved.keeps, requires_publish: moved.publish } }, 200, cors);
 }
 
-export async function handleAssetRollback(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
+export async function handleAssetRollback(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, websiteSeat = false) {
   const cur = await loadAsset(site.id, id);
   if (!cur) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
   const priorId = String((cur.metadata as Record<string, unknown> | null)?.replaces || '');
@@ -1093,7 +1095,7 @@ export async function handleAssetRollback(site: SiteRow, principal: Principal, i
   if (!back.ok) return json({ error: 'write_failed', message: 'The previous version couldn’t be brought back just now, so nothing was changed. Try again.' }, 502, cors);
   // round eight (L11 #3, and PR 695's review): a move that didn't finish retires nothing and leaves the
   // previous version live, since some uses may already point at it; Undo again finishes the move
-  const moved = await repointReferences(site, id, priorId);
+  const moved = await repointReferences(site, id, priorId, websiteSeat);
   if (!moved.ok) return notMoved(moved.why, cors, 'Press Undo again to finish.');
   const affected = moved.affected;
   const retired = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: now, metadata: { ...(cur.metadata || {}), rolled_back_to: priorId, rolled_back_at: now } }) });

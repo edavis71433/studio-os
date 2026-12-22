@@ -11,7 +11,7 @@
 //     messages were deleted for good eight days later. Now everything that can name one
 //     is asked first (namedSomewhere). While something names it, or that can't be read,
 //     it stays; it is stamped (trash_looked_at, as the Trash does) and asked about again
-//     a day later, so the files behind it have their turn.
+//     a day later, so the files behind it have their turn. So is one the database won't let go.
 //  2. Orphaned never-uploaded rows: createUpload issued a row + signed URL but
 //     the object was never PUT (client abandoned). A storage HEAD proves the
 //     object is absent (404) — a row pointing at nothing, safe to drop. Round eight
@@ -126,7 +126,7 @@ export async function reapMedia(limit = 100, opts: { orphans?: boolean } = {}): 
       // so the file stayed in storage for good with nothing left pointing at it.
       if (m.storage_path && !(await deleteStoredFile(m.storage_path))) continue;
       const del = await svc(`presence_media?id=eq.${m.id}&deleted_at=not.is.null&trashed_at=is.null`, { method: 'DELETE' });
-      if (del.ok) res.soft_reaped += 1;
+      if (del.ok) res.soft_reaped += 1; else kept.push(m.id);   // a project's file once taken out of it, say (0076)
     } catch { /* isolated: skip this row */ }
   }
   res.soft_kept = kept.length;

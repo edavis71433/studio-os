@@ -9,7 +9,7 @@
 // Two kinds of place:
 //   · one the studio can still change moves to the new file (movePlaces);
 //   · one that went out keeps the file it went out with: a message, an email some people have, a proposal the client
-//     was sent. That file stays stored and still opens for them (lib/media.ts stillOpens) for as long as one names it.
+//     was sent. That file stays stored and still opens for them (lib/media.ts STILL_OPENS) for as long as one names it.
 // Agreements and invoices name no file. A sent proposal is never written here.
 //
 // Replace, its Undo and an approved replacement ask this list, and so do Delete, the file's own panel and the
@@ -27,6 +27,7 @@ export interface FilePlace {
   site: boolean;      // it shows on the website: a change there goes live at the next publish
   holds: boolean;     // Delete is refused while it names the file
   hidden: boolean;    // in Recently deleted: moved or kept like the others, and never named to anyone
+  at?: string;        // the proposal, deal, project or request it is on, for that link
 }
 /** A place with its row, and the write that moves it (none: it keeps the file). */
 interface Found extends FilePlace { key: string; move?: (toId: string) => { path: string; patch: Record<string, unknown> } }
@@ -58,17 +59,17 @@ const PROPOSAL_WORDS: Record<string, string> = { sent: 'already sent', accepted:
  *  can't be read; a table its migration hasn't made yet holds nothing. */
 async function find(siteId: string, id: string): Promise<Found[]> {
   const ask = async (path: string, what: string) => { const r = await svc(path); return !r.ok && tableMissing(r) ? [] : mustRows<any>(r, `where the file is used (${what})`); };
-  // a message or a cost in Recently deleted comes last, so one that isn't is seen first
+  // an email or a proposal not sent yet comes first, so many that were can't hide it. A message in Recently deleted comes last
   const first = '&order=deleted_at.asc.nullsfirst&limit=1';
   const says = (text: unknown, what: string) => String(text ?? '').toLowerCase().includes(what);   // the row itself says it, not only the search that found it
   const [emails, settings, proposals, costs, mailed, projectMsgs, supportMsgs] = await Promise.all([
-    ask(`presence_broadcasts?site_id=eq.${siteId}&body=ilike.*media:${id}*&select=id,subject,status,body,updated_at&order=created_at.desc&limit=500`, 'emails').then((r) => r.filter((b) => says(b.body, `media:${id}`))),
+    ask(`presence_broadcasts?site_id=eq.${siteId}&body=ilike.*media:${id}*&select=id,subject,status,body,updated_at&order=sent_at.desc.nullsfirst&limit=500`, 'emails').then((r) => r.filter((b) => says(b.body, `media:${id}`))),
     ask(`presence_sales_templates?site_id=eq.${siteId}&body=ilike.*${id}*&deleted_at=is.null&select=id,name,body,updated_at&limit=100`, 'saved settings').then((r) => r.filter((t) => says(t.body, id))),
-    ask(`presence_proposals?site_id=eq.${siteId}&page->cover->>photo_id=eq.${id}&select=id,title,status,page,updated_at,deleted_at&order=created_at.desc&limit=500`, 'proposals'),
-    ask(`presence_customer_costs?site_id=eq.${siteId}&receipt_media_id=eq.${id}&select=id,label,deleted_at&limit=500`, 'costs'),
+    ask(`presence_proposals?site_id=eq.${siteId}&page->cover->>photo_id=eq.${id}&select=id,title,status,page,updated_at,deleted_at&order=sent_at.desc.nullsfirst&limit=500`, 'proposals'),
+    ask(`presence_customer_costs?site_id=eq.${siteId}&receipt_media_id=eq.${id}&select=id,label,deal_id,deleted_at&limit=500`, 'costs'),
     ask(`presence_sent_emails?site_id=eq.${siteId}&files=cs.${enc(JSON.stringify([{ media_id: id }]))}&select=id,subject,files&order=created_at.desc&limit=500`, 'files sent with an email').then((r) => r.filter((m) => says(JSON.stringify(m.files), id))),
-    ask(`presence_project_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,deleted_at${first}`, 'project messages'),
-    ask(`presence_support_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,deleted_at${first}`, 'support messages'),
+    ask(`presence_project_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,project_id,deleted_at${first}`, 'project messages'),
+    ask(`presence_support_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,request_id,deleted_at${first}`, 'support messages'),
   ]);
   const out: Found[] = [];
   const add = (f: Partial<Found> & Pick<Found, 'key' | 'surface' | 'label'>) => out.push({ sent: false, site: false, holds: true, hidden: false, ...f });
@@ -107,15 +108,15 @@ async function find(siteId: string, id: string): Promise<Found[]> {
   for (const p of proposals) {
     const draft = p.status === 'draft';
     add({
-      key: `proposal ${p.id}`, surface: 'proposal', sent: !draft, holds: draft || p.status === 'sent' || p.status === 'accepted', hidden: !!p.deleted_at,
+      key: `proposal ${p.id}`, surface: 'proposal', at: p.id, sent: !draft, holds: draft || p.status === 'sent' || p.status === 'accepted', hidden: !!p.deleted_at,
       label: `${named('the cover of the proposal', p.title)} (${draft ? 'draft' : PROPOSAL_WORDS[p.status] || 'already sent'})`,
       ...(draft ? { move: (to: string) => ({ path: `presence_proposals?id=eq.${p.id}&site_id=eq.${siteId}&status=eq.draft&updated_at=eq.${enc(String(p.updated_at))}`, patch: { page: { ...p.page, cover: { ...p.page?.cover, photo_id: to } } } }) } : {}),
     });
   }
-  for (const c of costs) add({ key: `cost ${c.id}`, surface: 'cost', label: named('the receipt on the cost', c.label, 'a cost'), hidden: !!c.deleted_at, move: (to) => ({ path: `presence_customer_costs?id=eq.${c.id}&site_id=eq.${siteId}&receipt_media_id=eq.${id}`, patch: { receipt_media_id: to } }) });
+  for (const c of costs) add({ key: `cost ${c.id}`, surface: 'cost', ...(c.deal_id ? { at: c.deal_id } : {}), label: named('the receipt on the cost', c.label, 'a cost'), hidden: !!c.deleted_at, move: (to) => ({ path: `presence_customer_costs?id=eq.${c.id}&site_id=eq.${siteId}&receipt_media_id=eq.${id}`, patch: { receipt_media_id: to } }) });
   for (const m of mailed) add({ key: `sent ${m.id}`, surface: 'sent_email', label: named('a file sent with the email', m.subject), sent: true, holds: false });
-  for (const m of projectMsgs) add({ key: 'project messages', surface: 'message', label: 'an attachment in a project message', sent: true, hidden: !!m.deleted_at });
-  for (const m of supportMsgs) add({ key: 'support messages', surface: 'message', label: 'an attachment in a support request', sent: true, hidden: !!m.deleted_at });
+  for (const m of projectMsgs) add({ key: 'project messages', surface: 'message', at: m.project_id, label: 'an attachment in a project message', sent: true, hidden: !!m.deleted_at });
+  for (const m of supportMsgs) add({ key: 'support messages', surface: 'request', at: m.request_id, label: 'an attachment in a support request', sent: true, hidden: !!m.deleted_at });
   return out;
 }
 
@@ -126,6 +127,14 @@ export async function filePlaces(siteId: string, mediaId: string): Promise<FileP
   const id = String(mediaId || '').toLowerCase();
   return ID_RE.test(id) ? (await find(siteId, id)).map(plain) : [];
 }
+
+/** What a seat may read of the places. A Designer's or a Developer's sees the website and never the business
+ *  (lib/site_roles.ts): what is off the website is one line for them, with no name in it. Pure. */
+export function placesFor(places: FilePlace[], websiteSeat: boolean): FilePlace[] {
+  const off = websiteSeat ? places.filter((p) => !p.site) : [];
+  return off.length ? [...places.filter((p) => p.site), { surface: 'business', label: OFF_WEBSITE, sent: off.every((p) => p.sent), site: false, holds: off.some((p) => p.holds), hidden: false }] : places;
+}
+export const OFF_WEBSITE = 'something outside the website';
 
 const ROUNDS = 4;   // a place saved again while it moves is read again and kept; one that never stops changing is said
 /** Move every place the studio can still change to the new file. `moved` and `keeps` are what the answer names; `why` is
