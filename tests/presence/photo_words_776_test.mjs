@@ -8,6 +8,7 @@
 // no request leaves this machine. Every name here is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
+import { askServer } from './fresh_server.mjs';
 
 pinClock('2026-12-21T18:00:00Z');   // the photos below were added this month
 const db = installFakePostgrest({ columns: true });
@@ -981,6 +982,24 @@ const meanwhile = async (id, change, items) => {
   ok('writing and saving need edit, as changing one description does', memberWriteNeeds('/assets/words', 'POST') === 'edit' && memberWriteNeeds('/media/words', 'POST') === 'edit', `${memberWriteNeeds('/assets/words', 'POST')} ${memberWriteNeeds('/media/words', 'POST')}`);
   ok('a Designer may use all three', designerAllowed('/assets/words', 'GET') && designerAllowed('/assets/words', 'POST') && designerAllowed('/media/words', 'POST'));
   ok('Save moves the draft’s version, so an open editor is told; asking the AI doesn’t, so it holds up no one’s save', movesDraft('POST', '/media/words') && !movesDraft('POST', '/assets/words'));
+}
+
+// ═══ 13. through the app's own router, each the first question a server is asked (item 761: a route's file loads when it is wanted) ═══
+{
+  Deno.env.delete('ANTHROPIC_KEY');   // AI is off there, so nothing can be asked of it
+  const sites = { presence_sites: [{ ...site, created_at: T(1), updated_at: T(1) }], clients: [{ id: CLIENT, name: 'Maple & Main Barbers', email: owner.email, user_id: owner.userId }], memberships: [], tenants: [] };
+  const ask = async (q) => (await askServer([{ jwt: 'jwt-owner', ...q }], { users: { 'jwt-owner': { id: owner.userId, email: owner.email } }, ownSite: { 'jwt-owner': SITE }, tables: { ...world(), ...sites } }))[0];
+  const [listed, drafted, saved, nobody] = await Promise.all([
+    ask({ route: '/assets/words' }), ask({ route: '/assets/words', method: 'POST', body: { ids: [NAMED] } }),
+    ask({ route: '/media/words', method: 'POST', body: { items: [{ id: NAMED, words: 'Three barber chairs in a row', was: 'IMG_2034', by: 'person' }] } }),
+    ask({ route: '/assets/words', jwt: '' }),
+  ]);
+  const said = (r) => r.error || `${r.status} ${JSON.stringify(r.body).slice(0, 300)}`;
+  fresh();
+  ok('a server’s first question can be the list, and it says what every other server says', listed.status === 200 && listed.body.data.counts.total > 5 && same(listed.body.data.counts, (await list()).json.data.counts), said(listed));
+  ok('…or a draft, and with AI off it says to type the words', drafted.status === 503 && drafted.body.error === 'suggest_unavailable', said(drafted));
+  ok('…or a Save, and the photo has the words', saved.status === 200 && saved.body.data.saved[0]?.id === NAMED && saved.tables.presence_media.find((m) => m.id === NAMED)?.alt_text === 'Three barber chairs in a row', said(saved));
+  ok('…and nobody signed in sees no list', nobody.status === 401 && !nobody.body?.data, said(nobody));
 }
 
 const passed = results.filter((r) => r.p).length;
