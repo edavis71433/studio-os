@@ -160,3 +160,57 @@ test('the deal: one tick taxes the invoice, and a recurring one says its tax is 
   await page.locator('#recForm-rec-839 [data-rf="tax"]').uncheck(); await page.locator('#recForm-rec-839').getByRole('button', { name: 'Save changes' }).click();
   await expect.poll(() => sent.length).toBe(3); expect(sent[2].body).toEqual({ taxed: false });
 });
+
+// Second read of the money branches, Dec 21
+const UNREAD = 'We couldn’t read your tax rate, so there is no tick to add tax. Close this and open it again to try once more.';
+test('a tax rate that couldn’t be read is said where its tick would be, on the record and the deal', async ({ page }) => {
+  await installApp(page, { api: api({ tax_rate: null, tax_unread: true, invoices: [invoice({ lines: null, amount_cents: 10000 })] }) as never });
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+  await expect(page.locator('#bform')).toContainText(UNREAD); await expect(page.locator('#bform .dl-tax')).toHaveCount(0);
+  await page.locator('[data-edit-inv]').first().click();
+  await expect(page.locator('.editform')).toContainText(UNREAD);
+  await page.goto(`/pipeline.html?deal=${CLIENT_DEAL}&dtab=billing`); await page.locator('#sendInvoice').click();
+  await expect(page.locator('#inv-tax-no')).toHaveText(UNREAD); await expect(page.locator('#inv-tax')).toHaveCount(0);
+});
+
+test('Change on Invoices: new words on a one-line invoice are saved, and an unread rate is said', async ({ page }) => {
+  const items = [{ ...LIST, id: INV, number_label: '#0013', title: 'Logo', amount_cents: 10000, lines: [] }];
+  let rate: Body = { tax_rate: 9.5 };
+  await installApp(page, { api: { '/sales/invoices': () => ({ data: { today: '2026-12-13', partial: false, items, repeating: [], ...rate } }), '/identity': { data: { business_name: 'Bright Studio' } } } as never });
+  const sent = await writes(page);
+  await page.goto('/invoices.html');
+  let dlg = await change(page, '#0013');
+  await dlg.locator('.el-label').fill('New logo'); await dlg.locator('#editTitle').fill('Sign'); await dlg.locator('#editGo').click();
+  await expect(dlg.locator('#editErr')).toHaveText('With one line, its words are the title. Write them in just one of the two.'); expect(sent).toHaveLength(0);
+  await dlg.locator('#editTitle').fill('Logo'); await dlg.locator('#editGo').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ title: 'New logo', amount_cents: 10000, lines: null });
+  rate = { tax_unread: true }; await page.reload();
+  dlg = await change(page, '#0013');
+  await expect(dlg.locator('#editAmtH')).toContainText(UNREAD);
+});
+
+test('the deal: the total under the amount has the tax and the waiting costs in it, and that is what is sent', async ({ page }) => {
+  await installApp(page, { api: api({ costs_waiting_cents: 2500, left_to_bill_cents: null }) as never }); const sent = await writes(page);
+  await page.goto(`/pipeline.html?deal=${CLIENT_DEAL}&dtab=billing`); await page.locator('#sendInvoice').click();
+  await page.locator('#mf-amount').fill('100');
+  await expect(page.locator('#inv-total')).toHaveText(/^Amount due \$125(\.00)?\./);
+  await page.locator('#inv-tax').check();
+  await expect(page.locator('#inv-total')).toHaveText(/^Amount due \$134\.50\./);
+  await page.getByRole('button', { name: 'Save without sending' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ amount_cents: 10000, tax_pct: 9.5, expect_cents: 13450 });
+});
+
+test('the record: the same, with the tax and the waiting costs in the total', async ({ page }) => {
+  await installApp(page, { api: api({ costs_waiting_cents: 2500, left_to_bill_cents: null }) as never }); const sent = await writes(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+  const form = page.locator('#bform');
+  await form.locator('.dl-l').fill('Sign'); await form.locator('.dl-a').fill('100'); await form.locator('.dl-tax').check();
+  await expect(form.locator('#bf-total')).toHaveText('$134.50');
+  await form.getByRole('button', { name: 'Save without sending' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ amount_cents: 10000, tax_pct: 9.5, expect_cents: 13450 });
+});

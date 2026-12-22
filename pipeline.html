@@ -3688,21 +3688,28 @@ async function openDeal(id,opts){
           // both buttons guard the double-click
           const arm=(id,fn)=>{const b=$(id);b.onclick=()=>{$('resendOpen').disabled=true;$('forceNew').disabled=true;fn();};};
           arm('resendOpen',async()=>{try{const r=await api('/sales/invoices/'+open.id+'/send','POST',{});toast((r.double_tap?'Already sent a moment ago':'Re-sent')+(r.emailed?' — emailed to the client':(r.url?' — link copied':'')));if(r.url&&navigator.clipboard)navigator.clipboard.writeText(r.url).catch(()=>{});openDeal(id);}catch(x){toast(nice(x),true);$('resendOpen').disabled=false;$('forceNew').disabled=false;}});
-          arm('forceNew',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true}));   // sales item 380: as crm.html
+          arm('forceNew',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true,newest_id:e.body.newest_id||undefined}));   // sales item 380: as crm.html
           return;
         }
-        toast(nice(e),true); ['resendOpen','forceNew'].forEach(k=>{const b=$(k);if(b)b.disabled=false;});
+        toast(nice(e),true); if(why==='amount_changed'){openDeal(id);return;}   // the form's number is old: open it again on today's
+        ['resendOpen','forceNew'].forEach(k=>{const b=$(k);if(b)b.disabled=false;});
       }
     }
     // sales item 278: Save without sending here too (only the customer record had it): a draft with no pay
     // link and no email, sent later with its own Send. Enter saves the draft, the safe one.
-    const invBody=(v)=>{const body={purpose:'service'};if(v.amount)body.amount_cents=Math.round(parseFloat(v.amount)*100);
+    // Sales item 386: the total under the amount has the costs waiting in it, and that total is what is billed, or
+    // nothing. Left blank, it is what's left of what they accepted (the server's own sum).
+    const invShown=(dep)=>{const a=$('mf-amount'),t=a&&a.value?Math.round(parseFloat(a.value)*100)||0:0,w=data.costs_waiting_cents,x=$('inv-tax'),job=t>0?t+(x&&x.checked?ddsTax.on([{amount_cents:t,taxed:true}],data.tax_rate):0):dep?0:Number(data.left_to_bill_cents)||0;
+      return {all:job>=50?job+(Number(w)||0):0,say:w==null?'We couldn’t read the costs waiting on this deal, so they aren’t in this total.':w>0?`With the ${money(w)} in costs waiting on this deal, as its own lines.`:''};};
+    const invTotal=(dep)=>{const a=$('mf-amount');if(!a)return;($('inv-tax')?$('inv-tax').closest('label'):a).insertAdjacentHTML('afterend','<p class="mut" id="inv-total" style="margin:6px 0 0"></p>');
+      const say=()=>{const s=invShown(dep);$('inv-total').innerHTML=(s.all?'Amount due <b>'+esc(money(s.all))+'</b>. ':'')+esc(s.say);};a.addEventListener('input',say);{const x=$('inv-tax');if(x)x.addEventListener('change',say);}say();};
+    const invBody=(v)=>{const body={purpose:'service'},s=invShown();if(s.all)body.expect_cents=s.all;if(v.amount)body.amount_cents=Math.round(parseFloat(v.amount)*100);
       // builder item 839: the tick adds tax at the rate in Settings; the server does the sum
       const t=$('inv-tax');if(t&&t.checked){if(!body.amount_cents){toast('Type the amount to add tax to it.',true);throw {quiet:true};}body.tax_pct=Number(data.tax_rate);body.lines=[{label:d.title||'Invoice',qty:1,amount_cents:body.amount_cents,taxed:true}];}
       return body;};
-    const invTax=()=>{if(!(data.tax_rate>0))return;const amt=$('mf-amount');if(!amt)return;amt.insertAdjacentHTML('afterend',`<label class="mut" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="inv-tax" style="width:auto;margin:0"><span id="inv-tax-say"></span></label>`);
+    const invTax=()=>{const amt=$('mf-amount');if(!amt)return;if(data.tax_unread)amt.insertAdjacentHTML('afterend','<p class="mut" id="inv-tax-no" style="margin:6px 0 0">'+ddsTax.UNREAD+'</p>');if(!(data.tax_rate>0))return;amt.insertAdjacentHTML('afterend',`<label class="mut" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="inv-tax" style="width:auto;margin:0"><span id="inv-tax-say"></span></label>`);
       const say=()=>{const c=Math.round((parseFloat(amt.value)||0)*100),x=ddsTax.on([{amount_cents:c,taxed:true}],data.tax_rate);$('inv-tax-say').textContent=`Add tax (${data.tax_rate}%)`+(x?`: ${money(x)}, ${money(c+x)} in all`:'');};amt.addEventListener('input',say);say();};
-    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>{miniForm($('invForm'),[{name:'amount',label:data.tax_unclear?'Amount (USD). '+data.tax_unclear:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{await sendMoney(invBody(v));}}});invTax();};
+    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>{miniForm($('invForm'),[{name:'amount',label:data.tax_unclear?'Amount (USD). '+data.tax_unclear:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{await sendMoney(invBody(v));}}});invTax();invTotal();};
     // Retainer: ONE calm toggle — amount + monthly/annual, then the client
     // authorizes via Stripe (nothing charges until they do). NOT a plan-builder.
     // sales item 370 (money-r10): the plan they accepted fills it in, as the customer record's does; it opened empty with a 500 placeholder
@@ -3719,7 +3726,7 @@ async function openDeal(id,opts){
           <div><label class="mut" for="rec-on-${k}">${s?'Next invoice goes out on':'First invoice goes out on'}</label><input id="rec-on-${k}" data-rf="on" type="date" min="${recToday()}" value="${esc(s?(s.next_on||''):firstOfNext())}"></div>
           <div><label class="mut" for="rec-times-${k}">How many times</label><input id="rec-times-${k}" data-rf="times" type="number" min="1" max="120" step="1" placeholder="No end" aria-describedby="rec-times-h-${k}" style="max-width:150px" value="${s&&s.times?esc(String(s.times)):''}"><div class="mut" id="rec-times-h-${k}" style="font-size:12.5px;margin-top:2px">Empty keeps it going until you stop it.</div></div>
         </div>
-        ${data.tax_rate>0||(s&&s.taxed)?`<label class="mut" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-rf="tax" style="width:auto;margin:0"${s&&s.taxed?' checked':''}><span>Add tax to each one, at the rate in Settings the day it goes out${data.tax_rate>0?` (${data.tax_rate}% now)`:''}</span></label>`:''}
+        ${data.tax_unread&&!(s&&s.taxed)?`<p class="mut" style="margin:6px 0 0">${ddsTax.UNREAD}</p>`:''}${data.tax_rate>0||(s&&s.taxed)?`<label class="mut" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-rf="tax" style="width:auto;margin:0"${s&&s.taxed?' checked':''}><span>Add tax to each one, at the rate in Settings the day it goes out${data.tax_rate>0?` (${data.tax_rate}% now)`:''}</span></label>`:''}
         <div class="mut" style="font-size:12px;margin-top:6px">${s?'Changes apply from the next invoice on.':'If the first date is today, it goes out right away. You’ll see a note under Updates three days before each one.'}</div>
         <div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" type="button" data-rec-cancel>Cancel</button>${s?'':'<button class="btn ghost" type="button" data-rec-later>Save, start later</button>'}<button class="btn" type="button" data-rec-go>${s?'Save changes':'Start'}</button></div></div>`;};
     const recValues=(host)=>{const f=(n)=>host.querySelector('[data-rf="'+n+'"]');return {title:(f('title').value||'').trim(),amount:parseFloat(f('amt').value||'0'),every:(f('every')||{}).value,on:f('on').value||'',times:(f('times').value||'').trim(),taxed:!!(f('tax')&&f('tax').checked)};};
@@ -3755,7 +3762,7 @@ async function openDeal(id,opts){
     // list uses too; a success re-opens the deal so the row re-renders from
     // fresh server state. [data-copy-pay] also covers the retainer links above.
     wireInvoiceActions($('detailInner'),()=>openDeal(id));
-    const sendDep=$('sendDeposit'); if(sendDep) sendDep.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Deposit amount (USD)',type:'number',step:'0.01',placeholder:'500'}],async(v)=>{if(!v.amount){toast('Enter a deposit amount.',true);return;}await sendMoney({purpose:'deposit',amount_cents:Math.round(parseFloat(v.amount)*100),title:'Deposit'});},{saveLabel:'Request deposit'});
+    const sendDep=$('sendDeposit'); if(sendDep) sendDep.onclick=()=>{miniForm($('invForm'),[{name:'amount',label:'Deposit amount (USD)',type:'number',step:'0.01',placeholder:'500'}],async(v)=>{if(!v.amount){toast('Enter a deposit amount.',true);return;}await sendMoney({purpose:'deposit',amount_cents:Math.round(parseFloat(v.amount)*100),title:'Deposit',expect_cents:invShown(true).all||undefined});},{saveLabel:'Request deposit'});invTotal(true);};
     // Payment schedule builder: deposit + balance, or N installments. Previews the
     // staged invoices (labels · due dates · amounts · running total = deal total),
     // then mints them via /sales/deals/:id/schedule. The client math mirrors the

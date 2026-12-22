@@ -663,6 +663,10 @@
   // Builder item 839: the tax a form shows before it is saved. The server's lib/invoice_tax.ts does the sum that is
   // billed; this is its copy, held to it by tests/presence/invoice_tax_839_test.mjs. A page never says what is taxed.
   window.ddsTax = {
+    UNREAD: 'We couldn’t read your tax rate, so there is no tick to add tax. Close this and open it again to try once more.',
+    ONE_LINE: 'With one line, its words are the title. Write them in just one of the two.',
+    // the title a one-line invoice is saved with: new words on its line are its title; null: changed in both places
+    one: function (title, was, label) { return !label || label === (was || 'Invoice') || label === title ? title : title === (was || '') ? label : null; },
     on: function (lines, pct) {
       var base = (lines || []).reduce(function (n, l) { return n + (l && l.taxed === true ? Math.round(Number(l.amount_cents) || 0) : 0); }, 0);
       return base > 0 && pct > 0 ? Math.round(base * Math.round(pct * 1000) / 100000) : 0;

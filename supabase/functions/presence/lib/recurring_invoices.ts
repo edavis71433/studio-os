@@ -239,9 +239,14 @@ export function pauseNoticeCopy(reason: PauseReason, dealTitle: string): { headl
   return { headline: `Recurring invoice paused — ${t}`, body: `${why} ${fix}` };
 }
 /** The Updates line three days before one goes out. */
-export function headsUpCopy(o: { title: string; on: string; amount_cents: number; who: string }): { headline: string; body: string } {
+export function headsUpCopy(o: { title: string; on: string; amount_cents: number; who: string; no_rate?: boolean }): { headline: string; body: string } {
   const on = dayLabel(o.on).replace(/, \d{4}$/, '');
   const who = clean(o.who, 120);
+  // builder item 839: it adds tax and the rate has gone from Settings, so on the day it pauses (sendRecurringNow)
+  if (o.no_rate) return {
+    headline: `Won’t go out ${on}: ${recurringInvoiceTitle(o.title, o.on)}${who ? ` to ${who}` : ''} (${usd(o.amount_cents)} plus tax)`,
+    body: 'It adds tax, and there’s no tax rate in Settings now, so it will pause instead. Put your rate back in Settings before then, or open the deal and take tax off it.',
+  };
   return {
     headline: `Goes out ${on}: ${recurringInvoiceTitle(o.title, o.on)}${who ? ` to ${who}` : ''} (${usd(o.amount_cents)})`,
     body: 'This recurring invoice sends itself that morning. To skip this one, change it or stop it, open the deal.',

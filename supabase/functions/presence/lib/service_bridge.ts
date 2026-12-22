@@ -851,9 +851,12 @@ export async function emailOperator(agencySiteId: string, subject: string, html:
     const body = cta
       ? `${html}<p class="cta"><a href="${cta.href}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${cta.label} →</a></p>`
       : html;
-    const sent = await sendEmail(to, subject.slice(0, 180), body, brand, { critical: true });
-    if (copyTo) await sendEmail(copyTo, subject.slice(0, 180), body, brand, { critical: true }).catch(() => false);
-    return sent;
+    const send = (to: string) => sendEmail(to, subject.slice(0, 180), body, brand, { critical: true }).catch(() => false);
+    let sent = await send(to);
+    // the teammate's address was refused (mail to it bounced before): the business hears it, so nobody's payment goes unsaid
+    if (!sent && business && String(to).toLowerCase() !== business.toLowerCase()) sent = await send(business);
+    const copied = copyTo ? await send(copyTo) : false;
+    return sent || copied;
   } catch (e) {
     console.warn(`[operator-mail] ${what} failed for site ${agencySiteId}: ${String((e as Error)?.message || e)} (non-fatal)`);
     return false;

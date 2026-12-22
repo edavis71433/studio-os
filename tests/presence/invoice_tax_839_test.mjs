@@ -94,6 +94,21 @@ for (const [n, o, left] of [
 ok('…and the words say it is the price that is left to bill, not all that went back', /^\$91\.32 of the price on invoice #0012 was refunded, so it is left to bill again\./.test(B.moneyBackWords([job({ number: 12, tax_extra_cents: 4750, refunded_cents: 10000 })], []).join(' ')), B.moneyBackWords([job({ number: 12, tax_extra_cents: 4750, refunded_cents: 10000 })], []));
 ok('…an open dispute puts the price at stake, not the tax', B.leftToBill(100000, [job({ tax_extra_cents: 4750, dispute_status: 'open' })]).at_stake_cents === 50000);
 
+// Second read, Dec 21: part of it paid, then voided. What was paid keeps its own share of the tax and the late fee
+for (const [n, o, paid, left] of [
+  ['$500 plus $50 tax, $275 of it paid, the rest voided: $750 is left of $1,000 (was $725)', { tax_extra_cents: 5000 }, [27500], 75000],
+  ['…a $50 late fee in place of the tax: the same', { late_fee_cents: 5000 }, [27500], 75000],
+  ['…both, paid in two parts', { tax_extra_cents: 5000, late_fee_cents: 5000 }, [10000, 20000], 75000],
+  ['…with neither: the whole part counts', {}, [27500], 72500],
+]) {
+  const whole = 50000 + (o.tax_extra_cents || 0) + (o.late_fee_cents || 0), sum = paid.reduce((a, b) => a + b, 0);
+  const list = [job({ status: 'void', number: 12, amount_cents: whole - sum, ...o }), ...paid.map((c, k) => job({ id: 'p' + k, payment_for: 'a', amount_cents: c }))];
+  const l = B.leftToBill(100000, list), pg = pageLeft({ invoices: list, returns: [], studio_tz: 'America/Los_Angeles' }, { items: [] });
+  ok(n, l.left_cents === left, l);
+  ok('…and the page says the same', pg.billed === l.billed_cents, [pg.billed, l.billed_cents]);
+}
+ok('…one voided with nothing paid counts for nothing', B.leftToBill(100000, [job({ status: 'void', tax_extra_cents: 4750 })]).left_cents === 100000);
+
 // Dec 21 review: one proposal with tax and one without, and an invoice by hand with tax: which one it was for can't be told
 const prop = (n, items, over) => ({ id: 'eeeeeeee-0000-4000-8000-00000000004' + n, site_id: SITE, deal_id: DEAL, status: 'accepted', title: 'P' + n, line_items: items, subtotal_cents: 100000, deleted_at: null, created_at: `2026-12-0${n}T00:00:00Z`, decided_at: `2026-12-0${n}T12:00:00Z`, ...over });
 const withRate = [{ label: 'Website', qty: 1, unit_cents: 100000 }, { __meta__: { tax_pct: 9.5 } }], plain = [{ label: 'Logo', qty: 1, unit_cents: 100000 }];
@@ -111,6 +126,15 @@ ok('…with no tax on the invoice there is nothing to ask: $1,095.00', r.status 
 seed(9.5, { presence_proposals: [prop(1, withRate), prop(2, plain)], presence_invoices: [{ ...byHand, status: 'void' }] });
 r = await make({});
 ok('…nor when that invoice was voided: $2,095.00', r.status < 300 && invs().at(-1).amount_cents === 209500, r);
+{
+  const gone = { ...byHand, status: 'void', amount_cents: 27500, lines: T.withTax([L(50000, true, 'Logo')], 10) }, part = { ...byHand, id: 'eeeeeeee-0000-4000-8000-000000000052', number: null, payment_for: byHand.id, amount_cents: 27500, lines: null };
+  seed(9.5, { presence_proposals: [prop(2, plain)], presence_invoices: [gone, part] });
+  dl = await dealNow(); r = await make({});
+  ok('part paid, then voided, on the real routes: the deal says $750.00 and a blank amount bills $750.00', dl.left_to_bill_cents === 75000 && r.status < 300 && invs().at(-1).amount_cents === 75000, [dl.left_to_bill_cents, r]);
+  seed(9.5, { presence_proposals: [prop(1, withRate), prop(2, plain)], presence_invoices: [gone, part] });
+  r = await make({});
+  ok('…and beside a proposal with tax of its own, it asks', r.status === 422 && r.body.error === 'tax_unclear' && invs().length === 2, r);
+}
 seed(9.5, { presence_proposals: [prop(1, [withRate[0], { __meta__: { tax_pct: 9.5, superseded_by: 'eeeeeeee-0000-4000-8000-000000000042' } }]), prop(2, plain)], presence_invoices: [{ ...byHand, amount_cents: 54750, lines: T.withTax([L(50000, true, 'Logo')], 9.5) }] });
 dl = await dealNow(); r = await make({});
 ok('…a taxed version that was replaced by an untaxed one is not one of the two: $500.00 is left, on the deal and billed', !dl.tax_unclear && dl.invoices[0].tax_extra_cents === 4750 && r.status < 300 && invs().at(-1).amount_cents === 50000, [dl.tax_unclear, dl.invoices, r]);
@@ -154,6 +178,15 @@ seed(0, { presence_recurring_invoices: [sched] });
 r = await R.sendRecurringNow(sched, { localYmd: '2026-12-13', clientId: site.client_id });
 ok('the rate was taken off later: it pauses and says why, and bills nothing', r.result === 'paused' && r.reason === 'no_tax_rate' && !invs().length && /no tax rate/.test(JSON.stringify(db.tables.presence_plan_notices)), r);
 
+// Second read, Dec 21: the heads-up three days before showed the total without tax once the rate was gone
+seed(0, { presence_recurring_invoices: [{ ...sched, next_on: '2026-12-16' }] });
+await R.runRecurringInvoices();
+const up = () => db.tables.presence_plan_notices.find((x) => x.kind === 'invoice_upcoming') || {};
+ok('the heads-up with no rate in Settings says it won’t go out, and how to put it right', /^Won’t go out Dec 16/.test(up().headline || '') && /plus tax/.test(up().headline || '') && /no tax rate in Settings/.test(up().body || ''), up());
+seed(9.5, { presence_recurring_invoices: [{ ...sched, next_on: '2026-12-16' }] });
+await R.runRecurringInvoices();
+ok('…with one, it says the total with tax', /^Goes out Dec 16/.test(up().headline || '') && /\$109\.50/.test(up().headline || ''), up());
+
 // Dec 21 review: Start and Resume said yes with no rate in Settings, and on the day it paused and nothing went out
 for (const [word, over] of [['Start', { paused_reason: 'not_started', sent_count: 0 }], ['Resume', { paused_reason: 'manual' }]]) {
   const act = async () => { const x = await R.handleRecurringAction(new Request('https://fn.test/x', { method: 'POST' }), site, me, sched.id, 'resume', {}); return { status: x.status, body: await x.json() }; };
@@ -179,6 +212,10 @@ ok('…and on which rate an invoice has, which line is its tax, and which is a p
 v = V.validateInvoiceEdit({ lines: two, tax_pct: 11 }, stored, 0, '2026-12-13', 9.5);
 ok('a change that showed another rate is refused, and says so', !v.ok && v.error === 'rate_changed', v);
 
+// Second read, Dec 21: a one-line invoice's words are its title, so new words on the line are kept as the title
+ok('a one-line invoice: new words on its line become its title', page$.one('Logo', 'Logo', 'New logo') === 'New logo' && page$.one('Sign', 'Logo', 'Logo') === 'Sign' && page$.one('Logo', 'Logo', 'Logo') === 'Logo' && page$.one('X', '', 'Invoice') === 'X');
+ok('…changed in both places, it asks which', page$.one('Sign', 'Logo', 'New logo') === null && page$.one('Sign', 'Logo', 'Sign') === 'Sign');
+
 // ═══ the deal's page ═══
 seed(9.5, { presence_invoices: [{ id: 'eeeeeeee-0000-4000-8000-000000000009', site_id: SITE, deal_id: DEAL, status: 'open', title: 'Shop sign', amount_cents: 15950, currency: 'usd', purpose: 'service', lines: stored.lines, late_fee_cents: 0, refunded_cents: 0, deleted_at: null, created_at: '2026-12-10T00:00:00Z' }],
   presence_proposals: [{ id: 'eeeeeeee-0000-4000-8000-000000000031', site_id: SITE, deal_id: DEAL, status: 'accepted', title: 'Sign', line_items: [{ label: 'Sign', qty: 1, unit_cents: 30000 }], subtotal_cents: 30000, deleted_at: null, created_at: '2026-12-01T00:00:00Z', decided_at: '2026-12-02T00:00:00Z' }] });
@@ -187,6 +224,9 @@ ok('the deal says the rate, and which of an invoice is tax on top of the price',
 seed(9.5, { presence_invoices: db.tables.presence_invoices.map((x) => ({ ...x, status: 'paid' })), presence_proposals: db.tables.presence_proposals });
 r = await make({ title: 'Balance' });
 ok('…and a blank amount bills the rest of the price, the tax left out: $300 less $150', r.status < 300 && invs().at(-1).amount_cents === 15000, { r, i: invs().at(-1) });
+db.fail.add('presence_settings');
+dl = await dealNow(); const list$ = await (await (await import(`${P}/routes/invoices_list.ts`)).handleSalesInvoicesList(new Request('https://fn.test/x?today=2026-12-13'), site, {})).json(); db.fail.delete('presence_settings');
+ok('a rate that couldn’t be read is said on the deal and on Invoices, never taken for no rate', dl.tax_unread === true && dl.tax_rate === null && list$.data?.tax_unread === true, [dl.tax_unread, list$.data?.tax_unread]);
 seed(9.5, { presence_proposals: db.tables.presence_proposals });
 r = await make({ lines: [{ label: 'Rest', qty: 1, amount_cents: 0, taxed: true }] });
 ok('a tick with the amount left blank is said, never quietly dropped', r.status === 422 && !invs().length, r);

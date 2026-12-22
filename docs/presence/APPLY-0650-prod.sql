@@ -17,6 +17,8 @@
 --  new server asks for this column by name, so with the column gone and the new server
 --  still up, Home, Sites and Client portal can't load.
 --    alter table public.presence_agency_clients drop column if exists studio_own;
+--  Take its number out of the ledger too, or a later release goes out thinking the column is there:
+--    delete from public.presence_change_ledger where number = 650;
 --
 --  Covers: supabase/migrations/0650_studio_own_site.sql
 -- ===========================================================================

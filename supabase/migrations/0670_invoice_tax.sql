@@ -25,6 +25,9 @@ comment on column public.presence_recurring_invoices.taxed is
 --   new one stops sending recurring invoices, with no alert):
 --           alter table public.presence_recurring_invoices drop column if exists taxed;
 --           alter table public.presence_settings drop column if exists invoice_tax_rate;
+--           delete from public.presence_change_ledger where number = 670;   (or a later release thinks they are there)
+--   Before that server goes back: write down and pause the recurring invoices that add tax (it would send them without
+--   it), and afterwards type the amount on any deal with tax added by hand. The pack has both in full.
 --   Invoices already made keep their tax line.
 
 select public.presence_ledger_note(670, 'invoice_tax');
