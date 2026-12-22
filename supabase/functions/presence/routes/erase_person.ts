@@ -265,8 +265,10 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const signed = (v: unknown) => String(v ?? '').trim().toLowerCase();
   const names = [who.contact, ...who.merged, ...otherRecords].map((x) => signed(x?.name)).filter(Boolean);
   const sharers = rows(hasIt).filter((x) => fresh(x) && (phoneHas(x.phone, phone) || phoneHas(x.phone2, phone)));
-  const besideIt = [...rows(enqP).map((r) => [r.phone, r.email, null]), ...rows(bkP).map((r) => [r.customer_phone, r.customer_email, r.contact_id])]
-    .some(([p, e, on]) => phoneDigits(p) === phone && ((!!on && !going.has(String(on))) || (!!String(e ?? '').trim() && !emails.some((x) => sameEmail(e, x)))));
+  // signed with a name that isn't theirs ("Ann" is, for Ann Bell): somebody else's, record or not. A visit the owner adds by hand with a number and no email makes no record
+  const another = (v: unknown) => { const n = signed(v); return !!n && names.length > 0 && !names.some((x) => n.split(/\s+/).every((w) => x.split(/\s+/).includes(w))); };
+  const besideIt = [...rows(enqP).map((r) => [r.phone, r.email, null, r.name]), ...rows(bkP).map((r) => [r.customer_phone, r.customer_email, r.contact_id, r.customer_name])]
+    .some(([p, e, on, by]) => phoneDigits(p) === phone && ((!!on && !going.has(String(on))) || (!!String(e ?? '').trim() && !emails.some((x) => sameEmail(e, x))) || (!on && !String(e ?? '').trim() && another(by))));
   const isTheirs = (r: any, name: unknown): boolean => {
     if (r.contact_id) return going.has(String(r.contact_id));
     const n = signed(name);
