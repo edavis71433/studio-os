@@ -2470,6 +2470,23 @@ export function firstNameOf(name: unknown): string {
   return /^[\p{L}][\p{L}'’.-]{0,30}$/u.test(w) ? w : '';
 }
 
+/** Sales item 398: the open invoice "Replace it" was pressed on, read again: this deal's, of the same kind, with no money on
+ *  it or on its way. `open: false` when it is no longer one that can be (the caller says so once it knows of no newer one). */
+async function toReplace(siteId: string, dealId: string, b: any, cors: Record<string, string>): Promise<Response | { row: any; open: boolean }> {
+  const id = String(b.replace_id || ''), purpose = b.purpose === 'deposit' ? 'deposit' : 'service';
+  const no = (message: string, status = 409, error = 'conflict') => json({ error, message }, status, cors);
+  if (!UUID_RE.test(id) || b.send === false) return json({ error: 'bad_request' }, 400, cors);
+  const r = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${siteId}&deal_id=eq.${dealId}&deleted_at=is.null&select=*&limit=1`).catch(() => null);
+  if (!r?.ok) return no('We couldn’t read the open one just now, so nothing was sent. Try again.', 502, 'read_failed');
+  const row = rows(r)[0];
+  if (!row || row.status !== 'open' || (row.purpose || 'service') !== purpose) return { row: row || { id }, open: false };
+  if (row.processing_since) return no('The client has already paid that one, and the payment is on its way from their bank. Nothing was sent.');
+  const { partPaidOn } = await import('./invoice_payments.ts'), paid = await partPaidOn(siteId, id);
+  if (paid === null) return no('We couldn’t check whether part of it is paid, so nothing was sent. Try again.', 502, 'read_failed');
+  if (paid > 0) return no(`$${(paid / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} of that one is already paid, so it can’t be replaced. Use Change on it instead. Nothing was sent.`);
+  return { row, open: true };
+}
+
 /** Turn a deal (its accepted proposal, or an explicit amount) into a payable invoice
  *  or deposit: create the presence_invoices row, generate a non-expiring Stripe
  *  payment link, email the customer, record the event. Service billing — kept
@@ -2492,8 +2509,13 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // sales item 176: costs paid for this customer that are waiting for the next invoice ride on it as lines. Sales item
   // 380: every amount this route offers has them in it already, and a yes to an offer sends the same form again with the
   // number it showed (expect_cents), never as an amount: that added the costs a second time ($518.00 offered, $536.00 billed)
-  const { unbilledCosts, costLines } = await import('./costs.ts');
-  const costs = b.add_costs === false ? [] : await unbilledCosts(site.id, dealId);
+  const { unbilledCosts, costLines, costsOn } = await import('./costs.ts');
+  // Sales item 398: "Replace it": this one goes in the place of an open one, which is voided with its link. What the old
+  // one billed is free again, and the costs on it come along.
+  const old = b.replace_id ? await toReplace(site.id, dealId, b, cors) : null;
+  if (old instanceof Response) return old;
+  const [waiting, riding] = b.add_costs === false ? [[], []] : await Promise.all([unbilledCosts(site.id, dealId), old?.open ? costsOn(site.id, old.row.id) : []]);
+  const costs = waiting && riding && [...waiting, ...riding];
   if (!costs) return json({ error: 'read_failed', message: 'We couldn’t read the costs waiting on this deal, so nothing was sent. Try again.' }, 502, cors);
   const costCents = costs.reduce((n, c) => n + c.amount_cents, 0);
   const seen = Number.isFinite(Number(b.expect_cents)) && Number(b.expect_cents) > 0 ? Math.trunc(Number(b.expect_cents)) : null;
@@ -2513,6 +2535,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       // job's price either (the costs table says which invoice each one went on)
       const costOn = await (await import('./costs.ts')).costsByInvoice(site.id, dealId);
       if (costOn === null) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
+      if (old?.open) ir.json = rows(ir).filter((i) => i.id !== old.row.id);
       for (const i of rows(ir)) i.cost_cents = costOn.get(String(i.id)) || 0;
       // builder item 839: tax added to an invoice made by hand is on top of a price that had none
       const unclear = taxOnTop(agreed.map((p) => proposalTotals(p.line_items).tax_cents > 0), rows(ir));
@@ -2574,9 +2597,11 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   const purpose = b.purpose === 'deposit' ? 'deposit' : 'service';
   // the deal's newest open invoice, and its newest one of any kind (sales item 387)
   const ours = `presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&purpose=eq.${purpose}&deleted_at=is.null`;
-  const [openRead, lastRead] = await Promise.all([svc(`${ours}&status=eq.open&select=*&order=created_at.desc&limit=1`), svc(`${ours}&status=in.(open,paid)&payment_for=is.null&select=id,amount_cents,status&order=created_at.desc&limit=1`)]);
+  const [openRead, lastRead] = await Promise.all([svc(`${ours}&status=eq.open&select=*&order=created_at.desc&limit=50`), svc(`${ours}&status=in.(open,paid)&payment_for=is.null&select=id,amount_cents,status&order=created_at.desc&limit=1`)]);
   if (!openRead.ok || !lastRead.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
-  let inv = rows(openRead)[0];
+  const opens = rows(openRead);
+  let inv = opens[0];
+  const open_invoices = opens.map((i) => ({ id: i.id, number: i.number ?? null, title: i.title, amount_cents: i.amount_cents, not_sent: invoiceNotSent(i) }));
   const last = rows(lastRead)[0], newest_id = last ? String(last.id) : null;
   // what the costs came to that rode on an open invoice whose pay link failed: this press finishes that one (sales item 362)
   const rode = inv && !inv.stripe_url && !costs.length ? (await (await import('./costs.ts')).costsByInvoice(site.id, dealId).catch(() => null))?.get(String(inv.id)) || 0 : 0;
@@ -2584,7 +2609,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // sales item 380: the number they said yes to, or nothing
   // (a press that finishes an invoice saved without its pay link bills that one, its costs with it)
   const bills = finishes && b.force !== true ? amountCents + rode : amountCents;
-  if (seen !== null && seen !== bills) return json({ error: 'amount_changed', amount_cents: bills, message: `This would bill ${usd2(bills)} now, not the ${usd2(seen)} you were shown, so nothing was sent. Open the form again to check it.` }, 409, cors);
+  if (!old && seen !== null && seen !== bills) return json({ error: 'amount_changed', amount_cents: bills, message: `This would bill ${usd2(bills)} now, not the ${usd2(seen)} you were shown, so nothing was sent. Open the form again to check it.` }, 409, cors);
   if (amountCents > 100000000) return json({ error: 'validation', message: 'That amount is over $1,000,000 — double-check it and try again.' }, 422, cors);
   // what's left after a deposit reads as the balance it is
   const title = clean(b.title, 200) || (purpose === 'deposit' ? 'Deposit' : (fromProposal && fromProposal.billed_cents > 0 ? 'Balance' : 'Invoice'));
@@ -2601,23 +2626,31 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   let reused = !!inv;
   // Sales item 387: "Send another" was said about the invoices the form knew of (newest_id). Its answer can be lost after
   // the invoice was made and emailed, and the same button pressed again billed the client twice: a newer one asks again
-  if (b.force === true && last) {
+  if ((b.force === true || old) && last) {
     if (!b.newest_id) return json({ error: 'reload', message: 'This page is from before an update, so nothing was sent. Reload the page, then press + Invoice again.' }, 409, cors);
     if (String(b.newest_id) !== newest_id) {
       const said = `${purpose === 'deposit' ? 'A deposit request' : 'An invoice'} for ${usd2(last.amount_cents)} was made on this deal a moment ago${last.status === 'paid' ? ', and it’s paid' : ''}, so nothing more was sent.`;
-      return inv ? json({ error: 'already_open', open_invoice: inv, newest_id, amount_cents: amountCents, message: said }, 409, cors) : json({ error: 'amount_changed', amount_cents: amountCents, message: `${said} Open the form again to check it.` }, 409, cors);
+      return inv ? json({ error: 'already_open', open_invoice: inv, open_invoices, newest_id, amount_cents: amountCents, message: said }, 409, cors) : json({ error: 'amount_changed', amount_cents: amountCents, message: `${said} Open the form again to check it.` }, 409, cors);
     }
   }
-  if (inv && b.force === true) { reused = false; inv = null; }   // explicit "yes, another one"
+  if (old && !old.open) return json({ error: 'conflict', message: 'That one isn’t open any more, so nothing was sent. Load the page again to see it.' }, 409, cors);
+  if (old && seen !== amountCents) {   // said first, with both numbers; the yes comes back with the number shown
+    const what = purpose === 'deposit' ? 'deposit request' : 'invoice', onIt = (riding || []).reduce((n, c) => n + c.amount_cents, 0);
+    return json({ error: 'replace_check', amount_cents: amountCents, newest_id, message: `${invoiceNotSent(old.row) ? `The ${what} for ${usd2(old.row.amount_cents)} was never sent. It is voided` : `The ${what} for ${usd2(old.row.amount_cents)} is voided and its link stops working`}, and a new one for ${usd2(amountCents)} is sent.${onIt ? ` The ${usd2(onIt)} in costs on the old one goes with it.` : ''}` }, 409, cors);
+  }
+  if (inv && (b.force === true || old)) { reused = false; inv = null; }   // explicit "yes, another one"
   // HONESTY GUARD: an open invoice exists and the amount asked for — typed, or
   // what's left of the proposal — is DIFFERENT: never silently send the old
   // amount. And one already sent is re-sent only when the operator asks for it
   // (its own Resend), never as a side effect of "+ Invoice" (item 107, J2).
   if (inv) {
     const what = purpose === 'deposit' ? 'deposit request' : 'invoice';
+    // sales item 398: nothing closes one when another is paid, so it says so; and every open one is named, not only the newest
+    const several = opens.length > 1 ? ` There are ${opens.length} open ${what}s on this deal: ${opens.slice(0, 4).map((i) => usd2(i.amount_cents)).join(', ')}${opens.length > 4 ? ' and more' : ''}.` : '';
+    const both = `${several} If you send another, ${opens.length > 1 ? `all ${opens.length + 1}` : 'both'} can be paid.`;
     // sales item 312: "Save without sending" meeting an open one is a save, not a send: it answered
     // "already sent a moment ago, link copied" and made nothing. Say what happened, in a save's words
-    if (b.send === false) return json({ error: 'already_open', open_invoice: inv, newest_id, amount_cents: amountCents, message: `Nothing was saved: this deal already has an open ${what} for ${usd2(inv.amount_cents)}${invoiceNotSent(inv) ? ', not sent yet' : ''}. Open that one, or press Save another.` }, 409, cors);
+    if (b.send === false) return json({ error: 'already_open', open_invoice: inv, open_invoices, newest_id, amount_cents: amountCents, message: `Nothing was saved: this deal already has an open ${what} for ${usd2(inv.amount_cents)}${invoiceNotSent(inv) ? ', not sent yet' : ''}.${both.replace('send another', 'save another and send it')} Open that one, or press Save another.` }, 409, cors);
     let decision = reuseDecision(inv, amountCents, Date.now());
     // Dec 13 2026 review, 04 #15 (sales item 362): Send again after a failed pay link. The first try saved the invoice
     // with the costs riding on it and marked them billed, so this try's amount has none and read as a different
@@ -2625,10 +2658,11 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     if (decision === 'mismatch' && finishes) { decision = 'repair'; amountCents += rode; }
     if (decision === 'mismatch') {
       const wanted = (fromProposal ? ` What’s left of the accepted proposal is ${usd2(amountCents - costCents)}.` : '') + (costCents ? ` The ${usd2(costCents)} in costs waiting goes with it.` : '');
-      return json({ error: 'amount_mismatch', open_invoice: inv, newest_id, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal.${wanted} Resend that one, or send another for ${fromProposal || costCents ? usd2(amountCents) : 'the new amount'}.` }, 409, cors);
+      return json({ error: 'amount_mismatch', open_invoice: inv, open_invoices, newest_id, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal.${wanted} Resend that one, or send another for ${fromProposal || costCents ? usd2(amountCents) : 'the new amount'}.${both}` }, 409, cors);
     }
-    if (decision === 'ask') return json({ error: 'already_open', open_invoice: inv, newest_id, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal, and it was sent. Resend that one, or send another.` }, 409, cors);
+    if (decision === 'ask') return json({ error: 'already_open', open_invoice: inv, open_invoices, newest_id, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal, and it was sent. Resend that one, or send another.${both}` }, 409, cors);
   }
+  let replaced: { id: string; amount_cents: number; link_live: boolean } | null = null;
   if (!inv) {
     const newRow: Record<string, unknown> = { site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title, description, amount_cents: amountCents, currency: 'usd', purpose, status: 'open', due_date: dueDate, created_by: principal.email || principal.userId || 'system' };
     if (lines && lines.length > 1) newRow.lines = lines;
@@ -2642,6 +2676,14 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     }
     inv = rows(ins)[0];
     if (!inv) return json({ error: 'write_failed', message: 'That invoice didn’t save — please try again.' }, 502, cors);
+    if (old) {   // the old one goes before the new one has a link, so there is never a moment when both can be paid
+      const v = await handleSalesInvoiceVoid(site, principal, old.row.id, cors), said = await v.json().catch(() => ({}));
+      if (!v.ok || said.already) {
+        const back = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: nowIso() }) }).catch(() => null);
+        return json({ error: 'conflict', message: `${said.already ? 'Somebody voided it a moment ago.' : said.message || 'The old one couldn’t be voided.'} Nothing new was sent${back?.ok ? '' : ', but the new one is on the deal as not sent yet: void it there'}.` }, 409, cors);
+      }
+      replaced = { id: old.row.id, amount_cents: Number(old.row.amount_cents), link_live: said.data?.link_deactivated === false };
+    }
     if (costs.length) await (await import('./costs.ts')).markCostsBilled(site.id, costs.map((c) => c.id), String(inv.id));   // sales item 176
     // sales item 164: "Save without sending" keeps it as a draft (sales item 141's "Not sent yet"):
     // no number (it takes one when it first goes out, 0421, sales item 296), no pay link, no email, no history line until Send
@@ -2659,7 +2701,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     } catch {
       // sales item 362 (04 #15): the way to finish it is the invoice's own Send, which never makes another; pressing
       // "+ Invoice" again asked about a second invoice once costs had ridden on this one
-      return json({ data: { ...inv, stripe_url: null }, warning: 'link_failed', message: 'Invoice saved, but the payment link didn’t generate. Press Send on it in the list to finish this same invoice; it won’t make another.' }, 200, cors);
+      return json({ data: { ...inv, stripe_url: null }, warning: 'link_failed', ...(replaced ? { replaced } : {}), message: 'Invoice saved, but the payment link didn’t generate. Press Send on it in the list to finish this same invoice; it won’t make another.' }, 200, cors);
     }
   }
   // Email throttle: a reuse within 2 minutes of the last touch is a double-tap,
@@ -2677,7 +2719,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // double_tap: the server held the email back (sent under two minutes ago), so the page can say so (item 107)
   // sales item 166: the first send with reminders off asks "Remind them if it isn't paid?" once
   const askReminders = emailed ? await shouldAskReminders(site.id) : false;
-  return json({ data: { ...inv, stripe_url: payUrl }, url: payUrl, emailed, reused, double_tap: doubleTap, amount_cents: Number(inv.amount_cents), ask_reminders: askReminders }, reused ? 200 : 201, cors);
+  return json({ data: { ...inv, stripe_url: payUrl }, url: payUrl, emailed, reused, double_tap: doubleTap, amount_cents: Number(inv.amount_cents), ask_reminders: askReminders, ...(replaced ? { replaced } : {}) }, reused ? 200 : 201, cors);
 }
 
 /** PAYMENT SCHEDULE — turn a deal total into an ordered set of STAGED invoices

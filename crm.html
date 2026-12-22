@@ -2773,6 +2773,7 @@ async function sendMoney(body,host){
   const r=await apiAg('/sales/deals/'+d.id+'/invoice','POST',body);
   if(r.ok){
     const b=r.body||{}; const url=b.url||'';
+    {const old=ddsReplacedSay(b);if(old)toast(old,'err');}
     if(b.warning==='link_failed'){toast(b.message||'Invoice saved, but the payment link didn’t generate — tap Send again.','err');if(host)host.innerHTML='';reloadDeal();return;}
     if(b.saved){toast(label+' saved, not sent yet. Press Send on it when you’re ready.');if(host)host.innerHTML='';reloadDeal();return;}   // sales item 164: Save without sending
     if(url&&navigator.clipboard)navigator.clipboard.writeText(url).catch(()=>{});
@@ -2787,19 +2788,16 @@ async function sendMoney(body,host){
   const why=r.status===409&&r.body&&r.body.error;
   // sales item 343: money went back on the deal since the form opened; say it, then bill it only on a yes
   if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:r.body.message||'',yes:'Bill '+fmtC(r.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true,expect_cents:r.body.amount_cents},host);const g=$('bf-go');if(g)g.disabled=false;return;}
+  const wake=()=>{if(host)host.querySelectorAll('button').forEach(b=>{b.disabled=false;});};
+  if(why==='replace_check'){if(await ddsReplaceAsk(r.body))return sendMoney({...body,expect_cents:r.body.amount_cents},host);wake();return;}   // sales item 398
   if((why==='amount_mismatch'||why==='already_open')&&host){
-    const open=r.body.open_invoice||{}; const want=Number(r.body.amount_cents)||body.amount_cents||0;
-    host.innerHTML=`<div class="bform" role="alert"><p style="font-size:13.5px;margin:0 0 10px">${esc(r.body.message||'An open invoice already exists on this deal.')} If you send another, both links stay payable until one is paid.</p><div class="bacts"><button type="button" id="bf-resend">Resend the ${esc(fmtC(open.amount_cents))} ${body.purpose==='deposit'?'deposit request':'invoice'}</button><button type="button" class="primary" id="bf-force">${why==='already_open'?(body.send===false?'Save another':'Send another'):`Send another for ${esc(fmtC(want))}`}</button></div></div>`;
-    // Both buttons guard the double-click (Pipeline's copy already did): a second
-    // click while the first is on its way would bill the client twice.
-    const arm=(bid,fn)=>{$(bid).addEventListener('click',()=>{$('bf-resend').disabled=true;$('bf-force').disabled=true;fn();});};
-    arm('bf-resend',async()=>{const x=await billingSend('/sales/invoices/'+encodeURIComponent(open.id)+'/send',body.purpose==='deposit'?'Deposit request re-sent':'Invoice re-sent');if(x){host.innerHTML='';reloadDeal();}else{$('bf-resend').disabled=false;$('bf-force').disabled=false;}});
-    arm('bf-force',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true,newest_id:r.body.newest_id||undefined},host));   // sales item 380: the same form again and the number shown, never that number as an amount
+    ddsOpenInvoice(host,{res:r.body,body,box:'bform',cls:'abtn',go:'abtn primary',ids:['bf-resend','bf-force'],again:b=>sendMoney(b,host),
+      resend:async(open)=>{const x=await billingSend('/sales/invoices/'+encodeURIComponent(open.id)+'/send',body.purpose==='deposit'?'Deposit request re-sent':'Invoice re-sent');if(x){host.innerHTML='';reloadDeal();}else wake();}});
     return;
   }
   toast((r.body&&r.body.message)||'That didn’t go through.','err');
-  if(why==='amount_changed'){if(host)host.innerHTML='';reloadDeal();return;}   // the form's number is old: open it again on today's
-  ['bf-go','bf-resend','bf-force'].forEach(k=>{const go=$(k);if(go)go.disabled=false;});
+  if(why==='amount_changed'||(why==='conflict'&&body.replace_id)){if(host)host.innerHTML='';reloadDeal();return;}   // the form's number is old: open it again on today's
+  wake();const go=$('bf-go');if(go)go.disabled=false;
 }
 
 // ── Delivery tab: the project as a related-list card (heavy tools stay on

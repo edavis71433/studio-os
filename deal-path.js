@@ -331,4 +331,30 @@
   }
 
   window.ddsDealPath = { STEPS: STEPS.slice(), steps: steps, noteHtml: noteHtml, wireNote: wireNote, center: center, css: css, PATH: PATH.slice(), PATH_LABEL: PATH_LABEL, journey: journey, after: after, startProposal: startProposal, workAgreed: workAgreed };
+  // Sales item 398: an open invoice of the same kind is on the deal. Pipeline and the customer's record ask the same
+  // thing: send that one again, put the new one in its place (the old one is voided with its link), or send another.
+  //   ddsOpenInvoice(host, { res, body, cls, go, ids: [resend, another], resend(invoice), again(body) })
+  // `res` is the server's 409. Every button goes quiet while one works; the page wakes them (or draws again) after.
+  function openInvoiceAsk(host, o) {
+    var r = o.res, save = o.body.send === false, kind = o.body.purpose === 'deposit' ? 'deposit request' : 'invoice', e = document.createElement('i');
+    var esc = function (s) { e.textContent = String(s); return e.innerHTML; };
+    var list = r.open_invoices && r.open_invoices.length ? r.open_invoices : [r.open_invoice || {}], want = Number(r.amount_cents) || o.body.amount_cents || 0;
+    var btn = function (id, cls, words) { return '<button type="button" class="' + cls + '"' + id + '>' + esc(words) + '</button>'; };
+    host.innerHTML = '<div class="' + (o.box || '') + '" role="alert"><p style="font-size:13.5px;margin:10px 0">' + esc(r.message || 'An open one is already on this deal.') + '</p><div style="display:flex;flex-wrap:wrap;gap:8px">' +
+      list.map(function (v, i) {
+        var sum = window.ddsMoney(v.amount_cents || 0);
+        return btn(i ? ' data-oa-resend="' + i + '"' : ' id="' + o.ids[0] + '" data-oa-resend="0"', o.cls, (v.not_sent ? 'Send' : 'Resend') + ' the ' + sum + ' ' + kind) +
+          (save ? '' : btn(' data-oa-replace="' + i + '"', o.go, list.length > 1 ? 'Replace the ' + sum + ' one' : 'Replace it'));
+      }).join('') + btn(' id="' + o.ids[1] + '"', o.cls, save ? 'Save another' : 'Send another' + (r.error === 'already_open' ? '' : want ? ' for ' + window.ddsMoney(want) : ' for the new amount')) + '</div></div>';
+    var on = function (b, fn) { b.onclick = function () { host.querySelectorAll('button').forEach(function (x) { x.disabled = true; }); fn(); }; };
+    host.querySelectorAll('[data-oa-resend]').forEach(function (b) { on(b, function () { o.resend(list[b.dataset.oaResend]); }); });
+    // no number goes with the first press: the server says what will happen, with both numbers, and that is the yes
+    host.querySelectorAll('[data-oa-replace]').forEach(function (b) { on(b, function () { o.again(Object.assign({}, o.body, { replace_id: list[b.dataset.oaReplace].id, newest_id: r.newest_id || undefined, expect_cents: undefined })); }); });
+    // sales item 380: the same form again and the number shown, never that number as an amount
+    on(document.getElementById(o.ids[1]), function () { o.again(Object.assign({}, o.body, want ? { expect_cents: want } : {}, { force: true, replace_id: undefined, newest_id: r.newest_id || undefined })); });
+    document.getElementById(o.ids[0]).focus();
+  }
+  window.ddsOpenInvoice = openInvoiceAsk;
+  window.ddsReplaceAsk = function (r) { return window.ddsConfirm({ title: 'Replace the open one?', text: r.message || '', yes: 'Replace it', no: 'Not now' }); };
+  window.ddsReplacedSay = function (r) { return r && r.replaced && r.replaced.link_live ? 'The old one is voided, but its payment link may still work. Open it in Stripe and switch the link off there.' : ''; };
 })();

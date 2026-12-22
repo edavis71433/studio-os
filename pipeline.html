@@ -3693,6 +3693,7 @@ async function openDeal(id,opts){
         const r=await api('/sales/deals/'+id+'/invoice','POST',body);
         const label=body.purpose==='deposit'?'Deposit request':'Invoice';
         if(r.saved){toast(label+' saved, not sent yet. Press Send on it when you’re ready.');openDeal(id);return;}   // sales item 278: Save without sending
+        {const old=ddsReplacedSay(r);if(old)toast(old,true);}
         if(r.warning==='link_failed'){toast(r.message||label+' saved, but the payment link didn’t generate — tap Send again.',true);openDeal(id);return;}
         toast(r.double_tap?label+' already sent a moment ago'+(r.url?' — link copied':''):r.emailed?((r.reused?label+' re-sent ('+money(r.amount_cents)+')':label+' sent')+' — emailed to the client')
           :(NO_EMAIL&&r.url?noEmailWhy(label,'payment link')
@@ -3708,19 +3709,13 @@ async function openDeal(id,opts){
         const why=e.status===409&&e.body&&e.body.error;
         // sales item 343: money went back on this deal (a refund, a lost dispute): said, then billed only on a yes
         if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:e.body.message||'',yes:'Bill '+money(e.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true,expect_cents:e.body.amount_cents});formAgain();return;}
+        if(why==='replace_check'){if(await ddsReplaceAsk(e.body))return sendMoney({...body,expect_cents:e.body.amount_cents});formAgain();return;}   // sales item 398
         if(why==='amount_mismatch'||why==='already_open'){
-          const open=e.body.open_invoice||{}; const want=Number(e.body.amount_cents)||body.amount_cents||0;
-          $('invForm').innerHTML=`<div class="mut" style="margin:8px 0" role="alert">${esc(e.body.message||'An open one already exists.')} <span class="mut">If you send another, both links stay payable until one is paid.</span></div>
-            <div class="row2"><button class="btn ghost" id="resendOpen">Resend the ${money(open.amount_cents)||'previous'} ${body.purpose==='deposit'?'deposit request':'invoice'}</button>
-            <button class="btn ghost" id="forceNew">${why==='already_open'?(body.send===false?'Save another':'Send another'):'Send another for '+(money(want)||'the new amount')}</button></div>`;
-          $('resendOpen').focus();
-          // both buttons guard the double-click
-          const arm=(id,fn)=>{const b=$(id);b.onclick=()=>{$('resendOpen').disabled=true;$('forceNew').disabled=true;fn();};};
-          arm('resendOpen',async()=>{try{const r=await api('/sales/invoices/'+open.id+'/send','POST',{});toast((r.double_tap?'Already sent a moment ago':'Re-sent')+(r.emailed?' — emailed to the client':(r.url?' — link copied':'')));if(r.url&&navigator.clipboard)navigator.clipboard.writeText(r.url).catch(()=>{});openDeal(id);}catch(x){toast(nice(x),true);$('resendOpen').disabled=false;$('forceNew').disabled=false;}});
-          arm('forceNew',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true,newest_id:e.body.newest_id||undefined}));   // sales item 380: as crm.html
+          ddsOpenInvoice($('invForm'),{res:e.body,body,cls:'btn ghost',go:'btn',ids:['resendOpen','forceNew'],again:sendMoney,
+            resend:async(open)=>{try{const r=await api('/sales/invoices/'+open.id+'/send','POST',{});toast((r.double_tap?'Already sent a moment ago':'Re-sent')+(r.emailed?' — emailed to the client':(r.url?' — link copied':'')));if(r.url&&navigator.clipboard)navigator.clipboard.writeText(r.url).catch(()=>{});openDeal(id);}catch(x){toast(nice(x),true);formAgain();}}});
           return;
         }
-        toast(nice(e),true); if(why==='amount_changed'){openDeal(id);return;}   // the form's number is old: open it again on today's
+        toast(nice(e),true); if(why==='amount_changed'||(why==='conflict'&&body.replace_id)){openDeal(id);return;}   // the form's number is old: open it again on today's
         formAgain();
       }
     }
