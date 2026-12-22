@@ -1626,7 +1626,8 @@ async function saveDetail(){
   const body={name:$('f-name').value,collection:$('f-col').value,caption:$('f-cap').value,tags:$('f-tags').value.split(',').map(s=>s.trim()).filter(Boolean)};
   const alt=$('f-alt');if(alt&&alt.value!==alt.defaultValue)body.alt_text=alt.value;   // builder item 776: only words changed here, or a folder change puts back the ones it opened with
   const r=await api('/assets/'+a.id,'PATCH',body);
-  if(r.ok){toast('Saved');closeDetail();load();}else toast((r.body&&r.body.message)||'Could not save','err');
+  const note=r.ok&&r.body&&r.body.data&&r.body.data.note;   // builder item 776: a blog post that kept the old description
+  if(r.ok){toast(note||'Saved',note?'err':'');closeDetail();load();}else toast((r.body&&r.body.message)||'Could not save','err');
 }
 // Bug hunt D11: in Favorites, a file let go of its star but stayed on the list and in the
 // count until a reload, and a star that failed to save said nothing.

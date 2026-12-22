@@ -23,7 +23,7 @@ const STAND = photo(6, 'Placeholder image for Haircuts', 'stand_in', 'This is a 
 const SITE = [NAMED, HOLD, STOCK, GUESS, STAND, DONE];
 const DRAFT: Record<string, string> = { [NAMED.id]: 'A row of three black barber chairs facing a long mirror', [HOLD.id]: 'Two barbers standing beside a shop window', [STOCK.id]: 'A red, white and blue barber pole on a brick wall', [GUESS.id]: 'A wooden counter with combs and a glass jar', [DONE.id]: 'Close-up of scissors trimming a short beard' };
 
-type Sent = { ids?: string[]; again?: boolean; items?: Array<{ id: string; words: string; was: string; by: string; again?: boolean; sent?: string[] }> };
+type Sent = { ids?: string[]; again?: boolean; items?: Array<{ id: string; words: string; was: string; by: string; again?: boolean; sent?: string[]; had?: string[] }> };
 type Reply = { status?: number; body: unknown } | null;
 interface Stand { drafts: Sent[]; saves: Sent[]; named: Array<string | undefined>; lists: number; filesRead: number; onDraft: (s: Sent, n: number) => Reply | Promise<Reply>; onSave: (s: Sent, n: number) => Reply | Promise<Reply>; onList: (n: number) => Reply }
 
@@ -255,10 +255,10 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
 
   test('changing a photo’s folder in its details never sends its description back', async ({ page }) => {
     await files(page);
-    const sent: Array<Record<string, unknown>> = [];
+    const sent: Array<Record<string, unknown>> = []; let note = '';
     await page.route(new RegExp(`/functions/v1/presence/assets/${DONE.id}$`), async (route) => {
       if (route.request().method() === 'PATCH') sent.push(route.request().postDataJSON());
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { asset: { id: DONE.id, name: 'chairs', kind: 'image', mime: 'image/jpeg', alt_text: DONE.words, tags: [], collection: '', metadata: {}, asset_status: 'approved', state: 'approved', bytes: 200000, width: 1200, height: 900, created_at: '2026-12-01T10:00:00Z', thumb: DONE.thumb }, usage: [], versions: { has_history: false }, usage_complete: true, summary: { headline: '' } } }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...(note ? { note } : {}), asset: { id: DONE.id, name: 'chairs', kind: 'image', mime: 'image/jpeg', alt_text: DONE.words, tags: [], collection: '', metadata: {}, asset_status: 'approved', state: 'approved', bytes: 200000, width: 1200, height: 900, created_at: '2026-12-01T10:00:00Z', thumb: DONE.thumb }, usage: [], versions: { has_history: false }, usage_complete: true, summary: { headline: '' } } }) });
     });
     // somebody described it while these details were open: a folder change must not put the old words back
     const change = async (box: string, words: string) => {
@@ -270,8 +270,10 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await change('#f-col', 'Shop');
     expect(sent[0]).toMatchObject({ collection: 'Shop' });
     expect(sent[0]).not.toHaveProperty('alt_text');
+    note = 'Saved. “A new chair” still has the old description in the post. Change it there.';
     await change('#f-alt', 'A barber trims a short grey beard');
     expect(sent[1]).toMatchObject({ alt_text: 'A barber trims a short grey beard' });
+    await expect(page.getByText(note), 'a post that kept the old words is named').toBeVisible();
   });
 
   test('Stop asks for no more, and keeps what was written', async ({ page }) => {
@@ -367,13 +369,13 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await open(page);
     await press(page, 'Write descriptions');
     await press(page, 'Save 4 descriptions');
-    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published. “Spring hours” and “Winter hours” still have the old words in the posts themselves. Change them there. 3 didn’t save, and each says why.');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published. 3 didn’t save, and each says why. “Spring hours” and “Winter hours” still have the old words in the posts themselves. Change them there.');
     await expect(row(page, 1)).toContainText('“Chairs by the mirror”');
     await expect(row(page, 1)).toContainText('Someone changed this photo’s description a moment ago, so theirs was kept.');
     await expect(row(page, 4)).toContainText('This photo isn’t on the site any more');
     await expect(row(page, 4).getByRole('textbox')).toHaveCount(0);
     await press(page, 'Save 1 description');
-    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published. “Spring hours” and “Winter hours” still have the old words in the posts themselves. Change them there.');
     expect(s.saves[1], 'the next press leaves their words alone').toEqual({ items: [{ id: HOLD.id, words: DRAFT[HOLD.id], was: 'Placeholder', by: 'ai' }] });
     // the draft is a press away, for whoever wants it after all
     await inRow(page, 1, 'Put the last draft back').click();
@@ -386,14 +388,116 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
 
   test('a Save that fails keeps every word in its box', async ({ page }) => {
     const s = await files(page);
-    s.onSave = (_sent, n) => (n === 1 ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: [{ id: NAMED.id, reason: 'failed', message: 'This one didn’t save. Press Save again.' }] } } } : null);
+    s.onSave = (_sent, n) => (n === 1 ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: [{ id: NAMED.id, reason: 'failed', message: 'This one didn’t save. Press Save again.' }] } } }
+      : n === 2 ? { status: 409, body: { error: 'stale_draft', message: 'This site changed since you opened it. Refresh to load the latest.' } } : null);
     await open(page);
     await box(page, 1).fill('Three black barber chairs');
     await press(page, 'Save 1 description');
     await expect(foot(page)).toHaveText('Those descriptions didn’t save. Nothing was changed. Press Save again.');
     await expect(box(page, 1)).toHaveValue('Three black barber chairs');
     await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('This site changed since you opened it. Refresh to load the latest.');
+    await expect(row(page, 1), 'both were answered, so nobody is told it may have saved').toContainText('Now: “IMG_2034”');
+    await press(page, 'Save 1 description');
     await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+  });
+
+  test('after a Save nobody answered, words put back take a Save too: the draft may be on the site', async ({ page }) => {
+    const s = await files(page);
+    s.onSave = (_sent, n) => (n % 2 ? { status: DROPPED, body: {} } : null);
+    await open(page);
+    await screen(page).getByText('One photo already has a description').click();
+    const said = 'The last Save may have changed this one. Press Save to put these words back.';
+    const lost = async () => {
+      await inRow(page, 6, 'Write again').click();
+      await expect(box(page, 6)).toHaveValue(DRAFT[DONE.id]);
+      await press(page, 'Save 1 description');
+      await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Check your connection, then press Save again.');
+    };
+    const putBack = { items: [{ id: DONE.id, words: DONE.words, was: DONE.words, by: 'person', sent: [DRAFT[DONE.id]] }] };
+    await lost();
+    await inRow(page, 6, 'Put my words back').click();
+    await expect(box(page, 6)).toHaveValue(DONE.words);
+    await expect(row(page, 6)).toContainText(said);
+    await expect(row(page, 6), 'nobody knows what it has now').toContainText('Before the last Save: “A barber trims a beard with small scissors”');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved.');
+    expect(s.saves[1]).toEqual(putBack);
+    // the same by the other button: it doesn't say it is as it was while nobody knows that
+    await lost();
+    await inRow(page, 6, 'Leave it as it was').click();
+    await expect(box(page, 6)).toHaveValue(DONE.words);
+    await expect(row(page, 6)).toContainText(said);
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved.');
+    expect(s.saves[3]).toEqual(putBack);
+    await expect(row(page, 6)).toContainText('“A barber trims a beard with small scissors”');
+    await expect(screen(page).getByRole('button', { name: 'Save', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('skipped or closed after a Save nobody answered: it says the photo may have changed, and Files looks again', async ({ page }) => {
+    const s = await files(page);
+    s.onSave = () => ({ status: DROPPED, body: {} });
+    await open(page);
+    await box(page, 1).fill('Three black barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toContainText('No answer came');
+    await inRow(page, 1, 'Skip').click();
+    await expect(row(page, 1)).toContainText('Skipped for now. The last Save may have changed it already.');
+    const before = s.filesRead;
+    await close(page);
+    await expect(screen(page)).toHaveCount(0);
+    await expect.poll(() => s.filesRead).toBeGreaterThan(before);
+    await expect(page.locator('#describe')).toBeFocused();
+  });
+
+  test('a post that kept the old words is named for as long as that is true, and told them again with the next Save', async ({ page }) => {
+    const many = Array.from({ length: 11 }, (_, i) => photo(i + 11, `IMG_20${i + 11}`, 'file_name', 'That is the file’s name.'));
+    const s = await files(page, many);
+    const second = held();
+    s.onDraft = (_sent, n) => (n === 2 ? second.gate : null);
+    s.onSave = (sent, n) => ({ body: { data: { saved: (sent.items || []).map((x, i) => ({ id: x.id, words: x.words, ...(n < 3 && !i ? { posts_left: ['Spring hours'] } : {}) })), left: [], ...(n === 2 ? { posts_unsure: true } : {}) } } });
+    await open(page);
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toHaveText('Writing 11 descriptions. 8 ready to check so far.');
+    await press(page, 'Save 8 descriptions');
+    const still = '“Spring hours” still has the old words in the post itself. Change them there.';
+    await expect(foot(page)).toHaveText(`Saved 8 descriptions. They go live the next time this site is published. ${still}`);
+    second.go();
+    await expect(foot(page), 'three are left to check, and that is what Save says too').toHaveText(`3 are ready to check. Change any that are off, then press Save. ${still}`);
+    await expect(screen(page).getByRole('button', { name: 'Save 3 descriptions' })).toBeVisible();
+    // the next Save of that photo says which words the post still has
+    await screen(page).getByText('8 photos already have a description').click();
+    await inRow(page, 1, 'Change').click();
+    await box(page, 1).fill('Three black barber chairs');
+    await press(page, 'Save 4 descriptions');
+    const first = (n: number) => (s.saves[n].items || []).find((x) => x.id === many[0].id);
+    expect(first(1)).toEqual({ id: many[0].id, words: 'Three black barber chairs', was: 'A draft for photo 11', by: 'person', had: ['IMG_2011'] });
+    await expect(foot(page), 'no answer about the post: nobody is told it still has them').toHaveText('Saved 4 descriptions. They go live the next time this site is published. “Spring hours” may still have the old words in the post itself. Check it there.');
+    await inRow(page, 1, 'Change').click();
+    await box(page, 1).fill('Three black chairs');
+    await press(page, 'Save 1 description');
+    expect(first(2)?.had).toEqual(['IMG_2011', 'A draft for photo 11']);
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+    await inRow(page, 1, 'Change').click();
+    await box(page, 1).fill('Three chairs');
+    await press(page, 'Save 1 description');
+    await expect.poll(() => s.saves.length).toBe(4);
+    expect(first(3)).not.toHaveProperty('had');   // the post has them now
+  });
+
+  test('their own words stay a press away after someone else’s are kept and a new draft comes', async ({ page }) => {
+    const s = await files(page);
+    s.onSave = () => ({ body: { data: { saved: [], left: [{ id: NAMED.id, reason: 'changed', message: 'Someone changed this photo’s description a moment ago, so theirs was kept.', words: 'Chairs by the mirror' }] } } });
+    await open(page);
+    await box(page, 1).fill('My three chairs');
+    await press(page, 'Save 1 description');
+    await expect(row(page, 1)).toContainText('“Chairs by the mirror”');
+    await inRow(page, 1, 'Write again').click();
+    await expect(box(page, 1)).toHaveValue(DRAFT[NAMED.id]);
+    await inRow(page, 1, 'Put my words back').click();
+    await expect(box(page, 1)).toHaveValue('My three chairs');
+    await expect(row(page, 1)).toContainText('Now: “Chairs by the mirror”');
   });
 
   test('a long Save that stops part way says how many are left, and never that nothing changed', async ({ page }) => {
