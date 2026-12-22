@@ -200,6 +200,31 @@ db.reset(two({ email: 'ana@example.com' }));
   ok('H9: with nothing left under it, nothing is said of it', !JSON.stringify(d.kept || []).includes('555-0122'), JSON.stringify(d.kept));
 }
 
+// ═══ I. a household, one of them picked from the list (review of Dec 22) ═══
+// The one picked used to take everything left with the number they were listed by, the other's coming visit included.
+{
+  const w = world(), by = (id, name, phone) => message(id, phone, '', 'Hello', { name });
+  w.presence_form_submissions.push(by(M(10), 'Jo Lee', '555 010 4410'), by(M(11), 'Pat Lee', '555 010 4410'));
+  w.presence_appointments.push(booking(B(5), '555.010.4410', '', { contact_id: PAT, customer_name: 'Pat Lee' }));
+  db.reset(w);
+  const listed = (await find({ phone: '(555) 010-4410' })).body.data?.several?.map((x) => x.label);
+  const d = (await find({ contact: JO })).body.data || {}, line = '3 messages and bookings left with (555) 010-4410 and no email stay: someone else here has that number too';
+  ok('I1: picked from the list: what Jo signed goes, the rest is named under what stays', listed?.length === 2 && (d.goes || []).includes('1 message they sent, with its files') && !(d.goes || []).some((x) => x.includes('booking')) && (d.stays || []).includes(line), JSON.stringify([listed, d.goes, d.stays]));
+  const r = await erase({ contact: JO, confirm: 'erase' });
+  eq('I2: and the erase does what the list said', [r.status, ids('presence_form_submissions').filter((x) => [M(4), M(10), M(11)].includes(x)), ids('presence_appointments').includes(B(5)), ids('presence_contacts').includes(PAT)], [200, [M(4), M(11)], true, true]);
+  const p = (await find({ phone: '(555) 010-4410' })).body.data || {};
+  ok('I3: with Jo gone the number is Pat’s alone, and so is what was left with it', p.name === 'Pat Lee' && (p.goes || []).includes('2 messages they sent, with their files') && (p.goes || []).includes('1 booking') && !(p.stays || []).length, JSON.stringify([p.name, p.goes, p.stays]));
+}
+{
+  // a second number that is somebody else's too: what is signed with their own name goes, as under the main one
+  const w = two(); w.presence_contacts.push(contact(LEE, 'Lee Cruz', '(310) 555-0122', 'lee@example.com'));
+  w.presence_form_submissions = w.presence_form_submissions.map((x) => (x.id === M(5) ? { ...x, name: ' ana cruz' } : x)); db.reset(w);
+  const d = (await find({ contact: TWO })).body.data || {};
+  ok('I4: under a second number too', (d.goes || []).includes('2 messages they sent, with their files') && (d.stays || []).includes('1 message or booking left with (310) 555-0122 and no email stays: someone else here has that number too'), JSON.stringify([d.goes, d.stays]));
+  const z = await unzip(await copy({ contact: TWO }));
+  ok('I5: but the download, which goes to the person, leaves out all that came under a number two people have', !z['messages.csv']?.includes('from my work phone') && z['messages.csv']?.includes('from home'), z['messages.csv']);
+}
+
 restoreClock();
 console.log(`\n${fail ? fail + ' FAILED' : `PERSON-BY-PHONE-867: ALL PASS (${pass})`}`);
 Deno.exit(fail ? 1 : 0);
