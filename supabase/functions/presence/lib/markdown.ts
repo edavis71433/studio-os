@@ -66,6 +66,10 @@ function unesc(s: string): string {
   return s.replace(/&(amp|lt|gt|quot|#39);/g, (_m, e: string) => ESCAPED[e]);
 }
 
+// Builder item 920: stands for a star in a link's address until bold and italics are done, which read two of them as
+// their own. renderMarkdown takes control characters out of the text, so none of the writer's can be this one.
+const STAR = '\u0001';
+
 // inline rules applied to an ALREADY-ESCAPED line
 function inline(escaped: string, ownPages: boolean): string {
   let s = escaped;
@@ -81,11 +85,11 @@ function inline(escaped: string, ownPages: boolean): string {
   // (PR 703 review M4: and a lone "(", which the editor's own links carry when it writes a ")" as %29)
   s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\)|\()+)\)/g, (_m, text, url) => {
     const to = unesc(url).replace(/^http:\/\//i, () => 'https://'), href = safeHref(to) ?? (ownPages ? ownPath(to) : null);
-    return href ? `<a href="${attr(href)}" rel="noopener">${text}</a>` : text;
+    return href ? `<a href="${attr(href).replaceAll('*', STAR)}" rel="noopener">${text}</a>` : text;
   });
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  return s;
+  return s.replaceAll(STAR, '*');
 }
 
 /** Written text as HTML. `ownPages: false` for an email, where a link to "/book/" leads nowhere: its words are shown alone. */
