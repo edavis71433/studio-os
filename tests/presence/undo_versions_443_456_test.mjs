@@ -73,7 +73,7 @@ const arrow = (name, scope = {}) => {
 // ═══ 443: a step's name ═══
 {
   const BLOCK_DEFS = [{ type: 'richtext', name: 'Text' }, { type: 'cta', name: 'Call to action' }, { type: 'stack', name: 'Blocks' }];
-  const undoBlockName = arrow('undoBlockName', { BLOCK_DEFS });
+  const undoBlockName = arrow('undoBlockName', { BLOCK_DEFS, blockHeading: arrow('blockHeading') });   // builder item 854: a section's heading, as Layers and the publish check read it
   const dcDiffWord = fn('dcDiffWord', { undoBlockName });
   const L = (...b) => JSON.stringify(b);
   const story = { type: 'richtext', title: 'Our story', body: 'Hello' }, cta = { type: 'cta', text: 'Book' }, stack = { type: 'stack', items: [{ kind: 'heading', text: 'Fresh bread' }] };

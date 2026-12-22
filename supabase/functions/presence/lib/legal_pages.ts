@@ -21,13 +21,14 @@ import { esc } from './markdown.ts';
 import { adTagsOf, adTagNames, adCompanies } from './ad_tags.ts';
 import { normalizePopup } from './popup.ts';
 import { formsIn } from './forms.ts';   // builder 687: a form's file question
+import { townLine } from './second_location.ts';
 import type { SiteConfig, SnapshotContent } from './render_types.ts';
 
 function contactLine(c: SnapshotContent): string {
   const i = c.identity; const l = c.locations?.[0];
   const bits = [
     // builder list item 334: a business that goes to its customers names no street, here as everywhere
-    l && l.goes_to_customers !== true ? [l.address_line1, l.city, `${l.region} ${l.postal_code}`].filter(Boolean).join(', ') : '',
+    l && l.goes_to_customers !== true ? [l.address_line1, townLine(l)].filter(Boolean).join(', ') : '',
     (l?.phone || i.phone || '').trim(),
     i.email,
   ].filter(Boolean).map((x) => esc(String(x)));

@@ -93,6 +93,7 @@ function waitingPending() { return SAVE_WAITING.size > 0; }
 async function dcSavePendingEdits(keepSession) {
   if (!DDS_STANDINS.has(window.dcSavePendingEdits)) return window.dcSavePendingEdits(keepSession);
   await Promise.all([debounceFlush("identity:"), debounceFlush("location:")]);
+  await CARDS_FOLLOWING;   // builder item 859
   return true;
 }
 function dcSyncPageSwitch(...a) { return ddsStub("edit", "dcSyncPageSwitch", a, false); }
@@ -338,6 +339,7 @@ async function loadLatest() {
     const hadSteps = DC_UNDO.length > 0 || DC_REDO.length > 0;
     DC_UNDO = []; DC_REDO = []; updateUndoButtons();
     renderBlocksCard(); renderPagesBar(); refreshDesignPreview();
+    if (!unsavedLeft()) whisper("topWhisper", "");   // builder item 854: the words it couldn't save were set aside, and the bar went on saying "Not saved"
     const fresh = hadSteps ? " Undo starts again from here." : "";
     if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button." + fresh); }
     else toast("Loaded the latest version." + fresh);
@@ -677,12 +679,15 @@ function settingsTurn(fn) {
   return turn;
 }
 // The body, or a function that builds it when the turn comes (nothing back = no write).
-// landed runs before the next turn, for anything the next write builds on.
-function settingsPut(build, landed) {
+// landed runs before the next turn, for anything the next write builds on. quiet: no Undo step of its own.
+function settingsPut(build, landed, quiet) {
   return settingsTurn(async () => {
     const body = typeof build === "function" ? build() : build;
     if (!body) return null;
-    const r = await api("PUT", "/settings", body);
+    if (quiet) UNDO_QUIET++;
+    const put = api("PUT", "/settings", body);
+    if (quiet) UNDO_QUIET--;
+    const r = await put;
     S.settings = r.data || { ...S.settings, ...body };
     if (landed) landed();
     return r;
@@ -1121,11 +1126,28 @@ document.querySelectorAll(".scrim").forEach((s) => {
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (document.querySelector("dialog[open]")) return;   // a question or card on top answers its own Escape (item 158: the phone code over Preview)
-  document.querySelectorAll(".scrim.on").forEach((s) => closeSheet(s.id));
+  const up = document.querySelectorAll(".scrim.on");
+  if (up.length) { up.forEach((s) => closeSheet(s.id)); return; }   // builder item 854: one press closes one thing; what the sheet opened over stays
   document.querySelectorAll(".editor").forEach(closeEditorSaved);   // builder item 442: saved first, never thrown away
   if ($("stage").classList.contains("on")) closePreview();
   if ($("ritualWrap").classList.contains("on")) closeRitual();
 });
+
+// Builder item 854: a browser sends "change" at each digit of a year, so 12212026 typed into an Until box was kept as
+// the year 0002, and the redraw took the box from under the digits still to come. No date box in the editor acts on a
+// year that's still being typed. Leaving the box on two digits means this century ("26" is 2026); any other unfinished
+// year goes back to the date the box held.
+const yearTyped = (t) => (t.type === "date" && t.value ? parseInt(t.value, 10) : 2000), yearWhole = (t) => yearTyped(t) > 999 && yearTyped(t) < 10000;
+document.addEventListener("focusin", (e) => { const t = e.target; if (t.type === "date" && yearWhole(t)) t.__held = t.value; });
+document.addEventListener("change", (e) => { const t = e.target; if (!yearWhole(t)) e.stopImmediatePropagation(); else if (t.type === "date") t.__held = t.value; }, true);
+function yearDone(t) {
+  if (yearWhole(t)) return;
+  const two = yearTyped(t) > 9 && yearTyped(t) < 100;
+  t.value = two ? "20" + t.value.slice(2) : t.__held || "";
+  t.dispatchEvent(Object.assign(new Event("input", { bubbles: true }), { yearDone: true }));   // as a browser sends them: the special dates form listens to this one
+  if (two) t.dispatchEvent(new Event("change", { bubbles: true }));
+}
+document.addEventListener("focusout", (e) => yearDone(e.target));
 
 /* ── whispers & autosave (identical PUTs) ── */
 const debounces = {}, debounceFns = {};
@@ -1644,11 +1666,14 @@ function sdFill(have) {
 }
 // The weekday beside the date, the times on when the day isn't closed (that weekday's usual
 // hours the first time), and the button's words: Add, or Save for a date already on the list
-function sdFormState(fromTick) {
+function sdFormState(fromTick, fromYear) {
   const day = $("sdDate").value, ok = sdIsDay(day);
   $("sdWd").textContent = ok ? SD_WEEKDAYS[sdUtc(day).getUTCDay()] : "";
   const saved = ok ? specialFromState().find((x) => x.date === day) : null;
-  if (saved && $("sdForm").dataset.filled !== day) sdFill(saved);   // item 578: its saved hours, not the typed ones
+  if (saved && $("sdForm").dataset.filled !== day) {   // item 578: its saved hours, not the typed ones
+    sdFill(saved); SD_FRESH = !!fromYear;
+    sdSay(sdWords(day) + " is already on your list. Here’s how it’s set now. Change what you like, then save.", null, true);
+  }
   const closed = $("sdClosed").checked;
   if (fromTick && !closed && ok) {
     const wk = hoursFromState().find((d) => d.day === ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][sdUtc(day).getUTCDay()]);
@@ -1661,14 +1686,21 @@ function sdFormState(fromTick) {
   [$("sdOpen"), $("sdClose"), ...sdMore().querySelectorAll("input")].forEach((x) => { x.disabled = closed; });
   sdMore().querySelectorAll(".sd-rm-iv").forEach((b) => { b.hidden = closed; });
   $("sdAddIv").hidden = closed || sdIntervals().length >= HOURS_MAX_OPENINGS;
-  const have = !!saved;
+  const have = !!saved, b = $("btnSdSave"), words = have ? "Save this date" : "Add this date";
   $("sdFormH").textContent = have ? "Change " + sdWords(day) : "Add a date";
-  $("btnSdSave").textContent = have ? "Save this date" : "Add this date";
+  if (b.textContent !== words) b.textContent = words;   // left alone under a press: Safari drops the press of a button redrawn meanwhile
 }
 function sdCloseForm() { $("sdForm").hidden = true; $("btnSdAdd").hidden = false; }
-function sdSay(msg, focus) { const m = $("sdMsg"); m.textContent = msg; m.hidden = false; if (focus) focus.focus(); }
+function sdSay(msg, focus, info) { const m = $("sdMsg"); m.textContent = msg; m.classList.toggle("sd-info", !!info); m.hidden = false; if (focus) focus.focus(); }
+// A two-digit year is finished as the box is left, by the very press on Add or by Enter in the box. A day that turns out
+// to be on the list has only then brought in its hours and note: that press shows them, and never saves. A day picked from
+// the calendar shows them at once, so any press after it saves, one a screen reader sends with no finger or key too.
+let SD_FRESH = false;
+["pointerdown", "keydown"].forEach((k) => $("sdForm").addEventListener(k, () => { SD_FRESH = false; }, true));
 async function sdSubmit(ev) {
   ev.preventDefault();
+  yearDone($("sdDate"));
+  if (SD_FRESH) { SD_FRESH = false; return; }
   const day = $("sdDate").value, today = sdToday(), closed = $("sdClosed").checked;
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
@@ -1690,7 +1722,7 @@ async function sdSubmit(ev) {
 $("btnSdAdd").addEventListener("click", () => sdOpenForm(""));
 $("btnSdCancel").addEventListener("click", () => { sdCloseForm(); $("btnSdAdd").focus(); });
 $("sdForm").addEventListener("submit", sdSubmit);
-$("sdDate").addEventListener("input", () => sdFormState());
+$("sdDate").addEventListener("input", (e) => { $("sdMsg").hidden = true; sdFormState(false, e.yearDone); });
 $("sdClosed").addEventListener("change", () => sdFormState(true));
 // The Do next line's "Thanksgiving is Thursday: are you open?" (#hours-2026-11-26): the form,
 // that date filled in, focus on Closed all day
@@ -2156,6 +2188,102 @@ let SVC_BOOK;
 const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim());
 const svcBookTag = () => Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" });
+// ── Builder item 859: Book a visit's cards follow the service they were filled in from ──
+// A first draft and Add a page write each card once: from a booking service, its name, then its length and price; with
+// none, from the services list. A change in Bookings left the card as it was, so a visitor read one price on the page
+// and another when they booked. A card that still says what was filled in now says what its service says, in the draft;
+// words someone wrote stay. A health practice's site never shows these cards (item 555), so nothing follows there.
+const BK_CARDS = /^(?:cards_)?bookable(?:_\d+)?$/;   // the section's own id, as lib/health_practice.ts knows it
+function bkLength(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
+  return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
+}
+const bkCardName = (x) => String((x && x.name) || "").trim().slice(0, 120);
+const bkCardText = (t) => [bkLength(t.duration_min), t.price_cents == null || t.price_cents === "" ? "" : "$" + (Number(t.price_cents) / 100).toFixed(Number(t.price_cents) % 100 ? 2 : 0)].filter(Boolean).join(" · ");
+// a booking service as its line on the services list has it: the name, and a plain price. While the list hides the line, its
+// booking form goes on with its own name and price (lib/one_services.ts followPlan), and so does its card
+const svcHidden = (o) => !!o && o.is_visible === false;
+const bkAsListed = (t, o) => (svcHidden(o) ? t : { ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
+// One service's change, as a card would say it: every way the card could have been filled in, and what it says now.
+// `t` and `o`: the booking service and its line on the services list, as they were (either can be missing); `nt`, `no`: as they are.
+// `all`: every booking service, as one with the same name has a card of its own, known by its words.
+function bkCardMove(t, o, nt, no, all) {
+  const on = (x) => !!(x && x.id && x.active !== false), line = (x, l) => bkCardText(l ? bkAsListed(x, l) : x), price = (l) => String((l && l.price_text) || "").trim();
+  const its = (x, l) => bkCardName(on(x) && svcHidden(l) ? x : l) || bkCardName(x);
+  const texts = on(t) ? [line(t), line(t, o)] : on(nt) ? [""] : [];   // by its name alone, before it could be booked
+  if (price(o)) texts.push(price(o));
+  const names = [bkCardName(t), its(t, o)].filter(Boolean), listed = (x) => (S.offerings || []).find((l) => l.id === x.offering_id);
+  const theirs = (all || []).filter((x) => on(x) && x.id !== (t || nt || {}).id && [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n))).flatMap((x) => [line(x), line(x, listed(x))]);
+  return { names, texts, theirs: theirs.filter((w) => !texts.includes(w)), heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
+}
+const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
+// On their way: a page change and the publish review wait for them (dcSavePendingEdits)
+let CARDS_FOLLOWING = Promise.resolve();
+const cardsOut = (p) => { CARDS_FOLLOWING = Promise.all([CARDS_FOLLOWING, p]).catch(() => {}); return p; };
+// Resolves to what to say, "" when no card is concerned. It never throws: the service itself is saved by now.
+// `other`: the part about a card with the service's name and other words, the owner's or old ones. It is never changed,
+// so it's said when the length or the price did: "Saved" alone would read as if the card had followed.
+function bkCardsFollow(moves, many) {
+  const none = { said: "", other: "", failed: false }, on = new Set(), off = new Set();
+  moves = moves.filter((m) => m.heading && m.names.length);
+  if (!moves.length || (S.settings && S.settings.health_practice)) return Promise.resolve(none);
+  const text = (c) => String(c.text || "").trim();
+  const move = (cards, m, slug) => {
+    const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
+    if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
+    return cards.map((c) => {
+      const filled = !!c && m.texts.includes(text(c));
+      if (!mine.includes(c) || (!filled && mine.length > 1)) return c;   // two services of one name: the one its words say
+      if (c.heading === m.heading && (!filled || text(c) === m.text)) return c;
+      const { text: old, ...rest } = c, now = filled ? m.text : old;
+      return { ...rest, heading: m.heading, ...(now ? { text: now } : {}) };
+    });
+  };
+  const follow = (blocks, slug) => (blocks || []).map((b) => {
+    if (!b || b.type !== "cards" || !Array.isArray(b.cards) || !BK_CARDS.test(String(b.id || ""))) return b;
+    const cards = moves.reduce((l, m) => move(l, m, slug), b.cards); if (cards.every((c, i) => c === b.cards[i])) return b;
+    if (slug !== undefined) on.add(slug);
+    return { ...b, cards };
+  });
+  const body = () => {
+    on.clear(); off.clear();
+    const home = follow(S.settings && S.settings.blocks, ""), pages = dcPagesArr().map((p) => { const blocks = follow(p && p.blocks, p && p.slug); return p && on.has(p.slug) ? { ...p, blocks } : p; });
+    return on.size ? { ...(on.has("") ? { blocks: home } : {}), ...([...on].some(Boolean) ? { pages } : {}) } : null;
+  };
+  const at = (set) => { const l = [...set].map((s) => (s ? "“" + ((dcPageObj(s) || {}).title || s) + "”" : "your home page")); return (l.length > 1 ? l.slice(0, -1).join(", ") + " and " : "") + l[l.length - 1]; };
+  const change = body(), other = off.size ? (many ? " A card on " : " Its card on ") + at(off) + " says something else. Look there." : "";
+  if (!change) return Promise.resolve({ ...none, said: other, other });
+  const its = (many ? " Their cards on " : " Its card on ") + at(on);
+  const again = (json) => { try { return json ? JSON.stringify(follow(JSON.parse(json))) : json; } catch (_) { return json; } };
+  // quiet: Bookings has no Undo, and a service's own step takes its card back with it
+  return cardsOut(settingsPut(body, () => {
+    // the page open in Edit site, and every step Undo could put back, hold the card too: none may bring the old words back
+    if (BLOCKS_WORK) BLOCKS_WORK = follow(BLOCKS_WORK);
+    DC_HIST_LAST = again(DC_HIST_LAST); DC_STEP_BASE = again(DC_STEP_BASE);
+    [...DC_UNDO, ...DC_REDO].forEach((s) => {
+      if (s.kind === "sections") s.snap = again(s.snap);
+      else if (s.kind === "pages") s.changes.forEach((c) => { if (c.page) { c.page = { ...c.page, blocks: follow(c.page.blocks) }; c.sections = undoSections({ blocks: follow(JSON.parse(c.sections)) }); } });
+    });
+    const ae = document.activeElement;
+    if (on.has(DC_PAGE || "") && !(ae && ae.closest && ae.closest("#blocksCard"))) renderBlocksCard();
+    scheduleChangesRefresh(); refreshDesignPreview(); stageStale();
+  }, true).then((r) => (r ? { said: its + (many ? " say so too. Publish to show them on your live site." : " says so too. Publish to show it on your live site.") + other, other, failed: false } : none), (e) => ({ failed: true, other: "", said: its + (many ? " still say the old words." : " still says the old words.")
+    + (e && e.body && e.body.error === "section_locked" ? " Your studio locked a section there. Ask them to change it." : many ? " Change them there, then publish." : " Change it there, then publish.") })));
+}
+// A service on the list saved with another name or price, in its row, on the page or by Undo, hidden or shown again: its
+// card goes with it. Its booking form follows when a version is published, and so does the card, so nothing more is said
+// unless it failed or its card says something else.
+const svcCardFollows = (o, was) => cardsOut(svcCardMoves(o, was));
+async function svcCardMoves(o, was) {
+  if (!o || (was.name === o.name && was.price_text === o.price_text && svcHidden(was) === svcHidden(o)) || !bkHasCards()) return;
+  let types = null; try { types = (await api("GET", "/bookings/types")).data.types; } catch (_) { /* said below */ }
+  if (!Array.isArray(types)) { toast("The card on Book a visit may still say the old words. Look there before you publish.", true); return; }
+  const t = types.find((x) => x && x.offering_id === o.id) || null, on = (x) => !!x && x.active !== false;
+  // a booking service typed by hand under the same name: that card is its own, and Bookings keeps its name
+  if (!on(t) && types.some((x) => on(x) && bkCardName(x) === bkCardName(was))) return;
+  const f = await bkCardsFollow([bkCardMove(t, was, t, o, types)]);
+  if (f.failed || f.other) toast((f.failed ? f.said : f.other).trim(), f.failed);
+}
 async function readSvcBook() {
   try {
     const r = await api("GET", "/bookings/types");
@@ -2168,13 +2296,14 @@ async function svcBook(o, want, ed) {
   const min = +((ed && ed.querySelector("[data-book-min]")) || {}).value || 60;
   const pv = ((ed && ed.querySelector("[data-book-price]")) || {}).value || "";
   const p = parseFloat(String(pv).replace(/^\$/, ""));
+  const was = SVC_BOOK instanceof Map ? SVC_BOOK.get(o.id) : null;
   const body = { bookable: want, duration_min: min, ...(want && !svcPlainPrice(o.price_text) && isFinite(p) && p >= 0 ? { price_cents: Math.round(p * 100) } : {}) };
   try {
     const r = await api("PUT", "/offerings/" + o.id + "/booking", body);
     const t = r && r.data && r.data.type;
     if (SVC_BOOK instanceof Map) { if (t) SVC_BOOK.set(o.id, t); else SVC_BOOK.delete(o.id); }
     if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
-    else toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.`);
+    else { const f = await bkCardsFollow([bkCardMove(was, o, t, o, SVC_BOOK instanceof Map ? [...SVC_BOOK.values()] : [])]); toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.` + f.said, f.failed); }
     const nmEl = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish .dn`), tag = nmEl && nmEl.querySelector(".svc-booktag");
     if (want && nmEl && !tag) nmEl.appendChild(svcBookTag()); else if (!want && tag) tag.remove();
     return true;
@@ -2286,12 +2415,15 @@ function dishEditor(o) {
     catch (err) { toast(nice(err), true); }
   }));
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
-    try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false });
-      Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
+    try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false }), was = { ...o };
+      Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
-    async (body) => { const r = await api("PATCH", `/offerings/${o.id}`, body); Object.assign(o, r.data); }, renderOfferings, { col: "offerings", id: o.id });
+    async (body) => {
+      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; Object.assign(o, r.data);
+      await svcCardFollows(o, was);   // builder item 859
+    }, renderOfferings, { col: "offerings", id: o.id });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -4124,7 +4256,7 @@ function FL_cell(a) {
   cell.title = "Open in Files — versions, where-used and replace live there";
   cell.setAttribute("aria-label", "Open " + (a.name || "file") + " in Files");
   if (a.thumb) { const img = el("img"); img.src = a.thumb; img.alt = ""; img.loading = "lazy"; cell.appendChild(img); }
-  else cell.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4M9 13h6M9 16h6" stroke="currentColor" stroke-width="1.5"/></svg>');
+  else cell.insertAdjacentHTML("beforeend", FILE_ICON);
   if (a.kind === "document") cell.appendChild(el("span", "badge fldocb", "PDF"));
   const alt = el("span", "alt", a.name || "");
   const use = el("i", "usedline", a.in_use ? "at work: on your site" : "not used yet");
@@ -4555,7 +4687,7 @@ let HOWTOS_JS = null;
 function loadHowtos() {
   if (window.DDSHowtos) return Promise.resolve(window.DDSHowtos);
   if (!HOWTOS_JS) HOWTOS_JS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/howtos.js?v=2fa47326";
+    const s = document.createElement("script"); s.src = "/howtos.js?v=6899f5e1";
     s.onload = () => window.DDSHowtos ? res(window.DDSHowtos) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4633,8 +4765,11 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
     save.disabled = true;
     try {
       // builder item 740: a service from the list keeps its place in the order and its tick; an Edit here changes neither
-      if (t && t.id) await api("PATCH", "/bookings/types/" + t.id, t.offering_id ? { ...body, active: t.active !== false, ...(Number.isInteger(t.sort_order) ? { sort_order: t.sort_order } : {}) } : body); else if (t && t.offering_id) await bkMakeBookable({ ...body, offering_id: t.offering_id }, true); else await api("POST", "/bookings/types", body);
-      toast("Saved"); loadBookings();
+      const r = t && t.id ? await api("PATCH", "/bookings/types/" + t.id, t.offering_id ? { ...body, active: t.active !== false, ...(Number.isInteger(t.sort_order) ? { sort_order: t.sort_order } : {}) } : body) : t && t.offering_id ? await bkMakeBookable({ ...body, offering_id: t.offering_id }, true) : await api("POST", "/bookings/types", body);
+      // builder item 859: its card on Book a visit follows. One on the services list goes by the list's name and plain price, as its booking form does from the next publish
+      const o = t && t.offering_id ? (S.offerings || []).find((x) => x.id === t.offering_id) : null;
+      const f = await bkCardsFollow(t ? [bkCardMove(t, o, bkTypeOf(r), o, BK.types)] : []);
+      toast("Saved" + (f.said ? "." + f.said : ""), f.failed); loadBookings();
     } catch (err) { toast(nice(err), true); save.disabled = false; }
   });
   const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
@@ -4667,6 +4802,7 @@ function bkFromOffering(o) {
 }
 // Builder item 740: a service of the site's own list made bookable through the one link (PUT /offerings/:id/booking), its
 // other booking settings saved on the booking service it gets; a database before 0633 makes a booking service as before
+const bkTypeOf = (r) => (r && r.data && (r.data.type || r.data)) || null;   // the booking service an answer brought
 async function bkMakeBookable(b, more) {
   let r;
   try { r = await api("PUT", "/offerings/" + b.offering_id + "/booking", { bookable: true, duration_min: b.duration_min || BK_DEFAULT_MIN, ...(b.price_cents != null ? { price_cents: b.price_cents } : {}) }); }
@@ -4685,9 +4821,11 @@ function bkFromSite(offs) {
     const all = el("button", null, "Add them all at " + BK_DEFAULT_MIN + " minutes"); all.type = "button"; all.style.cssText = BK_BTN;
     all.addEventListener("click", async () => {
       all.disabled = true; all.textContent = "Adding…";
-      let added = 0;
-      try { for (const o of offs) { await bkMakeBookable(bkFromOffering(o)); added++; } toast(added + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit."); }
-      catch (err) { toast((added ? added + " added, then: " : "") + nice(err), true); }
+      const added = []; let bad = null;
+      try { for (const o of offs) added.push(bkCardMove(null, o, bkTypeOf(await bkMakeBookable(bkFromOffering(o))), o)); } catch (err) { bad = err; }
+      const f = await bkCardsFollow(added, true);   // builder item 859: one write for all their cards
+      if (bad) toast((added.length ? added.length + " added, then: " : "") + nice(bad) + f.said, true);
+      else toast(added.length + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit." + f.said, f.failed);
       loadBookings();
     });
     head.appendChild(all);
@@ -5004,13 +5142,17 @@ const EDITABLE_PHOTO = /^image\/(jpeg|png|webp)$/;
 // one. A picker for a photo shows photos only (each photo's type, sent since item 577); the
 // download section's picker asks for files and lists them all. A file of no known type stays.
 const pickerShows = (m) => PICK_FILES || ((m.kind == null || m.kind === "image") && (!m.mime || /^image\//.test(m.mime)));
+// builder item 854: a PDF has no picture of itself, so it is drawn as a file, never as a broken photo
+const isFileOnly = (m) => !!(m && m.mime && !/^image\//.test(m.mime));
+const FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4M9 13h6M9 16h6" stroke="currentColor" stroke-width="1.5"/></svg>';
 function renderMediaGrid(grid, manage, onPick, onEdit) {
   if (manage && FL_takeover(grid)) return;   // #180: once loaded, the Files library owns the view grid (pickers pass manage=false — untouched)
   grid.innerHTML = "";
   const list = manage ? S.media : S.media.filter(pickerShows);
+  if (!manage && PICK_FILES) list.sort((a, b) => isFileOnly(b) - isFileOnly(a));   // files first, then the photos, each newest first
   if (!list.length) {
     if (manage) grid.innerHTML = `<div class="estate" style="grid-column:1/-1;padding:30px 0"><div class="eq">No photos yet.</div><div class="eh">Add a few of your best. They’ll be ready to place anywhere on your site.</div></div>`;
-    else grid.innerHTML = `<p style="color:var(--ink-2);font-size:13px">No photos yet. Upload some, or pick from Stock photos.</p>`;   // item 317: the chooser says what to do next
+    else grid.innerHTML = `<p style="color:var(--ink-2);font-size:13px">${PICK_FILES ? "No files yet. Upload one, such as a menu or a price list." : "No photos yet. Upload some, or pick from Stock photos."}</p>`;   // item 317: the chooser says what to do next
     return;
   }
   list.forEach((m) => {
@@ -5021,9 +5163,10 @@ function renderMediaGrid(grid, manage, onPick, onEdit) {
 // One photograph cell + its manage actions — used by the classic grid above AND by
 // FL_render (#180), so images keep every behavior inside the Files library view.
 function mediaCell(grid, m, manage, onPick) {
-  const cell = el(onPick ? "button" : "div", "mcell"); cell.__mediaId = m.id;
-  if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.loading = "lazy"; cell.appendChild(img); }
-  if (m.used_by && m.used_by.length) { const b = el("span", "badge", "On your site"); b.title = "At work: " + m.used_by.join(", "); cell.appendChild(b); }
+  const file = isFileOnly(m), cell = el(onPick ? "button" : "div", "mcell" + (file ? " fldoc" : "")); cell.__mediaId = m.id;
+  if (file) { cell.insertAdjacentHTML("beforeend", FILE_ICON); cell.appendChild(el("span", "badge fldocb", "PDF")); }
+  else if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.loading = "lazy"; cell.appendChild(img); }
+  if (!file && m.used_by && m.used_by.length) { const b = el("span", "badge", "On your site"); b.title = "At work: " + m.used_by.join(", "); cell.appendChild(b); }
   const alt = el("span", "alt", m.alt_text || "");
   if (m.used_by && m.used_by.length) alt.appendChild(el("i", "usedline", "at work: " + m.used_by.join(", ")));
   cell.appendChild(alt);
@@ -5219,9 +5362,11 @@ function photoWords(name) {
 // Every file in the list goes up, one after another, with its first description; then the
 // descriptions are asked for in one sheet (dcDescribePhotos). Resolves the photos that landed.
 async function dcUploadPhotos(files, opts) {
-  const list = Array.from(files || []).filter((f) => PHOTO_TYPES.test(f.type) || isHeicPhoto(f));
+  const docs = !!(opts && opts.files), isPdf = (f) => docs && f.type === "application/pdf";   // builder item 854: the Download section's picker takes a PDF too
+  const list = Array.from(files || []).filter((f) => PHOTO_TYPES.test(f.type) || isHeicPhoto(f) || isPdf(f));
   const skipped = Array.from(files || []).length - list.length;
-  if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG, WebP or iPhone photo, so it was left out." : skipped + " files aren’t JPEG, PNG, WebP or iPhone photos, so they were left out.", true);
+  if (skipped && docs) toast((skipped === 1 ? "One file isn’t" : skipped + " files aren’t") + " a PDF or a photo, so " + (skipped === 1 ? "it was" : "they were") + " left out.", true);
+  else if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG, WebP or iPhone photo, so it was left out." : skipped + " files aren’t JPEG, PNG, WebP or iPhone photos, so they were left out.", true);
   if (!list.length) return [];
   const wid = (opts && opts.whisper) || "topWhisper", done = [], unread = [];
   let shrunk = 0, converted = 0;
@@ -5229,21 +5374,23 @@ async function dcUploadPhotos(files, opts) {
     const f = list[i];
     whisper(wid, list.length === 1 ? "Bringing it in…" : "Bringing in " + (i + 1) + " of " + list.length + "…");
     try {
-      const out = await dcShrinkPhoto(f, isHeicPhoto(f) ? { jpeg: true } : null);
+      const out = isPdf(f) ? { mime: f.type, blob: f } : await dcShrinkPhoto(f, isHeicPhoto(f) ? { jpeg: true } : null);
       if (!out) { unread.push(f.name); continue; }   // builder item 480: an iPhone photo this browser can't open
       if (out.converted) converted++; else if (out.shrunk) shrunk++;
-      const words = photoWords(f.name);
+      const name = isPdf(f) ? f.name.replace(/\.pdf$/i, "").trim() : "", words = isPdf(f) ? (name.length >= 3 ? name : "PDF file") : photoWords(f.name);
       const r = await api("POST", "/media/upload-url", { mime: out.mime, bytes: out.blob.size, alt_text: words, width: out.width, height: out.height });
       const put = await fetch(r.data.upload_url, { method: "PUT", headers: { "Content-Type": out.mime }, body: out.blob });
       if (!put.ok) throw new Error("“" + f.name + "” didn’t finish arriving — nothing was lost, try it once more.");
-      done.push({ id: r.data.media_id, name: f.name, words });
+      if (isPdf(f)) await api("PATCH", "/assets/" + r.data.media_id, { name: words }).catch(() => {});   // its name in Files, as an upload there gives it
+      done.push({ id: r.data.media_id, name: f.name, words, file: isPdf(f) });
     } catch (err) { toast(nice(err), true); }
   }
   whisper(wid, done.length ? "saved" : "");
   if (unread.length) toast((unread.length === 1 ? "“" + unread[0] + "” is an iPhone photo this browser can’t open." : unread.length + " iPhone photos couldn’t be opened in this browser.") + " Save " + (unread.length === 1 ? "it" : "them") + " as a JPEG first: in Photos, choose File, then Export. Or add " + (unread.length === 1 ? "it" : "them") + " from Safari, which can open " + (unread.length === 1 ? "it." : "them."), true);
   if (done.length) await loadMedia();
-  if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : "") + (converted ? (converted === 1 ? ", one iPhone photo saved as a JPEG" : ", " + converted + " iPhone photos saved as JPEGs") : ""));
-  if (done.length && !(opts && opts.quiet)) dcDescribePhotos(done);
+  if (done.some((d) => d.file)) toast(done.length === 1 ? "“" + done[0].words + "” is in Files" : done.length + " files are in Files");
+  else if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : "") + (converted ? (converted === 1 ? ", one iPhone photo saved as a JPEG" : ", " + converted + " iPhone photos saved as JPEGs") : ""));
+  const pics = done.filter((d) => !d.file); if (pics.length && !(opts && opts.quiet)) dcDescribePhotos(pics);
   return done;
 }
 // One sheet for the descriptions, after the photos are in: each with the words guessed from its
@@ -5278,7 +5425,7 @@ function dcDropPhotos(host, onDone) {
   if (!host || host.__dcDrop) return; host.__dcDrop = true;
   host.addEventListener("dragover", (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) { e.preventDefault(); host.classList.add("ph-over"); } });
   host.addEventListener("dragleave", () => host.classList.remove("ph-over"));
-  host.addEventListener("drop", async (e) => { host.classList.remove("ph-over"); const fs = e.dataTransfer && e.dataTransfer.files; if (!fs || !fs.length) return; e.preventDefault(); const got = await dcUploadPhotos(fs); if (onDone) onDone(got); });
+  host.addEventListener("drop", async (e) => { host.classList.remove("ph-over"); const fs = e.dataTransfer && e.dataTransfer.files; if (!fs || !fs.length) return; e.preventDefault(); const got = await dcUploadPhotos(fs, host.id === "pickerMinePane" && PICK_FILES ? { files: true } : null); if (onDone) onDone(got); });
 }
 $("btnUpload").addEventListener("click", () => $("fileInput").click());
 $("fileInput").setAttribute("multiple", "");
@@ -5312,10 +5459,15 @@ let PICK_FILES = false;   // list line 304: the download section's picker, which
 function openPicker(onPick, opts) {
   pickerCb = onPick; PICK_MANY = opts && opts.many ? [] : null; PICK_FILES = !!(opts && opts.files);
   const t = $("pickTitle"); if (t) t.textContent = PICK_FILES ? "Choose a file" : PICK_MANY ? "Choose photographs" : "Choose a photograph";
-  const none = $("btnPickNone"); if (none) none.hidden = !!PICK_MANY;
+  const none = $("btnPickNone"); if (none) { none.hidden = !!PICK_MANY; none.textContent = PICK_FILES ? "No file" : "No photograph"; }
+  // builder item 854: a file is chosen from their files, and a new one comes in there; stock has only photos
+  const say = PICK_FILES ? ["Your files", "＋ Upload a file", "or drop it here: a PDF, or a photo of one."] : ["Your photos", "＋ Upload photos", "or drop them here. Big ones are made smaller for the web; you describe them after."];
+  $("pickTabMine").textContent = say[0]; $("pickTabMine").parentNode.setAttribute("aria-label", "Where to choose a " + (PICK_FILES ? "file" : "photo") + " from"); $("pickTabStock").hidden = PICK_FILES;
+  $("pickUploadBtn").textContent = say[1]; $("pickerMinePane").querySelector(".pickUploadHint").textContent = say[2];
+  const inp = $("pickUploadIn"); inp.accept = inp.accept.replace(/^application\/pdf,/, ""); if (PICK_FILES) inp.accept = "application/pdf," + inp.accept;
   pickerPaintGrid();
   // item 317: a library with nothing in it opens on Stock, searched for the kind of business
-  pickerShowTab((S.media || []).length ? "mine" : "stock");
+  pickerShowTab(PICK_FILES || (S.media || []).length ? "mine" : "stock");
   openSheet("pickerScrim");
 }
 $("btnPickNone").addEventListener("click", () => { const cb = pickerCb; closeSheet("pickerScrim"); if (cb) cb(null); });
@@ -5324,7 +5476,7 @@ $("btnPickMany").addEventListener("click", () => { const cb = pickerCb, ids = (P
 $("pickUploadBtn").addEventListener("click", () => $("pickUploadIn").click());
 $("pickUploadIn").addEventListener("change", async () => {
   const fs = Array.from($("pickUploadIn").files || []); $("pickUploadIn").value = ""; if (!fs.length) return;
-  const got = await dcUploadPhotos(fs);
+  const got = await dcUploadPhotos(fs, PICK_FILES ? { files: true } : null);
   pickerAfterUpload(got);
 });
 function pickerAfterUpload(got) {
@@ -5625,10 +5777,11 @@ function hbPageChip(pg, changes, live, firstPublish) {
     chip.classList.add(HB_TREE_FLAG[tp.status]); chip.appendChild(document.createTextNode(tp.status_label)); chip.title = treeHint(tp);   // item 327
     return chip;
   }
-  const n = firstPublish ? 0 : changes.filter((ch) => pg.sections.indexOf(ch.section) >= 0).length;
+  const fresh = pcNewPage(pg, changes), n = firstPublish || fresh ? 0 : changes.filter((ch) => pcChangeOn(ch, pg)).length;   // builder item 857: its sections' changes too
   if (n) { chip.classList.add("warn"); chip.appendChild(document.createTextNode(`${n} change${n === 1 ? "" : "s"} waiting`)); }
-  else if (live) { chip.classList.add("good"); chip.appendChild(document.createTextNode("Published")); }
-  else chip.appendChild(document.createTextNode("Not live yet"));
+  else if (pg.slug && (dcPageObj(pg.slug) || {}).access === "private") { chip.appendChild(document.createTextNode("Private")); chip.title = "Kept off your live site"; }
+  else if (live && !fresh) { chip.classList.add("good"); chip.appendChild(document.createTextNode("Published")); }
+  else { chip.appendChild(document.createTextNode("Not live yet")); if (live) chip.title = "Not live yet: " + PC_NEW_SAYS; }
   return chip;
 }
 function hbOpenPage(pg) {
@@ -5842,14 +5995,21 @@ function renderPagesListNow() {
 // The template's own pages and the menu's links open their settings, since their words live
 // on other tabs.
 function pcChangeOn(ch, pg) {
+  if (ch.kept) return false;   // a private page's own: a publish takes nothing of it to the live site
   if (pg.sections.indexOf(ch.section) >= 0) return true;
-  // what changed in a page's sections is told per page (lib/diff.ts blockDelta): "… on your home page." or "… on “Title”."
+  // builder item 857: a change on a page carries it ("" is Home). About and Contact keep their sections on a page of their own (item 618)
+  if (typeof ch.page === "string") { const comp = dcCompanionFor(pg.key); return ch.page === (pg.key === "home" ? "" : pg.slug || (comp ? comp.slug : null)); }
+  // an answer from before that is read by its words: "… on your home page." or "… on “Title”."
   const s = String(ch.sentence || "");
   if (pg.key === "home") return / on your home page\.$/.test(s);
   if (!pg.slug) return false;
   const t = String(pg.title || ""), q = "“" + (t.length > 48 ? t.slice(0, 47) + "…" : t) + "”";
   return s.slice(-(q.length + 5)) === " on " + q + ".";
 }
+// Builder item 858: a page made since the last publish isn't on the live site yet, so its status says that,
+// never "Live" or a count of changes. About's and Contact's own sections aren't a page of their own (no slug here).
+const PC_NEW_SAYS = "this page goes live the next time you publish";
+const pcNewPage = (pg, changes) => !!(pg && pg.slug) && changes.some((ch) => ch.new_page && ch.page === pg.slug);
 // Builder item 285: a status pill with many words pushed the page's name out of its row ("Home"
 // showed only "Needs something before publishing"). The name comes first (presence.css gives it a
 // floor); since item 479 the pill is a dot alone (pcChip), its words in its title.
@@ -5873,6 +6033,7 @@ function pcChip(pg, ctx) {
   const tp = hbTreePage(pg);
   if (tp && HB_TREE_FLAG[tp.status]) { chip.classList.add(HB_TREE_FLAG[tp.status]); return say(String(tp.status_label || ""), treeHint(tp)); }
   if (!ctx.siteLive || ctx.firstPublish) return say("Not live yet", "Not live yet: your site goes live the first time you publish");
+  if (pcNewPage(pg, ctx.changes)) return say("Not live yet", "Not live yet: " + PC_NEW_SAYS);
   const n = ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length;
   if (!n) return null;   // live and nothing waiting: nothing to say
   chip.classList.add("warn");
@@ -11653,13 +11814,19 @@ function dcStepCut(word) {
   DC_STEP_WORD = word || null;
   updateUndoButtons();
 }
-// A section's name in a step's words: its own title, else the kind of section it is
+// A section's own heading: its title, or a Blocks section's first heading; "" when it has none
+const blockHeading = (b) => {
+  let t = b && typeof b.title === "string" ? b.title : "";
+  if (!t.trim() && b && b.type === "stack" && Array.isArray(b.items)) { const h = b.items.find((it) => it && it.kind === "heading" && it.text); if (h) t = String(h.text); }
+  t = t.replace(/\s+/g, " ").trim();
+  return t.length > 40 ? t.slice(0, 39) + "…" : t;
+};
+const blockKind = (b) => { const def = typeof BLOCK_DEFS !== "undefined" && b ? BLOCK_DEFS.find((d) => d.type === b.type) : null; return (def && def.name) || (b && b.type) || "Section"; };
+// A section's name in a step's words: its own heading, else the kind of section it is
 const undoBlockName = (b) => {
   if (!b) return "a section";
-  let t = String(b.title || "").replace(/\s+/g, " ").trim();
-  if (!t && b.type === "stack" && Array.isArray(b.items)) { const h = b.items.find((it) => it && it.kind === "heading" && it.text); if (h) t = String(h.text).replace(/\s+/g, " ").trim(); }   // a Blocks section is named by its heading
-  const def = typeof BLOCK_DEFS !== "undefined" ? BLOCK_DEFS.find((d) => d.type === b.type) : null;
-  return t ? "“" + (t.length > 40 ? t.slice(0, 39) + "…" : t) + "”" : "the " + ((def && def.name) || "section").toLowerCase() + " section";
+  const t = blockHeading(b), def = typeof BLOCK_DEFS !== "undefined" ? BLOCK_DEFS.find((d) => d.type === b.type) : null;
+  return t ? "“" + t + "”" : "the " + ((def && def.name) || "section").toLowerCase() + " section";
 };
 // What changed between two lists, in words, for a change whose maker didn't say
 function dcDiffWord(beforeJson, afterJson) {
@@ -11907,7 +12074,11 @@ async function undoStep(rec, dir) {
       UNDO_QUIET--;
       const r = await call;
       const rows = S[rec.col] || (S[rec.col] = []);
-      if (rec.kind === "patch") { const row = rows.find((x) => x.id === rec.id); if (row) Object.assign(row, r.data || (back ? rec.before : rec.after)); }
+      if (rec.kind === "patch") {
+        const row = rows.find((x) => x.id === rec.id), was = { ...row };
+        if (row) Object.assign(row, r.data || (back ? rec.before : rec.after));
+        if (rec.col === "offerings") await svcCardFollows(row, was);   // builder item 859
+      }
       else if ((rec.kind === "create") === back) S[rec.col] = rows.filter((x) => x.id !== rec.id);
       else { if (r.data) { rows.push(r.data); rec.id = r.data.id; } }
       UNDO_RENDER[rec.col]();
