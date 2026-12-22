@@ -19,6 +19,8 @@
 // ask again") went to customers who were never asked. An ask that really went now writes a second
 // row (bookreview-sent:<id>), and the reminders are built from those alone. A failed read of who
 // opened their link stops the reminders; it no longer reads as "nobody did".
+// Builder item 893: a No-show can be pressed while a run is sending, so each booking is looked at
+// once more just before its email. A booking nobody marked is still asked, as item 730 decided.
 import { svc } from './db.ts';
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
@@ -120,6 +122,8 @@ export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Prom
     const ownerQ = await svc(`presence_sites?id=${IN}&select=id,client_id&limit=1000`).catch(() => null);
     const ownerOf = new Map(rowsOf<{ id: string; client_id: string | null }>(ownerQ).map((s) => [String(s.id), s.client_id ? String(s.client_id) : '']));
     const { googleReviewFacts } = await import('../routes/reviews.ts');
+    // builder item 893: still one to ask, looked at just before its email; a look that fails waits for the next run
+    const still = async (a: Appt) => rowsOf(await svc(`presence_appointments?id=eq.${a.id}&status=in.(${ASKED_STATUSES.join(',')})&canceled_at=is.null&select=id&limit=1`).catch(() => null)).length > 0;
     const send = async (a: Appt, reminder: boolean) => {
       const token = await askToken(a.id);
       if (!token) return false;
@@ -133,7 +137,7 @@ export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Prom
     for (const a of appts) {
       if (out.asked + out.reminded >= limit) break;
       const owner = ownerOf.get(String(a.site_id));
-      if (!owner || !bookingAskDue(a, nowMs) || !daytimeIn(a.timezone, nowMs)) continue;
+      if (!owner || !bookingAskDue(a, nowMs) || !daytimeIn(a.timezone, nowMs) || !(await still(a))) continue;
       // the ledger row is the send-once gate, written before the email
       const fresh = await raiseNotice({ siteId: a.site_id, clientId: owner, kind: 'deal_followup', period: askPeriod(a.id), status: 'dismissed', headline: 'Review asked after a booking', body: 'We asked the customer for a review the day after their booking.' }).catch(() => false);
       if (!fresh) continue;
@@ -170,7 +174,7 @@ export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Prom
         const a = byId.get(idOf(n));
         const owner = a ? ownerOf.get(String(a.site_id)) : null;
         // a booking marked No-show since its ask gets no reminder (item 730)
-        if (!a || !owner || a.canceled_at || !ASKED_STATUSES.includes(String(a.status || '')) || !/@/.test(String(a.customer_email || '')) || !daytimeIn(a.timezone, nowMs) || await refused(a)) continue;
+        if (!a || !owner || a.canceled_at || !ASKED_STATUSES.includes(String(a.status || '')) || !/@/.test(String(a.customer_email || '')) || !daytimeIn(a.timezone, nowMs) || await refused(a) || !(await still(a))) continue;
         const fresh = await raiseNotice({ siteId: a.site_id, clientId: owner, kind: 'deal_followup', period: remindPeriod(a.id), status: 'dismissed', headline: 'Review reminder after a booking', body: 'The customer hadn’t opened the review link, so we reminded them once.' }).catch(() => false);
         if (fresh && await send(a, true)) out.reminded++;
       }

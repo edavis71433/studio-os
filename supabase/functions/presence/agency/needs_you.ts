@@ -76,6 +76,8 @@ export interface NeedsRow {
   task?: { kind: 'deal_task' | 'project_task'; id: string; parent_id: string };
   /** builder 812: a decision that only needs seeing is put away by marking its conversation seen */
   seen?: { thread_key: string };
+  /** builder 893: the booking a "Did …'s appointment happen?" row asks about, for its They came and No-show */
+  booking?: string;
 }
 
 export interface NeedsInput {
@@ -703,7 +705,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     push({ key: `${account ? 'account' : 'notice'}:${n.id || kind + ':' + p}`, kind: account ? 'account' : 'notice', site_id: null, client_id: null,
       name: account ? 'Your Studio OS account' : head,
       what: account ? head.replace(/^\w/, (c) => c.toLowerCase()) : (firstSentence ? firstSentence.replace(/^\w/, (c) => c.toLowerCase()) : 'needs a look'),
-      when: '', verb: 'Open', href: String(n.href || '/inbox.html') });
+      when: '', verb: 'Open', href: String(n.href || '/inbox.html'), ...(kind === 'booking_followup' && p.startsWith('noshow:') ? { booking: p.slice(7) } : {}) });
   }
   if (hostRow) push(hostRow);   // the amber row (a paused or red one is already first; push keeps one)
   // builder item 754: for the platform's own staff, the daily outside copy of the database has stopped. Keyed on the last

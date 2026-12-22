@@ -18,7 +18,8 @@ import { clientIp, rateAllow } from '../lib/ratelimit.ts';
 import { appBase } from '../../_shared/app_url.ts';
 import { readSurveyLink } from '../lib/survey_link.ts';
 
-/** A sender may send this many an hour, and all senders together this many a day. */
+/** A sender may send this many an hour, and all senders together this many a day. A signed link has the
+ *  same two for itself (builder item 735, review F343). */
 export const SURVEY_LIMITS = { perSenderHour: 10, allDay: 50 };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
@@ -79,12 +80,14 @@ export async function handleSurveyResponse(req: Request, cors: Record<string, st
   let body: unknown = null; try { body = await req.json(); } catch { /* answered below */ }
   const a = readSurvey(body);
   if (!a) return json({ error: 'bad_request', message: 'Write a few words first.' }, 400, cors);
-  // the day's ceiling is counted only for a sender still inside their own hour
-  const ok = (await rateAllow(`survey:ip:${clientIp(req)}`, SURVEY_LIMITS.perSenderHour, 3600)) && (await rateAllow('survey:day', SURVEY_LIMITS.allDay, 86400));
-  if (!ok) return json({ error: 'rate_limited', message: 'Thanks! We’ve had a lot of answers just now. Please try again later.' }, 429, cors);
-
   // item 497: only a link the server signed names a client, and only its studio hears
   const link = await readSurveyLink(a.link);
+  // builder item 735 (review F343): five strangers could use up the day for everybody, so a customer's own link is counted
+  // by itself. The day's ceiling is counted only for a sender still inside their own hour
+  const [sender, day] = link.kind === 'signed' ? [`survey:hour:${link.clientId}`, `survey:day:${link.clientId}`] : [`survey:ip:${clientIp(req)}`, 'survey:day'];
+  const ok = (await rateAllow(sender, SURVEY_LIMITS.perSenderHour, 3600)) && (await rateAllow(day, SURVEY_LIMITS.allDay, 86400));
+  if (!ok) return json({ error: 'rate_limited', message: 'Thanks! We’ve had a lot of answers just now. Please try again later.' }, 429, cors);
+
   let clientId: string | null = null, name = a.name, to = '';
   if (link.kind === 'signed') {
     clientId = link.clientId;
