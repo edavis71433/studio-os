@@ -69,7 +69,11 @@ export function notifLabel(kind: string): string {
 
 /** Builder item 895: what a client's own side did (a file they sent, a to-do they ticked, an answer) is not news to them.
  *  Every event from the client's door says so (routes/client_delivery.ts clientEvent, routes/inbound_email.ts). Pure. */
-export const newsToClient = (e: unknown): boolean => ((e as { detail?: { from?: unknown } } | null)?.detail || {}).from !== 'client';
+const THEIR_STEPS = ['agreement_signed', 'deposit_paid', 'questionnaire_returned'];   // they sign, pay and answer; the step that ticks itself then has no `from`
+export const newsToClient = (e: unknown): boolean => {
+  const d = (e as { detail?: { from?: unknown; auto?: unknown; status?: unknown } } | null)?.detail || {};
+  return d.from !== 'client' && !(d.status === 'done' && THEIR_STEPS.includes(String(d.auto || '')));
+};
 /** The same, for a whole read: what's left is what the studio did. */
 export const newsOnly = <T extends { json?: unknown }>(r: T): T => ({ ...r, json: (Array.isArray(r.json) ? r.json : []).filter(newsToClient) });
 

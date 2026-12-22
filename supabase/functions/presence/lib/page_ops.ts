@@ -61,7 +61,7 @@ export function regenerateBlockIds(blocks: unknown, taken: Set<string>): unknown
     return copy;
   });
   // a link is one by itself or in brackets in the text: one at the end of another website's address isn't ours
-  return JSON.parse(JSON.stringify(out).replace(/(["(])#form-([a-z0-9_]+)(?=[")\\])/g, (was, a, id) => (forms.has(id) ? `${a}#form-${forms.get(id)}` : was)));
+  return JSON.parse(JSON.stringify(out).replace(/(["'(])#form-([a-z0-9_]+)(?=["')\\])/g, (was, a, id) => (forms.has(id) ? `${a}#form-${forms.get(id)}` : was)));
 }
 
 /** "<slug>-copy", bumped ("-copy-2", …) past collisions/reserved words, capped. */

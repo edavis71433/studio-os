@@ -2799,7 +2799,7 @@ export async function runReviewRequests(limit = 20): Promise<{ asked: number }> 
   const rowsOf = (r: { json: unknown }) => (Array.isArray(r.json) ? r.json : []) as Array<Record<string, any>>;
   const siteIds = [...new Set(open.map(([, c]) => c.siteId))].join(',');
   const [projR, ownerR, identR] = await Promise.all([
-    svc(`presence_projects?id=in.(${open.map(([id]) => id).join(',')})&deleted_at=is.null&select=id,site_id,name,status,client_id`),
+    svc(`presence_projects?id=in.(${open.map(([id]) => id).join(',')})&deleted_at=is.null&client_visible=is.true&select=id,site_id,name,status,client_id`),   // builder 954: no email about a project hidden from them; shown again, it is asked about then
     svc(`presence_sites?id=in.(${siteIds})&select=id,client_id`),
     svc(`presence_identity?site_id=in.(${siteIds})&select=site_id,email`),
   ]);

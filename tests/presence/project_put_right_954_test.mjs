@@ -57,6 +57,7 @@ const SB = await mod('lib/service_bridge.ts'), DR = await mod('routes/client_dra
 const DN = await mod('lib/domain_notify.ts'), CU = await mod('routes/customers.ts'), RO = await mod('lib/site_roles.ts');
 // before the fix there is no such module: its doors answer 501, so each check fails by itself
 const D = await mod('routes/project_delete.ts').catch(() => ({}));
+const WR = await mod('routes/project_wrap.ts');
 const missing = () => new Response(JSON.stringify({ error: 'not_built' }), { status: 501 });
 
 const results = [];
@@ -270,6 +271,26 @@ const feedOf = (w) => quiet(() => W.buildPortalFeed(w.jwt, w.site, w.principal))
   const lostOk = await c.decide(OK_LATE).catch((e) => ({ status: e?.name === 'ReadFailed' ? 502 : 0 }));
   failWhen = null;
   ok('which projects they may see couldn’t be read: try again, never "nothing new" and never "that isn’t here"', lost.status === 502 && lostOk.status === 502, JSON.stringify([lost, lostOk]));
+}
+{
+  // what the client wrote on it before it was hidden: the box that would answer it is closed, so it can't go on asking
+  fresh();
+  const wrote = async () => ((await feedOf(A()))?.client_messages || []).find((x) => x.type === 'message' && x.project_id === BAD);
+  const open = await wrote();
+  await H.patch(A(), BAD, { client_visible: false });
+  const hid = await wrote();
+  await H.patch(A(), BAD, { client_visible: true });
+  const back = await wrote();
+  ok('(what they wrote on it waits for an answer while they can see it)', open?.needs_reply === true && open.tier === 'needs_you', JSON.stringify(open || null));
+  ok('hidden, it stays in the Inbox and no longer waits for an answer', hid?.needs_reply === false && hid.tier === 'update', JSON.stringify(hid || null));
+  ok('…and shown again, it waits again', back?.needs_reply === true && back.tier === 'needs_you', JSON.stringify(back || null));
+}
+{
+  // "No email about it goes to them": the Wrap up card's own button, on a page opened before it was hidden
+  fresh();
+  await H.patch(A(), BAD, { client_visible: false, status: 'complete' });
+  const w = A(), r = await quiet(() => call(WR.handleProjectWrapReview(req('POST', `/projects/${BAD}/wrap/review`, {}), w.jwt, w.site, w.principal, BAD, cors)));
+  ok('asking them for a review of a hidden project is refused in words, and nothing is sent', r.status === 409 && r.body?.error === 'hidden' && /hidden from them/.test(r.body?.message || '') && !emails.length, r.text);
 }
 
 // ═══ 4. what is on it ═══

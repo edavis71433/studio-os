@@ -2216,7 +2216,7 @@ function ffOwnIds(list, but) {
     if (!f || !f.id) return;
     const id = ffUniqueId(f.id, used); if (id !== f.id) to[f.id] = id; f.id = id;
   }));
-  return JSON.parse(JSON.stringify(list).replace(/(["(])#form-([a-z0-9_]+)(?=[")\\])/g, (was, a, id) => (to[id] ? a + "#form-" + to[id] : was)));
+  return JSON.parse(JSON.stringify(list).replace(/(["'(])#form-([a-z0-9_]+)(?=["')\\])/g, (was, a, id) => (to[id] ? a + "#form-" + to[id] : was)));
 }
 // A freshly-added block is PRE-FILLED with short, editable placeholder content, so it
 // renders on the canvas immediately (never a blank/dropped section) and the owner just

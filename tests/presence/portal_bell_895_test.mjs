@@ -66,6 +66,13 @@ const mixed = () => [...OWN.map(([k, d], i) => event(i + 1, i + 1, k, d)), ...NE
   db.reset(world(OWN.map(([k, d], i) => event(i + 1, i + 1, k, d))));
   const own = await bell();
   ok('nothing but their own work: nothing new, and no number', own.data.length === 0 && own.unread_count === 0, JSON.stringify(own));
+  // the step that ticks itself when they answer, sign or pay has no name on it
+  const step = (i, title, status, auto) => event(i, i, 'task_status_change', { title, status, auto });
+  db.reset(world([step(1, 'Send back your project questionnaire', 'done', 'questionnaire_returned'), step(2, 'Agreement signed', 'done', 'agreement_signed'), step(3, 'Deposit paid', 'done', 'deposit_paid')]));
+  const ticked = await bell();
+  ok('a step that ticked itself because they answered, signed or paid is theirs too', ticked.data.length === 0 && ticked.unread_count === 0, JSON.stringify(ticked));
+  db.reset(world([step(1, 'Your website is live', 'done', 'site_live'), step(2, 'Deposit paid', 'todo', 'deposit_paid'), event(3, 3, 'task_status_change', { title: 'Pick your colors', status: 'done' })]));
+  ok('…one that ticked because the site went up is news, and so are a step put back and one the studio ticked', (await bell()).data.length === 3, JSON.stringify(await bell()));
 }
 
 // ═══ 2. their own work never pushes the studio's news out ═══

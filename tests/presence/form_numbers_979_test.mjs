@@ -42,6 +42,8 @@ const LONG = ['a_form_with_a_name_of_forty_letters_long', 'a_form_with_a_name_of
   ok('979: a page the studio kept, put on a site: the same', ...same([ids(landed.page.blocks), opens(landed.page.blocks)], [['contact_2'], ['contact_2']]));
   const out = copyOf({ blocks: [], pages: [page('ask', away(), blocks())] }, 'ask');
   ok('979: a link to a form on another website stays as it was, in a button and in the text', kept(out) && out[0].items[0].buttons[0].url === AWAY && ids(out)[0] === 'contact_2' && out[1].items[1].buttons[0].url === '#form-contact_2', JSON.stringify(out));
+  const byHand = copyOf({ blocks: [], pages: [page('ask', blocks(), { type: 'embed', html: `<a href='#form-contact'>Ask</a> <a href="#form-contact">Ask</a> <a href='${AWAY}'>There</a>` })] }, 'ask');
+  ok('979: a link written by hand opens the copy’s form, in either kind of quotes', byHand[1].html === `<a href='#form-contact_2'>Ask</a> <a href="#form-contact_2">Ask</a> <a href='${AWAY}'>There</a>`, byHand[1].html);
   for (const long of LONG) {   // a save keeps forty letters of a number, so the new one has to fit in them
     const c = validateBlocks(copyOf({ blocks: [], pages: [page('ask', blocks(long, `#form-${long}`))] }, 'ask'));
     ok(`979: a number of ${long.length} letters: after a save the copy still has its own, and its button opens it`, ids(c)[0] !== long && ids(c)[0].length <= 40 && JSON.stringify(opens(c)) === JSON.stringify(ids(c)), JSON.stringify([ids(c), opens(c)]));
@@ -117,6 +119,8 @@ const open = (work, { home = [], pages = [], at = '', clip = null, pick = null, 
 
   const far = open([], { ...elsewhere, clip: { ...blocks(), items: [...blocks().items, ...away().items] } }); far.dcPasteAt(null);
   ok('979: pasted with a link to a form on another website: that link stays as it was', kept(far.list()) && ids(far.list())[0] === 'contact_2' && far.list()[0].items[1].buttons[0].url === '#form-contact_2', JSON.stringify(far.list()));
+  const hand = open([], { ...elsewhere, clip: { ...blocks(), items: [...blocks().items, { kind: 'text', body: `<a href='#form-contact'>Ask</a>` }] } }); hand.dcPasteAt(null);
+  ok('979: …and one written by hand in single quotes opens the copy’s', hand.list()[0].items.at(-1).body === `<a href='#form-contact_2'>Ask</a>`, JSON.stringify(hand.list()[0].items.at(-1)));
   for (const long of LONG) {
     const d = open([blocks(long, `#form-${long}`)]); d.dcDuplicate(0);
     const c = validateBlocks(d.list());
