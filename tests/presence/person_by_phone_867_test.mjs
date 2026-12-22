@@ -147,6 +147,59 @@ db.reset(world());
   eq('G7: nothing kept about the number: no zip', (await copy({ phone: '626 555 0199' })).status, 404);
 }
 
+// ═══ H. a person with two numbers ═══
+const TWO = uuid('c', 21), LEE = uuid('c', 22);
+const two = (over = {}, more = {}) => { const w = world(); w.presence_contacts.push(contact(TWO, 'Ana Cruz', '(310) 555-0111', '', { phone2: '(310) 555-0122', ...over })); w.presence_form_submissions.push(message(M(5), '310 555 0122', '', 'Ana, from my work phone'), message(M(6), '310 555 0111', '', 'Ana, from home')); w.presence_appointments.push(booking(B(3), '310.555.0122', '')); return { ...w, ...more }; };
+db.reset(two());
+{
+  for (const n of ['310-555-0122', '310-555-0111']) { const d = (await find({ phone: n })).body.data || {}; ok(`H1: found by ${n}: what they left with either number is listed`, d.name === 'Ana Cruz' && (d.goes || []).includes('2 messages they sent, with their files') && (d.goes || []).includes('1 booking'), JSON.stringify(d.goes)); }
+  const z = await unzip(await copy({ phone: '310 555 0122' }));
+  ok('H2: and is in their download', z['messages.csv']?.includes('from my work phone') && z['messages.csv']?.includes('from home') && z['bookings.csv']?.includes('Yard visit'), z['messages.csv']);
+  const r = await erase({ phone: '310 555 0122', confirm: 'erase' });
+  eq('H3: and goes with the erase', [r.status, ids('presence_form_submissions').filter((x) => [M(5), M(6)].includes(x)), ids('presence_appointments').includes(B(3))], [200, [], false]);
+  // a restore brings their rows back: Erase again finds them by either number
+  const line = db.tables.presence_erasures[0], back = message(M(5), '310 555 0122', '', 'Ana, from my work phone', { created_at: '2026-12-01T10:00:00Z' });
+  db.tables.presence_form_submissions.push(back);
+  const a = await answer(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${line.id}/again`, 'GET'), 'GET', SITEROW, OWNER, line.id, {})));
+  ok('H4: Erase again finds what a restore brought back under the second one', a.status === 200 && a.body.data?.found === 1, JSON.stringify(a.body));
+  db.tables.presence_contacts.push(contact(TWO, 'Ana Cruz', '(310) 555-0111', '', { phone2: '(310) 555-0122' }));
+  const both = await answer(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${line.id}/again`, 'GET'), 'GET', SITEROW, OWNER, line.id, {})));
+  eq('H4b: with their record back too, they are listed once', [both.body.data?.found, (both.body.data?.people || []).map((x) => x.id)], [1, [`c:${TWO}`]]);
+}
+db.reset(two({ email: 'ana@example.com' }));
+{
+  const r = await erase({ email: 'ana@example.com', confirm: 'ana@example.com' });
+  eq('H5: found by their address, the erase takes what both numbers left', [r.status, ids('presence_form_submissions').filter((x) => [M(5), M(6)].includes(x)), ids('presence_appointments').includes(B(3))], [200, [], false]);
+}
+{
+  const w = two(); w.presence_contacts.push(contact(LEE, 'Lee Cruz', '(310) 555-0111', 'lee@example.com')); db.reset(w);
+  const z = await unzip(await copy({ contact: TWO }));
+  ok('H6: a number somebody else here has too: only what the other one left is in the download, and the READ-ME says so', z['messages.csv']?.includes('from my work phone') && !z['messages.csv']?.includes('from home') && z['READ-ME.txt'].includes('Messages and bookings left with one of their phone numbers and no email are in it.') && z['READ-ME.txt'].includes('What was left with another number of theirs is left out: it may be someone else’s.') && !/Lee|here has/.test(z['READ-ME.txt']), z['READ-ME.txt'] + (z['messages.csv'] || ''));
+}
+{
+  // an erase can't be undone: a second number that is somebody else's too takes nothing of theirs, and the list says so
+  const w = two(); w.presence_contacts.push(contact(LEE, 'Lee Cruz', '(310) 555-0122', 'lee@example.com')); db.reset(w);
+  const d = (await find({ contact: TWO })).body.data || {}, stays = '2 messages and bookings left with (310) 555-0122 and no email stay: someone else here has that number too';
+  ok('H7: what was left with a second number that someone else has too isn’t in the list of what goes, and is named under what stays', (d.goes || []).includes('1 message they sent, with its files') && !(d.goes || []).some((x) => x.includes('booking')) && (d.kept || []).includes(stays), JSON.stringify([d.goes, d.kept]));
+  const r = await erase({ contact: TWO, confirm: 'erase' });
+  eq('H8: and the erase leaves it', [r.status, ids('presence_form_submissions').filter((x) => [M(5), M(6)].includes(x)), ids('presence_appointments').includes(B(3)), ids('presence_contacts').includes(LEE)], [200, [M(5)], true, true]);
+}
+{
+  // the number typed is on no record, only on a booking of theirs: what was left with it and no email is still in the list
+  const w = world(); w.presence_form_submissions.push(message(M(7), '747 555 0199', '', 'Kit, from the road'), message(M(8), '(925) 555-0166', 'ray@example.com', 'Ray, with an address'), message(M(9), '925-555-0166', '', 'Ray, in a hurry')); db.reset(w);
+  const kit = (await find({ phone: '(747) 555-0199' })).body.data || {}, ray = (await find({ phone: '(925) 555-0166' })).body.data || {};
+  eq('H10: someone found by a number on a booking of theirs, and an address found by one', [kit.name, (kit.goes || []).includes('1 message they sent, with its files'), ray.email, (ray.goes || []).includes('2 messages they sent, with their files')], ['Kit Moreno', true, 'ray@example.com', true]);
+  const r = await erase({ phone: '747 555 0199', confirm: 'kit@example.com' }), y = await erase({ phone: '925 555 0166', confirm: 'ray@example.com' });
+  eq('H11: and it goes with the erase', [r.status, y.status, ids('presence_form_submissions').filter((x) => [M(7), M(8), M(9)].includes(x))], [200, 200, []]);
+  const again = await find({ phone: '747 555 0199' });
+  eq('H12: looked up again by the number: nothing is kept', again.body.data?.nothing, true);
+}
+{
+  const w = two(); w.presence_contacts.push(contact(LEE, 'Lee Cruz', '(310) 555-0122', 'lee@example.com')); w.presence_form_submissions = w.presence_form_submissions.filter((x) => x.id !== M(5)); w.presence_appointments = []; db.reset(w);
+  const d = (await find({ contact: TWO })).body.data || {};
+  ok('H9: with nothing left under it, nothing is said of it', !JSON.stringify(d.kept || []).includes('555-0122'), JSON.stringify(d.kept));
+}
+
 restoreClock();
 console.log(`\n${fail ? fail + ' FAILED' : `PERSON-BY-PHONE-867: ALL PASS (${pass})`}`);
 Deno.exit(fail ? 1 : 0);

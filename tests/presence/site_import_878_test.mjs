@@ -27,6 +27,13 @@ eq('A3: the home page itself, other websites, emails, numbers, files’ places o
   <!-- <a href="old-news.html">Old news</a> --><script>document.write('<a href="written.html">x</a>')</script></body>`), []);
 eq('A4: what follows a “?” stays only where it names the page', links('<body><nav><a href="/index.php?page=about">About</a><a href="index.php?page=menu&amp;utm_source=x">Menu</a><a href="/?page_id=12">Hours</a><a href="/?lang=es">Español</a><a href="/pies?sort=price">Pies</a><a href="visit.php?id=3#map">Visit</a></nav></body>'), ['/index.php?page=about', '/index.php?page=menu', '/?page_id=12', '/pies', '/visit.php?id=3']);
 eq('A5: links are read from the folder the page names as its own', links('<head><base href="/site/"></head><body><a href="about.html">About</a></body>'), ['/site/about.html']);
+{
+  // a page below the top that names a folder of its own: its photos and buttons are where a browser finds them
+  const inner = (head) => { const p = L.readOldPage(`<html><head><title>Team</title>${head}</head><body><main><h1>Our team</h1><p>We have baked pies here since 1998.</p><img src="images/shop.jpg" alt="The shop" width="800" height="600"><p><a href="services.html">What we do</a></p></main></body></html>`, HOME + 'about/team.html'); return p.nodes.flatMap((n) => [n.src, n.href]).filter(Boolean).map((u) => u.replace(`https://${OLD}`, '')); };
+  eq('A5b: with no folder named, from the page’s own', inner(''), ['/about/images/shop.jpg', '/about/services.html']);
+  eq('A5c: with one named, from there', [inner('<base href="/">'), inner('<base href="/site/">'), inner(`<base target="_blank"><BASE HREF='https://${OLD}/a/'>`)], [['/images/shop.jpg', '/services.html'], ['/site/images/shop.jpg', '/site/services.html'], ['/a/images/shop.jpg', '/a/services.html']]);
+  eq('A5d: the first one counts, and one in a comment or a script is none', [inner('<base href="/one/"><base href="/two/">'), inner('<!-- <base href="/old/"> --><script>"<base href=/x/>"</script>'), links('<head><base href="/one/"><base href="/two/"></head><body><a href="about.html">About</a></body>')], [['/one/images/shop.jpg', '/one/services.html'], ['/about/images/shop.jpg', '/about/services.html'], ['/one/about.html']]);
+}
 ok('A6: a page named after the “?” is a page, never the home page; one that is only counted visits is the home page', L.classifyOldAddress('/index.php?page=about') === 'page' && L.classifyOldAddress('/?page_id=12') === 'page' && L.classifyOldAddress('/?utm_source=x') === 'home' && L.classifyOldAddress('/index.php') === 'home' && L.classifyOldAddress('/default.aspx') === 'home');
 ok('A7: a sign-in, an email cover and a file are not pages', ['/wp-login.php', '/cdn-cgi/l/email-protection', '/menu.docx', '/tour.mp4', '/events.ics'].every((p) => L.classifyOldAddress(p) === 'skip'), ['/wp-login.php', '/cdn-cgi/l/email-protection', '/menu.docx', '/tour.mp4', '/events.ics'].map((p) => L.classifyOldAddress(p)).join());
 
@@ -129,6 +136,32 @@ eq('B20: …while one that only adds www is the same website', list(await plan(O
 // ── a page list whose pages are named after the “?” ──
 world = { [`https://${OLD}`]: (p) => (p === '/sitemap.xml' ? answer(`<urlset>${['/', '/?page_id=2', '/?page_id=7', '/about/'].map((x) => `<url><loc>https://${OLD}${x}</loc></url>`).join('')}</urlset>`, 200, { 'content-type': 'application/xml' }) : null) };
 eq('B21: a page list that names its pages that way lists each one', list(await plan(OLD)), ['home /', 'page /?page_id=2', 'page /?page_id=7', 'page /about/']);
+
+// ═══ C. "Read its pages" on the forwards card reads such a site too (routes/search.ts, routes/old_addresses.ts) ═══
+const O = await import('../../supabase/functions/presence/routes/old_addresses.ts');
+const fresh = () => { seed(); Object.assign(T(), { presence_old_pages: [], presence_old_sites: [], presence_monitor_connections: [], presence_faqs: [] }); };
+const readIts = async (from) => res(await O.handleOldPagesRead(new Request('https://fn.test/functions/v1/presence/redirects/old', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from }) }), site(), owner, cors));
+const kept = () => (T().presence_old_pages || []).map((r) => r.path).sort();
+const LINKS = ['/about.html', '/blog/pie-week', '/index.php?page=hours', '/menu.html', '/menu.pdf'];
+fresh(); world = { [`https://${OLD}`]: (p) => (p === '/' ? answer(HOME_HTML.replace('</nav>', '<a href="/wp-login.php">Staff</a><a href="/cart">Cart</a></nav>')) : plain(p)) };
+{
+  const r = await readIts(OLD);
+  eq('C1: with no page list, the addresses its home page links to are kept, a menu to print among them, a sign-in and a cart not', [r.status, r.body?.data?.found, kept()], [200, 5, LINKS]);
+  ok('C2: …and the answer says where they came from, with a suggestion for each', r.body?.data?.from_home === true && r.body?.data?.lines?.some((l) => l.from === '/about.html/' || l.from === '/about.html'), JSON.stringify(r.body));
+}
+fresh(); world = { [`http://${OLD}`]: plain };
+{
+  const r = await readIts(OLD);
+  eq('C3: a site with no padlock is read the way it answers', [r.status, kept()], [200, LINKS]);
+  ok('C4: …and what its home page carries is read there too', T().presence_old_sites?.[0]?.host === OLD && !!T().presence_old_sites?.[0]?.facts, JSON.stringify(T().presence_old_sites));
+}
+fresh(); world = { [`https://${OLD}`]: (p) => (p === '/sitemap.xml' ? answer(`<urlset><url><loc>https://${OLD}/pies</loc></url></urlset>`, 200, { 'content-type': 'application/xml' }) : plain(p)) };
+{ const r = await readIts(OLD); eq('C5: a site with a page list is read from that, as before', [kept(), r.body?.data?.from_home || false], [['/pies'], false]); }
+for (const [name, w] of [['a home page with no links', { [`https://${OLD}`]: (p) => (p === '/' ? answer('<html><body>Coming soon</body></html>') : null) }], ['one that can’t be read', { [`https://${OLD}`]: () => answer('<html><body>Forbidden</body></html>', 403) }],
+  ['one that sends visitors to another website', { [`https://${OLD}`]: (p) => new Response(null, { status: 301, headers: { location: `https://new-diner.example${p}` } }), 'https://new-diner.example': plain }], ['nothing there', {}]]) {
+  fresh(); world = w; const r = await readIts(OLD);
+  eq(`C6: ${name}: paste them instead, and nothing is kept`, [r.status, r.body?.message, kept()], [422, `We couldn’t find a list of pages on ${OLD}. Paste the old addresses instead, one per line.`, []]);
+}
 
 console.log(`\n════ BRING IN AN OLD WEBSITE WITH NO PAGE LIST (item 878): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) { console.log('failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

@@ -129,20 +129,33 @@ export function linkAddress(raw: string, base: string): string {
   try { const u = new URL(v, base); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; }
 }
 
+/** A page's tags in order, less those written inside a comment, a script or a style. Pure. */
+function* pageTags(html: string): Generator<{ tag: string; close: boolean; raw: string }> {
+  let unread = '';
+  for (const m of String(html || '').slice(0, 2_000_000).matchAll(/<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g)) {
+    if (!m[2]) continue;
+    const close = m[1] === '/', tag = m[2].toLowerCase();
+    if (unread) { if (close && tag === unread) unread = ''; continue; }   // a link written inside a script is not on the page
+    if (/^(?:script|style|template|noscript)$/.test(tag)) { if (!close) unread = tag; } else yield { tag, close, raw: m[0] };
+  }
+}
+
+/** Where a page's own addresses start: the folder it names (its first <base href>, as a browser takes it), else its address. Pure. */
+function pageBase(html: string, url: string): string {
+  for (const t of pageTags(html)) { const to = t.tag === 'base' ? attrOf(t.raw, 'href') : ''; if (to) return linkAddress(to, url) || url; }
+  return url;
+}
+
 /** Builder item 878: the pages an old home page links to on its own website (with or without www), for an old site with no
  *  page list: its menu's first, then the rest of the page's, since a hand-made menu can be a plain row of links or a
  *  picture with places to press. Whole addresses, each once; the home page itself, under any of its names, isn't one. Pure. */
 export function homePageLinks(html: string, url: string): string[] {
   const menu: string[] = [], rest: string[] = [];
-  let base = url, unread = '', inMenu = 0;
-  for (const m of String(html || '').slice(0, 2_000_000).matchAll(/<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g)) {
-    if (!m[2]) continue;
-    const close = m[1] === '/', tag = m[2].toLowerCase();
-    if (unread) { if (close && tag === unread) unread = ''; continue; }   // a link written inside a script is not on the page
-    if (/^(?:script|style|template|noscript)$/.test(tag)) { if (!close) unread = tag; }
-    else if (tag === 'nav' || tag === 'header') inMenu = Math.max(0, inMenu + (close ? -1 : 1));
-    else if (tag === 'base') base = linkAddress(attrOf(m[0], 'href'), url) || base;
-    else if (!close && (tag === 'a' || tag === 'area')) (inMenu ? menu : rest).push(attrOf(m[0], 'href'));
+  const base = pageBase(html, url);
+  let inMenu = 0;
+  for (const { tag, close, raw } of pageTags(html)) {
+    if (tag === 'nav' || tag === 'header') inMenu = Math.max(0, inMenu + (close ? -1 : 1));
+    else if (!close && (tag === 'a' || tag === 'area')) (inMenu ? menu : rest).push(attrOf(raw, 'href'));
   }
   const out = new Map<string, string>();
   for (const href of [...menu, ...rest]) {
@@ -182,7 +195,7 @@ export function readOldPage(html: string, url: string): OldPage {
   const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? `${dateRaw}T20:00:00Z` : dateRaw;
   const date = dayOnly && isFinite(Date.parse(dayOnly)) ? new Date(Date.parse(dayOnly)).toISOString() : null;
   const isPost = ogType === 'article' || !!pubMeta || /"@type"\s*:\s*"(?:BlogPosting|NewsArticle|Article)"/.test(s);
-  const ownHost = hostOf(url);
+  const ownHost = hostOf(url), from = pageBase(s, url);
   // a link kept inside written words: another website, an email or a phone number. The old
   // site's own pages aren't: written words can't link to this site's pages, and the old
   // address may not be this site's once it moves (the button links are moved over instead).
@@ -242,7 +255,7 @@ export function readOldPage(html: string, url: string): OldPage {
     if (skipping) continue;
     if (tag === 'a') {
       if (close) { const c = cur as Cur | null; if (link && c && c.md.length > link.at) c.links.push({ href: link.href, at: link.at, end: c.md.length }); link = null; }
-      else { const c = cur as Cur | null; link = { href: linkAddress(attrOf(m[0], 'href'), url), at: c ? c.md.length : 0 }; }
+      else { const c = cur as Cur | null; link = { href: linkAddress(attrOf(m[0], 'href'), from), at: c ? c.md.length : 0 }; }
       continue;
     }
     if (close) {
@@ -250,7 +263,7 @@ export function readOldPage(html: string, url: string): OldPage {
       const at = stack.lastIndexOf(tag); if (at >= 0) stack.length = at;
       continue;
     }
-    if (tag === 'img') { flush(); const src = photoAddress(m[0], url); if (src) nodes.push({ kind: 'img', src, alt: clean(attrOf(m[0], 'alt')).slice(0, 200) }); continue; }
+    if (tag === 'img') { flush(); const src = photoAddress(m[0], from); if (src) nodes.push({ kind: 'img', src, alt: clean(attrOf(m[0], 'alt')).slice(0, 200) }); continue; }
     if (tag === 'br') { if (cur) add(' '); continue; }
     if (/^h[1-6]$/.test(tag)) { flush(); start('h', Number(tag[1])); }
     else if (tag === 'p' || tag === 'blockquote' || tag === 'figcaption' || tag === 'dd' || tag === 'dt') { flush(); start('p'); }
