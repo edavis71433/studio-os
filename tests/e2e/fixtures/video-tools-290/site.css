@@ -100,7 +100,7 @@ footer.site table.hours th{color:#b4bdb9}
 .vid-tall{max-width:360px}
 .vid-tall .v-poster img,.vid-frame.vid-tall{aspect-ratio:9/16}
 .block--align-center .vid-tall{margin-left:auto;margin-right:auto}
-.way-out{display:inline-block;padding:10px 0;font-size:.95rem}
+.way-out{display:inline-block;padding:10px 0;font-size:.95rem;color:var(--accent-dark,var(--accent))}
 .v-cap{color:var(--soft);font-size:.95rem;margin-top:8px}
 .tool-box{margin:14px 0 0;padding:22px 18px;border:1px dashed var(--line);border-radius:14px;text-align:center}
 .tool-box.tool-on{padding:0;border:0}
@@ -109,7 +109,7 @@ footer.site table.hours th{color:#b4bdb9}
 .tool-note{margin:0 auto;max-width:520px;font-size:.85rem;color:var(--soft)}
 .tool-frame{display:block;width:100%;height:640px;border:0;border-radius:12px;background:var(--card,#fff)}
 .tool-s .tool-frame{height:460px}
-.tool-t .tool-frame{height:340px;max-width:300px;margin:0 auto}
+.tool-t .tool-frame{height:301px;max-width:224px;margin:0 auto}
 @media (max-width:640px){.tool-frame{height:min(640px,80vh)}}
 :where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose>*:first-child{margin-top:0}
 :where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose>*:last-child{margin-bottom:0}

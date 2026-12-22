@@ -72,7 +72,8 @@ test.describe('a video on a published page', () => {
     const frame = page.locator('iframe');
     await expect(frame).toHaveCount(1);
     await expect(frame).toHaveAttribute('src', `https://www.youtube-nocookie.com/embed/${BUNNY}?autoplay=1&playsinline=1&rel=0`);
-    await expect(frame).toHaveAttribute('allow', /autoplay.*fullscreen/);
+    await expect(frame).toHaveAttribute('allow', /autoplay/);
+    await expect(frame).toHaveAttribute('allowfullscreen', '');
     // it loads, so the site's own rule lets it in; and it is told which site it is on, or YouTube won't play (its error 153)
     await expect(page.frameLocator('iframe').getByText(`from ${SITE}/`)).toBeVisible();
     // in the cover's own place, at its size, and the page stayed where it was
