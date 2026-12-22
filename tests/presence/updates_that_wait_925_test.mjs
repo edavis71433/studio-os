@@ -19,7 +19,7 @@ pinClock(NOW, { ticking: true });
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('EMAIL_FROM', 'Example Studio <hello@example.com>');
 Deno.env.set('APP_URL', 'https://app.example');
-for (const k of ['PLATFORM_POSTAL_ADDRESS', 'UPDATE_DAILY_CAP']) Deno.env.delete(k);
+for (const k of ['PLATFORM_POSTAL_ADDRESS', 'BROADCAST_DAILY_CAP']) Deno.env.delete(k);
 
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, typeof note === 'string' ? note : JSON.stringify(note)); } };
@@ -144,6 +144,19 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   ok('4: Send now on one set for Thursday writes its own time, so what is left of a long list never waits for Thursday', sent.data?.status === 'sent' && Date.parse(during) <= Date.now(), [sent, during]);
   reset({ presence_broadcasts: [update(5, { scheduled_at: THURSDAY })] }); refuse = (u, m) => m === 'POST' && u.includes('/presence_broadcast_sends'); const stuck = await press();
   ok('4: …one that hits a snag goes back to the drafts with no time on it', stuck.error === 'send_failed' && row().status === 'draft' && !row().scheduled_at, [stuck, row()]);
+}
+
+// ═══ 5 · put back in the drafts, its owner is always told ═══
+{
+  const line = (u, m) => m === 'POST' && u.includes('/presence_plan_notices'), whose = (u, m) => m === 'GET' && u.includes('/presence_sites?') && u.includes('select=client_id');
+  const lost = [];
+  for (const [why, no] of [['the line can’t be saved', line], ['whose site it is can’t be read', whose]]) for (const [min, box] of [[60 * 13, 'PO Box 100, Testville, CA 90000'], [5, null]]) {
+    reset({ presence_broadcasts: [update(min)], presence_settings: [{ site_id: STUDIO, mailing_address: box }] }); refuse = no; await run(); const first = [row().status, row().scheduled_at, held().length].join(); refuse = null; await run();
+    if (first !== `scheduled,${ago(min)},0` || row().status !== 'draft' || held().length !== 1 || mail.length) lost.push([why, min, first, row().status, held().length]);
+  }
+  ok('5: the line for the bell can’t be written: the update keeps its place and its own time, and the next run does both', !lost.length, lost);
+  reset({ presence_broadcasts: [update(60 * 13)] }); db.tables.presence_sites[0].client_id = null; await run();
+  ok('5: a site with nobody to tell: a draft all the same, not tried for ever', row().status === 'draft' && !mail.length, row());
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

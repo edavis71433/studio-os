@@ -583,12 +583,15 @@ async function setBroadcast(b: BroadcastRow, patch: Record<string, unknown>, fro
 
 /** Builder item 738: put an update back in the drafts and tell the owner why: it waits for a mailing
  *  address, or (`late`, builder item 905) its time passed long ago. One line for each update, and one
- *  held a second time is told again on the same line. */
+ *  held a second time is told again on the same line. Builder item 926: when that line can't be written, the update
+ *  goes back in the queue with its own time, so the next run does both and nobody is left unaware. */
 async function holdBroadcast(b: BroadcastRow, late = false): Promise<void> {
   const back = await setBroadcast(b, { status: 'draft', scheduled_at: null });
+  let told = false;
   try {
-    const s = rows(await svc(`presence_sites?id=eq.${b.site_id}&select=client_id&limit=1`))[0];
-    if (!s?.client_id) return;
+    const site = await svc(`presence_sites?id=eq.${b.site_id}&select=client_id&limit=1`), s = rows(site)[0];
+    if (site.ok && !s?.client_id) return;   // nobody to tell
+    if (!site.ok) throw new Error('unread');
     // both late and with no address: the address is what it needs first
     if (late && (await addressFor(b.site_id).catch(() => null))?.line === '') late = false;
     const { raiseNotice, raiseNoticeAgain, clearNotice, updateHeldPeriod } = await import('./notice.ts');
@@ -600,9 +603,10 @@ async function holdBroadcast(b: BroadcastRow, late = false): Promise<void> {
         : 'It needs a mailing address at its foot: the law asks every update for one. Add it in Settings, then send the update again.' };
     await clearNotice(words.clientId, 'update_held', updateHeldPeriod(b.id, !late));   // held for the other reason before: one line, not two
     // only the write that returned the row says "just now", so only then is it told again; one whose answer was lost still tells, once
-    if (back) await raiseNoticeAgain({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
+    if (back) told = await raiseNoticeAgain({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
     else await raiseNotice({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
-  } catch { /* the update is back in drafts either way */ }
+  } catch { /* not told: below */ }
+  if (back && !told) await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || new Date().toISOString() }, 'draft');
 }
 
 /** Builder item 738: run one claimed ("sending") update and leave it where someone can act on it.
