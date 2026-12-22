@@ -206,6 +206,7 @@ export async function handleEstimateDecide(req: Request, id: string, cors: Recor
       }
       // the reminder's silent ledger row (runSalesDocReminders) — belt and braces, as proposals do
       await clearNotice(st.client_id, 'deal_followup', `remind:${id}`);
+      await clearNotice(st.client_id, 'deal_followup', `remindfail:${id}`);   // nor is a note about it still to go (sales item 417)
       if (decision === 'approved' && fromWas === 'declined') await clearNotice(st.client_id, 'deal_followup', `estdeclined:${dealId}:${id}`);   // item 183: the Not now line is over
     }
   } catch { /* the answer stands; the deal history has it */ }

@@ -74,7 +74,7 @@ export async function handleProjectSurveys(req: Request, jwt: string, site: Site
     const s = rows(ins)[0];
     await projectEvent(site.id, projectId, 'survey_requested', principal, s.client_visible, { survey_id: s.id, title });
     // builder item 336: a questionnaire posted to the client is emailed to them; reminders follow after 3 and 7 days
-    const emailed = s.client_visible ? await import('../lib/client_reminders.ts').then((m) => m.emailClientAsk(site.id, projectId, 'questionnaire', title)).catch(() => false) : false;
+    const emailed = s.client_visible ? await import('../lib/client_reminders.ts').then((m) => m.emailClientAsk(site.id, projectId, 'questionnaire', String(s.id))).catch(() => false) : false;
     return json({ data: s, emailed }, 201, cors);   // builder item 483: whether the customer was emailed, for the page to say
   }
   return json({ error: 'method_not_allowed' }, 405, cors);

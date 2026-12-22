@@ -2929,9 +2929,11 @@ async function emailRetainerLink(siteId: string, dealId: string, url: string, am
     const brand = await loadEmailBrand(siteId);
     const amount = '$' + (amountCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
     const per = interval === 'year' ? 'year' : 'month';
+    const escH = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+    const work = await clientWorkName(siteId, dealId);   // builder item 972: what it's for, in the client's own name for it (sales item 273), never the deal's title
     const btn = `<a href="${url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Set up your ${amount}/${per} retainer →</a>`;
-    return await sendEmail(String(email), `Your retainer — ${amount} every ${per}`,
-      `<p>${brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)) + ' has' : 'We have'} set up an ongoing retainer of <strong>${amount} every ${per}</strong>. You authorize it securely through Stripe — you’re always in control, and you can cancel any time.</p><p class="cta">${btn}</p>`,
+    return await sendEmail(String(email), `Your retainer: ${amount} every ${per}`,
+      `<p>${brand.name !== EMAIL_BRAND_DEFAULT.name ? escH(brand.name) + ' has' : 'We have'} set up an ongoing retainer${work ? ` for <strong>${escH(work)}</strong>` : ''}: <strong>${amount} every ${per}</strong>.</p><p>You approve it securely through Stripe, and you can cancel any time.</p><p class="cta">${btn}</p>`,
       brand, { critical: true, asBusiness: true, siteId, keep: 'money' });   // a payment authorization the client is expecting = transactional; their answer lands in the Inbox
   } catch { return false; }
 }
@@ -3407,6 +3409,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
     // Sales item 88: it says what would make it a yes, and the studio gets it by email too.
     try {
       const st = rows(await svc(`presence_sites?id=eq.${tok.site_id}&select=client_id&limit=1`))[0];
+      if (st?.client_id) await clearNotice(st.client_id, 'deal_followup', `remindfail:${id}`);   // no note about it is still to go (sales item 417)
       const dealRow = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title,assigned_to&limit=1`))[0];   // assigned_to: sales item 214
       const title = dealRow?.title || 'a deal';
       const why = declineWords(reason, note);
@@ -3727,6 +3730,7 @@ export async function handleSalesContractWithdraw(site: SiteRow, principal: Prin
   if (!rows(up)[0]) return json({ error: 'already_signed', message: 'They signed it just now, so it stays on the record.' }, 409, cors);
   await docChangeLine(site.id, c.deal_id, principal, { change: 'withdrawn', what: 'agreement', title: String(c.title || '') });
   if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remind:${id}`);   // its reminder row, if one is up
+  if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remindfail:${id}`);   // nor is a note about it still to go (sales item 417)
   await agreementTakenBack(site, c.deal_id);   // sales item 399: what they accepted waits for one again
   return json({ data: rows(up)[0], open_deposit: await openDepositOf(site.id, c.deal_id) }, 200, cors);
 }
@@ -3750,6 +3754,7 @@ export async function handleSalesProposalWithdraw(site: SiteRow, principal: Prin
   if (!rows(up)[0]) return json({ error: 'already_answered', message: 'They answered it just now, so it stays as they left it.' }, 409, cors);
   await docChangeLine(site.id, p.deal_id, principal, { change: 'withdrawn', what: 'proposal', title: String(p.title || '') });
   if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remind:${id}`);   // its reminder row, if one is up
+  if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remindfail:${id}`);   // nor is a note about it still to go (sales item 417)
   return json({ data: rows(up)[0] }, 200, cors);
 }
 

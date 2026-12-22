@@ -140,7 +140,7 @@ world();
   const r = await quiet(async () => jsonOf(await handleDomain(req('POST', { domain: 'new.example', keep_old: true }), 'POST', SITE('old.example'), OWNER, {})));
   ok('change, keeping the old: the new one is main and the old one and its www. stay on the site', r.status === 200 && w.netlify[0].custom_domain === 'new.example' && JSON.stringify(w.netlify[1]) === JSON.stringify({ domain_aliases: ['old.example', 'www.old.example'] }) && r.body.data.forwarding === 'old.example', JSON.stringify(w.netlify));
   ok('change: the history says from, to, and that it forwards', w.events.some((e) => e.summary === 'Changed domain from old.example to new.example (old.example forwards)' && e.action === 'update'));
-  ok('change: the owner reads that the old one keeps working', w.mails.some((m) => m.to === 'owner@bistro.example' && m.subject === 'Your website’s address is changing to new.example' && /old\.example keeps working/.test(m.html) && /by owner@bistro\.example/.test(m.html)));
+  ok('change: the owner reads that the old one keeps working', w.mails.some((m) => m.to === 'owner@bistro.example' && m.subject === 'Your website’s address is changing to new.example' && /old\.example keeps working/.test(m.html) && /by owner@bistro\.example/.test(m.html.replace(/<[^>]+>/g, ''))));   // tags out: a long address has a span of its own, to break on a phone (builder item 972)
 }
 world({ aliases: ['ancient.example'] });
 {

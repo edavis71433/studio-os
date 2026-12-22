@@ -153,6 +153,11 @@ const TERMINAL_OK = [
   { kind: 'invoice_void_paid', marker: 'straysub:', why: 'straysub:<Stripe subscription or checkout id> (PR 704 review, S4) — a subscription paid with nothing to set up is raised once per Stripe id; another one has its own id' },
   { kind: 'invoice_void_paid', marker: 'plannotmade:', why: 'plannotmade:<deal>:<the proposal it planned> (sales item 349) — signing makes a plan\'s later parts once; when it makes none the studio is told once for that proposal, and a new proposal on the deal has its own key' },
   { kind: 'invoice_void_paid', marker: 'paidtwice:', why: 'paidtwice:<invoice>:<Stripe payment id> — each extra payment on an invoice is told once; another extra payment has its own id' },
+  // sales item 417 (lib/goes_by_itself.ts): what doesn't go by itself, and an email that went under a claim and was refused
+  { kind: 'deal_followup', marker: 'removedPeriod(', why: 'removed:<deal>:<contact>:<the moment they were taken off> — "Reminders to … have stopped", once for each time somebody is taken off the contact list; brought back and taken off again is another moment, so a new key' },
+  { kind: 'deal_followup', marker: 'heldPartPeriod(', why: 'invremind:<id>:byitself:off — one line per payment part held back because its person is off the contact list; a part goes once, and going, being sent by hand or voided takes the line down' },
+  { kind: 'lead_followup', marker: 'c.failed', why: 'lead:<enquiry>:followup<1|2>failed — each follow-up goes once; its one line comes down when it goes, or when the enquiry is answered or marked' },
+  { kind: 'deal_followup', marker: 'c.failed', why: 'remindfail:<proposal or estimate> — the note that it has a week left goes once; its one line comes down when it goes, or when the document is decided or withdrawn' },
 ];
 const clearedRaises = raises.filter((r) => r.kind && clearedKinds.has(r.kind));
 ok('A0: cleared-kind raise sites exist to check (>= 8)', clearedRaises.length >= 8, `found ${clearedRaises.length}`);

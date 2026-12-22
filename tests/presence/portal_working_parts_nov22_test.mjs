@@ -102,7 +102,9 @@ const account = await import('../../supabase/functions/presence/commerce/account
   const claims = calls.filter((c) => c[0] === 'PATCH');
   const firstClaim = calls.findIndex((c) => c[0] === 'PATCH'), firstSend = calls.findIndex((c) => /api\.resend\.com/.test(c[1]));
   ok('B1: the open to-do and the week-old questionnaire were reminded, in one email for their project (item 437); the answered one and the switched-off client were not', out.reminded === 2 && out.emails === 1 && sends.length === 1 && out.skipped_off === 1 && !sends.some((s) => /Answered already|Pick a colour/.test(s.subject + s.html)));
-  ok('B2: the claim is stamped BEFORE the send, with the previous value in the WHERE', firstClaim >= 0 && firstClaim < firstSend && claims.some((c) => /last_reminded_at=is\.null/.test(c[1])) && claims.some((c) => /last_reminded_at=eq\./.test(c[1])));
+  // Item 697 (F261): what is written before the send is a hold; "reminded" is written once the email went
+  const isMark = (c) => c[0] === 'PATCH' && JSON.parse(c[2]).last_reminded_at === NOW;
+  ok('B2: each row is taken BEFORE the send, with the previous value in the WHERE, and marked as reminded after it', firstClaim >= 0 && firstClaim < firstSend && claims.some((c) => /last_reminded_at=is\.null/.test(c[1])) && claims.some((c) => /last_reminded_at=eq\.20/.test(c[1])) && calls.filter(isMark).length === 2 && calls.findIndex(isMark) > firstSend);
   ok('B3: the questionnaire reminded on day 5 gets the second reminder now, and it says it is the last', sends.some((s) => /About your business<\/strong>, sent on November 14\. This is the last reminder about it\./.test(s.html)));
   ok('B4: a kind whose table has no column yet is a clean no-op (approvals here)', !calls.some((c) => /presence_approvals\?id=eq\./.test(c[1])));
   ok('B5: the reads skip rows reminded in the last three days (no starving the rest)', calls.some((c) => c[0] === 'GET' && /presence_tasks\?/.test(c[1]) && /last_reminded_at\.lt\./.test(c[1]) && /asked_at=lte\./.test(c[1])));
@@ -146,14 +148,12 @@ const account = await import('../../supabase/functions/presence/commerce/account
 
 // ═══ PART E — the wiring ═══
 {
-  const pj = read('supabase/functions/presence/routes/projects.ts');
-  const si = read('supabase/functions/presence/routes/service_intake.ts');
   const sys = read('supabase/functions/presence/routes/system.ts');
   const idx = read('supabase/functions/presence/index.ts');
   const mig = read('supabase/migrations/0252_client_reminders.sql');
   const pack = read('docs/presence/APPLY-0252-prod.sql');
-  ok('E1: a to-do put to the client is emailed on create and on the flag', /emailClientAsk\(site\.id, projectId, 'todo', title\)/.test(pj) && /emailClientAsk\(site\.id, projectId, 'todo', String\(rows\(up\)\[0\]\.title/.test(pj));
-  ok('E2: a questionnaire posted to the client is emailed', /emailClientAsk\(site\.id, projectId, 'questionnaire', title\)/.test(si));
+  // E1 and E2 read the source for the two calls that email a client about a to-do or a questionnaire put to them. Builder item 678
+  // changed what they are given; client_ask_turn_678_test.mjs drives the real routes instead (its A and L for to-dos, E for questions)
   ok('E3: the daily tick has the step, after the approval reminders', /\['client_reminders', \(\) => runClientReminders\(50\)\]/.test(sys) && sys.indexOf("['client_reminders'") > sys.indexOf("['approval_reminders'"));
   ok('E4: migration 0252 adds the column to both tables, with the APPLY pack to match', /presence_tasks add column if not exists last_reminded_at timestamptz/.test(mig) && /presence_surveys add column if not exists last_reminded_at timestamptz/.test(mig) && /presence_tasks add column if not exists last_reminded_at/.test(pack) && /presence_surveys add column if not exists last_reminded_at/.test(pack));
   ok('E5: the public routes: the logo’s lasting address and the default studio for a bare /portal', idx.includes('([0-9a-f-]{36})\\/logo$/') && idx.includes("'/public/studio/default/brand'"));

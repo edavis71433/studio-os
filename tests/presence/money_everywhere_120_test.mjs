@@ -162,6 +162,7 @@ const lastMonth = (() => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(
 // ═══ 5. the weekly email's "collected" counts a retainer charge too ═══
 {
   const recent = new Date(Date.now() - 2 * 86400_000).toISOString();
+  const MONDAY = Date.parse('2026-11-16T18:00:00Z');   // ten in the morning in Burbank, the day after: when that email goes (builder item 751)
   const world = () => ({
     presence_ops_state: [{ id: 1, last_digest_at: null }],
     presence_identity: [{ site_id: SITE, email: 'owner@studio.test' }],
@@ -171,10 +172,10 @@ const lastMonth = (() => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(
   });
   const mail = () => db.log.filter((c) => c.method === 'POST' && c.url.startsWith('/emails')).map((c) => String(c.body?.html || '')).pop() || '';
   db.reset(world());
-  await L.runWeeklyDigest();
+  await L.runWeeklyDigest(MONDAY);
   ok('weekly email: the money line adds the retainer charge to the paid invoice', mail().includes('$700.00</strong> collected across 2 payments'), mail().slice(mail().indexOf('Your business'), mail().indexOf('Your business') + 600));
   db.reset(world()); db.fail.add('presence_deal_events');
-  await L.runWeeklyDigest();
+  await L.runWeeklyDigest(MONDAY);
   ok('weekly email: payments that couldn\'t be read leave the block out, never "No payments collected"', mail().length > 0 && !mail().includes('Your business this week') && !mail().includes('No payments collected'));
 }
 

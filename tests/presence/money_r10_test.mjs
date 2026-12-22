@@ -82,6 +82,12 @@ function seed(o = {}) {
   world.stripe.length = 0; world.mail.length = 0; world.mailAnswer = null; world.stripeAnswer = null;
 }
 
+/** A client on this project, with an address, for the checks on their reminders. */
+const clientOf = (project) => ({
+  clients: [{ id: '55555555-5555-4555-8555-555555555551', name: 'Plan Bakery', email: 'monty@client.example' }],
+  presence_service_links: [{ id: '55555555-5555-4555-8555-555555555552', project_id: project, agency_site_id: STUDIO.id, customer_client_id: '55555555-5555-4555-8555-555555555551', customer_site_id: null, status: 'active' }],
+});
+
 // ═══ 329 · a proposal priced only by the month reads its plan everywhere, not $0 ═══
 // The page's only package: Website care, $19.99 a month (the Dec 14 live check's test deal)
 const CARE_PAGE = () => ({ v: 1, design: 'photo', cover: { eyebrow: '', title: 'Website care', sub: '', photo_id: '' },
@@ -378,9 +384,10 @@ const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222
   const PROJ = uid('12121212', 1);
   const loose = many(60, (i) => ({ id: uid('34343434', i), site_id: STUDIO.id, project_id: null, title: `Loose ${i}`, status: 'todo', client_visible: true, client_action_required: true, deleted_at: null, asked_at: ago(10 - i / 100), created_at: ago(10), last_reminded_at: null }));
   const real = { id: uid('34343434', 999), site_id: STUDIO.id, project_id: PROJ, title: 'Send us your logo', status: 'todo', client_visible: true, client_action_required: true, deleted_at: null, asked_at: ago(4), created_at: ago(4), last_reminded_at: null };
-  seed({ tables: { presence_tasks: [...loose, real], presence_projects: [{ id: PROJ, site_id: STUDIO.id, status: 'active', client_visible: true, deleted_at: null }] } });
+  // builder item 697: the mark is written once the email went, so the project has a client with an address
+  seed({ tables: { presence_tasks: [...loose, real], presence_projects: [{ id: PROJ, site_id: STUDIO.id, status: 'active', client_visible: true, deleted_at: null }], ...clientOf(PROJ) } });
   await quiet(() => CRM.runClientReminders(50, new Date().toISOString())); await settle();
-  ok('351 (L05 #15e): a client’s to-do on a project is reminded, though 60 older to-dos with no project can never be (it read the 50 oldest)', !!db.tables.presence_tasks.find((t) => t.id === real.id).last_reminded_at, JSON.stringify(db.tables.presence_tasks.find((t) => t.id === real.id)));
+  ok('351 (L05 #15e): a client’s to-do on a project is reminded, though 60 older to-dos with no project can never be (it read the 50 oldest)', !!db.tables.presence_tasks.find((t) => t.id === real.id).last_reminded_at && world.mail.length === 1 && /Send us your logo/.test(world.mail[0].subject), JSON.stringify(db.tables.presence_tasks.find((t) => t.id === real.id)));
 }
 {
   // L03 #6e and opt-g: the daily Stripe check
@@ -482,11 +489,11 @@ const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222
   // M4: a failed "already answered" read drops questionnaires this run
   const CRM = await import(`${P}/lib/client_reminders.ts`);
   const PROJ = uid('12121212', 2), SV = uid('13131313', 1);
-  seed({ tables: { presence_surveys: [{ id: SV, site_id: STUDIO.id, project_id: PROJ, title: 'Your goals', status: 'active', client_visible: true, deleted_at: null, asked_at: ago(4), created_at: ago(4), last_reminded_at: null }], presence_survey_responses: [{ id: uid('14141414', 1), survey_id: SV, status: 'submitted', deleted_at: null }], presence_projects: [{ id: PROJ, site_id: STUDIO.id, status: 'active', client_visible: true, deleted_at: null }] } });
+  seed({ tables: { presence_surveys: [{ id: SV, site_id: STUDIO.id, project_id: PROJ, title: 'Your goals', status: 'active', client_visible: true, deleted_at: null, asked_at: ago(4), created_at: ago(4), last_reminded_at: null }], presence_survey_responses: [{ id: uid('14141414', 1), survey_id: SV, status: 'submitted', deleted_at: null }], presence_projects: [{ id: PROJ, site_id: STUDIO.id, status: 'active', client_visible: true, deleted_at: null }], ...clientOf(PROJ) } });
   db.fail.add('presence_survey_responses');
   await quiet(() => CRM.runClientReminders(50, new Date().toISOString())); await settle();
   db.fail.delete('presence_survey_responses');
-  ok('review M4: a failed read of who answered reminds nobody about a questionnaire (it read as none answered)', !db.tables.presence_surveys[0].last_reminded_at, JSON.stringify(db.tables.presence_surveys[0]));
+  ok('review M4: a failed read of who answered reminds nobody about a questionnaire (it read as none answered)', !db.tables.presence_surveys[0].last_reminded_at && world.mail.length === 0, JSON.stringify(db.tables.presence_surveys[0]));
 }
 {
   // S1: a Settings read that fails still shows the late fee tick

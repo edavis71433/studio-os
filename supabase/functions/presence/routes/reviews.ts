@@ -542,8 +542,8 @@ export async function sendReviewAsk(siteId: string, email: string, name: string,
       : `<p>Thanks for choosing ${esc(biz)}. If you have a moment, we’d love a quick review — it really helps.</p>`) +
     `<p class="cta"><a href="${esc(link)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:11px 20px;border-radius:999px;text-decoration:none;font-weight:600">${googleLink ? 'Review us on Google →' : 'Leave a review →'}</a></p>` +
     (googleLink
-      ? `<p style="color:#888;font-size:.85rem;margin-top:14px">It only takes a minute, and your review goes straight onto our Google listing.</p>`
-      : `<p style="color:#888;font-size:.85rem;margin-top:14px">It only takes a minute, and your words appear on our site once we’ve seen them.</p>`) +
+      ? `<p style="color:#6b6478;font-size:.85rem;margin-top:14px">It only takes a minute, and your review goes straight onto our Google listing.</p>`
+      : `<p style="color:#6b6478;font-size:.85rem;margin-top:14px">It only takes a minute, and your words appear on our site once we’ve seen them.</p>`) +
     // builder 835: Wrap up's one email also asks how the project went, on the signed survey page
     (opts?.survey ? `<p style="margin-top:14px">And if you’d tell us how the project went, there’s a <a href="${esc(opts.survey)}">two-minute survey</a>. Your answers come straight to us.</p>` : ''), brand, { asBusiness: true, replyTo: ownerAddress });
 }

@@ -9,7 +9,7 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 
-const NOW = '2026-12-07T16:00:00.000Z';
+const NOW = '2026-12-07T17:00:00.000Z';   // a Monday, nine in the morning in Burbank: when the email goes (builder item 751)
 pinClock(NOW);
 Deno.env.set('RESEND_KEY', 're_test');   // read when the mail module loads: captured, never sent
 Deno.env.set('OPS_ALERT_EMAIL', 'owner@studio.test');
