@@ -36,11 +36,20 @@ ok('the agreement written from here takes the same name (it did already)', /cons
 }
 
 // ── 2. the box ──
-const css = crm.slice(crm.indexOf('<style>'), crm.indexOf('</style>')), rule = (sel) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').some((s) => s.replace(/\/\*[\s\S]*?\*\//g, '').trim() === sel)).map((m) => m[2]).join(';');
-ok('the Note of a cost, and a payment’s private note, have the look of the boxes beside them', /border:1px solid var\(--line\)/.test(rule('.pf-private input')) && rule('.pf-private input') === rule('.brow2 input'), [rule('.pf-private input'), rule('.brow2 input')]);
-ok('…with the keyboard in it too', !!rule('.pf-private input:focus') && rule('.pf-private input:focus') === rule('.brow2 input:focus'));
-ok('…and its words are written as theirs are', rule('.pf-private').startsWith(rule('.brow2 label')), [rule('.pf-private'), rule('.brow2 label')]);
-ok('both boxes wear it', (crm.match(/<label class="pf-private">/g) || []).length === 2);
+/** Every box somebody types in on a form of the page, and whether it stands in a row of the form's own (.brow2): the row is what gives a box its look. */
+const boxes = (name) => {
+  const a = crm.indexOf('host.innerHTML=`', crm.indexOf('function ' + name + '(')), html = crm.slice(a, crm.indexOf('`;', a)), open = [], out = [];
+  for (const [, close, tag, rest] of html.matchAll(/<(\/?)(div|label|fieldset|input)\b([^>]*)>/g)) {
+    if (tag !== 'input') { if (close) open.pop(); else open.push(rest); }
+    else if (/type="(text|date)"/.test(rest)) out.push([/id="([^"]+)"/.exec(rest)[1], open.some((c) => /class="brow2"/.test(c))]);
+  }
+  return out;
+};
+ok('a row of the form gives its boxes their border', /\.brow2 input,\.brow2 select\{[^}]*border:1px solid var\(--line\)/.test(crm));
+for (const [what, name, ids] of [['a cost', 'costForm', 'co-label co-amt co-on co-note'], ['a payment', 'payForm', 'pf-amt pf-on pf-note pf-private']]) {
+  const got = boxes(name);
+  ok(`${what}: every box stands in one, its Note too`, got.map((b) => b[0]).join(' ') === ids && got.every((b) => b[1]), got);
+}
 
 const bad = results.filter((x) => !x).length;
 console.log(`\n════ A CUSTOMER'S RECORD: WHOSE INVOICE, AND THE NOTE BOX (sales 439): ${results.length - bad}/${results.length} PASSED ════`);
