@@ -52,5 +52,9 @@ ok('an exact time is that moment, in any zone', W.isVisibleNow({ show_until: '20
 ok('a day the clocks change still ends at midnight there', W.isVisibleNow({ show_until: '2026-11-01T23:59:59.999Z' }, '2026-11-02T07:59:00.000Z', LA) && !W.isVisibleNow({ show_until: '2026-11-01T23:59:59.999Z' }, '2026-11-02T08:00:00.000Z', LA));
 ok('a section that starts after it ends still never shows', !W.isVisibleNow({ show_from: '2026-12-23T00:00:00.000Z', show_until: '2026-12-21T23:59:59.999Z' }, EVE, LA));
 ok('an event with a zone passes at its own midnight', B.eventPassed('2026-12-21', EVE, LA) === false && B.eventPassed('2026-12-21', NEXT, LA) === true && B.eventPassed('2026-12-21', LATE, NY) === true);
+// Building a zone's clock is the slow part (5.7 ms a section on a busy machine), and a page asks for each event's day three times.
+{ const Real = Intl.DateTimeFormat; let built = 0; Intl.DateTimeFormat = new Proxy(Real, { construct(T, args) { built++; return new T(...args); } });
+  try { for (let i = 0; i < 60; i++) B.eventPassed(`2027-0${1 + (i % 9)}-1${i % 10}`, EVE, 'America/Denver'); } finally { Intl.DateTimeFormat = Real; }
+  ok('sixty events build one clock for their zone, not two each', built === 1, `${built} built`); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

@@ -22,6 +22,8 @@
 // Comparison is plain lexicographic string compare — safe because every bound is
 // normalized here to a canonical UTC ISO instant, and snapshot.created_at is too.
 
+import { wallToUtc } from './zoned_time.ts';
+
 export interface ContentWindow { show_from?: string; show_until?: string }
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -149,17 +151,7 @@ export function specialDateEnds(locations: unknown): Array<{ show_until: string 
  *  doesn't know counts as UTC. Pure. */
 export function dayEndIn(ymd: string, tz: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
-  const wall = Date.UTC(y, m - 1, d + 1);
-  const offset = (t: number): number => {
-    try {
-      const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t));
-      const g = (k: string) => Number(p.find((x) => x.type === k)?.value);
-      return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - t;
-    } catch { return 0; }
-  };
-  let t = wall - offset(wall);
-  t = wall - offset(t);   // once more, for a day the clocks change
-  return new Date(t).toISOString();
+  return new Date(wallToUtc(Date.UTC(y, m - 1, d + 1), tz)).toISOString();   // it keeps each zone's clock: a page asks for each event's day three times over
 }
 
 /** The next instant after `afterIso` at which any of these sections appears or comes down,
