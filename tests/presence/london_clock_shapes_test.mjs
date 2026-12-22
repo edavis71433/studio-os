@@ -2,11 +2,12 @@
 //   deno run --allow-read --allow-env tests/presence/london_clock_shapes_test.mjs
 // The server's own day is London's, and so is the day written at the front of a moment's text. From 4 PM in Burbank (5 in
 // summer) it is already tomorrow there. london_clock_test.mjs refuses the plain way of getting it wrong, a day cut straight
-// from now or from a moment. The last places put right, on Dec 22 2026, were written in six other ways, and this reads every
+// from now or from a moment. The last places put right, on Dec 22 2026, were written in seven other ways, and this reads every
 // server file and every page and refuses a new one of each:
 //   front   a helper that reads the front of a text, handed a moment    dayOf(proposal.expires_at)
 //   iso     a moment's text cut at its day, on the server               month.endIso.slice(0, 10)
 //   words   a moment put in words with no time zone, on the server      new Date(x).toDateString()
+//   utc     …or in London's by name, unless the line makes a plain day  new Date(x).toLocaleDateString('en-US', { …, timeZone: 'UTC' })
 //   now     this year, month or day from the server's own clock         now.getUTCMonth()
 //   start   where a day or a month starts, by a sum or by hand          Math.floor(ms / DAY) * DAY, `${month}-01T00:00:00Z`
 //   limit   a day's limit that doesn't say whose day it counts          rateAllow(bucket, 3, 86_400)
@@ -27,6 +28,7 @@ const MOMENT = String.raw`(?![\w$.?!\[\]]*next_step_at)[\w$.?!\[\]]*(?:_at|[a-z]
 const SHAPES = {
   iso: /\b(?!(?:[\w$]+\??\.)*nowIso\b)(?:[\w$]+\??\.)*(?:[\w$]*[a-z]Iso|iso)\)?\.(?:slice|substring)\(0, ?(?:10|7|4)\)/g,   // nowIso is london_clock_test.mjs's
   words: /\.toDateString\(\)|\.toLocale(?:Date|Time)String\((?![^\n]{0,260}?timeZone)|\.toLocaleString\((?![^\n]{0,260}?timeZone)(?=[^\n]{0,200}?(?:month|weekday|day|hour|dateStyle|timeStyle):)|new Intl\.DateTimeFormat\((?![^\n]{0,260}?timeZone)/g,
+  utc: /(?<!(?:Date\.UTC\(|T(?:12|00):00:00Z)[^\n]*)timeZone: ?'UTC'/g,
   now: /(?:\bnow|new Date\((?:now(?:Iso|Ms)?|Date\.now\(\))?\))\.getUTC(?:FullYear|Month|Date|Day)\(\)/g,
   start: /Math\.(?:floor|trunc)\((?!utcToWall\()[^;\n]{1,80}?\/ ?(?:DAY(?:_MS|MS)?|86_?400_?000|864e5)\) ?\* ?(?:DAY|86)|setUTCHours\(0|\}-01T00:00:00/g,
   limit: /\brate(?:Allow|Check)\([^\n]{1,120}?, ?86_?400\)/g,
@@ -47,7 +49,7 @@ const code = (line) => { if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return ''; const
 /** Every cut of these shapes in one file: { shape: [[line, the text around it]] }. `borrowed` are front-reading helpers it
  *  imports. A page's words are the reader's own day, so only `front` is looked for there. Pure. */
 export function shapesIn(src, { page = false, borrowed = [] } = {}) {
-  const out = { front: [], iso: [], words: [], now: [], start: [], limit: [] };
+  const out = { front: [], iso: [], words: [], utc: [], now: [], start: [], limit: [] };
   const names = [...new Set([...frontReaders(src), ...borrowed])];
   const calls = names.length ? new RegExp(String.raw`(?<![\w.$])(?:${names.join('|')})\((?:String\()?${MOMENT}`, 'g') : null;
   src.split('\n').forEach((raw, i) => {
@@ -89,6 +91,8 @@ ok('…but not off a plain day, a moment handed a zone, or by a helper that read
 ok('a day cut from a moment that is named one; not from now, which the other test has', one('day=lt.${win.endIso.slice(0, 10)}', 'iso') === 1 && one('String(iso).slice(0, 7)', 'iso') === 1 && one('const month = i.nowIso.slice(0, 7);', 'iso') === 0 && one('isolate.slice(0, 10)', 'iso') === 0);
 ok('a moment in words with no zone, on the server; not with one, not a number, not on a page', one('(on or after ${new Date(reqd.scheduled_for).toDateString()})', 'words') === 1 && one("new Date(x).toLocaleDateString('en-US', { month: 'long' })", 'words') === 1 && one("new Date(x).toLocaleString('en-US', { dateStyle: 'medium' })", 'words') === 1
   && one("new Date(x).toLocaleDateString('en-US', { month: 'long', timeZone: tz })", 'words') === 0 && one("(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })", 'words') === 0 && one("new Date(x).toLocaleDateString('en-US', { month: 'long' })", 'words', { page: true }) === 0);
+ok('a moment in words on London’s clock by name; not a plain day made on that line', one("return new Date(renewalIso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });", 'utc') === 1
+  && one("return new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });", 'utc') === 0 && one("new Date(Date.UTC(y, m, 1)).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' })", 'utc') === 0 && one("{ month: 'short', timeZone: bare ? 'UTC' : zone }", 'utc') === 0);
 ok('this month from the server’s own clock; not from a day already worked out', one('const m = now.getUTCMonth();', 'now') === 1 && one('const y = new Date().getUTCFullYear();', 'now') === 1 && one('const y = wall.getUTCFullYear();', 'now') === 0);
 ok('the start of a day by a sum, or of a month by hand', one('const from = Math.floor(nowMs / DAY_MS) * DAY_MS;', 'start') === 1 && one('d.setUTCHours(0, 0, 0, 0);', 'start') === 1 && one('`scanned_at=gte.${month}-01T00:00:00Z`', 'start') === 1
   && one('wallToUtc(Math.floor(utcToWall(nowMs, tz) / DAY_MS) * DAY_MS, tz)', 'start') === 0);   // on the clock there: the right way
@@ -124,6 +128,12 @@ const KEEP = {
     [P + 'coach/calendar.ts']: [1, 'another'], [P + 'coach/rules.ts']: [1, 'another'], [P + 'lib/health_memory.ts']: [2, 'another'], [P + 'lib/person_copy.ts']: [1, 'another'], [P + 'lib/website_timeline.ts']: [1, 'another'],
   },
   words: { [P + 'lib/zoned_time.ts']: [1, 'itself'], [P + 'routes/foundations.ts']: [1, 'theirs'], [P + 'routes/commercial.ts']: [1, 'unseen'], [P + 'routes/admin.ts']: [1, 'operator'], 'supabase/functions/_shared/tools/pdf.ts': [1, 'another'] },
+  utc: {
+    [P + 'commerce/retainer_change.ts']: [1, 'plain'], [P + 'commerce/retainers.ts']: [1, 'plain'], [P + 'lib/care_month.ts']: [1, 'plain'], [P + 'lib/client_leaving.ts']: [2, 'plain'], [P + 'lib/health_memory.ts']: [1, 'plain'], [P + 'lib/portal_closing.ts']: [1, 'plain'],
+    [P + 'lib/record_search.ts']: [1, 'plain'], [P + 'lib/sales_ai.ts']: [2, 'plain'], [P + 'agency/site_numbers.ts']: [1, 'visits'], [P + 'lib/visit_drop.ts']: [1, 'visits'], [P + 'lib/usage_meters.ts']: [1, 'platform'],
+    [P + 'lib/health_center.ts']: [1, 'theirs'], [P + 'lib/host_credits.ts']: [1, 'theirs'], [P + 'ops/hosting_watch.ts']: [1, 'theirs'], [P + 'ops/own_domain.ts']: [1, 'theirs'], [P + 'routes/domain_shop.ts']: [1, 'theirs'], [P + 'routes/foundations.ts']: [1, 'theirs'],
+    [P + 'lib/commercial.ts']: [1, 'another'], [P + 'lib/old_addresses.ts']: [1, 'another'], [P + 'lib/publish_lock.ts']: [1, 'another'], [P + 'lib/report_pdf.ts']: [1, 'another'], [P + 'lib/site_trash.ts']: [1, 'another'],
+  },
   now: {
     [P + 'commerce/charge_returns.ts']: [1, 'itself'], [P + 'agency/usage.ts']: [2, 'itself'], [P + 'commerce/capacity.ts']: [2, 'platform'], [P + 'agency/site_numbers.ts']: [2, 'visits'], [P + 'lib/visit_drop.ts']: [2, 'visits'],
     [P + 'lib/gsc.ts']: [4, 'theirs'], [P + 'ops/retention.ts']: [2, 'platform'], [P + 'writer/guard.ts']: [1, 'year'], [P + 'lib/coming_soon.ts']: [1, 'year'],

@@ -332,6 +332,8 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   ok('H · …and it says the hour in New York', (await proof('2026-12-30T23:59:59Z', NY)).line === 'Answer in Stripe by Dec 30, 6:59 PM.');
   d = await proof('2026-12-30T23:59:59Z', 'US/Pacific-Gone').catch((e) => String(e));   // builder item 994
   ok('H · a saved time zone that no longer exists doesn’t keep the proof from being downloaded: it says Pacific time’s hour', d.status === 200 && d.line === 'Answer in Stripe by Dec 30, 3:59 PM.', d);
+  const told = (await import(`${P}/lib/sales_ai.ts`)).factsText({ business: 'Marlow Kitchen', zone: 'America/Nowhere', services: [], person: null, deal: null, upcoming: [], thread: [{ at: '2026-12-22T00:30:00Z', who: 'Them', text: 'Hello' }], timeline: [] });
+  ok('H · …and what the AI is told about a customer then says Pacific’s day, not London’s', /Dec 21\b/.test(told) && !/Dec 22\b/.test(told), told);
   d = await proof('2026-12-30T23:59:59Z', LA, true);
   ok('H · its clock can’t be read: nothing is downloaded, and it says to try again, never a guessed hour', d.status === 502 && d.line === '', d);
 }
