@@ -385,7 +385,7 @@ async function writeWarmer(b: any, jwt: string, site: SiteRow, principal: Princi
     await record(g.payer, 'draft', DRAFT_KINDS.includes(b?.draft) ? `warmer:${b.draft}` : 'warmer', null, cents, !!text, principal, g.hold);
     if (!text) {
       const why = got && 'why' in got ? got.why : '', said = got && 'said' in got ? got.said : '';
-      return say(502, refused ? 'ai_refused' : 'ai_failed', `${why === 'new' ? `The warmer version said something your words don’t: “${said}”.` : why === 'lost' ? `The warmer version left out “${said}”.` : 'Couldn’t write it warmer just now.'} Your words are as you left them.`, cors);
+      return say(502, refused ? 'ai_refused' : 'ai_failed', `${why === 'new' ? `The warmer version said something your words don’t: “${said}”.` : why === 'lost' ? `The warmer version left out “${said}”.` : why === 'order' ? `The warmer version put ${said}.` : 'Couldn’t write it warmer just now.'} Your words are as you left them.`, cors);
     }
     return json({ data: { text, from: 'your words', cost_cents: cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
   } finally { await release(g.hold); }   // the place held in the day's count, given back if anything above threw
