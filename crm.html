@@ -96,9 +96,9 @@
   .dl .dl-t{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft);min-height:32px}.dl .dl-t input{width:auto;min-height:0;margin:0}
   .docf-tax{display:flex;justify-content:space-between;font-size:14px;margin-top:10px}.docf-tax[hidden]{display:none}
   @media (max-width:560px){.dl{grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}.dl .dl-t{min-height:44px}}
-  .brow2 label{display:flex;flex-direction:column;gap:var(--dds-s1,4px);font-size:12.5px;color:var(--faint);font-weight:600}
-  .brow2 input,.brow2 select{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px;width:100%}
-  .brow2 input:focus,.brow2 select:focus{outline:none;border-color:var(--p)}
+  .brow2 label,.pf-private{display:flex;flex-direction:column;gap:var(--dds-s1,4px);font-size:12.5px;color:var(--faint);font-weight:600}
+  .brow2 input,.brow2 select,.pf-private input{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px;width:100%}
+  .brow2 input:focus,.brow2 select:focus,.pf-private input:focus{outline:none;border-color:var(--p)}
   .bacts{display:flex;gap:var(--dds-s2,8px);justify-content:flex-end;margin-top:var(--dds-s3,12px)}
   /* sales item 77: Record a payment — opens under its invoice */
   .payform{margin:6px 0 4px;border-color:var(--p)}
@@ -113,8 +113,7 @@
   .pf-rcpt{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13.5px;color:var(--ink);white-space:normal}
   .pf-rcpt input{width:18px;height:18px;accent-color:var(--p)}
   .pf-note-h{font-size:12.5px;margin:6px 0 0}
-  .pf-private{display:block;margin-top:10px;font-size:13px}
-  .pf-private input{display:block;width:100%;margin-top:4px}
+  .pf-private{margin-top:10px}   /* sales item 439: a box like the ones beside it (.brow2) */
   .pf-what{font-size:12.5px;margin:10px 0 0;white-space:normal}
   .btable tr.paying td{background:var(--p-soft)}
   @media (max-width:640px){.pf-chip span{min-height:44px}}
@@ -616,7 +615,9 @@ const personOnClient=()=>!!(REC&&REC.identity&&REC.identity.person_site==='clien
 const personScope=()=>personOnClient()?scopeParam():ownBusiness();
 const apiP=(path,method,body)=>ddsApi(path,{method,body,scope:personScope()});
 const contactsHref=()=>'/contacts.html'+(personOnClient()?'?client='+encodeURIComponent(scopeParam()):'');
-if(window.ddsContext)window.ddsContext().then(c=>{if(c&&(c.studio_name||c.business_name))IDENT_NAME=String(c.studio_name||c.business_name);}).catch(()=>{});   // sales item 164: the From line on the document-shaped forms
+// sales item 439: the studio's name as its papers print it (Business details), read when a form or an agreement wants it. The
+// From line on the document-shaped forms (sales item 164) asked the shell for it before the shell was in, and its answer has no such name
+const studioName=()=>apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
 // Same doctrine for the outbound pipeline/projects links: the trailing `client=`
 // is deliberate — it pins these links UNSCOPED so shell.js's scope-carry
 // (carryScopeGlobally) doesn't rewrite them onto the customer's site.
@@ -1590,7 +1591,7 @@ async function checkAgreement(act,id,btn){
   let text='',title='',write=null;
   if(draft&&typeof draft.body==='string'&&draft.body&&(act==='send_agreement'||stale)){text=draft.body;title=draft.title||'';}
   else if(acc){
-    const biz=await apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
+    const biz=await studioName();
     write=(agree)=>{   // its words, for the proposals ticked
       const covers=coveredProposals(props,agree), plan=dealParts(props,agree), T=propTotals(covers[0].line_items), recur=agree?agree.plan:(T.meta||{}).recurring||null, own=agreementFromProposal(covers,docTz(DEAL));
       const raw=planIntoAgreement(plan?partsIntoAgreement(own,plan.parts,plan.total).text:own,recur,agree?agree.total_cents:T.total).text;
@@ -2410,7 +2411,7 @@ function handBacks(v){
   return ((DEAL&&DEAL.returns)||[]).filter(r=>r.invoice_id===v.id&&r.by_hand&&r.kind==='refund').map(r=>act(`data-unback="${esc(r.id)}" data-inv="${esc(v.id)}" data-needs="delete"`,'Undo '+fmtC(r.amount_cents)+' given back','Recorded by mistake? It comes off the invoice and off that month’s figures')).join('');
 }
 // item 81: the studio's running invoice number — "#0013"; '' before the number exists (APPLY-0167)
-let IDENT_NAME='';   // the studio's name on the document-shaped forms (filled from the context when it is in)
+let IDENT_NAME='';   // the studio's name on the document-shaped forms, kept from the last one opened (studioName)
 const invNo=(n)=>{const v=Math.trunc(Number(n));return v>0?'#'+String(v).padStart(4,'0'):'';};
 // item 77: how a payment came in; '' is a payment Stripe took (card or bank, online)
 const PAY_WORDS={check:'Paid by check',cash:'Paid in cash',bank_transfer:'Paid by bank transfer',zelle:'Paid by Zelle',other:'Paid'};
@@ -2633,7 +2634,7 @@ function billingForm(kind){
     const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.unclear?lp.unclear:lp.count>1?(lp.left<50?`The accepted proposals (${fmtC(lp.total)} in all) are billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposals: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposals (${fmtC(lp.left)} in all).`):lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
     const first=dep?{label:'Deposit',qty:1,amount_cents:0,placeholder:'500'}:{label:'',qty:1,amount_cents:fill?fill.left:0,placeholder:(!prop&&!est&&lp&&lp.left>=50?String(lp.left/100):'2500')};
     const label=dep?'Deposit request':prop?'Proposal':est?'Estimate':'Invoice';
-    const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From ${esc((IDENT_NAME||'your studio'))} · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
+    const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From <span id="bf-from">${esc(IDENT_NAME||'your studio')}</span> · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
       <label class="docf-title">Title<input type="text" id="bf-title" maxlength="200" placeholder="${dep?'Deposit':prop?'e.g. Website for Maple & Rye':est?'e.g. Logo refresh':'e.g. Balance at launch'}" value="${dep?'Deposit':''}"></label>
       <div class="docf-lines" id="bf-lines">${docLine(first,0,true,tax)}</div>
       <button type="button" class="link-btn" id="bf-add">+ another line</button>
@@ -2643,7 +2644,7 @@ function billingForm(kind){
       <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>${(prop||est)?'':'<p class="muted" id="bf-costs" style="font-size:12.5px;margin:4px 0 0" hidden></p>'}
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
       <div class="bacts"><button type="button" id="bf-cancel">Cancel</button>${(prop||est)?'':'<button type="button" id="bf-save">Save without sending</button>'}<button type="button" class="primary" id="bf-go">${dep?'Request deposit':prop?'Save the draft':est?'Save the draft':'Send invoice'}</button></div></div>`;
-    host.innerHTML=html;
+    host.innerHTML=html;studioName().then(n=>{const f=$('bf-from');if(n&&f)f.textContent=IDENT_NAME=n;});
     const lines=$('bf-lines');
     total=()=>{const ls=docLines(lines),x=ddsTax.on(ls,tax),t=ls.reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),x);paintTax('bf-tax',x,tax);if(prop||est){$('bf-total').textContent=fmtC(t);return;}
       // left blank, it bills what's left of what they accepted; the costs waiting ride on either
