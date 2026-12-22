@@ -3417,9 +3417,29 @@ function bookPickDays(t){
   const dt=$('bk-date');
   const press=()=>document.querySelectorAll('[data-bkday]').forEach(b=>b.setAttribute('aria-pressed',b.getAttribute('data-bkday')===dt.value?'true':'false'));
   const load=()=>{press();bookLoadSlots(dt.value);};
-  dt.addEventListener('change',()=>{if(dt.value>'1')load();});   // builder item 872: not at each digit of the year (0002, 0020)
+  dayTyped(dt,load,(words)=>{press();BK_SLOT_SEQ++;$('bk-slots').innerHTML=`<p class="muted" role="alert">${words}</p>`;});
   document.querySelectorAll('[data-bkday]').forEach(b=>b.addEventListener('click',()=>{dt.value=b.getAttribute('data-bkday');load();}));
   load();
+}
+// Builder items 872 and 992: a date typed by hand counts once, when the typing stops, Enter is pressed or the box is left, not
+// at each digit of the year (0002, 0020). Two digits mean this century ("26" is 2026), and a date that isn't whole is said.
+// booking.html and lib/site_send.ts have the same rule.
+function dayTyped(inp,use,say){
+  let stop=0,had='';
+  const read=(left)=>{
+    clearTimeout(stop);stop=0;
+    let day=inp.value;const full='20'+day.slice(2);
+    if(/^00[1-9]/.test(day)&&(left===true||full>=inp.min.slice(0,4)))inp.value=day=full;   // "20" may be the start of 2026: it waits
+    if(day>'1'){if(day!==had){had=day;use();}}
+    else if(day||inp.validity.badInput){had='';say('Type the whole date, with the year.');}
+  };
+  inp.addEventListener('keydown',(e)=>{
+    if(e.key==='Enter')read(true);
+    else if(/^(\d|Backspace|Delete|ArrowUp|ArrowDown)$/.test(e.key)){clearTimeout(stop);stop=setTimeout(read,700);}
+  });
+  inp.addEventListener('change',()=>{if(!stop)read();});   // picked in the calendar: at once
+  inp.addEventListener('focus',()=>{had=inp.value;});       // a day button may have changed it
+  inp.addEventListener('blur',()=>read(true));
 }
 async function bookLoadSlots(date){
   const host=$('bk-slots');if(!host)return;host.innerHTML='<p class="muted">Finding open times…</p>';

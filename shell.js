@@ -710,7 +710,13 @@
         box.appendChild(go); box.appendChild(no); box.appendChild(why);
         go.setAttribute('aria-describedby', id); no.setAttribute('aria-describedby', id);
         anchor.hidden = true; anchor.parentNode.insertBefore(box, anchor.nextSibling);
-        var done = false;
+        var done = false, half = null;
+        // Builder item 992: the date rule in shell-kit.js empties a box left on half a date, or on a year of three digits.
+        // This hears of it first, so the answer isn't sent without its date. Two digits mean this century there.
+        box.addEventListener('focusout', function (e) {
+          var t = e.target;
+          if (t.type === 'date') half = t.validity.badInput || /^0(?!0[1-9])/.test(t.value) ? t : null;
+        });
         function finish(v) {
           if (done) return; done = true;
           if (box.isConnected) box.remove();
@@ -720,13 +726,14 @@
         }
         go.addEventListener('click', function () {
           var vals = inputs.map(function (el) { return String(el.value || '').trim(); });
+          if (half) { why.textContent = 'Type the whole date, with the year.'; half.focus(); return; }
           for (var i = 0; i < specs.length; i++) if (specs[i].required && !vals[i]) { why.textContent = specs[i].need || 'Fill this in first.'; inputs[i].focus(); return; }
           finish(o.fields ? vals : vals[0]);
         });
         no.addEventListener('click', function () { finish(null); });
         box.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') { e.preventDefault(); finish(null); }
-          else if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); go.click(); }
+          else if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); go.focus(); go.click(); }   // leaving the box finishes a typed date
         });
         inputs[0].focus();
       });

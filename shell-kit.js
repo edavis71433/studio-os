@@ -672,7 +672,7 @@
       var t = e.target;
       if (t.type !== 'date' || (t !== typedIn && wholeYear(t.value))) return;
       typing(t); e.stopImmediatePropagation();
-      if (wholeYear(t.value)) { lastDay = t.value; typedNews = true; }
+      if (wholeYear(t.value)) { lastDay = t.value; typedNews = true; clearTimeout(typedStop); typedStop = setTimeout(dayTyped, 700); }   // …and a day picked in the calendar over a half typed year (item 992)
     }, true);
     page.addEventListener('keydown', function (e) { if (e.key === 'Enter') dayLeft(e); });   // after the page's own keys, before its form is sent
     page.addEventListener('focusout', dayLeft);

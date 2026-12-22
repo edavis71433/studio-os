@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=9"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";
@@ -9152,7 +9152,8 @@ $("btnGoToDate").addEventListener("click", () => {
   if (open) { const dt = $("verGotoDate"), t = new Date(), pad = (n) => String(n).padStart(2, "0"); dt.max = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; dt.focus(); }
 });
 $("btnGoToDateGo").addEventListener("click", () => verGoToDate($("verGotoDate").value));
-$("verGotoDate").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); verGoToDate($("verGotoDate").value); } if (e.key === "Escape") { $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false"); $("btnGoToDate").focus(); } });
+$("verGotoDate").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); e.target.focus(); verGoToDate(e.target.value); }   // leaving the box finishes a typed date (builder item 992)
+  if (e.key === "Escape") { $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false"); $("btnGoToDate").focus(); } });
 // A restore brings back the sections, pages and menu too (item 187), so the editor works from
 // what just loaded: the page it was on if that version has it, Home if not, and no Undo steps,
 // which were all of the draft the restore set aside. A save from the copy it held, or an Undo,
