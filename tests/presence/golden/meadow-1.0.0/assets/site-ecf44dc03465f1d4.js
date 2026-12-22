@@ -60,3 +60,6 @@ function mark(){var i=at();ds.forEach(function(d,j){d.setAttribute("aria-current
 );mark();nav.appendChild(prev);nav.appendChild(dots);nav.appendChild(next);c.appendChild(nav);var h=c.parentNode.querySelector(".cr-hint");if(h)h.hidden=true}
 )}
 )();
+;(function(){var n=new Date().getFullYear();[].forEach.call(document.querySelectorAll('.credit-year'),function(y){var d=parseInt(y.textContent,10);if(d&&n>d)y.textContent=String(n);}
+);}
+)();

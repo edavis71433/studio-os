@@ -58,8 +58,8 @@ async function inflate(data: Uint8Array, max: number): Promise<Uint8Array | null
 }
 
 /** A PNG's pixels as RGBA, for the kinds map tiles come in: 8 bits a channel, grey, colour,
- *  a palette (with its see-through table), grey or colour with see-through, not interlaced.
- *  Null for anything else or a broken file. */
+ *  a palette (with its see-through table), grey or colour with see-through, not interlaced; a
+ *  palette or grey also at 1, 2 or 4 bits (builder item 749). Null for anything else or a broken file. */
 export async function decodePng(bytes: Uint8Array): Promise<{ width: number; height: number; rgba: Uint8Array } | null> {
   try {
     const sig = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -79,24 +79,40 @@ export async function decodePng(bytes: Uint8Array): Promise<{ width: number; hei
       i += 12 + len;
     }
     const ch = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[type];
-    if (!width || !height || width > 4096 || height > 4096 || depth !== 8 || interlace !== 0 || !ch || (type === 3 && !palette)) return null;
+    // builder item 749 (live checks, Dec 21): a palette of 16 colours or fewer may be written at 4, 2 or 1 bits a pixel,
+    // as a quiet map tile can be; one such tile was refused, and with it the whole map ("tiles"). A palette or a grey
+    // picture reads at 1, 2, 4 or 8 bits; the others at 8.
+    const small = depth === 1 || depth === 2 || depth === 4;
+    if (!width || !height || width > 4096 || height > 4096 || !(depth === 8 || (small && (type === 3 || type === 0))) || interlace !== 0 || !ch || (type === 3 && !palette)) return null;
     const joined = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let at = 0; for (const p of parts) { joined.set(p, at); at += p.length; }
-    const stride = width * ch;
+    const bpp = small ? 1 : ch;   // the bytes a filter steps back by: a whole pixel, or one byte below 8 bits
+    const stride = Math.ceil(width * ch * depth / 8);
     const raw = await inflate(joined, (stride + 1) * height);
     if (!raw || raw.length < (stride + 1) * height) return null;
-    const px = new Uint8Array(stride * height);
+    const packed = new Uint8Array(stride * height);
     for (let y = 0; y < height; y++) {
       const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, row = y * stride, up = row - stride;
       for (let x = 0; x < stride; x++) {
-        const a = x >= ch ? px[row + x - ch] : 0, b = y ? px[up + x] : 0, c = y && x >= ch ? px[up + x - ch] : 0;
+        const a = x >= bpp ? packed[row + x - bpp] : 0, b = y ? packed[up + x] : 0, c = y && x >= bpp ? packed[up + x - bpp] : 0;
         let v = raw[src + x];
         if (f === 1) v += a;
         else if (f === 2) v += b;
         else if (f === 3) v += (a + b) >> 1;
         else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
         else if (f !== 0) return null;
-        px[row + x] = v & 255;
+        packed[row + x] = v & 255;
+      }
+    }
+    // one sample a byte: below 8 bits each byte holds 8 / depth pixels, the first in its highest bits; a grey
+    // sample is stretched to 0 to 255 (a palette entry is an index, kept as it is)
+    let px = packed;
+    if (small) {
+      px = new Uint8Array(width * height);
+      const per = 8 / depth, mask = (1 << depth) - 1, scale = type === 0 ? 255 / mask : 1;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const v = (packed[y * stride + Math.floor(x / per)] >> (8 - depth * (1 + (x % per)))) & mask;
+        px[y * width + x] = Math.round(v * scale);
       }
     }
     const rgba = new Uint8Array(width * height * 4);
@@ -159,27 +175,30 @@ export function drawPin(rgba: Uint8Array, w: number, h: number, px: number, py: 
 }
 
 
-/** Where an address is, from OpenStreetMap's address lookup: the first answer, or null. */
-export async function findAddress(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ lat: number; lon: number } | null> {
+/** Where an address is, from OpenStreetMap's address lookup: the first answer, or why there is none. `not_found` only
+ *  when the lookup answered and doesn't know it; turned away is `lookup_403` (its number), no answer `lookup_failed`
+ *  (builder item 749: both were kept as "not found", so the site's note hid the cause and it wasn't asked again for a day). */
+export async function findAddress(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ lat: number; lon: number } | { error: string }> {
   const q = String(address || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-  if (!q) return null;
+  if (!q) return { error: 'not_found' };
   // PR 703 review S4: the location's country, so a street that exists elsewhere isn't pinned there
   const cc = /^[a-z]{2}$/i.test(String(country || '').trim()) ? `&countrycodes=${String(country).trim().toLowerCase()}` : '';
   try {
     const r = await fetcher(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0${cc}&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) { await r.body?.cancel().catch(() => {}); return null; }
+    if (!r.ok) { await r.body?.cancel().catch(() => {}); return { error: `lookup_${r.status}` }; }
     const j = await r.json().catch(() => null);
-    const hit = Array.isArray(j) ? j[0] : null;
+    if (!Array.isArray(j)) return { error: 'lookup_failed' };
+    const hit = j[0];
     const lat = Number(hit?.lat), lon = Number(hit?.lon);
-    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
-  } catch { return null; }
+    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : { error: 'not_found' };
+  } catch { return { error: 'lookup_failed' }; }
 }
 
 /** The map picture for an address: found, its tiles fetched (three at a time, 8 seconds each,
  *  2 MB at most each), put together with the pin, as a PNG. An error in words when it can't be. */
 export async function drawPlaceMap(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ png: Uint8Array; lat: number; lon: number } | { error: string }> {
   const at = await findAddress(address, fetcher, country);
-  if (!at) return { error: 'not_found' };
+  if ('error' in at) return at;
   const frame = mapFrame(at.lon, at.lat);
   const got: Array<{ width: number; height: number; rgba: Uint8Array } | null> = new Array(frame.tiles.length).fill(null);
   for (let i = 0; i < frame.tiles.length; i += 3) {

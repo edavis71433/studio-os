@@ -57,6 +57,22 @@ export function bookableTypes<T extends BookableType>(types: T[], health: boolea
   return out;
 }
 
+/** Builder item 555 (live check, Dec 21): on a made-up dental practice's Book a visit page the picker offered
+ *  "30-minute appointment", while "What you can book" under it (the ready-made page's cards, id bookable) named each
+ *  treatment with its price. On a health practice's site that section keeps only the visits named by their length;
+ *  with none left it draws nothing. Every block keeps its place, as the editor finds a section by its place. Other
+ *  sites' blocks come back as they are. Pure. */
+const VISIT_HEADING = /^(?:\d+-(?:minute|hour) appointment|Appointment)$/;
+const BOOKABLE_ID = /^(?:cards_)?bookable(?:_\d+)?$/;
+export function withoutTreatmentNames<T>(blocks: T[] | undefined, health: boolean): T[] | undefined {
+  if (!health || !Array.isArray(blocks)) return blocks;
+  return blocks.map((b) => {
+    const x = b as unknown as { type?: string; id?: string; cards?: Array<{ heading?: string }> } | null;
+    if (!x || x.type !== 'cards' || !BOOKABLE_ID.test(String(x.id || '')) || !Array.isArray(x.cards)) return b;
+    return { ...x, cards: x.cards.filter((c) => VISIT_HEADING.test(String(c?.heading || '').trim())) } as unknown as T;
+  });
+}
+
 /** A form's fixed line on a health practice's site: every page's usual line is swapped for
  *  HEALTH_LINE. Other sites' pages come back as they are. Pure. */
 export function withHealthLine(html: string, health: boolean): string {

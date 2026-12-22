@@ -164,16 +164,24 @@ test.describe('How you sound (builder item 328)', () => {
 });
 
 test.describe('a long business name on a phone (builder item 430)', () => {
-  test('the bar stays near 60px: the name holds to two lines, a little smaller', async ({ page }) => {
+  // builder item 828 (live check, Dec 21): the two-line hold cut a longer name off; a name on two lines keeps the bar
+  // near 60px, and a longer one takes the lines it needs, none of it hidden
+  test('the bar stays near 60px for a name on two lines, a little smaller, and a longer name is never cut', async ({ page }) => {
     test.skip(!phone(page), 'the menu folds into the bar on a phone');
-    const name = 'Marlow’s Kitchen and Catering Company of Greater Los Angeles';
-    const base = 'body{margin:0;font-family:system-ui,sans-serif}.wrap{max-width:1080px;margin:0 auto;padding:0 24px}header.site{border-bottom:1px solid #ddd}.nav{display:flex;align-items:center;justify-content:space-between}.brand{font-weight:800;font-size:1.2rem;color:#222;text-decoration:none;display:inline-flex;align-items:center}';
-    await page.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${SHELL_CRITICAL}</style><style>${base}${SHELL_CSS}</style></head><body>`
+    const draw = (name: string) => page.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${SHELL_CRITICAL}</style><style>${base}${SHELL_CSS}</style></head><body>`
       + `<header class="site"><div class="wrap nav"><a class="brand" href="/"><span class="brand-name">${name}</span></a>${menuButtonHtml()}<div class="site-menu" id="site-menu"></div></div></header><main><h1>Hello</h1></main></body></html>`);
+    const name = 'Marlow’s Kitchen and Catering Company';
+    const base = 'body{margin:0;font-family:system-ui,sans-serif}.wrap{max-width:1080px;margin:0 auto;padding:0 24px}header.site{border-bottom:1px solid #ddd}.nav{display:flex;align-items:center;justify-content:space-between}.brand{font-weight:800;font-size:1.2rem;color:#222;text-decoration:none;display:inline-flex;align-items:center}';
+    await draw(name);
     const bar = await page.locator('header.site').evaluate((n) => n.getBoundingClientRect().height);
     expect(bar).toBeLessThanOrEqual(62);
     const lines = await page.locator('.brand-name').evaluate((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));
     expect(lines).toBeLessThanOrEqual(2);
+    await expect(page.locator('.menu-btn')).toBeVisible();
+    await draw('Marlow’s Kitchen and Catering Company of Greater Los Angeles');
+    const long = await page.locator('.brand-name').evaluate((n) => ({ lines: Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)), hidden: n.scrollHeight - n.clientHeight }));
+    expect(long.lines).toBeGreaterThan(2);
+    expect(long.hidden).toBeLessThanOrEqual(1);
     await expect(page.locator('.menu-btn')).toBeVisible();
   });
 });

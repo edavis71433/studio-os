@@ -15,7 +15,8 @@ import { rateAllow } from './ratelimit.ts';
 export const MAP_DRAWS_PER_HOUR = 20;
 import { drawPlaceMap, mapKey, MAP_W, MAP_H } from './map_picture.ts';
 
-export const PLACE_MAP_RETRY_MS = 24 * 3600 * 1000, PLACE_MAP_CLAIM_MS = 3 * 60 * 1000;
+// a lookup turned away, or with no answer, says nothing about the address: asked again after an hour (builder item 749)
+export const PLACE_MAP_RETRY_MS = 24 * 3600 * 1000, PLACE_MAP_ASK_AGAIN_MS = 3600 * 1000, PLACE_MAP_CLAIM_MS = 3 * 60 * 1000;
 import { placeMapAddress, placeMapFor, type PlaceMapNote, type PlaceMapLoc as Loc } from './place_map_core.ts';
 export { placeMapAddress, placeMapFor, type PlaceMapNote };
 
@@ -28,7 +29,7 @@ export function placeMapDue(note: PlaceMapNote | null | undefined, address: stri
   const drawing = Date.parse(String(note.drawing_at || ''));
   if (Number.isFinite(drawing) && nowMs - drawing < PLACE_MAP_CLAIM_MS) return false;
   const failed = Date.parse(String(note.failed_at || ''));
-  return !Number.isFinite(failed) || nowMs - failed >= PLACE_MAP_RETRY_MS;
+  return !Number.isFinite(failed) || nowMs - failed >= (/^lookup_/.test(String(note.reason || '')) ? PLACE_MAP_ASK_AGAIN_MS : PLACE_MAP_RETRY_MS);
 }
 
 /** Draw and keep the site's map when its main address has none yet. Every read that fails stops

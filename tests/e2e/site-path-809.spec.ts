@@ -301,6 +301,40 @@ test.describe('after publishing: what comes next, and Undo this publish (builder
     await expect(page.locator('#view-search')).toBeVisible();
   });
 
+  // Dec 21 live check: a first publish has no version before it to put back, so its receipt offers to take the site
+  // offline again instead, through Take offline's own question, route and seats
+  test('a first publish’s receipt offers to take the site offline again, and only a press and a yes do it', async ({ page }) => {
+    const { writes } = await mountEditor(page, { changes: { blockers: 0, blocker_list: [], left: READY } });
+    await pressPublish(page);
+    await page.getByRole('button', { name: 'Publish my site' }).click();
+    const off = page.locator('#ritActions #ritOffline');
+    await expect(off).toHaveText('Take the site offline again');
+    await expect(page.locator('#ritActions #ritNext')).not.toContainText('Take the site offline again');   // not one of the ways people find it
+    const ask = page.locator('dialog.ask-yes');
+    await off.click();
+    await expect(ask).toBeVisible();
+    await expect(ask.locator('.ask-ok')).toHaveText('Take it offline');
+    await ask.locator('.ask-cancel').click();
+    await expect(ask).toHaveCount(0);
+    await expect(page.locator('#ritualWrap')).toHaveClass(/\bon\b/);   // a No leaves the receipt where it was
+    expect(writes.filter((w) => w.path === '/site/offline')).toHaveLength(0);
+    await off.click();
+    await ask.locator('.ask-ok').click();
+    await expect.poll(() => writes.filter((w) => w.method === 'POST' && w.path === '/site/offline').length).toBe(1);
+    await expect(page.locator('#ritualWrap')).not.toHaveClass(/\bon\b/);
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Your site is offline.' }).first()).toBeVisible();
+  });
+
+  test('a seat that can’t take the site offline isn’t offered it on the receipt', async ({ page }) => {
+    await mountEditor(page, { changes: { blockers: 0, blocker_list: [], left: READY },
+      api: { '/portal/context': { data: { ...edCtx.data, site_role: 'business_staff', capabilities: ['edit', 'publish', 'approve', 'view_all'] } } } });
+    await pressPublish(page);
+    await page.getByRole('button', { name: 'Publish my site' }).click();
+    await expect(page.locator('#ritActions #ritNextDomain')).toHaveCount(1);
+    await expect(page.locator('#ritActions #ritOffline')).toHaveCount(1);   // drawn, and hidden by the seat's rules, as Take offline is
+    await expect(page.locator('#ritActions #ritOffline')).toBeHidden();
+  });
+
   test('a later publish: Undo this publish puts the version before back, after the one question it always asked', async ({ page }) => {
     const { writes } = await mountEditor(page, { site: { status: 'live', last_published_at: '2026-12-08T09:15:00Z' }, changes: { count: 1, first_publish: false, blockers: 0, blocker_list: [], left: { ...READY, rows: READY.rows.map((r) => (r.key === 'publish' ? { ...r, done: true, title: 'Published' } : r)) } } });
     await pressPublish(page);
