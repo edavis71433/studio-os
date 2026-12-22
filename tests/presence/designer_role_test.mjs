@@ -398,7 +398,7 @@ globalThis.fetch = async (url, init = {}) => {
   ok('people.js: the invite offers every role, Developer too while DEVELOPER_PAUSED is off', people.includes("var OFFERED = ROLES.filter(function (r) { return !DEVELOPER_PAUSED || r.key !== 'developer'; });") && people.includes('var DEVELOPER_PAUSED = false;'));
   ok('people.js: the switch is sent for a Designer alone, as a strict true or false', people.includes("me.pick === 'designer' ? { email: me.email, role: me.pick, can_publish: me.canPub === true } : { email: me.email, role: me.pick }") && people.includes("{ role: 'designer', can_publish: on }"));
   ok('people.js: the switch is a real switch with a name, and each seat says its role', people.includes('<input type="checkbox" class="pp-switch" role="switch" ') && people.includes("aria-label=\"' + esc('Can publish to the live site: ' + m.email) + '\"") && people.includes('<p class="pp-sent" data-sent="'));
-  ok('pages: both People pages load the new people.js', read('sites.html').includes('<script src="/people.js?v=784"></script>') && read('sharing.html').includes('<script src="/people.js?v=784"></script>'));
+  ok('pages: both People pages load the new people.js', read('sites.html').includes('<script src="/people.js?v=785"></script>') && read('sharing.html').includes('<script src="/people.js?v=785"></script>'));
   const settings = read('settings.html');
   // builder 783f: and whether the role reaches the studio's own pages, as lib/site_roles.ts homeSeatRole says
   const { homeSeatRole } = await import('../../supabase/functions/presence/lib/site_roles.ts');
