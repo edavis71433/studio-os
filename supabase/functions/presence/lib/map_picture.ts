@@ -191,7 +191,7 @@ const spotOf = (lat: unknown, lon: unknown): Spot | null => {
   return Number.isFinite(at.lat) && Number.isFinite(at.lon) && Math.abs(at.lat) <= 85 && Math.abs(at.lon) <= 180 ? at : null;
 };
 
-interface CensusMatch { matchedAddress?: unknown; coordinates?: { x?: unknown; y?: unknown }; addressComponents?: { zip?: unknown; city?: unknown; state?: unknown; preDirection?: unknown; suffixDirection?: unknown; preType?: unknown; suffixType?: unknown; streetName?: unknown } }
+interface CensusMatch { matchedAddress?: unknown; coordinates?: { x?: unknown; y?: unknown }; addressComponents?: { zip?: unknown; city?: unknown; state?: unknown; preDirection?: unknown; suffixDirection?: unknown; preType?: unknown; suffixType?: unknown; streetName?: unknown; preQualifier?: unknown; suffixQualifier?: unknown } }
 
 // ── Is what the lookup found the address that was asked for? ──
 // It answers with the nearest thing it knows and doesn't say so (asked of public buildings, Dec 21 and 22): 200 S Spring St
@@ -202,9 +202,11 @@ const pairs = (list: string): Record<string, string> => Object.fromEntries(list.
 const SHORT = pairs('NORTH:N,SOUTH:S,EAST:E,WEST:W,NORTHEAST:NE,NORTHWEST:NW,SOUTHEAST:SE,SOUTHWEST:SW,'
   + 'STREET:ST,STR:ST,AVENUE:AVE,AV:AVE,AVENIDA:AVE,BOULEVARD:BLVD,DRIVE:DR,ROAD:RD,LANE:LN,COURT:CT,PLACE:PL,PARKWAY:PKWY,PKY:PKWY,CIRCLE:CIR,TERRACE:TER,TERR:TER,'
   + 'TRAIL:TRL,SQUARE:SQ,PLAZA:PLZ,ALLEY:ALY,EXPRESSWAY:EXPY,FREEWAY:FWY,TURNPIKE:TPKE,CROSSING:XING,CENTER:CTR,CENTRE:CTR,COVE:CV,GROVE:GRV,POINT:PT,RIDGE:RDG,CAUSEWAY:CSWY,CALLE:CLL,'
+  + 'TRACE:TRCE,BEND:BND,LANDING:LNDG,HILL:HL,VIEW:VW,CRESCENT:CRES,HOLLOW:HOLW,MANOR:MNR,KNOLL:KNL,GLEN:GLN,BYPASS:BYP,EXTENSION:EXT,CAMINO:CAM,PASEO:PSO,'
   + 'HIGHWAY:HWY,ROUTE:HWY,RTE:HWY,RT:HWY,SR:HWY,CR:RD,SAINT:ST,MOUNT:MT,FORT:FT,'
   + 'ONE:1,FIRST:1ST,SECOND:2ND,THIRD:3RD,FOURTH:4TH,FIFTH:5TH,SIXTH:6TH,SEVENTH:7TH,EIGHTH:8TH,NINTH:9TH,TENTH:10TH,ELEVENTH:11TH,TWELFTH:12TH');
-const KINDS = new Set('ST AVE BLVD DR RD LN CT PL PKWY CIR TER TRL SQ PLZ ALY EXPY FWY TPKE XING CTR CV GRV PT RDG CSWY CLL HWY WAY LOOP PIKE ROW WALK PATH RUN PASS VIA'.split(' '));
+const KINDS = new Set(('ST AVE BLVD DR RD LN CT PL PKWY CIR TER TRL SQ PLZ ALY EXPY FWY TPKE XING CTR CV GRV PT RDG CSWY CLL HWY WAY LOOP PIKE ROW WALK PATH RUN PASS VIA '
+  + 'TRCE BND LNDG HL VW CRES HOLW MNR KNL GLN BYP PARK MALL SPUR CAM PSO').split(' '));
 const IN_FRONT = new Set('US STATE COUNTY CO I THE DE DEL'.split(' '));   // words before a street's name that the lookup may leave out
 const WAY = /^(?:[NS][EW]?|[EW])$/, UNIT = /^(?:SUITE|STE|UNIT|APT|APARTMENT|FL|FLOOR|RM|ROOM|BLDG|BUILDING|SPC|SPACE|LOT|NO|SHOP|STALL|BOOTH|LEVEL|LOWER|UPPER|REAR|PMB|\d+[A-Z]?|[A-Z])$/;
 const STATES = pairs('ALABAMA:AL,ALASKA:AK,ARIZONA:AZ,ARKANSAS:AR,CALIFORNIA:CA,CALIF:CA,COLORADO:CO,CONNECTICUT:CT,DELAWARE:DE,FLORIDA:FL,GEORGIA:GA,HAWAII:HI,IDAHO:ID,ILLINOIS:IL,INDIANA:IN,IOWA:IA,KANSAS:KS,KENTUCKY:KY,'
@@ -236,9 +238,12 @@ function whereIn(address: string): { towns: string[]; state: string; zip: string
 }
 
 /** Do the words after a house number, as asked, name the street the lookup answered with? Its name must be the same, and
- *  its kind (Street, Avenue) and its North or South when both have one. A suite, or a building's name, may come after. */
+ *  its kind (Street, Avenue) when both have one. An Old or a Business in the answer must be in the address, and a North or
+ *  South in the address must be in the answer. A suite, or a building's name, may come after. */
 function onStreet(w: string[], c: NonNullable<CensusMatch['addressComponents']>): boolean {
-  const front = wordsOf(c.preType), its = wordsOf(c.streetName), road = its.findIndex((x) => !KINDS.has(x) && !IN_FRONT.has(x));
+  const marks = [...wordsOf(c.preQualifier), ...wordsOf(c.suffixQualifier)];   // the Old in Old Hwy 99, the Bus in US Hwy 80 Bus
+  if (!marks.every((x) => w.includes(x))) return false;
+  const front = [...marks, ...wordsOf(c.preType)], its = wordsOf(c.streetName), road = its.findIndex((x) => !KINDS.has(x) && !IN_FRONT.has(x));
   if (road > 0 && /^\d/.test(its[road])) front.push(...its.splice(0, road));   // US Hwy 101, given whole as the name
   const name = its.filter((x, i) => i || x !== 'THE').join(''), kind = wordsOf(c.suffixType).pop() || front[front.length - 1] || '';
   const ways: string[] = [];
@@ -249,8 +254,9 @@ function onStreet(w: string[], c: NonNullable<CensusMatch['addressComponents']>)
       const asked = KINDS.has(w[j]) ? w[j++] : i && KINDS.has(w[i - 1]) ? w[i - 1] : '';   // Olive Ave, or Highway 101
       if (asked && KINDS.has(kind) && asked !== kind) return false;
       if (WAY.test(w[j] || '')) ways.push(w[j++]);
-      if (w[j] && (KINDS.has(w[j]) || (!asked && !UNIT.test(w[j])))) return false;   // Olive Grove Ave isn't Olive
-      return !ways.length || [...wordsOf(c.preDirection), ...wordsOf(c.suffixDirection)].every((x) => ways.includes(x));
+      if (w[j] && !marks.includes(w[j]) && (KINDS.has(w[j]) || (!asked && !UNIT.test(w[j])))) return false;   // Olive Grove Ave isn't Olive
+      const theirs = [...wordsOf(c.preDirection), ...wordsOf(c.suffixDirection)];
+      return !ways.length || (theirs.length > 0 && theirs.every((x) => ways.includes(x)));
     }
     if (WAY.test(w[i])) ways.push(w[i]);
     else if (!KINDS.has(w[i]) && !IN_FRONT.has(w[i]) && !front.includes(w[i])) return false;
