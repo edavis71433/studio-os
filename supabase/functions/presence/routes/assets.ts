@@ -22,7 +22,7 @@
 //   POST  /assets/:id/put-back    — take a file out of the Trash
 //   DELETE /assets/:id/forever    — delete a file in the Trash for good (not while the live site shows it)
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount, svcPages } from '../lib/db.ts';
+import { mustRows, svc, svcCount, svcPages } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage } from '../lib/media.ts';
 import { trashRow, trashedBy, putBack, putBackRefusal, deleteFromTrash, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
@@ -33,6 +33,9 @@ import type { Principal } from '../../_shared/auth.ts';
 import { editionFromPlan, editionFromSite } from '../commerce/editions.ts';
 import { anthropicVisionModel } from '../writer/vision.ts';
 import { suggestFromImage } from '../lib/media_suggest.ts';
+import { aboutSite, smallCopy } from '../lib/photo_look.ts';   // builder item 776
+import { photosNeedingWords } from './photo_words.ts';
+import { afterResponseOrNow } from '../lib/after_response.ts';
 import { checkAiCeiling, ceilingDenial, recordUsage, recordImageUsage } from '../commerce/metering.ts';
 import { loadPlan, draftingDenial } from '../commerce/enforce.ts';
 import { imageEditModel, editSizeFor } from '../visual/model.ts';
@@ -353,8 +356,10 @@ export async function handleAssetsCollections(site: SiteRow, cors: Record<string
   return json({ data: collectionsOf(rows) }, 200, cors);
 }
 export async function handleAssetsHealth(site: SiteRow, cors: Record<string, string>) {
-  const [assets, refInfo] = await Promise.all([loadAssets(site.id), referencedRefs(site)]);
-  return json({ data: { findings: assetHealth(assets, siteRefs(refInfo.map)) } }, 200, cors);
+  // builder item 776: "need a description" is the photo words screen's own count (was: words under three
+  // letters, which the database refuses, so it never showed); one that couldn't be made is left out
+  const [assets, refInfo, needWords] = await Promise.all([loadAssets(site.id), referencedRefs(site), photosNeedingWords(site.id)]);
+  return json({ data: { findings: assetHealth(assets, siteRefs(refInfo.map), needWords) } }, 200, cors);
 }
 
 // ── item 115: is this file already here? ─────────────────────────────────────
@@ -618,18 +623,8 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
 // Gated on ANTHROPIC_KEY (honest 503 without it), cost-ceiling enforced BEFORE the
 // call, and metered afterward. We send a bounded, EXIF-stripped thumbnail (not the
 // full original) so latency + token cost stay small and predictable.
-const SUGGEST_THUMB_WIDTH = 512;          // enough detail to describe; cheap tokens
-const SUGGEST_MAX_BYTES = 2 * 1024 * 1024; // defensive cap on the image we forward
-
-async function fetchImageBytes(url: string): Promise<Uint8Array | null> {
-  try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!r.ok) return null;
-    const buf = new Uint8Array(await r.arrayBuffer());
-    return buf.byteLength > 0 && buf.byteLength <= SUGGEST_MAX_BYTES ? buf : null;
-  } catch { return null; }
-}
-
+// The copy, what is said about the business and the rules for the words are the photo words
+// screen's (lib/photo_look.ts, lib/photo_words.ts; builder item 776).
 export async function handleAssetSuggest(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
   const asset = await loadAsset(site.id, id);
   if (!asset) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
@@ -644,14 +639,14 @@ export async function handleAssetSuggest(site: SiteRow, principal: Principal, id
   // HARD cost ceiling — enforced BEFORE the provider call (a dismissed notice can't bypass it).
   const ceil = await checkAiCeiling(site.client_id);
   if (!ceil.allowed) { const d = ceilingDenial(cors); return json(d.body, d.status, d.cors); }
-  // Send a small, EXIF-stripped webp thumbnail (bounded cost/latency), not the original.
-  const thumb = await signThumb(asset.storage_path, asset.mime || '', SUGGEST_THUMB_WIDTH);
-  const bytes = thumb ? await fetchImageBytes(thumb) : null;
-  if (!bytes) return json({ error: 'image_unreadable', message: 'We couldn’t open that photo to describe it — try again in a moment.' }, 502, cors);
+  // Send a small, EXIF-stripped copy (bounded cost/latency), not the original.
+  const kind = mustRows(await svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`), 'the site’s settings')[0]?.industry_key;
+  const [copy, about] = await Promise.all([smallCopy(asset), aboutSite(site.id, kind)]);
+  if (!copy) return json({ error: 'image_unreadable', message: 'We couldn’t open that photo to describe it — try again in a moment.' }, 502, cors);
 
-  const res = await suggestFromImage(vision, bytes, 'image/webp');
-  // Meter the successful generative op (fire-and-forget; never blocks the reply).
-  if (res.usage) recordUsage({ siteId: site.id, clientId: site.client_id, agent: 'media_suggest' }, res.usage.model, res.usage.input_tokens ?? null, res.usage.output_tokens ?? null).catch(() => {});
+  const res = await suggestFromImage(vision, copy.bytes, copy.mime, about);
+  // Meter the generative op after the reply; a bare promise can be cut off when the worker winds down.
+  if (res.usage) await afterResponseOrNow(recordUsage({ siteId: site.id, clientId: site.client_id, agent: 'media_suggest' }, res.usage.model, res.usage.input_tokens ?? null, res.usage.output_tokens ?? null));
   void principal; // media RLS + site scope enforce ownership; the router already authed
   if (!res.ok || !res.suggestion) {
     return json({ error: 'suggest_failed', message: 'The description didn’t come through — nothing was changed. Try again, or write it yourself.' }, 502, cors);
@@ -802,7 +797,13 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
   // ties to a client; the roster shows the switch only there, the server just
   // stores the flag (it never grants or removes access — present() is operator-only).
   if (typeof b.client_private === 'boolean') patch.client_private = b.client_private;
-  if (typeof b.alt_text === 'string' && b.alt_text.trim().length >= 3) patch.alt_text = b.alt_text.trim().slice(0, 500);
+  // builder item 776: the Files page sends the words with every save. Only a real change is kept and named in the
+  // change log: naming them each time made a file's name look like a description someone wrote.
+  let sameWords = false;
+  if (typeof b.alt_text === 'string' && b.alt_text.trim().length >= 3) {
+    const words = b.alt_text.trim().slice(0, 500);
+    if (words === cur.alt_text) sameWords = true; else patch.alt_text = words;
+  }
   // rename → metadata.title; favorite → metadata.favorite; caption/description → metadata
   if (typeof b.name === 'string' && b.name.trim()) { meta.title = b.name.trim().slice(0, 200); metaTouched = true; }
   if (typeof b.favorite === 'boolean') { meta.favorite = b.favorite; metaTouched = true; }
@@ -815,7 +816,7 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
     if (Object.keys(own).length) { Object.assign(meta, own); metaTouched = true; }
   }
   if (metaTouched) patch.metadata = meta;
-  if (!Object.keys(patch).length) return json({ error: 'bad_request', message: 'Nothing to update.' }, 400, cors);
+  if (!Object.keys(patch).length) return sameWords ? json({ data: { ok: true, asset: present(cur) } }, 200, cors) : json({ error: 'bad_request', message: 'Nothing to update.' }, 400, cors);
   const r = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   // pre-0131 database: say so, instead of a generic "isn't here" for a file that is
   if (!r.ok && 'client_private' in patch && missingColumnSignal(r.json, r.text, 'client_private')) return json({ error: 'needs_migration', message: 'Private files need the 0131 database update first — nothing was changed.' }, 503, cors);

@@ -281,6 +281,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `POST /launches/${ID}/(recapture|cancel)`,
     'POST /media/upload-url',
     `PUT /media/${ID}`,
+    'POST /assets/words', 'POST /media/words',   // builder item 776: draft and save the photos' descriptions
     'POST /stock/import',
     'POST /content-library',
     `PUT /content-library/${ID}`,
@@ -430,8 +431,8 @@ const DESIGNER_ROUTES: string[] = [
   '(GET|POST) /redirects/old', 'POST /redirects/old/check', 'GET /redirects/missed',   // builder item 524: the old site's page list, the check, the addresses people tried
   'POST /import/old-site/(plan|bring)',   // builder item 535: an old website's pages and posts, into the draft
   // photos and files
-  'GET /media', 'POST /media/upload-url', `PUT /media/${ID}`,
-  'GET /assets(/collections|/health|/match|/trash)?', 'POST /assets/(bulk|folders/move)',
+  'GET /media', 'POST /media/(upload-url|words)', `PUT /media/${ID}`,
+  'GET /assets(/collections|/health|/match|/trash|/words)?', 'POST /assets/(bulk|folders/move|words)',
   `(GET|PATCH) /assets/${ID}`, `GET /assets/${ID}/(download|social|cards)`,
   `POST /assets/${ID}/(replace|rollback|duplicate|suggest|remove-background|cutout)`,
   `POST /assets/${ID}/put-back`,   // builder item 218: the Trash, as staff have it: putting a file back deletes nothing; deleting for good stays with delete

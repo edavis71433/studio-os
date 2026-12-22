@@ -1,0 +1,489 @@
+// ── Builder item 776: photo descriptions drafted from the photo, checked by a person, then saved ──
+//   deno run --allow-read --allow-env --allow-net tests/presence/photo_words_776_test.mjs
+// Before this, a photo's description was whatever came with it: "IMG_2034", "Placeholder", a first
+// guess from the file's name, or a stock photographer's caption about somewhere else, and nothing
+// counted any of them as missing (Files' "needs a description" looked for words under 3 letters,
+// which the database refuses, so it never showed). Each block below fails on that code.
+// Drives the real routes against the pretend PostgREST. The AI and the photo store are stand-ins:
+// no request leaves this machine. Every name here is made up.
+import { installFakePostgrest } from './fake_pgrst.mjs';
+
+const db = installFakePostgrest({ columns: true });
+const pg = globalThis.fetch;
+Deno.env.set('ANTHROPIC_KEY', 'test-key-no-network');
+
+const results = [];
+const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${p || !note ? '' : ' — ' + String(note).slice(0, 400)}`); };
+const quiet = async (fn) => { const e = console.error, w = console.warn; console.error = () => {}; console.warn = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; } };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const hex = (k, i) => `${k}${i.toString(16).padStart(7, '0')}-0000-4000-8000-000000000000`;
+
+// ═══ the stand-ins: a photo store that hands back bytes naming the photo, and an AI that reads them ═══
+const JPEG = [0xff, 0xd8, 0xff, 0xe0], WEBP = [...'RIFF0000WEBP'].map((c) => c.charCodeAt(0));
+const store = { broken: new Set(), kind: 'jpeg', signs: [], opened: [], accepts: [] };
+const ai = { mode: 'ok', words: {}, seen: {}, calls: [], down: 0 };
+const meter = [];
+let hourly = true;
+const bytesOf = (id) => new Uint8Array([...(store.kind === 'webp' ? WEBP : JPEG), ...new TextEncoder().encode(`|${id}|`)]);
+const idIn = (b64) => /\|([0-9a-f-]{36})\|/.exec(atob(b64))?.[1] || '';
+const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+globalThis.fetch = async (url, init = {}) => {
+  const u = new URL(String(url));
+  if (u.pathname.startsWith('/storage/v1/object/sign/')) {
+    const path = decodeURIComponent(u.pathname.split('/presence-media/')[1] || '');
+    store.signs.push({ path, body: JSON.parse(String(init.body || '{}')) });
+    return reply({ signedURL: `/small/${path}` });
+  }
+  if (u.pathname.startsWith('/storage/v1/small/')) {
+    const id = /([0-9a-f-]{36})\.\w+$/.exec(u.pathname)?.[1] || '';
+    store.opened.push(id); store.accepts.push(new Headers(init.headers).get('Accept') || '');
+    return store.broken.has(id) ? new Response('no', { status: 400 }) : new Response(bytesOf(id), { status: 200 });
+  }
+  if (u.hostname === 'api.anthropic.com') {
+    const body = JSON.parse(String(init.body));
+    ai.calls.push(body);
+    const pics = body.messages[0].content.filter((c) => c.type === 'image').map((c) => ({ id: idIn(c.source.data), mime: c.source.media_type }));
+    const mode = typeof ai.mode === 'function' ? ai.mode(pics, ai.calls.length) : ai.mode;
+    const usage = { input_tokens: 300 * pics.length, output_tokens: 60 * pics.length };
+    const said = (text, stop = 'end_turn') => reply({ id: 'm', model: body.model, stop_reason: stop, usage, content: text === null ? [] : [{ type: 'text', text }] });
+    if (mode === 'down') throw new TypeError('connection reset');
+    if (mode === 'busy') return reply({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, 529);
+    if (mode === 'limit') return reply({ type: 'error', error: { type: 'invalid_request_error', message: 'You have reached your specified API usage limits. You will regain access on 2027-01-01.' } }, 400);
+    if (mode === 'bad') return reply({ type: 'error', error: { type: 'invalid_request_error', message: 'Could not process image' } }, 400);
+    if (mode === 'refuse') return said(null, 'refusal');
+    if (mode === 'cut') return said('{"photos":[{"photo":1,"words_in_picture":"","descr', 'max_tokens');
+    if (mode === 'junk') return said('Sorry, here you go!');
+    // the one-photo suggestion's own shape
+    if (!body.output_config?.format) return said(JSON.stringify({ alt: ai.words[pics[0].id] ?? 'A barber pole outside a brick shop', tags: ['barber'], caption: 'The shop' }));
+    if (mode === 'short') return said(JSON.stringify({ photos: pics.slice(0, Math.max(1, pics.length - 1)).map((p, i) => ({ photo: i + 1, words_in_picture: '', description: 'A barber pole outside a brick shop' })) }));
+    return said(JSON.stringify({ photos: pics.map((p, i) => ({ photo: i + 1, words_in_picture: ai.seen[p.id] || '', description: ai.words[p.id] ?? 'A barber pole outside a brick shop' })) }));
+  }
+  if (u.pathname === '/rest/v1/rpc/presence_ai_meter') { meter.push(JSON.parse(String(init.body))); return reply(null); }
+  if (u.pathname.startsWith('/rest/v1/rpc/rate_hit')) return reply(hourly);
+  if (u.pathname === '/rest/v1/rpc/presence_media_usage') return reply([]);
+  return pg(url, init);
+};
+
+const P = '../../supabase/functions/presence';
+const W = await import(`${P}/lib/photo_words.ts`);
+const R = await import(`${P}/routes/photo_words.ts`);
+const A = await import(`${P}/routes/assets.ts`);
+const { isReadFailed } = await import(`${P}/lib/db.ts`);
+const { postPageBody } = await import(`${P}/lib/post_render.ts`);
+const { memberWriteNeeds, designerAllowed } = await import(`${P}/lib/site_roles.ts`);
+const { movesDraft } = await import(`${P}/lib/optimistic_lock.ts`);
+
+// ═══ one made-up website ═══
+const SITE = hex(1, 1), OTHER_SITE = hex(1, 2), CLIENT = hex(9, 1);
+const site = { id: SITE, client_id: CLIENT, status: 'live', last_published_at: null, template_slug: 'atelier', template_version: '1', custom_domain: null, netlify_site_id: null, edition: 'presence' };
+const owner = { kind: 'client', userId: hex(8, 1), email: 'owner@example.test', jwt: 'jwt-owner', member: { site_id: SITE, role: 'business_owner' } };
+const ph = (n) => hex(2, n);
+const [COVER, NAMED, HOLDER, MINE, GUESS, BEHIND, DECO, LOGO, INPOST, HERO, FACE, UNUSED, STANDIN, PRIVATE, STOCKSAID, CROP, STOCKCROP, FORM, SHEET, OWNALT, PDF, KEPT, SHARE, SAVEDSEC] = Array.from({ length: 24 }, (_, i) => ph(i + 1));
+const T = (d) => `2026-12-${String(d).padStart(2, '0')}T10:00:00.000000+00:00`;
+const photo = (id, alt, over = {}) => ({ id, site_id: SITE, storage_path: `presence-media/${SITE}/${id}.jpg`, alt_text: alt, mime: 'image/jpeg', bytes: 1000, width: 800, height: 600, tags: [], collection: '', metadata: {}, brand: false, asset_status: 'approved', client_private: false, focal_x: null, focal_y: null, content_hash: null, created_at: T(1), updated_at: T(1), deleted_at: null, ...over });
+const stock = { collection: 'stock', metadata: { source: 'pexels', source_name: 'Pexels', stock_id: '123', license: 'Pexels License' } };
+let ev = 0;
+const event = (id, action, over = {}) => ({ id: hex(7, ++ev), site_id: SITE, entity_type: 'media', entity_id: id, action, actor_user_id: null, actor_kind: 'client', provenance: 'human', created_at: T(2), summary: action === 'create' ? 'Added a photo' : 'Updated a photo description', detail: { fields: action === 'create' ? ['storage_path', 'alt_text'] : ['alt_text'] }, ...over });
+const POST = hex(3, 1), SECTION = hex(4, 1);
+const line = (alt, id, cap = '') => `![${alt}](media:${id}${cap ? ` "${cap}"` : ''})`;
+const world = () => ({
+  presence_media: [
+    photo(COVER, 'A serene garden in Lakeview, Farland', stock),
+    photo(NAMED, 'IMG_2034'), photo(HOLDER, 'Placeholder'), photo(MINE, 'Two barber chairs by the front window'),
+    photo(GUESS, 'Kitchen counter'), photo(BEHIND, 'IMG_9001'), photo(DECO, 'IMG_9002'), photo(LOGO, 'IMG_9003'),
+    photo(INPOST, 'IMG_7001'), photo(HERO, 'Photo'), photo(FACE, 'DSC00417'), photo(UNUSED, 'IMG_1.jpg'),
+    photo(STANDIN, 'A stand-in picture, to swap for a photo of the business', { collection: 'stand-in' }),
+    photo(PRIVATE, 'IMG_9004', { client_private: true }),
+    photo(STOCKSAID, 'A striped barber pole by the door', stock),
+    photo(CROP, 'Two barber chairs by the front window', { metadata: { edited_from: MINE }, created_at: T(4) }),
+    photo(STOCKCROP, 'A serene garden in Lakeview, Farland', { metadata: { edited_from: COVER }, created_at: T(4) }),
+    photo(FORM, 'Beard trim at Maple & Main Barbers', { metadata: { copied_from: 'their questionnaire answers' } }),
+    photo(SHEET, 'Photos of your shop — front', { metadata: { source: 'content_form', question: 'photos' } }),
+    photo(OWNALT, 'IMG_9005'), photo(PDF, 'price-list', { mime: 'application/pdf' }),
+    photo(KEPT, 'Team photo on the porch', { metadata: { title: 'Team photo on the porch', alt_ok: 'Team photo on the porch' } }),
+    photo(SHARE, 'IMG_9006'), photo(SAVEDSEC, 'Front counter', { metadata: { title: 'Front counter' } }),
+  ],
+  presence_settings: [{
+    site_id: SITE, cover_media_id: COVER, logo_media_id: LOGO, og_media_id: SHARE, icon_media_id: null, brand_kit: { logo_media_id: LOGO }, page_seo: { about: { share_image: SHARE } }, industry_key: 'barber',
+    post_authors: [{ id: 'sam', name: 'Sam', photo_media_id: FACE }], post_categories: [], updated_at: T(1),
+    blocks: [
+      { type: 'gallery', title: 'Our work', image_ids: [NAMED, HOLDER, MINE], captions: ['', '', ''], look: { photo_id: BEHIND } },
+      { type: 'image', image_id: DECO, decorative: true }, { type: 'image', image_id: OWNALT, alt: 'The door of the shop' },
+      { type: 'linked', ref: SECTION }, { type: 'download', file_id: PDF, label: 'Prices' },
+    ],
+    pages: [{ slug: 'team', title: 'Team', blocks: [
+      { type: 'stack', items: [{ kind: 'image', image_id: GUESS }, { kind: 'image', image_id: CROP }, { kind: 'image', image_id: KEPT }] },
+      { type: 'before_after', items: [{ before_id: STOCKCROP, after_id: STOCKSAID }] },
+      { type: 'team', members: [{ name: 'Sam', media_id: FORM }, { name: 'Ari', media_id: SHEET }, { name: 'Lee', media_id: STANDIN }, { name: 'Kit', media_id: PRIVATE }] },
+    ] }],
+  }],
+  presence_content_library: [{ id: SECTION, site_id: SITE, name: 'Counter', payload: { type: 'image_text', image_id: SAVEDSEC, body: 'x' }, created_at: T(1), updated_at: T(1) }],
+  presence_offerings: [], presence_deliverables: [], presence_publishes: [], presence_snapshots: [],
+  presence_posts: [{ id: POST, site_id: SITE, title: 'A new chair', slug: 'a-new-chair', status: 'published', hero_media_id: HERO, body_md: `Hello.\n\n${line('IMG_7001', INPOST, 'The chair')}\n\nBye.`, excerpt: '', published_at: T(1), created_at: T(1), updated_at: T(1), deleted_at: null }],
+  presence_change_events: [
+    event(MINE, 'update'), event(GUESS, 'create'), event(STOCKSAID, 'update'), event(CROP, 'create', { created_at: T(4) }), event(STOCKCROP, 'create', { created_at: T(4) }), event(SAVEDSEC, 'create'),
+  ],
+  presence_identity: [{ site_id: SITE, business_name: 'Maple & Main Barbers', updated_at: T(1) }],
+  presence_locations: [{ id: hex(5, 1), site_id: SITE, city: 'Fairview', region: 'CA', created_at: T(1), updated_at: T(1) }],
+  presence_entitlements: [{ client_id: CLIENT, product: 'presence', plan: 'presence', founder: false, status: 'active' }],
+  presence_ai_usage: [], presence_project_messages: [], presence_support_messages: [], presence_customer_costs: [],
+});
+const fresh = (tweak) => { const w = world(); if (tweak) tweak(w); db.reset(w); Object.assign(ai, { mode: 'ok', words: {}, seen: {}, calls: [] }); store.broken.clear(); store.kind = 'jpeg'; store.signs = []; store.opened = []; store.accepts = []; meter.length = 0; hourly = true; };
+const row = (id) => db.tables.presence_media.find((m) => m.id === id);
+const post = () => db.tables.presence_posts[0];
+// a read that failed is answered by index.ts as 502 "try again"; here the same
+const call = (fn) => quiet(async () => { try { const r = await fn(); return { status: r.status, json: await r.json().catch(() => null) }; } catch (e) { if (isReadFailed(e)) return { status: 502, json: { error: 'read_failed' } }; throw e; } });
+const req = (body) => new Request('http://stub.local/x', { method: 'POST', body: JSON.stringify(body) });
+const list = () => call(() => R.handlePhotoWordsList(site, {}));
+const draft = (ids, over = {}) => call(() => R.handlePhotoWordsDraft(req({ ids, ...over }), site, owner, {}));
+const save = (items) => call(() => R.handlePhotoWordsSave(req({ items }), site, owner, {}));
+const of = (r, id) => (r.json?.data?.photos || []).find((p) => p.id === id);
+const drafted = (r, id) => (r.json?.data?.drafts || []).find((d) => d.id === id)?.words;
+const missed = (r, id) => (r.json?.data?.missed || []).find((d) => d.id === id);
+const left = (r, id) => (r.json?.data?.left || []).find((d) => d.id === id);
+const mediaWrites = () => db.writes('presence_media').length, eventsFor = (id) => db.tables.presence_change_events.filter((e) => e.entity_id === id);
+
+// ═══ 1. what is not a description ═══
+{
+  const kinds = {
+    empty: ['', '   ', null],
+    placeholder: ['Placeholder', 'placeholder image', 'Photo', 'Photo 2', 'Image (3)', 'picture', 'Stock photo', 'A photo from the old website', 'Untitled', 'Hero image', 'photo.jpg'],
+    file_name: ['IMG_2034.jpg', 'IMG_2034', 'img 2034', 'DSC00417', 'PXL_20240101_120000.PORTRAIT', 'Screenshot 2026-01-02 at 10.11.12 AM', 'WhatsApp Image 2026-01-02 at 10.11.12', '20230401_101112', 'photo-1587049352846-4a222e784d38', 'kitchen-counter-2', 'team_photo_final', 'annie-spratt-9x3Kd-unsplash', hex(6, 1), 'IMG_2034 (edited)', 'IMG_2034.jpg (copy)', 'shop front.HEIC', 'Photos of your shop — front.jpg'],
+  };
+  for (const [kind, list] of Object.entries(kinds)) for (const w of list) ok(`not a description, ${kind}: ${JSON.stringify(w)}`, W.notWords(w) === kind, W.notWords(w));
+  const real = ['Two barber chairs by the front window', 'Barber pole', 'T-shirt', 'Wood-fired pizza', 'Photo 2 of the shop front', 'A 1955 Chevrolet in the driveway', 'COVID-19 test kit on a table', 'Mother-of-pearl', 'Room 12', 'Image of a barber', 'Sam at the counter'];
+  for (const w of real) ok(`a description: ${JSON.stringify(w)}`, W.notWords(w) === null, W.notWords(w));
+}
+
+// ═══ 2. the list and the count ═══
+{
+  fresh();
+  const r = await list();
+  const kinds = Object.fromEntries((r.json?.data?.photos || []).map((p) => [p.id, p.kind]));
+  const want = { [COVER]: 'stock', [NAMED]: 'file_name', [HOLDER]: 'placeholder', [MINE]: 'described', [GUESS]: 'guess', [INPOST]: 'file_name', [HERO]: 'placeholder', [FACE]: 'file_name', [STANDIN]: 'stand_in', [STOCKSAID]: 'described', [CROP]: 'described', [STOCKCROP]: 'stock', [FORM]: 'place', [SHEET]: 'place', [KEPT]: 'described', [SAVEDSEC]: 'file_name' };
+  for (const [id, kind] of Object.entries(want)) ok(`the list: ${row(id).alt_text} is ${kind}`, kinds[id] === kind, kinds[id]);
+  for (const [id, why] of [[BEHIND, 'drawn behind a section'], [DECO, 'marked as decoration'], [OWNALT, 'given words of its own in its section'], [LOGO, 'the logo'], [SHARE, 'the share picture'], [UNUSED, 'not on the site'], [PRIVATE, 'private to a client'], [PDF, 'a PDF']]) ok(`the list leaves out a file that is ${why}`, !(id in kinds));
+  const c = r.json?.data?.counts;
+  ok('the count: 16 pictures, 4 described, 11 to do, 1 stand-in, and they add up', same(c, { total: 16, described: 4, need: 11, stand_in: 1 }), JSON.stringify(c));
+  ok('each says where it is, in Files’ own words', of(r, NAMED)?.uses?.[0] === 'the Photo gallery section “Our work” on your Home page' && of(r, HERO)?.uses?.[0] === 'the update “A new chair”' && /photo inside the update/.test(of(r, INPOST)?.uses?.[0] || '') && /Sam/.test(of(r, FACE)?.uses?.[0] || ''), JSON.stringify([of(r, NAMED)?.uses, of(r, INPOST)?.uses, of(r, FACE)?.uses]));
+  ok('each says why, in plain words', /file’s name/.test(of(r, NAMED)?.why || '') && /photographer/.test(of(r, COVER)?.why || '') && /guess/.test(of(r, GUESS)?.why || '') && /stand-in/.test(of(r, STANDIN)?.why || ''));
+  ok('the ones to do come first', (r.json?.data?.photos || []).findIndex((p) => p.kind === 'described') > (r.json?.data?.photos || []).findLastIndex((p) => p.needs));
+  ok('the AI is on, and reading the list calls it for nothing', r.json?.data?.ai?.ready === true && ai.calls.length === 0 && mediaWrites() === 0);
+}
+{
+  // photos the editor took in before Nov 22 had words a person typed first: never called a guess
+  fresh((w) => { w.presence_media.find((m) => m.id === GUESS).created_at = '2026-11-10T10:00:00.000000+00:00'; });
+  ok('a photo from before the editor guessed has a person’s words', of(await list(), GUESS)?.kind === 'described');
+}
+{
+  // copies of copies, new versions, and sources already in the Trash
+  const [AGAIN, NEWER, PICKED, OLD, LATE, SRC] = Array.from({ length: 6 }, (_, i) => ph(60 + i));
+  const caption = 'A serene garden in Lakeview, Farland';
+  fresh((w) => {
+    w.presence_media.push(
+      photo(AGAIN, caption, { metadata: { edited_from: STOCKCROP }, created_at: T(5) }),                      // a crop of a crop of a stock photo
+      photo(OLD, 'Our front door in the snow', { deleted_at: T(6), created_at: T(1) }), photo(NEWER, 'Our front door in the snow', { metadata: { replaces: OLD }, created_at: T(5) }),   // a new version of a described photo
+      photo(PICKED, 'Trees near Lakeview, Farland', { ...stock, metadata: { ...stock.metadata, replaces: OLD }, created_at: T(5) }),   // a stock photo picked to replace it: its own caption
+      photo(SRC, 'The oven door, open', { created_at: T(1) }), photo(LATE, 'Oven', { metadata: { edited_from: SRC }, created_at: T(3) }),   // copied while its source still had a guess
+    );
+    w.presence_settings[0].blocks.push({ type: 'gallery', title: 'More', image_ids: [AGAIN, NEWER, PICKED, LATE] });
+    w.presence_change_events.push(event(OLD, 'create'), event(OLD, 'update', { created_at: T(3) }), event(NEWER, 'create', { created_at: T(5) }), event(AGAIN, 'create', { created_at: T(5) }),
+      event(SRC, 'create', { created_at: T(1) }), event(SRC, 'update', { created_at: T(4) }), event(LATE, 'create', { created_at: T(3) }));
+  });
+  const r = await list();
+  ok('a crop of a crop of a stock photo still has the photographer’s caption', of(r, AGAIN)?.kind === 'stock', of(r, AGAIN)?.kind);
+  ok('a new version of a photo someone described keeps their words, with the old one in the Trash', of(r, NEWER)?.kind === 'described', of(r, NEWER)?.kind);
+  ok('a stock photo picked to replace it does not borrow that', of(r, PICKED)?.kind === 'stock', of(r, PICKED)?.kind);
+  ok('a copy made while its source had only a guess is a guess, whatever the source says now', of(r, LATE)?.kind === 'guess', of(r, LATE)?.kind);
+}
+{
+  for (const t of ['presence_settings', 'presence_offerings', 'presence_posts', 'presence_media', 'presence_change_events', 'presence_content_library']) {
+    fresh(); db.fail.add(t);
+    const r = await list();
+    ok(`a read of ${t} that fails is said, never a count with a hole in it`, r.status === 502 && !r.json?.data, `${r.status} ${JSON.stringify(r.json)?.slice(0, 120)}`);
+  }
+}
+{
+  fresh((w) => { w.presence_settings[0].blocks = []; w.presence_settings[0].pages = []; w.presence_settings[0].cover_media_id = null; w.presence_settings[0].post_authors = []; w.presence_posts = []; });
+  const r = await list();
+  ok('a site with no photos: an empty list, and no more reads than it needs', same(r.json?.data?.counts, { total: 0, described: 0, need: 0, stand_in: 0 }) && !db.reads('presence_change_events').length);
+}
+{
+  fresh(); Deno.env.delete('ANTHROPIC_KEY');
+  const r = await list();
+  ok('AI off: the list still comes, and says so plainly', r.status === 200 && r.json?.data?.ai?.ready === false && /type/i.test(r.json?.data?.ai?.message || ''), JSON.stringify(r.json?.data?.ai));
+  Deno.env.set('ANTHROPIC_KEY', 'test-key-no-network');
+}
+
+// ═══ 3. Write descriptions: the request ═══
+{
+  fresh();
+  ai.words = { [COVER]: 'A striped pole outside a brick shop.', [NAMED]: 'Image of a barber trimming a beard' };
+  const r = await draft([COVER, NAMED, INPOST]);
+  ok('drafts come back, one for each photo, tidied', r.status === 200 && drafted(r, COVER) === 'A striped pole outside a brick shop' && drafted(r, NAMED) === 'A barber trimming a beard' && !!drafted(r, INPOST), JSON.stringify(r.json));
+  const b = ai.calls[0], content = b?.messages?.[0]?.content || [];
+  ok('one request carries them all, on the small model at low effort', ai.calls.length === 1 && b.model === 'claude-haiku-5-5' && b.output_config?.effort === 'low' && content.filter((c) => c.type === 'image').length === 3);
+  ok('…each picture is named before it, the task comes last, and the answer has a set shape', content[0]?.text === 'Photo 1:' && content[1]?.type === 'image' && content.at(-1)?.type === 'text' && b.output_config?.format?.type === 'json_schema');
+  ok('…with the business and its town, and never the words the photo has now', /Maple & Main Barbers/.test(content.at(-1).text) && /Fairview/.test(content.at(-1).text) && !/Lakeview|IMG_2034/.test(JSON.stringify(b)));
+  ok('…small copies, not the originals', store.signs.every((s) => s.body?.transform?.width === 512), JSON.stringify(store.signs[0]));
+  ok('…sent as the kind they really are (was: a JPEG sent as WebP, which the AI refuses)', content.filter((c) => c.type === 'image').every((c) => c.source.media_type === 'image/jpeg') && store.accepts.every((a) => /webp/.test(a)));
+  ok('nothing is saved by a draft', mediaWrites() === 0 && !db.writes('presence_change_events').length && !db.writes('presence_posts').length);
+  ok('its cost goes in the usage record, once a request', meter.length === 1 && meter[0].p_client_id === CLIENT && meter[0].p_site_id === SITE && meter[0].p_input_tokens === 900 && meter[0].p_output_tokens === 180, JSON.stringify(meter));
+  store.kind = 'webp'; ai.calls = [];
+  await draft([NAMED]);
+  ok('a WebP copy is sent as a WebP', ai.calls[0]?.messages[0].content[1].source.media_type === 'image/webp');
+}
+{
+  fresh();
+  const r = await draft([MINE, STANDIN, UNUSED, PRIVATE, PDF, BEHIND, hex(2, 99)]);
+  ok('a person’s own words are left alone', missed(r, MINE)?.reason === 'has_words', JSON.stringify(r.json));
+  ok('a stand-in, a file not on the site, a client’s private file, a PDF and an unknown one never reach the AI', ['stand_in', 'not_here', 'not_here', 'not_here', 'not_here', 'not_here'].every((x, i) => missed(r, [STANDIN, UNUSED, PRIVATE, PDF, BEHIND, hex(2, 99)][i])?.reason === x) && ai.calls.length === 0 && store.signs.length === 0 && meter.length === 0, JSON.stringify(r.json?.data?.missed));
+  const again = await draft([MINE], { again: true });
+  ok('…unless they ask for that photo again', !!drafted(again, MINE) && ai.calls.length === 1);
+  const two = await draft([MINE, NAMED], { again: true });
+  ok('…which is one photo at a time, never a way to redo them all', missed(two, MINE)?.reason === 'has_words' && !!drafted(two, NAMED));
+}
+{
+  fresh();
+  ok('no photos named: said', (await draft([])).status === 400 && (await draft(['nope'])).status === 400);
+  const many = await draft(Array.from({ length: 9 }, (_, i) => ph(i + 1)));
+  ok('more than one request holds: said, nothing sent', many.status === 400 && ai.calls.length === 0);
+  await draft([NAMED, NAMED.toUpperCase(), NAMED]);
+  ok('the same photo named twice is sent once', ai.calls[0]?.messages[0].content.filter((c) => c.type === 'image').length === 1);
+}
+
+// ═══ 4. when it can’t ═══
+{
+  fresh(); Deno.env.delete('ANTHROPIC_KEY');
+  const r = await draft([NAMED]);
+  ok('AI off: said plainly, and that they can type it', r.status === 503 && r.json?.error === 'suggest_unavailable' && /type/i.test(r.json?.message || '') && store.signs.length === 0, JSON.stringify(r.json));
+  Deno.env.set('ANTHROPIC_KEY', 'test-key-no-network');
+}
+{
+  const spent = (w) => { w.presence_ai_usage = [{ client_id: CLIENT, period: new Date().toISOString().slice(0, 7), input_tokens: 90_000_000, output_tokens: 90_000_000, images: 0, generative_ops: 0, assistive_ops: 0 }, { client_id: CLIENT, period: `${new Date().toISOString().slice(0, 7)}-01`, input_tokens: 90_000_000, output_tokens: 90_000_000, images: 0, generative_ops: 0, assistive_ops: 0 }]; };
+  fresh(spent);
+  const r = await draft([NAMED]);
+  ok('the month’s AI is used up: refused before any photo is opened, and said', r.status === 429 && r.json?.error === 'ai_cost_ceiling' && ai.calls.length === 0 && store.signs.length === 0, `${r.status} ${JSON.stringify(r.json)}`);
+  ok('…and the list says so before they press', (await list()).json?.data?.ai?.ready === false);
+}
+{
+  fresh(); hourly = false;
+  const r = await draft([NAMED]);
+  ok('too many in an hour: refused, nothing sent', r.status === 429 && r.json?.error === 'rate_limited' && ai.calls.length === 0);
+}
+{
+  fresh(); store.broken.add(NAMED);
+  const r = await draft([NAMED, COVER]);
+  ok('a photo that won’t open is named, and the others still get words', missed(r, NAMED)?.reason === 'unreadable' && !!missed(r, NAMED)?.message && !!drafted(r, COVER) && ai.calls[0].messages[0].content.filter((c) => c.type === 'image').length === 1, JSON.stringify(r.json));
+  fresh(); store.broken.add(NAMED);
+  const only = await draft([NAMED]);
+  ok('…and with none open the AI is never asked, or paid', missed(only, NAMED)?.reason === 'unreadable' && ai.calls.length === 0 && meter.length === 0);
+}
+{
+  fresh(); ai.mode = 'refuse';
+  const one = await draft([NAMED]);
+  ok('the AI turns a photo down: said, the box left empty, no words made up', one.status === 200 && missed(one, NAMED)?.reason === 'refused' && !drafted(one, NAMED) && /yourself/.test(missed(one, NAMED)?.message || ''), JSON.stringify(one.json));
+  ok('…and the asking is still counted', meter.length === 1);
+  fresh(); ai.mode = (pics) => (pics.some((p) => p.id === NAMED) ? 'refuse' : 'ok');
+  const mixed = await draft([COVER, NAMED, HERO]);
+  ok('one photo turned down never costs the others theirs: they are asked again, each alone', !!drafted(mixed, COVER) && !!drafted(mixed, HERO) && missed(mixed, NAMED)?.reason === 'refused' && ai.calls.length === 4, `${ai.calls.length} ${JSON.stringify(mixed.json)}`);
+  ok('…every request is in the usage record', meter.length === 4);
+}
+for (const [mode, reason] of [['cut', 'no_answer'], ['junk', 'no_answer']]) {
+  fresh(); ai.mode = mode;
+  const r = await draft([NAMED]);
+  ok(`an answer that is ${mode === 'cut' ? 'cut off' : 'not the shape asked for'} is never used`, r.status === 200 && missed(r, NAMED)?.reason === reason && !drafted(r, NAMED), JSON.stringify(r.json));
+}
+for (const mode of ['down', 'busy', 'limit']) {
+  fresh(); ai.mode = mode;
+  const r = await draft([NAMED, COVER]);
+  ok(`the AI is ${{ down: 'not answering', busy: 'busy', limit: 'over a spending limit (a 400, like a bad photo)' }[mode]}: one plain answer, not one request a photo`, r.status === 502 && r.json?.error === 'suggest_failed' && /nothing was changed/i.test(r.json?.message || '') && ai.calls.length === 1 && mediaWrites() === 0, `${r.status} ${ai.calls.length} ${JSON.stringify(r.json)}`);
+}
+{
+  fresh(); ai.mode = (pics) => (pics.some((p) => p.id === NAMED) ? 'bad' : 'ok');
+  const r = await draft([COVER, NAMED]);
+  ok('one photo the AI can’t open doesn’t sink the rest', !!drafted(r, COVER) && missed(r, NAMED)?.reason === 'unreadable', JSON.stringify(r.json));
+}
+{
+  fresh(); ai.mode = 'short';
+  const r = await draft([COVER, NAMED, HERO]);
+  ok('an answer that leaves a photo out: only that one is asked about again', r.json?.data?.drafts?.length === 3 && ai.calls.length === 2 && ai.calls[1].messages[0].content.filter((c) => c.type === 'image').length === 1 && idIn(ai.calls[1].messages[0].content[1].source.data) === HERO, `${ai.calls.length} ${JSON.stringify(r.json)}`);
+}
+{
+  fresh(); db.fail.add('presence_settings');
+  ok('a read that fails before the AI is asked: said, nothing sent', (await draft([NAMED])).status === 502 && ai.calls.length === 0);
+}
+
+// ═══ 5. the rules for the words ═══
+{
+  const about = { name: 'Maple & Main Barbers', town: 'Fairview', health: false };
+  const words = (raw, over = {}, seen = '') => { const r = W.checkDraft(raw, { ...about, ...over }, seen); return r.ok ? r.words : `(${r.reason})`; };
+  const cases = [
+    ['A photo of a barber sweeping hair', 'A barber sweeping hair'], ['This image shows a row of sinks.', 'A row of sinks'], ['“A red chair by a mirror”', 'A red chair by a mirror'],
+    ['A young woman getting a haircut', 'A woman getting a haircut'], ['An elderly man in a barber chair', 'A man in a barber chair'], ['A happy, smiling man at the counter', 'A smiling man at the counter'],
+    ['A Black man having his beard trimmed', 'A man having his beard trimmed'], ['Two Asian women at a counter', 'Two women at a counter'], ['A diverse group of people around a table', 'A group of people around a table'],
+    ['A black barber chair by a white wall', 'A black barber chair by a white wall'], ['An old wooden sign beside a door', 'An old wooden sign beside a door'], ['Asian pear tart on a plate', 'Asian pear tart on a plate'],
+    ['A barber chair at Maple & Main Barbers', 'A barber chair'], ['A barber pole outside a shop in Fairview, CA', 'A barber pole outside a shop'], ['A barber pole outside a shop in Fairview, California', 'A barber pole outside a shop'],
+    ['A barber looking relaxed at the counter', 'A barber at the counter'],
+  ];
+  for (const [raw, want] of cases) ok(`rule: ${raw}`, words(raw) === want, words(raw));
+  ok('rule: the business name stays when it can be read in the picture', words('The front of Maple & Main Barbers', {}, 'MAPLE & MAIN BARBERS est. 1998') === 'The front of Maple & Main Barbers', words('The front of Maple & Main Barbers', {}, 'MAPLE & MAIN BARBERS'));
+  ok('rule: the name as the subject, not in the picture: no draft, and why', words('Maple & Main Barbers staff at work') === '(name)');
+  ok('rule: one sentence', words('A barber sweeps the floor of a small shop. The light is soft. Great for a website.') === 'A barber sweeps the floor of a small shop');
+  const long = words('A barber in a striped apron trims the beard of a man in a red leather chair beside a tall mirror while another man waits on a bench by the window');
+  ok('rule: at most 125 characters, never cut inside a word or left hanging', long.length <= 125 && /^A barber in a striped apron trims/.test(long) && !/\b(a|the|by|on|while|and|of|with)$/i.test(long) && 'A barber in a striped apron trims the beard of a man in a red leather chair beside a tall mirror while another man waits on a bench by the window'.startsWith(`${long} `), long);
+  for (const raw of ['IMG_2034.jpg', 'Photo', '', 'x']) ok(`rule: ${JSON.stringify(raw)} is no draft`, words(raw) === '(no_answer)', words(raw));
+  for (const raw of ['A patient in a dental chair', 'A dentist examining a woman’s teeth', 'A man receiving treatment on a table', 'Someone recovering in a bed', 'A client at an appointment']) ok(`rule, a health practice: ${raw} is never kept`, words(raw, { health: true }) === '(health)', words(raw, { health: true }));
+  ok('rule, a health practice: the room and the tools are fine', words('A dental chair and a lamp in a bright room', { health: true }) === 'A dental chair and a lamp in a bright room');
+  ok('rule: “patient” is a guess about someone for any business', words('A patient waiting in a chair') === '(health)');
+  const sys = W.photoWordsSystem({ health: false }), med = W.photoWordsSystem({ health: true });
+  ok('the AI is told the rules', /never (say|name|guess)/i.test(sys) && /age/.test(sys) && /race/.test(sys) && /health/.test(sys) && /feel/.test(sys) && /125/.test(sys) && !/patient/i.test(sys) && /patient/i.test(med));
+}
+{
+  fresh((w) => { w.presence_settings[0].industry_key = 'dental'; }); ai.words = { [NAMED]: 'A patient smiling in a dental chair', [COVER]: 'A dental chair by a window' };
+  const r = await draft([NAMED, COVER]);
+  ok('a health practice: a draft that hints at a patient is dropped with the reason, the other kept', missed(r, NAMED)?.reason === 'health' && drafted(r, COVER) === 'A dental chair by a window' && /patient/i.test(ai.calls[0].system), JSON.stringify(r.json));
+}
+
+// ═══ 6. Save ═══
+{
+  fresh();
+  const r = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'ai' }, { id: HERO, words: 'A new red barber chair', was: 'Photo', by: 'person' }]);
+  ok('Save keeps them', r.status === 200 && row(NAMED).alt_text === 'A barber trimming a beard' && row(HERO).alt_text === 'A new red barber chair' && r.json?.data?.saved?.length === 2 && !r.json?.data?.left?.length, JSON.stringify(r.json));
+  const e1 = eventsFor(NAMED).at(-1), e2 = eventsFor(HERO).at(-1);
+  ok('…and the change log says whose words they are, the field only', e1?.provenance === 'ai_approved' && e2?.provenance === 'human' && same(e1.detail.fields, ['alt_text']) && !/beard/.test(JSON.stringify(e1)), JSON.stringify(e1));
+  const after = await list();
+  ok('…and the count moves by just those', after.json?.data?.counts?.need === 9 && of(after, NAMED)?.kind === 'described' && of(after, HERO)?.kind === 'described');
+  ok('only the ones pressed for were written', mediaWrites() === 2);
+}
+{
+  fresh(); row(NAMED).alt_text = 'The front desk, with flowers';
+  const r = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'ai' }]);
+  ok('words someone typed meanwhile are kept, and shown', row(NAMED).alt_text === 'The front desk, with flowers' && left(r, NAMED)?.reason === 'changed' && left(r, NAMED)?.words === 'The front desk, with flowers' && !eventsFor(NAMED).length, JSON.stringify(r.json));
+  fresh();
+  const twice = [{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'ai' }];
+  await save(twice); const b = await save(twice);
+  ok('the same Save sent twice (a dropped answer) is saved, once', b.json?.data?.saved?.length === 1 && eventsFor(NAMED).filter((e) => e.action === 'update').length === 1, JSON.stringify(b.json));
+}
+{
+  fresh();
+  const no = await save([{ id: MINE, words: 'A barber chair', was: 'Two barber chairs by the front window', by: 'ai' }]);
+  ok('the AI’s words never go over a person’s', row(MINE).alt_text === 'Two barber chairs by the front window' && left(no, MINE)?.reason === 'has_words', JSON.stringify(no.json));
+  const yes = await save([{ id: MINE, words: 'A barber chair', was: 'Two barber chairs by the front window', by: 'ai', again: true }]);
+  ok('…unless they asked for that photo again', row(MINE).alt_text === 'A barber chair' && yes.json?.data?.saved?.length === 1);
+  const own = await save([{ id: CROP, words: 'Two chairs by the window', was: 'Two barber chairs by the front window', by: 'person' }]);
+  ok('a person may always change their own words', row(CROP).alt_text === 'Two chairs by the window' && own.json?.data?.saved?.length === 1);
+}
+{
+  fresh();
+  const r = await save([
+    { id: STANDIN, words: 'A person at work', was: 'A stand-in picture, to swap for a photo of the business', by: 'person' }, { id: UNUSED, words: 'A receipt', was: 'IMG_1.jpg', by: 'person' },
+    { id: HOLDER, words: 'IMG_44.jpg', was: 'Placeholder', by: 'person' }, { id: NAMED, words: 'x', was: 'IMG_2034', by: 'person' }, { id: hex(2, 99), words: 'A door', was: 'x', by: 'person' },
+  ]);
+  ok('a stand-in keeps its words, so the site still knows to swap it', /^A stand-in/.test(row(STANDIN).alt_text) && left(r, STANDIN)?.reason === 'stand_in');
+  ok('a file that isn’t on the site isn’t touched from here', row(UNUSED).alt_text === 'IMG_1.jpg' && left(r, UNUSED)?.reason === 'not_here');
+  ok('a file name or a placeholder is never saved as a description', row(HOLDER).alt_text === 'Placeholder' && left(r, HOLDER)?.reason === 'not_words' && row(NAMED).alt_text === 'IMG_2034' && left(r, NAMED)?.reason === 'too_short', JSON.stringify(r.json));
+  ok('an unknown photo is said', left(r, hex(2, 99))?.reason === 'not_here' && r.json?.data?.saved?.length === 0);
+}
+{
+  fresh((w) => { w.presence_media.push(photo(ph(50), 'IMG_5000', { site_id: OTHER_SITE })); w.presence_settings[0].blocks.push({ type: 'image', image_id: ph(50) }); });
+  const r = await save([{ id: ph(50), words: 'A door', was: 'IMG_5000', by: 'person' }]);
+  ok('another site’s photo is never written, even named in a section here', row(ph(50)).alt_text === 'IMG_5000' && left(r, ph(50))?.reason === 'not_here' && !of(await list(), ph(50)));
+}
+{
+  fresh(); db.failMethod.set('presence_media', 'PATCH');
+  const r = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'ai' }]);
+  ok('a save the database refuses is said, and never logged as done', r.status === 502 && left(r, NAMED)?.reason === 'failed' && !eventsFor(NAMED).length && row(NAMED).alt_text === 'IMG_2034', `${r.status} ${JSON.stringify(r.json)}`);
+}
+{
+  fresh();
+  ok('nothing to save: said', (await save([])).status === 400);
+  ok('too many for one go: said, nothing written', (await save(Array.from({ length: 26 }, (_, i) => ({ id: ph(i + 1), words: 'A door', was: 'x', by: 'person' })))).status === 400 && mediaWrites() === 0);
+}
+{
+  // words that are right as they are: a file that was named well, or a photographer's caption that fits
+  fresh();
+  const r = await save([{ id: SAVEDSEC, words: 'Front counter', was: 'Front counter', by: 'person' }, { id: COVER, words: 'A serene garden in Lakeview, Farland', was: 'A serene garden in Lakeview, Farland', by: 'person' }]);
+  const after = await list();
+  ok('a person can keep the words a photo has, and it stops asking', r.json?.data?.saved?.length === 2 && of(after, SAVEDSEC)?.kind === 'described' && of(after, COVER)?.kind === 'described', JSON.stringify([r.json, of(after, SAVEDSEC)]));
+  ok('…which changes nothing on the site, so it is no change to publish', !eventsFor(SAVEDSEC).some((e) => e.action === 'update') && !eventsFor(COVER).length && row(SAVEDSEC).metadata.title === 'Front counter' && row(COVER).metadata.stock_id === '123');
+  row(COVER).alt_text = 'Another caption';
+  ok('…and it holds for those words only', of(await list(), COVER)?.kind === 'stock');
+  const ai1 = await save([{ id: STOCKCROP, words: 'A serene garden in Lakeview, Farland', was: 'A serene garden in Lakeview, Farland', by: 'person' }, { id: NAMED, words: 'IMG_2034', was: 'IMG_2034', by: 'person' }]);
+  ok('…never for a file name', left(ai1, NAMED)?.reason === 'not_words' && ai1.json?.data?.saved?.length === 1);
+}
+
+// ═══ 7. a photo inside a post: the words copied into the post follow ═══
+{
+  fresh();
+  const r = await save([{ id: INPOST, words: 'A red [vintage] barber chair', was: 'IMG_7001', by: 'ai' }]);
+  ok('the post’s own copy of the old words changes too', post().body_md === `Hello.\n\n${line('A red (vintage) barber chair', INPOST, 'The chair')}\n\nBye.` && row(INPOST).alt_text === 'A red [vintage] barber chair', post().body_md);
+  ok('…and the change log has it', db.tables.presence_change_events.some((e) => e.entity_type === 'post' && e.entity_id === POST && same(e.detail.fields, ['body_md'])), JSON.stringify(r.json));
+}
+{
+  fresh((w) => { w.presence_posts[0].body_md = `${line('My own words for this post', INPOST)}\n${line('IMG_7001', NAMED)}`; w.presence_media.find((m) => m.id === INPOST).alt_text = 'IMG_7001'; });
+  await save([{ id: NAMED, words: 'A door', was: 'IMG_2034', by: 'person' }]);
+  ok('words a person wrote in the post are kept', post().body_md.includes('My own words for this post'));
+  ok('…and that photo isn’t counted: the page shows their words', !of(await list(), INPOST));
+}
+{
+  fresh();
+  // the post is being edited: it moves between the read and the write
+  let once = true; const was = globalThis.fetch;
+  globalThis.fetch = (url, init = {}) => { if (once && (init.method || 'GET').toUpperCase() === 'PATCH' && String(url).includes('/presence_posts')) { once = false; Object.assign(post(), { body_md: `A line typed just now.\n\n${line('IMG_7001', INPOST)}`, updated_at: T(9) }); } return was(url, init); };
+  await save([{ id: INPOST, words: 'A red barber chair', was: 'IMG_7001', by: 'ai' }]);
+  globalThis.fetch = was;
+  ok('a post being typed in keeps what was typed, and gets the words', post().body_md === `A line typed just now.\n\n${line('A red barber chair', INPOST)}`, post().body_md);
+}
+{
+  fresh(); db.failMethod.set('presence_posts', 'PATCH');
+  const r = await save([{ id: INPOST, words: 'A red barber chair', was: 'IMG_7001', by: 'ai' }]);
+  ok('the photo is saved but the post couldn’t be: both said', row(INPOST).alt_text === 'A red barber chair' && r.json?.data?.saved?.[0]?.post_left === 'A new chair', JSON.stringify(r.json));
+}
+{
+  const media = { media_id: INPOST, alt: 'A red barber chair', variants: { w800: '/i.webp' } };
+  const page = (alt) => postPageBody({ posts: [] }, { id: 'p', title: 'T', slug: 't', body_md: line(alt, INPOST), images: { [INPOST]: media }, tags: [], published_at: T(1) }, { img: (m) => `<img alt="${m.alt}">`, date: (x) => x, prE: () => '', frame: '' });
+  ok('a post that copied a file name shows the photo’s own words', page('IMG_7001').includes('alt="A red barber chair"') && page('').includes('alt="A red barber chair"'));
+  ok('…and one with words of its own shows those', page('The chair up close').includes('alt="The chair up close"'));
+}
+
+// ═══ 8. Files says the same number, and says whose words changed ═══
+{
+  fresh();
+  const r = await call(() => A.handleAssetsHealth(site, {}));
+  const n = (r.json?.data?.findings || []).filter((f) => f.kind === 'missing_alt').map((f) => f.asset_id);
+  ok('Files’ “need a description” is the screen’s own count (was: never any)', n.length === 11 && n.includes(NAMED) && n.includes(COVER) && !n.includes(MINE) && !n.includes(UNUSED) && !n.includes(STANDIN), JSON.stringify(n.length));
+  fresh(); db.fail.add('presence_change_events');
+  const f = await call(() => A.handleAssetsHealth(site, {}));
+  ok('…and a count it couldn’t make is left out, the rest still shows', f.status === 200 && !f.json.data.findings.some((x) => x.kind === 'missing_alt') && f.json.data.findings.some((x) => x.kind === 'unused'), `${f.status}`);
+}
+{
+  const patch = (id, body) => call(() => A.handleAssetUpdate(new Request('http://stub.local/x', { method: 'PATCH', body: JSON.stringify(body) }), site, owner, id, {}));
+  fresh();
+  const r = await patch(COVER, { alt_text: 'A serene garden in Lakeview, Farland', tags: ['garden'] });
+  ok('saving a photo’s tags doesn’t say its description changed', r.status === 200 && same(eventsFor(COVER).at(-1)?.detail?.fields, ['tags']) && of(await list(), COVER)?.kind === 'stock', JSON.stringify(eventsFor(COVER).at(-1)));
+  const only = await patch(COVER, { alt_text: 'A serene garden in Lakeview, Farland' });
+  ok('…a save with nothing changed is still answered as saved', only.status === 200 && only.json?.data?.ok === true, JSON.stringify(only.json));
+  await patch(COVER, { alt_text: 'A striped pole by the door' });
+  ok('…and a real change does', same(eventsFor(COVER).at(-1)?.detail?.fields, ['alt_text']) && of(await list(), COVER)?.kind === 'described');
+}
+{
+  fresh(); ai.words = { [NAMED]: 'Photo of a young man at Maple & Main Barbers' };
+  const r = await call(() => A.handleAssetSuggest(site, owner, NAMED, {}));
+  ok('the one-photo suggestion follows the same rules', r.json?.data?.proposal?.alt === 'A man', JSON.stringify(r.json));
+  ok('…and sends the picture as the kind it is (was: a JPEG sent as WebP)', ai.calls[0]?.messages[0].content[0].source.media_type === 'image/jpeg');
+  fresh((w) => { w.presence_settings[0].industry_key = 'dental'; }); ai.words = { [NAMED]: 'A patient in a chair' };
+  const h = await call(() => A.handleAssetSuggest(site, owner, NAMED, {}));
+  ok('…a health practice’s too', h.status === 502 && !h.json?.data && /yourself/.test(h.json?.message || ''), JSON.stringify(h.json));
+}
+
+// ═══ 9. who may, and what an open editor is told ═══
+{
+  ok('writing and saving need edit, as changing one description does', memberWriteNeeds('/assets/words', 'POST') === 'edit' && memberWriteNeeds('/media/words', 'POST') === 'edit', `${memberWriteNeeds('/assets/words', 'POST')} ${memberWriteNeeds('/media/words', 'POST')}`);
+  ok('a Designer may use all three', designerAllowed('/assets/words', 'GET') && designerAllowed('/assets/words', 'POST') && designerAllowed('/media/words', 'POST'));
+  ok('Save moves the draft’s version, so an open editor is told; asking the AI doesn’t, so it holds up no one’s save', movesDraft('POST', '/media/words') && !movesDraft('POST', '/assets/words'));
+}
+
+const passed = results.filter((r) => r.p).length;
+console.log(`\n════ PHOTO WORDS (776): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
+if (passed !== results.length) Deno.exit(1);

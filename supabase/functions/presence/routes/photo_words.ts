@@ -1,0 +1,275 @@
+// ── A description for every photo on the site (builder item 776) ─────────────
+//   GET  /assets/words  the photos on the site: which still need a description, why, and where they show
+//   POST /assets/words  { ids, again? }  a draft for up to 8 of them, written by the AI. Saves nothing
+//   POST /media/words   { items: [{ id, words, was, by, again? }] }  the one Save
+// The Save sits under /media so that an open editor is told the draft moved (lib/optimistic_lock.ts);
+// the drafts sit under /assets, so a slow answer never holds up the editor's own saves.
+// The rules (whose words a photo has, what a draft may say) are in lib/photo_words.ts.
+import { json } from '../../_shared/http.ts';
+import { isReadFailed, mustRows, readAll, svc } from '../lib/db.ts';
+import { writeChangeEvent } from '../lib/provenance.ts';
+import { isImageMime, signThumb } from '../lib/media.ts';
+import { vocabFor } from '../lib/industry_vocab.ts';
+import { fewAtATime } from '../lib/few_at_a_time.ts';
+import { afterResponseOrNow } from '../lib/after_response.ts';
+import { rateAllow, tooMany } from '../lib/ratelimit.ts';
+import { checkAiCeiling, ceilingDenial, recordUsage } from '../commerce/metering.ts';
+import { anthropicPhotosModel, type NoAnswer, type PhotosAnswer } from '../writer/vision.ts';
+import { aboutSite, smallCopy } from '../lib/photo_look.ts';
+import { bytesToB64 } from '../lib/media_suggest.ts';
+import {
+  checkDraft, COPY_HOPS, inDoubt, kindOf, lineWords, madeFrom, needsWords, notWords, photoPlaces, photoWordsSystem, photoWordsTask,
+  PHOTO_WORDS_SCHEMA, plain, postPhotos, readWords, reworded, showsOwnWords, whyWords,
+  type LogLine, type PhotoRow, type PostRow, type SiteWords, type WordsKind,
+} from '../lib/photo_words.ts';
+import type { LibraryItem } from '../lib/dam.ts';
+import type { SiteRow } from '../lib/site.ts';
+import type { Principal } from '../../_shared/auth.ts';
+
+type Cors = Record<string, string>;
+type Site = Pick<SiteRow, 'id' | 'client_id'>;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const DRAFT_MAX = 8;     // photos in one question to the AI: past 20 it reads them worse
+export const SAVE_MAX = 25;     // descriptions in one Save; the page sends more in turns
+const WORDS_MAX = 300;          // what the store keeps (routes/media.ts)
+const DRAFTS_AN_HOUR = 60;      // questions a site may ask: 480 photos
+const THUMBS_MAX = 300;         // small pictures signed for one list
+const TYPE_IT = 'You can type each description yourself.';
+
+const body = async (req: Request): Promise<Record<string, unknown>> => { try { const b = await req.json(); return b && typeof b === 'object' ? b as Record<string, unknown> : {}; } catch { return {}; } };
+
+// ── the photos on the site ───────────────────────────────────────────────────
+interface MediaRow extends PhotoRow { storage_path: string; mime?: string | null; client_private?: boolean | null; updated_at: string }
+interface Shown { row: MediaRow; kind: WordsKind; uses: string[] }
+const MEDIA_COLS = 'id,storage_path,alt_text,mime,collection,metadata,client_private,created_at,updated_at';
+
+/** Ids are uuids of 37 letters, so a hundred at a time keeps a read's address a safe length. */
+async function byHundreds<T>(ids: string[], read: (list: string) => Promise<T[]>): Promise<T[]> {
+  const parts: string[][] = [];
+  for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
+  return (await Promise.all(parts.map((p) => read(p.join(','))))).flat();
+}
+
+/** Every photo whose own words a visitor meets on the draft site, in page order, with whose words they
+ *  are. `only` reads just those photos. Any read that fails is thrown: a count with a hole in it
+ *  is worse than none. */
+async function photosOnSite(siteId: string, only?: ReadonlySet<string>): Promise<{ photos: Map<string, Shown>; words: SiteWords }> {
+  const [set, library, offerings, posts] = await Promise.all([
+    svc(`presence_settings?site_id=eq.${siteId}&select=cover_media_id,blocks,pages,industry_key,post_authors&limit=1`).then((r) => mustRows<Record<string, unknown>>(r, 'the site’s pages')),
+    readAll<LibraryItem>(`presence_content_library?site_id=eq.${siteId}&select=id,name,payload`, { order: 'created_at.asc', what: 'the saved sections' }),
+    readAll(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&media_id=not.is.null&select=id,media_id,name,is_visible`, { order: 'sort_order.asc', what: 'the services' }),
+    readAll<PostRow>(`presence_posts?site_id=eq.${siteId}&deleted_at=is.null&or=(hero_media_id.not.is.null,body_md.like."*media:*")&select=id,title,status,hero_media_id,body_md,updated_at`, { order: 'created_at.desc', what: 'the updates' }),
+  ]);
+  const settings = set[0] || null;
+  const words: SiteWords = { settings, library: library.rows, offerings: offerings.rows, posts: posts.rows, offeringLabel: vocabFor(settings?.industry_key as string | undefined).offeringLabel };
+  const { uses, inPosts } = photoPlaces(words);
+  const ids = [...new Set([...uses.keys(), ...inPosts.keys()])].filter((id) => UUID.test(id) && (!only || only.has(id)));
+  const photos = new Map<string, Shown>();
+  if (!ids.length) return { photos, words };
+
+  const found = await byHundreds<MediaRow>(ids, (list) => svc(`presence_media?site_id=eq.${siteId}&deleted_at=is.null&id=in.(${list})&select=${MEDIA_COLS}`).then((r) => mustRows(r, 'the photos')));
+  const rows = new Map(found.filter((r) => isImageMime(r.mime || '') && r.client_private !== true).map((r) => [r.id, r]));
+  // an edited copy, or a new version, began with the words of the photo it came from, which may be a copy
+  // too, and may be in the Trash: each is read, so whose words those were can be said
+  const asked = new Map<string, PhotoRow>([...rows].filter(([, r]) => inDoubt(r)));
+  for (let hop = 0, last = [...asked.values()]; hop < COPY_HOPS && last.length; hop++) {
+    const next = [...new Set(last.map(madeFrom).filter((id): id is string => !!id && !asked.has(id)))];
+    last = await byHundreds<PhotoRow>(next, (list) => svc(`presence_media?site_id=eq.${siteId}&id=in.(${list})&select=id,alt_text,collection,metadata,created_at`).then((r) => mustRows(r, 'the photos')));
+    for (const r of last) asked.set(r.id, r);
+  }
+  const log = new Map<string, LogLine[]>();
+  for (const l of await byHundreds<LogLine>([...asked.keys()], (list) => readAll<LogLine>(`presence_change_events?site_id=eq.${siteId}&entity_type=eq.media&action=in.(create,update)&entity_id=in.(${list})&select=entity_id,action,summary,provenance,detail,created_at`, { order: 'created_at.asc', what: 'the change log' }).then((g) => g.rows))) {
+    const id = String(l.entity_id); log.set(id, [...(log.get(id) || []), l]);
+  }
+  const known = (id: string) => { const row = asked.get(id); return row ? { row, log: log.get(id) || [] } : null; };
+  for (const id of ids) {
+    const row = rows.get(id); if (!row) continue;
+    const at = [...(uses.get(id) || []), ...(inPosts.get(id) || []).filter((p) => showsOwnWords(p.alt, row.alt_text)).map((p) => p.label)];
+    if (!at.length) continue;   // only inside a post, under words of its own
+    photos.set(id, { row, uses: [...new Set(at)], kind: kindOf({ row, log: log.get(id) || [] }, known) });
+  }
+  return { photos, words };
+}
+
+/** The photos on the site that need a description, for Files' line about them, or null when that
+ *  couldn't be worked out. */
+export async function photosNeedingWords(siteId: string): Promise<Set<string> | null> {
+  try { return new Set([...(await photosOnSite(siteId)).photos].filter(([, p]) => needsWords(p.kind)).map(([id]) => id)); }
+  catch (e) { if (isReadFailed(e)) { console.warn(`[photo-words] site=${siteId}: ${String(e).slice(0, 160)}`); return null; } throw e; }
+}
+
+// ── GET /assets/words ────────────────────────────────────────────────────────
+async function aiNow(clientId: string): Promise<{ ready: boolean; message?: string }> {
+  if (!anthropicPhotosModel()) return { ready: false, message: `AI descriptions aren’t switched on right now. ${TYPE_IT}` };
+  if (!(await checkAiCeiling(clientId)).allowed) return { ready: false, message: `This month’s AI is used up on your plan. It starts again next month. ${TYPE_IT}` };
+  return { ready: true };
+}
+export async function handlePhotoWordsList(site: Site, cors: Cors) {
+  const [{ photos }, ai] = await Promise.all([photosOnSite(site.id), aiNow(site.client_id)]);
+  const rank = (k: WordsKind) => (needsWords(k) ? 0 : k === 'stand_in' ? 1 : 2);
+  const all = [...photos.values()].sort((a, b) => rank(a.kind) - rank(b.kind));   // stable: page order within each
+  const thumbs = await fewAtATime(all.slice(0, THUMBS_MAX), 12, (p) => signThumb(p.row.storage_path, p.row.mime || ''));
+  const counts = { total: all.length, described: 0, need: 0, stand_in: 0 };
+  for (const p of all) counts[needsWords(p.kind) ? 'need' : p.kind === 'stand_in' ? 'stand_in' : 'described']++;
+  return json({ data: {
+    photos: all.map((p, i) => {
+      const words = plain(p.row.alt_text), title = plain((p.row.metadata || {}).title);
+      return { id: p.row.id, thumb: thumbs[i] || null, words, kind: p.kind, needs: needsWords(p.kind), why: whyWords(p.kind, words), uses: p.uses, ...(title && title !== words ? { name: title } : {}) };
+    }),
+    counts, ai, draft_max: DRAFT_MAX, save_max: SAVE_MAX,
+  } }, 200, cors);
+}
+
+// ── POST /assets/words: drafts, never saved ──────────────────────────────────
+type Miss = 'not_here' | 'stand_in' | 'has_words' | 'unreadable' | 'refused' | 'no_answer' | 'busy' | 'health' | 'name';
+const MISSED: Record<Miss, string> = {
+  not_here: 'This photo isn’t on the site any more.',
+  stand_in: 'This is a stand-in picture. Swap it for a photo of the business first.',
+  has_words: 'Someone already described this photo, so it was left alone.',
+  unreadable: 'This photo wouldn’t open, so there is no draft. Try again, or type a description yourself.',
+  refused: 'The AI wouldn’t describe this photo. Please type a description yourself.',
+  no_answer: 'No description you could use came back. Try again, or type one yourself.',
+  busy: 'The AI didn’t answer about this one. Try again in a minute, or type a description yourself.',
+  health: 'The draft said something about someone’s health, so it was dropped. Please type a description yourself.',
+  name: 'The draft named the business, and the photo doesn’t show its name, so it was dropped. Try again, or type one yourself.',
+};
+const WHY: Record<NoAnswer, Miss> = { refused: 'refused', cut: 'no_answer', photo: 'unreadable', down: 'busy' };
+
+export async function handlePhotoWordsDraft(req: Request, site: Site, principal: Principal, cors: Cors) {
+  void principal;   // the router has checked who they are, and the site is theirs
+  const b = await body(req);
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x) => String(x).toLowerCase()))];
+  if (!ids.length || ids.length > DRAFT_MAX || ids.some((id) => !UUID.test(id))) return json({ error: 'bad_request', message: `Choose from 1 to ${DRAFT_MAX} photos to describe at a time.` }, 400, cors);
+  const again = b.again === true && ids.length === 1;   // over someone's own words only one at a time, when asked
+  const ask = anthropicPhotosModel();
+  if (!ask) return json({ error: 'suggest_unavailable', message: `AI descriptions aren’t switched on right now. ${TYPE_IT}` }, 503, cors);
+  if (!(await checkAiCeiling(site.client_id)).allowed) {
+    const d = ceilingDenial(cors);
+    return json({ ...d.body, message: `This month’s AI is used up on your plan. It starts again next month. ${TYPE_IT}` }, d.status, cors);
+  }
+  if (!(await rateAllow(`photo-words:${site.id}`, DRAFTS_AN_HOUR, 3600))) return tooMany(cors, 600);
+
+  const { photos, words } = await photosOnSite(site.id, new Set(ids));
+  const missed: Array<{ id: string; reason: Miss; message: string }> = [], drafts: Array<{ id: string; words: string }> = [];
+  const miss = (id: string, reason: Miss) => { missed.push({ id, reason, message: MISSED[reason] }); };
+  const wanted: MediaRow[] = [];
+  for (const id of ids) {
+    const p = photos.get(id);
+    if (!p) miss(id, 'not_here');
+    else if (p.kind === 'stand_in') miss(id, 'stand_in');
+    else if (p.kind === 'described' && !again) miss(id, 'has_words');
+    else wanted.push(p.row);
+  }
+  const about = wanted.length ? await aboutSite(site.id, words.settings?.industry_key) : null;
+  const opened = (await fewAtATime(wanted, 4, async (row) => ({ id: row.id, copy: await smallCopy(row) })))
+    .flatMap(({ id, copy }) => { if (copy) return [{ id, copy: { b64: bytesToB64(copy.bytes), mime: copy.mime } }]; miss(id, 'unreadable'); return []; });
+  if (!about || !opened.length) return json({ data: { drafts, missed } }, 200, cors);
+
+  const spent: PhotosAnswer[] = [];
+  const question = async (group: typeof opened, ms: number) => {
+    const r = await ask(group.map((p) => p.copy), photoWordsSystem(about), photoWordsTask(group.length, about), { schema: PHOTO_WORDS_SCHEMA, maxTokens: 1000 + 300 * group.length, ms });
+    if (r.input_tokens || r.output_tokens) spent.push(r);
+    return { why: r.why, said: r.ok ? readWords(r.text, group.length) : null };
+  };
+  const settle = (id: string, d: { description: string; seen: string } | undefined, why?: NoAnswer) => {
+    if (!d) return miss(id, why ? WHY[why] : 'no_answer');
+    const checked = checkDraft(d.description, about, d.seen);
+    if (checked.ok) drafts.push({ id, words: checked.words }); else miss(id, checked.reason);
+  };
+  const first = await question(opened, 40_000);
+  // one photo it declines, or can't read, must not cost the others theirs: whatever the group's answer
+  // left out is asked about again, each photo alone. When nothing answers at all, asking again won't help.
+  const alone = first.why === 'down' || opened.length === 1 ? [] : opened.filter((_, i) => !first.said?.has(i + 1));
+  opened.forEach((p, i) => { if (!alone.includes(p) && first.why !== 'down') settle(p.id, first.said?.get(i + 1), first.why); });
+  await fewAtATime(alone, 4, async (p) => { const one = await question([p], 25_000); settle(p.id, one.said?.get(1), one.why); });
+  await afterResponseOrNow(Promise.all(spent.map((r) => recordUsage({ siteId: site.id, clientId: site.client_id, agent: 'media_suggest' }, r.model, r.input_tokens ?? null, r.output_tokens ?? null))));
+  if (first.why === 'down') return json({ error: 'suggest_failed', message: `The AI didn’t answer. Nothing was changed. Try again in a minute. ${TYPE_IT}` }, 502, cors);
+  return json({ data: { drafts, missed } }, 200, cors);
+}
+
+// ── POST /media/words: the one Save ──────────────────────────────────────────
+type Left = 'not_here' | 'stand_in' | 'too_short' | 'not_words' | 'changed' | 'has_words' | 'failed';
+const LEFT: Record<Left, string> = {
+  not_here: 'This photo isn’t on the site any more, so nothing was saved for it.',
+  stand_in: 'This is a stand-in picture. Swap it for a photo of the business first.',
+  too_short: 'Say what the photo shows, in a few words.',
+  not_words: 'That still reads as a file’s name or a placeholder. Say what the photo shows.',
+  changed: 'Someone changed this photo’s description a moment ago, so theirs was kept.',
+  has_words: 'Someone already described this photo, so it was left alone.',
+  failed: 'This one didn’t save. Press Save again.',
+};
+interface Saved { id: string; words: string; post_left?: string }
+
+const patched = async (path: string, change: Record<string, unknown>): Promise<'done' | 'moved' | 'failed'> => {
+  const r = await svc(path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(change) });
+  return !r.ok || !Array.isArray(r.json) ? 'failed' : r.json.length ? 'done' : 'moved';
+};
+
+/** A post keeps a copy of a photo's words in its own text. Where that copy is still the old words, it
+ *  follows; words a person wrote for the post stay. The titles of the posts that wouldn't save. */
+async function rewordPosts(site: Site, principal: Principal, posts: PostRow[], changes: Array<{ id: string; was: string; now: string }>): Promise<Map<string, string>> {
+  const left = new Map<string, string>();
+  const redo = (text: string) => changes.reduce((t, c) => reworded(t, c.id, c.was, c.now), text);
+  for (let post of posts) {
+    const mine = changes.filter((c) => postPhotos(post.body_md).some((p) => p.id === c.id && p.alt && p.alt === lineWords(c.was)));
+    if (!mine.length) continue;
+    let done = false;
+    for (let go = 0; go < 2 && !done; go++) {
+      const text = String(post.body_md || ''), next = redo(text);
+      if (next === text) { done = true; break; }
+      const out = await patched(`presence_posts?id=eq.${post.id}&site_id=eq.${site.id}&deleted_at=is.null&updated_at=eq.${encodeURIComponent(String(post.updated_at))}`, { body_md: next });
+      if (out === 'done') {
+        done = true;
+        await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: post.id, action: 'update', summary: 'Updated a photo description in a blog post', principal, provenance: 'human', fields: ['body_md'] });
+      } else if (out === 'failed') break;
+      else {   // someone was typing in it: read it as it is now, once more
+        const r = await svc(`presence_posts?id=eq.${post.id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,status,hero_media_id,body_md,updated_at&limit=1`);
+        const now = r.ok && Array.isArray(r.json) ? r.json[0] as PostRow | undefined : undefined;
+        if (!now) break;
+        post = now;
+      }
+    }
+    if (!done) for (const c of mine) left.set(c.id, plain(post.title) || 'Untitled');
+  }
+  return left;
+}
+
+export async function handlePhotoWordsSave(req: Request, site: Site, principal: Principal, cors: Cors) {
+  const b = await body(req);
+  const items = new Map((Array.isArray(b.items) ? b.items : []).map((x) => { const it = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>; return [String(it.id || '').toLowerCase(), it] as const; }));
+  if (!items.size) return json({ error: 'bad_request', message: 'There is nothing to save yet.' }, 400, cors);
+  if (items.size > SAVE_MAX) return json({ error: 'too_many', message: `Save up to ${SAVE_MAX} descriptions at a time.` }, 400, cors);
+  const { photos, words: siteWords } = await photosOnSite(site.id, new Set(items.keys()));
+
+  const saved: Saved[] = [], left: Array<{ id: string; reason: Left; message: string; words?: string }> = [], changes: Array<{ id: string; was: string; now: string }> = [];
+  const leave = (id: string, reason: Left, words?: string) => { left.push({ id, reason, message: LEFT[reason], ...(words !== undefined ? { words } : {}) }); };
+  await fewAtATime([...items], 5, async ([id, it]) => {
+    const p = photos.get(id), byAi = it.by === 'ai';
+    if (!p) return leave(id, 'not_here');
+    if (p.kind === 'stand_in') return leave(id, 'stand_in');
+    const now = plain(String(it.words ?? '').slice(0, 2000)).slice(0, WORDS_MAX).trim(), has = String(p.row.alt_text ?? '');
+    if (now.length < 3) return leave(id, 'too_short');
+    if (notWords(now)) return leave(id, 'not_words');
+    const mine = `presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`;
+    if (plain(has) === now) {
+      // the words it has already: either a Save sent twice, or a person keeping them, which is noted on
+      // the photo. Nothing on the site changes, so it is no change to publish.
+      const kept = needsWords(p.kind) ? await patched(`${mine}&updated_at=eq.${encodeURIComponent(p.row.updated_at)}`, { metadata: { ...(p.row.metadata || {}), alt_ok: now } }) : 'done';
+      return kept === 'done' ? void saved.push({ id, words: now }) : leave(id, kept === 'moved' ? 'changed' : 'failed', plain(has));
+    }
+    if (plain(has) !== plain(it.was)) return leave(id, 'changed', plain(has));
+    if (byAi && p.kind === 'described' && it.again !== true) return leave(id, 'has_words', plain(has));
+    const out = await patched(`${mine}&alt_text=eq.${encodeURIComponent(has)}`, { alt_text: now });
+    if (out === 'failed') return leave(id, 'failed');
+    if (out === 'moved') {
+      const r = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=alt_text&limit=1`);
+      const there = r.ok && Array.isArray(r.json) ? r.json[0]?.alt_text : undefined;
+      return there === undefined ? leave(id, r.ok ? 'not_here' : 'failed') : leave(id, 'changed', plain(there));
+    }
+    saved.push({ id, words: now }); changes.push({ id, was: has, now });
+    await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'update', summary: byAi ? 'Saved a photo description drafted by AI' : 'Updated a photo description', principal, provenance: byAi ? 'ai_approved' : 'human', fields: ['alt_text'] });
+  });
+  if (changes.length) { const stuck = await rewordPosts(site, principal, siteWords.posts, changes); for (const s of saved) if (stuck.has(s.id)) s.post_left = stuck.get(s.id); }
+  if (!saved.length && left.some((l) => l.reason === 'failed')) return json({ error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved, left } }, 502, cors);
+  return json({ data: { saved, left } }, 200, cors);
+}

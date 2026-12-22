@@ -54,6 +54,7 @@ const { handleLaunchList, handleLaunchCreate, handleLaunchGet, handleLaunchRecap
 import { handleMediaUpload, handleMediaUpdate, handleMediaDelete } from './routes/media.ts';
 // Round eight (Dec 13): Files and photos load on first use, not at every wake (report 08 measured 88 kB)
 const { handleAssetsList, handleAssetsCollections, handleAssetsHealth, handleAssetsBulk, handleAssetsMatch, handleAssetsFolderMove, handleAssetUpdate, handleAssetStatus, handleAssetDelete, handleAssetDetail, handleAssetDownload, handleAssetReplace, handleAssetRollback, handleAssetDuplicate, handleAssetSuggest, handleAssetSocial, handleAssetCards, handleAssetRemoveBackground, handleAssetCutout, handleCutoutJob, handleAssetsTrash, handleAssetPutBack, handleAssetDeleteForGood } = lazyRoutes(() => import('./routes/assets.ts'));
+const { handlePhotoWordsList, handlePhotoWordsDraft, handlePhotoWordsSave } = lazyRoutes(() => import('./routes/photo_words.ts'));   // builder item 776
 const { handleVisualKinds, handleVisualGenerate, handleVisualList, handleVisualGet, handleVisualVary, handleVisualEdit, handleVisualDecide } = lazyRoutes(() => import('./routes/visual.ts'));
 const { handleAdmin, handleDomain, handleDomainLookup, handleDomainForward, handleClientDomain } = lazyRoutes(() => import('./routes/admin.ts'));
 import { handleCollection, handleLocation, handleSettings, handleBlockSuggestions, handlePageDuplicate, handlePageRefs, SPECS } from './routes/content.ts';
@@ -813,6 +814,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleVersionLabel(req, site, principal, m[1], cors);   // Phase AA FD-7
   }
   if (route === '/media/upload-url' && method === 'POST') return handleMediaUpload(req, site, principal, cors);
+  if (route === '/media/words' && method === 'POST') return handlePhotoWordsSave(req, site, principal, cors);   // item 776: under /media, so an open editor is told the draft moved
   {
     const m = route.match(/^\/media\/([0-9a-f-]{36})$/);
     if (m && method === 'DELETE') return handleMediaDelete(site, principal, m[1], cors);
@@ -840,6 +842,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/assets/match' && method === 'GET') return handleAssetsMatch(req, site, cors);   // item 115: already in Files?
   if (route === '/assets/folders/move' && method === 'POST') return handleAssetsFolderMove(req, site, principal, cors);   // item 56
   if (route === '/assets/trash' && method === 'GET') return handleAssetsTrash(site, cors);   // item 218: the Trash
+  if (route === '/assets/words' && method === 'GET') return handlePhotoWordsList(site, cors);   // item 776: which photos need a description
+  if (route === '/assets/words' && method === 'POST') return handlePhotoWordsDraft(req, site, principal, cors);   // drafts, never saved
   {
     const msoc = route.match(/^\/assets\/([0-9a-f-]{36})\/social$/);
     if (msoc && method === 'GET') return handleAssetSocial(site, msoc[1], cors);
