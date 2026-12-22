@@ -5191,7 +5191,7 @@ function openPhoto(m) {
   const d = svDialog("This photo", m.alt_text || "No description yet."), cell = d.body, used = m.used_by || [];
   cell.className = "ph-open";
   if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = ""; cell.appendChild(img); }
-  cell.appendChild(el("p", "hint", used.length ? "Where it’s used:" : "Not used on your site yet."));
+  cell.appendChild(el("p", "hint", used.length ? "Where it’s used:" : m.used_by ? "Not used on your site yet." : "We couldn’t check where it’s used just now."));
   if (used.length) { const list = el("ul"); used.forEach((u) => list.appendChild(el("li", null, hbCap(u)))); cell.appendChild(list); }
   const done = () => { d.close(); loadMedia(); scheduleChangesRefresh(); };   // saved: back to the squares, read again, so each says where it is used now
   // Phase V (FD-N2/N3): one-tap logo + share-image assignment — no code, publish applies it

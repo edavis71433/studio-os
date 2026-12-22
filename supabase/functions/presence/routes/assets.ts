@@ -22,9 +22,10 @@
 //   POST  /assets/:id/put-back    — take a file out of the Trash
 //   DELETE /assets/:id/forever    — delete a file in the Trash for good (not while the live site shows it)
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount, svcPages } from '../lib/db.ts';
+import { svc, svcCount, svcPages, readAll } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage } from '../lib/media.ts';
+import { trashMedia, signThumb, signDownload, signOriginalImage, copyObject, isImageMime, signSocialCrop, signCutoutSource, mediaUsage, readMediaSettings } from '../lib/media.ts';
+import { postImageIds, swapPostImage } from '../lib/blog.ts';   // builder item 927
 import { trashRow, trashedBy, putBack, putBackRefusal, deleteFromTrash, FILE_TRASH_DAYS } from '../lib/media_trash.ts';
 import { cutoutConfigured, startCutout, checkCutout, jobFor, idFromJob, isPng, cutoutFailWords, CUTOUT_MODEL, CUTOUT_MAX_SIDE, CUTOUT_MAX_BYTES, type CutoutState } from '../lib/cutout.ts';
 import { rateAllow, tooMany } from '../lib/ratelimit.ts';
@@ -116,8 +117,9 @@ async function loadAsset(siteId: string, id: string, includeDeleted = false): Pr
 // Item 115: every place the RENDERER resolves a media id — the logo, cover and
 // share image, every section on every page (a linked saved section through its
 // library item) and each page's own share image (settingsMediaUses) — plus
-// services and updates; and, off the website, the Brand Kit logo, saved sections
-// no page shows, and project files. Returns labelled refs per media id.
+// services and updates (the cover, and a photo inside the words: item 927); and, off
+// the website, the Brand Kit logo, saved sections no page shows, and project files.
+// Returns labelled refs per media id.
 // `complete` is false when a read that could name a use failed: Delete then
 // refuses instead of trusting a list with a hole in it. The library read is the
 // one exception — deleteMedia never consulted it, so its failure costs nothing
@@ -125,11 +127,13 @@ async function loadAsset(siteId: string, id: string, includeDeleted = false): Pr
 const SETTINGS_MEDIA_COLS = 'logo_media_id,og_media_id,cover_media_id,blocks,pages,page_seo,brand_kit,industry_key';
 interface Refs { map: Map<string, UsageRef[]>; complete: boolean; library: LibraryItem[]; offeringLabel: string; settings: Record<string, unknown> | null }
 async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
-  const [settingsR, offs, posts, dels, libR] = await Promise.all([
-    // item 158 (0184): with the site icon; a database without it reads the rest
-    svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS},icon_media_id&limit=1`).then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS}&limit=1`))),
+  const [settingsR, offs, posts, inWords, dels, libR] = await Promise.all([
+    // item 158 (0184): with the site icon, and the blog's authors (0181); a database without one reads the rest
+    readMediaSettings(site.id, SETTINGS_MEDIA_COLS),
     svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=not.is.null&select=media_id,name,is_visible`),
-    svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=hero_media_id,title,status`),
+    svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=id,hero_media_id,title,status`),
+    // builder item 927: the updates with a photo on a line inside their words. Delete looked for these; this list didn't
+    readAll(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&body_md=ilike.*media:*&select=id,title,status,body_md`, { order: 'created_at.asc' }).then((g) => ({ ok: !g.cut, json: g.rows }), () => ({ ok: false, json: null })),
     // round eight (report L11 #17): every project file, a page at a time; the read asked for 2,000 and the database gives 1,000
     svcPages(`presence_deliverables?site_id=eq.${site.id}&deleted_at=is.null&select=media_id,title`, 'created_at.asc,id').then((g) => (g && !g.truncated ? { ok: true, json: g.rows } : { ok: false, json: null })),
     svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
@@ -140,9 +144,15 @@ async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
   const map = settingsMediaUses(settings, { library, offeringLabel });
   const add = (id: string | null | undefined, ref: UsageRef) => { if (!id) return; const k = String(id).toLowerCase(); map.set(k, [...(map.get(k) || []), ref]); };
   for (const o of arr(offs)) add(o.media_id, { surface: 'services', label: `“${o.name}” on your ${offeringLabel} page${o.is_visible === false ? ' (hidden)' : ''}`, live: false });
-  for (const p of arr(posts)) add(p.hero_media_id, { surface: 'blog', label: `the update “${p.title}”${p.status !== 'published' ? ' (draft)' : ''}`, live: false });
+  const inPost = new Set<string>();   // an update that shows one photo as its cover and in its words is one place
+  for (const p of [...arr(posts), ...arr(inWords)]) for (const id of [p.hero_media_id, ...postImageIds(p.body_md)]) {
+    const one = `${p.id} ${String(id || '').toLowerCase()}`;
+    if (!id || inPost.has(one)) continue;
+    inPost.add(one);
+    add(id, { surface: 'blog', label: `the update “${p.title}”${p.status !== 'published' ? ' (draft)' : ''}`, live: false });
+  }
   for (const d of arr(dels)) add(d.media_id, { surface: 'project', label: `the project file “${String(d.title || '').trim() || 'Untitled'}”`, live: false, site: false });
-  return { map, complete: settingsR.ok && offs.ok && posts.ok && dels.ok, library, offeringLabel, settings };
+  return { map, complete: settingsR.ok && offs.ok && posts.ok && inWords.ok && dels.ok, library, offeringLabel, settings };
 }
 /** Ids used ON THE WEBSITE — the "On your site" column, health's "not on your
  *  site", and whether a Replace touches the live site. */
@@ -912,11 +922,12 @@ async function repointReferences(site: SiteRow, fromId: string, toId: string): P
   // Item 115: the SAME places where-used names — the cover, every section on every
   // page, each page's share image, the Brand Kit logo — not just the logo and the
   // share image. A section left pointing at the retired version lost its photo.
+  // Builder item 927: the site's icon and the blog's authors too, asked for by the same read.
   let library: LibraryItem[] = [];
   let offeringLabel = '';
   for (let attempt = 0; ; attempt++) {
     const [st, libR] = await Promise.all([
-      svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_MEDIA_COLS},updated_at&limit=1`),
+      readMediaSettings(site.id, `${SETTINGS_MEDIA_COLS},updated_at`),
       svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
     ]);
     if (!st.ok || !Array.isArray(st.json) || !libR.ok || !Array.isArray(libR.json)) return { ok: false, why: 'the read of where it is used' };
@@ -950,14 +961,28 @@ async function repointReferences(site: SiteRow, fromId: string, toId: string): P
     const w = await svc(`presence_offerings?site_id=eq.${site.id}&media_id=eq.${fromId}`, { method: 'PATCH', body: JSON.stringify({ media_id: toId }) });
     if (!w.ok) return { ok: false, why: `the ${offeringLabel} page` };
   }
-  const posts = await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}&deleted_at=is.null&select=title`);
+  const posts = await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}&deleted_at=is.null&select=id,title`);
   if (!posts.ok || !Array.isArray(posts.json)) return { ok: false, why: 'the read of the updates' };
   for (const p of arr(posts)) affected.push(`the update “${p.title}”`);
   if (arr(posts).length) {
     const w = await svc(`presence_posts?site_id=eq.${site.id}&hero_media_id=eq.${fromId}`, { method: 'PATCH', body: JSON.stringify({ hero_media_id: toId }) });
     if (!w.ok) return { ok: false, why: 'the updates' };
   }
-  return { ok: true, affected };
+  // Builder item 927: a photo on a line inside an update's words. Each is written only over the words it was worked out
+  // from: one saved in between is read again and kept, as the sections are. Done when no update names the old photo.
+  const named = new Set(arr(posts).map((p) => p.id));   // its cover named it already
+  for (let attempt = 0; ; attempt++) {
+    const inWords = await svc(`presence_posts?site_id=eq.${site.id}&body_md=ilike.*media:${fromId}*&deleted_at=is.null&select=id,title,body_md,updated_at`);
+    if (!inWords.ok || !Array.isArray(inWords.json)) return { ok: false, why: 'the read of the updates' };
+    if (!inWords.json.length) return { ok: true, affected };
+    if (attempt >= 3) return { ok: false, why: 'the updates (they kept changing)' };
+    for (const p of arr(inWords)) {
+      const stamp = p.updated_at ? `&updated_at=eq.${encodeURIComponent(String(p.updated_at))}` : '';
+      const w = await svc(`presence_posts?id=eq.${p.id}&site_id=eq.${site.id}${stamp}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ body_md: swapPostImage(p.body_md, fromId, toId) }) });
+      if (!w.ok) return { ok: false, why: `the update “${p.title}”` };
+      if (arr(w).length && !named.has(p.id)) { named.add(p.id); affected.push(`the update “${p.title}”`); }
+    }
+  }
 }
 /** The answer when a move didn't finish: both versions stay, nothing was retired. */
 const notMoved = (why: string, cors: Record<string, string>, again = 'Please try again.') => json({ error: 'repoint_failed', message: `That didn’t finish: ${why} couldn’t be changed just now, so both versions stay in Files and nothing was retired. Some places may already show the other one. ${again}` }, 502, cors);

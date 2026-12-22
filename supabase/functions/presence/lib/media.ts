@@ -145,6 +145,19 @@ export async function importImage(siteId: string, bytes: Uint8Array, mime: strin
   return { media_id: res.media_id, storage_path: res.storage_path };
 }
 
+/** A site's settings row with the columns a photo can be in. The blog's authors (0181) and the site's icon (0184) came
+ *  after the rest: a database that says it doesn't have one is asked again without it. Any other failure stays a failure
+ *  (builder item 927): it was asked again without the icon whatever went wrong, so on a busy moment the picture that is
+ *  the icon read as not used, and could be put away. */
+export async function readMediaSettings(siteId: string, cols: string, late: string[] = ['icon_media_id', 'post_authors']) {
+  for (;;) {
+    const r = await svc(`presence_settings?site_id=eq.${siteId}&select=${[cols, ...late].join(',')}&limit=1`);
+    const gone = r.ok ? undefined : late.find((c) => String(r.text || '').includes(c) && missingColumnSignal(r.json, r.text, c));
+    if (!gone) return r;
+    late = late.filter((c) => c !== gone);
+  }
+}
+
 /** The places that use a file, named for the owner (empty: nothing does). The checks both
  *  doors share: deleteMedia's, and the Trash's (item 218). Round eight (Dec 13 review, L06 #5):
  *  every read has to answer, or this stops with ReadFailed (lib/db.ts): a read that failed gave no
@@ -162,8 +175,7 @@ export async function mediaInUse(siteId: string, mediaId: string): Promise<strin
     // Item 115: and the owner's own pages, each page's share image, the Brand Kit
     // logo, and the saved sections a page can link to.
     // item 158 (0184): with the site icon; a database without it reads the rest
-    svc(`presence_settings?site_id=eq.${siteId}&select=logo_media_id,og_media_id,cover_media_id,icon_media_id,blocks,pages,page_seo,brand_kit&limit=1`)
-      .then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${siteId}&select=logo_media_id,og_media_id,cover_media_id,blocks,pages,page_seo,brand_kit&limit=1`))),
+    readMediaSettings(siteId, 'logo_media_id,og_media_id,cover_media_id,blocks,pages,page_seo,brand_kit', ['icon_media_id']),
     svc(`presence_content_library?site_id=eq.${siteId}&select=name,payload&limit=500`),
     // round eight (L06 #5): a cost's receipt (0250) and a message's attachment (0077, 0078)
     svc(`presence_customer_costs?site_id=eq.${siteId}&receipt_media_id=eq.${mediaId}&deleted_at=is.null&select=label&limit=5`),
