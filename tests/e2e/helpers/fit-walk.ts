@@ -85,6 +85,10 @@ export async function misfits(page: Page, within = 'body'): Promise<string[]> {
         .sort((x, y) => y.getBoundingClientRect().right - x.getBoundingClientRect().right).slice(0, 3);
       out.push(`the page slides ${px(slide)} px sideways: ${past.map((el) => `${tag(el)} "${words(el)}" ends at ${px(el.getBoundingClientRect().right)}`).join(', ')}`);
     }
+    // a count in one of the bars hangs over its button on purpose, so spill() passes it by there; its figures stay on its own ground
+    for (const el of within === 'body' ? Array.from(document.querySelectorAll('#dds-shell span, #dds-mbar span')) : []) {
+      if (/^\d+\+?$/.test(el.textContent || '') && !el.children.length && spill(el) > 0.5) out.push(`the count ${tag(el)}: “${el.textContent}” runs ${spill(el).toFixed(1)} px past its own ground`);
+    }
     for (const el of Array.from(document.querySelector(within)?.querySelectorAll(SEL) || [])) {
       if (!shown(el)) continue;
       const w = wrong(el);
