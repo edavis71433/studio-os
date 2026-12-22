@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // ── The pictures of a site's older photos (builder item 679) ──
 // The editor lists every photo a site has. The answer carries pictures for the photos at work on the site
@@ -22,6 +23,7 @@ const POST = {
 interface Store { asks: string[][]; lists: number; fail: boolean }
 async function setup(page: Page, posts: unknown[] = []): Promise<Store> {
   const store: Store = { asks: [], lists: 0, fail: false };
+  await pinClock(page);
   await installApp(page, { api: { '/posts': { data: posts }, '/settings': { data: { blocks: [], section_meta: {}, pages: [], post_categories: [], post_authors: [] } } } as never });
   await page.route(/\/__e2e_photo__\//, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
   await page.route(/\/functions\/v1\/presence\/media\?/, (route) => {
@@ -88,7 +90,7 @@ test('a picture that didn’t come leaves the photo’s words, and is asked for 
   await expect(tile(page, 150)).toContainText('Photo number 150');
   await expect(tile(page, 150).locator('img')).toHaveCount(0);
   const tries = store.asks.length;
-  await page.waitForTimeout(600);   // it isn't asked for over and over while the server can't answer
+  await settled(page);   // it isn't asked for over and over while the server can't answer
   expect(store.asks.length).toBe(tries);
   store.fail = false;
   await page.evaluate('closeSheet("pickerScrim")');
